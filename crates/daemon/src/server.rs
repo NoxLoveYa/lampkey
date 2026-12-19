@@ -15,10 +15,27 @@ use platform::ipc::IpcListener;
 
 use crate::gui_launcher::OpenGui;
 
+/// Pause after a failed `accept`; it doubles with every failure in a row.
+const ACCEPT_BACKOFF_START: Duration = Duration::from_secs(1);
+const ACCEPT_BACKOFF_MAX: Duration = Duration::from_secs(60);
+/// Longest client `app_version` that reaches the log.
+const LOGGED_VERSION_CHARS: usize = 64;
+
+fn next_backoff(current: Duration) -> Duration {
+    (current * 2).min(ACCEPT_BACKOFF_MAX)
+}
+
 pub fn serve(listener: IpcListener, opener: Arc<impl OpenGui + Send + Sync + 'static>) {
+    let mut failures = 0u32;
+    let mut backoff = ACCEPT_BACKOFF_START;
     loop {
         match listener.accept() {
             Ok(mut stream) => {
+                if failures > 0 {
+                    log::info!("ipc accept works again after {failures} failures");
+                    failures = 0;
+                    backoff = ACCEPT_BACKOFF_START;
+                }
                 let opener = Arc::clone(&opener);
                 let spawned = thread::Builder::new()
                     .name("led-setter-ipc-client".into())
@@ -31,8 +48,14 @@ pub fn serve(listener: IpcListener, opener: Arc<impl OpenGui + Send + Sync + 'st
                 }
             }
             Err(e) => {
-                log::error!("ipc accept failed: {e}");
-                thread::sleep(Duration::from_secs(1)); // error path only; avoids a hot loop
+                failures += 1;
+                if failures == 1 {
+                    log::error!("ipc accept failed: {e}; retrying with a growing pause");
+                } else {
+                    log::debug!("ipc accept failed again ({failures} in a row): {e}");
+                }
+                thread::sleep(backoff); // error path only; avoids a hot loop
+                backoff = next_backoff(backoff);
             }
         }
     }
@@ -40,6 +63,7 @@ pub fn serve(listener: IpcListener, opener: Arc<impl OpenGui + Send + Sync + 'st
 
 /// Answers requests until the client closes the pipe.
 fn handle_client<S: Read + Write>(stream: &mut S, opener: &impl OpenGui) -> Result<(), IpcError> {
+    let mut greeted = false;
     loop {
         let request = match read_frame(stream) {
             Ok(request) => request,
@@ -53,18 +77,34 @@ fn handle_client<S: Read + Write>(stream: &mut S, opener: &impl OpenGui) -> Resu
             }
             Err(e) => return Err(e),
         };
-        write_frame(stream, &answer(request, opener))?;
+        write_frame(stream, &answer(request, opener, &mut greeted))?;
     }
 }
 
-fn answer(request: Request, opener: &impl OpenGui) -> Response {
+/// Text of an untrusted string that is safe to log: quoted, escaped and cut short.
+fn loggable(text: &str) -> String {
+    format!(
+        "{:?}",
+        text.chars().take(LOGGED_VERSION_CHARS).collect::<String>()
+    )
+}
+
+/// `greeted` turns true at the first `Hello`; every other request before it is refused.
+fn answer(request: Request, opener: &impl OpenGui, greeted: &mut bool) -> Response {
+    if !*greeted && !matches!(request, Request::Hello { .. }) {
+        return Response::Error("send Hello first".into());
+    }
     match request {
         Request::Hello {
             protocol,
             app_version,
         } => {
+            *greeted = true;
             if protocol != PROTOCOL || app_version != APP_VERSION {
-                log::warn!("client speaks protocol {protocol}, version {app_version}");
+                log::warn!(
+                    "client speaks protocol {protocol}, version {}",
+                    loggable(&app_version)
+                );
             }
             // Always reply with our own versions; the client decides what to do on a mismatch.
             Response::Hello {
@@ -179,9 +219,41 @@ mod tests {
     #[test]
     fn open_failure_is_reported_not_fatal() {
         let opener = CountingOpener(Cell::new(0), true);
+        let hello = Request::Hello {
+            protocol: PROTOCOL,
+            app_version: APP_VERSION.into(),
+        };
+        let (replies, result) = run(&[hello, Request::OpenGui], &opener);
+        assert!(result.is_ok());
+        assert!(matches!(&replies[..], [_, Response::Error(m)] if m.contains("boom")));
+    }
+
+    #[test]
+    fn requests_before_hello_are_refused() {
+        let opener = CountingOpener(Cell::new(0), false);
         let (replies, result) = run(&[Request::OpenGui], &opener);
         assert!(result.is_ok());
-        assert!(matches!(&replies[..], [Response::Error(m)] if m.contains("boom")));
+        assert!(matches!(&replies[..], [Response::Error(m)] if m.contains("Hello")));
+        assert_eq!(opener.0.get(), 0, "the GUI must not start");
+    }
+
+    #[test]
+    fn backoff_doubles_up_to_the_cap() {
+        let mut pause = ACCEPT_BACKOFF_START;
+        let mut seen = Vec::new();
+        for _ in 0..9 {
+            seen.push(pause.as_secs());
+            pause = next_backoff(pause);
+        }
+        assert_eq!(seen, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
+    }
+
+    #[test]
+    fn logged_version_is_quoted_escaped_and_cut() {
+        assert_eq!(loggable("0.1.0"), "\"0.1.0\"");
+        assert_eq!(loggable("a\nb"), "\"a\\nb\"");
+        let long = "x".repeat(500);
+        assert_eq!(loggable(&long).len(), 64 + 2);
     }
 
     #[test]

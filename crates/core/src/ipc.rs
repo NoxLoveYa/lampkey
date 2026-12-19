@@ -44,7 +44,8 @@ pub fn write_frame<W: Write, T: Serialize>(w: &mut W, msg: &T) -> Result<(), Ipc
     if len > MAX_FRAME {
         return Err(IpcError::FrameTooLarge(len));
     }
-    // One write call, so a frame is never split between two pipe messages.
+    // The pipe is byte mode, so a read may return half a frame (`read_exact` joins it). One write call still
+    // sends the frame whole, so it never interleaves with another writer's bytes.
     let mut frame = Vec::with_capacity(4 + body.len());
     frame.extend_from_slice(&len.to_le_bytes());
     frame.extend_from_slice(&body);

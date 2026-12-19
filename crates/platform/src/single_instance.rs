@@ -44,7 +44,11 @@ mod imp {
     }
 
     pub fn acquire() -> io::Result<Instance> {
-        let name: Vec<u16> = std::ffi::OsStr::new("Local\\led-setter")
+        acquire_named("Local\\led-setter")
+    }
+
+    pub fn acquire_named(name: &str) -> io::Result<Instance> {
+        let name: Vec<u16> = std::ffi::OsStr::new(name)
             .encode_wide()
             .chain([0])
             .collect();
@@ -59,5 +63,23 @@ mod imp {
             return Ok(Instance::AlreadyRunning);
         }
         Ok(Instance::First(InstanceGuard { _handle: handle }))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn second_acquire_is_already_running_until_the_first_guard_drops() {
+            let name = format!("Local\\led-setter-test-{}", std::process::id());
+            let first = acquire_named(&name).unwrap();
+            assert!(matches!(first, Instance::First(_)));
+            assert!(matches!(
+                acquire_named(&name).unwrap(),
+                Instance::AlreadyRunning
+            ));
+            drop(first);
+            assert!(matches!(acquire_named(&name).unwrap(), Instance::First(_)));
+        }
     }
 }

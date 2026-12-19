@@ -14,8 +14,7 @@ fn main() -> ExitCode {
         Ok(mode) => mode,
         Err(message) => {
             logging::init(LogFile::Daemon, false);
-            log::error!("{message}");
-            return ExitCode::FAILURE;
+            return fail(&message);
         }
     };
     let result = match mode {
@@ -30,11 +29,15 @@ fn main() -> ExitCode {
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            log::error!("{e}");
-            ExitCode::FAILURE
-        }
+        Err(e) => fail(&e.to_string()),
     }
+}
+
+/// The exe has no console, so an error must reach the user as a box as well as the log.
+fn fail(message: &str) -> ExitCode {
+    log::error!("{message}");
+    platform::dialog::error("led-setter", message);
+    ExitCode::FAILURE
 }
 
 fn run_daemon(open_gui_if_running: bool) -> Result<(), Box<dyn std::error::Error>> {

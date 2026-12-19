@@ -40,10 +40,16 @@ impl Daemon {
     /// Serve IPC and show the tray icon. Returns when the user chooses Quit.
     pub fn run(self) -> Result<(), Box<dyn Error>> {
         let exe = std::env::current_exe()?;
-        let autostart = Autostart::new(&exe)?;
-        let initial = autostart.is_enabled().unwrap_or_else(|e| {
-            log::warn!("cannot read autostart state: {e}");
-            false
+        // Without autostart the daemon still works: the tray shows the item unchecked and disabled.
+        let autostart = Autostart::new(&exe)
+            .map_err(|e| log::warn!("autostart is unavailable: {e}"))
+            .ok();
+        // Also rewrites the entry with this exe's path, so a portable exe that moved keeps starting at login.
+        let initial = autostart.as_ref().map(|a| {
+            a.refresh().unwrap_or_else(|e| {
+                log::warn!("cannot refresh autostart: {e}");
+                a.is_enabled().unwrap_or(false)
+            })
         });
 
         // Bind before the tray appears, so a second launch right after finds the pipe.
@@ -58,7 +64,11 @@ impl Daemon {
 
         log::info!(
             "daemon started, autostart {}",
-            if initial { "on" } else { "off" }
+            match initial {
+                Some(true) => "on",
+                Some(false) => "off",
+                None => "unavailable",
+            }
         );
         tray::run(
             TrayConfig {
@@ -72,16 +82,25 @@ impl Daemon {
                     }
                     true
                 }
-                TrayCommand::SetAutostart(on) => match autostart.set_enabled(on) {
-                    Ok(()) => {
-                        log::info!("autostart {}", if on { "enabled" } else { "disabled" });
-                        true
+                TrayCommand::SetAutostart(on) => {
+                    let Some(autostart) = &autostart else {
+                        return false;
+                    };
+                    match autostart.set_enabled(on) {
+                        Ok(()) => {
+                            log::info!("autostart {}", if on { "enabled" } else { "disabled" });
+                            true
+                        }
+                        Err(e) => {
+                            log::error!("cannot change autostart: {e}");
+                            false
+                        }
                     }
-                    Err(e) => {
-                        log::error!("cannot change autostart: {e}");
-                        false
-                    }
-                },
+                }
+                TrayCommand::Quit => {
+                    launcher.begin_quit();
+                    true
+                }
             },
         )?;
         log::info!("daemon quit");

@@ -8,18 +8,21 @@ pub enum TrayCommand {
     Open,
     /// The "Start with Windows" check item was toggled to this state.
     SetAutostart(bool),
+    /// "Quit" was chosen. Sent just before the message loop ends; the return value is ignored.
+    Quit,
 }
 
 pub struct TrayConfig {
     pub tooltip: &'static str,
-    /// Initial state of the autostart check item.
-    pub autostart: bool,
+    /// Initial state of the autostart check item; `None` when autostart is unavailable (the item is then
+    /// shown unchecked and disabled).
+    pub autostart: Option<bool>,
 }
 
 /// Show the tray icon and run the message loop until "Quit" is chosen.
 ///
 /// `on_command` runs on the calling thread. For `SetAutostart` it returns whether the change worked; on `false`
-/// the check mark is put back.
+/// the check mark is put back. Errors: the tray icon can not be created, or the message loop fails.
 #[cfg(windows)]
 pub fn run(
     config: TrayConfig,
@@ -87,6 +90,7 @@ mod imp {
                     st.autostart.set_checked(!want);
                 }
             } else if *id == st.quit {
+                (st.on_command)(TrayCommand::Quit);
                 // SAFETY: always sound to call; ends the loop below.
                 unsafe { PostQuitMessage(0) };
             }
@@ -103,7 +107,12 @@ mod imp {
 
     pub fn run(config: TrayConfig, on_command: OnCommand) -> io::Result<()> {
         let open = MenuItem::new("Open", true, None);
-        let autostart = CheckMenuItem::new("Start with Windows", true, config.autostart, None);
+        let autostart = CheckMenuItem::new(
+            "Start with Windows",
+            config.autostart.is_some(),
+            config.autostart.unwrap_or(false),
+            None,
+        );
         let quit = MenuItem::new("Quit", true, None);
         let menu = Menu::new();
         menu.append_items(&[&open, &autostart, &PredefinedMenuItem::separator(), &quit])
@@ -139,14 +148,20 @@ mod imp {
             .build()
             .map_err(io::Error::other)?;
 
-        // SAFETY: MSG is plain data; the loop is the standard Win32 pump. GetMessageW returns 0 on WM_QUIT.
+        // SAFETY: MSG is plain data; the loop is the standard Win32 pump. GetMessageW returns 0 on WM_QUIT and
+        // -1 on error.
         unsafe {
             let mut msg: MSG = mem::zeroed();
-            while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+            loop {
+                match GetMessageW(&mut msg, ptr::null_mut(), 0, 0) {
+                    0 => return Ok(()),
+                    -1 => return Err(io::Error::last_os_error()),
+                    _ => {
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
             }
         }
-        Ok(())
     }
 }
