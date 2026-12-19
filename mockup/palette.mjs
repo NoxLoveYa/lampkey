@@ -72,27 +72,11 @@ const TOKENS = [
 const neutrals = (h, s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Array.isArray(v) ? hex(oklch(v[0], v[1], v[2] ?? h)) : v]));
 const DARK_STATUS = { ok: [0.79, 0.15, 155], warn: [0.84, 0.145, 82], err: [0.73, 0.165, 22], info: [0.77, 0.11, 235] };
 
-// Dark: cool slate, hue 255. Elevations step ~0.033 L, chroma rises slightly with L.
-const H = 255;
+// Dark (default): deep navy ink, hue 264. Elevations step ~0.033 L, chroma 0.03-0.04.
+// Light: the same hue at low chroma, so both read as one product.
+const H = 264;
 const THEMES = {
-  dark: { label: 'Dark', scheme: 'dark', hue: H, desc: 'Cool slate (OKLCH hue 255, chroma 0.016-0.021), five even elevation steps', spec: {
-    desk: [0.135, 0.012], base: [0.205, 0.016], layer: [0.237, 0.018], card: [0.27, 0.019], 'card-2': [0.303, 0.02],
-    'ctl-bg': [0.29, 0.019], 'ctl-hover': [0.335, 0.021], 'ctl-press': [0.262, 0.018], 'seg-bg': [0.205, 0.016], 'seg-on': [0.36, 0.021], 'seg-line': 'transparent',
-    line: [0.385, 0.021], 'line-2': [0.318, 0.019],
-    tx: [0.955, 0.005], 'tx-2': [0.80, 0.018], 'tx-3': [0.725, 0.02], 'tx-4': [0.53, 0.018], focus: [0.955, 0.005],
-    stage: [0.185, 0.009], 'stage-hi': [0.225, 0.011], plate: [0.145, 0.005], 'key-off': [0.265, 0.008], 'key-off-side': [0.2, 0.006], 'key-off-ink': [0.73, 0.012],
-    ...DARK_STATUS, neutral: [0.75, 0.016], 'on-warn': [0.22, 0.04, 70], 'on-err': [0.2, 0.04, 22],
-    scrim: 'rgba(5,7,11,.62)', shadow: '0 8px 16px rgba(2,4,8,.45)' } },
-  light: { label: 'Light', scheme: 'light', hue: H, desc: 'Same slate hue, soft grey-blue chrome with near-white cards; the keyboard plate stays dark', spec: {
-    desk: [0.905, 0.012], base: [0.955, 0.007], layer: [0.975, 0.005], card: [0.995, 0.0015], 'card-2': [0.955, 0.008],
-    'ctl-bg': [0.995, 0.0015], 'ctl-hover': [0.96, 0.007], 'ctl-press': [0.932, 0.009], 'seg-bg': [0.935, 0.009], 'seg-on': [1, 0], 'seg-line': [0.87, 0.012],
-    line: [0.865, 0.012], 'line-2': [0.915, 0.009],
-    tx: [0.235, 0.018], 'tx-2': [0.43, 0.022], 'tx-3': [0.49, 0.02], 'tx-4': [0.68, 0.014], focus: [0.235, 0.018],
-    stage: [0.93, 0.009], 'stage-hi': [0.965, 0.006], plate: [0.235, 0.008], 'key-off': [0.32, 0.008], 'key-off-side': [0.255, 0.006], 'key-off-ink': [0.78, 0.01],
-    ok: [0.47, 0.13, 155], warn: [0.485, 0.12, 60], err: [0.5, 0.19, 27], info: [0.475, 0.14, 250], neutral: [0.49, 0.02],
-    'on-warn': '#ffffff', 'on-err': '#ffffff',
-    scrim: 'rgba(22,27,38,.36)', shadow: '0 8px 16px rgba(22,30,46,.14)' } },
-  'dark-b': { label: 'Dark B', scheme: 'dark', hue: 264, desc: 'Alternative: deep navy ink (hue 264, chroma 0.03-0.04), darker and more dramatic', spec: {
+  dark: { label: 'Dark', scheme: 'dark', hue: H, desc: 'Deep navy ink (OKLCH hue 264, chroma 0.03-0.04), five even elevation steps', spec: {
     desk: [0.10, 0.02], base: [0.16, 0.032], layer: [0.192, 0.035], card: [0.225, 0.038], 'card-2': [0.258, 0.04],
     'ctl-bg': [0.245, 0.038], 'ctl-hover': [0.29, 0.042], 'ctl-press': [0.218, 0.036], 'seg-bg': [0.16, 0.032], 'seg-on': [0.32, 0.044], 'seg-line': 'transparent',
     line: [0.345, 0.044], 'line-2': [0.278, 0.04],
@@ -100,14 +84,15 @@ const THEMES = {
     stage: [0.14, 0.018], 'stage-hi': [0.18, 0.026], plate: [0.115, 0.01], 'key-off': [0.23, 0.014], 'key-off-side': [0.17, 0.012], 'key-off-ink': [0.71, 0.02],
     ...DARK_STATUS, neutral: [0.75, 0.024], 'on-warn': [0.22, 0.04, 70], 'on-err': [0.2, 0.04, 22],
     scrim: 'rgba(3,5,12,.66)', shadow: '0 8px 16px rgba(0,2,8,.55)' } },
-  'dark-c': { label: 'Dark C', scheme: 'dark', hue: 62, desc: 'Alternative: warm umber charcoal (hue 62, chroma 0.010-0.014), paper-like calm', spec: {
-    desk: [0.14, 0.008], base: [0.21, 0.011], layer: [0.242, 0.012], card: [0.275, 0.013], 'card-2': [0.308, 0.014],
-    'ctl-bg': [0.295, 0.013], 'ctl-hover': [0.34, 0.014], 'ctl-press': [0.267, 0.012], 'seg-bg': [0.21, 0.011], 'seg-on': [0.365, 0.014], 'seg-line': 'transparent',
-    line: [0.39, 0.014], 'line-2': [0.323, 0.013],
-    tx: [0.955, 0.006], 'tx-2': [0.80, 0.013], 'tx-3': [0.725, 0.015], 'tx-4': [0.53, 0.012], focus: [0.955, 0.006],
-    stage: [0.19, 0.007], 'stage-hi': [0.228, 0.009], plate: [0.15, 0.004], 'key-off': [0.27, 0.006], 'key-off-side': [0.205, 0.005], 'key-off-ink': [0.73, 0.01],
-    ...DARK_STATUS, neutral: [0.75, 0.014], 'on-warn': [0.22, 0.04, 70], 'on-err': [0.2, 0.04, 22],
-    scrim: 'rgba(10,8,6,.62)', shadow: '0 8px 16px rgba(6,4,2,.45)' } },
+  light: { label: 'Light', scheme: 'light', hue: H, desc: 'Same navy hue (264) at low chroma: soft blue-grey chrome with near-white cards; the keyboard plate stays dark', spec: {
+    desk: [0.905, 0.016], base: [0.955, 0.010], layer: [0.975, 0.007], card: [0.995, 0.002], 'card-2': [0.955, 0.011],
+    'ctl-bg': [0.995, 0.002], 'ctl-hover': [0.96, 0.010], 'ctl-press': [0.932, 0.013], 'seg-bg': [0.935, 0.013], 'seg-on': [1, 0], 'seg-line': [0.87, 0.016],
+    line: [0.865, 0.016], 'line-2': [0.915, 0.012],
+    tx: [0.235, 0.025], 'tx-2': [0.43, 0.03], 'tx-3': [0.49, 0.028], 'tx-4': [0.68, 0.018], focus: [0.235, 0.025],
+    stage: [0.93, 0.012], 'stage-hi': [0.965, 0.008], plate: [0.235, 0.012], 'key-off': [0.32, 0.012], 'key-off-side': [0.255, 0.01], 'key-off-ink': [0.78, 0.012],
+    ok: [0.47, 0.13, 155], warn: [0.485, 0.12, 60], err: [0.5, 0.19, 27], info: [0.475, 0.14, 250], neutral: [0.49, 0.026],
+    'on-warn': '#ffffff', 'on-err': '#ffffff',
+    scrim: 'rgba(18,24,42,.38)', shadow: '0 8px 16px rgba(20,28,52,.16)' } },
 };
 for (const t of Object.values(THEMES)) t.v = neutrals(t.hue, t.spec);
 
@@ -120,7 +105,7 @@ const ACC = [
   { n: 'Amber', d: [0.82, 0.14, 70], l: [0.52, 0.13, 55], why: 'Warm, close to the old Carbon orange but softer' },
   { n: 'Rose', d: [0.765, 0.15, 12], l: [0.52, 0.19, 12], why: 'Warm red-pink' },
 ];
-const DARK_INK = hex(oklch(0.19, 0.02, H));
+const DARK_INK = hex(oklch(0.19, 0.03, H));
 for (const a of ACC) {
   const [L, C, h] = a.d, [l, c, lh] = a.l, mono = a.n === 'Mono';
   a.dark = { a: hex(oklch(L, C, h)), h: hex(oklch(Math.min(L + 0.05, 0.98), C, h)), p: hex(oklch(L - 0.07, C, h)), ink: DARK_INK };
@@ -188,9 +173,8 @@ Mockup CSS: \`--<token>\` on \`[data-theme=<id>]\` in \`index.html\`.
 ## Direction
 
 - **Dark** (default): ${THEMES.dark.desc}. **Light**: ${THEMES.light.desc}. Same token names, same accent family.
-- **The keyboard is the star.** The canvas (\`stage\`, \`plate\`, \`key-off\`) is the darkest, least chromatic area of the window (chroma <= 0.012), so saturated RGB keys get the most luminance and chroma contrast and no tinted surround shifts their hue. The canvas has no accent glow; \`stage-hi\` is a neutral radial lift (centred circle, Slint-safe).
+- **The keyboard is the star.** The canvas (\`stage\`, \`plate\`, \`key-off\`) is the darkest, least chromatic area of the window (plate chroma 0.01-0.012), so saturated RGB keys get the most luminance and chroma contrast and no tinted surround shifts their hue. The canvas has no accent glow; \`stage-hi\` is a neutral radial lift (centred circle, Slint-safe).
 - **Accent** is used only on actions and selection, never around the keys. Default Azure sits at OKLCH chroma 0.13-0.16 (not neon), in the Windows 11 accent family. Mono drops hue entirely.
-- Alternatives for comparison: **Dark B** ${THEMES['dark-b'].desc.replace('Alternative: ', '')}; **Dark C** ${THEMES['dark-c'].desc.replace('Alternative: ', '')}.
 - Elevation: base < layer < card < card-2, about +0.033 OKLCH L per step in dark themes. Light: chrome (base) is soft grey-blue, content (layer) lighter, cards near-white; card-2 is the hover/selected step inside a card.
 
 ## Tokens: Dark and Light
@@ -199,15 +183,9 @@ Mockup CSS: \`--<token>\` on \`[data-theme=<id>]\` in \`index.html\`.
 |---|---|---|---|
 ${TOKENS.map(([k, p]) => `| \`${k}\` | \`${THEMES.dark.v[k]}\` | \`${THEMES.light.v[k]}\` | ${p} |`).join('\n')}
 
-## Tokens: alternatives
-
-| Token | Dark B | Dark C |
-|---|---|---|
-${order.map(k => `| \`${k}\` | \`${THEMES['dark-b'].v[k]}\` | \`${THEMES['dark-c'].v[k]}\` |`).join('\n')}
-
 ## Accents
 
-\`accent\` fills primary buttons, switches, sliders, indicators; \`accent-fg\` (= \`accent\`) is accent text and icons; \`on-accent\` is text on a fill. Selection tint (\`accent-tint\`): accent at 16 % (dark) or 10 % (light) over the surface. \`accent-plate\` (key focus ring, selection marquee) is always the dark accent value, because the keyboard plate is dark in every theme. All dark themes share the dark values.
+\`accent\` fills primary buttons, switches, sliders, indicators; \`accent-fg\` (= \`accent\`) is accent text and icons; \`on-accent\` is text on a fill. Selection tint (\`accent-tint\`): accent at 16 % (dark) or 10 % (light) over the surface. \`accent-plate\` (key focus ring, selection marquee) is always the dark accent value, because the keyboard plate is dark in every theme.
 
 | Accent | Dark accent | hover | pressed | on-accent | Light accent | hover | pressed | on-accent | Note |
 |---|---|---|---|---|---|---|---|---|---|

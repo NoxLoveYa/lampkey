@@ -5,99 +5,60 @@ Mockup CSS: `--<token>` on `[data-theme=<id>]` in `index.html`.
 
 ## Direction
 
-- **Dark** (default): Cool slate (OKLCH hue 255, chroma 0.016-0.021), five even elevation steps. **Light**: Same slate hue, soft grey-blue chrome with near-white cards; the keyboard plate stays dark. Same token names, same accent family.
-- **The keyboard is the star.** The canvas (`stage`, `plate`, `key-off`) is the darkest, least chromatic area of the window (chroma <= 0.012), so saturated RGB keys get the most luminance and chroma contrast and no tinted surround shifts their hue. The canvas has no accent glow; `stage-hi` is a neutral radial lift (centred circle, Slint-safe).
+- **Dark** (default): Deep navy ink (OKLCH hue 264, chroma 0.03-0.04), five even elevation steps. **Light**: Same navy hue (264) at low chroma: soft blue-grey chrome with near-white cards; the keyboard plate stays dark. Same token names, same accent family.
+- **The keyboard is the star.** The canvas (`stage`, `plate`, `key-off`) is the darkest, least chromatic area of the window (plate chroma 0.01-0.012), so saturated RGB keys get the most luminance and chroma contrast and no tinted surround shifts their hue. The canvas has no accent glow; `stage-hi` is a neutral radial lift (centred circle, Slint-safe).
 - **Accent** is used only on actions and selection, never around the keys. Default Azure sits at OKLCH chroma 0.13-0.16 (not neon), in the Windows 11 accent family. Mono drops hue entirely.
-- Alternatives for comparison: **Dark B** deep navy ink (hue 264, chroma 0.03-0.04), darker and more dramatic; **Dark C** warm umber charcoal (hue 62, chroma 0.010-0.014), paper-like calm.
 - Elevation: base < layer < card < card-2, about +0.033 OKLCH L per step in dark themes. Light: chrome (base) is soft grey-blue, content (layer) lighter, cards near-white; card-2 is the hover/selected step inside a card.
 
 ## Tokens: Dark and Light
 
 | Token | Dark | Light | Purpose |
 |---|---|---|---|
-| `desk` | `#06080d` | `#dae0e8` | Behind the window (mockup page only; in the app: none) |
-| `base` | `#12181e` | `#edf0f5` | Elevation 0: window, title bar, nav rail, dialog footer |
-| `layer` | `#191f27` | `#f4f7fa` | Elevation 1: content area, dialog body |
-| `card` | `#202730` | `#fdfdfe` | Elevation 2: cards, popover menus, empty-state box |
-| `card-2` | `#282f39` | `#edf0f6` | Elevation 3: hovered or selected row inside a card, notes, icon tiles |
-| `ctl-bg` | `#252c35` | `#fdfdfe` | Button, input and select fill |
-| `ctl-hover` | `#2f3742` | `#eff2f7` | Control hover fill; nav item hover |
-| `ctl-press` | `#1f252d` | `#e5e9ef` | Control pressed fill |
-| `seg-bg` | `#12181e` | `#e6eaf0` | Segmented control track |
-| `seg-on` | `#363e48` | `#ffffff` | Segmented control thumb (selected option) |
-| `seg-line` | `transparent` | `#cfd5dc` | Segmented thumb border (light only) |
-| `line` | `#3c444f` | `#cdd3db` | Strong border: controls, dialogs, popovers, slider track |
-| `line-2` | `#2c333c` | `#dfe3e9` | Subtle border: cards, dividers, list rules |
-| `tx` | `#eef0f3` | `#181f27` | Primary text and icons |
-| `tx-2` | `#b6bfc9` | `#48515c` | Secondary text: labels, meta, inactive nav |
-| `tx-3` | `#9ea7b3` | `#59616c` | Tertiary text: hints, layer type, section captions |
-| `tx-4` | `#656d76` | `#9399a1` | Disabled text (exempt from contrast rules) |
-| `focus` | `#eef0f3` | `#181f27` | Keyboard focus ring (2px, 2px offset) |
-| `stage` | `#101317` | `#e4e8ee` | Keyboard canvas backdrop (card around the keyboard) |
-| `stage-hi` | `#181c21` | `#f1f4f7` | Centre of the canvas radial lift (circle gradient stage-hi to stage) |
-| `plate` | `#090a0c` | `#1c1e22` | Keyboard case under the keys, mini previews |
-| `key-off` | `#232529` | `#303337` | Key-cap top when unlit |
-| `key-off-side` | `#141619` | `#212326` | Key-cap skirt when unlit (and lit-key skirt base) |
-| `key-off-ink` | `#a3a8af` | `#b3b8be` | Legend on an unlit key-cap |
+| `desk` | `#020309` | `#dae0eb` | Behind the window (mockup page only; in the app: none) |
+| `base` | `#070d1b` | `#edf0f7` | Elevation 0: window, title bar, nav rail, dialog footer |
+| `layer` | `#0c1424` | `#f4f7fc` | Elevation 1: content area, dialog body |
+| `card` | `#131b2e` | `#fdfdff` | Elevation 2: cards, popover menus, empty-state box |
+| `card-2` | `#1a2337` | `#ecf0f8` | Elevation 3: hovered or selected row inside a card, notes, icon tiles |
+| `ctl-bg` | `#172033` | `#fdfdff` | Button, input and select fill |
+| `ctl-hover` | `#212b40` | `#eef2f9` | Control hover fill; nav item hover |
+| `ctl-press` | `#121a2b` | `#e4e9f2` | Control pressed fill |
+| `seg-bg` | `#070d1b` | `#e5eaf3` | Segmented control track |
+| `seg-on` | `#27334a` | `#ffffff` | Segmented control thumb (selected option) |
+| `seg-line` | `transparent` | `#cfd4df` | Segmented thumb border (light only) |
+| `line` | `#2e3950` | `#cdd3dd` | Strong border: controls, dialogs, popovers, slider track |
+| `line-2` | `#1e283c` | `#dfe3eb` | Subtle border: cards, dividers, list rules |
+| `tx` | `#ebeff5` | `#181e2a` | Primary text and icons |
+| `tx-2` | `#b4bed2` | `#475061` | Secondary text: labels, meta, inactive nav |
+| `tx-3` | `#9aa5bb` | `#586171` | Tertiary text: hints, layer type, section captions |
+| `tx-4` | `#5f697d` | `#9398a4` | Disabled text (exempt from contrast rules) |
+| `focus` | `#ebeff5` | `#181e2a` | Keyboard focus ring (2px, 2px offset) |
+| `stage` | `#060911` | `#e4e8f0` | Keyboard canvas backdrop (card around the keyboard) |
+| `stage-hi` | `#0c111d` | `#f1f3f9` | Centre of the canvas radial lift (circle gradient stage-hi to stage) |
+| `plate` | `#040508` | `#1b1e24` | Keyboard case under the keys, mini previews |
+| `key-off` | `#1a1d24` | `#303339` | Key-cap top when unlit |
+| `key-off-side` | `#0d0f15` | `#202328` | Key-cap skirt when unlit (and lit-key skirt base) |
+| `key-off-ink` | `#9ba2ae` | `#b3b7bf` | Legend on an unlit key-cap |
 | `ok` | `#5dd68f` | `#016d3c` | Success: Ready, Active, done steps |
 | `warn` | `#f9c04c` | `#8c4d04` | Warning: unsaved dot, update badge, guessed layout |
 | `err` | `#fe7878` | `#b7191c` | Danger: errors, delete, failed |
 | `info` | `#67bff0` | `#015ea4` | Info: neutral notices with a hue |
-| `neutral` | `#a7afb8` | `#59616c` | Neutral status chip (Not supported, Offline) |
+| `neutral` | `#a6aebe` | `#596170` | Neutral status chip (Not supported, Offline) |
 | `on-warn` | `#261704` | `#ffffff` | Text on a warn fill (badge) |
 | `on-err` | `#250e0e` | `#ffffff` | Text on an err fill (danger button) |
-| `scrim` | `rgba(5,7,11,.62)` | `rgba(22,27,38,.36)` | Dialog backdrop |
-| `shadow` | `0 8px 16px rgba(2,4,8,.45)` | `0 8px 16px rgba(22,30,46,.14)` | Popover, dialog and window shadow |
-
-## Tokens: alternatives
-
-| Token | Dark B | Dark C |
-|---|---|---|
-| `desk` | `#020309` | `#0c0806` |
-| `base` | `#070d1b` | `#1c1713` |
-| `layer` | `#0c1424` | `#241f1a` |
-| `card` | `#131b2e` | `#2c2621` |
-| `card-2` | `#1a2337` | `#352e29` |
-| `ctl-bg` | `#172033` | `#312b26` |
-| `ctl-hover` | `#212b40` | `#3d3631` |
-| `ctl-press` | `#121a2b` | `#2a2420` |
-| `seg-bg` | `#070d1b` | `#1c1713` |
-| `seg-on` | `#27334a` | `#443d37` |
-| `seg-line` | `transparent` | `transparent` |
-| `line` | `#2e3950` | `#4b433e` |
-| `line-2` | `#1e283c` | `#39322d` |
-| `tx` | `#ebeff5` | `#f3efec` |
-| `tx-2` | `#b4bed2` | `#c4bcb5` |
-| `tx-3` | `#9aa5bb` | `#ada49d` |
-| `tx-4` | `#5f697d` | `#716a65` |
-| `focus` | `#ebeff5` | `#f3efec` |
-| `stage` | `#060911` | `#161311` |
-| `stage-hi` | `#0c111d` | `#201c18` |
-| `plate` | `#040508` | `#0c0b09` |
-| `key-off` | `#1a1d24` | `#292623` |
-| `key-off-side` | `#0d0f15` | `#191715` |
-| `key-off-ink` | `#9ba2ae` | `#aca6a1` |
-| `ok` | `#5dd68f` | `#5dd68f` |
-| `warn` | `#f9c04c` | `#f9c04c` |
-| `err` | `#fe7878` | `#fe7878` |
-| `info` | `#67bff0` | `#67bff0` |
-| `neutral` | `#a6aebe` | `#b5aca5` |
-| `on-warn` | `#261704` | `#261704` |
-| `on-err` | `#250e0e` | `#250e0e` |
-| `scrim` | `rgba(3,5,12,.66)` | `rgba(10,8,6,.62)` |
-| `shadow` | `0 8px 16px rgba(0,2,8,.55)` | `0 8px 16px rgba(6,4,2,.45)` |
+| `scrim` | `rgba(3,5,12,.66)` | `rgba(18,24,42,.38)` | Dialog backdrop |
+| `shadow` | `0 8px 16px rgba(0,2,8,.55)` | `0 8px 16px rgba(20,28,52,.16)` | Popover, dialog and window shadow |
 
 ## Accents
 
-`accent` fills primary buttons, switches, sliders, indicators; `accent-fg` (= `accent`) is accent text and icons; `on-accent` is text on a fill. Selection tint (`accent-tint`): accent at 16 % (dark) or 10 % (light) over the surface. `accent-plate` (key focus ring, selection marquee) is always the dark accent value, because the keyboard plate is dark in every theme. All dark themes share the dark values.
+`accent` fills primary buttons, switches, sliders, indicators; `accent-fg` (= `accent`) is accent text and icons; `on-accent` is text on a fill. Selection tint (`accent-tint`): accent at 16 % (dark) or 10 % (light) over the surface. `accent-plate` (key focus ring, selection marquee) is always the dark accent value, because the keyboard plate is dark in every theme.
 
 | Accent | Dark accent | hover | pressed | on-accent | Light accent | hover | pressed | on-accent | Note |
 |---|---|---|---|---|---|---|---|---|---|
-| Azure | `#60b6fa` | `#80c5ff` | `#499fe3` | `#0e141d` | `#0c63bd` | `#0055a7` | `#014a93` | `#ffffff` | Default. Windows 11 system-accent family, calm, reads as UI not as LED light |
-| Mono | `#e5e8ec` | `#f6f9fd` | `#ced1d5` | `#0e141d` | `#202730` | `#313942` | `#141b24` | `#ffffff` | No hue at all: the keyboard is the only colour on screen |
-| Mint | `#58d8ae` | `#6ae9bd` | `#3cc198` | `#0e141d` | `#04755d` | `#046450` | `#045845` | `#ffffff` | Cool green |
-| Amber | `#feb354` | `#ffc98b` | `#e69c3a` | `#0e141d` | `#9f5102` | `#8b4501` | `#7b3d01` | `#ffffff` | Warm, close to the old Carbon orange but softer |
-| Rose | `#ff8a9a` | `#ffa6b0` | `#ea7184` | `#0e141d` | `#bc1f4b` | `#a9043e` | `#960036` | `#ffffff` | Warm red-pink |
+| Azure | `#60b6fa` | `#80c5ff` | `#499fe3` | `#0d1421` | `#0c63bd` | `#0055a7` | `#014a93` | `#ffffff` | Default. Windows 11 system-accent family, calm, reads as UI not as LED light |
+| Mono | `#e6e8ec` | `#f6f8fd` | `#cfd1d5` | `#0d1421` | `#212630` | `#333843` | `#161b24` | `#ffffff` | No hue at all: the keyboard is the only colour on screen |
+| Mint | `#58d8ae` | `#6ae9bd` | `#3cc198` | `#0d1421` | `#04755d` | `#046450` | `#045845` | `#ffffff` | Cool green |
+| Amber | `#feb354` | `#ffc98b` | `#e69c3a` | `#0d1421` | `#9f5102` | `#8b4501` | `#7b3d01` | `#ffffff` | Warm, close to the old Carbon orange but softer |
+| Rose | `#ff8a9a` | `#ffa6b0` | `#ea7184` | `#0d1421` | `#bc1f4b` | `#a9043e` | `#960036` | `#ffffff` | Warm red-pink |
 
 Fixed colours outside the tokens: selected key ring `#ffffff` + `#000000d9` (works on any key colour), layout-check lit key `#ffd23f`, Windows tray chrome (system, not themed).
 
@@ -105,53 +66,53 @@ Fixed colours outside the tokens: selected key ring `#ffffff` + `#000000d9` (wor
 
 Text surfaces checked: `base`, `layer`, `card`, `card-2`, `ctl-bg`, `ctl-hover`, `seg-bg`, `stage` (plus `seg-on` and `ctl-press` where that text appears). Minimum 4.5 for text, 3 for the focus ring and accent fills.
 
-| Check | min | Dark | Light | Dark B | Dark C |
-|---|---|---|---|---|---|
-| tx | 4.5 | 9.48 | 13.51 | 10.97 | 9.33 |
-| tx-2 | 4.5 | 6.46 | 6.55 | 7.57 | 6.33 |
-| tx-3 | 4.5 | 4.94 | 5.10 | 5.71 | 4.84 |
-| ok text | 4.5 | 6.58 | 5.25 | 7.74 | 6.48 |
-| ok chip (14% tint) | 4.5 | 6.06 | 4.62 | 7.06 | 6.06 |
-| tx on ok banner (12% tint) | 4.5 | 10.24 | 13.68 | 11.74 | 10.20 |
-| warn text | 4.5 | 7.26 | 5.37 | 8.54 | 7.16 |
-| warn chip (14% tint) | 4.5 | 6.67 | 4.72 | 7.71 | 6.47 |
-| tx on warn banner (12% tint) | 4.5 | 10.15 | 13.68 | 11.56 | 9.95 |
-| err text | 4.5 | 4.68 | 5.39 | 5.51 | 4.62 |
-| err chip (14% tint) | 4.5 | 4.73 | 4.59 | 5.42 | 4.64 |
-| tx on err banner (12% tint) | 4.5 | 10.92 | 13.35 | 12.52 | 10.74 |
-| info text | 4.5 | 5.89 | 5.44 | 6.93 | 5.81 |
-| info chip (14% tint) | 4.5 | 5.57 | 4.78 | 6.39 | 5.59 |
-| tx on info banner (12% tint) | 4.5 | 10.39 | 13.61 | 11.78 | 10.39 |
-| neutral text | 4.5 | 5.42 | 5.10 | 6.35 | 5.31 |
-| neutral chip (14% tint) | 4.5 | 5.18 | 4.55 | 5.92 | 5.10 |
-| tx on neutral banner (12% tint) | 4.5 | 10.53 | 13.80 | 11.93 | 10.41 |
-| on-warn on warn | 4.5 | 10.50 | 6.61 | 10.50 | 10.50 |
-| on-err on err | 4.5 | 7.12 | 6.63 | 7.12 | 7.12 |
-| focus ring (3:1) | 3 | 9.48 | 13.51 | 10.97 | 9.33 |
-| key-off-ink on key-off | 4.5 | 6.42 | 6.36 | 6.56 | 6.25 |
-| ok check dot (3:1) | 3 | 9.77 | 5.65 | 10.61 | 9.72 |
-| Azure accent text | 4.5 | 5.48 | 4.83 | 6.45 | 5.40 |
-| Azure on-accent ink | 4.5 | 6.47 | 5.94 | 6.47 | 6.47 |
-| Azure accent fill vs surface (3:1) | 3 | 5.48 | 4.83 | 6.45 | 5.40 |
-| Azure accent-plate (key focus, marquee) vs plate (3:1) | 3 | 6.99 | 5.78 | 7.69 | 6.86 |
-| Azure accent text on selection tint | 4.5 | 4.72 | 4.79 | 5.43 | 4.73 |
-| Mono accent text | 4.5 | 9.79 | 12.25 | 11.51 | 9.65 |
-| Mono on-accent ink | 4.5 | 12.06 | 11.70 | 12.06 | 12.06 |
-| Mono accent fill vs surface (3:1) | 3 | 9.79 | 12.25 | 11.51 | 9.65 |
-| Mono accent-plate (key focus, marquee) vs plate (3:1) | 3 | 12.49 | 10.33 | 13.72 | 12.24 |
-| Mono accent text on selection tint | 4.5 | 7.28 | 11.59 | 8.46 | 7.22 |
-| Mint accent text | 4.5 | 6.79 | 4.61 | 7.98 | 6.69 |
-| Mint on-accent ink | 4.5 | 8.16 | 5.66 | 8.16 | 8.16 |
-| Mint accent fill vs surface (3:1) | 3 | 6.79 | 4.61 | 7.98 | 6.69 |
-| Mint accent-plate (key focus, marquee) vs plate (3:1) | 3 | 8.66 | 7.16 | 9.52 | 8.49 |
-| Mint accent text on selection tint | 4.5 | 5.56 | 4.59 | 6.50 | 5.57 |
-| Amber accent text | 4.5 | 6.75 | 4.68 | 7.94 | 6.66 |
-| Amber on-accent ink | 4.5 | 8.08 | 5.75 | 8.08 | 8.08 |
-| Amber accent fill vs surface (3:1) | 3 | 6.75 | 4.68 | 7.94 | 6.66 |
-| Amber accent-plate (key focus, marquee) vs plate (3:1) | 3 | 8.62 | 7.13 | 9.47 | 8.45 |
-| Amber accent text on selection tint | 4.5 | 5.57 | 4.65 | 6.50 | 5.48 |
-| Rose accent text | 4.5 | 5.36 | 4.97 | 6.30 | 5.28 |
-| Rose on-accent ink | 4.5 | 6.33 | 6.11 | 6.33 | 6.33 |
-| Rose accent fill vs surface (3:1) | 3 | 5.36 | 4.97 | 6.30 | 5.28 |
-| Rose accent-plate (key focus, marquee) vs plate (3:1) | 3 | 6.84 | 5.65 | 7.51 | 6.70 |
-| Rose accent text on selection tint | 4.5 | 4.71 | 4.83 | 5.46 | 4.62 |
+| Check | min | Dark | Light |
+|---|---|---|---|
+| tx | 4.5 | 10.97 | 13.59 |
+| tx-2 | 4.5 | 7.57 | 6.61 |
+| tx-3 | 4.5 | 5.71 | 5.08 |
+| ok text | 4.5 | 7.74 | 5.25 |
+| ok chip (14% tint) | 4.5 | 7.06 | 4.63 |
+| tx on ok banner (12% tint) | 4.5 | 11.74 | 13.75 |
+| warn text | 4.5 | 8.54 | 5.38 |
+| warn chip (14% tint) | 4.5 | 7.71 | 4.73 |
+| tx on warn banner (12% tint) | 4.5 | 11.56 | 13.75 |
+| err text | 4.5 | 5.51 | 5.40 |
+| err chip (14% tint) | 4.5 | 5.42 | 4.59 |
+| tx on err banner (12% tint) | 4.5 | 12.52 | 13.42 |
+| info text | 4.5 | 6.93 | 5.45 |
+| info chip (14% tint) | 4.5 | 6.39 | 4.78 |
+| tx on info banner (12% tint) | 4.5 | 11.78 | 13.68 |
+| neutral text | 4.5 | 6.35 | 5.08 |
+| neutral chip (14% tint) | 4.5 | 5.92 | 4.54 |
+| tx on neutral banner (12% tint) | 4.5 | 11.93 | 13.89 |
+| on-warn on warn | 4.5 | 10.50 | 6.61 |
+| on-err on err | 4.5 | 7.12 | 6.63 |
+| focus ring (3:1) | 3 | 10.97 | 13.59 |
+| key-off-ink on key-off | 4.5 | 6.56 | 6.30 |
+| ok check dot (3:1) | 3 | 10.61 | 5.66 |
+| Azure accent text | 4.5 | 6.45 | 4.84 |
+| Azure on-accent ink | 4.5 | 6.45 | 5.94 |
+| Azure accent fill vs surface (3:1) | 3 | 6.45 | 4.84 |
+| Azure accent-plate (key focus, marquee) vs plate (3:1) | 3 | 7.69 | 5.77 |
+| Azure accent text on selection tint | 4.5 | 5.43 | 4.79 |
+| Mono accent text | 4.5 | 11.53 | 12.35 |
+| Mono on-accent ink | 4.5 | 12.06 | 11.75 |
+| Mono accent fill vs surface (3:1) | 3 | 11.53 | 12.35 |
+| Mono accent-plate (key focus, marquee) vs plate (3:1) | 3 | 13.75 | 10.32 |
+| Mono accent text on selection tint | 4.5 | 8.47 | 11.69 |
+| Mint accent text | 4.5 | 7.98 | 4.61 |
+| Mint on-accent ink | 4.5 | 8.14 | 5.66 |
+| Mint accent fill vs surface (3:1) | 3 | 7.98 | 4.61 |
+| Mint accent-plate (key focus, marquee) vs plate (3:1) | 3 | 9.52 | 7.15 |
+| Mint accent text on selection tint | 4.5 | 6.50 | 4.59 |
+| Amber accent text | 4.5 | 7.94 | 4.68 |
+| Amber on-accent ink | 4.5 | 8.06 | 5.75 |
+| Amber accent fill vs surface (3:1) | 3 | 7.94 | 4.68 |
+| Amber accent-plate (key focus, marquee) vs plate (3:1) | 3 | 9.47 | 7.11 |
+| Amber accent text on selection tint | 4.5 | 6.50 | 4.65 |
+| Rose accent text | 4.5 | 6.30 | 4.98 |
+| Rose on-accent ink | 4.5 | 6.32 | 6.11 |
+| Rose accent fill vs surface (3:1) | 3 | 6.30 | 4.98 |
+| Rose accent-plate (key focus, marquee) vs plate (3:1) | 3 | 7.51 | 5.64 |
+| Rose accent text on selection tint | 4.5 | 5.46 | 4.83 |

@@ -10,14 +10,12 @@ Open `index.html` in any modern browser (double-click, no server or build step).
 
 ## Themes
 
-The main pair is **Dark** (default) and **Light**: one token set, same names, same accent family. **Dark B** and **Dark C** are alternative dark directions kept only for comparison.
+Two themes only: **Dark** (default) and **Light**. One token set, same names, same accent family, same navy neutral hue (OKLCH 264), so both read as one product.
 
 | Theme | Direction |
 |---|---|
-| Dark (default) | Cool slate, hue-tinted neutrals with even elevation steps |
-| Light | Same slate hue: soft grey-blue chrome, near-white cards; the keyboard plate stays dark |
-| Dark B (alternative) | Deep navy ink, darker and more dramatic |
-| Dark C (alternative) | Warm umber charcoal |
+| Dark (default) | Deep navy ink: hue 264, chroma 0.03-0.04, five even elevation steps |
+| Light | Same hue at low chroma: soft blue-grey chrome, near-white cards; the keyboard plate stays dark |
 
 The keyboard canvas is the darkest, least chromatic area in every theme, with no accent glow, so the RGB keys carry the colour. Accents: Azure (default), Mono, Mint, Amber, Rose, each with a dark-scheme and a light-scheme value. Density: comfortable or compact.
 
@@ -27,7 +25,7 @@ Colours come from `palette.mjs` (OKLCH specs). `node palette.mjs` rewrites the t
 
 | Param | Values |
 |---|---|
-| `theme` | `dark`, `light`, `dark-b`, `dark-c` |
+| `theme` | `dark` (default), `light` |
 | `accent` | `0`..`4` (Azure, Mono, Mint, Amber, Rose) |
 | `density` | `comfortable`, `compact` |
 | `size` | `min` (900×600) |
@@ -45,13 +43,17 @@ Example: `index.html?theme=light&dialog=install&state=downloading`.
 
 ## Motion
 
-Tokens are defined once in `:root`: `--ease-out: cubic-bezier(0.22,1,0.36,1)`, `--dur-fast: 120ms` (hover, press, focus ring, key paint), `--dur: 200ms` (toggles, segmented thumb, chips, rows, progress), `--dur-slow: 280ms` (screens, dialogs, menus, toasts). Only opacity, transform and colors animate. `prefers-reduced-motion` or Motion = Reduced sets all durations to 0 and pauses the preview.
+Tokens are defined once in `:root`: `--ease-out: cubic-bezier(0.22,1,0.36,1)`, `--dur-fast: 120ms` (hover, press, focus ring), `--dur: 200ms` (toggles, segmented thumb, chips, rows, progress), `--dur-slow: 280ms` (screens, dialogs, menus, toasts). Only opacity, transform and colors animate. `prefers-reduced-motion` or Motion = Reduced sets all durations to 0 and pauses the preview.
 
 ## Key presses (live preview)
 
-Real `keydown`/`keyup` on the page stand in for the daemon's `KeyEvent` stream (`docs/ARCHITECTURE.md`, "Keypress input source"). Each key cap sinks 2px with a darker top face in `--dur-press` (60ms), stays down while held and rises in `--dur-release` (140ms). Reactive layers (ripple, key fade) light the key on press, hold it at full light and fade it (ease-out) from release; the ripple leaves the pressed key. A hint under the canvas shows while a visible reactive layer exists. Profiles without one only animate the caps. Preview minis on the Profiles screen keep a scripted demo.
+Real `keydown`/`keyup` on the page stand in for the daemon's `KeyEvent` stream (`docs/ARCHITECTURE.md`, "Keypress input source"). Each key cap sinks 2px in `--dur-press` (60ms), stays down while held and rises in `--dur-release` (140ms); its top face darkens 24% over the same times (eased in JS, so the legend can follow). Reactive layers (ripple, key fade) light the key on press, hold it at full light and fade it (ease-out) from release; the ripple leaves the pressed key. A hint under the canvas shows while a visible reactive layer exists. Profiles without one only animate the caps. Preview minis on the Profiles screen keep a scripted demo.
 
 Capture rule: only while the Lighting screen is visible, a keyboard is selected and no dialog is open. Presses are ignored while focus is in a text field, select or textarea. `e.repeat` is ignored, held keys are released on window blur, tab hide and leaving the screen. Nothing is `preventDefault`ed, so Tab, scrolling and the focused-control keys behave normally. `KeyboardEvent.code` maps to every layout key except Fn.
+
+## Key legends
+
+The legend colour is computed per key from the cap colour actually drawn (ripple fade, paint, pressed shade) and recomputed whenever that colour changes: soft near-black/near-white when that reaches 4.6:1, else pure black/white (the better of the two is always >= 4.58:1). Cap colour and legend colour are never CSS-transitioned, so they cannot disagree mid-fade. Unlit keys use the same rule.
 
 ## Slint notes
 
@@ -59,4 +61,4 @@ The software renderer has no scale, rotation, blur, filters or inner shadows. Th
 
 ## Screenshots
 
-`shots/` holds Playwright Chromium captures of every screen, dialog state and menu in Dark; Lighting, Profiles, Devices, Settings, Install and Delete dialogs in Light (`*-light.png`); Lighting and Install in Dark B and Dark C (`*-dark-b.png`, `*-dark-c.png`); compact density; and the main screens at 900×600.
+`shots/` holds Playwright Chromium captures of every screen, dialog state and menu in Dark; Lighting, Profiles, Devices, Settings, Install and Delete dialogs in Light (`*-light.png`); compact density; and the main screens at 900×600.

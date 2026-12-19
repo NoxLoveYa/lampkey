@@ -1,5 +1,0 @@
-[
-  {"check": "split-pair", "target": "div.ed", "reason": "Both column boxes start at y=142 (toolbar row and inspector card); the checker compares the card's inner text, which sits below its 16px padding by design."},
-  {"check": "motion-layer", "target": "html[data-motion]", "reason": "data-motion is this mockup's own full/reduced preference wired to its own motion tokens; the kit's motion.css is not used in a desktop-app mockup."},
-  {"check": "button-styles", "target": "the page", "reason": "Only Save/secondary buttons are app button styles; 'Lighting' is the nav rail's selected item and 'Install support' is the Windows system toast button, drawn in the Windows accent on purpose."}
-]
