@@ -1,0 +1,92 @@
+import { AboutSlint } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Link } from "link.slint";
+
+component Row inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> value;
+    spacing: Theme.gap;
+
+    Text {
+        text: root.name;
+        color: Theme.tx-3;
+        font-size: Theme.text-size;
+        width: 96px;
+        vertical-alignment: center;
+    }
+
+    Text {
+        text: root.value;
+        color: Theme.tx;
+        font-size: Theme.text-size;
+        vertical-alignment: center;
+    }
+}
+
+export component AboutView inherits Rectangle {
+    in property <string> version;
+    in property <string> license;
+    in property <string> repo-url;
+    callback open-repo();
+
+    background: Theme.layer;
+
+    VerticalLayout {
+        padding: Theme.pad;
+        spacing: Theme.gap;
+        alignment: start;
+
+        Text {
+            text: "led-setter";
+            color: Theme.tx;
+            font-size: Theme.title-size;
+            font-weight: 700;
+        }
+
+        Text {
+            text: "Keyboard RGB lighting control";
+            color: Theme.tx-2;
+            font-size: Theme.text-size;
+        }
+
+        Rectangle {
+            background: Theme.card;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.line-2;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: Theme.gap;
+
+                Row { name: "Version"; value: root.version; }
+                Row { name: "License"; value: root.license; }
+                HorizontalLayout {
+                    spacing: Theme.gap;
+                    Text {
+                        text: "Repository";
+                        color: Theme.tx-3;
+                        font-size: Theme.text-size;
+                        width: 96px;
+                        vertical-alignment: center;
+                    }
+                    Link {
+                        text: root.repo-url;
+                        clicked => { root.open-repo(); }
+                    }
+                    Rectangle { }
+                }
+            }
+        }
+
+        Rectangle {
+            background: Theme.card;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.line-2;
+            height: 160px;
+
+            AboutSlint { }
+        }
+    }
+}

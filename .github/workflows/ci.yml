@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+
+# Jobs get a read-only token; only the release job asks for more.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  MAX_EXE_BYTES: 10485760 # 10 MB, architecture section 10
+
+jobs:
+  # The two jobs start together.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --release
+      - name: Size check
+        shell: pwsh
+        run: |
+          $size = (Get-Item target/release/led-setter.exe).Length
+          "led-setter.exe is $size bytes (limit $env:MAX_EXE_BYTES)"
+          if ($size -gt [int]$env:MAX_EXE_BYTES) { throw 'exe is over the size limit' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: led-setter-windows-x64
+          path: target/release/led-setter.exe
+          if-no-files-found: error
+
+  # Keeps the code cross-ready: platform code must cfg-gate so this builds on Linux.
+  ubuntu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # Slint's font stack (fontique) links fontconfig.
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
+      - run: cargo test -p core -p effects -p catalog
+      - run: cargo check --workspace
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, ubuntu]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Tag matches the workspace version
+        run: |
+          ws=$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml)
+          tag="${GITHUB_REF_NAME#v}"
+          if [ -z "$ws" ] || [ "$ws" != "$tag" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match workspace version '$ws'"
+            exit 1
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: led-setter-windows-x64
+          path: dist/led-setter
+      - name: Package
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cp LICENSE-MIT LICENSE-APACHE README.md dist/led-setter/
+          (cd dist && zip -r "led-setter-${version}-windows-x64.zip" led-setter)
+          (cd dist && sha256sum "led-setter-${version}-windows-x64.zip" > SHA256SUMS)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS --generate-notes

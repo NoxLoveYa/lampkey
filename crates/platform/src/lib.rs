@@ -1,0 +1,18 @@
+//! OS services behind one API. Windows implementations today; other OSes return `Unsupported` until ported.
+
+pub mod autostart;
+pub mod dialog;
+pub mod ipc;
+pub mod paths;
+pub mod single_instance;
+pub mod tray;
+pub mod url;
+pub mod window;
+
+#[cfg(windows)]
+mod user_sid;
+
+#[cfg(not(windows))]
+fn unsupported<T>() -> std::io::Result<T> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}

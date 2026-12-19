@@ -1,0 +1,43 @@
+import { Theme } from "theme.slint";
+import { AboutView } from "about.slint";
+
+export component MainWindow inherits Window {
+    in property <string> version;
+    in property <string> license;
+    in property <string> repo-url;
+    // Non-empty text shows a banner above the view, e.g. "Restart led-setter".
+    in property <string> notice;
+    callback open-repo();
+
+    title: "led-setter";
+    background: Theme.base;
+    min-width: 520px;
+    min-height: 480px;
+    preferred-width: 720px;
+    preferred-height: 560px;
+
+    VerticalLayout {
+        if root.notice != "": Rectangle {
+            background: Theme.err;
+            height: 40px;
+            accessible-role: text;
+            accessible-label: root.notice;
+
+            Text {
+                text: root.notice;
+                color: Theme.on-err;
+                font-size: Theme.text-size;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        AboutView {
+            version: root.version;
+            license: root.license;
+            repo-url: root.repo-url;
+            open-repo => { root.open-repo(); }
+        }
+    }
+}

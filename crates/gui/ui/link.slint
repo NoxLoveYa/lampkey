@@ -1,0 +1,41 @@
+import { Theme } from "theme.slint";
+
+// Accent-coloured text that acts as a button: reachable by Tab, activated by click, Enter or Space.
+export component Link inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+
+    forward-focus: scope;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    preferred-width: label.preferred-width + 8px;
+    preferred-height: label.preferred-height + 6px;
+    border-radius: 4px;
+    border-width: scope.has-focus ? 2px : 0px;
+    border-color: Theme.focus;
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+
+    label := Text {
+        text: root.text;
+        color: touch.pressed ? Theme.accent-pressed : touch.has-hover ? Theme.accent-hover : Theme.accent-fg;
+        font-size: Theme.text-size;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}

@@ -1,0 +1,1 @@
+//! Wooting provider: FFI and `Provider` impl. Stub until M1.
