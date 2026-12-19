@@ -8,6 +8,7 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/NoxLoveYa/led-setter"
 publish = false
+rust-version = "1.88" # let-chains
 
 [workspace.dependencies]
 # The package is named `core` (as in the architecture doc); its lib is `led_core` so it never shadows std's `core`.
