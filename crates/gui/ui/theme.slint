@@ -1,0 +1,62 @@
+// Design tokens. Colours are the "Dark" theme (deep navy, formerly "Dark B") and the Azure accent from
+// mockup/COLORS.md; token names match that file. Screens read colours from here and never hard-code one.
+
+export global Theme {
+    // Surfaces, from the window outwards: base < layer < card < card-2.
+    out property <color> base: #070d1b;
+    out property <color> layer: #0c1424;
+    out property <color> card: #131b2e;
+    out property <color> card-2: #1a2337;
+
+    // Controls.
+    out property <color> ctl-bg: #172033;
+    out property <color> ctl-hover: #212b40;
+    out property <color> ctl-press: #121a2b;
+    out property <color> seg-bg: #070d1b;
+    out property <color> seg-on: #27334a;
+
+    // Borders.
+    out property <color> line: #2e3950;
+    out property <color> line-2: #1e283c;
+
+    // Text. tx-4 is for disabled text only.
+    out property <color> tx: #ebeff5;
+    out property <color> tx-2: #b4bed2;
+    out property <color> tx-3: #9aa5bb;
+    out property <color> tx-4: #5f697d;
+    out property <color> focus: #ebeff5;
+
+    // Keyboard canvas.
+    out property <color> stage: #060911;
+    out property <color> stage-hi: #0c111d;
+    out property <color> plate: #040508;
+    out property <color> key-off: #1a1d24;
+    out property <color> key-off-side: #0d0f15;
+    out property <color> key-off-ink: #9ba2ae;
+
+    // Status. Never use these alone to carry meaning; pair them with text or an icon.
+    out property <color> ok: #5dd68f;
+    out property <color> warn: #f9c04c;
+    out property <color> err: #fe7878;
+    out property <color> info: #67bff0;
+    out property <color> neutral: #a6aebe;
+    out property <color> on-warn: #261704;
+    out property <color> on-err: #250e0e;
+    out property <color> scrim: #03050ca8;
+
+    // Accent: Azure. Fills primary buttons, switches and selection; accent-fg is accent text and icons.
+    out property <color> accent: #60b6fa;
+    out property <color> accent-hover: #80c5ff;
+    out property <color> accent-pressed: #499fe3;
+    out property <color> accent-fg: #60b6fa;
+    out property <color> on-accent: #0e141d;
+    out property <color> accent-tint: #60b6fa29; // accent at 16 % over a surface
+    out property <color> accent-plate: #60b6fa;
+
+    // Metrics.
+    out property <length> radius: 8px;
+    out property <length> gap: 12px;
+    out property <length> pad: 24px;
+    out property <length> text-size: 14px;
+    out property <length> title-size: 28px;
+}
