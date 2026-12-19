@@ -23,9 +23,7 @@ fn main() -> ExitCode {
             log::info!("GUI {} starting", led_core::APP_VERSION);
             gui::run()
         }
-        Mode::Daemon {
-            open_gui_if_running,
-        } => run_daemon(open_gui_if_running),
+        Mode::Daemon { open_gui } => run_daemon(open_gui),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -40,16 +38,16 @@ fn fail(message: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn run_daemon(open_gui_if_running: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn run_daemon(open_gui: bool) -> Result<(), Box<dyn std::error::Error>> {
     match daemon::claim() {
         Ok(daemon::Claim::Owner(daemon)) => {
             logging::init(LogFile::Daemon, true);
             log::info!("led-setter {} daemon starting", led_core::APP_VERSION);
-            daemon.run()
+            daemon.run(open_gui)
         }
         Ok(daemon::Claim::Running) => {
             logging::init(LogFile::Daemon, false);
-            if open_gui_if_running {
+            if open_gui {
                 daemon::open_gui_in_running_daemon()
             } else {
                 log::info!("a daemon already runs, nothing to do");

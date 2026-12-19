@@ -2,8 +2,8 @@
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// Run as the tray daemon. If one already runs, ask it to open the GUI unless `--tray`.
-    Daemon { open_gui_if_running: bool },
+    /// Run as the tray daemon and open the GUI (or ask the running daemon to), unless `--tray` (autostart).
+    Daemon { open_gui: bool },
     /// The GUI process, spawned by the daemon.
     Gui,
 }
@@ -16,12 +16,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Mode, String> {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        [] => Ok(Mode::Daemon {
-            open_gui_if_running: true,
-        }),
-        ["--tray"] => Ok(Mode::Daemon {
-            open_gui_if_running: false,
-        }),
+        [] => Ok(Mode::Daemon { open_gui: true }),
+        ["--tray"] => Ok(Mode::Daemon { open_gui: false }),
         ["--gui"] => Ok(Mode::Gui),
         _ => Err(format!(
             "unknown arguments {args:?}; usage: led-setter [--tray | --gui]"
@@ -39,21 +35,14 @@ mod tests {
 
     #[test]
     fn no_args_is_the_daemon() {
-        assert_eq!(
-            parse_strs(&[]),
-            Ok(Mode::Daemon {
-                open_gui_if_running: true
-            })
-        );
+        assert_eq!(parse_strs(&[]), Ok(Mode::Daemon { open_gui: true }));
     }
 
     #[test]
     fn tray_flag_is_the_quiet_daemon() {
         assert_eq!(
             parse_strs(&["--tray"]),
-            Ok(Mode::Daemon {
-                open_gui_if_running: false
-            })
+            Ok(Mode::Daemon { open_gui: false })
         );
     }
 

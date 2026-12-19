@@ -38,7 +38,8 @@ pub struct Daemon {
 
 impl Daemon {
     /// Serve IPC and show the tray icon. Returns when the user chooses Quit.
-    pub fn run(self) -> Result<(), Box<dyn Error>> {
+    /// `open_gui`: open the window right away (manual launch); false for autostart (`--tray`).
+    pub fn run(self, open_gui: bool) -> Result<(), Box<dyn Error>> {
         let exe = std::env::current_exe()?;
         // Without autostart the daemon still works: the tray shows the item unchecked and disabled.
         let autostart = Autostart::new(&exe)
@@ -61,6 +62,9 @@ impl Daemon {
                 let launcher = Arc::clone(&launcher);
                 move || server::serve(listener, launcher)
             })?;
+        if open_gui && let Err(e) = launcher.open() {
+            log::error!("cannot open the GUI: {e}");
+        }
 
         log::info!(
             "daemon started, autostart {}",
