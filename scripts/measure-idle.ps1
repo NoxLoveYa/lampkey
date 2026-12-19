@@ -28,13 +28,16 @@ function Get-Daemon {
 
 $started = $null
 $daemon = Get-Daemon
-if (-not $daemon) {
+if ($daemon) {
+    $daemonPid = [int]$daemon.ProcessId
+}
+else {
+    # Measure the process this script started, never another one found by command line.
     $started = Start-Process -FilePath (Resolve-Path $Exe) -PassThru
     Start-Sleep -Seconds 3
-    $daemon = Get-Daemon
-    if (-not $daemon) { throw 'daemon did not start' }
+    if ($started.HasExited) { throw 'daemon did not start (it exited, or another daemon owns the instance lock)' }
+    $daemonPid = $started.Id
 }
-$daemonPid = [int]$daemon.ProcessId
 
 try {
     # Let start-up work settle before sampling.
