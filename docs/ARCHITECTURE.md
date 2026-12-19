@@ -1,0 +1,438 @@
+# led-setter architecture
+
+Rust desktop app that drives keyboard RGB lighting. It lives in the system tray, opens a Slint GUI on demand, and talks to keyboards through vendor SDKs that it installs at runtime.
+
+Status: plan, not built. Facts checked 2026-12-19: Wooting RGB SDK v1.8.0, Slint 1.19.1, tray-icon 0.28, auto-launch 0.6, nusb 0.2.9, libloading 0.9, ureq 3.6, minisign-verify 0.3.
+
+## 1. Decisions at a glance
+
+| Topic | Decision |
+|---|---|
+| Process model | Two processes from one exe: a tiny **daemon** (tray, lighting engine, devices) that always runs, and a **GUI** process (Slint) started on demand that exits when its window closes. |
+| Slint renderer | `renderer-software` on `backend-winit`. No GPU context, smallest binary, partial redraw. |
+| Providers | Built-in Rust crates, compiled into the exe, that load the vendor SDK library at runtime with `libloading`. Only the vendor library is downloaded, never our own code. |
+| Provider catalog | Signed JSON (minisign, Ed25519), HTTPS only, pinned SHA-256 per artifact, copy embedded in the exe for offline detection. |
+| Reactive input | Windows Raw Input (`RIDEV_INPUTSINK`), registered only while a reactive effect runs. Not a low-level hook, not the Wooting Analog SDK. |
+| Frame pacing | Event-driven. Static lighting means no timer at all. Animated lighting runs at the profile FPS (default 30), capped by the device. |
+| Storage | JSON files. Settings and profiles in the roaming config dir, SDKs, catalog cache and logs in the local data dir. |
+| Release | Single exe, target ≤ 10 MB. Portable zip from M0, per-user installer from M3. GitHub Actions CI. |
+| OpenRGB | Not in v1. Fits later as an optional provider over its SDK server. |
+
+## 2. Constraints
+
+- Minimal resource use first: the app is tray-only most of the time.
+- Windows first. Every OS call sits behind the `platform` crate for later Linux and macOS ports.
+- Not v1: per-app profiles, audio or screen reactive. Only their extension points exist.
+- Accessibility: keyboard-navigable, screen-reader readable (Slint `accessibility` feature). Status is never shown by color alone.
+- Security: no native code runs without user consent plus hash and signature checks. The daemon makes no network traffic.
+
+## 3. Process model
+
+### Options
+
+| | A: one process, window created and destroyed | B: daemon + GUI process (chosen) |
+|---|---|---|
+| Idle RAM, GUI closed | ~20-35 MB. Slint's winit loop, font database and renderer caches stay after the window is dropped, and winit allows one event loop per process, so it cannot be torn down. | ~3-5 MB. The daemon never loads Slint, winit or fonts. |
+| Code | No IPC. | IPC protocol (~10 message types), single-instance lock, version handshake. |
+| Robustness | A GUI bug can stop the lighting. | GUI crash leaves lighting running. |
+| Device ownership | Trivial. | Daemon is the sole owner of the vendor SDKs (they hold HID handles and global state). The GUI never loads them. |
+
+B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app spends its time. Both modes ship in **one exe**, selected by argument, so the two sides are always the same version.
+
+### Launch rules
+
+- `led-setter` (no argument, also the autostart command `led-setter --tray`): if a daemon runs, ask it to open the GUI and exit. Otherwise become the daemon. `--tray` skips opening the GUI.
+- `led-setter --gui`: spawned by the daemon (`std::env::current_exe()`). It connects to the daemon's pipe, and exits if it cannot connect.
+- Single instance: per-session named mutex (`Local\led-setter`) on Windows. A Unix socket lock file later.
+
+### Daemon threads (all block, none poll)
+
+- **main**, on Win32 `GetMessageW`: tray icon and menu (`tray-icon` needs a message loop), Raw Input message-only window, session lock, display-off and resume notifications.
+- **engine**, on `mpsc` `recv()` or `recv_timeout(next_frame)`: owns providers, profiles and effects. All vendor SDK calls run here, because the Wooting SDK is global and not thread-safe.
+- **ipc**, on the named pipe: forwards GUI requests to engine, sends state back.
+- **hotplug**, on `nusb::watch_devices()`: USB arrival and removal, sent to engine.
+
+### IPC
+
+- Transport: `interprocess` named pipe with a current-user-only DACL (the default pipe DACL grants Everyone read). Unix later: socket in `$XDG_RUNTIME_DIR`, mode 0700.
+- Framing: `u32` LE length + JSON serde enum, frames over 1 MB rejected. First message `Hello { protocol, app_version }`; on mismatch the GUI shows "Restart led-setter".
+- GUI → daemon: `GetState`, `SetDraft(Profile)` (live on the keyboard, unsaved), `SaveProfile`, `DeleteProfile`, `ActivateProfile`, `SetSettings`, `ReloadProviders`, `RemoveProvider`, `Quit`. Daemon → GUI: `State`, `DeviceChanged`, `Error`.
+- The daemon is the only writer of profiles and settings. The GUI writes only SDK files during install, then sends `ReloadProviders`.
+
+### Resource targets (acceptance numbers)
+
+| State | Private bytes | CPU | Wakeups/s (our threads, 60 s) |
+|---|---|---|---|
+| Daemon, static, GUI closed | ≤ 5 MB (stretch 3) | 0.0 % | 0 |
+| Daemon, animated 30 FPS | ≤ 6 MB | ≤ 0.5 % of one core | ≈ FPS |
+| Daemon, reactive, no keys pressed | ≤ 6 MB | 0.0 % | 0 |
+| GUI open, nothing animating | ≤ 50 MB | 0 % | 0 (Slint timer only while a preview animates) |
+| GUI closed | process gone | 0 | 0 |
+
+`scripts/measure-idle.ps1` (M0) samples `PrivateMemorySize64` and CPU time from `Get-Process`, and the `\Thread(led-setter*)\Context Switches/sec` counter.
+
+Power: animation pauses while the session is locked or the display is off (setting, default on). After resume the last frame is sent again.
+
+## 4. Slint setup
+
+- Features: `default-features = false`, `features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility"]`.
+- Why software: the UI is flat controls plus a keyboard canvas of ~110 rounded rects. The software renderer needs no OpenGL or D3D context (a GPU context costs tens of MB of driver memory per process), it redraws only dirty regions, and it keeps the exe small (Skia adds ~10 MB).
+- Known limits that fit this UI: no rotation or `transform-scale`, no `inner-shadow`, text limited to western scripts. If CJK translations are added later, switching to `renderer-femtovg` is one Cargo feature change.
+- License: Slint is used under the Slint Royalty-free Desktop License 2.0. Condition: show the `AboutSlint` widget in the About screen.
+
+## 5. Common key model and effects
+
+### Key model (crate `core`)
+
+```rust
+pub struct Rgb { pub r: u8, pub g: u8, pub b: u8 }
+
+/// Stable, keyboard-independent key name, based on USB HID usage page 0x07
+/// plus extras (Fn, media, vendor keys). Serialized as text ("KeyW", "Space").
+pub enum KeyId { /* ... */ }
+
+pub struct KeyDef {
+    pub id: KeyId,
+    pub rect: [f32; 4],   // x, y, w, h in key units (1u = 19.05 mm)
+    pub led: LedAddr,     // provider-specific address, opaque to the engine
+}
+pub struct LedAddr(pub u32); // Wooting: row << 8 | col
+
+pub struct Layout { pub id: String, pub keys: Vec<KeyDef>, pub size: [f32; 2] }
+```
+
+- Layouts are JSON data files embedded with `include_str!`, one per model and physical layout (`layouts/wooting/80he-iso.json`). A provider returns the layout id for a device.
+- A frame is `Vec<Rgb>` in layout key order. The provider maps it to LEDs.
+- Profiles store colors by `KeyId`, so one profile works on any keyboard. Keys a keyboard lacks are ignored.
+- Effects sample at key centers in key units, normalized to the layout bounds, so a wave crosses a 60 % and a full-size board at the same visual speed.
+
+### Effect trait (crate `effects`)
+
+```rust
+pub enum Next { Static, At(Instant), OnInput }
+
+pub struct FrameCtx<'a> {
+    pub now: Instant,
+    pub keys: &'a [KeyDef],
+    pub input: &'a [KeyEvent], // key presses since the last frame
+}
+
+pub trait Effect: Send {
+    fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgb]) -> Next;
+    fn needs_input(&self) -> bool { false }
+}
+```
+
+v1 effects: static color, per-key paint, breathing, wave, spectrum cycle, reactive ripple, reactive key fade.
+
+### Compositor and scheduling
+
+- A profile is an ordered list of layers. Each layer is an effect, an optional key mask, and an opacity, blended "over". Per-key painting is a paint layer, so painted keys can sit on top of a wave.
+- After each frame the engine takes the earliest `Next` of all layers:
+  - All `Static`: the engine blocks on `recv()`. No timer exists.
+  - `At(t)`: `recv_timeout(t - now)`, capped at `min(profile.fps, device.max_fps)`.
+  - `OnInput`: block until a key event or command arrives. A reactive ripple runs at full FPS until it fades, then the engine sleeps again.
+- The engine sends a frame to a provider only when it differs from the last one sent to that device.
+- Rust `std` sleeps on Windows use a high-resolution waitable timer. Frame jitter is measured in M2. A custom timer is added only if the measured jitter is visible.
+
+### Keypress input source
+
+Chosen: **Raw Input**. It is event-driven on the existing message loop, receives a read-only copy of input, and can filter by device.
+- Rejected: low-level hook `WH_KEYBOARD_LL`. Every key in the system waits on our callback, it can block and inject keys, and anti-cheat and AV heuristics flag it.
+- Rejected: Wooting Analog SDK. It polls (one wake per poll), works only on Wooting boards, and needs a separate SDK and plugin install.
+
+- Registered (`RIDEV_INPUTSINK`) only while the active profile has a layer with `needs_input()`, removed (`RIDEV_REMOVE`) otherwise.
+- Privacy: events become `KeyId` and are dropped after the frame. Never logged, stored or sent. The effect picker labels reactive effects "listens to key presses system-wide, nothing is stored".
+- Limit: while an elevated window has focus, events may not arrive. Documented, not fixed.
+- Extension point: `InputSource` trait in `platform`. Later sources (analog pressure, audio, screen colors) feed the same `FrameCtx`.
+
+## 6. Providers
+
+### Trait (crate `core`)
+
+```rust
+pub struct UsbMatch { pub vid: u16, pub pid: u16, pub pid_mask: u16 }
+
+pub enum Lighting { PerKey, Zones(u8), Single }
+
+pub struct Capabilities { pub lighting: Lighting, pub max_fps: u16 }
+
+pub struct DeviceInfo {
+    pub id: DeviceId, pub name: String, pub usb: (u16, u16),
+    pub layout: String, pub caps: Capabilities,
+}
+
+pub trait ProviderFactory: Sync {
+    fn id(&self) -> &'static str;                      // "wooting-rgb"
+    fn load(&self, lib: &Path) -> Result<Box<dyn Provider>, ProviderError>;
+}
+
+pub trait Provider: Send {
+    fn devices(&mut self) -> Result<Vec<DeviceInfo>, ProviderError>;
+    fn write_frame(&mut self, dev: DeviceId, layout: &Layout, frame: &[Rgb])
+        -> Result<(), ProviderError>;                   // Err(Disconnected) on unplug
+    fn rescan(&mut self) -> Result<(), ProviderError>;  // after hotplug
+    fn release(&mut self);                              // restore vendor lighting
+}
+```
+
+The app holds a static list of factories, one per built-in provider crate. The catalog maps USB ids to a factory id.
+
+### Packaging choice
+
+- **v1: built-in provider crate + vendor library loaded with `libloading`.** Typed, one exe. A new vendor is one PR: provider crate, layouts, catalog entry.
+- Rejected: Rust dylib plugins (no stable ABI). C-ABI or WASM plugins we download (we would ship and sign third-party code, a larger trust surface).
+- Later, if a vendor library proves crash-prone: an out-of-process provider host over the same IPC, so a crash cannot kill the daemon.
+
+### Wooting provider (crate `provider-wooting`)
+
+Verified against `src/wooting-rgb-sdk.h` and `src/wooting-usb.h`, tag v1.8.0:
+
+- Library: `wooting-rgb-sdk64.dll` (62 KB, hidapi linked in, valid Authenticode signature). Zip `wooting-rgb-sdk-v1.8.0-win-x64.zip`, SHA-256 `0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2`. Linux and macOS builds exist.
+- Discovery: `wooting_rgb_kbd_connected`, `wooting_usb_device_count`, `wooting_usb_get_device_meta(i)` (`WOOTING_USB_META`: model, max_rows, max_columns, device_type, layout). Layout id = `device_type` + `WOOTING_DEVICE_LAYOUT` (ANSI, ISO, JIS, ANSI_SPLIT, ISO_SPLIT).
+- Write per device and frame: `wooting_usb_select_device(i)`, `wooting_rgb_array_set_full(buf)` (6 × 21 × 3 = 378 bytes, row-major), `wooting_rgb_array_update_keyboard()`.
+- USB match: VID `0x31E3` and `0x03EB` (old One and Two). PIDs from `wooting-usb.c`, `pid_mask: 0xFFF0` covers the gamepad-mode alternative PIDs.
+- `wooting_rgb_set_disconnected_cb` takes a bare function pointer (no user data) and fires only after a failed write: it sets a static flag. Arrival comes from `nusb`. The re-enumerate sequence (likely `wooting_rgb_close`, then `wooting_rgb_kbd_connected`) is confirmed in the M1 spike.
+- `max_fps`: measured in M1, assume 60 until then.
+- On quit and `WM_ENDSESSION`, `release()` calls `wooting_rgb_reset`, so the board returns to its own lighting (setting: restore, default, or keep last colors).
+- Wootility and other RGB apps fight over the same LEDs. The Devices screen says so. No detection in v1.
+
+#### Model and layout coverage
+
+v1 supports every Wooting model and physical layout the pinned SDK knows, not only the boards the maintainer owns.
+
+- Source of truth: the PID table in `wooting-usb.c` and the `WOOTING_DEVICE_TYPE` / `WOOTING_DEVICE_LAYOUT` enums at the pinned tag. `provider-wooting` mirrors them in one table: PID → model name, device type, matrix size.
+- One layout file per (model, physical layout) pair the model ships in: `layouts/wooting/<model>-<ansi|iso|jis|ansi-split|iso-split>.json`. Each file maps every key to its matrix `(row, col)` and its physical position.
+- CI test: every PID in the table has a layout file for each layout variant listed for it, every matrix cell used is inside `max_rows × max_columns`, and no two keys share a cell. A new SDK tag that adds a PID fails this test until its layouts exist.
+- Layouts for boards nobody on the team owns are marked `"verified": false` until a user confirms them with the layout check below. The UI shows a small "unverified layout" note on such boards.
+
+#### Detection flow
+
+1. `nusb` sees VID `0x31E3` / `0x03EB` arrive → the daemon routes it to `provider-wooting` (SDK install flow first if the DLL is missing).
+2. The provider enumerates through the SDK and reads `WOOTING_USB_META` for each board: model, device type, layout, matrix size.
+3. Resolve the layout id:
+   - Known PID and known layout → exact layout file. Status "Ready".
+   - Known PID, layout reported as unknown → the model's most common variant, status "Layout guessed".
+   - Unknown PID (newer board than the pinned SDK) → a generic grid built from `max_rows × max_columns`, status "Unknown model". Per-key painting still works on the grid; effects sample grid positions.
+4. A guessed or unverified layout prompts once (Devices card + tray notification): "Check layout". The layout check lights a few telltale keys (ISO extra key left of Z, ISO Enter, JIS keys, split space bar) one at a time and asks the user to press the key that is lit. Raw Input reads that one keypress. The answers pick the variant.
+5. The user can override the layout from the Devices card at any time.
+6. The result is stored in `devices.json`, keyed by PID plus the SDK device serial when present (else PID plus enumeration index), so the check runs once per board.
+
+### Provider catalog (registry)
+
+One signed file `catalog.json` plus `catalog.json.minisig`, hosted in this GitHub repo (raw URL, or a GitHub Pages copy of the same file).
+
+```json
+{ "schema": 1, "serial": 7,
+  "providers": [{
+    "id": "wooting-rgb", "name": "Wooting RGB SDK", "vendor": "Wooting",
+    "license": "MPL-2.0", "license_url": "…", "source_url": "…/tree/v1.8.0",
+    "match": [{ "vid": "0x31E3", "pid": "0x1400", "pid_mask": "0xFFF0" }],
+    "requires": null,
+    "artifacts": [{
+      "os": "windows", "arch": "x86_64", "version": "1.8.0", "kind": "download",
+      "url": "https://github.com/WootingKb/wooting-rgb-sdk/releases/download/v1.8.0/wooting-rgb-sdk-v1.8.0-win-x64.zip",
+      "sha256": "0cba843f…", "size": 0, "entry": "wooting-rgb-sdk64.dll",
+      "entry_sha256": "…", "authenticode_subject": "…", "min_app_version": "0.3.0"
+    }] }] }
+```
+
+- `kind: "system"` covers vendors whose library comes with their own software (Razer Synapse, iCUE, G HUB). Such an entry lists known install paths and the expected signer instead of a URL. `requires` names a vendor service that must be running, shown in the UI.
+- `serial` only increases. A catalog with a lower serial than the cached one is rejected (rollback protection).
+- The minisign public key is compiled into the exe. Catalog signing runs in GitHub Actions: the secret key lives in a repository secret scoped to a `catalog-signing` environment that needs the owner's manual approval. The workflow runs on a change to `catalog/catalog.json` on `main` (or manual dispatch), checks every artifact URL and hash by downloading it, bumps `serial`, signs, and commits `catalog.json.minisig`. The owner keeps an offline backup of the key in a password manager. Key rotation: ship the next public key in an app release before switching.
+- A copy of the catalog is embedded at build time, so detection works offline and on first start.
+
+### Install flow
+
+1. Detect: the daemon matches `nusb` VID/PID (at start and on hotplug) against the catalog (cached if valid, else embedded).
+2. No SDK installed: device state `SdkNeeded`, one tray notification per device: "Wooting keyboard found. Install support?" A click opens the install dialog.
+3. Consent: the dialog shows vendor, SDK, version, license, download host, size and hash. Nothing downloads before Install.
+4. Download, in the GUI process so the daemon has no network code: fresh catalog, verify signature, then the artifact. Non-`https://` URLs are rejected before any request. Size limit = `size` + 10 %.
+5. Verify: SHA-256 of archive and extracted entry. On Windows also `WinVerifyTrust` and the expected signer. Any mismatch deletes the files and shows the reason.
+6. Store in `%LOCALAPPDATA%\led-setter\providers\<id>\<version>\`, record in `providers\installed.json`.
+7. Load: the GUI sends `ReloadProviders`. The daemon re-checks the entry hash on every load (the dir is user-writable), and loads by absolute path with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32`. At start it calls `SetDefaultDllDirectories` against DLL hijacking.
+
+Updates: the GUI checks the catalog at most daily while open (setting, default on). The user confirms. The new version installs beside the old one, which is deleted only after the new one loads. The daemon never checks.
+
+Uninstall: Devices → Lighting SDKs → Remove. The daemon calls `release()` and unloads, then files and the `installed.json` entry are deleted.
+
+### OpenRGB
+
+The OpenRGB SDK server (TCP 6742, `openrgb2` crate) covers many keyboards. It fits later as an optional "Connect to OpenRGB" provider with no download. Not in v1: the user must run OpenRGB itself (heavier than this app), it adds a socket and a second owner of the devices, and it does not exercise the install flow. It is a good M4+ candidate.
+
+## 7. Storage, logging, errors
+
+### Locations (Windows; `dirs` gives the XDG and macOS equivalents)
+
+- `%APPDATA%\led-setter\`: `settings.json` (the Settings screen fields plus active profile), `profiles\<uuid>.json`.
+- `%LOCALAPPDATA%\led-setter\`: `providers\` (SDKs, `installed.json`), `catalog\` (cache + `.minisig`), `logs\` (`daemon.log`, `gui.log`).
+
+### Profile file
+
+```json
+{ "schema": 1, "name": "Gaming", "fps": 30, "brightness": 0.8,
+  "layers": [
+    { "effect": { "type": "wave", "speed": 1.0, "direction": "right",
+                  "palette": ["#ff0000", "#0000ff"] }, "opacity": 1.0 },
+    { "effect": { "type": "paint", "keys": { "KeyW": "#00ff00", "KeyA": "#00ff00" } } },
+    { "effect": { "type": "ripple", "color": "#ffffff", "speed": 2.0 }, "opacity": 0.8 }
+  ] }
+```
+
+- Writes are atomic: write `<file>.tmp`, then rename.
+- `schema` gates migrations. An unknown or newer schema is skipped with a log entry and a GUI warning, never overwritten.
+- A corrupt file is renamed `<file>.bad`. The other profiles still load.
+- Files edited by hand take effect at the next start. No file watcher.
+
+### Logging
+
+`log` facade with `simplelog`'s `WriteLogger`. Level `info`, changed by the setting or `LED_SETTER_LOG=debug`. At start a log over 1 MB is renamed `.old` (one generation). A panic hook writes the panic to the log. Key events are never logged.
+
+### Errors and hotplug
+
+- Libraries: `thiserror` enums (`ProviderError::{NotInstalled, LoadFailed, Disconnected, Io}`). Binary: `Box<dyn Error>` at the top level.
+- Device states: `SdkNeeded`, `Ready`, `Disconnected`, `Error(msg)`. Shown in the tray tooltip and the Devices screen.
+- SDK missing: the device stays `SdkNeeded`. The engine runs without output.
+- Unplug: a `write_frame` error or a hotplug removal → `Disconnected`, writes stop. Replug: `rescan()`, then the current frame is sent again. Target ≤ 2 s, no restart.
+- Load failure (bad hash, missing export): provider `Error`, others keep working, the user can re-install.
+- A native crash inside a vendor library kills the daemon. Accepted for v1. The out-of-process host in section 6 is the fix if it happens.
+
+## 8. Platform layer (crate `platform`)
+
+Traits with a `windows` module now. `linux` and `macos` modules return `Unsupported` until ported. Later port notes in brackets.
+
+- `Autostart`: `auto-launch` (HKCU Run key) [.desktop, LaunchAgent].
+- `Tray`: `tray-icon` + Win32 message loop [Linux `ksni` feature, macOS main thread].
+- `InputSource`: Raw Input [evdev with `input` group, macOS `CGEventTap` with Input Monitoring permission].
+- `SessionEvents`: WTS and power notifications [logind D-Bus, NSWorkspace].
+- `SingleInstance`, `IpcTransport`: named mutex, user-only named pipe [lock file, Unix socket].
+- `LibLoader`: `libloading` + safe search flags + `WinVerifyTrust` [codesign check on macOS].
+- Paths via `dirs`, USB via `nusb`: already cross-platform.
+
+## 9. Workspace
+
+```
+Cargo.toml                 workspace, shared release profile
+app/                       bin "led-setter": arg dispatch, wires daemon or gui
+crates/core/               key model, layouts, profile types, Provider trait, IPC messages   deps: serde, serde_json, thiserror
+crates/effects/            Effect trait, built-in effects, compositor                         deps: core
+crates/provider-wooting/   Wooting FFI + Provider impl, layout JSON                           deps: core, libloading
+crates/catalog/            catalog types, minisign verify, download, unzip, install state    deps: core, minisign-verify, sha2, ureq, zip
+crates/platform/           traits + per-OS impls                                              deps: core, windows-sys, tray-icon, auto-launch, dirs, interprocess, nusb
+crates/daemon/             engine thread, provider manager, profile store, IPC server         deps: core, effects, platform, provider-*, log
+crates/gui/                .slint files, IPC client, install dialog                           deps: core, effects, catalog, platform, slint
+xtask/                     sign-catalog, size check, release packaging
+scripts/measure-idle.ps1
+```
+
+### Dependencies
+
+- `tray-icon` 0.28: maintained (Tauri), all three OSes, `ksni` backend avoids GTK on Linux.
+- `auto-launch` 0.6: small, all three OSes, per-user (no admin).
+- `ureq` 3 with `native-tls`: blocking, no async runtime. SChannel on Windows adds the least size and gets OS root updates. GUI process only.
+- `minisign-verify` (no deps), `sha2`, `zip` with only `deflate`.
+- `serde` + `serde_json`: one format for config, catalog and IPC.
+- `nusb`: pure Rust USB enumeration and hotplug on all three OSes.
+- `interprocess`: named pipe and Unix socket behind one API.
+- `windows-sys`: Raw Input, WTS, power notifications, mutex, `WinVerifyTrust`.
+- `log` + `simplelog` (`tracing` is more than needed). `std::env::args` instead of `clap` for two flags.
+- No async runtime anywhere.
+
+## 10. Build and release
+
+- Release profile: `opt-level = "s"`, `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "abort"`.
+- `#![windows_subsystem = "windows"]`. The app manifest declares PerMonitorV2 DPI awareness and common controls v6 (needed by `muda` menus). Icon and manifest are embedded with `winresource`.
+- Size target: exe ≤ 10 MB, stretch 8 MB. CI fails above 10 MB.
+- CI (GitHub Actions):
+  - `windows-latest`: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace`, release build, size check, upload artifact.
+  - `ubuntu-latest`: `cargo test -p core -p effects -p catalog` plus `cargo check --workspace`, which keeps the code cross-ready.
+  - Both jobs start together.
+  - Tag `v*`: build, then attach `led-setter-<ver>-windows-x64.zip` (portable) and, from M3, the installer, plus `SHA256SUMS`.
+- Installer (M3): Inno Setup, per-user, no admin. It adds a Start menu shortcut, an optional autostart, and on uninstall removes the Run key, with an optional data delete.
+- The portable zip stays available. Autostart points at wherever the exe lives.
+- Third-party notices are generated with `cargo-about` into `THIRD-PARTY.md` and the About screen.
+
+### Licensing
+
+- Our code: MIT OR Apache-2.0.
+- Wooting SDK, MPL-2.0 (file-level copyleft): not redistributed, the user downloads it from Wooting's GitHub release. FFI declarations derived from its headers live only in `crates/provider-wooting/src/ffi.rs` under an MPL-2.0 header; that crate's license is `(MIT OR Apache-2.0) AND MPL-2.0`. Bundling the DLL later is allowed with the MPL-2.0 text and a link to the source of that tag.
+- Slint: royalty-free license 2.0, which needs the `AboutSlint` widget in About.
+
+## 11. UI screens (input for the HTML mockup)
+
+One main window, about 1100 × 700, resizable. A left sidebar holds Lighting, Profiles, Devices, Settings and About. The top bar shows a device selector, the active profile name, and a connection status chip with icon and text.
+
+1. **Lighting (editor)**
+   - Keyboard canvas drawn from the layout, keys as rounded rects in live colors with an animated preview. Hover shows the key name.
+   - Tools: select (click or drag box), brush, fill all, eyedropper, clear.
+   - Color picker: saturation/value square, hue slider, hex field, 8 recent swatches.
+   - Layer list: add, remove, reorder, opacity, show/hide. The selected layer shows its effect type and parameters (speed, direction, palette, color, brightness).
+   - Buttons: Apply live (on by default), Save, Revert, and an "Unsaved changes" marker.
+   - Empty state: a generic ANSI layout and "Connect a keyboard".
+2. **Profiles**: list with name, small color strip, and active marker. Actions: New, Duplicate, Rename, Delete (confirm), Import/Export file, Set active.
+3. **Devices**: one card per detected keyboard: name, VID:PID, provider, layout (auto, overridable, "unverified" note), status (Ready, SDK needed, Layout guessed, Unknown model, Disconnected, Error with message), action (Install support, Check layout, Retry). A "Lighting SDKs" section lists installed SDKs: name, version, license, Update available, Update, Remove.
+4. **Install dialog** (modal): vendor, SDK name, version, license with link, download host, size, short SHA-256, the note "native code from <vendor> will run inside led-setter", Install and Cancel. States: downloading (progress), verifying, installed, failed (reason, Retry).
+5. **Settings**: start on login, FPS cap (15 / 30 / 60), global brightness, pause effects when locked or display off, on exit (restore keyboard lighting / keep colors), check for SDK updates, log level, open data folder, reset to defaults.
+6. **About**: version, links (repo, issues), license, third-party notices, `AboutSlint` widget.
+7. **Tray menu**: disabled status line ("Wooting 80HE · Gaming"), Open, Profiles ▸ (radio list), Quit. Left click opens the GUI. Tooltip shows the same status line.
+8. **Tray notification**: "New keyboard found. Install support?" Click opens the install dialog.
+9. **Layout check dialog** (modal): keyboard drawing with the one lit key highlighted, "Press the key that is lit on your keyboard", step counter (1 of 3), Skip, Cancel. End state: detected layout name, Confirm, Choose manually (list of variants).
+
+Every control is reachable by Tab and has an accessible name. Key colors in the canvas are always paired with the key label.
+
+## 12. Roadmap
+
+Each milestone ends with its checks passing in CI, plus the listed manual checks on Windows 11.
+
+### M0: skeleton
+Workspace, CI, single-exe arg dispatch, daemon with tray (Open, Quit), single instance, IPC `Hello`, empty GUI window with About, autostart toggle, logging, paths, `measure-idle.ps1`.
+- CI green on both runners. Exe ≤ 10 MB.
+- Tray-only daemon: ≤ 5 MB private bytes, 0 context switches per second from our threads over 60 s.
+- A second launch opens the GUI instead of a second daemon. Closing the GUI ends its process.
+- Autostart toggle adds and removes the Run key. The app starts tray-only after login.
+
+### M1: Wooting static and per-key
+Key model, layout files for every Wooting model and layout variant in the pinned SDK, detection flow with layout check and manual override, `provider-wooting` loading the DLL from a dev path, static color, per-key painting with live apply, hotplug through `nusb`, reset on quit.
+- Layout coverage test passes: every SDK PID has its layout files, no matrix cell collisions.
+- An owned board is detected with the exact layout and no prompt. A board with a forced "unknown" layout goes through the layout check and ends on the right variant.
+- Painted keys appear on the keyboard ≤ 100 ms after the click.
+- Unplug and replug restores the frame ≤ 2 s, no restart. Two Wooting boards both light.
+- Quit restores Wooting's own lighting.
+- Missing or broken DLL shows a clear status, no crash.
+- Static idle still meets the M0 numbers.
+
+### M2: effects and profiles
+Effect trait, compositor, the v1 effects, Raw Input source, profile CRUD, tray profile switching, settings, GUI preview.
+- Wave at 30 FPS: ≤ 0.5 % of one core, wakeups ≈ 30 per second. Back to static: 0 wakeups.
+- Reactive profile with no keys pressed: 0 wakeups. Raw Input stays unregistered when no reactive layer is active (unit test on the registration state).
+- Profiles survive a restart. A corrupt file is quarantined and the rest load.
+- Effects have deterministic unit tests (render at fixed times, compare frames).
+
+### M3: provider install flow
+Catalog, catalog-signing workflow, embedded catalog, detection prompt, consent dialog, download, verify, install, load, update, uninstall, per-user installer.
+- Fresh Windows user plus a Wooting board: tray prompt → Install → lighting works, no manual file steps.
+- Tests reject each of these: flipped byte in the archive, flipped byte in the installed DLL at load, bad catalog signature, lower catalog serial, `http://` URL, oversize download.
+- Offline: detection still works from the embedded catalog, install shows a network error.
+- Uninstall removes files and state. The daemon opens no sockets (checked in Resource Monitor during an idle hour).
+
+### M4: second vendor
+Provider #2 (vendor to be chosen, decided later, see owner decisions) with its layouts and catalog entry.
+- Added without changing `core`, `effects` or `daemon` beyond registering the factory.
+- Both keyboards connected at once show the same profile, and the wave stays aligned across their different layouts.
+
+## 13. Risks
+
+- **Vendor library crash or hang** kills or blocks the daemon. Mitigation: hashes pinned, and an out-of-process host if it happens.
+- **Wooting re-enumeration** after hotplug may need a full close and reconnect, which flickers. Confirmed in the M1 spike.
+- **Second-vendor SDKs** (Corsair iCUE, Logitech G HUB, Razer Chroma) mostly need the vendor's own service running and ship as `kind: "system"` libraries. The catalog supports this, but such a provider is only as light as that vendor service.
+- **SmartScreen** warns on an unsigned exe and unsigned downloads.
+- **Raw Input** misses keys while an elevated window has focus.
+- **Slint software renderer** limits text to western scripts.
+
+## 14. Owner decisions (2026-12-19)
+
+1. M4 vendor: decided later. OpenRGB stays the generic candidate.
+2. Code signing: apply to the SignPath Foundation OSS program once the repo has a first release. Until then releases ship unsigned and the README explains the SmartScreen warning.
+3. Catalog signing key: GitHub Actions secret behind an approval-gated environment, offline backup held by the owner (see Provider catalog).
+4. Wooting DLL: download flow, not bundled.
+5. Wooting coverage: every model and layout in the pinned SDK, plus the detection flow and layout check (see Wooting provider).
