@@ -2679,6 +2679,7 @@ dependencies = [
  "gui",
  "log",
  "platform",
+ "provider-wooting",
  "simplelog",
  "tempfile",
  "winresource",

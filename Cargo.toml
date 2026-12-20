@@ -16,6 +16,7 @@ led-core = { package = "core", path = "crates/core" }
 platform = { path = "crates/platform" }
 daemon = { path = "crates/daemon" }
 gui = { path = "crates/gui" }
+provider-wooting = { path = "crates/provider-wooting" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

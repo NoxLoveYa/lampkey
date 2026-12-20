@@ -17,6 +17,7 @@ led-core.workspace = true
 daemon.workspace = true
 gui.workspace = true
 platform.workspace = true
+provider-wooting.workspace = true
 log.workspace = true
 simplelog.workspace = true
 

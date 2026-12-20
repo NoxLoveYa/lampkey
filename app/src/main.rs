@@ -39,9 +39,7 @@ fn fail(message: &str) -> ExitCode {
 }
 
 /// Every lighting backend the daemon drives.
-const FACTORIES: &[&dyn led_core::provider::ProviderFactory] = &[
-    // TODO(m1-merge): register provider_wooting::factory()
-];
+static FACTORIES: &[&dyn led_core::provider::ProviderFactory] = &[provider_wooting::factory()];
 
 fn run_daemon(open_gui: bool) -> Result<(), Box<dyn std::error::Error>> {
     match daemon::claim() {

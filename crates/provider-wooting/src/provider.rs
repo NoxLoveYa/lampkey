@@ -2,14 +2,14 @@
 
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
 
 use led_core::{
     DeviceId, DeviceInfo, Layout, LayoutStatus, Provider, ProviderError,
     color::Rgb,
-    provider::{Capabilities, LayoutChoice, Lighting, ProviderFactory},
+    provider::{Capabilities, LayoutChoice, Lighting, ProviderFactory, UsbMatch},
 };
 
 use crate::{
@@ -56,13 +56,21 @@ struct WootingFactory;
 static FACTORY: WootingFactory = WootingFactory;
 
 /// The factory the daemon registers.
-pub fn factory() -> &'static dyn ProviderFactory {
+pub const fn factory() -> &'static dyn ProviderFactory {
     &FACTORY
 }
 
 impl ProviderFactory for WootingFactory {
     fn id(&self) -> &'static str {
         "wooting-rgb"
+    }
+
+    fn usb_matches(&self) -> &'static [UsbMatch] {
+        USB_MATCHES
+    }
+
+    fn library_path(&self) -> Option<PathBuf> {
+        dll::default_dll_path()
     }
 
     fn load(&self, lib: &Path) -> Result<Box<dyn Provider>, ProviderError> {
@@ -72,6 +80,33 @@ impl ProviderFactory for WootingFactory {
         )?))
     }
 }
+
+const fn usb_match(vid: u16, pid: u16) -> UsbMatch {
+    UsbMatch {
+        vid,
+        pid,
+        pid_mask: 0xFFF0,
+    }
+}
+
+/// Every PID family of `models::all()` (mask `0xFFF0` also covers the gamepad-mode alternatives),
+/// plus the old One / Two on the `0x03EB` vendor id. A test checks it against the model table.
+static USB_MATCHES: &[UsbMatch] = &[
+    usb_match(0x31E3, 0x1100),
+    usb_match(0x31E3, 0x1200),
+    usb_match(0x31E3, 0x1210),
+    usb_match(0x31E3, 0x1220),
+    usb_match(0x31E3, 0x1230),
+    usb_match(0x31E3, 0x1300),
+    usb_match(0x31E3, 0x1310),
+    usb_match(0x31E3, 0x1320),
+    usb_match(0x31E3, 0x1340),
+    usb_match(0x31E3, 0x1400),
+    usb_match(0x31E3, 0x1500),
+    usb_match(0x31E3, 0x1510),
+    usb_match(0x03EB, 0xFF01),
+    usb_match(0x03EB, 0xFF02),
+];
 
 fn vendor_id(pid: u16) -> u16 {
     // The original Wooting One and Two (PIDs 0xFF01, 0xFF02) predate the 0x31E3 vendor id.
@@ -313,6 +348,25 @@ mod tests {
             panic!("garbage must not load as a DLL");
         };
         assert!(matches!(err, ProviderError::LoadFailed(_)), "{err}");
+    }
+
+    #[test]
+    fn usb_matches_cover_every_model_and_its_alternatives() {
+        let matches = factory().usb_matches();
+        for m in models::all() {
+            for pid in [m.pid, m.pid | 1, m.pid | 2] {
+                let vid = vendor_id(pid);
+                assert!(
+                    matches.iter().any(|u| u.matches(vid, pid)),
+                    "{} {pid:#06x}",
+                    m.name
+                );
+            }
+        }
+        for legacy in [0xFF01, 0xFF02] {
+            assert!(matches.iter().any(|u| u.matches(0x03EB, legacy)));
+        }
+        assert!(!matches.iter().any(|u| u.matches(0x31E3, 0x1600)));
     }
 
     #[test]

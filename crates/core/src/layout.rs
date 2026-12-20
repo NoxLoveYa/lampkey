@@ -76,7 +76,7 @@ pub struct KeyDef {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
-    /// Unique, stable. File name without extension, e.g. `wooting-80he-iso`; `generic-6x21` for grids.
+    /// Unique, stable. File name without extension, e.g. `wooting/80he-iso`; `generic-6x21` for grids.
     pub id: String,
     pub name: String,
     /// Model name, e.g. `Wooting 80HE`; `generic` for grids.

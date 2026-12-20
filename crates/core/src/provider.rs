@@ -1,6 +1,9 @@
 //! The provider interface: one implementation per vendor SDK, owned by the daemon's engine thread.
 
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -9,7 +12,7 @@ use crate::{
     layout::{Layout, LayoutVariant},
 };
 
-/// Opaque device handle chosen by the provider, e.g. `wooting:31e3:1400:<serial or index>`.
+/// Opaque device handle chosen by the provider, e.g. `wooting:60he-plus:0` (provider, model slug, SDK index).
 /// Unique among live devices and sent over IPC; not a storage key (see `DeviceKey`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -113,6 +116,11 @@ pub trait ProviderFactory: Sync {
     /// Later the catalog supplies these; until then every factory lists its own.
     fn usb_matches(&self) -> &'static [UsbMatch] {
         &[]
+    }
+    /// Where this provider's vendor library is installed; `None` when there is no place to look.
+    /// Until the install flow (M3) exists the factory decides, e.g. from a development env variable.
+    fn library_path(&self) -> Option<PathBuf> {
+        None
     }
     /// Loads the vendor library at an absolute path.
     fn load(&self, lib: &Path) -> Result<Box<dyn Provider>, ProviderError>;

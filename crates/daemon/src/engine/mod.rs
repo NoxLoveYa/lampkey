@@ -37,9 +37,6 @@ use crate::client::Client;
 use devices::Device;
 use store::DevicesStore;
 
-/// Where a factory's vendor library is, if it is installed.
-pub type Locate = Box<dyn Fn(&str) -> Option<PathBuf> + Send>;
-
 /// After a USB event the SDK may not list the board yet (or still lists an unplugged one). The engine asks again
 /// `max` times, `delay` apart, and then stops.
 #[derive(Debug, Clone, Copy)]
@@ -61,7 +58,6 @@ pub struct EngineConfig {
     pub factories: &'static [&'static dyn ProviderFactory],
     /// `None`: layout choices are not remembered.
     pub devices_file: Option<PathBuf>,
-    pub locate: Locate,
     pub retry: Retry,
 }
 
@@ -204,7 +200,6 @@ struct Engine {
     usb: Vec<UsbId>,
     store: DevicesStore,
     bus: Bus,
-    locate: Locate,
     retry: Retry,
     pending: Vec<Pending>,
 }
@@ -224,7 +219,6 @@ impl Engine {
             usb: Vec::new(),
             store: DevicesStore::load(config.devices_file),
             bus: Bus::default(),
-            locate: config.locate,
             retry: config.retry,
             pending: Vec::new(),
         }
@@ -368,7 +362,7 @@ impl Engine {
             return;
         }
         if !loaded {
-            self.slots[slot].state = load(self.slots[slot].factory, &self.locate);
+            self.slots[slot].state = load(self.slots[slot].factory);
         }
         let factory = self.slots[slot].factory;
         let unavailable = match &mut self.slots[slot].state {
@@ -470,8 +464,8 @@ fn matches_usb(factory: &dyn ProviderFactory, id: UsbId) -> bool {
         .any(|m| m.matches(id.vid, id.pid))
 }
 
-fn load(factory: &dyn ProviderFactory, locate: &Locate) -> SlotState {
-    let Some(path) = locate(factory.id()) else {
+fn load(factory: &dyn ProviderFactory) -> SlotState {
+    let Some(path) = factory.library_path() else {
         log::info!("{}: no vendor library installed", factory.id());
         return SlotState::Unavailable(DeviceStatus::SdkMissing);
     };

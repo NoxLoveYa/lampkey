@@ -269,7 +269,6 @@ pub fn spawn_engine(
     let engine = EngineHandle::spawn(EngineConfig {
         factories,
         devices_file,
-        locate: Box::new(|_| Some(PathBuf::from("fake.dll"))),
         retry: Retry {
             delay: Duration::from_millis(2),
             max: 20,
@@ -301,6 +300,10 @@ impl ProviderFactory for FakeFactory {
 
     fn usb_matches(&self) -> &'static [UsbMatch] {
         &MATCHES
+    }
+
+    fn library_path(&self) -> Option<PathBuf> {
+        Some(PathBuf::from("fake.dll"))
     }
 
     fn load(&self, _: &Path) -> Result<Box<dyn Provider>, ProviderError> {

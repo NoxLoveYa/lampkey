@@ -4,7 +4,6 @@ mod client;
 mod engine;
 mod gui_launcher;
 mod remote;
-mod sdk_path;
 mod server;
 
 use std::{error::Error, io, sync::Arc, thread};
@@ -70,7 +69,6 @@ impl Daemon {
         let engine = EngineHandle::spawn(EngineConfig {
             factories,
             devices_file: Paths::discover().map(|p| p.devices_file()),
-            locate: Box::new(sdk_path::locate),
             retry: Retry::default(),
         })?;
         let launcher = Arc::new(GuiLauncher::new(exe));

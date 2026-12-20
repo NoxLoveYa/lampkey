@@ -107,7 +107,10 @@ pub fn send_frame(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), S
     if *status == DeviceStatus::Disconnected || live.check.is_some() {
         return Ok(());
     }
-    match provider.write_frame(id, &live.layout, frame) {
+    let started = std::time::Instant::now();
+    let written = provider.write_frame(id, &live.layout, frame);
+    log::debug!("{id}: frame write took {:?}", started.elapsed());
+    match written {
         Ok(()) => Ok(()),
         Err(ProviderError::Disconnected) => {
             *status = DeviceStatus::Disconnected;
