@@ -4,6 +4,7 @@ use std::{
     io,
     os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle},
     ptr,
+    sync::Arc,
 };
 
 use interprocess::{
@@ -41,19 +42,48 @@ impl IpcListener {
     }
 }
 
+/// One end of a stream shared by two threads: the pipe is overlapped, so a read in one thread does not block a
+/// write in the other. Use one half to read and the other to write.
+pub struct IpcHalf(Arc<IpcStream>);
+
+pub fn split(stream: IpcStream) -> (IpcHalf, IpcHalf) {
+    let shared = Arc::new(stream);
+    (IpcHalf(Arc::clone(&shared)), IpcHalf(shared))
+}
+
+impl io::Read for IpcHalf {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        (&*self.0).read(buf)
+    }
+}
+
+impl io::Write for IpcHalf {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        (&*self.0).write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        (&*self.0).flush()
+    }
+}
+
 /// How often a busy pipe (every instance in use) is waited for before giving up.
 const BUSY_TRIES: u32 = 5;
 const BUSY_WAIT_MS: u32 = 1000;
 
 /// Pipe names are machine-wide, but the instance mutex is per session, so the name carries the user SID and
-/// the session id: one daemon per user and session, and no clash between two logged-in users.
-pub fn pipe_name(sid: &str) -> io::Result<String> {
+/// the session id: one daemon per user and session, and no clash between two logged-in users. A `label` (debug
+/// aid, see `instance`) adds a suffix so a second daemon can run beside the first.
+pub fn pipe_name(sid: &str, label: Option<&str>) -> io::Result<String> {
     let mut session = 0u32;
     // SAFETY: `session` is a valid out pointer.
     if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(format!("led-setter-{sid}-{session}"))
+    Ok(match label {
+        Some(label) => format!("led-setter-{sid}-{session}-{label}"),
+        None => format!("led-setter-{sid}-{session}"),
+    })
 }
 
 /// `sid` is the user the pipe is open to.
@@ -177,9 +207,11 @@ mod tests {
 
     #[test]
     fn name_has_user_and_session() {
-        let name = pipe_name("S-1-5-21-1").unwrap();
+        let name = pipe_name("S-1-5-21-1", None).unwrap();
         assert!(name.starts_with("led-setter-S-1-5-21-1-"), "{name}");
         assert!(name.rsplit('-').next().unwrap().parse::<u32>().is_ok());
+        let labeled = pipe_name("S-1-5-21-1", Some("dev")).unwrap();
+        assert_eq!(labeled, format!("{name}-dev"));
     }
 
     #[test]

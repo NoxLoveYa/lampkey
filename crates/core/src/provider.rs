@@ -109,6 +109,11 @@ pub enum ProviderError {
 pub trait ProviderFactory: Sync {
     /// Catalog id, e.g. `wooting-rgb`.
     fn id(&self) -> &'static str;
+    /// USB ids of the boards this provider drives. The daemon starts the provider when one is plugged in.
+    /// Later the catalog supplies these; until then every factory lists its own.
+    fn usb_matches(&self) -> &'static [UsbMatch] {
+        &[]
+    }
     /// Loads the vendor library at an absolute path.
     fn load(&self, lib: &Path) -> Result<Box<dyn Provider>, ProviderError>;
 }

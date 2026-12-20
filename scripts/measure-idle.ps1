@@ -15,7 +15,9 @@
 param(
     [string]$Exe = (Join-Path $PSScriptRoot '..\target\release\led-setter.exe'),
     [int]$Seconds = 60,
-    [double]$MaxPrivateMB = 5
+    [double]$MaxPrivateMB = 5,
+    # Start a daemon of its own even when another one runs (set LED_SETTER_INSTANCE so it has its own lock and pipe).
+    [switch]$Fresh
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,13 +29,13 @@ function Get-Daemon {
 }
 
 $started = $null
-$daemon = Get-Daemon
+$daemon = if ($Fresh) { $null } else { Get-Daemon }
 if ($daemon) {
     $daemonPid = [int]$daemon.ProcessId
 }
 else {
     # Measure the process this script started, never another one found by command line.
-    $started = Start-Process -FilePath (Resolve-Path $Exe) -PassThru
+    $started = Start-Process -FilePath (Resolve-Path $Exe) -ArgumentList '--tray' -PassThru
     Start-Sleep -Seconds 3
     if ($started.HasExited) { throw 'daemon did not start (it exited, or another daemon owns the instance lock)' }
     $daemonPid = $started.Id
