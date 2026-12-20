@@ -8,7 +8,7 @@
 ;   /TASKS="autostart"    also start led-setter when the user signs in (silent installs skip it otherwise)
 ; Command line of the uninstaller (unins000.exe):
 ;   /DELETEDATA           also delete settings, profiles, downloaded SDKs and logs (no question asked)
-; A silent uninstall keeps the data unless /DELETEDATA is given.
+; A silent uninstall keeps the data unless /DELETEDATA is given. A daemon that will not quit keeps it in every case.
 ;
 ; Not code signed yet (SignPath later): Windows SmartScreen will warn on first run.
 
@@ -216,11 +216,19 @@ begin
   case CurUninstallStep of
     usUninstall:
       // Before the exe is deleted. If the daemon will not quit, Inno reports the locked file.
-      StopDaemon;
+      if not StopDaemon then
+        Log('The daemon is still running after the quit request.');
     usPostUninstall:
       begin
         RemoveAutostart;
-        if WantsDataDeleted then
+        // A daemon that is still running holds the loaded vendor SDK and writes its settings: its folders stay.
+        if DaemonRunning then
+        begin
+          Log('The daemon is still running: its settings and downloaded SDKs were not deleted.');
+          SuppressibleMsgBox('{#AppName} is still running, so your settings, profiles and downloaded lighting SDKs were kept. ' +
+            'Quit it from its tray icon, then delete the folders by hand if you want them gone.', mbInformation, MB_OK, IDOK);
+        end
+        else if WantsDataDeleted then
           DeleteUserData;
       end;
   end;
