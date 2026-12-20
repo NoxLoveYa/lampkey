@@ -3,7 +3,7 @@
   "name": "Wooting 60HE+ (ANSI)",
   "model": "Wooting 60HE+",
   "variant": "ANSI",
-  "verified": false,
+  "verified": true,
   "size": [15, 5],
   "keys": [
     { "id": "Escape", "label": "Esc", "rect": [0, 0, 1, 1], "matrix": [1, 0] },

@@ -282,11 +282,17 @@ def write(slug, name, fam, var):
         f'  "name": {json.dumps(f"{name} ({LABEL[var]})")},\n'
         f'  "model": {json.dumps(name)},\n'
         f'  "variant": "{var}",\n'
-        '  "verified": false,\n'
+        f'  "verified": {"true" if lid in VERIFIED else "false"},\n'
         f'  "size": [{size[0]:g}, {size[1]:g}],\n'
         '  "keys": [\n' + ",\n".join(lines) + "\n  ]\n}\n"
     )
     (OUT / f"{slug}-{SLUG[var]}.json").write_text(text, encoding="utf-8", newline="\n")
+
+
+# Layouts confirmed key by key on real hardware by a user.
+VERIFIED = {
+    "wooting/60he-plus-ansi",  # owner's board, 2026-12-20
+}
 
 
 def main():
