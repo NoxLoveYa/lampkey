@@ -6,7 +6,7 @@ use std::{fs, path::PathBuf, time::Duration};
 
 use effects::{Compositor, KeyGrid, scale_brightness};
 use effects_wasm::{Preview, parse_layout, parse_preset};
-use led_core::{KeyDef, KeyEvent, KeyState, Layout};
+use led_core::{KeyDef, KeyEvent, KeyId, KeyState, Layout};
 
 const LAYOUT: &str = "two-he-iso";
 const PRESS_MS: u64 = 500;
@@ -204,4 +204,60 @@ fn every_shipped_layout_loads_and_renders() {
         seen += 1;
     }
     assert!(seen >= 25);
+}
+
+fn generic_layout_text(board: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../site/layouts/generic")
+        .join(format!("{board}.json"));
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The colour of key `id` in a frame of `layout`; `None` when the layout lacks it.
+fn color_of(frame: &[u8], layout: &Layout, id: KeyId) -> Option<[u8; 3]> {
+    let i = layout.keys.iter().position(|k| k.id == id)?;
+    Some([frame[i * 3], frame[i * 3 + 1], frame[i * 3 + 2]])
+}
+
+const SPLIT_PAINT: &str = r##"{"schema":2,"kind":"profile","name":"x","brightness":1,
+  "layout":{"id":"wooting/60he-v2-ansi-split","name":"x"},
+  "layers":[{"effect":{"type":"paint","keys":{"SpaceLeft":"#ff0000","SpaceRight":"#00ff00","Fn":"#0000ff","KeyW":"#ffffff"}}}]}"##;
+
+#[test]
+fn a_split_space_and_fn_light_the_keys_in_their_spot_on_a_generic_board() {
+    let source = layout_text("60he-v2-ansi-split");
+    let target_text = generic_layout_text("ansi-full");
+    let target = Layout::from_json(&target_text).unwrap();
+
+    // Without the source board only the keys the board has by name light.
+    let mut plain = Preview::new(SPLIT_PAINT, &target_text).unwrap();
+    let frame = plain.render(FRAME_MS as f64).to_vec();
+    assert_eq!(color_of(&frame, &target, KeyId::Space), Some([0, 0, 0]));
+    assert_eq!(
+        color_of(&frame, &target, KeyId::KeyW),
+        Some([255, 255, 255])
+    );
+
+    // With it, Space takes the colour of the half under its middle and Fn lands on a key next to the arrows.
+    let mut fitted = Preview::new_fitted(SPLIT_PAINT, &target_text, Some(&source)).unwrap();
+    let frame = fitted.render(FRAME_MS as f64).to_vec();
+    let space = color_of(&frame, &target, KeyId::Space).unwrap();
+    assert_ne!(space, [0, 0, 0], "Space lights: {space:?}");
+    assert_eq!(
+        color_of(&frame, &target, KeyId::KeyW),
+        Some([255, 255, 255])
+    );
+    let fn_spot = color_of(&frame, &target, KeyId::ContextMenu).unwrap();
+    assert_eq!(fn_spot, [0, 0, 255], "the Fn key's spot");
+}
+
+#[test]
+fn a_source_board_without_painted_keys_changes_nothing() {
+    let source = layout_text("60he-v2-ansi-split");
+    let target = generic_layout_text("ansi-full");
+    let preset = preset_text("aurora");
+    let mut a = Preview::new(&preset, &target).unwrap();
+    let mut b = Preview::new_fitted(&preset, &target, Some(&source)).unwrap();
+    assert_eq!(a.render(900.0), b.render(900.0));
+    assert!(Preview::new_fitted(&preset, &target, Some("{}")).is_err());
 }

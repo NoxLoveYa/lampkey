@@ -1,10 +1,15 @@
 //! One preset on one layout, rendered the way the app's engine does: compositor, then profile
 //! brightness. Pure Rust and safe, so it is tested natively; `abi.rs` only wraps it.
 
-use std::time::Duration;
+use std::{collections::BTreeSet, time::Duration};
 
 use effects::{Compositor, KeyGrid, scale_brightness};
-use led_core::{KeyEvent, KeyId, KeyState, Layout, Profile, ProfileId, profile_file::ProfileFile};
+use led_core::{
+    KeyEvent, KeyId, KeyState, Layer, Layout, Profile, ProfileId,
+    preset::used_keys,
+    preset_map::{ResolveOptions, apply_map, resolve},
+    profile_file::ProfileFile,
+};
 
 /// Key events kept between two renders. A page that never renders must not grow without bound.
 const MAX_PENDING: usize = 1024;
@@ -42,10 +47,32 @@ pub struct Preview {
     rgb: Vec<u8>,
 }
 
+/// The preset's Paint keys and masks fitted from the board it was made on to `target`, the way the app
+/// adds a preset (`docs/PRESETS.md` §5.2, "Fill new keys" on): same names stay, a missing key goes to
+/// the free key in its spot, a key the source board lacks copies the key in its spot (`SpaceLeft`
+/// ← `Space`). Keys with no spot stay in the layers and light nothing.
+fn fit(layers: &[Layer], source: &Layout, target: &Layout) -> Result<Vec<Layer>, String> {
+    let used = used_keys(layers);
+    if used.is_empty() {
+        return Ok(layers.to_vec());
+    }
+    let plan = resolve(source, target, &used, ResolveOptions::default());
+    apply_map(layers, &plan.initial_map(), &BTreeSet::new()).map_err(|e| e.to_string())
+}
+
 impl Preview {
     pub fn new(preset: &str, layout: &str) -> Result<Self, String> {
-        let profile = parse_preset(preset)?;
+        Self::new_fitted(preset, layout, None)
+    }
+
+    /// `source` is the layout file of the board the preset was made on: with it, painted and masked keys
+    /// are fitted to `layout` (see `fit`); without it they match by name only.
+    pub fn new_fitted(preset: &str, layout: &str, source: Option<&str>) -> Result<Self, String> {
+        let mut profile = parse_preset(preset)?;
         let layout = parse_layout(layout)?;
+        if let Some(source) = source {
+            profile.layers = fit(&profile.layers, &parse_layout(source)?, &layout)?;
+        }
         let keys: Vec<KeyId> = layout.keys.iter().map(|k| k.id).collect();
         Ok(Self {
             compositor: Compositor::new(&profile.layers),

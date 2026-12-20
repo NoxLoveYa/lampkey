@@ -69,4 +69,27 @@ for (let i = 0; i < 50; i++) engine.preview(aurora, layout).free();
   assert.equal(engine.validate(aurora), null);
 }
 
+// A preset made on a split-space board, previewed on a generic board: with the layout it was made on, its painted
+// keys are fitted to the board shown (the app's key mapping); without it only the keys of the same name light.
+{
+  const source = await read(new URL('site/gen/layouts/wooting/60he-v2-ansi-split.json', root));
+  const target = await read(new URL('site/gen/layouts/generic/ansi-full.json', root));
+  const ids = JSON.parse(target).keys.map((k) => k.id);
+  const paint = JSON.stringify({ schema: 2, kind: 'profile', name: 'x', brightness: 1, layout: { id: 'wooting/60he-v2-ansi-split', name: 'x' }, layers: [{ effect: { type: 'paint', keys: { SpaceLeft: '#ff0000', SpaceRight: '#00ff00', Fn: '#0000ff', KeyW: '#ffffff' } } }] });
+  const lit = (frame, id) => Array.from(frame.subarray(ids.indexOf(id) * 3, ids.indexOf(id) * 3 + 3)).join(',');
+  const plain = engine.preview(paint, target);
+  const before = plain.render(1100);
+  assert.equal(lit(before, 'Space'), '0,0,0', 'by name only, the split halves light no Space');
+  assert.equal(lit(before, 'KeyW'), '255,255,255');
+  plain.free();
+  const fitted = engine.preview(paint, target, source);
+  const after = fitted.render(1100);
+  assert.notEqual(lit(after, 'Space'), '0,0,0', 'Space takes the colour of the half under it');
+  assert.equal(lit(after, 'ContextMenu'), '0,0,255', 'Fn lands on the key in its spot');
+  assert.equal(lit(after, 'KeyW'), '255,255,255');
+  fitted.free();
+  assert.throws(() => engine.preview(paint, target, '{}'), Error);
+  console.log('fitted: split Space and Fn light the keys in their spot');
+}
+
 console.log('OK');

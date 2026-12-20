@@ -94,11 +94,45 @@ pub extern "C" fn ls_create(
     layout: *const u8,
     layout_len: u32,
 ) -> u32 {
+    create(preset, preset_len, layout, layout_len, None)
+}
+
+/// Like `ls_create`, with the layout file of the board the preset was made on: its painted keys are fitted
+/// to `layout` (the app's key mapping with "Fill new keys" on).
+#[unsafe(no_mangle)]
+pub extern "C" fn ls_create_fitted(
+    preset: *const u8,
+    preset_len: u32,
+    layout: *const u8,
+    layout_len: u32,
+    source: *const u8,
+    source_len: u32,
+) -> u32 {
+    create(
+        preset,
+        preset_len,
+        layout,
+        layout_len,
+        Some((source, source_len)),
+    )
+}
+
+fn create(
+    preset: *const u8,
+    preset_len: u32,
+    layout: *const u8,
+    layout_len: u32,
+    source: Option<(*const u8, u32)>,
+) -> u32 {
     with(|s| {
-        let made = s
-            .text(preset, preset_len)
-            .and_then(|p| Ok((p, s.text(layout, layout_len)?)))
-            .and_then(|(p, l)| Preview::new(p, l));
+        let made = (|| {
+            let source = source.map(|(p, n)| s.text(p, n)).transpose()?;
+            Preview::new_fitted(
+                s.text(preset, preset_len)?,
+                s.text(layout, layout_len)?,
+                source,
+            )
+        })();
         match made {
             Ok(preview) => {
                 let slot = s.previews.iter().position(Option::is_none);
