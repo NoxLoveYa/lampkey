@@ -3,8 +3,10 @@
 //! - `catalog-keygen <dir>`: make a catalog signing key pair (`catalog/README.md`, "Key ceremony").
 //! - `catalog-sign [--bump] [--check-artifacts] [--key-file <file>]`: sign `catalog/catalog.json`.
 //! - `catalog-verify`: check `catalog/catalog.json` against its `.minisig` and the key compiled into the app.
+//! - `switches check|index`: check the `switches/` files, and write `switches/index.json` (`switches/README.md`).
 
 mod catalog_task;
+mod switches_task;
 
 use std::process::ExitCode;
 
@@ -15,8 +17,9 @@ fn main() -> ExitCode {
         ["catalog-keygen", dir] => catalog_task::keygen(dir),
         ["catalog-sign", flags @ ..] => catalog_task::sign(flags),
         ["catalog-verify"] => catalog_task::verify(),
+        ["switches", rest @ ..] => switches_task::run(rest).map_err(Into::into),
         _ => Err(
-            "usage: cargo xtask catalog-keygen <dir> | catalog-sign [--bump] [--check-artifacts] [--key-file <file>] | catalog-verify"
+            "usage: cargo xtask catalog-keygen <dir> | catalog-sign [--bump] [--check-artifacts] [--key-file <file>] | catalog-verify | switches check|index"
                 .into(),
         ),
     };
