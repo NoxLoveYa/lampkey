@@ -34,7 +34,7 @@ fn exchange() -> Result<(), String> {
     match read_frame(&mut stream) {
         Ok(Response::Ok) => Ok(()),
         Ok(Response::Error(message)) => Err(message),
-        Ok(other) => Err(IpcError::Unexpected(other).to_string()),
+        Ok(other) => Err(IpcError::Unexpected(Box::new(other)).to_string()),
         Err(e) => Err(e.to_string()),
     }
 }

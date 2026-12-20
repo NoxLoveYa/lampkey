@@ -1,0 +1,179 @@
+//! Colors and frames.
+
+use std::{collections::BTreeMap, fmt, ops::Deref, str::FromStr};
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+
+use crate::{key::KeyId, layout::Layout};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Rgb {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+impl Rgb {
+    pub const BLACK: Rgb = Rgb::new(0, 0, 0);
+    pub const WHITE: Rgb = Rgb::new(255, 255, 255);
+
+    pub const fn new(r: u8, g: u8, b: u8) -> Self {
+        Self { r, g, b }
+    }
+}
+
+/// `#rrggbb`, lower case. Also the JSON form, so profiles and IPC frames stay short.
+impl fmt::Display for Rgb {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("expected a color like #1a2b3c, got {0:?}")]
+pub struct ParseRgbError(String);
+
+impl FromStr for Rgb {
+    type Err = ParseRgbError;
+
+    /// Accepts `#rrggbb` in either case.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let bad = || ParseRgbError(s.chars().take(16).collect());
+        let hex = s.strip_prefix('#').ok_or_else(bad)?;
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(bad());
+        }
+        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| bad());
+        Ok(Rgb::new(byte(0)?, byte(2)?, byte(4)?))
+    }
+}
+
+impl Serialize for Rgb {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Rgb {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        String::deserialize(d)?.parse().map_err(de::Error::custom)
+    }
+}
+
+/// One color per key, in the key order of the [`Layout`] it was made for.
+/// The length is fixed by the layout; the provider maps keys to LEDs.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Frame(Vec<Rgb>);
+
+impl Frame {
+    pub fn filled(len: usize, color: Rgb) -> Self {
+        Self(vec![color; len])
+    }
+
+    /// A frame with one entry per key of `layout`, all `color`.
+    pub fn for_layout(layout: &Layout, color: Rgb) -> Self {
+        Self::filled(layout.keys.len(), color)
+    }
+
+    /// True when the frame has exactly one color per key of `layout`.
+    pub fn fits(&self, layout: &Layout) -> bool {
+        self.0.len() == layout.keys.len()
+    }
+
+    pub fn into_vec(self) -> Vec<Rgb> {
+        self.0
+    }
+
+    pub fn as_mut_slice(&mut self) -> &mut [Rgb] {
+        &mut self.0
+    }
+
+    pub fn get(&self, layout: &Layout, key: KeyId) -> Option<Rgb> {
+        self.0.get(layout.index_of(key)?).copied()
+    }
+
+    /// Sets one key. Returns false when the layout has no such key (or the frame is too short).
+    pub fn set(&mut self, layout: &Layout, key: KeyId, color: Rgb) -> bool {
+        match layout.index_of(key).and_then(|i| self.0.get_mut(i)) {
+            Some(slot) => {
+                *slot = color;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Applies a sparse map. Keys the layout lacks are ignored (profiles are keyboard-independent).
+    /// Returns how many keys were set.
+    pub fn paint(&mut self, layout: &Layout, keys: &BTreeMap<KeyId, Rgb>) -> usize {
+        keys.iter()
+            .filter(|&(&key, &color)| self.set(layout, key, color))
+            .count()
+    }
+}
+
+impl Deref for Frame {
+    type Target = [Rgb];
+    fn deref(&self) -> &[Rgb] {
+        &self.0
+    }
+}
+
+impl From<Vec<Rgb>> for Frame {
+    fn from(colors: Vec<Rgb>) -> Self {
+        Self(colors)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rgb_text_roundtrip_and_case() {
+        let c = Rgb::new(0x1a, 0xFF, 0);
+        assert_eq!(c.to_string(), "#1aff00");
+        assert_eq!("#1AFF00".parse::<Rgb>().unwrap(), c);
+        assert_eq!(serde_json::to_string(&c).unwrap(), "\"#1aff00\"");
+        assert_eq!(serde_json::from_str::<Rgb>("\"#1aff00\"").unwrap(), c);
+    }
+
+    #[test]
+    fn rgb_rejects_bad_text() {
+        for bad in [
+            "", "#", "ff0000", "#ff00", "#ff00000", "#gg0000", "#ff00é", "#+f0000",
+        ] {
+            assert!(bad.parse::<Rgb>().is_err(), "{bad:?} must fail");
+        }
+        assert!(serde_json::from_str::<Rgb>("[255,0,0]").is_err());
+    }
+
+    #[test]
+    fn frame_set_get_paint() {
+        let layout = Layout::generic_grid(2, 2);
+        let mut frame = Frame::for_layout(&layout, Rgb::BLACK);
+        assert!(frame.fits(&layout));
+        assert!(frame.set(&layout, KeyId::Grid(3), Rgb::WHITE));
+        assert!(!frame.set(&layout, KeyId::KeyA, Rgb::WHITE), "no such key");
+        assert_eq!(frame.get(&layout, KeyId::Grid(3)), Some(Rgb::WHITE));
+        assert_eq!(frame.get(&layout, KeyId::KeyA), None);
+
+        let keys = BTreeMap::from([
+            (KeyId::Grid(0), Rgb::new(1, 2, 3)),
+            (KeyId::KeyW, Rgb::WHITE),
+        ]);
+        assert_eq!(frame.paint(&layout, &keys), 1);
+        assert_eq!(frame[0], Rgb::new(1, 2, 3));
+        assert_eq!(frame.len(), 4);
+        assert!(!Frame::filled(3, Rgb::BLACK).fits(&layout));
+    }
+
+    #[test]
+    fn frame_json_is_a_list_of_hex_strings() {
+        let f = Frame::from(vec![Rgb::BLACK, Rgb::WHITE]);
+        let json = serde_json::to_string(&f).unwrap();
+        assert_eq!(json, r##"["#000000","#ffffff"]"##);
+        assert_eq!(serde_json::from_str::<Frame>(&json).unwrap(), f);
+    }
+}

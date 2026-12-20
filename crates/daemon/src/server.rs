@@ -116,6 +116,8 @@ fn answer(request: Request, opener: &impl OpenGui, greeted: &mut bool) -> Respon
             Ok(()) => Response::Ok,
             Err(e) => Response::Error(format!("cannot open the GUI: {e}")),
         },
+        // The M1 device messages are served by the engine once it exists.
+        _ => Response::Error("not supported yet".into()),
     }
 }
 
@@ -235,6 +237,22 @@ mod tests {
         assert!(result.is_ok());
         assert!(matches!(&replies[..], [Response::Error(m)] if m.contains("Hello")));
         assert_eq!(opener.0.get(), 0, "the GUI must not start");
+    }
+
+    #[test]
+    fn device_requests_before_hello_are_refused() {
+        let opener = CountingOpener(Cell::new(0), false);
+        let (replies, result) = run(
+            &[
+                Request::ListDevices,
+                Request::Subscribe(led_core::device::Topic::Devices),
+            ],
+            &opener,
+        );
+        assert!(result.is_ok());
+        assert!(
+            matches!(&replies[..], [Response::Error(a), Response::Error(b)] if a.contains("Hello") && b.contains("Hello"))
+        );
     }
 
     #[test]

@@ -95,12 +95,17 @@ pub enum KeyId { /* ... */ }
 pub struct KeyDef {
     pub id: KeyId,
     pub rect: [f32; 4],   // x, y, w, h in key units (1u = 19.05 mm)
-    pub led: LedAddr,     // provider-specific address, opaque to the engine
+    pub label: String,
+    pub matrix: (u8, u8), // (row, col), provider-specific, opaque to the engine
 }
-pub struct LedAddr(pub u32); // Wooting: row << 8 | col
 
-pub struct Layout { pub id: String, pub keys: Vec<KeyDef>, pub size: [f32; 2] }
+pub struct Layout {
+    pub id: String, pub name: String, pub model: String, pub variant: LayoutVariant,
+    pub verified: bool, pub keys: Vec<KeyDef>, pub size: [f32; 2],
+}
 ```
+
+Built in M1 (`crates/core`): `key.rs` (`KeyId`, W3C `code` names plus `Grid<n>` for generic grids), `color.rs` (`Rgb`, `Frame`), `layout.rs` (`Layout::validate`, `generic_grid`), `provider.rs` (traits, `DeviceInfo`, `LayoutStatus`), `device.rs` (IPC device payloads, `DeviceStatus`), `devices_file.rs` (`devices.json`), `ipc.rs` (messages, protocol 2). The device state is `SdkMissing` in code (the text above says `SdkNeeded`).
 
 - Layouts are JSON data files embedded with `include_str!`, one per model and physical layout (`layouts/wooting/80he-iso.json`). A provider returns the layout id for a device.
 - A frame is `Vec<Rgb>` in layout key order. The provider maps it to LEDs.

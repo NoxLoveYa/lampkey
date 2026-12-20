@@ -1,0 +1,124 @@
+//! Device state as the GUI sees it: payloads of the IPC messages in `ipc`.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    key::KeyId,
+    layout::LayoutVariant,
+    provider::{Capabilities, DeviceId, LayoutChoice, LayoutStatus},
+};
+
+/// Shown on the device card, the tray tooltip and as the status chip.
+/// Text and icon come from this, never from color alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeviceStatus {
+    Ready,
+    /// Board found, vendor SDK not installed or not loadable. Action: install support.
+    SdkMissing,
+    /// Known model, variant guessed. Action: check layout.
+    LayoutGuessed,
+    /// Newer board than the pinned SDK: generic grid. Action: check layout.
+    UnknownModel,
+    /// Unplugged; writes stopped. The daemon sends the frame again on replug.
+    Disconnected,
+    Error(String),
+}
+
+impl DeviceStatus {
+    /// Status of a healthy device from its layout status.
+    pub fn from_layout(status: LayoutStatus) -> Self {
+        match status {
+            LayoutStatus::Exact | LayoutStatus::UserOverride => DeviceStatus::Ready,
+            LayoutStatus::Guessed => DeviceStatus::LayoutGuessed,
+            LayoutStatus::Unknown => DeviceStatus::UnknownModel,
+        }
+    }
+}
+
+/// The layout of a device that has one (absent while `SdkMissing`, `Disconnected` before first detection, `Error`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceLayout {
+    /// Fetch the full layout with `Request::GetLayout`.
+    pub id: String,
+    pub status: LayoutStatus,
+    /// False shows the "unverified layout" note.
+    pub verified: bool,
+    /// Layouts for the manual override list.
+    pub choices: Vec<LayoutChoice>,
+}
+
+/// One keyboard in the Devices list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceEntry {
+    pub id: DeviceId,
+    /// Provider catalog id, e.g. `wooting-rgb`.
+    pub provider: String,
+    pub name: String,
+    /// `(vendor id, product id)`.
+    pub usb: (u16, u16),
+    pub status: DeviceStatus,
+    pub layout: Option<DeviceLayout>,
+    pub caps: Option<Capabilities>,
+}
+
+/// Progress of the layout check. The GUI draws `layout_id` (`Request::GetLayout`), highlights `key`
+/// and reads one key press from the user (its own window has focus) for `Request::LayoutCheckAnswer`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LayoutCheckState {
+    /// Key `key` is lit on the keyboard. `step` counts from 1.
+    Step {
+        step: u8,
+        of: u8,
+        key: KeyId,
+        layout_id: String,
+    },
+    /// The answers pick this layout. The GUI shows it and applies it with `Request::SetLayoutOverride`.
+    Done {
+        layout_id: String,
+        name: String,
+        variant: LayoutVariant,
+    },
+    /// The answers fit no layout: the GUI offers the manual list.
+    Inconclusive,
+}
+
+/// Daemon-initiated messages, sent only after `Request::Subscribe`. They can arrive between a
+/// request and its reply, so a client reads `Response::Event` apart from the replies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Event {
+    /// A device appeared or its status, layout or capabilities changed.
+    DeviceChanged(DeviceEntry),
+    /// A device left the list (its provider was removed).
+    DeviceRemoved(DeviceId),
+}
+
+/// What a client can subscribe to. `Preview` (frames and key events) arrives in M2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Topic {
+    Devices,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_from_layout_status() {
+        assert_eq!(
+            DeviceStatus::from_layout(LayoutStatus::Exact),
+            DeviceStatus::Ready
+        );
+        assert_eq!(
+            DeviceStatus::from_layout(LayoutStatus::UserOverride),
+            DeviceStatus::Ready
+        );
+        assert_eq!(
+            DeviceStatus::from_layout(LayoutStatus::Guessed),
+            DeviceStatus::LayoutGuessed
+        );
+        assert_eq!(
+            DeviceStatus::from_layout(LayoutStatus::Unknown),
+            DeviceStatus::UnknownModel
+        );
+    }
+}
