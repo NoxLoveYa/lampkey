@@ -45,6 +45,7 @@ mod preview;
 mod profiles;
 mod sdk;
 mod settings;
+mod switches;
 
 /// Edits of the draft coalesce into one `PreviewProfile` per tick (about one display frame).
 const PREVIEW_TICK: Duration = Duration::from_millis(16);
@@ -90,6 +91,10 @@ pub enum Tag {
     SetSettings,
     /// A request of the vendor SDK flow (`sdk.rs`): its job and which step it was.
     Sdk(crate::sdk::machine::JobId, crate::sdk::machine::Step),
+    /// `SetSwitch` (`switches.rs`).
+    SetSwitch(DeviceId),
+    /// The layout the per-key switch dialog draws.
+    SwitchLayout(DeviceId),
 }
 
 impl Tag {
@@ -98,7 +103,10 @@ impl Tag {
         match self {
             Tag::Subscribe | Tag::Unsubscribe => "watch for changes",
             Tag::ListDevices => "list the keyboards",
-            Tag::Layout(_) | Tag::CheckLayout(..) => "load the keyboard layout",
+            Tag::Layout(_) | Tag::CheckLayout(..) | Tag::SwitchLayout(_) => {
+                "load the keyboard layout"
+            }
+            Tag::SetSwitch(_) => "change the switch correction",
             Tag::Frame(..) => "read the key colors",
             Tag::SetOverride(_) => "change the layout",
             Tag::CheckStart(_) | Tag::CheckAnswer(_) | Tag::CheckCancel => "run the layout check",
@@ -136,6 +144,7 @@ impl Tag {
                 | Tag::Delete(_)
                 | Tag::SetSettings
                 | Tag::SetOverride(_)
+                | Tag::SetSwitch(_)
         )
     }
 }
@@ -215,6 +224,8 @@ pub struct App {
     pub(crate) state: RefCell<State>,
     /// The vendor SDK flow; `None` until `enable_sdk`.
     pub(crate) sdk: RefCell<Option<sdk::SdkCtl>>,
+    /// The switch picker and per-key dialog; `None` until `enable_switches`.
+    pub(crate) switches: RefCell<Option<switches::SwitchCtl>>,
     pub(crate) keys: Rc<VecModel<KeyCap>>,
     pub(crate) check_keys: Rc<VecModel<KeyCap>>,
     pub(crate) devices_model: Rc<VecModel<crate::DeviceRow>>,
@@ -299,6 +310,7 @@ impl App {
                 settings: Settings::default(),
             }),
             sdk: RefCell::new(None),
+            switches: RefCell::new(None),
             keys: Rc::new(VecModel::default()),
             check_keys: Rc::new(VecModel::default()),
             devices_model: Rc::new(VecModel::default()),
@@ -391,7 +403,10 @@ impl App {
             (Tag::Frame(device, paint_gen), Response::Frame(frame)) => {
                 self.frame_arrived(&device, paint_gen, frame)
             }
-            (Tag::SetOverride(_), Response::Ok) => {}
+            (Tag::SetOverride(_) | Tag::SetSwitch(_), Response::Ok) => {}
+            (Tag::SwitchLayout(d), Response::Layout(layout)) => {
+                self.switch_layout_arrived(&d, layout)
+            }
             (Tag::CheckStart(d) | Tag::CheckAnswer(d), Response::LayoutCheck(state)) => {
                 self.check_state(&d, state);
             }
@@ -428,6 +443,10 @@ impl App {
         // The SDK dialog tells its own failures.
         if let Tag::Sdk(job, step) = tag {
             self.sdk_daemon_replied(job, step, Err(message.to_owned()));
+            return;
+        }
+        if let Tag::SetSwitch(_) = tag {
+            self.switch_refused(message);
             return;
         }
         // Cancelling a check the daemon already ended is not worth the user's attention.

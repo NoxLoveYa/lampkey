@@ -4,6 +4,9 @@ import { StatusKind, DeviceRow } from "types.slint";
 import { Btn, Chip, Status, KeyScope, ThemedScroll } from "widgets.slint";
 import { Model } from "model.slint";
 import { Sdk, SdkSection } from "sdk.slint";
+import { Link } from "link.slint";
+import { SwitchBadge } from "switch-types.slint";
+import { Switches, BadgeChip } from "switches.slint";
 
 // The layout select of a row: shows the layout in use and opens the layout list.
 component LayoutSelect inherits Rectangle {
@@ -72,15 +75,136 @@ component LayoutSelect inherits Rectangle {
     }
 }
 
+// The second line of a keyboard: its switch, the select that opens the switch list, and Calibrate once it exists.
+// It sits on the same grid as the first line (tile 36, text 1fr, select 196, action 188).
+component SwitchLineRow inherits Rectangle {
+    in property <DeviceRow> device;
+
+    Rectangle {
+        x: 66px;
+        y: 0px;
+        width: parent.width - 66px - 16px;
+        height: 1px;
+        background: Theme.line-2;
+    }
+
+    HorizontalLayout {
+        padding-left: 66px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 14px;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    size: 14px;
+                    d: Icons.drop;
+                    tint: Theme.tx-2;
+                }
+
+                Text {
+                    text: "Switches";
+                    color: Theme.tx;
+                    font-size: 13px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                if root.device.switch.badge != SwitchBadge.none: BadgeChip {
+                    badge: root.device.switch.badge;
+                }
+            }
+
+            if root.device.switch.note != "": HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+
+                if root.device.switch.note-warn: Icon {
+                    y: (parent.height - self.height) / 2;
+                    size: 14px;
+                    d: Icons.alert;
+                    tint: Theme.warn;
+                }
+
+                Text {
+                    text: root.device.switch.note;
+                    color: root.device.switch.note-warn ? Theme.warn : Theme.tx-2;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            if root.device.switch.gains != "": Text {
+                text: root.device.switch.gains;
+                color: Theme.tx-2;
+                font-size: 12px;
+                font-family: "Consolas";
+                overflow: elide;
+            }
+
+            if root.device.switch.keys-link != "": HorizontalLayout {
+                alignment: start;
+
+                Link {
+                    text: root.device.switch.keys-link;
+                    clicked => { Switches.open-keys(root.device.id); }
+                }
+            }
+        }
+
+        Rectangle {
+            width: 196px;
+
+            LayoutSelect {
+                y: (parent.height - self.height) / 2;
+                name: "Switch of " + root.device.name;
+                text: root.device.switch.name;
+                clicked => {
+                    Switches.anchor-x = self.absolute-position.x;
+                    Switches.anchor-y = self.absolute-position.y;
+                    Switches.anchor-w = self.width;
+                    Switches.anchor-h = self.height;
+                    Switches.open-picker(root.device.id);
+                }
+            }
+        }
+
+        // Hidden until the calibration step exists (docs/SWITCHES.md §8, step 5).
+        Rectangle {
+            width: 188px;
+
+            if Switches.calibrate-available: Btn {
+                y: (parent.height - self.height) / 2;
+                text: "Calibrate…";
+                icon: Icons.pipette;
+                primary: true;
+                clicked => { Switches.calibrate(root.device.id); }
+            }
+        }
+    }
+}
+
 // One keyboard: name with status chips, USB ids and provider, a note, the layout select and the row action.
 component DeviceCard inherits Rectangle {
     in property <DeviceRow> device;
     in property <bool> first;
 
+    // The switch line's height: taller with the "different switches on some keys" link.
+    property <length> switch-h: !root.device.switch.shown ? 0px : root.device.switch.keys-link != "" ? 96px : 72px;
+
     accessible-role: groupbox;
     accessible-label: root.device.name + ", " + root.device.status;
     min-height: 76px;
-    preferred-height: body.preferred-height + 32px;
+    preferred-height: body.preferred-height + 32px + root.switch-h;
     background: card-touch.has-hover ? Theme.card-2 : transparent;
     animate background { duration: Theme.dur; easing: Theme.ease-out; }
 
@@ -92,7 +216,16 @@ component DeviceCard inherits Rectangle {
         background: Theme.line-2;
     }
 
+    if root.device.switch.shown: SwitchLineRow {
+        y: parent.height - root.switch-h;
+        width: parent.width;
+        height: root.switch-h;
+        device: root.device;
+    }
+
     body := HorizontalLayout {
+        y: 0px;
+        height: parent.height - root.switch-h;
         padding: 16px;
         spacing: 14px;
 

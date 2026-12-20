@@ -128,8 +128,11 @@ scenes round to nearest. Accepted: boosting channels above 1.0 instead would cli
 
 ### 4.3 Per board
 
-`devices.json` schema 1 → 2; `RememberedDevice` gains `switch: Option<SwitchSetting>`
-(`None` = no correction), `SwitchSetting { id: String, name: String, gains: [f32; 3] }`.
+`devices.json` schema 1 → 2 adds a `switches` list of `{ key: DeviceKey, switch: SwitchSetting }`,
+kept apart from the layouts (a board can have a switch without a remembered layout, and forgetting
+the layout keeps the switch); no entry = no correction. `SwitchSetting { id: String, name: String,
+gains: [f32; 3], keys: BTreeMap<KeyId, KeySwitch> }` with `KeySwitch { id, name, gains }` for a key
+that has another switch than the board (§7).
 
 - Gains are a snapshot: the daemon needs no list, and a list update never changes output
   without the user. Optional: offer "Update" when the list median differs by > 0.02.
@@ -217,19 +220,22 @@ schematic plate stays dark.
 Protocol 6 → 7. `DeviceEntry` gains `switch: Option<SwitchSetting>`.
 
 ```rust
-SetSwitch { device: DeviceKey, switch: Option<SwitchSetting> }       // persists, applies next frame
-ShowCalibration { device: DeviceKey, pattern: CalibrationPattern }   // first call starts the override
-EndCalibration { device: DeviceKey }                                 // restores
+SetSwitch { device: DeviceId, switch: Option<SwitchSetting> }       // persists, applies next frame
+ShowCalibration { device: DeviceId, pattern: CalibrationPattern }   // first call starts the override
+EndCalibration { device: DeviceId }                                 // restores
 enum CalibrationPattern { Grid { center: [f32; 2], step: f32 }, Uniform { uv: [f32; 2] } }
 ```
 
 - Validation: gains finite, in range, max 1.0; `step` in `0.05..=0.8`; `|u|, |v| ≤ 1.2`.
-- Calibration and layout check exclude each other (`Busy`). One calibration per device, owned
+- Calibration and layout check exclude each other: there is no `Busy` variant, the reply is
+  `Error` with a message. One calibration per device, owned
   by the connection that started it; it ends when that connection closes.
 - `engine/calibration.rs` owns the override frame and cross-fade; colours from
   `core::switches::{cal_blocks, grid_candidates, from_uv}`.
-- **Per-key (v1, owner 2026-12-20):** `SwitchSetting.keys: BTreeMap<KeyId, [f32; 3]>`, applied per
-  key; a key with several LED cells (`extra_leds`) uses its key's gains.
+- **Per-key (v1, owner 2026-12-20):** `SwitchSetting.keys: BTreeMap<KeyId, KeySwitch>`, applied per
+  key (the key's `gains` replace the board's); `KeySwitch { id, name, gains }` is a snapshot like the
+  board's, so the GUI shows which switch a key has without the list. A key with several LED cells
+  (`extra_leds`) uses its key's gains. `SetSwitch` always carries the full setting, overrides included.
 
 ## 8. Work split
 

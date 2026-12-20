@@ -1,4 +1,4 @@
-[package]
+﻿[package]
 name = "gui"
 version.workspace = true
 edition.workspace = true
@@ -14,6 +14,7 @@ catalog = { workspace = true, features = ["download"] }
 effects = { path = "../effects" }
 platform.workspace = true
 log.workspace = true
+thiserror.workspace = true
 slint = { version = "1.19", default-features = false, features = [
     "std",
     "compat-1-2",

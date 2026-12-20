@@ -16,8 +16,11 @@ import { ProfileMenu } from "menus.slint";
 import { ConfirmDialog, Snack } from "confirm.slint";
 import { LayoutCheckDialog, LayoutPickerDialog } from "layout-check.slint";
 import { Sdk, SdkPhase, SdkStatus, SdkFact, SdkRow, SdkDialog, SdkUpdateBanner } from "sdk.slint";
+import { Switches, SwitchLayers } from "switches.slint";
+import { SwitchBadge, PickKind, PickRow, SwitchLine, OverrideRow } from "switch-types.slint";
 
 export { Sdk, SdkPhase, SdkStatus, SdkFact, SdkRow }
+export { Switches, SwitchBadge, PickKind, PickRow, SwitchLine, OverrideRow }
 export { ResizeEdge, Model, Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt }
 
 export component MainWindow inherits Window {
@@ -170,6 +173,11 @@ export component MainWindow inherits Window {
     }
 
     ProfileMenu {
+        width: root.width;
+        height: root.height;
+    }
+
+    SwitchLayers {
         width: root.width;
         height: root.height;
     }

@@ -31,7 +31,7 @@ pub use gains::{
     GAIN_MIN, GAIN_TOLERANCE, Gains, NEUTRAL, TEST_LEVEL, UV_LIMIT, check_gains, factors, from_uv,
     median, normalise, scale_channels, test_white, to_uv,
 };
-pub use setting::{Correction, MAX_OVERRIDE_KEYS, SwitchSetting};
+pub use setting::{Correction, KeySwitch, MAX_OVERRIDE_KEYS, SwitchSetting};
 
 /// Why a switch file, setting or pattern is refused: the first problem found, in plain words.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

@@ -1,4 +1,4 @@
-//! What `devices.json` stores per board (`docs/SWITCHES.md` §4.3, §7), and the form the daemon renders with.
+//! What `devices.json` stores per board (`docs/SWITCHES.md` Â§4.3, Â§7), and the form the daemon renders with.
 
 use std::collections::BTreeMap;
 
@@ -26,10 +26,48 @@ pub struct SwitchSetting {
     pub name: String,
     /// For every key without an entry in `keys`.
     pub gains: Gains,
-    /// Keys with other gains (a mixed switch set): replace `gains` for that key. A key with several LED cells
+    /// Keys with another switch (a mixed switch set): replace `gains` for that key. A key with several LED cells
     /// uses its key's gains, because frames hold one colour per key. Keys the layout lacks are ignored.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub keys: BTreeMap<KeyId, Gains>,
+    pub keys: BTreeMap<KeyId, KeySwitch>,
+}
+
+/// The switch of one key that differs from the board's: a snapshot like [`SwitchSetting`], so the GUI can say
+/// which switch the key has without the list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeySwitch {
+    /// `<maker>/<slug>`, as [`SwitchSetting::id`].
+    pub id: String,
+    pub name: String,
+    pub gains: Gains,
+}
+
+impl KeySwitch {
+    pub fn new(id: impl Into<String>, name: impl Into<String>, gains: Gains) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            gains,
+        }
+    }
+
+    /// Id format, name (1 to 64 characters) and gains.
+    pub fn validate(&self) -> Result<(), SwitchError> {
+        check_switch(&self.id, &self.name, self.gains)
+    }
+}
+
+fn check_switch(id: &str, name: &str, gains: Gains) -> Result<(), SwitchError> {
+    if !valid_switch_id(id) {
+        return Err(SwitchError::Id);
+    }
+    if !valid_text(name, 1) {
+        return Err(SwitchError::Text {
+            field: "`name`",
+            min: 1,
+        });
+    }
+    check_gains(gains)
 }
 
 impl SwitchSetting {
@@ -43,22 +81,14 @@ impl SwitchSetting {
         }
     }
 
-    /// Id format, name (1 to 64 characters), every gain triple, and the number of per-key entries.
+    /// Id format, name (1 to 64 characters), every gain triple, and the number of per-key entries; each
+    /// per-key switch is checked like the board's.
     pub fn validate(&self) -> Result<(), SwitchError> {
-        if !valid_switch_id(&self.id) {
-            return Err(SwitchError::Id);
-        }
-        if !valid_text(&self.name, 1) {
-            return Err(SwitchError::Text {
-                field: "`name`",
-                min: 1,
-            });
-        }
         if self.keys.len() > MAX_OVERRIDE_KEYS {
             return Err(SwitchError::TooManyKeys);
         }
-        check_gains(self.gains)?;
-        self.keys.values().try_for_each(|g| check_gains(*g))
+        check_switch(&self.id, &self.name, self.gains)?;
+        self.keys.values().try_for_each(KeySwitch::validate)
     }
 }
 
@@ -90,7 +120,7 @@ impl Correction {
         let mut per_key: Vec<(usize, Gains)> = s
             .keys
             .iter()
-            .filter_map(|(k, g)| Some((layout.index_of(*k)?, *g)))
+            .filter_map(|(k, s)| Some((layout.index_of(*k)?, s.gains)))
             .collect();
         per_key.sort_by_key(|(i, _)| *i);
         Self {
@@ -131,6 +161,10 @@ mod tests {
         Layout::generic_grid(1, n)
     }
 
+    fn ks(gains: Gains) -> KeySwitch {
+        KeySwitch::new("tikken/other", "Other", gains)
+    }
+
     fn setting(gains: Gains) -> SwitchSetting {
         SwitchSetting::new("gateron/magnetic-jade", "Magnetic Jade", gains)
     }
@@ -169,9 +203,9 @@ mod tests {
     fn a_per_key_entry_applies_to_its_key_only() {
         let layout = layout(6);
         let mut s = setting([1.0, 0.5, 0.5]);
-        s.keys.insert(KeyId::Grid(1), [1.0, 1.0, 0.25]);
-        s.keys.insert(KeyId::Grid(5), NEUTRAL);
-        s.keys.insert(KeyId::KeyQ, [0.25, 0.25, 1.0]); // not in this layout: ignored
+        s.keys.insert(KeyId::Grid(1), ks([1.0, 1.0, 0.25]));
+        s.keys.insert(KeyId::Grid(5), ks(NEUTRAL));
+        s.keys.insert(KeyId::KeyQ, ks([0.25, 0.25, 1.0])); // not in this layout: ignored
         let c = Correction::new(Some(&s), &layout);
         assert!(!c.is_neutral());
 
@@ -193,8 +227,8 @@ mod tests {
     fn per_key_entries_at_both_ends_and_short_frames_are_safe() {
         let layout = layout(3);
         let mut s = setting([1.0, 0.5, 1.0]);
-        s.keys.insert(KeyId::Grid(0), [0.5, 1.0, 1.0]);
-        s.keys.insert(KeyId::Grid(2), [1.0, 1.0, 0.5]);
+        s.keys.insert(KeyId::Grid(0), ks([0.5, 1.0, 1.0]));
+        s.keys.insert(KeyId::Grid(2), ks([1.0, 1.0, 0.5]));
         let c = Correction::new(Some(&s), &layout);
         let mut f = vec![Rgb::new(100, 100, 100); 3];
         c.apply(&mut f, 1.0);
@@ -222,7 +256,7 @@ mod tests {
             .map(|i| from_uv([i as f32 * 0.1 - 0.4, 0.2]))
             .collect();
         for (i, g) in g.iter().enumerate() {
-            s.keys.insert(KeyId::Grid(i as u16), *g);
+            s.keys.insert(KeyId::Grid(i as u16), ks(*g));
         }
         let frame: Vec<Rgb> = (0..8u8)
             .map(|i| Rgb::new(250 - i, 130 + i, i * 31))
@@ -247,11 +281,11 @@ mod tests {
         s.name = String::new();
         assert!(matches!(s.validate(), Err(SwitchError::Text { .. })));
         let mut s = setting(NEUTRAL);
-        s.keys.insert(KeyId::KeyA, [1.0, 1.0, f32::NAN]);
+        s.keys.insert(KeyId::KeyA, ks([1.0, 1.0, f32::NAN]));
         assert_eq!(s.validate(), Err(SwitchError::Gains));
         let mut s = setting(NEUTRAL);
         s.keys = (0..=MAX_OVERRIDE_KEYS as u16)
-            .map(|i| (KeyId::Grid(i), NEUTRAL))
+            .map(|i| (KeyId::Grid(i), ks(NEUTRAL)))
             .collect();
         assert_eq!(s.validate(), Err(SwitchError::TooManyKeys));
     }
@@ -262,9 +296,14 @@ mod tests {
         let plain = serde_json::to_string(&s).unwrap();
         assert!(!plain.contains("keys"), "{plain}");
         assert_eq!(serde_json::from_str::<SwitchSetting>(&plain).unwrap(), s);
-        s.keys.insert(KeyId::KeyW, [0.5, 1.0, 1.0]);
+        s.keys.insert(KeyId::KeyW, ks([0.5, 1.0, 1.0]));
         let json = serde_json::to_string(&s).unwrap();
-        assert!(json.contains(r#""keys":{"KeyW":[0.5,1.0,1.0]}"#), "{json}");
+        assert!(
+            json.contains(
+                r#""keys":{"KeyW":{"id":"tikken/other","name":"Other","gains":[0.5,1.0,1.0]}}"#
+            ),
+            "{json}"
+        );
         assert_eq!(serde_json::from_str::<SwitchSetting>(&json).unwrap(), s);
     }
 }
