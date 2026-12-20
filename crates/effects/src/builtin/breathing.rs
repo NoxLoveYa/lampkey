@@ -9,8 +9,8 @@ use crate::{Effect, FrameCtx, Next, Rgba};
 
 /// Radians per second at speed 1.0: one breath per 2.6 s.
 const RATE: f64 = 2.4;
-/// Brightness at the bottom of a breath: dim, not off (the mockup's value).
-const MIN_LEVEL: f32 = 0.12;
+/// Brightness at the bottom of a breath: fully off, so the breath reads as a breath.
+const MIN_LEVEL: f32 = 0.0;
 
 pub(crate) struct Breathing {
     color: Rgb,
@@ -59,19 +59,27 @@ mod tests {
     const COLOR: Rgb = Rgb::new(200, 100, 50);
 
     #[test]
-    fn dim_at_the_start_full_at_half_a_breath_and_back() {
+    fn off_at_the_start_full_at_half_a_breath_and_off_again() {
         let g = grid(1, 3);
         let mut e = Breathing::new(COLOR, 1.0);
         let breath = std::f32::consts::TAU / RATE as f32;
         let (out, _) = render(&mut e, &g, ms(0), &[]);
-        assert!(
-            out.iter()
-                .all(|px| *px == Rgba::opaque(Rgb::new(24, 12, 6)))
-        );
+        assert!(out.iter().all(|px| *px == Rgba::opaque(Rgb::BLACK)));
         let (out, _) = render(&mut e, &g, secs(breath / 2.0), &[]);
         assert!(out.iter().all(|px| *px == Rgba::opaque(COLOR)));
         let (out, _) = render(&mut e, &g, secs(breath), &[]);
-        assert!(out.iter().all(|px| px.rgb.r <= 25));
+        assert!(out.iter().all(|px| *px == Rgba::opaque(Rgb::BLACK)));
+    }
+
+    #[test]
+    fn the_next_frame_stays_close_at_the_bottom_of_the_breath() {
+        // Off is a flat spot of the curve, but the slope there is still what the step is sized for.
+        let g = grid(1, 1);
+        let (_, next) = render(&mut Breathing::new(COLOR, 1.0), &g, ms(0), &[]);
+        match next {
+            Next::At(at) => assert!(at > ms(0) && at <= ms(10), "{at:?}"),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

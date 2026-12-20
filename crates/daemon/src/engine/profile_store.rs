@@ -720,6 +720,16 @@ mod tests {
     }
 
     #[test]
+    fn a_profile_with_no_layers_saves_and_loads_back() {
+        let d = dirs();
+        let mut store = open(&d);
+        let mut dark = store.active().clone();
+        dark.layers.clear();
+        store.save(dark.clone()).unwrap();
+        assert_eq!(open(&d).get(&dark.id), Some(&dark));
+    }
+
+    #[test]
     fn deleting_the_active_profile_activates_the_first_remaining_one() {
         let d = dirs();
         let mut store = open(&d);
