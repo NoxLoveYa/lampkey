@@ -120,6 +120,13 @@ fn calibration_through_the_window() {
     settle();
     rig.take_all();
     assert!(!model.get_reduced_motion());
+    // The OS setting changes while the app runs: the next focus of the window picks it up.
+    rig.host.reduced_motion.set(true);
+    rig.app.refresh_reduced_motion();
+    assert!(model.get_reduced_motion());
+    rig.host.reduced_motion.set(false);
+    rig.app.refresh_reduced_motion();
+    assert!(!model.get_reduced_motion());
 
     // Round 1: nine candidates around the switch the board has; nothing to go back to, nothing to go on with yet.
     let shown = open(&rig);
@@ -379,6 +386,98 @@ fn calibration_through_the_window() {
     assert!(requests(&rig).is_empty());
     sw.invoke_cal_cancel();
     assert!(!sw.get_cal_open());
+
+    // A refusal that arrives after the dialog was closed does not open it again. The pattern was in flight when
+    // Cancel was pressed.
+    open(&rig);
+    sw.invoke_cal_choose(4);
+    sw.invoke_cal_next();
+    let in_flight = rig.take_all();
+    assert!(
+        in_flight
+            .iter()
+            .any(|(_, tag)| matches!(tag, Tag::CalShow(_)))
+    );
+    sw.invoke_cal_cancel();
+    rig.take_all();
+    refuse(&rig, "Board is not connected");
+    assert!(!sw.get_cal_open(), "a late refusal opens nothing");
+    // Nor does a layout refusal that nobody waits for any more.
+    sw.invoke_calibrate(D1.into());
+    rig.take_all();
+    rig.app.handle(Incoming::Reply(
+        Tag::CalLayout(id()),
+        Response::Error("Finish the layout check first.".into()),
+    ));
+    settle();
+    assert_eq!(sw.get_cal_phase(), CalPhase::Error);
+    assert_eq!(sw.get_cal_error(), "Finish the layout check first.");
+    sw.invoke_cal_cancel();
+    rig.app.handle(Incoming::Reply(
+        Tag::CalLayout(id()),
+        Response::Error("Finish the layout check first.".into()),
+    ));
+    settle();
+    assert!(!sw.get_cal_open(), "no request is waiting for that layout");
+    assert!(requests(&rig).is_empty());
+
+    // A slider that stays where it is sends no frame: a drag inside one step, and the keys at the limit.
+    open(&rig);
+    sw.invoke_cal_by_hand();
+    requests(&rig);
+    for i in 0..20 {
+        sw.invoke_cal_slide(0, 0.001 * i as f32);
+        settle();
+    }
+    assert!(
+        requests(&rig).is_empty(),
+        "every value snaps to where it is"
+    );
+    sw.invoke_cal_nudge(0, 100.0);
+    settle();
+    assert_eq!(
+        patterns(&rig).len(),
+        1,
+        "the move to the limit is one frame"
+    );
+    for _ in 0..5 {
+        sw.invoke_cal_nudge(0, 0.05);
+        settle();
+    }
+    assert!(requests(&rig).is_empty(), "nowhere to go at the limit");
+    sw.invoke_cal_cancel();
+    requests(&rig);
+
+    // Export…: the file goes where the host says, whole; the dialog stays; Cancel in the file dialog does nothing.
+    open(&rig);
+    sw.invoke_cal_by_hand();
+    requests(&rig);
+    sw.set_cal_name("Jade out".into());
+    let out = rig.dir.path().join("out").join("jade-out.json");
+    *rig.host.save_to.borrow_mut() = Some(out.clone());
+    sw.invoke_cal_export();
+    assert_eq!(
+        rig.host.suggested.borrow().last().map(String::as_str),
+        Some("jade-out.json")
+    );
+    let exported = SwitchFile::parse(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    assert_eq!(
+        (exported.id.as_str(), exported.name.as_str()),
+        ("yours/jade-out", "Jade out")
+    );
+    assert_eq!(
+        std::fs::read_dir(out.parent().unwrap()).unwrap().count(),
+        1,
+        "no temp file is left"
+    );
+    assert!(sw.get_cal_open());
+    assert_eq!(model.get_snack_text(), "Exported to jade-out.json");
+    let asked = rig.host.suggested.borrow().len();
+    sw.invoke_cal_export();
+    assert_eq!(rig.host.suggested.borrow().len(), asked + 1);
+    assert_eq!(std::fs::read_dir(out.parent().unwrap()).unwrap().count(), 1);
+    sw.invoke_cal_cancel();
+    requests(&rig);
 }
 
 /// The cell that is picked on the screen.

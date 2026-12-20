@@ -7,10 +7,14 @@ use led_core::switches::{
     SwitchFile, SwitchSetting, UV_LIMIT, from_uv, to_uv,
 };
 
-/// The result step's slider step, and the larger step of PgUp / PgDn.
+/// The result step's slider step, and the larger step of PgUp / PgDn. The dialog reads them from the window.
 pub const SLIDER_STEP: f32 = 0.05;
-#[cfg(test)]
-const SLIDER_PAGE: f32 = 0.2;
+pub const SLIDER_PAGE: f32 = 0.2;
+
+/// A slider value on the 0.05 grid.
+fn snap(x: f32) -> f32 {
+    (x / SLIDER_STEP).round() * SLIDER_STEP
+}
 /// Frames the sliders send per second at most (§5.2).
 pub const MAX_SENDS_PER_SECOND: u64 = 30;
 const SEND_GAP_MS: u64 = 1000 / MAX_SENDS_PER_SECOND + 1;
@@ -222,26 +226,36 @@ impl Flow {
         self.fine.map(|f| f.uv)
     }
 
-    /// Moves the sliders to `uv` (clamped). `None` outside the result step.
+    /// Moves the sliders to `uv` (clamped). `None` outside the result step, and when the point does not change: no
+    /// frame goes to the keyboard for a slider that stays where it is (a drag inside one step, a key at the limit).
     pub fn set_uv(&mut self, uv: [f32; 2]) -> Option<CalibrationPattern> {
         let fine = self.fine.as_mut()?;
-        fine.uv = uv.map(|x| {
+        let uv = uv.map(|x| {
             if x.is_finite() {
                 x.clamp(-UV_LIMIT, UV_LIMIT)
             } else {
                 0.0
             }
         });
+        if uv == fine.uv {
+            return None;
+        }
+        fine.uv = uv;
         Some(self.pattern())
     }
 
-    /// One arrow key or page key on slider `axis` (0 cool-warm, 1 green-magenta): `by` is in slider steps.
+    /// Slider `axis` (0 cool-warm, 1 green-magenta) to `value`, on the slider grid.
+    pub fn slide(&mut self, axis: usize, value: f32) -> Option<CalibrationPattern> {
+        let mut uv = self.uv()?;
+        uv[axis.min(1)] = value;
+        self.set_uv(uv.map(snap))
+    }
+
+    /// One arrow key or page key on slider `axis`: `by` is in slider steps.
     pub fn nudge(&mut self, axis: usize, by: f32) -> Option<CalibrationPattern> {
         let mut uv = self.uv()?;
         uv[axis.min(1)] += by;
-        // Land on the 0.05 grid like the slider does.
-        uv = uv.map(|x| (x / SLIDER_STEP).round() * SLIDER_STEP);
-        self.set_uv(uv)
+        self.set_uv(uv.map(snap))
     }
 
     pub fn reset(&mut self) -> Option<CalibrationPattern> {
@@ -290,10 +304,12 @@ pub struct Save<'a> {
     pub date: &'a str,
 }
 
-/// The name a calibrated switch starts with: "Magnetic Jade (calibrated)", cut to fit.
+/// The name a calibrated switch starts with: "Magnetic Jade (calibrated)", cut to fit. Calibrating a calibrated
+/// switch again keeps one suffix.
 pub fn default_name(switch: Option<&str>) -> String {
-    let base = switch.map_or("My switch", str::trim);
     let suffix = " (calibrated)";
+    let base = switch.map_or("My switch", str::trim);
+    let base = base.strip_suffix(suffix).unwrap_or(base);
     let room = MAX_TEXT - suffix.len();
     let base: String = base.chars().take(room).collect();
     format!("{base}{suffix}")
@@ -570,7 +586,7 @@ mod tests {
         flow.set_uv([0.0, 0.0]);
         flow.reset().unwrap();
         assert_eq!(flow.uv().unwrap(), result);
-        assert!(flow.reset().is_some());
+        assert!(flow.reset().is_none(), "already at the result: no frame");
         let mut grid_only = Flow::new([0.0, 0.0]);
         assert!(
             grid_only.reset().is_none(),
@@ -592,6 +608,25 @@ mod tests {
         assert_eq!(flow.uv().unwrap()[1], -UV_LIMIT);
         let g = flow.gains().unwrap();
         assert!(g.iter().cloned().fold(0.0, f32::max) == 1.0);
+    }
+
+    #[test]
+    fn a_slider_that_stays_where_it_is_makes_no_frame() {
+        let mut flow = Flow::new([0.0, 0.0]);
+        flow.by_hand();
+        // Values inside the same step snap to the point the slider is on.
+        for i in 0..20 {
+            assert!(flow.slide(0, 0.001 * i as f32).is_none(), "{i}");
+        }
+        assert!(flow.slide(0, 0.06).is_some(), "0.06 is the 0.05 step");
+        assert!(flow.slide(0, 0.06).is_none(), "the same step again");
+        assert!(flow.set_uv([0.05, 0.0]).is_none());
+        // At the limit the keys have nowhere to go.
+        flow.nudge(0, 100.0).unwrap();
+        assert_eq!(flow.uv().unwrap()[0], UV_LIMIT);
+        assert!(flow.nudge(0, SLIDER_STEP).is_none());
+        assert!(flow.nudge(0, SLIDER_PAGE).is_none());
+        assert!(flow.nudge(0, -SLIDER_STEP).is_some());
     }
 
     #[test]
@@ -642,6 +677,11 @@ mod tests {
             "Magnetic Jade (calibrated)"
         );
         assert_eq!(default_name(None), "My switch (calibrated)");
+        assert_eq!(
+            default_name(Some("Magnetic Jade (calibrated)")),
+            "Magnetic Jade (calibrated)",
+            "a second calibration does not stack the suffix"
+        );
         let long = default_name(Some(&"x".repeat(100)));
         assert_eq!(long.chars().count(), MAX_TEXT);
         assert!(long.ends_with("(calibrated)"));

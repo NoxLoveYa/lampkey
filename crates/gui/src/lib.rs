@@ -7,6 +7,7 @@ use platform::ipc;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 
 pub mod app;
+mod author;
 pub mod client;
 mod color_list;
 mod devices;
@@ -29,6 +30,7 @@ mod selection;
 mod stack;
 mod switches;
 mod thumbs;
+mod worker;
 
 slint::include_modules!();
 
@@ -181,6 +183,11 @@ fn hook_physical_keys(window: &MainWindow, app: &Rc<App>) {
                 PhysicalKey::Unidentified(_) => None,
             };
             app.check_physical_key(key);
+        }
+        if let WindowEvent::Focused(true) = event
+            && let Some(app) = weak.upgrade()
+        {
+            app.refresh_reduced_motion();
         }
         // Windows does not shrink a minimized window to zero: it moves it off screen and sizes it to its icon.
         // Slint learns that from this same event, after this hook, so the check waits for the next loop turn.

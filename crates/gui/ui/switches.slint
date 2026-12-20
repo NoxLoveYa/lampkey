@@ -8,8 +8,9 @@ import { KeyboardView } from "keyboard.slint";
 // The switch colour correction screens: the picker, and the dialog that gives some keys another switch. The
 // controller (`app/switches.rs`) fills it; the Devices row (`devices.slint`) opens both.
 export global Switches {
-    // False hides "Calibrate…" (a build without the dialog).
-    in property <bool> calibrate-available: true;
+    // The switch screens are on (`App::enable_switches` ran). Without them the switch line of a keyboard is hidden:
+    // its buttons would do nothing.
+    in property <bool> available: false;
 
     // The picker popover, anchored on the button that opened it (window coordinates).
     in-out property <bool> picker-open;
@@ -35,6 +36,10 @@ export global Switches {
     callback pick-highlighted();
     callback import-switch();
     callback calibrate(string);
+    // Who opened the picker (`dev:<device id>` or `keys`), and a count that goes up when it closes: the opener takes
+    // the focus back.
+    in-out property <string> opener;
+    in-out property <int> focus-tick;
 
     // The per-key dialog.
     in-out property <bool> keys-open;
@@ -54,7 +59,6 @@ export global Switches {
     callback keys-down(float, float, bool, bool);
     callback keys-move(float, float, bool);
     callback keys-up(float, float);
-    callback keys-leave();
     callback keys-arrow(int);
     callback keys-activate();
     // The picker, for the selected keys.
@@ -85,7 +89,11 @@ export global Switches {
     in property <bool> cal-can-widen;
     // Rounds 2 and 3: how the rows differ.
     in property <string> cal-round-hint;
-    // The sliders (u, v in -1.2..1.2) and what they read.
+    // The sliders (u, v within ±cal-limit, in steps of cal-step, page keys cal-page: from `switches/calibrate.rs`) and
+    // what they read.
+    in property <float> cal-limit: 1.2;
+    in property <float> cal-step: 0.05;
+    in property <float> cal-page: 0.2;
     in property <float> cal-u;
     in property <float> cal-v;
     in property <string> cal-u-text;
@@ -346,8 +354,14 @@ export component SwitchPicker inherits Rectangle {
         }
     }
 
-    changed visible => {
-        if (self.visible && Switches.picker-open) { search.focus(); }
+    // Not `changed visible`: a picker opened again while it fades out stays visible and would not get the focus.
+    property <bool> open: Switches.picker-open;
+    changed open => {
+        if (self.open) {
+            search.focus();
+        } else {
+            Switches.focus-tick += 1;
+        }
     }
 }
 
@@ -357,6 +371,12 @@ export component SwitchKeysDialog inherits Modal {
     open: Switches.keys-open;
     card-width: 720px;
     dismissed => { Switches.keys-cancel(); }
+
+    // The picker gives the focus back to "Choose a switch…".
+    property <int> tick: Switches.focus-tick;
+    changed tick => {
+        if (Switches.opener == "keys" && Switches.keys-open) { choose.focus(); }
+    }
 
     VerticalLayout {
         padding: 20px;
@@ -397,7 +417,6 @@ export component SwitchKeysDialog inherits Modal {
                 pointer-down(x, y, shift, ctrl) => { Switches.keys-down(x, y, shift, ctrl); }
                 pointer-move(x, y, pressed) => { Switches.keys-move(x, y, pressed); }
                 pointer-up(x, y) => { Switches.keys-up(x, y); }
-                pointer-leave => { Switches.keys-leave(); }
                 arrow(dir) => { Switches.keys-arrow(dir); }
                 activate => { Switches.keys-activate(); }
             }
@@ -428,6 +447,7 @@ export component SwitchKeysDialog inherits Modal {
                 primary: true;
                 enabled: Switches.selected-count > 0;
                 clicked => {
+                    Switches.opener = "keys";
                     Switches.anchor-x = self.absolute-position.x;
                     Switches.anchor-y = self.absolute-position.y;
                     Switches.anchor-w = self.width;

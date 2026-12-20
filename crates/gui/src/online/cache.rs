@@ -4,8 +4,7 @@
 
 use std::{
     collections::HashSet,
-    fs,
-    io::{self, Read},
+    fs, io,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -31,10 +30,7 @@ fn is_sha(sha: &str) -> bool {
 
 /// The file's bytes when it is at most `limit` long; larger or unreadable is `None`.
 fn read_limited(path: &Path, limit: usize) -> Option<Vec<u8>> {
-    let file = fs::File::open(path).ok()?;
-    let mut bytes = Vec::new();
-    file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() <= limit).then_some(bytes)
+    catalog::read_limited(path, limit).ok()
 }
 
 impl Cache {

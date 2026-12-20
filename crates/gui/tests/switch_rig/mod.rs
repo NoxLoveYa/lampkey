@@ -155,6 +155,8 @@ pub struct StubHost {
     pub save_to: RefCell<Option<PathBuf>>,
     /// The file names the save dialog was asked to suggest.
     pub suggested: RefCell<Vec<String>>,
+    /// The OS setting "no animations", as the host tells it.
+    pub reduced_motion: Cell<bool>,
 }
 
 impl Host for StubHost {
@@ -183,6 +185,9 @@ impl Host for StubHost {
     }
     fn set_autostart(&self, _: bool) -> std::io::Result<()> {
         Ok(())
+    }
+    fn reduced_motion(&self) -> bool {
+        self.reduced_motion.get()
     }
     /// The test clock, so the slider pace is the same on every machine.
     fn monotonic_ms(&self) -> u64 {
@@ -248,6 +253,8 @@ pub struct Rig {
     pub dir: tempfile::TempDir,
     /// What the fetch worker posted; [`Rig::deliver`] hands it to the app like the UI thread would.
     pub posted: Arc<Mutex<Vec<Fetched>>>,
+    /// `Switches.available` of the window before `enable_switches` ran.
+    pub available_before: bool,
 }
 
 pub fn device(
@@ -273,7 +280,7 @@ pub fn device(
             max_fps: 60,
         }),
         sdk_offer: None,
-        switch,
+        switch: switch.map(Arc::new),
     }
 }
 
@@ -299,6 +306,7 @@ impl Rig {
         );
         let posted: Arc<Mutex<Vec<Fetched>>> = Arc::default();
         let queue = posted.clone();
+        let available_before = window.global::<Switches>().get_available();
         app.enable_switches(SwitchSetup {
             yours: yours.clone(),
             cache: cache.clone(),
@@ -321,6 +329,7 @@ impl Rig {
             cache,
             dir,
             posted,
+            available_before,
         }
     }
 

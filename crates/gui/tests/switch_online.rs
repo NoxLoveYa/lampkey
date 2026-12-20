@@ -21,6 +21,7 @@ use led_core::{
     switch_index::Index,
     switches::{NEUTRAL, Status, SwitchSetting},
 };
+use slint::Model as _;
 use switch_rig::{LIST_URL, Rig, SELECT_AT, builtin_index, click, device, key, press_text, settle};
 
 struct Served {
@@ -97,7 +98,23 @@ fn the_online_list_is_asked_once_on_the_first_picker_open() {
         SwitchBadge::Unmeasured
     );
 
+    // The user moves the highlight while the list is on its way: the list arriving does not take the place away.
+    let highlighted = |rig: &Rig| {
+        let at = rig.sw().get_highlight();
+        let row = rig.sw().get_rows().row_data(at as usize);
+        row.expect("a row is highlighted").id.to_string()
+    };
+    assert_eq!(highlighted(&rig), "gateron/magnetic-jade");
+    press_text(&rig.window, &key(slint::platform::Key::DownArrow));
+    let moved = highlighted(&rig);
+    assert_ne!(moved, "gateron/magnetic-jade", "the arrow key moved it");
+
     assert_eq!(rig.deliver(), 1);
+    assert_eq!(
+        highlighted(&rig),
+        moved,
+        "the highlight stays where the user put it"
+    );
     assert_eq!(rig.sw().get_footer(), "Online list of 2026-12-21");
     assert_eq!(
         rig.row_of("gateron/magnetic-jade").badge,

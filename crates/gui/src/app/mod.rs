@@ -510,7 +510,8 @@ impl App {
         }
         // The calibration dialog tells its own failures; one on its way out is not worth the user's attention.
         match tag {
-            Tag::CalLayout(d) | Tag::CalShow(d) => return self.cal_refused(&d, message),
+            Tag::CalLayout(d) => return self.cal_layout_refused(&d, message),
+            Tag::CalShow(d) => return self.cal_show_refused(&d, message),
             Tag::CalEnd(_) => return,
             _ => {}
         }

@@ -24,8 +24,6 @@ use crate::{draft::Draft, layer_view, online::Failure};
 
 /// More files than this in the folder are not read (a folder of thousands would stall the screen).
 const MAX_FILES: usize = 500;
-/// The author the Save dialog remembers: not a preset, so the list never reads it.
-const AUTHOR_FILE: &str = "author.txt";
 /// A preset's name, as a profile's.
 const MAX_NAME_CHARS: usize = 64;
 
@@ -172,15 +170,12 @@ impl Store {
     }
 
     pub fn author(&self) -> String {
-        fs::read_to_string(self.dir.join(AUTHOR_FILE))
-            .map(|s| s.trim().to_owned())
-            .unwrap_or_default()
+        crate::author::read(&self.dir)
     }
 
     /// Remembers the author for the next Save. A failure only means it is asked again.
     pub fn set_author(&self, author: &str) {
-        let _ = fs::create_dir_all(&self.dir);
-        let _ = fs::write(self.dir.join(AUTHOR_FILE), author.trim());
+        crate::author::write(&self.dir, author);
     }
 }
 
@@ -216,20 +211,15 @@ fn read_preset(file: &Path) -> Result<Preset, Unreadable> {
 
 /// The text of a preset file; a file over the limit is refused before it is read whole.
 pub fn read_limited(path: &Path) -> io::Result<String> {
-    use io::{Error, ErrorKind, Read};
-    let too_large = || Error::new(ErrorKind::InvalidData, "File is too large to be a preset");
-    let file = fs::File::open(path)?;
-    if file.metadata()?.len() > PROFILE_JSON_LIMIT as u64 {
-        return Err(too_large());
-    }
-    // A file can grow after the metadata read: bound the read too.
-    let mut json = String::new();
-    file.take(PROFILE_JSON_LIMIT as u64 + 1)
-        .read_to_string(&mut json)?;
-    if json.len() > PROFILE_JSON_LIMIT {
-        return Err(too_large());
-    }
-    Ok(json)
+    use io::{Error, ErrorKind};
+    let bytes = catalog::read_limited(path, PROFILE_JSON_LIMIT).map_err(|e| match e.kind() {
+        ErrorKind::InvalidData => {
+            Error::new(ErrorKind::InvalidData, "File is too large to be a preset")
+        }
+        _ => e,
+    })?;
+    String::from_utf8(bytes)
+        .map_err(|_| Error::new(ErrorKind::InvalidData, "stream did not contain valid UTF-8"))
 }
 
 /// Lowercase letters and digits, every other run of characters one `-`, none at the ends, cut to `max`.

@@ -4,15 +4,13 @@
 
 use std::{
     fs, io,
-    io::Read,
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 use led_core::switches::{SWITCH_FILE_LIMIT, SwitchError, SwitchFile, slugify};
 
 use super::lists::Entry;
-
-const AUTHOR_FILE: &str = "author.txt";
 
 /// Most files read from the folder: the picker stays quick however full it gets.
 pub const MAX_FILES: usize = 256;
@@ -42,18 +40,20 @@ pub struct Store {
 
 /// The text of a file of at most [`SWITCH_FILE_LIMIT`] bytes: a bigger one is refused without being read whole.
 fn read_limited(path: &Path) -> Result<String, YoursError> {
-    let file = fs::File::open(path).map_err(YoursError::Read)?;
-    let mut text = String::new();
-    file.take(SWITCH_FILE_LIMIT as u64 + 1)
-        .read_to_string(&mut text)
-        .map_err(|e| match e.kind() {
-            io::ErrorKind::InvalidData => {
-                YoursError::Invalid(SwitchError::Json("the file is not text".into()))
-            }
-            _ => YoursError::Read(e),
-        })?;
-    Ok(text)
+    let bytes = catalog::read_limited(path, SWITCH_FILE_LIMIT).map_err(|e| match e.kind() {
+        // The only `InvalidData` of `catalog::read_limited` is a file over the limit.
+        io::ErrorKind::InvalidData => YoursError::Invalid(SwitchError::TooLarge {
+            size: SWITCH_FILE_LIMIT + 1,
+            limit: SWITCH_FILE_LIMIT,
+        }),
+        _ => YoursError::Read(e),
+    })?;
+    String::from_utf8(bytes)
+        .map_err(|_| YoursError::Invalid(SwitchError::Json("the file is not text".into())))
 }
+
+/// What a folder looked like: its files with their size and time. Equal twice means nothing needs reading again.
+pub type Signature = Vec<(PathBuf, Option<SystemTime>, u64)>;
 
 impl Store {
     pub fn new(dir: PathBuf) -> Self {
@@ -62,20 +62,17 @@ impl Store {
 
     /// The author the user last gave a calibration (`author.txt` next to the switch files); empty when none.
     pub fn author(&self) -> String {
-        fs::read_to_string(self.dir.join(AUTHOR_FILE))
-            .map(|text| text.trim().to_owned())
-            .unwrap_or_default()
+        crate::author::read(&self.dir)
     }
 
     /// Remembers `author` for the next calibration. Best effort: a failure only means it is not remembered.
     pub fn set_author(&self, author: &str) {
-        let written = fs::create_dir_all(&self.dir)
-            .and_then(|()| fs::write(self.dir.join(AUTHOR_FILE), author));
-        if let Err(e) = written {
-            log::warn!("cannot remember the author: {e}");
-        }
+        crate::author::write(&self.dir, author);
     }
 
+    /// The switch files of the folder, sorted. At most `MAX_FILES + 1` are collected, so a folder with thousands of
+    /// files costs a bounded read. (shortcut: past the cap the ones looked at are the first the OS lists, not the
+    /// first by name; fine while the folder is not meant to hold that many.)
     fn files(&self) -> Vec<PathBuf> {
         let Ok(read) = fs::read_dir(&self.dir) else {
             return Vec::new();
@@ -88,9 +85,22 @@ impl Store {
                     .is_some_and(|x| x.eq_ignore_ascii_case("json"))
                     && p.is_file()
             })
+            .take(MAX_FILES + 1)
             .collect();
         files.sort();
         files
+    }
+
+    /// The folder as it is now, without reading any file: a cheap way to see that `list` would answer the same.
+    pub fn signature(&self) -> Signature {
+        self.files()
+            .into_iter()
+            .map(|p| {
+                let meta = fs::metadata(&p).ok();
+                let modified = meta.as_ref().and_then(|m| m.modified().ok());
+                (p, modified, meta.map_or(0, |m| m.len()))
+            })
+            .collect()
     }
 
     /// Every valid file of the folder (at most [`MAX_FILES`] are looked at). A file whose id is not `yours/<its
@@ -147,22 +157,13 @@ impl Store {
                     if self.files().len() >= MAX_FILES {
                         return Err(YoursError::Full);
                     }
-                    self.write(&path, &json).map_err(YoursError::Write)?;
+                    catalog::write_atomic(&path, json.as_bytes()).map_err(YoursError::Write)?;
                     return Ok(Entry::from_file(&file));
                 }
                 Err(e) => return Err(YoursError::Write(e)),
             }
         }
         unreachable!("the loop ends by return")
-    }
-
-    fn write(&self, path: &Path, json: &str) -> io::Result<()> {
-        fs::create_dir_all(&self.dir)?;
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, json)?;
-        fs::rename(&tmp, path).inspect_err(|_| {
-            let _ = fs::remove_file(&tmp);
-        })
     }
 }
 
@@ -210,6 +211,33 @@ mod tests {
         let (_dir, store) = setup();
         let l = store.list();
         assert!(l.entries.is_empty() && l.broken.is_empty());
+    }
+
+    #[test]
+    fn the_signature_tells_when_a_file_came_or_changed_without_reading_any() {
+        let (dir, store) = setup();
+        assert!(store.signature().is_empty());
+        let src = write_source(&dir, "a.json", &file("Jade", 1).to_json().unwrap());
+        store.import(&src).unwrap();
+        let one = store.signature();
+        assert_eq!(one.len(), 1);
+        assert_eq!(store.signature(), one, "nothing changed");
+        fs::write(&one[0].0, "{}").unwrap();
+        assert_ne!(store.signature(), one, "the file has another size");
+        let src = write_source(&dir, "b.json", &file("Other", 1).to_json().unwrap());
+        store.import(&src).unwrap();
+        assert_eq!(store.signature().len(), 2);
+    }
+
+    #[test]
+    fn a_folder_with_more_than_the_cap_is_collected_up_to_the_cap() {
+        let (_dir, store) = setup();
+        fs::create_dir_all(&store.dir).unwrap();
+        for n in 0..MAX_FILES + 10 {
+            fs::write(store.dir.join(format!("f{n:04}.json")), "{}").unwrap();
+        }
+        assert_eq!(store.files().len(), MAX_FILES + 1);
+        assert_eq!(store.list().broken.len(), MAX_FILES);
     }
 
     #[test]

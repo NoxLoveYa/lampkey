@@ -7,6 +7,7 @@ use led_core::{
 
 use super::{
     assign::{NONE_ID, NONE_NAME},
+    calibrate::gains_text,
     lists::Lists,
 };
 
@@ -32,10 +33,6 @@ pub struct Line {
 }
 
 const CONNECT_TO_CALIBRATE: &str = "Connect the keyboard to calibrate";
-
-fn gains_text(g: [f32; 3]) -> String {
-    format!("R {:.2} · G {:.2} · B {:.2}", g[0], g[1], g[2])
-}
 
 /// The status of the switch a board has: the list's word for its id, else what the stored gains say.
 pub fn status_of(setting: &SwitchSetting, lists: &Lists) -> Status {
@@ -135,7 +132,7 @@ mod tests {
                 max_fps: 60,
             }),
             sdk_offer: None,
-            switch,
+            switch: switch.map(std::sync::Arc::new),
         }
     }
 

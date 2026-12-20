@@ -12,9 +12,10 @@ use std::{
 use led_core::{
     DeviceId, KeyId, Layout, Rgb,
     device::{DeviceEntry, DeviceStatus},
-    ipc::Request,
+    ipc::{CAL_CHECK_RUNNING, CAL_NO_LETTERS, CAL_OTHER_WINDOW, Request},
     switches::{
-        CELLS, MAX_TEXT, SwitchFile, SwitchSetting, cal_blocks, cal_blocks_usable, slugify,
+        CELLS, MAX_TEXT, SwitchFile, SwitchSetting, UV_LIMIT, cal_blocks, cal_blocks_usable,
+        slugify,
     },
 };
 use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -29,7 +30,7 @@ use crate::{
     switches::{
         assign::NONE_ID,
         calibrate::{
-            Flow, Pacer, Phase, SLIDER_STEP, Save, cell_letter, cell_words, date_text,
+            Flow, Pacer, Phase, SLIDER_PAGE, SLIDER_STEP, Save, cell_letter, cell_words, date_text,
             default_name, gains_text, signed,
         },
     },
@@ -37,15 +38,10 @@ use crate::{
 
 /// The cap of a key that is lit on the keyboard, drawn neutral grey: the screen cannot show what the housing does.
 const CELL_CAP: Rgb = Rgb::new(0x5a, 0x60, 0x6b);
-const NO_LETTERS: &str = "This keyboard has no letter keys to calibrate on.";
 const LOST: &str = "Keyboard disconnected. Your lighting is unchanged.";
 const LAYOUT_CHANGED: &str = "The keyboard's layout changed. Your lighting is unchanged.";
 /// What the daemon says when it refuses (`Response::Error`), shown as it is.
-const DAEMON_WORDS: [&str; 3] = [
-    "Finish the layout check first.",
-    "Calibration is already running from another window.",
-    NO_LETTERS,
-];
+const DAEMON_WORDS: [&str; 3] = [CAL_CHECK_RUNNING, CAL_OTHER_WINDOW, CAL_NO_LETTERS];
 
 /// The models of the dialog, kept for its whole life.
 #[derive(Clone, Default)]
@@ -60,6 +56,10 @@ impl Models {
         sw.set_cal_keys(ModelRc::from(self.keys.clone()));
         sw.set_cal_labels(ModelRc::from(self.labels.clone()));
         sw.set_cal_cells(ModelRc::from(self.cells.clone()));
+        // The sliders' range and steps are the flow's, not numbers of the .slint file.
+        sw.set_cal_limit(UV_LIMIT);
+        sw.set_cal_step(SLIDER_STEP);
+        sw.set_cal_page(SLIDER_PAGE);
     }
 }
 
@@ -276,10 +276,10 @@ impl App {
         };
         let blocks = cal_blocks(&layout);
         if !cal_blocks_usable(&blocks) {
-            self.cal_error_only(&entry, NO_LETTERS);
+            self.cal_error_only(&entry, CAL_NO_LETTERS);
             return;
         }
-        let before = entry.switch.clone();
+        let before = entry.switch.as_deref().cloned();
         let name = default_name(
             before
                 .as_ref()
@@ -322,7 +322,7 @@ impl App {
             layout: crate::sample::ansi_60(false),
             blocks: Default::default(),
             flow: Flow::new([0.0, 0.0]),
-            before: entry.switch.clone(),
+            before: entry.switch.as_deref().cloned(),
             started: false,
             lost: true,
             error: Some(text.to_owned()),
@@ -514,24 +514,37 @@ impl App {
         }
     }
 
-    pub(crate) fn cal_slide(&self, axis: usize, value: f32) {
-        let moved = self.cal_step(|f| {
-            let Some(mut uv) = f.uv() else {
-                return false;
-            };
-            uv[axis.min(1)] = value;
-            uv = uv.map(|x| (x / SLIDER_STEP).round() * SLIDER_STEP);
-            f.set_uv(uv).is_some()
+    /// A slider event: only the sliders and the gains line follow (not the keyboard drawing or the cells), and a
+    /// frame goes out only when the point changed.
+    fn cal_slider_step(&self, f: impl FnOnce(&mut Flow) -> bool) {
+        let moved = self
+            .with_ctl(|c| {
+                c.cal
+                    .as_mut()
+                    .filter(|cal| cal.error.is_none())
+                    .and_then(|cal| f(&mut cal.flow).then(|| cal.flow.uv().zip(cal.flow.gains())))
+                    .flatten()
+            })
+            .flatten();
+        let Some((uv, gains)) = moved else {
+            return;
+        };
+        self.with_switches(|s| {
+            s.set_cal_u(uv[0]);
+            s.set_cal_v(uv[1]);
+            s.set_cal_u_text(signed(uv[0]).into());
+            s.set_cal_v_text(signed(uv[1]).into());
+            s.set_cal_gains(gains_text(gains).into());
         });
-        if moved {
-            self.cal_paced();
-        }
+        self.cal_paced();
+    }
+
+    pub(crate) fn cal_slide(&self, axis: usize, value: f32) {
+        self.cal_slider_step(|f| f.slide(axis, value).is_some());
     }
 
     pub(crate) fn cal_nudge(&self, axis: usize, by: f32) {
-        if self.cal_step(|f| f.nudge(axis, by).is_some()) {
-            self.cal_paced();
-        }
+        self.cal_slider_step(|f| f.nudge(axis, by).is_some());
     }
 
     /// Name and Author are limited to what a switch file holds; the field is cut as the text arrives.
@@ -574,30 +587,44 @@ impl App {
         self.with_switches(|s| s.set_cal_open(false));
     }
 
-    /// The daemon refused a request of the dialog: its words become the dialog's error and the override is not ours.
-    pub(crate) fn cal_refused(&self, device: &DeviceId, message: &str) {
-        let text = if DAEMON_WORDS.contains(&message) {
+    /// The daemon's words as the dialog says them: its own refusals as they are, anything else with a lead-in.
+    fn refusal_text(message: &str) -> String {
+        if DAEMON_WORDS.contains(&message) {
             message.to_owned()
         } else {
             format!("Couldn't show the test colours: {message}")
-        };
-        let had = self
+        }
+    }
+
+    /// The daemon refused the layout the dialog waited for: the dialog opens with the reason, but only while this
+    /// window still waits for that device (a reply after Cancel, or for another device, opens nothing).
+    pub(crate) fn cal_layout_refused(&self, device: &DeviceId, message: &str) {
+        let waited = self
+            .with_ctl(|c| c.cal_waiting.take_if(|w| w == device))
+            .flatten();
+        if let (Some(_), Some(entry)) = (waited, self.entry(device)) {
+            self.cal_error_only(&entry, &Self::refusal_text(message));
+        }
+    }
+
+    /// The daemon refused a pattern of the open dialog: its words become the dialog's error and the override is not
+    /// ours. A refusal that arrives after the dialog closed (or for another device) changes nothing.
+    pub(crate) fn cal_show_refused(&self, device: &DeviceId, message: &str) {
+        let text = Self::refusal_text(message);
+        let hit = self
             .with_ctl(|c| {
-                c.cal_waiting = None;
                 c.cal
                     .as_mut()
                     .filter(|cal| &cal.device == device)
                     .map(|cal| {
                         cal.started = false;
-                        cal.error = Some(text.clone());
+                        cal.error = Some(text);
                         cal.timer.stop();
                     })
             })
             .flatten();
-        match (had, self.entry(device)) {
-            (Some(()), _) => self.cal_refresh(),
-            (None, Some(entry)) => self.cal_error_only(&entry, &text),
-            (None, None) => {}
+        if hit.is_some() {
+            self.cal_refresh();
         }
     }
 
@@ -725,10 +752,9 @@ impl App {
         let Some(path) = self.host.pick_save(&format!("{slug}.json")) else {
             return;
         };
-        let written = file
-            .to_json()
-            .map_err(|e| e.to_string())
-            .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()));
+        let written = file.to_json().map_err(|e| e.to_string()).and_then(|json| {
+            catalog::write_atomic(&path, json.as_bytes()).map_err(|e| e.to_string())
+        });
         match written {
             Ok(()) => {
                 let shown = path.file_name().map_or_else(
