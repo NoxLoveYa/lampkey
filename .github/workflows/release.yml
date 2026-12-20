@@ -20,7 +20,15 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo build --release
+      # The development catalog key must never ship (catalog/README.md, "The signing key").
+      - name: No development key
+        shell: pwsh
+        run: |
+          if (Select-String -Path crates/catalog/src/signature.rs -Pattern 'TODO\(owner\)' -Quiet) {
+            throw 'crates/catalog/src/signature.rs still carries the development key (TODO(owner))'
+          }
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked
       # Inno Setup 6 is preinstalled on the runner. Not code signed yet (SignPath later).
       - name: Installer
         id: installer

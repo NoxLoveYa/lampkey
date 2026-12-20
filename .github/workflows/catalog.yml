@@ -25,13 +25,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # Cargo compiles the workspace here, with no secret in the environment: a build script or a proc macro
+      # (ours or a dependency's) cannot read the signing key. The binary then runs with the secrets in its env only.
+      - name: Build xtask
+        run: cargo build -p xtask --locked
       - name: Verify every artifact, bump the serial, sign
         env:
           CATALOG_SIGNING_KEY: ${{ secrets.CATALOG_SIGNING_KEY }}
           CATALOG_SIGNING_PASSWORD: ${{ secrets.CATALOG_SIGNING_PASSWORD }}
-        run: cargo xtask catalog-sign --bump --check-artifacts
+        run: target/debug/xtask catalog-sign --bump --check-artifacts
       - name: Check the signed pair
-        run: cargo xtask catalog-verify
+        run: target/debug/xtask catalog-verify
       - name: Commit the signed catalog
         run: |
           git config user.name "github-actions[bot]"
