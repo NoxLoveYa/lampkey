@@ -46,16 +46,23 @@ try {
     & $Smoke clean | Out-Null
 }
 finally {
-    & (Join-Path $PSScriptRoot 'send-session-event.ps1') -ProcessId $daemon.Id -Event endsession | Out-Null
-    $null = $daemon.WaitForExit(10000)
-    if (-not $daemon.HasExited) { Write-Warning "daemon $($daemon.Id) did not exit by itself" }
+    # WM_ENDSESSION, so the board returns to its own lighting. It throws when the daemon has no window: the
+    # fallback below must still run.
+    try { & (Join-Path $PSScriptRoot 'send-session-event.ps1') -ProcessId $daemon.Id -Event endsession | Out-Null } catch { Write-Warning $_ }
+    if (-not $daemon.WaitForExit(10000)) {
+        Write-Warning "daemon $($daemon.Id) did not exit by itself; stopping it"
+        Stop-Process -Id $daemon.Id -Force
+    }
 }
 
 # Microseconds of every frame the board was written, from the log's own clock (the line is logged after the write).
+# The daemon logs every `write_frame` call; the provider returns at once (microseconds) when the dithered frame is
+# what the board already shows, so calls under 1 ms are not writes.
 $writes = foreach ($line in Get-Content $log) {
     if ($line -match '^(\S+) \[DEBUG\].*frame write took ([\d.]+)(ms|µs|us|s)') {
         $ts = ([datetime]::Parse($Matches[1], $null, 'RoundtripKind')).ToUniversalTime().Ticks
         $took = [double]$Matches[2] * @{ 'ms' = 1000; 'µs' = 1; 'us' = 1; 's' = 1e6 }[$Matches[3]]
+        if ($took -lt 1000) { continue }
         [pscustomobject]@{ End = ($ts - $epoch) / 10; Took = $took }
     }
 }

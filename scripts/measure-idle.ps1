@@ -121,7 +121,8 @@ finally {
     if ($Effect) { & $Smoke clean | Out-Host }
     if ($started) {
         # WM_ENDSESSION, so the board returns to its own lighting; a kill leaves the last frame on it.
-        & (Join-Path $PSScriptRoot 'send-session-event.ps1') -ProcessId $started.Id -Event endsession | Out-Null
+        # It throws when the daemon has no window: the fallback below must still run.
+        try { & (Join-Path $PSScriptRoot 'send-session-event.ps1') -ProcessId $started.Id -Event endsession | Out-Null } catch { Write-Warning $_ }
         if (-not $started.WaitForExit(10000)) { Stop-Process -Id $started.Id -Force -ErrorAction SilentlyContinue }
     }
 }
