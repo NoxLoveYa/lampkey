@@ -133,6 +133,321 @@ component DirectionControl inherits Rectangle {
     }
 }
 
+// One color of the effect's list. A click selects it (the picker edits it); a drag, or Alt+Left and Alt+Right, moves it;
+// the × (shown on hover and focus) or Delete removes it. The cell stays put while a drag moves the swatch, so the
+// pointer position is measured against something that does not move.
+component Swatch inherits Rectangle {
+    in property <int> index;
+    in property <int> count;
+    in property <color> value;
+    in property <bool> current;
+    in property <bool> can-remove;
+    // The swatch that takes the keyboard focus (set by the row after a key moved or removed one).
+    in property <int> focus-index: -1;
+    callback picked();
+    callback moved(int);
+    callback removed();
+    // A key moved or removed this swatch: the row decides which cell gets the focus next.
+    callback key-moved(int);
+    callback key-removed();
+
+    property <int> columns: 8;
+    property <length> cell: 26px;
+    property <length> stride: 34px;
+    property <bool> dragging;
+    property <length> dx: touch.mouse-x - touch.pressed-x;
+    property <length> dy: touch.mouse-y - touch.pressed-y;
+    property <bool> hot: touch.has-hover || close-touch.has-hover || scope.has-focus;
+    // The cell under the middle of the dragged swatch.
+    property <int> target: min(root.count - 1, max(0, floor((floor(root.index / root.columns) * root.stride + root.cell / 2 + root.dy) / root.stride)) * root.columns
+        + max(0, min(root.columns - 1, floor((mod(root.index, root.columns) * root.stride + root.cell / 2 + root.dx) / root.stride))));
+    property <bool> focus-me: root.focus-index == root.index;
+
+    x: mod(root.index, root.columns) * root.stride;
+    y: floor(root.index / root.columns) * root.stride;
+    width: root.cell;
+    height: root.cell;
+    z: root.dragging ? 10 : 0;
+
+    forward-focus: scope;
+    accessible-role: radio-button;
+    accessible-label: "Color \{root.index + 1} of \{root.count}";
+    accessible-checkable: true;
+    accessible-checked: root.current;
+    accessible-action-default => { root.picked(); }
+
+    changed focus-me => {
+        if (self.focus-me) { scope.focus(); }
+    }
+
+    scope := KeyScope {
+        key-pressed(event) => {
+            if (event.modifiers.alt && event.text == Key.LeftArrow) {
+                if (root.index > 0) { root.key-moved(root.index - 1); root.moved(root.index - 1); }
+                return accept;
+            }
+            if (event.modifiers.alt && event.text == Key.RightArrow) {
+                if (root.index < root.count - 1) { root.key-moved(root.index + 1); root.moved(root.index + 1); }
+                return accept;
+            }
+            if ((event.text == Key.Delete || event.text == Key.Backspace) && root.can-remove) {
+                root.key-removed();
+                root.removed();
+                return accept;
+            }
+            if (event.text == "\n" || event.text == " ") {
+                root.picked();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
+            clicked => { root.picked(); }
+            moved => {
+                if (self.pressed && (abs(root.dx) > 4px || abs(root.dy) > 4px)) { root.dragging = true; }
+            }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.up && root.dragging) {
+                    root.dragging = false;
+                    root.moved(root.target);
+                }
+            }
+        }
+
+        face := Rectangle {
+            x: root.dragging ? root.dx : 0px;
+            y: root.dragging ? root.dy : 0px;
+            width: parent.width;
+            height: parent.height;
+            border-radius: 6px;
+            background: root.value;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: root.dragging ? 8px : 0px;
+            drop-shadow-color: #00000066;
+
+            // Selected.
+            Rectangle {
+                x: -3px;
+                y: -3px;
+                width: parent.width + 6px;
+                height: parent.height + 6px;
+                border-radius: 8px;
+                border-width: root.current ? 2px : 0px;
+                border-color: Theme.tx;
+            }
+
+            // Keyboard focus.
+            Rectangle {
+                x: -5px;
+                y: -5px;
+                width: parent.width + 10px;
+                height: parent.height + 10px;
+                border-radius: 10px;
+                border-width: scope.ring ? 2px : 0px;
+                border-color: Theme.accent-fg;
+            }
+
+            Rectangle {
+                visible: root.hot && root.can-remove && !root.dragging;
+                x: parent.width - self.width - 1px;
+                y: 1px;
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                background: close-touch.has-hover ? Theme.ctl-hover : Theme.card;
+                border-width: 1px;
+                border-color: Theme.line;
+
+                accessible-role: button;
+                accessible-label: "Remove color \{root.index + 1}";
+                accessible-action-default => { root.removed(); }
+
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: 7px;
+                    d: Icons.close;
+                    tint: Theme.tx;
+                }
+
+                close-touch := TouchArea {
+                    clicked => { root.removed(); }
+                }
+            }
+        }
+    }
+}
+
+// The "+" at the end of the swatches.
+component AddSwatch inherits Rectangle {
+    in property <int> index;
+    callback clicked();
+
+    x: mod(root.index, 8) * 34px;
+    y: floor(root.index / 8) * 34px;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: touch.has-hover ? Theme.ctl-hover : Theme.ctl-bg;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    forward-focus: scope;
+    accessible-role: button;
+    accessible-label: "Add a color";
+    accessible-action-default => { root.clicked(); }
+
+    scope := KeyScope {
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            clicked => { root.clicked(); }
+        }
+    }
+
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: Icons.plus;
+        tint: Theme.tx-2;
+    }
+
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 8px;
+        border-width: scope.ring ? 2px : 0px;
+        border-color: Theme.accent-fg;
+    }
+}
+
+// The effect's color list: the swatches in list order with "+" after them, and under them the gradient the list makes
+// when the effect blends it. The picker below edits the selected swatch.
+component ColorsRow inherits VerticalLayout {
+    property <int> count: Model.insp-swatches.length;
+    property <int> slots: root.count + (Model.insp-can-add-color ? 1 : 0);
+    property <int> focus-index: -1;
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        height: 24px;
+
+        Text {
+            text: "Colors";
+            color: Theme.tx-2;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: "\{root.count} of 16";
+            color: Theme.tx-3;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        Rectangle {
+            width: rainbow-text.preferred-width + 16px;
+            border-radius: 5px;
+            background: rainbow-touch.has-hover ? Theme.ctl-hover : transparent;
+            animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+            forward-focus: rainbow-scope;
+            accessible-role: button;
+            accessible-label: "Fill with rainbow colors";
+            accessible-action-default => { Model.fill-rainbow(); }
+
+            rainbow-scope := KeyScope {
+                key-pressed(event) => {
+                    if (event.text == "\n" || event.text == " ") {
+                        Model.fill-rainbow();
+                        return accept;
+                    }
+                    return reject;
+                }
+
+                rainbow-touch := TouchArea {
+                    clicked => { Model.fill-rainbow(); }
+                }
+            }
+
+            rainbow-text := Text {
+                x: 8px;
+                y: (parent.height - self.height) / 2;
+                text: "Rainbow";
+                color: Theme.accent-fg;
+                font-size: 12px;
+            }
+
+            Rectangle {
+                x: -2px;
+                y: -2px;
+                width: parent.width + 4px;
+                height: parent.height + 4px;
+                border-radius: 7px;
+                border-width: rainbow-scope.ring ? 2px : 0px;
+                border-color: Theme.accent-fg;
+            }
+        }
+    }
+
+    Rectangle {
+        height: ceil(root.slots / 8) * 34px - 8px;
+
+        for color[i] in Model.insp-swatches: Swatch {
+            index: i;
+            count: root.count;
+            value: color;
+            current: i == Model.insp-swatch;
+            can-remove: Model.insp-can-remove-color;
+            focus-index: root.focus-index;
+            picked => { Model.select-color(i); }
+            moved(to) => { Model.move-color(i, to); }
+            removed => { Model.remove-color(i); }
+            key-moved(to) => { root.focus-index = to; }
+            key-removed => { root.focus-index = min(i, root.count - 2); }
+        }
+
+        if Model.insp-can-add-color: AddSwatch {
+            index: root.count;
+            clicked => {
+                root.focus-index = root.count;
+                Model.add-color();
+            }
+        }
+    }
+
+    if Model.insp-has-strip: Rectangle {
+        height: 10px;
+        border-radius: 5px;
+        clip: true;
+        accessible-role: image;
+        accessible-label: "Gradient the colors make";
+
+        HorizontalLayout {
+            for piece in Model.insp-strip: Rectangle {
+                horizontal-stretch: 1;
+                background: @linear-gradient(90deg, piece.a 0%, piece.b 100%);
+            }
+        }
+    }
+}
+
 // The effect of the selected layer: what it is, its own controls, then brightness and opacity of the layer.
 export component Inspector inherits Rectangle {
     background: Theme.card;
@@ -203,6 +518,8 @@ export component Inspector inherits Rectangle {
                 text: "Listens to key presses system-wide. Nothing is stored or sent.";
             }
 
+            if Model.has-layer && Model.insp-has-colors: ColorsRow { }
+
             if Model.has-layer && Model.insp-has-direction: HorizontalLayout {
                 spacing: 12px;
                 height: 34px;
@@ -219,80 +536,6 @@ export component Inspector inherits Rectangle {
                 DirectionControl {
                     current: Model.insp-direction;
                     picked(i) => { Model.set-direction(i); }
-                }
-            }
-
-            if Model.has-layer && Model.insp-has-palette: VerticalLayout {
-                spacing: 8px;
-
-                Text {
-                    text: "Palette";
-                    color: Theme.tx-2;
-                    font-size: 13px;
-                }
-
-                GridLayout {
-                    spacing: 8px;
-
-                    for option[i] in Model.palettes: Rectangle {
-                        row: floor(i / 2);
-                        col: mod(i, 2);
-                        height: 50px;
-                        border-radius: 6px;
-                        background: option.current ? Theme.card-2 : touch.has-hover ? Theme.ctl-hover : Theme.card;
-                        border-width: option.current ? 2px : 1px;
-                        border-color: option.current ? Theme.accent : Theme.line-2;
-                        animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
-
-                        forward-focus: scope;
-                        accessible-role: radio-button;
-                        accessible-label: option.name;
-                        accessible-checkable: true;
-                        accessible-checked: option.current;
-                        accessible-action-default => { Model.pick-palette(i); }
-
-                        scope := KeyScope {
-                            key-pressed(event) => {
-                                if (event.text == "\n" || event.text == " ") {
-                                    Model.pick-palette(i);
-                                    return accept;
-                                }
-                                return reject;
-                            }
-
-                            touch := TouchArea {
-                                clicked => { Model.pick-palette(i); }
-                            }
-                        }
-
-                        Rectangle {
-                            x: 8px;
-                            y: 9px;
-                            width: parent.width - 16px;
-                            height: 8px;
-                            border-radius: 4px;
-                            background: @linear-gradient(90deg, option.colors[0] 0%, option.colors[1] 20%, option.colors[2] 40%, option.colors[3] 60%, option.colors[4] 80%, option.colors[5] 100%);
-                        }
-
-                        Text {
-                            x: 8px;
-                            y: 26px;
-                            text: option.name;
-                            color: option.current ? Theme.tx : Theme.tx-2;
-                            font-size: 12px;
-                            font-weight: option.current ? 600 : 400;
-                        }
-
-                        Rectangle {
-                            x: -3px;
-                            y: -3px;
-                            width: parent.width + 6px;
-                            height: parent.height + 6px;
-                            border-radius: 8px;
-                            border-width: scope.ring ? 2px : 0px;
-                            border-color: Theme.accent-fg;
-                        }
-                    }
                 }
             }
 

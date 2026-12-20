@@ -49,17 +49,17 @@ const PAINT_DEMO: [(KeyId, Rgb); 14] = {
 /// start from this too, so the layer is what the tile promised.
 pub fn demo_layer(kind: EffectKind) -> Layer {
     let spec = match kind {
-        EffectKind::Static => EffectSpec::Static { color: DEMO_STATIC },
+        EffectKind::Static => EffectSpec::solid(DEMO_STATIC),
         EffectKind::Breathing => EffectSpec::Breathing {
-            color: DEMO_BREATHING,
+            colors: vec![DEMO_BREATHING],
             speed: 1.0,
         },
         EffectKind::Ripple => EffectSpec::Ripple {
-            color: DEMO_RIPPLE,
+            colors: vec![DEMO_RIPPLE],
             speed: 1.0,
         },
         EffectKind::Fade => EffectSpec::Fade {
-            color: DEMO_FADE,
+            colors: vec![DEMO_FADE],
             speed: 1.0,
         },
         EffectKind::Paint => EffectSpec::Paint {

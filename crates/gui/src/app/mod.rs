@@ -151,6 +151,8 @@ pub(crate) struct State {
     pub selection: Selection,
     pub recents: Recents,
     pub hsv: Hsv,
+    /// The swatch of the selected layer's color list that the picker edits.
+    pub color_index: usize,
     /// A color applied to the selection but not yet recorded in the recents.
     pub unrecorded: Option<led_core::Rgb>,
     /// Where the brush was last seen during a drag.
@@ -214,7 +216,8 @@ pub struct App {
     pub(crate) recents_model: Rc<VecModel<slint::Color>>,
     pub(crate) layers_model: Rc<VecModel<crate::LayerRow>>,
     pub(crate) insp_colors_model: Rc<VecModel<slint::Color>>,
-    pub(crate) palettes_model: Rc<VecModel<crate::PaletteOption>>,
+    pub(crate) swatches_model: Rc<VecModel<slint::Color>>,
+    pub(crate) strip_model: Rc<VecModel<crate::StripStop>>,
     pub(crate) profiles_model: Rc<VecModel<crate::ProfileRow>>,
     pub(crate) preview_timer: Timer,
     pub(crate) settings_timer: Timer,
@@ -258,6 +261,7 @@ impl App {
                     s: 0.0,
                     v: 1.0,
                 },
+                color_index: 0,
                 unrecorded: None,
                 stroke: None,
                 pointer: (0.0, 0.0),
@@ -295,7 +299,8 @@ impl App {
             recents_model: Rc::new(VecModel::default()),
             layers_model: Rc::new(VecModel::default()),
             insp_colors_model: Rc::new(VecModel::default()),
-            palettes_model: Rc::new(VecModel::default()),
+            swatches_model: Rc::new(VecModel::default()),
+            strip_model: Rc::new(VecModel::default()),
             profiles_model: Rc::new(VecModel::default()),
             preview_timer: Timer::default(),
             settings_timer: Timer::default(),
@@ -311,7 +316,8 @@ impl App {
         model.set_recents(ModelRc::from(app.recents_model.clone()));
         model.set_layers(ModelRc::from(app.layers_model.clone()));
         model.set_insp_colors(ModelRc::from(app.insp_colors_model.clone()));
-        model.set_palettes(ModelRc::from(app.palettes_model.clone()));
+        model.set_insp_swatches(ModelRc::from(app.swatches_model.clone()));
+        model.set_insp_strip(ModelRc::from(app.strip_model.clone()));
         model.set_profiles(ModelRc::from(app.profiles_model.clone()));
         model.set_apply_live(true);
         app.wire(&model);
@@ -559,7 +565,12 @@ impl App {
         });
         on!(on_set_speed, |a, v| a.set_speed(v));
         on!(on_set_direction, |a, i| a.set_direction(i as usize));
-        on!(on_pick_palette, |a, i| a.pick_palette(i as usize));
+        on!(on_select_color, |a, i| a.select_color(i as usize));
+        on!(on_add_color, |a| a.add_color());
+        on!(on_remove_color, |a, i| a.remove_color(i as usize));
+        on!(on_move_color, |a, from, to| a
+            .move_color(from as usize, to as usize));
+        on!(on_fill_rainbow, |a| a.fill_rainbow());
         on!(on_set_layer_brightness, |a, v| a.set_layer_brightness(v));
         on!(on_set_layer_opacity, |a, v| a.set_layer_opacity(v));
 

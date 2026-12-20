@@ -101,11 +101,10 @@ export struct ProfileRow {
     selected: bool,
 }
 
-// One wave palette preset.
-export struct PaletteOption {
-    name: string,
-    colors: [color],
-    current: bool,
+// One piece of the strip under the color row: a gradient from  to .
+export struct StripStop {
+    a: color,
+    b: color,
 }
 
 // What the confirm dialog is about.

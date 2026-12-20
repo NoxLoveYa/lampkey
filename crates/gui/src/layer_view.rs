@@ -1,9 +1,9 @@
 //! How a layer is shown and edited in the layer list and the inspector: titles, thumbnails, and typed access to
-//! the parameters the effects share (color, speed, direction, palette).
+//! the parameters the effects share (colors, speed, direction).
 
 use led_core::{
     Direction, EffectSpec, Layer, Profile, Rgb,
-    effect::{MAX_SPEED, MIN_SPEED, rainbow_palette},
+    effect::{MAX_SPEED, MIN_SPEED},
 };
 
 /// Stripes in a layer thumbnail.
@@ -50,10 +50,6 @@ fn spread(colors: &[Rgb]) -> Vec<Rgb> {
 /// Up to six stripes that say what the layer looks like; empty for an empty paint layer.
 pub fn thumb(layer: &Layer) -> Vec<Rgb> {
     match &layer.effect {
-        EffectSpec::Static { color }
-        | EffectSpec::Breathing { color, .. }
-        | EffectSpec::Ripple { color, .. }
-        | EffectSpec::Fade { color, .. } => vec![*color],
         EffectSpec::Paint { keys } => {
             let mut out: Vec<Rgb> = Vec::new();
             for c in keys.values() {
@@ -63,13 +59,12 @@ pub fn thumb(layer: &Layer) -> Vec<Rgb> {
             }
             out
         }
-        EffectSpec::Wave { palette, .. } => spread(palette),
-        EffectSpec::Spectrum { .. } => spread(&rainbow_palette()),
+        spec => spread(spec.colors().unwrap_or_default()),
     }
 }
 
 /// `n` colors spread evenly over `colors`, ends included (a one-color list repeats); empty stays empty.
-/// The thumbnail and the palette preset draw a gradient with a fixed number of stops.
+/// The thumbnail draws a gradient with a fixed number of stops.
 pub fn resample(colors: &[Rgb], n: usize) -> Vec<Rgb> {
     match colors {
         [] => Vec::new(),
@@ -80,36 +75,11 @@ pub fn resample(colors: &[Rgb], n: usize) -> Vec<Rgb> {
     }
 }
 
-/// The one color of the effect, for the picker; `None` for paint (the brush color), wave and spectrum.
-pub fn color(spec: &EffectSpec) -> Option<Rgb> {
-    match spec {
-        EffectSpec::Static { color }
-        | EffectSpec::Breathing { color, .. }
-        | EffectSpec::Ripple { color, .. }
-        | EffectSpec::Fade { color, .. } => Some(*color),
-        _ => None,
-    }
-}
-
-/// True when the color was applied (the effect has one).
-pub fn set_color(spec: &mut EffectSpec, c: Rgb) -> bool {
-    match spec {
-        EffectSpec::Static { color }
-        | EffectSpec::Breathing { color, .. }
-        | EffectSpec::Ripple { color, .. }
-        | EffectSpec::Fade { color, .. } => {
-            *color = c;
-            true
-        }
-        _ => false,
-    }
-}
-
 pub fn speed(spec: &EffectSpec) -> Option<f32> {
     match spec {
         EffectSpec::Breathing { speed, .. }
         | EffectSpec::Wave { speed, .. }
-        | EffectSpec::Spectrum { speed }
+        | EffectSpec::Spectrum { speed, .. }
         | EffectSpec::Ripple { speed, .. }
         | EffectSpec::Fade { speed, .. } => Some(*speed),
         _ => None,
@@ -120,7 +90,7 @@ pub fn set_speed(spec: &mut EffectSpec, value: f32) -> bool {
     match spec {
         EffectSpec::Breathing { speed, .. }
         | EffectSpec::Wave { speed, .. }
-        | EffectSpec::Spectrum { speed }
+        | EffectSpec::Spectrum { speed, .. }
         | EffectSpec::Ripple { speed, .. }
         | EffectSpec::Fade { speed, .. } => {
             *speed = value.clamp(MIN_SPEED, MAX_SPEED);
@@ -130,16 +100,39 @@ pub fn set_speed(spec: &mut EffectSpec, value: f32) -> bool {
     }
 }
 
+/// The direction control shows for a Wave, and for a Static color that is a gradient (two colors or more).
 pub fn direction(spec: &EffectSpec) -> Option<Direction> {
     match spec {
         EffectSpec::Wave { direction, .. } => Some(*direction),
+        EffectSpec::Static { colors, direction } if colors.len() >= 2 => Some(*direction),
         _ => None,
     }
 }
 
-pub fn palette(spec: &EffectSpec) -> Option<&[Rgb]> {
+/// True when the direction was applied (the effect has one).
+pub fn set_direction(spec: &mut EffectSpec, value: Direction) -> bool {
     match spec {
-        EffectSpec::Wave { palette, .. } => Some(palette),
+        EffectSpec::Wave { direction, .. } | EffectSpec::Static { direction, .. } => {
+            *direction = value;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// How the strip under the color row shows the list, when the effect makes a gradient of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Strip {
+    /// First color at one end, last at the other (a Static gradient).
+    Open,
+    /// The last color blends back into the first (Wave, Spectrum).
+    Loop,
+}
+
+pub fn strip(spec: &EffectSpec) -> Option<Strip> {
+    match spec {
+        EffectSpec::Wave { .. } | EffectSpec::Spectrum { .. } => Some(Strip::Loop),
+        EffectSpec::Static { colors, .. } if colors.len() >= 2 => Some(Strip::Open),
         _ => None,
     }
 }
@@ -223,12 +216,10 @@ mod tests {
             }
         }
         assert_eq!(thumb(&paint).len(), 2, "distinct colors only");
-        // A long palette is spread, ends included.
+        // A long list is spread, ends included.
         let mut wave = layer(EffectKind::Wave);
         let long: Vec<Rgb> = (0..16).map(|i| Rgb::new(i, 0, 0)).collect();
-        if let EffectSpec::Wave { palette, .. } = &mut wave.effect {
-            *palette = long.clone();
-        }
+        *wave.effect.colors_mut().unwrap() = long.clone();
         let t = thumb(&wave);
         assert_eq!((t.len(), t[0], t[5]), (6, long[0], long[15]));
     }
@@ -245,11 +236,9 @@ mod tests {
     }
 
     #[test]
-    fn color_speed_and_direction_follow_the_effect() {
+    fn speed_and_direction_follow_the_effect() {
         let mut spec = EffectSpec::default_for(EffectKind::Ripple);
-        assert!(color(&spec).is_some() && speed(&spec).is_some());
-        assert!(set_color(&mut spec, Rgb::WHITE));
-        assert_eq!(color(&spec), Some(Rgb::WHITE));
+        assert!(speed(&spec).is_some());
         assert!(set_speed(&mut spec, 99.0));
         assert_eq!(
             speed(&spec),
@@ -260,14 +249,39 @@ mod tests {
         assert_eq!(speed(&spec), Some(MIN_SPEED));
 
         let mut paint = EffectSpec::default_for(EffectKind::Paint);
-        assert!(color(&paint).is_none() && speed(&paint).is_none());
-        assert!(!set_color(&mut paint, Rgb::WHITE) && !set_speed(&mut paint, 1.0));
+        assert!(speed(&paint).is_none() && !set_speed(&mut paint, 1.0));
 
-        let wave = EffectSpec::default_for(EffectKind::Wave);
+        let mut wave = EffectSpec::default_for(EffectKind::Wave);
         assert_eq!(direction(&wave), Some(Direction::Right));
-        assert_eq!(palette(&wave).map(<[Rgb]>::len), Some(6));
-        assert!(color(&wave).is_none());
-        assert!(direction(&spec).is_none() && palette(&spec).is_none());
+        assert!(set_direction(&mut wave, Direction::Up));
+        assert_eq!(direction(&wave), Some(Direction::Up));
+        assert!(direction(&spec).is_none() && !set_direction(&mut spec, Direction::Up));
+    }
+
+    #[test]
+    fn a_static_color_has_a_direction_only_as_a_gradient() {
+        let mut spec = EffectSpec::default_for(EffectKind::Static);
+        assert!(direction(&spec).is_none() && strip(&spec).is_none());
+        spec.colors_mut().unwrap().push(Rgb::WHITE);
+        assert_eq!(direction(&spec), Some(Direction::Right));
+        assert_eq!(strip(&spec), Some(Strip::Open));
+        assert!(set_direction(&mut spec, Direction::Down));
+        assert_eq!(direction(&spec), Some(Direction::Down));
+    }
+
+    #[test]
+    fn the_strip_shows_for_the_gradient_effects_only() {
+        let strip_of = |kind| strip(&EffectSpec::default_for(kind));
+        assert_eq!(strip_of(EffectKind::Wave), Some(Strip::Loop));
+        assert_eq!(strip_of(EffectKind::Spectrum), Some(Strip::Loop));
+        for kind in [
+            EffectKind::Breathing,
+            EffectKind::Ripple,
+            EffectKind::Fade,
+            EffectKind::Paint,
+        ] {
+            assert_eq!(strip_of(kind), None, "{kind:?}");
+        }
     }
 
     #[test]

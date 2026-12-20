@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Screen, Tool, StatusKind, KeyCap, DeviceRow, LayoutOption, CheckPhase, LayerKind, LayerRow, AddOption, ProfileRow, PaletteOption, Prompt } from "types.slint";
+import { Screen, Tool, StatusKind, KeyCap, DeviceRow, LayoutOption, CheckPhase, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt } from "types.slint";
 
 // What the screens show and what they ask for. Rust (`src/app`) fills the `in` properties and answers the
 // callbacks; the screens hold no daemon knowledge.
@@ -175,8 +175,15 @@ export global Model {
     in property <string> insp-speed-text: "1.0x";
     in property <bool> insp-has-direction;
     in property <int> insp-direction: 1;
-    in property <bool> insp-has-palette;
-    in property <[PaletteOption]> palettes;
+    // The effect's color list (every effect but paint): the swatches in list order, the selected one (the picker
+    // edits it), what the buttons may do, and the gradient strip under them when the effect makes one.
+    in property <bool> insp-has-colors;
+    in property <[color]> insp-swatches;
+    in property <int> insp-swatch: 0;
+    in property <bool> insp-can-add-color;
+    in property <bool> insp-can-remove-color;
+    in property <bool> insp-has-strip;
+    in property <[StripStop]> insp-strip;
     in-out property <float> insp-brightness: 1;
     in property <string> insp-brightness-text: "100%";
     in-out property <float> insp-opacity: 1;
@@ -185,7 +192,13 @@ export global Model {
     in property <bool> react-hint;
     callback set-speed(float);
     callback set-direction(int);
-    callback pick-palette(int);
+    callback select-color(int);
+    callback add-color();
+    callback remove-color(int);
+    // Color `from` moves to index `to`.
+    callback move-color(int, int);
+    // The "Rainbow" quick fill.
+    callback fill-rainbow();
     callback set-layer-brightness(float);
     callback set-layer-opacity(float);
 
