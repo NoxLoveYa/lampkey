@@ -1,0 +1,27 @@
+{
+  "id": "wooting/uwu-rgb-ansi",
+  "name": "Wooting UwU RGB (ANSI)",
+  "model": "Wooting UwU RGB",
+  "variant": "ANSI",
+  "verified": false,
+  "size": [7, 5],
+  "keys": [
+    { "id": "Vendor1", "label": "1", "rect": [1, 2, 1, 1], "matrix": [2, 1] },
+    { "id": "Vendor2", "label": "2", "rect": [3, 2, 1, 1], "matrix": [2, 3] },
+    { "id": "Vendor3", "label": "3", "rect": [5, 2, 1, 1], "matrix": [2, 5] },
+    { "id": "Grid0", "label": "L1", "rect": [0, 0, 1, 1], "matrix": [0, 0] },
+    { "id": "Grid1", "label": "L2", "rect": [2, 0, 1, 1], "matrix": [0, 2] },
+    { "id": "Grid2", "label": "L3", "rect": [4, 0, 1, 1], "matrix": [0, 4] },
+    { "id": "Grid3", "label": "L4", "rect": [6, 0, 1, 1], "matrix": [0, 6] },
+    { "id": "Grid4", "label": "L5", "rect": [6, 1, 1, 1], "matrix": [1, 6] },
+    { "id": "Grid5", "label": "L6", "rect": [6, 2, 1, 1], "matrix": [2, 6] },
+    { "id": "Grid6", "label": "L7", "rect": [6, 3, 1, 1], "matrix": [3, 6] },
+    { "id": "Grid7", "label": "L8", "rect": [5, 4, 1, 1], "matrix": [4, 5] },
+    { "id": "Grid8", "label": "L9", "rect": [4, 4, 1, 1], "matrix": [4, 4] },
+    { "id": "Grid9", "label": "L10", "rect": [2, 4, 1, 1], "matrix": [4, 2] },
+    { "id": "Grid10", "label": "L11", "rect": [1, 4, 1, 1], "matrix": [4, 1] },
+    { "id": "Grid11", "label": "L12", "rect": [0, 3, 1, 1], "matrix": [3, 0] },
+    { "id": "Grid12", "label": "L13", "rect": [0, 2, 1, 1], "matrix": [2, 0] },
+    { "id": "Grid13", "label": "L14", "rect": [0, 1, 1, 1], "matrix": [1, 0] }
+  ]
+}
