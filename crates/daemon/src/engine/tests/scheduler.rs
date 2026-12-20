@@ -22,7 +22,7 @@ fn one_board() -> Rig {
     r
 }
 
-fn saved(r: &Rig) -> Profile {
+pub(super) fn saved(r: &Rig) -> Profile {
     let Response::Profiles(list) = r.req(Request::ListProfiles) else {
         panic!("expected Profiles")
     };
@@ -40,7 +40,7 @@ fn wave() -> Layer {
     })
 }
 
-fn ripple() -> Layer {
+pub(super) fn ripple() -> Layer {
     Layer::new(EffectSpec::Ripple {
         colors: vec![RED],
         speed: 1.0,
@@ -48,7 +48,7 @@ fn ripple() -> Layer {
 }
 
 /// Shows `layers` as a draft, at `fps` when given.
-fn show(r: &Rig, layers: Vec<Layer>, fps: Option<u8>) {
+pub(super) fn show(r: &Rig, layers: Vec<Layer>, fps: Option<u8>) {
     let mut draft = saved(r);
     draft.layers = layers;
     draft.fps = fps;
