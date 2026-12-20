@@ -6,11 +6,6 @@
   },
   {
     "check": "container-edges",
-    "target": "ol.steps-ui.install-panel",
-    "reason": "the owner asked for the install steps as glass cards; the card's padding puts its text inside the split line"
-  },
-  {
-    "check": "container-edges",
     "target": "p.note.callout",
     "reason": "the owner asked for the SmartScreen note as a subtle glass callout; its padding puts the text inside the container line"
   },
