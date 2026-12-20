@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use led_core::{
     key::KeyId,
     preset::{BUILTIN_LIMIT, ONLINE_PRESET_LIMIT, Preset, PresetId},
-    profile_file::PROFILE_SCHEMA,
+    profile_file::schema_for,
 };
 
 use super::layouts;
@@ -122,8 +122,12 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
 
     // `parse` accepts what an import accepts: older schemas, a missing `kind`. A shared file may not.
     let json: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    if json.get("schema").and_then(serde_json::Value::as_u64) != Some(u64::from(PROFILE_SCHEMA)) {
-        return Err(format!("`schema` must be {PROFILE_SCHEMA}"));
+    // 2, or 3 when a key is a `Space.n` (older builds read every file that names none).
+    let schema = schema_for(&preset.layers);
+    if json.get("schema").and_then(serde_json::Value::as_u64) != Some(u64::from(schema)) {
+        return Err(format!(
+            "`schema` must be {schema} (3 when a paint key or mask names a `Space.n`, else 2)"
+        ));
     }
     if json.get("kind").is_none() {
         return Err(format!("`kind` is missing: it must be {:?}", kind.as_str()));
@@ -146,7 +150,7 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
         let missing: Vec<KeyId> = preset
             .used_keys()
             .into_iter()
-            .filter(|k| layout.index_of(*k).is_none())
+            .filter(|k| !layout.covers(*k))
             .collect();
         if layout.keys.is_empty() {
             return Err(format!("the layout {} has no keys", layout_ref.id));
@@ -252,8 +256,16 @@ mod tests {
     fn old_and_newer_schemas_fail() {
         let old = GOOD.replace("\"schema\": 2", "\"schema\": 1");
         assert!(!reason("effect/calm.json", &old).is_empty());
-        let newer = GOOD.replace("\"schema\": 2", "\"schema\": 3");
+        let newer = GOOD.replace("\"schema\": 2", "\"schema\": 4");
         assert!(reason("effect/calm.json", &newer).contains("newer"));
+        // A file with no `Space.n` is schema 2, one with a `Space.n` is schema 3.
+        let three = GOOD.replace("\"schema\": 2", "\"schema\": 3");
+        assert!(reason("effect/calm.json", &three).contains("`schema` must be 2"));
+        let slot = PAINT.replace("KeyW", "Space.2");
+        assert!(reason("effect/paint.json", &slot).contains("`schema` must be 3"));
+        let slot = slot.replace("\"schema\": 2", "\"schema\": 3");
+        let (good, problems) = check(&[file("effect/paint.json", &slot)], &[]);
+        assert!(problems.is_empty() && good.len() == 1, "{problems:?}");
     }
 
     #[test]
@@ -288,6 +300,34 @@ mod tests {
             .replace("KeyW", "Grid5");
         let (good, problems) = check(&[file("effect/paint.json", &grid)], &[]);
         assert!(problems.is_empty() && good.len() == 1, "{problems:?}");
+    }
+
+    #[test]
+    fn a_space_bar_key_is_in_a_layout_that_shows_it_either_way() {
+        // `Space` on a 60 % board is 5 slots, `Space.2` on a Wooting Two is its one `Space` key.
+        for (key, layout) in [
+            ("Space", "wooting/60he-ansi"),
+            ("Space.2", "wooting/60he-ansi"),
+            ("Space.2", "wooting/two-he-iso"),
+            ("Space", "wooting/two-he-iso"),
+        ] {
+            // A file that names a `Space.n` is schema 3.
+            let schema = if key.contains('.') { 3 } else { 2 };
+            let text = PAINT
+                .replace("KeyW", key)
+                .replace("wooting/60he-ansi", layout)
+                .replace("\"schema\": 2", &format!("\"schema\": {schema}"));
+            let (good, problems) = check(&[file("effect/paint.json", &text)], &[]);
+            assert!(
+                problems.is_empty() && good.len() == 1,
+                "{key} on {layout}: {problems:?}"
+            );
+        }
+        // A split bar has neither `Space` nor a slot.
+        let split = PAINT
+            .replace("KeyW", "Space")
+            .replace("wooting/60he-ansi", "wooting/60he-v2-ansi-split");
+        assert!(reason("effect/paint.json", &split).contains("keys not in the layout"));
     }
 
     #[test]

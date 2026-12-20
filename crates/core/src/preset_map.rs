@@ -114,15 +114,30 @@ pub fn resolve(
     used: &BTreeSet<KeyId>,
     options: ResolveOptions,
 ) -> Resolution {
-    let src: HashMap<KeyId, &KeyDef> = source.keys.iter().map(|k| (k.id, k)).collect();
+    // A segmented space bar is also one `Space` key here: a preset made on it may paint `Space`.
+    let whole_space = whole_space(source);
+    let mut src: HashMap<KeyId, &KeyDef> = source.keys.iter().map(|k| (k.id, k)).collect();
+    if let Some(space) = &whole_space {
+        src.insert(KeyId::Space, space);
+    }
     let tgt: HashMap<KeyId, &KeyDef> = target.keys.iter().map(|k| (k.id, k)).collect();
 
+    // `covers`: `Space` onto a bar of 5 slots, and `Space.n` onto a one-LED bar, need no mapping.
     let (same_name, missing): (BTreeSet<KeyId>, BTreeSet<KeyId>) =
-        used.iter().partition(|key| tgt.contains_key(key));
+        used.iter().partition(|key| target.covers(**key));
     let offset = offset(source, target, &tgt);
 
     // Suggestions: nearest pairs first, so the result does not depend on the order of the keys.
-    let mut taken: HashSet<KeyId> = same_name.iter().copied().collect();
+    // A covered key takes the target slot that serves it (`Space` or `Space.3`).
+    let mut taken: HashSet<KeyId> = same_name
+        .iter()
+        .filter_map(|&key| {
+            [Some(key), key.fallback()]
+                .into_iter()
+                .flatten()
+                .find(|k| tgt.contains_key(k))
+        })
+        .collect();
     let mut candidates = Vec::new();
     for &key in missing.iter().filter(|k| !is_vendor(**k)) {
         let Some(def) = src.get(&key) else { continue };
@@ -149,7 +164,7 @@ pub fn resolve(
         .keys
         .iter()
         .map(|k| k.id)
-        .filter(|id| !src.contains_key(id))
+        .filter(|&id| !source.covers(id))
         .collect();
 
     let mut fills = KeyMap::new();
@@ -252,6 +267,27 @@ pub fn apply_map(
         out.push(mapped);
     }
     Ok(out)
+}
+
+/// The `Space` key of a layout with a segmented bar: the union of its slots' rects, else `None`.
+fn whole_space(layout: &Layout) -> Option<KeyDef> {
+    let slots: Vec<&KeyDef> = layout
+        .slots(KeyId::Space)
+        .map(|i| &layout.keys[i])
+        .collect();
+    let first = slots.first().filter(|k| k.id != KeyId::Space)?;
+    let edge = |pick: fn(f32, f32) -> f32, side: fn(&KeyDef) -> f32| {
+        slots.iter().map(|k| side(k)).reduce(pick).unwrap_or(0.0)
+    };
+    let (x0, y0) = (edge(f32::min, |k| k.rect[0]), edge(f32::min, |k| k.rect[1]));
+    let x1 = edge(f32::max, |k| k.rect[0] + k.rect[2]);
+    let y1 = edge(f32::max, |k| k.rect[1] + k.rect[3]);
+    Some(KeyDef {
+        id: KeyId::Space,
+        label: "Space".into(),
+        rect: [x0, y0, x1 - x0, y1 - y0],
+        matrix: first.matrix,
+    })
 }
 
 fn is_vendor(key: KeyId) -> bool {
@@ -514,7 +550,8 @@ mod tests {
             "2 copied to new keys"
         );
         assert_eq!(r.new_keys.len(), 48, "New keys on your keyboard · 48");
-        assert_eq!(dst.keys.len() - src.keys.len(), 48);
+        // The 60 % space bar is 5 slots, and the full-size one key: the 4 extra slots are not new keys.
+        assert_eq!(dst.keys.len() + 4 - src.keys.len(), 48);
 
         // Fill off: nothing is copied.
         let off = resolve(
@@ -660,17 +697,27 @@ mod tests {
         );
         assert_eq!(off.unmapped().collect::<Vec<_>>(), [KeyId::Space]);
 
-        // Split -> plain: both halves land on Space; the nearer one gets it, the other is left to the user.
+        // Split -> plain (5 slots): each half lands on the slot under its centre, and fills the free slots
+        // under its rect. The middle slot lies under the mode key (Vendor1): nothing paints it.
         let used = set(&[KeyId::SpaceLeft, KeyId::SpaceRight]);
         let r = resolve(&split, &plain, &used, ResolveOptions::default());
         assert_eq!(r.missing, used);
         assert_eq!(
             r.suggestions,
-            BTreeMap::from([(KeyId::SpaceLeft, KeyId::Space)])
+            BTreeMap::from([
+                (KeyId::SpaceLeft, KeyId::SpaceLed(2)),
+                (KeyId::SpaceRight, KeyId::SpaceLed(5))
+            ])
         );
-        assert_eq!(r.unmapped().collect::<Vec<_>>(), [KeyId::SpaceRight]);
-        assert!(r.fills.is_empty(), "Space is taken by the suggestion");
-        assert_eq!(r.new_keys, [KeyId::Space]);
+        assert_eq!(r.unmapped().count(), 0);
+        assert_eq!(
+            r.fills,
+            KeyMap::from([
+                (KeyId::SpaceLed(1), KeyId::SpaceLeft),
+                (KeyId::SpaceLed(4), KeyId::SpaceRight)
+            ])
+        );
+        assert_eq!(r.new_keys, (1..=5).map(KeyId::SpaceLed).collect::<Vec<_>>());
     }
 
     #[test]
@@ -718,7 +765,6 @@ mod tests {
                     label: id.to_string(),
                     rect: [x, y, 1.0, 1.0],
                     matrix: (0, i as u8),
-                    extra_leds: Vec::new(),
                 })
                 .collect(),
             size: [8.0, 8.0],
@@ -864,13 +910,66 @@ mod tests {
 
     #[test]
     fn fills_add_keys_on_top_of_the_original_ones() {
-        // Every key of a 60 % board painted, moved to the full-size board: the 61 stay, the fills come on top.
+        // Every key of a 60 % board painted, moved to the full-size board: its keys stay, the fills come on top.
         let sixty = layout!("60he-ansi");
         let layers = [paint(sixty.keys.iter().map(|k| (k.id, Rgb::WHITE)))];
         let full = layout!("two-he-iso");
         let used = used_of(&layers);
         let r = resolve(&sixty, &full, &used, ResolveOptions::default());
         let out = apply_map(&layers, &r.initial_map(), &BTreeSet::new()).unwrap();
-        assert_eq!(painted(&out[0]).len(), 61 + r.fills.len());
+        assert_eq!(painted(&out[0]).len(), sixty.keys.len() + r.fills.len());
+    }
+
+    #[test]
+    fn space_onto_a_segmented_bar_and_back_needs_no_mapping() {
+        // `wasd-focus` (80HE, one `Space`) onto a 60HE+ with 5 slots: nothing is missing or unmapped.
+        let (src, dst) = (layout!("80he-ansi"), layout!("60he-plus-ansi"));
+        let used = set(&[
+            KeyId::KeyW,
+            KeyId::KeyA,
+            KeyId::KeyS,
+            KeyId::KeyD,
+            KeyId::Space,
+        ]);
+        let r = resolve(&src, &dst, &used, ResolveOptions::default());
+        assert!(r.missing.is_empty() && r.unmapped().count() == 0);
+        assert_eq!(r.same_name, used);
+        assert!(r.fills.is_empty() && !r.new_keys.iter().any(|k| k.is_space_led()));
+        // The serving slot is taken, so no other key is suggested onto it.
+        let used = set(&[KeyId::Space, KeyId::SpaceLeft]);
+        let r = resolve(
+            &layout!("60he-v2-ansi-split"),
+            &dst,
+            &used,
+            ResolveOptions::default(),
+        );
+        assert!(!r.suggestions.values().any(|t| *t == KeyId::SpaceLed(3)));
+
+        // A 60HE preset painted per segment onto a Wooting Two: one `Space` key, no window.
+        let (src, dst) = (layout!("60he-ansi"), layout!("two-he-iso"));
+        let segments = [
+            (KeyId::SpaceLed(1), Rgb::new(255, 0, 0)),
+            (KeyId::SpaceLed(2), Rgb::new(0, 255, 0)),
+            (KeyId::SpaceLed(3), Rgb::new(0, 0, 255)),
+            (KeyId::SpaceLed(4), Rgb::new(255, 255, 0)),
+            (KeyId::SpaceLed(5), Rgb::new(0, 255, 255)),
+        ];
+        let layers = [paint(segments)];
+        let used = used_of(&layers);
+        let r = resolve(&src, &dst, &used, ResolveOptions::default());
+        assert!(r.missing.is_empty() && r.unmapped().count() == 0 && r.fills.is_empty());
+        assert_eq!(r.same_name, used);
+        let out = apply_map(&layers, &r.initial_map(), &BTreeSet::new()).unwrap();
+        // The bar shows the average of the 5 segments (per channel, rounded).
+        let mut frame = crate::Frame::for_layout(&dst, Rgb::BLACK);
+        frame.paint(&dst, painted(&out[0]));
+        assert_eq!(frame.get(&dst, KeyId::Space), Some(Rgb::new(102, 153, 102)));
+        // And on a 60HE it paints the 5 segments as they are.
+        let own = layout!("60he-plus-ansi");
+        let mut frame = crate::Frame::for_layout(&own, Rgb::BLACK);
+        frame.paint(&own, painted(&out[0]));
+        for (key, color) in segments {
+            assert_eq!(frame.get(&own, key), Some(color));
+        }
     }
 }

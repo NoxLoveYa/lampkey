@@ -417,7 +417,10 @@ mod tests {
         let json = r#"{ "id": "x", "name": "X", "model": "X", "variant": "ANSI", "verified": false,
             "size": [1.0, 1.0], "keys": [{ "id": "KeyA", "label": "A", "rect": [0,0,1,1],
             "matrix": [0,0], "extra_leds": [[0,1]] }] }"#;
-        assert!(matches!(Layout::from_json(json), Err(LayoutError::Parse(_))));
+        assert!(matches!(
+            Layout::from_json(json),
+            Err(LayoutError::Parse(_))
+        ));
     }
 
     #[test]

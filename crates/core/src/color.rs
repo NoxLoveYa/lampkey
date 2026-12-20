@@ -285,8 +285,15 @@ mod tests {
         assert_eq!(&frame[1..], [Rgb::WHITE; 5]);
         assert_eq!(frame[0], Rgb::BLACK);
         assert!(frame.set(&segmented, KeyId::SpaceLed(3), Rgb::new(1, 2, 3)));
-        assert_eq!(frame.get(&segmented, KeyId::SpaceLed(3)), Some(Rgb::new(1, 2, 3)));
-        assert_eq!(frame.get(&segmented, KeyId::Space), Some(Rgb::WHITE), "first slot");
+        assert_eq!(
+            frame.get(&segmented, KeyId::SpaceLed(3)),
+            Some(Rgb::new(1, 2, 3))
+        );
+        assert_eq!(
+            frame.get(&segmented, KeyId::Space),
+            Some(Rgb::WHITE),
+            "first slot"
+        );
         // A one-LED bar has no `Space.n` slot.
         let mut whole_frame = Frame::for_layout(&bar_layout(false), Rgb::BLACK);
         assert!(!whole_frame.set(&bar_layout(false), KeyId::SpaceLed(3), Rgb::WHITE));

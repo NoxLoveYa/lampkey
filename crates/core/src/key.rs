@@ -244,8 +244,8 @@ mod tests {
             assert_eq!(serde_json::from_str::<KeyId>(&json).unwrap(), key);
         }
         for bad in [
-            "Space.0", "Space.6", "Space.01", "Space.", "Space.+1", "Space.10", "Space.-1", "Space.a",
-            "space.1", "Space 1", "Space1",
+            "Space.0", "Space.6", "Space.01", "Space.", "Space.+1", "Space.10", "Space.-1",
+            "Space.a", "space.1", "Space 1", "Space1",
         ] {
             assert!(bad.parse::<KeyId>().is_err(), "{bad:?} must fail");
         }
