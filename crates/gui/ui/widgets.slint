@@ -411,6 +411,8 @@ export component Modal inherits Rectangle {
     callback key-text(string);
     // False when the owner reads Escape itself (the layout check can ask for that key).
     in property <bool> escape-closes: true;
+    // False when the owner moves the focus itself after the dialog is up (a change handler here would run after it).
+    in property <bool> focus-on-open: true;
 
     visible: root.open || self.opacity > 0.01;
     opacity: root.open ? 1 : 0;
@@ -442,6 +444,10 @@ export component Modal inherits Rectangle {
         // (the layout check reads its answer from them) while Tab, Enter and Space keep working on the buttons.
         scope := KeyScope {
             key-pressed(event) => {
+                // A held Escape repeats: only the first press counts, so it cannot close two dialogs in a row.
+                if (event.text == Key.Escape && event.repeat) {
+                    return accept;
+                }
                 if (event.text == Key.Escape && root.escape-closes) {
                     root.dismissed();
                     return accept;
@@ -457,7 +463,7 @@ export component Modal inherits Rectangle {
     }
 
     changed open => {
-        if (self.open) { scope.focus(); }
+        if (self.open && self.focus-on-open) { scope.focus(); }
     }
 }
 

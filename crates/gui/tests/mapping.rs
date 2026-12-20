@@ -24,7 +24,7 @@ use slint::{
     ComponentHandle, Model as _, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, SharedString,
     platform::{
         Key, Platform, PlatformError, WindowAdapter, WindowEvent,
-        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+        software_renderer::{MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel},
     },
 };
 
@@ -55,12 +55,22 @@ fn adapter() -> Rc<MinimalSoftwareWindow> {
     ADAPTER.with(|a| a.borrow().clone().expect("a window was created"))
 }
 
-/// Lets timers and animations (all well under a second) run to their end.
+/// Lets timers and animations (all well under a second) run to their end, then draws once: layout and the change
+/// handlers of the window (the first focus, the width of the list) run on a draw.
 fn settle() {
     for _ in 0..16 {
         CLOCK_MS.fetch_add(50, Ordering::Relaxed);
         slint::platform::update_timers_and_animations();
     }
+    let adapter = adapter();
+    adapter.window().request_redraw();
+    let size = adapter.size();
+    let mut buffer = vec![Rgb565Pixel::default(); (size.width * size.height) as usize];
+    adapter.draw_if_needed(|renderer| {
+        renderer.render(&mut buffer, size.width as usize);
+    });
+    // A change handler may have asked for the next step (focus, then a redraw): let it finish.
+    slint::platform::update_timers_and_animations();
 }
 
 fn shot(name: &str) {
@@ -90,6 +100,23 @@ fn press_key(window: &MainWindow, key: Key) {
     window
         .window()
         .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyReleased { text });
+    settle();
+}
+
+/// A key held down: the first press, then the repeats the platform sends.
+fn hold_key(window: &MainWindow, key: Key, repeats: usize) {
+    let text = SharedString::from(key);
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    for _ in 0..repeats {
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyPressRepeated { text: text.clone() });
+    }
     window
         .window()
         .dispatch_event(WindowEvent::KeyReleased { text });
@@ -251,6 +278,14 @@ fn labels(m: &Mapping) -> Vec<String> {
     m.get_labels().iter().map(|l| l.text.to_string()).collect()
 }
 
+/// The pairs onto new keys, as the list shows them: the target key and its note.
+fn copies(m: &Mapping) -> Vec<String> {
+    m.get_copies()
+        .iter()
+        .map(|c| format!("{} {}", c.key, c.note))
+        .collect()
+}
+
 fn selected_keys(m: &Mapping) -> usize {
     m.get_src_keys().iter().filter(|k| k.down).count()
 }
@@ -269,6 +304,16 @@ fn open(
     (target, board): (Layout, &str),
     name: &str,
 ) -> Outcome {
+    open_many(app, layers, source, vec![(target, board)], name)
+}
+
+fn open_many(
+    app: &App,
+    layers: Vec<Layer>,
+    source: Layout,
+    targets: Vec<(Layout, &str)>,
+    name: &str,
+) -> Outcome {
     let outcome: Outcome = Rc::default();
     let out = outcome.clone();
     app.open_mapping(
@@ -276,10 +321,13 @@ fn open(
             name: name.into(),
             layers,
             source,
-            targets: vec![MapTarget {
-                name: board.into(),
-                layout: target,
-            }],
+            targets: targets
+                .into_iter()
+                .map(|(layout, board)| MapTarget {
+                    name: board.into(),
+                    layout,
+                })
+                .collect(),
             current: 0,
             confirm: "Add profile".into(),
         },
@@ -287,6 +335,26 @@ fn open(
     );
     settle();
     outcome
+}
+
+/// Where the chips of the list end: no chip may reach past the list, or it is clipped and cannot be reached.
+fn assert_chips_fit(m: &Mapping, what: &str) {
+    let list_w = m.get_list_w();
+    assert!(list_w > 0.0, "{what}: the window reported no width");
+    for chip in m.get_chips().iter().chain(m.get_copies().iter()) {
+        assert!(
+            chip.x + chip.w <= list_w,
+            "{what}: chip {} ends at {} of {list_w}",
+            chip.label,
+            chip.x + chip.w
+        );
+        assert!(
+            chip.w >= 40.0,
+            "{what}: chip {} is {} wide",
+            chip.label,
+            chip.w
+        );
+    }
 }
 
 fn shot_both(name: &str, window: &MainWindow) {
@@ -315,7 +383,7 @@ fn the_mapping_window_fits_both_mockup_cases() {
         "Synthwave grid",
     );
     assert!(m.get_open());
-    m.invoke_chip_clicked("F1".into(), true);
+    m.invoke_chip_clicked("F1".into());
     assert_eq!(selected_keys(&m), 1, "a chip selects its key on the board");
     press_key(&window, Key::Escape);
     assert_eq!(selected_keys(&m), 0, "the first Esc clears the selection");
@@ -365,10 +433,10 @@ fn the_mapping_window_fits_both_mockup_cases() {
 
     // The user drops the numpad, selects F1 and clicks the 1 key; Arrow Up stays selected for the shot.
     m.invoke_group_action(3);
-    m.invoke_chip_clicked("F1".into(), false);
+    m.invoke_chip_clicked("F1".into());
     let (x, y) = center(&sixty, KeyId::Digit1);
     m.invoke_board_down(1, x, y);
-    m.invoke_chip_clicked("ArrowUp".into(), false);
+    m.invoke_chip_clicked("ArrowUp".into());
     assert_eq!(
         stats(&m),
         [
@@ -418,14 +486,21 @@ fn the_mapping_window_fits_both_mockup_cases() {
         m.get_ok_note(),
         "All 13 painted keys are on your keyboard. Nothing is lost."
     );
-    assert_eq!(m.get_chips().row_count(), 2);
+    assert_eq!(m.get_chips().row_count(), 0, "no key is missing");
+    assert_eq!(
+        copies(&m),
+        [
+            "Backquote \u{2190} Esc \u{b7} same spot",
+            "IntlBackslash \u{2190} Shift \u{b7} same spot"
+        ]
+    );
     assert!(m.get_show_fill() && m.get_fill_new_keys());
     shot_both("map-60-to-full", &window);
 
     // The switch takes the copies away and brings them back.
     m.invoke_fill_toggled(false);
     assert_eq!(stats(&m), ["13 same name", "0 copied to new keys"]);
-    assert_eq!(m.get_chips().row_count(), 0);
+    assert_eq!(m.get_copies().row_count(), 0);
     m.invoke_fill_toggled(true);
     assert_eq!(stats(&m), ["13 same name", "2 copied to new keys"]);
 
@@ -478,11 +553,224 @@ fn the_mapping_window_fits_both_mockup_cases() {
     m.invoke_apply();
     assert!(m.get_open() && done.borrow().is_none(), "Apply is refused");
     shot("map-blocked");
-    for i in 0..256_u16 {
-        m.invoke_chip_clicked(KeyId::Grid(i).to_string().into(), false);
-        m.invoke_delete_pressed();
-    }
+    // One press on the group's button clears the block, though every key is placed (none is "not mapped").
+    assert_eq!(labels(&m), ["Other keys \u{b7} 256"]);
+    assert_eq!(m.get_labels().row_data(0).unwrap().action, "Drop all");
+    assert!(m.get_labels().row_data(0).unwrap().action_enabled);
+    assert_eq!(m.get_drop_all_label(), "Drop all");
+    m.invoke_group_action(0);
+    assert!(m.get_can_apply() && m.get_error().is_empty());
+    assert_eq!(m.get_labels().row_data(0).unwrap().action, "Undo drop");
+    assert_eq!(m.get_drop_all_label(), "Drop all not mapped");
+    // The button over the whole list does the same.
+    m.invoke_reset();
+    assert!(!m.get_can_apply() && m.get_can_drop_all());
+    m.invoke_drop_all();
     assert!(m.get_can_apply() && m.get_error().is_empty());
     m.invoke_cancel();
     assert_eq!(*done.borrow(), Some(None));
+
+    narrow_window_wraps_the_list(&window, &app);
+    the_first_focus_takes_delete_and_a_held_escape_acts_once(&window, &app);
+    a_second_window_cancels_the_first(&window, &app);
+    new_keys_list_follows_the_footer(&window, &app);
+    a_target_left_keeps_its_edits(&window, &app);
+}
+
+/// 860 px is the narrowest window: the chips wrap by the width the list really has, whether or not it changed
+/// since the last window.
+fn narrow_window_wraps_the_list(window: &MainWindow, app: &App) {
+    let m = window.global::<Mapping>();
+    adapter().set_size(PhysicalSize::new(860, 600));
+    settle();
+    let card = 860.0 - 48.0;
+    for stale in [false, true] {
+        if stale {
+            // The width the window reported is lost: the first draw has to say it again.
+            m.set_list_w(0.0);
+        }
+        let done = open(
+            app,
+            synthwave(),
+            two_he_iso(),
+            (sixty_ansi(), "Wooting 60HE (ANSI)"),
+            "Synthwave grid",
+        );
+        assert!(
+            (m.get_list_w() - (card - 40.0)).abs() <= 1.0,
+            "the list is the card less its padding: {}",
+            m.get_list_w()
+        );
+        assert_eq!(m.get_chips().row_count(), 44);
+        assert_chips_fit(&m, "860 px");
+        // The group's button sits at the right edge: the chips stay left of it.
+        let right = m.get_list_w() - 24.0 - 84.0 - 8.0 - 12.0;
+        assert!(m.get_chips().iter().all(|c| c.x + c.w <= right));
+        // It really wrapped: the Function row of 12 keys does not fit on one line.
+        let function_lines = m
+            .get_chips()
+            .iter()
+            .take(12)
+            .map(|c| c.y as i32)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert!(function_lines.len() > 1, "{function_lines:?}");
+        if stale {
+            shot("map-narrow");
+        }
+        m.invoke_cancel();
+        assert_eq!(*done.borrow(), Some(None));
+    }
+
+    // The list also rewraps when the window is resized while it is open.
+    let done = open(
+        app,
+        synthwave(),
+        two_he_iso(),
+        (sixty_ansi(), "Wooting 60HE (ANSI)"),
+        "Synthwave grid",
+    );
+    let narrow_lines = m.get_chips().iter().map(|c| c.y as i32).max();
+    adapter().set_size(PhysicalSize::new(WIDTH, HEIGHT));
+    settle();
+    assert_chips_fit(&m, "resized to 1100 px");
+    assert!(m.get_chips().iter().map(|c| c.y as i32).max() < narrow_lines);
+    m.invoke_cancel();
+    assert_eq!(*done.borrow(), Some(None));
+}
+
+/// The window puts the focus on the first key not mapped when it opens, so Delete drops it; a held Escape counts once.
+fn the_first_focus_takes_delete_and_a_held_escape_acts_once(window: &MainWindow, app: &App) {
+    let m = window.global::<Mapping>();
+    let done = open(
+        app,
+        synthwave(),
+        two_he_iso(),
+        (sixty_ansi(), "Wooting 60HE (ANSI)"),
+        "Synthwave grid",
+    );
+    assert_eq!(stats(&m)[3], "0 dropped");
+    press_key(window, Key::Delete);
+    assert_eq!(stats(&m)[3], "1 dropped", "the first chip had the focus");
+
+    // Escape clears a selection; held down it must not go on to cancel.
+    m.invoke_chip_clicked("F3".into());
+    assert_eq!(selected_keys(&m), 1);
+    hold_key(window, Key::Escape, 3);
+    assert_eq!(selected_keys(&m), 0);
+    assert!(
+        m.get_open() && done.borrow().is_none(),
+        "held Esc cancelled"
+    );
+    // A new press does cancel.
+    press_key(window, Key::Escape);
+    assert!(!m.get_open());
+    assert_eq!(*done.borrow(), Some(None));
+}
+
+/// Opening a window while one is open cancels the first: its caller hears `None`, the second one is shown.
+fn a_second_window_cancels_the_first(window: &MainWindow, app: &App) {
+    let first = open(
+        app,
+        synthwave(),
+        two_he_iso(),
+        (sixty_ansi(), "Wooting 60HE (ANSI)"),
+        "Synthwave grid",
+    );
+    let second = open(
+        app,
+        tactical_wasd(),
+        sixty_ansi(),
+        (two_he_iso(), "Wooting Two HE (ISO)"),
+        "Tactical WASD",
+    );
+    assert_eq!(*first.borrow(), Some(None));
+    assert!(second.borrow().is_none());
+    let m = window.global::<Mapping>();
+    assert!(m.get_open() && m.get_title().contains("Tactical WASD"));
+    m.invoke_cancel();
+    assert_eq!(*second.borrow(), Some(None));
+    assert_eq!(first.borrow().as_ref().map(Option::is_none), Some(true));
+}
+
+/// The list of new keys and the footer say the same: only pairs onto new keys are "Copied", and the empty keys are
+/// the new keys with no pair.
+fn new_keys_list_follows_the_footer(window: &MainWindow, app: &App) {
+    let m = window.global::<Mapping>();
+    let (src, dst) = (sixty_ansi(), two_he_iso());
+    let done = open(
+        app,
+        tactical_wasd(),
+        src.clone(),
+        (dst.clone(), "Wooting Two HE (ISO)"),
+        "Tactical WASD",
+    );
+    assert_eq!(labels(&m), ["Copied \u{b7} 2", "Left empty \u{b7} 46"]);
+
+    // W onto E: both boards have both keys, so it is a pair, not a copy.
+    let (x, y) = center(&src, KeyId::KeyW);
+    m.invoke_board_down(0, x, y);
+    let (x, y) = center(&dst, KeyId::KeyE);
+    m.invoke_board_down(1, x, y);
+    assert_eq!(stats(&m), ["13 same name", "2 copied to new keys"]);
+    assert_eq!(labels(&m), ["Copied \u{b7} 2", "Left empty \u{b7} 46"]);
+    assert_eq!(m.get_copies().row_count(), 2);
+
+    // W onto a new key: a copy of the user's, which is not "same spot".
+    let (x, y) = center(&dst, KeyId::F5);
+    m.invoke_board_down(1, x, y);
+    assert_eq!(stats(&m), ["13 same name", "3 copied to new keys"]);
+    assert_eq!(labels(&m), ["Copied \u{b7} 3", "Left empty \u{b7} 45"]);
+    assert_eq!(
+        copies(&m),
+        [
+            "F5 \u{2190} W",
+            "Backquote \u{2190} Esc \u{b7} same spot",
+            "IntlBackslash \u{2190} Shift \u{b7} same spot"
+        ]
+    );
+    let states: Vec<_> = m.get_copies().iter().map(|c| c.state).collect();
+    assert_eq!(
+        states,
+        [
+            gui::MapChipState::Mapped,
+            gui::MapChipState::Suggested,
+            gui::MapChipState::Suggested
+        ]
+    );
+    m.invoke_cancel();
+    assert_eq!(*done.borrow(), Some(None));
+}
+
+/// Another keyboard in the select starts from its own plan; coming back brings the edits of the first one back.
+fn a_target_left_keeps_its_edits(window: &MainWindow, app: &App) {
+    let m = window.global::<Mapping>();
+    let done = open_many(
+        app,
+        synthwave(),
+        two_he_iso(),
+        vec![(sixty_ansi(), "60"), (sixty_ansi(), "60 again")],
+        "Synthwave grid",
+    );
+    assert_eq!(m.get_targets().row_count(), 2);
+    m.invoke_group_action(3);
+    let dropped = stats(&m);
+    assert_eq!(dropped[3], "17 dropped");
+
+    m.invoke_target_picked(1);
+    assert_eq!(m.get_target_index(), 1);
+    assert_eq!(stats(&m)[3], "0 dropped", "the other keyboard starts over");
+    m.invoke_target_picked(0);
+    assert_eq!(m.get_target_index(), 0);
+    assert_eq!(stats(&m), dropped, "the numpad is dropped again");
+    m.invoke_apply();
+    assert_eq!(
+        done.borrow()
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .dropped
+            .len(),
+        17
+    );
 }
