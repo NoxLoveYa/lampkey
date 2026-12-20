@@ -258,7 +258,7 @@ mod tests {
     fn a_newer_list_is_used_and_cached() {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("switches").join("index.json");
-        let got = run(&Fixture::body(online_json("2026-12-22T08:00:00Z")), &cache);
+        let got = run(&Fixture::body(online_json("2026-12-20T11:00:00Z")), &cache);
         let Fetched::Newer(index) = got else {
             panic!("not used: {got:?}");
         };
@@ -315,7 +315,7 @@ mod tests {
     fn a_bad_entry_is_left_out_and_the_rest_is_used() {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("index.json");
-        let json = online_json("2026-12-22T08:00:00Z").replacen(
+        let json = online_json("2026-12-20T11:00:00Z").replacen(
             "\"switches\": [",
             "\"switches\": [{\"id\": \"NOT AN ID\"},",
             1,
