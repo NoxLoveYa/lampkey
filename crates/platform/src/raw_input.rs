@@ -301,7 +301,8 @@ mod imp {
             if STATE.with(|s| s.borrow().is_some()) {
                 return Err(io::Error::other("raw input is already installed"));
             }
-            let class = U16CString::from_str(CLASS_NAME).expect("no NUL in the class name");
+            let class = U16CString::from_str(crate::instance::scoped(CLASS_NAME))
+                .expect("no NUL in the class name");
             // SAFETY: a null module name gives this exe's handle.
             let instance = unsafe { GetModuleHandleW(ptr::null()) };
             let wc = WNDCLASSEXW {

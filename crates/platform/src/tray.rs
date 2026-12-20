@@ -501,7 +501,8 @@ mod imp {
 
     /// A message-only window whose only job is to be posted to from other threads.
     fn control_window() -> io::Result<HWND> {
-        let class = U16CString::from_str(CONTROL_CLASS).expect("no NUL in the class name");
+        let class = U16CString::from_str(crate::instance::scoped(CONTROL_CLASS))
+            .expect("no NUL in the class name");
         // SAFETY: a null module name gives this exe's handle.
         let instance = unsafe { GetModuleHandleW(ptr::null()) };
         let wc = WNDCLASSEXW {
