@@ -83,19 +83,32 @@ export global PresetsModel {
     in property <string> title;
     // "Built in" or "Yours".
     in property <string> chip;
-    in property <string> meta;
+    // "Profile · by led-setter", "Effect · by kiko".
+    in property <string> subline;
+    // The first fact: "Layers" with "Per-key paint, Static color", or "Effect" with "Wave · 3 colors · speed 0.8×".
+    in property <string> facts-label;
+    in property <string> facts-text;
+    // The Keyboard fact: how the preset fits.
     in property <string> note;
     in property <bool> note-ok;
     in property <bool> note-warn;
     in property <string> desc;
     in property <[string]> tags;
-    // A reactive layer: the privacy note shows.
+    // A reactive layer: the Privacy fact shows.
     in property <bool> reactive;
+    // The keys of the preset, drawn without a background at the size reported in `preview-w` x `preview-h`.
     in property <image> preview;
-    in property <string> caption;
-    // The size of the plate the preview is shown on, in physical pixels (see `Model.pd-thumb-w`).
+    // The caption pill over the stage: "On your" + "Wooting 60HE+", "As made on" + "Wooting Two HE (ISO)".
+    in property <string> caption-lead;
+    in property <string> caption-board;
+    // The shown layout's width over its height: the plate hugs the keys.
+    in property <float> preview-aspect: 3;
+    // The preset moves: the caption pill is the pause and play button.
+    in property <bool> moving;
+    // The size of the keys area of the stage, in physical pixels (see `Model.pd-thumb-w`).
     in-out property <float> preview-w;
     in-out property <float> preview-h;
+    // The keys area changed size, or the theme changed (unlit keys follow it): Rust draws the picture again.
     callback preview-resized();
     in-out property <bool> paused;
     callback toggle-paused();

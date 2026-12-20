@@ -23,6 +23,8 @@ struct Playing<K> {
     key: K,
     player: thumbs::Player,
     since: Instant,
+    /// The layout it is drawn on when that is not the selected keyboard's (a preset shown as made).
+    layout: Option<Layout>,
 }
 
 #[derive(Default)]
@@ -100,13 +102,13 @@ impl App {
                 None
             };
             match &preset {
-                Some((key, _)) if s.anim.preset.as_ref().map(|p| &p.key) == Some(key) => {}
-                Some((key, layers)) => {
-                    let player = with_layout(s.layout.as_ref(), |l| thumbs::Player::new(l, layers));
+                Some((_, None)) => {}
+                Some((key, Some(stage))) => {
                     s.anim.preset = Some(Playing {
                         key: key.clone(),
-                        player,
+                        player: thumbs::Player::new(&stage.layout, &stage.layers),
                         since: Instant::now(),
+                        layout: Some(stage.layout.clone()),
                     });
                 }
                 None => s.anim.preset = None,
@@ -134,6 +136,7 @@ impl App {
                         key: i,
                         player,
                         since: Instant::now(),
+                        layout: None,
                     });
                 }
                 Some(_) => {}
@@ -147,6 +150,7 @@ impl App {
                         key: id.clone(),
                         player,
                         since: Instant::now(),
+                        layout: None,
                     });
                 }
                 Some(_) => {}
@@ -176,6 +180,7 @@ impl App {
     fn anim_tick(&self) {
         let (dw, dh) = self.detail_size();
         let (pw, ph) = self.preset_preview_size();
+        let dark = self.preset_preview_dark();
         let (tile, detail, preset): (Option<(usize, Image)>, Option<Image>, Option<Image>) = {
             let mut s = self.state.borrow_mut();
             let s = &mut *s;
@@ -191,9 +196,10 @@ impl App {
                 let colors = p.player.colors_at(p.since.elapsed());
                 with_layout(layout, |l| thumbs::draw(l, &colors, dw, dh))
             });
-            let preset = s.anim.preset.as_mut().map(|p| {
+            let preset = s.anim.preset.as_mut().and_then(|p| {
                 let colors = p.player.colors_at(p.since.elapsed());
-                with_layout(layout, |l| thumbs::draw(l, &colors, pw, ph))
+                let on = p.layout.as_ref()?;
+                Some(thumbs::draw_keys(on, &colors, pw, ph, dark))
             });
             (tile, detail, preset)
         };

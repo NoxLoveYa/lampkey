@@ -198,6 +198,104 @@ pub fn draw(layout: &Layout, colors: &[Rgb], width: u32, height: u32) -> Image {
     Image::from_rgba8(buffer)
 }
 
+/// An unlit key's face and the skirt under it: the theme's `key-off` and `key-off-side` (`theme.slint`).
+const UNLIT_DARK: ([u8; 3], [u8; 3]) = ([0x1a, 0x1d, 0x24], [0x0d, 0x0f, 0x15]);
+const UNLIT_LIGHT: ([u8; 3], [u8; 3]) = ([0x30, 0x33, 0x39], [0x20, 0x23, 0x28]);
+
+/// Draws only the keys of `layout` in `colors`, `width` x `height` pixels, on a transparent image: the key caps of
+/// the Lighting canvas (`keyboard.slint`: a gap of 4 % of a key, rounded corners, a darker skirt under the cap), no
+/// margin and no legends. The plate behind them is the owner's. The size should have the layout's aspect: the keys
+/// fill it. `dark` picks the unlit key colors of the theme.
+pub fn draw_keys(layout: &Layout, colors: &[Rgb], width: u32, height: u32, dark: bool) -> Image {
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
+    let unlit = if dark { UNLIT_DARK } else { UNLIT_LIGHT };
+    paint_keys(
+        buffer.make_mut_bytes(),
+        layout,
+        colors,
+        (width, height),
+        unlit,
+    );
+    Image::from_rgba8_premultiplied(buffer)
+}
+
+/// The pixels of [`draw_keys`], premultiplied RGBA, row by row.
+fn paint_keys(
+    out: &mut [u8],
+    layout: &Layout,
+    colors: &[Rgb],
+    (width, height): (u32, u32),
+    (face_off, side_off): ([u8; 3], [u8; 3]),
+) {
+    out.fill(0);
+    let [lw, lh] = layout.size;
+    if lw <= 0.0 || lh <= 0.0 {
+        return;
+    }
+    let unit = (width as f32 / lw).min(height as f32 / lh);
+    let (ox, oy) = (
+        (width as f32 - lw * unit) / 2.0,
+        (height as f32 - lh * unit) / 2.0,
+    );
+    let gap = (unit * 0.04).max(1.0);
+    let radius = (unit * 0.12).max(2.0);
+    let edge = (unit * 0.05).max(1.0);
+    for (key, color) in layout.keys.iter().zip(colors) {
+        let [x, y, w, h] = key.rect;
+        let (x, y, w, h) = (ox + x * unit, oy + y * unit, w * unit, h * unit);
+        let (face, side) = if *color == Rgb::BLACK {
+            (face_off, side_off)
+        } else {
+            let face = [color.r, color.g, color.b];
+            // `color.darker(0.6)` of Slint: the brightness divided by 1.6.
+            (face, face.map(|c| (f32::from(c) / 1.6).round() as u8))
+        };
+        // The skirt shows only as the strip under the cap and the corners the cap rounds off.
+        let skirt_h = edge + radius;
+        let skirt = [x + gap, y + h - gap - skirt_h, w - 2.0 * gap, skirt_h];
+        let cap = [x + gap, y + gap, w - 2.0 * gap, h - 2.0 * gap - edge];
+        for (rect, rgb) in [(skirt, side), (cap, face)] {
+            fill_rounded(out, (width, height), rect, radius, rgb);
+        }
+    }
+}
+
+/// Source-over of a rounded rectangle `[x, y, w, h]` of one color, edges smoothed by the distance to the outline.
+fn fill_rounded(
+    out: &mut [u8],
+    (width, height): (u32, u32),
+    [x, y, w, h]: [f32; 4],
+    radius: f32,
+    rgb: [u8; 3],
+) {
+    let radius = radius.min(w / 2.0).min(h / 2.0);
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    let (hx, hy) = (w / 2.0 - radius, h / 2.0 - radius);
+    let x0 = (x.floor().max(0.0) as u32).min(width);
+    let y0 = (y.floor().max(0.0) as u32).min(height);
+    let x1 = ((x + w).ceil().max(0.0) as u32).min(width);
+    let y1 = ((y + h).ceil().max(0.0) as u32).min(height);
+    for py in y0..y1 {
+        for px in x0..x1 {
+            let qx = (px as f32 + 0.5 - cx).abs() - hx;
+            let qy = (py as f32 + 0.5 - cy).abs() - hy;
+            let outside = qx.max(0.0).hypot(qy.max(0.0));
+            let distance = outside + qx.max(qy).min(0.0) - radius;
+            let cover = (0.5 - distance).clamp(0.0, 1.0);
+            if cover <= 0.0 {
+                continue;
+            }
+            let at = ((py * width + px) * 4) as usize;
+            let under = 1.0 - cover;
+            for (i, c) in rgb.iter().enumerate() {
+                out[at + i] =
+                    (f32::from(*c) * cover + f32::from(out[at + i]) * under).round() as u8;
+            }
+            out[at + 3] = (255.0 * cover + f32::from(out[at + 3]) * under).round() as u8;
+        }
+    }
+}
+
 /// The pixels of [`draw`], RGBA, row by row.
 fn paint(out: &mut [u8], layout: &Layout, colors: &[Rgb], width: u32, height: u32) {
     for px in out.as_chunks_mut::<4>().0 {
@@ -344,6 +442,48 @@ mod tests {
             .0;
         assert_eq!((colors[first], colors[last]), (a, b));
         assert!(strip(&layout, &[]).iter().all(|c| *c == Rgb::BLACK));
+    }
+
+    #[test]
+    fn keys_only_drawing_is_clear_between_the_keys_and_has_a_darker_skirt() {
+        let layout = layout();
+        let [lw, lh] = layout.size;
+        let unit = 40.0;
+        let (w, h) = ((lw * unit) as u32, (lh * unit) as u32);
+        let [kx, ky, kw, kh] = layout.keys[0].rect;
+        let at = |bytes: &[u8], x: f32, y: f32| -> [u8; 4] {
+            let i = ((y as u32 * w + x as u32) * 4) as usize;
+            bytes[i..i + 4].try_into().unwrap()
+        };
+        let (mid, face_y, skirt_y) = (
+            (kx + kw / 2.0) * unit,
+            (ky + kh * 0.4) * unit,
+            (ky + kh) * unit - 3.0,
+        );
+
+        let mut bytes = vec![9u8; (w * h * 4) as usize];
+        let red = vec![Rgb::new(200, 0, 0); layout.keys.len()];
+        paint_keys(&mut bytes, &layout, &red, (w, h), UNLIT_DARK);
+        assert_eq!(
+            at(&bytes, 0.0, 0.0)[3],
+            0,
+            "the corner of the first key is clear"
+        );
+        assert_eq!(at(&bytes, mid, face_y), [200, 0, 0, 255], "the cap");
+        assert_eq!(
+            at(&bytes, mid, skirt_y),
+            [125, 0, 0, 255],
+            "the skirt is the cap / 1.6"
+        );
+
+        let off = vec![Rgb::BLACK; layout.keys.len()];
+        for unlit in [UNLIT_DARK, UNLIT_LIGHT] {
+            let (face, side) = unlit;
+            let mut bytes = vec![0u8; (w * h * 4) as usize];
+            paint_keys(&mut bytes, &layout, &off, (w, h), unlit);
+            assert_eq!(at(&bytes, mid, face_y), [face[0], face[1], face[2], 255]);
+            assert_eq!(at(&bytes, mid, skirt_y), [side[0], side[1], side[2], 255]);
+        }
     }
 
     #[test]

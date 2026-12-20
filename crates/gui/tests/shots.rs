@@ -1536,6 +1536,40 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     assert_eq!(pm.get_add_label(), "Add to Work");
     shot_both("presets-effect", &model);
 
+    // The detail card (`docs/PRESETS.md` §4.1): the stage, the facts, and a caption that says which board it shows.
+    pm.invoke_select(key_of("Aurora").into());
+    c.pump();
+    assert_eq!(pm.get_subline(), "Profile · by led-setter");
+    assert_eq!(
+        (pm.get_facts_label().as_str(), pm.get_facts_text().as_str()),
+        ("Layers", "Wave")
+    );
+    assert_eq!(pm.get_caption_lead(), "On your");
+    assert!(
+        pm.get_moving(),
+        "a wave moves: the caption pill is the play button"
+    );
+    shot_both("presets-detail-v2-fits", &model);
+    pm.invoke_select(key_of("WASD focus").into());
+    c.pump();
+    assert!(!pm.get_moving(), "paint and a color are still");
+    assert_eq!(pm.get_facts_text(), "Per-key paint, Static color");
+    assert_eq!(
+        pm.get_caption_lead(),
+        "As made on",
+        "keys the board lacks: it starts as made"
+    );
+    assert!(pm.get_note_warn() && pm.get_can_review());
+    shot_both("presets-detail-v2-mapping", &model);
+    pm.invoke_select(key_of("Ocean wave").into());
+    c.pump();
+    assert_eq!(pm.get_subline(), "Effect · by led-setter");
+    assert_eq!(pm.get_facts_label(), "Effect");
+    assert_eq!(pm.get_facts_text(), "Wave · 3 colors · speed 0.8×");
+    shot_both("presets-detail-v2-effect", &model);
+    pm.invoke_select(key_of("Ember ripple").into());
+    c.pump();
+
     // Try on keyboard shows the preset unsaved; Stop gives the saved profile back.
     pm.invoke_try_on();
     let log = c.pump();
@@ -1801,6 +1835,12 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     );
     assert_eq!(pm.get_title(), "Night ember");
     assert_eq!(pm.get_chip(), "Yours");
+    assert!(
+        pm.get_reactive(),
+        "a ripple listens to the keys: the Privacy fact shows"
+    );
+    assert_eq!(pm.get_subline(), "Effect");
+    shot_both("presets-detail-v2-reactive", &model);
 
     // Export, then import the file: the layer comes back as it was saved.
     let out = files.join("preset-export.json");

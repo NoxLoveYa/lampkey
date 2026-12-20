@@ -11,7 +11,7 @@ use std::{
 };
 
 use led_core::{
-    APP_VERSION, KeyId, Layer, Layout, Profile, ProfileId,
+    APP_VERSION, KeyId, Layer, Layout, Profile,
     preset::{
         Kind, LayoutRef, MAX_TAG_CHARS, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId,
     },
@@ -393,43 +393,46 @@ pub fn sub_line(preset: &Preset) -> String {
     }
 }
 
-/// "by kiko · Profile · 2 layers: Per-key paint, Wave · 3.1 KB · made on Wooting Two HE (ISO)".
-pub fn meta_line(preset: &Preset) -> String {
-    let mut parts = Vec::new();
-    if let Some(author) = &preset.meta.author {
-        parts.push(format!("by {author}"));
+/// The line under the name in the detail card: "Profile · by led-setter", "Effect · by kiko", "Profile".
+pub fn subline(kind: Kind, author: Option<&str>) -> String {
+    let what = if kind == Kind::Effect {
+        "Effect"
+    } else {
+        "Profile"
+    };
+    match author {
+        Some(author) => format!("{what} · by {author}"),
+        None => what.to_owned(),
     }
-    match (preset.kind, preset.layers.as_slice()) {
-        (Kind::Effect, [layer]) => {
-            parts.push(format!("Effect · {}", effect_line(layer)));
-            if let Some(speed) = layer_view::speed(&layer.effect) {
-                parts.push(format!("speed {}", layer_view::speed_text(speed)));
-            }
-        }
-        _ => {
-            let id = ProfileId::new("preset").expect("a fixed valid id");
-            let summary = layer_view::summary(&preset.profile(id));
-            parts.push(format!("Profile · {summary}"));
-        }
-    }
-    if let Ok(json) = preset.to_json() {
-        parts.push(size_text(json.len()));
-    }
-    if let Some(layout) = &preset.layout {
-        parts.push(format!(
-            "made on {}",
-            layout.name.as_deref().unwrap_or(&layout.id)
-        ));
-    }
-    parts.join(" · ")
 }
 
-pub fn size_text(bytes: usize) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else {
-        format!("{:.1} KB", bytes as f64 / 1024.0)
+/// The detail card's first fact: "Layers" with the layer effects, top first ("Per-key paint, Static color"), or
+/// "Effect" with the effect ("Wave · 3 colors · speed 0.8×").
+pub fn detail_facts(preset: &Preset) -> (&'static str, String) {
+    match (preset.kind, preset.layers.as_slice()) {
+        (Kind::Effect, [layer]) => {
+            let mut text = effect_line(layer);
+            if let Some(speed) = layer_view::speed(&layer.effect) {
+                let speed = layer_view::speed_text(speed);
+                text.push_str(&format!(" · speed {}×", speed.trim_end_matches('x')));
+            }
+            ("Effect", text)
+        }
+        (_, []) => ("Layers", "No layers".to_owned()),
+        (_, layers) => {
+            let kinds: Vec<&str> = layers.iter().map(|l| l.effect.kind().label()).collect();
+            ("Layers", kinds.join(", "))
+        }
     }
+}
+
+/// The layout the detail card draws `preset` on when `target` lacks keys it paints: the one it was made on. `None`
+/// when no key is missing, or when this build does not know that layout (the keyboard shown stands in).
+pub fn as_made_layout(preset: &Preset, target: &Layout) -> Option<Layout> {
+    if missing_keys(preset, target) == 0 {
+        return None;
+    }
+    crate::reference_layout::load(&preset.layout.as_ref()?.id)
 }
 
 /// How a preset fits the keyboard: the sentence, and whether it is a warning.
@@ -630,7 +633,7 @@ pub fn is_reactive(preset: &Preset) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use led_core::{EffectKind, EffectSpec, Rgb, preset::LayoutRef};
+    use led_core::{EffectKind, EffectSpec, ProfileId, Rgb, preset::LayoutRef};
 
     use super::*;
     use crate::sample;
@@ -989,6 +992,40 @@ mod tests {
     }
 
     #[test]
+    fn the_detail_lines_say_what_it_is_and_what_is_in_it_without_size_or_board() {
+        assert_eq!(subline(Kind::Profile, Some("kiko")), "Profile · by kiko");
+        assert_eq!(subline(Kind::Effect, Some("kiko")), "Effect · by kiko");
+        assert_eq!(subline(Kind::Profile, None), "Profile");
+        assert_eq!(
+            detail_facts(&built_in("builtin/profile/wasd-focus")),
+            ("Layers", "Per-key paint, Static color".to_owned())
+        );
+        assert_eq!(
+            detail_facts(&built_in("builtin/effect/ocean-wave")),
+            ("Effect", "Wave · 3 colors · speed 0.8×".to_owned())
+        );
+        // A still effect has no speed to say.
+        assert_eq!(
+            detail_facts(&effect("Plain")),
+            ("Effect", "Static color · 1 color".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_preset_is_drawn_as_made_only_when_the_keyboard_lacks_its_keys() {
+        let sixty = layout_of("wooting/60he-ansi");
+        let full = layout_of("wooting/two-he-iso");
+        let wide = painted_on("wooting/two-he-iso", &[KeyId::Escape, KeyId::NumpadEnter]);
+        let made = as_made_layout(&wide, &sixty).expect("the numpad is not on a 60 %");
+        assert_eq!(made.id, full.id);
+        assert!(as_made_layout(&wide, &full).is_none(), "nothing is missing");
+        assert!(as_made_layout(&effect("Plain"), &sixty).is_none());
+        // A layout this build does not know cannot be drawn: the keyboard stands in.
+        let lost = painted_on("nobody/never", &[KeyId::NumpadEnter]);
+        assert!(as_made_layout(&lost, &sixty).is_none());
+    }
+
+    #[test]
     fn built_ins_are_the_files_of_the_repo_and_are_shareable() {
         let entries = builtin();
         assert_eq!(entries.len(), builtin_ids().len());
@@ -998,7 +1035,8 @@ mod tests {
         for e in &entries {
             let p = e.preset().unwrap();
             p.validate_for_sharing().unwrap();
-            assert!(!meta_line(p).is_empty());
+            assert!(!detail_facts(p).1.is_empty());
+            assert!(subline(p.kind, p.meta.author.as_deref()).ends_with("by led-setter"));
         }
         assert_eq!(
             all_tags(&entries),
