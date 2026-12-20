@@ -137,10 +137,7 @@ impl Store {
     pub fn save(&self, preset: &Preset) -> io::Result<Entry> {
         let json = preset.to_json().map_err(io::Error::other)?;
         fs::create_dir_all(&self.dir)?;
-        let stem = match slug(&preset.name, led_core::preset::MAX_SLUG_CHARS) {
-            s if s.is_empty() => "preset".to_owned(),
-            s => s,
-        };
+        let stem = file_stem(&preset.name);
         let (file, name) = (1..)
             .map(|n| {
                 if n == 1 {
@@ -152,12 +149,7 @@ impl Store {
             .map(|name| (self.dir.join(&name), name))
             .find(|(path, _)| !path.exists())
             .expect("an unbounded range ends at a free name");
-        let tmp = file.with_extension("json.tmp");
-        fs::write(&tmp, json)?;
-        if let Err(e) = fs::rename(&tmp, &file) {
-            let _ = fs::remove_file(&tmp);
-            return Err(e);
-        }
+        catalog::write_atomic(&file, json.as_bytes())?;
         Ok(Entry {
             key: format!("yours/{name}"),
             source: Source::Yours,
@@ -252,6 +244,22 @@ pub fn slug(text: &str, max: usize) -> String {
     }
     out.truncate(max);
     out.trim_matches('-').to_owned()
+}
+
+/// The file name stem of a saved preset: its slug, `preset` when that is empty, and never a name Windows keeps for
+/// devices (`nul.json` would not be a file there).
+fn file_stem(name: &str) -> String {
+    let stem = slug(name, led_core::preset::MAX_SLUG_CHARS);
+    let device = matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+        || ["com", "lpt"].iter().any(|p| {
+            stem.strip_prefix(p)
+                .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+        });
+    match stem {
+        s if s.is_empty() => "preset".to_owned(),
+        s if device => format!("preset-{s}"),
+        s => s,
+    }
 }
 
 /// A tag as it is typed: lowercase, anything but a-z, 0-9 and `-` becomes `-`.
@@ -375,11 +383,11 @@ pub fn matches(entry: &Entry, filter: &Filter, layout: Option<&Layout>) -> bool 
 }
 
 /// Every tag of the entries, once, sorted.
-pub fn all_tags(entries: &[Entry]) -> Vec<String> {
+pub fn all_tags<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Vec<String> {
     let mut tags: Vec<String> = entries
-        .iter()
+        .into_iter()
         .filter_map(facts)
-        .flat_map(|f| f.tags.to_vec())
+        .flat_map(|f| f.tags.iter().cloned())
         .collect();
     tags.sort();
     tags.dedup();
@@ -491,13 +499,20 @@ pub fn compat(preset: &Preset, target: Option<&Layout>) -> Compat {
     }
 }
 
-/// The layout a preset was made on, as far as the GUI knows it: the target itself when the ids match, else one
-/// without keys, so only key names can match (`resolve` handles that).
+/// The layout a preset was made on, the way the mapping window finds it: the target itself when the ids match, else
+/// the layout as data. Only an id no build knows gets one without keys, so only key names can match.
 fn source_layout(preset: &Preset, target: &Layout) -> Layout {
-    let mut source = target.clone();
-    if !preset.layout.as_ref().is_some_and(|l| l.id == target.id) {
-        source.keys.clear();
+    let id = preset.layout.as_ref().map(|l| l.id.as_str());
+    match id {
+        Some(id) if id == target.id => target.clone(),
+        Some(id) => crate::reference_layout::load(id).unwrap_or_else(|| keyless(target)),
+        None => keyless(target),
     }
+}
+
+fn keyless(target: &Layout) -> Layout {
+    let mut source = target.clone();
+    source.keys.clear();
     source
 }
 
@@ -670,14 +685,78 @@ mod tests {
     }
 
     fn painted(keys: &[KeyId]) -> Preset {
+        painted_on("sample-60-ansi", keys)
+    }
+
+    fn painted_on(layout_id: &str, keys: &[KeyId]) -> Preset {
         let layer = Layer::new(EffectSpec::Paint {
             keys: keys.iter().map(|&k| (k, Rgb::WHITE)).collect(),
         });
         let layout = LayoutRef {
-            id: "sample-60-ansi".into(),
+            id: layout_id.into(),
             name: None,
         };
         Preset::from_layer(&layer, "Painted", Meta::default(), Some(layout))
+    }
+
+    fn layout_of(id: &str) -> Layout {
+        crate::reference_layout::load(id).unwrap_or_else(|| panic!("no layout {id}"))
+    }
+
+    #[test]
+    fn a_name_that_slugs_to_nothing_or_to_a_device_name_still_saves() {
+        let dir = temp("stem");
+        let store = Store::new(dir.clone());
+        assert_eq!(store.save(&effect("!!!")).unwrap().key, "yours/preset.json");
+        assert_eq!(
+            store.save(&effect("!!!")).unwrap().key,
+            "yours/preset-2.json"
+        );
+        for (name, file) in [
+            ("NUL", "yours/preset-nul.json"),
+            ("Com1", "yours/preset-com1.json"),
+            ("com10", "yours/com10.json"),
+            ("Nulls", "yours/nulls.json"),
+        ] {
+            assert_eq!(store.save(&effect(name)).unwrap().key, file, "{name}");
+        }
+        assert_eq!(store.load().len(), 6);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_plan_starts_from_the_layout_the_preset_was_made_on() {
+        // Plain -> split space bar: the halves take the colour of Space, so no window.
+        let split = layout_of("wooting/60he-v2-ansi-split");
+        let space = painted_on("wooting/60he-v2-ansi", &[KeyId::Space]);
+        assert_eq!(to_map(&space, &split), 0);
+        let fitted = mapped(&space, &split).unwrap();
+        assert!(fitted.used_keys().contains(&KeyId::SpaceLeft));
+
+        // 60 % -> full size: Backquote and IntlBackslash land on Escape and Shift by their spot.
+        let full = layout_of("wooting/two-he-iso");
+        let corners = painted_on(
+            "wooting/60he-ansi",
+            &[
+                KeyId::Escape,
+                KeyId::Digit1,
+                KeyId::Digit2,
+                KeyId::KeyW,
+                KeyId::KeyA,
+                KeyId::KeyS,
+                KeyId::KeyD,
+                KeyId::ShiftLeft,
+                KeyId::ControlLeft,
+                KeyId::Space,
+            ],
+        );
+        assert_eq!(to_map(&corners, &full), 0, "nothing is missing");
+        let fitted = mapped(&corners, &full).unwrap();
+        let keys = fitted.used_keys();
+        assert!(
+            keys.contains(&KeyId::Backquote) && keys.contains(&KeyId::IntlBackslash),
+            "{keys:?}"
+        );
     }
 
     #[test]

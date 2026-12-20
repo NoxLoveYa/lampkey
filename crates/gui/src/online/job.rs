@@ -1,6 +1,8 @@
 //! The blocking work of the online presets (`docs/PRESETS.md` §3): fetch the index, download one file. Both run on a
 //! worker (`work.rs`); nothing here touches the UI. A [`Failure`] is a state the screen shows in plain words.
 
+use std::collections::HashSet;
+
 use catalog::{FetchError, fetch};
 use led_core::{
     preset::{ONLINE_PRESET_LIMIT, Preset, PresetError},
@@ -73,7 +75,12 @@ pub fn refresh_index(backend: &Backend, cancel: &Cancel, now: u64) -> IndexOutco
         &mut |_| {},
     ) {
         Ok(_) => {}
-        Err(FetchError::NotFound) => return IndexOutcome::Missing,
+        Err(FetchError::NotFound) => {
+            // No list any more: the cached one and its files must not come back when the view opens again.
+            backend.cache.clear_index();
+            backend.cache.prune(&HashSet::new());
+            return IndexOutcome::Missing;
+        }
         Err(FetchError::TooLarge { .. } | FetchError::NotHttps(_)) => {
             return IndexOutcome::Unreadable;
         }
@@ -129,6 +136,8 @@ pub fn download(
         &mut |done| progress(done, entry.size as u64),
     )
     .map_err(|e| match e {
+        // Over the size the index names, which is itself within the limit: the file is not the one listed.
+        FetchError::TooLarge { .. } if entry.size < ONLINE_PRESET_LIMIT => Failure::Damaged,
         FetchError::TooLarge { .. } => Failure::TooLarge,
         FetchError::Network(_) | FetchError::Io(_) => Failure::Offline,
         // Listed, but not there, or not an https address: the list and the files do not agree.

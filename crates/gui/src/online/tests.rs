@@ -67,6 +67,7 @@ impl Rig {
         let Some(Msg::Downloaded { result, .. }) = msgs.pop() else {
             panic!("a download ends with one message");
         };
+        let result = *result;
         let progress = msgs
             .into_iter()
             .map(|m| match m {
@@ -157,8 +158,25 @@ fn a_file_larger_than_listed_is_refused_before_it_is_read_whole() {
     let listed = p.files["effect/tide"].len();
     rig.net
         .serve(&file_url("effect/tide"), vec![b' '; listed * 4]);
-    assert_eq!(rig.download("effect/tide").0, Err(Failure::TooLarge));
+    // The index says it is small: a bigger body is not the file listed, not a preset that is too large.
+    assert_eq!(rig.download("effect/tide").0, Err(Failure::Damaged));
     assert!(rig.env.stored().is_empty());
+}
+
+#[test]
+fn a_download_reports_the_hash_it_was_started_for() {
+    let rig = Rig::new();
+    rig.net.put(&published());
+    rig.refresh();
+    let (index, _) = rig.env.cached_index().unwrap();
+    let entry = index.find(&"effect/tide".parse().unwrap()).unwrap().clone();
+    rig.env
+        .download(1, entry.clone(), index.commit.clone(), Rig::cancel());
+    let msgs = rig.inbox.lock().unwrap();
+    assert!(
+        matches!(msgs.last(), Some(Msg::Downloaded { sha, .. }) if *sha == entry.sha256),
+        "{msgs:?}"
+    );
 }
 
 #[test]
@@ -180,18 +198,21 @@ fn offline_keeps_the_cached_list_and_fails_downloads_as_offline() {
 }
 
 #[test]
-fn no_index_on_the_server_is_missing_not_an_error_and_the_cache_stays() {
+fn no_index_on_the_server_is_missing_not_an_error_and_the_cache_is_forgotten() {
     let rig = Rig::new();
     rig.net.missing(fixture::INDEX_URL);
     assert!(matches!(rig.refresh(), IndexOutcome::Missing));
     rig.net.put(&published());
     rig.refresh();
+    rig.download("profile/sunrise").0.unwrap();
+    assert_eq!(rig.env.stored().len(), 1);
     rig.net.missing(fixture::INDEX_URL);
     assert!(matches!(rig.refresh(), IndexOutcome::Missing));
     assert!(
-        rig.env.cached_index().is_some(),
-        "the job does not delete the cache"
+        rig.env.cached_index().is_none(),
+        "the list the server no longer has does not come back on the next open"
     );
+    assert!(rig.env.stored().is_empty(), "nor do its files");
 }
 
 #[test]
@@ -274,10 +295,7 @@ fn a_cancelled_download_ends_as_offline_and_keeps_nothing() {
     let msgs = rig.inbox.lock().unwrap();
     assert!(matches!(
         msgs.last(),
-        Some(Msg::Downloaded {
-            result: Err(Failure::Offline),
-            ..
-        })
+        Some(Msg::Downloaded { result, .. }) if matches!(**result, Err(Failure::Offline))
     ));
     assert!(rig.env.stored().is_empty());
 }

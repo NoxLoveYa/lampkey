@@ -5,6 +5,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -92,9 +93,20 @@ impl OnlineState {
     }
 }
 
+/// The presets of the files of `index` that are in the cache, read and checked again.
+fn cached_presets(env: &Env, index: &Index, stored: &HashSet<String>) -> HashMap<PresetId, Preset> {
+    index
+        .presets
+        .iter()
+        .filter(|e| stored.contains(&e.sha256))
+        .filter_map(|e| Some((e.id.clone(), env.cached(e)?)))
+        .collect()
+}
+
 /// The worker side: the environment and what stops it.
 pub(crate) struct Ctl {
-    env: Env,
+    /// Shared so a job can start with no borrow of the controller held: it may answer on the spot.
+    env: Rc<Env>,
     /// Bumped on leaving the view: an answer of an older number is ignored.
     round: u64,
     cancel: Arc<AtomicBool>,
@@ -171,14 +183,16 @@ pub(crate) fn view(state: &OnlineState, now: Option<u64>) -> OnlineView {
 }
 
 impl App {
-    /// The environment of the online presets; without one the view has no Online group.
+    /// The environment of the online presets; without one the view has no Online group. What is in the cache shows
+    /// at once (no network), so the gallery's tab can list the downloaded presets before the view was ever opened.
     pub fn enable_online(&self, env: Env) {
         *self.online.borrow_mut() = Some(Ctl {
-            env,
+            env: Rc::new(env),
             round: 0,
             cancel: Arc::new(AtomicBool::new(false)),
             dwell: Timer::default(),
         });
+        self.online_load_cached();
         self.sync_presets_ui();
     }
 
@@ -186,23 +200,40 @@ impl App {
         self.online.borrow().as_ref().map(|c| c.env.now())
     }
 
+    /// The cached list, its time and the presets of the files in the cache, read without the network. Nothing
+    /// changes when there is no cached list.
+    fn online_load_cached(&self) {
+        let Some(env) = self.online.borrow().as_ref().map(|c| c.env.clone()) else {
+            return;
+        };
+        let Some((index, at)) = env.cached_index() else {
+            return;
+        };
+        let stored = env.stored();
+        let loaded = cached_presets(&env, &index, &stored);
+        let mut s = self.state.borrow_mut();
+        let online = &mut s.presets.online;
+        online.index = Some(index);
+        online.at = at;
+        online.stored = stored;
+        online.loaded = loaded;
+        online.rebuild();
+    }
+
     /// The Presets view opened: the cached list shows now, and a refresh starts when it is missing or old.
     pub(crate) fn online_opened(&self) {
-        let (cached, stored, now) = {
-            let guard = self.online.borrow();
-            let Some(ctl) = guard.as_ref() else { return };
-            (ctl.env.cached_index(), ctl.env.stored(), ctl.env.now())
+        let Some(env) = self.online.borrow().as_ref().map(|c| c.env.clone()) else {
+            // No Online group: the folder was read again, so the list shows it.
+            return self.sync_presets_ui();
         };
+        if self.state.borrow().presets.online.index.is_none() {
+            self.online_load_cached();
+        }
+        let now = env.now();
         let due = {
             let mut s = self.state.borrow_mut();
             let online = &mut s.presets.online;
-            online.stored = stored;
-            if online.index.is_none()
-                && let Some((index, at)) = cached
-            {
-                online.index = Some(index);
-                online.at = at;
-            }
+            online.stored = env.stored();
             online.rebuild();
             online.index.is_none() || online.at > now || now - online.at >= FRESH_SECS
         };
@@ -216,21 +247,23 @@ impl App {
 
     /// Refresh, Retry and F5: fetches the list now.
     pub(crate) fn online_refresh(&self) {
+        let job = self
+            .online
+            .borrow()
+            .as_ref()
+            .map(|c| (c.env.clone(), c.round, c.cancel.clone()));
         {
             let mut s = self.state.borrow_mut();
             if s.presets.online.refreshing {
                 return;
             }
-            s.presets.online.refreshing = true;
+            s.presets.online.refreshing = job.is_some();
         }
-        {
-            let guard = self.online.borrow();
-            let Some(ctl) = guard.as_ref() else {
-                self.state.borrow_mut().presets.online.refreshing = false;
-                return;
-            };
-            ctl.env.refresh(ctl.round, ctl.cancel.clone());
-        }
+        // The guard is gone before the job starts: a job that answers on the spot may reach back in.
+        let Some((env, round, cancel)) = job else {
+            return;
+        };
+        env.refresh(round, cancel);
         self.sync_presets_ui();
     }
 
@@ -337,28 +370,28 @@ impl App {
             }
             return;
         }
-        {
-            let guard = self.online.borrow();
-            let Some(ctl) = guard.as_ref() else { return };
-            let commit = {
-                let s = self.state.borrow();
-                s.presets
-                    .online
-                    .index
-                    .as_ref()
-                    .map(|i| i.commit.clone())
-                    .unwrap_or_default()
-            };
-            {
-                let mut s = self.state.borrow_mut();
-                let online = &mut s.presets.online;
-                online.fetch.insert(id.clone(), Fetch::Downloading(0));
-                online.intent = intent.map(|i| (id.clone(), i));
-                online.rebuild();
-            }
-            ctl.env
-                .download(ctl.round, remote.index.clone(), commit, ctl.cancel.clone());
-        }
+        let Some((env, round, cancel)) = self
+            .online
+            .borrow()
+            .as_ref()
+            .map(|c| (c.env.clone(), c.round, c.cancel.clone()))
+        else {
+            return;
+        };
+        let commit = {
+            let mut s = self.state.borrow_mut();
+            let online = &mut s.presets.online;
+            online.fetch.insert(id.clone(), Fetch::Downloading(0));
+            online.intent = intent.map(|i| (id.clone(), i));
+            online.rebuild();
+            online
+                .index
+                .as_ref()
+                .map(|i| i.commit.clone())
+                .unwrap_or_default()
+        };
+        // No guard is held while the job starts: one that answers on the spot may reach back in.
+        env.download(round, remote.index.clone(), commit, cancel);
         self.sync_presets_ui();
     }
 
@@ -424,20 +457,24 @@ impl App {
             Msg::Progress { round, id, pct } if Some(round) == current => {
                 self.progress_arrived(&id, pct)
             }
-            Msg::Downloaded { round, id, result } if Some(round) == current => {
-                self.download_arrived(&id, result);
-            }
+            Msg::Downloaded {
+                round,
+                id,
+                sha,
+                result,
+            } if Some(round) == current => self.download_arrived(&id, &sha, *result),
             _ => {}
         }
     }
 
     fn index_arrived(&self, outcome: IndexOutcome) {
-        let stored = self
-            .online
-            .borrow()
-            .as_ref()
-            .map(|c| c.env.stored())
-            .unwrap_or_default();
+        let env = self.online.borrow().as_ref().map(|c| c.env.clone());
+        let stored = env.as_ref().map(|e| e.stored()).unwrap_or_default();
+        // A new list may name other files: the ones in the cache are read again, so the gallery keeps listing them.
+        let loaded = match (&outcome, &env) {
+            (IndexOutcome::Fresh { index, .. }, Some(env)) => cached_presets(env, index, &stored),
+            _ => HashMap::new(),
+        };
         {
             let mut s = self.state.borrow_mut();
             let online = &mut s.presets.online;
@@ -448,8 +485,7 @@ impl App {
                     online.at = at;
                     online.status = Status::Fine;
                     online.stored = stored;
-                    // A new list may name other files: what was read is read again when it is needed.
-                    online.loaded.clear();
+                    online.loaded = loaded;
                     online
                         .fetch
                         .retain(|_, f| matches!(f, Fetch::Downloading(_)));
@@ -457,9 +493,11 @@ impl App {
                 IndexOutcome::Offline => online.status = Status::Offline,
                 IndexOutcome::Unreadable => online.status = Status::Unreadable,
                 IndexOutcome::Missing => {
+                    // The job deleted the list and its files: nothing of them is shown or remembered.
                     online.index = None;
                     online.at = 0;
                     online.status = Status::Missing;
+                    online.stored = stored;
                     online.loaded.clear();
                     online.fetch.clear();
                 }
@@ -494,7 +532,27 @@ impl App {
         sync_row(&self.preset_models, &key, i32::from(pct));
     }
 
-    fn download_arrived(&self, id: &PresetId, result: Result<Preset, Failure>) {
+    /// `sha` is the file the job was started for. A refresh in between may list another one under the same id: the
+    /// answer is for a file nobody asked for, so the row goes back to not downloaded and may be asked again.
+    fn download_arrived(&self, id: &PresetId, sha: &str, result: Result<Preset, Failure>) {
+        let stale = {
+            let s = self.state.borrow();
+            s.presets
+                .online
+                .remote(id)
+                .is_none_or(|r| r.index.sha256 != sha)
+        };
+        if stale {
+            {
+                let mut s = self.state.borrow_mut();
+                let online = &mut s.presets.online;
+                online.intent.take_if(|t| &t.0 == id);
+                online.fetch.remove(id);
+                online.rebuild();
+            }
+            self.sync_presets_ui();
+            return self.online_selection_changed();
+        }
         let intent = {
             let mut s = self.state.borrow_mut();
             let online = &mut s.presets.online;
@@ -503,10 +561,7 @@ impl App {
                 Ok(preset) => {
                     online.fetch.remove(id);
                     online.loaded.insert(id.clone(), preset.clone());
-                    if let Some(r) = online.remote(id) {
-                        let sha = r.index.sha256.clone();
-                        online.stored.insert(sha);
-                    }
+                    online.stored.insert(sha.to_owned());
                 }
                 Err(failure) => {
                     online

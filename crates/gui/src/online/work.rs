@@ -42,7 +42,9 @@ pub enum Msg {
     Downloaded {
         round: u64,
         id: PresetId,
-        result: Result<Preset, Failure>,
+        /// The hash of the file the job was started for: a refresh may have listed another one since.
+        sha: String,
+        result: Box<Result<Preset, Failure>>,
     },
 }
 
@@ -179,7 +181,12 @@ impl Env {
                 })
             }))
             .unwrap_or(Err(Failure::Damaged));
-            post(Msg::Downloaded { round, id, result });
+            post(Msg::Downloaded {
+                round,
+                id,
+                sha: entry.sha256.clone(),
+                result: Box::new(result),
+            });
         }));
     }
 }

@@ -1606,10 +1606,116 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     c.pump();
     assert_eq!(c.draft(), before);
 
+    // Apply live on, an edit, Apply live off, then Try and Stop: the keyboard showed the edit, so it gets it back.
+    model.invoke_add_layer(LayerKind::Breathing);
+    c.pump();
+    let edited = c.draft();
+    model.invoke_set_apply_live(false);
+    pm.invoke_select(key_of("Ember ripple").into());
+    pm.invoke_try_on();
+    let log = c.pump();
+    assert_eq!(
+        Ctx::previews(&log).last().unwrap().layers.len(),
+        edited.layers.len() + 1,
+        "the trial is built on what the keyboard shows"
+    );
+    pm.invoke_try_stop();
+    let log = c.pump();
+    assert_eq!(
+        Ctx::previews(&log).last().map(|p| (*p).clone()),
+        Some(edited.clone()),
+        "the edits the keyboard showed come back, not the saved profile"
+    );
+    assert_eq!(c.draft(), edited);
+    model.invoke_set_apply_live(true);
+    model.invoke_revert_profile();
+    c.pump();
+    assert_eq!(c.draft(), before);
+
+    // Selecting another preset ends Try, so Keep cannot add a preset that is not on the keyboard.
+    pm.invoke_select(key_of("Ember ripple").into());
+    pm.invoke_try_on();
+    c.pump();
+    assert!(pm.get_trying());
+    pm.set_search("aur".into());
+    pm.invoke_filters_changed();
+    let log = c.pump();
+    assert!(
+        !pm.get_trying(),
+        "a filter that moves the selection ends Try"
+    );
+    assert!(log.contains(&Request::RevertProfile), "{log:?}");
+    pm.invoke_try_keep();
+    let log = c.pump();
+    assert!(
+        !log.iter()
+            .any(|r| matches!(r, Request::ImportProfile { .. })),
+        "{log:?}"
+    );
+    assert_eq!(c.draft(), before, "Keep without a Try adds nothing");
+    pm.set_search("".into());
+    pm.invoke_filters_changed();
+    c.pump();
+    // Keep on the preset that is tried adds that one.
+    pm.invoke_select(key_of("Ember ripple").into());
+    pm.invoke_try_on();
+    c.pump();
+    assert!(pm.get_trying(), "{}", pm.get_title());
+    pm.invoke_try_keep();
+    let log = c.pump();
+    let kept = c.draft();
+    assert_eq!(
+        kept.layers.len(),
+        before.layers.len() + 1,
+        "{log:?} {}",
+        model.get_error()
+    );
+    assert_eq!(kept.layers[0].effect.kind(), EffectKind::Ripple);
+    assert_eq!(
+        Ctx::previews(&log).last().map(|p| (*p).clone()),
+        Some(kept),
+        "the keyboard ends on the draft with the layer"
+    );
+    assert!(!pm.get_trying());
+    model.invoke_revert_profile();
+    c.pump();
+    model.set_screen(Screen::Presets);
+    c.pump();
+
+    // The daemon switches the active profile while Try is up: Try ends, and nothing is sent to restore the old one.
+    pm.invoke_select(key_of("Ember ripple").into());
+    pm.invoke_try_on();
+    c.pump();
+    assert!(pm.get_trying());
+    {
+        let mut fake = c.fake.borrow_mut();
+        fake.active = pid("gaming");
+        fake.draft = None;
+    }
+    let event = c.fake.borrow().active_event();
+    c.app.handle(event);
+    let log = c.pump();
+    assert!(!pm.get_trying());
+    assert!(!log.contains(&Request::RevertProfile), "{log:?}");
+    model.invoke_pick_profile("work".into());
+    c.pump();
+    assert_eq!(model.get_profile_name(), "Work");
+    assert_eq!(c.draft(), before);
+    model.set_screen(Screen::Presets);
+    c.pump();
+
     // A profile preset made on another layout asks where its keys go; Cancel adds nothing.
     let map = window.global::<gui::Mapping>();
     pm.invoke_select(key_of("WASD focus").into());
     assert_eq!(row_warn(&pm, "WASD focus"), "1 key to map");
+    // The detail offers the window by itself, too.
+    assert!(pm.get_can_review());
+    pm.invoke_review();
+    c.pump();
+    assert!(map.get_open() && map.get_title().contains("WASD focus"));
+    map.invoke_cancel();
+    c.pump();
+    assert!(!map.get_open());
     pm.invoke_add();
     let log = c.pump();
     assert!(
