@@ -19,7 +19,8 @@ pub enum UsbEvent {
 /// Callbacks run on the thread that calls [`install`], inside its message loop: keep them short.
 pub struct Handlers {
     pub on_usb: Box<dyn Fn(UsbEvent)>,
-    /// The session is ending (log off, shut down, restart); the process dies right after.
+    /// The session is really ending (log off, shut down, restart); Windows may kill the process right after this
+    /// returns, so finish all cleanup inside it.
     pub on_end_session: Box<dyn Fn()>,
 }
 
@@ -104,7 +105,7 @@ mod imp {
                 DBT_DEVTYP_DEVICEINTERFACE, DEV_BROADCAST_DEVICEINTERFACE_W, DEV_BROADCAST_HDR,
                 DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DestroyWindow, HDEVNOTIFY,
                 RegisterClassExW, RegisterDeviceNotificationW, UnregisterDeviceNotification,
-                WM_DEVICECHANGE, WM_ENDSESSION, WNDCLASSEXW, WS_OVERLAPPED,
+                WM_DEVICECHANGE, WM_ENDSESSION, WM_QUERYENDSESSION, WNDCLASSEXW, WS_OVERLAPPED,
             },
         },
         core::GUID,
@@ -227,7 +228,9 @@ mod imp {
                 }
                 1 // TRUE: grant the request
             }
+            WM_QUERYENDSESSION => 1, // TRUE: never hold the session up
             WM_ENDSESSION => {
+                // wParam FALSE: the shutdown was cancelled after all.
                 if wparam != 0 {
                     HANDLERS.with(|h| {
                         if let Some(h) = h.borrow().as_ref() {
@@ -340,6 +343,29 @@ mod imp {
                     }
                 ]
             );
+        }
+
+        #[test]
+        fn end_session_runs_its_handler_only_when_the_session_really_ends() {
+            use std::{cell::Cell, rc::Rc};
+            use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
+
+            let ended = Rc::new(Cell::new(0));
+            let counter = Rc::clone(&ended);
+            let window = Window::new(Handlers {
+                on_usb: Box::new(|_| {}),
+                on_end_session: Box::new(move || counter.set(counter.get() + 1)),
+            })
+            .unwrap();
+            // SAFETY: a window of this thread, so the call goes straight to its procedure.
+            let send = |msg, wparam| unsafe { SendMessageW(window.hwnd, msg, wparam, 0) };
+
+            assert_eq!(send(WM_QUERYENDSESSION, 0), 1);
+            assert_eq!(ended.get(), 0);
+            send(WM_ENDSESSION, 0);
+            assert_eq!(ended.get(), 0);
+            send(WM_ENDSESSION, 1);
+            assert_eq!(ended.get(), 1);
         }
 
         #[test]

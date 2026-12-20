@@ -43,7 +43,7 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Serve IPC and show the tray icon. Returns when the user chooses Quit.
+    /// Serve IPC and show the tray icon. Returns when the user chooses Quit or Windows ends the session.
     /// `open_gui`: open the window right away (manual launch); false for autostart (`--tray`).
     /// `factories`: the lighting backends; each loads its vendor library when one of its boards is plugged in.
     pub fn run(
@@ -79,8 +79,24 @@ impl Daemon {
                 let engine = engine.clone();
                 move || server::serve(listener, launcher, engine)
             })?;
+        // Quit from the tray menu and the end of the Windows session share this; both may run, in any order.
+        let quit = {
+            let launcher = Arc::clone(&launcher);
+            let engine = engine.clone();
+            move || {
+                launcher.begin_quit();
+                engine.shutdown();
+            }
+        };
         // Kept alive until the tray loop ends: its window is what hears about USB changes and the end of the session.
-        let _system_events = watch_system(&engine);
+        // Ending the session also ends the tray loop, or the process would outlive its session's shutdown.
+        let _system_events = watch_system(&engine, {
+            let quit = quit.clone();
+            move || {
+                quit();
+                tray::request_quit();
+            }
+        });
         if open_gui && let Err(e) = launcher.open() {
             log::error!("cannot open the GUI: {e}");
         }
@@ -93,7 +109,6 @@ impl Daemon {
                 None => "unavailable",
             }
         );
-        let quit_engine = engine.clone();
         let ran = tray::run(
             TrayConfig {
                 tooltip: "led-setter",
@@ -122,8 +137,7 @@ impl Daemon {
                     }
                 }
                 TrayCommand::Quit => {
-                    launcher.begin_quit();
-                    quit_engine.shutdown();
+                    quit();
                     true
                 }
             },
@@ -136,15 +150,17 @@ impl Daemon {
     }
 }
 
-/// Feeds USB changes to the engine and hands the boards back when Windows ends the session.
+/// Feeds USB changes to the engine and runs `on_end_session` when Windows ends the session.
 /// Without it the daemon still works, only without hotplug.
-fn watch_system(engine: &EngineHandle) -> Option<SystemEvents> {
+fn watch_system(
+    engine: &EngineHandle,
+    on_end_session: impl Fn() + 'static,
+) -> Option<SystemEvents> {
     let usb = engine.clone();
-    let end = engine.clone();
     let installed = system_events::install(Handlers {
         // The list is read anew after every event, so the engine's board count never drifts.
         on_usb: Box::new(move |event| usb.usb(event, system_events::present_usb().ok())),
-        on_end_session: Box::new(move || end.shutdown()),
+        on_end_session: Box::new(on_end_session),
     })
     .map_err(|e| log::warn!("cannot watch USB changes: {e}"))
     .ok()?;
