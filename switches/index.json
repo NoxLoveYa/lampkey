@@ -1,0 +1,161 @@
+{
+  "schema": 1,
+  "generated": "2026-12-20T07:45:48Z",
+  "commit": "5c141b26a110071e22be0ced8e4bec0ff015011f",
+  "switches": [
+    {
+      "id": "gateron/jade-emerald",
+      "name": "Jade Emerald",
+      "maker": "Gateron",
+      "housing": "",
+      "wootility": "Gateron Jade Emerald",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "gateron/jade-gaming",
+      "name": "Jade Gaming",
+      "maker": "Gateron",
+      "housing": "",
+      "wootility": "Gateron Jade Gaming",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "gateron/jade-pro",
+      "name": "Jade Pro",
+      "maker": "Gateron",
+      "housing": "PC top, PA66 bottom",
+      "wootility": "Gateron Jade Pro",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "gateron/jade-ruby",
+      "name": "Jade Ruby",
+      "maker": "Gateron",
+      "housing": "",
+      "wootility": "Gateron Jade Ruby",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "gateron/jade-ultra",
+      "name": "Jade Ultra",
+      "maker": "Gateron",
+      "housing": "",
+      "wootility": "Gateron Jade Ultra",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "gateron/magnetic-jade",
+      "name": "Magnetic Jade",
+      "maker": "Gateron",
+      "housing": "PC top, nylon bottom (turquoise)",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "geon/raptor-he-v2",
+      "name": "Raptor HE V2",
+      "maker": "Geon",
+      "housing": "",
+      "wootility": "Geon Raptor HE V2",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "geon/raw-he",
+      "name": "Raw HE",
+      "maker": "Geon",
+      "housing": "",
+      "wootility": "Geon Raw HE",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "ttc/kom-flip",
+      "name": "KOM Flip",
+      "maker": "TTC",
+      "housing": "",
+      "wootility": "TTC KOM Flip",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "ttc/kom-pom",
+      "name": "KOM POM",
+      "maker": "TTC",
+      "housing": "",
+      "wootility": "TTC KOM POM",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "ttc/kom-rgb",
+      "name": "KOM RGB",
+      "maker": "TTC",
+      "housing": "",
+      "wootility": "TTC KOM RGB",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "wooting/lekker-l45-v2",
+      "name": "Lekker L45 V2",
+      "maker": "Wooting",
+      "housing": "PC top, nylon bottom (yellow)",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "wooting/lekker-l60-v1",
+      "name": "Lekker L60 V1",
+      "maker": "Wooting",
+      "housing": "Clear PC top, nylon bottom",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "wooting/lekker-l60-v2",
+      "name": "Lekker L60 V2",
+      "maker": "Wooting",
+      "housing": "PC top, nylon bottom (turquoise)",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "wooting/lekker-tikken-light",
+      "name": "Lekker Tikken Light",
+      "maker": "Wooting",
+      "housing": "PC-blend top (grey), nylon bottom",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    },
+    {
+      "id": "wooting/lekker-tikken-medium",
+      "name": "Lekker Tikken Medium",
+      "maker": "Wooting",
+      "housing": "PC-blend top (grey), nylon bottom",
+      "gains": null,
+      "status": "unmeasured",
+      "n": 0
+    }
+  ]
+}

@@ -54,3 +54,5 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
       - run: cargo test -p core -p effects -p catalog --locked
       - run: cargo check --workspace --locked
+      # The app embeds switches/index.json: a switch file without its index entry fails here.
+      - run: cargo xtask switches check

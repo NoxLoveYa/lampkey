@@ -5,17 +5,20 @@
 //! | Module | What |
 //! |---|---|
 //! | [`gains`] | the gain model (`[r, g, b]`, largest 1.0), the `u`/`v` calibration axes, median, `scale_channels` |
+//! | [`builtin`] | the switch list embedded from `switches/index.json` ([`builtin_index`]) |
 //! | [`file`] | `switches/<maker>/<slug>.json`: calibrations, and the status rule CI derives |
 //! | [`setting`] | what `devices.json` stores per board (`SwitchSetting`, per-key map) and its compiled form [`Correction`] |
 //! | [`calibration`] | the by-eye 3 x 3 search, the lit blocks on the board, the `ShowCalibration` pattern |
 //!
 //! The online list is in [`crate::switch_index`].
 
+pub mod builtin;
 pub mod calibration;
 pub mod file;
 pub mod gains;
 pub mod setting;
 
+pub use builtin::builtin_index;
 pub use calibration::{
     CELLS, CalibrationPattern, ROUNDS, Round, STEP_MAX, STEP_MIN, STEP_START, STEP_WIDE,
     cal_blocks, cal_blocks_usable, grid_candidates,

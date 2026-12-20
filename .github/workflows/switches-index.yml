@@ -1,0 +1,45 @@
+name: switches-index
+
+# Rebuilds switches/index.json after a merge that touched switches/. The commit goes to main; nothing
+# else runs with write access.
+on:
+  push:
+    branches: [main]
+    paths: ["switches/**"]
+
+permissions:
+  contents: read
+
+# One run at a time: two runs would both push to main.
+concurrency:
+  group: switches-index
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  index:
+    # The bot's own commit changes switches/index.json and would start this workflow again.
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The tip of main, so the push below is a fast-forward and `commit` names what the files are.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo xtask switches index
+      - name: Commit index.json when it changed
+        run: |
+          if [ -z "$(git status --porcelain -- switches/index.json)" ]; then
+            echo "switches/index.json is up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add switches/index.json
+          git commit -m "chore(switches): update index.json"
+          git push origin HEAD:main

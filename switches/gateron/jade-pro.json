@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "id": "gateron/jade-pro",
+  "name": "Jade Pro",
+  "maker": "Gateron",
+  "housing": "PC top, PA66 bottom",
+  "wootility": "Gateron Jade Pro",
+  "calibrations": []
+}

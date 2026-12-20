@@ -6656,6 +6656,7 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "catalog",
+ "core",
  "minisign",
  "tempfile",
 ]
