@@ -21,6 +21,7 @@ use crate::{
     profile_file::{PROFILE_SCHEMA, ProfileFile, StoreError},
 };
 
+pub use crate::preset_builtin::{BUILTIN_LIMIT, builtin};
 pub use crate::preset_map::{KeyMap, MapError, Resolution, ResolveOptions, apply_map, resolve};
 
 /// Largest preset file the app downloads (the index entry's `size` may lower it).

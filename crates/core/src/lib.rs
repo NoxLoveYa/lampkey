@@ -11,6 +11,7 @@ pub mod ipc;
 pub mod key;
 pub mod layout;
 pub mod preset;
+pub mod preset_builtin;
 pub mod preset_index;
 pub mod preset_map;
 pub mod profile;
