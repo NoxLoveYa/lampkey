@@ -232,33 +232,14 @@ pub fn read_limited(path: &Path) -> io::Result<String> {
     Ok(json)
 }
 
-/// Lowercase letters and digits, every other run of characters one `-`, none at the ends, cut to `max`.
-pub fn slug(text: &str, max: usize) -> String {
-    let mut out = String::new();
-    for c in text.chars().flat_map(char::to_lowercase) {
-        if c.is_ascii_alphanumeric() {
-            out.push(c);
-        } else if !out.ends_with('-') {
-            out.push('-');
-        }
-    }
-    out.truncate(max);
-    out.trim_matches('-').to_owned()
-}
-
-/// The file name stem of a saved preset: its slug, `preset` when that is empty, and never a name Windows keeps for
-/// devices (`nul.json` would not be a file there).
+/// The file name stem of a saved preset: its slug (never a name Windows keeps for devices, see
+/// [`led_core::text::slug`]), `preset` when that is empty.
 fn file_stem(name: &str) -> String {
-    let stem = slug(name, led_core::preset::MAX_SLUG_CHARS);
-    let device = matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
-        || ["com", "lpt"].iter().any(|p| {
-            stem.strip_prefix(p)
-                .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
-        });
-    match stem {
-        s if s.is_empty() => "preset".to_owned(),
-        s if device => format!("preset-{s}"),
-        s => s,
+    let stem = led_core::text::slug(name, led_core::preset::MAX_SLUG_CHARS);
+    if stem.is_empty() {
+        "preset".to_owned()
+    } else {
+        stem
     }
 }
 
@@ -713,8 +694,8 @@ mod tests {
             "yours/preset-2.json"
         );
         for (name, file) in [
-            ("NUL", "yours/preset-nul.json"),
-            ("Com1", "yours/preset-com1.json"),
+            ("NUL", "yours/nul-file.json"),
+            ("Com1", "yours/com1-file.json"),
             ("com10", "yours/com10.json"),
             ("Nulls", "yours/nulls.json"),
         ] {
@@ -858,10 +839,10 @@ mod tests {
 
     #[test]
     fn slugs_and_tags_follow_the_file_rules() {
-        assert_eq!(slug("Night shift!", 48), "night-shift");
-        assert_eq!(slug("  --A  B-- ", 48), "a-b");
-        assert_eq!(slug("???", 48), "");
-        assert_eq!(slug(&"a".repeat(60), 48).len(), 48);
+        assert_eq!(file_stem("Night shift!"), "night-shift");
+        assert_eq!(file_stem("  --A  B-- "), "a-b");
+        assert_eq!(file_stem("???"), "preset");
+        assert_eq!(file_stem(&"a".repeat(60)).len(), 48);
         assert_eq!(tag_typing("Warm Glow"), "warm-glow");
         assert_eq!(tag_typing(&"x".repeat(40)).len(), MAX_TAG_CHARS);
     }

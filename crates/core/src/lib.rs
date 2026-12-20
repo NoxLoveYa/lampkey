@@ -7,6 +7,7 @@ pub mod color;
 pub mod device;
 pub mod devices_file;
 pub mod effect;
+pub mod index_file;
 pub mod input;
 pub mod ipc;
 pub mod key;
@@ -21,6 +22,7 @@ pub mod provider;
 pub mod settings;
 pub mod switch_index;
 pub mod switches;
+pub mod text;
 
 pub use color::{Frame, Rgb};
 pub use effect::{Direction, EffectKind, EffectSpec, Layer};

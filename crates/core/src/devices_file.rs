@@ -4,10 +4,16 @@
 //! Schema 2 adds `switches`, the colour correction per board (`docs/SWITCHES.md` §4.3). Schema 1 files load
 //! unchanged and are written back as schema 2. An older build reads schema 2 as `UnknownSchema` and keeps the
 //! file, so a downgrade never drops a setting.
+//!
+//! Each switch setting is read on its own: one that this build cannot read (a key it does not know, a changed
+//! shape) or that fails validation is left out and reported, the layouts and the other settings stay. Because
+//! such a setting is gone from the next save, any change to the shape of [`SwitchSetting`] or what it holds
+//! (a new `KeyId`, a new field) must bump [`DEVICES_SCHEMA`]: an older build then keeps the file whole instead
+//! of dropping what it cannot read.
 
 use serde::{Deserialize, Serialize};
 
-use crate::switches::SwitchSetting;
+use crate::{index_file::schema_of, switches::SwitchSetting};
 
 /// The schema this build writes.
 pub const DEVICES_SCHEMA: u32 = 2;
@@ -70,13 +76,23 @@ pub enum DevicesFileError {
     UnknownSchema(u32),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Written by [`DevicesFile::to_json`], read by [`DevicesFile::from_json_report`] (which reads `switches` entry by
+/// entry, so there is no `Deserialize`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DevicesFile {
     pub schema: u32,
     pub devices: Vec<RememberedDevice>,
     /// Schema 2. At most one entry per key; none for a board without correction.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub switches: Vec<RememberedSwitch>,
+}
+
+/// A switch setting of `devices.json` that was left out when the file was read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DroppedSwitch {
+    /// The board it was for; `None` when the entry was too broken to say.
+    pub key: Option<DeviceKey>,
+    pub reason: String,
 }
 
 impl Default for DevicesFile {
@@ -97,29 +113,44 @@ impl DevicesFile {
         Self::from_json_report(json).map(|(file, _)| file)
     }
 
-    /// [`DevicesFile::from_json`], and the boards whose switch setting was left out as invalid (for the log).
-    pub fn from_json_report(json: &str) -> Result<(Self, Vec<DeviceKey>), DevicesFileError> {
+    /// [`DevicesFile::from_json`], and the switch settings that were left out, with the reason (for the log): one
+    /// that cannot be read or fails [`SwitchSetting::validate`], or repeats the key of an earlier one.
+    pub fn from_json_report(json: &str) -> Result<(Self, Vec<DroppedSwitch>), DevicesFileError> {
+        let schema = schema_of(json)?;
+        if !(OLDEST_SCHEMA..=DEVICES_SCHEMA).contains(&schema) {
+            return Err(DevicesFileError::UnknownSchema(schema));
+        }
         #[derive(Deserialize)]
-        struct Head {
-            schema: u32,
+        struct Raw {
+            devices: Vec<RememberedDevice>,
+            #[serde(default)]
+            switches: Vec<serde_json::Value>,
         }
-        let head: Head = serde_json::from_str(json)?;
-        if !(OLDEST_SCHEMA..=DEVICES_SCHEMA).contains(&head.schema) {
-            return Err(DevicesFileError::UnknownSchema(head.schema));
-        }
-        let mut file: DevicesFile = serde_json::from_str(json)?;
-        file.schema = DEVICES_SCHEMA;
+        let raw: Raw = serde_json::from_str(json)?;
+        let mut file = DevicesFile {
+            schema: DEVICES_SCHEMA,
+            devices: raw.devices,
+            switches: Vec::new(),
+        };
         let mut dropped = Vec::new();
-        file.switches.retain(|s| {
-            let ok = s.switch.validate().is_ok();
-            if !ok {
-                dropped.push(s.key.clone());
-            }
-            ok
-        });
-        // One entry per board: a hand-edited repeat keeps the first.
         let mut seen = std::collections::HashSet::new();
-        file.switches.retain(|s| seen.insert(s.key.clone()));
+        for value in raw.switches {
+            let key = value
+                .get("key")
+                .and_then(|k| serde_json::from_value::<DeviceKey>(k.clone()).ok());
+            let entry = serde_json::from_value::<RememberedSwitch>(value)
+                .map_err(|e| e.to_string())
+                .and_then(|s| s.switch.validate().map(|()| s).map_err(|e| e.to_string()));
+            match entry {
+                // One entry per board: a hand-edited repeat keeps the first.
+                Ok(s) if seen.insert(s.key.clone()) => file.switches.push(s),
+                Ok(_) => dropped.push(DroppedSwitch {
+                    key,
+                    reason: "a second setting for the same keyboard".into(),
+                }),
+                Err(reason) => dropped.push(DroppedSwitch { key, reason }),
+            }
+        }
         Ok((file, dropped))
     }
 
@@ -344,10 +375,48 @@ mod tests {
         json = value.to_string();
 
         let (loaded, dropped) = DevicesFile::from_json_report(&json).unwrap();
-        assert_eq!(dropped, [key(0)]);
+        let keys: Vec<_> = dropped.iter().map(|d| d.key.clone()).collect();
+        assert_eq!(keys, [Some(key(0)), Some(key(1))]);
+        assert!(dropped[0].reason.contains("gains"), "{}", dropped[0].reason);
+        assert!(dropped[1].reason.contains("same keyboard"));
         assert_eq!(loaded.switches.len(), 1);
         assert_eq!(loaded.switch_of(&key(1)), Some(&jade()));
         assert_eq!(DevicesFile::from_json(&json).unwrap(), loaded);
+    }
+
+    #[test]
+    fn a_switch_setting_this_build_cannot_read_costs_only_itself() {
+        let served = r#"{"key":{"by":"serial","pid":5120,"serial":"S"},"switch":{"id":"a/b","name":"n","gains":[1.0,0.7,0.7]}}"#;
+        for bad in [
+            // A key this build does not know.
+            r#"{"key":{"by":"serial","pid":5120,"serial":"S"},"switch":{"id":"a/b","name":"n","gains":[1.0,0.7,0.7],"keys":{"KeyFromTheFuture":{"id":"a/b","name":"n","gains":[1.0,1.0,1.0]}}}}"#,
+            // Two gains.
+            r#"{"key":{"by":"serial","pid":5120,"serial":"S"},"switch":{"id":"a/b","name":"n","gains":[1.0,0.7]}}"#,
+            // No key to say which board.
+            r#"{"switch":{"id":"a/b","name":"n","gains":[1.0,0.7,0.7]}}"#,
+            "5",
+        ] {
+            let json = format!(
+                r#"{{"schema":2,"devices":[{{"key":{{"by":"serial","pid":5120,"serial":"S"}},"layout_id":"wooting/60he-ansi","source":"Check"}}],"switches":[{bad},{served}]}}"#
+            );
+            let (file, dropped) = DevicesFile::from_json_report(&json).unwrap();
+            assert_eq!(file.devices.len(), 1, "the layouts stay: {bad}");
+            assert_eq!(file.switches.len(), 1, "the other setting stays: {bad}");
+            assert_eq!(dropped.len(), 1, "{bad}");
+            assert!(!dropped[0].reason.is_empty());
+            assert_eq!(
+                dropped[0].key.is_some(),
+                bad.contains(r#""key":{"by""#),
+                "{bad}"
+            );
+            assert_eq!(DevicesFile::from_json(&json).unwrap(), file);
+        }
+        // `switches` that is not even a list is still a broken file.
+        let json = r#"{"schema":2,"devices":[],"switches":5}"#;
+        assert!(matches!(
+            DevicesFile::from_json(json),
+            Err(DevicesFileError::Json(_))
+        ));
     }
 
     #[test]

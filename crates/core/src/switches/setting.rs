@@ -4,13 +4,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{color::Rgb, key::KeyId, layout::Layout};
+use crate::{color::Rgb, key::KeyId, layout::Layout, text::valid_text};
 
 use super::{
-    SwitchError,
+    MAX_TEXT, SwitchError,
     file::valid_switch_id,
     gains::{Gains, NEUTRAL, check_gains, factors, scale_by},
-    valid_text,
 };
 
 /// Most per-key corrections: no layout has more keys than a 32 x 32 generic grid.
@@ -65,7 +64,7 @@ fn check_switch(id: &str, name: &str, gains: Gains) -> Result<(), SwitchError> {
     if !valid_switch_id(id) {
         return Err(SwitchError::Id);
     }
-    if !valid_text(name, 1) {
+    if !valid_text(name, 1, MAX_TEXT) {
         return Err(SwitchError::Text {
             field: "`name`",
             min: 1,
@@ -142,14 +141,8 @@ impl Correction {
         }
     }
 
-    /// True when applying it with brightness 1.0 changes nothing.
-    pub fn is_neutral(&self) -> bool {
-        self.base == NEUTRAL && self.per_key.iter().all(|(_, g)| *g == NEUTRAL)
-    }
-
     /// Scales `frame` (one colour per key of the layout, in layout order) by `brightness` and the gains of each key.
-    /// In place, no allocation; a frame shorter than the layout ignores the entries past its end. With no
-    /// per-key entries it is [`super::scale_channels`].
+    /// In place, no allocation; a frame shorter than the layout ignores the entries past its end.
     pub fn apply(&self, frame: &mut [Rgb], brightness: f32) {
         let base = factors(brightness, self.base);
         let mut done = 0;
@@ -190,7 +183,6 @@ mod tests {
             Correction::new(None, &layout),
             Correction::new(Some(&setting(NEUTRAL)), &layout),
         ] {
-            assert!(c.is_neutral());
             let mut f = frame.clone();
             c.apply(&mut f, 1.0);
             assert_eq!(f, frame);
@@ -220,7 +212,6 @@ mod tests {
         s.keys.insert(KeyId::Grid(5), ks(NEUTRAL));
         s.keys.insert(KeyId::KeyQ, ks([0.25, 0.25, 1.0])); // not in this layout: ignored
         let c = Correction::new(Some(&s), &layout);
-        assert!(!c.is_neutral());
 
         let white = Rgb::new(200, 200, 200);
         let mut f = vec![white; 6];

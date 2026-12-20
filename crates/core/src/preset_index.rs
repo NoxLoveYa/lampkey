@@ -13,13 +13,15 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     color::Rgb,
-    effect::{MAX_COLORS, MAX_LAYERS, valid_text},
+    effect::{MAX_COLORS, MAX_LAYERS, MAX_NAME_CHARS},
+    index_file::{is_lower_hex, schema_of, valid_timestamp},
     key::KeyId,
     preset::{
         Kind, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId, is_known_effect_type,
         placeholder_id, valid_layout_id,
     },
     profile_file::PROFILE_SCHEMA,
+    text::valid_text,
 };
 
 /// `schema` of `index.json`. A newer index is refused whole (the GUI keeps the cached one).
@@ -192,13 +194,9 @@ impl Index {
                 limit: INDEX_LIMIT,
             });
         }
-        #[derive(Deserialize)]
-        struct Head {
-            schema: u32,
-        }
-        let head: Head = serde_json::from_str(json)?;
-        if head.schema != INDEX_SCHEMA {
-            return Err(IndexError::UnknownSchema { found: head.schema });
+        let schema = schema_of(json)?;
+        if schema != INDEX_SCHEMA {
+            return Err(IndexError::UnknownSchema { found: schema });
         }
         #[derive(Deserialize)]
         struct Raw {
@@ -327,7 +325,7 @@ impl IndexEntry {
                 id: self.id.kind(),
             });
         }
-        if !valid_text(&self.name, false) {
+        if !valid_text(&self.name, 1, MAX_NAME_CHARS) {
             return Err(EntryError::Name);
         }
         Meta {
@@ -457,22 +455,6 @@ pub fn frame_colors(frame: &str) -> Vec<Rgb> {
             Rgb::new(byte(&px[0..2]), byte(&px[2..4]), byte(&px[4..6]))
         })
         .collect()
-}
-
-fn is_lower_hex(s: &str, len: usize) -> bool {
-    s.len() == len && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// The shape `YYYY-MM-DDTHH:MM:SSZ` (not the calendar: the index is written by our CI).
-fn valid_timestamp(s: &str) -> bool {
-    s.len() == 20
-        && s.bytes().enumerate().all(|(i, b)| match i {
-            4 | 7 => b == b'-',
-            10 => b == b'T',
-            13 | 16 => b == b':',
-            19 => b == b'Z',
-            _ => b.is_ascii_digit(),
-        })
 }
 
 #[cfg(test)]
