@@ -1,8 +1,9 @@
 # Space bar LEDs as five slots
 
-Design, not built yet. Owner ask (2026-12-20): show the 5 LEDs under the space bar in the editor and in
-the effects, so a wave crosses the bar instead of stopping on one colour. Mockup:
-`mockup/space-leds.html`, render `mockup/shots/space-leds.png` (today vs proposed, editor row at 2x).
+The reference for the 5 LEDs under the space bar of 60 / 80 % boards. Owner ask (2026-12-20): show them in the
+editor and in the effects, so a wave crosses the bar instead of stopping on one colour. Built in core,
+provider, effects, daemon and the preset tools (steps 1 to 5 and 7 of section 7); the GUI (step 6) follows.
+Mockup: `mockup/space-leds.html`, render `mockup/shots/space-leds.png` (today vs proposed, editor row at 2x).
 
 ## 1. Decision
 
@@ -144,10 +145,6 @@ job per checkout). Step 1 first; then 2, 3 and 5 in parallel; 4 after 2; 6 after
 | 6 | GUI | `ui/types.slint` (`KeyCap.join-left/right`), `ui/keyboard.slint` (joined caps), `src/app/lighting.rs` (`cap`, `refresh_keys` down by base, `describe_key`), `src/geometry.rs` (`whole_keys`), `src/app/check.rs`, `src/app/switches.rs`, shot tests | `cargo test -p gui`: hover over `Space.3` shows "Space 3"; brush across the bar paints 5 slots; eyedropper on `Space.5` picks its colour; held `Space` sets `down` on 5 caps; check dialog has one lit `Space` cap; switch override on the bar is stored as `Space`. Headless shots of Lighting with a wave on a 60HE: the bar shows 5 colours and one legend |
 | 7 | Docs | `ARCHITECTURE.md` §3 IPC (protocol 8), §5 key model (slots, `lookup`), §6 detection step 4, §7 profile schema 3 rule; `PRESETS.md` §5.2 (`covers`); `SWITCHES.md` §7 (overrides on `Space` apply to all slots); this file becomes the reference, "Design, not built yet" removed | review |
 
-Owner check after merge (needs the board, not while gaming): `cargo run -p provider-wooting --example
-hw -- space-order`; red must be leftmost. If the order is reversed, swap the cells in
-`SPACE_BAR_LEDS` and regenerate; nothing else changes.
-
 ## 8. Risks and open questions
 
 - **LED order** left to right is assumed from the cell numbers (col 4 leftmost); see the owner check.
@@ -158,5 +155,21 @@ hw -- space-order`; red must be leftmost. If the order is reversed, swap the cel
   (owner decision, 2026-12-20).
 - **Split space bar** (60HE V2 split) likely has LEDs under both halves too; mapping unknown without a
   board, so it stays one cell per key.
+- **Split to whole bar (built):** a preset mapped from a 60HE V2 split layout onto a 5-slot bar suggests `SpaceLeft` to `Space.2` and `SpaceRight` to `Space.5` (the slot under each half's centre) and fills the free slots from the half whose rect covers them, so nothing is left unmapped. Before this change it suggested one half onto `Space` and left the other to the user.
 - **Merge risk:** `types.slint` and `src/app/lighting.rs` are near the parallel Lighting panel rebuild;
   this change touches only the `KeyCap` struct, `cap()`, `refresh_keys` and `describe_key`.
+
+## 9. Owner check on the board
+
+Needs the board, not while gaming. Nothing here was run without hardware; the layouts assume the cell order.
+
+```
+cargo run -p provider-wooting --example hw -- space-order
+```
+
+It writes `Space.1..5` red, orange, yellow, green, blue (everything else black) on the first Wooting board
+and holds it 5 s, printing the cell of each. **Expected:** from left to right under the space bar:
+red, orange, yellow, green, blue. If the order is reversed (or any LED is out of place), swap the cells in
+`SPACE_BAR_LEDS` in `crates/provider-wooting/layouts/generate.py`, run `python generate.py` and
+`cargo test -p provider-wooting`; nothing else changes. On a board whose layout has no 5 slots (full-size,
+TKL, One, Two, split bar) the command stops with an error and writes nothing.
