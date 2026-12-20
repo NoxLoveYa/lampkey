@@ -135,16 +135,18 @@ pub fn lookup_color(map: &BTreeMap<KeyId, Rgb>, slot: KeyId) -> Option<Rgb> {
     match slot {
         KeyId::SpaceLed(_) => map.get(&KeyId::Space).copied(),
         KeyId::Space => {
-            let segments: Vec<Rgb> = map
+            let (mut n, mut r, mut g, mut b) = (0u32, 0u32, 0u32, 0u32);
+            for c in map
                 .range(KeyId::SpaceLed(1)..=KeyId::SpaceLed(SPACE_LEDS))
-                .map(|(_, &c)| c)
-                .collect();
-            let n = segments.len() as u32;
-            let avg = |channel: fn(&Rgb) -> u8| {
-                let sum: u32 = segments.iter().map(|c| u32::from(channel(c))).sum();
-                ((sum + n / 2) / n) as u8
-            };
-            (n > 0).then(|| Rgb::new(avg(|c| c.r), avg(|c| c.g), avg(|c| c.b)))
+                .map(|(_, c)| c)
+            {
+                n += 1;
+                r += u32::from(c.r);
+                g += u32::from(c.g);
+                b += u32::from(c.b);
+            }
+            let avg = |sum: u32| ((sum + n / 2) / n) as u8;
+            (n > 0).then(|| Rgb::new(avg(r), avg(g), avg(b)))
         }
         _ => None,
     }

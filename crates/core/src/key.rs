@@ -98,7 +98,13 @@ impl fmt::Display for KeyId {
             Some(name) => f.write_str(name),
             None => match self {
                 KeyId::Grid(n) => write!(f, "Grid{n}"),
-                KeyId::SpaceLed(n) => write!(f, "Space.{n}"),
+                KeyId::SpaceLed(n) => {
+                    debug_assert!(
+                        (1..=SPACE_LEDS).contains(n),
+                        "Space.{n} does not parse back"
+                    );
+                    write!(f, "Space.{n}")
+                }
                 _ => unreachable!("named keys have a name"),
             },
         }
@@ -130,9 +136,10 @@ impl KeyId {
     }
 }
 
-/// `map[slot]`, else `map[slot.fallback()]`: a per-key map (paint colours, switch overrides) read for a
-/// slot. An old entry for `Space` serves all of `Space.1..5`. For a colour that averages the segments of
-/// a bar painted per segment, see [`crate::color::lookup_color`].
+/// `map[slot]`, else `map[slot.fallback()]`: a per-key map read for a slot. An old entry for `Space`
+/// serves all of `Space.1..5`. For `Space` itself the fallback is only the centre slot `Space.3`, so use
+/// this for maps that are written on `Space` (switch overrides). Paint colours go through
+/// [`crate::color::lookup_color`], which averages the segments of a bar painted per segment.
 pub fn lookup<V>(map: &BTreeMap<KeyId, V>, slot: KeyId) -> Option<&V> {
     map.get(&slot)
         .or_else(|| slot.fallback().and_then(|key| map.get(&key)))
@@ -150,6 +157,20 @@ pub fn in_set(set: &BTreeSet<KeyId>, slot: KeyId) -> bool {
                 .is_some(),
             _ => false,
         }
+}
+
+/// Writes `new` into a per-key paint map `held`, so the bar has one form afterwards: writing `Space`
+/// drops the held `Space.1..5`, writing all five `Space.n` drops the held `Space`. Writing some of the
+/// segments keeps `Space` (the other segments still read it, see [`lookup`]).
+pub fn merge_paint<V: Copy>(held: &mut BTreeMap<KeyId, V>, new: &BTreeMap<KeyId, V>) {
+    let segments = KeyId::SpaceLed(1)..=KeyId::SpaceLed(SPACE_LEDS);
+    if new.contains_key(&KeyId::Space) {
+        held.retain(|key, _| !segments.contains(key));
+    }
+    if new.range(segments).count() == usize::from(SPACE_LEDS) {
+        held.remove(&KeyId::Space);
+    }
+    held.extend(new.iter().map(|(&key, &value)| (key, value)));
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -186,6 +207,10 @@ impl FromStr for KeyId {
 
 impl Serialize for KeyId {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        // `SpaceLed(0)` or `SpaceLed(9)` would write text that does not parse back.
+        if matches!(self, KeyId::SpaceLed(n) if !(1..=SPACE_LEDS).contains(n)) {
+            return Err(serde::ser::Error::custom("Space slot out of range"));
+        }
         s.collect_str(self)
     }
 }
@@ -299,6 +324,49 @@ mod tests {
         assert!(in_set(&part, KeyId::Space), "a one-LED board shows it");
         assert!(!in_set(&BTreeSet::from([KeyId::KeyA]), KeyId::Space));
         assert!(!in_set(&BTreeSet::new(), KeyId::SpaceLed(1)));
+    }
+
+    #[test]
+    fn merge_paint_keeps_one_form_of_the_bar() {
+        let segments = |v: i32| -> BTreeMap<KeyId, i32> {
+            (1..=SPACE_LEDS).map(|n| (KeyId::SpaceLed(n), v)).collect()
+        };
+        // `Space` replaces the segments.
+        let mut held = segments(1);
+        held.insert(KeyId::KeyA, 9);
+        merge_paint(&mut held, &BTreeMap::from([(KeyId::Space, 2)]));
+        assert_eq!(held, BTreeMap::from([(KeyId::Space, 2), (KeyId::KeyA, 9)]));
+        // All five segments replace `Space`.
+        let mut held = BTreeMap::from([(KeyId::Space, 1)]);
+        merge_paint(&mut held, &segments(2));
+        assert_eq!(held, segments(2));
+        // Some segments keep `Space`: the rest still read it.
+        let mut held = BTreeMap::from([(KeyId::Space, 1)]);
+        merge_paint(&mut held, &BTreeMap::from([(KeyId::SpaceLed(2), 2)]));
+        assert_eq!(held.len(), 2);
+        assert_eq!(lookup(&held, KeyId::SpaceLed(4)), Some(&1));
+        assert_eq!(lookup(&held, KeyId::SpaceLed(2)), Some(&2));
+        // Other keys just merge.
+        let mut held = BTreeMap::from([(KeyId::KeyA, 1)]);
+        merge_paint(
+            &mut held,
+            &BTreeMap::from([(KeyId::KeyA, 2), (KeyId::KeyB, 3)]),
+        );
+        assert_eq!(held, BTreeMap::from([(KeyId::KeyA, 2), (KeyId::KeyB, 3)]));
+    }
+
+    #[test]
+    fn out_of_range_slot_does_not_serialise() {
+        for n in [0, SPACE_LEDS + 1, 9] {
+            assert!(serde_json::to_string(&KeyId::SpaceLed(n)).is_err());
+        }
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "does not parse back")]
+    fn out_of_range_slot_does_not_display() {
+        let _ = KeyId::SpaceLed(9).to_string();
     }
 
     #[test]
