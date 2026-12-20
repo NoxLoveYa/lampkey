@@ -37,7 +37,9 @@ Colours come from `palette.mjs` (OKLCH specs). `node palette.mjs` rewrites the t
 | `dirty` | `1` (unsaved changes) |
 | `tool` | `select`, `brush`, `pick` |
 | `layer` | a layer type, such as `wave` or `paint`: selects that layer |
-| `menu` | `device`, `profile`, `addlayer` |
+| `side` | `add`: the side panel shows the add-layer gallery |
+| `cover` | `1`: Gaming's Wave layer at 100%, so the layers below show the covered hint |
+| `menu` | `device`, `profile`; `addlayer` is an alias of `side=add` |
 
 Example: `index.html?theme=light&dialog=install&state=downloading`.
 
@@ -47,7 +49,7 @@ Tokens are defined once in `:root`: `--ease-out: cubic-bezier(0.22,1,0.36,1)`, `
 
 ## Key presses (live preview)
 
-Real `keydown`/`keyup` on the page stand in for the daemon's `KeyEvent` stream (`docs/ARCHITECTURE.md`, "Keypress input source"). Each key cap sinks 2px in `--dur-press` (60ms), stays down while held and rises in `--dur-release` (140ms); its top face darkens 24% over the same times (eased in JS, so the legend can follow). Reactive layers (ripple, key fade) light the key on press, hold it at full light and fade it (ease-out) from release; the ripple leaves the pressed key. A hint under the canvas shows while a visible reactive layer exists. Profiles without one only animate the caps. Preview minis on the Profiles screen keep a scripted demo.
+Real `keydown`/`keyup` on the page stand in for the daemon's `KeyEvent` stream (`docs/ARCHITECTURE.md`, "Keypress input source"). Each key cap sinks 2px in `--dur-press` (60ms), stays down while held and rises in `--dur-release` (140ms); its top face darkens 24% over the same times (eased in JS, so the legend can follow). Reactive layers (ripple, key fade) light the key on press, hold it at full light and fade it (ease-out) from release; the ripple leaves the pressed key. The info line above the canvas shows the privacy hint while a visible reactive layer exists and no key is hovered. Profiles without one only animate the caps. Preview minis on the Profiles screen keep a scripted demo.
 
 Capture rule: only while the Lighting screen is visible, a keyboard is selected and no dialog is open. Presses are ignored while focus is in a text field, select or textarea. `e.repeat` is ignored, held keys are released on window blur, tab hide and leaving the screen. Nothing is `preventDefault`ed, so Tab, scrolling and the focused-control keys behave normally. `KeyboardEvent.code` maps to every layout key except Fn.
 
@@ -62,3 +64,5 @@ The software renderer has no scale, rotation, blur, filters or inner shadows. Th
 ## Screenshots
 
 `shots/` holds Playwright Chromium captures of every screen, dialog state and menu in Dark; Lighting, Profiles, Devices, Settings, Install and Delete dialogs in Light (`*-light.png`); compact density; and the main screens at 900×600.
+
+`shots/ux-*.png` are window-only captures of the UX revision (add-layer gallery, paint-only tools, covered hint, row hover, header states, empty and error states, 900×600). `shots/build/` holds current-build screenshots referenced by `docs/UX.md`, section 1.
