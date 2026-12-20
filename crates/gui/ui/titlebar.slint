@@ -1,22 +1,9 @@
 import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { Chip } from "widgets.slint";
+import { StatusKind } from "types.slint";
+import { Model } from "model.slint";
 
-// Stroke icon on the mockup's 24 x 24 grid (mockup/index.html, sprite `#i-*`), drawn at `size`.
-component Icon inherits Path {
-    in property <length> size: 16px;
-    in property <string> d;
-    in property <color> tint;
-    in property <length> weight: 1.5px;
-
-    width: root.size;
-    height: root.size;
-    viewbox-width: 24;
-    viewbox-height: 24;
-    commands: root.d;
-    stroke: root.tint;
-    stroke-width: root.weight;
-    stroke-line-cap: round;
-    stroke-line-join: round;
-}
 
 // One of the three window buttons: 46 x 44 like Windows 11. `danger` is the close button.
 component CaptionButton inherits Rectangle {
@@ -82,19 +69,37 @@ component Logo inherits Rectangle {
     }
 }
 
-// Keyboard picker. Placeholder until the device list exists (M1): shows "No keyboard", does nothing.
-component DeviceSwitcher inherits Rectangle {
-    accessible-role: button;
-    accessible-label: "Keyboard: No keyboard, not connected";
-    accessible-enabled: false;
+// Keyboard picker: the device Lighting draws, with its status. Opens the device menu (see device-menu.slint).
+export component DeviceSwitcher inherits Rectangle {
+    forward-focus: scope;
+    accessible-role: combobox;
+    accessible-label: "Keyboard";
+    accessible-value: Model.selected-name + (Model.selected-status != "" ? ", " + Model.selected-status : "");
+    accessible-action-default => { Model.device-menu-open = !Model.device-menu-open; }
 
     height: 32px;
+    preferred-width: row.preferred-width;
     border-radius: 6px;
-    border-width: 1px;
-    border-color: Theme.line-2;
-    background: Theme.layer;
+    border-width: scope.has-focus ? 2px : 1px;
+    border-color: scope.has-focus ? Theme.focus : Theme.line-2;
+    background: touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : Theme.layer;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
-    HorizontalLayout {
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                Model.device-menu-open = !Model.device-menu-open;
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            clicked => { Model.device-menu-open = !Model.device-menu-open; }
+        }
+    }
+
+    row := HorizontalLayout {
         padding-left: 10px;
         padding-right: 8px;
         spacing: 10px;
@@ -102,26 +107,35 @@ component DeviceSwitcher inherits Rectangle {
 
         Icon {
             y: (parent.height - self.height) / 2;
-            d: "M4.5 6h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM6.5 10h1M10.5 10h1M14.5 10h1M8 14h8";
+            d: Icons.kbd;
             tint: Theme.tx-2;
         }
 
         Text {
-            text: "No keyboard";
+            text: Model.selected-name;
             color: Theme.tx;
             font-size: 13px;
             font-weight: 600;
             vertical-alignment: center;
         }
 
+        if Model.selected-status != "": Chip {
+            y: (parent.height - self.height) / 2;
+            text: Model.selected-status;
+            kind: Model.selected-kind;
+            icon: Model.selected-kind == StatusKind.ok ? Icons.check-circle
+                : Model.selected-kind == StatusKind.err ? Icons.x-circle
+                : Model.selected-kind == StatusKind.warn ? Icons.alert
+                : Icons.help;
+        }
+
         Icon {
             y: (parent.height - self.height) / 2;
-            d: "M7 10l5 5 5-5";
+            d: Icons.chevron-down;
             tint: Theme.tx-2;
         }
     }
 }
-
 // Replaces the native title bar. Dragging the empty area moves the window, a double click maximizes or
 // restores it, a right click opens the system menu; the window does the work through the callbacks.
 export component TitleBar inherits Rectangle {

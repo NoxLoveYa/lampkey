@@ -20,5 +20,9 @@ slint = { version = "1.19", default-features = false, features = [
     "unstable-winit-030",
 ] }
 
+[dev-dependencies]
+# Off-screen screenshots (tests/shots.rs) only.
+png = "0.17"
+
 [build-dependencies]
 slint-build = "1.19"

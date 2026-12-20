@@ -1,9 +1,19 @@
 import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption } from "types.slint";
+import { Model } from "model.slint";
+import { Btn, ViewSlot } from "widgets.slint";
 import { AboutView } from "about.slint";
-import { TitleBar } from "titlebar.slint";
+import { TitleBar, DeviceSwitcher } from "titlebar.slint";
 import { ResizeEdge, ResizeEdges } from "resize-edges.slint";
+import { NavRail } from "nav.slint";
+import { LightingView } from "lighting.slint";
+import { DevicesView } from "devices.slint";
+import { SettingsView } from "settings.slint";
+import { DeviceMenu } from "device-menu.slint";
+import { LayoutCheckDialog, LayoutPickerDialog } from "layout-check.slint";
 
-export { ResizeEdge }
+export { ResizeEdge, Model, Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption }
 
 export component MainWindow inherits Window {
     in property <string> version;
@@ -25,10 +35,10 @@ export component MainWindow inherits Window {
     title: "led-setter";
     no-frame: root.custom-frame;
     background: Theme.base;
-    min-width: 520px;
-    min-height: 480px;
-    preferred-width: 720px;
-    preferred-height: 560px;
+    min-width: 860px;
+    min-height: 600px;
+    preferred-width: 1100px;
+    preferred-height: 700px;
 
     VerticalLayout {
         if root.custom-frame: TitleBar {
@@ -38,6 +48,17 @@ export component MainWindow inherits Window {
             minimize => { root.minimize(); }
             toggle-maximize => { root.toggle-maximize(); }
             close-window => { root.close-window(); }
+        }
+
+        // With the native frame there is no title bar, so the device switcher gets a strip of its own.
+        if !root.custom-frame: Rectangle {
+            height: 44px;
+
+            DeviceSwitcher {
+                x: 16px;
+                y: 6px;
+                width: self.preferred-width;
+            }
         }
 
         if root.notice != "": Rectangle {
@@ -56,12 +77,103 @@ export component MainWindow inherits Window {
             }
         }
 
-        AboutView {
-            version: root.version;
-            license: root.license;
-            repo-url: root.repo-url;
-            open-repo => { root.open-repo(); }
+        HorizontalLayout {
+            NavRail { }
+
+            Rectangle {
+                background: Theme.layer;
+
+                VerticalLayout {
+                    // A calm inline error: what failed and the daemon's words, one click to dismiss.
+                    if Model.error != "": Rectangle {
+                        height: 44px;
+                        background: Theme.err.with-alpha(0.12);
+                        accessible-role: text;
+                        accessible-label: Model.error;
+
+                        HorizontalLayout {
+                            padding-left: Theme.pad;
+                            padding-right: Theme.pad;
+                            spacing: 10px;
+
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                d: Icons.alert;
+                                tint: Theme.err;
+                            }
+
+                            Text {
+                                text: Model.error;
+                                color: Theme.tx;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            Btn {
+                                y: (parent.height - self.height) / 2;
+                                text: "Dismiss";
+                                clicked => { Model.dismiss-error(); }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        clip: true;
+
+                        ViewSlot {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: Model.screen == Screen.lighting;
+                            LightingView { }
+                        }
+
+                        ViewSlot {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: Model.screen == Screen.devices;
+                            DevicesView { }
+                        }
+
+                        ViewSlot {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: Model.screen == Screen.settings;
+                            SettingsView { }
+                        }
+
+                        ViewSlot {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: Model.screen == Screen.about;
+                            AboutView {
+                                version: root.version;
+                                license: root.license;
+                                repo-url: root.repo-url;
+                                open-repo => { root.open-repo(); }
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    DeviceMenu {
+        width: root.width;
+        height: root.height;
+        menu-x: root.custom-frame ? 212px : 16px;
+    }
+
+    LayoutPickerDialog {
+        width: root.width;
+        height: root.height;
+    }
+
+    LayoutCheckDialog {
+        width: root.width;
+        height: root.height;
     }
 
     // Border like the mockup's window; the OS rounds the corners. Maximized, it would sit off the edge.

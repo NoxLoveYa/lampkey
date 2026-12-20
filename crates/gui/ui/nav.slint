@@ -1,0 +1,108 @@
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { Screen } from "types.slint";
+import { Model } from "model.slint";
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> active;
+    callback clicked();
+
+    forward-focus: scope;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+
+    height: 56px;
+    border-radius: 8px;
+    background: root.active ? Theme.card-2 : touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : transparent;
+    border-width: scope.has-focus ? 2px : 0px;
+    border-color: Theme.focus;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") { root.clicked(); return accept; }
+            return reject;
+        }
+
+        touch := TouchArea {
+            clicked => { root.clicked(); }
+        }
+    }
+
+    // Accent bar of the active screen.
+    Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: root.active ? 20px : 0px;
+        border-radius: 2px;
+        background: Theme.accent;
+        animate height { duration: Theme.dur; easing: Theme.ease-out; }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 5px;
+
+        Icon {
+            x: (parent.width - self.width) / 2;
+            size: 20px;
+            d: root.icon;
+            tint: root.active ? Theme.accent-fg : Theme.tx-2;
+            animate tint { duration: Theme.dur-fast; easing: Theme.ease-out; }
+        }
+
+        Text {
+            text: root.label;
+            color: root.active ? Theme.tx : Theme.tx-2;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+// The left rail: Lighting, Devices and Settings on top, About at the bottom. Profiles joins in M2.
+export component NavRail inherits Rectangle {
+    width: 84px;
+    background: Theme.base;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 4px;
+
+        NavItem {
+            label: "Lighting";
+            icon: Icons.kbd;
+            active: Model.screen == Screen.lighting;
+            clicked => { Model.screen = Screen.lighting; }
+        }
+
+        NavItem {
+            label: "Devices";
+            icon: Icons.plug;
+            active: Model.screen == Screen.devices;
+            clicked => { Model.screen = Screen.devices; }
+        }
+
+        NavItem {
+            label: "Settings";
+            icon: Icons.gear;
+            active: Model.screen == Screen.settings;
+            clicked => { Model.screen = Screen.settings; }
+        }
+
+        Rectangle { }
+
+        NavItem {
+            label: "About";
+            icon: Icons.info;
+            active: Model.screen == Screen.about;
+            clicked => { Model.screen = Screen.about; }
+        }
+    }
+}

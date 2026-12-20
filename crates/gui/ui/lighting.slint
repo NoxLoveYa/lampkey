@@ -1,0 +1,218 @@
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { Screen, Tool } from "types.slint";
+import { Btn, Segmented } from "widgets.slint";
+import { KeyboardView } from "keyboard.slint";
+import { ColorPicker } from "picker.slint";
+import { Model } from "model.slint";
+
+// Lighting: tools, the keyboard canvas and the colour inspector. The column left of the inspector is where the
+// layer list goes in M2, below the canvas.
+export component LightingView inherits Rectangle {
+    HorizontalLayout {
+        padding: Theme.pad;
+        spacing: 20px;
+
+        VerticalLayout {
+            spacing: 14px;
+
+            HorizontalLayout {
+                height: 32px;
+
+                Text {
+                    text: "Lighting";
+                    color: Theme.tx;
+                    font-size: Theme.title-size;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                Rectangle { }
+
+                Text {
+                    text: "Changes apply to the keyboard live";
+                    color: Theme.tx-3;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                height: 34px;
+
+                Segmented {
+                    name: "Tool";
+                    options: [
+                        { label: "Select", icon: Icons.select },
+                        { label: "Brush", icon: Icons.brush },
+                        { label: "Eyedropper", icon: Icons.pipette },
+                    ];
+                    current: Model.tool == Tool.select ? 0 : Model.tool == Tool.brush ? 1 : 2;
+                    picked(i) => { Model.tool = i == 0 ? Tool.select : i == 1 ? Tool.brush : Tool.eyedropper; }
+                }
+
+                Rectangle {
+                    y: 1px;
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 6px;
+                    background: Model.picked;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    accessible-role: image;
+                    accessible-label: "Current color " + Model.hex;
+                    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+                }
+
+                Rectangle {
+                    width: 1px;
+                    background: Theme.line-2;
+                }
+
+                Btn {
+                    y: 1px;
+                    text: "Fill all";
+                    icon: Icons.fill;
+                    enabled: Model.has-keyboard;
+                    clicked => { Model.fill-all(); }
+                }
+
+                Btn {
+                    y: 1px;
+                    text: "Clear paint";
+                    icon: Icons.eraser;
+                    enabled: Model.has-keyboard;
+                    clicked => { Model.clear-paint(); }
+                }
+            }
+
+            stage := Rectangle {
+                vertical-stretch: 1;
+                min-height: 140px;
+
+                KeyboardView {
+                    property <length> ratio-h: (Model.layout-h / max(1, Model.layout-w)) * (parent.width - 28px) + 28px;
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: min(parent.height, max(self.ratio-h, Model.has-keyboard ? 0px : 260px));
+                    name: "Keyboard";
+                    keys: Model.keys;
+                    layout-w: Model.layout-w;
+                    layout-h: Model.layout-h;
+                    interactive: Model.has-keyboard;
+                    boxing: Model.boxing;
+                    box-x1: Model.box-x1;
+                    box-y1: Model.box-y1;
+                    box-x2: Model.box-x2;
+                    box-y2: Model.box-y2;
+                    pointer-down(x, y, shift, ctrl) => { Model.canvas-down(x, y, shift, ctrl); }
+                    pointer-move(x, y, pressed) => { Model.canvas-move(x, y, pressed); }
+                    pointer-up(x, y) => { Model.canvas-up(x, y); }
+                    pointer-leave => { Model.canvas-leave(); }
+                    arrow(d) => { Model.canvas-arrow(d); }
+                    activate => { Model.canvas-activate(); }
+
+                    Rectangle {
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.line-2;
+                    }
+
+                    // Empty state over the dimmed placeholder keys.
+                    if !Model.has-keyboard: Rectangle {
+                        width: min(380px, parent.width - 32px);
+                        height: empty.preferred-height + 40px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        background: Theme.card;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.line;
+
+                        empty := VerticalLayout {
+                            padding: 20px;
+                            spacing: 8px;
+                            alignment: center;
+
+                            Icon {
+                                size: 28px;
+                                weight: 1.4px;
+                                d: Icons.kbd;
+                                tint: Theme.tx-2;
+                                x: (parent.width - self.width) / 2;
+                            }
+
+                            Text {
+                                text: Model.empty-title;
+                                color: Theme.tx;
+                                font-size: 15px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                            }
+
+                            Text {
+                                text: Model.empty-body;
+                                color: Theme.tx-2;
+                                font-size: 13px;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+
+                            HorizontalLayout {
+                                alignment: center;
+                                Btn {
+                                    text: "Open Devices";
+                                    primary: true;
+                                    clicked => { Model.screen = Screen.devices; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                Text {
+                    text: Model.has-keyboard ? (Model.hover-text != "" ? Model.hover-text : "Hover or focus a key to see its name and color.") : "";
+                    color: Theme.tx-3;
+                    font-size: 12px;
+                    accessible-role: text;
+                }
+
+                Text {
+                    text: !Model.has-keyboard ? ""
+                        : Model.tool == Tool.brush ? "Click or drag across keys to paint."
+                        : Model.tool == Tool.select ? "Click keys or drag a box, then pick a color."
+                        : "Click a key to copy its color.";
+                    color: Theme.tx-3;
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                }
+            }
+        }
+
+        // The layer list of M2 moves above the picker; the card keeps its width.
+        VerticalLayout {
+            width: 300px;
+            alignment: start;
+
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: Theme.line-2;
+
+                VerticalLayout {
+                    padding: 16px;
+
+                    ColorPicker { }
+                }
+            }
+        }
+    }
+}
