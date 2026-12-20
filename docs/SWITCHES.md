@@ -214,7 +214,7 @@ schematic plate stays dark.
 
 ## 7. IPC and daemon
 
-Protocol 5 → 6. `DeviceEntry` gains `switch: Option<SwitchSetting>`.
+Protocol 6 → 7. `DeviceEntry` gains `switch: Option<SwitchSetting>`.
 
 ```rust
 SetSwitch { device: DeviceKey, switch: Option<SwitchSetting> }       // persists, applies next frame
@@ -228,14 +228,14 @@ enum CalibrationPattern { Grid { center: [f32; 2], step: f32 }, Uniform { uv: [f
   by the connection that started it; it ends when that connection closes.
 - `engine/calibration.rs` owns the override frame and cross-fade; colours from
   `core::switches::{cal_blocks, grid_candidates, from_uv}`.
-- **Per-key (optional, not v1):** `SwitchSetting.keys: BTreeMap<KeyId, [f32; 3]>`, applied per
+- **Per-key (v1, owner 2026-12-20):** `SwitchSetting.keys: BTreeMap<KeyId, [f32; 3]>`, applied per
   key; a key with several LED cells (`extra_leds`) uses its key's gains.
 
 ## 8. Work split
 
 | # | Brief | Needs | Check |
 |---|---|---|---|
-| 1 | core `switches.rs` (gains, uv, `scale_channels`, `grid_candidates`, `cal_blocks`, validate), `switch_index.rs`, `devices.json` schema 2, protocol 6 | main | `cargo test -p led-core` |
+| 1 | core `switches.rs` (gains, uv, `scale_channels`, `grid_candidates`, `cal_blocks`, validate), `switch_index.rs`, `devices.json` schema 2, protocol 7, per-key `keys` map | main | `cargo test -p led-core` |
 | 2 | daemon: gains in `render.rs`, `SetSwitch`, `engine/calibration.rs` | 1 | unit: gains applied, preview raw; override ends on disconnect, unplug, timeout |
 | 3 | `switches/`, README, `xtask switches check/index`, CI, unmeasured entries | 1 | CI fails on a bad file; index regenerates identically twice |
 | 4 | GUI: Devices switch line, picker (embedded, Yours, Import) | 1 | manual pass over §6 row and picker states |
@@ -244,13 +244,16 @@ enum CalibrationPattern { Grid { center: [f32; 2], step: f32 }, Uniform { uv: [f
 
 2, 3 and 4 run in parallel after 1; their test runs start together.
 
-**Must:** §3–§7 except optional items. **Optional:** per-key gains, matrix, Before/after toggle
+**Must:** §3–§7, per-key gains and the online list (§9). **Optional:** matrix, Before/after toggle
 in the result step, "Update" on a changed median, reading Wootility's Selector.
 
-## 9. Owner questions
+## 9. Owner answers (2026-12-20)
 
-1. Which switch exactly (Wootility → Switch Selector shows it), and on which board?
-2. Online list in v1, or embedded list only until others contribute?
-3. Test white at a fixed 63 %: comfortable, or lower?
-4. Do you mix switches on one board (per-key correction)?
-5. Unmeasured switches in the picker: list them (chosen here) or hide them?
+1. The owner's switch is the Gateron Magnetic Jade, on a Wooting 60HE+ (ANSI).
+2. Both the built-in list and the online list ship in v1 (step 6 is must).
+3. Test white at a fixed 63 %.
+4. The owner doesn't mix switches, but per-key correction ships in v1 for others (must): the
+   `SwitchSetting.keys` override of §7, with a GUI to pick keys and give them another switch.
+5. Unmeasured switches are listed, marked unmeasured.
+
+Protocol: main is at 6 after M3, so this change makes it 7.
