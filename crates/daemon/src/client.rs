@@ -66,7 +66,10 @@ enum EventKey {
 
 fn key_of(event: &Event) -> EventKey {
     match event {
-        Event::ProviderChanged { provider } => EventKey::Provider(provider.clone()),
+        // Stand-in so the workspace builds on this branch; the daemon branch (979c94f) has the real arm.
+        Event::ProviderChanged { provider } | Event::OpenInstall { provider } => {
+            EventKey::Provider(provider.clone())
+        }
         Event::DeviceChanged(entry) => EventKey::Device(entry.id.clone()),
         Event::DeviceRemoved(id) => EventKey::Device(id.clone()),
         Event::Preview { device, .. } => EventKey::Preview(device.clone()),
