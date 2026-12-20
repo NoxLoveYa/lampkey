@@ -575,6 +575,7 @@ fn the_mapping_window_fits_both_mockup_cases() {
     a_second_window_cancels_the_first(&window, &app);
     new_keys_list_follows_the_footer(&window, &app);
     a_target_left_keeps_its_edits(&window, &app);
+    arrows_step_the_targets_and_the_select_keeps_the_focus(&window, &app);
 }
 
 /// 860 px is the narrowest window: the chips wrap by the width the list really has, whether or not it changed
@@ -737,6 +738,40 @@ fn new_keys_list_follows_the_footer(window: &MainWindow, app: &App) {
             gui::MapChipState::Suggested
         ]
     );
+    m.invoke_cancel();
+    assert_eq!(*done.borrow(), Some(None));
+}
+
+/// A target pick must leave the keyboard on the "Keyboard to fit" select, so ↓ ↓ steps two keyboards on.
+fn arrows_step_the_targets_and_the_select_keeps_the_focus(window: &MainWindow, app: &App) {
+    let m = window.global::<Mapping>();
+    let done = open_many(
+        app,
+        synthwave(),
+        two_he_iso(),
+        vec![
+            (sixty_ansi(), "60"),
+            (sixty_ansi(), "60 again"),
+            (sixty_ansi(), "60 third"),
+        ],
+        "Synthwave grid",
+    );
+    assert_eq!(m.get_target_index(), 0);
+    // The window opens with the focus on the first chip. Back through the focus order until ↓ is taken by the
+    // select: that is the first step to target 1.
+    for _ in 0..30 {
+        if m.get_target_index() != 0 {
+            break;
+        }
+        press_key(window, Key::Backtab);
+        press_key(window, Key::DownArrow);
+    }
+    assert_eq!(m.get_target_index(), 1, "the select was never reached");
+    // With the focus kept, the second ↓ is the select's again; a chip that took it would leave the index at 1.
+    press_key(window, Key::DownArrow);
+    assert_eq!(m.get_target_index(), 2, "the focus left the select");
+    press_key(window, Key::UpArrow);
+    assert_eq!(m.get_target_index(), 1, "the focus left the select");
     m.invoke_cancel();
     assert_eq!(*done.borrow(), Some(None));
 }

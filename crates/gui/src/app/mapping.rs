@@ -323,16 +323,17 @@ impl App {
             a.edit_mapping(|s| s.fit.set_fill_new_keys(on));
         });
         on!(on_target_picked, |a, index| {
-            let first = a.edit_mapping(|s| {
+            // The keyboard stays on the select (↑/↓ step the targets): no focus request, and the old request is
+            // cleared so the chips made by the redraw below do not take the focus when they are created.
+            a.with_mapping(|m| m.set_focus_key("".into()));
+            let changed = a.edit_mapping(|s| {
                 s.fit.set_target(index as usize).then(|| {
                     s.cursor = [None; 2];
                     s.good = s.fit.layers().to_vec();
-                    s.first_open()
                 })
             });
-            if let Some(first) = first.flatten() {
+            if changed.flatten().is_some() {
                 a.show_boards();
-                a.ask_mapping_focus(first);
             }
         });
         on!(on_list_resized, |a, width| {
