@@ -71,10 +71,19 @@ impl KeyLight {
     pub(crate) fn level(&self, slot: usize, t: Duration) -> f32 {
         match self.states.get(slot) {
             Some(State::Held) => 1.0,
-            Some(State::Fading(up)) => {
-                let x = (t.saturating_sub(*up).as_secs_f32() / self.fade).min(1.0);
+            Some(State::Fading(_)) => {
+                let x = self.progress(slot, t);
                 (1.0 - x) * (1.0 - x)
             }
+            _ => 0.0,
+        }
+    }
+
+    /// How far a slot's fade has come at `t`, `0.0..=1.0`: 0 while held (and idle), 1 at the end.
+    /// Effects read their color list at this position.
+    pub(crate) fn progress(&self, slot: usize, t: Duration) -> f32 {
+        match self.states.get(slot) {
+            Some(State::Fading(up)) => (t.saturating_sub(*up).as_secs_f32() / self.fade).min(1.0),
             _ => 0.0,
         }
     }

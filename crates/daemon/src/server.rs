@@ -729,7 +729,7 @@ mod tests {
             // A draft: previewed, saved, then switched to.
             let red = Rgb::new(255, 0, 0);
             let mut edited = made.clone();
-            edited.layers = vec![Layer::new(EffectSpec::Static { color: red })];
+            edited.layers = vec![Layer::new(EffectSpec::solid(red))];
             assert_eq!(
                 wire.call(Request::SaveProfile(edited.clone())),
                 Response::Ok

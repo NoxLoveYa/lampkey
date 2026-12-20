@@ -113,3 +113,26 @@ fn every_effect_has_the_same_visual_speed_on_two_board_sizes() {
         }
     }
 }
+
+#[test]
+fn every_colored_effect_renders_with_one_and_with_sixteen_colors() {
+    let g = grid(2, 6);
+    let down = [press(3, KeyState::Down, ms(10))];
+    for kind in EffectKind::ALL
+        .into_iter()
+        .filter(|k| *k != EffectKind::Paint)
+    {
+        for n in [1usize, 2, 16] {
+            let mut spec = EffectSpec::default_for(kind);
+            *spec.colors_mut().unwrap() = (0..n as u8)
+                .map(|i| Rgb::new(255 - i * 9, i * 16, 40))
+                .collect();
+            let layer = Layer::new(spec);
+            layer.validate().unwrap();
+            let mut c = Compositor::new(&[layer]);
+            c.render(&g.ctx(ms(10), ms(10), &down));
+            let (frame, _) = c.render(&g.ctx(ms(700), ms(690), &[]));
+            assert_eq!(frame.len(), g.len(), "{kind:?} with {n} colors");
+        }
+    }
+}

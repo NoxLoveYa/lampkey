@@ -37,6 +37,7 @@ Colours come from `palette.mjs` (OKLCH specs). `node palette.mjs` rewrites the t
 | `dirty` | `1` (unsaved changes) |
 | `tool` | `select`, `brush`, `pick` |
 | `layer` | a layer type, such as `wave` or `paint`: selects that layer |
+| `colors` | `1` to `16`: the selected layer shows that many colors, the last one selected |
 | `side` | `add`: the side panel shows the add-layer gallery |
 | `cover` | `1`: Gaming's Wave layer at 100%, so the layers below show the covered hint |
 | `menu` | `device`, `profile`; `addlayer` is an alias of `side=add` |

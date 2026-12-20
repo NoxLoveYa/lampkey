@@ -56,7 +56,7 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 
 - Transport: `interprocess` named pipe with a current-user-only DACL (the default pipe DACL grants Everyone read). Unix later: socket in `$XDG_RUNTIME_DIR`, mode 0700.
 - Framing: `u32` LE length + JSON serde enum, frames over 1 MB rejected. First message `Hello { protocol, app_version }`; on mismatch the GUI shows "Restart led-setter".
-- Messages are `ipc::Request` / `ipc::Response` in `core` (protocol 3; the doc comment on `Request` defines profiles, drafts and how M1 painting maps onto them). Profiles: `ListProfiles`, `GetProfile`, `CreateProfile`, `DuplicateProfile`, `RenameProfile`, `DeleteProfile`, `SetActiveProfile`, `ImportProfile`/`ExportProfile` (JSON payload), `PreviewProfile(draft)` (live, unsaved), `SaveProfile`, `RevertProfile`, `GetSettings`/`SetSettings`. Pushes after `Subscribe(Topic::{Devices, Preview, Profiles})`: `DeviceChanged`, `DeviceRemoved`, `Preview { device, frame, keys_down }`, `ProfilesChanged`, `ActiveProfile`. Planned, not in the protocol yet: `ReloadProviders`, `RemoveProvider`, `Quit`.
+- Messages are `ipc::Request` / `ipc::Response` in `core` (protocol 5; the doc comment on `Request` defines profiles, drafts and how M1 painting maps onto them). Profiles: `ListProfiles`, `GetProfile`, `CreateProfile`, `DuplicateProfile`, `RenameProfile`, `DeleteProfile`, `SetActiveProfile`, `ImportProfile`/`ExportProfile` (JSON payload), `PreviewProfile(draft)` (live, unsaved), `SaveProfile`, `RevertProfile`, `GetSettings`/`SetSettings`. Pushes after `Subscribe(Topic::{Devices, Preview, Profiles})`: `DeviceChanged`, `DeviceRemoved`, `Preview { device, frame, keys_down }`, `ProfilesChanged`, `ActiveProfile`. Planned, not in the protocol yet: `ReloadProviders`, `RemoveProvider`, `Quit`.
 - The daemon is the only writer of profiles and settings. The GUI writes only SDK files during install, then sends `ReloadProviders`.
 
 ### Resource targets (acceptance numbers)
@@ -291,18 +291,18 @@ The OpenRGB SDK server (TCP 6742, `openrgb2` crate) covers many keyboards. It fi
 ### Profile file
 
 ```json
-{ "schema": 1, "name": "Gaming", "fps": 30, "brightness": 0.8,
+{ "schema": 2, "name": "Gaming", "fps": 30, "brightness": 0.8,
   "layers": [
     { "effect": { "type": "wave", "speed": 1.0, "direction": "right",
-                  "palette": ["#ff0000", "#0000ff"] }, "opacity": 1.0 },
+                  "colors": ["#ff0000", "#0000ff"] }, "opacity": 1.0 },
     { "effect": { "type": "paint", "keys": { "KeyW": "#00ff00", "KeyA": "#00ff00" } } },
-    { "effect": { "type": "ripple", "color": "#ffffff", "speed": 2.0 }, "opacity": 0.8 }
+    { "effect": { "type": "ripple", "colors": ["#ffffff"], "speed": 2.0 }, "opacity": 0.8 }
   ] }
 ```
 
-- The file holds no id: the file name is the id (`ProfileId`: 1 to 64 of `A-Za-z0-9-_`). `settings.json` is `{ schema, active_profile, settings: {...} }`. Profile list order: by name, case-insensitive. Limits: 16 layers, 256 keys per paint layer or mask, 16 palette colors, file at most 256 KiB (`core::profile`, `core::effect`).
+- The file holds no id: the file name is the id (`ProfileId`: 1 to 64 of `A-Za-z0-9-_`). `settings.json` is `{ schema, active_profile, settings: {...} }`. Profile list order: by name, case-insensitive. Limits: 16 layers, 256 keys per paint layer or mask, 1 to 16 colors per effect (`MIN_COLORS`/`MAX_COLORS`; every effect but paint), file at most 256 KiB (`core::profile`, `core::effect`).
 - Writes are atomic: write `<file>.tmp`, then rename.
-- `schema` gates migrations. An unknown or newer schema is skipped with a log entry and a GUI warning, never overwritten.
+- `schema` gates migrations. An unknown or newer schema is skipped with a log entry and a GUI warning, never overwritten. Profile schema 2 turned the single `color` and the wave `palette` into `colors`; schema-1 files migrate on load (`color` becomes `[color]`, `palette` becomes `colors`) and are written as schema 2 on the next save.
 - A corrupt file is renamed `<file>.bad`. The other profiles still load.
 - Files edited by hand take effect at the next start. No file watcher.
 
@@ -390,7 +390,7 @@ One main window, about 1100 × 700, resizable. A left sidebar holds Lighting, Pr
    - Keyboard canvas drawn from the layout, keys as rounded rects in live colors with an animated preview. Hover shows the key name.
    - Tools: select (click or drag box), brush, fill all, eyedropper, clear.
    - Color picker: saturation/value square, hue slider, hex field, 8 recent swatches.
-   - Layer list: add, remove, reorder, opacity, show/hide. The selected layer shows its effect type and parameters (speed, direction, palette, color, brightness).
+   - Layer list: add, remove, reorder, opacity, show/hide. The selected layer shows its effect type and parameters (speed, direction, colors, brightness).
    - Buttons: Apply live (on by default), Save, Revert, and an "Unsaved changes" marker.
    - Empty state: a generic ANSI layout and "Connect a keyboard".
 2. **Profiles**: list with name, small color strip, and active marker. Actions: New, Duplicate, Rename, Delete (confirm), Import/Export file, Set active.

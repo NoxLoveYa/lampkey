@@ -8,6 +8,7 @@ use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 
 pub mod app;
 pub mod client;
+mod color_list;
 mod devices;
 pub mod draft;
 mod frame;
@@ -16,7 +17,6 @@ pub mod host;
 mod keymap;
 mod layer_view;
 mod legend;
-mod palette;
 mod picker;
 mod press;
 pub mod preview;

@@ -2,14 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use led_core::{DeviceId, EffectSpec, Frame, KeyId, Layout, Rgb, ipc::Request};
+use led_core::{DeviceId, Frame, KeyId, Layout, Rgb, ipc::Request};
 use slint::{Model as _, SharedString};
 
 use super::{App, Tag, sync_model};
 use crate::{
-    KeyCap, Tool,
+    KeyCap, Tool, color_list,
     geometry::{self, Dir},
-    layer_view, legend, picker, press, sample,
+    legend, picker, press, sample,
 };
 
 pub fn to_color(c: Rgb) -> slint::Color {
@@ -315,15 +315,17 @@ impl App {
         };
         let layer_color = self
             .with_draft(|d| {
-                d.selected_layer().is_some_and(|l| {
-                    !matches!(l.effect, EffectSpec::Paint { .. })
-                        && layer_view::color(&l.effect).is_some()
-                })
+                d.selected_layer()
+                    .is_some_and(|l| l.effect.colors().is_some())
             })
             .unwrap_or(false);
         if layer_color {
+            let index = self.state.borrow().color_index;
             self.edit_selected(false, |l| {
-                layer_view::set_color(&mut l.effect, color);
+                if let Some(colors) = l.effect.colors_mut() {
+                    let at = color_list::clamp_selected(index, colors.len());
+                    color_list::set(colors, at, color);
+                }
             });
             return;
         }

@@ -108,7 +108,7 @@ pub fn scale_brightness(frame: &mut Frame, factor: f32) {
 mod tests {
     use std::time::Duration;
 
-    use led_core::{EffectKind, Layout};
+    use led_core::{Direction, EffectKind, Layout};
 
     use super::*;
     use crate::KeyGrid;
@@ -181,7 +181,10 @@ mod tests {
 
     #[test]
     fn a_static_layer_covers_the_board() {
-        let layers = [Layer::new(EffectSpec::Static { color: RED })];
+        let layers = [Layer::new(EffectSpec::Static {
+            colors: vec![RED],
+            direction: Direction::Right,
+        })];
         let (frame, next) = render(&mut Compositor::new(&layers), &grid());
         assert!(frame.iter().all(|c| *c == RED));
         assert_eq!(next, Next::Static);
@@ -307,7 +310,10 @@ mod tests {
     #[test]
     fn frame_length_follows_the_layout() {
         let big = KeyGrid::from_layout(&Layout::generic_grid(6, 21));
-        let mut c = Compositor::new(&[Layer::new(EffectSpec::Static { color: RED })]);
+        let mut c = Compositor::new(&[Layer::new(EffectSpec::Static {
+            colors: vec![RED],
+            direction: Direction::Right,
+        })]);
         assert_eq!(render(&mut c, &big).0.len(), 126);
         assert_eq!(
             render(&mut c, &grid()).0.len(),

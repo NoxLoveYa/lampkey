@@ -363,11 +363,25 @@ input[type=range]::-moz-range-thumb{width:10px;height:10px;border-radius:50%;bac
 .insp-h .nmin:focus-visible{box-shadow:0 0 0 1px var(--accent)}
 .insp .lbl2{font-size:var(--t-sm);color:var(--tx-2);margin-bottom:-4px}
 .insp.swap{animation:viewIn var(--dur) var(--ease-out)}
-.pal{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.pal button{display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:var(--r);border:1px solid var(--line-2);background:var(--ctl-bg);font-size:var(--t-sm);color:var(--tx-2);text-align:left}
-.pal button:hover{background:var(--ctl-hover)}
-.pal button i{display:block;height:8px;border-radius:4px}
-.pal button[aria-pressed=true]{border-color:var(--accent);color:var(--tx);background:var(--accent-tint)}
+/* effect colors: 1 to 16 swatches (click selects, drag or Alt+Left/Right moves, x or Delete removes), then the gradient they make */
+.cols-h{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
+.cols-h .lbl2{margin:0}
+.cols-h .btn{margin-left:auto;height:24px;padding:0 8px;font-size:var(--t-sm);color:var(--accent-fg)}
+.cols{display:grid;grid-template-columns:repeat(8,26px);gap:8px;justify-content:start}
+.sw{position:relative;width:26px;height:26px;border-radius:var(--r);box-shadow:inset 0 0 0 1px rgba(127,127,127,.5);padding:0;transition:transform var(--dur-fast) var(--ease-out),opacity var(--dur-fast) var(--ease-out)}
+.sw[aria-checked=true]{outline:2px solid var(--tx);outline-offset:3px}
+.sw:focus-visible{outline:2px solid var(--focus);outline-offset:5px}
+.sw[aria-checked=true]:focus-visible{outline-offset:3px;box-shadow:inset 0 0 0 1px rgba(127,127,127,.5),0 0 0 5px var(--card),0 0 0 7px var(--accent-fg)}
+.sw.drag{opacity:.45;transform:scale(.92)}
+.sw.over{transform:translateX(4px)}
+.sw .x{position:absolute;top:1px;right:1px;width:12px;height:12px;border-radius:50%;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);display:none;place-items:center}
+.sw .x .ic{width:7px;height:7px;stroke-width:2.2}
+.sw:hover .x,.sw:focus-visible .x{display:grid}
+.sw .x:hover{background:var(--ctl-hover)}
+.sw-add{width:26px;height:26px;border-radius:var(--r);border:1px solid var(--line);background:var(--ctl-bg);display:grid;place-items:center;color:var(--tx-2)}
+.sw-add:hover:not(:disabled){background:var(--ctl-hover)}
+.sw-add:disabled{opacity:.42}
+.strip{height:10px;border-radius:5px;margin-top:10px;box-shadow:inset 0 0 0 1px rgba(127,127,127,.25)}
 .seg.dir>button{padding:0 8px}
 /* colour picker */
 .cp{display:flex;flex-direction:column;gap:10px}
@@ -839,15 +853,26 @@ const FX = {
   ripple: { name: "Reactive ripple", icon: "ripple", input: true }, fade: { name: "Reactive key fade", icon: "spark", input: true } };
 const FX_ORDER = ["static", "paint", "breathing", "wave", "spectrum", "ripple", "fade"];
 const tri = p => 1 - Math.abs(2 * p - 1);
-const PALS = {
-  Rainbow: p => hsv2rgb(p * 360, .85, 1), Ocean: p => hsv2rgb(175 + 50 * tri(p), .9, 1),
-  Sunset: p => hsv2rgb(330 + 65 * tri(p), .85, 1), Accent: p => { const h = rgb2hsv(hex2rgb(ACCENTS[prefs.accent].c)); return hsv2rgb(h.h, h.s, .25 + .75 * tri(p)); } };
-const palCss = n => `linear-gradient(90deg,${[0, .2, .4, .6, .8, 1].map(p => css(PALS[n](p))).join(",")})`;
+/* Every effect but paint has a list of 1 to 16 colors (L.colors); the effect only decides how they move and blend.
+   L.ci is the swatch the picker edits. Static with two or more colors is a still gradient along L.dir. */
+const MAX_COLORS = 16;
+const RAINBOW = [0, 60, 120, 180, 240, 300].map(h => rgb2hex(hsv2rgb(h, .85, 1)));
+const COLORED = ["static", "breathing", "wave", "spectrum", "ripple", "fade"];
+const hasDir = L => L.type === "wave" || (L.type === "static" && L.colors.length > 1);
+const stripKind = L => L.type === "wave" || L.type === "spectrum" ? "loop" : L.type === "static" && L.colors.length > 1 ? "open" : null;
+/* the list sampled at p (0..1): "open" runs first to last, "loop" blends the last back into the first */
+function grad(colors, p, loop) {
+  const n = colors.length; if (n === 1) return hex2rgb(colors[0]);
+  const x = loop ? (p - Math.floor(p)) * n : clamp(p, 0, 1) * (n - 1), i = Math.min(Math.floor(x), loop ? n - 1 : n - 2), f = x - i;
+  const a = hex2rgb(colors[i]), b = hex2rgb(colors[(i + 1) % n]); return a.map((v, j) => v + (b[j] - v) * f);
+}
+const gradCss = (colors, loop) => `linear-gradient(90deg,${(loop ? [...colors, colors[0]] : colors).join(",")})`;
 const newLayer = (type, color) => {
   const id = "l" + Math.random().toString(36).slice(2, 8), b = { id, type, name: FX[type].name, vis: true, op: 100, bright: 100 };
-  if (["static", "breathing", "ripple", "fade"].includes(type)) b.color = color || "#ff8a3d";
+  if (COLORED.includes(type)) Object.assign(b, { colors: type === "wave" || type === "spectrum" ? [...RAINBOW] : ["#ff8a3d"], ci: 0 });
+  if (color && b.colors && type !== "wave" && type !== "spectrum") b.colors = [color];
   if (["breathing", "wave", "spectrum", "ripple", "fade"].includes(type)) b.speed = 50;
-  if (type === "wave") Object.assign(b, { dir: "right", pal: "Rainbow" });
+  if (type === "wave" || type === "static") b.dir = "right";
   return b;
 };
 /* Reactive layers on the keyboard canvas follow real key presses (see "real key presses" below): the ripple
@@ -855,31 +880,33 @@ const newLayer = (type, color) => {
 const presses = [];   /* { i: key index, t0, up: release time or null while held }, real-clock seconds */
 const rtNow = () => performance.now() / 1000;
 function pressLight(L, k) {
-  const now = rtNow(), sp = Math.max(.2, (L.speed ?? 50) / 50), fade = 1.1 / sp, per = 2.2 / sp; let a = 0;
+  const now = rtNow(), sp = Math.max(.2, (L.speed ?? 50) / 50), fade = 1.1 / sp, per = 2.2 / sp; let a = 0, pr = 0;
+  const take = (v, prog) => { if (v > a) { a = v; pr = prog; } };
   for (const p of presses) {
-    if (k.i === p.i) a = Math.max(a, p.up === null ? 1 : (1 - Math.min(1, (now - p.up) / fade)) ** 2);
+    /* the key itself: the first color while held, then it blends to the last as it fades; a ripple ring runs first to last over its life */
+    if (k.i === p.i) { const f = p.up === null ? 0 : Math.min(1, (now - p.up) / fade); take(p.up === null ? 1 : (1 - f) ** 2, f); }
     if (L.type !== "ripple") continue;
     const age = now - p.t0; if (age >= per) continue;
     const o = KEYS[p.i], d = Math.hypot((k.x + k.w / 2) - (o.x + o.w / 2), k.y - o.y);
-    a = Math.max(a, Math.max(0, 1 - Math.abs(d - age * 9 * sp) / 1.4) * Math.max(0, 1 - age / per));
+    take(Math.max(0, 1 - Math.abs(d - age * 9 * sp) / 1.4) * Math.max(0, 1 - age / per), age / per);
   }
-  return a > .01 ? [...hex2rgb(L.color), a] : null;
+  return a > .01 ? [...grad(L.colors, pr, false), a] : null;
 }
 function layerColor(L, k, t, paint, live) {
   if (live && (L.type === "ripple" || L.type === "fade")) return pressLight(L, k);
   const cx = (k.x + k.w / 2) / KW, cy = (k.y + .5) / KH, sp = (L.speed ?? 50) / 50;
   switch (L.type) {
     case "paint": return paint[k.i] ? [...hex2rgb(paint[k.i]), 1] : null;
-    case "static": return [...hex2rgb(L.color), 1];
-    case "breathing": { const v = .12 + .88 * (.5 - .5 * Math.cos(t * sp * 2.4)); return [...hex2rgb(L.color).map(c => c * v), 1]; }
-    case "wave": { const d = { right: cx, left: -cx, down: cy * .6, up: -cy * .6 }[L.dir]; let p = d - t * sp * .32; p -= Math.floor(p); return [...PALS[L.pal](p), 1]; }
-    case "spectrum": return [...hsv2rgb(t * sp * 40, .85, 1), 1];
+    case "static": return [...grad(L.colors, { right: cx, left: 1 - cx, down: cy, up: 1 - cy }[L.dir], false), 1];
+    case "breathing": { const ph = t * sp * 2.4, v = .12 + .88 * (.5 - .5 * Math.cos(ph)), c = L.colors[Math.floor(ph / (2 * Math.PI)) % L.colors.length]; return [...hex2rgb(c).map(c => c * v), 1]; }
+    case "wave": { const d = { right: cx, left: -cx, down: cy * .6, up: -cy * .6 }[L.dir]; return [...grad(L.colors, d - t * sp * .32, true), 1]; }
+    case "spectrum": return [...grad(L.colors, t * sp * 40 / 360, true), 1];
     case "ripple": { const per = 2.2 / sp, n = Math.floor(t / per), age = t - n * per, o = KEYS[Math.floor(hash(n + 7) * KEYS.length)];
       const dx = (k.x + k.w / 2) - (o.x + o.w / 2), dy = k.y - o.y, d = Math.hypot(dx, dy), rr = age * 9 * sp;
-      const a = Math.max(0, 1 - Math.abs(d - rr) / 1.4) * Math.max(0, 1 - age / per); return a > .01 ? [...hex2rgb(L.color), a] : null; }
+      const a = Math.max(0, 1 - Math.abs(d - rr) / 1.4) * Math.max(0, 1 - age / per); return a > .01 ? [...grad(L.colors, age / per, false), a] : null; }
     case "fade": { const st = t * 5, n = Math.floor(st); let a = 0;
       for (let j = 0; j < 10; j++) if (hash(k.i * 977 + (n - j)) < .035) { a = Math.exp(-(st - (n - j)) / 5 * 2.2 * sp); break; }
-      return a > .01 ? [...hex2rgb(L.color), a] : null; }
+      return a > .01 ? [...grad(L.colors, 1 - a, false), a] : null; }
   }
   return null;
 }
@@ -892,10 +919,11 @@ function compose(layers, paint, k, t, live) {
   }
   return c.map(v => v * (.25 + .75 * S.set.bright / 100));
 }
-const thumbCss = L => L.type === "wave" ? palCss(L.pal) : L.type === "spectrum" ? palCss("Rainbow")
-  : L.type === "paint" ? "conic-gradient(#ff5c7c 0 25%,#ffd23f 0 50%,#3dd598 0 75%,#35c4f0 0)"
-  : L.type === "breathing" ? `radial-gradient(circle,${L.color},${css(hex2rgb(L.color).map(v => v * .25))})`
-  : L.type === "ripple" || L.type === "fade" ? `radial-gradient(circle,${L.color} 0 30%,#111 31% 45%,${L.color} 46% 55%,#111 56%)` : L.color;
+const thumbCss = L => L.type === "paint" ? "conic-gradient(#ff5c7c 0 25%,#ffd23f 0 50%,#3dd598 0 75%,#35c4f0 0)"
+  : L.type === "wave" || L.type === "spectrum" ? gradCss(L.colors, true)
+  : L.type === "breathing" ? `radial-gradient(circle,${L.colors[0]},${css(hex2rgb(L.colors[0]).map(v => v * .25))})`
+  : L.type === "ripple" || L.type === "fade" ? `radial-gradient(circle,${L.colors[0]} 0 30%,#111 31% 45%,${L.colors[0]} 46% 55%,#111 56%)`
+  : L.colors.length > 1 ? gradCss(L.colors, false) : L.colors[0];
 
 /* ================= demo state ================= */
 const RED = "#ff3b3b", WHITE = "#ffffff";
@@ -908,13 +936,13 @@ function fresh() {
     recents: ["#ffffff", "#ff3b3b", "#ff8a3d", "#ffd23f", "#3dd598", "#35c4f0", "#2f6bff", "#ff5c7c"],
     profiles: [
       P("p1", "Gaming", [{ id: "g1", type: "paint", name: "WASD and Esc", vis: true, op: 100, bright: 100 },
-        { id: "g2", type: "wave", name: "Wave", vis: true, op: 85, bright: 90, speed: 45, dir: "right", pal: "Rainbow" },
-        { id: "g3", type: "static", name: "Base color", vis: true, op: 100, bright: 60, color: "#14213d" }], gPaint),
-      P("p2", "Work", [{ id: "w1", type: "static", name: "Warm white", vis: true, op: 100, bright: 70, color: "#ffd9a8" }]),
-      P("p3", "Night", [{ id: "n1", type: "breathing", name: "Slow breath", vis: true, op: 70, bright: 60, color: "#2f6bff", speed: 20 },
-        { id: "n2", type: "static", name: "Deep blue", vis: true, op: 100, bright: 40, color: "#0b1a4a" }]),
-      P("p4", "Typing", [{ id: "t1", type: "ripple", name: "Reactive ripple", vis: true, op: 100, bright: 100, color: "#35c4f0", speed: 50 },
-        { id: "t2", type: "static", name: "Base color", vis: true, op: 100, bright: 80, color: "#1d4a6b" }])],
+        { id: "g2", type: "wave", name: "Wave", vis: true, op: 85, bright: 90, speed: 45, dir: "right", colors: [...RAINBOW], ci: 0 },
+        { id: "g3", type: "static", name: "Base color", vis: true, op: 100, bright: 60, colors: ["#14213d"], ci: 0, dir: "right" }], gPaint),
+      P("p2", "Work", [{ id: "w1", type: "static", name: "Warm white", vis: true, op: 100, bright: 70, colors: ["#ffd9a8"], ci: 0, dir: "right" }]),
+      P("p3", "Night", [{ id: "n1", type: "breathing", name: "Slow breath", vis: true, op: 70, bright: 60, colors: ["#2f6bff"], ci: 0, speed: 20 },
+        { id: "n2", type: "static", name: "Deep blue", vis: true, op: 100, bright: 40, colors: ["#0b1a4a"], ci: 0, dir: "right" }]),
+      P("p4", "Typing", [{ id: "t1", type: "ripple", name: "Reactive ripple", vis: true, op: 100, bright: 100, colors: ["#35c4f0"], ci: 0, speed: 50 },
+        { id: "t2", type: "static", name: "Base color", vis: true, op: 100, bright: 80, colors: ["#1d4a6b"], ci: 0, dir: "right" }])],
     active: "p1", selProfile: "p1", renaming: false, draft: null, dirty: false,
     devs: [
       { id: "d1", name: "Wooting 80HE", vidpid: "31E3:1400", provider: "Wooting RGB SDK", layout: "ANSI (US)", auto: true, state: "ready" },
@@ -1183,15 +1211,15 @@ function renderLayers(opts = {}) {
 function renderInsp(swap) {
   const L = curL(), el = $("#insp"); if (!L) { el.innerHTML = ""; return; }
   const rng = (k, lab, min = 0, max = 100, unit = "%") => `<div class="field"><label for="p-${k}">${lab}</label><div class="rng"><input id="p-${k}" type="range" min="${min}" max="${max}" value="${L[k]}" data-k="${k}" data-u="${unit}"><output for="p-${k}">${L[k]}${unit}</output></div></div>`;
-  const usesColor = L.type === "paint" || L.color;
+  const usesColor = L.type === "paint" || L.colors;
   const i = S.draft.layers.indexOf(L), cov = coveredBy(i);
   let h = `<div class="insp-h"><span class="thumb lg" style="background:${thumbCss(L)}"></span><div class="nmw"><label class="sr" for="lname">Layer name</label><input id="lname" class="nmin" type="text" maxlength="32" spellcheck="false" autocomplete="off" value="${esc(L.name)}">${L.name !== FX[L.type].name ? `<p>${FX[L.type].name}</p>` : ""}</div></div>`;
   if (cov) h += `<div class="note warn" role="status">${ic("alert")}<span><b>${esc(cov.name)} hides this layer.</b> It covers every key at 100% opacity. Lower its opacity, or move this layer above it.</span></div>`;
   if (L.type === "paint") h += `<p class="tx2" style="font-size:var(--t-sm)"><span id="paintcount" class="num">${paintCountText()}</span>. Unpainted keys show the layers below.</p>`;
   if (FX[L.type].input) h += `<div class="note">${ic("lock")}<span>Listens to key presses system-wide. Nothing is stored or sent.</span></div>`;
-  if (usesColor) h += `<div class="lbl2" id="cp-l">${L.type === "paint" ? (S.sel.size ? `Color for ${S.sel.size} selected key${S.sel.size > 1 ? "s" : ""}` : "Brush color") : "Color"}</div>${colorPickerHTML()}`;
-  if (L.type === "wave") h += `<div class="field"><span class="fl" id="dir-l">Direction</span>${seg([["left", "", "left", "Left"], ["right", "", "right", "Right"], ["up", "", "up", "Up"], ["down", "", "dn", "Down"]], L.dir, 'aria-labelledby="dir-l" id="dirseg"', "dir")}</div>
-    <div><div class="lbl2" id="pal-l" style="margin-bottom:6px">Palette</div><div class="pal" role="group" aria-labelledby="pal-l">${Object.keys(PALS).map(n => `<button type="button" data-act="pal" data-v="${n}" aria-pressed="${L.pal === n}"><i style="background:${palCss(n)}"></i>${n}</button>`).join("")}</div></div>`;
+  if (L.colors) h += colorsHTML(L);
+  if (hasDir(L)) h += `<div class="field"><span class="fl" id="dir-l">Direction</span>${seg([["left", "", "left", "Left"], ["right", "", "right", "Right"], ["up", "", "up", "Up"], ["down", "", "dn", "Down"]], L.dir, 'aria-labelledby="dir-l" id="dirseg"', "dir")}</div>`;
+  if (usesColor) h += `<div class="lbl2" id="cp-l">${L.type === "paint" ? (S.sel.size ? `Color for ${S.sel.size} selected key${S.sel.size > 1 ? "s" : ""}` : "Brush color") : L.colors.length > 1 ? `Color ${L.ci + 1} of ${L.colors.length}` : "Color"}</div>${colorPickerHTML()}`;
   if (L.speed !== undefined) h += rng("speed", "Speed");
   h += rng("bright", "Brightness") + rng("op", "Opacity");
   el.innerHTML = h;
@@ -1209,11 +1237,28 @@ function colorPickerHTML() {
     <div class="recents" id="recents" role="group" aria-label="Recent colors">${S.recents.map(c => `<button type="button" style="background:${c}" data-act="recent" data-c="${c}" aria-label="Recent color ${c.toUpperCase()}"></button>`).join("")}</div></div>`;
 }
 /* colour target: brush colour for paint layers, the layer's own colour otherwise */
-const cTarget = () => { const L = curL(); return L && L.type !== "paint" && L.color ? L.color : S.color; };
+const cTarget = () => { const L = curL(); return L && L.colors ? L.colors[L.ci] : S.color; };
+/* the color list row: swatches in list order, "+" after them, the Rainbow quick fill, and the gradient strip */
+function colorsHTML(L) {
+  const n = L.colors.length, sk = stripKind(L), full = n >= MAX_COLORS;
+  const sws = L.colors.map((c, i) => `<button type="button" class="sw" role="radio" aria-checked="${i === L.ci}" aria-label="Color ${i + 1} of ${n}, ${c.toUpperCase()}" style="background:${c}" draggable="true" data-act="c-sel" data-i="${i}" data-fk="sw-${i}">${n > 1 ? `<span class="x" role="button" aria-label="Remove color ${i + 1}" data-act="c-rm" data-i="${i}">${ic("x")}</span>` : ""}</button>`).join("");
+  return `<div><div class="cols-h"><span class="lbl2" id="cols-l">Colors</span><span class="tx3" style="font-size:var(--t-sm)">${n} of ${MAX_COLORS}</span><button type="button" class="btn subtle" data-act="c-rain">Rainbow</button></div>
+    <div class="cols" role="radiogroup" aria-labelledby="cols-l">${sws}${full ? "" : `<button type="button" class="sw-add" data-act="c-add" aria-label="Add a color">${ic("plus")}</button>`}</div>
+    ${sk ? `<div class="strip" role="img" aria-label="Gradient the colors make" style="background:${gradCss(L.colors, sk === "loop")}"></div>` : ""}</div>`;
+}
+/* edit the list (fn sets L.ci), then redraw the inspector and put the focus on the selected swatch */
+function editColors(fn) {
+  const L = curL(); if (!L || !L.colors || fn(L) === false) return;
+  markDirty(); renderInsp(false); renderLayerThumb(L);
+  const s = $(`[data-fk="sw-${L.ci}"]`); if (s) s.focus();
+}
+const moveColor = (L, from, to) => { if (from === to || to < 0 || to >= L.colors.length) return false; const c = L.colors.splice(from, 1)[0]; L.colors.splice(to, 0, c); const s = L.ci; L.ci = s === from ? to : from < s && s <= to ? s - 1 : to <= s && s < from ? s + 1 : s; };
 let hsv = rgb2hsv(hex2rgb(S.color));
 function setColor(hex, from) {
   const L = curL();
-  if (L && L.type !== "paint" && L.color) { L.color = hex; markDirty(); $(".insp-h .thumb").style.background = thumbCss(L); renderLayerThumb(L); }
+  if (L && L.colors) { L.colors[L.ci] = hex; markDirty(); $(".insp-h .thumb").style.background = thumbCss(L); renderLayerThumb(L);
+    const sw = $(`.sw[data-i="${L.ci}"]`); if (sw) { sw.style.background = hex; sw.setAttribute("aria-label", `Color ${L.ci + 1} of ${L.colors.length}, ${hex.toUpperCase()}`); }
+    const st = $(".strip"); if (st) st.style.background = gradCss(L.colors, stripKind(L) === "loop"); }
   else { S.color = hex; renderTools(); if (S.sel.size) { S.sel.forEach(i => S.draft.paint[i] = hex); markDirty(); } }
   if (from !== "sv" && from !== "hue") hsv = rgb2hsv(hex2rgb(hex));
   syncColorUI(from);
@@ -1614,7 +1659,10 @@ const A = {
   anim() { if (S.anim) { tPause = nowT(); } else { t0 = performance.now() - tPause * 1000; } S.anim = !S.anim; renderTools(); },
   "tool-pick"() { if (paintMode()) setTool("pick"); else { S.pickOnce = true; renderTools(); } snack("Click a key to take its color", "pipette"); const k = keyEls.find(k => k.tabIndex === 0); if (k) k.focus(); },
   recent(b) { setColor(b.dataset.c); },
-  pal(b) { const L = curL(); L.pal = b.dataset.v; $$(".pal button").forEach(x => x.setAttribute("aria-pressed", x === b)); markDirty(); renderLayerThumb(L); $(".insp-h .thumb").style.background = thumbCss(L); },
+  "c-sel"(b) { const L = curL(); if (L.ci === +b.dataset.i) return; L.ci = +b.dataset.i; renderInsp(false); const s = $(`[data-fk="sw-${L.ci}"]`); if (s) s.focus(); },
+  "c-add"() { editColors(L => { if (L.colors.length >= MAX_COLORS) return false; const h = rgb2hsv(hex2rgb(L.colors.at(-1))); L.colors.push(rgb2hex(hsv2rgb(h.h + 40, Math.max(h.s, .5), Math.max(h.v, .5)))); L.ci = L.colors.length - 1; }); },
+  "c-rm"(b) { const i = +b.dataset.i; editColors(L => { if (L.colors.length < 2) return false; L.colors.splice(i, 1); L.ci = Math.min(i, L.colors.length - 1); }); },
+  "c-rain"() { editColors(L => { L.colors = [...RAINBOW]; L.ci = 0; }); },
   save() { if (!S.dirty) return; const p = activeP(); p.layers = clone(S.draft.layers); p.paint = clone(S.draft.paint); markDirty(); renderChrome(); snack(`Saved “${p.name}”`, "save"); },
   revert() { const keep = S.layer; loadDraft(); if (S.draft.layers.some(l => l.id === keep)) S.layer = keep; renderLighting(); paintNow(); snack("Reverted to the saved profile", "undo"); },
   "l-sel"(b) { if (S.layer === b.dataset.id) return; S.layer = b.dataset.id; S.pickOnce = false; clearSel(); renderLayers(); renderInsp(true); renderTools(); },
@@ -1708,6 +1756,17 @@ function moveLayer(id, by) {
   const a = S.draft.layers, i = a.findIndex(l => l.id === id), j = i + by; if (i < 0 || j < 0 || j >= a.length) return;
   a.splice(j, 0, a.splice(i, 1)[0]); renderLayers(); if (id === S.layer || coveredBy(a.findIndex(l => l.id === S.layer)) !== null) renderInsp(false); markDirty();
 }
+/* color swatches: Alt+Left/Right move the focused one, Delete removes it; a drag moves it to the swatch it is dropped on (Slint: TouchArea on a fixed cell) */
+document.addEventListener("keydown", e => {
+  const sw = e.target.closest && e.target.closest(".sw"); if (!sw) return; const i = +sw.dataset.i;
+  if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); editColors(L => moveColor(L, i, i + (e.key === "ArrowLeft" ? -1 : 1))); }
+  else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); A["c-rm"](sw); }
+});
+let dragSw = -1;
+document.addEventListener("dragstart", e => { const sw = e.target.closest && e.target.closest(".sw"); if (!sw) return; dragSw = +sw.dataset.i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(dragSw)); sw.classList.add("drag"); });
+document.addEventListener("dragover", e => { const sw = e.target.closest && e.target.closest(".sw"); if (sw && dragSw >= 0) e.preventDefault(); });
+document.addEventListener("drop", e => { const sw = e.target.closest && e.target.closest(".sw"); if (!sw || dragSw < 0) return; e.preventDefault(); const from = dragSw, to = +sw.dataset.i; dragSw = -1; editColors(L => moveColor(L, from, to)); });
+document.addEventListener("dragend", () => { dragSw = -1; $$(".sw.drag").forEach(s => s.classList.remove("drag")); });
 /* layer list keys: Alt+Up/Down move the focused row, Delete removes it, Ctrl+L opens the gallery, Esc closes it */
 document.addEventListener("keydown", e => {
   if (S.screen !== "lighting" || S.modal) return;
@@ -1801,6 +1860,8 @@ if (Q.get("tool") && TOOLS.some(t => t[0] === Q.get("tool"))) S.tool = Q.get("to
 if (Q.get("dirty")) { S.draft.paint[keyIdx("Q")] = "#ff5c7c"; S.draft.paint[keyIdx("E")] = "#ff5c7c"; }
 if (Q.get("cover")) S.draft.layers.find(l => l.type === "wave").op = 100;
 if (Q.get("layer")) { const L = S.draft.layers.find(l => l.type === Q.get("layer")); if (L) S.layer = L.id; }
+/* colors=N: the selected layer shows N colors (adds hues after the last one), the last selected */
+if (Q.get("colors")) { const L = curL(), n = clamp(+Q.get("colors") || 1, 1, MAX_COLORS); if (L && L.colors) { const c = L.colors.slice(0, n); while (c.length < n) { const h = rgb2hsv(hex2rgb(c.at(-1))); c.push(rgb2hex(hsv2rgb(h.h + 40, Math.max(h.s, .5), Math.max(h.v, .5)))); } L.colors = c; L.ci = n - 1; } }
 const want = Q.get("screen"); S.screen = "";
 go(["lighting", "profiles", "devices", "settings", "about"].includes(want) ? want : "lighting", { quiet: true });
 if (Q.get("dirty")) markDirty();

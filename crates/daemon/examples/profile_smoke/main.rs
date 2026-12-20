@@ -107,7 +107,7 @@ impl Session {
     }
 
     fn static_profile(&mut self, name: &str, color: Rgb) -> Result<Profile, String> {
-        self.saved_profile(name, vec![Layer::new(EffectSpec::Static { color })], None)
+        self.saved_profile(name, vec![Layer::new(EffectSpec::solid(color))], None)
     }
 }
 
@@ -132,7 +132,7 @@ fn static_checks(s: &mut Session, device: &DeviceId) {
 
     // A draft shows at once and is gone after a revert.
     let mut draft = red.clone();
-    draft.layers = vec![Layer::new(EffectSpec::Static { color: BLUE })];
+    draft.layers = vec![Layer::new(EffectSpec::solid(BLUE))];
     let previewed = s
         .ok(Request::PreviewProfile(draft.clone()))
         .and_then(|()| s.shows(device, BLUE));

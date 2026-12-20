@@ -10,10 +10,10 @@ use super::{
     sync_model,
 };
 use crate::{
-    AddOption, LayerKind, LayerRow, PaletteOption,
+    AddOption, LayerKind, LayerRow, StripStop, color_list,
     draft::Draft,
     layer_view::{self, DIRECTIONS},
-    palette, picker, stack, thumbs,
+    picker, stack, thumbs,
 };
 
 pub fn layer_kind(kind: EffectKind) -> LayerKind {
@@ -101,11 +101,14 @@ struct Inspector {
     stops: Vec<Rgb>,
     picker: bool,
     color_title: String,
+    /// The effect's color list (none for a paint layer) and the selected swatch.
+    colors: Option<Vec<Rgb>>,
+    swatch: usize,
+    strip: Vec<(Rgb, Rgb)>,
     paint: bool,
     reactive: bool,
     speed: Option<f32>,
     direction: Option<usize>,
-    palettes: Option<Vec<PaletteOption>>,
     brightness: f32,
     opacity: f32,
 }
@@ -125,20 +128,7 @@ struct DraftUi {
     inspector: Option<Inspector>,
 }
 
-fn palette_options(current: &[Rgb]) -> Vec<PaletteOption> {
-    let on = palette::preset_of(current);
-    palette::NAMES
-        .iter()
-        .enumerate()
-        .map(|(i, name)| PaletteOption {
-            name: (*name).into(),
-            colors: colors_model(&layer_view::resample(&palette::colors(i), 6)),
-            current: on == Some(i),
-        })
-        .collect()
-}
-
-fn draft_ui(draft: &Draft, selected_keys: usize) -> DraftUi {
+fn draft_ui(draft: &Draft, selected_keys: usize, color_index: usize) -> DraftUi {
     let profile = draft.profile();
     let selected = draft.selected();
     let n = profile.layers.len();
@@ -178,7 +168,8 @@ fn draft_ui(draft: &Draft, selected_keys: usize) -> DraftUi {
     let inspector = draft.selected_layer().map(|layer| {
         let spec = &layer.effect;
         let paint = matches!(spec, EffectSpec::Paint { .. });
-        let has_color = layer_view::color(spec).is_some();
+        let colors = spec.colors().map(<[Rgb]>::to_vec);
+        let swatch = color_list::clamp_selected(color_index, colors.as_ref().map_or(0, Vec::len));
         let title = layer_view::title(layer);
         let label = spec.kind().label();
         Inspector {
@@ -199,9 +190,9 @@ fn draft_ui(draft: &Draft, selected_keys: usize) -> DraftUi {
                 .unwrap_or_default(),
             kind: layer_kind(spec.kind()),
             stops: thumb_stops(layer),
-            picker: paint || has_color,
+            picker: paint || colors.is_some(),
             color_title: match (paint, selected_keys) {
-                (false, _) => "Layer color".to_owned(),
+                (false, _) => "Color".to_owned(),
                 (true, 0) => "Brush color".to_owned(),
                 (true, 1) => "Color of 1 selected key".to_owned(),
                 (true, n) => format!("Color of {n} selected keys"),
@@ -211,7 +202,12 @@ fn draft_ui(draft: &Draft, selected_keys: usize) -> DraftUi {
             speed: layer_view::speed(spec),
             direction: layer_view::direction(spec)
                 .and_then(|d| DIRECTIONS.iter().position(|&x| x == d)),
-            palettes: layer_view::palette(spec).map(palette_options),
+            strip: match (layer_view::strip(spec), &colors) {
+                (Some(shape), Some(colors)) => color_list::strip_pairs(colors, shape),
+                _ => Vec::new(),
+            },
+            colors,
+            swatch,
             brightness: layer.brightness,
             opacity: layer.opacity,
         }
@@ -250,7 +246,7 @@ impl App {
             let s = self.state.borrow();
             s.draft
                 .as_ref()
-                .map(|d| draft_ui(d, s.selection.keys().len()))
+                .map(|d| draft_ui(d, s.selection.keys().len(), s.color_index))
         };
         let Some(ui) = ui else {
             self.with_model(|m| {
@@ -303,7 +299,11 @@ impl App {
             }
             m.set_insp_has_direction(i.direction.is_some());
             m.set_insp_direction(i.direction.unwrap_or(0) as i32);
-            m.set_insp_has_palette(i.palettes.is_some());
+            m.set_insp_has_colors(i.colors.is_some());
+            m.set_insp_swatch(i.swatch as i32);
+            m.set_insp_can_add_color(i.colors.as_deref().is_some_and(color_list::can_add));
+            m.set_insp_can_remove_color(i.colors.as_deref().is_some_and(color_list::can_remove));
+            m.set_insp_has_strip(!i.strip.is_empty());
             m.set_insp_brightness_text(layer_view::percent(i.brightness).into());
             m.set_insp_opacity_text(layer_view::percent(i.opacity).into());
             if write_sliders {
@@ -314,7 +314,23 @@ impl App {
         if let Some(i) = ui.inspector {
             self.insp_colors_model
                 .set_vec(i.stops.iter().map(|&c| to_color(c)).collect::<Vec<_>>());
-            self.palettes_model.set_vec(i.palettes.unwrap_or_default());
+            self.swatches_model.set_vec(
+                i.colors
+                    .iter()
+                    .flatten()
+                    .map(|&c| to_color(c))
+                    .collect::<Vec<_>>(),
+            );
+            sync_model(
+                &self.strip_model,
+                i.strip
+                    .iter()
+                    .map(|&(a, b)| StripStop {
+                        a: to_color(a),
+                        b: to_color(b),
+                    })
+                    .collect(),
+            );
         }
         sync_model(&self.layers_model, ui.rows);
         self.update_anim();
@@ -353,14 +369,18 @@ impl App {
         });
     }
 
-    /// A layer with a color of its own puts that color in the picker.
+    /// A layer with colors puts the selected one in the picker.
     pub(crate) fn pull_picker_from_layer(&self) {
         let color = {
             let s = self.state.borrow();
             s.draft
                 .as_ref()
                 .and_then(Draft::selected_layer)
-                .and_then(|l| layer_view::color(&l.effect))
+                .and_then(|l| {
+                    let colors = l.effect.colors()?;
+                    colors.get(color_list::clamp_selected(s.color_index, colors.len()))
+                })
+                .copied()
         };
         if let Some(color) = color {
             {
@@ -372,8 +392,15 @@ impl App {
     }
 
     pub(crate) fn select_layer(&self, i: usize) {
-        if self.with_draft(|d| d.select(i)).is_none() {
+        let Some(before) = self.with_draft(|d| {
+            let before = d.selected();
+            d.select(i);
+            before
+        }) else {
             return;
+        };
+        if before != Some(i) {
+            self.state.borrow_mut().color_index = 0;
         }
         self.pull_picker_from_layer();
         self.sync_draft_ui(true);
@@ -414,6 +441,7 @@ impl App {
     /// its place.
     pub(crate) fn delete_layer(&self, i: usize) {
         if self.with_draft(|d| d.remove_layer(i)).unwrap_or(false) {
+            self.state.borrow_mut().color_index = 0;
             self.pull_picker_from_layer();
             self.edited(true);
             if let Some(next) = self.with_draft(|d| d.selected()).flatten() {
@@ -427,6 +455,7 @@ impl App {
         let kind = effect_kind(kind);
         if self.with_draft(|d| d.add_layer(kind)).unwrap_or(false) {
             self.with_model(|m| m.set_gallery_open(false));
+            self.state.borrow_mut().color_index = 0;
             self.pull_picker_from_layer();
             self.edited(true);
             if let Some(at) = self.with_draft(|d| d.selected()).flatten() {
@@ -490,20 +519,68 @@ impl App {
             return;
         };
         self.edit_selected(true, |l| {
-            if let EffectSpec::Wave { direction: d, .. } = &mut l.effect {
-                *d = direction;
-            }
+            layer_view::set_direction(&mut l.effect, direction);
         });
     }
 
-    pub(crate) fn pick_palette(&self, i: usize) {
-        if i >= palette::NAMES.len() {
+    /// Edits the color list of the selected layer, then points the picker at the selected swatch.
+    /// `edit` returns the swatch to select, or `None` when nothing changed.
+    fn edit_colors(&self, edit: impl FnOnce(&mut Vec<Rgb>) -> Option<usize>) {
+        let mut next = None;
+        self.edit_selected(true, |l| {
+            if let Some(colors) = l.effect.colors_mut() {
+                next = edit(colors);
+            }
+        });
+        if let Some(i) = next {
+            self.state.borrow_mut().color_index = i;
+            self.pull_picker_from_layer();
+            self.sync_draft_ui(true);
+        }
+    }
+
+    /// Selects swatch `i`: the picker edits it from now on.
+    pub(crate) fn select_color(&self, i: usize) {
+        let len = self
+            .with_draft(|d| {
+                d.selected_layer()
+                    .and_then(|l| l.effect.colors().map(<[Rgb]>::len))
+            })
+            .flatten()
+            .unwrap_or(0);
+        if i >= len {
             return;
         }
-        self.edit_selected(true, |l| {
-            if let EffectSpec::Wave { palette: p, .. } = &mut l.effect {
-                *p = palette::colors(i);
+        self.state.borrow_mut().color_index = i;
+        self.pull_picker_from_layer();
+        self.sync_draft_ui(true);
+    }
+
+    pub(crate) fn add_color(&self) {
+        self.edit_colors(color_list::add);
+    }
+
+    pub(crate) fn remove_color(&self, i: usize) {
+        self.edit_colors(|colors| color_list::remove(colors, i));
+    }
+
+    /// Swatch `from` moves to `to`; the selection follows the one that was selected.
+    pub(crate) fn move_color(&self, from: usize, to: usize) {
+        let selected = self.state.borrow().color_index;
+        self.edit_colors(|colors| {
+            color_list::move_to(colors, from, to).then(|| color_list::follow(selected, from, to))
+        });
+    }
+
+    /// The "Rainbow" quick fill: the list becomes the six hues of the default Wave.
+    pub(crate) fn fill_rainbow(&self) {
+        self.edit_colors(|colors| {
+            let rainbow = led_core::effect::rainbow_palette();
+            if *colors == rainbow {
+                return None;
             }
+            *colors = rainbow;
+            Some(0)
         });
     }
 

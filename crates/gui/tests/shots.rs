@@ -306,13 +306,15 @@ fn render(profile: &Profile, layout: &Layout) -> Frame {
     let mut frame = Frame::for_layout(layout, Rgb::BLACK);
     for layer in profile.layers.iter().rev().filter(|l| l.enabled) {
         match &layer.effect {
-            EffectSpec::Static { color } | EffectSpec::Breathing { color, .. } => {
-                frame = Frame::for_layout(layout, *color)
+            EffectSpec::Static { colors, .. } | EffectSpec::Breathing { colors, .. } => {
+                frame = Frame::for_layout(layout, colors[0])
             }
             EffectSpec::Paint { keys } => {
                 frame.paint(layout, keys);
             }
-            EffectSpec::Wave { palette, .. } => {
+            EffectSpec::Wave {
+                colors: palette, ..
+            } => {
                 for (key, slot) in layout.keys.iter().zip(frame.as_mut_slice()) {
                     let t =
                         (key.rect[0] / layout.size[0]).clamp(0.0, 1.0) * (palette.len() - 1) as f32;
@@ -376,21 +378,17 @@ impl Fake {
         let work = profile(
             "work",
             "Work",
-            vec![Layer::new(EffectSpec::Static {
-                color: Rgb::new(70, 120, 255),
-            })],
+            vec![Layer::new(EffectSpec::solid(Rgb::new(70, 120, 255)))],
         );
         let night = profile(
             "night",
             "Night",
             vec![
                 Layer::new(EffectSpec::Breathing {
-                    color: Rgb::new(120, 60, 200),
+                    colors: vec![Rgb::new(120, 60, 200)],
                     speed: 0.5,
                 }),
-                Layer::new(EffectSpec::Static {
-                    color: Rgb::new(20, 10, 40),
-                }),
+                Layer::new(EffectSpec::solid(Rgb::new(20, 10, 40))),
             ],
         );
         Self {
@@ -523,9 +521,7 @@ impl Fake {
                 let p = profile(
                     "imported",
                     "Imported",
-                    vec![Layer::new(EffectSpec::Static {
-                        color: Rgb::new(255, 0, 128),
-                    })],
+                    vec![Layer::new(EffectSpec::solid(Rgb::new(255, 0, 128)))],
                 );
                 self.saved.push(p.clone());
                 (Response::Profile(p), vec![changed()])
@@ -822,13 +818,11 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     // ---- Wave inspector: palette, direction and speed in one burst are one preview ----
     model.invoke_select_layer(1);
     assert!(
-        model.get_insp_has_palette()
-            && model.get_insp_has_speed()
-            && model.get_insp_has_direction()
+        model.get_insp_has_colors() && model.get_insp_has_speed() && model.get_insp_has_direction()
     );
     assert!(!model.get_insp_reactive());
     shot_both("inspector-wave", &model);
-    model.invoke_pick_palette(1);
+    model.invoke_add_color();
     model.invoke_set_direction(0);
     model.invoke_set_speed(0.75);
     assert!(model.get_unsaved(), "an edit marks the draft unsaved");
@@ -842,23 +836,15 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     let EffectSpec::Wave {
         speed,
         direction,
-        palette,
+        colors,
     } = &previews[0].layers[1].effect
     else {
         panic!("{previews:?}")
     };
     assert_eq!(*direction, led_core::Direction::Left);
     assert!((speed - 2.5).abs() < 0.01, "slider 0.75 is 2.5x: {speed}");
-    let EffectSpec::Wave {
-        palette: rainbow, ..
-    } = EffectSpec::default_for(EffectKind::Wave)
-    else {
-        unreachable!()
-    };
-    assert_ne!(
-        *palette, rainbow,
-        "the second preset is not the default rainbow"
-    );
+    assert_eq!(colors.len(), 7, "the add button appended a color");
+    assert_eq!(colors[..6], led_core::effect::rainbow_palette()[..]);
     assert!(
         log.iter().all(|r| !matches!(r, Request::SaveProfile(_))),
         "nothing is saved by an edit"
@@ -883,6 +869,104 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     );
     assert!(!model.get_unsaved());
     assert_eq!(c.draft(), *c.fake.borrow().saved(&pid("gaming")).unwrap());
+    assert_eq!(model.get_layers().row_count(), 2);
+
+    // ---- The color list: 1, 3 and 16 colors; the picker edits the selected swatch ----
+    for (kind, name, strip) in [
+        (LayerKind::Wave, "wave", true),
+        (LayerKind::Ripple, "ripple", false),
+        (LayerKind::StaticColor, "static", true),
+    ] {
+        model.invoke_add_layer(kind);
+        c.pump();
+        let at = model.get_selected_layer() as usize;
+        let colors = |c: &Ctx| c.draft().layers[at].effect.colors().unwrap().to_vec();
+        assert!(model.get_insp_has_colors() && model.get_insp_picker());
+        // Down to one color: the remove button stops there.
+        while model.get_insp_swatches().row_count() > 1 {
+            model.invoke_remove_color(model.get_insp_swatches().row_count() as i32 - 1);
+            c.pump();
+        }
+        assert_eq!(colors(&c).len(), 1);
+        assert!(!model.get_insp_can_remove_color() && model.get_insp_can_add_color());
+        model.invoke_remove_color(0);
+        assert_eq!(colors(&c).len(), 1, "the only color stays");
+        assert_eq!(
+            model.get_insp_has_direction(),
+            kind == LayerKind::Wave,
+            "{name}: a single static color has no direction"
+        );
+        assert_eq!(model.get_insp_has_strip(), kind == LayerKind::Wave);
+        ux_both(&format!("colors-{name}-1"), &model);
+
+        for _ in 0..2 {
+            model.invoke_add_color();
+            c.pump();
+        }
+        assert_eq!(colors(&c).len(), 3);
+        assert_eq!(model.get_insp_swatch(), 2, "a new color is selected");
+        assert_eq!(model.get_insp_has_strip(), strip, "{name}: strip");
+        assert_eq!(
+            model.get_insp_has_direction(),
+            kind == LayerKind::Wave || kind == LayerKind::StaticColor,
+            "{name}: direction"
+        );
+        // The picker edits the selected swatch and nothing else.
+        let before = colors(&c);
+        model.set_hue(200.0);
+        model.set_sat(0.8);
+        model.set_val(0.9);
+        model.invoke_color_edited();
+        c.pump();
+        let after = colors(&c);
+        assert_eq!(after[..2], before[..2]);
+        assert_ne!(after[2], before[2]);
+        model.invoke_select_color(0);
+        assert_eq!(model.get_insp_swatch(), 0);
+        model.set_hue(20.0);
+        model.invoke_color_edited();
+        c.pump();
+        assert_ne!(colors(&c)[0], after[0]);
+        assert_eq!(colors(&c)[1..], after[1..]);
+        // Moving a color: the selection follows it.
+        let moved = colors(&c);
+        model.invoke_move_color(0, 2);
+        c.pump();
+        assert_eq!(colors(&c), [moved[1], moved[2], moved[0]]);
+        assert_eq!(model.get_insp_swatch(), 2);
+        if kind == LayerKind::Wave {
+            // The real pointer: a click selects swatch 1, a drag from swatch 0 to the third cell moves it there.
+            // Off the center: the close button of a hovered swatch sits in its top right corner.
+            let cell = |i: f32| (783.0 + 34.0 * i, 438.0);
+            click(window, cell(1.0));
+            c.pump();
+            assert_eq!(model.get_insp_swatch(), 1, "a click selects");
+            let before = colors(&c);
+            drag(window, cell(0.0), cell(2.0));
+            c.pump();
+            assert_eq!(
+                colors(&c),
+                [before[1], before[2], before[0]],
+                "a drag moves"
+            );
+            window.window().dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(20.0, 20.0),
+            });
+        }
+        ux_both(&format!("colors-{name}-3"), &model);
+
+        while model.get_insp_swatches().row_count() < 16 {
+            model.invoke_add_color();
+        }
+        c.pump();
+        assert_eq!(colors(&c).len(), 16);
+        assert!(!model.get_insp_can_add_color() && model.get_insp_can_remove_color());
+        model.invoke_add_color();
+        assert_eq!(colors(&c).len(), 16, "no 17th color");
+        ux_both(&format!("colors-{name}-16"), &model);
+        model.invoke_revert_profile();
+        c.pump();
+    }
     assert_eq!(model.get_layers().row_count(), 2);
 
     // ---- The brush paints into the draft's paint layer; one preview per tick, not per move ----
@@ -1001,7 +1085,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
         [EffectKind::Ripple, EffectKind::Paint, EffectKind::Wave]
     );
     let ripple_color = |p: &Profile| match &p.layers[0].effect {
-        EffectSpec::Ripple { color, .. } => *color,
+        EffectSpec::Ripple { colors, .. } => colors[0],
         other => panic!("{other:?}"),
     };
     let first = ripple_color(&c.draft());

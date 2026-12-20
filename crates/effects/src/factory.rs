@@ -11,17 +11,19 @@ use crate::{
 /// validates the profile first (`Profile::validate`).
 pub fn build(spec: &EffectSpec) -> Box<dyn Effect> {
     match spec {
-        EffectSpec::Static { color } => Box::new(Static::new(*color)),
+        EffectSpec::Static { colors, direction } => {
+            Box::new(Static::new(colors.clone(), *direction))
+        }
         EffectSpec::Paint { keys } => Box::new(Paint::new(keys.clone())),
-        EffectSpec::Breathing { color, speed } => Box::new(Breathing::new(*color, *speed)),
+        EffectSpec::Breathing { colors, speed } => Box::new(Breathing::new(colors.clone(), *speed)),
         EffectSpec::Wave {
             speed,
             direction,
-            palette,
-        } => Box::new(Wave::new(*speed, *direction, palette.clone())),
-        EffectSpec::Spectrum { speed } => Box::new(Spectrum::new(*speed)),
-        EffectSpec::Ripple { color, speed } => Box::new(Ripple::new(*color, *speed)),
-        EffectSpec::Fade { color, speed } => Box::new(Fade::new(*color, *speed)),
+            colors,
+        } => Box::new(Wave::new(*speed, *direction, colors.clone())),
+        EffectSpec::Spectrum { speed, colors } => Box::new(Spectrum::new(*speed, colors.clone())),
+        EffectSpec::Ripple { colors, speed } => Box::new(Ripple::new(colors.clone(), *speed)),
+        EffectSpec::Fade { colors, speed } => Box::new(Fade::new(colors.clone(), *speed)),
     }
 }
 

@@ -5,7 +5,7 @@ use std::{collections::HashSet, thread, time::Duration};
 use led_core::{
     DeviceId, EffectSpec, Frame, KeyId, Layer, Rgb,
     device::DeviceStatus,
-    effect::{Direction, rainbow_palette},
+    effect::{Direction, rainbow_palette, spectrum_palette},
     ipc::{Request, Response},
     settings::OnExit,
 };
@@ -23,26 +23,29 @@ fn wave() -> EffectSpec {
     EffectSpec::Wave {
         speed: 1.0,
         direction: Direction::Right,
-        palette: rainbow_palette(),
+        colors: rainbow_palette(),
     }
 }
 
 /// The effect named on the command line, with default parameters.
 pub fn effect(name: &str) -> Option<EffectSpec> {
     Some(match name {
-        "static" => EffectSpec::Static { color: ORANGE },
+        "static" => EffectSpec::solid(ORANGE),
         "breathing" => EffectSpec::Breathing {
-            color: ORANGE,
+            colors: vec![ORANGE],
             speed: 1.0,
         },
         "wave" => wave(),
-        "spectrum" => EffectSpec::Spectrum { speed: 1.0 },
+        "spectrum" => EffectSpec::Spectrum {
+            speed: 1.0,
+            colors: spectrum_palette(),
+        },
         "ripple" => EffectSpec::Ripple {
-            color: ORANGE,
+            colors: vec![ORANGE],
             speed: 1.0,
         },
         "fade" => EffectSpec::Fade {
-            color: ORANGE,
+            colors: vec![ORANGE],
             speed: 1.0,
         },
         _ => return None,
@@ -124,20 +127,24 @@ pub fn run(s: &mut Session, device: &DeviceId) {
         device,
         "breathing",
         EffectSpec::Breathing {
-            color: ORANGE,
+            colors: vec![ORANGE],
             speed: 1.0,
         },
     );
-    animates(s, device, "spectrum", EffectSpec::Spectrum { speed: 1.0 });
+    animates(
+        s,
+        device,
+        "spectrum",
+        EffectSpec::Spectrum {
+            speed: 1.0,
+            colors: spectrum_palette(),
+        },
+    );
     animates(s, device, "wave", wave());
     paint_over_wave(s, device);
     // A static profile stops the animation: the frame stays put.
     let still = s
-        .saved_profile(
-            "static",
-            vec![Layer::new(EffectSpec::Static { color: ORANGE })],
-            None,
-        )
+        .saved_profile("static", vec![Layer::new(EffectSpec::solid(ORANGE))], None)
         .and_then(|p| s.activate(&p))
         .and_then(|()| {
             thread::sleep(Duration::from_millis(500));
