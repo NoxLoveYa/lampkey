@@ -68,8 +68,8 @@ A cyan cast needs `u ≈ v ≈ +0.3`: gains `(1.0, 0.66, 0.66)`.
 `send_scene` (`crates/daemon/src/engine/render.rs`) today: `scene.raw.clone()` →
 `scale_brightness(frame, f)` → compare with `live.frame` → `send_frame`. Change:
 
-- New `core::switches::scale_channels(frame: &mut [Rgb], k: [f32; 3])` replaces
-  `scale_brightness`; `k = f × gains`, cached per board. Same loop and rounding, in place, no
+- New `core::switches::Correction::apply(&self, frame: &mut [Rgb], brightness: f32)` replaces
+  `scale_brightness`; per channel `factor = f × gains`, cached per board. Same loop and rounding, in place, no
   new allocation. `k == [1.0; 3]` skips the loop.
 - `live.frame` stores the corrected frame, so the change check still works.
 - The preview reads `scene.raw` and the GUI draft: neither sees gains.
@@ -120,9 +120,15 @@ scenes round to nearest. Accepted: boosting channels above 1.0 instead would cli
   and the cache is older than 24 h. No polling, no request at start.
 - **Yours:** `%APPDATA%\led-setter\switches\<slug>.json`, one calibration, id `yours/<slug>`,
   written atomically (temp file + rename).
-- **CI:** `cargo xtask switches check` on PRs (schema, limits, path = id, gains, unique ids);
-  `cargo xtask switches index` on push to `main` when `switches/**` changed; bot commit only if
-  the index changed. Same job permissions as presets.
+- **CI:** `cargo xtask switches check` on PRs (schema, limits, path = id, gains, unique ids,
+  the maker `yours` reserved, the index parses and fits the 256 KiB limit; a stale index only
+  warns); `cargo xtask switches index` on push to `main` (`index-bot.yml`, shared with presets);
+  bot commit only if the index changed. Same job permissions as presets. The release build runs
+  `switches index --check`: the app embeds the file, so a stale one blocks the release.
+- **Download:** `Index::check_download_at` refuses a list dated more than a day ahead of the
+  clock (a far date would block every later update) and a list with no usable entry when the one
+  in use has some.
+- **Reserved:** the maker `yours` is for files on the user's computer, never a list entry.
 - **Share:** Export writes the file; the README asks for a PR that adds it or appends the
   calibration to the existing switch file.
 
@@ -136,8 +142,13 @@ that has another switch than the board (§7).
 
 - Gains are a snapshot: the daemon needs no list, and a list update never changes output
   without the user. Optional: offer "Update" when the list median differs by > 0.02.
-- Schema 1 loads with `switch: None`. An older build sees schema 2 as `UnknownSchema` and
+- Schema 1 loads with an empty `switches` list. An older build sees schema 2 as `UnknownSchema` and
   keeps the file (existing rule), so a downgrade never drops the setting.
+- Each `switches` entry is read on its own: one this build cannot read (an unknown `KeyId`, a
+  changed shape) or that fails validation is left out and logged with its reason (`warn`, by
+  `DevicesStore::load`); the layouts and the other settings stay. That setting is gone from the
+  next save, so any change to the shape of `SwitchSetting` or of what it holds (a new `KeyId`, a
+  new field) must bump `DEVICES_SCHEMA`.
 
 ## 5. Calibration by eye
 
@@ -241,7 +252,7 @@ enum CalibrationPattern { Grid { center: [f32; 2], step: f32 }, Uniform { uv: [f
 
 | # | Brief | Needs | Check |
 |---|---|---|---|
-| 1 | core `switches.rs` (gains, uv, `scale_channels`, `grid_candidates`, `cal_blocks`, validate), `switch_index.rs`, `devices.json` schema 2, protocol 7, per-key `keys` map | main | `cargo test -p led-core` |
+| 1 | core `switches.rs` (gains, uv, `Correction::apply`, `grid_candidates`, `cal_blocks`, validate), `switch_index.rs`, `devices.json` schema 2, protocol 7, per-key `keys` map | main | `cargo test -p led-core` |
 | 2 | daemon: gains in `render.rs`, `SetSwitch`, `engine/calibration.rs` | 1 | unit: gains applied, preview raw; override ends on disconnect, unplug, timeout |
 | 3 | `switches/`, README, `xtask switches check/index`, CI, unmeasured entries | 1 | CI fails on a bad file; index regenerates identically twice |
 | 4 | GUI: Devices switch line, picker (embedded, Yours, Import) | 1 | manual pass over §6 row and picker states |
