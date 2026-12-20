@@ -1,0 +1,294 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { StatusKind, DeviceRow } from "types.slint";
+import { Btn, Chip, Status } from "widgets.slint";
+import { Model } from "model.slint";
+
+// The layout select of a row: shows the layout in use and opens the layout list.
+component LayoutSelect inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <string> name;
+    callback clicked();
+
+    forward-focus: scope;
+    accessible-role: combobox;
+    accessible-label: root.name;
+    accessible-value: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) { root.clicked(); }
+    }
+
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: !root.enabled ? Theme.ctl-bg : touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : Theme.ctl-bg;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") { root.clicked(); return accept; }
+            return reject;
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => { root.clicked(); }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 8px;
+
+        Text {
+            text: root.text;
+            color: root.enabled ? Theme.tx : Theme.tx-4;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Icon {
+            y: (parent.height - self.height) / 2;
+            d: Icons.chevron-down;
+            tint: root.enabled ? Theme.tx-2 : Theme.tx-4;
+        }
+    }
+
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: scope.has-focus ? Theme.focus : transparent;
+    }
+}
+
+// One keyboard: name with status chips, USB ids and provider, a note, the layout select and the row action.
+component DeviceCard inherits Rectangle {
+    in property <DeviceRow> device;
+    in property <bool> first;
+
+    accessible-role: groupbox;
+    accessible-label: root.device.name + ", " + root.device.status;
+    min-height: 76px;
+    preferred-height: body.preferred-height + 32px;
+    background: card-touch.has-hover ? Theme.card-2 : transparent;
+    animate background { duration: Theme.dur; easing: Theme.ease-out; }
+
+    card-touch := TouchArea { }
+
+    if !root.first: Rectangle {
+        y: 0px;
+        height: 1px;
+        background: Theme.line-2;
+    }
+
+    body := HorizontalLayout {
+        padding: 16px;
+        spacing: 14px;
+
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            y: 2px;
+            border-radius: 8px;
+            background: Theme.card-2;
+            border-width: 1px;
+            border-color: Theme.line-2;
+
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                size: 20px;
+                d: Icons.kbd;
+                tint: Theme.tx-2;
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+            alignment: center;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: root.device.name;
+                    color: Theme.tx;
+                    font-size: 14px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                Chip {
+                    text: root.device.status;
+                    kind: root.device.kind;
+                    icon: root.device.sdk-missing ? Icons.download
+                        : root.device.kind == StatusKind.ok ? Icons.check-circle
+                        : root.device.kind == StatusKind.warn ? Icons.alert
+                        : root.device.kind == StatusKind.err ? Icons.x-circle
+                        : Icons.help;
+                }
+
+                if root.device.in-use: Chip {
+                    text: "In use";
+                    icon: "";
+                    tone: Theme.info;
+                }
+            }
+
+            Text {
+                text: root.device.meta;
+                color: Theme.tx-2;
+                font-size: 12px;
+                font-family: "Consolas";
+                overflow: elide;
+            }
+
+            if root.device.note != "": HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    size: 14px;
+                    d: root.device.note-kind == StatusKind.err ? Icons.x-circle : Icons.alert;
+                    tint: Status.tone(root.device.note-kind);
+                }
+
+                Text {
+                    text: root.device.note;
+                    color: root.device.note-kind == StatusKind.err ? Theme.err : Theme.tx-2;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if root.device.layout-label != "": LayoutSelect {
+            y: (parent.height - self.height) / 2;
+            width: 200px;
+            name: "Layout of " + root.device.name;
+            text: root.device.layout-label;
+            enabled: root.device.can-pick-layout;
+            clicked => { Model.open-layout-picker(root.device.id); }
+        }
+
+        if root.device.sdk-missing: Btn {
+            y: (parent.height - self.height) / 2;
+            text: "Install support (coming soon)";
+            icon: Icons.download;
+            enabled: false;
+        }
+
+        if root.device.can-check: Btn {
+            y: (parent.height - self.height) / 2;
+            text: "Check layout";
+            icon: Icons.kbd;
+            clicked => { Model.start-check(root.device.id); }
+        }
+    }
+}
+
+export component DevicesView inherits Rectangle {
+    VerticalLayout {
+        padding: Theme.pad;
+        spacing: 14px;
+
+        HorizontalLayout {
+            height: 32px;
+
+            Text {
+                text: "Devices";
+                color: Theme.tx;
+                font-size: Theme.title-size;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+
+            Rectangle { }
+
+            Text {
+                text: "Keyboards are detected when you plug them in.";
+                color: Theme.tx-2;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: "Keyboards";
+            color: Theme.tx;
+            font-size: 14px;
+            font-weight: 700;
+        }
+
+        if Model.devices.length == 0: Rectangle {
+            height: 120px;
+            background: Theme.card;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.line-2;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+
+                Text {
+                    text: "No keyboards found yet";
+                    color: Theme.tx;
+                    font-size: 14px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: "Plug in a Wooting keyboard and it shows up here.";
+                    color: Theme.tx-2;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        if Model.devices.length > 0: Rectangle {
+            vertical-stretch: 0;
+            background: Theme.card;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.line-2;
+            clip: true;
+            max-height: parent.height - 120px;
+            preferred-height: list.preferred-height;
+
+            ScrollView {
+                list := VerticalLayout {
+                    for device[i] in Model.devices: DeviceCard {
+                        device: device;
+                        first: i == 0;
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: "Wootility and other lighting apps write to the same LEDs. Close them if colors flicker.";
+            color: Theme.tx-3;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+
+        Rectangle { }
+    }
+}

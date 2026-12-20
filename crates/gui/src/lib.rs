@@ -1,25 +1,42 @@
 //! The GUI process: connects to the daemon, shows the window, and ends when the window closes.
 
-use std::{error::Error, thread};
+use std::{cell::RefCell, error::Error, rc::Rc};
 
-use led_core::{
-    APP_VERSION,
-    ipc::{Response, handshake, read_frame},
-};
+use led_core::{APP_VERSION, ipc::handshake};
 use platform::ipc;
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 
+pub mod app;
+pub mod client;
+mod devices;
 mod frame;
+mod geometry;
+mod keymap;
+mod legend;
+mod paint;
+mod picker;
+pub mod sample;
+mod selection;
 
 slint::include_modules!();
 
+use app::{App, Tag};
+use client::{Client, Incoming};
+
 const REPO_URL: &str = "https://github.com/NoxLoveYa/led-setter";
 const LICENSE: &str = "MIT OR Apache-2.0";
+
+thread_local! {
+    /// The controller, reachable from the closures `invoke_from_event_loop` runs on the UI thread.
+    static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
+}
 
 /// Runs until the window closes or the daemon goes away. Fails if no daemon answers.
 pub fn run() -> Result<(), Box<dyn Error>> {
     let mut stream =
         ipc::connect().map_err(|e| format!("cannot reach the led-setter daemon: {e}"))?;
     let daemon = handshake(&mut stream, APP_VERSION)?;
+    let (reader, writer) = client::split(stream)?;
 
     let custom_frame = frame::install_backend();
     let window = MainWindow::new()?;
@@ -43,19 +60,50 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     });
 
-    // The daemon sends nothing yet; this read returns only when the pipe closes (Quit, crash).
-    thread::Builder::new()
-        .name("led-setter-gui-ipc".into())
-        .spawn(move || {
-            while let Ok(message) = read_frame::<_, Response>(&mut stream) {
-                log::debug!("daemon message: {message:?}");
-            }
-            log::info!("daemon closed the pipe, closing the window");
-            let _ = slint::invoke_from_event_loop(|| {
-                let _ = slint::quit_event_loop();
+    // Two threads own the pipe (src/client.rs); whatever they read lands on the UI thread.
+    let client = Client::start(reader, writer, |incoming: Incoming<Tag>| {
+        let _ = slint::invoke_from_event_loop(move || {
+            APP.with(|app| {
+                if let Some(app) = app.borrow().clone() {
+                    app.handle(incoming);
+                }
             });
-        })?;
+        });
+    })?;
+    let app = App::new(
+        &window,
+        Rc::new(move |request, tag| client.send(request, tag)),
+    );
+    hook_physical_keys(&window, &app);
+    APP.with(|slot| *slot.borrow_mut() = Some(app));
 
     window.run()?;
+    APP.with(|slot| slot.borrow_mut().take());
     Ok(())
+}
+
+/// The layout check needs the key a person pressed by its position, not by what it types: winit reports
+/// that as the physical key code (see `keymap`).
+fn hook_physical_keys(window: &MainWindow, app: &Rc<App>) {
+    use winit::{
+        event::{ElementState, WindowEvent},
+        keyboard::PhysicalKey,
+    };
+
+    let weak = Rc::downgrade(app);
+    window.window().on_winit_window_event(move |_, event| {
+        if let WindowEvent::KeyboardInput { event, .. } = event
+            && event.state == ElementState::Pressed
+            && !event.repeat
+            && let Some(app) = weak.upgrade()
+        {
+            let key = match event.physical_key {
+                PhysicalKey::Code(code) => keymap::from_physical(code),
+                PhysicalKey::Unidentified(_) => None,
+            };
+            app.check_physical_key(key);
+        }
+        EventResult::Propagate
+    });
+    app.use_physical_keys();
 }
