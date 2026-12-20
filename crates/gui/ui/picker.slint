@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { Tool } from "types.slint";
-import { Track, KeyScope } from "widgets.slint";
+import { Track, KeyScope, IconBtn } from "widgets.slint";
 import { Model } from "model.slint";
 
 // Saturation / value square of the current hue.
@@ -77,15 +77,17 @@ component SvSquare inherits Rectangle {
 component Swatch inherits Rectangle {
     in property <color> tone;
     in property <string> name;
+    in property <length> size: 26px;
+    in property <bool> round;
     callback clicked();
 
     forward-focus: scope;
     accessible-role: button;
     accessible-label: root.name;
     accessible-action-default => { root.clicked(); }
-    preferred-width: 26px;
-    height: 26px;
-    border-radius: 6px;
+    preferred-width: root.size;
+    height: root.size;
+    border-radius: root.round ? root.size / 2 : 6px;
     background: root.tone;
     border-width: 1px;
     border-color: #7f7f7f73;
@@ -114,17 +116,59 @@ component Swatch inherits Rectangle {
     }
 }
 
-// The colour picker of the inspector: square, hue, hex, recent swatches and brightness.
+// The colour picker: square, hue, hex, eyedropper and recent swatches. Inline it edits the paint brush; in the
+// `popover` (docs/LIGHTING.md §3.4) it edits the selected swatch, with a title row, remove and close.
 export component ColorPicker inherits VerticalLayout {
-    spacing: 12px;
+    in property <bool> popover;
+    callback close();
 
-    Text {
+    public function focus-hex() {
+        hex-input.focus();
+    }
+
+    spacing: root.popover ? 8px : 12px;
+
+    if !root.popover: Text {
         text: Model.color-title;
         color: Theme.tx-2;
         font-size: 13px;
     }
 
-    SvSquare { }
+    if root.popover: HorizontalLayout {
+        height: 24px;
+        spacing: 2px;
+
+        Text {
+            text: "Color \{Model.insp-swatch + 1} of \{Model.insp-swatches.length}";
+            color: Theme.tx;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        IconBtn {
+            width: 24px;
+            height: 24px;
+            icon: Icons.trash;
+            name: "Remove this color";
+            enabled: Model.insp-can-remove-color;
+            clicked => { Model.remove-color(Model.insp-swatch); }
+        }
+
+        IconBtn {
+            width: 24px;
+            height: 24px;
+            icon: Icons.close;
+            name: "Close";
+            clicked => { root.close(); }
+        }
+    }
+
+    SvSquare {
+        height: root.popover ? 120px : 128px;
+    }
 
     Track {
         name: "Hue";
@@ -138,10 +182,10 @@ export component ColorPicker inherits VerticalLayout {
 
     HorizontalLayout {
         spacing: 8px;
-        height: 32px;
+        height: root.popover ? 28px : 32px;
 
         Rectangle {
-            width: 32px;
+            width: root.popover ? 28px : 32px;
             border-radius: 6px;
             background: Model.picked;
             border-width: 1px;
@@ -174,7 +218,7 @@ export component ColorPicker inherits VerticalLayout {
         // One-shot eyedropper: the next click on a key copies its color here. Esc cancels. It never changes the
         // selected layer or the tool.
         Rectangle {
-            width: 32px;
+            width: root.popover ? 28px : 32px;
             border-radius: 6px;
             border-width: 1px;
             border-color: Theme.line;
@@ -222,12 +266,23 @@ export component ColorPicker inherits VerticalLayout {
     }
 
     HorizontalLayout {
-        spacing: 8px;
+        spacing: root.popover ? 10px : 8px;
         alignment: start;
 
+        if root.popover && Model.recents.length > 0: Text {
+            text: "Recent";
+            color: Theme.tx-3;
+            font-size: 12px;
+            vertical-alignment: center;
+            accessible-role: AccessibleRole.none;
+        }
+
         for tone[i] in Model.recents: Swatch {
+            y: (parent.height - self.height) / 2;
             tone: tone;
             name: "Recent color " + (i + 1);
+            size: root.popover ? 18px : 26px;
+            round: root.popover;
             clicked => { Model.swatch-clicked(i); }
         }
     }

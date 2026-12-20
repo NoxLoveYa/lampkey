@@ -205,6 +205,9 @@ export global PresetsModel {
     in property <[LayerPresetRow]> other-color-presets;
     // Index in `layer-presets` of the preset the layer equals by value; -1 shows "Custom".
     in property <int> layer-preset-current: -1;
+    // How many rows of `layer-presets` each group has (index = group: Yours, Downloaded, Built in): the menu's
+    // "YOURS 1". Empty (or short) leaves the count off the header.
+    in property <[int]> layer-group-counts;
     // Applies a whole preset (effect, colours, speed, direction) to the selected layer. Key as `PresetRow.key`.
     callback apply-layer-preset(string);
     // Copies only the preset's colour list onto the selected layer.

@@ -1,11 +1,14 @@
-import { Theme } from "theme.slint";
+import { Theme, FocusMode } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { Btn, KeyScope, Toggle, Banner } from "widgets.slint";
 import { StageCard } from "stage.slint";
-import { LayersCard } from "layers.slint";
+import { LayersSection } from "layers.slint";
 import { Inspector } from "inspector.slint";
+import { ColorPicker } from "picker.slint";
+import { PresetMenu } from "preset-menu.slint";
+import { PresetsModel } from "presets-model.slint";
 import { AddGallery } from "gallery.slint";
-import { StatusKind } from "types.slint";
+import { StatusKind, Screen } from "types.slint";
 import { Model } from "model.slint";
 
 // The saved/unsaved cluster at the right end of the header. It keeps one width so Apply live does not move when it
@@ -128,11 +131,37 @@ export component LightingView inherits Rectangle {
     // Closing without picking returns to Add layer, the button that opened the gallery.
     function close-gallery() {
         Model.gallery-open = false;
-        layers-card.focus-add();
+        layers-section.focus-add();
+    }
+
+    // Esc and the popover's own close button: the keyboard goes back to the swatch that opened it.
+    function close-color-pop() {
+        Model.color-pop-open = false;
+        Model.swatch-focus-tick += 1;
     }
 
     property <bool> gallery-open: Model.gallery-open;
     changed gallery-open => { Model.gallery-changed(); }
+
+    // Compact is a window under 650 px tall (900 x 600): the side panel's rows and gaps shrink. The view reaches the
+    // window's bottom edge, so its own bottom is the window's height.
+    property <length> window-h: root.absolute-position.y + root.height;
+    function set-window-h() {
+        Theme.window-h = root.window-h;
+        Theme.compact = root.window-h < 650px;
+        PresetsModel.compact = Theme.compact;
+    }
+    init => { root.set-window-h(); }
+    changed window-h => { root.set-window-h(); }
+
+    // The colour popover edits the selected swatch of the selected layer: another layer, the gallery or another
+    // screen closes it.
+    property <int> selected-layer: Model.selected-layer;
+    changed selected-layer => { Model.color-pop-open = false; }
+    property <bool> gallery-shown: Model.gallery-shown;
+    changed gallery-shown => { Model.color-pop-open = false; }
+    property <bool> on-screen: Model.screen == Screen.lighting;
+    changed on-screen => { Model.color-pop-open = false; }
 
     // Save left the screen under the focus: land on the status that replaced it.
     changed unsaved => {
@@ -158,6 +187,8 @@ export component LightingView inherits Rectangle {
                     root.close-gallery();
                 } else if (Model.pick-armed) {
                     Model.cancel-pick();
+                } else if (Model.color-pop-open) {
+                    root.close-color-pop();
                 } else {
                     Model.clear-selection();
                 }
@@ -282,8 +313,9 @@ export component LightingView inherits Rectangle {
                     }
                 }
 
-                // The side panel: both panes stay built; one fades and slides out while the other comes in.
-                Rectangle {
+                // The side panel: both panes stay built; one fades and slides out while the other comes in. The list
+                // pane is one card: the layers, a divider, then the inspector.
+                side := Rectangle {
                     horizontal-stretch: 0;
                     width: root.narrow ? 280px : 320px;
                     clip: true;
@@ -293,13 +325,22 @@ export component LightingView inherits Rectangle {
                         x: self.away ? -12px : 0px;
                         opacity: self.away ? 0 : 1;
                         visible: !self.away || self.opacity > 0.01;
+                        background: Theme.card;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.line-2;
                         animate x { duration: Theme.dur-slow; easing: Theme.ease-out; }
                         animate opacity { duration: Theme.dur-slow; easing: Theme.ease-out; }
 
                         VerticalLayout {
-                            spacing: Theme.gap;
+                            padding: 1px;
 
-                            layers-card := LayersCard { }
+                            layers-section := LayersSection { }
+
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.line-2;
+                            }
 
                             Inspector {
                                 vertical-stretch: 1;
@@ -321,6 +362,51 @@ export component LightingView inherits Rectangle {
                     }
                 }
             }
+        }
+
+        // The colour popover: an overlay, not a PopupWindow, so a click on a key still reaches the canvas for the
+        // eyedropper. It sits left of the side panel, level with the swatch that opened it. It fades in and rises
+        // 4 px in 120 ms; closing is instant.
+        pop := Rectangle {
+            property <bool> open: Model.color-pop-open && Model.has-layer && Model.insp-has-colors;
+            property <length> lift: self.open ? 0px : 4px;
+            x: side.absolute-position.x - root.absolute-position.x - self.width - 8px;
+            y: max(16px, min(Model.color-pop-y - root.absolute-position.y - 40px, root.height - self.height - 24px)) + self.lift;
+            width: 252px;
+            height: pop-picker.preferred-height + 22px;
+            visible: self.open || self.opacity > 0.01;
+            opacity: self.open ? 1 : 0;
+            background: Theme.card;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: Theme.pop-shadow;
+            animate opacity { duration: self.open ? Theme.dur-fast : 0ms; easing: Theme.ease-out; }
+            animate lift { duration: self.open ? Theme.dur-fast : 0ms; easing: Theme.ease-out; }
+
+            // A click on the card must not reach the canvas under it.
+            TouchArea { }
+
+            changed open => {
+                // Opened by the keyboard (Enter on a swatch): the hex field takes it.
+                if (self.open && FocusMode.keyboard) { pop-picker.focus-hex(); }
+            }
+
+            pop-picker := ColorPicker {
+                popover: true;
+                x: 12px;
+                y: 10px;
+                width: parent.width - 24px;
+                close => { root.close-color-pop(); }
+            }
+        }
+
+        // The preset menu: over everything, as wide as the side panel less 8 px each side.
+        PresetMenu {
+            panel-x: side.absolute-position.x;
+            panel-w: side.width;
         }
     }
 }

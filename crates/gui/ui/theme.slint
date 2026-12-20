@@ -90,6 +90,8 @@ export global Theme {
 
     // Lighting side panel (docs/LIGHTING.md §2). `compact` is set by `LightingView`: window height under 650 px.
     in-out property <bool> compact;
+    // The window's height, set by `LightingView` with `compact`: menus clamp themselves to the window's bottom.
+    in-out property <length> window-h: 700px;
     out property <length> row-h: root.compact ? 34px : 36px; // layer row
     out property <length> sec-h: root.compact ? 40px : 44px; // section header
     out property <length> label-w: root.compact ? 64px : 72px; // inspector label column

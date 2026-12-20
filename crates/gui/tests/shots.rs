@@ -755,6 +755,285 @@ const BUILT_IN: [&str; 6] = [
     "Movement keys",
 ];
 
+/// A state of docs/LIGHTING.md §5, as `lv2-<name>[-900x600]-{dark,light}.png`, to look at beside
+/// `mockup/shots/lighting-v2-<name>*.png`. `prep(small)` sets the state up again after each window size change.
+fn lv2(name: &str, model: &Model<'_>, prep: impl Fn(bool)) {
+    for small in [false, true] {
+        if small {
+            adapter().set_size(PhysicalSize::new(900, 600));
+        }
+        prep(small);
+        settle();
+        let size = if small { "-900x600" } else { "" };
+        shot(&format!("lv2-{name}{size}-dark"));
+        model.set_dark(false);
+        shot(&format!("lv2-{name}{size}-light"));
+        model.set_dark(true);
+    }
+    adapter().set_size(PhysicalSize::new(WIDTH, HEIGHT));
+    settle();
+}
+
+fn pointer_at(window: &MainWindow, x: f32, y: f32) {
+    window.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(x, y),
+    });
+    settle();
+}
+
+/// An effect preset of the inspector's menu, with a strip made from `colors`.
+fn menu_preset(
+    key: &str,
+    name: &str,
+    group: i32,
+    kind: LayerKind,
+    colors: &[(u8, u8, u8)],
+) -> gui::LayerPresetRow {
+    let color = |(r, g, b): (u8, u8, u8)| slint::Color::from_rgb_u8(r, g, b);
+    let strip = colors
+        .windows(2)
+        .map(|w| gui::StripStop {
+            a: color(w[0]),
+            b: color(w[1]),
+        })
+        .chain((colors.len() == 1).then(|| gui::StripStop {
+            a: color(colors[0]),
+            b: color(colors[0]),
+        }))
+        .collect::<Vec<_>>();
+    gui::LayerPresetRow {
+        key: key.into(),
+        name: name.into(),
+        group,
+        kind,
+        strip: slint::ModelRc::new(slint::VecModel::from(strip)),
+        yours: group == 0,
+    }
+}
+
+/// Every state of the Lighting redesign (docs/LIGHTING.md §5) in both themes and both window sizes. The preset
+/// lists are fake: the real ones come from `app/layer_presets.rs`.
+fn lighting_v2_states(c: &Ctx, model: &Model<'_>, pm: &PresetsModel<'_>) {
+    use slint::VecModel;
+    let window = &c.window;
+    let fake_presets = [
+        menu_preset(
+            "yours/night-drive",
+            "Night drive",
+            0,
+            LayerKind::Wave,
+            &[(255, 60, 120), (255, 176, 0)],
+        ),
+        menu_preset(
+            "builtin/rainbow",
+            "Rainbow",
+            2,
+            LayerKind::Wave,
+            &[
+                (255, 0, 0),
+                (255, 176, 0),
+                (0, 220, 80),
+                (0, 120, 255),
+                (160, 0, 255),
+            ],
+        ),
+        menu_preset(
+            "builtin/ocean-wave",
+            "Ocean wave",
+            2,
+            LayerKind::Wave,
+            &[(0, 60, 200), (0, 200, 220)],
+        ),
+        menu_preset(
+            "builtin/synthwave",
+            "Synthwave",
+            2,
+            LayerKind::Wave,
+            &[(190, 40, 220), (60, 120, 255), (0, 220, 230)],
+        ),
+        menu_preset(
+            "builtin/aurora",
+            "Aurora",
+            2,
+            LayerKind::Wave,
+            &[(0, 220, 160), (60, 120, 255)],
+        ),
+        menu_preset(
+            "builtin/wildfire",
+            "Wildfire",
+            2,
+            LayerKind::Wave,
+            &[(255, 120, 0), (255, 30, 30)],
+        ),
+        menu_preset(
+            "builtin/glacier",
+            "Glacier",
+            2,
+            LayerKind::Wave,
+            &[(230, 245, 255), (60, 160, 255)],
+        ),
+        menu_preset(
+            "builtin/sunset",
+            "Sunset",
+            2,
+            LayerKind::Wave,
+            &[(255, 80, 60), (255, 200, 60)],
+        ),
+    ];
+    let others = [
+        menu_preset(
+            "builtin/ember",
+            "Ember",
+            2,
+            LayerKind::Ripple,
+            &[(255, 120, 0), (255, 40, 0)],
+        ),
+        menu_preset(
+            "builtin/neon",
+            "Neon pink",
+            2,
+            LayerKind::StaticColor,
+            &[(255, 40, 180)],
+        ),
+        menu_preset(
+            "builtin/glow",
+            "Warm glow",
+            2,
+            LayerKind::Breathing,
+            &[(255, 180, 80)],
+        ),
+    ];
+    pm.set_layer_presets(slint::ModelRc::new(VecModel::from(fake_presets.to_vec())));
+    pm.set_other_color_presets(slint::ModelRc::new(VecModel::from(others.to_vec())));
+    pm.set_gallery_count_text("3 of 16 layers".into());
+    pm.set_layer_group_counts(slint::ModelRc::new(VecModel::from(vec![1, 0, 7])));
+
+    // Three layers: Paint over the Wave over a Static base. The Wave is the layer under edit.
+    model.set_screen(Screen::Lighting);
+    let build = || {
+        while model.get_layers().row_count() > 0 {
+            model.invoke_delete_layer(0);
+        }
+        for kind in [LayerKind::StaticColor, LayerKind::Wave, LayerKind::Paint] {
+            model.invoke_add_layer(kind);
+        }
+        c.pump();
+    };
+    build();
+    let wave = (0..model.get_layers().row_count())
+        .find(|i| model.get_layers().row_data(*i).unwrap().kind == LayerKind::Wave)
+        .unwrap() as i32;
+    let static_row = (0..model.get_layers().row_count())
+        .find(|i| model.get_layers().row_data(*i).unwrap().kind == LayerKind::StaticColor)
+        .unwrap() as i32;
+    model.invoke_select_layer(wave);
+    while model.get_insp_swatches().row_count() > 3 {
+        model.invoke_remove_color(model.get_insp_swatches().row_count() as i32 - 1);
+    }
+    c.pump();
+    pm.set_layer_preset_current(3);
+    lv2("wave3", model, |_| {});
+
+    // The colour popover: colour 2 of 3, lined up with its swatch.
+    lv2("color", model, |_| {
+        model.invoke_select_color(1);
+        model.set_color_pop_open(true);
+    });
+    model.set_color_pop_open(false);
+
+    // The preset menu with a Yours row under the pointer and the current preset checked.
+    lv2("presets", model, |small| {
+        model.set_preset_menu_open(true);
+        pointer_at(window, 900.0, if small { 407.0 } else { 421.0 });
+    });
+    model.set_preset_menu_open(false);
+    pointer_at(window, 20.0, 20.0);
+
+    // Layer rows: a grip on each; the pointer on the last row (↓ is disabled there).
+    lv2("rows", model, |small| {
+        pointer_at(window, 776.0, if small { 242.0 } else { 251.0 });
+    });
+    pointer_at(window, 20.0, 20.0);
+
+    // Dragging the middle row up: lifted, with the row above sliding down.
+    lv2("drag", model, |small| {
+        let (x, y) = (776.0, if small { 206.0 } else { 213.0 });
+        let w = window.window();
+        let at = |y: f32| LogicalPosition::new(x, y);
+        w.dispatch_event(WindowEvent::PointerMoved { position: at(y) });
+        w.dispatch_event(WindowEvent::PointerPressed {
+            position: at(y),
+            button: PointerEventButton::Left,
+        });
+        for i in 1..=5 {
+            w.dispatch_event(WindowEvent::PointerMoved {
+                position: at(y - 5.0 * i as f32),
+            });
+        }
+        settle();
+    });
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(776.0, 190.0),
+            button: PointerEventButton::Left,
+        });
+    pointer_at(window, 20.0, 20.0);
+    c.pump();
+    build();
+    model.invoke_select_layer(wave);
+
+    // A single colour: no direction and no speed. Nothing above the Static layer covers it.
+    model.invoke_delete_layer(wave);
+    model.invoke_select_layer(static_row - 1);
+    while model.get_insp_swatches().row_count() > 1 {
+        model.invoke_remove_color(model.get_insp_swatches().row_count() as i32 - 1);
+    }
+    c.pump();
+    pm.set_layer_preset_current(-1);
+    lv2("static", model, |_| {});
+
+    // 16 colours on the Wave: no "+", two rows of swatches, and the inspector must not scroll.
+    build();
+    model.invoke_select_layer(wave);
+    while model.get_insp_swatches().row_count() < 16 {
+        model.invoke_add_color();
+    }
+    c.pump();
+    // The assert comes after the shots, so a failing run still leaves them to look at.
+    let overflowed = Cell::new(false);
+    lv2("wave16", model, |_| {
+        settle();
+        overflowed.set(overflowed.get() || model.get_insp_overflow());
+    });
+    assert!(
+        !overflowed.get(),
+        "wave16: the inspector's content is taller than its box"
+    );
+    // Save a layer as a preset.
+    pm.invoke_open_save(1);
+    pm.set_save_layer_only(true);
+    pm.set_save_name("Rainbow 16".into());
+    lv2("save", model, |_| {});
+    pm.invoke_save_cancel();
+    pm.set_save_layer_only(false);
+
+    // The gallery: effects, then presets (one of them Yours).
+    model.set_gallery_open(true);
+    pm.set_gallery_tab(0);
+    lv2("gallery", model, |_| {});
+    pm.set_gallery_tab(1);
+    let real_rows = pm.get_gallery_rows();
+    let mut rows: Vec<_> = real_rows.iter().collect();
+    rows[0].yours = true;
+    pm.set_gallery_rows(slint::ModelRc::new(VecModel::from(rows)));
+    lv2("gallery-presets", model, |_| {});
+    pm.set_gallery_rows(real_rows);
+    pm.set_gallery_tab(0);
+    model.set_gallery_open(false);
+    model.invoke_revert_profile();
+    c.pump();
+}
 #[test]
 fn every_screen_renders_and_talks_to_the_daemon() {
     slint::platform::set_platform(Box::new(OffScreen)).expect("first platform of the process");
@@ -858,7 +1137,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     ux_small("lighting");
     // A row under the pointer shows its grip and buttons.
     window.window().dispatch_event(WindowEvent::PointerMoved {
-        position: LogicalPosition::new(880.0, 240.0),
+        position: LogicalPosition::new(900.0, 213.0),
     });
     ux_both("row-hover", &model);
     window.window().dispatch_event(WindowEvent::PointerMoved {
@@ -987,7 +1266,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
         if kind == LayerKind::Wave {
             // The real pointer: a click selects swatch 1, a drag from swatch 0 to the third cell moves it there.
             // Off the center: the close button of a hovered swatch sits in its top right corner.
-            let cell = |i: f32| (783.0 + 34.0 * i, 438.0);
+            let cell = |i: f32| (781.0 + 32.0 * i, 418.0);
             click(window, cell(1.0));
             c.pump();
             assert_eq!(model.get_insp_swatch(), 1, "a click selects");
@@ -1200,9 +1479,9 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     model.invoke_select_layer(0);
     settle();
     window.window().dispatch_event(WindowEvent::PointerMoved {
-        position: LogicalPosition::new(880.0, 194.0),
+        position: LogicalPosition::new(900.0, 175.0),
     });
-    drag(window, (771.0, 194.0), (771.0, 194.0 + 2.0 * 46.0));
+    drag(window, (776.0, 175.0), (776.0, 175.0 + 2.0 * 38.0));
     settle();
     assert_eq!(
         kinds(&c.draft()),
@@ -1902,6 +2181,8 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     model.invoke_revert_profile();
     c.pump();
     pm.set_gallery_tab(0);
+
+    lighting_v2_states(&c, &model, &pm);
 
     // ---- Online presets: a fake GitHub ----
     online::run(&c, &files);
