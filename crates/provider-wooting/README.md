@@ -10,6 +10,12 @@ Wooting RGB SDK v1.8.0 (`wooting-rgb-sdk64.dll`, MPL-2.0, not redistributed) loa
 - Pinned: zip `0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2`, DLL
   `d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9` (Authenticode valid).
 - Hardware check: `cargo run -p provider-wooting --example hw` (writes red, a gradient, times writes, tests `rescan`, then resets).
+- Space bar probe: `cargo run -p provider-wooting --example hw -- space [all|each] [SECONDS]` lights cells `[5, 3]`..`[5, 9]`
+  (red, orange, yellow, green, cyan, blue, magenta) all at once or one by one, prints the legend, then resets.
+- Space bar LEDs: 60% and 80% boards have 5 LEDs under the space bar (cells `[5, 4]`..`[5, 8]`, the switch is `[5, 6]`).
+  The `Space` key owns the other four through `extra_leds` in the layout file, so the whole bar takes its color. Full-size
+  and TKL boards have no LED there (SDK matrix picture), split-space layouts stay one cell per key (split undocumented).
+  Which cell sits where is unconfirmed on hardware until the probe has been run.
 
 ## SDK facts (from the v1.8.0 source, confirmed on hardware)
 
