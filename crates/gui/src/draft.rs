@@ -7,8 +7,10 @@ use std::collections::BTreeMap;
 
 use led_core::{
     EffectKind, EffectSpec, KeyId, Layer, Profile, Rgb,
-    effect::{MAX_LAYERS, MAX_PAINT_KEYS},
+    effect::{MAX_LAYERS, MAX_NAME_CHARS, MAX_PAINT_KEYS},
 };
+
+use crate::stack;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaintError {
@@ -22,7 +24,7 @@ impl PaintError {
     pub fn text(self) -> &'static str {
         match self {
             PaintError::NoLayerLeft => "Remove a layer to add a paint layer",
-            PaintError::TooManyKeys => "A paint layer is full, use another one",
+            PaintError::TooManyKeys => "A profile can paint 256 keys at most",
         }
     }
 }
@@ -91,16 +93,54 @@ impl Draft {
         self.profile.layers.len() < MAX_LAYERS
     }
 
-    /// Puts a new layer of `kind` on top and selects it. False at the layer limit.
+    /// Puts a new layer of `kind` where `stack::insert_index` says and selects it. False at the layer limit.
     pub fn add_layer(&mut self, kind: EffectKind) -> bool {
         if !self.can_add() {
             return false;
         }
+        let at = stack::insert_index(&self.profile.layers, kind);
         self.profile
             .layers
-            .insert(0, Layer::new(EffectSpec::default_for(kind)));
-        self.selected = Some(0);
+            .insert(at, Layer::new(EffectSpec::default_for(kind)));
+        self.selected = Some(at);
         true
+    }
+
+    /// Moves layer `from` to row `to`, the rows between shifting by one. The selection stays on the same layer.
+    pub fn move_to(&mut self, from: usize, to: usize) -> bool {
+        let n = self.profile.layers.len();
+        if from >= n || to >= n || from == to {
+            return false;
+        }
+        let layer = self.profile.layers.remove(from);
+        self.profile.layers.insert(to, layer);
+        self.selected = self.selected.map(|s| match s {
+            s if s == from => to,
+            s if from < to && s > from && s <= to => s - 1,
+            s if to < from && s >= to && s < from => s + 1,
+            s => s,
+        });
+        true
+    }
+
+    /// Names layer `i`. The text is trimmed, stripped of control characters and cut to the name limit; an empty
+    /// name falls back to the effect's own (`layer_view::title`). False when there is no such layer.
+    pub fn rename_layer(&mut self, i: usize, name: &str) -> bool {
+        let name: String = name
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_NAME_CHARS)
+            .collect();
+        self.edit_layer(i, |l| l.name = name.trim().to_owned())
+    }
+
+    /// Keys held by the selected layer when it is a paint layer.
+    pub fn painted_keys(&self) -> Option<usize> {
+        match &self.selected_layer()?.effect {
+            EffectSpec::Paint { keys } => Some(keys.len()),
+            _ => None,
+        }
     }
 
     pub fn remove_layer(&mut self, i: usize) -> bool {
@@ -214,6 +254,7 @@ mod tests {
     use led_core::ProfileId;
 
     use super::*;
+    use crate::layer_view;
 
     fn profile(kinds: &[EffectKind]) -> Profile {
         let mut p = Profile::new(ProfileId::new("p1").unwrap(), "Gaming");
@@ -266,12 +307,20 @@ mod tests {
     }
 
     #[test]
-    fn add_goes_on_top_selects_and_stops_at_the_limit() {
+    fn add_follows_the_insert_rule_selects_and_stops_at_the_limit() {
         let mut d = Draft::new(profile(&[EffectKind::Static]));
         assert!(d.add_layer(EffectKind::Ripple));
         assert_eq!(d.selected(), Some(0));
         assert_eq!(d.profile().layers[0].effect.kind(), EffectKind::Ripple);
         assert_eq!(d.profile().layers[1].effect.kind(), EffectKind::Static);
+        // A full-key effect goes under the reactive layer, just above the Static one.
+        assert!(d.add_layer(EffectKind::Breathing));
+        assert_eq!(d.selected(), Some(1));
+        let kinds: Vec<_> = d.profile().layers.iter().map(|l| l.effect.kind()).collect();
+        assert_eq!(
+            kinds,
+            [EffectKind::Ripple, EffectKind::Breathing, EffectKind::Static]
+        );
         while d.can_add() {
             assert!(d.add_layer(EffectKind::Spectrum));
         }
@@ -279,6 +328,78 @@ mod tests {
         assert!(!d.add_layer(EffectKind::Wave));
         assert_eq!(d.profile().layers.len(), MAX_LAYERS);
         assert_eq!(d.profile().validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_profile_may_lose_its_last_layer() {
+        let mut d = Draft::new(profile(&[EffectKind::Static]));
+        assert!(d.remove_layer(0));
+        assert!(d.profile().layers.is_empty());
+        assert_eq!(d.selected(), None);
+        assert_eq!(d.profile().validate(), Ok(()));
+        assert!(d.add_layer(EffectKind::Wave), "and add one again");
+        assert_eq!(d.selected(), Some(0));
+    }
+
+    #[test]
+    fn move_to_shifts_the_rows_between_and_the_selection_follows() {
+        let kinds = [
+            EffectKind::Paint,
+            EffectKind::Ripple,
+            EffectKind::Wave,
+            EffectKind::Static,
+        ];
+        let order = |d: &Draft| -> Vec<EffectKind> {
+            d.profile().layers.iter().map(|l| l.effect.kind()).collect()
+        };
+        let mut d = Draft::new(profile(&kinds));
+        d.select(0);
+        assert!(d.move_to(0, 2));
+        assert_eq!(d.selected(), Some(2), "the moved layer stays selected");
+        assert_eq!(
+            order(&d),
+            [
+                EffectKind::Ripple,
+                EffectKind::Wave,
+                EffectKind::Paint,
+                EffectKind::Static
+            ]
+        );
+        // A selected layer between the two ends shifts by one.
+        d.select(1);
+        assert!(d.move_to(3, 0));
+        assert_eq!(d.selected(), Some(2));
+        assert!(d.move_to(0, 3));
+        assert_eq!(d.selected(), Some(1));
+        assert!(!d.move_to(1, 1) && !d.move_to(0, 4) && !d.move_to(4, 0));
+    }
+
+    #[test]
+    fn rename_trims_cleans_cuts_and_falls_back_on_empty() {
+        let mut d = Draft::new(profile(&[EffectKind::Wave]));
+        assert!(d.rename_layer(0, "  WASD\u{7} and Esc  "));
+        assert_eq!(d.profile().layers[0].name, "WASD and Esc");
+        assert!(d.rename_layer(0, &"é".repeat(80)));
+        assert_eq!(d.profile().layers[0].name.chars().count(), MAX_NAME_CHARS);
+        assert_eq!(d.profile().validate(), Ok(()));
+        assert!(d.rename_layer(0, "   "));
+        assert_eq!(layer_view::title(&d.profile().layers[0]), "Wave");
+        assert!(!d.rename_layer(5, "x"));
+    }
+
+    #[test]
+    fn the_paint_error_names_the_limit() {
+        assert!(
+            PaintError::TooManyKeys
+                .text()
+                .contains(&MAX_PAINT_KEYS.to_string())
+        );
+        let mut d = Draft::new(profile(&[EffectKind::Paint, EffectKind::Wave]));
+        assert_eq!(d.painted_keys(), Some(0));
+        d.paint(&keys(&[(KeyId::KeyW, Rgb::WHITE)])).unwrap();
+        assert_eq!(d.painted_keys(), Some(1));
+        d.select(1);
+        assert_eq!(d.painted_keys(), None, "only a paint layer counts keys");
     }
 
     #[test]
