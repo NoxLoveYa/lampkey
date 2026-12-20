@@ -15,7 +15,7 @@ mod transport;
 
 pub use error::{CatalogError, FetchError, InstallError, StateError};
 pub use install::Installation;
-pub use model::{Artifact, Catalog, CatalogMatch, ProviderEntry};
+pub use model::{Artifact, Catalog, CatalogMatch, ProviderEntry, version_key};
 pub use signature::{PUBLIC_KEY, verify as verify_signature};
 pub use source::{CATALOG_URL, embedded, load, load_with, refresh, refresh_with};
 pub use state::{

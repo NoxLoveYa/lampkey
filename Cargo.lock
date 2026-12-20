@@ -2020,14 +2020,18 @@ dependencies = [
 name = "gui"
 version = "0.1.0"
 dependencies = [
+ "catalog",
  "core",
  "effects",
  "log",
  "platform",
  "png 0.17.16",
+ "sha2 0.10.9",
  "slint",
  "slint-build",
+ "tempfile",
  "windows-sys 0.101.0",
+ "zip",
 ]
 
 [[package]]

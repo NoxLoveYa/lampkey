@@ -46,6 +46,8 @@ export struct DeviceRow {
     // Disconnected or in error: Retry asks again.
     can-retry: bool,
     sdk-missing: bool,
+    // "Install Wooting support": the vendor SDK is missing and the catalog has a download for it.
+    install-label: string,
     in-use: bool,
     // Lighting can use this device now.
     usable: bool,

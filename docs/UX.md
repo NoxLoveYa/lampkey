@@ -178,7 +178,9 @@ What (`ux-devices.png`):
   | Error | Retry, with the error in plain words under the name: "Windows blocked access to the Logitech LED SDK." |
 
 - **Layout select:** disabled for unknown models and for devices that need an SDK. A disconnected device keeps its saved layout, and the select stays enabled.
-- **Before the installer ships (D5):** show no button in the action column, and add the note "Support for this keyboard is coming in a later version" under the name. Do not show a disabled full-width button.
+- **SDK needed (installer shipped, `ui/sdk.slint`):** the action column holds "Install <vendor> support" (188 px column) and the note reads "Needs the <SDK name>. It isn't installed yet." The stage banner offers "Install support". Both open the consent dialog. A board whose catalog has no build for this computer gets no button and the note "Support for this keyboard isn't available on this computer yet." Never a disabled full-width button.
+- **Lighting SDKs list:** one row per catalog SDK with a build for this computer: name, chip (Not installed, Installing 45 %, Installed v1.8.0, Update available v1.9.0, Error), "vendor · licence · size", and Install, Update or Remove. A one-line banner above the screens says an update is out (Update, Later); nothing installs until the dialog's Install or Update is chosen.
+- **SDK dialog:** consent shows the SDK and version, download size and host, licence and source links, the folder it installs to, and "Nothing is downloaded until you choose the button." Cancel works until the download ends; after that the flow finishes so the files and the background app agree. Failures name the cause in plain words with Retry.
 - **Layout-check dialog** (`ux-layout-check.png`): the footer must sit inside the card. Slint: the dialog is a `VerticalLayout { body; footer }` with no fixed height. The body keyboard scales to the dialog width (max 640 px). The footer is a 64 px row with a `line-2` top border. Cancel sits at the left; Skip this key, Choose manually and the Use button sit at the right.
 
 Why: problem 12, and problem 8, which is a layout bug.

@@ -15,7 +15,9 @@ import { DeviceMenu } from "device-menu.slint";
 import { ProfileMenu } from "menus.slint";
 import { ConfirmDialog, Snack } from "confirm.slint";
 import { LayoutCheckDialog, LayoutPickerDialog } from "layout-check.slint";
+import { Sdk, SdkPhase, SdkStatus, SdkFact, SdkRow, SdkDialog, SdkUpdateBanner } from "sdk.slint";
 
+export { Sdk, SdkPhase, SdkStatus, SdkFact, SdkRow }
 export { ResizeEdge, Model, Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, PaletteOption, Prompt }
 
 export component MainWindow inherits Window {
@@ -104,6 +106,14 @@ export component MainWindow inherits Window {
                         }
                     }
 
+                    // An SDK update is out: one line, Update or Later. Nothing installs without the dialog.
+                    if Sdk.update-text != "": VerticalLayout {
+                        padding: Theme.pad;
+                        padding-bottom: 0px;
+
+                        SdkUpdateBanner { }
+                    }
+
                     Rectangle {
                         vertical-stretch: 1;
                         clip: true;
@@ -170,6 +180,11 @@ export component MainWindow inherits Window {
     }
 
     ConfirmDialog {
+        width: root.width;
+        height: root.height;
+    }
+
+    SdkDialog {
         width: root.width;
         height: root.height;
     }
