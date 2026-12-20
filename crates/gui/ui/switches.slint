@@ -1,0 +1,507 @@
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { StatusKind, KeyCap } from "types.slint";
+import { SwitchBadge, PickKind, PickRow, OverrideRow } from "switch-types.slint";
+import { Btn, Chip, KeyScope, Modal, TextField, ThemedScroll } from "widgets.slint";
+import { KeyboardView } from "keyboard.slint";
+
+// The switch colour correction screens: the picker, and the dialog that gives some keys another switch. The
+// controller (`app/switches.rs`) fills it; the Devices row (`devices.slint`) opens both.
+export global Switches {
+    // Flipped by the calibration step (docs/SWITCHES.md §8, step 5): until then "Calibrate…" is not shown.
+    in property <bool> calibrate-available: false;
+
+    // The picker popover, anchored on the button that opened it (window coordinates).
+    in-out property <bool> picker-open;
+    in-out property <length> anchor-x;
+    in-out property <length> anchor-y;
+    in-out property <length> anchor-w;
+    in-out property <length> anchor-h;
+    in property <string> picker-title: "Switches";
+    in property <[PickRow]> rows;
+    // Height of all rows together.
+    in property <float> list-h;
+    // The row the arrow keys are on; -1 for none.
+    in property <int> highlight: -1;
+    in property <string> footer;
+    in property <bool> footer-warn;
+    in-out property <string> query;
+    callback open-picker(string);
+    callback close-picker();
+    callback query-edited(string);
+    // The id of the switch; empty for "No correction".
+    callback pick(string);
+    callback move-highlight(int);
+    callback pick-highlighted();
+    callback import-switch();
+    callback calibrate(string);
+
+    // The per-key dialog.
+    in-out property <bool> keys-open;
+    in property <string> keys-title;
+    in property <string> keys-hint;
+    in property <[KeyCap]> keys;
+    in property <float> keys-w: 15;
+    in property <float> keys-h: 5;
+    in property <int> selected-count;
+    in property <[OverrideRow]> overrides;
+    in property <bool> boxing;
+    in property <float> box-x1;
+    in property <float> box-y1;
+    in property <float> box-x2;
+    in property <float> box-y2;
+    callback open-keys(string);
+    callback keys-down(float, float, bool, bool);
+    callback keys-move(float, float, bool);
+    callback keys-up(float, float);
+    callback keys-leave();
+    callback keys-arrow(int);
+    callback keys-activate();
+    // The picker, for the selected keys.
+    callback choose-for-selected();
+    callback use-boards-switch();
+    callback remove-override(string);
+    callback keys-apply();
+    callback keys-cancel();
+}
+
+// The status of a switch: tinted pill with icon and text, never colour alone.
+export component BadgeChip inherits Chip {
+    in property <SwitchBadge> badge;
+
+    text: root.badge == SwitchBadge.unmeasured ? "Not measured" : root.badge == SwitchBadge.unverified ? "Unverified" : "Verified";
+    kind: root.badge == SwitchBadge.unmeasured ? StatusKind.warn : root.badge == SwitchBadge.unverified ? StatusKind.neutral : StatusKind.ok;
+    icon: root.badge == SwitchBadge.unmeasured ? Icons.alert : root.badge == SwitchBadge.unverified ? Icons.help : Icons.check-circle;
+}
+
+// One pickable row of the picker.
+component PickItem inherits Rectangle {
+    in property <PickRow> item;
+    in property <bool> highlighted;
+    callback clicked();
+
+    accessible-role: list-item;
+    accessible-label: root.item.title + (root.item.detail != "" ? ", " + root.item.detail : "");
+    accessible-checkable: true;
+    accessible-checked: root.item.current;
+    accessible-action-default => { root.clicked(); }
+    border-radius: 6px;
+    background: touch.pressed ? Theme.ctl-press : root.item.current ? Theme.accent-tint : touch.has-hover || root.highlighted ? Theme.ctl-hover : transparent;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 16px;
+        spacing: 6px;
+
+        Rectangle {
+            width: 20px;
+
+            if root.item.current: Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                d: Icons.check;
+                tint: Theme.accent-fg;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.item.title;
+                color: Theme.tx;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            if root.item.detail != "": Text {
+                text: root.item.detail;
+                color: Theme.tx-3;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+
+        if root.item.kind == PickKind.item: Rectangle {
+            width: chip.preferred-width;
+
+            chip := BadgeChip {
+                y: (parent.height - self.height) / 2;
+                badge: root.item.badge;
+            }
+        }
+    }
+}
+
+// The switch list as a popover under the button that opened it: search, "No correction", Yours, one group per maker,
+// Import. Arrow keys move the highlight, Enter picks it, Escape closes. The window-wide scrim closes it too.
+export component SwitchPicker inherits Rectangle {
+    property <length> card-h: min(372px, 52px + 1px + Switches.list-h * 1px + 1px + 44px);
+    property <int> hi: Switches.highlight;
+
+    visible: Switches.picker-open || card.opacity > 0.01;
+
+    TouchArea {
+        enabled: Switches.picker-open;
+        clicked => { Switches.close-picker(); }
+    }
+
+    card := Rectangle {
+        // Below the button; above it when the window has no room left.
+        property <bool> above: Switches.anchor-y + Switches.anchor-h + 4px + root.card-h > root.height - 8px;
+        property <length> lift: Switches.picker-open ? 0px : -6px;
+        x: max(8px, min(Switches.anchor-x, root.width - self.width - 8px));
+        y: (self.above ? max(8px, Switches.anchor-y - 4px - root.card-h) : Switches.anchor-y + Switches.anchor-h + 4px) + self.lift;
+        width: 340px;
+        height: root.card-h;
+        opacity: Switches.picker-open ? 1 : 0;
+        background: Theme.card;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.line;
+        clip: true;
+        animate opacity { duration: Theme.dur; easing: Theme.ease-out; }
+        animate lift { duration: Theme.dur-slow; easing: Theme.ease-out; }
+        accessible-role: groupbox;
+        accessible-label: Switches.picker-title;
+
+        TouchArea { }
+
+        scope := KeyScope {
+            capture-key-pressed(event) => {
+                if (event.text == Key.Escape) { Switches.close-picker(); return accept; }
+                if (event.text == Key.UpArrow) { Switches.move-highlight(-1); return accept; }
+                if (event.text == Key.DownArrow) { Switches.move-highlight(1); return accept; }
+                return reject;
+            }
+
+            VerticalLayout {
+                Rectangle {
+                    height: 52px;
+
+                    search := TextField {
+                        x: 10px;
+                        y: 10px;
+                        width: parent.width - 20px;
+                        name: "Search switches";
+                        text <=> Switches.query;
+                        edited(text) => { Switches.query-edited(text); }
+                        accepted(text) => { Switches.pick-highlighted(); }
+                    }
+
+                    Text {
+                        x: 20px;
+                        y: (parent.height - self.height) / 2;
+                        visible: Switches.query == "";
+                        text: "Search switches";
+                        color: Theme.tx-3;
+                        font-size: 13px;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.line-2;
+                }
+
+                scroll := ThemedScroll {
+                    vertical-stretch: 1;
+                    content-height: Switches.list-h * 1px;
+
+                    for row[i] in Switches.rows: Rectangle {
+                        y: row.y * 1px;
+                        x: 0px;
+                        width: parent.width;
+                        height: row.h * 1px;
+
+                        if row.kind == PickKind.header: Text {
+                            x: 16px;
+                            y: parent.height - self.height - 4px;
+                            text: row.title.to-uppercase();
+                            color: Theme.tx-3;
+                            font-size: 11px;
+                            font-weight: 700;
+                            accessible-role: AccessibleRole.text;
+                        }
+
+                        if row.kind == PickKind.note: Text {
+                            x: 16px;
+                            width: parent.width - 32px;
+                            y: (parent.height - self.height) / 2;
+                            text: row.title;
+                            color: Theme.tx-2;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            accessible-role: AccessibleRole.text;
+                        }
+
+                        if row.kind == PickKind.none || row.kind == PickKind.item: PickItem {
+                            x: 4px;
+                            width: parent.width - 8px;
+                            item: row;
+                            highlighted: i == Switches.highlight;
+                            clicked => { Switches.pick(row.id); }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.line-2;
+                }
+
+                Rectangle {
+                    height: 44px;
+
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 14px;
+                        spacing: 8px;
+
+                        Rectangle {
+                            width: self.preferred-width;
+                            Btn {
+                                y: (parent.height - self.height) / 2;
+                                text: "Import…";
+                                icon: Icons.upload;
+                                subtle: true;
+                                clicked => { Switches.import-switch(); }
+                            }
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: Switches.footer;
+                            color: Switches.footer-warn ? Theme.warn : Theme.tx-3;
+                            font-size: 12px;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            accessible-role: AccessibleRole.text;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    changed hi => {
+        if (self.hi >= 0 && self.hi < Switches.rows.length) {
+            scroll.reveal(Switches.rows[self.hi].y * 1px, Switches.rows[self.hi].h * 1px);
+        }
+    }
+
+    changed visible => {
+        if (self.visible && Switches.picker-open) { search.focus(); }
+    }
+}
+
+// Modal: the keyboard drawn from the layout, keys picked on it, and the switch they have instead of the board's.
+// Nothing is sent until Apply.
+export component SwitchKeysDialog inherits Modal {
+    open: Switches.keys-open;
+    card-width: 720px;
+    dismissed => { Switches.keys-cancel(); }
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+
+        VerticalLayout {
+            spacing: 4px;
+
+            Text {
+                text: Switches.keys-title;
+                color: Theme.tx;
+                font-size: 18px;
+                font-weight: 700;
+                accessible-role: AccessibleRole.text;
+            }
+
+            Text {
+                text: Switches.keys-hint;
+                color: Theme.tx-2;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
+
+        Rectangle {
+            height: min(300px, (Switches.keys-h / max(1, Switches.keys-w)) * (720px - 40px - 28px) + 28px);
+
+            KeyboardView {
+                name: "Keyboard: pick the keys that have another switch";
+                keys: Switches.keys;
+                layout-w: Switches.keys-w;
+                layout-h: Switches.keys-h;
+                boxing: Switches.boxing;
+                box-x1: Switches.box-x1;
+                box-y1: Switches.box-y1;
+                box-x2: Switches.box-x2;
+                box-y2: Switches.box-y2;
+                pointer-down(x, y, shift, ctrl) => { Switches.keys-down(x, y, shift, ctrl); }
+                pointer-move(x, y, pressed) => { Switches.keys-move(x, y, pressed); }
+                pointer-up(x, y) => { Switches.keys-up(x, y); }
+                pointer-leave => { Switches.keys-leave(); }
+                arrow(dir) => { Switches.keys-arrow(dir); }
+                activate => { Switches.keys-activate(); }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                horizontal-stretch: 1;
+                text: Switches.selected-count == 0 ? "No keys selected" : Switches.selected-count == 1 ? "1 key selected" : Switches.selected-count + " keys selected";
+                color: Theme.tx;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+                accessible-role: AccessibleRole.text;
+            }
+
+            Btn {
+                text: "Use the board's switch";
+                enabled: Switches.selected-count > 0;
+                clicked => { Switches.use-boards-switch(); }
+            }
+
+            choose := Btn {
+                text: "Choose a switch…";
+                icon: Icons.chevron-down;
+                primary: true;
+                enabled: Switches.selected-count > 0;
+                clicked => {
+                    Switches.anchor-x = self.absolute-position.x;
+                    Switches.anchor-y = self.absolute-position.y;
+                    Switches.anchor-w = self.width;
+                    Switches.anchor-h = self.height;
+                    Switches.choose-for-selected();
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.line-2;
+        }
+
+        Text {
+            text: Switches.overrides.length == 0 ? "No key has another switch." : "Keys with another switch";
+            color: Switches.overrides.length == 0 ? Theme.tx-2 : Theme.tx;
+            font-size: 13px;
+            font-weight: Switches.overrides.length == 0 ? 400 : 700;
+            accessible-role: AccessibleRole.text;
+        }
+
+        if Switches.overrides.length > 0: ThemedScroll {
+            height: min(132px, Switches.overrides.length * 44px);
+
+            VerticalLayout {
+                spacing: 4px;
+
+                for o in Switches.overrides: Rectangle {
+                    height: 40px;
+                    border-radius: 8px;
+                    background: Theme.card;
+                    border-width: 1px;
+                    border-color: Theme.line-2;
+                    accessible-role: groupbox;
+                    accessible-label: o.name + ", " + o.count;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 10px;
+
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 12px;
+                            height: 12px;
+                            border-radius: 3px;
+                            background: o.swatch;
+                        }
+
+                        Text {
+                            text: o.name;
+                            color: Theme.tx;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: o.count;
+                            color: Theme.tx-2;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+
+                        Btn {
+                            y: (parent.height - self.height) / 2;
+                            height: 28px;
+                            text: "Remove";
+                            tip: "Remove " + o.name + " from its keys";
+                            danger: true;
+                            subtle: true;
+                            clicked => { Switches.remove-override(o.id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: Theme.line-2;
+    }
+
+    Rectangle {
+        height: 60px;
+        background: Theme.base;
+        border-bottom-left-radius: 12px;
+        border-bottom-right-radius: 12px;
+
+        HorizontalLayout {
+            padding: 14px;
+            spacing: 10px;
+            alignment: end;
+
+            Btn {
+                text: "Cancel";
+                clicked => { Switches.keys-cancel(); }
+            }
+
+            Btn {
+                text: "Apply";
+                icon: Icons.check;
+                primary: true;
+                clicked => { Switches.keys-apply(); }
+            }
+        }
+    }
+}
+
+// The layers the window shows over everything: the dialog, then the picker (the dialog opens the picker too).
+export component SwitchLayers inherits Rectangle {
+    SwitchKeysDialog {
+        width: root.width;
+        height: root.height;
+    }
+
+    SwitchPicker {
+        width: root.width;
+        height: root.height;
+    }
+}

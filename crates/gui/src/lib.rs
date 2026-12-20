@@ -1,4 +1,4 @@
-//! The GUI process: connects to the daemon, shows the window, and ends when the window closes.
+﻿//! The GUI process: connects to the daemon, shows the window, and ends when the window closes.
 
 use std::{cell::RefCell, error::Error, rc::Rc, time::Duration};
 
@@ -24,6 +24,7 @@ pub mod sample;
 pub mod sdk;
 mod selection;
 mod stack;
+mod switches;
 mod thumbs;
 
 slint::include_modules!();
@@ -108,6 +109,10 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
             app.enable_sdk(sdk::Env::native(backend, post));
         }
         None => log::warn!("no data folder: vendor SDKs can't be installed"),
+    }
+    match platform::paths::Paths::discover() {
+        Some(paths) => app.enable_switches(paths.switches_dir()),
+        None => log::warn!("no data folder: switches of your own can't be saved"),
     }
     if let Some(provider) = &launch.install {
         app.open_install(provider);

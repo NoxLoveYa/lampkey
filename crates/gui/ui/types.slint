@@ -1,3 +1,5 @@
+import { SwitchLine } from "switch-types.slint";
+
 // Types shared by the Rust controller (`src/app`) and the screens.
 
 export enum Screen { lighting, profiles, devices, settings, about }
@@ -51,6 +53,8 @@ export struct DeviceRow {
     in-use: bool,
     // Lighting can use this device now.
     usable: bool,
+    // The switch colour correction line under the row.
+    switch: SwitchLine,
 }
 
 // One entry of the layout list.
