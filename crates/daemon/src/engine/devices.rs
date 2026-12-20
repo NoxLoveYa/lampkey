@@ -63,6 +63,8 @@ impl Device {
             }),
             caps: self.live.as_ref().map(|l| l.info.caps),
             sdk_offer: self.offer.clone().map(Box::new),
+            // The colour correction stage fills this from `devices.json`.
+            switch: None,
         }
     }
 

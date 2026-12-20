@@ -1,0 +1,270 @@
+//! What `devices.json` stores per board (`docs/SWITCHES.md` §4.3, §7), and the form the daemon renders with.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{color::Rgb, key::KeyId, layout::Layout};
+
+use super::{
+    SwitchError,
+    file::valid_switch_id,
+    gains::{Gains, NEUTRAL, check_gains, factors, scale_by},
+    valid_text,
+};
+
+/// Most per-key corrections: no layout has more keys than a 32 x 32 generic grid.
+pub const MAX_OVERRIDE_KEYS: usize = 1024;
+
+/// The correction of one board: a snapshot of the gains the user picked, so a list update never changes the
+/// output by itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SwitchSetting {
+    /// `<maker>/<slug>` of the list entry it came from, `yours/<slug>` for the user's own.
+    pub id: String,
+    /// Shown on the Devices screen.
+    pub name: String,
+    /// For every key without an entry in `keys`.
+    pub gains: Gains,
+    /// Keys with other gains (a mixed switch set): replace `gains` for that key. A key with several LED cells
+    /// uses its key's gains, because frames hold one colour per key. Keys the layout lacks are ignored.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys: BTreeMap<KeyId, Gains>,
+}
+
+impl SwitchSetting {
+    /// A setting without per-key entries.
+    pub fn new(id: impl Into<String>, name: impl Into<String>, gains: Gains) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            gains,
+            keys: BTreeMap::new(),
+        }
+    }
+
+    /// Id format, name (1 to 64 characters), every gain triple, and the number of per-key entries.
+    pub fn validate(&self) -> Result<(), SwitchError> {
+        if !valid_switch_id(&self.id) {
+            return Err(SwitchError::Id);
+        }
+        if !valid_text(&self.name, 1) {
+            return Err(SwitchError::Text {
+                field: "`name`",
+                min: 1,
+            });
+        }
+        if self.keys.len() > MAX_OVERRIDE_KEYS {
+            return Err(SwitchError::TooManyKeys);
+        }
+        check_gains(self.gains)?;
+        self.keys.values().try_for_each(|g| check_gains(*g))
+    }
+}
+
+/// A [`SwitchSetting`] resolved against a layout: base gains plus the frame index of each per-key entry.
+/// The daemon builds it when the setting or the layout changes and applies it to every frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Correction {
+    base: Gains,
+    /// Ascending frame index, no repeats.
+    per_key: Vec<(usize, Gains)>,
+}
+
+impl Default for Correction {
+    /// No correction.
+    fn default() -> Self {
+        Self {
+            base: NEUTRAL,
+            per_key: Vec::new(),
+        }
+    }
+}
+
+impl Correction {
+    /// `None` is no correction. Keys the layout lacks are dropped.
+    pub fn new(setting: Option<&SwitchSetting>, layout: &Layout) -> Self {
+        let Some(s) = setting else {
+            return Self::default();
+        };
+        let mut per_key: Vec<(usize, Gains)> = s
+            .keys
+            .iter()
+            .filter_map(|(k, g)| Some((layout.index_of(*k)?, *g)))
+            .collect();
+        per_key.sort_by_key(|(i, _)| *i);
+        Self {
+            base: s.gains,
+            per_key,
+        }
+    }
+
+    /// True when applying it with brightness 1.0 changes nothing.
+    pub fn is_neutral(&self) -> bool {
+        self.base == NEUTRAL && self.per_key.iter().all(|(_, g)| *g == NEUTRAL)
+    }
+
+    /// Scales `frame` (one colour per key of the layout, in layout order) by `brightness` and the gains of each key.
+    /// In place, no allocation; a frame shorter than the layout ignores the entries past its end. With no
+    /// per-key entries it is [`super::scale_channels`].
+    pub fn apply(&self, frame: &mut [Rgb], brightness: f32) {
+        let base = factors(brightness, self.base);
+        let mut done = 0;
+        for &(i, gains) in &self.per_key {
+            if i >= frame.len() {
+                break;
+            }
+            scale_by(&mut frame[done..i], base);
+            scale_by(&mut frame[i..=i], factors(brightness, gains));
+            done = i + 1;
+        }
+        scale_by(&mut frame[done..], base);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::switches::gains::{from_uv, scale_channels};
+
+    fn layout(n: u8) -> Layout {
+        Layout::generic_grid(1, n)
+    }
+
+    fn setting(gains: Gains) -> SwitchSetting {
+        SwitchSetting::new("gateron/magnetic-jade", "Magnetic Jade", gains)
+    }
+
+    #[test]
+    fn no_setting_and_unit_gains_change_nothing() {
+        let layout = layout(4);
+        let frame: Vec<Rgb> = (0..4).map(|i| Rgb::new(i * 60, 255 - i * 10, 7)).collect();
+        for c in [
+            Correction::new(None, &layout),
+            Correction::new(Some(&setting(NEUTRAL)), &layout),
+        ] {
+            assert!(c.is_neutral());
+            let mut f = frame.clone();
+            c.apply(&mut f, 1.0);
+            assert_eq!(f, frame);
+        }
+    }
+
+    #[test]
+    fn without_keys_it_is_scale_channels() {
+        let layout = layout(5);
+        let s = setting(from_uv([0.3, 0.3]));
+        let frame: Vec<Rgb> = (0..5u8)
+            .map(|i| Rgb::new(255 - i * 40, 200, i * 50))
+            .collect();
+        for b in [1.0, 0.6, 0.0] {
+            let (mut a, mut c) = (frame.clone(), frame.clone());
+            Correction::new(Some(&s), &layout).apply(&mut a, b);
+            scale_channels(&mut c, b, s.gains);
+            assert_eq!(a, c, "brightness {b}");
+        }
+    }
+
+    #[test]
+    fn a_per_key_entry_applies_to_its_key_only() {
+        let layout = layout(6);
+        let mut s = setting([1.0, 0.5, 0.5]);
+        s.keys.insert(KeyId::Grid(1), [1.0, 1.0, 0.25]);
+        s.keys.insert(KeyId::Grid(5), NEUTRAL);
+        s.keys.insert(KeyId::KeyQ, [0.25, 0.25, 1.0]); // not in this layout: ignored
+        let c = Correction::new(Some(&s), &layout);
+        assert!(!c.is_neutral());
+
+        let white = Rgb::new(200, 200, 200);
+        let mut f = vec![white; 6];
+        c.apply(&mut f, 1.0);
+        let base = Rgb::new(200, 100, 100);
+        assert_eq!(f, [base, Rgb::new(200, 200, 50), base, base, base, white]);
+
+        // Brightness reaches the per-key entries too.
+        let mut f = vec![white; 6];
+        c.apply(&mut f, 0.5);
+        assert_eq!(f[1], Rgb::new(100, 100, 25));
+        assert_eq!(f[0], Rgb::new(100, 50, 50));
+        assert_eq!(f[5], Rgb::new(100, 100, 100));
+    }
+
+    #[test]
+    fn per_key_entries_at_both_ends_and_short_frames_are_safe() {
+        let layout = layout(3);
+        let mut s = setting([1.0, 0.5, 1.0]);
+        s.keys.insert(KeyId::Grid(0), [0.5, 1.0, 1.0]);
+        s.keys.insert(KeyId::Grid(2), [1.0, 1.0, 0.5]);
+        let c = Correction::new(Some(&s), &layout);
+        let mut f = vec![Rgb::new(100, 100, 100); 3];
+        c.apply(&mut f, 1.0);
+        assert_eq!(
+            f,
+            [
+                Rgb::new(50, 100, 100),
+                Rgb::new(100, 50, 100),
+                Rgb::new(100, 100, 50)
+            ]
+        );
+
+        let mut short = vec![Rgb::new(100, 100, 100); 2];
+        c.apply(&mut short, 1.0);
+        assert_eq!(short, [Rgb::new(50, 100, 100), Rgb::new(100, 50, 100)]);
+        c.apply(&mut [], 1.0);
+    }
+
+    #[test]
+    fn per_key_unit_brightness_matches_the_plain_scale_for_every_key() {
+        // The per-key path with every key listed equals scale_channels with that key's gains.
+        let layout = layout(8);
+        let mut s = setting(NEUTRAL);
+        let g: Vec<Gains> = (0..8)
+            .map(|i| from_uv([i as f32 * 0.1 - 0.4, 0.2]))
+            .collect();
+        for (i, g) in g.iter().enumerate() {
+            s.keys.insert(KeyId::Grid(i as u16), *g);
+        }
+        let frame: Vec<Rgb> = (0..8u8)
+            .map(|i| Rgb::new(250 - i, 130 + i, i * 31))
+            .collect();
+        let mut got = frame.clone();
+        Correction::new(Some(&s), &layout).apply(&mut got, 0.7);
+        for i in 0..8 {
+            let mut one = [frame[i]];
+            scale_channels(&mut one, 0.7, g[i]);
+            assert_eq!(got[i], one[0], "key {i}");
+        }
+    }
+
+    #[test]
+    fn validation() {
+        setting([1.0, 0.7, 0.7]).validate().unwrap();
+        assert_eq!(setting([0.9, 0.7, 0.7]).validate(), Err(SwitchError::Gains));
+        let mut s = setting(NEUTRAL);
+        s.id = "nope".into();
+        assert_eq!(s.validate(), Err(SwitchError::Id));
+        let mut s = setting(NEUTRAL);
+        s.name = String::new();
+        assert!(matches!(s.validate(), Err(SwitchError::Text { .. })));
+        let mut s = setting(NEUTRAL);
+        s.keys.insert(KeyId::KeyA, [1.0, 1.0, f32::NAN]);
+        assert_eq!(s.validate(), Err(SwitchError::Gains));
+        let mut s = setting(NEUTRAL);
+        s.keys = (0..=MAX_OVERRIDE_KEYS as u16)
+            .map(|i| (KeyId::Grid(i), NEUTRAL))
+            .collect();
+        assert_eq!(s.validate(), Err(SwitchError::TooManyKeys));
+    }
+
+    #[test]
+    fn json_shape_keeps_keys_by_name_and_omits_an_empty_map() {
+        let mut s = setting([1.0, 0.7, 0.7]);
+        let plain = serde_json::to_string(&s).unwrap();
+        assert!(!plain.contains("keys"), "{plain}");
+        assert_eq!(serde_json::from_str::<SwitchSetting>(&plain).unwrap(), s);
+        s.keys.insert(KeyId::KeyW, [0.5, 1.0, 1.0]);
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""keys":{"KeyW":[0.5,1.0,1.0]}"#), "{json}");
+        assert_eq!(serde_json::from_str::<SwitchSetting>(&json).unwrap(), s);
+    }
+}

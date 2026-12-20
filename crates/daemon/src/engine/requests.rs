@@ -91,6 +91,11 @@ impl Engine {
             | Request::SetSettings(_) => self.profile_request(client, request),
             Request::ReloadProvider { id } => self.reload_provider(client, &id),
             Request::UnloadProvider { id } => self.unload_provider(client, &id),
+            Request::SetSwitch { .. }
+            | Request::ShowCalibration { .. }
+            | Request::EndCalibration { .. } => {
+                Response::Error("switch colour correction is not supported yet".into())
+            }
             // Answered by the IPC server before it reaches the engine.
             Request::Hello { .. } | Request::OpenGui => {
                 Response::Error("not a device request".into())

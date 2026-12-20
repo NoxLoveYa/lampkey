@@ -259,6 +259,7 @@ fn entry(
             max_fps: 60,
         }),
         sdk_offer: None,
+        switch: None,
     }
 }
 
