@@ -933,6 +933,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
 ]
 
@@ -6656,7 +6657,11 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "catalog",
+ "core",
+ "effects",
  "minisign",
+ "provider-wooting",
+ "serde_json",
  "tempfile",
 ]
 

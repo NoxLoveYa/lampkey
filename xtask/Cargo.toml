@@ -11,4 +11,8 @@ rust-version.workspace = true
 # `download`: `catalog-sign --check-artifacts` downloads every artifact the way the app does.
 catalog = { workspace = true, features = ["download"] }
 minisign = "0.11"
+effects = { path = "../crates/effects" }
+led-core.workspace = true
+provider-wooting.workspace = true # layouts: the check and the thumbnails read them as data
+serde_json.workspace = true
 tempfile.workspace = true

@@ -55,7 +55,7 @@ Old builds ignore unknown fields, so they import any preset as a plain profile. 
 | `fps` | Dropped on import of an effect preset. |
 
 - No key list or layout hash in the file: the app gets the geometry from the layout id.
-  Generic grid ids (`generic/6x22`) carry their own size.
+  Generic grid ids (`generic-6x21`) carry their own size.
 - **Validation** (`core::preset::Preset::validate`): `ProfileFile` validation (every
   `Layer::validate` and `Profile::validate` limit, including 16 layers, 256 paint keys, 1–16
   colors, speed 0.1–4.0), then the table above. A preset that fails is rejected whole, with
@@ -237,7 +237,8 @@ Lighting inspector (**Save layer as preset…**).
 - A preset with no `layout` never maps.
 - On Add, the GUI compares `used_keys` (Paint keys and mask keys of all layers) with the
   target layout. Keys present by name need nothing.
-- The window opens **only** when used keys are missing on the target. Otherwise the add goes
+- The window opens **only** when `Resolution::unmapped()` is not empty (used keys missing on the
+  target that no fill covers, e.g. plain → split `Space` needs no window). Otherwise the add goes
   straight through, and the detail offers "Review key mapping…" for the optional filling of
   new keys (`presets-map-60-to-full.png`).
 - **Target keyboard:** the title-bar device. With several keyboards, the window has a
