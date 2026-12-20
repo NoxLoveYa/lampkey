@@ -131,7 +131,9 @@ impl Engine {
         }
     }
 
-    /// Scales the scene's last frame to the brightness and writes it when it differs from what the board shows.
+    /// Scales the scene's last frame to the brightness and writes it when it differs from what the board shows. A
+    /// frame of a scene that waits (no timer) is written as still; the first one after frames that moved is written
+    /// even when equal in 8 bit, since the provider may have left a key a level off for the motion.
     fn send_scene(&mut self, id: &DeviceId) {
         let factor = self.factor();
         let Some(scene) = self.scenes.get_mut(id) else {
@@ -145,7 +147,8 @@ impl Engine {
         };
         let mut frame = scene.raw.clone();
         scale_brightness(&mut frame, factor);
-        if live.frame.as_ref() == Some(&frame) {
+        let still = scene.still();
+        if live.frame.as_ref() == Some(&frame) && !(still && scene.sent_moving) {
             log::debug!("{id}: frame unchanged, not written");
             return;
         }
@@ -154,8 +157,11 @@ impl Engine {
         let Some(provider) = self.slots[slot].provider() else {
             return;
         };
-        match send_frame(provider, dev) {
-            Ok(()) => scene.write_failed = false,
+        match send_frame(provider, dev, still) {
+            Ok(()) => {
+                scene.write_failed = false;
+                scene.sent_moving = !still;
+            }
             Err(e) => {
                 // Logged once, not on every frame of an animation; the request that caused it hears it.
                 if !scene.write_failed {

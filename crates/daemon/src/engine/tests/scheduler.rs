@@ -6,11 +6,15 @@
 
 use std::cell::RefCell;
 
+use effects::{FrameCtx, Next};
 use led_core::{Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit};
 use platform::system_events::PowerEvent;
 
 use super::*;
-use crate::engine::test_renderer::{is_fading, wave_time};
+use crate::engine::{
+    scene::Renderer,
+    test_renderer::{is_fading, wave_time},
+};
 
 fn one_board() -> Rig {
     let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact)]);
@@ -289,6 +293,80 @@ fn a_wave_under_a_fade_goes_back_to_its_own_cadence_when_the_fade_ends() {
 
     wait_for_writes(&r, ended, 5);
     assert_spaced(&frame_times(&r, ended), interval_of_fps(15));
+}
+
+/// Moves for two renders (a timer), then stays on the color of the second: the frame that ends the motion equals the
+/// one before it.
+struct Settling {
+    renders: u8,
+}
+
+impl Renderer for Settling {
+    fn render(&mut self, ctx: &FrameCtx) -> (Frame, Next) {
+        self.renders += 1;
+        let v = self.renders.min(2) * 10;
+        let next = if self.renders < 3 {
+            Next::At(ctx.t)
+        } else {
+            Next::OnInput
+        };
+        (Frame::filled(ctx.keys.len(), Rgb::new(v, v, v)), next)
+    }
+
+    fn needs_input(&self) -> bool {
+        false
+    }
+}
+
+fn settling(_: &[Layer]) -> Box<dyn Renderer> {
+    Box::new(Settling { renders: 0 })
+}
+
+fn stills(r: &Rig, from: usize) -> Vec<bool> {
+    r.fake
+        .writes_to("A")
+        .iter()
+        .skip(from)
+        .map(|w| w.still)
+        .collect()
+}
+
+#[test]
+fn the_frame_that_ends_a_motion_is_written_still_even_when_equal_to_the_one_before() {
+    let r = Rig::with_renderer(vec![board("A", "ansi", LayoutStatus::Exact)], settling);
+    r.plug("A");
+    r.wait_for("the third frame", |r| writes(r) >= 3);
+    let written = r.fake.writes_to("A");
+    assert_eq!(stills(&r, 0), [false, false, true]);
+    assert_eq!(
+        written[1].colors, written[2].colors,
+        "the same 8-bit frame, written again as still"
+    );
+    // Nothing more once it stays.
+    r.req(Request::GetSettings);
+    assert!(!r.engine.armed());
+    assert_eq!(writes(&r), 3);
+}
+
+#[test]
+fn a_scene_that_stays_is_written_still_and_one_with_a_timer_is_not() {
+    let r = one_board();
+    assert_eq!(stills(&r, 0), [true], "a static profile");
+    set_settings(&r, |s| s.brightness = 0.5);
+    assert_eq!(
+        stills(&r, 0),
+        [true, true],
+        "a brightness change rescales a still scene"
+    );
+
+    let from = writes(&r);
+    show(&r, vec![wave()], None);
+    wait_for_writes(&r, from, 3);
+    assert!(
+        stills(&r, from).iter().all(|s| !s),
+        "{:?}",
+        stills(&r, from)
+    );
 }
 
 #[test]

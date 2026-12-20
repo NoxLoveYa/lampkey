@@ -16,6 +16,10 @@ use led_core::color::Rgb;
 /// are rounded to the nearest level: dithered at 15 fps the alternation would show as flicker.
 const FAST_GAP: Duration = Duration::from_millis(25);
 
+/// A frame this late or less keeps dithering going if the frame before it was fast: a 60 fps scene now and then
+/// takes two frame periods (34 ms). A scene that starts at this pace (a 30 fps wave) never dithers.
+const KEEP_GAP: Duration = Duration::from_millis(50);
+
 /// Bits the SDK cuts off, per channel (red, green, blue).
 const SHIFT: [u32; 3] = [3, 2, 3];
 /// The highest level of each channel (5, 6 and 5 bits).
@@ -38,26 +42,51 @@ pub(crate) struct Dither {
     keys: Vec<Key>,
     out: Vec<Rgb>,
     last_at: Option<Instant>,
+    /// Whether the last frame was fast: a frame a little late (up to [`KEEP_GAP`]) keeps the state.
+    fast: bool,
 }
 
 impl Dither {
     /// The frame to give the SDK for `frame`, written at `now`. Valid until the next call. A frame of another length
     /// starts over; nothing is allocated once the length is known.
     pub fn apply(&mut self, now: Instant, frame: &[Rgb]) -> &[Rgb] {
-        if self.keys.len() != frame.len() {
-            self.keys.clear();
-            self.keys.resize(frame.len(), Key::default());
-        }
-        let fast = self
-            .last_at
-            .is_some_and(|t| now.saturating_duration_since(t) <= FAST_GAP);
+        self.resize(frame.len());
+        let fast = match self.last_at.map(|t| now.saturating_duration_since(t)) {
+            Some(gap) if gap <= FAST_GAP => true,
+            Some(gap) if gap <= KEEP_GAP => self.fast,
+            _ => false,
+        };
+        self.fast = fast;
         self.last_at = Some(now);
+        self.run(frame, fast, false)
+    }
+
+    /// The frame to give the SDK for a `frame` that stays: every key at its nearest level, nothing carried. Every
+    /// key is redone, so a key left a level off by a fade ends on the level its untouched neighbours have.
+    pub fn settle(&mut self, frame: &[Rgb]) -> &[Rgb] {
+        self.resize(frame.len());
+        self.fast = false;
+        self.run(frame, false, true)
+    }
+
+    /// A frame of another length starts over, as if it were the first.
+    fn resize(&mut self, len: usize) {
+        if self.keys.len() != len {
+            self.keys.clear();
+            self.keys.resize(len, Key::default());
+            self.last_at = None;
+            self.fast = false;
+        }
+    }
+
+    /// Chooses the levels of the keys whose color changed (all of them when `all`).
+    fn run(&mut self, frame: &[Rgb], fast: bool, all: bool) -> &[Rgb] {
         self.out.clear();
         for (key, color) in self.keys.iter_mut().zip(frame) {
             let value = [color.r, color.g, color.b];
             let mut sent = [0; 3];
             for ch in 0..3 {
-                if value[ch] != key.input[ch] {
+                if all || value[ch] != key.input[ch] {
                     key.level[ch] = choose(value[ch], &mut key.carry[ch], ch, fast);
                     key.input[ch] = value[ch];
                 }
@@ -253,8 +282,104 @@ mod tests {
             d.apply(now, &[Rgb::new(100, 100, 100)])[0],
             Rgb::new(104, 100, 104)
         );
-        // Same board, more keys, soon after: the keys start over, and a start is the fast path (floor).
+        // Same board, more keys, soon after: the keys start over, and a start is rounded like the first frame.
         let out = d.apply(now + FAST, &[Rgb::new(100, 100, 100); 3]);
-        assert_eq!(out, [Rgb::new(96, 100, 96); 3]);
+        assert_eq!(out, [Rgb::new(104, 100, 104); 3]);
+    }
+
+    /// Key 0 sits on the static background `bg` and fades from white down to it at 60 fps; key 1 shows `bg` all
+    /// along. The engine skips frames equal in 8 bit, so only the changing ones reach the dither. Returns what the
+    /// board shows for key 0 and key 1 when the fade ends (`settled`: after the settling write) and whether they
+    /// differ without it.
+    fn fade_onto(bg: u8, steps: u32, settled: bool) -> (Rgb, Rgb) {
+        let mut d = Dither::default();
+        let mut now = Instant::now();
+        let b = Rgb::new(bg, bg, bg);
+        d.apply(now, &[b, b]);
+        let mut last = None;
+        let mut out = (b, b);
+        for i in 0..=steps {
+            now += FAST;
+            let x = i as f32 / steps as f32;
+            let v = (f32::from(bg) + (255.0 - f32::from(bg)) * (1.0 - x) * (1.0 - x)).round() as u8;
+            let f = [Rgb::new(v, v, v), b];
+            if last == Some(f) {
+                continue;
+            }
+            last = Some(f);
+            let o = d.apply(now, &f);
+            out = (o[0], o[1]);
+        }
+        if settled {
+            let o = d.settle(&[last.unwrap()[0], b]);
+            out = (o[0], o[1]);
+        }
+        out
+    }
+
+    #[test]
+    fn a_faded_key_settles_on_the_level_of_its_untouched_neighbours() {
+        let mut off_without = 0;
+        for bg in 1..=250u8 {
+            for steps in [30, 45, 66] {
+                let (key, neighbour) = fade_onto(bg, steps, true);
+                assert_eq!(key, neighbour, "bg {bg}, {steps} steps");
+                let (key, neighbour) = fade_onto(bg, steps, false);
+                off_without += usize::from(key != neighbour);
+            }
+        }
+        assert!(off_without > 0, "the fade tail leaves keys a level off");
+    }
+
+    #[test]
+    fn settling_rounds_every_key_and_drops_the_carry() {
+        let mut d = Dither::default();
+        let now = Instant::now();
+        d.apply(now, &[Rgb::new(100, 100, 100); 2]);
+        d.apply(now + FAST, &[Rgb::new(101, 99, 7), Rgb::new(100, 100, 100)]);
+        let out = d.settle(&[Rgb::new(101, 99, 7), Rgb::new(100, 100, 100)]);
+        assert_eq!(out, [Rgb::new(104, 100, 8), Rgb::new(104, 100, 104)]);
+        // A frame right after starts from no carry.
+        let out = d.apply(now + 2 * FAST, &[Rgb::new(101, 99, 7), Rgb::new(0, 0, 0)]);
+        assert_eq!(out, [Rgb::new(104, 100, 8), Rgb::BLACK]);
+    }
+
+    #[test]
+    fn one_late_frame_keeps_dithering_but_a_slow_start_never_begins() {
+        let inputs: Vec<Rgb> = (0..40)
+            .map(|i| {
+                let v = 100 + (i % 2) as u8;
+                Rgb::new(v, v, v)
+            })
+            .collect();
+        // 17, 17, 34, 17 ms: a 34 ms frame follows a fast one, so the result is that of a steady 17 ms.
+        let mut d = Dither::default();
+        let mut now = Instant::now();
+        let out: Vec<Rgb> = inputs
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                now += Duration::from_millis([17, 17, 34, 17][i % 4]);
+                d.apply(now, &[*c])[0]
+            })
+            .collect();
+        assert_eq!(out, run(&inputs, FAST));
+        // A 33 ms cadence from the start is never fast, so the colors are only rounded.
+        let out = run(&inputs, Duration::from_millis(33));
+        assert!(
+            out.iter().all(|c| (c.r, c.g, c.b) == (104, 100, 104)),
+            "{out:?}"
+        );
+        // After a long pause the next frame is slow whatever came before.
+        let mut d = Dither::default();
+        let now = Instant::now();
+        d.apply(now, &[Rgb::new(100, 100, 100)]);
+        d.apply(now + FAST, &[Rgb::new(101, 101, 101)]);
+        d.apply(now + 2 * FAST, &[Rgb::new(100, 100, 100)]);
+        let out = d.apply(
+            now + 2 * FAST + Duration::from_millis(60),
+            &[Rgb::new(101, 101, 101)],
+        );
+        assert_eq!(out[0], Rgb::new(104, 100, 104));
     }
 }

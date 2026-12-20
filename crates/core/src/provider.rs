@@ -153,6 +153,18 @@ pub trait Provider: Send {
         frame: &[Rgb],
     ) -> Result<(), ProviderError>;
 
+    /// Writes a frame that will not change soon: the provider may show it exactly, with no tricks meant for motion
+    /// (the Wooting provider rounds to the nearest level instead of dithering). Same errors as `write_frame`, which
+    /// is what it does by default.
+    fn write_still(
+        &mut self,
+        dev: &DeviceId,
+        layout: &Layout,
+        frame: &[Rgb],
+    ) -> Result<(), ProviderError> {
+        self.write_frame(dev, layout, frame)
+    }
+
     /// Call after a hotplug event; `devices()` then reflects the new state.
     fn rescan(&mut self) -> Result<(), ProviderError>;
 
@@ -233,6 +245,15 @@ mod tests {
         p.write_frame(&dev, &layout, &frame).unwrap();
         assert!(matches!(
             p.write_frame(&dev, &layout, &frame[..3]),
+            Err(ProviderError::FrameSize {
+                expected: 4,
+                got: 3
+            })
+        ));
+        // The default `write_still` is `write_frame`: same checks, same errors.
+        p.write_still(&dev, &layout, &frame).unwrap();
+        assert!(matches!(
+            p.write_still(&dev, &layout, &frame[..3]),
             Err(ProviderError::FrameSize {
                 expected: 4,
                 got: 3

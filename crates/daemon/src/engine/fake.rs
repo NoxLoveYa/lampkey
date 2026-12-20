@@ -107,6 +107,8 @@ pub struct Write {
     pub device: DeviceId,
     pub layout: String,
     pub colors: Vec<Rgb>,
+    /// Came in through `write_still`.
+    pub still: bool,
 }
 
 #[derive(Default)]
@@ -222,33 +224,16 @@ impl Provider for FakeProvider {
         layout: &Layout,
         frame: &[Rgb],
     ) -> Result<(), ProviderError> {
-        let mut state = self.0.state();
-        let board = state.boards.iter().find(|b| &b.id() == dev);
-        match board {
-            None => return Err(ProviderError::UnknownDevice(dev.clone())),
-            Some(_) if state.closed => return Err(ProviderError::UnknownDevice(dev.clone())),
-            Some(b) if !b.plugged => return Err(ProviderError::Disconnected),
-            Some(_) => {}
-        }
-        if state.drop_writes > 0 {
-            state.drop_writes -= 1;
-            return Err(ProviderError::Disconnected);
-        }
-        if let Some(message) = &state.write_error {
-            return Err(ProviderError::Sdk(message.clone()));
-        }
-        if frame.len() != layout.keys.len() {
-            return Err(ProviderError::FrameSize {
-                expected: layout.keys.len(),
-                got: frame.len(),
-            });
-        }
-        state.writes.push(Write {
-            device: dev.clone(),
-            layout: layout.id.clone(),
-            colors: frame.to_vec(),
-        });
-        Ok(())
+        self.record(dev, layout, frame, false)
+    }
+
+    fn write_still(
+        &mut self,
+        dev: &DeviceId,
+        layout: &Layout,
+        frame: &[Rgb],
+    ) -> Result<(), ProviderError> {
+        self.record(dev, layout, frame, true)
     }
 
     fn rescan(&mut self) -> Result<(), ProviderError> {
@@ -283,6 +268,45 @@ impl Provider for FakeProvider {
         let mut state = self.0.state();
         state.released += 1;
         state.closed = true;
+    }
+}
+
+impl FakeProvider {
+    fn record(
+        &mut self,
+        dev: &DeviceId,
+        layout: &Layout,
+        frame: &[Rgb],
+        still: bool,
+    ) -> Result<(), ProviderError> {
+        let mut state = self.0.state();
+        let board = state.boards.iter().find(|b| &b.id() == dev);
+        match board {
+            None => return Err(ProviderError::UnknownDevice(dev.clone())),
+            Some(_) if state.closed => return Err(ProviderError::UnknownDevice(dev.clone())),
+            Some(b) if !b.plugged => return Err(ProviderError::Disconnected),
+            Some(_) => {}
+        }
+        if state.drop_writes > 0 {
+            state.drop_writes -= 1;
+            return Err(ProviderError::Disconnected);
+        }
+        if let Some(message) = &state.write_error {
+            return Err(ProviderError::Sdk(message.clone()));
+        }
+        if frame.len() != layout.keys.len() {
+            return Err(ProviderError::FrameSize {
+                expected: layout.keys.len(),
+                got: frame.len(),
+            });
+        }
+        state.writes.push(Write {
+            device: dev.clone(),
+            layout: layout.id.clone(),
+            colors: frame.to_vec(),
+            still,
+        });
+        Ok(())
     }
 }
 

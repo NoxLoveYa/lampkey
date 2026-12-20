@@ -65,6 +65,9 @@ pub struct Scene {
     pub connected: bool,
     /// A write error was logged and no write has worked since.
     pub write_failed: bool,
+    /// The last frame written went out as moving (the scene had a timer): the next still one must be written even
+    /// when equal.
+    pub sent_moving: bool,
 }
 
 impl Scene {
@@ -82,7 +85,13 @@ impl Scene {
             last_preview: None,
             connected: false,
             write_failed: false,
+            sent_moving: false,
         }
+    }
+
+    /// Whether the last render left the scene waiting (no timer): its frame stays until something happens.
+    pub fn still(&self) -> bool {
+        !matches!(self.next, Next::At(_))
     }
 
     /// Renders at `t` and takes what came in since the last render.
