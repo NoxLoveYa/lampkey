@@ -16,9 +16,39 @@ pub enum UsbEvent {
     Removed(UsbId),
 }
 
+/// Session lock and display power: the daemon stops animating while either holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerEvent {
+    SessionLocked,
+    SessionUnlocked,
+    DisplayOff,
+    DisplayOn,
+}
+
+/// `WTS_SESSION_LOCK` and `WTS_SESSION_UNLOCK` in the `wParam` of `WM_WTSSESSION_CHANGE`.
+#[cfg(any(windows, test))]
+fn session_event(wparam: usize) -> Option<PowerEvent> {
+    match wparam {
+        7 => Some(PowerEvent::SessionLocked),
+        8 => Some(PowerEvent::SessionUnlocked),
+        _ => None,
+    }
+}
+
+/// Data of `GUID_CONSOLE_DISPLAY_STATE`: 0 off, 1 on, 2 dimmed (still lit).
+#[cfg(any(windows, test))]
+fn display_event(state: u32) -> Option<PowerEvent> {
+    match state {
+        0 => Some(PowerEvent::DisplayOff),
+        1 | 2 => Some(PowerEvent::DisplayOn),
+        _ => None,
+    }
+}
+
 /// Callbacks run on the thread that calls [`install`], inside its message loop: keep them short.
 pub struct Handlers {
     pub on_usb: Box<dyn Fn(UsbEvent)>,
+    pub on_power: Box<dyn Fn(PowerEvent)>,
     /// The session is really ending (log off, shut down, restart); Windows may kill the process right after this
     /// returns, so finish all cleanup inside it.
     pub on_end_session: Box<dyn Fn()>,
@@ -100,21 +130,36 @@ mod imp {
             },
             Foundation::{HWND, LPARAM, LRESULT, WPARAM},
             System::LibraryLoader::GetModuleHandleW,
+            System::{
+                Power::{
+                    HPOWERNOTIFY, POWERBROADCAST_SETTING, RegisterPowerSettingNotification,
+                    UnregisterPowerSettingNotification,
+                },
+                RemoteDesktop::{
+                    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
+                    WTSUnRegisterSessionNotification,
+                },
+            },
             UI::WindowsAndMessaging::{
                 CreateWindowExW, DBT_DEVICEARRIVAL, DBT_DEVICEREMOVECOMPLETE,
                 DBT_DEVTYP_DEVICEINTERFACE, DEV_BROADCAST_DEVICEINTERFACE_W, DEV_BROADCAST_HDR,
                 DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DestroyWindow, HDEVNOTIFY,
-                RegisterClassExW, RegisterDeviceNotificationW, UnregisterDeviceNotification,
-                WM_DEVICECHANGE, WM_ENDSESSION, WM_QUERYENDSESSION, WNDCLASSEXW, WS_OVERLAPPED,
+                PBT_POWERSETTINGCHANGE, RegisterClassExW, RegisterDeviceNotificationW,
+                UnregisterDeviceNotification, WM_DEVICECHANGE, WM_ENDSESSION, WM_POWERBROADCAST,
+                WM_QUERYENDSESSION, WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_OVERLAPPED,
             },
         },
         core::GUID,
     };
 
-    use super::{Handlers, UsbEvent, UsbId, parse_usb_path};
+    use super::{
+        Handlers, PowerEvent, UsbEvent, UsbId, display_event, parse_usb_path, session_event,
+    };
 
     /// `GUID_DEVINTERFACE_USB_DEVICE`: one interface per USB device (not per function of a composite device).
     const USB_DEVICE: GUID = GUID::from_u128(0xA5DCBF10_6530_11D2_901F_00C04FB951ED);
+    /// `GUID_CONSOLE_DISPLAY_STATE`: sent when the display turns off or on (and once on registering).
+    const DISPLAY_STATE: GUID = GUID::from_u128(0x6FE69556_704A_47A0_8F24_C28D936FDA47);
     const CLASS_NAME: &str = "led-setter-system-events";
 
     thread_local! {
@@ -126,6 +171,10 @@ mod imp {
     pub struct Window {
         hwnd: HWND,
         notification: HDEVNOTIFY,
+        /// Whether Windows accepted the lock and display registrations. If it refused, the daemon never
+        /// pauses, but still works.
+        session: bool,
+        power: Option<HPOWERNOTIFY>,
     }
 
     impl Window {
@@ -196,14 +245,45 @@ mod imp {
                 return Err(error);
             }
             HANDLERS.with(|h| *h.borrow_mut() = Some(handlers));
-            Ok(Self { hwnd, notification })
+            // SAFETY: `hwnd` is our window. Both calls may fail (a remote session, an old system): not fatal.
+            let session =
+                unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) } != 0;
+            if !session {
+                log::warn!(
+                    "no session lock notifications: {}",
+                    io::Error::last_os_error()
+                );
+            }
+            // SAFETY: `hwnd` is our window and `DISPLAY_STATE` a valid GUID; the handle is a window recipient.
+            let power = unsafe {
+                RegisterPowerSettingNotification(hwnd, &DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE)
+            };
+            let power = (power != 0).then_some(power);
+            if power.is_none() {
+                log::warn!(
+                    "no display power notifications: {}",
+                    io::Error::last_os_error()
+                );
+            }
+            Ok(Self {
+                hwnd,
+                notification,
+                session,
+                power,
+            })
         }
     }
 
     impl Drop for Window {
         fn drop(&mut self) {
-            // SAFETY: both handles came from `new` and are released once, on its thread.
+            // SAFETY: every handle came from `new` and is released once, on its thread.
             unsafe {
+                if let Some(power) = self.power {
+                    UnregisterPowerSettingNotification(power);
+                }
+                if self.session {
+                    WTSUnRegisterSessionNotification(self.hwnd);
+                }
                 UnregisterDeviceNotification(self.notification);
                 DestroyWindow(self.hwnd);
             }
@@ -228,6 +308,20 @@ mod imp {
                 }
                 1 // TRUE: grant the request
             }
+            WM_WTSSESSION_CHANGE => {
+                if let Some(event) = session_event(wparam) {
+                    emit_power(event);
+                }
+                0
+            }
+            WM_POWERBROADCAST => {
+                if wparam == PBT_POWERSETTINGCHANGE as usize
+                    && let Some(event) = display_state(lparam)
+                {
+                    emit_power(event);
+                }
+                1 // TRUE
+            }
             WM_QUERYENDSESSION => 1, // TRUE: never hold the session up
             WM_ENDSESSION => {
                 // wParam FALSE: the shutdown was cancelled after all.
@@ -242,6 +336,36 @@ mod imp {
             }
             // SAFETY: forwards the arguments this procedure received.
             _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    fn emit_power(event: PowerEvent) {
+        HANDLERS.with(|h| {
+            if let Some(h) = h.borrow().as_ref() {
+                (h.on_power)(event);
+            }
+        });
+    }
+
+    /// The display event in the `POWERBROADCAST_SETTING` a `PBT_POWERSETTINGCHANGE` points to.
+    fn display_state(lparam: LPARAM) -> Option<PowerEvent> {
+        let setting = lparam as *const POWERBROADCAST_SETTING;
+        if setting.is_null() {
+            return None;
+        }
+        // SAFETY: for this message Windows passes a POWERBROADCAST_SETTING followed by `DataLength` bytes of
+        // data, valid for the call. Read unaligned: the data follows a packed header.
+        unsafe {
+            let guid = (*setting).PowerSetting;
+            let same = guid.data1 == DISPLAY_STATE.data1
+                && guid.data2 == DISPLAY_STATE.data2
+                && guid.data3 == DISPLAY_STATE.data3
+                && guid.data4 == DISPLAY_STATE.data4;
+            if !same || (*setting).DataLength != 4 {
+                return None;
+            }
+            let data = ptr::addr_of!((*setting).Data).cast::<u32>();
+            display_event(data.read_unaligned())
         }
     }
 
@@ -354,6 +478,7 @@ mod imp {
             let counter = Rc::clone(&ended);
             let window = Window::new(Handlers {
                 on_usb: Box::new(|_| {}),
+                on_power: Box::new(|_| {}),
                 on_end_session: Box::new(move || counter.set(counter.get() + 1)),
             })
             .unwrap();
@@ -379,6 +504,21 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_and_display_codes_map_to_power_events() {
+        assert_eq!(session_event(7), Some(PowerEvent::SessionLocked));
+        assert_eq!(session_event(8), Some(PowerEvent::SessionUnlocked));
+        assert_eq!(session_event(1), None, "console connect is not a lock");
+        assert_eq!(display_event(0), Some(PowerEvent::DisplayOff));
+        assert_eq!(display_event(1), Some(PowerEvent::DisplayOn));
+        assert_eq!(
+            display_event(2),
+            Some(PowerEvent::DisplayOn),
+            "dimmed is lit"
+        );
+        assert_eq!(display_event(3), None);
+    }
 
     #[test]
     fn usb_path_gives_vid_and_pid() {
