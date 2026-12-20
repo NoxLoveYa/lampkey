@@ -1,7 +1,8 @@
 //! `devices.json`: the layout choices remembered per board. The daemon is the only writer.
 
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
@@ -93,14 +94,33 @@ pub(super) fn write_text_atomic(path: &Path, text: &str) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     let tmp = sibling(path, ".tmp");
-    fs::write(&tmp, text)?;
-    fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = fs::remove_file(&tmp);
-    })
+    let write = || {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        // The data is on disk before the rename makes it the file: a power cut leaves the old one or the new one.
+        file.sync_all()
+    };
+    write()
+        .and_then(|()| fs::rename(&tmp, path))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&tmp);
+        })
+}
+
+/// `path` with `.bad`, or `.bad.1`, `.bad.2` ... when that name is taken: an earlier quarantined file stays.
+fn free_bad_name(path: &Path) -> PathBuf {
+    let first = sibling(path, ".bad");
+    if !first.exists() {
+        return first;
+    }
+    (1..)
+        .map(|n| sibling(path, &format!(".bad.{n}")))
+        .find(|p| !p.exists())
+        .expect("an unbounded range has a free name")
 }
 
 pub(super) fn quarantine(path: &Path) {
-    let bad = sibling(path, ".bad");
+    let bad = free_bad_name(path);
     match fs::rename(path, &bad) {
         Ok(()) => log::warn!("moved the unreadable file to {}", bad.display()),
         Err(e) => log::error!("cannot move {} aside: {e}", path.display()),
@@ -183,6 +203,21 @@ mod tests {
             "{ not json",
             "the quarantined copy stays"
         );
+    }
+
+    #[test]
+    fn a_second_corrupt_file_does_not_overwrite_the_first_quarantined_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        for (n, text) in ["{ one", "{ two", "{ three"].into_iter().enumerate() {
+            fs::write(&path, text).unwrap();
+            quarantine(&path);
+            assert!(!path.exists(), "round {n}");
+        }
+        let read = |suffix| fs::read_to_string(sibling(&path, suffix)).unwrap();
+        assert_eq!(read(".bad"), "{ one");
+        assert_eq!(read(".bad.1"), "{ two");
+        assert_eq!(read(".bad.2"), "{ three");
     }
 
     #[test]

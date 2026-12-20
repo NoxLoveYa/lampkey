@@ -362,7 +362,13 @@ impl Engine {
         self.reconcile();
         self.publish_changes();
         loop {
-            let wake = self.next_wake();
+            let mut wake = self.next_wake();
+            // `recv_timeout` hands out a waiting command before it looks at the clock: a steady stream of them
+            // (a GUI polling) would starve the frames and the USB retries.
+            if wake.is_some_and(|due| due <= Instant::now()) {
+                self.run_due();
+                wake = self.next_wake();
+            }
             self.set_fine_timer(wake.is_some());
             let command = match wake {
                 None => match rx.recv() {
@@ -372,12 +378,7 @@ impl Engine {
                 Some(due) => match rx.recv_timeout(wait_until(due)) {
                     Ok(command) => command,
                     Err(RecvTimeoutError::Timeout) => {
-                        let down = self.disconnected();
-                        self.retry_due();
-                        self.reconcile();
-                        self.render_due();
-                        self.retry_new_disconnects(&down);
-                        self.publish_changes();
+                        self.run_due();
                         continue;
                     }
                     Err(RecvTimeoutError::Disconnected) => break,
@@ -432,6 +433,16 @@ impl Engine {
             self.publish_changes();
         }
         self.finish();
+    }
+
+    /// What a wake-up does: the USB retries and the frames that are due.
+    fn run_due(&mut self) {
+        let down = self.disconnected();
+        self.retry_due();
+        self.reconcile();
+        self.render_due();
+        self.retry_new_disconnects(&down);
+        self.publish_changes();
     }
 
     fn set_fine_timer(&mut self, on: bool) {

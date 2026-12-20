@@ -81,14 +81,19 @@ impl Engine {
                 }
                 Err(e) => Response::Error(e),
             },
-            Request::DeleteProfile { id } => match self.profiles.delete(&id) {
-                Ok(()) => {
+            Request::DeleteProfile { id } => {
+                let result = self.profiles.delete(&id);
+                // The profile can be gone while the error is about `settings.json` (the new active profile could
+                // not be saved): the change holds for this run, so the draft of it ends and the GUI hears of it.
+                if self.profiles.get(&id).is_none() {
                     self.end_draft_of(&id);
                     self.profiles_dirty = true;
-                    Response::Ok
                 }
-                Err(e) => Response::Error(e),
-            },
+                match result {
+                    Ok(()) => Response::Ok,
+                    Err(e) => Response::Error(e),
+                }
+            }
             Request::SetActiveProfile { id } => {
                 let result = self.profiles.set_active(&id);
                 // The change holds for this run even when the file could not be written.

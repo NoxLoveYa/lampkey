@@ -312,6 +312,43 @@ fn a_draft_ends_when_another_profile_is_activated_or_its_own_is_deleted() {
 }
 
 #[test]
+fn deleting_the_active_profile_ends_its_draft_even_when_settings_cannot_be_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("cfg");
+    fs::create_dir_all(&cfg).unwrap();
+    // A settings file from a newer version is never written over, so the new active profile cannot be saved.
+    fs::write(cfg.join("settings.json"), r#"{"schema":99,"settings":"x"}"#).unwrap();
+    let r = Rig::start(
+        Fake::new(vec![board("A", "ansi", LayoutStatus::Exact)]),
+        dir,
+        true,
+    );
+    r.plug("A");
+    let default = active(&r).id;
+    let other = create(&r, "Other");
+
+    assert_eq!(r.req(paint(&[(KeyId::KeyA, RED)])), Response::Ok);
+    assert!(active(&r).unsaved);
+    let Response::Error(e) = r.req(Request::DeleteProfile {
+        id: default.clone(),
+    }) else {
+        panic!("the settings cannot be saved")
+    };
+    assert!(e.contains("newer version"), "{e}");
+    let now = list(&r);
+    assert_eq!(
+        now.active,
+        ActiveProfile {
+            id: other.id,
+            unsaved: false
+        }
+    );
+    assert!(now.profiles.iter().all(|p| p.id != default));
+    // The board shows the new active profile (a fresh one), not the painted draft of the deleted one.
+    assert!(!r.colors("A").contains(&RED), "the draft is gone");
+}
+
+#[test]
 fn a_draft_ends_when_its_connection_closes() {
     let r = one_board();
     let gui = Client::new();

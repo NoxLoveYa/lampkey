@@ -39,6 +39,9 @@ pub struct Outbox {
     ready: Condvar,
     /// Room for another reply.
     space: Condvar,
+    /// Events queued so far, also those a newer one replaced: tests count what the engine sent.
+    #[cfg(test)]
+    pub events_pushed: std::sync::atomic::AtomicUsize,
 }
 
 /// Replies a GUI may leave unread before its reader thread waits.
@@ -93,6 +96,9 @@ impl Outbox {
     pub fn push_event(&self, event: Event) {
         let mut queue = self.lock();
         if !queue.closed {
+            #[cfg(test)]
+            self.events_pushed
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             queue.events.insert(key_of(&event), event);
             self.ready.notify_one();
         }

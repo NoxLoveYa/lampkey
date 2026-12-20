@@ -184,7 +184,8 @@ impl KeyTracker {
         }
     }
 
-    /// Forgets every key: the registration changed, so releases in between were not seen.
+    /// Forgets every key: the registration changed or the session switched desktops (lock, Ctrl+Alt+Del, an
+    /// elevated window), so releases in between were not seen.
     pub fn clear(&mut self) {
         self.down.clear();
     }
@@ -236,6 +237,12 @@ impl RawInputHandle {
         #[cfg(not(windows))]
         let _ = on;
     }
+
+    /// Makes the window forget which keys are down (see [`KeyTracker::clear`]). Posted like `set_registered`.
+    pub fn reset(&self) {
+        #[cfg(windows)]
+        imp::post_reset(self.hwnd);
+    }
 }
 
 #[cfg(windows)]
@@ -264,6 +271,8 @@ mod imp {
     const CLASS_NAME: &str = "led-setter-raw-input";
     /// `wParam`: 1 registers, 0 removes.
     const WM_SET_REGISTERED: u32 = WM_APP + 1;
+    /// Clears the key tracker.
+    const WM_RESET_INPUT: u32 = WM_APP + 2;
     const USAGE_PAGE_GENERIC: u16 = 0x01;
     const USAGE_KEYBOARD: u16 = 0x06;
     const RI_KEY_BREAK: u16 = 1;
@@ -361,6 +370,11 @@ mod imp {
         unsafe { PostMessageW(hwnd as HWND, WM_SET_REGISTERED, usize::from(on), 0) };
     }
 
+    pub fn post_reset(hwnd: isize) {
+        // SAFETY: as in `post_registered`.
+        unsafe { PostMessageW(hwnd as HWND, WM_RESET_INPUT, 0, 0) };
+    }
+
     /// Registers or removes the keyboard on `hwnd`'s thread; does nothing when the state already holds.
     fn apply(hwnd: HWND, on: bool) {
         let changed = STATE.with(|s| match s.borrow_mut().as_mut() {
@@ -406,6 +420,14 @@ mod imp {
         match msg {
             WM_SET_REGISTERED => {
                 apply(hwnd, wparam != 0);
+                0
+            }
+            WM_RESET_INPUT => {
+                STATE.with(|s| {
+                    if let Some(state) = s.borrow_mut().as_mut() {
+                        state.tracker.clear();
+                    }
+                });
                 0
             }
             WM_INPUT => {
@@ -486,6 +508,23 @@ mod imp {
         }
 
         #[test]
+        fn the_reset_message_clears_the_tracker() {
+            let window = Window::new(Box::new(|_, _| {})).unwrap();
+            let held = || STATE.with(|s| s.borrow().as_ref().unwrap().tracker.down.len());
+            STATE.with(|s| {
+                s.borrow_mut()
+                    .as_mut()
+                    .unwrap()
+                    .tracker
+                    .update(KeyId::KeyA, false)
+            });
+            assert_eq!(held(), 1);
+            // SAFETY: a window of this thread, so SendMessageW calls its procedure directly.
+            unsafe { SendMessageW(window.hwnd, WM_RESET_INPUT, 0, 0) };
+            assert_eq!(held(), 0);
+        }
+
+        #[test]
         fn the_registration_follows_the_posted_state() {
             let seen = Rc::new(Cell::new(Vec::new()));
             let sink = Rc::clone(&seen);
@@ -522,6 +561,20 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reset_makes_the_next_press_count_again() {
+        let mut tracker = KeyTracker::default();
+        assert_eq!(tracker.update(KeyId::KeyA, false), Some(KeyState::Down));
+        assert_eq!(tracker.update(KeyId::KeyA, false), None, "a repeat");
+        tracker.clear();
+        assert_eq!(
+            tracker.update(KeyId::KeyA, true),
+            None,
+            "the release is forgotten"
+        );
+        assert_eq!(tracker.update(KeyId::KeyA, false), Some(KeyState::Down));
+    }
 
     #[test]
     fn registered_only_while_something_listens() {

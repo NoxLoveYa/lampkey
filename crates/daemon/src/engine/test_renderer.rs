@@ -4,22 +4,26 @@
 //! - `Wave` animates: it asks to run again at once, so the engine's frame rate cap alone paces it, and it colors
 //!   every key with the render time in milliseconds (`r` the high byte, `g` the low one, `b` 77), so a test reads
 //!   the time of each frame from the frame itself.
-//! - `Ripple` and `Fade` are reactive: they wait for keys, and color the keys pressed since the render white.
+//! - `Ripple` and `Fade` are reactive: they wait for keys. `Ripple` colors the keys pressed since the render
+//!   white; `Fade` keeps the keys that are held white until their `Up` event arrives.
 
-use std::time::Duration;
+use std::{collections::BTreeSet, time::Duration};
 
 use effects::{FrameCtx, Next};
-use led_core::{EffectSpec, Frame, KeyState, Layer, Rgb};
+use led_core::{EffectSpec, Frame, KeyId, KeyState, Layer, Rgb};
 
 use super::scene::Renderer;
 
 struct TestRenderer {
     layers: Vec<Layer>,
+    /// Keys `Fade` shows lit: down since its last `Down` event and not released.
+    held: BTreeSet<KeyId>,
 }
 
 pub fn renderer(layers: &[Layer]) -> Box<dyn Renderer> {
     Box::new(TestRenderer {
         layers: layers.iter().filter(|l| l.enabled).cloned().collect(),
+        held: BTreeSet::new(),
     })
 }
 
@@ -30,6 +34,13 @@ pub fn wave_time(color: Rgb) -> Duration {
 
 impl Renderer for TestRenderer {
     fn render(&mut self, ctx: &FrameCtx) -> (Frame, Next) {
+        for event in ctx.input {
+            match event.state {
+                KeyState::Down => self.held.insert(event.key),
+                KeyState::Up => self.held.remove(&event.key),
+            };
+        }
+        let held = &self.held;
         let mut frame = Frame::filled(ctx.keys.len(), Rgb::BLACK);
         let mut next = Next::Static;
         for layer in self.layers.iter().rev() {
@@ -48,9 +59,17 @@ impl Renderer for TestRenderer {
                     frame = Frame::filled(ctx.keys.len(), color);
                     next = next.merge(Next::At(ctx.t));
                 }
-                EffectSpec::Ripple { .. } | EffectSpec::Fade { .. } => {
+                EffectSpec::Ripple { .. } => {
                     for event in ctx.input.iter().filter(|e| e.state == KeyState::Down) {
                         if let Some(slot) = ctx.keys.iter().position(|k| *k == event.key) {
+                            frame.as_mut_slice()[slot] = Rgb::WHITE;
+                        }
+                    }
+                    next = next.merge(Next::OnInput);
+                }
+                EffectSpec::Fade { .. } => {
+                    for (slot, key) in ctx.keys.iter().enumerate() {
+                        if held.contains(key) {
                             frame.as_mut_slice()[slot] = Rgb::WHITE;
                         }
                     }

@@ -220,7 +220,8 @@ impl Engine {
             KeyState::Down => self.input.down.insert(key),
             KeyState::Up => self.input.down.remove(&key),
         };
-        if !self.paused() {
+        // A release always reaches the scenes, so a key held when the pause began does not stay lit.
+        if !self.paused() || state == KeyState::Up {
             let event = KeyEvent {
                 key,
                 state,
@@ -231,6 +232,29 @@ impl Engine {
             }
             self.render_due();
         }
+        // Scenes `render_due` rendered pushed already; an unchanged state is not sent twice.
+        self.push_previews();
+    }
+
+    /// Ends every key the engine thinks is down, in every scene: after a lock the releases went to another
+    /// desktop and never arrive.
+    fn release_keys(&mut self) {
+        let down = std::mem::take(&mut self.input.down);
+        if down.is_empty() {
+            return;
+        }
+        let t = self.now();
+        for scene in self.scenes.values_mut() {
+            for &key in &down {
+                scene.push_input(KeyEvent {
+                    key,
+                    state: KeyState::Up,
+                    t,
+                });
+            }
+        }
+        // While paused the releases wait: the render when the pause ends takes them.
+        self.render_due();
         self.push_previews();
     }
 
@@ -241,14 +265,35 @@ impl Engine {
         }
     }
 
-    /// The scene's last frame, before brightness, with the keys down: to every preview subscriber.
+    /// The scene's last frame, before brightness, with the keys down: to every preview subscriber, when it differs
+    /// from what they were last sent.
     fn push_preview(&mut self, id: &DeviceId) {
-        if !self.preview.has_clients() {
+        let watched = self.preview.has_clients();
+        let Some(scene) = self.scenes.get_mut(id) else {
+            return;
+        };
+        if !watched {
+            scene.last_preview = None;
             return;
         }
-        if let Some(event) = self.preview_event(id) {
-            self.preview.push(event);
+        if scene.raw.is_empty() {
+            return;
         }
+        let keys_down: Vec<KeyId> = self.input.down.iter().copied().collect();
+        if scene
+            .last_preview
+            .as_ref()
+            .is_some_and(|(frame, down)| *frame == scene.raw && *down == keys_down)
+        {
+            return;
+        }
+        scene.last_preview = Some((scene.raw.clone(), keys_down.clone()));
+        let frame = scene.raw.clone();
+        self.preview.push(Event::Preview {
+            device: id.clone(),
+            frame,
+            keys_down,
+        });
     }
 
     pub(super) fn preview_event(&self, id: &DeviceId) -> Option<Event> {
@@ -286,6 +331,11 @@ impl Engine {
             SessionUnlocked => self.pause.locked = false,
             DisplayOff => self.pause.display_off = true,
             DisplayOn => self.pause.display_off = false,
+        }
+        // Win+L, Ctrl+Alt+Del and the like: key releases are not delivered while the other desktop has the keyboard.
+        if matches!(event, SessionLocked | SessionUnlocked) {
+            self.release_keys();
+            self.host.input_reset();
         }
     }
 }

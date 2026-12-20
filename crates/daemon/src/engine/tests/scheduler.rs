@@ -380,6 +380,97 @@ fn a_paused_reactive_profile_ignores_keys() {
     assert_eq!(writes(&r), from);
 }
 
+fn lit(r: &Rig) -> bool {
+    r.colors("A")[3] == Rgb::WHITE
+}
+
+/// A fade layer with the space bar down and lit.
+fn fade_with_space_held(r: &Rig) {
+    show(
+        r,
+        vec![Layer::new(EffectSpec::Fade {
+            color: RED,
+            speed: 1.0,
+        })],
+        None,
+    );
+    r.engine.key(KeyId::Space, KeyState::Down);
+    r.wait_for("the key to light", lit);
+}
+
+fn nothing_held(r: &Rig) -> bool {
+    r.colors("A") == vec![Rgb::BLACK; 4]
+}
+
+#[test]
+fn a_session_lock_releases_the_keys_that_were_down() {
+    let r = one_board();
+    fade_with_space_held(&r);
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    assert_eq!(previews(&r)[0].1, [KeyId::Space]);
+
+    // Win+L: the release never reaches us.
+    r.engine.power(PowerEvent::SessionLocked);
+    r.engine.power(PowerEvent::SessionUnlocked);
+    r.wait_for("the key to fade", nothing_held);
+    r.req(Request::GetSettings);
+    assert_eq!(previews(&r).last().unwrap().1, [], "no key is down");
+    assert_eq!(*r.host.input_resets.lock().unwrap(), 2, "lock and unlock");
+}
+
+#[test]
+fn a_release_during_a_pause_still_reaches_the_effect() {
+    let r = one_board();
+    fade_with_space_held(&r);
+    r.engine.power(PowerEvent::DisplayOff);
+    r.engine.key(KeyId::Space, KeyState::Up);
+    r.engine.power(PowerEvent::DisplayOn);
+    r.wait_for("the key to fade", nothing_held);
+}
+
+#[test]
+fn an_unchanged_preview_is_not_sent_again() {
+    let r = one_board();
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    let pushed = || {
+        r.client
+            .outbox
+            .events_pushed
+            .load(std::sync::atomic::Ordering::Relaxed)
+    };
+    let before = pushed();
+    r.engine.key(KeyId::Space, KeyState::Down);
+    r.req(Request::GetSettings); // the engine has handled the key
+    assert_eq!(pushed(), before + 1, "a key going down is news");
+    // The same state again, from a repeat or a reconcile, is not.
+    r.engine.key(KeyId::Space, KeyState::Down);
+    r.req(Request::GetSettings);
+    assert_eq!(pushed(), before + 1);
+    r.engine.key(KeyId::Space, KeyState::Up);
+    r.req(Request::GetSettings);
+    assert_eq!(pushed(), before + 2);
+}
+
+// --- a busy engine ---------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_steady_stream_of_requests_does_not_starve_the_frames() {
+    let r = one_board();
+    set_settings(&r, |s| s.fps_cap = 30);
+    let from = writes(&r);
+    show(&r, vec![wave()], Some(30));
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(200) {
+        r.req(Request::GetSettings);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        writes(&r) >= from + 5,
+        "{} frames in 200 ms",
+        writes(&r) - from
+    );
+}
+
 // --- leaving ------------------------------------------------------------------------------------------------------------------
 
 #[test]

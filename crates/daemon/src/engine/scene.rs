@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use effects::{Compositor, KeyGrid, Next};
-use led_core::{Frame, KeyEvent, Layer, Layout};
+use led_core::{Frame, KeyEvent, KeyId, Layer, Layout};
 
 /// The part of the compositor the engine uses. Tests plug in their own to get animated and reactive profiles
 /// without depending on the effects' output.
@@ -45,6 +45,8 @@ pub struct Scene {
     input: Vec<KeyEvent>,
     /// The last frame, before brightness. What the preview shows.
     pub raw: Frame,
+    /// The frame and keys down last pushed to the preview subscribers: an unchanged state is not sent again.
+    pub last_preview: Option<(Frame, Vec<KeyId>)>,
     /// Whether the device was up when the engine last looked: a scene that comes up renders at once. False for a new scene.
     pub connected: bool,
     /// A write error was logged and no write has worked since.
@@ -62,6 +64,7 @@ impl Scene {
             next: Next::Static,
             input: Vec::new(),
             raw: Frame::default(),
+            last_preview: None,
             connected: false,
             write_failed: false,
         }
