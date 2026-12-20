@@ -5,7 +5,8 @@ Wooting RGB SDK v1.8.0 (`wooting-rgb-sdk64.dll`, MPL-2.0, not redistributed) loa
 
 - DLL path: `LED_SETTER_WOOTING_DLL`, else `%LOCALAPPDATA%\led-setter\providers\wooting-rgb\1.8.0\wooting-rgb-sdk64.dll`
   (`platform::paths`, architecture "Install flow"). Missing: `NotInstalled`. SHA-256 is checked against
-  `PINNED_DLL_SHA256` before `LoadLibrary` (flags `SEARCH_DLL_LOAD_DIR | SEARCH_SYSTEM32`); mismatch or load error: `LoadFailed`.
+  `PINNED_DLL_SHA256` before `LoadLibrary` (flag `SEARCH_SYSTEM32`, absolute path). The hashed file is opened with `FILE_SHARE_READ` and held until
+  the load returns, so it cannot change between check and load; mismatch or load error: `LoadFailed`.
 - Pinned: zip `0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2`, DLL
   `d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9` (Authenticode valid).
 - Hardware check: `cargo run -p provider-wooting --example hw` (writes red, a gradient, times writes, tests `rescan`, then resets).
@@ -14,8 +15,11 @@ Wooting RGB SDK v1.8.0 (`wooting-rgb-sdk64.dll`, MPL-2.0, not redistributed) loa
 
 - `wooting_rgb_array_set_full` always reads **6 x 21 x 3 = 378 bytes**, row-major with a stride of 21 cells, whatever the
   model's `max_columns` (60HE: 14). `buffer.rs` fills only the cells a key uses; the rest stay black. Colors are cut to RGB565.
-- `WOOTING_USB_META` has **no serial and no PID**. `DeviceId` is `wooting:<model slug>:<index>`; the model comes from
-  the `model` string, else `device_type`.
+- `WOOTING_USB_META` has **no serial and no PID**. `DeviceId` is `wooting:<model slug>:<ordinal>`, the ordinal
+  counting boards of that model in enumeration order (so a board of another model plugged in ahead does not rename it; unknown
+  models share one counter). The SDK index is kept apart for `select_device`. The model comes from the `model` string, else `device_type`.
+- `wooting_rgb_reset_rgb` resets the selected board only: `Provider::restore` uses it (select, reset); `release()` resets all
+  boards and is for quit only.
 - `wooting_rgb_reset` and `wooting_rgb_close` are the same call: reset every board's LEDs, close every handle.
 - A failed write makes the SDK close all handles, call the disconnect callback and report zero devices.
 - While any handle is open, `wooting_rgb_kbd_connected` never looks for new boards.

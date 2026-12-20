@@ -2,7 +2,8 @@
 
 use std::{
     ffi::OsString,
-    fs,
+    fs::{File, OpenOptions},
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
@@ -39,26 +40,43 @@ pub(crate) fn resolve_dll_path(env: Option<OsString>, paths: Option<&Paths>) -> 
     }
 }
 
+/// Opens the file so nobody can write to it, and hashes it from that handle. The caller keeps the returned handle
+/// open until the loader has mapped the DLL: the file that was checked is then the file that runs.
+///
 /// `NotInstalled` when the file is missing, `LoadFailed` when it cannot be read or its hash differs.
-pub(crate) fn verify(path: &Path, pinned_sha256: &str) -> Result<(), ProviderError> {
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(ProviderError::NotInstalled);
-        }
-        Err(e) => {
-            return Err(ProviderError::LoadFailed(format!(
-                "cannot read {}: {e}",
-                path.display()
-            )));
-        }
+pub(crate) fn verify(path: &Path, pinned_sha256: &str) -> Result<File, ProviderError> {
+    let unreadable =
+        |e: io::Error| ProviderError::LoadFailed(format!("cannot read {}: {e}", path.display()));
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1; // no write and no delete while we hold it
+        options.share_mode(FILE_SHARE_READ);
+    }
+    let mut file = match options.open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(ProviderError::NotInstalled),
+        Err(e) => return Err(unreadable(e)),
     };
-    let digest: String = Sha256::digest(&bytes)
+    let mut hasher = Sha256::new();
+    let mut chunk = [0u8; 64 * 1024];
+    loop {
+        match file.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => hasher.update(&chunk[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(unreadable(e)),
+        }
+    }
+    let digest: String = hasher
+        .finalize()
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
     if digest.eq_ignore_ascii_case(pinned_sha256) {
-        Ok(())
+        Ok(file)
     } else {
         Err(ProviderError::LoadFailed(format!(
             "{} has SHA-256 {digest}, expected {pinned_sha256}",
@@ -106,10 +124,37 @@ mod tests {
     fn hash_mismatch_is_load_failed_and_match_passes() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("sdk.dll");
-        fs::write(&file, b"hello").unwrap();
+        std::fs::write(&file, b"hello").unwrap();
         verify(&file, HELLO_SHA256).unwrap();
         verify(&file, &HELLO_SHA256.to_uppercase()).unwrap();
         let err = verify(&file, PINNED_DLL_SHA256).unwrap_err();
         assert!(matches!(err, ProviderError::LoadFailed(_)), "{err}");
+    }
+
+    /// The file cannot be swapped between the hash check and the load while the handle is held.
+    #[cfg(windows)]
+    #[test]
+    fn the_verified_file_is_locked_against_writes_until_the_handle_drops() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sdk.dll");
+        // Any real DLL will do: it is only hashed here.
+        let system = Path::new(&std::env::var_os("SystemRoot").unwrap())
+            .join("System32")
+            .join("version.dll");
+        std::fs::copy(&system, &file).unwrap();
+        let hash: String = Sha256::digest(std::fs::read(&file).unwrap())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+
+        let held = verify(&file, &hash).unwrap();
+        assert!(OpenOptions::new().write(true).open(&file).is_err());
+        assert!(std::fs::remove_file(&file).is_err());
+        assert!(
+            File::open(&file).is_ok(),
+            "the loader itself can still read it"
+        );
+        drop(held);
+        assert!(OpenOptions::new().write(true).open(&file).is_ok());
     }
 }

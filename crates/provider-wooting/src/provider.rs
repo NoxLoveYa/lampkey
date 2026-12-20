@@ -33,8 +33,11 @@ extern "C" fn on_disconnected() {
 
 struct Device {
     id: DeviceId,
-    /// Index in the SDK's enumeration.
+    /// Index in the SDK's enumeration: what `select_device` takes. Moves when another board is plugged in, so it is
+    /// never part of the id.
     index: u8,
+    /// Position among the boards of the same model, in enumeration order (see [`ordinals`]).
+    ordinal: u8,
     name: String,
     model: Option<&'static Model>,
     /// Detected layout id and how sure we are.
@@ -73,6 +76,10 @@ impl ProviderFactory for WootingFactory {
         dll::default_dll_path()
     }
 
+    fn base_usb(&self, vid: u16, pid: u16) -> (u16, u16) {
+        models::by_pid(pid).map_or((vid, pid), |m| (vendor_id(m.pid), m.pid))
+    }
+
     fn load(&self, lib: &Path) -> Result<Box<dyn Provider>, ProviderError> {
         Ok(Box::new(WootingProvider::load(
             lib,
@@ -86,6 +93,15 @@ const fn usb_match(vid: u16, pid: u16) -> UsbMatch {
         vid,
         pid,
         pid_mask: 0xFFF0,
+    }
+}
+
+/// `0x03EB` is Atmel's vendor id, shared by many devices: only the exact PIDs of the old One and Two match.
+const fn legacy_match(pid: u16) -> UsbMatch {
+    UsbMatch {
+        vid: 0x03EB,
+        pid,
+        pid_mask: 0xFFFF,
     }
 }
 
@@ -104,8 +120,8 @@ static USB_MATCHES: &[UsbMatch] = &[
     usb_match(0x31E3, 0x1400),
     usb_match(0x31E3, 0x1500),
     usb_match(0x31E3, 0x1510),
-    usb_match(0x03EB, 0xFF01),
-    usb_match(0x03EB, 0xFF02),
+    legacy_match(0xFF01),
+    legacy_match(0xFF02),
 ];
 
 fn vendor_id(pid: u16) -> u16 {
@@ -120,8 +136,11 @@ fn vendor_id(pid: u16) -> u16 {
 impl WootingProvider {
     /// Checks the DLL at `path` against `pinned_sha256`, loads it and hooks the disconnect callback.
     pub(crate) fn load(path: &Path, pinned_sha256: &str) -> Result<Self, ProviderError> {
-        dll::verify(path, pinned_sha256)?;
-        let sdk = Sdk::open(path)?;
+        // Held until the loader has the DLL mapped, so the file cannot change after the hash check.
+        let checked = dll::verify(path, pinned_sha256)?;
+        let sdk = Sdk::open(path);
+        drop(checked);
+        let sdk = sdk?;
         sdk.set_disconnected_cb(on_disconnected);
         Ok(Self {
             sdk,
@@ -136,6 +155,7 @@ impl WootingProvider {
         if !self.sdk.kbd_connected() {
             return;
         }
+        let mut found = Vec::new();
         for index in 0..self.sdk.device_count() {
             let Some(raw) = self.sdk.device_meta(index).filter(|m| m.connected) else {
                 continue;
@@ -155,10 +175,15 @@ impl WootingProvider {
                 raw.uses_multi_report
             );
             let (layout, resolved) = resolve::resolve(&meta);
+            found.push((index, meta, layout, resolved));
+        }
+        let ordinals = ordinals(&found.iter().map(|(_, _, _, r)| r.model).collect::<Vec<_>>());
+        for ((index, meta, layout, resolved), ordinal) in found.into_iter().zip(ordinals) {
             let slug = resolved.model.map_or("unknown", |m| m.slug);
             self.devices.push(Device {
-                id: DeviceId(format!("wooting:{slug}:{index}")),
+                id: DeviceId(format!("wooting:{slug}:{ordinal}")),
                 index,
+                ordinal,
                 name: meta.model,
                 model: resolved.model,
                 layout,
@@ -177,6 +202,30 @@ impl WootingProvider {
     }
 }
 
+/// Position of each board among the boards of its model, in enumeration order. The SDK's own index moves whenever
+/// another board is plugged in ahead of a board; the ordinal does not, unless that board is of the same model.
+/// Boards the table does not know count together (the SDK gives no PID for them). The SDK reports no serial, so
+/// two boards of one model can still swap places when they are replugged in another order.
+fn ordinals(models: &[Option<&Model>]) -> Vec<u8> {
+    let mut seen: Vec<(Option<u16>, u8)> = Vec::new();
+    models
+        .iter()
+        .map(|model| {
+            let key = model.map(|m| m.pid);
+            match seen.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, count)) => {
+                    *count += 1;
+                    *count
+                }
+                None => {
+                    seen.push((key, 0));
+                    0
+                }
+            }
+        })
+        .collect()
+}
+
 impl Device {
     fn info(&self) -> DeviceInfo {
         DeviceInfo {
@@ -190,7 +239,7 @@ impl Device {
                 .model
                 .map_or((models::VENDOR_IDS[0], 0), |m| (vendor_id(m.pid), m.pid)),
             serial: None,
-            index: u32::from(self.index),
+            index: u32::from(self.ordinal),
             layout: self.layout.clone(),
             layout_status: self.status,
             caps: Capabilities {
@@ -293,6 +342,22 @@ impl Provider for WootingProvider {
         Ok(())
     }
 
+    /// Only the selected board is reset; the other handles and the cached frames stay.
+    fn restore(&mut self, dev: &DeviceId) -> Result<(), ProviderError> {
+        let index = self.device(dev)?.index;
+        if DISCONNECTED.load(Ordering::SeqCst) {
+            return Err(ProviderError::Disconnected);
+        }
+        self.last_sent.remove(&index);
+        if self.sdk.select_device(index) && self.sdk.reset_rgb() {
+            Ok(())
+        } else {
+            DISCONNECTED.store(true, Ordering::SeqCst);
+            self.last_sent.clear();
+            Err(ProviderError::Disconnected)
+        }
+    }
+
     fn release(&mut self) {
         self.sdk.reset();
         self.last_sent.clear();
@@ -367,6 +432,41 @@ mod tests {
             assert!(matches.iter().any(|u| u.matches(0x03EB, legacy)));
         }
         assert!(!matches.iter().any(|u| u.matches(0x31E3, 0x1600)));
+    }
+
+    #[test]
+    fn the_shared_atmel_vendor_id_matches_only_the_two_legacy_pids() {
+        let matches = factory().usb_matches();
+        for other in [0xFF00, 0xFF03, 0xFF0F, 0xFFF1, 0x2FF1, 0x0000] {
+            assert!(
+                !matches.iter().any(|u| u.matches(0x03EB, other)),
+                "{other:#06x}"
+            );
+        }
+    }
+
+    #[test]
+    fn base_usb_is_the_id_a_ready_device_reports() {
+        let f = factory();
+        assert_eq!(f.base_usb(0x31E3, 0x1321), (0x31E3, 0x1320));
+        assert_eq!(f.base_usb(0x31E3, 0x1320), (0x31E3, 0x1320));
+        assert_eq!(f.base_usb(0x03EB, 0xFF02), (0x31E3, 0x1200));
+        assert_eq!(f.base_usb(0x31E3, 0x1600), (0x31E3, 0x1600));
+    }
+
+    #[test]
+    fn a_board_keeps_its_ordinal_when_another_model_is_plugged_in_ahead() {
+        let a = models::by_pid(0x1320);
+        let b = models::by_pid(0x1400);
+        assert_eq!(ordinals(&[a]), [0]);
+        // B enumerates first now: A moved from SDK index 0 to 1 but is still the first (and only) 60HE+.
+        assert_eq!(ordinals(&[b, a]), [0, 0]);
+        assert_eq!(ordinals(&[a, b]), [0, 0]);
+        // Same model: the second board is number 1, whichever slot it is in.
+        assert_eq!(ordinals(&[a, b, a]), [0, 0, 1]);
+        // Unknown models share a counter, apart from the known ones.
+        assert_eq!(ordinals(&[None, a, None]), [0, 0, 1]);
+        assert_eq!(ordinals(&[]), Vec::<u8>::new());
     }
 
     #[test]

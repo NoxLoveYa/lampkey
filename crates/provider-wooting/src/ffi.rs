@@ -10,6 +10,7 @@
 
 use std::{
     ffi::{CStr, c_char},
+    marker::PhantomData,
     path::Path,
 };
 
@@ -54,6 +55,7 @@ pub struct Sdk {
     kbd_connected: unsafe extern "C" fn() -> bool,
     set_disconnected_cb: unsafe extern "C" fn(VoidCb),
     reset: unsafe extern "C" fn() -> bool,
+    reset_rgb: unsafe extern "C" fn() -> bool,
     close: unsafe extern "C" fn() -> bool,
     array_set_full: unsafe extern "C" fn(*const u8) -> bool,
     array_update_keyboard: unsafe extern "C" fn() -> bool,
@@ -61,22 +63,22 @@ pub struct Sdk {
     get_device_meta: unsafe extern "C" fn(u8) -> *const RawMeta,
     select_device: unsafe extern "C" fn(u8) -> bool,
     _lib: Library,
+    /// The SDK is global state and not thread-safe: `Sdk` may move to another thread, never be shared.
+    _not_sync: PhantomData<*const ()>,
 }
+
+// Safety: `Sdk` only holds function pointers and the mapped library. The engine moves it to its thread once and
+// calls it from there alone (the `Provider` contract); `_not_sync` keeps it from being shared.
+unsafe impl Send for Sdk {}
 
 fn open_library(path: &Path) -> Result<Library, libloading::Error> {
     #[cfg(windows)]
     {
-        use libloading::os::windows::{
-            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, Library as WinLibrary,
-        };
-        // Safety: loading runs the DLL's initializers; the caller verified the file's hash.
-        unsafe {
-            WinLibrary::load_with_flags(
-                path,
-                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
-            )
-        }
-        .map(Library::from)
+        use libloading::os::windows::{LOAD_LIBRARY_SEARCH_SYSTEM32, Library as WinLibrary};
+        // The SDK imports only System32 DLLs, so neither the DLL's folder nor the application folder is searched.
+        // Safety: loading runs the DLL's initializers; the caller verified the file's hash and holds it open.
+        unsafe { WinLibrary::load_with_flags(path, LOAD_LIBRARY_SEARCH_SYSTEM32) }
+            .map(Library::from)
     }
     #[cfg(not(windows))]
     {
@@ -96,6 +98,7 @@ impl Sdk {
                 kbd_connected: sym(&lib, "wooting_rgb_kbd_connected")?,
                 set_disconnected_cb: sym(&lib, "wooting_rgb_set_disconnected_cb")?,
                 reset: sym(&lib, "wooting_rgb_reset")?,
+                reset_rgb: sym(&lib, "wooting_rgb_reset_rgb")?,
                 close: sym(&lib, "wooting_rgb_close")?,
                 array_set_full: sym(&lib, "wooting_rgb_array_set_full")?,
                 array_update_keyboard: sym(&lib, "wooting_rgb_array_update_keyboard")?,
@@ -103,6 +106,7 @@ impl Sdk {
                 get_device_meta: sym(&lib, "wooting_usb_get_device_meta")?,
                 select_device: sym(&lib, "wooting_usb_select_device")?,
                 _lib: lib,
+                _not_sync: PhantomData,
             })
         }
     }
@@ -123,6 +127,12 @@ impl Sdk {
     pub fn reset(&self) -> bool {
         // Safety: no arguments.
         unsafe { (self.reset)() }
+    }
+
+    /// Restores the own lighting of the selected board only; every handle stays open.
+    pub fn reset_rgb(&self) -> bool {
+        // Safety: no arguments.
+        unsafe { (self.reset_rgb)() }
     }
 
     /// Same as [`Sdk::reset`] in v1.8.0 (`wooting_rgb_reset` calls `wooting_rgb_close`).

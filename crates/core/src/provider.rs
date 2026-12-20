@@ -12,7 +12,8 @@ use crate::{
     layout::{Layout, LayoutVariant},
 };
 
-/// Opaque device handle chosen by the provider, e.g. `wooting:60he-plus:0` (provider, model slug, SDK index).
+/// Opaque device handle chosen by the provider, e.g. `wooting:60he-plus:0` (provider, model slug, ordinal among
+/// boards of that model).
 /// Unique among live devices and sent over IPC; not a storage key (see `DeviceKey`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -81,7 +82,8 @@ pub struct DeviceInfo {
     pub usb: (u16, u16),
     /// SDK device serial when the SDK reports one.
     pub serial: Option<String>,
-    /// Position in this provider's enumeration: the fallback storage key without a serial.
+    /// Position among this provider's boards of the same model: the fallback storage key without a serial. Another
+    /// model joining does not move it; a second board of the same model may swap places with the first on replug.
     pub index: u32,
     /// Id of the layout the provider detected; resolve it with [`Provider::layout`].
     pub layout: String,
@@ -122,6 +124,12 @@ pub trait ProviderFactory: Sync {
     fn library_path(&self) -> Option<PathBuf> {
         None
     }
+    /// The `(vid, pid)` a listed board of this family reports in `DeviceInfo::usb`, for a raw USB id that matched
+    /// (e.g. the base PID of a model whose gamepad mode uses `pid | 1`). Lets a placeholder show the same id as
+    /// the ready device.
+    fn base_usb(&self, vid: u16, pid: u16) -> (u16, u16) {
+        (vid, pid)
+    }
     /// Loads the vendor library at an absolute path.
     fn load(&self, lib: &Path) -> Result<Box<dyn Provider>, ProviderError>;
 }
@@ -148,7 +156,11 @@ pub trait Provider: Send {
     /// Call after a hotplug event; `devices()` then reflects the new state.
     fn rescan(&mut self) -> Result<(), ProviderError>;
 
-    /// Restores the vendor's own lighting.
+    /// Gives one board back to the vendor's own lighting and leaves the others, and the provider, as they are.
+    fn restore(&mut self, dev: &DeviceId) -> Result<(), ProviderError>;
+
+    /// Restores the vendor's own lighting on every board and lets go of the SDK. Final: call it on quit. Afterwards
+    /// no device is listed until the next `devices()` or `rescan()`.
     fn release(&mut self);
 }
 
@@ -200,6 +212,9 @@ mod tests {
         }
         fn rescan(&mut self) -> Result<(), ProviderError> {
             self.unplugged = false;
+            Ok(())
+        }
+        fn restore(&mut self, _: &DeviceId) -> Result<(), ProviderError> {
             Ok(())
         }
         fn release(&mut self) {}

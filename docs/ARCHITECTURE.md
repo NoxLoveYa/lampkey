@@ -180,7 +180,8 @@ pub trait Provider: Send {
     fn write_frame(&mut self, dev: DeviceId, layout: &Layout, frame: &[Rgb])
         -> Result<(), ProviderError>;                   // Err(Disconnected) on unplug
     fn rescan(&mut self) -> Result<(), ProviderError>;  // after hotplug
-    fn release(&mut self);                              // restore vendor lighting
+    fn restore(&mut self, dev: &DeviceId) -> Result<(), ProviderError>; // one board back to vendor lighting
+    fn release(&mut self);                              // every board back to vendor lighting, quit only
 }
 ```
 
@@ -258,7 +259,7 @@ One signed file `catalog.json` plus `catalog.json.minisig`, hosted in this GitHu
 4. Download, in the GUI process so the daemon has no network code: fresh catalog, verify signature, then the artifact. Non-`https://` URLs are rejected before any request. Size limit = `size` + 10 %.
 5. Verify: SHA-256 of archive and extracted entry. On Windows also `WinVerifyTrust` and the expected signer. Any mismatch deletes the files and shows the reason.
 6. Store in `%LOCALAPPDATA%\led-setter\providers\<id>\<version>\`, record in `providers\installed.json`.
-7. Load: the GUI sends `ReloadProviders`. The daemon re-checks the entry hash on every load (the dir is user-writable), and loads by absolute path with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32`. At start it calls `SetDefaultDllDirectories` against DLL hijacking.
+7. Load: the GUI sends `ReloadProviders`. The daemon re-checks the entry hash on every load (the dir is user-writable), and loads by absolute path with `LOAD_LIBRARY_SEARCH_SYSTEM32`, holding the hashed file open (share-read only) until the load returns. At start it calls `SetDefaultDllDirectories` against DLL hijacking.
 
 Updates: the GUI checks the catalog at most daily while open (setting, default on). The user confirms. The new version installs beside the old one, which is deleted only after the new one loads. The daemon never checks.
 
