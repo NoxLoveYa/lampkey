@@ -1,6 +1,6 @@
 # Lighting v2: compact side panel and layer presets
 
-Status: **proposed, not built.** This file covers the Lighting view's right side: the layer list, the
+Status: **built** (branch `lighting-data`, 2026-12-20). This file covers the Lighting view's right side: the layer list, the
 inspector, the add-layer gallery, and the layer presets. Once built, it replaces `UX.md` §2.1, §2.4 and
 §2.5, and `PRESETS.md` §1 "Built-ins", §4.3 and §4.4 (see [§10](#10-docs-to-update-when-built)).
 
@@ -189,9 +189,9 @@ Fixes the owner's points in `lighting-v2-compare-gallery-owner.png`:
     Static "One solid color", Paint "Paint by hand", Breathing "Fades in and out", Wave "Colors roll by",
     Spectrum "Cycles all hues", Ripple "Rings on presses", Fade "Glow, then fade".
   - Order as `EffectKind::ALL`. Group headers are removed; the lock badge marks "reacts to typing".
-- The 8th tile, **From a preset** ("Pick from 33"), shows three stacked strips. It switches to the
+- The 8th tile, **From a preset** ("Pick from 31"), shows three stacked strips. It switches to the
   Presets tab.
-- The tab label is "Presets 33": the count of local effect presets.
+- The tab label is "Presets 31": the count of local effect presets (the 2 built-in profile presets are not effects).
 - **Presets tab**: grouped **by effect** (STATIC COLOR 7, WAVE 9, …), not by source. Inside a group:
   Yours first (with a "Yours" `accent-tint` chip), then Downloaded, then Built in, each by name.
   - Rows are 40 px with a 56×24 board thumb, the name and "3 colors · 1.2×".
