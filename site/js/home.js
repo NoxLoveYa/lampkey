@@ -152,7 +152,7 @@ async function minis(engine, index) {
     const id = canvas.dataset.preset;
     try {
       const body = await presetText(listed.has(id) ? index.base : 'samples', id);
-      const player = createPlayer({ engine, canvas, layout, layoutText: text, gl: false, fps: 24, legends: false, ghost: true, margin: 10, pad: 0.35 });
+      const player = createPlayer({ engine, canvas, layout, layoutText: text, gl: false, fps: 24, legends: false, ghost: true, margin: 10, pad: 0.35, look: 'lit' });
       player.setPreset(body, STILL_AT);
       if (reducedMotion() || canvas.hasAttribute('data-still')) player.showAt(STILL_AT);
       else calm(player, canvas.closest('.panel'));

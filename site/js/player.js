@@ -14,7 +14,7 @@ export const typing = (el) => !!el && (el.isContentEditable || /^(TEXTAREA|SELEC
 
 const LOST_GIVE_UP = 3000; // a lost WebGL context that does not come back in this long: draw flat instead
 
-export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fps = 40, legends = true, margin = 8, pad = 0.55, lift = 0, gain = 1, ghost = false, onFrame = null }) {
+export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fps = 40, legends = true, margin = 8, pad = 0.55, lift = 0, gain = 1, ghost = false, look = 'flat', onFrame = null }) {
   let board = null;
   let preview = null;
   let presetText = '';
@@ -56,7 +56,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     if (gl) board = createGLBoard(canvas, layout, { margin, pad, gain, lift, legends, onLost, onRestored });
     if (!board) {
       if (!canvas.getContext('2d')) freshCanvas();
-      board = createBoard2D(canvas, layout, { legends, margin, pad, lift, background: null });
+      board = createBoard2D(canvas, layout, { legends, margin, pad, lift, look, background: null });
     }
     board.resize();
   }
