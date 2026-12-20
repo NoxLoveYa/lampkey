@@ -1387,14 +1387,29 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     model.invoke_login_toggled(true);
     assert!(c.host.autostart.get());
     model.invoke_fps_picked(2);
+    assert_eq!(
+        model.get_setting_fps(),
+        2,
+        "the control shows the pick at once"
+    );
     model.invoke_pause_toggled(false);
     model.invoke_exit_picked(1);
     model.invoke_log_picked(3);
+    assert_eq!(
+        (model.get_setting_exit(), model.get_setting_log()),
+        (1, 3),
+        "the other segmented controls show their pick too"
+    );
     model.invoke_updates_toggled(false);
     model.invoke_brightness_edited(0.4);
     model.invoke_brightness_edited(0.6);
     let log = c.pump();
     assert_eq!(model.get_setting_brightness_text(), "60%");
+    let first_fps = log.iter().find_map(|r| match r {
+        Request::SetSettings(s) => Some(s.fps_cap),
+        _ => None,
+    });
+    assert_eq!(first_fps, Some(60), "the pick goes out at once, not later");
     let s = c.fake.borrow().settings.clone();
     assert_eq!(
         (

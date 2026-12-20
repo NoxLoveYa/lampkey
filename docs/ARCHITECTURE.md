@@ -71,6 +71,8 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 
 `scripts/measure-idle.ps1` samples `PrivateMemorySize64` and CPU time from `Get-Process`, and the `\Thread(led-setter*)\Context Switches/sec` counter. `-Effect <wave|fade|ripple|...> -Fps <n> [-Tap]` sets that profile through `profile_smoke` first (and removes it after); `-Tap` presses a key before sampling.
 
+`scripts/measure-motion.ps1 -Mode rate|press` (starts its own daemon, instance `motion`, with the debug log) times frame writes on the board: `rate -Effect wave -From 15 -To 60` the time from `SetSettings` to the new cadence, `press -Effect fade|ripple -Fps n` the first frame after a key press and the gaps while it fades. It lines the daemon's `frame write took` log lines up with marks from `profile_smoke motion`. Measured (60HE+): a cap change reaches the board in one new interval (first write 16 to 35 ms after the request); first reactive frame 16 ms after the press (one SDK write); fade gaps equal the cap's interval (68, 34, 18 ms).
+
 Power: animation pauses while the session is locked or the display is off (setting, default on). After resume the last frame is sent again.
 
 ## 4. Slint setup

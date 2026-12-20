@@ -10,6 +10,8 @@
 //! cargo run -p daemon --example profile_smoke --release -- set wave 30   # leave "smoke measure" active (for
 //!                                                                         # scripts/measure-idle.ps1)
 //! cargo run -p daemon --example profile_smoke --release -- tap [ms]      # one key press (30 ms by default)
+//! cargo run -p daemon --example profile_smoke --release -- motion rate wave 15 60   # timing marks, see
+//! cargo run -p daemon --example profile_smoke --release -- motion press fade 30     # scripts/measure-motion.ps1
 //! cargo run -p daemon --example profile_smoke --release -- watch 2 moving  # the frame changes (or: still)
 //! cargo run -p daemon --example profile_smoke --release -- exit <keep|restore>  # set the on_exit setting
 //! cargo run -p daemon --example profile_smoke --release -- clean         # delete every "smoke *" profile
@@ -21,6 +23,7 @@
 
 mod animate;
 mod keys;
+mod motion;
 mod react;
 mod session;
 
@@ -45,6 +48,8 @@ fn main() {
         ["clean"] => animate::clean(&mut s),
         ["set", effect, fps] => animate::set(&mut s, effect, fps),
         ["exit", mode] => animate::on_exit(&mut s, mode),
+        ["motion", "rate", ref rest @ ..] => motion::rate(&mut s, rest),
+        ["motion", "press", ref rest @ ..] => motion::press(&mut s, rest),
         ["tap"] => react::tap(None),
         ["tap", ms] => react::tap(Some(ms)),
         ["watch", seconds, expect] => animate::watch(&mut s, seconds, expect),
