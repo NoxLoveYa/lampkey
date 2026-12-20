@@ -169,7 +169,7 @@ export component LayoutCheckDialog inherits Modal {
                 clicked => { Model.check-cancel(); }
             }
 
-            Rectangle { }
+            Rectangle { horizontal-stretch: 1; }
 
             if Model.check-phase == CheckPhase.step: Btn {
                 text: "Skip this key";

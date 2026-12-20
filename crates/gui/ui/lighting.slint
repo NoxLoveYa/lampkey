@@ -232,7 +232,7 @@ export component LightingView inherits Rectangle {
                     }
                 }
 
-                Rectangle { }
+                Rectangle { horizontal-stretch: 1; }
 
                 Text {
                     text: "Apply live";
@@ -292,7 +292,7 @@ export component LightingView inherits Rectangle {
                         property <bool> away: Model.gallery-shown;
                         x: self.away ? -12px : 0px;
                         opacity: self.away ? 0 : 1;
-                        visible: self.opacity > 0.01;
+                        visible: !self.away || self.opacity > 0.01;
                         animate x { duration: Theme.dur-slow; easing: Theme.ease-out; }
                         animate opacity { duration: Theme.dur-slow; easing: Theme.ease-out; }
 
@@ -311,7 +311,7 @@ export component LightingView inherits Rectangle {
                         property <bool> here: Model.gallery-shown;
                         x: self.here ? 0px : 12px;
                         opacity: self.here ? 1 : 0;
-                        visible: self.opacity > 0.01;
+                        visible: self.here || self.opacity > 0.01;
                         animate x { duration: Theme.dur-slow; easing: Theme.ease-out; }
                         animate opacity { duration: Theme.dur-slow; easing: Theme.ease-out; }
 

@@ -138,7 +138,7 @@ export component ProfilesView inherits Rectangle {
                 vertical-alignment: center;
             }
 
-            Rectangle { }
+            Rectangle { horizontal-stretch: 1; }
 
             Btn {
                 text: "Import";
@@ -242,7 +242,7 @@ export component ProfilesView inherits Rectangle {
                                 clicked => { Model.cancel-rename(); }
                             }
 
-                            if !Model.renaming: Rectangle { }
+                            if !Model.renaming: Rectangle { horizontal-stretch: 1; }
                         }
 
                         HorizontalLayout {
@@ -265,7 +265,7 @@ export component ProfilesView inherits Rectangle {
                                 overflow: elide;
                             }
 
-                            Rectangle { }
+                            Rectangle { horizontal-stretch: 1; }
                         }
 
                         Rectangle {
@@ -304,7 +304,7 @@ export component ProfilesView inherits Rectangle {
                                 clicked => { Model.export-profile(); }
                             }
 
-                            Rectangle { }
+                            Rectangle { horizontal-stretch: 1; }
 
                             Btn {
                                 text: "Delete";

@@ -213,8 +213,20 @@ input[type=range]::-moz-range-thumb{width:10px;height:10px;border-radius:50%;bac
 .vhead{flex:none;display:flex;align-items:center;gap:12px;min-height:72px;padding:16px var(--pad) 16px}
 .vhead h1,.h1{font:600 var(--t-title)/1.2 var(--font-d);white-space:nowrap}
 .vbody{flex:1;min-height:0;overflow:auto;padding:0 var(--pad) var(--pad)}
-.vbody::-webkit-scrollbar{width:12px}
-.vbody::-webkit-scrollbar-thumb{background:var(--line);border-radius:6px;border:4px solid var(--layer)}
+/* The one scrollbar of the app (the app's ThemedScroll): a 12px gutter, a thin faint track and a rounded thumb that
+   grows from 3px to 6px and darkens on hover and while dragged. Tokens: --line, --tx-4, --tx-3 and --sb-track. */
+[data-theme=dark]{--sb-track:rgba(255,255,255,.05)}
+[data-theme=light]{--sb-track:rgba(0,0,0,.05)}
+*::-webkit-scrollbar{width:12px;height:12px}
+*::-webkit-scrollbar-track{margin:4px 0;background:var(--sb-track);background-clip:padding-box;border-radius:6px;
+  border-style:solid;border-color:transparent;border-width:0 5px 0 4px;transition:border-width var(--dur-fast,120ms) cubic-bezier(.22,1,.36,1)}
+*::-webkit-scrollbar-track:hover{border-width:0 3px 0 3px}
+*::-webkit-scrollbar-thumb{background:var(--line);background-clip:padding-box;border-radius:6px;
+  border-style:solid;border-color:transparent;border-width:0 5px 0 4px}
+*::-webkit-scrollbar-thumb:hover{background:var(--tx-4);border-width:0 3px 0 3px}
+*::-webkit-scrollbar-thumb:active{background:var(--tx-3)}
+*::-webkit-scrollbar-corner{background:transparent}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--line) var(--sb-track)}}
 
 /* ---------- lighting ---------- */
 .ph{min-width:0;display:flex}

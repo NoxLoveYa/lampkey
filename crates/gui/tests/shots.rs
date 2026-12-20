@@ -76,16 +76,18 @@ fn shot(name: &str) {
     settle();
     let adapter = adapter();
     adapter.window().request_redraw();
-    let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::new(WIDTH, HEIGHT);
+    let size = adapter.size();
+    let (width, height) = (size.width, size.height);
+    let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::new(width, height);
     let drew = adapter.draw_if_needed(|renderer| {
-        renderer.render(buffer.make_mut_slice(), WIDTH as usize);
+        renderer.render(buffer.make_mut_slice(), width as usize);
     });
     assert!(drew, "{name}: nothing was drawn");
 
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target-shots");
     std::fs::create_dir_all(&dir).unwrap();
     let file = std::fs::File::create(dir.join(format!("{name}.png"))).unwrap();
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), WIDTH, HEIGHT);
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().unwrap();
@@ -551,6 +553,23 @@ fn click(window: &MainWindow, at: (f32, f32)) {
     settle();
 }
 
+/// A state of the UX mockup (`mockup/shots/ux-*.png`): the same name, dark, and `-light`.
+fn ux_both(name: &str, model: &Model) {
+    shot(&format!("ux-{name}"));
+    model.set_dark(false);
+    shot(&format!("ux-{name}-light"));
+    model.set_dark(true);
+}
+
+/// The same state in the small window the app supports (900 x 600), then back.
+fn ux_small(name: &str) {
+    let adapter = adapter();
+    adapter.set_size(PhysicalSize::new(900, 600));
+    shot(&format!("ux-{name}-900x600"));
+    adapter.set_size(PhysicalSize::new(WIDTH, HEIGHT));
+    settle();
+}
+
 fn shot_both(name: &str, model: &Model) {
     shot(&format!("{name}-dark"));
     model.set_dark(false);
@@ -567,6 +586,21 @@ fn expire_error(model: &Model) {
     CLOCK_MS.fetch_add(2_000, Ordering::Relaxed);
     slint::platform::update_timers_and_animations();
     assert!(model.get_error().is_empty(), "gone after 9 s");
+}
+
+/// Control + `key`, the way a keyboard sends it.
+fn ctrl(window: &MainWindow, key: &str) {
+    let w = window.window();
+    let control = SharedString::from(slint::platform::Key::Control);
+    w.dispatch_event(WindowEvent::KeyPressed {
+        text: control.as_str().into(),
+    });
+    w.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+    w.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    w.dispatch_event(WindowEvent::KeyReleased {
+        text: control.as_str().into(),
+    });
+    settle();
 }
 
 fn held_keys(model: &Model) -> usize {
@@ -638,6 +672,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     assert!(!model.get_has_keyboard());
     assert_eq!(model.get_profile_name(), "Gaming");
     shot("lighting-empty-dark");
+    ux_both("no-keyboard", &model);
 
     // ---- A Ready keyboard: layout, colors (the daemon's frame of the active profile) ----
     c.fake.borrow_mut().devices = devices();
@@ -670,6 +705,16 @@ fn every_screen_renders_and_talks_to_the_daemon() {
         "the top layer starts selected"
     );
     shot_both("lighting-layers", &model);
+    ux_both("lighting-paint", &model);
+    ux_small("lighting");
+    // A row under the pointer shows its grip and buttons.
+    window.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(880.0, 240.0),
+    });
+    ux_both("row-hover", &model);
+    window.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(20.0, 20.0),
+    });
 
     // ---- Wave inspector: palette, direction and speed in one burst are one preview ----
     model.invoke_select_layer(1);
@@ -722,6 +767,9 @@ fn every_screen_renders_and_talks_to_the_daemon() {
         Some(Rgb::new(255, 90, 60)),
         "the paint layer still covers its keys"
     );
+
+    ux_both("lighting-wave-dirty", &model);
+    ux_small("lighting-wave");
 
     // Revert: the daemon drops its draft and the GUI starts again from the saved profile.
     model.invoke_revert_profile();
@@ -810,8 +858,11 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     settle();
     assert!(model.get_gallery_shown(), "Add layer swaps in the gallery");
     shot_both("add-layer", &model);
+    ux_both("add-layer", &model);
+    ux_small("add-layer");
     model.invoke_add_layer(LayerKind::Ripple);
     settle();
+    shot("ux-layer-added");
     assert!(
         !model.get_gallery_open() && !model.get_gallery_shown(),
         "a pick closes the gallery"
@@ -861,6 +912,106 @@ fn every_screen_renders_and_talks_to_the_daemon() {
         model.get_error().is_empty(),
         "the next action that works clears the error"
     );
+
+    // ---- Stack rules: where a layer goes, which one is hidden, drag, no layers, shortcuts ----
+    model.invoke_add_layer(LayerKind::Breathing);
+    assert_eq!(
+        kinds(&c.draft()),
+        [EffectKind::Paint, EffectKind::Breathing, EffectKind::Wave],
+        "a full-key effect goes above the highest full-key layer"
+    );
+    model.invoke_add_layer(LayerKind::Fade);
+    assert_eq!(
+        kinds(&c.draft()),
+        [
+            EffectKind::Fade,
+            EffectKind::Paint,
+            EffectKind::Breathing,
+            EffectKind::Wave
+        ],
+        "a reactive effect goes on top"
+    );
+    let wave_row = model.get_layers().row_data(3).unwrap();
+    assert!(
+        wave_row.covered && wave_row.sub == "Hidden by Breathing",
+        "{wave_row:?}"
+    );
+    model.invoke_select_layer(3);
+    assert!(model.get_insp_covered_note().contains("Breathing"));
+    settle();
+    ux_both("lighting-covered", &model);
+
+    // Drag the Fade row (the grip is the row's left edge) two rows down: one move, the list follows.
+    model.invoke_select_layer(0);
+    settle();
+    window.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(880.0, 194.0),
+    });
+    drag(window, (771.0, 194.0), (771.0, 194.0 + 2.0 * 46.0));
+    settle();
+    assert_eq!(
+        kinds(&c.draft()),
+        [
+            EffectKind::Paint,
+            EffectKind::Breathing,
+            EffectKind::Fade,
+            EffectKind::Wave
+        ],
+        "a drag moves the row to where it is dropped"
+    );
+    model.invoke_move_layer_to(2, 0);
+    assert_eq!(c.draft().layers[0].effect.kind(), EffectKind::Fade);
+    c.pump();
+    model.invoke_revert_profile();
+    c.pump();
+
+    // Down to no layers: the gallery is the side panel, with no way back.
+    for _ in 0..model.get_layers().row_count() {
+        model.invoke_delete_layer(0);
+    }
+    settle();
+    assert!(!model.get_has_layer() && model.get_layers().row_count() == 0);
+    assert!(
+        model.get_gallery_shown(),
+        "no layers: the gallery is the empty state"
+    );
+    shot("ux-empty-profile");
+    model.invoke_add_layer(LayerKind::StaticColor);
+    settle();
+    assert!(!model.get_gallery_shown() && model.get_has_layer());
+    model.invoke_revert_profile();
+    c.pump();
+
+    // Eyedropper of the picker: one click on a key picks into the picker and the brush stays.
+    model.invoke_select_layer(0);
+    model.set_tool(Tool::Brush);
+    model.invoke_arm_pick();
+    assert!(model.get_pick_armed());
+    click(window, (350.0, 305.0));
+    assert!(!model.get_pick_armed(), "one pick, then it stops waiting");
+    assert_eq!(model.get_tool(), Tool::Brush);
+    model.invoke_arm_pick();
+    model.invoke_cancel_pick();
+    assert!(!model.get_pick_armed());
+    c.pump();
+
+    // Shortcuts: Ctrl+L opens the gallery, Esc closes it.
+    ctrl(window, "l");
+    assert!(model.get_gallery_open(), "Ctrl+L adds a layer");
+    press_text(window, &SharedString::from(slint::platform::Key::Escape));
+    settle();
+    assert!(!model.get_gallery_open(), "Esc closes the gallery");
+
+    // Pause: the canvas keeps its last frame.
+    model.invoke_toggle_preview();
+    assert!(model.get_preview_paused());
+    c.fake.borrow_mut().keys_down = vec![KeyId::KeyA];
+    c.pushed_preview();
+    assert_eq!(held_keys(&model), 0, "a paused canvas ignores frames");
+    c.fake.borrow_mut().keys_down.clear();
+    model.invoke_toggle_preview();
+    assert!(!model.get_preview_paused());
+    c.pump();
 
     // Layer list: hide, move, delete.
     model.invoke_toggle_layer(1);
@@ -993,6 +1144,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     assert!(model.get_pd_active());
     assert_eq!(model.get_pd_status(), "Active on Wooting 60HE");
     shot_both("profiles", &model);
+    ux_both("profiles", &model);
 
     model.invoke_select_profile("night".into());
     let log = c.pump();
@@ -1148,6 +1300,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     model.set_screen(Screen::Devices);
     c.pump();
     shot_both("devices", &model);
+    shot("ux-devices");
 
     // The layout list of a device, "Auto" first.
     model.invoke_open_layout_picker("d2".into());
@@ -1203,6 +1356,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     assert_eq!(app.check_lit(), Some(KeyId::IntlBackslash));
     assert_eq!(model.get_check_phase(), CheckPhase::Step);
     shot("layout-check-step");
+    shot("ux-layout-check");
 
     // The answer comes from the window's own key events (the text fallback here; winit reports the
     // physical key on a real window).
@@ -1278,4 +1432,25 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     ));
     assert!(!model.get_has_keyboard());
     assert_eq!(model.get_selected_name(), "Wooting UwU RGB");
+    assert!(
+        model.get_banner_action().is_empty(),
+        "a keyboard that needs an SDK has no button: {}",
+        model.get_banner_message()
+    );
+
+    // A keyboard that failed: the banner says so and Retry asks the daemon for the list again.
+    let mut failed = devices();
+    failed.retain(|d| matches!(d.status, DeviceStatus::Error(_)));
+    app.handle(Incoming::Reply(Tag::ListDevices, Response::Devices(failed)));
+    c.pump();
+    assert_eq!(model.get_banner_action(), "Retry");
+    shot("ux-device-error");
+    drain(&c.sent);
+    model.invoke_banner_clicked();
+    assert!(
+        drain(&c.sent)
+            .iter()
+            .any(|(r, _)| *r == Request::ListDevices),
+        "Retry asks for the device list"
+    );
 }

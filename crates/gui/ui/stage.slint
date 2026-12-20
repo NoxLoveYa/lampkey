@@ -61,7 +61,7 @@ component InfoLine inherits Rectangle {
                 horizontal-stretch: 0;
             }
 
-            Rectangle { }
+            Rectangle { horizontal-stretch: 1; }
         }
 
         if !(Model.has-keyboard && Model.hover-name != ""): Text {
@@ -90,6 +90,7 @@ component StageToolbar inherits Rectangle {
     height: 45px;
 
     Rectangle {
+        y: 0px;
         height: 1px;
         background: Theme.line-2;
     }
@@ -258,6 +259,7 @@ export component StageCard inherits Rectangle {
 
                             Btn {
                                 text: "Open Devices";
+                                icon: Icons.plug;
                                 primary: true;
                                 clicked => { Model.screen = Screen.devices; }
                             }

@@ -123,7 +123,7 @@ component GalleryEntry inherits VerticalLayout {
     }
 
     if root.first-of-group && root.option.group == 2: Rectangle {
-        height: note.preferred-height + 20px;
+        height: note.preferred-height;
         border-radius: 6px;
         background: Theme.card-2;
         accessible-role: AccessibleRole.text;
@@ -193,7 +193,7 @@ export component AddGallery inherits Rectangle {
                 accessible-role: AccessibleRole.text;
             }
 
-            Rectangle { }
+            Rectangle { horizontal-stretch: 1; }
 
             Text {
                 text: Model.layer-count-text;
