@@ -1,0 +1,73 @@
+//! A stand-in for the compositor in engine tests, so they do not depend on what the effects crate renders.
+//!
+//! - `Static` fills the keyboard, `Paint` colors its keys; the last layer is drawn first, like the compositor.
+//! - `Wave` animates: it asks to run again at once, so the engine's frame rate cap alone paces it, and it colors
+//!   every key with the render time in milliseconds (`r` the high byte, `g` the low one, `b` 77), so a test reads
+//!   the time of each frame from the frame itself.
+//! - `Ripple` and `Fade` are reactive: they wait for keys, and color the keys pressed since the render white.
+
+use std::time::Duration;
+
+use effects::{FrameCtx, Next};
+use led_core::{EffectSpec, Frame, KeyState, Layer, Rgb};
+
+use super::scene::Renderer;
+
+struct TestRenderer {
+    layers: Vec<Layer>,
+}
+
+pub fn renderer(layers: &[Layer]) -> Box<dyn Renderer> {
+    Box::new(TestRenderer {
+        layers: layers.iter().filter(|l| l.enabled).cloned().collect(),
+    })
+}
+
+/// The time a `Wave` frame was rendered at, from its colors.
+pub fn wave_time(color: Rgb) -> Duration {
+    Duration::from_millis(u64::from(color.r) << 8 | u64::from(color.g))
+}
+
+impl Renderer for TestRenderer {
+    fn render(&mut self, ctx: &FrameCtx) -> (Frame, Next) {
+        let mut frame = Frame::filled(ctx.keys.len(), Rgb::BLACK);
+        let mut next = Next::Static;
+        for layer in self.layers.iter().rev() {
+            match &layer.effect {
+                EffectSpec::Static { color } => frame = Frame::filled(ctx.keys.len(), *color),
+                EffectSpec::Paint { keys } => {
+                    for (slot, key) in ctx.keys.iter().enumerate() {
+                        if let Some(color) = keys.get(key) {
+                            frame.as_mut_slice()[slot] = *color;
+                        }
+                    }
+                }
+                EffectSpec::Wave { .. } => {
+                    let ms = ctx.t.as_millis() as u64;
+                    let color = Rgb::new((ms >> 8) as u8, ms as u8, 77);
+                    frame = Frame::filled(ctx.keys.len(), color);
+                    next = next.merge(Next::At(ctx.t));
+                }
+                EffectSpec::Ripple { .. } | EffectSpec::Fade { .. } => {
+                    for event in ctx.input.iter().filter(|e| e.state == KeyState::Down) {
+                        if let Some(slot) = ctx.keys.iter().position(|k| *k == event.key) {
+                            frame.as_mut_slice()[slot] = Rgb::WHITE;
+                        }
+                    }
+                    next = next.merge(Next::OnInput);
+                }
+                _ => {}
+            }
+        }
+        (frame, next)
+    }
+
+    fn needs_input(&self) -> bool {
+        self.layers.iter().any(|l| {
+            matches!(
+                l.effect,
+                EffectSpec::Ripple { .. } | EffectSpec::Fade { .. }
+            )
+        })
+    }
+}

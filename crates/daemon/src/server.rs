@@ -330,8 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_requests_after_hello_are_not_supported_yet() {
-        // M2: the daemon session replaces this with the real answers.
+    fn profile_requests_after_hello_reach_the_engine() {
         let opener = CountingOpener(Cell::new(0), false);
         let mut requests = vec![hello()];
         requests.extend(profile_requests());
@@ -341,7 +340,7 @@ mod tests {
         assert!(
             replies[1..]
                 .iter()
-                .all(|r| matches!(r, Response::Error(m) if m.contains("not supported yet")))
+                .all(|r| !matches!(r, Response::Error(m) if m.contains("not supported")))
         );
     }
 
@@ -484,6 +483,16 @@ mod tests {
                 match read_frame(&mut self.reader).unwrap() {
                     Response::Event(event) => event,
                     other => panic!("expected an event, got {other:?}"),
+                }
+            }
+
+            /// The next ActiveProfile event; other events on the way are skipped.
+            fn next_active(&mut self) -> Event {
+                loop {
+                    let event = self.next_event();
+                    if matches!(event, Event::ActiveProfile(_)) {
+                        return event;
+                    }
                 }
             }
 
@@ -659,6 +668,156 @@ mod tests {
             live.call(Request::Subscribe(Topic::Devices));
             rig.usb(true);
             assert!(matches!(live.next_event(), Event::DeviceChanged(_)));
+        }
+
+        fn profile_of(reply: Response) -> led_core::Profile {
+            match reply {
+                Response::Profile(p) => p,
+                other => panic!("expected a profile, got {other:?}"),
+            }
+        }
+
+        #[test]
+        fn every_profile_request_round_trips_with_its_events() {
+            use led_core::{EffectSpec, Layer, Settings, profile::ActiveProfile};
+
+            let rig = Rig::new(true);
+            rig.usb(true);
+            let mut wire = rig.connect();
+            wire.hello();
+            // Events are read on a connection of their own: on wire a reply may overtake or follow them.
+            let mut watcher = rig.connect();
+            watcher.hello();
+            assert_eq!(
+                watcher.call(Request::Subscribe(Topic::Profiles)),
+                Response::Ok
+            );
+
+            let Response::Profiles(list) = wire.call(Request::ListProfiles) else {
+                panic!("expected profiles")
+            };
+            assert_eq!(list.profiles.len(), 1);
+            let default = list.active.id.clone();
+
+            let made = profile_of(wire.call(Request::CreateProfile { name: "Two".into() }));
+            assert_eq!(watcher.next_event(), Event::ProfilesChanged);
+            assert_eq!(
+                profile_of(wire.call(Request::GetProfile {
+                    id: made.id.clone()
+                })),
+                made
+            );
+            let copy = profile_of(wire.call(Request::DuplicateProfile {
+                id: made.id.clone(),
+            }));
+            assert_eq!(copy.name, "Two copy");
+            assert_eq!(
+                wire.call(Request::RenameProfile {
+                    id: copy.id.clone(),
+                    name: "Three".into()
+                }),
+                Response::Ok
+            );
+            let Response::ProfileJson(json) = wire.call(Request::ExportProfile {
+                id: copy.id.clone(),
+            }) else {
+                panic!("expected json")
+            };
+            let imported = profile_of(wire.call(Request::ImportProfile { json }));
+            assert_eq!(imported.name, "Three 2");
+
+            // A draft: previewed, saved, then switched to.
+            let red = Rgb::new(255, 0, 0);
+            let mut edited = made.clone();
+            edited.layers = vec![Layer::new(EffectSpec::Static { color: red })];
+            assert_eq!(
+                wire.call(Request::SaveProfile(edited.clone())),
+                Response::Ok
+            );
+            assert_eq!(
+                wire.call(Request::SetActiveProfile {
+                    id: made.id.clone()
+                }),
+                Response::Ok
+            );
+            assert_eq!(rig.fake.last_write("A").unwrap().colors, vec![red; 4]);
+            let active = |id: &led_core::ProfileId, unsaved: bool| {
+                Event::ActiveProfile(ActiveProfile {
+                    id: id.clone(),
+                    unsaved,
+                })
+            };
+            assert_eq!(watcher.next_active(), active(&made.id, false));
+            let mut draft = edited.clone();
+            draft.brightness = 0.5;
+            assert_eq!(wire.call(Request::PreviewProfile(draft)), Response::Ok);
+            assert_eq!(watcher.next_active(), active(&made.id, true));
+            assert_eq!(profile_of(wire.call(Request::RevertProfile)), edited);
+            assert_eq!(watcher.next_active(), active(&made.id, false));
+            assert_eq!(
+                wire.call(Request::SetActiveProfile {
+                    id: default.clone()
+                }),
+                Response::Ok
+            );
+            assert_eq!(watcher.next_active(), active(&default, false));
+            assert_eq!(
+                wire.call(Request::DeleteProfile { id: made.id }),
+                Response::Ok
+            );
+
+            assert_eq!(
+                wire.call(Request::GetSettings),
+                Response::Settings(Settings::default())
+            );
+            let settings = Settings {
+                fps_cap: 60,
+                ..Settings::default()
+            };
+            assert_eq!(
+                wire.call(Request::SetSettings(settings.clone())),
+                Response::Ok
+            );
+            assert_eq!(
+                wire.call(Request::GetSettings),
+                Response::Settings(settings)
+            );
+            assert!(matches!(
+                wire.call(Request::GetProfile { id: copy.id }),
+                Response::Profile(_)
+            ));
+        }
+
+        #[test]
+        fn a_draft_ends_when_its_connection_drops() {
+            let rig = Rig::new(true);
+            rig.usb(true);
+            let mut editor = rig.connect();
+            editor.hello();
+            let mut watcher = rig.connect();
+            watcher.hello();
+            watcher.call(Request::Subscribe(Topic::Profiles));
+
+            let red = Rgb::new(255, 0, 0);
+            assert_eq!(
+                editor.call(Request::SetStaticColor {
+                    device: id(),
+                    color: red
+                }),
+                Response::Ok
+            );
+            assert!(matches!(
+                watcher.next_event(),
+                Event::ActiveProfile(a) if a.unsaved
+            ));
+            assert_eq!(rig.fake.last_write("A").unwrap().colors, vec![red; 4]);
+
+            drop(editor);
+            assert!(matches!(
+                watcher.next_event(),
+                Event::ActiveProfile(a) if !a.unsaved
+            ));
+            assert_ne!(rig.fake.last_write("A").unwrap().colors, vec![red; 4]);
         }
     }
 

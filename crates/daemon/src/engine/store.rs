@@ -83,20 +83,23 @@ impl DevicesStore {
     }
 }
 
-/// Temp file, then rename, so a crash never leaves half a file.
 fn write_atomic(path: &Path, file: &DevicesFile) -> io::Result<()> {
-    let json = file.to_json().map_err(io::Error::other)?;
+    write_text_atomic(path, &file.to_json().map_err(io::Error::other)?)
+}
+
+/// Temp file, then rename, so a crash never leaves half a file.
+pub(super) fn write_text_atomic(path: &Path, text: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
     let tmp = sibling(path, ".tmp");
-    fs::write(&tmp, json)?;
+    fs::write(&tmp, text)?;
     fs::rename(&tmp, path).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })
 }
 
-fn quarantine(path: &Path) {
+pub(super) fn quarantine(path: &Path) {
     let bad = sibling(path, ".bad");
     match fs::rename(path, &bad) {
         Ok(()) => log::warn!("moved the unreadable file to {}", bad.display()),
@@ -104,7 +107,7 @@ fn quarantine(path: &Path) {
     }
 }
 
-fn sibling(path: &Path, suffix: &str) -> PathBuf {
+pub(super) fn sibling(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
     PathBuf::from(name)

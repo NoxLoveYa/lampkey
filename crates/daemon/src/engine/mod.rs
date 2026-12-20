@@ -5,17 +5,25 @@
 //! retry after a USB event, for a board the SDK does not list yet.
 
 mod devices;
+mod host;
 mod layout_check;
+mod profile_store;
+mod profiles;
+mod render;
 mod requests;
+mod scene;
 mod store;
 
 #[cfg(test)]
 pub(crate) mod fake;
 #[cfg(test)]
+mod test_renderer;
+#[cfg(test)]
 mod tests;
 
 use std::{
-    io,
+    collections::{BTreeSet, HashMap},
+    io, mem,
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -26,15 +34,25 @@ use std::{
 };
 
 use led_core::{
-    DeviceId, Provider, ProviderError,
+    DeviceId, KeyId, KeyState, Layer, Provider, ProviderError,
     device::{DeviceStatus, Event},
     ipc::{Request, Response},
+    profile::ActiveProfile,
     provider::ProviderFactory,
+    settings::OnExit,
 };
-use platform::system_events::{UsbEvent, UsbId};
+use platform::{
+    system_events::{PowerEvent, UsbEvent, UsbId},
+    tray::TrayModel,
+};
 
 use crate::client::Client;
 use devices::Device;
+pub use host::Host;
+use profile_store::ProfileStore;
+use profiles::Draft;
+pub use scene::compositor;
+use scene::{RendererFactory, Scene};
 use store::DevicesStore;
 
 /// After a USB event the SDK may not list the board yet (or still lists an unplugged one). The engine asks again
@@ -58,7 +76,13 @@ pub struct EngineConfig {
     pub factories: &'static [&'static dyn ProviderFactory],
     /// `None`: layout choices are not remembered.
     pub devices_file: Option<PathBuf>,
+    /// `None` for these two: nothing is read or written and the profile lives in memory.
+    pub profiles_dir: Option<PathBuf>,
+    pub settings_file: Option<PathBuf>,
     pub retry: Retry,
+    /// Builds the renderer of a profile's layers: `scene::compositor` outside tests.
+    pub renderer: RendererFactory,
+    pub host: Arc<dyn Host>,
 }
 
 enum Command {
@@ -68,6 +92,12 @@ enum Command {
         reply: Sender<Response>,
     },
     ClientGone(u64),
+    /// A key went down or up (key repeat is already dropped).
+    Key(KeyId, KeyState),
+    Power(PowerEvent),
+    /// Asks whether a timer is armed: lets a test see that a static profile has none.
+    #[cfg(test)]
+    Armed(Sender<bool>),
     /// Every USB device present right now; replaces what the engine knew.
     UsbSnapshot(Vec<UsbId>),
     /// A USB device came or went. `present` is the list read right after, `None` when it could not be read.
@@ -117,6 +147,24 @@ impl EngineHandle {
 
     pub fn client_gone(&self, id: u64) {
         let _ = self.tx.send(Command::ClientGone(id));
+    }
+
+    pub fn key(&self, key: KeyId, state: KeyState) {
+        let _ = self.tx.send(Command::Key(key, state));
+    }
+
+    pub fn power(&self, event: PowerEvent) {
+        let _ = self.tx.send(Command::Power(event));
+    }
+
+    /// True while the engine has a timer: an animated scene or a USB retry. Answered after every command sent before.
+    #[cfg(test)]
+    pub fn armed(&self) -> bool {
+        let (reply, wait) = mpsc::channel();
+        self.tx
+            .send(Command::Armed(reply))
+            .expect("the engine runs");
+        wait.recv().expect("the engine answers")
     }
 
     pub fn usb_snapshot(&self, present: Vec<UsbId>) {
@@ -190,6 +238,34 @@ impl Bus {
             client.outbox.push_event(event.clone());
         }
     }
+
+    /// Whether anyone still listens (a client whose connection closed does not count).
+    fn has_clients(&mut self) -> bool {
+        self.clients.retain(|c| !c.outbox.is_closed());
+        !self.clients.is_empty()
+    }
+}
+
+/// Raw Input as the engine last asked for it.
+#[derive(Default)]
+struct InputState {
+    registered: bool,
+    /// Keys physically down, from the events since the registration.
+    down: BTreeSet<KeyId>,
+}
+
+/// Why animation may be paused.
+#[derive(Default)]
+struct PauseState {
+    locked: bool,
+    display_off: bool,
+}
+
+/// What subscribers and the tray were last told.
+#[derive(Default)]
+struct Published {
+    active: Option<ActiveProfile>,
+    tray: Option<TrayModel>,
 }
 
 struct Pending {
@@ -205,14 +281,53 @@ struct Engine {
     /// USB devices present, from the snapshot and the events since.
     usb: Vec<UsbId>,
     store: DevicesStore,
+    /// `Topic::Devices`.
     bus: Bus,
     retry: Retry,
     pending: Vec<Pending>,
+    profiles: ProfileStore,
+    draft: Option<Draft>,
+    /// One per keyboard that has a layout; see `render.rs`.
+    scenes: HashMap<DeviceId, Scene>,
+    /// The layers the scenes were built from: a different set makes new scenes.
+    built: Option<Vec<Layer>>,
+    renderer: RendererFactory,
+    host: Arc<dyn Host>,
+    epoch: Instant,
+    /// `Topic::Preview`.
+    preview: Bus,
+    /// `Topic::Profiles`.
+    profile_bus: Bus,
+    profiles_dirty: bool,
+    published: Published,
+    input: InputState,
+    pause: PauseState,
+    was_paused: bool,
+    /// The brightness the boards were last sent at.
+    factor_sent: f32,
+    /// The latest frame write error of the request being handled.
+    write_error: Option<String>,
 }
 
 impl Engine {
     fn new(config: EngineConfig) -> Self {
         Self {
+            profiles: ProfileStore::load(config.profiles_dir, config.settings_file),
+            draft: None,
+            scenes: HashMap::new(),
+            built: None,
+            renderer: config.renderer,
+            host: config.host,
+            epoch: Instant::now(),
+            preview: Bus::default(),
+            profile_bus: Bus::default(),
+            profiles_dirty: false,
+            published: Published::default(),
+            input: InputState::default(),
+            pause: PauseState::default(),
+            was_paused: false,
+            factor_sent: f32::NAN,
+            write_error: None,
             slots: config
                 .factories
                 .iter()
@@ -230,9 +345,14 @@ impl Engine {
         }
     }
 
+    /// The thread blocks in `recv` until a command arrives, or in `recv_timeout` while something is due: the
+    /// earliest animated scene or a USB retry. A static profile arms no timer.
     fn run(mut self, rx: mpsc::Receiver<Command>) {
+        self.host.settings(self.profiles.settings());
+        self.reconcile();
+        self.publish_changes();
         loop {
-            let command = match self.pending.iter().map(|p| p.due).min() {
+            let command = match self.next_wake() {
                 None => match rx.recv() {
                     Ok(command) => command,
                     Err(_) => break,
@@ -240,7 +360,12 @@ impl Engine {
                 Some(due) => match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
                     Ok(command) => command,
                     Err(RecvTimeoutError::Timeout) => {
+                        let down = self.disconnected();
                         self.retry_due();
+                        self.reconcile();
+                        self.render_due();
+                        self.retry_new_disconnects(&down);
+                        self.publish_changes();
                         continue;
                     }
                     Err(RecvTimeoutError::Disconnected) => break,
@@ -253,13 +378,29 @@ impl Engine {
                     reply,
                 } => {
                     let down = self.disconnected();
-                    let response = self.handle(&client, request);
+                    self.write_error = None;
+                    let mut response = self.handle(&client, request);
+                    self.reconcile();
+                    // The change holds and goes out again when the board answers; the caller still hears why not now.
+                    if let (Response::Ok, Some(error)) = (&response, self.write_error.take()) {
+                        response = Response::Error(error);
+                    }
                     self.retry_new_disconnects(&down);
                     self.publish_changes();
                     let _ = reply.send(response);
                     continue;
                 }
                 Command::ClientGone(id) => self.client_gone(id),
+                Command::Key(key, state) => {
+                    self.on_key(key, state);
+                    continue;
+                }
+                Command::Power(event) => self.on_power(event),
+                #[cfg(test)]
+                Command::Armed(reply) => {
+                    let _ = reply.send(self.next_wake().is_some());
+                    continue;
+                }
                 Command::UsbSnapshot(present) => {
                     self.usb = present;
                     for slot in 0..self.slots.len() {
@@ -268,14 +409,33 @@ impl Engine {
                 }
                 Command::Usb { event, present } => self.on_usb(event, present),
                 Command::Shutdown { done } => {
-                    self.release_all();
+                    self.finish();
                     let _ = done.send(());
                     return;
                 }
             }
+            let down = self.disconnected();
+            self.reconcile();
+            self.retry_new_disconnects(&down);
             self.publish_changes();
         }
-        self.release_all();
+        self.finish();
+    }
+
+    /// Ends the engine. `Restore` hands every board back to its own lighting; `Keep` leaves what is shown, which
+    /// means dropping the providers without their `release` (the Wooting one resets the SDK when dropped).
+    fn finish(&mut self) {
+        if self.profiles.settings().on_exit != OnExit::Keep {
+            self.release_all();
+            return;
+        }
+        for slot in &mut self.slots {
+            if let SlotState::Loaded(provider) = mem::replace(&mut slot.state, SlotState::Unloaded)
+            {
+                log::info!("{}: left as it is", slot.factory.id());
+                mem::forget(provider);
+            }
+        }
     }
 
     fn release_all(&mut self) {
@@ -289,6 +449,11 @@ impl Engine {
 
     fn client_gone(&mut self, id: u64) {
         self.bus.unsubscribe(id);
+        self.preview.unsubscribe(id);
+        self.profile_bus.unsubscribe(id);
+        if self.draft.as_ref().is_some_and(|d| d.owner == id) {
+            self.draft = None;
+        }
         // A check lights keys on the board; without its GUI nobody can finish it.
         for idx in 0..self.devices.len() {
             let owned = self.devices[idx]
@@ -311,6 +476,7 @@ impl Engine {
                 self.bus.push(Event::DeviceChanged(entry));
             }
         }
+        self.publish_profiles();
     }
 
     fn matching_slots(&self, id: UsbId) -> Vec<usize> {

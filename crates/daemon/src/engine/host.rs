@@ -1,0 +1,16 @@
+//! What the engine asks of the rest of the process: Raw Input on or off, the tray's text and menu, the logger.
+//! The engine thread calls these, so they must return quickly and never wait on the engine.
+
+use led_core::Settings;
+use platform::tray::TrayModel;
+
+pub trait Host: Send + Sync {
+    /// Key events are wanted (`true`) or not (`false`). Called only when the answer changes.
+    fn input_registered(&self, _on: bool) {}
+
+    /// The status line, profile list and active profile for the tray.
+    fn tray(&self, _model: TrayModel) {}
+
+    /// The settings at start and after every change.
+    fn settings(&self, _settings: &Settings) {}
+}
