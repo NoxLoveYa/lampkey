@@ -1,128 +1,68 @@
-//! Hardware smoke check of the profile requests against a running daemon: no window, no input.
+//! Hardware smoke checks of the profile requests, the effects and the key source against a running daemon.
 //!
 //! Start the daemon (`LED_SETTER_INSTANCE=<label> led-setter.exe --tray`) with a keyboard plugged in, then run this
 //! with the same `LED_SETTER_INSTANCE`:
 //!
 //! ```text
-//! cargo run -p daemon --example profile_smoke --release
+//! cargo run -p daemon --example profile_smoke --release                  # static profiles, draft, preview
+//! cargo run -p daemon --example profile_smoke --release -- animate       # breathing, spectrum, paint over wave
+//! cargo run -p daemon --example profile_smoke --release -- react         # fade and ripple with injected keys
+//! cargo run -p daemon --example profile_smoke --release -- set wave 30   # leave "smoke measure" active (for
+//!                                                                         # scripts/measure-idle.ps1)
+//! cargo run -p daemon --example profile_smoke --release -- tap [ms]      # one key press (30 ms by default)
+//! cargo run -p daemon --example profile_smoke --release -- watch 2 moving  # the frame changes (or: still)
+//! cargo run -p daemon --example profile_smoke --release -- exit <keep|restore>  # set the on_exit setting
+//! cargo run -p daemon --example profile_smoke --release -- clean         # delete every "smoke *" profile
 //! ```
 //!
-//! It makes two static profiles (red and blue), switches between them (the board changes color each time; GetFrame
-//! must say so), previews a draft and reverts it, reads the preview stream once, and then deletes its two profiles
-//! and activates the profile that was active before. Exit code 0 when every check passes.
+//! The checks make profiles named `smoke ...`, then delete them and activate the profile that was active before.
+//! `react` presses Left Ctrl through `SendInput` (harmless alone): do not run it while a game has focus.
+//! Exit code 0 when every check passes.
+
+mod animate;
+mod keys;
+mod react;
+mod session;
 
 use std::{thread, time::Duration};
 
 use led_core::{
-    DeviceId, EffectSpec, Layer, Profile, ProfileId, Rgb,
+    DeviceId, EffectSpec, Layer, Profile, Rgb,
     device::{DeviceStatus, Event, Topic},
-    ipc::{PROTOCOL, Request, Response, handshake, read_frame, write_frame},
+    ipc::{Request, Response, read_frame},
 };
-use platform::ipc;
+use session::Session;
 
 const RED: Rgb = Rgb::new(255, 0, 0);
 const BLUE: Rgb = Rgb::new(0, 0, 255);
 /// Long enough to see a change on the board.
 const LOOK: Duration = Duration::from_millis(1500);
 
-struct Session {
-    pipe: ipc::IpcStream,
-    failures: u32,
-    /// Preview events that arrived while a reply was awaited.
-    previews: Vec<Event>,
-}
-
-impl Session {
-    fn call(&mut self, request: Request) -> Result<Response, String> {
-        write_frame(&mut self.pipe, &request).map_err(|e| e.to_string())?;
-        loop {
-            let reply: Response = read_frame(&mut self.pipe).map_err(|e| e.to_string())?;
-            match reply {
-                Response::Event(event @ Event::Preview { .. }) => self.previews.push(event),
-                Response::Event(_) => {}
-                reply => return Ok(reply),
-            }
-        }
-    }
-
-    fn ok(&mut self, request: Request) -> Result<(), String> {
-        match self.call(request)? {
-            Response::Ok => Ok(()),
-            other => Err(format!("expected Ok, got {other:?}")),
-        }
-    }
-
-    fn profile(&mut self, request: Request) -> Result<Profile, String> {
-        match self.call(request)? {
-            Response::Profile(p) => Ok(p),
-            other => Err(format!("expected a profile, got {other:?}")),
-        }
-    }
-
-    fn active(&mut self) -> Result<ProfileId, String> {
-        match self.call(Request::ListProfiles)? {
-            Response::Profiles(list) => Ok(list.active.id),
-            other => Err(format!("expected profiles, got {other:?}")),
-        }
-    }
-
-    fn check(&mut self, name: &str, result: Result<String, String>) {
-        match result {
-            Ok(detail) => println!("PASS {name}: {detail}"),
-            Err(e) => {
-                self.failures += 1;
-                println!("FAIL {name}: {e}");
-            }
-        }
-    }
-
-    /// The frame the daemon last sent to `device` must be `color` on every key.
-    fn shows(&mut self, device: &DeviceId, color: Rgb) -> Result<String, String> {
-        thread::sleep(LOOK);
-        match self.call(Request::GetFrame {
-            device: device.clone(),
-        })? {
-            Response::Frame(frame) if frame.iter().all(|c| *c == color) => {
-                Ok(format!("{} keys {color}", frame.len()))
-            }
-            Response::Frame(frame) => Err(format!("frame starts {:?}", frame.first())),
-            other => Err(format!("expected a frame, got {other:?}")),
-        }
-    }
-
-    fn static_profile(&mut self, name: &str, color: Rgb) -> Result<Profile, String> {
-        let mut profile = self.profile(Request::CreateProfile { name: name.into() })?;
-        profile.layers = vec![Layer::new(EffectSpec::Static { color })];
-        self.ok(Request::SaveProfile(profile.clone()))?;
-        Ok(profile)
-    }
-}
-
 fn main() {
-    let pipe = match ipc::connect() {
-        Ok(pipe) => pipe,
-        Err(e) => {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut s = Session::connect();
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["clean"] => animate::clean(&mut s),
+        ["set", effect, fps] => animate::set(&mut s, effect, fps),
+        ["exit", mode] => animate::on_exit(&mut s, mode),
+        ["tap"] => react::tap(None),
+        ["tap", ms] => react::tap(Some(ms)),
+        ["watch", seconds, expect] => animate::watch(&mut s, seconds, expect),
+        [] | ["static"] => with_device(&mut s, static_checks),
+        ["animate"] => with_device(&mut s, animate::run),
+        ["react"] => with_device(&mut s, react::run),
+        _ => {
             eprintln!(
-                "cannot reach the daemon (is it running with the same LED_SETTER_INSTANCE?): {e}"
+                "usage: profile_smoke [static|animate|react|clean|set <effect> <fps>|exit <keep|restore>]"
             );
             std::process::exit(2);
         }
-    };
-    let mut s = Session {
-        pipe,
-        failures: 0,
-        previews: Vec::new(),
-    };
-    let hello = handshake(&mut s.pipe, led_core::APP_VERSION).map_err(|e| e.to_string());
-    s.check(
-        "hello",
-        hello.and_then(|info| {
-            (info.protocol == PROTOCOL)
-                .then(|| format!("protocol {}", info.protocol))
-                .ok_or_else(|| format!("protocol {} != {PROTOCOL}", info.protocol))
-        }),
-    );
+    }
+    s.finish();
+}
 
+/// Finds the ready keyboard, remembers the active profile, runs `checks`, and puts everything back.
+fn with_device(s: &mut Session, checks: fn(&mut Session, &DeviceId)) {
     let device = match s.call(Request::ListDevices) {
         Ok(Response::Devices(list)) => list.into_iter().find(|d| d.status == DeviceStatus::Ready),
         _ => None,
@@ -132,7 +72,6 @@ fn main() {
         std::process::exit(1);
     };
     println!("device {device}");
-
     let original = match s.active() {
         Ok(id) => id,
         Err(e) => {
@@ -140,15 +79,40 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let made = (
-        s.static_profile("smoke red", RED),
-        s.static_profile("smoke blue", BLUE),
-    );
+    let settings = s.settings().ok();
+    checks(s, &device);
+    // Leave the daemon as it was.
+    animate::delete_smoke_profiles(s);
+    let restored = s
+        .ok(Request::SetActiveProfile { id: original })
+        .and_then(|()| settings.map_or(Ok(()), |st| s.ok(Request::SetSettings(st))));
+    s.check("clean up", restored.map(|()| String::new()));
+}
+
+impl Session {
+    /// The frame the daemon last sent to `device` must be `color` on every key.
+    fn shows(&mut self, device: &DeviceId, color: Rgb) -> Result<String, String> {
+        thread::sleep(LOOK);
+        let frame = self.frame(device)?;
+        if frame.iter().all(|c| *c == color) {
+            Ok(format!("{} keys {color}", frame.len()))
+        } else {
+            Err(format!("frame starts {:?}", frame.first()))
+        }
+    }
+
+    fn static_profile(&mut self, name: &str, color: Rgb) -> Result<Profile, String> {
+        self.saved_profile(name, vec![Layer::new(EffectSpec::Static { color })], None)
+    }
+}
+
+fn static_checks(s: &mut Session, device: &DeviceId) {
+    let made = (s.static_profile("red", RED), s.static_profile("blue", BLUE));
     let (red, blue) = match made {
         (Ok(red), Ok(blue)) => (red, blue),
         (a, b) => {
             println!("FAIL create: {:?} {:?}", a.err(), b.err());
-            std::process::exit(1);
+            return;
         }
     };
 
@@ -157,10 +121,7 @@ fn main() {
         ("blue", &blue, BLUE),
         ("red again", &red, RED),
     ] {
-        let switched = s.ok(Request::SetActiveProfile {
-            id: profile.id.clone(),
-        });
-        let shown = switched.and_then(|()| s.shows(&device, color));
+        let shown = s.activate(profile).and_then(|()| s.shows(device, color));
         s.check(&format!("switch to {name}"), shown);
     }
 
@@ -168,13 +129,21 @@ fn main() {
     let mut draft = red.clone();
     draft.layers = vec![Layer::new(EffectSpec::Static { color: BLUE })];
     let previewed = s
-        .ok(Request::PreviewProfile(draft))
-        .and_then(|()| s.shows(&device, BLUE));
+        .ok(Request::PreviewProfile(draft.clone()))
+        .and_then(|()| s.shows(device, BLUE));
     s.check("preview a draft", previewed);
     let reverted = s
         .profile(Request::RevertProfile)
-        .and_then(|_| s.shows(&device, RED));
+        .and_then(|_| s.shows(device, RED));
     s.check("revert it", reverted);
+
+    // Saving a draft keeps it: it shows after the draft is gone.
+    let saved = s
+        .ok(Request::PreviewProfile(draft.clone()))
+        .and_then(|()| s.ok(Request::SaveProfile(draft)))
+        .and_then(|()| s.profile(Request::RevertProfile))
+        .and_then(|_| s.shows(device, BLUE));
+    s.check("save a draft", saved);
 
     // The preview stream starts with the current frame, before brightness.
     let streamed = s.ok(Request::Subscribe(Topic::Preview)).and_then(|()| {
@@ -192,17 +161,4 @@ fn main() {
     s.check("preview stream", streamed);
     let left = s.ok(Request::Unsubscribe(Topic::Preview));
     s.check("unsubscribe", left.map(|()| String::new()));
-
-    // Leave the daemon as it was.
-    let restored = s
-        .ok(Request::SetActiveProfile { id: original })
-        .and_then(|()| s.ok(Request::DeleteProfile { id: red.id }))
-        .and_then(|()| s.ok(Request::DeleteProfile { id: blue.id }));
-    s.check("clean up", restored.map(|()| String::new()));
-
-    if s.failures > 0 {
-        println!("{} check(s) failed", s.failures);
-        std::process::exit(1);
-    }
-    println!("all checks passed");
 }
