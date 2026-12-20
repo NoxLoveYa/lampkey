@@ -161,6 +161,33 @@ fn interval_of_fps(fps: u32) -> Duration {
 }
 
 #[test]
+fn a_new_cap_applies_to_the_running_animation_without_showing_the_profile_again() {
+    let r = one_board();
+    set_settings(&r, |s| s.fps_cap = 15);
+    show(&r, vec![wave()], None);
+    wait_for_writes(&r, writes(&r), 2);
+
+    // Faster: the frames after the change come at the new interval, well inside the old one.
+    set_settings(&r, |s| s.fps_cap = 60);
+    let from = writes(&r);
+    wait_for_writes(&r, from, 8);
+    let times = frame_times(&r, from);
+    assert_spaced(&times, interval_of_fps(60));
+    assert!(
+        times
+            .windows(2)
+            .any(|p| p[1] - p[0] < interval_of_fps(15) - Duration::from_millis(5)),
+        "still at the old rate: {times:?}"
+    );
+
+    // Slower: after the frame the change finds due, nothing comes sooner than the new interval.
+    set_settings(&r, |s| s.fps_cap = 15);
+    let from = writes(&r);
+    wait_for_writes(&r, from, 4);
+    assert_spaced(&frame_times(&r, from)[1..], interval_of_fps(15));
+}
+
+#[test]
 fn a_reactive_profile_waits_for_keys_without_a_timer() {
     let r = one_board();
     show(&r, vec![ripple()], None);

@@ -142,6 +142,7 @@ impl Engine {
         let mut frame = scene.raw.clone();
         scale_brightness(&mut frame, factor);
         if live.frame.as_ref() == Some(&frame) {
+            log::debug!("{id}: frame unchanged, not written");
             return;
         }
         live.frame = Some(frame);

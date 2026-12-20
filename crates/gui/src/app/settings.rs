@@ -70,6 +70,7 @@ impl App {
 
     pub(crate) fn exit_picked(&self, i: usize) {
         if let Some(v) = pick(&EXITS, i) {
+            self.with_model(|m| m.set_setting_exit(i as i32));
             self.change_setting(|s| s.on_exit = v);
         }
     }
@@ -90,6 +91,8 @@ impl App {
 
     pub(crate) fn fps_picked(&self, i: usize) {
         if let Some(v) = pick(&FPS_CHOICES, i) {
+            // The control only shows what the model says, so the pick has to reach it here.
+            self.with_model(|m| m.set_setting_fps(i as i32));
             self.change_setting(|s| s.fps_cap = v);
         }
     }
@@ -104,6 +107,7 @@ impl App {
 
     pub(crate) fn log_picked(&self, i: usize) {
         if let Some(v) = pick(&LOG_LEVELS, i) {
+            self.with_model(|m| m.set_setting_log(i as i32));
             self.change_setting(|s| s.log_level = v);
         }
     }
