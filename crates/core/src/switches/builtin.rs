@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use crate::switch_index::Index;
 
-/// The text of the repo's `switches/index.json`. CI refuses a stale or broken file.
+/// The text of the repo's `switches/index.json`. CI refuses a broken file; the bot keeps it fresh on `main`.
 pub const BUILTIN_INDEX_JSON: &str = include_str!("../../../../switches/index.json");
 
 /// The embedded list, parsed on first use.

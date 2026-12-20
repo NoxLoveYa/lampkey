@@ -38,11 +38,10 @@ Measured with a colorimeter or spectrometer? Set `"how": "meter"` and `"instrume
 1. Fork the repository.
 2. **New switch:** put the file in `switches/<maker>/<slug>.json`. **Known switch:** append your
    entry to the `calibrations` array of the existing file; do not replace the others.
-3. From the repository root, run `cargo xtask switches check`, then `cargo xtask switches index`
-   to refresh `index.json` (the app embeds it, so CI refuses a stale one).
+3. Leave `index.json` alone: a bot rewrites it on `main` after the merge. (If you have Rust,
+   `cargo xtask switches check` runs the same checks as CI.)
 4. Open a pull request with **one switch** and nothing else.
-5. CI checks the files; a maintainer reads it and merges. If you forgot step 3 on a merge that
-   slipped through, a bot refreshes `index.json` on `main`.
+5. CI checks the files; a maintainer reads it and merges.
 
 ## 4. File format
 

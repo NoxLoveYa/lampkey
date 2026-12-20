@@ -6,8 +6,10 @@
 //! ```
 //!
 //! `check` prints one `switches/<path>: <reason>` line per problem and exits 1 on any; the index must
-//! also be up to date, because the app embeds it. `index` checks the files, then rewrites `index.json`
-//! only when its switches changed; `--check` writes nothing and exits 1 when the file is out of date.
+//! parse, but a stale one is only a warning: contributors send a file from the app's Export and never
+//! need Rust, and the bot rewrites the index on `main` after the merge. `index` checks the files, then
+//! rewrites `index.json` only when its switches changed; `--check` writes nothing and exits 1 when the
+//! file is out of date (release builds run it, since the app embeds the index).
 
 mod check;
 mod index;
@@ -43,8 +45,14 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../switches"));
     let files = checked_files(&dir)?;
     if *command == "check" {
-        check_index_file(&dir, &files)?;
-        println!("switches: {} files ok, index up to date", files.len());
+        match check_index_file(&dir, &files) {
+            Ok(()) => println!("switches: {} files ok, index up to date", files.len()),
+            Err(e) if e == STALE => {
+                println!("::warning::{STALE} (the bot does it after the merge)");
+                println!("switches: {} files ok, index stale", files.len());
+            }
+            Err(e) => return Err(e),
+        }
         Ok(())
     } else {
         write_index(&dir, &options, &files)
@@ -292,19 +300,24 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_stale_or_broken_index_fails_the_check() {
+    fn a_stale_or_missing_index_only_warns_and_a_broken_one_fails_the_check() {
         let tmp = folder(&[("gateron/magnetic-jade.json", JADE)]);
         let dir = tmp.path();
         let args = ["check", "--dir", dir.to_str().unwrap()];
-        assert_eq!(run(&args).unwrap_err(), STALE, "missing");
+        run(&args).expect("missing: the bot writes it");
 
         write_index(dir, &fixed(&"a".repeat(40)), &checked_files(dir).unwrap()).unwrap();
         run(&args).unwrap();
 
-        // A new calibration changes the entry: the index is stale until `index` runs.
+        // A new calibration changes the entry: the index is stale until `index` runs, which a
+        // contributor's PR need not do; `index --check` (release) still refuses it.
         fs::create_dir_all(dir.join("geon")).unwrap();
         fs::write(dir.join("geon/raw-he.json"), CALIBRATED).unwrap();
-        assert_eq!(run(&args).unwrap_err(), STALE);
+        run(&args).expect("stale only warns");
+        assert_eq!(
+            run(&["index", "--check", "--dir", dir.to_str().unwrap()]).unwrap_err(),
+            STALE
+        );
 
         fs::write(dir.join("index.json"), "{}").unwrap();
         assert!(run(&args).unwrap_err().starts_with("switches/index.json:"));
