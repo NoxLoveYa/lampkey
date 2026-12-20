@@ -353,6 +353,10 @@ impl App {
                 self.send(Request::ListProfiles, Tag::ListProfiles)
             }
             Incoming::Event(Event::ActiveProfile(active)) => self.active_changed(active.id),
+            // The install flow's GUI half is not built yet.
+            Incoming::Event(Event::ProviderChanged { provider }) => {
+                log::info!("vendor SDK {provider} changed");
+            }
             Incoming::Closed(why) => {
                 log::info!("daemon closed the pipe ({why}), closing the window");
                 let _ = slint::quit_event_loop();

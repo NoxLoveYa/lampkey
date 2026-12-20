@@ -1,7 +1,7 @@
 //! A scripted provider for tests: boards that plug and unplug, and a record of every write.
 
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
@@ -13,7 +13,7 @@ use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
     DeviceId, DeviceInfo, KeyDef, KeyId, Layout, LayoutStatus, LayoutVariant, Provider,
     ProviderError, Rgb, Settings,
-    provider::{Capabilities, LayoutChoice, Lighting, ProviderFactory, UsbMatch},
+    provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::tray::TrayModel;
 
@@ -309,6 +309,8 @@ pub fn spawn_engine_with(
         devices_file: None,
         profiles_dir: None,
         settings_file: None,
+        providers_dir: None,
+        catalog_dir: None,
         retry: Retry {
             delay: Duration::from_millis(2),
             max: 20,
@@ -381,8 +383,11 @@ impl ProviderFactory for FakeFactory {
         &MATCHES
     }
 
-    fn library_path(&self) -> Option<PathBuf> {
-        Some(PathBuf::from("fake.dll"))
+    fn library_override(&self) -> Option<LibraryRef> {
+        Some(LibraryRef {
+            path: PathBuf::from("fake.dll"),
+            sha256: String::new(),
+        })
     }
 
     /// The low nibble is the gamepad-mode variant of the same model.
@@ -390,7 +395,7 @@ impl ProviderFactory for FakeFactory {
         (vid, pid & 0xFFF0)
     }
 
-    fn load(&self, _: &Path) -> Result<Box<dyn Provider>, ProviderError> {
+    fn load(&self, _: &LibraryRef) -> Result<Box<dyn Provider>, ProviderError> {
         if self.installed.load(Ordering::SeqCst) {
             Ok(Box::new(self.fake.provider()))
         } else {

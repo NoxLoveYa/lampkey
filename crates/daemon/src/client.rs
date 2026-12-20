@@ -61,10 +61,12 @@ enum EventKey {
     Preview(DeviceId),
     ProfilesChanged,
     ActiveProfile,
+    Provider(String),
 }
 
 fn key_of(event: &Event) -> EventKey {
     match event {
+        Event::ProviderChanged { provider } => EventKey::Provider(provider.clone()),
         Event::DeviceChanged(entry) => EventKey::Device(entry.id.clone()),
         Event::DeviceRemoved(id) => EventKey::Device(id.clone()),
         Event::Preview { device, .. } => EventKey::Preview(device.clone()),
@@ -163,6 +165,7 @@ mod tests {
             status,
             layout: None,
             caps: None,
+            sdk_offer: None,
         }
     }
 

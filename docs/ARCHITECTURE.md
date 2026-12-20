@@ -42,7 +42,7 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 ### Launch rules
 
 - `led-setter` (no argument, also the autostart command `led-setter --tray`): if a daemon runs, ask it to open the GUI and exit. Otherwise become the daemon. `--tray` skips opening the GUI.
-- `led-setter --gui`: spawned by the daemon (`std::env::current_exe()`). It connects to the daemon's pipe, and exits if it cannot connect.
+- `led-setter --gui [--install <provider-id>]`: spawned by the daemon (`std::env::current_exe()`). It connects to the daemon's pipe, and exits if it cannot connect. `--install <provider-id>` opens the GUI on that vendor SDK's consent dialog; the tray's "SDK missing" notification starts it that way (the id is a plain name, anything else is a usage error).
 - Single instance: per-session named mutex (`Local\led-setter`) on Windows. A Unix socket lock file later.
 
 ### Daemon threads (all block, none poll)
@@ -56,8 +56,8 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 
 - Transport: `interprocess` named pipe with a current-user-only DACL (the default pipe DACL grants Everyone read). Unix later: socket in `$XDG_RUNTIME_DIR`, mode 0700.
 - Framing: `u32` LE length + JSON serde enum, frames over 1 MB rejected. First message `Hello { protocol, app_version }`; on mismatch the GUI shows "Restart led-setter".
-- Messages are `ipc::Request` / `ipc::Response` in `core` (protocol 3; the doc comment on `Request` defines profiles, drafts and how M1 painting maps onto them). Profiles: `ListProfiles`, `GetProfile`, `CreateProfile`, `DuplicateProfile`, `RenameProfile`, `DeleteProfile`, `SetActiveProfile`, `ImportProfile`/`ExportProfile` (JSON payload), `PreviewProfile(draft)` (live, unsaved), `SaveProfile`, `RevertProfile`, `GetSettings`/`SetSettings`. Pushes after `Subscribe(Topic::{Devices, Preview, Profiles})`: `DeviceChanged`, `DeviceRemoved`, `Preview { device, frame, keys_down }`, `ProfilesChanged`, `ActiveProfile`. Planned, not in the protocol yet: `ReloadProviders`, `RemoveProvider`, `Quit`.
-- The daemon is the only writer of profiles and settings. The GUI writes only SDK files during install, then sends `ReloadProviders`.
+- Messages are `ipc::Request` / `ipc::Response` in `core` (protocol 4; the doc comment on `Request` defines profiles, drafts and how M1 painting maps onto them). Profiles: `ListProfiles`, `GetProfile`, `CreateProfile`, `DuplicateProfile`, `RenameProfile`, `DeleteProfile`, `SetActiveProfile`, `ImportProfile`/`ExportProfile` (JSON payload), `PreviewProfile(draft)` (live, unsaved), `SaveProfile`, `RevertProfile`, `GetSettings`/`SetSettings`. Pushes after `Subscribe(Topic::{Devices, Preview, Profiles})`: `DeviceChanged`, `DeviceRemoved`, `Preview { device, frame, keys_down }`, `ProfilesChanged`, `ActiveProfile`. SDK install (protocol 4): a `DeviceEntry` in status `SdkMissing` carries `sdk_offer` (provider, vendor, version, license and its URL, download host, size, hash, from the catalog); `ReloadProvider{id}` / `UnloadProvider{id}` (the daemon half answers "not supported yet" until the install flow lands); push `ProviderChanged{provider}`. Planned, not in the protocol yet: `Quit`.
+- The daemon is the only writer of profiles and settings. The GUI writes only SDK files during install, then sends `ReloadProvider{id}`.
 
 ### Resource targets (acceptance numbers)
 
@@ -259,7 +259,7 @@ One signed file `catalog.json` plus `catalog.json.minisig`, hosted in this GitHu
 - `kind: "system"` covers vendors whose library comes with their own software (Razer Synapse, iCUE, G HUB). Such an entry lists known install paths and the expected signer instead of a URL. `requires` names a vendor service that must be running, shown in the UI.
 - `serial` only increases. A catalog with a lower serial than the cached one is rejected (rollback protection).
 - The minisign public key is compiled into the exe. Catalog signing runs in GitHub Actions: the secret key lives in a repository secret scoped to a `catalog-signing` environment that needs the owner's manual approval. The workflow runs on a change to `catalog/catalog.json` on `main` (or manual dispatch), checks every artifact URL and hash by downloading it, bumps `serial`, signs, and commits `catalog.json.minisig`. The owner keeps an offline backup of the key in a password manager. Key rotation: ship the next public key in an app release before switching.
-- A copy of the catalog is embedded at build time, so detection works offline and on first start.
+- A copy of the catalog is embedded at build time (`include_str!`, trusted without a signature), so detection works offline and on first start. A cached or fetched catalog must verify against the compiled-in key and have a `serial` at least that of both the embedded and the cached copy. The `catalog` crate implements this; `catalog/README.md` has the signing workflow and the key ceremony.
 
 ### Install flow
 
@@ -269,11 +269,15 @@ One signed file `catalog.json` plus `catalog.json.minisig`, hosted in this GitHu
 4. Download, in the GUI process so the daemon has no network code: fresh catalog, verify signature, then the artifact. Non-`https://` URLs are rejected before any request. Size limit = `size` + 10 %.
 5. Verify: SHA-256 of archive and extracted entry. On Windows also `WinVerifyTrust` and the expected signer. Any mismatch deletes the files and shows the reason.
 6. Store in `%LOCALAPPDATA%\led-setter\providers\<id>\<version>\`, record in `providers\installed.json`.
-7. Load: the GUI sends `ReloadProviders`. The daemon re-checks the entry hash on every load (the dir is user-writable), and loads by absolute path with `LOAD_LIBRARY_SEARCH_SYSTEM32`, holding the hashed file open (share-read only) until the load returns. At start it calls `SetDefaultDllDirectories` against DLL hijacking.
+7. Load: the GUI sends `ReloadProvider{id}`. The daemon re-checks the entry hash on every load (the dir is user-writable), and loads by absolute path with `LOAD_LIBRARY_SEARCH_SYSTEM32`, holding the hashed file open (share-read only) until the load returns. At start it calls `SetDefaultDllDirectories` against DLL hijacking.
 
 Updates: the GUI checks the catalog at most daily while open (setting, default on). The user confirms. The new version installs beside the old one, which is deleted only after the new one loads. The daemon never checks.
 
-Uninstall: Devices → Lighting SDKs → Remove. The daemon calls `release()` and unloads, then files and the `installed.json` entry are deleted.
+Uninstall: Devices → Lighting SDKs → Remove. The daemon calls `release()` and unloads (`UnloadProvider{id}`), then files and the `installed.json` entry are deleted.
+
+`installed.json` (schema 1, next to the SDK folders): `{ "schema": 1, "providers": [{ "id", "version", "path" (relative: `<id>/<version>/<entry>`), "sha256" (of the entry), "previous"?: { "version", "path", "sha256" } }] }`. The daemon loads the path in this entry and checks the file against this hash (no hash is compiled in). `previous` exists between an update and its `commit` (or `rollback`). A schema newer than the build is left untouched and counts as nothing installed. An SDK found at `<id>/<version>/<entry>` with the catalog's `entry_sha256` and no entry (an install from before `installed.json`) is adopted on first lookup.
+
+`LED_SETTER_SDK_DIR=<dir>` (test aid) moves `providers\` and `catalog\` to `<dir>\providers` and `<dir>\catalog`, so a run can act as a user with no SDK installed. `LED_SETTER_WOOTING_DLL` still loads one DLL by path, hashing it as found.
 
 ### OpenRGB
 

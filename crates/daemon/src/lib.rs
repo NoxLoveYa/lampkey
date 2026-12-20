@@ -82,6 +82,8 @@ impl Daemon {
             devices_file: paths.as_ref().map(Paths::devices_file),
             profiles_dir: paths.as_ref().map(Paths::profiles_dir),
             settings_file: paths.as_ref().map(Paths::settings_file),
+            providers_dir: paths.as_ref().map(Paths::providers_dir),
+            catalog_dir: paths.as_ref().map(Paths::catalog_dir),
             retry: Retry::default(),
             renderer: engine::compositor,
             host: host.clone(),
