@@ -18,6 +18,8 @@ export struct PresetRow {
     selected: bool,
     // Cannot be used: the row is dimmed.
     unusable: bool,
+    // The percent of a download under way (a bar at the right); -1 when none.
+    progress: int,
 }
 
 export global PresetsModel {
@@ -46,6 +48,21 @@ export global PresetsModel {
     in-out property <string> focus-key;
     in-out property <int> focus-tick;
     callback select(string);
+
+    // ---- The Online group ----
+    // "Online list updated 5 min ago", or "Updating the online list…"; empty before the first list.
+    in property <string> online-age;
+    in property <bool> online-busy;
+    // The warn banner over the list ("Can't reach GitHub." and what it means); empty for none.
+    in property <string> online-banner-subject;
+    in property <string> online-banner-message;
+    // In place of the rows of an Online group that has none ("Online presets need a connection"), under
+    // `online-heading` ("ONLINE  0"); empty for none. `online-retry` adds the Retry button.
+    in property <string> online-heading;
+    in property <string> online-note;
+    in property <bool> online-retry;
+    // Refresh, Retry, F5: fetch the list now.
+    callback online-refresh();
 
     // ---- The selected preset ----
     in property <bool> has-detail;

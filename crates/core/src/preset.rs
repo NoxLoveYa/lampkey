@@ -563,11 +563,16 @@ fn effect_type_name(kind: EffectKind) -> &'static str {
     }
 }
 
-/// True when this build has an effect of that JSON type name.
-pub fn is_known_effect_type(name: &str) -> bool {
+/// The effect of that JSON type name, when this build has it.
+pub fn effect_kind_of_type(name: &str) -> Option<EffectKind> {
     EffectKind::ALL
         .into_iter()
-        .any(|k| effect_type_name(k) == name)
+        .find(|&k| effect_type_name(k) == name)
+}
+
+/// True when this build has an effect of that JSON type name.
+pub fn is_known_effect_type(name: &str) -> bool {
+    effect_kind_of_type(name).is_some()
 }
 
 /// A file with a layer effect `type` this build lacks: written by a newer led-setter.

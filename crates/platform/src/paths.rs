@@ -85,6 +85,11 @@ impl Paths {
         self.state_config.join("presets")
     }
 
+    /// The online presets cache: `index.json` and `files\<sha256>.json`. Shared by instances, like the SDKs.
+    pub fn online_presets_dir(&self) -> PathBuf {
+        self.local.join("presets")
+    }
+
     pub fn providers_dir(&self) -> PathBuf {
         self.sdk.join("providers")
     }
@@ -113,6 +118,7 @@ mod tests {
         assert_eq!(p.presets_dir(), cfg.join("presets"));
         assert_eq!(p.providers_dir(), loc.join("providers"));
         assert_eq!(p.catalog_dir(), loc.join("catalog"));
+        assert_eq!(p.online_presets_dir(), loc.join("presets"));
         assert_eq!(p.logs_dir(), loc.join("logs"));
     }
 

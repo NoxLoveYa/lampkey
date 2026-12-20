@@ -1,0 +1,185 @@
+//! Starts the blocking jobs on worker threads and reports back through a [`Post`] the UI thread listens to. The
+//! thread, the post and the clock are injected, so tests run a job on the spot and read its messages from a queue.
+//! Every message carries the generation of the job: leaving the Presets view bumps it, so a late answer is ignored.
+
+use std::{
+    collections::HashSet,
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::PathBuf,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use catalog::{Http, Transport};
+use led_core::{
+    preset::{Preset, PresetId},
+    preset_index::{Index, IndexEntry},
+};
+
+use super::{
+    cache::Cache,
+    job::{self, Failure, IndexOutcome},
+};
+use crate::sdk::backend::Cancel;
+
+/// The repository the presets are read from, and the index in it (`docs/PRESETS.md` §3).
+pub const FILES_URL: &str = "https://raw.githubusercontent.com/NoxLoveYa/led-setter";
+pub const INDEX_URL: &str =
+    "https://raw.githubusercontent.com/NoxLoveYa/led-setter/main/presets/index.json";
+
+/// A worker's report. Every job ends with exactly one result message, even when it panics.
+#[derive(Debug)]
+pub enum Msg {
+    Index {
+        round: u64,
+        outcome: IndexOutcome,
+    },
+    Progress {
+        round: u64,
+        id: PresetId,
+        pct: u8,
+    },
+    Downloaded {
+        round: u64,
+        id: PresetId,
+        result: Result<Preset, Failure>,
+    },
+}
+
+pub type Post = Arc<dyn Fn(Msg) + Send + Sync>;
+pub type Spawn = Box<dyn Fn(Box<dyn FnOnce() + Send>)>;
+
+/// Where the list and the files come from and where they are kept.
+pub struct Backend {
+    pub transport: Arc<dyn Transport + Send + Sync>,
+    pub cache: Cache,
+    pub index_url: String,
+    /// `<files_url>/<commit>/presets/<id>.json`.
+    pub files_url: String,
+}
+
+impl Backend {
+    /// The user's folders and the real HTTP client. `None` when the OS tells no home folder.
+    pub fn native() -> Option<Self> {
+        let paths = platform::paths::Paths::discover()?;
+        Some(Self::new(
+            Arc::new(Http::new()),
+            paths.online_presets_dir(),
+            INDEX_URL.into(),
+            FILES_URL.into(),
+        ))
+    }
+
+    pub fn new(
+        transport: Arc<dyn Transport + Send + Sync>,
+        dir: PathBuf,
+        index_url: String,
+        files_url: String,
+    ) -> Self {
+        Self {
+            transport,
+            cache: Cache::new(dir),
+            index_url,
+            files_url,
+        }
+    }
+
+    pub fn file_url(&self, commit: &str, entry: &IndexEntry) -> String {
+        format!("{}/{commit}/presets/{}.json", self.files_url, entry.id)
+    }
+}
+
+pub struct Env {
+    pub backend: Arc<Backend>,
+    post: Post,
+    spawn: Spawn,
+    now: Box<dyn Fn() -> u64>,
+}
+
+impl Env {
+    /// Real threads and the real clock.
+    pub fn native(backend: Backend, post: Post) -> Self {
+        Self::new(
+            backend,
+            post,
+            Box::new(|work| {
+                if let Err(e) = std::thread::Builder::new()
+                    .name("online-presets".into())
+                    .spawn(work)
+                {
+                    log::error!("cannot start a worker thread: {e}");
+                }
+            }),
+            Box::new(|| {
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs())
+            }),
+        )
+    }
+
+    pub fn new(backend: Backend, post: Post, spawn: Spawn, now: Box<dyn Fn() -> u64>) -> Self {
+        Self {
+            backend: Arc::new(backend),
+            post,
+            spawn,
+            now,
+        }
+    }
+
+    pub fn now(&self) -> u64 {
+        (self.now)()
+    }
+
+    /// The index in the cache and when it was fetched. Read on the calling thread: at most 1 MiB from disk.
+    pub fn cached_index(&self) -> Option<(Index, u64)> {
+        let (json, at) = self.backend.cache.index()?;
+        Some((Index::parse(&json).ok()?, at))
+    }
+
+    /// The hashes of the files in the cache.
+    pub fn stored(&self) -> HashSet<String> {
+        self.backend.cache.stored()
+    }
+
+    /// The preset of `entry` from the cache, checked. At most 64 KiB from disk.
+    pub fn cached(&self, entry: &IndexEntry) -> Option<Preset> {
+        job::cached(&self.backend, entry)
+    }
+
+    /// [`job::refresh_index`] on a worker.
+    pub fn refresh(&self, round: u64, cancel: Cancel) {
+        let (backend, post, now) = (self.backend.clone(), self.post.clone(), self.now());
+        (self.spawn)(Box::new(move || {
+            let outcome = catch_unwind(AssertUnwindSafe(|| {
+                job::refresh_index(&backend, &cancel, now)
+            }))
+            .unwrap_or(IndexOutcome::Offline);
+            post(Msg::Index { round, outcome });
+        }));
+    }
+
+    /// [`job::download`] on a worker. Progress goes out when the whole percent changes.
+    pub fn download(&self, round: u64, entry: IndexEntry, commit: String, cancel: Cancel) {
+        let (backend, post) = (self.backend.clone(), self.post.clone());
+        (self.spawn)(Box::new(move || {
+            let mut last = u8::MAX;
+            let id = entry.id.clone();
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                job::download(&backend, &entry, &commit, &cancel, &mut |done, total| {
+                    let pct = (done * 100).checked_div(total).unwrap_or(0).min(100) as u8;
+                    if pct != last {
+                        last = pct;
+                        post(Msg::Progress {
+                            round,
+                            id: entry.id.clone(),
+                            pct,
+                        });
+                    }
+                })
+            }))
+            .unwrap_or(Err(Failure::Damaged));
+            post(Msg::Downloaded { round, id, result });
+        }));
+    }
+}

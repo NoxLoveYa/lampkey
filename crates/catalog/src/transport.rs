@@ -103,11 +103,10 @@ mod http {
 
     impl Transport for Http {
         fn get(&self, url: &str) -> Result<Response, FetchError> {
-            let response = self
-                .agent
-                .get(url)
-                .call()
-                .map_err(|e| FetchError::Network(e.to_string()))?;
+            let response = self.agent.get(url).call().map_err(|e| match e {
+                ureq::Error::StatusCode(404) => FetchError::NotFound,
+                e => FetchError::Network(e.to_string()),
+            })?;
             let content_length = response
                 .headers()
                 .get("content-length")

@@ -2030,6 +2030,7 @@ dependencies = [
  "log",
  "platform",
  "png 0.17.16",
+ "provider-wooting",
  "sha2 0.10.9",
  "slint",
  "slint-build",

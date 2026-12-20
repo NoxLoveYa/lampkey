@@ -38,6 +38,9 @@ use slint::{
         software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
     },
 };
+#[path = "support/shots_online.rs"]
+mod online;
+
 const WIDTH: u32 = 1100;
 const HEIGHT: u32 = 700;
 
@@ -732,6 +735,24 @@ fn paint_keys(p: &Profile, layer: usize) -> usize {
 fn kinds(p: &Profile) -> Vec<EffectKind> {
     p.layers.iter().map(|l| l.effect.kind()).collect()
 }
+
+fn row_warn(pm: &PresetsModel<'_>, name: &str) -> String {
+    pm.get_rows()
+        .iter()
+        .find(|r| r.name == name)
+        .map(|r| r.warn.to_string())
+        .unwrap_or_default()
+}
+
+/// The presets compiled into the app, in list order: profiles, then effects.
+const BUILT_IN: [&str; 6] = [
+    "Aurora",
+    "WASD focus",
+    "Ember ripple",
+    "Ocean wave",
+    "Sunset gradient",
+    "Movement keys",
+];
 
 #[test]
 fn every_screen_renders_and_talks_to_the_daemon() {
@@ -1502,8 +1523,8 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     assert!(!model.get_unsaved());
     model.set_screen(Screen::Presets);
     c.pump();
-    assert_eq!(app.preset_row_names(), ["Ember ripple", "Aurora"]);
-    assert_eq!(pm.get_rows().row_data(0).unwrap().heading, "BUILT IN  2");
+    assert_eq!(app.preset_row_names(), BUILT_IN);
+    assert_eq!(pm.get_rows().row_data(0).unwrap().heading, "BUILT IN  6");
     pm.invoke_select(key_of("Aurora").into());
     c.pump();
     assert_eq!(pm.get_title(), "Aurora");
@@ -1548,7 +1569,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     assert!(!pm.get_trying());
     pm.invoke_try_on();
     let log = c.pump();
-    assert_eq!(Ctx::previews(&log).last().unwrap().layers.len(), 2);
+    assert_eq!(Ctx::previews(&log).last().unwrap().layers.len(), 1);
     model.set_screen(Screen::Lighting);
     let log = c.pump();
     assert_eq!(
@@ -1561,6 +1582,49 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     model.invoke_revert_profile();
     c.pump();
     assert_eq!(c.draft(), before);
+
+    // Apply live off: the keyboard never showed the edits, so ending Try gives back the saved profile, and the
+    // draft keeps its edits.
+    model.invoke_set_apply_live(false);
+    model.invoke_add_layer(LayerKind::Breathing);
+    c.pump();
+    let edited = c.draft();
+    assert_ne!(edited, before);
+    pm.invoke_select(key_of("Ember ripple").into());
+    pm.invoke_try_on();
+    c.pump();
+    pm.invoke_try_stop();
+    let log = c.pump();
+    assert_eq!(
+        Ctx::previews(&log).last().map(|p| (*p).clone()),
+        Some(before.clone()),
+        "the saved profile comes back, not the edits the keyboard never showed"
+    );
+    assert_eq!(c.draft(), edited, "the edits stay in the draft");
+    model.invoke_set_apply_live(true);
+    model.invoke_revert_profile();
+    c.pump();
+    assert_eq!(c.draft(), before);
+
+    // A profile preset made on another layout asks where its keys go; Cancel adds nothing.
+    let map = window.global::<gui::Mapping>();
+    pm.invoke_select(key_of("WASD focus").into());
+    assert_eq!(row_warn(&pm, "WASD focus"), "1 key to map");
+    pm.invoke_add();
+    let log = c.pump();
+    assert!(
+        map.get_open() && map.get_title().contains("WASD focus"),
+        "{}",
+        map.get_title()
+    );
+    map.invoke_cancel();
+    let log = [log, c.pump()].concat();
+    assert!(!map.get_open());
+    assert!(
+        !log.iter()
+            .any(|r| matches!(r, Request::ImportProfile { .. })),
+        "Cancel adds nothing: {log:?}"
+    );
 
     // Add a profile preset: a new profile through ImportProfile, then "Use now".
     model.set_screen(Screen::Presets);
@@ -1626,7 +1690,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     c.pump();
     assert_eq!(
         app.preset_row_names(),
-        ["Ember ripple", "Aurora", "Night ember"]
+        [BUILT_IN.as_slice(), &["Night ember"]].concat()
     );
     assert_eq!(pm.get_title(), "Night ember");
     assert_eq!(pm.get_chip(), "Yours");
@@ -1667,7 +1731,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     assert_eq!(model.get_prompt(), Prompt::DeletePreset);
     model.invoke_prompt_primary_clicked();
     c.pump();
-    assert_eq!(app.preset_row_names(), ["Ember ripple", "Aurora"]);
+    assert_eq!(app.preset_row_names(), BUILT_IN);
     assert_eq!(std::fs::read_dir(&c.host.presets).unwrap().count(), 0);
 
     // The gallery's Presets tab lists effect presets and adds one straight away.
@@ -1677,7 +1741,11 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     model.set_gallery_open(true);
     pm.set_gallery_tab(1);
     settle();
-    assert_eq!(pm.get_gallery_rows().row_count(), 1, "effects only");
+    assert_eq!(
+        pm.get_gallery_rows().row_count(),
+        4,
+        "built-in effects only"
+    );
     shot("presets-gallery-dark");
     let before = c.draft();
     pm.invoke_gallery_pick(key_of("Ember ripple").into());
@@ -1687,6 +1755,9 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     model.invoke_revert_profile();
     c.pump();
     pm.set_gallery_tab(0);
+
+    // ---- Online presets: a fake GitHub ----
+    online::run(&c, &files);
 
     // ---- Settings ----
     model.set_screen(Screen::Settings);

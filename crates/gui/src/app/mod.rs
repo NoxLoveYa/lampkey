@@ -43,6 +43,7 @@ mod layers;
 mod lighting;
 mod mapping;
 pub use mapping::{Fitted, MapRequest, Target as MapTarget};
+mod online;
 mod presets;
 mod preview;
 mod profiles;
@@ -225,6 +226,8 @@ pub struct App {
     pub(crate) state: RefCell<State>,
     /// The vendor SDK flow; `None` until `enable_sdk`.
     pub(crate) sdk: RefCell<Option<sdk::SdkCtl>>,
+    /// The online presets' workers; `None` until `enable_online`.
+    pub(crate) online: RefCell<Option<online::Ctl>>,
     pub(crate) keys: Rc<VecModel<KeyCap>>,
     pub(crate) check_keys: Rc<VecModel<KeyCap>>,
     pub(crate) devices_model: Rc<VecModel<crate::DeviceRow>>,
@@ -312,6 +315,7 @@ impl App {
                 settings: Settings::default(),
             }),
             sdk: RefCell::new(None),
+            online: RefCell::new(None),
             keys: Rc::new(VecModel::default()),
             check_keys: Rc::new(VecModel::default()),
             devices_model: Rc::new(VecModel::default()),

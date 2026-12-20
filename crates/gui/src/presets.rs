@@ -11,13 +11,16 @@ use std::{
 };
 
 use led_core::{
-    APP_VERSION, EffectKind, EffectSpec, KeyId, Layer, Layout, Profile, ProfileId, Rgb,
-    preset::{Kind, LayoutRef, MAX_TAG_CHARS, Meta, Preset, PresetError},
+    APP_VERSION, KeyId, Layer, Layout, Profile, ProfileId,
+    preset::{
+        Kind, LayoutRef, MAX_TAG_CHARS, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId,
+    },
+    preset_index::IndexEntry,
     preset_map::{MapError, Resolution, ResolveOptions, apply_map, resolve},
     profile::PROFILE_JSON_LIMIT,
 };
 
-use crate::{draft::Draft, layer_view};
+use crate::{draft::Draft, layer_view, online::Failure};
 
 /// More files than this in the folder are not read (a folder of thousands would stall the screen).
 const MAX_FILES: usize = 500;
@@ -30,6 +33,7 @@ const MAX_NAME_CHARS: usize = 64;
 pub enum Source {
     BuiltIn,
     Yours,
+    Online,
 }
 
 impl Source {
@@ -37,8 +41,30 @@ impl Source {
         match self {
             Source::BuiltIn => "Built in",
             Source::Yours => "Yours",
+            Source::Online => "Online",
         }
     }
+}
+
+/// Where an online preset's file is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fetch {
+    /// Not on this computer.
+    Idle,
+    /// In the cache, not read yet.
+    Cached,
+    /// Coming down, in whole percent.
+    Downloading(u8),
+    /// Checked and read: the entry's `item` is the preset.
+    Ready,
+    Failed(Failure),
+}
+
+/// What the online index says about an entry, and where its file is.
+#[derive(Debug, Clone)]
+pub struct Remote {
+    pub index: IndexEntry,
+    pub fetch: Fetch,
 }
 
 /// Why a file is listed but cannot be used.
@@ -51,19 +77,27 @@ pub struct Unreadable {
 
 #[derive(Debug, Clone)]
 pub struct Entry {
-    /// `builtin/<slug>` or `yours/<file name>`: what the screens select by.
+    /// `builtin/<id>`, `yours/<file name>` or `online/<id>`: what the screens select by.
     pub key: String,
     pub source: Source,
     /// The file of an entry of Yours.
     pub file: Option<PathBuf>,
     /// The preset's name, or the file name when the file cannot be read.
     pub title: String,
+    /// An online preset that is not downloaded is an `Err`: what is known of it is in `online`.
     pub item: Result<Preset, Unreadable>,
+    /// Set on every entry of the Online group.
+    pub online: Option<Remote>,
 }
 
 impl Entry {
     pub fn preset(&self) -> Option<&Preset> {
         self.item.as_ref().ok()
+    }
+
+    /// An online preset whose file is not here yet: shown from the index, nothing to add or try.
+    pub fn is_remote_only(&self) -> bool {
+        self.item.is_err() && self.online.is_some()
     }
 }
 
@@ -130,6 +164,7 @@ impl Store {
             file: Some(file),
             title: preset.name.clone(),
             item: Ok(preset.clone()),
+            online: None,
         })
     }
 
@@ -172,6 +207,7 @@ fn read_entry(file: PathBuf) -> Entry {
         },
         file: Some(file),
         item,
+        online: None,
     }
 }
 
@@ -227,56 +263,35 @@ pub fn tag_typing(text: &str) -> String {
         .collect()
 }
 
-// shortcut: replaced by led_core built-ins at merge
-/// The built-in presets until `led_core` ships the real ones: one of each kind.
+/// The built-in presets: the files compiled into `led_core`. One that does not parse is skipped (the build checks
+/// them with `cargo xtask presets check`, so this is only a guard).
 pub fn builtin() -> Vec<Entry> {
-    let meta = |description: &str, tags: &[&str]| Meta {
-        description: Some(description.to_owned()),
-        tags: tags.iter().map(|t| (*t).to_owned()).collect(),
-        ..Meta::default()
-    };
-    let ripple = Layer::new(EffectSpec::Ripple {
-        colors: vec![
-            Rgb::new(0xFF, 0xD2, 0x3F),
-            Rgb::new(0xFF, 0x8A, 0x3D),
-            Rgb::new(0xE0, 0x30, 0x20),
-        ],
-        speed: 1.2,
-    });
-    let ember = Preset::from_layer(
-        &ripple,
-        "Ember ripple",
-        meta(
-            "Rings that cool from yellow to red as they spread.",
-            &["reactive", "warm"],
-        ),
-        None,
-    );
-    let mut profile = Profile::new(
-        ProfileId::new("aurora").expect("a fixed valid id"),
-        "Aurora",
-    );
-    profile.layers = vec![
-        ripple,
-        Layer::new(EffectSpec::default_for(EffectKind::Wave)),
-    ];
-    let aurora = Preset::from_profile(
-        &profile,
-        meta(
-            "A slow wave of colors, with a ring on every key press.",
-            &["animated", "reactive"],
-        ),
-        None,
-    );
-    [("ember-ripple", ember), ("aurora", aurora)]
+    led_core::preset_builtin::builtin()
         .into_iter()
-        .map(|(slug, preset)| Entry {
-            key: format!("builtin/{slug}"),
-            source: Source::BuiltIn,
-            file: None,
-            title: preset.name.clone(),
-            item: Ok(preset),
-        })
+        .filter_map(
+            |(id, json)| match Preset::parse(json, ONLINE_PRESET_LIMIT) {
+                Ok(preset) => Some(Entry {
+                    key: format!("builtin/{id}"),
+                    source: Source::BuiltIn,
+                    file: None,
+                    title: preset.name.clone(),
+                    item: Ok(preset),
+                    online: None,
+                }),
+                Err(e) => {
+                    log::error!("built-in preset {id} is not valid: {e}");
+                    None
+                }
+            },
+        )
+        .collect()
+}
+
+/// The ids of the built-ins: the online list hides them.
+pub fn builtin_ids() -> Vec<PresetId> {
+    led_core::preset_builtin::builtin()
+        .into_iter()
+        .map(|(id, _)| id)
         .collect()
 }
 
@@ -290,56 +305,81 @@ pub struct Filter {
     pub fit: bool,
 }
 
+/// Keys of `keys` that `layout` does not have.
+fn missing_of(keys: &BTreeSet<KeyId>, layout: &Layout) -> usize {
+    let have: std::collections::HashSet<KeyId> = layout.keys.iter().map(|k| k.id).collect();
+    keys.iter().filter(|k| !have.contains(k)).count()
+}
+
 /// Used keys of `preset` that `layout` does not have.
 pub fn missing_keys(preset: &Preset, layout: &Layout) -> usize {
-    let have: std::collections::HashSet<KeyId> = layout.keys.iter().map(|k| k.id).collect();
-    preset
-        .used_keys()
-        .iter()
-        .filter(|k| !have.contains(k))
-        .count()
+    missing_of(&preset.used_keys(), layout)
+}
+
+/// What the filters read of an entry: the preset when it is here, else what the online index says.
+struct Facts<'a> {
+    kind: Kind,
+    name: &'a str,
+    author: Option<&'a str>,
+    tags: &'a [String],
+    keys: BTreeSet<KeyId>,
+}
+
+fn facts(entry: &Entry) -> Option<Facts<'_>> {
+    match (&entry.item, &entry.online) {
+        (Ok(p), _) => Some(Facts {
+            kind: p.kind,
+            name: &p.name,
+            author: p.meta.author.as_deref(),
+            tags: &p.meta.tags,
+            keys: p.used_keys(),
+        }),
+        (Err(_), Some(r)) => Some(Facts {
+            kind: r.index.kind,
+            name: &r.index.name,
+            author: r.index.author.as_deref(),
+            tags: &r.index.tags,
+            keys: r.index.keys.iter().copied().collect(),
+        }),
+        (Err(_), None) => None,
+    }
 }
 
 /// Whether `entry` shows under `filter`. A file that cannot be used shows in the unfiltered list (by name) so it
 /// can be seen and removed.
 pub fn matches(entry: &Entry, filter: &Filter, layout: Option<&Layout>) -> bool {
     let needle = filter.search.trim().to_lowercase();
-    let preset = match &entry.item {
-        Ok(p) => p,
-        Err(_) => {
-            return filter.kind.is_none()
-                && filter.tag.is_none()
-                && !filter.fit
-                && entry.title.to_lowercase().contains(&needle);
-        }
+    let Some(facts) = facts(entry) else {
+        return filter.kind.is_none()
+            && filter.tag.is_none()
+            && !filter.fit
+            && entry.title.to_lowercase().contains(&needle);
     };
-    if filter.kind.is_some_and(|k| k != preset.kind) {
+    if filter.kind.is_some_and(|k| k != facts.kind) {
         return false;
     }
     if let Some(tag) = &filter.tag
-        && !preset.meta.tags.contains(tag)
+        && !facts.tags.contains(tag)
     {
         return false;
     }
-    if filter.fit && layout.is_some_and(|l| missing_keys(preset, l) > 0) {
+    if filter.fit && layout.is_some_and(|l| missing_of(&facts.keys, l) > 0) {
         return false;
     }
     needle.is_empty()
-        || preset.name.to_lowercase().contains(&needle)
-        || preset
-            .meta
+        || facts.name.to_lowercase().contains(&needle)
+        || facts
             .author
-            .as_deref()
             .is_some_and(|a| a.to_lowercase().contains(&needle))
-        || preset.meta.tags.iter().any(|t| t.contains(&needle))
+        || facts.tags.iter().any(|t| t.contains(&needle))
 }
 
 /// Every tag of the entries, once, sorted.
 pub fn all_tags(entries: &[Entry]) -> Vec<String> {
     let mut tags: Vec<String> = entries
         .iter()
-        .filter_map(Entry::preset)
-        .flat_map(|p| p.meta.tags.iter().cloned())
+        .filter_map(facts)
+        .flat_map(|f| f.tags.to_vec())
         .collect();
     tags.sort();
     tags.dedup();
@@ -405,7 +445,7 @@ pub fn meta_line(preset: &Preset) -> String {
     parts.join(" · ")
 }
 
-fn size_text(bytes: usize) -> String {
+pub fn size_text(bytes: usize) -> String {
     if bytes < 1024 {
         format!("{bytes} B")
     } else {
@@ -604,7 +644,7 @@ pub fn is_reactive(preset: &Preset) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use led_core::preset::LayoutRef;
+    use led_core::{EffectKind, EffectSpec, Rgb, preset::LayoutRef};
 
     use super::*;
     use crate::sample;
@@ -619,6 +659,14 @@ mod tests {
     fn effect(name: &str) -> Preset {
         let layer = Layer::new(EffectSpec::solid(Rgb::new(1, 2, 3)));
         Preset::from_layer(&layer, name, Meta::default(), None)
+    }
+
+    fn built_in(key: &str) -> Preset {
+        builtin()
+            .into_iter()
+            .find(|e| e.key == key)
+            .and_then(|e| e.item.ok())
+            .unwrap_or_else(|| panic!("no built-in {key}"))
     }
 
     fn painted(keys: &[KeyId]) -> Preset {
@@ -751,6 +799,7 @@ mod tests {
             file: None,
             title: p.name.clone(),
             item: Ok(p),
+            online: None,
         };
         let e = entry(with_meta);
         let f = |search: &str| Filter {
@@ -818,7 +867,7 @@ mod tests {
     fn trying_a_preset_builds_what_the_keyboard_shows() {
         let mut draft = Profile::new(ProfileId::new("work").unwrap(), "Work");
         draft.layers = vec![Layer::new(EffectSpec::default_for(EffectKind::Wave))];
-        let ripple = builtin().remove(0).item.unwrap();
+        let ripple = built_in("builtin/effect/ember-ripple");
         let trial = trial_profile(&draft, &ripple).unwrap();
         assert_eq!(trial.id, draft.id);
         assert_eq!(trial.layers.len(), 2);
@@ -827,7 +876,7 @@ mod tests {
             EffectKind::Ripple,
             "a typing effect goes on top"
         );
-        let aurora = builtin().remove(1).item.unwrap();
+        let aurora = built_in("builtin/profile/aurora");
         let trial = trial_profile(&draft, &aurora).unwrap();
         assert_eq!(
             (trial.id, trial.name),
@@ -890,15 +939,22 @@ mod tests {
     }
 
     #[test]
-    fn built_ins_are_valid_and_shareable() {
+    fn built_ins_are_the_files_of_the_repo_and_are_shareable() {
         let entries = builtin();
-        assert_eq!(entries.len(), 2);
+        assert_eq!(entries.len(), builtin_ids().len());
+        assert_eq!(entries.len(), 6);
+        assert_eq!(entries[0].key, "builtin/profile/aurora");
+        assert!(entries.iter().all(|e| e.source == Source::BuiltIn));
         for e in &entries {
             let p = e.preset().unwrap();
             p.validate_for_sharing().unwrap();
             assert!(!meta_line(p).is_empty());
         }
-        assert_eq!(all_tags(&entries), ["animated", "reactive", "warm"]);
-        assert!(is_reactive(entries[0].preset().unwrap()));
+        assert_eq!(
+            all_tags(&entries),
+            ["animated", "calm", "gaming", "reactive", "still", "warm"]
+        );
+        assert!(is_reactive(&built_in("builtin/effect/ember-ripple")));
+        assert!(!is_reactive(&built_in("builtin/profile/aurora")));
     }
 }
