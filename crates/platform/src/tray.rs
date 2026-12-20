@@ -39,6 +39,16 @@ pub fn run(
     crate::unsupported()
 }
 
+/// Ends the message loop of [`run`], as "Quit" does. Call it on the thread that runs the loop (from a callback
+/// there, such as the end-of-session handler); the loop returns once the messages queued before it are handled.
+pub fn request_quit() {
+    #[cfg(windows)]
+    // SAFETY: always sound to call; posts WM_QUIT to the calling thread's queue.
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::PostQuitMessage(0)
+    };
+}
+
 #[cfg(windows)]
 mod imp {
     use std::{cell::RefCell, io, mem, ptr, sync::Arc};
@@ -48,7 +58,7 @@ mod imp {
         menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem},
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, GetMessageW, MSG, PostQuitMessage, TranslateMessage,
+        DispatchMessageW, GetMessageW, MSG, TranslateMessage,
     };
 
     use super::{TrayCommand, TrayConfig};
@@ -91,8 +101,7 @@ mod imp {
                 }
             } else if *id == st.quit {
                 (st.on_command)(TrayCommand::Quit);
-                // SAFETY: always sound to call; ends the loop below.
-                unsafe { PostQuitMessage(0) };
+                super::request_quit();
             }
         });
     }
