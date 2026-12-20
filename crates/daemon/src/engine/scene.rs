@@ -12,6 +12,10 @@ use led_core::{Frame, KeyEvent, KeyId, Layer, Layout};
 pub trait Renderer: Send {
     fn render(&mut self, ctx: &effects::FrameCtx) -> (Frame, Next);
     fn needs_input(&self) -> bool;
+    /// Whether the last render had a fade or ripple in flight: the scene then runs at [`REACTIVE_FPS`].
+    fn reactive_animating(&self) -> bool {
+        false
+    }
 }
 
 impl Renderer for Compositor {
@@ -22,7 +26,15 @@ impl Renderer for Compositor {
     fn needs_input(&self) -> bool {
         Compositor::needs_input(self)
     }
+
+    fn reactive_animating(&self) -> bool {
+        Compositor::reactive_animating(self)
+    }
 }
+
+/// The rate a scene runs at while a reactive effect animates and when a key waits to be shown, whatever the
+/// frame rate cap: a fade that steps at 15 fps looks broken. The device's own maximum still applies.
+pub const REACTIVE_FPS: u32 = 60;
 
 /// Builds the renderer for a profile's layers.
 pub type RendererFactory = fn(&[Layer]) -> Box<dyn Renderer>;
@@ -42,6 +54,8 @@ pub struct Scene {
     listens: bool,
     last_t: Option<Duration>,
     next: Next,
+    /// A reactive effect was animating at the last render: the scene runs at the reactive rate until it stops.
+    reactive: bool,
     input: Vec<KeyEvent>,
     /// The last frame, before brightness. What the preview shows.
     pub raw: Frame,
@@ -62,6 +76,7 @@ impl Scene {
             renderer,
             last_t: None,
             next: Next::Static,
+            reactive: false,
             input: Vec::new(),
             raw: Frame::default(),
             last_preview: None,
@@ -79,6 +94,7 @@ impl Scene {
         let (frame, next) = self.renderer.render(&ctx);
         self.raw = frame;
         self.next = next;
+        self.reactive = self.renderer.reactive_animating();
         self.last_t = Some(t);
         self.input.clear();
     }
@@ -95,14 +111,17 @@ impl Scene {
     }
 
     /// When to render next, on the engine clock: the effect's own time, or right away for waiting key events,
-    /// never sooner than `interval` after the last render (the frame rate cap). `None`: no timer.
-    pub fn due(&self, interval: Duration) -> Option<Duration> {
-        let earliest = self.last_t.map_or(Duration::ZERO, |t| t + interval);
+    /// never sooner than `interval` after the last render (the frame rate cap). `fast` is the shorter interval
+    /// for a reactive effect: it replaces `interval` while one animates, and spaces the frames key events wait for.
+    /// `None`: no timer.
+    pub fn due(&self, interval: Duration, fast: Duration) -> Option<Duration> {
+        let after = |gap: Duration| self.last_t.map_or(Duration::ZERO, |t| t + gap);
+        let earliest = after(if self.reactive { fast } else { interval });
         let timed = match self.next {
             Next::At(t) => Some(t.max(earliest)),
             Next::Static | Next::OnInput => None,
         };
-        let on_input = (!self.input.is_empty()).then_some(earliest);
+        let on_input = (!self.input.is_empty()).then(|| after(fast));
         match (timed, on_input) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -134,6 +153,7 @@ mod tests {
     struct Script {
         next: Next,
         input: bool,
+        reactive: bool,
         renders: Renders,
     }
 
@@ -152,13 +172,22 @@ mod tests {
         fn needs_input(&self) -> bool {
             self.input
         }
+
+        fn reactive_animating(&self) -> bool {
+            self.reactive
+        }
     }
 
     fn scripted(next: Next, input: bool) -> (Scene, Renders) {
+        scripted_reactive(next, input, false)
+    }
+
+    fn scripted_reactive(next: Next, input: bool, reactive: bool) -> (Scene, Renders) {
         let renders = Renders::default();
         let script = Script {
             next,
             input,
+            reactive,
             renders: Arc::clone(&renders),
         };
         (
@@ -179,12 +208,17 @@ mod tests {
         }
     }
 
+    /// The scene's next render with the cap at `fps` and the reactive rate at 60.
+    fn due(s: &Scene, fps: u32) -> Option<Duration> {
+        s.due(interval(fps), interval(fps.max(REACTIVE_FPS)))
+    }
+
     #[test]
     fn static_and_idle_reactive_scenes_have_no_timer() {
         for next in [Next::Static, Next::OnInput] {
             let mut s = scene(next, false);
             s.render(ms(5));
-            assert_eq!(s.due(interval(30)), None, "{next:?}");
+            assert_eq!(due(&s, 30), None, "{next:?}");
         }
     }
 
@@ -193,32 +227,36 @@ mod tests {
         let mut s = scene(Next::At(ms(1010)), false);
         s.render(ms(1000));
         // 15 fps: 66.6 ms between frames, so the effect's 10 ms is too soon.
-        assert_eq!(s.due(interval(15)), Some(ms(1000) + interval(15)));
+        assert_eq!(due(&s, 15), Some(ms(1000) + interval(15)));
         // 60 fps: 16.6 ms, still later than 10 ms.
-        assert_eq!(s.due(interval(60)), Some(ms(1000) + interval(60)));
+        assert_eq!(due(&s, 60), Some(ms(1000) + interval(60)));
 
         let mut s = scene(Next::At(ms(1500)), false);
         s.render(ms(1000));
-        assert_eq!(s.due(interval(30)), Some(ms(1500)), "a later time is kept");
+        assert_eq!(due(&s, 30), Some(ms(1500)), "a later time is kept");
     }
 
     #[test]
     fn a_scene_that_never_rendered_is_due_now() {
         let mut s = scene(Next::OnInput, true);
         s.push_input(press(ms(1)));
-        assert_eq!(s.due(interval(30)), Some(Duration::ZERO));
+        assert_eq!(due(&s, 30), Some(Duration::ZERO));
     }
 
     #[test]
-    fn key_events_make_a_reactive_scene_due_at_the_next_frame_slot() {
+    fn key_events_make_a_reactive_scene_due_at_the_next_reactive_slot() {
         let mut s = scene(Next::OnInput, true);
         s.render(ms(100));
-        assert_eq!(s.due(interval(30)), None);
+        assert_eq!(due(&s, 30), None);
         s.push_input(press(ms(120)));
-        assert_eq!(s.due(interval(30)), Some(ms(100) + interval(30)));
+        assert_eq!(
+            due(&s, 30),
+            Some(ms(100) + interval(60)),
+            "not the 30 fps one"
+        );
         // Rendering takes the events.
         s.render(ms(140));
-        assert_eq!(s.due(interval(30)), None);
+        assert_eq!(due(&s, 30), None);
     }
 
     #[test]
@@ -226,7 +264,7 @@ mod tests {
         let mut s = scene(Next::At(ms(900)), true);
         s.render(ms(100));
         s.push_input(press(ms(110)));
-        assert_eq!(s.due(interval(30)), Some(ms(100) + interval(30)));
+        assert_eq!(due(&s, 30), Some(ms(100) + interval(60)));
     }
 
     #[test]
@@ -234,8 +272,22 @@ mod tests {
         let mut s = scene(Next::Static, false);
         s.render(ms(1));
         s.push_input(press(ms(2)));
-        assert_eq!(s.due(interval(30)), None);
+        assert_eq!(due(&s, 30), None);
         assert!(s.input.is_empty());
+    }
+
+    #[test]
+    fn a_reactive_animation_runs_at_60_fps_under_a_low_cap() {
+        let (mut s, _) = scripted_reactive(Next::At(ms(1001)), true, true);
+        s.render(ms(1000));
+        assert_eq!(due(&s, 15), Some(ms(1000) + interval(60)));
+        // The cap above 60 is not lowered.
+        assert_eq!(due(&s, 120), Some(ms(1000) + interval(120)));
+
+        // A wave still asks for frames but no reactive layer animates: the cap.
+        let (mut s, _) = scripted_reactive(Next::At(ms(1001)), true, false);
+        s.render(ms(1000));
+        assert_eq!(due(&s, 15), Some(ms(1000) + interval(15)));
     }
 
     #[test]

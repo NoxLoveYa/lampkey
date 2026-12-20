@@ -12,7 +12,7 @@ use platform::raw_input::should_register;
 use super::{
     Engine,
     devices::send_frame,
-    scene::{Scene, interval},
+    scene::{REACTIVE_FPS, Scene, interval},
 };
 
 impl Engine {
@@ -37,16 +37,20 @@ impl Engine {
         self.profile().brightness * self.profiles.settings().brightness
     }
 
-    /// Shortest time between two renders of `id`: the lowest of the settings' cap, the profile's rate and what the
-    /// device takes.
-    fn interval_of(&self, id: &DeviceId) -> Option<Duration> {
+    /// Shortest time between two renders of `id`, and the shorter one a reactive animation (or a key waiting to show)
+    /// gets. The first is the lowest of the settings' cap, the profile's rate and what the device takes; the second
+    /// raises the rate to 60 fps but not past what the device takes.
+    fn intervals_of(&self, id: &DeviceId) -> Option<(Duration, Duration)> {
         let dev = self.devices.iter().find(|d| &d.id == id)?;
-        let max = u32::from(dev.live.as_ref()?.info.caps.max_fps);
+        let max = u32::from(dev.live.as_ref()?.info.caps.max_fps).max(1);
         let wanted = u32::from(
             self.profile()
                 .effective_fps(self.profiles.settings().fps_cap),
         );
-        Some(interval(wanted.min(max.max(1))))
+        Some((
+            interval(wanted.min(max)),
+            interval(wanted.max(REACTIVE_FPS).min(max)),
+        ))
     }
 
     /// Brings scenes, brightness, pausing and Raw Input in line with the profile, settings and devices as they are now.
@@ -179,7 +183,10 @@ impl Engine {
             self.scenes
                 .iter()
                 .filter(|(_, s)| s.connected)
-                .filter_map(|(id, s)| s.due(self.interval_of(id)?))
+                .filter_map(|(id, s)| {
+                    let (normal, fast) = self.intervals_of(id)?;
+                    s.due(normal, fast)
+                })
                 .min()
                 .map(|t| self.epoch + t)
         };
@@ -200,8 +207,8 @@ impl Engine {
             .iter()
             .filter(|(_, s)| s.connected)
             .filter(|(id, s)| {
-                self.interval_of(id)
-                    .and_then(|i| s.due(i))
+                self.intervals_of(id)
+                    .and_then(|(normal, fast)| s.due(normal, fast))
                     .is_some_and(|t| t <= now)
             })
             .map(|(id, _)| id.clone())
