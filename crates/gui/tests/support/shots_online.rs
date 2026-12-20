@@ -164,6 +164,14 @@ pub fn run(c: &Ctx, files: &Path) {
     );
     assert_eq!(row(&pm, "Dawn").state, "✓ Downloaded");
     assert_eq!(row(&pm, "Dawn").progress, -1);
+    // The gallery's Presets tab lists what was downloaded, not what the index only names.
+    let gallery: Vec<(String, String)> = pm
+        .get_gallery_rows()
+        .iter()
+        .filter(|r| r.heading.starts_with("DOWNLOADED"))
+        .map(|r| (r.name.to_string(), r.heading.to_string()))
+        .collect();
+    assert_eq!(gallery, [("Dawn".to_string(), "DOWNLOADED  1".to_string())]);
     reveal(&pm, "Dawn");
     shot_both("presets-online-library", &model);
 
@@ -299,6 +307,20 @@ pub fn run(c: &Ctx, files: &Path) {
         "the late answer is ignored"
     );
 
+    // ---- Leaving the view during a download: what the worker reports later is ignored ----
+    net.serve(&file_url("effect/dusk"), b"not a preset".to_vec());
+    model.set_screen(Screen::Presets);
+    on.run();
+    select(&pm, "Dusk");
+    settle();
+    let states = app.online_states().join(" | ");
+    assert!(states.contains("Dusk: Downloading(0)"), "{states}");
+    model.set_screen(Screen::Lighting);
+    c.pump();
+    on.run();
+    let states = app.online_states().join(" | ");
+    assert!(states.contains("Dusk: Idle"), "{states}");
+
     // ---- A damaged file is a state of its row, in plain words; Add tries again ----
     select(&pm, "Dusk");
     let good = published.files["effect/dusk"].clone();
@@ -337,34 +359,31 @@ pub fn run(c: &Ctx, files: &Path) {
         pm.get_online_banner_subject().is_empty(),
         "a 404 is not an error"
     );
+    // The 404 forgot the cached list: coming back to the view does not bring it back.
+    model.set_screen(Screen::Lighting);
+    c.pump();
+    model.set_screen(Screen::Presets);
+    on.run();
+    assert_eq!(pm.get_online_heading(), "ONLINE  0");
     net.set_offline(true);
     pm.invoke_online_refresh();
     on.run();
     assert_eq!(pm.get_online_note(), "Online presets need a connection");
     assert!(pm.get_online_retry());
     shot_both("presets-online-none", &model);
-    // F5 asks again, and so does Retry.
+    // Retry asks again. F5 runs the same callback, but a key event cannot reach the view's KeyScope headless (no
+    // focus), so only the callback is exercised.
     net.set_offline(false);
     net.put(&published);
-    let f5 = SharedString::from(slint::platform::Key::F5);
-    window
-        .window()
-        .dispatch_event(WindowEvent::KeyPressed { text: f5.clone() });
-    window
-        .window()
-        .dispatch_event(WindowEvent::KeyReleased { text: f5 });
-    if jobs_waiting(&on) {
-        on.run();
-    } else {
-        pm.invoke_online_refresh();
-        on.run();
-    }
+    pm.invoke_online_refresh();
+    assert!(!on.jobs.borrow().is_empty(), "a refresh is queued");
+    on.run();
     assert!(pm.get_online_heading().is_empty());
-    assert_eq!(row(&pm, "Tide").state, "✓ Downloaded");
+    assert_eq!(
+        row(&pm, "Tide").state,
+        "",
+        "the 404 emptied the cache: the downloads went with it"
+    );
     model.set_screen(Screen::Lighting);
     c.pump();
-}
-
-fn jobs_waiting(on: &Online<'_>) -> bool {
-    !on.jobs.borrow().is_empty()
 }

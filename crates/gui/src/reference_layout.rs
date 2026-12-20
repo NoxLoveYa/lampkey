@@ -8,10 +8,7 @@ pub const REFERENCE: &str = "wooting/two-he-iso";
 
 /// The layout with this id, or `None` when no build knows it.
 pub fn load(id: &str) -> Option<Layout> {
-    provider_wooting::models::load_layout(id).or_else(|| {
-        let (rows, cols) = Layout::parse_generic_id(id)?;
-        Some(Layout::generic_grid(rows, cols))
-    })
+    provider_wooting::models::load_layout_or_generic(id)
 }
 
 #[cfg(test)]

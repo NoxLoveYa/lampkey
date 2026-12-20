@@ -93,7 +93,12 @@ impl App {
             let mut s = self.state.borrow_mut();
             let s = &mut *s;
             let seen = s.window_visible;
-            let preset = if seen { s.playing_preset() } else { None };
+            let playing = s.anim.preset.as_ref().map(|p| p.key.clone());
+            let preset = if seen {
+                s.playing_preset(playing.as_deref())
+            } else {
+                None
+            };
             match &preset {
                 Some((key, _)) if s.anim.preset.as_ref().map(|p| &p.key) == Some(key) => {}
                 Some((key, layers)) => {

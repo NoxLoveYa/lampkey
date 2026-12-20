@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { Prompt } from "types.slint";
-import { Btn, Modal } from "widgets.slint";
+import { Btn, KeyScope, Modal } from "widgets.slint";
 import { Model } from "model.slint";
 import { PresetsModel } from "presets-model.slint";
 
@@ -119,10 +119,28 @@ export component Snack inherits Rectangle {
                 accessible-role: button;
                 accessible-label: PresetsModel.snack-action;
                 accessible-action-default => { PresetsModel.snack-action-clicked(); }
+                forward-focus: scope;
 
-                TouchArea {
-                    mouse-cursor: MouseCursor.pointer;
-                    clicked => { PresetsModel.snack-action-clicked(); }
+                // Reachable by Tab; Enter and Space do what a click does.
+                scope := KeyScope {
+                    key-pressed(event) => {
+                        if (event.text == "\n" || event.text == " ") {
+                            PresetsModel.snack-action-clicked();
+                            return accept;
+                        }
+                        return reject;
+                    }
+
+                    TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { PresetsModel.snack-action-clicked(); }
+                    }
+                }
+
+                Rectangle {
+                    border-radius: 4px;
+                    border-width: scope.ring ? 2px : 0px;
+                    border-color: Theme.accent-fg;
                 }
             }
         }

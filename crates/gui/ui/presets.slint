@@ -468,6 +468,16 @@ component DetailCard inherits Rectangle {
 
                 CompatNote { }
 
+                if PresetsModel.can-review: HorizontalLayout {
+                    alignment: start;
+
+                    Btn {
+                        text: "Review key mapping…";
+                        subtle: true;
+                        clicked => { PresetsModel.review(); }
+                    }
+                }
+
                 if PresetsModel.desc != "": Text {
                     text: PresetsModel.desc;
                     color: Theme.tx;

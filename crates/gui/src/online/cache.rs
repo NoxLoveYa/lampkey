@@ -7,6 +7,7 @@ use std::{
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use catalog::write_atomic;
@@ -16,6 +17,8 @@ const INDEX: &str = "index.json";
 /// Unix seconds of the last successful fetch, one line.
 const STAMP: &str = "index.fetched";
 const FILES: &str = "files";
+/// How long a `.tmp` file is left alone: a download in progress writes one.
+const TEMP_GRACE: Duration = Duration::from_secs(5 * 60);
 
 pub struct Cache {
     dir: PathBuf,
@@ -84,7 +87,15 @@ impl Cache {
             .collect()
     }
 
-    /// Deletes the stored files whose hash is not in `keep`, and any leftover temp file.
+    /// Forgets the list the server no longer has: `index.json` and its time.
+    pub fn clear_index(&self) {
+        for name in [INDEX, STAMP] {
+            let _ = fs::remove_file(self.dir.join(name));
+        }
+    }
+
+    /// Deletes the stored files whose hash is not in `keep`, and any temp file left behind by a crash. A temp file
+    /// younger than `TEMP_GRACE` may be a download that is being written right now, so it stays.
     pub fn prune(&self, keep: &HashSet<&str>) {
         let Ok(read) = fs::read_dir(self.dir.join(FILES)) else {
             return;
@@ -94,7 +105,14 @@ impl Cache {
             let kept = name
                 .strip_suffix(".json")
                 .is_some_and(|sha| keep.contains(sha));
-            if !kept && entry.file_type().is_ok_and(|t| t.is_file()) {
+            let writing = name.ends_with(".tmp")
+                && entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_none_or(|age| age < TEMP_GRACE);
+            if !kept && !writing && entry.file_type().is_ok_and(|t| t.is_file()) {
                 let _ = fs::remove_file(entry.path());
             }
         }
@@ -130,6 +148,36 @@ mod tests {
         cache.prune(&HashSet::from([SHA_B]));
         assert!(cache.file(SHA_A).is_none());
         assert_eq!(cache.stored(), HashSet::from([SHA_B.into()]));
+    }
+
+    #[test]
+    fn clearing_the_index_forgets_the_list_and_its_time_but_not_the_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache::new(dir.path().to_path_buf());
+        cache.store_index("{}", 1_700).unwrap();
+        cache.store_file(SHA_A, b"a").unwrap();
+        cache.clear_index();
+        assert!(cache.index().is_none());
+        assert!(!dir.path().join(STAMP).exists());
+        assert_eq!(cache.stored(), HashSet::from([SHA_A.into()]));
+    }
+
+    #[test]
+    fn prune_leaves_a_young_temp_file_and_removes_an_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache::new(dir.path().to_path_buf());
+        cache.store_file(SHA_A, b"a").unwrap();
+        let files = dir.path().join(FILES);
+        let (young, old) = (files.join("x.json.1-0.tmp"), files.join("y.json.1-1.tmp"));
+        fs::write(&young, "half").unwrap();
+        let file = fs::File::create(&old).unwrap();
+        file.set_modified(std::time::SystemTime::now() - TEMP_GRACE * 2)
+            .unwrap();
+        drop(file);
+        cache.prune(&HashSet::new());
+        assert!(young.exists(), "a download may still be writing it");
+        assert!(!old.exists());
+        assert!(cache.stored().is_empty());
     }
 
     #[test]

@@ -91,10 +91,13 @@ export global PresetsModel {
     in property <string> add-label;
     in property <bool> can-add;
     in property <bool> can-try;
+    // The preset names keys: the mapping window can be opened for it, also when no key is missing.
+    in property <bool> can-review;
     in property <bool> can-delete;
     in property <bool> can-export;
     callback add();
     callback try-on();
+    callback review();
     callback export-file();
     callback delete-selected();
     // A tag of the detail was clicked: the search shows that tag.
