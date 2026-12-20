@@ -369,8 +369,12 @@ scripts/measure-idle.ps1
   - `windows-latest`: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace`, release build, size check, upload artifact.
   - `ubuntu-latest`: `cargo test -p core -p effects -p catalog` plus `cargo check --workspace`, which keeps the code cross-ready.
   - Both jobs start together.
-  - Tag `v*`: build, then attach `led-setter-<ver>-windows-x64.zip` (portable) and, from M3, the installer, plus `SHA256SUMS`.
-- Installer (M3): Inno Setup, per-user, no admin. It adds a Start menu shortcut, an optional autostart, and on uninstall removes the Run key, with an optional data delete.
+  - The windows job also compiles the installer (`installer/build.ps1`), so a broken script fails CI.
+- Release (`.github/workflows/release.yml`): tag `v*` (the tag must equal the workspace version) builds on `windows-latest` and creates a draft GitHub Release with `led-setter-<ver>-windows-x64.zip` (portable), `led-setter-<ver>-windows-x64-setup.exe` and `SHA256SUMS`. "Run workflow" is a dry run that keeps the files as a workflow artifact only. Not code signed yet (SignPath later), so SmartScreen warns.
+- Installer (M3, `installer/led-setter.iss`, Inno Setup 6): per-user, no admin, into `%LOCALAPPDATA%\Programs\led-setter`.
+  - Start menu shortcut; optional task "Start led-setter when I sign in" (off by default; silent: `/TASKS=autostart`). It writes the same Run value as the app's own toggle (`"<exe>" --tray`), so the two agree.
+  - Install over a running daemon: Setup posts `WM_ENDSESSION` to the daemon's hidden window (the end-of-session path: `release()`, then exit) and waits for the `Local\led-setter` mutex to go. The GUI exits when the daemon's pipe closes; Restart Manager is the fallback. No force kill: if the daemon stays up, Setup stops with a message. The app is not restarted afterwards.
+  - Uninstall: stops the daemon the same way, removes files, shortcut and the Run value (only when it points at this install's exe). It asks, default No, whether to delete settings, profiles, SDKs and logs (`%APPDATA%\led-setter`, `%LOCALAPPDATA%\led-setter`). Silent uninstall keeps them unless `/DELETEDATA`.
 - The portable zip stays available. Autostart points at wherever the exe lives.
 - Third-party notices are generated with `cargo-about` into `THIRD-PARTY.md` and the About screen.
 
