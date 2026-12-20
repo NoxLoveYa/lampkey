@@ -5,7 +5,8 @@ use slint::SharedString;
 
 use super::{
     App, Tag,
-    lighting::{CHECK_CAP, LIT, caps, sync_rows, to_color},
+    lighting::{CHECK_CAP, LIT, caps, to_color},
+    sync_model,
 };
 use crate::{CheckPhase, keymap, legend};
 
@@ -83,7 +84,7 @@ impl App {
         };
         match drawn {
             Some((rows, size)) => {
-                sync_rows(&self.check_keys, rows);
+                sync_model(&self.check_keys, rows);
                 self.with_model(|m| {
                     m.set_check_w(size[0]);
                     m.set_check_h(size[1]);

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use led_core::{DeviceId, EffectSpec, Frame, KeyId, Layout, Rgb, ipc::Request};
 use slint::{Model as _, SharedString};
 
-use super::{App, Tag};
+use super::{App, Tag, sync_model};
 use crate::{
     KeyCap, Tool,
     geometry::{self, Dir},
@@ -56,17 +56,15 @@ pub fn caps(layout: &Layout, color_of: impl Fn(usize) -> Rgb) -> Vec<KeyCap> {
         .collect()
 }
 
-/// Writes `next` into `model`, touching only the rows that differ so unchanged keys keep their animations.
-pub fn sync_rows(model: &slint::VecModel<KeyCap>, next: Vec<KeyCap>) {
-    if model.row_count() != next.len() {
-        model.set_vec(next);
-        return;
-    }
-    for (i, row) in next.into_iter().enumerate() {
-        if model.row_data(i).as_ref() != Some(&row) {
-            model.set_row_data(i, row);
-        }
-    }
+/// Whether `model` holds the caps of `layout` (same keys in the same places, same legends), so only their colours
+/// and states may differ.
+fn shaped_like(model: &slint::VecModel<KeyCap>, layout: &Layout) -> bool {
+    model.row_count() == layout.keys.len()
+        && layout.keys.iter().enumerate().all(|(i, key)| {
+            model.row_data(i).is_some_and(|row| {
+                [row.x, row.y, row.w, row.h] == key.rect && row.label.as_str() == key.label
+            })
+        })
 }
 
 impl App {
@@ -78,7 +76,7 @@ impl App {
             .iter()
             .map(|k| cap(k, PLACEHOLDER_CAP, PLACEHOLDER_INK))
             .collect();
-        sync_rows(&self.keys, rows);
+        sync_model(&self.keys, rows);
         let [w, h] = layout.size;
         self.with_model(|m| {
             m.set_layout_w(w);
@@ -107,25 +105,45 @@ impl App {
         self.sync_profiles_ui();
     }
 
-    /// Redraws the canvas from the layout, frame, selection and cursor.
+    /// Redraws the canvas from the layout, frame, selection and cursor. The rows are built once per layout; a
+    /// frame only rewrites the colour and state of the rows that changed (no new legend strings).
     pub(crate) fn refresh_keys(&self) {
-        let (rows, count) = {
+        let count = {
             let s = self.state.borrow();
             let (Some(layout), Some(frame)) = (&s.layout, &s.frame) else {
                 return;
             };
             let colors: &[Rgb] = frame;
-            let mut rows = caps(layout, |i| colors.get(i).copied().unwrap_or(Rgb::BLACK));
-            for ((row, key), color) in rows.iter_mut().zip(&layout.keys).zip(colors) {
-                row.selected = s.selection.contains(key.id);
-                row.focused = s.cursor == Some(key.id);
-                row.down = s.down.contains(&key.id);
-                // The legend is read against the darkened face of a held key.
-                row.ink = to_color(legend::ink_for(press::face(*color, row.down)));
+            let color_of = |i: usize| colors.get(i).copied().unwrap_or(Rgb::BLACK);
+            if !shaped_like(&self.keys, layout) {
+                self.keys.set_vec(caps(layout, color_of));
             }
-            (rows, s.selection.keys().len())
+            for (i, key) in layout.keys.iter().enumerate() {
+                let Some(mut row) = self.keys.row_data(i) else {
+                    continue;
+                };
+                let color = color_of(i);
+                let down = s.down.contains(&key.id);
+                let (face, ink) = (
+                    to_color(color),
+                    // The legend is read against the darkened face of a held key.
+                    to_color(legend::ink_for(press::face(color, down))),
+                );
+                let (selected, focused) = (s.selection.contains(key.id), s.cursor == Some(key.id));
+                if row.color == face
+                    && row.ink == ink
+                    && row.down == down
+                    && row.selected == selected
+                    && row.focused == focused
+                {
+                    continue;
+                }
+                (row.color, row.ink, row.down) = (face, ink, down);
+                (row.selected, row.focused) = (selected, focused);
+                self.keys.set_row_data(i, row);
+            }
+            s.selection.keys().len()
         };
-        sync_rows(&self.keys, rows);
         self.with_model(|m| m.set_selection_count(count as i32));
     }
 

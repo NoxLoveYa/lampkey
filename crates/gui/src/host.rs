@@ -92,6 +92,7 @@ mod win {
             GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
             OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
         },
+        Input::KeyboardAndMouse::GetActiveWindow,
         Shell::ShellExecuteW,
         WindowsAndMessaging::SW_SHOWNORMAL,
     };
@@ -120,6 +121,10 @@ mod win {
         // a buffer that outlives the call.
         let mut ofn: OPENFILENAMEW = unsafe { mem::zeroed() };
         ofn.lStructSize = mem::size_of::<OPENFILENAMEW>() as u32;
+        // Owned by the GUI window (the thread's active one: the click that opened the dialog was in it), so the
+        // dialog stays on top of it and the window cannot be used behind it.
+        // SAFETY: no arguments; returns null when the thread has no active window.
+        ofn.hwndOwner = unsafe { GetActiveWindow() };
         ofn.lpstrFilter = filter.as_ptr();
         ofn.nFilterIndex = 1;
         ofn.lpstrFile = file.as_mut_ptr();

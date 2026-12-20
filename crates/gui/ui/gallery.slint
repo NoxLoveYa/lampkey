@@ -58,10 +58,10 @@ component GalleryTile inherits Rectangle {
         spacing: 12px;
         opacity: root.enabled ? 1 : 0.5;
 
+        // The picture is the plate's own shape (76 x 34), so it needs no rounded clip; the hairline softens its corners.
         Rectangle {
             width: 76px;
             border-radius: 4px;
-            clip: true;
             background: #05080f;
 
             Image {
@@ -71,6 +71,12 @@ component GalleryTile inherits Rectangle {
                 image-rendering: smooth;
                 source: Model.gallery-hot == root.index ? Model.gallery-hot-image : root.option.thumb;
                 accessible-role: AccessibleRole.none;
+            }
+
+            Rectangle {
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: #ffffff14;
             }
         }
 
@@ -163,11 +169,9 @@ export component AddGallery inherits Rectangle {
 
     property <int> count: Model.layers.length;
 
+    // No rounded clip (it is redrawn with every frame of a playing tile): the border is an overlay on top.
     background: Theme.card;
     border-radius: 10px;
-    border-width: 1px;
-    border-color: Theme.line-2;
-    clip: true;
 
     VerticalLayout {
         HorizontalLayout {
@@ -238,5 +242,11 @@ export component AddGallery inherits Rectangle {
                 }
             }
         }
+    }
+
+    Rectangle {
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.line-2;
     }
 }

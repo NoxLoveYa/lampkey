@@ -16,6 +16,8 @@ export global Model {
     // The device Lighting draws; empty when none.
     in property <string> selected-device;
     in property <string> selected-name: "No keyboard";
+    // Keyboards that need the user (SDK needed, layout guessed, error): the badge on the Devices nav item.
+    in property <int> devices-attention;
     in property <string> selected-status;
     in property <StatusKind> selected-kind;
     in-out property <bool> device-menu-open;
@@ -209,6 +211,11 @@ export global Model {
     in property <string> pd-layers;
     // The selected profile's keyboard; it plays while the Profiles screen shows.
     in property <image> pd-thumb;
+    // The size of the plate it is shown on, in physical pixels: the picture is drawn at that size, so it is
+    // copied to the screen and not scaled 30 times a second.
+    in-out property <float> pd-thumb-w;
+    in-out property <float> pd-thumb-h;
+    callback pd-thumb-resized();
     in property <bool> pd-can-delete;
     in property <bool> has-profile-selected;
     in-out property <bool> renaming;

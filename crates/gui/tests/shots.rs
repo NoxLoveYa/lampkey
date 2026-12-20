@@ -46,11 +46,21 @@ thread_local! {
     static ADAPTER: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
 }
 
+/// `LED_BENCH=1` times the three animated screens instead of taking the shots (see `bench_run`).
+fn bench_on() -> bool {
+    std::env::var_os("LED_BENCH").is_some()
+}
+
 struct OffScreen;
 
 impl Platform for OffScreen {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        // The real window reuses its buffer (softbuffer age 1), so only what changed is drawn.
+        let adapter = MinimalSoftwareWindow::new(if bench_on() {
+            RepaintBufferType::ReusedBuffer
+        } else {
+            RepaintBufferType::NewBuffer
+        });
         ADAPTER.with(|a| *a.borrow_mut() = Some(adapter.clone()));
         Ok(adapter)
     }
@@ -92,6 +102,87 @@ fn shot(name: &str) {
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().unwrap();
     writer.write_image_data(buffer.as_bytes()).unwrap();
+}
+
+/// Runs `sim_ms` of UI time in 1 ms steps, the way the real loop would: `each_ms` delivers what arrives at that
+/// time, timers fire, and a frame is drawn when something changed. Prints the CPU time spent per simulated
+/// second (the share of one core) and per drawn frame. Run it in release: `LED_BENCH=1 cargo test -p gui
+/// --release --test shots -- --nocapture`.
+fn bench_run(name: &str, sim_ms: u64, mut each_ms: impl FnMut(u64)) {
+    use slint::platform::software_renderer::PremultipliedRgbaColor;
+    use std::time::Instant;
+
+    let adapter = adapter();
+    let width = adapter.size().width as usize;
+    let mut buffer = vec![
+        PremultipliedRgbaColor {
+            red: 0,
+            green: 0,
+            blue: 0,
+            alpha: 255
+        };
+        width * adapter.size().height as usize
+    ];
+    // The first draw is a full one and not part of the measure.
+    adapter.window().request_redraw();
+    adapter.draw_if_needed(|r| {
+        r.render(&mut buffer, width);
+    });
+    let (mut update, mut render) = (Duration::ZERO, Duration::ZERO);
+    let (mut frames, mut pixels) = (0u32, 0u64);
+    for ms in 0..sim_ms {
+        CLOCK_MS.fetch_add(1, Ordering::Relaxed);
+        let t = Instant::now();
+        each_ms(ms);
+        slint::platform::update_timers_and_animations();
+        update += t.elapsed();
+        let t = Instant::now();
+        let drew = adapter.draw_if_needed(|r| {
+            let region = r.render(&mut buffer, width);
+            if std::env::var("LED_BENCH").as_deref() == Ok("trace") && ms < 70 {
+                for (p, s) in region.iter() {
+                    eprintln!("  {ms} ms: {}x{} at {},{}", s.width, s.height, p.x, p.y);
+                }
+            }
+            pixels += region
+                .iter()
+                .map(|(_, s)| u64::from(s.width) * u64::from(s.height))
+                .sum::<u64>();
+        });
+        render += t.elapsed();
+        frames += u32::from(drew);
+        if drew && frames <= 6 && std::env::var("LED_BENCH").as_deref() == Ok("trace") {
+            eprintln!("  draw at {ms} ms");
+        }
+    }
+    let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+    let per = |total: f64| total / f64::from(frames.max(1));
+    eprintln!(
+        "BENCH {name}: {frames} frames in {sim_ms} ms; update {:.3} ms/frame, render {:.3} ms/frame, \
+         {} px/frame, {:.2} % of one core",
+        per(ms(update)),
+        per(ms(render)),
+        pixels / u64::from(frames.max(1)),
+        (ms(update) + ms(render)) / sim_ms as f64 * 100.0,
+    );
+}
+
+/// A moving rainbow across the layout, like the daemon's Wave frames.
+fn wave_frame(layout: &Layout, phase: f32) -> Frame {
+    let mut frame = Frame::for_layout(layout, Rgb::BLACK);
+    for (key, slot) in layout.keys.iter().zip(frame.as_mut_slice()) {
+        let h = ((key.rect[0] / layout.size[0] + phase) % 1.0) * 6.0;
+        let x = ((1.0 - (h % 2.0 - 1.0).abs()) * 255.0) as u8;
+        *slot = match h as u32 {
+            0 => Rgb::new(255, x, 0),
+            1 => Rgb::new(x, 255, 0),
+            2 => Rgb::new(0, 255, x),
+            3 => Rgb::new(0, x, 255),
+            4 => Rgb::new(x, 0, 255),
+            _ => Rgb::new(255, 0, x),
+        };
+    }
+    frame
 }
 
 type Sent = Rc<RefCell<Vec<(Request, Tag)>>>;
@@ -704,6 +795,18 @@ fn every_screen_renders_and_talks_to_the_daemon() {
         model.get_layers().row_data(0).unwrap().selected,
         "the top layer starts selected"
     );
+    if bench_on() {
+        // Lighting with a live Wave: a frame from the daemon every 33 ms (30 fps).
+        bench_run("lighting wave preview 30 fps", 3000, |ms| {
+            if ms % 33 == 0 {
+                app.handle(Incoming::Event(Event::Preview {
+                    device: d1.clone(),
+                    frame: wave_frame(&ansi, ms as f32 / 3000.0),
+                    keys_down: vec![],
+                }));
+            }
+        });
+    }
     shot_both("lighting-layers", &model);
     ux_both("lighting-paint", &model);
     ux_small("lighting");
@@ -869,6 +972,9 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     );
     model.invoke_gallery_hover(3, true);
     assert_eq!(model.get_gallery_hot(), 3, "Wave plays while hovered");
+    if bench_on() {
+        bench_run("gallery tile playing", 3000, |_| {});
+    }
     model.invoke_gallery_hover(3, false);
     assert_eq!(
         model.get_gallery_hot(),
@@ -1158,6 +1264,14 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     assert_eq!(model.get_pd_name(), "Gaming");
     assert!(model.get_pd_active());
     assert_eq!(model.get_pd_status(), "Active on Wooting 60HE");
+    assert!(
+        model.get_pd_thumb_w() > 100.0 && model.get_pd_thumb_h() > 50.0,
+        "the detail card tells the size its picture is shown at"
+    );
+    if bench_on() {
+        bench_run("profiles detail playing", 3000, |_| {});
+        return;
+    }
     shot_both("profiles", &model);
     ux_both("profiles", &model);
 
@@ -1224,6 +1338,19 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     *c.host.open.borrow_mut() = None;
     model.invoke_import_profile();
     assert!(c.pump().is_empty());
+    // A file over the daemon's limit is refused in the GUI; nothing is sent.
+    let big = files.join("big-import-test.json");
+    std::fs::write(&big, vec![b' '; 1_100_000]).unwrap();
+    *c.host.open.borrow_mut() = Some(big);
+    model.invoke_import_profile();
+    assert!(c.pump().is_empty());
+    assert!(
+        model.get_error().contains("too large to be a profile"),
+        "{}",
+        model.get_error()
+    );
+    *c.host.open.borrow_mut() = None;
+    expire_error(&model);
 
     // Delete asks first.
     model.invoke_delete_profile();
@@ -1314,6 +1441,11 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     model.set_device_menu_open(false);
     model.set_screen(Screen::Devices);
     c.pump();
+    assert_eq!(
+        model.get_devices_attention(),
+        3,
+        "the nav badge counts Layout guessed, SDK needed and Error"
+    );
     shot_both("devices", &model);
     shot("ux-devices");
 

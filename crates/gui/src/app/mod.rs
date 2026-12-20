@@ -545,6 +545,7 @@ impl App {
         on!(on_rename_layer, |a, i, name| a
             .rename_layer(i as usize, &name));
         on!(on_gallery_hover, |a, i, over| a.gallery_hover(i, over));
+        on!(on_pd_thumb_resized, |a| a.sync_profiles_ui());
         on!(on_gallery_changed, |a| a.gallery_changed());
         model.on_drop_index(|from, dy, len| {
             stack::drop_index(from.max(0) as usize, dy, len.max(0) as usize) as i32

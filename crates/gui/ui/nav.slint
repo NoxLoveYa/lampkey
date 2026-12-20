@@ -8,11 +8,13 @@ component NavItem inherits Rectangle {
     in property <string> label;
     in property <string> icon;
     in property <bool> active;
+    // A count on the icon's corner (keyboards that need attention); 0 shows nothing.
+    in property <int> badge;
     callback clicked();
 
     forward-focus: scope;
     accessible-role: tab;
-    accessible-label: root.label;
+    accessible-label: root.badge > 0 ? root.label + ", " + root.badge + " need attention" : root.label;
     accessible-checkable: true;
     accessible-checked: root.active;
     accessible-action-default => { root.clicked(); }
@@ -66,6 +68,25 @@ component NavItem inherits Rectangle {
             horizontal-alignment: center;
         }
     }
+
+    if root.badge > 0: Rectangle {
+        x: 38px;
+        y: 6px;
+        width: max(16px, badge-text.preferred-width + 8px);
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.warn;
+        accessible-role: AccessibleRole.none;
+
+        badge-text := Text {
+            text: root.badge;
+            color: Theme.on-warn;
+            font-size: 10px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
 }
 
 // The left rail: Lighting, Profiles, Devices and Settings on top, About at the bottom.
@@ -94,6 +115,7 @@ export component NavRail inherits Rectangle {
         NavItem {
             label: "Devices";
             icon: Icons.plug;
+            badge: Model.devices-attention;
             active: Model.screen == Screen.devices;
             clicked => { Model.screen = Screen.devices; }
         }

@@ -132,14 +132,19 @@ impl App {
     }
 
     fn sync_device_rows(&self) {
-        let (rows, selected) = {
+        let (rows, selected, attention) = {
             let s = self.state.borrow();
             let rows: Vec<devices::Row> = s
                 .devices
                 .iter()
                 .map(|d| devices::row(d, s.selected.as_ref() == Some(&d.id)))
                 .collect();
-            (rows, s.selected.clone())
+            let attention = s
+                .devices
+                .iter()
+                .filter(|d| devices::needs_attention(d))
+                .count();
+            (rows, s.selected.clone(), attention)
         };
         let shown = rows
             .iter()
@@ -149,6 +154,7 @@ impl App {
             .set_vec(rows.into_iter().map(slint_row).collect::<Vec<_>>());
         self.sync_banner();
         self.with_model(|m| {
+            m.set_devices_attention(attention as i32);
             m.set_selected_device(SharedString::from(
                 selected.map(|d| d.0).unwrap_or_default(),
             ));

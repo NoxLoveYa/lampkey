@@ -6,13 +6,13 @@ use std::path::Path;
 use led_core::{
     Profile, ProfileId,
     ipc::Request,
-    profile::{ProfileList, ProfileSummary},
+    profile::{PROFILE_JSON_LIMIT, ProfileList, ProfileSummary},
 };
 use slint::{Image, SharedString};
 
 use super::{
     App, Tag,
-    anim::{DETAIL_SIZE, ROW_SIZE, known_layers, with_layout},
+    anim::{ROW_SIZE, known_layers, with_layout},
     sync_model,
 };
 use crate::{ProfileRow, Prompt, Screen, draft::Draft, host::export_file_name, layer_view, thumbs};
@@ -262,6 +262,7 @@ impl App {
             thumb: Image,
             can_delete: bool,
         }
+        let detail_size = self.detail_size();
         let (rows, active_name, detail) = {
             let s = self.state.borrow();
             let active = s.active.as_ref();
@@ -321,7 +322,7 @@ impl App {
                             (false, _) => "Not active".to_owned(),
                         },
                         layers: saved.map(layer_view::summary).unwrap_or_default(),
-                        thumb: picture(p, DETAIL_SIZE),
+                        thumb: picture(p, detail_size),
                         can_delete: s.profiles.len() > 1,
                     }
                 });
@@ -531,7 +532,7 @@ impl App {
         let Some(path) = self.host.pick_open() else {
             return;
         };
-        match std::fs::read_to_string(&path) {
+        match read_profile_json(&path) {
             Ok(json) => self.send(Request::ImportProfile { json }, Tag::Import),
             Err(e) => self.show_error(&format!("Couldn't read {}: {e}", file_name(&path))),
         }
@@ -632,6 +633,24 @@ impl App {
     }
 }
 
+/// The text of a profile file; a file over the daemon's limit is refused before it is read whole.
+fn read_profile_json(path: &Path) -> std::io::Result<String> {
+    use std::io::{Error, ErrorKind, Read};
+    let too_large = || Error::new(ErrorKind::InvalidData, "File is too large to be a profile");
+    let file = std::fs::File::open(path)?;
+    if file.metadata()?.len() > PROFILE_JSON_LIMIT as u64 {
+        return Err(too_large());
+    }
+    // A file can grow after the metadata read: bound the read too.
+    let mut json = String::new();
+    file.take(PROFILE_JSON_LIMIT as u64 + 1)
+        .read_to_string(&mut json)?;
+    if json.len() > PROFILE_JSON_LIMIT {
+        return Err(too_large());
+    }
+    Ok(json)
+}
+
 fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -654,6 +673,20 @@ mod tests {
             unique_name(&["New profile", "New profile 2"], "New profile"),
             "New profile 3"
         );
+    }
+
+    #[test]
+    fn a_profile_file_over_the_limit_is_refused() {
+        let dir = std::env::temp_dir().join(format!("led-setter-import-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ok = dir.join("ok.json");
+        std::fs::write(&ok, vec![b' '; PROFILE_JSON_LIMIT]).unwrap();
+        assert_eq!(read_profile_json(&ok).unwrap().len(), PROFILE_JSON_LIMIT);
+        let big = dir.join("big.json");
+        std::fs::write(&big, vec![b' '; PROFILE_JSON_LIMIT + 1]).unwrap();
+        let err = read_profile_json(&big).unwrap_err();
+        assert_eq!(err.to_string(), "File is too large to be a profile");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

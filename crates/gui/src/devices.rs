@@ -84,6 +84,14 @@ pub fn is_usable(entry: &DeviceEntry) -> bool {
         )
 }
 
+/// The keyboard needs the user to do something: the Devices badge in the nav rail counts these.
+pub fn needs_attention(entry: &DeviceEntry) -> bool {
+    matches!(
+        entry.status,
+        DeviceStatus::SdkMissing | DeviceStatus::LayoutGuessed | DeviceStatus::Error(_)
+    )
+}
+
 pub fn status_text(status: &DeviceStatus) -> &'static str {
     match status {
         DeviceStatus::Ready => "Ready",
@@ -387,6 +395,18 @@ mod tests {
         assert!(!can_retry(DeviceStatus::Ready));
         assert!(!can_retry(DeviceStatus::SdkMissing));
         assert!(!can_retry(DeviceStatus::LayoutGuessed));
+    }
+
+    #[test]
+    fn only_a_device_that_needs_the_user_counts_for_the_badge() {
+        let counts =
+            |status: DeviceStatus| needs_attention(&entry("a", status, LayoutStatus::Exact));
+        assert!(counts(DeviceStatus::SdkMissing));
+        assert!(counts(DeviceStatus::LayoutGuessed));
+        assert!(counts(DeviceStatus::Error("x".into())));
+        assert!(!counts(DeviceStatus::Ready));
+        assert!(!counts(DeviceStatus::UnknownModel));
+        assert!(!counts(DeviceStatus::Disconnected));
     }
 
     #[test]

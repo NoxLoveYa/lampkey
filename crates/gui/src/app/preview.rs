@@ -1,6 +1,8 @@
 //! The live preview: the draft goes to the daemon while Apply live is on, and the daemon's frames and held keys
 //! come back to the canvas while Lighting is on screen.
 
+use std::collections::BTreeSet;
+
 use led_core::{DeviceId, Frame, KeyId, device::Topic, ipc::Request};
 
 use super::{App, PREVIEW_TICK, Tag};
@@ -114,7 +116,7 @@ impl App {
 
     /// A `Topic::Preview` event: the keys held, and the frame the profile renders when it may replace the canvas.
     pub(crate) fn preview_arrived(&self, device: &DeviceId, frame: Frame, keys_down: Vec<KeyId>) {
-        {
+        let changed = {
             let mut s = self.state.borrow_mut();
             if s.selected.as_ref() != Some(device) || s.preview_paused {
                 return;
@@ -122,11 +124,21 @@ impl App {
             let dirty = s.draft.as_ref().is_some_and(|d| d.is_dirty());
             let apply_live = s.apply_live;
             let fits = s.layout.as_ref().is_some_and(|l| frame.fits(l));
-            if fits && s.gate.accepts(apply_live, dirty) {
+            let mut changed = false;
+            if fits && s.gate.accepts(apply_live, dirty) && s.frame.as_ref() != Some(&frame) {
                 s.frame = Some(frame);
+                changed = true;
             }
-            s.down = keys_down.into_iter().collect();
+            let down: BTreeSet<KeyId> = keys_down.into_iter().collect();
+            if s.down != down {
+                s.down = down;
+                changed = true;
+            }
+            changed
+        };
+        // The daemon sends a frame when anything differs, but the canvas may already show it (a paint, a repeat).
+        if changed {
+            self.refresh_keys();
         }
-        self.refresh_keys();
     }
 }

@@ -7,22 +7,49 @@ import { Model } from "model.slint";
 // A keyboard drawn from a profile's own layers, on its dark plate.
 component MiniKeyboard inherits Rectangle {
     in property <image> source;
+    // The detail card's plate: the keys sit on an inner keyboard plate with its own hairline, inside the frame
+    // (`ux-profiles.png`). The list rows stay a plain picture.
+    in property <bool> framed;
 
-    border-radius: 5px;
-    clip: true;
+    property <length> inset: root.framed ? 10px : 0px;
+
+    // Tells the model how big the picture is shown (physical pixels), so it is drawn at that size.
+    public function report-size() {
+        Model.pd-thumb-w = pic.width / 1phx;
+        Model.pd-thumb-h = pic.height / 1phx;
+        Model.pd-thumb-resized();
+    }
+
+    border-radius: root.framed ? 8px : 5px;
+    clip: !root.framed;
     background: #05080f;
     accessible-role: AccessibleRole.none;
 
-    Image {
-        width: parent.width;
-        height: parent.height;
-        source: root.source;
-        image-fit: contain;
-        image-rendering: smooth;
+    Rectangle {
+        x: root.inset;
+        y: root.inset;
+        width: parent.width - 2 * root.inset;
+        height: parent.height - 2 * root.inset;
+        border-radius: 5px;
+        background: root.framed ? #0a0c12 : transparent;
+
+        pic := Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.source;
+            image-fit: contain;
+            image-rendering: smooth;
+        }
+
+        if root.framed: Rectangle {
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: #ffffff1a;
+        }
     }
 
     Rectangle {
-        border-radius: 5px;
+        border-radius: root.framed ? 8px : 5px;
         border-width: 1px;
         border-color: #7f7f7f40;
     }
@@ -199,8 +226,10 @@ export component ProfilesView inherits Rectangle {
 
                         MiniKeyboard {
                             height: root.preview-h;
-                            border-radius: 8px;
+                            framed: true;
                             source: Model.pd-thumb;
+                            changed width => { self.report-size(); }
+                            changed height => { self.report-size(); }
                         }
 
                         HorizontalLayout {

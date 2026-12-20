@@ -37,9 +37,10 @@ export component KeyboardView inherits Rectangle {
 
     accessible-role: groupbox;
     accessible-label: root.name;
-    background: @radial-gradient(circle, Theme.stage-hi 0%, Theme.stage 100%);
+    // A flat stage with plain rounded corners: a gradient or a rounded clip is redrawn under every key that
+    // changes, and the live preview changes them all 30 times a second.
+    background: Theme.stage;
     border-radius: 10px;
-    clip: true;
 
     Rectangle {
         x: root.ox - 10px;
@@ -61,12 +62,14 @@ export component KeyboardView inherits Rectangle {
         width: key.w * root.unit;
         height: key.h * root.unit;
 
-        // The skirt shows under the cap. Colours follow the frame at once: they are never eased.
+        // The skirt: only the strip that shows under the cap (and the corners the cap rounds off), gone once the cap
+        // has sunk onto it. Colours follow the frame at once: they are never eased.
         Rectangle {
+            visible: kc.press < 0.99;
             x: root.cap-gap;
-            y: root.cap-gap;
+            y: parent.height - root.cap-gap - parent.edge - root.cap-radius;
             width: parent.width - 2 * root.cap-gap;
-            height: parent.height - 2 * root.cap-gap;
+            height: parent.edge + root.cap-radius;
             border-radius: root.cap-radius;
             background: key.color.darker(0.6);
         }
@@ -78,14 +81,8 @@ export component KeyboardView inherits Rectangle {
             width: parent.width - 2 * root.cap-gap;
             height: parent.height - 2 * root.cap-gap - parent.edge;
             border-radius: root.cap-radius;
-            background: key.color;
-
-            // The face darkens by 24 % while the key is down.
-            Rectangle {
-                border-radius: root.cap-radius;
-                background: #000000;
-                opacity: kc.press * 0.24;
-            }
+            // The face darkens by 24 % while the key is down (the same mix as `press::face`).
+            background: key.color.mix(#000000, 1 - kc.press * 0.24);
 
             Text {
                 width: parent.width;

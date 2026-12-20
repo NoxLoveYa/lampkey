@@ -10,13 +10,14 @@ use slint::{Image, TimerMode};
 use super::{App, State};
 use crate::{Screen, sample, thumbs};
 
-/// About 30 frames a second.
-const FRAME: Duration = Duration::from_millis(33);
+/// About 15 frames a second: a 76 x 34 tile or a thumbnail reads as smooth enough, and each frame is a redraw.
+const FRAME: Duration = Duration::from_millis(66);
 /// A gallery tile's picture, at twice the 76 x 34 it is shown at.
 pub const TILE_SIZE: (u32, u32) = (152, 68);
 /// A profile in the list, and the one in the detail card.
 pub const ROW_SIZE: (u32, u32) = (128, 44);
-pub const DETAIL_SIZE: (u32, u32) = (480, 160);
+/// The detail card's picture before the card has told its size.
+const DETAIL_SIZE: (u32, u32) = (480, 160);
 
 struct Playing<K> {
     key: K,
@@ -58,6 +59,15 @@ pub(crate) fn known_layers<'a>(s: &'a State, id: &ProfileId) -> Option<&'a [Laye
 }
 
 impl App {
+    /// The pixels the detail card's plate shows, so its picture is drawn at that size and copied as is.
+    pub(crate) fn detail_size(&self) -> (u32, u32) {
+        self.with_model(|m| (m.get_pd_thumb_w(), m.get_pd_thumb_h()))
+            .filter(|&(w, h)| w >= 1.0 && h >= 1.0)
+            .map_or(DETAIL_SIZE, |(w, h)| {
+                (w.round().min(2048.0) as u32, h.round().min(2048.0) as u32)
+            })
+    }
+
     /// The gallery's pointer or keyboard moved to a tile (`over`) or left it.
     pub(crate) fn gallery_hover(&self, index: i32, over: bool) {
         let index = index.max(0) as usize;
@@ -142,6 +152,7 @@ impl App {
 
     /// Draws the next frame of every playing picture.
     fn anim_tick(&self) {
+        let (dw, dh) = self.detail_size();
         let (tile, detail): (Option<(usize, Image)>, Option<Image>) = {
             let mut s = self.state.borrow_mut();
             let s = &mut *s;
@@ -155,16 +166,16 @@ impl App {
             });
             let detail = s.anim.detail.as_mut().map(|p| {
                 let colors = p.player.colors_at(p.since.elapsed());
-                with_layout(layout, |l| {
-                    thumbs::draw(l, &colors, DETAIL_SIZE.0, DETAIL_SIZE.1)
-                })
+                with_layout(layout, |l| thumbs::draw(l, &colors, dw, dh))
             });
             (tile, detail)
         };
         self.with_model(|m| {
             if let Some((i, image)) = tile {
                 m.set_gallery_hot_image(image);
-                m.set_gallery_hot(i as i32);
+                if m.get_gallery_hot() != i as i32 {
+                    m.set_gallery_hot(i as i32);
+                }
             }
             if let Some(image) = detail {
                 m.set_pd_thumb(image);

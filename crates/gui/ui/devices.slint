@@ -277,7 +277,7 @@ export component DevicesView inherits Rectangle {
             border-width: 1px;
             border-color: Theme.line-2;
             clip: true;
-            max-height: parent.height - 120px;
+            max-height: parent.height - 270px;
             preferred-height: list.preferred-height;
 
             ThemedScroll {
@@ -287,6 +287,35 @@ export component DevicesView inherits Rectangle {
                         first: i == 0;
                     }
                 }
+            }
+        }
+
+        Text {
+            text: "Lighting SDKs";
+            color: Theme.tx;
+            font-size: 14px;
+            font-weight: 700;
+        }
+
+        // Until the installer ships (D5) the section only says what is built in: no list, no buttons.
+        Rectangle {
+            vertical-stretch: 0;
+            background: Theme.card;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.line-2;
+            accessible-role: groupbox;
+            accessible-label: "Lighting SDKs";
+            preferred-height: sdk-note.preferred-height + 32px;
+
+            sdk-note := Text {
+                x: 16px;
+                y: 16px;
+                width: parent.width - 32px;
+                text: "Wooting keyboards use the Wooting RGB SDK that comes with led-setter. SDKs for other brands can't be installed yet; support comes in a later version.";
+                color: Theme.tx-2;
+                font-size: 13px;
+                wrap: word-wrap;
             }
         }
 
