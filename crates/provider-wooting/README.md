@@ -14,7 +14,7 @@ Wooting RGB SDK v1.8.0 (`wooting-rgb-sdk64.dll`, MPL-2.0, not redistributed) loa
 ## SDK facts (from the v1.8.0 source, confirmed on hardware)
 
 - `wooting_rgb_array_set_full` always reads **6 x 21 x 3 = 378 bytes**, row-major with a stride of 21 cells, whatever the
-  model's `max_columns` (60HE: 14). `buffer.rs` fills only the cells a key uses; the rest stay black. Colors are cut to RGB565.
+  model's `max_columns` (60HE: 14). `buffer.rs` fills only the cells a key uses; the rest stay black. Colors are cut to RGB565 by the SDK (it masks the low bits: 5 bits red and blue, 6 green), so `dither.rs` dithers them in time before `buffer.rs`: while writes come less than 25 ms apart, the part cut off is carried to the key's next frame (a key whose color did not change keeps its output); slower frames are rounded to the nearest level. Black and full-scale values pass exactly.
 - `WOOTING_USB_META` has **no serial and no PID**. `DeviceId` is `wooting:<model slug>:<ordinal>`, the ordinal
   counting boards of that model in enumeration order (so a board of another model plugged in ahead does not rename it; unknown
   models share one counter). The SDK index is kept apart for `select_device`. The model comes from the `model` string, else `device_type`.

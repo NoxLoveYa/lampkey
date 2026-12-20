@@ -1,6 +1,7 @@
 //! Wooting provider: loads the Wooting RGB SDK DLL at run time and implements `led_core::Provider`.
 
 mod buffer;
+mod dither;
 mod dll;
 mod ffi;
 pub mod models;
