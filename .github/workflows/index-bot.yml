@@ -1,0 +1,100 @@
+name: index-bot
+
+# Rebuilds presets/index.json and switches/index.json after a merge that changed what an index is made of:
+# the files, the effects that draw the preset thumbnails, the layouts, or the code that reads them. Two jobs,
+# so the write token never sits on a disk where cargo runs build scripts: `build` (read-only token, no stored
+# credentials) makes the files; `commit` (write token, no cargo, no script from the repo) pushes them.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "presets/**"
+      - "switches/**"
+      - "crates/effects/**"
+      - "crates/provider-wooting/layouts/**"
+      - "crates/core/src/preset*.rs"
+      - "crates/core/src/switch_index.rs"
+      - "crates/core/src/switches/**"
+      - "crates/core/src/switches.rs"
+      - "crates/core/src/index_file.rs"
+      - "crates/core/src/text.rs"
+      - "xtask/src/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time: two runs would both push to main.
+concurrency:
+  group: index-bot
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    # The bot's own commit changes the index files and would start this workflow again.
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The pushed commit: `commit` in each index names what the files are.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo run --locked -p xtask -- presets check
+      - run: cargo run --locked -p xtask -- switches check
+      - run: cargo run --locked -p xtask -- presets index
+      - run: cargo run --locked -p xtask -- switches index
+      - name: Collect the two files
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          cp presets/index.json "$RUNNER_TEMP/out/presets.json"
+          cp switches/index.json "$RUNNER_TEMP/out/switches.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: indexes
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+
+  commit:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: indexes
+          path: ${{ runner.temp }}/index
+      - name: Commit the index files that changed
+        run: |
+          # The artifact comes from a job that ran repo code: take one regular file each, of the size the app
+          # reads (presets 1 MiB, switches 256 KiB).
+          presets="$RUNNER_TEMP/index/presets.json"
+          switches="$RUNNER_TEMP/index/switches.json"
+          test -f "$presets" -a ! -L "$presets"
+          test -f "$switches" -a ! -L "$switches"
+          test "$(stat -c %s "$presets")" -le 1048576
+          test "$(stat -c %s "$switches")" -le 262144
+          jq -e '.schema == 1 and (.presets | type == "array")' "$presets" > /dev/null
+          jq -e '.schema == 1 and (.switches | type == "array")' "$switches" > /dev/null
+          cp "$presets" presets/index.json
+          cp "$switches" switches/index.json
+          if [ -z "$(git status --porcelain -- presets/index.json switches/index.json)" ]; then
+            echo "the index files are up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add presets/index.json switches/index.json
+          git commit -m "chore: update presets and switches index.json"
+          # main may have moved since the build: rebase the one commit and try again.
+          for i in 1 2 3; do git push origin HEAD:main && exit 0; git pull --rebase origin main; done; exit 1

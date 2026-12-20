@@ -14,37 +14,34 @@
 mod check;
 mod index;
 
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::path::Path;
 
 use led_core::{switch_index::Index, switches::SwitchFile};
+
+use crate::{
+    folder,
+    index_bot::{Options, PLACEHOLDER_COMMIT, PLACEHOLDER_TIME},
+};
 
 const USAGE: &str = "usage: cargo xtask switches check [--dir DIR]\n       cargo xtask switches index [--dir DIR] [--check] [--commit SHA] [--generated TIMESTAMP]";
 const STALE: &str = "switches/index.json is out of date: run `cargo xtask switches index`";
 
-#[derive(Default)]
-struct Options {
-    dir: Option<PathBuf>,
-    check_only: bool,
-    commit: Option<String>,
-    generated: Option<String>,
-}
-
-pub fn run(args: &[&str]) -> Result<(), String> {
+pub fn run(args: &[String]) -> Result<(), String> {
     let (command, rest) = args.split_first().ok_or(USAGE)?;
-    if !matches!(*command, "check" | "index") {
+    if !matches!(command.as_str(), "check" | "index") {
         return Err(USAGE.into());
     }
-    let options = parse_options(rest)?;
-    let dir = options
-        .dir
-        .clone()
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../switches"));
+    let options = Options::parse(rest, USAGE)?;
+    let dir = options.dir_or("switches");
     let files = checked_files(&dir)?;
-    if *command == "check" {
+    if command == "check" {
+        // The index the bot would write for these files must be one the app reads.
+        let entries = index::build(&files)?;
+        checked_json(&Index::new(
+            PLACEHOLDER_TIME.into(),
+            PLACEHOLDER_COMMIT.into(),
+            entries,
+        ))?;
         match check_index_file(&dir, &files) {
             Ok(()) => println!("switches: {} files ok, index up to date", files.len()),
             Err(e) if e == STALE => {
@@ -59,29 +56,9 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     }
 }
 
-fn parse_options(args: &[&str]) -> Result<Options, String> {
-    let mut options = Options::default();
-    let mut args = args.iter();
-    while let Some(&arg) = args.next() {
-        let mut value = || {
-            args.next()
-                .map(|v| (*v).to_owned())
-                .ok_or(format!("{arg} needs a value\n{USAGE}"))
-        };
-        match arg {
-            "--dir" => options.dir = Some(value()?.into()),
-            "--commit" => options.commit = Some(value()?),
-            "--generated" => options.generated = Some(value()?),
-            "--check" => options.check_only = true,
-            _ => return Err(format!("unknown option {arg}\n{USAGE}")),
-        }
-    }
-    Ok(options)
-}
-
 /// Loads and checks the folder; every problem is printed, and any is an error.
 fn checked_files(dir: &Path) -> Result<Vec<SwitchFile>, String> {
-    let (good, problems) = check::check(&check::load(dir)?);
+    let (good, problems) = check::check(&folder::load(dir, "switches")?);
     if problems.is_empty() {
         return Ok(good);
     }
@@ -109,64 +86,48 @@ fn check_index_file(dir: &Path, files: &[SwitchFile]) -> Result<(), String> {
     }
 }
 
+/// The index as the file text (a newline at the end), after checking that the app reads the text back as the
+/// same index: valid, under [`led_core::switch_index::INDEX_LIMIT`], no entry left out.
+fn checked_json(index: &Index) -> Result<String, String> {
+    index
+        .validate()
+        .map_err(|e| format!("the new index is invalid: {e}"))?;
+    let mut json = index
+        .to_json()
+        .map_err(|e| format!("the new index cannot be written: {e}"))?;
+    json.push('\n');
+    let back = Index::parse(&json)
+        .map_err(|e| format!("the new index would be refused by the app: {e}"))?;
+    if back != *index {
+        return Err("the new index does not read back as written".into());
+    }
+    Ok(json)
+}
+
 fn write_index(dir: &Path, options: &Options, files: &[SwitchFile]) -> Result<(), String> {
     let old = read_index(dir).and_then(Result::ok);
     let entries = index::build(files)?;
     let count = entries.len();
-    let stamp = || {
-        if options.check_only {
-            return Ok(("1970-01-01T00:00:00Z".into(), "0".repeat(40))); // never written
-        }
-        let generated = match &options.generated {
-            Some(g) => g.clone(),
-            None => {
-                let now = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_err(|e| e.to_string())?;
-                index::utc_timestamp(now.as_secs())
-            }
-        };
-        let commit = match &options.commit {
-            Some(c) => c.clone(),
-            None => git_head(dir)?,
-        };
-        Ok((generated, commit))
-    };
-    let Some(new) = index::merge(entries, old.as_ref(), stamp)? else {
+    let Some(new) = index::merge(entries, old.as_ref(), || options.stamp(dir))? else {
         println!("switches/index.json is up to date ({count} switches)");
         return Ok(());
     };
+    // Before anything is written (and in `--check`): a text the app would refuse is an error.
+    let json = checked_json(&new)?;
     if options.check_only {
         return Err(STALE.into());
     }
-    new.validate()
-        .map_err(|e| format!("the new index is invalid: {e}"))?;
-    let mut json = new.to_json().map_err(|e| e.to_string())?;
-    json.push('\n');
     std::fs::write(dir.join("index.json"), json)
         .map_err(|e| format!("switches/index.json: {e}"))?;
     println!("switches/index.json written ({count} switches)");
     Ok(())
 }
 
-fn git_head(dir: &Path) -> Result<String, String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .map_err(|e| format!("git: {e} (pass --commit SHA)"))?;
-    if !out.status.success() {
-        return Err("git rev-parse HEAD failed (pass --commit SHA)".into());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
-}
-
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{fs, path::PathBuf};
 
-    use led_core::switches::{SWITCH_FILE_LIMIT, builtin::BUILTIN_INDEX_JSON, builtin_index};
+    use led_core::switches::SWITCH_FILE_LIMIT;
 
     use super::*;
 
@@ -193,7 +154,7 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../switches")
     }
 
-    fn folder(files: &[(&str, &str)]) -> tempfile::TempDir {
+    fn tree(files: &[(&str, &str)]) -> tempfile::TempDir {
         let tmp = tempfile::tempdir().unwrap();
         for (path, text) in files {
             let to = tmp.path().join(path);
@@ -201,6 +162,10 @@ mod tests {
             fs::write(to, text).unwrap();
         }
         tmp
+    }
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
     }
 
     fn fixed(commit: &str) -> Options {
@@ -213,31 +178,22 @@ mod tests {
 
     /// The reasons of every problem in a folder holding one file at `path`.
     fn reasons(path: &str, text: &str) -> Vec<String> {
-        let (_, problems) = check::check(&[check::SourceFile {
+        let (_, problems) = check::check(&[folder::SourceFile {
             path: path.into(),
             bytes: text.as_bytes().to_vec(),
         }]);
         problems.into_iter().map(|p| p.reason).collect()
     }
 
+    /// A pull request that leaves `index.json` alone (README §3) must pass `cargo test --workspace`: only the
+    /// bot, on `main`, and the release build (`index --check`) need the index current.
     #[test]
-    fn the_switches_folder_passes_and_its_index_is_current() {
+    fn the_switches_folder_passes_and_its_index_parses() {
         let dir = repo_dir();
         let files = checked_files(&dir).unwrap();
         assert!(files.iter().any(|f| f.id == "gateron/magnetic-jade"));
-        check_index_file(&dir, &files).unwrap();
-        run(&["check"]).unwrap();
-        run(&["index", "--check"]).unwrap();
-    }
-
-    #[test]
-    fn the_embedded_list_is_the_file() {
-        let text = fs::read_to_string(repo_dir().join("index.json")).unwrap();
-        assert_eq!(
-            BUILTIN_INDEX_JSON.replace("\r\n", "\n"),
-            text.replace("\r\n", "\n")
-        );
-        assert_eq!(builtin_index(), Index::parse(&text).unwrap());
+        run(&args(&["check"])).unwrap();
+        Index::parse(&fs::read_to_string(dir.join("index.json")).unwrap()).unwrap();
     }
 
     #[test]
@@ -284,7 +240,7 @@ mod tests {
         );
 
         // Every problem of the folder is counted, and the root files are not switches.
-        let tmp = folder(&[
+        let tmp = tree(&[
             ("gateron/magnetic-jade.json", JADE),
             ("gateron/broken.json", "{"),
             ("notes.json", "{}"),
@@ -296,36 +252,87 @@ mod tests {
             checked_files(tmp.path()).unwrap_err(),
             "switches: 2 problem(s)"
         );
-        assert!(run(&["check", "--dir", tmp.path().to_str().unwrap()]).is_err());
+        assert!(run(&args(&["check", "--dir", tmp.path().to_str().unwrap()])).is_err());
+    }
+
+    #[test]
+    fn the_maker_yours_is_reserved() {
+        let yours = JADE.replace("gateron/magnetic-jade", "yours/magnetic-jade");
+        assert_eq!(
+            reasons("yours/magnetic-jade.json", &yours),
+            ["the maker `yours` is reserved for files on your computer"]
+        );
+        let tmp = tree(&[("yours/magnetic-jade.json", &yours)]);
+        assert_eq!(
+            checked_files(tmp.path()).unwrap_err(),
+            "switches: 1 problem(s)"
+        );
+        // Only the maker is reserved.
+        let mine = JADE.replace("gateron/magnetic-jade", "gateron/yours");
+        assert!(reasons("gateron/yours.json", &mine).is_empty());
     }
 
     #[test]
     fn a_stale_or_missing_index_only_warns_and_a_broken_one_fails_the_check() {
-        let tmp = folder(&[("gateron/magnetic-jade.json", JADE)]);
+        let tmp = tree(&[("gateron/magnetic-jade.json", JADE)]);
         let dir = tmp.path();
-        let args = ["check", "--dir", dir.to_str().unwrap()];
-        run(&args).expect("missing: the bot writes it");
+        let dir_arg = dir.to_str().unwrap();
+        let check = args(&["check", "--dir", dir_arg]);
+        run(&check).expect("missing: the bot writes it");
 
         write_index(dir, &fixed(&"a".repeat(40)), &checked_files(dir).unwrap()).unwrap();
-        run(&args).unwrap();
+        run(&check).unwrap();
 
         // A new calibration changes the entry: the index is stale until `index` runs, which a
         // contributor's PR need not do; `index --check` (release) still refuses it.
         fs::create_dir_all(dir.join("geon")).unwrap();
         fs::write(dir.join("geon/raw-he.json"), CALIBRATED).unwrap();
-        run(&args).expect("stale only warns");
+        run(&check).expect("stale only warns");
         assert_eq!(
-            run(&["index", "--check", "--dir", dir.to_str().unwrap()]).unwrap_err(),
+            run(&args(&["index", "--check", "--dir", dir_arg])).unwrap_err(),
             STALE
         );
 
         fs::write(dir.join("index.json"), "{}").unwrap();
-        assert!(run(&args).unwrap_err().starts_with("switches/index.json:"));
+        assert!(run(&check).unwrap_err().starts_with("switches/index.json:"));
+    }
+
+    #[test]
+    fn an_index_the_app_would_refuse_fails_check_and_index() {
+        // Every file is a valid switch; together their index is over the 256 KiB the app reads.
+        let long = "x".repeat(64);
+        let files: Vec<(String, String)> = (0..700)
+            .map(|i| {
+                let text = JADE
+                    .replace("gateron/magnetic-jade", &format!("gateron/jade-{i}"))
+                    .replace("PC top, nylon bottom (turquoise)", &long)
+                    .replace("Magnetic Jade", &long)
+                    .replace(
+                        "\"housing\"",
+                        &format!("\"wootility\": \"{long}\", \"housing\""),
+                    );
+                (format!("gateron/jade-{i}.json"), text)
+            })
+            .collect();
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect();
+        let tmp = tree(&refs);
+        let dir = tmp.path().to_str().unwrap();
+        let err = run(&args(&["check", "--dir", dir])).unwrap_err();
+        assert!(err.contains("limit"), "{err}");
+        let err = run(&args(&["index", "--dir", dir, "--commit", &"a".repeat(40)])).unwrap_err();
+        assert!(err.contains("limit"), "{err}");
+        assert!(
+            !tmp.path().join("index.json").exists(),
+            "nothing is written"
+        );
     }
 
     #[test]
     fn index_twice_gives_identical_bytes_and_check_mode_sees_stale() {
-        let tmp = folder(&[("gateron/magnetic-jade.json", JADE)]);
+        let tmp = tree(&[("gateron/magnetic-jade.json", JADE)]);
         let dir = tmp.path();
         let files = checked_files(dir).unwrap();
         let index_path = dir.join("index.json");

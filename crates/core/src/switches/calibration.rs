@@ -54,6 +54,8 @@ pub fn grid_candidates(center: [f32; 2], step: f32) -> [[f32; 2]; CELLS] {
 pub struct Round {
     pub center: [f32; 2],
     pub step: f32,
+    /// This search began with "None look white" ([`Round::wider`]), which is allowed once.
+    pub wide: bool,
 }
 
 impl Round {
@@ -62,6 +64,7 @@ impl Round {
         Self {
             center: clamp_uv(center),
             step: STEP_START,
+            wide: false,
         }
     }
 
@@ -78,14 +81,17 @@ impl Round {
         Some(Round {
             center: self.candidates()[cell],
             step: self.step / 2.0,
+            wide: self.wide,
         })
     }
 
-    /// "None look white": the first round again with the wide step, once. `None` in any other round.
+    /// "None look white": the first round again with the wide step, once per search (the picks after it keep
+    /// [`Round::wide`], so the first of them is not offered it again). `None` in any other round.
     pub fn wider(&self) -> Option<Round> {
-        (self.step == STEP_START).then_some(Round {
+        (self.step == STEP_START && !self.wide).then_some(Round {
             center: self.center,
             step: STEP_WIDE,
+            wide: true,
         })
     }
 
@@ -354,6 +360,11 @@ mod tests {
             (r.center, STEP_WIDE, 1)
         );
         assert_eq!(wide.wider(), None);
+        assert_eq!(
+            wide.pick(4).unwrap().wider(),
+            None,
+            "the pick after the wide round is back at the start step, but it was offered once"
+        );
         assert_eq!(r.pick(2).unwrap().wider(), None, "only round 1 has it");
         // From the wide round the picks take four steps to the same final resolution.
         let mut round = wide;

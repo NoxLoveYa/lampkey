@@ -9,11 +9,14 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::switches::{
-    MAX_CALIBRATIONS, SwitchError, SwitchFile,
-    file::{Status, valid_switch_id},
-    gains::{Gains, check_gains},
-    valid_text,
+use crate::{
+    index_file::{is_lower_hex, schema_of, unix_secs, valid_timestamp},
+    switches::{
+        MAX_CALIBRATIONS, MAX_TEXT, SwitchError, SwitchFile,
+        file::{Status, is_reserved_maker, valid_switch_id},
+        gains::{Gains, check_gains},
+    },
+    text::valid_text,
 };
 
 /// `schema` of `index.json`. A newer index is refused whole (the GUI keeps the cached one).
@@ -21,6 +24,9 @@ pub const INDEX_SCHEMA: u32 = 1;
 /// Largest `index.json` the app reads, checked before parsing.
 pub const INDEX_LIMIT: usize = 256 * 1024;
 pub const MAX_INDEX_ENTRIES: usize = 1024;
+/// A downloaded index may be this far ahead of the clock (seconds): clocks differ, a date years ahead is a
+/// way to block every later update.
+pub const MAX_CLOCK_AHEAD: u64 = 86_400;
 
 /// `index.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -82,7 +88,9 @@ pub enum IndexError {
 pub enum EntryError {
     #[error("not a switch entry: {0}")]
     Shape(String),
-    #[error("`id` must look like maker/slug, each part 1 to 48 characters of a-z, 0-9, '-'")]
+    #[error(
+        "`id` must look like maker/slug, each part 1 to 48 characters of a-z, 0-9, '-'; the maker `yours` is reserved for files on your computer"
+    )]
     Id,
     #[error("{field} must have {min} to 64 characters and no control characters")]
     Text { field: &'static str, min: usize },
@@ -101,6 +109,10 @@ pub enum DownloadError {
     Index(#[from] IndexError),
     #[error("the online list ({online}) is not newer than the one in use ({current})")]
     NotNewer { online: String, current: String },
+    #[error("the online list ({online}) is dated more than a day ahead of this computer's clock")]
+    FromTheFuture { online: String },
+    #[error("none of the {0} entries of the online list is usable")]
+    NothingUsable(usize),
 }
 
 /// A downloaded index that passed [`Index::check_download`].
@@ -134,8 +146,11 @@ impl Index {
         Ok(index)
     }
 
+    /// Pretty JSON, at most [`INDEX_LIMIT`] bytes: the app refuses a larger file.
     pub fn to_json(&self) -> Result<String, IndexError> {
-        Ok(serde_json::to_string_pretty(self)?)
+        let json = serde_json::to_string_pretty(self)?;
+        check_size(&json)?;
+        Ok(json)
     }
 
     /// Header formats, the entry count, unique ids and [`IndexEntry::check`] of every entry.
@@ -170,15 +185,24 @@ impl Index {
         self.schema == other.schema && self.switches == other.switches
     }
 
-    /// True when this index was generated after `other`. The format is fixed-width UTC, so text order is time order.
-    pub fn is_newer_than(&self, other: &Index) -> bool {
-        self.generated > other.generated
+    /// [`Index::check_download_at`] with the clock of this computer.
+    pub fn check_download(json: &str, current: &Index) -> Result<Download, DownloadError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        Self::check_download_at(json, current, now)
     }
 
-    /// Checks a downloaded `index.json` against the one in use (`current`, the embedded or cached list): the size
-    /// limit, the schema, the header, and that it is newer. Entries are checked one by one: a bad or repeated
-    /// entry is left out and reported in [`Download::dropped`], the rest stay.
-    pub fn check_download(json: &str, current: &Index) -> Result<Download, DownloadError> {
+    /// Checks a downloaded `index.json` against the one in use (`current`, the embedded or cached list) at `now`
+    /// (Unix seconds): the size limit, the schema, the header, that it is newer, and that it is not dated more
+    /// than [`MAX_CLOCK_AHEAD`] ahead of `now` (a far future date would keep every real update out). Entries are
+    /// checked one by one: a bad or repeated entry is left out and reported in [`Download::dropped`], the rest
+    /// stay. A list left with no entry while `current` has some is refused.
+    pub fn check_download_at(
+        json: &str,
+        current: &Index,
+        now: u64,
+    ) -> Result<Download, DownloadError> {
         check_size(json)?;
         check_schema(json)?;
         #[derive(Deserialize)]
@@ -189,10 +213,16 @@ impl Index {
         }
         let raw: Raw = serde_json::from_str(json).map_err(IndexError::from)?;
         check_header(&raw.generated, &raw.commit)?;
+        // The format is fixed-width UTC, so text order is time order.
         if raw.generated <= current.generated {
             return Err(DownloadError::NotNewer {
                 online: raw.generated,
                 current: current.generated.clone(),
+            });
+        }
+        if unix_secs(&raw.generated).is_none_or(|t| t > now.saturating_add(MAX_CLOCK_AHEAD)) {
+            return Err(DownloadError::FromTheFuture {
+                online: raw.generated,
             });
         }
         if raw.switches.len() > MAX_INDEX_ENTRIES {
@@ -216,6 +246,9 @@ impl Index {
                 Err(problem) => dropped.push((id, problem)),
             }
         }
+        if kept.is_empty() && !current.switches.is_empty() {
+            return Err(DownloadError::NothingUsable(dropped.len()));
+        }
         let index = Index::new(raw.generated, raw.commit, kept);
         Ok(Download { index, dropped })
     }
@@ -233,13 +266,9 @@ fn check_size(json: &str) -> Result<(), IndexError> {
 
 /// Reads only the schema first: a newer index whose other fields changed shape is `UnknownSchema`, not a parse error.
 fn check_schema(json: &str) -> Result<(), IndexError> {
-    #[derive(Deserialize)]
-    struct Head {
-        schema: u32,
-    }
-    let head: Head = serde_json::from_str(json)?;
-    if head.schema != INDEX_SCHEMA {
-        return Err(IndexError::UnknownSchema { found: head.schema });
+    let found = schema_of(json)?;
+    if found != INDEX_SCHEMA {
+        return Err(IndexError::UnknownSchema { found });
     }
     Ok(())
 }
@@ -248,44 +277,10 @@ fn check_header(generated: &str, commit: &str) -> Result<(), IndexError> {
     if !valid_timestamp(generated) {
         return Err(IndexError::Generated);
     }
-    if commit.len() != 40
-        || !commit
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-    {
+    if !is_lower_hex(commit, 40) {
         return Err(IndexError::Commit);
     }
     Ok(())
-}
-
-/// `2026-12-20T10:12:00Z`: the shape and plausible numbers (not a calendar).
-fn valid_timestamp(s: &str) -> bool {
-    let b = s.as_bytes();
-    if b.len() != 20
-        || [
-            (4, b'-'),
-            (7, b'-'),
-            (10, b'T'),
-            (13, b':'),
-            (16, b':'),
-            (19, b'Z'),
-        ]
-        .iter()
-        .any(|&(i, c)| b[i] != c)
-    {
-        return false;
-    }
-    let num = |r: std::ops::Range<usize>| -> Option<u32> {
-        let t = s.get(r)?;
-        t.bytes()
-            .all(|c| c.is_ascii_digit())
-            .then(|| t.parse().ok())?
-    };
-    matches!(
-        (num(0..4), num(5..7), num(8..10), num(11..13), num(14..16), num(17..19)),
-        (Some(y), Some(mo), Some(d), Some(h), Some(mi), Some(se))
-            if y >= 2000 && (1..=12).contains(&mo) && (1..=31).contains(&d) && h < 24 && mi < 60 && se < 61
-    )
 }
 
 impl IndexEntry {
@@ -308,7 +303,7 @@ impl IndexEntry {
 
     /// Format and limit checks of every field; the first problem is returned.
     pub fn check(&self) -> Result<(), EntryError> {
-        if !valid_switch_id(&self.id) {
+        if !valid_switch_id(&self.id) || is_reserved_maker(&self.id) {
             return Err(EntryError::Id);
         }
         let wootility = self.wootility.as_deref().map(|w| ("`wootility`", w, 1));
@@ -318,7 +313,7 @@ impl IndexEntry {
             ("`housing`", &*self.housing, 0),
         ];
         for (field, text, min) in texts.into_iter().chain(wootility) {
-            if !valid_text(text, min) {
+            if !valid_text(text, min, MAX_TEXT) {
                 return Err(EntryError::Text { field, min });
             }
         }
@@ -341,6 +336,8 @@ mod tests {
     use crate::switches::{Calibration, How, SWITCH_SCHEMA};
 
     const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+    /// 2026-12-22T00:00:00Z: the clock of the download tests.
+    const NOW: u64 = 1_797_897_600;
 
     fn file(id: &str, calibrations: Vec<Calibration>) -> SwitchFile {
         SwitchFile {
@@ -371,6 +368,10 @@ mod tests {
 
     fn index(generated: &str, entries: Vec<IndexEntry>) -> Index {
         Index::new(generated.into(), COMMIT.into(), entries)
+    }
+
+    fn download(json: &str, current: &Index) -> Result<Download, DownloadError> {
+        Index::check_download_at(json, current, NOW)
     }
 
     #[test]
@@ -426,7 +427,6 @@ mod tests {
             vec![entry("gateron/jade"), entry("lekker/v2")],
         );
         assert!(a.same_switches(&b));
-        assert!(b.is_newer_than(&a) && !a.is_newer_than(&b) && !a.is_newer_than(&a));
         let c = index("2026-12-21T00:00:00Z", vec![entry("gateron/jade")]);
         assert!(!a.same_switches(&c));
         assert_eq!(a.find("lekker/v2").unwrap().id, "lekker/v2");
@@ -527,22 +527,51 @@ mod tests {
     }
 
     #[test]
-    fn timestamps() {
-        for ok in ["2026-12-20T10:12:00Z", "2000-01-01T00:00:00Z"] {
-            assert!(valid_timestamp(ok), "{ok}");
-        }
-        for bad in [
-            "",
-            "2026-12-20",
-            "2026-12-20 10:12:00Z",
-            "2026-12-20T10:12:00",
-            "2026-13-20T10:12:00Z",
-            "2026-12-20T24:00:00Z",
-            "2026-12-20T10:12:0éZ",
-            "2026-12-20T10:12:00+",
-        ] {
-            assert!(!valid_timestamp(bad), "{bad:?}");
-        }
+    fn the_maker_yours_is_reserved_for_files_on_the_users_computer() {
+        let mut yours = entry("gateron/magnetic-jade");
+        yours.id = "yours/magnetic-jade".into();
+        assert_eq!(yours.check(), Err(EntryError::Id));
+        let list = index("2026-12-20T10:12:00Z", vec![yours]);
+        assert!(matches!(
+            list.validate(),
+            Err(IndexError::Entry {
+                problem: EntryError::Id,
+                ..
+            })
+        ));
+        // Only the maker is reserved.
+        entry("gateron/yours").check().unwrap();
+        // A download drops it and keeps the rest.
+        let embedded = index("2026-12-20T10:12:00Z", vec![entry("gateron/jade")]);
+        let mut sneaky = entry("lekker/v2");
+        sneaky.id = "yours/v2".into();
+        let json = serde_json::json!({
+            "schema": 1, "generated": "2026-12-22T08:00:00Z", "commit": COMMIT,
+            "switches": [sneaky, entry("lekker/v2")],
+        })
+        .to_string();
+        let d = Index::check_download_at(&json, &embedded, NOW).unwrap();
+        assert_eq!(d.index.switches.len(), 1);
+        assert_eq!(d.dropped, [("yours/v2".into(), EntryError::Id)]);
+    }
+
+    #[test]
+    fn a_list_too_big_for_the_app_is_not_written() {
+        let mut big = entry("gateron/jade");
+        big.housing = "x".repeat(64);
+        let many = (0..MAX_INDEX_ENTRIES)
+            .map(|i| {
+                let mut e = big.clone();
+                e.id = format!("gateron/jade-{i}");
+                e
+            })
+            .collect();
+        let idx = index("2026-12-20T10:12:00Z", many);
+        idx.validate().unwrap();
+        // Over the limit when written, so a file the app would refuse never reaches `main`.
+        assert!(matches!(idx.to_json(), Err(IndexError::TooLarge { .. })));
+        let small = index("2026-12-20T10:12:00Z", vec![entry("gateron/jade")]);
+        assert!(small.to_json().unwrap().len() < INDEX_LIMIT);
     }
 
     #[test]
@@ -565,7 +594,7 @@ mod tests {
             ],
         })
         .to_string();
-        let d = Index::check_download(&json, &embedded).unwrap();
+        let d = download(&json, &embedded).unwrap();
         let ids: Vec<_> = d.index.switches.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, ["a/b", "lekker/v2"]);
         assert_eq!(d.index.generated, "2026-12-22T08:00:00Z");
@@ -590,39 +619,97 @@ mod tests {
 
         for same_or_older in ["2026-12-20T10:12:00Z", "2026-12-19T10:12:00Z"] {
             assert!(matches!(
-                Index::check_download(&make(same_or_older), &embedded),
+                download(&make(same_or_older), &embedded),
                 Err(DownloadError::NotNewer { .. })
             ));
         }
-        Index::check_download(&make("2026-12-20T10:12:01Z"), &embedded).unwrap();
+        download(&make("2026-12-20T10:12:01Z"), &embedded).unwrap();
 
         let newer = make("2026-12-21T00:00:00Z");
         let big = format!("{newer}{}", " ".repeat(INDEX_LIMIT));
         assert!(matches!(
-            Index::check_download(&big, &embedded),
+            download(&big, &embedded),
             Err(DownloadError::Index(IndexError::TooLarge { .. }))
         ));
         assert!(matches!(
-            Index::check_download(&newer.replace("\"schema\": 1", "\"schema\": 2"), &embedded),
+            download(&newer.replace("\"schema\": 1", "\"schema\": 2"), &embedded),
             Err(DownloadError::Index(IndexError::UnknownSchema { found: 2 }))
         ));
         assert!(matches!(
-            Index::check_download("{", &embedded),
+            download("{", &embedded),
             Err(DownloadError::Index(IndexError::Json(_)))
         ));
         assert!(matches!(
-            Index::check_download(
+            download(
                 r#"{"schema":1,"generated":"2026-12-21T00:00:00Z","commit":"x","switches":[]}"#,
                 &embedded
             ),
             Err(DownloadError::Index(IndexError::Commit))
         ));
         assert!(matches!(
-            Index::check_download(
+            download(
                 r#"{"schema":1,"generated":"2026-12-21T00:00:00Z","commit":"0123456789abcdef0123456789abcdef01234567","switches":"x"}"#,
                 &embedded
             ),
             Err(DownloadError::Index(IndexError::Json(_)))
         ));
+    }
+
+    #[test]
+    fn a_download_dated_far_ahead_is_refused_so_it_cannot_block_later_ones() {
+        assert_eq!(unix_secs("2026-12-22T00:00:00Z"), Some(NOW));
+        let embedded = index("2026-12-20T10:12:00Z", vec![entry("gateron/jade")]);
+        let make = |generated: &str| {
+            index(generated, vec![entry("gateron/jade")])
+                .to_json()
+                .unwrap()
+        };
+        // Up to a day ahead is clock skew.
+        download(&make("2026-12-23T00:00:00Z"), &embedded).unwrap();
+        for ahead in ["2026-12-23T00:00:01Z", "9999-12-31T23:59:59Z"] {
+            assert!(
+                matches!(
+                    download(&make(ahead), &embedded),
+                    Err(DownloadError::FromTheFuture { .. })
+                ),
+                "{ahead}"
+            );
+        }
+        // The same download passes once the clock has caught up.
+        Index::check_download_at(&make("2026-12-23T00:00:01Z"), &embedded, NOW + 2).unwrap();
+    }
+
+    #[test]
+    fn a_download_with_no_usable_entry_does_not_replace_a_list_that_has_some() {
+        let embedded = index("2026-12-20T10:12:00Z", vec![entry("gateron/jade")]);
+        let mut bad = entry("lekker/v2");
+        bad.gains = Some([0.5, 0.5, 0.5]);
+        let json = |entries: &[IndexEntry]| {
+            serde_json::json!({
+                "schema": 1, "generated": "2026-12-21T00:00:00Z", "commit": COMMIT,
+                "switches": entries,
+            })
+            .to_string()
+        };
+        assert!(matches!(
+            download(&json(&[bad.clone()]), &embedded),
+            Err(DownloadError::NothingUsable(1))
+        ));
+        assert!(matches!(
+            download(&json(&[]), &embedded),
+            Err(DownloadError::NothingUsable(0))
+        ));
+        // Nothing to lose when the list in use is empty too.
+        let empty = index("2026-12-20T10:12:00Z", vec![]);
+        assert!(
+            download(&json(&[]), &empty)
+                .unwrap()
+                .index
+                .switches
+                .is_empty()
+        );
+        // One good entry among bad ones is enough.
+        let d = download(&json(&[bad, entry("lekker/v2")]), &embedded).unwrap();
+        assert_eq!(d.index.switches.len(), 1);
     }
 }

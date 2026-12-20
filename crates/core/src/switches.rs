@@ -4,7 +4,7 @@
 //!
 //! | Module | What |
 //! |---|---|
-//! | [`gains`] | the gain model (`[r, g, b]`, largest 1.0), the `u`/`v` calibration axes, median, `scale_channels` |
+//! | [`gains`] | the gain model (`[r, g, b]`, largest 1.0), the `u`/`v` calibration axes, median, `factors` |
 //! | [`builtin`] | the switch list embedded from `switches/index.json` ([`builtin_index`]) |
 //! | [`file`] | `switches/<maker>/<slug>.json`: calibrations, and the status rule CI derives |
 //! | [`setting`] | what `devices.json` stores per board (`SwitchSetting`, per-key map) and its compiled form [`Correction`] |
@@ -24,12 +24,13 @@ pub use calibration::{
     cal_blocks, cal_blocks_usable, grid_candidates,
 };
 pub use file::{
-    AGREE, Calibration, How, MAX_CALIBRATIONS, MAX_TEXT, SWITCH_FILE_LIMIT, SWITCH_SCHEMA, Status,
-    Summary, SwitchFile, slugify, status_of, valid_switch_id,
+    AGREE, Calibration, How, MAX_CALIBRATIONS, MAX_TEXT, RESERVED_MAKERS, SWITCH_FILE_LIMIT,
+    SWITCH_SCHEMA, Status, Summary, SwitchFile, is_reserved_maker, slugify, status_of,
+    valid_switch_id,
 };
 pub use gains::{
     GAIN_MIN, GAIN_TOLERANCE, Gains, NEUTRAL, TEST_LEVEL, UV_LIMIT, check_gains, factors, from_uv,
-    median, normalise, scale_channels, test_white, to_uv,
+    median, normalise, test_white, to_uv,
 };
 pub use setting::{Correction, KeySwitch, MAX_OVERRIDE_KEYS, SwitchSetting};
 
@@ -68,10 +69,4 @@ impl From<serde_json::Error> for SwitchError {
     fn from(e: serde_json::Error) -> Self {
         SwitchError::Json(e.to_string())
     }
-}
-
-/// Free text of a switch file: `min` to [`MAX_TEXT`] characters, no control characters.
-pub(crate) fn valid_text(s: &str, min: usize) -> bool {
-    let n = s.chars().count();
-    (min..=MAX_TEXT).contains(&n) && !s.chars().any(char::is_control)
 }

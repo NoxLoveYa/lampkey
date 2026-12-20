@@ -20,7 +20,7 @@ pub struct DevicesStore {
 
 impl DevicesStore {
     /// Reads the file. A missing file is empty; a corrupt one is renamed `devices.json.bad` and ignored; one with a
-    /// newer schema is ignored and never written over.
+    /// newer schema is ignored and never written over. A switch setting that cannot be read is left out and logged.
     pub fn load(path: Option<PathBuf>) -> Self {
         let mut store = Self {
             file: DevicesFile::default(),
@@ -31,8 +31,22 @@ impl DevicesStore {
             return store;
         };
         match fs::read_to_string(&path) {
-            Ok(text) => match DevicesFile::from_json(&text) {
-                Ok(file) => store.file = file,
+            Ok(text) => match DevicesFile::from_json_report(&text) {
+                Ok((file, dropped)) => {
+                    // The next save writes the file without them: this line is the only trace.
+                    for d in &dropped {
+                        log::warn!(
+                            "{}: a switch setting is left out ({}): {}",
+                            path.display(),
+                            d.key.as_ref().map_or_else(
+                                || "keyboard unknown".to_owned(),
+                                |k| format!("{k:?}")
+                            ),
+                            d.reason
+                        );
+                    }
+                    store.file = file;
+                }
                 Err(DevicesFileError::UnknownSchema(schema)) => {
                     log::warn!(
                         "{} has schema {schema}: ignored and left alone",
@@ -141,6 +155,47 @@ mod tests {
 
     fn key() -> DeviceKey {
         DeviceKey::new(0x1400, Some("S1"), 0)
+    }
+
+    /// Every record of the test process, so a test can look for its own line (it names its own temp folder).
+    struct Capture(std::sync::Mutex<Vec<String>>);
+
+    impl log::Log for Capture {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, record: &log::Record) {
+            self.0.lock().unwrap().push(record.args().to_string());
+        }
+        fn flush(&self) {}
+    }
+
+    static CAPTURE: Capture = Capture(std::sync::Mutex::new(Vec::new()));
+
+    #[test]
+    fn a_switch_setting_that_is_left_out_is_logged_with_its_reason() {
+        let _ = log::set_logger(&CAPTURE);
+        log::set_max_level(log::LevelFilter::Warn);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let json = r#"{"schema":2,
+            "devices":[{"key":{"by":"serial","pid":5120,"serial":"S1"},"layout_id":"iso","source":"Check"}],
+            "switches":[{"key":{"by":"serial","pid":5120,"serial":"S1"},
+                         "switch":{"id":"a/b","name":"n","gains":[1.0,0.7]}}]}"#;
+        fs::write(&path, json).unwrap();
+        let store = DevicesStore::load(Some(path.clone()));
+        assert_eq!(store.file().devices.len(), 1, "the layout stays");
+        assert!(store.file().switches.is_empty());
+        let here = path.display().to_string();
+        let lines = CAPTURE.0.lock().unwrap();
+        let line = lines
+            .iter()
+            .find(|l| l.contains(&here))
+            .expect("the dropped setting is logged");
+        assert!(
+            line.contains("S1") && line.contains("invalid length"),
+            "{line}"
+        );
     }
 
     #[test]

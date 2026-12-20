@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use super::{
     SwitchError,
     gains::{Gains, check_gains, median},
-    valid_text,
+};
+use crate::{
+    index_file::schema_of,
+    text::{self, valid_text},
 };
 
 /// `schema` of a switch file. A newer file is refused ([`SwitchError::UnknownSchema`]).
@@ -19,6 +22,8 @@ pub const MAX_TEXT: usize = 64;
 /// Two calibrations agree when no channel differs by more than this.
 pub const AGREE: f32 = 0.08;
 const MAX_ID_PART: usize = 48;
+/// Makers no file under `switches/` may use: `yours/<slug>` is the id of a file on the user's computer.
+pub const RESERVED_MAKERS: [&str; 1] = ["yours"];
 
 /// How a calibration was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,43 +100,40 @@ pub fn valid_switch_id(id: &str) -> bool {
         .is_some_and(|(maker, slug)| valid_part(maker) && valid_part(slug))
 }
 
+/// True when the maker of `id` is one of [`RESERVED_MAKERS`].
+pub fn is_reserved_maker(id: &str) -> bool {
+    id.split_once('/')
+        .is_some_and(|(maker, _)| RESERVED_MAKERS.contains(&maker))
+}
+
 fn valid_part(s: &str) -> bool {
     (1..=MAX_ID_PART).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// A file name part for `name`: lower case, runs of other characters become one '-', cut to 48.
-/// Never empty (`switch`). For the id of a user's own file: `yours/<slug>`.
+/// A file name part for `name` ([`text::slug`], cut to 48). Never empty (`switch`). For the id of a user's own
+/// file: `yours/<slug>`.
 pub fn slugify(name: &str) -> String {
-    let mut slug = String::new();
-    for c in name.chars().flat_map(char::to_lowercase) {
-        if c.is_ascii_lowercase() || c.is_ascii_digit() {
-            slug.push(c);
-        } else if !slug.is_empty() && !slug.ends_with('-') {
-            slug.push('-');
-        }
-    }
-    slug.truncate(MAX_ID_PART);
-    let slug = slug.trim_end_matches('-');
+    let slug = text::slug(name, MAX_ID_PART);
     if slug.is_empty() {
         "switch".into()
     } else {
-        slug.into()
+        slug
     }
 }
 
 impl Calibration {
     pub fn validate(&self) -> Result<(), SwitchError> {
         check_gains(self.gains)?;
-        if !valid_text(&self.author, 0) {
+        if !valid_text(&self.author, 0, MAX_TEXT) {
             return Err(SwitchError::Text {
                 field: "`author`",
                 min: 0,
             });
         }
         match (&self.how, &self.instrument) {
-            (How::Meter, Some(i)) if valid_text(i, 1) => {}
+            (How::Meter, Some(i)) if valid_text(i, 1, MAX_TEXT) => {}
             (How::Meter, _) | (_, Some(_)) => return Err(SwitchError::Instrument),
             _ => {}
         }
@@ -180,13 +182,9 @@ impl SwitchFile {
                 limit: SWITCH_FILE_LIMIT,
             });
         }
-        #[derive(Deserialize)]
-        struct Head {
-            schema: u32,
-        }
-        let head: Head = serde_json::from_str(json)?;
-        if head.schema != SWITCH_SCHEMA {
-            return Err(SwitchError::UnknownSchema { found: head.schema });
+        let found = schema_of(json)?;
+        if found != SWITCH_SCHEMA {
+            return Err(SwitchError::UnknownSchema { found });
         }
         let file: SwitchFile = serde_json::from_str(json)?;
         file.validate()?;
@@ -221,7 +219,7 @@ impl SwitchFile {
             ("`housing`", &*self.housing, 0),
         ];
         for (field, text, min) in texts.into_iter().chain(wootility) {
-            if !valid_text(text, min) {
+            if !valid_text(text, min, MAX_TEXT) {
                 return Err(SwitchError::Text { field, min });
             }
         }
@@ -418,6 +416,10 @@ mod tests {
         assert_eq!(slugify("My Switch (calibrated)"), "my-switch-calibrated");
         assert_eq!(slugify("  --  "), "switch");
         assert_eq!(slugify("Ünï"), "n");
+        assert_eq!(slugify("NUL"), "nul-file", "a Windows device name");
+        assert_eq!(slugify("!!!"), "switch");
+        assert!(is_reserved_maker("yours/my-switch") && !is_reserved_maker("gateron/yours"));
+        assert!(!is_reserved_maker("yours"));
         assert!(valid_switch_id(&format!(
             "yours/{}",
             slugify(&"ab ".repeat(40))

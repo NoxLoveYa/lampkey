@@ -13,51 +13,23 @@ mod check;
 mod frame;
 mod index;
 mod layouts;
-mod source;
 
-use std::{
-    io::ErrorKind,
-    path::{Path, PathBuf},
-    process::{Command, ExitCode},
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{io::ErrorKind, path::Path};
 
 use led_core::preset_index::Index;
 
+use crate::{
+    folder,
+    index_bot::{Options, PLACEHOLDER_COMMIT, PLACEHOLDER_TIME},
+};
 use check::Checked;
 
 const USAGE: &str = "usage: cargo xtask presets check [--dir DIR]\n       cargo xtask presets index [--dir DIR] [--check] [--commit SHA] [--generated TIMESTAMP]";
 
-/// Header values of an index that is built only to be measured or compared, never written. They
-/// have the length of the real ones.
-const PLACEHOLDER_TIME: &str = "1970-01-01T00:00:00Z";
-const PLACEHOLDER_COMMIT: &str = "0000000000000000000000000000000000000000";
-
-#[derive(Default)]
-struct Options {
-    dir: Option<PathBuf>,
-    check_only: bool,
-    commit: Option<String>,
-    generated: Option<String>,
-}
-
-pub fn run(args: &[String]) -> ExitCode {
-    match try_run(args) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("{message}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn try_run(args: &[String]) -> Result<(), String> {
+pub fn run(args: &[String]) -> Result<(), String> {
     let (command, rest) = args.split_first().ok_or(USAGE)?;
-    let options = parse_options(rest)?;
-    let dir = options
-        .dir
-        .clone()
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../presets"));
+    let options = Options::parse(rest, USAGE)?;
+    let dir = options.dir_or("presets");
     match command.as_str() {
         "check" => {
             let files = checked_files(&dir)?;
@@ -77,29 +49,9 @@ fn try_run(args: &[String]) -> Result<(), String> {
     }
 }
 
-fn parse_options(args: &[String]) -> Result<Options, String> {
-    let mut options = Options::default();
-    let mut args = args.iter();
-    while let Some(arg) = args.next() {
-        let mut value = || {
-            args.next()
-                .cloned()
-                .ok_or(format!("{arg} needs a value\n{USAGE}"))
-        };
-        match arg.as_str() {
-            "--dir" => options.dir = Some(value()?.into()),
-            "--commit" => options.commit = Some(value()?),
-            "--generated" => options.generated = Some(value()?),
-            "--check" => options.check_only = true,
-            _ => return Err(format!("unknown option {arg}\n{USAGE}")),
-        }
-    }
-    Ok(options)
-}
-
 /// Loads and checks the folder; every problem is printed, and any is an error.
 fn checked_files(dir: &Path) -> Result<Vec<Checked>, String> {
-    let files = source::load(dir)?;
+    let files = folder::load(dir, "presets")?;
     let builtin = led_core::preset::builtin();
     let (good, problems) = check::check(&files, &builtin);
     if problems.is_empty() {
@@ -180,26 +132,7 @@ fn write_index(dir: &Path, options: &Options, files: &[Checked]) -> Result<(), S
     };
     let entries = index::build(files)?;
     let count = entries.len();
-    let stamp = || {
-        if options.check_only {
-            return Ok((PLACEHOLDER_TIME.into(), PLACEHOLDER_COMMIT.into())); // never written
-        }
-        let generated = match &options.generated {
-            Some(g) => g.clone(),
-            None => {
-                let now = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_err(|e| e.to_string())?;
-                index::utc_timestamp(now.as_secs())
-            }
-        };
-        let commit = match &options.commit {
-            Some(c) => c.clone(),
-            None => git_head(dir)?,
-        };
-        Ok((generated, commit))
-    };
-    let Some(new) = index::merge(entries, old.as_ref(), stamp)? else {
+    let Some(new) = index::merge(entries, old.as_ref(), || options.stamp(dir))? else {
         println!("presets/index.json is up to date ({count} presets)");
         return Ok(());
     };
@@ -213,22 +146,9 @@ fn write_index(dir: &Path, options: &Options, files: &[Checked]) -> Result<(), S
     Ok(())
 }
 
-fn git_head(dir: &Path) -> Result<String, String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .map_err(|e| format!("git: {e} (pass --commit SHA)"))?;
-    if !out.status.success() {
-        return Err("git rev-parse HEAD failed (pass --commit SHA)".into());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
-}
-
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{fs, path::PathBuf};
 
     use led_core::preset::{Kind, builtin};
 
@@ -242,7 +162,7 @@ mod tests {
     /// A copy of the real folder to write into.
     fn copy_of_repo_dir() -> tempfile::TempDir {
         let tmp = tempfile::tempdir().unwrap();
-        for file in source::load(&repo_dir()).unwrap() {
+        for file in folder::load(&repo_dir(), "presets").unwrap() {
             let to = tmp.path().join(&file.path);
             fs::create_dir_all(to.parent().unwrap()).unwrap();
             fs::write(to, file.bytes).unwrap();
@@ -294,7 +214,7 @@ mod tests {
         let err = checked_files(tmp.path()).unwrap_err();
         assert_eq!(err, "presets: 2 problem(s)");
         let dir = tmp.path().to_str().unwrap();
-        assert!(try_run(&args(&["check", "--dir", dir])).is_err());
+        assert!(run(&args(&["check", "--dir", dir])).is_err());
     }
 
     #[test]
@@ -303,7 +223,7 @@ mod tests {
         fs::write(tmp.path().join("index.json"), "{}").unwrap();
         let dir = tmp.path().to_str().unwrap();
         assert!(
-            try_run(&args(&["check", "--dir", dir]))
+            run(&args(&["check", "--dir", dir]))
                 .unwrap_err()
                 .starts_with("presets/index.json:")
         );
@@ -339,7 +259,7 @@ mod tests {
         // Every file is a valid preset; one entry (1024 keys and their frame) is over its cap.
         let tmp = copy_of_repo_dir();
         write_mask_presets(tmp.path(), 1, 1024);
-        let err = try_run(&args(&["check", "--dir", &dir_arg(&tmp)])).unwrap_err();
+        let err = run(&args(&["check", "--dir", &dir_arg(&tmp)])).unwrap_err();
         assert!(
             err.contains("profile/big-0") && err.contains("16384"),
             "{err}"
@@ -349,12 +269,12 @@ mod tests {
         let tmp = copy_of_repo_dir();
         write_mask_presets(tmp.path(), 80, 800);
         let dir = dir_arg(&tmp);
-        let err = try_run(&args(&["check", "--dir", &dir])).unwrap_err();
+        let err = run(&args(&["check", "--dir", &dir])).unwrap_err();
         assert!(
             err.contains("refused by the app") && err.contains("limit"),
             "{err}"
         );
-        let err = try_run(&args(&[
+        let err = run(&args(&[
             "index",
             "--dir",
             &dir,
@@ -377,17 +297,17 @@ mod tests {
         // Not UTF-8 text: broken, so `check` fails and `index` replaces it.
         fs::write(&path, [0xff, 0xfe, 0xfd]).unwrap();
         assert!(
-            try_run(&args(&["check", "--dir", dir]))
+            run(&args(&["check", "--dir", dir]))
                 .unwrap_err()
                 .contains("not UTF-8")
         );
-        try_run(&args(&["index", "--dir", dir, "--commit", &"a".repeat(40)])).unwrap();
-        try_run(&args(&["check", "--dir", dir])).unwrap();
+        run(&args(&["index", "--dir", dir, "--commit", &"a".repeat(40)])).unwrap();
+        run(&args(&["check", "--dir", dir])).unwrap();
         // Unreadable (a folder where the file should be): an error, never "no index yet".
         fs::remove_file(&path).unwrap();
         fs::create_dir(&path).unwrap();
-        assert!(try_run(&args(&["check", "--dir", dir])).is_err());
-        assert!(try_run(&args(&["index", "--dir", dir, "--commit", &"a".repeat(40)])).is_err());
+        assert!(run(&args(&["check", "--dir", dir])).is_err());
+        assert!(run(&args(&["index", "--dir", dir, "--commit", &"a".repeat(40)])).is_err());
         fs::remove_dir(&path).unwrap();
         assert!(matches!(read_index(tmp.path()), Ok(IndexFile::Missing)));
     }
@@ -396,12 +316,12 @@ mod tests {
     fn an_entry_the_app_would_skip_fails_the_check() {
         let tmp = copy_of_repo_dir();
         let dir = tmp.path().to_str().unwrap();
-        try_run(&args(&["index", "--dir", dir, "--commit", &"a".repeat(40)])).unwrap();
+        run(&args(&["index", "--dir", dir, "--commit", &"a".repeat(40)])).unwrap();
         let path = tmp.path().join("index.json");
         let text = fs::read_to_string(&path).unwrap();
         fs::write(&path, text.replacen("\"frame\":\"", "\"frame\":\"zz", 1)).unwrap();
         assert!(
-            try_run(&args(&["check", "--dir", dir]))
+            run(&args(&["check", "--dir", dir]))
                 .unwrap_err()
                 .contains("1 entries cannot be read")
         );

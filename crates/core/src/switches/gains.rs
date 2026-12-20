@@ -105,14 +105,15 @@ pub fn factors(brightness: f32, gains: Gains) -> [f32; 3] {
     gains.map(|g| f * g)
 }
 
-/// Scales every channel of `frame` by `brightness × gains`, in place, without allocating. With unit gains it is
-/// exactly the brightness scale (`(v * f).round()`), and `[1.0; 3]` skips the loop.
-/// A per-key correction is [`super::Correction::apply`].
-pub fn scale_channels(frame: &mut [Rgb], brightness: f32, gains: Gains) {
+/// The oracle of the tests: scales every channel of `frame` by `brightness × gains`, which
+/// [`super::Correction::apply`] must equal when no key has its own gains.
+#[cfg(test)]
+pub(super) fn scale_channels(frame: &mut [Rgb], brightness: f32, gains: Gains) {
     scale_by(frame, factors(brightness, gains));
 }
 
-/// The loop behind [`scale_channels`] with the factors already multiplied.
+/// Scales every channel of `frame` by the factors `k` (`brightness × gains`, see [`factors`]), in place, without
+/// allocating. With unit gains it is exactly the brightness scale (`(v * f).round()`), and `[1.0; 3]` skips the loop.
 pub(super) fn scale_by(frame: &mut [Rgb], k: [f32; 3]) {
     if k == [1.0; 3] {
         return;

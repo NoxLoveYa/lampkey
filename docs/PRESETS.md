@@ -46,7 +46,7 @@ Old builds ignore unknown fields, so they import any preset as a plain profile. 
 | Field | Rule |
 |---|---|
 | `kind` | `"profile"` or `"effect"`. An effect preset has exactly one layer. |
-| `name` | 1–64 characters, `valid_text` (as profile names): not blank, no control characters, no text-direction marks (U+200E/F, U+202A–202E, U+2066–2069). Same for `layout.name`. |
+| `name` | 1–64 characters, `valid_text` (as profile names): not blank, no control characters, no text-direction marks or zero-width characters (U+200B-200F, U+202A-202E, U+2066-2069, U+FEFF). Same for `layout.name`. |
 | `meta.author` | Optional; when present, `valid_text` (1–64 characters, not blank). |
 | `meta.description` | Optional, ≤ 280 characters, plain text, no markup; line breaks allowed, no other control or text-direction characters. |
 | `meta.tags` | ≤ 8 tags, each `[a-z0-9-]{1,24}`. |
@@ -133,10 +133,11 @@ online list hides a built-in id.
   `check` also builds the index in memory and fails when it breaks a limit of §3 (the 1 MiB
   size, the entry cap). `ci.yml` fails a pull request that changes `presets/index.json`: only
   the bot writes it. The symlinks of `presets/` are refused.
-- **Index** (`presets-index.yml`, on push to `main` when `presets/**`, the effects crate, the
-  layout JSONs, the preset code of `core` or `xtask presets` changed, or by hand): two jobs.
-  `build` has the read-only token, runs `cargo xtask presets check` and `index` (`--locked`) and
-  uploads `index.json`. `commit` has `contents: write` and runs no cargo and no repo script: it
+- **Index** (`index-bot.yml`, shared with `switches/`, on push to `main` when `presets/**`,
+  `switches/**`, the effects crate, the layout JSONs, the index code of `core` or `xtask`
+  changed, or by hand): two jobs.
+  `build` has the read-only token, runs `cargo xtask presets|switches check` and `index`
+  (`--locked`) and uploads both `index.json` files. `commit` has `contents: write` and runs no cargo and no repo script: it
   downloads the file, commits it only if it changed and pushes, retrying up to 3 times after a
   rebase on a racing push. Every other job keeps the read-only token.
 

@@ -30,14 +30,19 @@ invited to calibrate it.
 4. **Export…** writes `<slug>.json` with your calibration (`how` is `eye-3x3` or `eye-manual`).
    Leave `author` empty to stay anonymous.
 
+   The exported file is for your computer, not for this folder yet: its `id` is `yours/<slug>` and its name ends in "(calibrated)". CI refuses the maker `yours`, so change both before you share it (section 3).
+
 Measured with a colorimeter or spectrometer? Set `"how": "meter"` and `"instrument"` to its name
 (`"i1Display Pro"`) in the file; one meter calibration is enough to verify a switch.
 
 ## 3. Share it
 
 1. Fork the repository.
-2. **New switch:** put the file in `switches/<maker>/<slug>.json`. **Known switch:** append your
-   entry to the `calibrations` array of the existing file; do not replace the others.
+2. **New switch:** put the file in `switches/<maker>/<slug>.json` and set its `id` to `<maker>/<slug>`
+   (the path without `.json`) and its `name`, `maker` and `housing` to the switch's own: the export has
+   `yours/<slug>` and a "(calibrated)" name. **Known switch:** do not send the exported file; copy only the
+   calibration object from its `calibrations` array into the `calibrations` array of the existing file, and
+   do not replace the others.
 3. Leave `index.json` alone: a bot rewrites it on `main` after the merge. (If you have Rust,
    `cargo xtask switches check` runs the same checks as CI.)
 4. Open a pull request with **one switch** and nothing else.
@@ -94,6 +99,7 @@ person's agreeing calibration is the most useful thing you can add.
 | `gains must be three finite numbers from 0.25 to 1.0 with the largest at 1.0` | Export again; do not edit gains by hand. |
 | `` `instrument` is required for a meter calibration and for no other `` | Add it for `meter`, remove it otherwise. |
 | `` `date` must look like 2026-12-21 `` / `` `board` must be a layout id … `` | Fix the value. |
+| `` the maker `yours` is reserved for files on your computer `` | You sent the exported file as it is. Move it to `switches/<maker>/<slug>.json` and set `id` (and `name`) as in section 3. |
 | `switches/index.json is out of date: run …` | Run `cargo xtask switches index` and commit the result. |
 
 ## 7. Licence

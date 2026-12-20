@@ -327,6 +327,21 @@ mod tests {
     }
 
     #[test]
+    fn a_name_that_is_a_windows_device_name_still_saves() {
+        let (_dir, store) = setup();
+        for (name, id) in [
+            ("NUL", "yours/nul-file"),
+            ("Con", "yours/con-file"),
+            ("com1", "yours/com1-file"),
+            ("Nulls", "yours/nulls"),
+        ] {
+            let saved = store.save(file(name, 1)).unwrap();
+            assert_eq!(saved.id, id, "{name}");
+            assert!(store.list().entries.iter().any(|e| e.id == id), "{name}");
+        }
+    }
+
+    #[test]
     fn a_long_name_gets_a_suffix_that_still_fits_the_id() {
         let (_dir, store) = setup();
         let long = "a".repeat(60);

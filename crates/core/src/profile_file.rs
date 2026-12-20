@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     effect::Layer,
+    index_file::schema_of,
     profile::{PROFILE_JSON_LIMIT, Profile, ProfileError, ProfileId},
     settings::{Settings, SettingsError},
 };
@@ -32,22 +33,14 @@ pub enum StoreError {
     InvalidSettings(#[from] SettingsError),
 }
 
-#[derive(Deserialize)]
-struct Head {
-    schema: u32,
-}
-
 /// Reads only `schema` first, then the whole file.
 fn parse_checked<T: for<'de> Deserialize<'de>>(
     json: &str,
     supported: u32,
 ) -> Result<T, StoreError> {
-    let head: Head = serde_json::from_str(json)?;
-    if head.schema != supported {
-        return Err(StoreError::UnknownSchema {
-            found: head.schema,
-            supported,
-        });
+    let found = schema_of(json)?;
+    if found != supported {
+        return Err(StoreError::UnknownSchema { found, supported });
     }
     Ok(serde_json::from_str(json)?)
 }
@@ -113,8 +106,7 @@ impl ProfileFile {
         if json.len() > PROFILE_JSON_LIMIT {
             return Err(StoreError::TooLarge(json.len()));
         }
-        let head: Head = serde_json::from_str(json)?;
-        if head.schema == 1 {
+        if schema_of(json)? == 1 {
             let mut value: serde_json::Value = serde_json::from_str(json)?;
             migrate_v1(&mut value);
             return Ok(serde_json::from_value(value)?);

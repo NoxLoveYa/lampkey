@@ -15,10 +15,11 @@ use std::{collections::BTreeSet, fmt, str::FromStr};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
-    effect::{EffectKind, EffectSpec, Layer, is_bidi_control, valid_text},
+    effect::{EffectKind, EffectSpec, Layer, MAX_NAME_CHARS},
     key::KeyId,
     profile::{PROFILE_JSON_LIMIT, Profile, ProfileError, ProfileId},
     profile_file::{PROFILE_SCHEMA, ProfileFile, StoreError},
+    text::{is_invisible, valid_text},
 };
 
 pub use crate::preset_builtin::{BUILTIN_LIMIT, builtin};
@@ -76,9 +77,8 @@ pub struct Meta {
 
 impl Meta {
     pub fn validate(&self) -> Result<(), PresetError> {
-        // `valid_text` allows MAX_NAME_CHARS, which is MAX_AUTHOR_CHARS.
         if let Some(author) = &self.author
-            && !valid_text(author, false)
+            && !valid_text(author, 1, MAX_AUTHOR_CHARS)
         {
             return Err(PresetError::Author);
         }
@@ -86,7 +86,7 @@ impl Meta {
             && !(text.chars().count() <= MAX_DESCRIPTION_CHARS
                 && !text
                     .chars()
-                    .any(|c| (c.is_control() && c != '\n') || is_bidi_control(c)))
+                    .any(|c| (c.is_control() && c != '\n') || is_invisible(c)))
         {
             return Err(PresetError::Description);
         }
@@ -123,7 +123,7 @@ impl LayoutRef {
             return Err(PresetError::LayoutId(self.id.chars().take(16).collect()));
         }
         if let Some(name) = &self.name
-            && !valid_text(name, false)
+            && !valid_text(name, 1, MAX_NAME_CHARS)
         {
             return Err(PresetError::LayoutName);
         }
