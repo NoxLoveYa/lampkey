@@ -1,6 +1,6 @@
 // Types shared by the Rust controller (`src/app`) and the screens.
 
-export enum Screen { lighting, devices, settings, about }
+export enum Screen { lighting, profiles, devices, settings, about }
 
 export enum Tool { select, brush, eyedropper }
 
@@ -25,6 +25,8 @@ export struct KeyCap {
     lit: bool,
     // Keyboard cursor of the canvas.
     focused: bool,
+    // The physical key is held: the cap sinks and its face darkens (live preview).
+    down: bool,
 }
 
 // One keyboard in the Devices list and in the title bar menu.
@@ -54,3 +56,48 @@ export struct LayoutOption {
     note: string,
     current: bool,
 }
+
+// The effect of a layer, in the order of the add-layer menu (core `EffectKind::ALL`).
+export enum LayerKind { static-color, paint, breathing, wave, spectrum, ripple, fade }
+
+// One row of the layer list.
+export struct LayerRow {
+    name: string,
+    kind: LayerKind,
+    kind-label: string,
+    // Stripes of the thumbnail; empty for an empty paint layer.
+    colors: [color],
+    enabled: bool,
+    selected: bool,
+    opacity-text: string,
+    can-up: bool,
+    can-down: bool,
+}
+
+// One entry of the add-layer menu.
+export struct AddOption {
+    kind: LayerKind,
+    label: string,
+    // "Listens to key presses, stores nothing" for the reactive effects.
+    note: string,
+}
+
+// One profile in the switcher menu and in the Profiles list.
+export struct ProfileRow {
+    id: string,
+    name: string,
+    // The small color strip.
+    colors: [color],
+    active: bool,
+    selected: bool,
+}
+
+// One wave palette preset.
+export struct PaletteOption {
+    name: string,
+    colors: [color],
+    current: bool,
+}
+
+// What the confirm dialog is about.
+export enum Prompt { none, delete-profile, switch-profile, reset-settings }

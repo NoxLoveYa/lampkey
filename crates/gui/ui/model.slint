@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Screen, Tool, StatusKind, KeyCap, DeviceRow, LayoutOption, CheckPhase } from "types.slint";
+import { Screen, Tool, StatusKind, KeyCap, DeviceRow, LayoutOption, CheckPhase, LayerKind, LayerRow, AddOption, ProfileRow, PaletteOption, Prompt } from "types.slint";
 
 // What the screens show and what they ask for. Rust (`src/app`) fills the `in` properties and answers the
 // callbacks; the screens hold no daemon knowledge.
@@ -33,7 +33,6 @@ export global Model {
     in-out property <float> hue: 0;
     in-out property <float> sat: 0;
     in-out property <float> val: 1;
-    in-out property <float> brightness: 1;
     in property <color> picked: #ffffff;
     in-out property <string> hex: "#FFFFFF";
     in property <[color]> recents;
@@ -81,4 +80,125 @@ export global Model {
     callback check-choose-manually();
     callback check-key-text(string);
     callback dismiss-error();
+    // ---- Profile switcher and draft (Lighting header) ----
+    in property <string> profile-name;
+    // The draft differs from the saved profile.
+    in property <bool> unsaved;
+    in-out property <bool> apply-live: true;
+    in-out property <bool> profile-menu-open;
+    in property <[ProfileRow]> profiles;
+    // Where the button that opened the profile or add-layer menu sits (window coordinates).
+    in-out property <length> menu-ax;
+    in-out property <length> menu-ay;
+    in-out property <length> menu-aw;
+    in-out property <length> menu-ah;
+    callback set-apply-live(bool);
+    callback save-profile();
+    callback revert-profile();
+    callback pick-profile(string);
+    callback manage-profiles();
+
+    // ---- Layers and the inspector of the selected one ----
+    in property <[LayerRow]> layers;
+    in property <string> layer-count-text;
+    in property <bool> can-add-layer: true;
+    in-out property <bool> add-menu-open;
+    in property <[AddOption]> add-options;
+    callback select-layer(int);
+    callback toggle-layer(int);
+    callback move-layer(int, bool);
+    callback delete-layer(int);
+    callback add-layer(LayerKind);
+
+    in property <bool> has-layer;
+    in property <string> insp-name;
+    in property <string> insp-kind-label;
+    in property <LayerKind> insp-kind: LayerKind.static-color;
+    in property <[color]> insp-colors;
+    // The colour picker shows (paint: the brush; static, breathing and reactive: the layer's colour).
+    in property <bool> insp-picker;
+    in property <string> color-title: "Brush color";
+    in property <bool> insp-paint;
+    in property <bool> insp-reactive;
+    in property <bool> insp-has-speed;
+    in-out property <float> insp-speed: 0.5;
+    in property <string> insp-speed-text: "1.0x";
+    in property <bool> insp-has-direction;
+    in property <int> insp-direction: 1;
+    in property <bool> insp-has-palette;
+    in property <[PaletteOption]> palettes;
+    in-out property <float> insp-brightness: 1;
+    in property <string> insp-brightness-text: "100%";
+    in-out property <float> insp-opacity: 1;
+    in property <string> insp-opacity-text: "100%";
+    // The draft has a visible reactive layer: the canvas hint "Press keys to preview".
+    in property <bool> react-hint;
+    callback set-speed(float);
+    callback set-direction(int);
+    callback pick-palette(int);
+    callback set-layer-brightness(float);
+    callback set-layer-opacity(float);
+
+    // ---- Confirm dialog, snack ----
+    in-out property <Prompt> prompt: Prompt.none;
+    in property <string> prompt-title;
+    in property <string> prompt-body;
+    in property <string> prompt-primary;
+    in property <bool> prompt-danger;
+    // Empty hides the second button (the unsaved-changes prompt has Save, Discard and Cancel).
+    in property <string> prompt-secondary;
+    callback prompt-primary-clicked();
+    callback prompt-secondary-clicked();
+    callback prompt-cancelled();
+
+    in property <string> snack-text;
+    in property <bool> snack-open;
+
+    // ---- Profiles screen ----
+    in property <string> pd-name;
+    in property <bool> pd-active;
+    in property <string> pd-status;
+    in property <string> pd-layers;
+    in property <[color]> pd-colors;
+    in property <bool> pd-can-delete;
+    in property <bool> has-profile-selected;
+    in-out property <bool> renaming;
+    in-out property <string> rename-text;
+    callback select-profile(string);
+    callback new-profile();
+    callback duplicate-profile();
+    callback start-rename();
+    callback commit-rename(string);
+    callback cancel-rename();
+    callback delete-profile();
+    callback import-profile();
+    callback export-profile();
+    callback activate-profile();
+    callback edit-lighting();
+
+    // ---- Settings ----
+    in property <bool> login-available;
+    in property <bool> setting-login;
+    in property <int> setting-exit;
+    in-out property <float> setting-brightness: 1;
+    in property <string> setting-brightness-text: "100%";
+    in property <int> setting-fps: 1;
+    in property <bool> setting-pause: true;
+    in property <bool> setting-updates: true;
+    in property <int> setting-log: 2;
+    in property <string> data-folder;
+    callback login-toggled(bool);
+    callback exit-picked(int);
+    callback brightness-edited(float);
+    callback fps-picked(int);
+    callback pause-toggled(bool);
+    callback updates-toggled(bool);
+    callback log-picked(int);
+    callback theme-picked(bool);
+    callback open-data-folder();
+    callback reset-settings();
+
+    // The window tells what it shows, so the controller can start and stop the live preview.
+    callback screen-changed(Screen);
+    callback visibility-changed(bool);
 }

@@ -119,7 +119,7 @@ export component ColorPicker inherits VerticalLayout {
     spacing: 12px;
 
     Text {
-        text: Model.selection-count > 0 ? "Color of " + Model.selection-count + (Model.selection-count == 1 ? " selected key" : " selected keys") : "Brush color";
+        text: Model.color-title;
         color: Theme.tx-2;
         font-size: 13px;
     }
@@ -203,40 +203,5 @@ export component ColorPicker inherits VerticalLayout {
             name: "Recent color " + (i + 1);
             clicked => { Model.swatch-clicked(i); }
         }
-    }
-
-    HorizontalLayout {
-        spacing: 12px;
-
-        Text {
-            text: "Brightness";
-            color: Theme.tx-2;
-            font-size: 13px;
-            vertical-alignment: center;
-            width: 76px;
-        }
-
-        Track {
-            name: "Brightness";
-            fill: @linear-gradient(90deg, #000000 0%, Model.picked 100%);
-            value <=> Model.brightness;
-            edited(v) => { Model.color-edited(); }
-        }
-
-        Text {
-            text: round(Model.brightness * 100) + "%";
-            color: Theme.tx-2;
-            font-size: 13px;
-            vertical-alignment: center;
-            horizontal-alignment: right;
-            width: 40px;
-        }
-    }
-
-    Text {
-        text: "Brightness scales the colors you apply.";
-        color: Theme.tx-3;
-        font-size: 12px;
-        wrap: word-wrap;
     }
 }

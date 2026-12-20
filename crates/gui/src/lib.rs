@@ -9,12 +9,17 @@ use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 pub mod app;
 pub mod client;
 mod devices;
+pub mod draft;
 mod frame;
 mod geometry;
+pub mod host;
 mod keymap;
+mod layer_view;
 mod legend;
-mod paint;
+mod palette;
 mod picker;
+mod press;
+pub mod preview;
 pub mod sample;
 mod selection;
 
@@ -73,6 +78,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let app = App::new(
         &window,
         Rc::new(move |request, tag| client.send(request, tag)),
+        Rc::new(host::Native),
     );
     hook_physical_keys(&window, &app);
     APP.with(|slot| *slot.borrow_mut() = Some(app));
@@ -102,6 +108,12 @@ fn hook_physical_keys(window: &MainWindow, app: &Rc<App>) {
                 PhysicalKey::Unidentified(_) => None,
             };
             app.check_physical_key(key);
+        }
+        // A minimized window reports a zero size: it needs no live preview.
+        if let WindowEvent::Resized(size) = event
+            && let Some(app) = weak.upgrade()
+        {
+            app.set_window_visible(size.width > 0 && size.height > 0);
         }
         EventResult::Propagate
     });

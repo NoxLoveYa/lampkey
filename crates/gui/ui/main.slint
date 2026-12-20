@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
-import { Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption } from "types.slint";
+import { Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, PaletteOption, Prompt } from "types.slint";
 import { Model } from "model.slint";
 import { Btn, ViewSlot } from "widgets.slint";
 import { AboutView } from "about.slint";
@@ -8,12 +8,15 @@ import { TitleBar, DeviceSwitcher } from "titlebar.slint";
 import { ResizeEdge, ResizeEdges } from "resize-edges.slint";
 import { NavRail } from "nav.slint";
 import { LightingView } from "lighting.slint";
+import { ProfilesView } from "profiles.slint";
 import { DevicesView } from "devices.slint";
 import { SettingsView } from "settings.slint";
 import { DeviceMenu } from "device-menu.slint";
+import { AddLayerMenu, ProfileMenu } from "menus.slint";
+import { ConfirmDialog, Snack } from "confirm.slint";
 import { LayoutCheckDialog, LayoutPickerDialog } from "layout-check.slint";
 
-export { ResizeEdge, Model, Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption }
+export { ResizeEdge, Model, Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, PaletteOption, Prompt }
 
 export component MainWindow inherits Window {
     in property <string> version;
@@ -31,6 +34,10 @@ export component MainWindow inherits Window {
     callback minimize();
     callback toggle-maximize();
     callback close-window();
+
+    // The controller starts and stops the live preview with what the window shows.
+    property <Screen> shown-screen: Model.screen;
+    changed shown-screen => { Model.screen-changed(self.shown-screen); }
 
     title: "led-setter";
     no-frame: root.custom-frame;
@@ -132,6 +139,13 @@ export component MainWindow inherits Window {
                         ViewSlot {
                             width: parent.width;
                             height: parent.height;
+                            shown: Model.screen == Screen.profiles;
+                            ProfilesView { }
+                        }
+
+                        ViewSlot {
+                            width: parent.width;
+                            height: parent.height;
                             shown: Model.screen == Screen.devices;
                             DevicesView { }
                         }
@@ -164,6 +178,26 @@ export component MainWindow inherits Window {
         width: root.width;
         height: root.height;
         menu-x: root.custom-frame ? 212px : 16px;
+    }
+
+    AddLayerMenu {
+        width: root.width;
+        height: root.height;
+    }
+
+    ProfileMenu {
+        width: root.width;
+        height: root.height;
+    }
+
+    Snack {
+        width: root.width;
+        height: root.height;
+    }
+
+    ConfirmDialog {
+        width: root.width;
+        height: root.height;
     }
 
     LayoutPickerDialog {

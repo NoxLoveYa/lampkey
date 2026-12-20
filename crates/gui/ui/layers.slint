@@ -1,0 +1,234 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { LayerRow } from "types.slint";
+import { Btn, IconBtn } from "widgets.slint";
+import { Model } from "model.slint";
+
+// What a layer looks like in one small square: a three-stop gradient, or the effect's icon when it has no colors
+// yet (an empty paint layer).
+export component LayerThumb inherits Rectangle {
+    in property <[color]> colors;
+    in property <string> icon;
+    in property <length> size: 28px;
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.size * 0.22;
+    clip: true;
+    background: Theme.card-2;
+    accessible-role: AccessibleRole.none;
+
+    if root.colors.length >= 3: Rectangle {
+        background: @linear-gradient(135deg, root.colors[0] 0%, root.colors[1] 50%, root.colors[2] 100%);
+    }
+
+    if root.colors.length < 3: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: root.icon;
+        tint: Theme.tx-3;
+    }
+
+    Rectangle {
+        border-radius: root.size * 0.22;
+        border-width: 1px;
+        border-color: #7f7f7f40;
+    }
+}
+
+component LayerRowView inherits Rectangle {
+    in property <int> index;
+    in property <LayerRow> data;
+
+    forward-focus: scope;
+    accessible-role: list-item;
+    accessible-label: root.data.name + (root.data.kind-label != "" ? ", " + root.data.kind-label : "") + ", opacity " + root.data.opacity-text + (root.data.enabled ? "" : ", hidden");
+    accessible-checkable: true;
+    accessible-checked: root.data.selected;
+    accessible-action-default => { Model.select-layer(root.index); }
+
+    height: 44px;
+    border-radius: 6px;
+    background: root.data.selected ? Theme.card-2 : touch.has-hover ? Theme.ctl-hover : transparent;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                Model.select-layer(root.index);
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            clicked => { Model.select-layer(root.index); }
+        }
+    }
+
+    // The accent bar of the selected layer.
+    Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: root.data.selected ? 20px : 0px;
+        border-radius: 2px;
+        background: Theme.accent;
+        animate height { duration: Theme.dur; easing: Theme.ease-out; }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 8px;
+
+        IconBtn {
+            y: (parent.height - self.height) / 2;
+            icon: root.data.enabled ? Icons.eye : Icons.eye-off;
+            name: (root.data.enabled ? "Hide " : "Show ") + root.data.name;
+            tone: root.data.enabled ? Theme.tx-2 : Theme.tx-4;
+            clicked => { Model.toggle-layer(root.index); }
+        }
+
+        LayerThumb {
+            y: (parent.height - self.height) / 2;
+            colors: root.data.colors;
+            icon: Icons.for-kind(root.data.kind);
+        }
+
+        Text {
+            text: root.data.name;
+            color: root.data.enabled ? Theme.tx : Theme.tx-3;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.data.kind-label != "": Text {
+            text: root.data.kind-label;
+            color: Theme.tx-3;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        Text {
+            text: root.data.opacity-text;
+            color: Theme.tx-2;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            min-width: 44px;
+        }
+
+        if root.data.selected: HorizontalLayout {
+            spacing: 2px;
+
+            IconBtn {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.up;
+                name: "Move " + root.data.name + " up";
+                enabled: root.data.can-up;
+                clicked => { Model.move-layer(root.index, true); }
+            }
+
+            IconBtn {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.down;
+                name: "Move " + root.data.name + " down";
+                enabled: root.data.can-down;
+                clicked => { Model.move-layer(root.index, false); }
+            }
+
+            IconBtn {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.trash;
+                name: "Delete " + root.data.name;
+                clicked => { Model.delete-layer(root.index); }
+            }
+        }
+    }
+}
+
+// The layer list under the canvas: top layer first, at most four rows tall before it scrolls.
+export component LayersCard inherits Rectangle {
+    property <length> rows-h: min(max(Model.layers.length, 1), 4) * 46px;
+
+    preferred-height: 56px + self.rows-h + 8px;
+    background: Theme.card;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.line-2;
+
+    VerticalLayout {
+        padding-bottom: 8px;
+
+        HorizontalLayout {
+            height: 56px;
+            padding-left: 16px;
+            padding-right: 12px;
+            spacing: 12px;
+
+            Text {
+                text: "Layers";
+                color: Theme.tx;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            Rectangle { }
+
+            Text {
+                text: Model.layer-count-text;
+                color: Theme.tx-3;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+
+            add := Btn {
+                y: (parent.height - self.height) / 2;
+                text: "Add layer";
+                icon: Icons.plus;
+                enabled: Model.can-add-layer;
+                clicked => {
+                    Model.menu-ax = self.absolute-position.x;
+                    Model.menu-ay = self.absolute-position.y;
+                    Model.menu-aw = self.width;
+                    Model.menu-ah = self.height;
+                    Model.add-menu-open = true;
+                }
+            }
+        }
+
+        ScrollView {
+            height: root.rows-h;
+
+            VerticalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 2px;
+
+                if Model.layers.length == 0: Text {
+                    text: "No layers. Add one to light the keyboard.";
+                    color: Theme.tx-3;
+                    font-size: 13px;
+                    height: 44px;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+
+                for row[i] in Model.layers: LayerRowView {
+                    index: i;
+                    data: row;
+                }
+            }
+        }
+    }
+}

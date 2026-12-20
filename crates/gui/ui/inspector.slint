@@ -1,0 +1,257 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { SliderRow, Note } from "widgets.slint";
+import { ColorPicker } from "picker.slint";
+import { LayerThumb } from "layers.slint";
+import { Model } from "model.slint";
+
+// Wave direction: four icon buttons in one pill.
+component DirectionControl inherits Rectangle {
+    in property <int> current;
+    callback picked(int);
+
+    accessible-role: tab-list;
+    accessible-label: "Direction";
+    height: 34px;
+    preferred-width: 4 * 38px + 8px;
+    border-radius: 7px;
+    background: Theme.seg-bg;
+    border-width: 1px;
+    border-color: Theme.line-2;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+
+        for option[i] in [
+            { name: "Left", icon: Icons.left },
+            { name: "Right", icon: Icons.right },
+            { name: "Up", icon: Icons.up },
+            { name: "Down", icon: Icons.down },
+        ]: Rectangle {
+            property <bool> on: i == root.current;
+            border-radius: 5px;
+            background: on ? Theme.seg-on : touch.has-hover ? Theme.ctl-hover : transparent;
+            border-width: on && !Theme.dark ? 1px : 0px;
+            border-color: Theme.seg-line;
+            animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+            accessible-role: tab;
+            accessible-label: option.name;
+            accessible-checkable: true;
+            accessible-checked: on;
+            accessible-action-default => { root.picked(i); }
+
+            forward-focus: scope;
+
+            scope := FocusScope {
+                key-pressed(event) => {
+                    if (event.text == "\n" || event.text == " ") {
+                        root.picked(i);
+                        return accept;
+                    }
+                    return reject;
+                }
+
+                touch := TouchArea {
+                    clicked => { root.picked(i); }
+                }
+            }
+
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                d: option.icon;
+                tint: on ? Theme.accent-fg : Theme.tx-2;
+            }
+
+            Rectangle {
+                border-radius: 5px;
+                border-width: scope.has-focus ? 2px : 0px;
+                border-color: Theme.focus;
+            }
+        }
+    }
+}
+
+// The effect of the selected layer: what it is, its own controls, then brightness and opacity of the layer.
+export component Inspector inherits Rectangle {
+    background: Theme.card;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.line-2;
+    clip: true;
+
+    ScrollView {
+        VerticalLayout {
+            padding: 16px;
+            spacing: 14px;
+            alignment: start;
+
+            if !Model.has-layer: Text {
+                text: "Select a layer to edit it, or add one.";
+                color: Theme.tx-3;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+
+            if Model.has-layer: HorizontalLayout {
+                spacing: 12px;
+                height: 40px;
+
+                LayerThumb {
+                    colors: Model.insp-colors;
+                    icon: Icons.for-kind(Model.insp-kind);
+                    size: 40px;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 1px;
+
+                    Text {
+                        text: Model.insp-name;
+                        color: Theme.tx;
+                        font-size: 16px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: Model.insp-kind-label;
+                        color: Theme.tx-3;
+                        font-size: 12px;
+                    }
+                }
+            }
+
+            if Model.insp-paint: Text {
+                text: "Paint keys with the brush, or select keys and pick a color.";
+                color: Theme.tx-2;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            if Model.insp-reactive: Note {
+                text: "Listens to key presses system-wide. Nothing is stored or sent.";
+            }
+
+            if Model.has-layer && Model.insp-has-direction: HorizontalLayout {
+                spacing: 12px;
+                height: 34px;
+
+                Text {
+                    text: "Direction";
+                    color: Theme.tx-2;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+
+                Rectangle { }
+
+                DirectionControl {
+                    current: Model.insp-direction;
+                    picked(i) => { Model.set-direction(i); }
+                }
+            }
+
+            if Model.has-layer && Model.insp-has-palette: VerticalLayout {
+                spacing: 8px;
+
+                Text {
+                    text: "Palette";
+                    color: Theme.tx-2;
+                    font-size: 13px;
+                }
+
+                GridLayout {
+                    spacing: 8px;
+
+                    for option[i] in Model.palettes: Rectangle {
+                        row: floor(i / 2);
+                        col: mod(i, 2);
+                        height: 50px;
+                        border-radius: 6px;
+                        background: option.current ? Theme.card-2 : touch.has-hover ? Theme.ctl-hover : Theme.card;
+                        border-width: option.current ? 2px : 1px;
+                        border-color: option.current ? Theme.accent : Theme.line-2;
+                        animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+                        forward-focus: scope;
+                        accessible-role: radio-button;
+                        accessible-label: option.name;
+                        accessible-checkable: true;
+                        accessible-checked: option.current;
+                        accessible-action-default => { Model.pick-palette(i); }
+
+                        scope := FocusScope {
+                            key-pressed(event) => {
+                                if (event.text == "\n" || event.text == " ") {
+                                    Model.pick-palette(i);
+                                    return accept;
+                                }
+                                return reject;
+                            }
+
+                            touch := TouchArea {
+                                clicked => { Model.pick-palette(i); }
+                            }
+                        }
+
+                        Rectangle {
+                            x: 8px;
+                            y: 9px;
+                            width: parent.width - 16px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: @linear-gradient(90deg, option.colors[0] 0%, option.colors[1] 20%, option.colors[2] 40%, option.colors[3] 60%, option.colors[4] 80%, option.colors[5] 100%);
+                        }
+
+                        Text {
+                            x: 8px;
+                            y: 26px;
+                            text: option.name;
+                            color: option.current ? Theme.tx : Theme.tx-2;
+                            font-size: 12px;
+                            font-weight: option.current ? 600 : 400;
+                        }
+
+                        Rectangle {
+                            x: -3px;
+                            y: -3px;
+                            width: parent.width + 6px;
+                            height: parent.height + 6px;
+                            border-radius: 8px;
+                            border-width: scope.has-focus ? 2px : 0px;
+                            border-color: Theme.focus;
+                        }
+                    }
+                }
+            }
+
+            if Model.has-layer && Model.insp-picker: ColorPicker { }
+
+            if Model.has-layer && Model.insp-has-speed: SliderRow {
+                label: "Speed";
+                text: Model.insp-speed-text;
+                value <=> Model.insp-speed;
+                edited(v) => { Model.set-speed(v); }
+            }
+
+            if Model.has-layer: SliderRow {
+                label: "Brightness";
+                text: Model.insp-brightness-text;
+                value <=> Model.insp-brightness;
+                edited(v) => { Model.set-layer-brightness(v); }
+            }
+
+            if Model.has-layer: SliderRow {
+                label: "Opacity";
+                text: Model.insp-opacity-text;
+                value <=> Model.insp-opacity;
+                edited(v) => { Model.set-layer-opacity(v); }
+            }
+        }
+    }
+}

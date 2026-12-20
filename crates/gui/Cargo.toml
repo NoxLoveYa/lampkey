@@ -20,6 +20,14 @@ slint = { version = "1.19", default-features = false, features = [
     "unstable-winit-030",
 ] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 [dev-dependencies]
 # Off-screen screenshots (tests/shots.rs) only.
 png = "0.17"

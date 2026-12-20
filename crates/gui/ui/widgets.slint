@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Icon } from "icon.slint";
+import { Icon, Icons } from "icon.slint";
 import { StatusKind } from "types.slint";
 
 // Colour of a status kind, as text and icon colour.
@@ -17,6 +17,8 @@ export component Btn inherits Rectangle {
     in property <string> text;
     in property <string> icon;
     in property <bool> primary;
+    // Red: the fill of a primary button, else red text (Delete).
+    in property <bool> danger;
     in property <bool> enabled: true;
     callback clicked();
 
@@ -35,6 +37,7 @@ export component Btn inherits Rectangle {
     border-width: root.primary ? 0px : 1px;
     border-color: Theme.line;
     background: !root.enabled ? Theme.ctl-bg
+        : root.primary && root.danger ? (touch.pressed ? Theme.err.darker(0.25) : touch.has-hover ? Theme.err.brighter(0.15) : Theme.err)
         : root.primary ? (touch.pressed ? Theme.accent-pressed : touch.has-hover ? Theme.accent-hover : Theme.accent)
         : (touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : Theme.ctl-bg);
     opacity: root.enabled ? 1 : 0.7;
@@ -65,12 +68,12 @@ export component Btn inherits Rectangle {
         if root.icon != "": Icon {
             y: (parent.height - self.height) / 2;
             d: root.icon;
-            tint: !root.enabled ? Theme.tx-4 : root.primary ? Theme.on-accent : Theme.tx-2;
+            tint: !root.enabled ? Theme.tx-4 : root.primary ? (root.danger ? Theme.on-err : Theme.on-accent) : root.danger ? Theme.err : Theme.tx-2;
         }
 
         Text {
             text: root.text;
-            color: !root.enabled ? Theme.tx-4 : root.primary ? Theme.on-accent : Theme.tx;
+            color: !root.enabled ? Theme.tx-4 : root.primary ? (root.danger ? Theme.on-err : Theme.on-accent) : root.danger ? Theme.err : Theme.tx;
             font-size: 13px;
             font-weight: root.primary ? 600 : 400;
             vertical-alignment: center;
@@ -196,6 +199,8 @@ export component Segmented inherits Rectangle {
 // Horizontal slider: a track (a gradient for the hue), a round handle and a value from 0 to 1.
 export component Track inherits Rectangle {
     in property <brush> fill: Theme.line;
+    // A thin track with the part left of the handle in the accent (sliders with a plain scale).
+    in property <bool> filled;
     in property <string> name;
     in-out property <float> value;
     callback edited(float);
@@ -214,11 +219,20 @@ export component Track inherits Rectangle {
 
     Rectangle {
         y: (parent.height - self.height) / 2;
-        height: 10px;
-        border-radius: 5px;
+        height: root.filled ? 4px : 10px;
+        border-radius: root.filled ? 2px : 5px;
         background: root.fill;
-        border-width: 1px;
+        border-width: root.filled ? 0px : 1px;
         border-color: #7f7f7f59;
+    }
+
+    if root.filled: Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: root.value * parent.width;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.accent;
     }
 
     Rectangle {
@@ -330,4 +344,334 @@ export component ViewSlot inherits Rectangle {
     animate y { duration: Theme.dur-slow; easing: Theme.ease-out; }
 
     @children
+}
+
+// A small square button with an icon only; `name` is its accessible name.
+export component IconBtn inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <bool> enabled: true;
+    in property <color> tone: Theme.tx-2;
+    callback clicked();
+
+    forward-focus: scope;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) { root.clicked(); }
+    }
+
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: !root.enabled ? transparent : touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : transparent;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => { root.clicked(); }
+        }
+    }
+
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: root.icon;
+        tint: root.enabled ? root.tone : Theme.tx-4;
+    }
+
+    Rectangle {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: scope.has-focus ? Theme.focus : transparent;
+    }
+}
+
+// On / off switch. The owner keeps `checked` bound to its state and changes the state in `toggled`.
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    in property <string> name;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    forward-focus: scope;
+    accessible-role: switch;
+    accessible-label: root.name;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) { root.toggled(!root.checked); }
+    }
+
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    background: root.checked ? Theme.accent : Theme.seg-bg;
+    border-width: root.checked ? 0px : 1px;
+    border-color: Theme.line;
+    opacity: root.enabled ? 1 : 0.6;
+    animate background { duration: Theme.dur; easing: Theme.ease-out; }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                root.toggled(!root.checked);
+                return accept;
+            }
+            return reject;
+        }
+
+        TouchArea {
+            enabled: root.enabled;
+            clicked => { root.toggled(!root.checked); }
+        }
+    }
+
+    Rectangle {
+        property <length> off-x: root.checked ? 20px : 3px;
+        x: self.off-x;
+        y: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.checked ? Theme.on-accent : Theme.tx-2;
+        animate x { duration: Theme.dur; easing: Theme.ease-out; }
+    }
+
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 14px;
+        border-width: 2px;
+        border-color: scope.has-focus ? Theme.focus : transparent;
+    }
+}
+
+// A labelled slider: the label, the track and the value text. `value` is 0 to 1.
+export component SliderRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> text;
+    in-out property <float> value;
+    in property <bool> enabled: true;
+    callback edited(float);
+
+    spacing: 12px;
+    height: 28px;
+
+    Text {
+        text: root.label;
+        color: Theme.tx-2;
+        font-size: 13px;
+        vertical-alignment: center;
+        width: 76px;
+    }
+
+    Track {
+        y: (parent.height - self.height) / 2;
+        name: root.label;
+        filled: true;
+        value <=> root.value;
+        edited(v) => { root.edited(v); }
+    }
+
+    Text {
+        text: root.text;
+        color: Theme.tx-2;
+        font-size: 13px;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        width: 48px;
+    }
+}
+
+// The privacy note of reactive effects and the hint under the canvas.
+export component Note inherits Rectangle {
+    in property <string> text;
+    in property <bool> boxed: true;
+
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    preferred-height: row.preferred-height + (root.boxed ? 20px : 0px);
+    border-radius: 8px;
+    background: root.boxed ? Theme.card-2 : transparent;
+
+    row := HorizontalLayout {
+        padding: root.boxed ? 10px : 0px;
+        spacing: 10px;
+
+        Icon {
+            y: 2px;
+            d: Icons.lock;
+            tint: Theme.tx-3;
+        }
+
+        Text {
+            text: root.text;
+            color: Theme.tx-2;
+            font-size: 12px;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+    }
+}
+// A single-line text box. `text` is edited in place; `edited` fires on every change and `accepted` on Enter.
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> name;
+    in property <bool> mono;
+    callback edited(string);
+    callback accepted(string);
+
+    forward-focus: input;
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.line;
+    background: Theme.ctl-bg;
+
+    input := TextInput {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text <=> root.text;
+        color: Theme.tx;
+        font-size: 13px;
+        font-family: root.mono ? "Consolas" : "";
+        vertical-alignment: center;
+        single-line: true;
+        accessible-role: text-input;
+        accessible-label: root.name;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
+    }
+}
+
+// A drop-down: the current choice on a button, the others in a popup. Up and Down on the closed button step
+// through the choices like a native select; Enter and Space open it.
+export component Select inherits Rectangle {
+    in property <[string]> options;
+    // The owner keeps this bound to its state and changes the state in `picked`.
+    in property <int> current;
+    in property <string> name;
+    callback picked(int);
+
+    forward-focus: scope;
+    accessible-role: combobox;
+    accessible-label: root.name;
+    accessible-value: root.options[root.current];
+    accessible-action-default => { popup.show(); }
+    height: 34px;
+    min-width: 200px;
+    preferred-width: 260px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : Theme.ctl-bg;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") { popup.show(); return accept; }
+            if (event.text == Key.DownArrow && root.current + 1 < root.options.length) { root.picked(root.current + 1); return accept; }
+            if (event.text == Key.UpArrow && root.current > 0) { root.picked(root.current - 1); return accept; }
+            return reject;
+        }
+
+        touch := TouchArea {
+            clicked => { popup.show(); }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+
+        Text {
+            text: root.options[root.current];
+            color: Theme.tx;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Icon {
+            y: (parent.height - self.height) / 2;
+            d: Icons.chevron-down;
+            tint: Theme.tx-2;
+        }
+    }
+
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: scope.has-focus ? Theme.focus : transparent;
+    }
+
+    popup := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: root.width;
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: Theme.card;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.line;
+        }
+
+        VerticalLayout {
+            padding: 4px;
+            spacing: 2px;
+
+            for option[i] in root.options: Rectangle {
+                height: 32px;
+                border-radius: 5px;
+                background: item.pressed ? Theme.ctl-press : item.has-hover ? Theme.ctl-hover : i == root.current ? Theme.accent-tint : transparent;
+                accessible-role: list-item;
+                accessible-label: option;
+                accessible-action-default => { root.picked(i); popup.close(); }
+
+                item := TouchArea {
+                    clicked => {
+                        root.picked(i);
+                        popup.close();
+                    }
+                }
+
+                Text {
+                    x: 10px;
+                    text: option;
+                    color: Theme.tx;
+                    font-size: 13px;
+                    font-weight: i == root.current ? 600 : 400;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
 }

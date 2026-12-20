@@ -2,14 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use led_core::{DeviceId, Frame, KeyId, Layout, Rgb, ipc::Request};
-use slint::{Model as _, SharedString, TimerMode};
+use led_core::{DeviceId, EffectSpec, Frame, KeyId, Layout, Rgb, ipc::Request};
+use slint::{Model as _, SharedString};
 
-use super::{App, PAINT_TICK, Tag};
+use super::{App, Tag};
 use crate::{
     KeyCap, Tool,
     geometry::{self, Dir},
-    legend, picker, sample,
+    layer_view, legend, picker, press, sample,
 };
 
 pub fn to_color(c: Rgb) -> slint::Color {
@@ -39,6 +39,7 @@ fn cap(key: &led_core::KeyDef, color: Rgb, ink: Rgb) -> KeyCap {
         selected: false,
         lit: false,
         focused: false,
+        down: false,
     }
 }
 
@@ -93,7 +94,6 @@ impl App {
         s.selection.clear();
         s.cursor = None;
         s.stroke = None;
-        s.batcher.take();
     }
 
     /// Redraws the canvas from the layout, frame, selection and cursor.
@@ -105,9 +105,12 @@ impl App {
             };
             let colors: &[Rgb] = frame;
             let mut rows = caps(layout, |i| colors.get(i).copied().unwrap_or(Rgb::BLACK));
-            for (row, key) in rows.iter_mut().zip(&layout.keys) {
+            for ((row, key), color) in rows.iter_mut().zip(&layout.keys).zip(colors) {
                 row.selected = s.selection.contains(key.id);
                 row.focused = s.cursor == Some(key.id);
+                row.down = s.down.contains(&key.id);
+                // The legend is read against the darkened face of a held key.
+                row.ink = to_color(legend::ink_for(press::face(*color, row.down)));
             }
             (rows, s.selection.keys().len())
         };
@@ -126,7 +129,6 @@ impl App {
             s.selection.retain_in(&layout);
             s.cursor = None;
             s.stroke = None;
-            s.batcher.take();
             let [w, h] = layout.size;
             s.layout = Some(layout);
             drop(s);
@@ -169,94 +171,57 @@ impl App {
         self.refresh_keys();
     }
 
-    /// The color a paint applies: the picker color scaled by the brightness slider.
+    /// The color a paint applies: the one in the picker.
     fn applied_color(&self) -> Rgb {
-        let brightness = self.with_model(|m| m.get_brightness()).unwrap_or(1.0);
-        picker::scaled(self.state.borrow().hsv.to_rgb(), brightness)
+        self.state.borrow().hsv.to_rgb()
     }
 
-    /// Paints `keys` locally at once and queues them for the keyboard.
+    /// Paints `keys` into the draft's paint layer (adding one when there is none) and shows them at once; the
+    /// preview of the draft follows on the next tick.
     fn paint_keys(&self, keys: &[KeyId], color: Rgb) {
         if keys.is_empty() {
             return;
         }
-        let flush = {
+        let painted: BTreeMap<KeyId, Rgb> = keys.iter().map(|&k| (k, color)).collect();
+        match self.with_draft(|d| d.paint(&painted)) {
+            None => return,
+            Some(Err(e)) => {
+                self.show_error(e.text());
+                return;
+            }
+            Some(Ok(())) => {}
+        }
+        {
             let mut s = self.state.borrow_mut();
             let s = &mut *s;
-            let (Some(layout), Some(frame)) = (&s.layout, &mut s.frame) else {
-                return;
-            };
-            s.paint_gen += 1;
-            let mut armed = false;
-            for &key in keys {
-                if frame.set(layout, key, color) {
-                    armed |= s.batcher.add(key, color);
+            if let (Some(layout), Some(frame)) = (&s.layout, &mut s.frame) {
+                for &key in keys {
+                    frame.set(layout, key, color);
                 }
             }
-            armed
-        };
-        self.refresh_keys();
-        if flush {
-            let weak = self.me.clone();
-            self.paint_timer
-                .start(TimerMode::SingleShot, PAINT_TICK, move || {
-                    if let Some(app) = weak.upgrade() {
-                        app.flush_paint();
-                    }
-                });
         }
-    }
-
-    /// Sends what the brush gathered since the last tick as one request.
-    #[doc(hidden)]
-    pub fn flush_paint(&self) {
-        let (batch, device) = {
-            let mut s = self.state.borrow_mut();
-            (s.batcher.take(), s.selected.clone())
-        };
-        if let (Some(keys), Some(device)) = (batch, device) {
-            self.send(
-                Request::SetKeyColors {
-                    device: device.clone(),
-                    keys,
-                },
-                Tag::Paint(device),
-            );
-        }
-    }
-
-    fn set_whole_frame(&self, color: Rgb) {
-        let device = {
-            let mut s = self.state.borrow_mut();
-            let s = &mut *s;
-            let (Some(layout), Some(device)) = (&s.layout, &s.selected) else {
-                return;
-            };
-            s.batcher.take();
-            s.paint_gen += 1;
-            s.frame = Some(Frame::for_layout(layout, color));
-            device.clone()
-        };
         self.refresh_keys();
-        self.send(
-            Request::SetStaticColor {
-                device: device.clone(),
-                color,
-            },
-            Tag::Paint(device),
-        );
+        self.edited(false);
     }
 
+    /// Every key of the layout gets the picker color, in the paint layer.
     pub(crate) fn fill_all(&self) {
         self.commit_recent();
         let color = self.applied_color();
-        self.set_whole_frame(color);
+        let keys: Vec<KeyId> = match &self.state.borrow().layout {
+            Some(layout) => layout.keys.iter().map(|k| k.id).collect(),
+            None => return,
+        };
+        self.paint_keys(&keys, color);
     }
 
+    /// Empties the paint layer. The canvas shows the layers below once the daemon's next frame arrives, which
+    /// needs Apply live.
     pub(crate) fn clear_paint(&self) {
-        self.set_whole_frame(Rgb::BLACK);
+        if self.with_draft(|d| d.clear_paint()).unwrap_or(false) {
+            self.edited(false);
+        }
     }
-
     /// Records the last picked color in the recents (once it was used).
     pub(crate) fn commit_recent(&self) {
         let recorded = {
@@ -294,20 +259,40 @@ impl App {
         self.sync_recents();
     }
 
-    /// The picker color changed; the selected keys follow it.
+    /// The picker color changed: the selected layer takes it when the layer has a color of its own, else the
+    /// selected keys are painted with it.
     fn picked_changed(&self, write_hex: bool) {
         self.sync_picker(write_hex);
-        let keys = {
+        let color = {
             let mut s = self.state.borrow_mut();
-            s.unrecorded = Some(s.hsv.to_rgb());
-            s.selection.keys().iter().copied().collect::<Vec<_>>()
+            let color = s.hsv.to_rgb();
+            s.unrecorded = Some(color);
+            color
         };
-        if !keys.is_empty() {
-            let applied = self.applied_color();
-            self.paint_keys(&keys, applied);
+        let layer_color = self
+            .with_draft(|d| {
+                d.selected_layer().is_some_and(|l| {
+                    !matches!(l.effect, EffectSpec::Paint { .. })
+                        && layer_view::color(&l.effect).is_some()
+                })
+            })
+            .unwrap_or(false);
+        if layer_color {
+            self.edit_selected(false, |l| {
+                layer_view::set_color(&mut l.effect, color);
+            });
+            return;
         }
+        let keys = self
+            .state
+            .borrow()
+            .selection
+            .keys()
+            .iter()
+            .copied()
+            .collect::<Vec<_>>();
+        self.paint_keys(&keys, color);
     }
-
     pub(crate) fn color_edited(&self) {
         let Some((h, s, v)) = self.with_model(|m| (m.get_hue(), m.get_sat(), m.get_val())) else {
             return;
@@ -354,10 +339,7 @@ impl App {
             s.hsv = picker::Hsv::from_rgb(color, s.hsv.h);
         }
         self.sync_picker(true);
-        self.with_model(|m| {
-            m.set_brightness(1.0);
-            m.set_tool(Tool::Brush);
-        });
+        self.with_model(|m| m.set_tool(Tool::Brush));
     }
 
     fn describe_key(&self, key: Option<KeyId>) {

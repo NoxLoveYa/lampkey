@@ -1,66 +1,114 @@
 //! The UI-thread controller: owns the daemon's view of the world (devices, the layout and frame of the
-//! selected keyboard, the selection, the open dialogs), turns daemon messages into Slint models and Slint
-//! callbacks into requests.
+//! selected keyboard, the profiles and the draft of the active one, the settings, the selection, the open
+//! dialogs), turns daemon messages into Slint models and Slint callbacks into requests.
 //!
 //! Everything here runs on the UI thread. Requests go out through `SendFn` (the client's writer thread, see
 //! `client.rs`) and replies and events come back through [`App::handle`] via `invoke_from_event_loop`, so no
 //! call here ever waits on the daemon. The screens live in `ui/`; the files of this module hold one screen's
-//! behaviour each: `lighting`, `devices` (list, switcher, layout list), `check` (layout check).
+//! behaviour each: `lighting` (canvas, picker), `layers` (layer list, inspector, draft edits), `preview` (live
+//! preview and Apply live), `profiles` (switcher, Profiles screen, prompts), `settings`, `devices` (list,
+//! switcher, layout list), `check` (layout check).
 
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::{BTreeSet, VecDeque},
+    path::PathBuf,
+    rc::Rc,
+    time::Duration,
+};
 
 use led_core::{
-    DeviceId, Frame, KeyId, Layout,
-    device::{DeviceEntry, Event},
+    DeviceId, Frame, KeyId, Layout, Profile, ProfileId, Settings,
+    device::{DeviceEntry, Event, Topic},
     ipc::{Request, Response},
+    profile::ProfileSummary,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, Timer, VecModel};
 
 use crate::{
-    KeyCap, MainWindow, Model,
+    KeyCap, MainWindow, Model, Screen,
     client::Incoming,
-    paint::PaintBatcher,
+    draft::Draft,
+    host::Host,
     picker::{Hsv, Recents},
+    preview::{FrameGate, Outbox},
     selection::Selection,
 };
 
 mod check;
 mod devices;
+mod layers;
 mod lighting;
+mod preview;
+mod profiles;
+mod settings;
 
-/// One brush stroke tick: a drag sends at most one `SetKeyColors` per tick (about one display frame).
-const PAINT_TICK: Duration = Duration::from_millis(16);
+/// Edits of the draft coalesce into one `PreviewProfile` per tick (about one display frame).
+const PREVIEW_TICK: Duration = Duration::from_millis(16);
+/// A slider of Settings sends its value once it has rested this long.
+const SETTINGS_TICK: Duration = Duration::from_millis(150);
+/// How long "“Work” is active" stays on screen.
+const SNACK_TIME: Duration = Duration::from_millis(2600);
 
 /// What a request was for, so its reply can be interpreted. The client hands it back with the reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tag {
     Subscribe,
+    Unsubscribe,
     ListDevices,
     /// The layout in use of the device.
     Layout(DeviceId),
     /// `GetFrame`, with the paint count when it was sent (`State::paint_gen`).
     Frame(DeviceId, u64),
-    /// `SetKeyColors` or `SetStaticColor`.
-    Paint(DeviceId),
     SetOverride(DeviceId),
     CheckStart(DeviceId),
     CheckAnswer(DeviceId),
     /// A layout the check draws: `(device, layout id)`.
     CheckLayout(DeviceId, String),
     CheckCancel,
+    ListProfiles,
+    /// The saved active profile, to start a draft from.
+    Draft(ProfileId),
+    /// A profile the Profiles screen shows.
+    Detail(ProfileId),
+    Preview,
+    Save,
+    Revert,
+    SetActive(ProfileId),
+    Create,
+    Duplicate,
+    Import,
+    Export(PathBuf),
+    Rename(ProfileId, String),
+    Delete(ProfileId),
+    GetSettings,
+    SetSettings,
 }
 
 impl Tag {
     /// For the inline error: "Couldn't {this}: {the daemon's words}".
     fn describe(&self) -> &'static str {
         match self {
-            Tag::Subscribe => "watch for keyboard changes",
+            Tag::Subscribe | Tag::Unsubscribe => "watch for changes",
             Tag::ListDevices => "list the keyboards",
             Tag::Layout(_) | Tag::CheckLayout(..) => "load the keyboard layout",
             Tag::Frame(..) => "read the key colors",
-            Tag::Paint(_) => "apply the color",
             Tag::SetOverride(_) => "change the layout",
             Tag::CheckStart(_) | Tag::CheckAnswer(_) | Tag::CheckCancel => "run the layout check",
+            Tag::ListProfiles => "list the profiles",
+            Tag::Draft(_) | Tag::Detail(_) => "load the profile",
+            Tag::Preview => "apply the change",
+            Tag::Save => "save the profile",
+            Tag::Revert => "revert the profile",
+            Tag::SetActive(_) => "switch profile",
+            Tag::Create => "create the profile",
+            Tag::Duplicate => "duplicate the profile",
+            Tag::Import => "import the profile",
+            Tag::Export(_) => "export the profile",
+            Tag::Rename(..) => "rename the profile",
+            Tag::Delete(_) => "delete the profile",
+            Tag::GetSettings => "read the settings",
+            Tag::SetSettings => "save the settings",
         }
     }
 }
@@ -71,14 +119,13 @@ pub type SendFn = Rc<dyn Fn(Request, Tag)>;
 pub(crate) struct State {
     pub devices: Vec<DeviceEntry>,
     pub selected: Option<DeviceId>,
-    /// Layout and colors of the selected device. The frame is what the GUI believes the keyboard shows: it
-    /// is updated at once on every paint and corrected by `GetFrame` and by errors.
+    /// Layout and colors of the selected device. The frame is what the canvas shows: the daemon's preview frames
+    /// while Lighting is open, corrected at once by the brush.
     pub layout: Option<Layout>,
     pub frame: Option<Frame>,
-    /// Bumped by every local paint; a `GetFrame` answer from before it is stale and dropped.
+    /// Bumped by every local edit; a `GetFrame` answer from before it is stale and dropped.
     pub paint_gen: u64,
     pub selection: Selection,
-    pub batcher: PaintBatcher,
     pub recents: Recents,
     pub hsv: Hsv,
     /// A color applied to the selection but not yet recorded in the recents.
@@ -93,29 +140,82 @@ pub(crate) struct State {
     pub check: Option<check::Check>,
     /// True once the winit hook reports physical keys; the text fallback then stays quiet.
     pub physical_keys: bool,
+
+    // Profiles and the draft.
+    pub profiles: Vec<ProfileSummary>,
+    pub active: Option<ProfileId>,
+    /// The editable copy of the active profile; `None` until it is loaded.
+    pub draft: Option<Draft>,
+    /// The profile whose `GetProfile` for the draft is in flight.
+    pub draft_loading: Option<ProfileId>,
+    pub apply_live: bool,
+    /// Copies of the profiles sent with `SaveProfile`, oldest first: a reply `Ok` saved the first.
+    pub saving: VecDeque<Profile>,
+    pub outbox: Outbox,
+    pub gate: FrameGate,
+    /// Keys physically down (from `Event::Preview`).
+    pub down: BTreeSet<KeyId>,
+    pub screen: Screen,
+    pub window_visible: bool,
+    pub preview_on: bool,
+
+    // The Profiles screen.
+    pub selected_profile: Option<ProfileId>,
+    /// The saved profile of `selected_profile` when it is not the active one.
+    pub detail: Option<Profile>,
+    /// A profile to switch to once the unsaved-changes prompt is answered, or to delete once confirmed.
+    pub pending_profile: Option<ProfileId>,
+    /// "Edit lighting" on another profile: go to Lighting once it is active.
+    pub edit_after_switch: bool,
+    /// The profile to activate once Save (of the unsaved-changes prompt) is answered.
+    pub switch_after_save: Option<ProfileId>,
+
+    pub settings: Settings,
 }
 
 pub struct App {
     pub(crate) me: std::rc::Weak<App>,
     pub(crate) window: slint::Weak<MainWindow>,
     pub(crate) send: SendFn,
+    pub(crate) host: Rc<dyn Host>,
     pub(crate) state: RefCell<State>,
     pub(crate) keys: Rc<VecModel<KeyCap>>,
     pub(crate) check_keys: Rc<VecModel<KeyCap>>,
     pub(crate) devices_model: Rc<VecModel<crate::DeviceRow>>,
     pub(crate) picker_model: Rc<VecModel<crate::LayoutOption>>,
     pub(crate) recents_model: Rc<VecModel<slint::Color>>,
-    pub(crate) paint_timer: Timer,
+    pub(crate) layers_model: Rc<VecModel<crate::LayerRow>>,
+    pub(crate) insp_colors_model: Rc<VecModel<slint::Color>>,
+    pub(crate) palettes_model: Rc<VecModel<crate::PaletteOption>>,
+    pub(crate) profiles_model: Rc<VecModel<crate::ProfileRow>>,
+    pub(crate) pd_colors_model: Rc<VecModel<slint::Color>>,
+    pub(crate) preview_timer: Timer,
+    pub(crate) settings_timer: Timer,
+    pub(crate) snack_timer: Timer,
+}
+
+/// Writes `next` into `model`, touching only the rows that differ.
+pub(crate) fn sync_model<T: Clone + PartialEq + 'static>(model: &VecModel<T>, next: Vec<T>) {
+    if model.row_count() != next.len() {
+        model.set_vec(next);
+        return;
+    }
+    for (i, row) in next.into_iter().enumerate() {
+        if model.row_data(i).as_ref() != Some(&row) {
+            model.set_row_data(i, row);
+        }
+    }
 }
 
 impl App {
     /// Builds the controller for `window`, wires every callback of the `Model` global and asks the daemon for
-    /// the keyboards.
-    pub fn new(window: &MainWindow, send: SendFn) -> Rc<App> {
+    /// the keyboards, the profiles and the settings.
+    pub fn new(window: &MainWindow, send: SendFn, host: Rc<dyn Host>) -> Rc<App> {
         let app = Rc::new_cyclic(|me| App {
             me: me.clone(),
             window: window.as_weak(),
             send,
+            host,
             state: RefCell::new(State {
                 devices: Vec::new(),
                 selected: None,
@@ -123,7 +223,6 @@ impl App {
                 frame: None,
                 paint_gen: 0,
                 selection: Selection::default(),
-                batcher: PaintBatcher::default(),
                 recents: Recents::default(),
                 hsv: Hsv {
                     h: 0.0,
@@ -138,13 +237,38 @@ impl App {
                 picker_device: None,
                 check: None,
                 physical_keys: false,
+                profiles: Vec::new(),
+                active: None,
+                draft: None,
+                draft_loading: None,
+                apply_live: true,
+                saving: VecDeque::new(),
+                outbox: Outbox::default(),
+                gate: FrameGate::default(),
+                down: BTreeSet::new(),
+                screen: Screen::Lighting,
+                window_visible: true,
+                preview_on: false,
+                selected_profile: None,
+                detail: None,
+                pending_profile: None,
+                edit_after_switch: false,
+                switch_after_save: None,
+                settings: Settings::default(),
             }),
             keys: Rc::new(VecModel::default()),
             check_keys: Rc::new(VecModel::default()),
             devices_model: Rc::new(VecModel::default()),
             picker_model: Rc::new(VecModel::default()),
             recents_model: Rc::new(VecModel::default()),
-            paint_timer: Timer::default(),
+            layers_model: Rc::new(VecModel::default()),
+            insp_colors_model: Rc::new(VecModel::default()),
+            palettes_model: Rc::new(VecModel::default()),
+            profiles_model: Rc::new(VecModel::default()),
+            pd_colors_model: Rc::new(VecModel::default()),
+            preview_timer: Timer::default(),
+            settings_timer: Timer::default(),
+            snack_timer: Timer::default(),
         });
         let model = window.global::<Model>();
         model.set_keys(ModelRc::from(app.keys.clone()));
@@ -152,14 +276,23 @@ impl App {
         model.set_devices(ModelRc::from(app.devices_model.clone()));
         model.set_picker_options(ModelRc::from(app.picker_model.clone()));
         model.set_recents(ModelRc::from(app.recents_model.clone()));
+        model.set_layers(ModelRc::from(app.layers_model.clone()));
+        model.set_insp_colors(ModelRc::from(app.insp_colors_model.clone()));
+        model.set_palettes(ModelRc::from(app.palettes_model.clone()));
+        model.set_profiles(ModelRc::from(app.profiles_model.clone()));
+        model.set_pd_colors(ModelRc::from(app.pd_colors_model.clone()));
+        model.set_add_options(ModelRc::new(VecModel::from(layers::add_options())));
+        model.set_apply_live(true);
         app.wire(&model);
         app.show_no_keyboard();
         app.sync_picker_color();
-        app.send(
-            Request::Subscribe(led_core::device::Topic::Devices),
-            Tag::Subscribe,
-        );
+        app.sync_settings_ui();
+        app.send(Request::Subscribe(Topic::Devices), Tag::Subscribe);
+        app.send(Request::Subscribe(Topic::Profiles), Tag::Subscribe);
         app.send(Request::ListDevices, Tag::ListDevices);
+        app.send(Request::ListProfiles, Tag::ListProfiles);
+        app.send(Request::GetSettings, Tag::GetSettings);
+        app.update_preview_subscription();
         app
     }
 
@@ -180,10 +313,15 @@ impl App {
             Incoming::Reply(tag, response) => self.on_reply(tag, response),
             Incoming::Event(Event::DeviceChanged(entry)) => self.device_changed(entry),
             Incoming::Event(Event::DeviceRemoved(id)) => self.device_removed(&id),
-            // M2: handled by the GUI session. The GUI subscribes to `Devices` only, so none arrive yet.
-            Incoming::Event(
-                Event::Preview { .. } | Event::ProfilesChanged | Event::ActiveProfile(_),
-            ) => {}
+            Incoming::Event(Event::Preview {
+                device,
+                frame,
+                keys_down,
+            }) => self.preview_arrived(&device, frame, keys_down),
+            Incoming::Event(Event::ProfilesChanged) => {
+                self.send(Request::ListProfiles, Tag::ListProfiles)
+            }
+            Incoming::Event(Event::ActiveProfile(active)) => self.active_changed(active.id),
             Incoming::Closed(why) => {
                 log::info!("daemon closed the pipe ({why}), closing the window");
                 let _ = slint::quit_event_loop();
@@ -194,19 +332,35 @@ impl App {
     fn on_reply(&self, tag: Tag, response: Response) {
         match (tag, response) {
             (tag, Response::Error(message)) => self.on_error(tag, &message),
-            (Tag::Subscribe | Tag::CheckCancel, Response::Ok) => {}
+            (Tag::Subscribe | Tag::Unsubscribe | Tag::CheckCancel, Response::Ok) => {}
             (Tag::ListDevices, Response::Devices(list)) => self.devices_listed(list),
             (Tag::Layout(device), Response::Layout(layout)) => self.layout_arrived(&device, layout),
             (Tag::Frame(device, paint_gen), Response::Frame(frame)) => {
                 self.frame_arrived(&device, paint_gen, frame)
             }
-            (Tag::Paint(_) | Tag::SetOverride(_), Response::Ok) => {}
+            (Tag::SetOverride(_), Response::Ok) => {}
             (Tag::CheckStart(d) | Tag::CheckAnswer(d), Response::LayoutCheck(state)) => {
                 self.check_state(&d, state);
             }
             (Tag::CheckLayout(d, id), Response::Layout(layout)) => {
                 self.check_layout(&d, &id, layout)
             }
+            (Tag::ListProfiles, Response::Profiles(list)) => self.profiles_listed(list),
+            (Tag::Draft(id), Response::Profile(profile)) => self.draft_loaded(&id, profile),
+            (Tag::Detail(id), Response::Profile(profile)) => self.detail_loaded(&id, profile),
+            (Tag::Preview, Response::Ok) => self.state.borrow_mut().gate.answered(),
+            (Tag::Save, Response::Ok) => self.saved(),
+            (Tag::Revert, Response::Profile(profile)) => self.reverted(profile),
+            (Tag::SetActive(_), Response::Ok) => self.state.borrow_mut().gate.answered(),
+            (Tag::Create, Response::Profile(profile)) => self.profile_added(profile, true),
+            (Tag::Duplicate | Tag::Import, Response::Profile(profile)) => {
+                self.profile_added(profile, false)
+            }
+            (Tag::Export(path), Response::ProfileJson(json)) => self.exported(&path, &json),
+            (Tag::Rename(id, name), Response::Ok) => self.renamed(&id, &name),
+            (Tag::Delete(id), Response::Ok) => self.deleted(&id),
+            (Tag::GetSettings, Response::Settings(settings)) => self.settings_loaded(settings),
+            (Tag::SetSettings, Response::Ok) => {}
             (tag, other) => log::warn!("unexpected reply to {tag:?}: {other:?}"),
         }
     }
@@ -219,11 +373,25 @@ impl App {
             self.show_error(&format!("Couldn't {}: {message}", tag.describe()));
         }
         match tag {
-            // The keyboard may not show what we drew: ask what it really shows.
-            Tag::Paint(device) => self.request_frame(&device),
             Tag::CheckStart(_) | Tag::CheckAnswer(_) | Tag::CheckLayout(..) => {
                 self.close_check(false)
             }
+            Tag::Preview => self.state.borrow_mut().gate.answered(),
+            Tag::Save => {
+                let mut s = self.state.borrow_mut();
+                s.saving.pop_front();
+                s.switch_after_save = None;
+            }
+            Tag::Revert | Tag::SetActive(_) => self.state.borrow_mut().gate.answered(),
+            // The keyboard may not show what we drew, and the settings may not be what the screen says.
+            Tag::SetSettings => self.send(Request::GetSettings, Tag::GetSettings),
+            Tag::Draft(id) => {
+                let mut s = self.state.borrow_mut();
+                if s.draft_loading.as_ref() == Some(&id) {
+                    s.draft_loading = None;
+                }
+            }
+            Tag::Delete(_) | Tag::Rename(..) => self.send(Request::ListProfiles, Tag::ListProfiles),
             _ => {}
         }
     }
@@ -234,6 +402,21 @@ impl App {
 
     pub(crate) fn dismiss_error(&self) {
         self.with_model(|m| m.set_error(SharedString::new()));
+    }
+
+    /// A short confirmation at the bottom of the window.
+    pub(crate) fn show_snack(&self, text: &str) {
+        self.with_model(|m| {
+            m.set_snack_text(SharedString::from(text));
+            m.set_snack_open(true);
+        });
+        let weak = self.window.clone();
+        self.snack_timer
+            .start(slint::TimerMode::SingleShot, SNACK_TIME, move || {
+                if let Some(w) = weak.upgrade() {
+                    w.global::<Model>().set_snack_open(false);
+                }
+            });
     }
 
     /// Rebuilds the recents row of the inspector.
@@ -292,6 +475,56 @@ impl App {
         on!(on_check_choose_manually, |a| a.check_choose_manually());
         on!(on_check_key_text, |a, text| a.check_key_text(&text));
         on!(on_dismiss_error, |a| a.dismiss_error());
+
+        // Draft header and layers.
+        on!(on_set_apply_live, |a, on| a.set_apply_live(on));
+        on!(on_save_profile, |a| a.save_profile());
+        on!(on_revert_profile, |a| a.revert_profile());
+        on!(on_pick_profile, |a, id| a.pick_profile(&id));
+        on!(on_manage_profiles, |a| a.manage_profiles());
+        on!(on_select_layer, |a, i| a.select_layer(i as usize));
+        on!(on_toggle_layer, |a, i| a.toggle_layer(i as usize));
+        on!(on_move_layer, |a, i, up| a.move_layer(i as usize, up));
+        on!(on_delete_layer, |a, i| a.delete_layer(i as usize));
+        on!(on_add_layer, |a, kind| a.add_layer(kind));
+        on!(on_set_speed, |a, v| a.set_speed(v));
+        on!(on_set_direction, |a, i| a.set_direction(i as usize));
+        on!(on_pick_palette, |a, i| a.pick_palette(i as usize));
+        on!(on_set_layer_brightness, |a, v| a.set_layer_brightness(v));
+        on!(on_set_layer_opacity, |a, v| a.set_layer_opacity(v));
+
+        // Prompts.
+        on!(on_prompt_primary_clicked, |a| a.prompt_primary());
+        on!(on_prompt_secondary_clicked, |a| a.prompt_secondary());
+        on!(on_prompt_cancelled, |a| a.prompt_cancelled());
+
+        // The Profiles screen.
+        on!(on_select_profile, |a, id| a.select_profile(&id));
+        on!(on_new_profile, |a| a.new_profile());
+        on!(on_duplicate_profile, |a| a.duplicate_profile());
+        on!(on_start_rename, |a| a.start_rename());
+        on!(on_commit_rename, |a, text| a.commit_rename(&text));
+        on!(on_cancel_rename, |a| a.cancel_rename());
+        on!(on_delete_profile, |a| a.ask_delete_profile());
+        on!(on_import_profile, |a| a.import_profile());
+        on!(on_export_profile, |a| a.export_profile());
+        on!(on_activate_profile, |a| a.activate_selected());
+        on!(on_edit_lighting, |a| a.edit_lighting());
+
+        // Settings.
+        on!(on_login_toggled, |a, on| a.login_toggled(on));
+        on!(on_exit_picked, |a, i| a.exit_picked(i as usize));
+        on!(on_brightness_edited, |a, v| a.brightness_edited(v));
+        on!(on_fps_picked, |a, i| a.fps_picked(i as usize));
+        on!(on_pause_toggled, |a, on| a.pause_toggled(on));
+        on!(on_updates_toggled, |a, on| a.updates_toggled(on));
+        on!(on_log_picked, |a, i| a.log_picked(i as usize));
+        on!(on_theme_picked, |a, dark| a.theme_picked(dark));
+        on!(on_open_data_folder, |a| a.open_data_folder());
+        on!(on_reset_settings, |a| a.ask_reset_settings());
+
+        // What the window shows.
+        on!(on_screen_changed, |a, screen| a.screen_changed(screen));
     }
 
     /// Keeps `Model.tool` readable from tests and from the key handlers.

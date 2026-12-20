@@ -1884,6 +1884,7 @@ dependencies = [
  "png 0.17.16",
  "slint",
  "slint-build",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

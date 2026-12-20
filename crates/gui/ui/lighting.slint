@@ -1,14 +1,23 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { Screen, Tool } from "types.slint";
-import { Btn, Segmented } from "widgets.slint";
+import { Btn, Segmented, Toggle } from "widgets.slint";
 import { KeyboardView } from "keyboard.slint";
-import { ColorPicker } from "picker.slint";
+import { LayersCard } from "layers.slint";
+import { Inspector } from "inspector.slint";
 import { Model } from "model.slint";
 
-// Lighting: tools, the keyboard canvas and the colour inspector. The column left of the inspector is where the
-// layer list goes in M2, below the canvas.
+// Lighting: the draft's header (profile, Apply live, Revert, Save), tools, the keyboard canvas and the layer list on
+// the left; the inspector of the selected layer on the right.
 export component LightingView inherits Rectangle {
+    function open-profile-menu() {
+        Model.menu-ax = switcher.absolute-position.x;
+        Model.menu-ay = switcher.absolute-position.y;
+        Model.menu-aw = switcher.width;
+        Model.menu-ah = switcher.height;
+        Model.profile-menu-open = true;
+    }
+
     HorizontalLayout {
         padding: Theme.pad;
         spacing: 20px;
@@ -18,25 +27,117 @@ export component LightingView inherits Rectangle {
 
             HorizontalLayout {
                 height: 32px;
+                spacing: 12px;
 
-                Text {
-                    text: "Lighting";
-                    color: Theme.tx;
-                    font-size: Theme.title-size;
-                    font-weight: 700;
-                    vertical-alignment: center;
+                switcher := Rectangle {
+                    horizontal-stretch: 0;
+                    preferred-width: sw-row.preferred-width + 16px;
+                    border-radius: 6px;
+                    background: sw-touch.pressed ? Theme.ctl-press : sw-touch.has-hover ? Theme.ctl-hover : transparent;
+                    accessible-role: button;
+                    accessible-label: "Profile: " + Model.profile-name + ". Switch profile";
+                    accessible-action-default => { root.open-profile-menu(); }
+                    forward-focus: sw-scope;
+                    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+                    sw-scope := FocusScope {
+                        key-pressed(event) => {
+                            if (event.text == "\n" || event.text == " ") {
+                                root.open-profile-menu();
+                                return accept;
+                            }
+                            return reject;
+                        }
+
+                        sw-touch := TouchArea {
+                            clicked => { root.open-profile-menu(); }
+                        }
+                    }
+
+                    sw-row := HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 8px;
+
+                        Text {
+                            horizontal-stretch: 0;
+                            text: Model.profile-name;
+                            color: Theme.tx;
+                            font-size: Theme.title-size;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            d: Icons.chevron-down;
+                            tint: Theme.tx-2;
+                        }
+                    }
+
+                    Rectangle {
+                        x: -2px;
+                        y: -2px;
+                        width: parent.width + 4px;
+                        height: parent.height + 4px;
+                        border-radius: 8px;
+                        border-width: 2px;
+                        border-color: sw-scope.has-focus ? Theme.focus : transparent;
+                    }
+                }
+
+                if Model.unsaved: HorizontalLayout {
+                    spacing: 8px;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: "Unsaved changes";
+
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: Theme.warn;
+                    }
+
+                    Text {
+                        text: "Unsaved changes";
+                        color: Theme.tx-2;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
                 }
 
                 Rectangle { }
 
                 Text {
-                    text: "Changes apply to the keyboard live";
-                    color: Theme.tx-3;
-                    font-size: 12px;
+                    text: "Apply live";
+                    color: Theme.tx-2;
+                    font-size: 13px;
                     vertical-alignment: center;
                 }
-            }
 
+                Toggle {
+                    y: (parent.height - self.height) / 2;
+                    name: "Apply live";
+                    checked: Model.apply-live;
+                    toggled(on) => { Model.set-apply-live(on); }
+                }
+
+                Btn {
+                    text: "Revert";
+                    icon: Icons.undo;
+                    enabled: Model.unsaved;
+                    clicked => { Model.revert-profile(); }
+                }
+
+                Btn {
+                    text: "Save";
+                    icon: Icons.save;
+                    primary: true;
+                    enabled: Model.unsaved;
+                    clicked => { Model.save-profile(); }
+                }
+            }
             HorizontalLayout {
                 spacing: 12px;
                 alignment: start;
@@ -88,16 +189,18 @@ export component LightingView inherits Rectangle {
                 }
             }
 
+            // The canvas is as tall as the keyboard needs; what is left over goes below the layer list.
             stage := Rectangle {
-                vertical-stretch: 1;
+                property <length> ratio-h: (Model.layout-h / max(1, Model.layout-w)) * (self.width - 28px) + 28px;
+                vertical-stretch: 0;
                 min-height: 140px;
+                preferred-height: max(self.ratio-h, Model.has-keyboard ? 0px : 260px);
 
                 KeyboardView {
-                    property <length> ratio-h: (Model.layout-h / max(1, Model.layout-w)) * (parent.width - 28px) + 28px;
                     x: 0px;
                     y: 0px;
                     width: parent.width;
-                    height: min(parent.height, max(self.ratio-h, Model.has-keyboard ? 0px : 260px));
+                    height: parent.height;
                     name: "Keyboard";
                     keys: Model.keys;
                     layout-w: Model.layout-w;
@@ -181,11 +284,12 @@ export component LightingView inherits Rectangle {
                     text: Model.has-keyboard ? (Model.hover-text != "" ? Model.hover-text : "Hover or focus a key to see its name and color.") : "";
                     color: Theme.tx-3;
                     font-size: 12px;
-                    accessible-role: text;
+                    accessible-role: AccessibleRole.text;
                 }
 
                 Text {
                     text: !Model.has-keyboard ? ""
+                        : Model.react-hint ? "Press keys to preview — key presses are never stored."
                         : Model.tool == Tool.brush ? "Click or drag across keys to paint."
                         : Model.tool == Tool.select ? "Click keys or drag a box, then pick a color."
                         : "Click a key to copy its color.";
@@ -194,25 +298,14 @@ export component LightingView inherits Rectangle {
                     horizontal-alignment: right;
                 }
             }
+
+            LayersCard { }
+
+            Rectangle { }
         }
 
-        // The layer list of M2 moves above the picker; the card keeps its width.
-        VerticalLayout {
-            width: 300px;
-            alignment: start;
-
-            Rectangle {
-                background: Theme.card;
-                border-radius: 10px;
-                border-width: 1px;
-                border-color: Theme.line-2;
-
-                VerticalLayout {
-                    padding: 16px;
-
-                    ColorPicker { }
-                }
-            }
+        Inspector {
+            width: 310px;
         }
     }
 }
