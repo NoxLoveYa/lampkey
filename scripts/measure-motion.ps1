@@ -20,14 +20,16 @@ param(
     [int]$To = 60,
     [int]$Fps = 30,
     [int]$HoldMs = 30,
+    # LED_SETTER_INSTANCE of the daemon this script starts (its own lock, pipe and log folder).
+    [string]$Instance = 'motion',
     [string]$Exe = (Join-Path $PSScriptRoot '..\target\release\led-setter.exe'),
     [string]$Smoke = (Join-Path $PSScriptRoot '..\target\release\examples\profile_smoke.exe')
 )
 
 $ErrorActionPreference = 'Stop'
-$env:LED_SETTER_INSTANCE = 'motion'
+$env:LED_SETTER_INSTANCE = $Instance
 $env:LED_SETTER_LOG = 'debug'
-$log = Join-Path $env:LOCALAPPDATA 'led-setter-motion\logs\daemon.log'
+$log = Join-Path $env:LOCALAPPDATA "led-setter-$Instance\logs\daemon.log"
 $epoch = [datetime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc).Ticks
 
 $daemon = Start-Process -FilePath (Resolve-Path $Exe) -ArgumentList '--tray' -PassThru
