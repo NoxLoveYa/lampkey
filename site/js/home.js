@@ -5,6 +5,15 @@ import { createPlayer, reducedMotion } from './player.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const STILL_AT = 1100;
+const FEATURED = 8;
+// True when the engine takes the preset file.
+const accepts = (engine, text) => {
+  try {
+    return engine.validate(text) === null;
+  } catch {
+    return false;
+  }
+};
 
 // A loop that is not the page's subject plays for a few seconds on screen, rests on its picture and wakes on hover or focus.
 const CALM_AFTER = 4000;
@@ -29,26 +38,41 @@ async function hero(engine, index) {
   const canvas = $('#hero-board');
   if (!canvas) return;
   const narrow = matchMedia('(max-width: 639px)').matches;
-  const { layout, text } = await loadLayout(narrow ? 'wooting/60he-ansi' : 'wooting/two-he-iso').then((r) => ({ layout: r.layout, text: r.text }));
+  const { layout, text } = await loadLayout(narrow ? 'wooting/60he-ansi' : 'wooting/two-he-iso');
   const player = createPlayer({ engine, canvas, layout, layoutText: text, ghost: true, margin: 30, pad: 0.5, lift: -0.05 });
   const label = $('#hero-now');
   const toggle = $('#hero-pause');
-  const list = index.presets;
-  const texts = await Promise.all(list.map((p) => presetText(index.base, p.id)));
+  // A short featured list: the first presets of the index that load and that the engine accepts.
+  const featured = index.presets.slice(0, FEATURED);
+  const loaded = await Promise.allSettled(featured.map((p) => presetText(index.base, p.id)));
+  const list = [];
+  const texts = [];
+  loaded.forEach((r, k) => {
+    if (r.status !== 'fulfilled' || !accepts(engine, r.value)) return;
+    list.push(featured[k]);
+    texts.push(r.value);
+  });
+  if (!list.length) {
+    toggle.hidden = true;
+    return;
+  }
   let i = 0;
   let timer = 0;
   let paused = reducedMotion() || player.board.kind !== 'gl';
 
+  // Shows preset `n`, or the next one that builds (each listed preset once at most).
   const show = (n) => {
-    i = (n + list.length) % list.length;
-    try {
-      player.setPreset(texts[i], 0);
-    } catch {
-      return show(i + 1);
+    for (let tries = 0; tries < list.length; tries++) {
+      i = (n + tries) % list.length;
+      try {
+        player.setPreset(texts[i], paused ? STILL_AT : 0);
+      } catch {
+        continue;
+      }
+      const p = list[i];
+      label.textContent = player.reactive ? `${p.name}: press any key` : p.name;
+      return;
     }
-    const p = list[i];
-    label.textContent = player.reactive ? `${p.name}: press any key` : p.name;
-    if (paused) player.showAt(STILL_AT);
   };
   const next = () => {
     show(i + 1);
@@ -115,15 +139,19 @@ async function lightingWindow(engine) {
 
 // ---- small boards in the feature cards ------------------------------------------------------------------------
 async function minis(engine, index) {
-  const byId = new Map(index.presets.map((p) => [p.id, p]));
+  const listed = new Set(index.presets.map((p) => p.id));
   const { layout, text } = await loadLayout('wooting/60he-ansi');
   for (const canvas of document.querySelectorAll('canvas[data-preset]')) {
     const id = canvas.dataset.preset;
-    if (!byId.has(id)) continue;
-    const player = createPlayer({ engine, canvas, layout, layoutText: text, gl: false, fps: 24, legends: false, ghost: true, margin: 10, pad: 0.35 });
-    player.setPreset(await presetText(index.base, id), STILL_AT);
-    if (reducedMotion() || canvas.hasAttribute('data-still')) player.showAt(STILL_AT);
-    else calm(player, canvas.closest('.panel'));
+    try {
+      const body = await presetText(listed.has(id) ? index.base : 'samples', id);
+      const player = createPlayer({ engine, canvas, layout, layoutText: text, gl: false, fps: 24, legends: false, ghost: true, margin: 10, pad: 0.35 });
+      player.setPreset(body, STILL_AT);
+      if (reducedMotion() || canvas.hasAttribute('data-still')) player.showAt(STILL_AT);
+      else calm(player, canvas.closest('.panel'));
+    } catch (e) {
+      console.warn(e); // one card without its board; the others still play
+    }
   }
 }
 

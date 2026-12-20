@@ -11,87 +11,132 @@
 //   preview.free();                                          // when the preview is no longer shown
 //
 // `render` returns a view into wasm memory: copy it if you keep it past the next engine call.
+// The clock of one preview must only go forward: to show an earlier time, make a new preview.
+//
+// A trap inside the module (a Rust panic) leaves its state unusable. The engine then starts a fresh
+// instance from the compiled module; the previews of the old instance are `stale` and throw on
+// every call, and the caller makes new ones. `engine.restart()` does the same on demand.
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+const STALE = 'preview is stale: the engine restarted';
 
 /**
  * @param {URL | string} wasmUrl The module. In Node a file URL or a plain path also works.
  * @returns {Promise<Engine>}
  */
 export async function loadEngine(wasmUrl = new URL('../gen/effects.wasm', import.meta.url)) {
-  const x = (await instantiate(wasmUrl)).exports;
-  const memory = () => new Uint8Array(x.memory.buffer); // a call may grow memory: take a fresh view each time
+  const { module, instance } = await compile(wasmUrl);
+  let current = spawn(instance);
 
-  const lastError = () => decoder.decode(memory().subarray(x.ls_error_ptr(), x.ls_error_ptr() + x.ls_error_len()));
-
-  /** Copies `text` into the module; returns the buffer address and the byte length. */
-  const put = (text) => {
-    const bytes = encoder.encode(text);
-    const ptr = x.ls_alloc(bytes.length);
-    memory().set(bytes, ptr);
-    return { ptr, len: bytes.length };
+  /** Runs `fn` on the instance `inst`; a trap retires the instance and starts a fresh one. */
+  const run = (inst, fn) => {
+    if (inst.dead) throw new Error(STALE);
+    try {
+      return fn(inst.x);
+    } catch (e) {
+      if (e instanceof WebAssembly.RuntimeError && inst === current) restart();
+      throw e;
+    }
   };
 
+  function restart() {
+    current.dead = true;
+    current = spawn(new WebAssembly.Instance(module, {}));
+  }
+
+  const lastError = (x) => decoder.decode(memory(x).subarray(x.ls_error_ptr(), x.ls_error_ptr() + x.ls_error_len()));
+
   /** Runs `fn` with the module's copy of each text, and frees the copies. */
-  const withTexts = (texts, fn) => {
-    const bufs = texts.map(put);
+  const withTexts = (x, texts, fn) => {
+    const ptrs = [];
     try {
-      return fn(...bufs.flatMap((b) => [b.ptr, b.len]));
+      const args = texts.flatMap((text) => {
+        const bytes = encoder.encode(text);
+        const ptr = x.ls_alloc(bytes.length);
+        ptrs.push(ptr);
+        memory(x).set(bytes, ptr);
+        return [ptr, bytes.length];
+      });
+      return fn(...args);
     } finally {
-      bufs.forEach((b) => x.ls_free(b.ptr));
+      for (const ptr of ptrs) {
+        try {
+          x.ls_free(ptr);
+        } catch {
+          /* the module trapped: it is replaced anyway */
+        }
+      }
     }
   };
 
   return {
-    validate: (presetText) => (withTexts([String(presetText)], x.ls_validate) === 0 ? null : lastError()),
+    validate: (presetText) => run(current, (x) => (withTexts(x, [String(presetText)], x.ls_validate) === 0 ? null : lastError(x))),
 
     preview(presetText, layoutText) {
-      const handle = withTexts([String(presetText), String(layoutText)], x.ls_create);
-      if (handle === 0) throw new Error(lastError());
-      return new Preview(x, memory, handle);
+      const inst = current;
+      const handle = run(inst, (x) => {
+        const h = withTexts(x, [String(presetText), String(layoutText)], x.ls_create);
+        if (h === 0) throw new Error(lastError(x));
+        return h;
+      });
+      return new Preview(inst, run, handle);
     },
+
+    restart,
   };
 }
 
+const spawn = (instance) => ({ x: instance.exports, dead: false });
+const memory = (x) => new Uint8Array(x.memory.buffer); // a call may grow memory: take a fresh view each time
+
 class Preview {
-  #x;
-  #memory;
+  #inst;
+  #run;
   #handle;
 
-  constructor(x, memory, handle) {
-    this.#x = x;
-    this.#memory = memory;
+  constructor(inst, run, handle) {
+    this.#inst = inst;
+    this.#run = run;
     this.#handle = handle;
-    this.keyCount = x.ls_key_count(handle);
-    this.needsInput = x.ls_needs_input(handle) === 1;
+    this.keyCount = run(inst, (x) => x.ls_key_count(handle));
+    this.needsInput = run(inst, (x) => x.ls_needs_input(handle)) === 1;
+  }
+
+  /** True when the engine restarted after this preview was made: it can no longer be used. */
+  get stale() {
+    return this.#inst.dead;
   }
 
   /** @param {number} tMs Any clock in milliseconds that only goes forward, such as `performance.now()`. */
   render(tMs) {
-    this.#alive();
-    const ptr = this.#x.ls_render(this.#handle, tMs);
-    return this.#memory().subarray(ptr, ptr + this.keyCount * 3);
+    return this.#call((x, h) => {
+      const ptr = x.ls_render(h, tMs);
+      return memory(x).subarray(ptr, ptr + this.keyCount * 3);
+    });
   }
 
   /** @param {number} keyIndex Index in the layout's `keys`. */
   press(keyIndex, down) {
-    this.#alive();
-    this.#x.ls_press(this.#handle, keyIndex, down ? 1 : 0);
+    this.#call((x, h) => x.ls_press(h, keyIndex, down ? 1 : 0));
   }
 
   free() {
-    if (this.#handle === 0) return;
-    this.#x.ls_destroy(this.#handle);
+    const handle = this.#handle;
+    if (handle === 0) return;
     this.#handle = 0;
+    if (!this.#inst.dead) this.#run(this.#inst, (x) => x.ls_destroy(handle));
   }
 
-  #alive() {
+  #call(fn) {
     if (this.#handle === 0) throw new Error('preview was freed');
+    const handle = this.#handle;
+    return this.#run(this.#inst, (x) => fn(x, handle));
   }
 }
 
-async function instantiate(source) {
+/** Fetches and compiles the module; returns it with a first instance. */
+async function compile(source) {
   const isNode = typeof process !== 'undefined' && !!process.versions?.node;
   let url = source;
   if (typeof source === 'string') {
@@ -102,13 +147,13 @@ async function instantiate(source) {
   }
   if (isNode && url.protocol === 'file:') {
     const bytes = await (await import('node:fs/promises')).readFile(url);
-    return (await WebAssembly.instantiate(bytes, {})).instance;
+    return WebAssembly.instantiate(bytes, {});
   }
   const response = await fetch(url);
   if (!response.ok) throw new Error(`could not load ${url}: ${response.status} ${response.statusText}`);
   // `instantiateStreaming` wants `application/wasm`, which some static hosts do not send.
   const bytes = await response.arrayBuffer();
-  return (await WebAssembly.instantiate(bytes, {})).instance;
+  return WebAssembly.instantiate(bytes, {});
 }
 
-/** @typedef {{ validate(presetText: string): string | null, preview(presetText: string, layoutText: string): Preview }} Engine */
+/** @typedef {{ validate(presetText: string): string | null, preview(presetText: string, layoutText: string): Preview, restart(): void }} Engine */

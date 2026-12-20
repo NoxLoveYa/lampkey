@@ -199,30 +199,15 @@ export function createGLBoard(canvas, layout, opts = {}) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power', preserveDrawingBuffer: false });
   if (!gl) return null;
   let progs;
-  try {
-    progs = {
-      light: program(gl, LIGHT_VS, LIGHT_FS),
-      blur: program(gl, QUAD_VS, BLUR_FS),
-      bg: program(gl, QUAD_VS, BG_FS),
-      key: program(gl, KEY_VS, KEY_FS),
-      bloom: program(gl, QUAD_VS, BLOOM_FS),
-    };
-  } catch {
-    return null;
-  }
   let lost = false;
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
-
-  const corner = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, corner);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-  const rectBuf = gl.createBuffer();
-  const uvBuf = gl.createBuffer();
-  const dynBuf = gl.createBuffer();
-  const emptyVao = gl.createVertexArray();
+  let corner;
+  let rectBuf;
+  let uvBuf;
+  let dynBuf;
+  let emptyVao;
   let lightVao;
   let keyVao;
-  let atlasTex = gl.createTexture();
+  let atlasTex;
   let dyn = new Float32Array(0);
   let n = 0;
   let cw = 0;
@@ -240,6 +225,31 @@ export function createGLBoard(canvas, layout, opts = {}) {
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(loc, divisor);
+  }
+
+  // Every GL object: made once, and again when a lost context comes back (they die with it).
+  function init() {
+    progs = {
+      light: program(gl, LIGHT_VS, LIGHT_FS),
+      blur: program(gl, QUAD_VS, BLUR_FS),
+      bg: program(gl, QUAD_VS, BG_FS),
+      key: program(gl, KEY_VS, KEY_FS),
+      bloom: program(gl, QUAD_VS, BLOOM_FS),
+    };
+    corner = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, corner);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    rectBuf = gl.createBuffer();
+    uvBuf = gl.createBuffer();
+    dynBuf = gl.createBuffer();
+    emptyVao = gl.createVertexArray();
+    atlasTex = gl.createTexture();
+    lightVao = null;
+    keyVao = null;
+    tex = [];
+    fbo = [];
+    cw = 0; // the next draw sizes the targets again
+    setLayout(layout);
   }
 
   function setLayout(l) {
@@ -268,6 +278,8 @@ export function createGLBoard(canvas, layout, opts = {}) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
+    if (lightVao) gl.deleteVertexArray(lightVao);
+    if (keyVao) gl.deleteVertexArray(keyVao);
     lightVao = gl.createVertexArray();
     gl.bindVertexArray(lightVao);
     attr(progs.light, 'a_c', corner, 2, 0);
@@ -415,6 +427,25 @@ export function createGLBoard(canvas, layout, opts = {}) {
     if (ext) ext.loseContext();
   }
 
-  setLayout(layout);
+  try {
+    init();
+  } catch {
+    return null;
+  }
+  // `onLost` / `onRestored` let the owner repaint or give up; the picture stays as it was while lost.
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    lost = true;
+    if (o.onLost) o.onLost();
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    try {
+      init();
+    } catch {
+      return; // still unusable: the owner's `onLost` timer gives up
+    }
+    lost = false;
+    if (o.onRestored) o.onRestored();
+  });
   return { kind: 'gl', resize, draw, setLayout, destroy, get lost() { return lost; } };
 }

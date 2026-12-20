@@ -47,4 +47,26 @@ assert.throws(() => engine.preview(aurora, '{}'), Error);
 // Many create / free cycles reuse slots and buffers without trouble.
 for (let i = 0; i < 50; i++) engine.preview(aurora, layout).free();
 
+// A time too large for a Duration is clamped: it used to panic, and a panic ends the module.
+{
+  const p = engine.preview(aurora, layout);
+  for (const t of [1e12, 1e300, Number.MAX_VALUE, Infinity, NaN, -1]) assert.equal(p.render(t).length, layoutKeys * 3);
+  p.free();
+}
+
+// A restart (what a trap in the module causes) retires the old previews; the engine keeps working.
+{
+  const old = engine.preview(aurora, layout);
+  assert.equal(old.stale, false);
+  engine.restart();
+  assert.equal(old.stale, true);
+  assert.throws(() => old.render(0), /stale/);
+  old.free();
+  const fresh = engine.preview(aurora, layout);
+  assert.equal(fresh.stale, false);
+  assert.equal(fresh.render(500).length, layoutKeys * 3);
+  fresh.free();
+  assert.equal(engine.validate(aurora), null);
+}
+
 console.log('OK');
