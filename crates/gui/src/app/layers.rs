@@ -38,13 +38,13 @@ fn effect_kind(kind: LayerKind) -> EffectKind {
 /// One line under the name of a gallery tile.
 fn describe(kind: EffectKind) -> &'static str {
     match kind {
-        EffectKind::Static => "One color on every key",
-        EffectKind::Paint => "Paint keys one by one",
-        EffectKind::Breathing => "One color fades in and out",
-        EffectKind::Wave => "Colors roll across the keys",
-        EffectKind::Spectrum => "Every key cycles through hues",
-        EffectKind::Ripple => "Rings spread from each press",
-        EffectKind::Fade => "Pressed keys glow, then fade",
+        EffectKind::Static => "One solid color",
+        EffectKind::Paint => "Paint by hand",
+        EffectKind::Breathing => "Fades in and out",
+        EffectKind::Wave => "Colors roll by",
+        EffectKind::Spectrum => "Cycles all hues",
+        EffectKind::Ripple => "Rings on presses",
+        EffectKind::Fade => "Glow, then fade",
     }
 }
 

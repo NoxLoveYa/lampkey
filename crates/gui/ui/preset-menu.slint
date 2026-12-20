@@ -587,6 +587,8 @@ export component PresetMenu inherits Rectangle {
 
                     inner := VerticalLayout {
                         padding: 6px;
+                        // The bar overlays the right 12 px of the scroll: the rows end before it, the padding stays clear.
+                        width: scroll.width - (scroll.bar ? 6px : 0px);
                         spacing: 0px;
                         alignment: start;
 

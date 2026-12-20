@@ -746,12 +746,39 @@ fn row_warn(pm: &PresetsModel<'_>, name: &str) -> String {
 }
 
 /// The presets compiled into the app, in list order: profiles, then effects.
-const BUILT_IN: [&str; 6] = [
+const BUILT_IN: [&str; 33] = [
     "Aurora",
     "WASD focus",
-    "Ember ripple",
+    "Rainbow",
     "Ocean wave",
+    "Synthwave",
+    "Aurora wave",
+    "Wildfire",
+    "Glacier",
+    "Forest",
+    "Candy",
     "Sunset gradient",
+    "Warm white",
+    "Cool white",
+    "Dusk",
+    "Lagoon",
+    "Cyber",
+    "Calm blue",
+    "Heartbeat",
+    "Pastel breath",
+    "Glowing coal",
+    "Spectrum",
+    "Pastel cycle",
+    "Neon cycle",
+    "Deep sea",
+    "Ember ripple",
+    "Ice ripple",
+    "Toxic ripple",
+    "Plasma ripple",
+    "Afterglow",
+    "Neon trail",
+    "Embers",
+    "Frost",
     "Movement keys",
 ];
 
@@ -943,6 +970,8 @@ fn lighting_v2_states(c: &Ctx, model: &Model<'_>, pm: &PresetsModel<'_>) {
 
     // The preset menu with a Yours row under the pointer and the current preset checked.
     lv2("presets", model, |small| {
+        // The colour popover's steps above recomputed it from the real presets (none equals this layer).
+        pm.set_layer_preset_current(3);
         model.set_preset_menu_open(true);
         pointer_at(window, 900.0, if small { 407.0 } else { 421.0 });
     });
@@ -1804,7 +1833,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     model.set_screen(Screen::Presets);
     c.pump();
     assert_eq!(app.preset_row_names(), BUILT_IN);
-    assert_eq!(pm.get_rows().row_data(0).unwrap().heading, "BUILT IN  6");
+    assert_eq!(pm.get_rows().row_data(0).unwrap().heading, "BUILT IN  33");
     pm.invoke_select(key_of("Aurora").into());
     c.pump();
     assert_eq!(pm.get_title(), "Aurora");
@@ -2169,7 +2198,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     settle();
     assert_eq!(
         pm.get_gallery_rows().row_count(),
-        4,
+        31,
         "built-in effects only"
     );
     shot("presets-gallery-dark");

@@ -19,7 +19,7 @@ use super::*;
 #[path = "online_fixture.rs"]
 mod fixture;
 
-use fixture::{DAWN, DUSK, FakeNet, INDEX_URL, NUMPAD_GLOW, SUNRISE, TIDE, file_url};
+use fixture::{DAWN, FakeNet, INDEX_URL, NUMPAD_GLOW, SUNRISE, TIDE, TWILIGHT, file_url};
 
 type Jobs = Rc<RefCell<VecDeque<Box<dyn FnOnce() + Send>>>>;
 
@@ -96,7 +96,7 @@ pub fn run(c: &Ctx, files: &Path) {
     let map = window.global::<Mapping>();
 
     let net = Arc::new(FakeNet::default());
-    let published = fixture::publish(&[SUNRISE, NUMPAD_GLOW, TIDE, DUSK, DAWN]);
+    let published = fixture::publish(&[SUNRISE, NUMPAD_GLOW, TIDE, TWILIGHT, DAWN]);
     net.put(&published);
     let dir = files.join("online-presets");
     let _ = std::fs::remove_dir_all(&dir);
@@ -134,8 +134,8 @@ pub fn run(c: &Ctx, files: &Path) {
     assert_eq!(pm.get_online_age(), "Online list updated just now");
     let rows: Vec<String> = pm.get_rows().iter().map(|r| r.name.to_string()).collect();
     assert_eq!(
-        rows[6..],
-        ["Dawn", "Dusk", "Numpad glow", "Tide", "Sunrise"],
+        rows[rows.len() - 5..],
+        ["Dawn", "Numpad glow", "Tide", "Twilight", "Sunrise"],
         "the Online group follows Yours: {rows:?}"
     );
     assert_eq!(row(&pm, "Dawn").heading, "ONLINE  5");
@@ -180,13 +180,31 @@ pub fn run(c: &Ctx, files: &Path) {
     assert_eq!(row(&pm, "Dawn").state, "✓ Downloaded");
     assert_eq!(row(&pm, "Dawn").progress, -1);
     // The gallery's Presets tab lists what was downloaded, not what the index only names.
+    // Gallery rows are grouped by effect (a heading opens each group), downloaded ones before the built-in ones.
     let gallery: Vec<(String, String)> = pm
         .get_gallery_rows()
         .iter()
-        .filter(|r| r.heading.starts_with("DOWNLOADED"))
         .map(|r| (r.name.to_string(), r.heading.to_string()))
         .collect();
-    assert_eq!(gallery, [("Dawn".to_string(), "DOWNLOADED  1".to_string())]);
+    let dawn = gallery
+        .iter()
+        .position(|(name, _)| name == "Dawn")
+        .expect("the downloaded Dawn is listed");
+    let group = gallery[..=dawn]
+        .iter()
+        .rev()
+        .find(|(_, heading)| !heading.is_empty())
+        .expect("a group heading opens the rows");
+    assert!(
+        group.1.starts_with("STATIC COLOR"),
+        "Dawn is in the group of its effect: {group:?}"
+    );
+    for name in ["Tide", "Twilight", "Numpad glow"] {
+        assert!(
+            gallery.iter().all(|(n, _)| n != name),
+            "{name} is only named by the index: not listed"
+        );
+    }
     reveal(&pm, "Dawn");
     shot_both("presets-online-library", &model);
 
@@ -281,15 +299,15 @@ pub fn run(c: &Ctx, files: &Path) {
     );
     assert_eq!(pm.get_online_age(), "Online list updated 2 days ago");
     assert!(
-        row(&pm, "Dusk").sub.starts_with("Breathing"),
+        row(&pm, "Twilight").sub.starts_with("Breathing"),
         "{}",
-        row(&pm, "Dusk").sub
+        row(&pm, "Twilight").sub
     );
-    select(&pm, "Dusk");
+    select(&pm, "Twilight");
     settle();
     on.run();
     assert_eq!(
-        net.count(&file_url("effect/dusk")),
+        net.count(&file_url("effect/twilight")),
         0,
         "offline is known: no request for a row"
     );
@@ -301,11 +319,11 @@ pub fn run(c: &Ctx, files: &Path) {
     pm.invoke_add();
     on.run();
     assert_eq!(
-        net.count(&file_url("effect/dusk")),
+        net.count(&file_url("effect/twilight")),
         0,
         "Add offline asks nothing"
     );
-    reveal(&pm, "Dusk");
+    reveal(&pm, "Twilight");
     shot_both("presets-online-offline", &model);
     select(&pm, "Tide");
     assert!(pm.get_can_add(), "a downloaded row still works offline");
@@ -323,35 +341,35 @@ pub fn run(c: &Ctx, files: &Path) {
     );
 
     // ---- Leaving the view during a download: what the worker reports later is ignored ----
-    net.serve(&file_url("effect/dusk"), b"not a preset".to_vec());
+    net.serve(&file_url("effect/twilight"), b"not a preset".to_vec());
     model.set_screen(Screen::Presets);
     on.run();
-    select(&pm, "Dusk");
+    select(&pm, "Twilight");
     settle();
     let states = app.online_states().join(" | ");
-    assert!(states.contains("Dusk: Downloading(0)"), "{states}");
+    assert!(states.contains("Twilight: Downloading(0)"), "{states}");
     model.set_screen(Screen::Lighting);
     c.pump();
     on.run();
     let states = app.online_states().join(" | ");
-    assert!(states.contains("Dusk: Idle"), "{states}");
+    assert!(states.contains("Twilight: Idle"), "{states}");
 
     // ---- A damaged file is a state of its row, in plain words; Add tries again ----
-    select(&pm, "Dusk");
-    let good = published.files["effect/dusk"].clone();
+    select(&pm, "Twilight");
+    let good = published.files["effect/twilight"].clone();
     let bad = String::from_utf8(good.clone())
         .unwrap()
-        .replacen("Dusk", "Dusc", 1);
-    net.serve(&file_url("effect/dusk"), bad.into_bytes());
+        .replacen("Twilight", "Twilighc", 1);
+    net.serve(&file_url("effect/twilight"), bad.into_bytes());
     model.set_screen(Screen::Presets);
     on.run();
     assert!(
         pm.get_online_banner_subject().is_empty(),
         "the list came back"
     );
-    assert_eq!(row(&pm, "Dusk").state, "Damaged");
+    assert_eq!(row(&pm, "Twilight").state, "Damaged");
     assert_eq!(pm.get_note(), "This preset is damaged. Try again later.");
-    net.serve(&file_url("effect/dusk"), good);
+    net.serve(&file_url("effect/twilight"), good);
     pm.invoke_add();
     on.run();
     assert_eq!(
@@ -408,24 +426,30 @@ pub fn run(c: &Ctx, files: &Path) {
             .join(format!("{sha}.json"))
             .exists()
     };
-    let new_dusk = DUSK.1.replacen("#ff7a45", "#ff7a46", 1);
-    let changed = fixture::publish(&[SUNRISE, NUMPAD_GLOW, TIDE, (DUSK.0, &new_dusk), DAWN]);
+    let new_twilight = TWILIGHT.1.replacen("#ff7a45", "#ff7a46", 1);
+    let changed = fixture::publish(&[
+        SUNRISE,
+        NUMPAD_GLOW,
+        TIDE,
+        (TWILIGHT.0, &new_twilight),
+        DAWN,
+    ]);
     let sha_of = |p: &fixture::Published| {
         p.index
             .presets
             .iter()
-            .find(|e| e.id == id(DUSK.0))
+            .find(|e| e.id == id(TWILIGHT.0))
             .map(|e| e.sha256.clone())
             .unwrap()
     };
     let (old_sha, new_sha) = (sha_of(&published), sha_of(&changed));
     assert_ne!(old_sha, new_sha);
-    select(&pm, "Dusk");
+    select(&pm, "Twilight");
     settle();
     assert!(
         app.online_states()
             .join(" | ")
-            .contains("Dusk: Downloading(0)")
+            .contains("Twilight: Downloading(0)")
     );
     // The download runs and answers, but the answer is not delivered yet.
     let job = on
@@ -448,14 +472,14 @@ pub fn run(c: &Ctx, files: &Path) {
     // Now the old answer arrives.
     app.online_msg(late);
     let states = app.online_states().join(" | ");
-    assert!(states.contains("Dusk: Idle"), "{states}");
-    assert_ne!(row(&pm, "Dusk").state, "✓ Downloaded");
+    assert!(states.contains("Twilight: Idle"), "{states}");
+    assert_ne!(row(&pm, "Twilight").state, "✓ Downloaded");
     assert!(!stored(&new_sha), "nothing is kept under the new hash");
     assert!(!stored(&old_sha), "the old file went with the old list");
     // The row may be asked again, and gets the new file.
     settle();
     on.run();
-    assert_eq!(row(&pm, "Dusk").state, "✓ Downloaded");
+    assert_eq!(row(&pm, "Twilight").state, "✓ Downloaded");
     assert!(stored(&new_sha) && !stored(&old_sha));
 
     // ---- ↑ and ↓ go from row to row: a group heading is not one ----
@@ -501,9 +525,9 @@ pub fn run(c: &Ctx, files: &Path) {
     on.run();
     render();
     let took = started.elapsed();
-    assert_eq!(pm.get_rows().row_count(), 6 + 2000);
+    assert_eq!(pm.get_rows().row_count(), 33 + 2000);
     let made = pm.get_rows_built() - built;
-    assert!(made <= 40, "{made} row items were made for 2006 rows");
+    assert!(made <= 40, "{made} row items were made for 2033 rows");
     eprintln!("2000 online rows: list refreshed and drawn in {took:?}, {made} row items made");
     // Debug builds and a busy machine: a generous bound, far under what 2000 row items would take.
     assert!(took < std::time::Duration::from_secs(20), "{took:?}");
