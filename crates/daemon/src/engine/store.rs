@@ -5,7 +5,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use led_core::devices_file::{DeviceKey, DevicesFile, DevicesFileError, LayoutSource};
+use led_core::{
+    devices_file::{DeviceKey, DevicesFile, DevicesFileError, LayoutSource},
+    switches::SwitchSetting,
+};
 
 pub struct DevicesStore {
     /// `None`: nothing is read or saved (no config dir).
@@ -17,7 +20,7 @@ pub struct DevicesStore {
 
 impl DevicesStore {
     /// Reads the file. A missing file is empty; a corrupt one is renamed `devices.json.bad` and ignored; one with a
-    /// newer schema is ignored and never written over.
+    /// newer schema is ignored and never written over. A switch setting that cannot be read is left out and logged.
     pub fn load(path: Option<PathBuf>) -> Self {
         let mut store = Self {
             file: DevicesFile::default(),
@@ -28,8 +31,22 @@ impl DevicesStore {
             return store;
         };
         match fs::read_to_string(&path) {
-            Ok(text) => match DevicesFile::from_json(&text) {
-                Ok(file) => store.file = file,
+            Ok(text) => match DevicesFile::from_json_report(&text) {
+                Ok((file, dropped)) => {
+                    // The next save writes the file without them: this line is the only trace.
+                    for d in &dropped {
+                        log::warn!(
+                            "{}: a switch setting is left out ({}): {}",
+                            path.display(),
+                            d.key.as_ref().map_or_else(
+                                || "keyboard unknown".to_owned(),
+                                |k| format!("{k:?}")
+                            ),
+                            d.reason
+                        );
+                    }
+                    store.file = file;
+                }
                 Err(DevicesFileError::UnknownSchema(schema)) => {
                     log::warn!(
                         "{} has schema {schema}: ignored and left alone",
@@ -66,6 +83,20 @@ impl DevicesStore {
     /// Forgets `key` and saves (nothing is written when it was not remembered).
     pub fn forget(&mut self, key: &DeviceKey) -> Result<(), String> {
         if self.file.forget(key) {
+            self.save()
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Sets or clears the colour correction of `key` and saves (nothing is written when it did not change). The
+    /// caller validates the setting. The choice holds for this run even when saving fails.
+    pub fn set_switch(
+        &mut self,
+        key: &DeviceKey,
+        switch: Option<SwitchSetting>,
+    ) -> Result<(), String> {
+        if self.file.set_switch(key, switch) {
             self.save()
         } else {
             Ok(())
@@ -124,6 +155,47 @@ mod tests {
 
     fn key() -> DeviceKey {
         DeviceKey::new(0x1400, Some("S1"), 0)
+    }
+
+    /// Every record of the test process, so a test can look for its own line (it names its own temp folder).
+    struct Capture(std::sync::Mutex<Vec<String>>);
+
+    impl log::Log for Capture {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, record: &log::Record) {
+            self.0.lock().unwrap().push(record.args().to_string());
+        }
+        fn flush(&self) {}
+    }
+
+    static CAPTURE: Capture = Capture(std::sync::Mutex::new(Vec::new()));
+
+    #[test]
+    fn a_switch_setting_that_is_left_out_is_logged_with_its_reason() {
+        let _ = log::set_logger(&CAPTURE);
+        log::set_max_level(log::LevelFilter::Warn);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let json = r#"{"schema":2,
+            "devices":[{"key":{"by":"serial","pid":5120,"serial":"S1"},"layout_id":"iso","source":"Check"}],
+            "switches":[{"key":{"by":"serial","pid":5120,"serial":"S1"},
+                         "switch":{"id":"a/b","name":"n","gains":[1.0,0.7]}}]}"#;
+        fs::write(&path, json).unwrap();
+        let store = DevicesStore::load(Some(path.clone()));
+        assert_eq!(store.file().devices.len(), 1, "the layout stays");
+        assert!(store.file().switches.is_empty());
+        let here = path.display().to_string();
+        let lines = CAPTURE.0.lock().unwrap();
+        let line = lines
+            .iter()
+            .find(|l| l.contains(&here))
+            .expect("the dropped setting is logged");
+        assert!(
+            line.contains("S1") && line.contains("invalid length"),
+            "{line}"
+        );
     }
 
     #[test]
@@ -240,6 +312,42 @@ mod tests {
                 .is_err()
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+
+    #[test]
+    fn a_switch_survives_a_restart_and_a_schema_1_file_upgrades() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let v1 = r#"{"schema":1,"devices":[{"key":{"by":"serial","pid":5120,"serial":"S1"},"layout_id":"iso","source":"Check"}]}"#;
+        fs::write(&path, v1).unwrap();
+        let mut store = DevicesStore::load(Some(path.clone()));
+        assert_eq!(store.file().find(&key()).unwrap().layout_id, "iso");
+
+        let jade = SwitchSetting::new("gateron/magnetic-jade", "Magnetic Jade", [1.0, 0.78, 0.76]);
+        store.set_switch(&key(), Some(jade.clone())).unwrap();
+        assert!(fs::read_to_string(&path).unwrap().contains("\"schema\": 2"));
+        let again = DevicesStore::load(Some(path.clone()));
+        assert_eq!(again.file().switch_of(&key()), Some(&jade));
+        assert_eq!(again.file().find(&key()).unwrap().layout_id, "iso");
+
+        store.set_switch(&key(), None).unwrap();
+        assert_eq!(
+            DevicesStore::load(Some(path)).file().switch_of(&key()),
+            None
+        );
+    }
+
+    #[test]
+    fn a_switch_is_not_saved_over_a_newer_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let text = r#"{"schema": 3, "devices": []}"#;
+        fs::write(&path, text).unwrap();
+        let mut store = DevicesStore::load(Some(path.clone()));
+        let jade = SwitchSetting::new("gateron/magnetic-jade", "Magnetic Jade", [1.0, 0.78, 0.76]);
+        assert!(store.set_switch(&key(), Some(jade.clone())).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        assert_eq!(store.file().switch_of(&key()), Some(&jade));
     }
 
     #[test]

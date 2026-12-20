@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{color::Rgb, key::KeyId};
+use crate::{color::Rgb, key::KeyId, text::valid_text};
 
 pub const MAX_LAYERS: usize = 16;
 /// Per layer. A full board has about 126 keys; the rest is room for generic grids.
@@ -321,7 +321,7 @@ impl Layer {
     }
 
     pub fn validate(&self) -> Result<(), LayerError> {
-        if !valid_text(&self.name, true) {
+        if !valid_text(&self.name, 0, MAX_NAME_CHARS) {
             return Err(LayerError::Name);
         }
         for (what, v) in [("opacity", self.opacity), ("brightness", self.brightness)] {
@@ -336,20 +336,6 @@ impl Layer {
         }
         self.effect.validate()
     }
-}
-
-/// Names: at most [`MAX_NAME_CHARS`] characters, no control or bidi control characters, and not blank
-/// unless `may_be_empty`.
-pub(crate) fn valid_text(s: &str, may_be_empty: bool) -> bool {
-    (may_be_empty || !s.trim().is_empty())
-        && s.chars().count() <= MAX_NAME_CHARS
-        && !s.chars().any(|c| c.is_control() || is_bidi_control(c))
-}
-
-/// The marks and overrides that flip the order text is drawn in (U+200E/F, U+202A-202E, U+2066-2069):
-/// text from a downloaded preset must not use them to disguise itself.
-pub(crate) fn is_bidi_control(c: char) -> bool {
-    matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

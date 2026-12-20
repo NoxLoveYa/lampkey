@@ -1,11 +1,13 @@
 //! Shared types: key model, layouts, frames, the `Provider` trait, device state, `devices.json`,
 //! effect parameters, profiles and settings (with their files), presets (files, online index,
-//! key mapping), and the IPC messages with their framing. The code that renders effects is in the `effects` crate, which depends on this one.
+//! key mapping), switch colour correction (`switches`, `switch_index`), and the IPC messages with their framing.
+//! The code that renders effects is in the `effects` crate, which depends on this one.
 
 pub mod color;
 pub mod device;
 pub mod devices_file;
 pub mod effect;
+pub mod index_file;
 pub mod input;
 pub mod ipc;
 pub mod key;
@@ -18,6 +20,9 @@ pub mod profile;
 pub mod profile_file;
 pub mod provider;
 pub mod settings;
+pub mod switch_index;
+pub mod switches;
+pub mod text;
 
 pub use color::{Frame, Rgb};
 pub use effect::{Direction, EffectKind, EffectSpec, Layer};

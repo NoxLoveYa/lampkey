@@ -1,5 +1,7 @@
 //! Device state as the GUI sees it: payloads of the IPC messages in `ipc`.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -8,6 +10,7 @@ use crate::{
     layout::LayoutVariant,
     profile::ActiveProfile,
     provider::{Capabilities, DeviceId, LayoutChoice, LayoutStatus},
+    switches::SwitchSetting,
 };
 
 /// Shown on the device card, the tray tooltip and as the status chip.
@@ -50,7 +53,7 @@ pub struct DeviceLayout {
 }
 
 /// One keyboard in the Devices list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DeviceEntry {
     pub id: DeviceId,
     /// Provider catalog id, e.g. `wooting-rgb`.
@@ -64,6 +67,10 @@ pub struct DeviceEntry {
     /// Set while `status` is `SdkMissing` and the catalog has a build for this OS: what the consent dialog shows.
     #[serde(default)]
     pub sdk_offer: Option<Box<SdkOffer>>,
+    /// The board's colour correction from `devices.json`; `None` sends colours as they are. Shared with the engine's
+    /// own copy (serde writes the same JSON as for a plain value).
+    #[serde(default)]
+    pub switch: Option<Arc<SwitchSetting>>,
 }
 
 /// The vendor SDK a board needs, from the catalog the daemon holds (the signed cache, else the embedded copy).
@@ -111,7 +118,7 @@ pub enum LayoutCheckState {
 
 /// Daemon-initiated messages, sent only after `Request::Subscribe`. They can arrive between a
 /// request and its reply, so a client reads `Response::Event` apart from the replies.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     /// A device appeared or its status, layout or capabilities changed.
     DeviceChanged(DeviceEntry),

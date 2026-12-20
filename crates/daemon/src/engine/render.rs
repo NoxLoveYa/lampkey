@@ -1,11 +1,11 @@
 //! Keeps the keyboards showing the effective profile (the draft when one is live, else the saved active profile):
-//! builds one scene per keyboard, renders when a scene is due, applies brightness, sends, feeds the preview, and
+//! builds one scene per keyboard, renders when a scene is due, applies brightness and the board's switch correction,
+//! sends, feeds the preview, and
 //! decides when Raw Input is wanted. The only timer the engine owns besides the USB retry is the earliest due
 //! time of an animated scene; a static profile has none.
 
 use std::time::{Duration, Instant};
 
-use effects::scale_brightness;
 use led_core::{DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event};
 use platform::raw_input::should_register;
 
@@ -73,7 +73,32 @@ impl Engine {
             self.factor_sent = factor;
             self.rescale_all();
         }
+        self.resend_unsent();
         self.update_input();
+    }
+
+    /// Sends again the frame of every connected board whose last write failed or never happened, so a board
+    /// never keeps a stale pattern once it takes writes again. A failure here is not reported to the request
+    /// that happens to be running: the write that first failed was.
+    fn resend_unsent(&mut self) {
+        for dev in &mut self.devices {
+            let Some(live) = dev.live.as_ref() else {
+                continue;
+            };
+            if !live.unsent
+                || !dev.connected()
+                || live.check.is_some()
+                || live.calibration.is_some()
+            {
+                continue;
+            }
+            let Some(provider) = self.slots[live.slot].provider() else {
+                continue;
+            };
+            if let Err(e) = send_frame(provider, dev, true) {
+                log::debug!("{}: frame still not written: {e}", dev.id);
+            }
+        }
     }
 
     /// One scene per keyboard that has a layout; a connected scene without a frame yet is rendered.
@@ -131,10 +156,11 @@ impl Engine {
         }
     }
 
-    /// Scales the scene's last frame to the brightness and writes it when it differs from what the board shows. A
-    /// frame of a scene that waits (no timer) is written as still; the first one after frames that moved is written
-    /// even when equal in 8 bit, since the provider may have left a key a level off for the motion.
-    fn send_scene(&mut self, id: &DeviceId) {
+    /// Applies the brightness and the board's switch correction to the scene's last frame and writes it when it
+    /// differs from what the board shows. A frame of a scene that waits (no timer) is written as still; the first
+    /// one after frames that moved is written even when equal in 8 bit, since the provider may have left a key a
+    /// level off for the motion. The scene's own frame (`raw`, the preview) stays as authored.
+    pub(super) fn send_scene(&mut self, id: &DeviceId) {
         let factor = self.factor();
         let Some(scene) = self.scenes.get_mut(id) else {
             return;
@@ -146,9 +172,9 @@ impl Engine {
             return;
         };
         let mut frame = scene.raw.clone();
-        scale_brightness(&mut frame, factor);
+        live.correction.apply(frame.as_mut_slice(), factor);
         let still = scene.still();
-        if live.frame.as_ref() == Some(&frame) && !(still && scene.sent_moving) {
+        if live.frame.as_ref() == Some(&frame) && !live.unsent && !(still && scene.sent_moving) {
             log::debug!("{id}: frame unchanged, not written");
             return;
         }
@@ -180,7 +206,8 @@ impl Engine {
         }
     }
 
-    /// When the engine must wake without a command: a USB retry, or the earliest animated scene. `None`: block.
+    /// When the engine must wake for a frame without a command: a USB retry, the earliest animated scene, or the
+    /// next frame of a calibration fade. `None`: block (but for a calibration's idle deadline, `next_timer`).
     pub(super) fn next_wake(&self) -> Option<Instant> {
         let retry = self.pending.iter().map(|p| p.due).min();
         let scenes = if self.paused() {
@@ -196,10 +223,10 @@ impl Engine {
                 .min()
                 .map(|t| self.epoch + t)
         };
-        match (retry, scenes) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        [retry, scenes, self.next_calibration_frame()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Renders every scene whose time has come.

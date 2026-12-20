@@ -57,7 +57,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
       - run: cargo test -p core -p effects -p catalog --locked
       - run: cargo run --locked -p xtask -- presets check
-      # Only presets-index.yml writes presets/index.json, from the files on main.
+      # Only index-bot.yml writes presets/index.json, from the files on main.
       - name: A pull request does not touch presets/index.json
         if: github.event_name == 'pull_request'
         env:
@@ -68,3 +68,6 @@ jobs:
             exit 1
           fi
       - run: cargo check --workspace --locked
+      # Every switch file must be valid and the index must parse. A missing index entry only warns here: the
+      # bot (index-bot.yml) writes the entry after the merge, and the release build refuses a stale index.
+      - run: cargo run --locked -p xtask -- switches check

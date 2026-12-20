@@ -22,6 +22,18 @@ pub trait Host {
     /// Whether the app starts at login; `None` when it can't be told here.
     fn autostart(&self) -> Option<bool>;
     fn set_autostart(&self, on: bool) -> io::Result<()>;
+    /// The OS asks for no animation (Windows "Show animations in Windows" off): the GUI's durations become 0.
+    fn reduced_motion(&self) -> bool {
+        false
+    }
+    /// Milliseconds on a steady clock: the pace of the calibration sliders. A test sets its own.
+    fn monotonic_ms(&self) -> u64 {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_millis() as u64
+    }
 }
 
 /// The real thing. Windows only for now, like the rest of the GUI.
@@ -87,6 +99,10 @@ impl Host for Native {
     fn set_autostart(&self, on: bool) -> io::Result<()> {
         platform::autostart::Autostart::new(&std::env::current_exe()?)?.set_enabled(on)
     }
+
+    fn reduced_motion(&self) -> bool {
+        win::reduced_motion()
+    }
 }
 
 #[cfg(windows)]
@@ -106,8 +122,23 @@ mod win {
         },
         Input::KeyboardAndMouse::GetActiveWindow,
         Shell::ShellExecuteW,
-        WindowsAndMessaging::SW_SHOWNORMAL,
+        WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL, SystemParametersInfoW},
     };
+
+    /// "Show animations in Windows" is off. An answer the OS refuses to give counts as on.
+    pub fn reduced_motion() -> bool {
+        let mut animations: i32 = 1;
+        // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL (an i32) through the pointer, which outlives the call.
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                (&raw mut animations).cast(),
+                0,
+            )
+        };
+        ok != 0 && animations == 0
+    }
 
     /// MAX_PATH is too short for deep folders; the dialog writes the chosen path here.
     const PATH_CHARS: usize = 1024;
@@ -200,6 +231,10 @@ mod win {
 
     pub fn open_folder(_: &Path) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn reduced_motion() -> bool {
+        false
     }
 }
 

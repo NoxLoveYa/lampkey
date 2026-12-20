@@ -3,7 +3,6 @@ import { Icon, Icons } from "icon.slint";
 import { Prompt } from "types.slint";
 import { Btn, KeyScope, Modal } from "widgets.slint";
 import { Model } from "model.slint";
-import { PresetsModel } from "presets-model.slint";
 
 // One dialog for every question the GUI asks (`Model.prompt`): delete a profile, switch away from unsaved edits,
 // reset the settings. Cancel is always there and is what Escape and the scrim do.
@@ -104,12 +103,12 @@ export component Snack inherits Rectangle {
                 vertical-alignment: center;
             }
 
-            if PresetsModel.snack-action != "": Rectangle {
+            if Model.snack-action != "": Rectangle {
                 width: act.preferred-width + 8px;
 
                 act := Text {
                     x: 4px;
-                    text: PresetsModel.snack-action;
+                    text: Model.snack-action;
                     color: Theme.accent-fg;
                     font-size: 13px;
                     font-weight: 700;
@@ -117,15 +116,15 @@ export component Snack inherits Rectangle {
                 }
 
                 accessible-role: button;
-                accessible-label: PresetsModel.snack-action;
-                accessible-action-default => { PresetsModel.snack-action-clicked(); }
+                accessible-label: Model.snack-action;
+                accessible-action-default => { Model.snack-action-clicked(); }
                 forward-focus: scope;
 
                 // Reachable by Tab; Enter and Space do what a click does.
                 scope := KeyScope {
                     key-pressed(event) => {
                         if (event.text == "\n" || event.text == " ") {
-                            PresetsModel.snack-action-clicked();
+                            Model.snack-action-clicked();
                             return accept;
                         }
                         return reject;
@@ -133,7 +132,7 @@ export component Snack inherits Rectangle {
 
                     TouchArea {
                         mouse-cursor: MouseCursor.pointer;
-                        clicked => { PresetsModel.snack-action-clicked(); }
+                        clicked => { Model.snack-action-clicked(); }
                     }
                 }
 

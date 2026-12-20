@@ -3,7 +3,7 @@
 //! file is the screen's behaviour. Nothing here asks the daemon for a preset: files are the GUI's, and a profile
 //! preset reaches the daemon as a plain profile (`ImportProfile`), an effect preset as a layer of the draft.
 
-use std::{collections::HashMap, rc::Rc, time::Duration};
+use std::{collections::HashMap, rc::Rc};
 
 use led_core::{
     DeviceId, Layer, Layout, Profile, ProfileId,
@@ -13,7 +13,7 @@ use led_core::{
 use slint::{ComponentHandle, Image, Model as _, ModelRc, SharedString, VecModel};
 
 use super::{
-    App, MapRequest, MapTarget, State, Tag,
+    App, MapRequest, MapTarget, SnackAction, State, Tag,
     anim::{TILE_SIZE, with_layout},
     online::{self, Intent, OnlineState},
     profiles::{file_name, unique_name},
@@ -27,8 +27,6 @@ use crate::{
     reference_layout, thumbs,
 };
 
-/// How long a toast with an action stays: long enough to read and reach it.
-const ACTION_SNACK_TIME: Duration = Duration::from_secs(6);
 /// The preview card's picture before the card has told its size.
 const PREVIEW_SIZE: (u32, u32) = (480, 160);
 /// The picture in the Save dialog's strip, at twice the 120 x 40 it is shown at.
@@ -151,8 +149,6 @@ pub(crate) struct PresetsState {
     /// The entry of Yours the delete prompt asks about.
     deleting: Option<String>,
     save: Option<SaveCtx>,
-    /// "Use now" of the toast after a profile preset was added.
-    use_now: Option<ProfileId>,
     /// The Online group: the list, and where each file is.
     pub(super) online: OnlineState,
     /// The profile the daemon was last told to show as a preview, while it is still what the keyboard shows (the
@@ -998,8 +994,10 @@ impl App {
     pub(crate) fn preset_added(&self, profile: Profile) {
         let (id, name) = (profile.id.clone(), profile.name.clone());
         self.profile_added(profile, false);
-        self.show_snack_action(&format!("Added {name} to profiles"), "Use now");
-        self.state.borrow_mut().presets.use_now = Some(id);
+        self.show_snack_action(
+            &format!("Added {name} to profiles"),
+            SnackAction::UseProfile(id),
+        );
     }
 
     fn add_effect(&self, preset: Preset) {
@@ -1032,36 +1030,6 @@ impl App {
             self.focus_layer_row(at);
         }
         self.show_snack(&format!("Added {name} to {profile}"));
-    }
-
-    /// A toast with one action at its end ("Use now").
-    fn show_snack_action(&self, text: &str, action: &str) {
-        self.show_snack(text);
-        self.with_presets(|m| m.set_snack_action(action.into()));
-        let weak = self.window.clone();
-        self.snack_timer
-            .start(slint::TimerMode::SingleShot, ACTION_SNACK_TIME, move || {
-                if let Some(w) = weak.upgrade() {
-                    w.global::<crate::Model>().set_snack_open(false);
-                }
-            });
-    }
-
-    pub(crate) fn clear_snack_action(&self) {
-        self.state.borrow_mut().presets.use_now = None;
-        self.with_presets(|m| {
-            if !m.get_snack_action().is_empty() {
-                m.set_snack_action(SharedString::new());
-            }
-        });
-    }
-
-    fn snack_action_clicked(&self) {
-        let id = self.state.borrow_mut().presets.use_now.take();
-        self.with_model(|m| m.set_snack_open(false));
-        if let Some(id) = id {
-            self.pick_profile_id(id);
-        }
     }
 
     // ---- Try on keyboard ----
@@ -1628,7 +1596,6 @@ impl App {
         on!(on_try_stop, |a| a.stop_try());
         on!(on_gallery_pick, |a, key| a.gallery_pick(&key));
         on!(on_browse_effects, |a| a.browse_effects());
-        on!(on_snack_action_clicked, |a| a.snack_action_clicked());
         on!(on_open_save, |a, what| a.open_save(what));
         on!(on_save_pick, |a, what| a.save_pick(what));
         on!(on_save_edited, |a| a.save_edited());

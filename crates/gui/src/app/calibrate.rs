@@ -1,0 +1,781 @@
+//! The calibration dialog on the UI thread (`docs/SWITCHES.md` §5, §6): it asks for the layout, finds the nine blocks
+//! of keys on it, shows each step on the keyboard (`ShowCalibration`), paces the sliders, and on Save writes the
+//! user's switch file and sets it on the board. The steps themselves are `crate::switches::calibrate::Flow`; this
+//! file puts them on screen and talks to the daemon. The screen never shows a candidate colour: the schematic is
+//! grey, the keyboard is the instrument.
+
+use std::{
+    rc::Rc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use led_core::{
+    DeviceId, KeyId, Layout, Rgb,
+    device::{DeviceEntry, DeviceStatus},
+    ipc::{CAL_CHECK_RUNNING, CAL_NO_LETTERS, CAL_OTHER_WINDOW, Request},
+    switches::{
+        CELLS, MAX_TEXT, SwitchFile, SwitchSetting, UV_LIMIT, cal_blocks, cal_blocks_usable,
+        slugify,
+    },
+};
+use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
+
+use super::{
+    App, SnackAction, Tag,
+    lighting::{CHECK_CAP, caps},
+    sync_model,
+};
+use crate::{
+    CalCell, CalPhase, CellLabel, KeyCap, Switches,
+    switches::{
+        assign::NONE_ID,
+        calibrate::{
+            Flow, Pacer, Phase, SLIDER_PAGE, SLIDER_STEP, Save, cell_letter, cell_words, date_text,
+            default_name, gains_text, signed,
+        },
+    },
+};
+
+/// The cap of a key that is lit on the keyboard, drawn neutral grey: the screen cannot show what the housing does.
+const CELL_CAP: Rgb = Rgb::new(0x5a, 0x60, 0x6b);
+const LOST: &str = "Keyboard disconnected. Your lighting is unchanged.";
+const LAYOUT_CHANGED: &str = "The keyboard's layout changed. Your lighting is unchanged.";
+/// What the daemon says when it refuses (`Response::Error`), shown as it is.
+const DAEMON_WORDS: [&str; 3] = [CAL_CHECK_RUNNING, CAL_OTHER_WINDOW, CAL_NO_LETTERS];
+
+/// The models of the dialog, kept for its whole life.
+#[derive(Clone, Default)]
+pub(super) struct Models {
+    keys: Rc<VecModel<KeyCap>>,
+    labels: Rc<VecModel<CellLabel>>,
+    cells: Rc<VecModel<CalCell>>,
+}
+
+impl Models {
+    pub(super) fn attach(&self, sw: &Switches<'_>) {
+        sw.set_cal_keys(ModelRc::from(self.keys.clone()));
+        sw.set_cal_labels(ModelRc::from(self.labels.clone()));
+        sw.set_cal_cells(ModelRc::from(self.cells.clone()));
+        // The sliders' range and steps are the flow's, not numbers of the .slint file.
+        sw.set_cal_limit(UV_LIMIT);
+        sw.set_cal_step(SLIDER_STEP);
+        sw.set_cal_page(SLIDER_PAGE);
+    }
+}
+
+/// The dialog while it is open.
+pub(super) struct Cal {
+    device: DeviceId,
+    device_name: String,
+    layout: Layout,
+    blocks: [Vec<KeyId>; CELLS],
+    flow: Flow,
+    /// What the board had when the dialog opened: Undo goes back to it.
+    before: Option<SwitchSetting>,
+    /// `ShowCalibration` has been accepted: the daemon holds an override that `EndCalibration` ends. Never set while
+    /// another window holds it, so this window cannot end that one's.
+    started: bool,
+    /// The daemon (or the unplugged board) has ended the override already.
+    lost: bool,
+    error: Option<String>,
+    pacer: Pacer,
+    /// Fires the last slider value when the 30 per second gap has passed.
+    timer: Timer,
+}
+
+/// What the dialog shows now.
+struct View {
+    phase: CalPhase,
+    title: &'static str,
+    subtitle: String,
+    round: i32,
+    progress: String,
+    keys: Vec<KeyCap>,
+    labels: Vec<CellLabel>,
+    cells: Vec<CalCell>,
+    can_back: bool,
+    can_next: bool,
+    last: bool,
+    can_widen: bool,
+    hint: &'static str,
+    uv: [f32; 2],
+    gains: String,
+    started: String,
+    error: String,
+}
+
+impl Cal {
+    fn switch_name(&self) -> Option<&str> {
+        self.before
+            .as_ref()
+            .filter(|s| s.id != NONE_ID)
+            .map(|s| s.name.as_str())
+    }
+
+    fn view(&self) -> View {
+        let fine = self.flow.phase() == Phase::Fine;
+        let picked: &[KeyId] = match (fine, self.flow.pick()) {
+            (false, Some(i)) => &self.blocks[i],
+            _ => &[],
+        };
+        let mut keys = caps(&self.layout, |i| {
+            let id = self.layout.keys[i].id;
+            if self.blocks.iter().any(|b| b.contains(&id)) {
+                CELL_CAP
+            } else {
+                CHECK_CAP
+            }
+        });
+        for (cap, key) in keys.iter_mut().zip(&self.layout.keys) {
+            cap.label = SharedString::new();
+            cap.focused = picked.contains(&key.id);
+        }
+        let labels = (0..CELLS)
+            .filter_map(|i| {
+                let rects: Vec<[f32; 4]> = self.blocks[i]
+                    .iter()
+                    .filter_map(|id| self.layout.key(*id))
+                    .map(|k| k.rect)
+                    .collect();
+                let n = rects.len() as f32;
+                (n > 0.0).then(|| CellLabel {
+                    x: rects.iter().map(|r| r[0] + r[2] / 2.0).sum::<f32>() / n,
+                    y: rects.iter().map(|r| r[1] + r[3] / 2.0).sum::<f32>() / n,
+                    letter: cell_letter(i).to_string().into(),
+                    picked: self.flow.pick() == Some(i),
+                })
+            })
+            .collect();
+        let cells = (0..CELLS)
+            .map(|i| CalCell {
+                letter: cell_letter(i).to_string().into(),
+                words: cell_words(i).into(),
+                short: cell_words(i).replace("more magenta", "magenta").into(),
+                picked: self.flow.pick() == Some(i),
+                focus: self.flow.focus() == i,
+            })
+            .collect();
+        let failed = self.error.is_some();
+        View {
+            phase: if failed {
+                CalPhase::Error
+            } else if fine {
+                CalPhase::Fine
+            } else {
+                CalPhase::Grid
+            },
+            title: if fine && !failed {
+                "Fine-tune and save"
+            } else {
+                "Calibrate switch colour"
+            },
+            subtitle: format!(
+                "{} · {}",
+                self.device_name,
+                self.switch_name().unwrap_or("No correction")
+            ),
+            round: i32::from(self.flow.round_number()),
+            progress: self.flow.progress_text(),
+            keys,
+            labels,
+            cells,
+            can_back: self.flow.can_back(),
+            can_next: self.flow.can_next(),
+            last: self.flow.picks_last(),
+            can_widen: self.flow.can_widen(),
+            hint: if !fine && self.flow.round_number() > 1 {
+                "Top row greener, bottom row more magenta."
+            } else {
+                ""
+            },
+            uv: self.flow.uv().unwrap_or([0.0, 0.0]),
+            gains: self.flow.gains().map(gains_text).unwrap_or_default(),
+            started: match self.switch_name() {
+                Some(name) => format!("Started at {name}"),
+                None => "Started at no correction".into(),
+            },
+            error: self.error.clone().unwrap_or_default(),
+        }
+    }
+}
+
+fn today() -> String {
+    date_text(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
+    )
+}
+
+/// `text` cut to `MAX_TEXT` characters.
+fn cut(text: &str) -> String {
+    text.chars().take(MAX_TEXT).collect()
+}
+
+impl App {
+    pub(super) fn wire_calibration(&self, sw: &Switches<'_>) {
+        let weak = self.me.clone();
+        macro_rules! on {
+            ($register:ident, |$a:ident $(, $arg:ident)*| $body:expr) => {{
+                let weak = weak.clone();
+                sw.$register(move |$($arg),*| {
+                    if let Some($a) = weak.upgrade() {
+                        $body
+                    }
+                });
+            }};
+        }
+        on!(on_calibrate, |a, id| a
+            .start_calibration(&DeviceId(id.to_string())));
+        on!(on_cal_choose, |a, i| a.cal_choose(i as usize));
+        on!(on_cal_move, |a, dx, dy| a.cal_move(dx, dy));
+        on!(on_cal_next, |a| a.cal_next());
+        on!(on_cal_back, |a| a.cal_back());
+        on!(on_cal_widen, |a| a.cal_widen());
+        on!(on_cal_by_hand, |a| a.cal_by_hand());
+        on!(on_cal_cancel, |a| a.cal_cancel());
+        on!(on_cal_slide, |a, axis, v| a.cal_slide(axis as usize, v));
+        on!(on_cal_nudge, |a, axis, by| a.cal_nudge(axis as usize, by));
+        on!(on_cal_reset, |a| a.cal_reset());
+        on!(on_cal_name_edited, |a, text| a.cal_text_edited(true, &text));
+        on!(on_cal_author_edited, |a, text| a
+            .cal_text_edited(false, &text));
+        on!(on_cal_export, |a| a.cal_export());
+        on!(on_cal_save, |a| a.cal_save());
+    }
+
+    // ---- opening ----
+
+    /// "Calibrate…": the layout first, then the dialog opens on it.
+    pub(crate) fn start_calibration(&self, device: &DeviceId) {
+        let Some(entry) = self.entry(device) else {
+            return;
+        };
+        let busy = self
+            .with_ctl(|c| c.cal.is_some() || c.cal_waiting.is_some())
+            .unwrap_or(true);
+        if busy || entry.status == DeviceStatus::Disconnected {
+            return;
+        }
+        self.with_ctl(|c| c.cal_waiting = Some(device.clone()));
+        self.send(
+            Request::GetLayout {
+                device: device.clone(),
+                layout_id: None,
+            },
+            Tag::CalLayout(device.clone()),
+        );
+    }
+
+    pub(crate) fn cal_layout_arrived(&self, device: &DeviceId, layout: Layout) {
+        let wanted = self
+            .with_ctl(|c| c.cal_waiting.take_if(|w| w == device))
+            .flatten();
+        let (Some(_), Some(entry)) = (wanted, self.entry(device)) else {
+            return;
+        };
+        let blocks = cal_blocks(&layout);
+        if !cal_blocks_usable(&blocks) {
+            self.cal_error_only(&entry, CAL_NO_LETTERS);
+            return;
+        }
+        let before = entry.switch.as_deref().cloned();
+        let name = default_name(
+            before
+                .as_ref()
+                .filter(|s| s.id != NONE_ID)
+                .map(|s| s.name.as_str()),
+        );
+        let author = self.with_ctl(|c| c.store.author()).unwrap_or_default();
+        let [w, h] = layout.size;
+        let cal = Cal {
+            device: device.clone(),
+            device_name: entry.name.clone(),
+            layout,
+            blocks,
+            flow: Flow::new(Flow::start_of(before.as_ref())),
+            before,
+            started: false,
+            lost: false,
+            error: None,
+            pacer: Pacer::default(),
+            timer: Timer::default(),
+        };
+        self.with_ctl(|c| c.cal = Some(cal));
+        self.with_switches(|s| {
+            s.set_cal_w(w);
+            s.set_cal_h(h);
+            s.set_cal_name(name.into());
+            s.set_cal_author(author.into());
+            s.set_cal_open(true);
+        });
+        self.cal_refresh();
+        self.cal_show();
+    }
+
+    /// The dialog with nothing to calibrate: the reason and Close.
+    fn cal_error_only(&self, entry: &DeviceEntry, text: &str) {
+        let cal = Cal {
+            device: entry.id.clone(),
+            device_name: entry.name.clone(),
+            // Not drawn: the error phase shows the reason only.
+            layout: crate::sample::ansi_60(false),
+            blocks: Default::default(),
+            flow: Flow::new([0.0, 0.0]),
+            before: entry.switch.as_deref().cloned(),
+            started: false,
+            lost: true,
+            error: Some(text.to_owned()),
+            pacer: Pacer::default(),
+            timer: Timer::default(),
+        };
+        self.with_ctl(|c| c.cal = Some(cal));
+        self.with_switches(|s| s.set_cal_open(true));
+        self.cal_refresh();
+    }
+
+    // ---- what is on the keyboard ----
+
+    /// Shows the flow's pattern on the keyboard now (a round, Back, Reset): the first call starts the override.
+    fn cal_show(&self) {
+        let sent = self.with_ctl(|c| {
+            let cal = c.cal.as_mut().filter(|cal| cal.error.is_none())?;
+            cal.pacer.reset();
+            cal.timer.stop();
+            cal.started = true;
+            Some((cal.device.clone(), cal.flow.pattern()))
+        });
+        if let Some(Some((device, pattern))) = sent {
+            self.send(
+                Request::ShowCalibration {
+                    device: device.clone(),
+                    pattern,
+                },
+                Tag::CalShow(device),
+            );
+        }
+    }
+
+    /// A slider value changed: sent at once when 30 per second allows, else the timer sends the latest value.
+    fn cal_paced(&self) {
+        let now = self.host.monotonic_ms();
+        let wait = self
+            .with_ctl(|c| {
+                let cal = c.cal.as_mut().filter(|cal| cal.error.is_none())?;
+                cal.pacer.changed(now)
+            })
+            .flatten();
+        match wait {
+            Some(0) => self.cal_send_latest(),
+            Some(ms) => self.cal_arm(ms),
+            None => {}
+        }
+    }
+
+    fn cal_arm(&self, ms: u64) {
+        let weak = self.me.clone();
+        self.with_ctl(|c| {
+            if let Some(cal) = c.cal.as_mut() {
+                cal.timer.start(
+                    TimerMode::SingleShot,
+                    Duration::from_millis(ms),
+                    move || {
+                        if let Some(app) = weak.upgrade() {
+                            app.cal_tick();
+                        }
+                    },
+                );
+            }
+        });
+    }
+
+    fn cal_tick(&self) {
+        let now = self.host.monotonic_ms();
+        let state = self
+            .with_ctl(|c| {
+                let cal = c.cal.as_mut()?;
+                Some((cal.pacer.due(now), cal.pacer.wait(now)))
+            })
+            .flatten();
+        match state {
+            Some((true, _)) => self.cal_send_latest(),
+            Some((false, wait)) if wait > 0 => self.cal_arm(wait),
+            _ => {}
+        }
+    }
+
+    fn cal_send_latest(&self) {
+        let sent = self.with_ctl(|c| {
+            let cal = c.cal.as_mut().filter(|cal| cal.error.is_none())?;
+            cal.started = true;
+            Some((cal.device.clone(), cal.flow.pattern()))
+        });
+        if let Some(Some((device, pattern))) = sent {
+            self.send(
+                Request::ShowCalibration {
+                    device: device.clone(),
+                    pattern,
+                },
+                Tag::CalShow(device),
+            );
+        }
+    }
+
+    // ---- the screen ----
+
+    fn cal_refresh(&self) {
+        let Some((models, view)) = self
+            .with_ctl(|c| c.cal.as_ref().map(|cal| (c.cal_models.clone(), cal.view())))
+            .flatten()
+        else {
+            return;
+        };
+        sync_model(&models.keys, view.keys);
+        sync_model(&models.labels, view.labels);
+        sync_model(&models.cells, view.cells);
+        self.with_switches(|s| {
+            s.set_cal_phase(view.phase);
+            s.set_cal_title(view.title.into());
+            s.set_cal_subtitle(view.subtitle.into());
+            s.set_cal_round(view.round);
+            s.set_cal_progress(view.progress.into());
+            s.set_cal_can_back(view.can_back);
+            s.set_cal_can_next(view.can_next);
+            s.set_cal_last(view.last);
+            s.set_cal_can_widen(view.can_widen);
+            s.set_cal_round_hint(view.hint.into());
+            s.set_cal_u(view.uv[0]);
+            s.set_cal_v(view.uv[1]);
+            s.set_cal_u_text(signed(view.uv[0]).into());
+            s.set_cal_v_text(signed(view.uv[1]).into());
+            s.set_cal_gains(view.gains.into());
+            s.set_cal_started(view.started.into());
+            s.set_cal_error(view.error.into());
+        });
+    }
+
+    /// Runs `f` on the flow; a pattern it returns goes to the keyboard. The screen follows.
+    fn cal_step(&self, f: impl FnOnce(&mut Flow) -> bool) -> bool {
+        let changed = self
+            .with_ctl(|c| {
+                c.cal
+                    .as_mut()
+                    .filter(|cal| cal.error.is_none())
+                    .is_some_and(|cal| f(&mut cal.flow))
+            })
+            .unwrap_or(false);
+        if changed {
+            self.cal_refresh();
+        }
+        changed
+    }
+
+    pub(crate) fn cal_choose(&self, cell: usize) {
+        self.cal_step(|f| f.choose(cell));
+    }
+
+    pub(crate) fn cal_move(&self, dx: i32, dy: i32) {
+        self.cal_step(|f| {
+            f.move_focus(dx, dy);
+            true
+        });
+    }
+
+    pub(crate) fn cal_next(&self) {
+        if self.cal_step(|f| f.next().is_some()) {
+            self.cal_show();
+        }
+    }
+
+    pub(crate) fn cal_back(&self) {
+        if self.cal_step(|f| f.back().is_some()) {
+            self.cal_show();
+        }
+    }
+
+    pub(crate) fn cal_widen(&self) {
+        if self.cal_step(|f| f.widen().is_some()) {
+            self.cal_show();
+        }
+    }
+
+    pub(crate) fn cal_by_hand(&self) {
+        if self.cal_step(|f| {
+            f.by_hand();
+            true
+        }) {
+            self.cal_show();
+        }
+    }
+
+    pub(crate) fn cal_reset(&self) {
+        if self.cal_step(|f| f.reset().is_some()) {
+            self.cal_show();
+        }
+    }
+
+    /// A slider event: only the sliders and the gains line follow (not the keyboard drawing or the cells), and a
+    /// frame goes out only when the point changed.
+    fn cal_slider_step(&self, f: impl FnOnce(&mut Flow) -> bool) {
+        let moved = self
+            .with_ctl(|c| {
+                c.cal
+                    .as_mut()
+                    .filter(|cal| cal.error.is_none())
+                    .and_then(|cal| f(&mut cal.flow).then(|| cal.flow.uv().zip(cal.flow.gains())))
+                    .flatten()
+            })
+            .flatten();
+        let Some((uv, gains)) = moved else {
+            return;
+        };
+        self.with_switches(|s| {
+            s.set_cal_u(uv[0]);
+            s.set_cal_v(uv[1]);
+            s.set_cal_u_text(signed(uv[0]).into());
+            s.set_cal_v_text(signed(uv[1]).into());
+            s.set_cal_gains(gains_text(gains).into());
+        });
+        self.cal_paced();
+    }
+
+    pub(crate) fn cal_slide(&self, axis: usize, value: f32) {
+        self.cal_slider_step(|f| f.slide(axis, value).is_some());
+    }
+
+    pub(crate) fn cal_nudge(&self, axis: usize, by: f32) {
+        self.cal_slider_step(|f| f.nudge(axis, by).is_some());
+    }
+
+    /// Name and Author are limited to what a switch file holds; the field is cut as the text arrives.
+    pub(crate) fn cal_text_edited(&self, name: bool, text: &str) {
+        let cut = cut(text);
+        if cut != text {
+            self.with_switches(|s| {
+                if name {
+                    s.set_cal_name(cut.into());
+                } else {
+                    s.set_cal_author(cut.into());
+                }
+            });
+        }
+    }
+
+    // ---- leaving ----
+
+    /// Cancel, Close, Esc and a click outside: the keyboard goes back to its profile and nothing is saved.
+    pub(crate) fn cal_cancel(&self) {
+        self.cal_close();
+    }
+
+    fn cal_close(&self) {
+        let cal = self.with_ctl(|c| {
+            c.cal_waiting = None;
+            c.cal.take()
+        });
+        if let Some(Some(cal)) = cal
+            && cal.started
+            && !cal.lost
+        {
+            self.send(
+                Request::EndCalibration {
+                    device: cal.device.clone(),
+                },
+                Tag::CalEnd(cal.device),
+            );
+        }
+        self.with_switches(|s| s.set_cal_open(false));
+    }
+
+    /// The daemon's words as the dialog says them: its own refusals as they are, anything else with a lead-in.
+    fn refusal_text(message: &str) -> String {
+        if DAEMON_WORDS.contains(&message) {
+            message.to_owned()
+        } else {
+            format!("Couldn't show the test colours: {message}")
+        }
+    }
+
+    /// The daemon refused the layout the dialog waited for: the dialog opens with the reason, but only while this
+    /// window still waits for that device (a reply after Cancel, or for another device, opens nothing).
+    pub(crate) fn cal_layout_refused(&self, device: &DeviceId, message: &str) {
+        let waited = self
+            .with_ctl(|c| c.cal_waiting.take_if(|w| w == device))
+            .flatten();
+        if let (Some(_), Some(entry)) = (waited, self.entry(device)) {
+            self.cal_error_only(&entry, &Self::refusal_text(message));
+        }
+    }
+
+    /// The daemon refused a pattern of the open dialog: its words become the dialog's error and the override is not
+    /// ours. A refusal that arrives after the dialog closed (or for another device) changes nothing.
+    pub(crate) fn cal_show_refused(&self, device: &DeviceId, message: &str) {
+        let text = Self::refusal_text(message);
+        let hit = self
+            .with_ctl(|c| {
+                c.cal
+                    .as_mut()
+                    .filter(|cal| &cal.device == device)
+                    .map(|cal| {
+                        cal.started = false;
+                        cal.error = Some(text);
+                        cal.timer.stop();
+                    })
+            })
+            .flatten();
+        if hit.is_some() {
+            self.cal_refresh();
+        }
+    }
+
+    /// The keyboard of the open dialog went away or changed layout: the daemon has ended the override itself.
+    pub(super) fn cal_device_changed(&self, entry: &DeviceEntry) {
+        if matches!(
+            entry.status,
+            DeviceStatus::Disconnected | DeviceStatus::Error(_)
+        ) {
+            self.cal_lost(&entry.id, LOST);
+            return;
+        }
+        let layout_id = entry.layout.as_ref().map(|l| l.id.as_str());
+        let changed = self
+            .with_ctl(|c| {
+                c.cal
+                    .as_ref()
+                    .filter(|cal| cal.device == entry.id && cal.error.is_none())
+                    .is_some_and(|cal| layout_id != Some(cal.layout.id.as_str()))
+            })
+            .unwrap_or(false);
+        if changed {
+            self.cal_lost(&entry.id, LAYOUT_CHANGED);
+        }
+    }
+
+    pub(super) fn cal_device_removed(&self, id: &DeviceId) {
+        self.cal_lost(id, LOST);
+    }
+
+    fn cal_lost(&self, device: &DeviceId, text: &str) {
+        let hit = self
+            .with_ctl(|c| {
+                c.cal
+                    .as_mut()
+                    .filter(|cal| &cal.device == device && cal.error.is_none())
+                    .map(|cal| {
+                        cal.lost = true;
+                        cal.started = false;
+                        cal.error = Some(text.to_owned());
+                        cal.timer.stop();
+                    })
+            })
+            .flatten();
+        if hit.is_some() {
+            self.cal_refresh();
+        }
+    }
+
+    // ---- the result ----
+
+    /// The switch file of the result, with the texts of the fields. `None` outside the result step.
+    fn cal_file(&self) -> Option<(SwitchFile, String)> {
+        let (name, author) = self.with_switches(|s| (s.get_cal_name(), s.get_cal_author()))?;
+        let guard = self.switches.borrow();
+        let ctl = guard.as_ref()?;
+        let cal = ctl.cal.as_ref().filter(|cal| cal.error.is_none())?;
+        let name = name.trim();
+        let name = if name.is_empty() {
+            default_name(cal.switch_name())
+        } else {
+            name.to_owned()
+        };
+        let known = cal.before.as_ref().and_then(|s| ctl.lists.find(&s.id));
+        let date = today();
+        let file = cal.flow.file(&Save {
+            name: &name,
+            author: author.trim(),
+            maker: known.map_or("Yours", |e| e.maker.as_str()),
+            housing: known.map_or("", |e| e.housing.as_str()),
+            board: &cal.layout.id,
+            date: &date,
+        })?;
+        Some((file, author.trim().to_owned()))
+    }
+
+    /// Save: Yours gets the file, the board gets the switch, the override ends, a toast offers Undo.
+    pub(crate) fn cal_save(&self) {
+        let Some((file, author)) = self.cal_file() else {
+            return;
+        };
+        let Some((device, before)) = self
+            .with_ctl(|c| {
+                c.cal
+                    .as_ref()
+                    .map(|cal| (cal.device.clone(), cal.before.clone()))
+            })
+            .flatten()
+        else {
+            return;
+        };
+        let saved = self.with_ctl(|c| {
+            let saved = c.store.save(file);
+            if saved.is_ok() {
+                c.store.set_author(&author);
+            }
+            c.refresh_yours();
+            saved
+        });
+        let entry = match saved {
+            Some(Ok(entry)) => entry,
+            Some(Err(e)) => {
+                self.show_snack(&format!("Couldn't save the switch: {e}"));
+                return;
+            }
+            None => return,
+        };
+        self.set_board_switch(&device, Some(&entry));
+        let device_name = self.entry(&device).map_or_else(String::new, |e| e.name);
+        self.cal_close();
+        self.sync_device_rows();
+        self.show_snack_action(
+            &format!("Saved. {device_name} now uses {}.", entry.name),
+            SnackAction::UndoSwitch { device, before },
+        );
+    }
+
+    /// Export…: the same file, anywhere. The dialog stays open.
+    pub(crate) fn cal_export(&self) {
+        let Some((mut file, _)) = self.cal_file() else {
+            return;
+        };
+        let slug = slugify(&file.name);
+        file.id = format!("yours/{slug}");
+        let Some(path) = self.host.pick_save(&format!("{slug}.json")) else {
+            return;
+        };
+        let written = file.to_json().map_err(|e| e.to_string()).and_then(|json| {
+            catalog::write_atomic(&path, json.as_bytes()).map_err(|e| e.to_string())
+        });
+        match written {
+            Ok(()) => {
+                let shown = path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                self.show_snack(&format!("Exported to {shown}"));
+            }
+            Err(e) => self.show_snack(&format!("Couldn't export the switch: {e}")),
+        }
+    }
+
+    /// "Undo" on the toast: the board's setting from before the save is back; the file stays.
+    pub(super) fn undo_switch(&self, device: DeviceId, switch: Option<SwitchSetting>) {
+        self.send(
+            Request::SetSwitch {
+                device: device.clone(),
+                switch,
+            },
+            Tag::SetSwitch(device),
+        );
+        self.show_snack("Undone. The previous setting is back.");
+    }
+}

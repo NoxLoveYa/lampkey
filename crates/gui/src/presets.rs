@@ -24,8 +24,6 @@ use crate::{draft::Draft, layer_view, online::Failure};
 
 /// More files than this in the folder are not read (a folder of thousands would stall the screen).
 const MAX_FILES: usize = 500;
-/// The author the Save dialog remembers: not a preset, so the list never reads it.
-const AUTHOR_FILE: &str = "author.txt";
 /// A preset's name, as a profile's.
 const MAX_NAME_CHARS: usize = 64;
 
@@ -172,15 +170,12 @@ impl Store {
     }
 
     pub fn author(&self) -> String {
-        fs::read_to_string(self.dir.join(AUTHOR_FILE))
-            .map(|s| s.trim().to_owned())
-            .unwrap_or_default()
+        crate::author::read(&self.dir)
     }
 
     /// Remembers the author for the next Save. A failure only means it is asked again.
     pub fn set_author(&self, author: &str) {
-        let _ = fs::create_dir_all(&self.dir);
-        let _ = fs::write(self.dir.join(AUTHOR_FILE), author.trim());
+        crate::author::write(&self.dir, author);
     }
 }
 
@@ -216,49 +211,25 @@ fn read_preset(file: &Path) -> Result<Preset, Unreadable> {
 
 /// The text of a preset file; a file over the limit is refused before it is read whole.
 pub fn read_limited(path: &Path) -> io::Result<String> {
-    use io::{Error, ErrorKind, Read};
-    let too_large = || Error::new(ErrorKind::InvalidData, "File is too large to be a preset");
-    let file = fs::File::open(path)?;
-    if file.metadata()?.len() > PROFILE_JSON_LIMIT as u64 {
-        return Err(too_large());
-    }
-    // A file can grow after the metadata read: bound the read too.
-    let mut json = String::new();
-    file.take(PROFILE_JSON_LIMIT as u64 + 1)
-        .read_to_string(&mut json)?;
-    if json.len() > PROFILE_JSON_LIMIT {
-        return Err(too_large());
-    }
-    Ok(json)
-}
-
-/// Lowercase letters and digits, every other run of characters one `-`, none at the ends, cut to `max`.
-pub fn slug(text: &str, max: usize) -> String {
-    let mut out = String::new();
-    for c in text.chars().flat_map(char::to_lowercase) {
-        if c.is_ascii_alphanumeric() {
-            out.push(c);
-        } else if !out.ends_with('-') {
-            out.push('-');
+    use io::{Error, ErrorKind};
+    let bytes = catalog::read_limited(path, PROFILE_JSON_LIMIT).map_err(|e| match e.kind() {
+        ErrorKind::InvalidData => {
+            Error::new(ErrorKind::InvalidData, "File is too large to be a preset")
         }
-    }
-    out.truncate(max);
-    out.trim_matches('-').to_owned()
+        _ => e,
+    })?;
+    String::from_utf8(bytes)
+        .map_err(|_| Error::new(ErrorKind::InvalidData, "stream did not contain valid UTF-8"))
 }
 
-/// The file name stem of a saved preset: its slug, `preset` when that is empty, and never a name Windows keeps for
-/// devices (`nul.json` would not be a file there).
+/// The file name stem of a saved preset: its slug (never a name Windows keeps for devices, see
+/// [`led_core::text::slug`]), `preset` when that is empty.
 fn file_stem(name: &str) -> String {
-    let stem = slug(name, led_core::preset::MAX_SLUG_CHARS);
-    let device = matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
-        || ["com", "lpt"].iter().any(|p| {
-            stem.strip_prefix(p)
-                .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
-        });
-    match stem {
-        s if s.is_empty() => "preset".to_owned(),
-        s if device => format!("preset-{s}"),
-        s => s,
+    let stem = led_core::text::slug(name, led_core::preset::MAX_SLUG_CHARS);
+    if stem.is_empty() {
+        "preset".to_owned()
+    } else {
+        stem
     }
 }
 
@@ -713,8 +684,8 @@ mod tests {
             "yours/preset-2.json"
         );
         for (name, file) in [
-            ("NUL", "yours/preset-nul.json"),
-            ("Com1", "yours/preset-com1.json"),
+            ("NUL", "yours/nul-file.json"),
+            ("Com1", "yours/com1-file.json"),
             ("com10", "yours/com10.json"),
             ("Nulls", "yours/nulls.json"),
         ] {
@@ -858,10 +829,10 @@ mod tests {
 
     #[test]
     fn slugs_and_tags_follow_the_file_rules() {
-        assert_eq!(slug("Night shift!", 48), "night-shift");
-        assert_eq!(slug("  --A  B-- ", 48), "a-b");
-        assert_eq!(slug("???", 48), "");
-        assert_eq!(slug(&"a".repeat(60), 48).len(), 48);
+        assert_eq!(file_stem("Night shift!"), "night-shift");
+        assert_eq!(file_stem("  --A  B-- "), "a-b");
+        assert_eq!(file_stem("???"), "preset");
+        assert_eq!(file_stem(&"a".repeat(60)).len(), 48);
         assert_eq!(tag_typing("Warm Glow"), "warm-glow");
         assert_eq!(tag_typing(&"x".repeat(40)).len(), MAX_TAG_CHARS);
     }

@@ -9,7 +9,8 @@ use led_core::{
     profile_file::PROFILE_SCHEMA,
 };
 
-use super::{layouts, source::SourceFile};
+use super::layouts;
+use crate::folder::SourceFile;
 
 /// A file that fails a rule, and the first rule it fails, in plain words.
 #[derive(Debug)]

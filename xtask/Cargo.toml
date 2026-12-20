@@ -12,7 +12,7 @@ rust-version.workspace = true
 catalog = { workspace = true, features = ["download"] }
 minisign = "0.11"
 effects = { path = "../crates/effects" }
-led-core.workspace = true
+led-core.workspace = true # `presets` and `switches` check|index read the files with the app's own types
 provider-wooting.workspace = true # layouts: the check and the thumbnails read them as data
 serde_json.workspace = true
 tempfile.workspace = true

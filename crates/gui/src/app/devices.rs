@@ -5,7 +5,7 @@ use slint::SharedString;
 
 use super::{App, Tag};
 use crate::{
-    DeviceRow, LayoutOption, StatusKind,
+    DeviceRow, LayoutOption, StatusKind, SwitchLine,
     devices::{self, Kind},
 };
 
@@ -18,7 +18,7 @@ fn status_kind(kind: Kind) -> StatusKind {
     }
 }
 
-fn slint_row(row: devices::Row) -> DeviceRow {
+fn slint_row(row: devices::Row, switch: SwitchLine) -> DeviceRow {
     DeviceRow {
         id: SharedString::from(row.id.0.as_str()),
         name: row.name.into(),
@@ -35,6 +35,7 @@ fn slint_row(row: devices::Row) -> DeviceRow {
         install_label: row.install_label.into(),
         in_use: row.in_use,
         usable: row.usable,
+        switch,
     }
 }
 
@@ -54,6 +55,7 @@ impl App {
     }
 
     pub(crate) fn device_changed(&self, entry: DeviceEntry) {
+        self.cal_device_changed(&entry);
         {
             let mut s = self.state.borrow_mut();
             match s.devices.iter_mut().find(|d| d.id == entry.id) {
@@ -65,6 +67,7 @@ impl App {
     }
 
     pub(crate) fn device_removed(&self, id: &DeviceId) {
+        self.cal_device_removed(id);
         self.state.borrow_mut().devices.retain(|d| &d.id != id);
         self.devices_changed();
     }
@@ -132,8 +135,8 @@ impl App {
         self.with_model(|m| m.get_has_keyboard()).unwrap_or(false)
     }
 
-    fn sync_device_rows(&self) {
-        let (rows, selected, attention) = {
+    pub(crate) fn sync_device_rows(&self) {
+        let (rows, lines, selected, attention) = {
             let s = self.state.borrow();
             let rows: Vec<devices::Row> = s
                 .devices
@@ -145,14 +148,23 @@ impl App {
                 .iter()
                 .filter(|d| devices::needs_attention(d))
                 .count();
-            (rows, s.selected.clone(), attention)
+            (
+                rows,
+                self.switch_lines(&s.devices),
+                s.selected.clone(),
+                attention,
+            )
         };
         let shown = rows
             .iter()
             .find(|r| r.in_use)
             .map(|r| (r.name.clone(), r.status, r.kind));
-        self.devices_model
-            .set_vec(rows.into_iter().map(slint_row).collect::<Vec<_>>());
+        self.devices_model.set_vec(
+            rows.into_iter()
+                .zip(lines)
+                .map(|(row, line)| slint_row(row, line))
+                .collect::<Vec<_>>(),
+        );
         self.sync_banner();
         self.with_model(|m| {
             m.set_devices_attention(attention as i32);

@@ -10,8 +10,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
     color::Rgb,
-    effect::{EffectKind, EffectSpec, Layer, LayerError, MAX_LAYERS, valid_text},
+    effect::{EffectKind, EffectSpec, Layer, LayerError, MAX_LAYERS, MAX_NAME_CHARS},
     settings::FPS_CHOICES,
+    text::valid_text,
 };
 
 /// Largest profile JSON (an imported file, a stored file) the daemon reads. The worst valid
@@ -106,7 +107,7 @@ impl Profile {
     }
 
     pub fn validate(&self) -> Result<(), ProfileError> {
-        if !valid_text(&self.name, false) {
+        if !valid_text(&self.name, 1, MAX_NAME_CHARS) {
             return Err(ProfileError::Name);
         }
         if self.layers.len() > MAX_LAYERS {

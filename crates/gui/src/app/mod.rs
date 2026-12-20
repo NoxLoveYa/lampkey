@@ -22,6 +22,7 @@ use led_core::{
     device::{DeviceEntry, Event, Topic},
     ipc::{Request, Response},
     profile::ProfileSummary,
+    switches::SwitchSetting,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, Timer, VecModel};
 
@@ -37,6 +38,7 @@ use crate::{
 };
 
 mod anim;
+mod calibrate;
 mod check;
 mod devices;
 mod layers;
@@ -49,6 +51,7 @@ mod preview;
 mod profiles;
 mod sdk;
 mod settings;
+mod switches;
 
 /// Edits of the draft coalesce into one `PreviewProfile` per tick (about one display frame).
 const PREVIEW_TICK: Duration = Duration::from_millis(16);
@@ -56,8 +59,31 @@ const PREVIEW_TICK: Duration = Duration::from_millis(16);
 const SETTINGS_TICK: Duration = Duration::from_millis(150);
 /// How long "“Work” is active" stays on screen.
 const SNACK_TIME: Duration = Duration::from_millis(2600);
+/// A snack with a button, such as the Undo after saving a calibration.
+const SNACK_ACTION_TIME: Duration = Duration::from_secs(8);
 /// How long an inline error stays when nothing else clears it. It has no Dismiss button.
 const ERROR_TIME: Duration = Duration::from_secs(8);
+
+/// What the button on the snack does.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum SnackAction {
+    /// "Undo" after a calibration was saved: the board gets its setting from before the save back.
+    UndoSwitch {
+        device: DeviceId,
+        before: Option<SwitchSetting>,
+    },
+    /// "Use now" after a profile preset was added.
+    UseProfile(ProfileId),
+}
+
+impl SnackAction {
+    fn label(&self) -> &'static str {
+        match self {
+            SnackAction::UndoSwitch { .. } => "Undo",
+            SnackAction::UseProfile(_) => "Use now",
+        }
+    }
+}
 
 /// What a request was for, so its reply can be interpreted. The client hands it back with the reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,6 +122,16 @@ pub enum Tag {
     SetSettings,
     /// A request of the vendor SDK flow (`sdk.rs`): its job and which step it was.
     Sdk(crate::sdk::machine::JobId, crate::sdk::machine::Step),
+    /// `SetSwitch` (`switches.rs`).
+    SetSwitch(DeviceId),
+    /// The layout the per-key switch dialog draws.
+    SwitchLayout(DeviceId),
+    /// The layout the calibration dialog draws and finds its blocks on.
+    CalLayout(DeviceId),
+    /// `ShowCalibration`: the lit pattern of the calibration dialog.
+    CalShow(DeviceId),
+    /// `EndCalibration`: the keyboard goes back to the profile.
+    CalEnd(DeviceId),
 }
 
 impl Tag {
@@ -104,7 +140,11 @@ impl Tag {
         match self {
             Tag::Subscribe | Tag::Unsubscribe => "watch for changes",
             Tag::ListDevices => "list the keyboards",
-            Tag::Layout(_) | Tag::CheckLayout(..) => "load the keyboard layout",
+            Tag::Layout(_) | Tag::CheckLayout(..) | Tag::SwitchLayout(_) | Tag::CalLayout(_) => {
+                "load the keyboard layout"
+            }
+            Tag::CalShow(_) | Tag::CalEnd(_) => "calibrate the switch colour",
+            Tag::SetSwitch(_) => "change the switch correction",
             Tag::Frame(..) => "read the key colors",
             Tag::SetOverride(_) => "change the layout",
             Tag::CheckStart(_) | Tag::CheckAnswer(_) | Tag::CheckCancel => "run the layout check",
@@ -144,6 +184,7 @@ impl Tag {
                 | Tag::Delete(_)
                 | Tag::SetSettings
                 | Tag::SetOverride(_)
+                | Tag::SetSwitch(_)
         )
     }
 }
@@ -226,6 +267,8 @@ pub struct App {
     pub(crate) state: RefCell<State>,
     /// The vendor SDK flow; `None` until `enable_sdk`.
     pub(crate) sdk: RefCell<Option<sdk::SdkCtl>>,
+    /// The switch picker and per-key dialog; `None` until `enable_switches`.
+    pub(crate) switches: RefCell<Option<switches::SwitchCtl>>,
     /// The online presets' workers; `None` until `enable_online`.
     pub(crate) online: RefCell<Option<online::Ctl>>,
     pub(crate) keys: Rc<VecModel<KeyCap>>,
@@ -242,6 +285,8 @@ pub struct App {
     pub(crate) preview_timer: Timer,
     pub(crate) settings_timer: Timer,
     pub(crate) snack_timer: Timer,
+    /// What the button of the snack on screen does; gone when the snack is replaced or its timer fires.
+    snack_action: RefCell<Option<SnackAction>>,
     pub(crate) error_timer: Timer,
     pub(crate) anim_timer: Timer,
 }
@@ -315,6 +360,7 @@ impl App {
                 settings: Settings::default(),
             }),
             sdk: RefCell::new(None),
+            switches: RefCell::new(None),
             online: RefCell::new(None),
             keys: Rc::new(VecModel::default()),
             check_keys: Rc::new(VecModel::default()),
@@ -330,6 +376,7 @@ impl App {
             preview_timer: Timer::default(),
             settings_timer: Timer::default(),
             snack_timer: Timer::default(),
+            snack_action: RefCell::new(None),
             error_timer: Timer::default(),
             anim_timer: Timer::default(),
         });
@@ -345,6 +392,7 @@ impl App {
         model.set_insp_strip(ModelRc::from(app.strip_model.clone()));
         model.set_profiles(ModelRc::from(app.profiles_model.clone()));
         model.set_apply_live(true);
+        model.set_reduced_motion(app.host.reduced_motion());
         app.wire(&model);
         app.wire_mapping();
         app.presets_init();
@@ -411,7 +459,12 @@ impl App {
             (Tag::Frame(device, paint_gen), Response::Frame(frame)) => {
                 self.frame_arrived(&device, paint_gen, frame)
             }
-            (Tag::SetOverride(_), Response::Ok) => {}
+            (Tag::SetOverride(_) | Tag::SetSwitch(_), Response::Ok) => {}
+            (Tag::SwitchLayout(d), Response::Layout(layout)) => {
+                self.switch_layout_arrived(&d, layout)
+            }
+            (Tag::CalLayout(d), Response::Layout(layout)) => self.cal_layout_arrived(&d, layout),
+            (Tag::CalShow(_) | Tag::CalEnd(_), Response::Ok) => {}
             (Tag::CheckStart(d) | Tag::CheckAnswer(d), Response::LayoutCheck(state)) => {
                 self.check_state(&d, state);
             }
@@ -450,6 +503,17 @@ impl App {
         if let Tag::Sdk(job, step) = tag {
             self.sdk_daemon_replied(job, step, Err(message.to_owned()));
             return;
+        }
+        if let Tag::SetSwitch(_) = tag {
+            self.switch_refused(message);
+            return;
+        }
+        // The calibration dialog tells its own failures; one on its way out is not worth the user's attention.
+        match tag {
+            Tag::CalLayout(d) => return self.cal_layout_refused(&d, message),
+            Tag::CalShow(d) => return self.cal_show_refused(&d, message),
+            Tag::CalEnd(_) => return,
+            _ => {}
         }
         // Cancelling a check the daemon already ended is not worth the user's attention.
         if tag != Tag::CheckCancel {
@@ -502,18 +566,46 @@ impl App {
 
     /// A short confirmation at the bottom of the window.
     pub(crate) fn show_snack(&self, text: &str) {
+        self.snack(text, None, SNACK_TIME);
+    }
+
+    /// A confirmation with a button ("Undo"); it stays longer, so there is time to read it and decide.
+    pub(crate) fn show_snack_action(&self, text: &str, action: SnackAction) {
+        self.snack(text, Some(action), SNACK_ACTION_TIME);
+    }
+
+    /// Replaces the snack and its action; both go when the timer fires.
+    fn snack(&self, text: &str, action: Option<SnackAction>, time: Duration) {
         self.with_model(|m| {
             m.set_snack_text(SharedString::from(text));
+            m.set_snack_action(SharedString::from(
+                action.as_ref().map_or("", SnackAction::label),
+            ));
             m.set_snack_open(true);
         });
-        self.clear_snack_action();
-        let weak = self.window.clone();
+        *self.snack_action.borrow_mut() = action;
+        let weak = self.me.clone();
         self.snack_timer
-            .start(slint::TimerMode::SingleShot, SNACK_TIME, move || {
-                if let Some(w) = weak.upgrade() {
-                    w.global::<Model>().set_snack_open(false);
+            .start(slint::TimerMode::SingleShot, time, move || {
+                if let Some(app) = weak.upgrade() {
+                    app.snack_action.borrow_mut().take();
+                    app.with_model(|m| m.set_snack_open(false));
                 }
             });
+    }
+
+    /// The button on the snack. Only what the snack on screen offers: once it timed out or was replaced, nothing.
+    pub(crate) fn snack_action_clicked(&self) {
+        let Some(action) = self.snack_action.borrow_mut().take() else {
+            return;
+        };
+        match action {
+            SnackAction::UndoSwitch { device, before } => self.undo_switch(device, before),
+            SnackAction::UseProfile(id) => {
+                self.with_model(|m| m.set_snack_open(false));
+                self.pick_profile_id(id);
+            }
+        }
     }
 
     /// Rebuilds the recents row of the inspector.
@@ -571,6 +663,7 @@ impl App {
         on!(on_check_confirm, |a| a.check_confirm());
         on!(on_check_choose_manually, |a| a.check_choose_manually());
         on!(on_check_key_text, |a, text| a.check_key_text(&text));
+        on!(on_snack_action_clicked, |a| a.snack_action_clicked());
         on!(on_retry_device, |a, _id| a.retry_devices());
         on!(on_banner_clicked, |a| a.banner_clicked());
         on!(on_toggle_preview, |a| a.toggle_preview());

@@ -263,6 +263,7 @@ fn entry(
             max_fps: 60,
         }),
         sdk_offer: None,
+        switch: None,
     }
 }
 
@@ -1747,9 +1748,9 @@ fn every_screen_renders_and_talks_to_the_daemon() {
         .expect("the preset goes to the daemon as a profile file");
     assert!(json.contains("Aurora"), "{json}");
     assert_eq!(model.get_snack_text(), "Added Imported to profiles");
-    assert_eq!(pm.get_snack_action(), "Use now");
+    assert_eq!(model.get_snack_action(), "Use now");
     shot("presets-added-dark");
-    pm.invoke_snack_action_clicked();
+    model.invoke_snack_action_clicked();
     let log = c.pump();
     assert!(log.contains(&Request::SetActiveProfile {
         id: pid("imported")

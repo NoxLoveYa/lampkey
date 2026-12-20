@@ -198,9 +198,11 @@ fn step_key(response: &Response) -> KeyId {
     }
 }
 
+mod calibration;
 mod profiles;
 mod providers;
 mod scheduler;
+mod switches;
 
 // --- devices appear and report -------------------------------------------------------------------------------
 
@@ -468,6 +470,29 @@ fn an_sdk_error_is_reported_and_the_board_stays_ready() {
         "{reply:?}"
     );
     assert_eq!(r.device("A").status, DeviceStatus::Ready);
+}
+
+#[test]
+fn a_static_frame_that_failed_to_write_goes_out_at_the_next_request() {
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact)]);
+    r.plug("A");
+    r.fake.state().write_error = Some("hid timeout".into());
+    let set = Request::SetStaticColor {
+        device: Rig::id("A"),
+        color: RED,
+    };
+    assert!(matches!(r.req(set), Response::Error(_)));
+    // Still failing: asking again neither reports the old error nor writes.
+    assert!(matches!(r.req(Request::ListDevices), Response::Devices(_)));
+    let writes = r.fake.writes_to("A").len();
+
+    r.fake.state().write_error = None;
+    r.devices();
+    assert_eq!(r.colors("A"), vec![RED; 4], "the frame the user set");
+    assert!(r.fake.last_write("A").unwrap().still);
+    assert_eq!(r.fake.writes_to("A").len(), writes + 1);
+    r.devices();
+    assert_eq!(r.fake.writes_to("A").len(), writes + 1, "sent once");
 }
 
 // --- unplug and replug -------------------------------------------------------------------------------------

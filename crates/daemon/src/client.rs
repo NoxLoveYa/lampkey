@@ -168,6 +168,7 @@ mod tests {
             layout: None,
             caps: None,
             sdk_offer: None,
+            switch: None,
         }
     }
 

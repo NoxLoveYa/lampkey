@@ -5,28 +5,35 @@
 //! - `catalog-verify`: check `catalog/catalog.json` against its `.minisig` and the key compiled into the app.
 //! - `presets check|index [options]`: validate `presets/` and regenerate `presets/index.json`.
 //! - `site`: build the effects as WebAssembly and gather layouts and presets into `site/gen/` for the project site.
+//! - `switches check|index [options]`: check the `switches/` files, and write `switches/index.json` (`switches/README.md`).
 
 mod catalog_task;
+mod folder;
+mod index_bot;
 mod presets_task;
 mod site_task;
+mod switches_task;
 
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("presets") {
-        return presets_task::run(&args[1..]);
-    }
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let result = match args.as_slice() {
-        ["catalog-keygen", dir] => catalog_task::keygen(dir),
-        ["catalog-sign", flags @ ..] => catalog_task::sign(flags),
-        ["catalog-verify"] => catalog_task::verify(),
-        ["site"] => site_task::run(),
-        _ => Err(
-            "usage: cargo xtask catalog-keygen <dir> | catalog-sign [--bump] [--check-artifacts] [--key-file <file>] | catalog-verify | presets <check|index> [options] | site"
-                .into(),
-        ),
+    let result = match args.split_first() {
+        Some((task, rest)) if task == "presets" => presets_task::run(rest).map_err(Into::into),
+        Some((task, rest)) if task == "switches" => switches_task::run(rest).map_err(Into::into),
+        _ => {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            match args.as_slice() {
+                ["catalog-keygen", dir] => catalog_task::keygen(dir),
+                ["catalog-sign", flags @ ..] => catalog_task::sign(flags),
+                ["catalog-verify"] => catalog_task::verify(),
+                ["site"] => site_task::run(),
+                _ => Err(
+                    "usage: cargo xtask catalog-keygen <dir> | catalog-sign [--bump] [--check-artifacts] [--key-file <file>] | catalog-verify | presets <check|index> [options] | switches <check|index> [options] | site"
+                        .into(),
+                ),
+            }
+        }
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

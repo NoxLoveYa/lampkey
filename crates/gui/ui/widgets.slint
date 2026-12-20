@@ -422,6 +422,8 @@ export component Modal inherits Rectangle {
     in property <length> card-width: 560px;
     callback dismissed();
     callback key-text(string);
+    // A key pressed with Alt held (Alt+Left is Back in the calibration dialog), by its text.
+    callback alt-key(string);
     // False when the owner reads Escape itself (the layout check can ask for that key).
     in property <bool> escape-closes: true;
     // False when the owner moves the focus itself after the dialog is up (a change handler here would run after it).
@@ -464,6 +466,10 @@ export component Modal inherits Rectangle {
                 if (event.text == Key.Escape && root.escape-closes) {
                     root.dismissed();
                     return accept;
+                }
+                if (event.modifiers.alt) {
+                    root.alt-key(event.text);
+                    return reject;
                 }
                 root.key-text(event.text);
                 return reject;

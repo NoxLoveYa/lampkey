@@ -27,6 +27,8 @@ jobs:
           if (Select-String -Path crates/catalog/src/signature.rs -Pattern 'TODO\(owner\)' -Quiet) {
             throw 'crates/catalog/src/signature.rs still carries the development key (TODO(owner))'
           }
+      # The app embeds switches/index.json: a release with a stale list would ship missing switches.
+      - run: cargo run --locked -p xtask -- switches index --check
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked
       # Inno Setup 6 is preinstalled on the runner. Not code signed yet (SignPath later).

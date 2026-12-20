@@ -2043,6 +2043,7 @@ dependencies = [
  "slint",
  "slint-build",
  "tempfile",
+ "thiserror 2.0.21",
  "windows-sys 0.101.0",
  "zip",
 ]

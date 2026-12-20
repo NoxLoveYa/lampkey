@@ -14,6 +14,7 @@ use crate::{
     profile::{Profile, ProfileId, ProfileList},
     provider::DeviceId,
     settings::Settings,
+    switches::{CalibrationPattern, SwitchSetting},
 };
 
 /// Bump when a message changes shape. A mismatch makes the GUI ask for a restart.
@@ -22,9 +23,16 @@ use crate::{
 /// `Event::{ProviderChanged, OpenInstall}`.
 /// 5: `EffectSpec` colors are a list (`colors`) on every effect but Paint.
 /// 6: 4 and 5 merged.
-pub const PROTOCOL: u32 = 6;
+/// 7: switch colour correction: `DeviceEntry::switch`, `Request::{SetSwitch, ShowCalibration, EndCalibration}`.
+pub const PROTOCOL: u32 = 7;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
+
+/// What the daemon says (`Response::Error`) when it refuses a calibration request. The GUI shows these words as they
+/// are and tells them from other errors by comparing, so both sides use these constants.
+pub const CAL_CHECK_RUNNING: &str = "Finish the layout check first.";
+pub const CAL_OTHER_WINDOW: &str = "Calibration is already running from another window.";
+pub const CAL_NO_LETTERS: &str = "This keyboard has no letter keys to calibrate on.";
 
 /// One connection per GUI. The first request must be `Hello`; the daemon refuses anything else
 /// with `Response::Error` until then. Each request gets one reply, except `Hello` (a `Hello` reply)
@@ -53,7 +61,8 @@ pub const MAX_FRAME: u32 = 1024 * 1024;
 ///   device's layout.
 ///
 /// `device` selects the layout to check against, but the profile (and so the paint) applies to
-/// every keyboard. `GetFrame` still returns the frame last sent to the device (after brightness).
+/// every keyboard. `GetFrame` returns the profile's frame as authored: before brightness and the switch
+/// correction, so a client that paints from it does not correct twice.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Request {
     Hello {
@@ -93,7 +102,8 @@ pub enum Request {
         device: DeviceId,
         frame: Frame,
     },
-    /// The frame last sent to the device. Reply: `Frame`.
+    /// The profile's current frame for the device's layout, uncorrected (see above). `Error` while it has none.
+    /// Reply: `Frame`.
     GetFrame {
         device: DeviceId,
     },
@@ -191,6 +201,33 @@ pub enum Request {
     /// not loaded; `Error` for an unknown provider id.
     UnloadProvider {
         id: String,
+    },
+
+    /// Switch colour correction (protocol 7, `docs/SWITCHES.md`). The daemon scales each channel of every frame it
+    /// sends to the board by the gains; the preview and the profile stay as authored.
+    ///
+    /// `Some(setting)` sets the board's correction, `None` clears it. The daemon calls `SwitchSetting::validate`
+    /// (gains finite, `0.25..=1.0`, largest 1.0, id and name formats, at most `MAX_OVERRIDE_KEYS` per-key entries)
+    /// and answers `Error` for an invalid one. It is saved in `devices.json` and applies from the next frame, also
+    /// while the board is unplugged (it applies on replug). Reply: `Ok`; `Event::DeviceChanged` follows.
+    SetSwitch {
+        device: DeviceId,
+        switch: Option<SwitchSetting>,
+    },
+    /// Shows `pattern` on the keyboard, on the blocks of `core::switches::cal_blocks`, and nothing else: the first
+    /// call starts the calibration override, later calls cross-fade to the new pattern. Test whites ignore the
+    /// brightness and the stored correction. `Error` when `CalibrationPattern::validate` fails, a layout check runs
+    /// on the device, or a calibration of another connection does (there is no separate busy reply). The calibration
+    /// ends with `EndCalibration` or when the connection that started it closes, the board is unplugged, or it
+    /// has been idle for 10 minutes. Reply: `Ok`.
+    ShowCalibration {
+        device: DeviceId,
+        pattern: CalibrationPattern,
+    },
+    /// Ends the calibration and restores the active profile with the stored correction. Reply: `Ok`, also when
+    /// none runs.
+    EndCalibration {
+        device: DeviceId,
     },
 }
 
@@ -455,6 +492,7 @@ mod tests {
                 max_fps: 60,
             }),
             sdk_offer: None,
+            switch: None,
         }
     }
 
@@ -654,9 +692,14 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_6() {
-        // A GUI built for protocol 3 must be told to restart.
-        assert_eq!(PROTOCOL, 6);
+    fn protocol_is_7() {
+        // A GUI built for protocol 3, or 6 (before switch correction), must be told to restart.
+        assert_eq!(PROTOCOL, 7);
+        let six = DaemonInfo {
+            protocol: 6,
+            app_version: "0.1.0".into(),
+        };
+        assert!(!six.is_compatible("0.1.0"));
         let old = DaemonInfo {
             protocol: 3,
             app_version: "0.1.0".into(),
@@ -702,6 +745,68 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<DeviceEntry>(old).unwrap().sdk_offer,
             None
+        );
+    }
+
+    #[test]
+    fn the_switch_messages_roundtrip() {
+        let mut setting =
+            SwitchSetting::new("gateron/magnetic-jade", "Magnetic Jade", [1.0, 0.78, 0.76]);
+        setting.keys.insert(
+            KeyId::KeyW,
+            crate::switches::KeySwitch::new("tikken/other", "Other", [0.5, 1.0, 1.0]),
+        );
+        for r in [
+            Request::SetSwitch {
+                device: dev(),
+                switch: Some(setting.clone()),
+            },
+            Request::SetSwitch {
+                device: dev(),
+                switch: None,
+            },
+            Request::ShowCalibration {
+                device: dev(),
+                pattern: CalibrationPattern::Grid {
+                    center: [0.25, -0.5],
+                    step: 0.4,
+                },
+            },
+            Request::ShowCalibration {
+                device: dev(),
+                pattern: CalibrationPattern::Uniform { uv: [0.3, 0.3] },
+            },
+            Request::EndCalibration { device: dev() },
+        ] {
+            roundtrip(r);
+        }
+        let mut e = entry(DeviceStatus::Ready);
+        let shared = std::sync::Arc::new(setting.clone());
+        e.switch = Some(shared);
+        roundtrip(Response::Devices(vec![e.clone()]));
+        roundtrip(Response::Event(Event::DeviceChanged(e.clone())));
+        // The shared value is written and read as a plain setting: the wire did not change with the type.
+        let json = serde_json::to_value(&e).unwrap();
+        assert_eq!(json["switch"], serde_json::to_value(&setting).unwrap());
+        assert_eq!(serde_json::from_value::<DeviceEntry>(json).unwrap(), e);
+        // A reply from an older daemon has no switch: the field defaults.
+        let old = r#"{"id":"a","provider":"p","name":"n","usb":[1,2],"status":"Ready","layout":null,"caps":null}"#;
+        assert_eq!(
+            serde_json::from_str::<DeviceEntry>(old).unwrap().switch,
+            None
+        );
+        // Wire shape the GUI and daemon sessions rely on.
+        assert_eq!(
+            serde_json::to_string(&Request::EndCalibration { device: dev() }).unwrap(),
+            r#"{"EndCalibration":{"device":"wooting:31e3:1400:0"}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Request::ShowCalibration {
+                device: dev(),
+                pattern: CalibrationPattern::Uniform { uv: [0.5, -0.5] },
+            })
+            .unwrap(),
+            r#"{"ShowCalibration":{"device":"wooting:31e3:1400:0","pattern":{"Uniform":{"uv":[0.5,-0.5]}}}}"#
         );
     }
 

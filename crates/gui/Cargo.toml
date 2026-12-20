@@ -1,4 +1,4 @@
-[package]
+﻿[package]
 name = "gui"
 version.workspace = true
 edition.workspace = true
@@ -16,6 +16,7 @@ platform.workspace = true
 # The layouts of the Wooting boards as data (no SDK is loaded): the source of a key mapping.
 provider-wooting.workspace = true
 log.workspace = true
+thiserror.workspace = true
 slint = { version = "1.19", default-features = false, features = [
     "std",
     "compat-1-2",

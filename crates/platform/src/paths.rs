@@ -80,6 +80,16 @@ impl Paths {
         self.state_config.join("profiles")
     }
 
+    /// The user's own switch files (yours/<slug>), per instance like the profiles.
+    pub fn switches_dir(&self) -> PathBuf {
+        self.state_config.join("switches")
+    }
+
+    /// The online switch list the GUI last fetched, per instance (a cache, so it lives in the local dir).
+    pub fn switches_cache_file(&self) -> PathBuf {
+        self.state_local.join("switches").join("index.json")
+    }
+
     /// "Yours" in the Presets view: the preset files the GUI saves.
     pub fn presets_dir(&self) -> PathBuf {
         self.state_config.join("presets")
@@ -115,6 +125,11 @@ mod tests {
         assert_eq!(p.settings_file(), cfg.join("settings.json"));
         assert_eq!(p.devices_file(), cfg.join("devices.json"));
         assert_eq!(p.profiles_dir(), cfg.join("profiles"));
+        assert_eq!(p.switches_dir(), cfg.join("switches"));
+        assert_eq!(
+            p.switches_cache_file(),
+            loc.join("switches").join("index.json")
+        );
         assert_eq!(p.presets_dir(), cfg.join("presets"));
         assert_eq!(p.providers_dir(), loc.join("providers"));
         assert_eq!(p.catalog_dir(), loc.join("catalog"));
@@ -129,6 +144,8 @@ mod tests {
         assert_ne!(dev.devices_file(), plain.devices_file());
         assert_ne!(dev.settings_file(), plain.settings_file());
         assert_ne!(dev.profiles_dir(), plain.profiles_dir());
+        assert_ne!(dev.switches_dir(), plain.switches_dir());
+        assert_ne!(dev.switches_cache_file(), plain.switches_cache_file());
         assert_ne!(dev.presets_dir(), plain.presets_dir());
         assert_ne!(dev.logs_dir(), plain.logs_dir());
         assert_eq!(

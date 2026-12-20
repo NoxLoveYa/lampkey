@@ -1,4 +1,4 @@
-//! The GUI process: connects to the daemon, shows the window, and ends when the window closes.
+﻿//! The GUI process: connects to the daemon, shows the window, and ends when the window closes.
 
 use std::{cell::RefCell, error::Error, rc::Rc, time::Duration};
 
@@ -7,6 +7,7 @@ use platform::ipc;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 
 pub mod app;
+mod author;
 pub mod client;
 mod color_list;
 mod devices;
@@ -27,12 +28,15 @@ pub mod sample;
 pub mod sdk;
 mod selection;
 mod stack;
+mod switches;
 mod thumbs;
+mod worker;
 
 slint::include_modules!();
 
 use app::{App, Tag};
 use client::{Client, Incoming};
+pub use switches::online::{Fetched, Fetcher, SwitchSetup};
 
 const REPO_URL: &str = "https://github.com/NoxLoveYa/led-setter";
 const LICENSE: &str = "MIT OR Apache-2.0";
@@ -128,6 +132,27 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
         }
         None => log::warn!("no data folder: online presets are off"),
     }
+    match platform::paths::Paths::discover() {
+        Some(paths) => {
+            // The list of switches comes from GitHub once per run, on the first open of the picker.
+            let post: switches::online::Post = std::sync::Arc::new(|fetched| {
+                let _ = slint::invoke_from_event_loop(move || {
+                    APP.with(|app| {
+                        if let Some(app) = app.borrow().clone() {
+                            app.switch_list_fetched(fetched);
+                        }
+                    });
+                });
+            });
+            app.enable_switches(SwitchSetup {
+                yours: paths.switches_dir(),
+                cache: paths.switches_cache_file(),
+                builtin: led_core::switches::builtin_index(),
+                online: Some(Fetcher::native(post)),
+            });
+        }
+        None => log::warn!("no data folder: switches of your own can't be saved"),
+    }
     if let Some(provider) = &launch.install {
         app.open_install(provider);
     }
@@ -158,6 +183,11 @@ fn hook_physical_keys(window: &MainWindow, app: &Rc<App>) {
                 PhysicalKey::Unidentified(_) => None,
             };
             app.check_physical_key(key);
+        }
+        if let WindowEvent::Focused(true) = event
+            && let Some(app) = weak.upgrade()
+        {
+            app.refresh_reduced_motion();
         }
         // Windows does not shrink a minimized window to zero: it moves it off screen and sizes it to its icon.
         // Slint learns that from this same event, after this hook, so the check waits for the next loop turn.

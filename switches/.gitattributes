@@ -1,0 +1,2 @@
+# Files are read as stored by CI and the app: keep them LF on every checkout.
+* text eol=lf

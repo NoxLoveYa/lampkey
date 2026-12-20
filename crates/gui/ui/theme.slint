@@ -10,6 +10,9 @@ export global FocusMode {
 
 export global Theme {
     in-out property <bool> dark: true;
+    // The OS asks for no animation (Windows "Show animations"): every duration below is 0. The board's own
+    // cross-fade is the daemon's, not ours.
+    in-out property <bool> reduced-motion: false;
 
     // Surfaces, from the window outwards: base < layer < card < card-2.
     out property <color> base: root.dark ? #070d1b : #edf0f7;
@@ -78,11 +81,11 @@ export global Theme {
     out property <color> on-close: #ffffff;
 
     // Motion (mockup --dur-*, --ease-out): one ease-out curve everywhere.
-    out property <duration> dur-fast: 120ms; // hover, press, focus ring, key paint
-    out property <duration> dur: 200ms; // state changes: chips, rows, toggles
-    out property <duration> dur-slow: 280ms; // screens and dialogs
-    out property <duration> dur-press: 60ms; // a key cap sinks
-    out property <duration> dur-release: 140ms; // a key cap rises
+    out property <duration> dur-fast: root.reduced-motion ? 0ms : 120ms; // hover, press, focus ring, key paint
+    out property <duration> dur: root.reduced-motion ? 0ms : 200ms; // state changes: chips, rows, toggles
+    out property <duration> dur-slow: root.reduced-motion ? 0ms : 280ms; // screens and dialogs
+    out property <duration> dur-press: root.reduced-motion ? 0ms : 60ms; // a key cap sinks
+    out property <duration> dur-release: root.reduced-motion ? 0ms : 140ms; // a key cap rises
     out property <easing> ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
     // Metrics.
