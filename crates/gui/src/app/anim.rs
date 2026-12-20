@@ -80,8 +80,13 @@ impl App {
             let mut s = self.state.borrow_mut();
             let s = &mut *s;
             let seen = s.window_visible;
+            // A plain color or paint stays as its still: there is nothing to play, so no timer for it.
             let tile = s.hovered_tile.filter(|&i| {
-                seen && gallery && s.screen == Screen::Lighting && i < EffectKind::ALL.len()
+                seen && gallery
+                    && s.screen == Screen::Lighting
+                    && EffectKind::ALL
+                        .get(i)
+                        .is_some_and(|&k| thumbs::moves(&[thumbs::demo_layer(k)]))
             });
             let detail = s.selected_profile.clone().filter(|id| {
                 seen && s.screen == Screen::Profiles

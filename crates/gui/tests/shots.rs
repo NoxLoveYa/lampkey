@@ -860,6 +860,21 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     shot_both("add-layer", &model);
     ux_both("add-layer", &model);
     ux_small("add-layer");
+    // Only a tile with something to play is hot; a plain color keeps its still and costs no timer.
+    model.invoke_gallery_hover(0, true);
+    assert_eq!(
+        model.get_gallery_hot(),
+        -1,
+        "Static color has nothing to play"
+    );
+    model.invoke_gallery_hover(3, true);
+    assert_eq!(model.get_gallery_hot(), 3, "Wave plays while hovered");
+    model.invoke_gallery_hover(3, false);
+    assert_eq!(
+        model.get_gallery_hot(),
+        -1,
+        "and stops when the pointer leaves"
+    );
     model.invoke_add_layer(LayerKind::Ripple);
     settle();
     shot("ux-layer-added");
