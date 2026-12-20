@@ -1,0 +1,50 @@
+name: catalog
+
+# Signs catalog/catalog.json. Key ceremony and rotation: catalog/README.md.
+on:
+  push:
+    branches: [main]
+    paths: [catalog/catalog.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two runs would race on `serial` and on the commit.
+concurrency:
+  group: catalog-signing
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    # The secret key lives in this environment, which needs the owner's approval for every run.
+    environment: catalog-signing
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # Cargo compiles the workspace here, with no secret in the environment: a build script or a proc macro
+      # (ours or a dependency's) cannot read the signing key. The binary then runs with the secrets in its env only.
+      - name: Build xtask
+        run: cargo build -p xtask --locked
+      - name: Verify every artifact, bump the serial, sign
+        env:
+          CATALOG_SIGNING_KEY: ${{ secrets.CATALOG_SIGNING_KEY }}
+          CATALOG_SIGNING_PASSWORD: ${{ secrets.CATALOG_SIGNING_PASSWORD }}
+        run: target/debug/xtask catalog-sign --bump --check-artifacts
+      - name: Check the signed pair
+        run: target/debug/xtask catalog-verify
+      - name: Commit the signed catalog
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add catalog/catalog.json catalog/catalog.json.minisig
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+          else
+            # A push with the workflow token does not start this workflow again.
+            git commit -m "chore(catalog): sign serial bump [skip ci]"
+            git push
+          fi

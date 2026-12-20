@@ -178,6 +178,13 @@ fn no_sdk(s: &mut Session) {
             Err(format!("{:?}", device.status))
         },
     );
+    s.check(
+        "sdk_offer from the catalog (what the consent dialog and the tray prompt show)",
+        match &device.sdk_offer {
+            Some(offer) => Ok(format!("{offer:?}")),
+            None => Err("no sdk_offer on a SdkMissing board".into()),
+        },
+    );
     let reply = s.call(Request::SetStaticColor {
         device: device.id,
         color: Rgb::WHITE,

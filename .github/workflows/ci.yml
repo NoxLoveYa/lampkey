@@ -3,10 +3,9 @@ name: ci
 on:
   push:
     branches: ["**"]
-    tags: ["v*"]
   pull_request:
 
-# Jobs get a read-only token; only the release job asks for more.
+# Jobs get a read-only token. Releases are built by release.yml on a v* tag.
 permissions:
   contents: read
 
@@ -23,9 +22,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-      - run: cargo build --release
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      # Alone, so `catalog/download` stays off: the daemon's code path must never build `Http`. (`cargo tree` and
+      # the daemon's `no_network` test only read the dependency graph; this compiles it.)
+      - run: cargo check -p daemon --all-targets --locked
+      - run: cargo build --release --locked
       - name: Size check
         shell: pwsh
         run: |
@@ -37,6 +39,10 @@ jobs:
           name: led-setter-windows-x64
           path: target/release/led-setter.exe
           if-no-files-found: error
+      # A broken installer script fails CI, not the first tag. Inno Setup 6 is preinstalled on the runner.
+      - name: Installer compiles
+        shell: pwsh
+        run: ./installer/build.ps1 -OutDir "$env:RUNNER_TEMP/installer" | Out-Null
 
   # Keeps the code cross-ready: platform code must cfg-gate so this builds on Linux.
   ubuntu:
@@ -46,36 +52,5 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # Slint's font stack (fontique) links fontconfig.
       - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
-      - run: cargo test -p core -p effects -p catalog
-      - run: cargo check --workspace
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, ubuntu]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Tag matches the workspace version
-        run: |
-          ws=$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml)
-          tag="${GITHUB_REF_NAME#v}"
-          if [ -z "$ws" ] || [ "$ws" != "$tag" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match workspace version '$ws'"
-            exit 1
-          fi
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: led-setter-windows-x64
-          path: dist/led-setter
-      - name: Package
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          cp LICENSE-MIT LICENSE-APACHE README.md dist/led-setter/
-          (cd dist && zip -r "led-setter-${version}-windows-x64.zip" led-setter)
-          (cd dist && sha256sum "led-setter-${version}-windows-x64.zip" > SHA256SUMS)
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS --generate-notes
+      - run: cargo test -p core -p effects -p catalog --locked
+      - run: cargo check --workspace --locked

@@ -11,10 +11,14 @@ rust-version.workspace = true
 led-core.workspace = true
 effects = { path = "../effects" }
 platform.workspace = true
+# No `download` feature: the daemon code path never builds `Http`.
+catalog.workspace = true
 log.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
 
 # Key injection in examples/profile_smoke.
 [target.'cfg(windows)'.dev-dependencies]

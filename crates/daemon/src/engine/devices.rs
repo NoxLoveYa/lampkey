@@ -2,7 +2,7 @@
 
 use led_core::{
     DeviceId, DeviceInfo, Frame, Layout, LayoutStatus, Provider, ProviderError, Rgb,
-    device::{DeviceEntry, DeviceLayout, DeviceStatus},
+    device::{DeviceEntry, DeviceLayout, DeviceStatus, SdkOffer},
     devices_file::{DeviceKey, DevicesFile},
     provider::LayoutChoice,
 };
@@ -22,6 +22,8 @@ pub struct Device {
     pub placeholder: bool,
     /// What subscribers last heard about this device.
     pub published: Option<DeviceEntry>,
+    /// The SDK a placeholder waits for, from the catalog.
+    pub offer: Option<SdkOffer>,
 }
 
 pub struct Live {
@@ -60,6 +62,7 @@ impl Device {
                 choices: l.choices.clone(),
             }),
             caps: self.live.as_ref().map(|l| l.info.caps),
+            sdk_offer: self.offer.clone().map(Box::new),
         }
     }
 
@@ -199,6 +202,7 @@ fn upsert(
                 live: None,
                 placeholder: false,
                 published: existing.and_then(|i| devices[i].published.take()),
+                offer: None,
             };
             match existing {
                 Some(i) => devices[i] = dev,
@@ -239,6 +243,7 @@ fn upsert(
             dev.usb = live.info.usb;
             dev.status = status;
             dev.placeholder = false;
+            dev.offer = None;
             dev.live = Some(live);
         }
         None => devices.push(Device {
@@ -250,6 +255,7 @@ fn upsert(
             live: Some(live),
             placeholder: false,
             published: None,
+            offer: None,
         }),
     }
 }

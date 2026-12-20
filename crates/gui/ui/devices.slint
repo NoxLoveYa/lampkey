@@ -3,6 +3,7 @@ import { Icon, Icons } from "icon.slint";
 import { StatusKind, DeviceRow } from "types.slint";
 import { Btn, Chip, Status, KeyScope, ThemedScroll } from "widgets.slint";
 import { Model } from "model.slint";
+import { Sdk, SdkSection } from "sdk.slint";
 
 // The layout select of a row: shows the layout in use and opens the layout list.
 component LayoutSelect inherits Rectangle {
@@ -175,7 +176,7 @@ component DeviceCard inherits Rectangle {
             }
         }
 
-        // The grid is fixed (tile 36, text 1fr, select 196, action 156), so every row lines up.
+        // The grid is fixed (tile 36, text 1fr, select 196, action 188), so every row lines up.
         Rectangle {
             width: 196px;
 
@@ -188,9 +189,15 @@ component DeviceCard inherits Rectangle {
             }
         }
 
-        // No install button until the installer ships: the note under the name says so.
         Rectangle {
-            width: 156px;
+            width: 188px;
+
+            if root.device.install-label != "": Btn {
+                y: (parent.height - self.height) / 2;
+                text: root.device.install-label;
+                primary: true;
+                clicked => { Sdk.install-device(root.device.id); }
+            }
 
             if root.device.can-check: Btn {
                 y: (parent.height - self.height) / 2;
@@ -297,27 +304,7 @@ export component DevicesView inherits Rectangle {
             font-weight: 700;
         }
 
-        // Until the installer ships (D5) the section only says what is built in: no list, no buttons.
-        Rectangle {
-            vertical-stretch: 0;
-            background: Theme.card;
-            border-radius: 10px;
-            border-width: 1px;
-            border-color: Theme.line-2;
-            accessible-role: groupbox;
-            accessible-label: "Lighting SDKs";
-            preferred-height: sdk-note.preferred-height + 32px;
-
-            sdk-note := Text {
-                x: 16px;
-                y: 16px;
-                width: parent.width - 32px;
-                text: "Wooting keyboards use the Wooting RGB SDK that comes with led-setter. SDKs for other brands can't be installed yet; support comes in a later version.";
-                color: Theme.tx-2;
-                font-size: 13px;
-                wrap: word-wrap;
-            }
-        }
+        SdkSection { }
 
         Text {
             text: "Wootility and other lighting apps write to the same LEDs. Close them if colors flicker.";

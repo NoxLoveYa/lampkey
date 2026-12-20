@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "serial": 1,
+  "providers": [
+    {
+      "id": "wooting-rgb",
+      "name": "Wooting RGB SDK",
+      "vendor": "Wooting",
+      "license": "MPL-2.0",
+      "license_url": "https://github.com/WootingKb/wooting-rgb-sdk/blob/v1.8.0/LICENSE",
+      "source_url": "https://github.com/WootingKb/wooting-rgb-sdk/tree/v1.8.0",
+      "match": [
+        { "vid": "0x31E3", "pid": "0x1100", "pid_mask": "0xFFF0" },
+        { "vid": "0x31E3", "pid": "0x1200", "pid_mask": "0xFFF0" },
+        { "vid": "0x31E3", "pid": "0x1210", "pid_mask": "0xFFF0" },
+        { "vid": "0x31E3", "pid": "0x1220", "pid_mask": "0xFFF0" },
+        { "vid": "0x31E3", "pid": "0x1230", "pid_mask": "0xFFF0" },
+        { "vid": "0x31E3", "pid": "0x1300", "pid_mask": "0xFFF0" },
+        { "vid": "0x31E3", "pid": "0x1310", "pid_mask": "0xFFF0" },
+        { "vid": "0x31E3", "pid": "0x1320", "pid_mask": "0xFFF0" },
+        { "vid": "0x31E3", "pid": "0x1340", "pid_mask": "0xFFF0" },
+        { "vid": "0x31E3", "pid": "0x1400", "pid_mask": "0xFFF0" },
+        { "vid": "0x31E3", "pid": "0x1500", "pid_mask": "0xFFF0" },
+        { "vid": "0x31E3", "pid": "0x1510", "pid_mask": "0xFFF0" },
+        { "vid": "0x03EB", "pid": "0xFF01", "pid_mask": "0xFFFF" },
+        { "vid": "0x03EB", "pid": "0xFF02", "pid_mask": "0xFFFF" }
+      ],
+      "requires": null,
+      "artifacts": [
+        {
+          "os": "windows",
+          "arch": "x86_64",
+          "version": "1.8.0",
+          "kind": "download",
+          "url": "https://github.com/WootingKb/wooting-rgb-sdk/releases/download/v1.8.0/wooting-rgb-sdk-v1.8.0-win-x64.zip",
+          "sha256": "0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2",
+          "size": 179800,
+          "entry": "wooting-rgb-sdk64.dll",
+          "entry_sha256": "d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9"
+        }
+      ]
+    }
+  ]
+}

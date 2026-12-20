@@ -9,6 +9,8 @@ rust-version.workspace = true
 
 [dependencies]
 led-core.workspace = true
+# `download` is the HTTP transport: the GUI owns every network request, the daemon has none.
+catalog = { workspace = true, features = ["download"] }
 effects = { path = "../effects" }
 platform.workspace = true
 log.workspace = true
@@ -33,6 +35,10 @@ windows-sys = { version = "0.101", features = [
 [dev-dependencies]
 # Off-screen screenshots (tests/shots.rs) only.
 png = "0.17"
+# The install job tests build a vendor archive and serve it from a fake transport.
+sha2 = "0.10"
+tempfile.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
 slint-build = "1.19"

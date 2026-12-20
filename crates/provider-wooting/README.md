@@ -3,11 +3,11 @@
 Wooting RGB SDK v1.8.0 (`wooting-rgb-sdk64.dll`, MPL-2.0, not redistributed) loaded at run time with
 `libloading`. `ffi.rs` holds the declarations under an MPL-2.0 header.
 
-- DLL path: `LED_SETTER_WOOTING_DLL`, else `%LOCALAPPDATA%\led-setter\providers\wooting-rgb\1.8.0\wooting-rgb-sdk64.dll`
-  (`platform::paths`, architecture "Install flow"). Missing: `NotInstalled`. SHA-256 is checked against
-  `PINNED_DLL_SHA256` before `LoadLibrary` (flag `SEARCH_SYSTEM32`, absolute path). The hashed file is opened with `FILE_SHARE_READ` and held until
+- DLL path: `LED_SETTER_WOOTING_DLL` (development: any file, hashed as found), else the `wooting-rgb` entry of
+  `providers\installed.json` (`catalog::Installs`, architecture "Install flow"). Missing: `NotInstalled`. The file's
+  SHA-256 is checked against the entry's hash before `LoadLibrary` (flag `SEARCH_SYSTEM32`, absolute path). The hashed file is opened with `FILE_SHARE_READ` and held until
   the load returns, so it cannot change between check and load; mismatch or load error: `LoadFailed`.
-- Pinned: zip `0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2`, DLL
+- Catalog entry (`catalog/catalog.json`): zip `0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2`, DLL
   `d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9` (Authenticode valid).
 - Hardware check: `cargo run -p provider-wooting --example hw` (writes red, a gradient, times writes, tests `rescan`, then resets).
 

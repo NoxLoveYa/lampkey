@@ -32,6 +32,7 @@ fn slint_row(row: devices::Row) -> DeviceRow {
         can_check: row.can_check,
         can_retry: row.can_retry,
         sdk_missing: row.sdk_missing,
+        install_label: row.install_label.into(),
         in_use: row.in_use,
         usable: row.usable,
     }
@@ -209,6 +210,7 @@ impl App {
         match devices::banner(&entry).and_then(|b| b.action) {
             Some(devices::BannerAction::CheckLayout) => self.start_check(&entry.id),
             Some(devices::BannerAction::Retry) => self.retry_devices(),
+            Some(devices::BannerAction::InstallSdk) => self.install_for_device(&entry.id),
             None => {}
         }
     }

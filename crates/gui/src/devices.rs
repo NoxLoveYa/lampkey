@@ -3,7 +3,7 @@
 
 use led_core::{
     DeviceId, LayoutStatus,
-    device::{DeviceEntry, DeviceStatus},
+    device::{DeviceEntry, DeviceStatus, SdkOffer},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +31,8 @@ pub struct Row {
     /// Disconnected or in error: Retry asks the daemon for the list again.
     pub can_retry: bool,
     pub sdk_missing: bool,
+    /// "Install Wooting support": set when the SDK is missing and the catalog has a download for it.
+    pub install_label: String,
     pub in_use: bool,
     pub usable: bool,
 }
@@ -48,6 +50,8 @@ pub struct Banner {
 pub enum BannerAction {
     CheckLayout,
     Retry,
+    /// Opens the consent dialog of the SDK the keyboard needs.
+    InstallSdk,
 }
 
 impl BannerAction {
@@ -55,6 +59,7 @@ impl BannerAction {
         match self {
             BannerAction::CheckLayout => "Check layout",
             BannerAction::Retry => "Retry",
+            BannerAction::InstallSdk => "Install support",
         }
     }
 }
@@ -72,6 +77,14 @@ fn provider_name(provider: &str) -> String {
     match provider {
         "wooting-rgb" => "Wooting RGB SDK".into(),
         other => other.to_owned(),
+    }
+}
+
+/// The download that fixes a missing SDK, when the catalog has one for this computer.
+pub fn install_offer(entry: &DeviceEntry) -> Option<&SdkOffer> {
+    match entry.status {
+        DeviceStatus::SdkMissing => entry.sdk_offer.as_deref(),
+        _ => None,
     }
 }
 
@@ -127,11 +140,16 @@ fn layout_name(entry: &DeviceEntry) -> Option<String> {
 fn note(entry: &DeviceEntry) -> (String, Kind) {
     match &entry.status {
         DeviceStatus::Error(message) => (message.clone(), Kind::Err),
-        // The installer is not built yet: say so instead of offering a button that does nothing.
-        DeviceStatus::SdkMissing => (
-            "Support for this keyboard is coming in a later version".into(),
-            Kind::Neutral,
-        ),
+        DeviceStatus::SdkMissing => match &entry.sdk_offer {
+            Some(offer) => (
+                format!("Needs the {}. It isn't installed yet.", offer.name),
+                Kind::Neutral,
+            ),
+            None => (
+                "Support for this keyboard isn't available on this computer yet.".into(),
+                Kind::Neutral,
+            ),
+        },
         DeviceStatus::Disconnected => (
             "Unplugged. Colors come back when it is plugged in again.".into(),
             Kind::Neutral,
@@ -187,6 +205,9 @@ pub fn row(entry: &DeviceEntry, in_use: bool) -> Row {
             DeviceStatus::Disconnected | DeviceStatus::Error(_)
         ),
         sdk_missing: entry.status == DeviceStatus::SdkMissing,
+        install_label: install_offer(entry)
+            .map(|o| format!("Install {} support", o.vendor))
+            .unwrap_or_default(),
         in_use,
         usable: is_usable(entry),
     }
@@ -200,7 +221,7 @@ pub fn banner(entry: &DeviceEntry) -> Option<Banner> {
         DeviceStatus::SdkMissing => (
             "needs lighting support before changes reach it.".to_owned(),
             Kind::Warn,
-            None,
+            install_offer(entry).map(|_| BannerAction::InstallSdk),
         ),
         DeviceStatus::LayoutGuessed => (
             "layout is a guess. Check it so keys light in the right place.".to_owned(),
@@ -308,6 +329,7 @@ mod tests {
                 lighting: Lighting::PerKey,
                 max_fps: 60,
             }),
+            sdk_offer: None,
         }
     }
 
@@ -380,10 +402,42 @@ mod tests {
         );
         assert!(r.sdk_missing && !r.can_check && !r.can_pick_layout && !r.usable);
         assert_eq!(r.layout_label, "");
+        // The catalog has no build for this computer: nothing to install.
+        assert_eq!(r.install_label, "");
         assert_eq!(
             r.note,
-            "Support for this keyboard is coming in a later version"
+            "Support for this keyboard isn't available on this computer yet."
         );
+    }
+
+    fn offer() -> SdkOffer {
+        SdkOffer {
+            provider: "wooting-rgb".into(),
+            name: "Wooting RGB SDK".into(),
+            vendor: "Wooting".into(),
+            version: "1.8.0".into(),
+            license: "MPL-2.0".into(),
+            license_url: "https://example.test/license".into(),
+            download_host: "example.test".into(),
+            size: 1,
+            sha256: "00".into(),
+            requires: None,
+        }
+    }
+
+    #[test]
+    fn a_missing_sdk_with_a_download_offers_the_install_on_the_row_and_the_banner() {
+        let mut e = entry("a", DeviceStatus::SdkMissing, LayoutStatus::Exact);
+        e.sdk_offer = Some(Box::new(offer()));
+        let r = row(&e, false);
+        assert_eq!(r.install_label, "Install Wooting support");
+        assert_eq!(r.note, "Needs the Wooting RGB SDK. It isn't installed yet.");
+        let b = banner(&e).unwrap();
+        assert_eq!(b.action, Some(BannerAction::InstallSdk));
+        assert_eq!(BannerAction::InstallSdk.label(), "Install support");
+        // A ready keyboard never offers it, even with a stale offer.
+        e.status = DeviceStatus::Ready;
+        assert_eq!(row(&e, false).install_label, "");
     }
 
     #[test]
@@ -414,6 +468,7 @@ mod tests {
         let b = |status: DeviceStatus| banner(&entry("a", status, LayoutStatus::Exact));
         assert_eq!(b(DeviceStatus::Ready), None);
         let sdk = b(DeviceStatus::SdkMissing).unwrap();
+        // No download for this computer: the banner explains and offers nothing.
         assert_eq!((sdk.kind, sdk.action), (Kind::Warn, None));
         assert_eq!(sdk.name, "Wooting a");
         let guessed = b(DeviceStatus::LayoutGuessed).unwrap();

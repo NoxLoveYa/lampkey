@@ -7,7 +7,7 @@ mod remote;
 mod server;
 mod system_host;
 
-use std::{error::Error, io, sync::Arc, thread};
+use std::{error::Error, io, path::Path, sync::Arc, thread};
 
 use led_core::{
     ProfileId,
@@ -61,9 +61,7 @@ impl Daemon {
     ) -> Result<(), Box<dyn Error>> {
         let exe = std::env::current_exe()?;
         // Without autostart the daemon still works: the tray shows the item unchecked and disabled.
-        let autostart = Autostart::new(&exe)
-            .map_err(|e| log::warn!("autostart is unavailable: {e}"))
-            .ok();
+        let autostart = autostart_for(platform::instance::label().as_deref(), &exe);
         // Also rewrites the entry with this exe's path, so a portable exe that moved keeps starting at login.
         let initial = autostart.as_ref().map(|a| {
             a.refresh().unwrap_or_else(|e| {
@@ -82,6 +80,11 @@ impl Daemon {
             devices_file: paths.as_ref().map(Paths::devices_file),
             profiles_dir: paths.as_ref().map(Paths::profiles_dir),
             settings_file: paths.as_ref().map(Paths::settings_file),
+            providers_dir: paths.as_ref().map(Paths::providers_dir),
+            catalog: paths.as_ref().map_or_else(
+                || catalog::embedded().clone(),
+                |p| catalog::load(&p.catalog_dir()),
+            ),
             retry: Retry::default(),
             renderer: engine::compositor,
             host: host.clone(),
@@ -162,6 +165,21 @@ impl Daemon {
                         }
                         true
                     }
+                    TrayCommand::Install(provider) => {
+                        if let Err(e) =
+                            launcher.open_install(&provider, || engine.open_install(&provider))
+                        {
+                            log::error!("cannot open the install dialog: {e}");
+                        }
+                        true
+                    }
+                    TrayCommand::DontAskInstall => {
+                        let stopped = dont_ask_sdk_install(&engine, &tray_client);
+                        if let Err(e) = &stopped {
+                            log::warn!("cannot store \"don't ask again\": {e}");
+                        }
+                        stopped.is_ok()
+                    }
                     TrayCommand::SetAutostart(on) => {
                         let Some(autostart) = &autostart else {
                             return false;
@@ -192,6 +210,30 @@ impl Daemon {
     }
 }
 
+/// The autostart switch of this daemon. A labelled test instance (`LED_SETTER_INSTANCE`) has none: the one Run entry
+/// belongs to the real install, and a test daemon must neither rewrite nor toggle it.
+fn autostart_for(label: Option<&str>, exe: &Path) -> Option<Autostart> {
+    if label.is_some() {
+        return None;
+    }
+    Autostart::new(exe)
+        .map_err(|e| log::warn!("autostart is unavailable: {e}"))
+        .ok()
+}
+
+/// The tray's "Don't ask again": keeps every other setting and sets the flag.
+fn dont_ask_sdk_install(engine: &EngineHandle, client: &Client) -> Result<(), String> {
+    let Response::Settings(mut settings) = engine.request(client, Request::GetSettings) else {
+        return Err("cannot read the settings".into());
+    };
+    settings.dont_ask_sdk_install = true;
+    match engine.request(client, Request::SetSettings(settings)) {
+        Response::Ok => Ok(()),
+        Response::Error(e) => Err(e),
+        other => Err(format!("unexpected reply {other:?}")),
+    }
+}
+
 /// Feeds USB changes to the engine and runs `on_end_session` when Windows ends the session.
 /// Without it the daemon still works, only without hotplug.
 fn watch_system(
@@ -214,4 +256,17 @@ fn watch_system(
         Err(e) => log::warn!("cannot list the USB devices: {e}"),
     }
     Some(installed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_labelled_test_instance_has_no_autostart() {
+        let exe = Path::new(r"C:\led-setter-test\led-setter.exe");
+        assert!(autostart_for(Some("m3fix"), exe).is_none());
+        // Building the switch writes nothing; only `set_enabled` and `refresh` touch the Run key.
+        assert!(autostart_for(None, exe).is_some());
+    }
 }

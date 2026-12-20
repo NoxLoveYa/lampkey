@@ -18,10 +18,10 @@ fn main() -> ExitCode {
         }
     };
     let result = match mode {
-        Mode::Gui => {
+        Mode::Gui { install } => {
             logging::init(LogFile::Gui, true);
             log::info!("GUI {} starting", led_core::APP_VERSION);
-            gui::run()
+            gui::run(gui::Launch { install })
         }
         Mode::Daemon { open_gui } => run_daemon(open_gui),
     };
