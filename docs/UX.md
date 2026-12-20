@@ -90,7 +90,15 @@ Slint: `if Model.selected-kind == LayerKind.paint : PaintTools {}`, otherwise `P
 What:
 - **Header:** the layer thumbnail (32 px) and the editable layer name. The name looks like a heading and shows a border on hover and an accent border on focus. Enter or blur commits; Esc cancels; an empty name falls back to the effect name. A small effect-type line shows only when the name differs from the effect name.
 - **Paint layer:** "5 of 256 keys painted. Unpainted keys show the layers below." The color picker is labelled "Brush color", or "Color for N selected keys" when keys are selected.
-- **Other layers:** "Color" goes to the layer's own color. The eyedropper there is a one-shot pick: Esc cancels it, and it never switches layers.
+- **Other layers:** a **Colors** row holds 1 to 16 colors (header "Colors N of 16"). The effect only decides how they move and blend; there are no preset palettes. The row has:
+  - Swatches in list order and a "+" after them (gone at 16). A new swatch is the last color turned +40° of hue, and it becomes the selected one.
+  - Click selects a swatch. The picker below ("Color k of N") is the one color control and edits the selected swatch. The eyedropper there is a one-shot pick: Esc cancels it, and it never switches layers.
+  - Hover or focus shows a small × on a swatch (Delete also removes it); it is off at one color. Drag a swatch, or press Alt+Left/Right, to reorder; the selection follows its swatch.
+  - A "Rainbow" quick-fill button replaces the list with six hues. It is the only preset.
+  - A gradient strip under the swatches for Wave, Spectrum (looped) and Static with two or more colors (open).
+  - Static shows Direction only at two or more colors. Wave always shows it.
+  - Meaning per effect: Static is a still gradient (one color is solid); Breathing uses the next color on each breath; Wave rolls a looped gradient; Spectrum blends the whole board through the list (one color is solid); Ripple colors a ring first to last over its life; Fade is the first color while held and blends to the last as it fades.
+  - Screenshots: `mockup/shots/ux-colors-{wave,ripple,static}-{1,3,16}[-light].png`.
 - **Reactive layers:** the privacy note.
 - Speed, Brightness and Opacity sliders as today.
 
