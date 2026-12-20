@@ -203,6 +203,10 @@ export global Model {
     callback fill-rainbow();
     callback set-layer-brightness(float);
     callback set-layer-opacity(float);
+    // The colour popover over the stage (docs/LIGHTING.md §3.1) is open: it edits the selected swatch.
+    in-out property <bool> color-pop-open;
+    // The inspector's preset menu is open (the combo opens it; tests and shortcuts can too).
+    in-out property <bool> preset-menu-open;
 
     // ---- Confirm dialog, snack ----
     in-out property <Prompt> prompt: Prompt.none;

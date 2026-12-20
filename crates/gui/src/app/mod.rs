@@ -41,6 +41,7 @@ mod anim;
 mod calibrate;
 mod check;
 mod devices;
+mod layer_presets;
 mod layers;
 mod lighting;
 mod mapping;
@@ -396,6 +397,7 @@ impl App {
         app.wire(&model);
         app.wire_mapping();
         app.presets_init();
+        app.layer_presets_init();
         app.show_no_keyboard();
         app.sync_picker_color();
         app.sync_settings_ui();
