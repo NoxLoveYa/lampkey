@@ -114,11 +114,20 @@
   @media (max-width: 1023px) { .pr-info { grid-template-columns: minmax(0, 1fr); gap: var(--s-6); } }
   @media (max-width: 639px) {
     .tool { padding-top: calc(56px + var(--s-6)); }
-    .pr-bar { display: grid; }
+    /* the toolbar is three rows (search, kind, board and pause) and the count is close under it: a phone shows a card
+       without a scroll, and the cards only play while on screen */
+    .tool__head { margin-bottom: var(--s-5); }
+    .pr-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+    .pr-bar .field, .pr-bar .seg { grid-column: 1 / -1; }
     .pr-bar .field { max-width: none; }
     .pr-bar .seg { width: 100%; }
     .pr-bar .seg span { min-width: 0; }
-    .pr-bar .round-btn { justify-self: start; }
+    .pr-bar #pr-lb { min-width: 0; }
+    .pr-count { margin-top: var(--s-3); }
+    /* the tags are one row to swipe, not a wrapped block: on a phone they would push the first card off the screen */
+    .pr-tags { flex-wrap: nowrap; overflow-x: auto; margin: calc(var(--s-4) - 4px) -4px 0; padding: 4px; scrollbar-width: none; overscroll-behavior-x: contain; }
+    .pr-tags::-webkit-scrollbar { display: none; }
+    .pr-tags .tag { flex: none; }
     .pr-dialog { width: 100vw; max-height: 100svh; height: 100svh; margin: 0; border-radius: 0; border-width: 0; }
     .pr-dialog__in { padding: var(--s-4); }
     .pr-stage { aspect-ratio: 16 / 9; }

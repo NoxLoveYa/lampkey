@@ -58,7 +58,16 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
   let lead = null;
   let held = null; // the card the pressed keys belong to
 
+  // What went wrong quietly (a failed file, a failed frame): the last few, for a stalled page to show.
+  const errors = [];
+  const note = (where, e) => {
+    errors.push(`${where}: ${e && e.message ? e.message : e}`);
+    if (errors.length > 5) errors.shift();
+  };
+  let observed = 0; // intersection callbacks so far
+
   const io = new IntersectionObserver((es) => {
+    observed++;
     for (const e of es) {
       const card = cards.get(e.target);
       if (!card) continue;
@@ -114,8 +123,8 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
       const rgb = card.preview.render(t);
       if (card === lead) ambient.push(rgb, paused ? 400 : FRAME_MS);
       paint(card, rgb);
-    } catch {
-      /* the next frame tries again with a fresh preview */
+    } catch (e) {
+      note('frame', e); // the next frame tries again with a fresh preview
     }
   }
 
@@ -161,13 +170,15 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     const gen = ++card.gen;
     try {
       await load(card, gen);
-    } catch {
+    } catch (e) {
+      note('load', e);
       return; // no file: the card stays as it is
     }
     if (gen !== card.gen || !live.has(card)) return;
     try {
       make(card, STILL_AT);
-    } catch {
+    } catch (e) {
+      note('make', e);
       card.preview = null;
       return;
     }
@@ -198,7 +209,8 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
       } finally {
         pv.free();
       }
-    } catch {
+    } catch (e) {
+      note('still', e);
       card.drawn = false; // no file or a failed frame: the next rebalance tries again
     }
   }
@@ -276,6 +288,8 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
   });
 
   return {
+    /** What a stalled grid can say about itself: cards seen, cards holding a preview, the last quiet errors. */
+    stats: () => ({ cards: cards.size, observed, visible: visible.size, live: live.size, suspended, paused, gl: !!board && !board.lost, errors: [...errors] }),
     /** A card: its element (hover and focus are read from it), its canvas and the preset id. */
     add(el, canvas, id) {
       canvas.width = size.w;

@@ -211,7 +211,18 @@ async function openPage(url, { reduced = false, viewport = null } = {}) {
         if (v) return v;
         if (Date.now() > end) {
           // what the page says is the clue to a stall: its errors and the state a user would see
-          const state = await ev(`JSON.stringify({ loading: document.querySelector('#pr-loading')?.textContent, tool: document.querySelector('#pr-tool')?.hidden, cards: document.querySelectorAll('.pcard').length, live: document.querySelectorAll('.pcard[data-live]').length, w: innerWidth, ready: document.readyState, visible: document.visibilityState })`).catch((e) => e.message);
+          // does this tab draw frames at all, and does a fresh observer see the first card (as the page's own should have)
+          const probe = await ev(`new Promise((res) => {
+            const out = { raf: false, io: null, rect: null, tool: null };
+            const c = document.querySelector('.pcard');
+            if (c) { const r = c.getBoundingClientRect(); out.rect = [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height), c.offsetParent !== null]; }
+            const t = document.querySelector('#pr-tool');
+            if (t) out.tool = getComputedStyle(t).display;
+            requestAnimationFrame(() => { out.raf = true; });
+            if (c) new IntersectionObserver((es) => { out.io = es[0].isIntersecting; }).observe(c);
+            setTimeout(() => res(out), 1500);
+          })`).catch((e) => e.message);
+          const state = await ev(`JSON.stringify({ probe: ${JSON.stringify(probe)}, loading: document.querySelector('#pr-loading')?.textContent, toolHidden: document.querySelector('#pr-tool')?.hidden, steps: window.__presets?.trail.join('>'), hub: window.__presets?.hub(), cards: document.querySelectorAll('.pcard').length, live: document.querySelectorAll('.pcard[data-live]').length, w: innerWidth, ready: document.readyState, visible: document.visibilityState })`).catch((e) => e.message);
           throw new Error(`timed out waiting for ${what}: ${state}${problems.length ? ` (page: ${problems.join(' | ')})` : ''}`);
         }
         await sleep(50);
@@ -482,7 +493,12 @@ await scenario('presets pause on a ghost press', async () => {
 await scenario('presets scrolled', async () => {
   const p = await openPage(`${base}presets.html`, { viewport: [390, 640] });
   p.name = 'presets (phone)';
-  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden`);
+  // a phone shows a card without a scroll: cards only play on screen, and the toolbar must not fill the screen
+  const tops = await p.ev(`Object.fromEntries(['.tool__head', '.pr-bar', '#tag-filter', '#pr-count', '.pcard'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, [Math.round(r.top), Math.round(r.bottom)]]; }))`);
+  const firstTop = tops['.pcard'][0];
+  check('presets: on a phone the first card starts within the screen', firstTop < 640 - 40, `the first card starts ${firstTop} px down a 640 px screen: ${JSON.stringify(tops)}`);
+  await p.waitFor('the cards on screen', `${dataLive} > 0`);
   await p.settled();
   const total = await p.ev(`document.querySelectorAll('.pcard').length`);
   const [firstId, lastId] = await p.ev(`(() => { const c = document.querySelectorAll('.pcard'); return [c[0].dataset.id, c[c.length - 1].dataset.id]; })()`);

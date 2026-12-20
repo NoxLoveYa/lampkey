@@ -310,11 +310,20 @@ function fromHash() {
   return PRESET_ID.test(id) && byId(id) ? id : null;
 }
 
+// The steps main() has passed and what the grid says of itself: a stalled page (the check reads this) shows where.
+const trail = [];
+window.__presets = { trail, hub: () => (hub ? hub.stats() : null) };
+const step = (name) => trail.push(name);
+
 async function main() {
+  step('start');
   startFluid($('#ground-canvas'));
+  step('fluid');
   let layoutList;
   [engine, index, layoutList] = await Promise.all([engineReady(), loadPresetIndex(), loadLayoutList()]);
+  step('data');
   const first = await loadLayout(DEFAULT_LAYOUT);
+  step('layout');
   gridPaused = reducedMotion();
   boards = new Set(layoutList.map((l) => l.id));
   hub = createCardHub({ engine, base: index.base, layout: first.layout, layoutText: first.text, paused: gridPaused, source: (id) => sourceText(byId(id), state.layoutId) });
@@ -358,10 +367,13 @@ async function main() {
   $('#pr-share').href = SHARE_URL;
 
   buildGrid();
+  step('grid');
   renderTags();
   renderGrid();
+  step('rendered');
   $('#pr-loading').hidden = true;
   $('#pr-tool').hidden = false;
+  step('shown');
   const id = fromHash();
   if (id) await openDetail(id, false, cards.get(id).querySelector('button'));
   window.addEventListener('hashchange', () => {
@@ -372,6 +384,7 @@ async function main() {
 }
 
 main().catch((e) => {
+  step(`failed: ${e && e.message ? e.message : e}`);
   console.warn(e);
   $('#pr-loading').textContent = 'The presets could not be loaded. Reload the page to try again.';
 });
