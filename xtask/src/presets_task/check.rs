@@ -339,7 +339,7 @@ mod tests {
         assert!(
             problems
                 .iter()
-                .any(|p| p.reason.contains("over the 8192 byte limit"))
+                .any(|p| p.reason.contains("over the 16384 byte limit"))
         );
     }
 }

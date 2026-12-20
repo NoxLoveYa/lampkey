@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "kind": "effect",
+  "name": "Pastel cycle",
+  "meta": { "author": "led-setter", "description": "Soft pastel hues, one color at a time.",
+            "tags": ["animated", "pastel"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "spectrum", "speed": 0.6,
+                  "colors": ["#ffb3ba", "#ffdfba", "#ffffba", "#baffc9", "#bae1ff"] } }
+  ]
+}

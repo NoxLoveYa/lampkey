@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "kind": "effect",
+  "name": "Aurora wave",
+  "meta": { "author": "led-setter", "description": "Green to violet, drifting upward.",
+            "tags": ["animated", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "wave", "speed": 0.5, "direction": "up",
+                  "colors": ["#00ffa3", "#00b3ff", "#7a5cff"] } }
+  ]
+}
