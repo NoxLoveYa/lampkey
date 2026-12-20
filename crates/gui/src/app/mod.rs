@@ -41,6 +41,8 @@ mod check;
 mod devices;
 mod layers;
 mod lighting;
+mod mapping;
+pub use mapping::{Fitted, MapRequest, Target as MapTarget};
 mod preview;
 mod profiles;
 mod sdk;
@@ -167,6 +169,8 @@ pub(crate) struct State {
     pub cursor: Option<KeyId>,
     pub picker_device: Option<DeviceId>,
     pub check: Option<check::Check>,
+    /// The key mapping window while it is open.
+    pub mapping: Option<mapping::Session>,
     /// True once the winit hook reports physical keys; the text fallback then stays quiet.
     pub physical_keys: bool,
 
@@ -275,6 +279,7 @@ impl App {
                 cursor: None,
                 picker_device: None,
                 check: None,
+                mapping: None,
                 physical_keys: false,
                 profiles: Vec::new(),
                 active: None,
@@ -328,6 +333,7 @@ impl App {
         model.set_profiles(ModelRc::from(app.profiles_model.clone()));
         model.set_apply_live(true);
         app.wire(&model);
+        app.wire_mapping();
         app.show_no_keyboard();
         app.sync_picker_color();
         app.sync_settings_ui();
