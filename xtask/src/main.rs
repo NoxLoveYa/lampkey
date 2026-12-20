@@ -3,8 +3,10 @@
 //! - `catalog-keygen <dir>`: make a catalog signing key pair (`catalog/README.md`, "Key ceremony").
 //! - `catalog-sign [--bump] [--check-artifacts] [--key-file <file>]`: sign `catalog/catalog.json`.
 //! - `catalog-verify`: check `catalog/catalog.json` against its `.minisig` and the key compiled into the app.
+//! - `site`: build the effects as WebAssembly and gather layouts and presets into `site/gen/` for the project site.
 
 mod catalog_task;
+mod site_task;
 
 use std::process::ExitCode;
 
@@ -15,8 +17,9 @@ fn main() -> ExitCode {
         ["catalog-keygen", dir] => catalog_task::keygen(dir),
         ["catalog-sign", flags @ ..] => catalog_task::sign(flags),
         ["catalog-verify"] => catalog_task::verify(),
+        ["site"] => site_task::run(),
         _ => Err(
-            "usage: cargo xtask catalog-keygen <dir> | catalog-sign [--bump] [--check-artifacts] [--key-file <file>] | catalog-verify"
+            "usage: cargo xtask catalog-keygen <dir> | catalog-sign [--bump] [--check-artifacts] [--key-file <file>] | catalog-verify | site"
                 .into(),
         ),
     };
