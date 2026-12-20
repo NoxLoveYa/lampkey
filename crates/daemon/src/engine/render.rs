@@ -56,7 +56,6 @@ impl Engine {
     /// Brings scenes, brightness, pausing and Raw Input in line with the profile, settings and devices as they are now.
     /// Called after every command that may have changed any of them.
     pub(super) fn reconcile(&mut self) {
-        self.drop_lost_calibrations();
         let layers = self.profile().layers.clone();
         if self.built.as_ref() != Some(&layers) {
             // The effects hold state (ripples in flight): a changed profile starts them afresh.
@@ -74,7 +73,32 @@ impl Engine {
             self.factor_sent = factor;
             self.rescale_all();
         }
+        self.resend_unsent();
         self.update_input();
+    }
+
+    /// Sends again the frame of every connected board whose last write failed or never happened, so a board
+    /// never keeps a stale pattern once it takes writes again. A failure here is not reported to the request
+    /// that happens to be running: the write that first failed was.
+    fn resend_unsent(&mut self) {
+        for dev in &mut self.devices {
+            let Some(live) = dev.live.as_ref() else {
+                continue;
+            };
+            if !live.unsent
+                || !dev.connected()
+                || live.check.is_some()
+                || live.calibration.is_some()
+            {
+                continue;
+            }
+            let Some(provider) = self.slots[live.slot].provider() else {
+                continue;
+            };
+            if let Err(e) = send_frame(provider, dev, true) {
+                log::debug!("{}: frame still not written: {e}", dev.id);
+            }
+        }
     }
 
     /// One scene per keyboard that has a layout; a connected scene without a frame yet is rendered.
@@ -150,7 +174,7 @@ impl Engine {
         let mut frame = scene.raw.clone();
         live.correction.apply(frame.as_mut_slice(), factor);
         let still = scene.still();
-        if live.frame.as_ref() == Some(&frame) && !(still && scene.sent_moving) {
+        if live.frame.as_ref() == Some(&frame) && !live.unsent && !(still && scene.sent_moving) {
             log::debug!("{id}: frame unchanged, not written");
             return;
         }

@@ -16,6 +16,10 @@ use super::{
 /// Most per-key corrections: no layout has more keys than a 32 x 32 generic grid.
 pub const MAX_OVERRIDE_KEYS: usize = 1024;
 
+/// Most bytes of a setting as JSON. 1024 keys with 64-character names reach 427 KB, and a few boards of that
+/// would push `ListDevices` past the frame limit.
+pub const MAX_SETTING_BYTES: usize = 64 * 1024;
+
 /// The correction of one board: a snapshot of the gains the user picked, so a list update never changes the
 /// output by itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -81,14 +85,23 @@ impl SwitchSetting {
         }
     }
 
-    /// Id format, name (1 to 64 characters), every gain triple, and the number of per-key entries; each
-    /// per-key switch is checked like the board's.
+    /// Id format, name (1 to 64 characters), every gain triple, the number of per-key entries and the size as
+    /// JSON ([`MAX_SETTING_BYTES`]); each per-key switch is checked like the board's.
     pub fn validate(&self) -> Result<(), SwitchError> {
         if self.keys.len() > MAX_OVERRIDE_KEYS {
             return Err(SwitchError::TooManyKeys);
         }
         check_switch(&self.id, &self.name, self.gains)?;
-        self.keys.values().try_for_each(KeySwitch::validate)
+        self.keys.values().try_for_each(KeySwitch::validate)?;
+        // The setting travels in every `DeviceEntry`; three boards must fit one `ListDevices` frame.
+        let size = serde_json::to_vec(self)?.len();
+        if size > MAX_SETTING_BYTES {
+            return Err(SwitchError::TooLarge {
+                size,
+                limit: MAX_SETTING_BYTES,
+            });
+        }
+        Ok(())
     }
 }
 
@@ -288,6 +301,25 @@ mod tests {
             .map(|i| (KeyId::Grid(i), ks(NEUTRAL)))
             .collect();
         assert_eq!(s.validate(), Err(SwitchError::TooManyKeys));
+    }
+
+    #[test]
+    fn a_setting_over_64_kib_as_json_is_refused() {
+        let key = |n: u16| {
+            let name = "\u{1F600}".repeat(64);
+            let id = format!("{}/{}", "m".repeat(48), "s".repeat(48));
+            (KeyId::Grid(n), KeySwitch::new(id, name, [1.0, 0.7, 0.7]))
+        };
+        let mut s = setting(NEUTRAL);
+        s.keys = (0..100).map(key).collect();
+        s.validate().unwrap();
+        assert!(serde_json::to_vec(&s).unwrap().len() <= MAX_SETTING_BYTES);
+
+        s.keys = (0..MAX_OVERRIDE_KEYS as u16).map(key).collect();
+        assert!(matches!(
+            s.validate(),
+            Err(SwitchError::TooLarge { limit, .. }) if limit == MAX_SETTING_BYTES
+        ));
     }
 
     #[test]

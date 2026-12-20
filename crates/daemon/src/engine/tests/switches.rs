@@ -97,17 +97,22 @@ fn gains_scale_the_board_but_not_the_preview() {
 
     assert_eq!(set_switch(&r, "A", Some(jade())), Response::Ok);
     assert_eq!(r.colors("A"), vec![Rgb::new(200, 100, 50); 4]);
-    // What `GetFrame` returns is what the board shows.
-    assert_eq!(
+    // `GetFrame` is the profile as drawn, what the GUI paints from: the board's colours would be corrected twice.
+    let get_frame = || {
         r.req(Request::GetFrame {
-            device: Rig::id("A")
-        }),
-        Response::Frame(frame_of(&[Rgb::new(200, 100, 50); 4]))
-    );
+            device: Rig::id("A"),
+        })
+    };
+    assert_eq!(get_frame(), Response::Frame(frame_of(&[WHITE200; 4])));
 
     // Brightness multiplies with the gains and the correction stays when it changes back.
     set_brightness(&r, 0.5);
     assert_eq!(r.colors("A"), vec![Rgb::new(100, 50, 25); 4]);
+    assert_eq!(
+        get_frame(),
+        Response::Frame(frame_of(&[WHITE200; 4])),
+        "brightness stays out of it too"
+    );
     set_brightness(&r, 1.0);
     assert_eq!(r.colors("A"), vec![Rgb::new(200, 100, 50); 4]);
 

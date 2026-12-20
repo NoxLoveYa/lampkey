@@ -12,16 +12,15 @@
 use std::time::{Duration, Instant};
 
 use led_core::{
-    DeviceId, Frame, KeyId, Layout, ProviderError, Rgb,
-    device::DeviceStatus,
+    DeviceId, Frame, KeyId, Layout, Rgb,
     ipc::Response,
     switches::{CELLS, CalibrationPattern, cal_blocks, cal_blocks_usable},
 };
 
 use super::{
     Engine, Slot,
-    devices::{Device, Live},
-    requests::{restore_board, unknown},
+    devices::{Device, Live, restore_board, write},
+    requests::unknown,
     scene::{REACTIVE_FPS, interval},
 };
 use crate::client::Client;
@@ -169,10 +168,6 @@ impl Calibration {
     pub fn deadline(&self, idle: Duration) -> Duration {
         self.last_request + idle
     }
-
-    pub fn expired(&self, now: Duration, idle: Duration) -> bool {
-        now >= self.deadline(idle)
-    }
 }
 
 /// Shortest time between two frames of a fade: 60 fps, or what the device takes.
@@ -291,49 +286,17 @@ impl Engine {
         let Some(provider) = self.slots[live.slot].provider() else {
             return Err("the vendor SDK is not loaded".into());
         };
-        let started = Instant::now();
-        let written = if still {
-            provider.write_still(id, &live.layout, &frame)
-        } else {
-            provider.write_frame(id, &live.layout, &frame)
-        };
-        log::debug!("{id}: calibration frame write took {:?}", started.elapsed());
-        match written {
-            Ok(()) => Ok(()),
-            Err(ProviderError::Disconnected) => {
-                *status = DeviceStatus::Disconnected;
+        match write(provider, id, status, &live.layout, &frame, still) {
+            Ok(false) => Ok(()),
+            // Nothing to restore on a board that is gone: the frame goes out on replug.
+            Ok(true) => {
                 live.calibration = None;
                 Ok(())
             }
             Err(e) => {
                 live.calibration = None;
                 restore_board(&mut self.slots, &mut self.devices, idx);
-                Err(e.to_string())
-            }
-        }
-    }
-
-    /// Ends the calibration of every board that is gone: nothing to restore, the frame goes out on replug.
-    pub(super) fn drop_lost_calibrations(&mut self) {
-        for dev in &mut self.devices {
-            if dev.status == DeviceStatus::Disconnected
-                && let Some(live) = dev.live.as_mut()
-            {
-                live.calibration = None;
-            }
-        }
-    }
-
-    /// The GUI connection `client` closed: its calibrations end and the boards show their profile.
-    pub(super) fn end_client_calibrations(&mut self, client: u64) {
-        for idx in 0..self.devices.len() {
-            let owned = self.devices[idx]
-                .live
-                .as_ref()
-                .and_then(|l| l.calibration.as_ref())
-                .is_some_and(|c| c.client == client);
-            if owned {
-                end_calibration(&mut self.slots, &mut self.devices, idx);
+                Err(e)
             }
         }
     }
@@ -372,7 +335,7 @@ impl Engine {
             else {
                 continue;
             };
-            if calibration.expired(now, self.calibration_idle) {
+            if now >= calibration.deadline(self.calibration_idle) {
                 log::info!("{}: calibration timed out", self.devices[idx].id);
                 end_calibration(&mut self.slots, &mut self.devices, idx);
             } else if let Err(e) = self.step_calibration(idx, now) {
@@ -554,11 +517,9 @@ mod tests {
     fn it_expires_ten_minutes_after_the_last_request() {
         let mut c = Calibration::start(1, solid(BLACK), solid(Rgb::WHITE), false, ms(5));
         assert_eq!(c.deadline(IDLE), ms(5) + IDLE);
-        assert!(!c.expired(ms(5) + IDLE - ms(1), IDLE));
-        assert!(c.expired(ms(5) + IDLE, IDLE));
         c.show(solid(Rgb::new(1, 2, 3)), false, ms(60_000));
-        assert!(!c.expired(ms(5) + IDLE, IDLE), "a request keeps it alive");
-        assert!(c.expired(ms(60_000) + IDLE, IDLE));
+        assert!(c.deadline(IDLE) > ms(5) + IDLE, "a request keeps it alive");
+        assert_eq!(c.deadline(IDLE), ms(60_000) + IDLE);
         // Frames are not requests.
         run(&mut c, ms(60_000));
         assert_eq!(c.deadline(IDLE), ms(60_000) + IDLE);
