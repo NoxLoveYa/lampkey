@@ -3,7 +3,7 @@
 // real engine and fails on: any console error, exception or failed request; a deep link or a malformed
 // hash that does not open; a preset switch or a search that leaves previews behind; an engine clock that
 // goes back; a key still held after the window loses focus; keys ignored after a click on a radio button
-// or while paused. No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
+// or while paused; the space bar of a 60 % board not pressed by the Space key. No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
 // Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. Gives up after 120 s.
 
 import http from 'node:http';
@@ -81,7 +81,7 @@ const send = (method, params = {}, sessionId) => new Promise((resolve) => {
 
 // What the pages' engine does, counted at the wasm exports.
 const INSTRUMENT = `(() => {
-  const s = window.__site = { create: 0, destroy: 0, press: 0, render: 0, backwards: 0, lastLit: -1, held: 0 };
+  const s = window.__site = { create: 0, destroy: 0, press: 0, render: 0, backwards: 0, lastLit: -1, held: 0, heldKeys: [] };
   const lastT = new Map();
   const held = new Map();
   const inst = WebAssembly.instantiate;
@@ -91,7 +91,7 @@ const INSTRUMENT = `(() => {
     const w = { ...x };
     w.ls_create = (...v) => { const h = x.ls_create(...v); if (h) { s.create++; lastT.delete(h); held.set(h, new Set()); } return h; };
     w.ls_destroy = (h) => { s.destroy++; lastT.delete(h); held.delete(h); s.held = [...held.values()].reduce((n, k) => n + k.size, 0); return x.ls_destroy(h); };
-    w.ls_press = (h, i, d) => { s.press++; const k = held.get(h); if (k) { if (d) k.add(i); else k.delete(i); } s.held = [...held.values()].reduce((n, k2) => n + k2.size, 0); return x.ls_press(h, i, d); };
+    w.ls_press = (h, i, d) => { s.press++; const k = held.get(h); if (k) { if (d) k.add(i); else k.delete(i); } s.held = [...held.values()].reduce((n, k2) => n + k2.size, 0); s.heldKeys = [...held.values()].flatMap((k2) => [...k2]); return x.ls_press(h, i, d); };
     w.ls_render = (h, t) => {
       s.render++;
       if (t < (lastT.get(h) ?? -Infinity)) s.backwards++;
@@ -139,6 +139,7 @@ async function openPage(url, { reduced = false } = {}) {
   const page = {
     problems,
     ev,
+    send: S,
     stats: () => ev('({...window.__site, live: __site.create - __site.destroy})'),
     // Polls `fn` (a page expression's value) until it is truthy; the answer is what happens, not how long it takes.
     async waitFor(what, expr, ms = 20000) {
@@ -275,6 +276,34 @@ await scenario('reduced motion', async () => {
   await p.waitFor('the press reaches the engine', `__site.press > ${s1.press}`, 3000).catch(() => {});
   const s2 = await p.stats();
   check('presets (reduced motion): a press on a paused board is drawn', s2.press > s1.press && s2.render > s1.render, `${s2.press - s1.press} presses, ${s2.render - s1.render} renders`);
+  none(p);
+  await p.close();
+});
+
+// 60 / 80 % boards have the slots `Space.1..5` and no `Space`: a press of the space bar lights the whole bar.
+// SHOT_DIR=<folder> also saves a picture of the bar.
+await scenario('space bar', async () => {
+  const layoutId = 'wooting/60he-ansi';
+  const p = await openPage(`${base}presets.html#${REACTIVE}`);
+  p.name = 'presets (space bar)';
+  await p.waitFor('the deep-linked preset', `document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
+  await p.ev(`(() => { const e = document.querySelector('#pr-layout'); e.value = ${JSON.stringify(layoutId)}; e.dispatchEvent(new Event('change')); })()`);
+  await p.waitFor('the 60 % layout', `document.querySelector('#pr-layout').value === ${JSON.stringify(layoutId)}`);
+  await p.settled();
+  await p.ev('document.activeElement.blur()');
+  const bar = await p.ev(`fetch('gen/layouts/${layoutId}.json').then((r) => r.json()).then((l) => l.keys.flatMap((k, i) => (/^Space\\.\\d$/.test(k.id) ? [i] : [])))`);
+  check('space bar: the layout has five slots and no Space key', bar.length === 5 && await p.ev(`fetch('gen/layouts/${layoutId}.json').then((r) => r.json()).then((l) => !l.keys.some((k) => k.id === 'Space'))`));
+  await p.key('Space', ' ', false);
+  // The page's own idle presses are released within 140 ms and pick any key: the first slot held at once is the visitor's.
+  const held = await p.waitFor('the press reaches the engine', `__site.heldKeys.includes(${bar[0]})`, 3000).catch(() => false);
+  check('space bar: the Space key presses the preview', !!held, `held keys ${JSON.stringify((await p.stats()).heldKeys)}`);
+  // The engine lights all five slots for a press on one (native test in effects); here the page only has to send it.
+  if (process.env.SHOT_DIR) {
+    const { x, y, width, height } = await p.ev(`(() => { const b = document.querySelector('#pr-board').getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()`);
+    const { result: { data } } = await p.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height, scale: 2 } });
+    fs.writeFileSync(path.join(process.env.SHOT_DIR, 'space-bar.png'), Buffer.from(data, 'base64'));
+  }
+  await p.key('Space', ' ');
   none(p);
   await p.close();
 });

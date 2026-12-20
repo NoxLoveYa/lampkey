@@ -3,6 +3,7 @@
 
 import { createGLBoard } from './board-gl.js';
 import { createBoard2D } from './board-2d.js';
+import { isSpaceSlot } from './space-bar.js';
 
 export function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -29,6 +30,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   let lastUserPress = -1e9;
   let nextGhost = 0;
   let index = new Map();
+  let bar = []; // the key indices of the slots under the space bar
   let pressed = new Float32Array(0);
   let target = new Uint8Array(0);
   let ghostRelease = [];
@@ -86,11 +88,15 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   // restarted engine. The keys held down stay held.
   function revive() {
     makePreview();
-    if (preview) target.forEach((down, i) => { if (down) preview.press(i, true); });
+    if (preview) target.forEach((down, i) => { if (down && (i === bar[0] || !bar.includes(i))) preview.press(i, true); });
   }
 
   function build() {
     index = new Map(layout.keys.map((k, i) => [k.id, i]));
+    // 60 / 80 % boards have the slots `Space.1..5` and no `Space`: the key (event.code `Space`) is the first
+    // slot, and the engine lights the whole bar for a press on any of them.
+    bar = layout.keys.flatMap((k, i) => (isSpaceSlot(k.id) ? [i] : []));
+    if (bar.length && !index.has('Space')) index.set('Space', bar[0]);
     pressed = new Float32Array(layout.keys.length);
     target = new Uint8Array(layout.keys.length);
     makePreview();
@@ -158,7 +164,8 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     if (!!target[i] === down) return;
     try {
       if (preview.stale) revive();
-      target[i] = down ? 1 : 0;
+      // The five caps of the space bar sink together.
+      for (const s of bar.includes(i) ? bar : [i]) target[s] = down ? 1 : 0;
       preview.press(i, down);
     } catch {
       /* a lost press: the next frame makes a new preview if the engine restarted */

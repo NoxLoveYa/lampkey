@@ -3,6 +3,7 @@
 // createGLBoard returns null when WebGL2 is refused; the caller then falls back to the 2D board.
 
 import { fitBoard } from './board-2d.js';
+import { barJoins } from './space-bar.js';
 
 const HEAD = '#version 300 es\nprecision highp float;\n';
 
@@ -92,23 +93,26 @@ void main() {
 }`;
 
 const KEY_VS = HEAD + XF + `
-in vec2 a_c; in vec4 a_rect; in vec4 a_uv; in vec4 a_dyn;
-out vec2 v_p; out vec2 v_half; out vec3 v_col; out float v_press; out vec4 v_cell; out vec2 v_q;
+in vec2 a_c; in vec4 a_rect; in vec4 a_uv; in vec4 a_dyn; in vec2 a_join;
+out vec2 v_p; out vec2 v_half; out vec3 v_col; out float v_press; out vec4 v_cell; out vec2 v_q; out vec2 v_join;
 void main() {
   vec2 hs = a_rect.zw * 0.5;
   vec2 q = (a_c * 2.0 - 1.0) * (hs + 0.03);
-  v_p = q; v_half = hs; v_col = a_dyn.rgb; v_press = a_dyn.w; v_cell = a_uv; v_q = q;
+  v_p = q; v_half = hs; v_col = a_dyn.rgb; v_press = a_dyn.w; v_cell = a_uv; v_q = q; v_join = a_join;
   gl_Position = vec4(toClip(a_rect.xy + hs + q), 0.0, 1.0);
 }`;
 
 const KEY_FS = HEAD + SDF + `
 uniform vec4 u_xf; uniform sampler2D u_atlas;
-in vec2 v_p; in vec2 v_half; in vec3 v_col; in float v_press; in vec4 v_cell; in vec2 v_q;
+in vec2 v_p; in vec2 v_half; in vec3 v_col; in float v_press; in vec4 v_cell; in vec2 v_q; in vec2 v_join;
 out vec4 o;
 void main() {
   float aa = 0.9 / u_xf.x;
+  // A slot of the space bar that touches its neighbour (v_join: left, right) has no gap and square corners
+  // on that side: its rect is wider by the gap there, so the cap reaches the shared edge.
+  float jside = v_p.x < 0.0 ? v_join.x : v_join.y;
   vec2 cap = v_half - 0.042;
-  float d = sdBox(v_p, cap, 0.13);
+  float d = sdBox(v_p, cap, mix(0.13, 0.0, jside));
   float cov = 1.0 - smoothstep(-aa, aa, d);
   if (cov <= 0.0) discard;
   float lum = dot(v_col, vec3(0.3, 0.59, 0.11));
@@ -118,8 +122,11 @@ void main() {
   float low = smoothstep(-0.5, 0.5, v_p.y / v_half.y);
   vec3 skirt = mix(offSide, v_col * (0.62 + 0.55 * low) + 0.03, smoothstep(0.0, 0.07, lum));
   vec2 tc = vec2(0.0, -0.045 + v_press * 0.03);
-  vec2 th = cap - vec2(0.13, 0.12);
-  float dt = sdBox(v_p - tc, th, 0.1);
+  // The face stops 0.13 short of the cap's sides, but not on a joined side.
+  vec2 inset = vec2(mix(0.13, 0.0, v_join.x), mix(0.13, 0.0, v_join.y));
+  vec2 th = cap - vec2((inset.x + inset.y) * 0.5, 0.12);
+  vec2 fp = v_p - tc - vec2((inset.x - inset.y) * 0.5, 0.0);
+  float dt = sdBox(fp, th, mix(0.1, 0.0, fp.x < 0.0 ? v_join.x : v_join.y));
   float top = 1.0 - smoothstep(-aa, aa, dt);
   float ty = clamp((v_p.y - tc.y) / th.y, -1.0, 1.0);
   vec3 face = off * (1.0 + 0.16 * (-ty)) + v_col * (0.34 + 0.18 * low);
@@ -204,6 +211,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
   let rectBuf;
   let uvBuf;
   let dynBuf;
+  let joinBuf;
   let emptyVao;
   let lightVao;
   let keyVao;
@@ -242,6 +250,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
     rectBuf = gl.createBuffer();
     uvBuf = gl.createBuffer();
     dynBuf = gl.createBuffer();
+    joinBuf = gl.createBuffer();
     emptyVao = gl.createVertexArray();
     atlasTex = gl.createTexture();
     lightVao = null;
@@ -258,8 +267,13 @@ export function createGLBoard(canvas, layout, opts = {}) {
     const rects = new Float32Array(n * 4);
     const uvs = new Float32Array(n * 4);
     const atlas = legendAtlas(l);
+    const joins = barJoins(l);
+    const joined = new Float32Array(n * 2);
     l.keys.forEach((k, i) => {
-      rects.set(k.rect, i * 4);
+      // A joined side grows by the cap's gap (0.042), so the caps of the space bar meet with none.
+      const [jl, jr] = joins[i];
+      rects.set([k.rect[0] - (jl ? 0.042 : 0), k.rect[1], k.rect[2] + (jl ? 0.042 : 0) + (jr ? 0.042 : 0), k.rect[3]], i * 4);
+      joined.set([jl ? 1 : 0, jr ? 1 : 0], i * 2);
       const c = atlas.cells[i];
       uvs.set([c.x / atlas.AW, c.y / atlas.AH, c.w / atlas.AW, c.h / atlas.AH], i * 4);
     });
@@ -270,6 +284,8 @@ export function createGLBoard(canvas, layout, opts = {}) {
     gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf);
     gl.bufferData(gl.ARRAY_BUFFER, dyn, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, joinBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, joined, gl.STATIC_DRAW);
     gl.bindTexture(gl.TEXTURE_2D, atlasTex);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas.canvas);
@@ -291,6 +307,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
     attr(progs.key, 'a_rect', rectBuf, 4, 1);
     attr(progs.key, 'a_uv', uvBuf, 4, 1);
     attr(progs.key, 'a_dyn', dynBuf, 4, 1);
+    attr(progs.key, 'a_join', joinBuf, 2, 1);
     gl.bindVertexArray(null);
   }
 
