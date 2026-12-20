@@ -162,6 +162,14 @@ impl Player {
     }
 }
 
+/// True when a picture of `layers` changes over time: an enabled layer that is neither a plain color nor paint.
+/// A profile of plain colors and paint is a still, so nothing needs to redraw it.
+pub fn moves(layers: &[Layer]) -> bool {
+    layers
+        .iter()
+        .any(|l| l.enabled && !matches!(l.effect.kind(), EffectKind::Static | EffectKind::Paint))
+}
+
 /// The still picture of `layers`.
 pub fn still(layout: &Layout, layers: &[Layer]) -> Vec<Rgb> {
     Player::new(layout, layers).colors_at(STILL)
@@ -280,6 +288,27 @@ mod tests {
                 "{kind:?}: {n} of {}",
                 colors.len()
             );
+        }
+    }
+
+    #[test]
+    fn only_animated_or_reactive_layers_make_a_picture_move() {
+        let mut off = demo_layer(EffectKind::Wave);
+        off.enabled = false;
+        assert!(!moves(&[]));
+        assert!(!moves(&[
+            demo_layer(EffectKind::Static),
+            demo_layer(EffectKind::Paint),
+            off
+        ]));
+        for kind in [
+            EffectKind::Breathing,
+            EffectKind::Wave,
+            EffectKind::Spectrum,
+            EffectKind::Ripple,
+            EffectKind::Fade,
+        ] {
+            assert!(moves(&[demo_layer(EffectKind::Static), demo_layer(kind)]));
         }
     }
 

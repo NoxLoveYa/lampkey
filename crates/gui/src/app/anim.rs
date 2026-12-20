@@ -83,10 +83,10 @@ impl App {
             let tile = s.hovered_tile.filter(|&i| {
                 seen && gallery && s.screen == Screen::Lighting && i < EffectKind::ALL.len()
             });
-            let detail = s
-                .selected_profile
-                .clone()
-                .filter(|id| seen && s.screen == Screen::Profiles && known_layers(s, id).is_some());
+            let detail = s.selected_profile.clone().filter(|id| {
+                seen && s.screen == Screen::Profiles
+                    && known_layers(s, id).is_some_and(thumbs::moves)
+            });
 
             match tile {
                 Some(i) if s.anim.tile.as_ref().map(|p| p.key) != Some(i) => {
