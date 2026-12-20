@@ -16,7 +16,12 @@ fn jade() -> SwitchSetting {
 /// `jade` with keys on gains of their own. The only place the tests build per-key entries.
 fn jade_with_keys(entries: impl IntoIterator<Item = (KeyId, [f32; 3])>) -> SwitchSetting {
     let mut setting = jade();
-    setting.keys.extend(entries);
+    setting.keys.extend(entries.into_iter().map(|(key, gains)| {
+        (
+            key,
+            led_core::switches::KeySwitch::new("tikken/other", "Other", gains),
+        )
+    }));
     setting
 }
 
