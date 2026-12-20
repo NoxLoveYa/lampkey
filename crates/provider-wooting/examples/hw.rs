@@ -3,7 +3,8 @@
 //! then restores the board's own lighting. The DLL comes from `LED_SETTER_WOOTING_DLL` or the
 //! per-user providers dir. Changes the board's LEDs only; sends no input.
 //!
-//! `-- space-real` writes the board's resolved layout with only `Space` white and prints the cells it owns.
+//! `-- space-order` writes `Space.1..5` red, orange, yellow, green, blue on a board whose layout has them (red must be
+//! leftmost), everything else black, and holds it for 5 s.
 
 use std::{
     process::ExitCode,
@@ -31,16 +32,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     log::set_max_level(log::LevelFilter::Debug);
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Parse before loading the SDK, so a typo never touches the board.
-    let space_real_mode = match args.first().map(String::as_str) {
+    let space_order_mode = match args.first().map(String::as_str) {
         None => false,
-        Some("space-real") => true,
-        Some(other) => return Err(format!("unknown mode {other:?}; use: space-real").into()),
+        Some("space-order") => true,
+        Some(other) => return Err(format!("unknown mode {other:?}; use: space-order").into()),
     };
     let library = installed_library()?;
     println!("DLL: {}", library.path.display());
     let mut provider = provider_wooting::factory().load(&library)?;
-    if space_real_mode {
-        let result = space_real(provider.as_mut());
+    if space_order_mode {
+        let result = space_order(provider.as_mut());
         provider.release();
         println!("release: boards back on their own lighting");
         return result;
@@ -51,33 +52,46 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     result
 }
 
-/// `space-real`: the board's own resolved layout with only `Space` white; prints the cells `Space` owns and holds
-/// the frame for 3 s.
-fn space_real(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Error>> {
+/// `space-order`: `Space.1..5` red, orange, yellow, green, blue and the rest black, held for 5 s; prints the cell
+/// of each. Red leftmost means the cell order in the layout files is right.
+fn space_order(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Error>> {
+    const COLORS: [(&str, Rgb); 5] = [
+        ("red", Rgb::new(255, 0, 0)),
+        ("orange", Rgb::new(255, 128, 0)),
+        ("yellow", Rgb::new(255, 255, 0)),
+        ("green", Rgb::new(0, 255, 0)),
+        ("blue", Rgb::new(0, 0, 255)),
+    ];
     let devices = provider.devices()?;
     let info = devices.first().ok_or("no Wooting board found")?;
     let layout = provider
         .layout(&info.layout)
         .ok_or_else(|| format!("no layout {}", info.layout))?;
-    let space = layout.key(KeyId::Space).ok_or("layout has no Space")?;
-    println!(
-        "board {} layout {}: Space owns cells {:?}",
-        info.name,
-        layout.id,
-        space.cells().collect::<Vec<_>>()
-    );
+    if layout.slots(KeyId::Space).count() != COLORS.len() {
+        return Err(format!(
+            "layout {} has no 5 space bar slots (only 60% and 80% boards do)",
+            layout.id
+        )
+        .into());
+    }
     let mut frame = Frame::for_layout(&layout, Rgb::BLACK);
-    for (key, slot) in layout.keys.iter().zip(frame.as_mut_slice()) {
-        if key.id == KeyId::Space {
-            *slot = Rgb::WHITE;
-        }
+    for (n, (name, color)) in (1..).zip(COLORS) {
+        let key = KeyId::SpaceLed(n);
+        let cell = layout
+            .key(key)
+            .ok_or_else(|| format!("layout has no {key}"))?
+            .matrix;
+        println!(
+            "board {} layout {}: {key} = {name}, cell {cell:?}",
+            info.name, layout.id
+        );
+        frame.set(&layout, key, color);
     }
     provider.write_frame(&info.id, &layout, &frame)?;
-    println!("wrote a frame with only Space white");
-    sleep(Duration::from_secs(3));
+    println!("wrote the frame: red must be the leftmost LED under the space bar; holding 5 s");
+    sleep(Duration::from_secs(5));
     Ok(())
 }
-
 /// `LED_SETTER_WOOTING_DLL`, else the SDK `installed.json` lists, as the daemon resolves it.
 fn installed_library() -> Result<LibraryRef, Box<dyn std::error::Error>> {
     let factory = provider_wooting::factory();

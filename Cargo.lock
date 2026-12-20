@@ -4202,6 +4202,7 @@ version = "0.1.0"
 dependencies = [
  "catalog",
  "core",
+ "effects",
  "libloading 0.8.9",
  "log",
  "platform",

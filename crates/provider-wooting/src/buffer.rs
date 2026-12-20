@@ -9,8 +9,8 @@ pub const BUF_LEN: usize = ROWS * COLS * 3;
 
 pub type Buffer = [u8; BUF_LEN];
 
-/// Puts each key's color in every cell it owns (its main cell and `extra_leds`; row-major, 3 bytes
-/// per cell). Cells no key uses stay black. Cells outside the device's `max_rows x max_cols` matrix
+/// Puts each key's color in its cell (row-major, 3 bytes per cell). Cells no key uses stay black. A space bar
+/// of 5 slots `Space.1..5` is 5 keys, so it writes 5 cells. Cells outside the device's `max_rows x max_cols` matrix
 /// are skipped, so a layout picked for the wrong model cannot write outside the buffer or past the
 /// SDK's real LEDs. `frame` must have one color per key.
 pub fn build(layout: &Layout, frame: &[Rgb], max_rows: u8, max_cols: u8) -> Buffer {
@@ -21,12 +21,10 @@ pub fn build(layout: &Layout, frame: &[Rgb], max_rows: u8, max_cols: u8) -> Buff
     );
     let mut buf = [0u8; BUF_LEN];
     for (key, color) in layout.keys.iter().zip(frame) {
-        for (row, col) in key.cells() {
-            let (row, col) = (usize::from(row), usize::from(col));
-            if row < rows && col < cols {
-                let at = (row * COLS + col) * 3;
-                buf[at..at + 3].copy_from_slice(&[color.r, color.g, color.b]);
-            }
+        let (row, col) = (usize::from(key.matrix.0), usize::from(key.matrix.1));
+        if row < rows && col < cols {
+            let at = (row * COLS + col) * 3;
+            buf[at..at + 3].copy_from_slice(&[color.r, color.g, color.b]);
         }
     }
     buf
@@ -49,26 +47,6 @@ mod tests {
         assert_eq!(lit, 6 * 3, "only the six used cells are non-black");
         // Row 1, col 0 sits one full SDK row (21 cells) after row 0, col 0.
         assert_eq!(buf[21 * 3], 4);
-    }
-
-    #[test]
-    fn a_key_with_extra_leds_colors_all_its_cells_and_skips_those_outside() {
-        let mut layout = Layout::generic_grid(1, 2);
-        layout.keys[0].extra_leds = vec![(2, 3), (2, 4), (2, 9)];
-        let frame = [Rgb::new(1, 2, 3), Rgb::new(4, 5, 6)];
-        let buf = build(&layout, &frame, 3, 5);
-        let at = |row: usize, col: usize| (row * COLS + col) * 3;
-        for (row, col) in [(0, 0), (2, 3), (2, 4)] {
-            assert_eq!(
-                buf[at(row, col)..at(row, col) + 3],
-                [1, 2, 3],
-                "{row},{col}"
-            );
-        }
-        assert_eq!(buf[at(0, 1)..at(0, 1) + 3], [4, 5, 6]);
-        // Cell (2, 9) is past the 5 columns of this device: nothing written there.
-        assert_eq!(buf[at(2, 9)..at(2, 9) + 3], [0, 0, 0]);
-        assert_eq!(buf.iter().filter(|b| **b != 0).count(), 4 * 3);
     }
 
     #[test]
