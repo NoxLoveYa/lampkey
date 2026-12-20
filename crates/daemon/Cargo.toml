@@ -11,3 +11,6 @@ rust-version.workspace = true
 led-core.workspace = true
 platform.workspace = true
 log.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

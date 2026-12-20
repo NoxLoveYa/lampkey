@@ -31,6 +31,11 @@ impl Paths {
         self.config.join("settings.json")
     }
 
+    /// Layout choices remembered per board.
+    pub fn devices_file(&self) -> PathBuf {
+        self.config.join("devices.json")
+    }
+
     pub fn profiles_dir(&self) -> PathBuf {
         self.config.join("profiles")
     }
@@ -58,6 +63,7 @@ mod tests {
         let cfg = Path::new("cfg").join("led-setter");
         let loc = Path::new("loc").join("led-setter");
         assert_eq!(p.settings_file(), cfg.join("settings.json"));
+        assert_eq!(p.devices_file(), cfg.join("devices.json"));
         assert_eq!(p.profiles_dir(), cfg.join("profiles"));
         assert_eq!(p.providers_dir(), loc.join("providers"));
         assert_eq!(p.catalog_dir(), loc.join("catalog"));

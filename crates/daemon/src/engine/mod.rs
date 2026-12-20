@@ -1,0 +1,489 @@
+//! The engine thread: owns every provider, the device table and the lighting state.
+//!
+//! Vendor SDKs are global and not thread-safe, so all provider calls run here. The thread blocks on its command
+//! channel and wakes only for a GUI request, a USB event or the end of the daemon. The one timer is a short, bounded
+//! retry after a USB event, for a board the SDK does not list yet.
+
+mod devices;
+mod layout_check;
+mod requests;
+mod store;
+
+#[cfg(test)]
+pub(crate) mod fake;
+#[cfg(test)]
+mod tests;
+
+use std::{
+    io,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, RecvTimeoutError, Sender},
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+use led_core::{
+    DeviceId, Provider, ProviderError,
+    device::{DeviceStatus, Event},
+    ipc::{Request, Response},
+    provider::ProviderFactory,
+};
+use platform::system_events::{UsbEvent, UsbId};
+
+use crate::client::Client;
+use devices::Device;
+use store::DevicesStore;
+
+/// Where a factory's vendor library is, if it is installed.
+pub type Locate = Box<dyn Fn(&str) -> Option<PathBuf> + Send>;
+
+/// After a USB event the SDK may not list the board yet (or still lists an unplugged one). The engine asks again
+/// `max` times, `delay` apart, and then stops.
+#[derive(Debug, Clone, Copy)]
+pub struct Retry {
+    pub delay: Duration,
+    pub max: u32,
+}
+
+impl Default for Retry {
+    fn default() -> Self {
+        Self {
+            delay: Duration::from_millis(300),
+            max: 6,
+        }
+    }
+}
+
+pub struct EngineConfig {
+    pub factories: &'static [&'static dyn ProviderFactory],
+    /// `None`: layout choices are not remembered.
+    pub devices_file: Option<PathBuf>,
+    pub locate: Locate,
+    pub retry: Retry,
+}
+
+enum Command {
+    Request {
+        client: Client,
+        request: Request,
+        reply: Sender<Response>,
+    },
+    ClientGone(u64),
+    /// Every USB device present right now; replaces what the engine knew.
+    UsbSnapshot(Vec<UsbId>),
+    Usb(UsbEvent),
+    /// Release the providers and stop. `done` gets a message when the boards are back to their own lighting.
+    Shutdown {
+        done: Sender<()>,
+    },
+}
+
+/// The other threads' way to the engine. Clones share one engine.
+#[derive(Clone)]
+pub struct EngineHandle {
+    tx: Sender<Command>,
+    join: Arc<Mutex<Option<JoinHandle<()>>>>,
+}
+
+impl EngineHandle {
+    pub fn spawn(config: EngineConfig) -> io::Result<Self> {
+        let (tx, rx) = mpsc::channel();
+        let engine = Engine::new(config);
+        let join = thread::Builder::new()
+            .name("led-setter-engine".into())
+            .spawn(move || engine.run(rx))?;
+        Ok(Self {
+            tx,
+            join: Arc::new(Mutex::new(Some(join))),
+        })
+    }
+
+    /// Runs `request` on the engine and waits for its reply.
+    pub fn request(&self, client: &Client, request: Request) -> Response {
+        let (reply, wait) = mpsc::channel();
+        let command = Command::Request {
+            client: client.clone(),
+            request,
+            reply,
+        };
+        match self.tx.send(command) {
+            Ok(()) => wait.recv().unwrap_or_else(|_| stopped()),
+            Err(_) => stopped(),
+        }
+    }
+
+    pub fn client_gone(&self, id: u64) {
+        let _ = self.tx.send(Command::ClientGone(id));
+    }
+
+    pub fn usb_snapshot(&self, present: Vec<UsbId>) {
+        let _ = self.tx.send(Command::UsbSnapshot(present));
+    }
+
+    pub fn usb(&self, event: UsbEvent) {
+        let _ = self.tx.send(Command::Usb(event));
+    }
+
+    /// Returns every provider to the vendor's lighting and stops the engine. Safe to call again.
+    pub fn shutdown(&self) {
+        let (done, wait) = mpsc::channel();
+        if self.tx.send(Command::Shutdown { done }).is_ok() {
+            let _ = wait.recv(); // an error means the engine ended first
+        }
+        let join = self.join.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(join) = join {
+            let _ = join.join();
+        }
+    }
+}
+
+fn stopped() -> Response {
+    Response::Error("led-setter is shutting down".into())
+}
+
+enum SlotState {
+    Unloaded,
+    Loaded(Box<dyn Provider>),
+    /// The SDK is missing or failed to load; the status says which.
+    Unavailable(DeviceStatus),
+}
+
+struct Slot {
+    factory: &'static dyn ProviderFactory,
+    state: SlotState,
+}
+
+impl Slot {
+    fn provider(&mut self) -> Option<&mut dyn Provider> {
+        match &mut self.state {
+            SlotState::Loaded(p) => Some(p.as_mut()),
+            _ => None,
+        }
+    }
+}
+
+/// Clients that asked for device events.
+#[derive(Default)]
+struct Bus {
+    clients: Vec<Client>,
+}
+
+impl Bus {
+    fn subscribe(&mut self, client: Client) {
+        if !self.clients.iter().any(|c| c.id == client.id) {
+            self.clients.push(client);
+        }
+    }
+
+    fn unsubscribe(&mut self, id: u64) {
+        self.clients.retain(|c| c.id != id);
+    }
+
+    fn push(&mut self, event: Event) {
+        self.clients.retain(|c| !c.outbox.is_closed());
+        for client in &self.clients {
+            client.outbox.push_event(event.clone());
+        }
+    }
+}
+
+struct Pending {
+    slot: usize,
+    due: Instant,
+    /// Retries done so far.
+    attempt: u32,
+}
+
+struct Engine {
+    slots: Vec<Slot>,
+    devices: Vec<Device>,
+    /// USB devices present, from the snapshot and the events since.
+    usb: Vec<UsbId>,
+    store: DevicesStore,
+    bus: Bus,
+    locate: Locate,
+    retry: Retry,
+    pending: Vec<Pending>,
+}
+
+impl Engine {
+    fn new(config: EngineConfig) -> Self {
+        Self {
+            slots: config
+                .factories
+                .iter()
+                .map(|&factory| Slot {
+                    factory,
+                    state: SlotState::Unloaded,
+                })
+                .collect(),
+            devices: Vec::new(),
+            usb: Vec::new(),
+            store: DevicesStore::load(config.devices_file),
+            bus: Bus::default(),
+            locate: config.locate,
+            retry: config.retry,
+            pending: Vec::new(),
+        }
+    }
+
+    fn run(mut self, rx: mpsc::Receiver<Command>) {
+        loop {
+            let command = match self.pending.iter().map(|p| p.due).min() {
+                None => match rx.recv() {
+                    Ok(command) => command,
+                    Err(_) => break,
+                },
+                Some(due) => match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
+                    Ok(command) => command,
+                    Err(RecvTimeoutError::Timeout) => {
+                        self.retry_due();
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
+                },
+            };
+            match command {
+                Command::Request {
+                    client,
+                    request,
+                    reply,
+                } => {
+                    let response = self.handle(&client, request);
+                    self.publish_changes();
+                    let _ = reply.send(response);
+                    continue;
+                }
+                Command::ClientGone(id) => self.client_gone(id),
+                Command::UsbSnapshot(present) => {
+                    self.usb = present;
+                    for slot in 0..self.slots.len() {
+                        self.refresh_slot(slot, 0);
+                    }
+                }
+                Command::Usb(event) => self.on_usb(event),
+                Command::Shutdown { done } => {
+                    self.release_all();
+                    let _ = done.send(());
+                    return;
+                }
+            }
+            self.publish_changes();
+        }
+        self.release_all();
+    }
+
+    fn release_all(&mut self) {
+        for slot in &mut self.slots {
+            if let Some(provider) = slot.provider() {
+                provider.release();
+                log::info!("{}: released", slot.factory.id());
+            }
+        }
+    }
+
+    fn client_gone(&mut self, id: u64) {
+        self.bus.unsubscribe(id);
+        // A check lights keys on the board; without its GUI nobody can finish it.
+        for idx in 0..self.devices.len() {
+            let owned = self.devices[idx]
+                .live
+                .as_ref()
+                .and_then(|l| l.check.as_ref())
+                .is_some_and(|c| c.client == id);
+            if owned {
+                requests::end_check(&mut self.slots, &mut self.devices, idx);
+            }
+        }
+    }
+
+    /// Sends subscribers what changed since they were last told.
+    fn publish_changes(&mut self) {
+        for dev in &mut self.devices {
+            let entry = dev.entry();
+            if dev.published.as_ref() != Some(&entry) {
+                dev.published = Some(entry.clone());
+                self.bus.push(Event::DeviceChanged(entry));
+            }
+        }
+    }
+
+    fn matching_slots(&self, id: UsbId) -> Vec<usize> {
+        (0..self.slots.len())
+            .filter(|&s| matches_usb(self.slots[s].factory, id))
+            .collect()
+    }
+
+    /// Plugged-in boards that `slot`'s factory drives.
+    fn present(&self, slot: usize) -> usize {
+        let factory = self.slots[slot].factory;
+        self.usb
+            .iter()
+            .filter(|&&u| matches_usb(factory, u))
+            .count()
+    }
+
+    fn on_usb(&mut self, event: UsbEvent) {
+        let id = match event {
+            UsbEvent::Arrived(id) => {
+                self.usb.push(id);
+                id
+            }
+            UsbEvent::Removed(id) => {
+                if let Some(i) = self.usb.iter().position(|&u| u == id) {
+                    self.usb.remove(i);
+                }
+                id
+            }
+        };
+        for slot in self.matching_slots(id) {
+            self.refresh_slot(slot, 0);
+        }
+    }
+
+    fn retry_due(&mut self) {
+        let now = Instant::now();
+        let due: Vec<(usize, u32)> = self
+            .pending
+            .iter()
+            .filter(|p| p.due <= now)
+            .map(|p| (p.slot, p.attempt))
+            .collect();
+        for (slot, attempt) in due {
+            self.refresh_slot(slot, attempt);
+        }
+        self.publish_changes();
+    }
+
+    /// Loads the slot's provider when a board of its vendor is plugged in, then makes the device table match what
+    /// the provider lists. `attempt` counts the retries so far.
+    fn refresh_slot(&mut self, slot: usize, attempt: u32) {
+        self.pending.retain(|p| p.slot != slot);
+        let loaded = matches!(self.slots[slot].state, SlotState::Loaded(_));
+        if !loaded && self.present(slot) == 0 {
+            self.sync_placeholders(slot, None);
+            return;
+        }
+        if !loaded {
+            self.slots[slot].state = load(self.slots[slot].factory, &self.locate);
+        }
+        let factory = self.slots[slot].factory;
+        let unavailable = match &mut self.slots[slot].state {
+            SlotState::Loaded(provider) => {
+                match provider.rescan() {
+                    Ok(()) | Err(ProviderError::Disconnected) => {}
+                    Err(e) => log::warn!("{}: rescan failed: {e}", factory.id()),
+                }
+                if let Err(e) = devices::sync_provider(
+                    &mut self.devices,
+                    slot,
+                    factory.id(),
+                    provider.as_mut(),
+                    self.store.file(),
+                ) {
+                    log::warn!("{}: {e}", factory.id());
+                }
+                None
+            }
+            SlotState::Unavailable(status) => Some(status.clone()),
+            SlotState::Unloaded => None,
+        };
+        self.sync_placeholders(slot, unavailable);
+        if matches!(self.slots[slot].state, SlotState::Loaded(_)) {
+            self.schedule_retry(slot, attempt);
+        }
+    }
+
+    /// Asks again soon when the provider lists a different number of boards than USB shows.
+    fn schedule_retry(&mut self, slot: usize, attempt: u32) {
+        let listed = self
+            .devices
+            .iter()
+            .filter(|d| d.connected() && d.live.as_ref().is_some_and(|l| l.slot == slot))
+            .count();
+        if listed == self.present(slot) {
+            return;
+        }
+        if attempt >= self.retry.max {
+            log::warn!(
+                "{}: USB shows {} board(s) but the SDK lists {listed}; giving up until the next USB event",
+                self.slots[slot].factory.id(),
+                self.present(slot)
+            );
+            return;
+        }
+        self.pending.push(Pending {
+            slot,
+            due: Instant::now() + self.retry.delay,
+            attempt: attempt + 1,
+        });
+    }
+
+    /// Keeps one entry per plugged-in board type whose SDK is unavailable (`Some(status)`), and none otherwise.
+    fn sync_placeholders(&mut self, slot: usize, unavailable: Option<DeviceStatus>) {
+        let factory = self.slots[slot].factory;
+        let mut wanted: Vec<(u16, u16)> = Vec::new();
+        if unavailable.is_some() {
+            for u in self.usb.iter().filter(|&&u| matches_usb(factory, u)) {
+                if !wanted.contains(&(u.vid, u.pid)) {
+                    wanted.push((u.vid, u.pid));
+                }
+            }
+        }
+        let mut i = 0;
+        while i < self.devices.len() {
+            let d = &self.devices[i];
+            if d.placeholder && d.provider == factory.id() && !wanted.contains(&d.usb) {
+                let gone = self.devices.remove(i);
+                self.bus.push(Event::DeviceRemoved(gone.id));
+            } else {
+                i += 1;
+            }
+        }
+        let Some(status) = unavailable else { return };
+        for usb in wanted {
+            let id = DeviceId(format!("{}:{:04x}:{:04x}:usb", factory.id(), usb.0, usb.1));
+            match self.devices.iter_mut().find(|d| d.id == id) {
+                Some(d) => d.status = status.clone(),
+                None => self.devices.push(Device {
+                    name: format!("{} device {:04x}:{:04x}", factory.id(), usb.0, usb.1),
+                    id,
+                    provider: factory.id(),
+                    usb,
+                    status: status.clone(),
+                    live: None,
+                    placeholder: true,
+                    published: None,
+                }),
+            }
+        }
+    }
+}
+
+fn matches_usb(factory: &dyn ProviderFactory, id: UsbId) -> bool {
+    factory
+        .usb_matches()
+        .iter()
+        .any(|m| m.matches(id.vid, id.pid))
+}
+
+fn load(factory: &dyn ProviderFactory, locate: &Locate) -> SlotState {
+    let Some(path) = locate(factory.id()) else {
+        log::info!("{}: no vendor library installed", factory.id());
+        return SlotState::Unavailable(DeviceStatus::SdkMissing);
+    };
+    match factory.load(&path) {
+        Ok(provider) => {
+            log::info!("{}: loaded {}", factory.id(), path.display());
+            SlotState::Loaded(provider)
+        }
+        Err(ProviderError::NotInstalled) => SlotState::Unavailable(DeviceStatus::SdkMissing),
+        Err(e) => {
+            log::error!("{}: {e}", factory.id());
+            SlotState::Unavailable(DeviceStatus::Error(e.to_string()))
+        }
+    }
+}
