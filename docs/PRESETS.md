@@ -332,16 +332,16 @@ check). Network in the gui with `catalog::{Transport, fetch_bytes, Http}` (featu
 
 2, 3a and 4 run in parallel after 1.
 
-**Must:** §2–§6 except the optional items. **Optional:** Try on keyboard; animated result board
+**Must:** §2–§6 except the optional items, plus Try on keyboard (owner, 2026-12-20). **Optional:** animated result board
 in the mapping window; per-group Drop; animated thumbnails on hover; a shared tag vocabulary
 file; "Update available" for downloaded presets; ETag / If-None-Match on the index.
 
-## 8. Open questions for the owner
+## 8. Owner answers (2026-12-20)
 
-1. Licence of `presets/`: CC0 (anyone may reuse), or the repo's MIT/Apache?
-2. Index publishing: bot commit to `main` (planned), or GitHub Pages / a release asset?
-3. Download on select after 300 ms (planned), or only on Add?
-4. "Fill new keys" on by default (planned)?
-5. Try on keyboard: must or optional?
-6. Nav item between Profiles and Devices (planned), or a tab inside Profiles?
-7. May an effect preset be a Paint layer (needs a layout), or only animated effects?
+1. Licence of `presets/`: CC0.
+2. Index publishing: bot commit of `index.json` to `main`.
+3. An online preset downloads once it stays selected for 300 ms.
+4. "Fill new keys" is on by default (copy the colour of the key in the same spot).
+5. Try on keyboard is a must.
+6. Presets is its own nav item, between Profiles and Devices.
+7. An effect preset may be a single Paint layer (it then carries a layout).
