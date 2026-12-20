@@ -5,14 +5,15 @@
 
 use std::{
     fs,
-    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, SystemTime},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use catalog::{FetchError, Transport};
 use led_core::switch_index::{INDEX_LIMIT, Index};
+
+use crate::worker;
 
 pub const URL: &str =
     "https://raw.githubusercontent.com/NoxLoveYa/led-setter/main/switches/index.json";
@@ -33,14 +34,18 @@ pub enum Fetched {
     Failed(String),
 }
 
-/// Downloads and checks the index against `current`. Writes the cache file when the list is newer.
+/// Downloads and checks the index against `current`. Writes the cache file when the list is newer, and notes the
+/// time of every answer the server really gave (a newer list, one that is not newer, no file): the next run within
+/// [`CACHE_FRESH`] does not ask again. A failure is not noted, so the next run tries again.
 pub fn fetch(transport: &dyn Transport, url: &str, current: &Index, cache: &Path) -> Fetched {
     let mut body = Vec::new();
     if let Err(e) = catalog::fetch(transport, url, INDEX_LIMIT as u64, &mut body, &mut |_| {}) {
-        // ureq words a status error as "http status: 404".
-        return match &e {
-            FetchError::Network(m) if m.contains("404") => Fetched::Missing,
-            _ => Fetched::Failed(e.to_string()),
+        return match e {
+            FetchError::NotFound => {
+                mark_fetched(cache);
+                Fetched::Missing
+            }
+            e => Fetched::Failed(e.to_string()),
         };
     }
     let Ok(json) = String::from_utf8(body) else {
@@ -61,16 +66,45 @@ pub fn fetch(transport: &dyn Transport, url: &str, current: &Index, cache: &Path
                 Ok(()) => {}
                 Err(e) => log::warn!("cannot keep the online switch list: {e}"),
             }
+            mark_fetched(cache);
             Fetched::Newer(download.index)
         }
-        Err(led_core::switch_index::DownloadError::NotNewer { .. }) => Fetched::NotNewer,
+        Err(led_core::switch_index::DownloadError::NotNewer { .. }) => {
+            mark_fetched(cache);
+            Fetched::NotNewer
+        }
         Err(e) => Fetched::Failed(e.to_string()),
     }
 }
 
+/// Where the time of the last answer is kept: next to the cache file, as the online presets keep theirs.
+fn stamp_path(cache: &Path) -> PathBuf {
+    cache.with_extension("fetched")
+}
+
+/// Notes now as the time of the last answer (unix seconds, one line). Best effort: without it the list is asked
+/// again at the next run.
+fn mark_fetched(cache: &Path) {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    if let Err(e) = catalog::write_atomic(&stamp_path(cache), secs.to_string().as_bytes()) {
+        log::warn!("cannot note when the online switch list was fetched: {e}");
+    }
+}
+
+/// When the list was last fetched: the noted time, else (a cache from before it was noted) the cache file's.
+fn fetched_at(cache: &Path) -> Option<SystemTime> {
+    let noted = fs::read_to_string(stamp_path(cache))
+        .ok()
+        .and_then(|t| t.trim().parse::<u64>().ok())
+        .map(|secs| UNIX_EPOCH + Duration::from_secs(secs));
+    noted.or_else(|| fs::metadata(cache).and_then(|m| m.modified()).ok())
+}
+
 /// The cached list when it is valid and newer than `builtin`.
 pub fn load_cache(cache: &Path, builtin: &Index) -> Option<Index> {
-    let json = fs::read_to_string(cache).ok()?;
+    let json = String::from_utf8(catalog::read_limited(cache, INDEX_LIMIT).ok()?).ok()?;
     match Index::check_download(&json, builtin) {
         Ok(download) => Some(download.index),
         Err(e) => {
@@ -80,17 +114,15 @@ pub fn load_cache(cache: &Path, builtin: &Index) -> Option<Index> {
     }
 }
 
-/// Whether the cache file is missing or older than [`CACHE_FRESH`] at `now`.
+/// Whether the last answer of the server (see [`fetch`]) is missing or older than [`CACHE_FRESH`] at `now`.
 pub fn cache_is_stale(cache: &Path, now: SystemTime) -> bool {
-    fs::metadata(cache)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|written| now.duration_since(written).ok())
+    fetched_at(cache)
+        .and_then(|at| now.duration_since(at).ok())
         .is_none_or(|age| age >= CACHE_FRESH)
 }
 
-pub type Spawn = Box<dyn Fn(Box<dyn FnOnce() + Send>)>;
-pub type Post = Arc<dyn Fn(Fetched) + Send + Sync>;
+pub use crate::worker::Spawn;
+pub type Post = worker::Post<Fetched>;
 
 /// How the GUI reaches the network: injected, so tests need no thread and no socket.
 pub struct Fetcher {
@@ -107,14 +139,7 @@ impl Fetcher {
         Self {
             transport: Arc::new(catalog::Http::new()),
             url: URL.into(),
-            spawn: Box::new(|work| {
-                if let Err(e) = std::thread::Builder::new()
-                    .name("switch-list".into())
-                    .spawn(work)
-                {
-                    log::error!("cannot start a worker thread: {e}");
-                }
-            }),
+            spawn: worker::thread("switch-list"),
             post,
         }
     }
@@ -123,10 +148,10 @@ impl Fetcher {
     pub fn start(&self, current: Index, cache: PathBuf) {
         let (transport, url, post) = (self.transport.clone(), self.url.clone(), self.post.clone());
         (self.spawn)(Box::new(move || {
-            let result = catch_unwind(AssertUnwindSafe(|| {
-                fetch(transport.as_ref(), &url, &current, &cache)
-            }))
-            .unwrap_or_else(|_| Fetched::Failed("the list check stopped unexpectedly".into()));
+            let result = worker::guarded(
+                || fetch(transport.as_ref(), &url, &current, &cache),
+                || Fetched::Failed("the list check stopped unexpectedly".into()),
+            );
             post(result);
         }));
     }
@@ -247,11 +272,30 @@ mod tests {
     fn an_older_or_equal_list_is_ignored_and_not_cached() {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("index.json");
+        assert!(cache_is_stale(&cache, SystemTime::now()));
         for generated in ["2026-12-19T08:00:00Z", "2026-12-20T10:00:00Z"] {
             let got = run(&Fixture::body(online_json(generated)), &cache);
             assert!(matches!(got, Fetched::NotNewer), "{generated}: {got:?}");
         }
         assert!(!cache.exists());
+        // The server answered: the list is not asked again within a day, though no list was kept.
+        assert!(!cache_is_stale(&cache, SystemTime::now()));
+        assert!(cache_is_stale(
+            &cache,
+            SystemTime::now() + CACHE_FRESH + Duration::from_secs(1)
+        ));
+    }
+
+    #[test]
+    fn a_failed_fetch_is_not_noted() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("index.json");
+        run(&Fixture::body("{ not json"), &cache);
+        run(
+            &Fixture::error(FetchError::Network("connection refused".into())),
+            &cache,
+        );
+        assert!(cache_is_stale(&cache, SystemTime::now()));
     }
 
     #[test]
@@ -303,8 +347,13 @@ mod tests {
         let cache = dir.path().join("index.json");
         let offline = Fixture::error(FetchError::Network("connection refused".into()));
         assert!(matches!(run(&offline, &cache), Fetched::Failed(_)));
-        let missing = Fixture::error(FetchError::Network("http status: 404".into()));
+        assert!(cache_is_stale(&cache, SystemTime::now()));
+        let missing = Fixture::error(FetchError::NotFound);
         assert!(matches!(run(&missing, &cache), Fetched::Missing));
+        assert!(
+            !cache_is_stale(&cache, SystemTime::now()),
+            "no file is an answer too"
+        );
     }
 
     #[test]

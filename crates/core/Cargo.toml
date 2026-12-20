@@ -11,7 +11,7 @@ rust-version.workspace = true
 name = "led_core"
 
 [dependencies]
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] } # DeviceEntry.switch is shared with the engine
 serde_json.workspace = true
 sha2 = "0.10" # preset index hashes
 thiserror.workspace = true

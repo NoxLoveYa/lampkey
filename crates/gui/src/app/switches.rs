@@ -28,7 +28,7 @@ use crate::{
         line::{self, Line},
         lists::{self, Lists, RowKind, step_highlight},
         online::{Fetched, Fetcher, SwitchSetup, cache_is_stale, load_cache},
-        yours::Store,
+        yours::{Signature, Store},
     },
 };
 
@@ -77,6 +77,8 @@ struct Dialog {
 pub(crate) struct SwitchCtl {
     pub(super) store: Store,
     pub(super) lists: Lists,
+    /// The folder of Yours as `lists.yours` was made from it.
+    yours_seen: Signature,
     /// The list in `lists`, kept to judge a download against.
     index: Index,
     cache: PathBuf,
@@ -97,10 +99,17 @@ pub(crate) struct SwitchCtl {
 }
 
 impl SwitchCtl {
+    /// Lists the folder of Yours again when a file came, went or changed since the last listing; every file is read
+    /// and parsed by a listing, and the picker asks each time it opens.
     pub(super) fn refresh_yours(&mut self) {
+        let seen = self.store.signature();
+        if seen == self.yours_seen {
+            return;
+        }
         let listing = self.store.list();
         self.lists.yours = listing.entries;
         self.lists.broken = listing.broken;
+        self.yours_seen = seen;
     }
 }
 
@@ -194,12 +203,14 @@ impl App {
         if let Some(index) = &cached {
             lists.use_index(index, true);
         }
+        let yours_seen = store.signature();
         let listing = store.list();
         lists.yours = listing.entries;
         lists.broken = listing.broken;
         let ctl = SwitchCtl {
             store,
             lists,
+            yours_seen,
             index: cached.unwrap_or(setup.builtin),
             cache: setup.cache,
             fetcher: setup.online,
@@ -215,6 +226,7 @@ impl App {
             cal_models: CalModels::default(),
         };
         let sw = window.global::<Switches>();
+        sw.set_available(true);
         ctl.cal_models.attach(&sw);
         self.wire_calibration(&sw);
         sw.set_rows(ModelRc::from(ctl.rows.clone()));
@@ -246,7 +258,6 @@ impl App {
         on!(on_keys_move, |a, x, y, pressed| a
             .keys_move((x, y), pressed));
         on!(on_keys_up, |a, x, y| a.keys_up((x, y)));
-        on!(on_keys_leave, |a| a.keys_leave());
         on!(on_keys_arrow, |a, dir| a.keys_arrow(dir));
         on!(on_keys_activate, |a| a.keys_activate());
         on!(on_choose_for_selected, |a| a.choose_for_selected());
@@ -323,7 +334,7 @@ impl App {
                 c.lists.unavailable = !c.lists.online;
             }
         });
-        self.sync_switch_rows(Highlight::Current);
+        self.sync_switch_rows(Highlight::Same);
         self.sync_device_rows();
     }
 
@@ -363,8 +374,7 @@ impl App {
         match ctl.picker.as_ref().map(|p| &p.target) {
             Some(Target::Board(device)) => self
                 .entry(device)
-                .and_then(|e| e.switch)
-                .map(|s| s.id)
+                .and_then(|e| e.switch.as_ref().map(|s| s.id.clone()))
                 .unwrap_or_default(),
             Some(Target::Keys) => ctl
                 .dialog
@@ -393,10 +403,18 @@ impl App {
                 return;
             };
             let shown = lists.rows(&query, &current);
+            let held = picker
+                .highlight
+                .and_then(|i| picker.shown.get(i))
+                .map(|r| r.id.clone());
+            let in_use = || shown.iter().position(|r| r.current && r.selectable());
             picker.highlight = match highlight {
-                Highlight::Current => shown.iter().position(|r| r.current && r.selectable()),
+                Highlight::Current => in_use(),
+                Highlight::Same => held
+                    .and_then(|id| shown.iter().position(|r| r.id == id && r.selectable()))
+                    .or_else(in_use),
                 Highlight::First if !query.trim().is_empty() => step_highlight(&shown, None, 1),
-                Highlight::First | Highlight::Keep => None,
+                Highlight::First | Highlight::Clear => None,
             };
             let (out, list_h) = slint_rows(&shown);
             picker.shown = shown;
@@ -485,8 +503,8 @@ impl App {
         let Some(entry) = self.entry(device) else {
             return;
         };
-        let setting = assign::with_base(entry.switch.as_ref(), pick);
-        if setting == entry.switch {
+        let setting = assign::with_base(entry.switch.as_deref(), pick);
+        if setting.as_ref() == entry.switch.as_deref() {
             return;
         }
         self.send(
@@ -521,7 +539,7 @@ impl App {
                         p.notice = None;
                     }
                 });
-                self.sync_switch_rows(Highlight::Keep);
+                self.sync_switch_rows(Highlight::Clear);
                 self.highlight_row_of(&entry.id);
                 self.sync_device_rows();
                 self.show_snack(&format!("Added {} to Yours", entry.name));
@@ -532,7 +550,7 @@ impl App {
                         p.notice = Some(("Couldn't import that file".into(), true));
                     }
                 });
-                self.sync_switch_rows(Highlight::Keep);
+                self.sync_switch_rows(Highlight::Clear);
                 self.show_snack(&format!("Couldn't import the switch: {e}"));
             }
             None => {}
@@ -586,7 +604,7 @@ impl App {
             return;
         };
         let [w, h] = layout.size;
-        let draft = assign::draft_of(entry.switch.as_ref());
+        let draft = assign::draft_of(entry.switch.as_deref());
         self.with_ctl(|c| {
             c.dialog = Some(Dialog {
                 device: device.clone(),
@@ -704,8 +722,6 @@ impl App {
         });
     }
 
-    pub(crate) fn keys_leave(&self) {}
-
     pub(crate) fn keys_arrow(&self, dir: i32) {
         let dir = match dir {
             0 => Dir::Up,
@@ -769,7 +785,7 @@ impl App {
             return;
         };
         let setting = assign::simplify(d.draft);
-        if setting == entry.switch {
+        if setting.as_ref() == entry.switch.as_deref() {
             return;
         }
         self.send(
@@ -799,6 +815,9 @@ enum Highlight {
     Current,
     /// On the first match of a search.
     First,
+    /// On the row that has it now (a list that arrives while the picker is open must not move the user's place);
+    /// the switch in use when that row is gone.
+    Same,
     /// Nowhere.
-    Keep,
+    Clear,
 }

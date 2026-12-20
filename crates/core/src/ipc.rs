@@ -28,6 +28,12 @@ pub const PROTOCOL: u32 = 7;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
+/// What the daemon says (`Response::Error`) when it refuses a calibration request. The GUI shows these words as they
+/// are and tells them from other errors by comparing, so both sides use these constants.
+pub const CAL_CHECK_RUNNING: &str = "Finish the layout check first.";
+pub const CAL_OTHER_WINDOW: &str = "Calibration is already running from another window.";
+pub const CAL_NO_LETTERS: &str = "This keyboard has no letter keys to calibrate on.";
+
 /// One connection per GUI. The first request must be `Hello`; the daemon refuses anything else
 /// with `Response::Error` until then. Each request gets one reply, except `Hello` (a `Hello` reply)
 /// and that `Event`s may arrive at any time after `Subscribe`.
@@ -775,9 +781,14 @@ mod tests {
             roundtrip(r);
         }
         let mut e = entry(DeviceStatus::Ready);
-        e.switch = Some(setting);
+        let shared = std::sync::Arc::new(setting.clone());
+        e.switch = Some(shared);
         roundtrip(Response::Devices(vec![e.clone()]));
-        roundtrip(Response::Event(Event::DeviceChanged(e)));
+        roundtrip(Response::Event(Event::DeviceChanged(e.clone())));
+        // The shared value is written and read as a plain setting: the wire did not change with the type.
+        let json = serde_json::to_value(&e).unwrap();
+        assert_eq!(json["switch"], serde_json::to_value(&setting).unwrap());
+        assert_eq!(serde_json::from_value::<DeviceEntry>(json).unwrap(), e);
         // A reply from an older daemon has no switch: the field defaults.
         let old = r#"{"id":"a","provider":"p","name":"n","usb":[1,2],"status":"Ready","layout":null,"caps":null}"#;
         assert_eq!(

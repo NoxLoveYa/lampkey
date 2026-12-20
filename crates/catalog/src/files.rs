@@ -2,7 +2,7 @@
 
 use std::{
     fs, io,
-    io::Write,
+    io::{Read, Write},
     path::Path,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -34,6 +34,22 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     })
 }
 
+/// The bytes of a file of at most `limit` bytes. A bigger file is refused with `InvalidData` (the only way this
+/// function returns that kind) without being read whole; one that grows during the read is bounded too.
+pub fn read_limited(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
+    let too_large = || io::Error::new(io::ErrorKind::InvalidData, "file is too large");
+    let file = fs::File::open(path)?;
+    if file.metadata()?.len() > limit as u64 {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(too_large());
+    }
+    Ok(bytes)
+}
+
 /// Lower-case hex of a digest.
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -42,7 +58,6 @@ pub fn hex(bytes: &[u8]) -> String {
 /// SHA-256 of a file, streamed.
 pub fn sha256_file(path: &Path) -> io::Result<String> {
     use sha2::{Digest, Sha256};
-    use std::io::Read;
 
     let mut file = fs::File::open(path)?;
     let mut hasher = Sha256::new();
@@ -83,5 +98,17 @@ mod tests {
         fs::create_dir(&path).unwrap();
         assert!(write_atomic(&path, b"x").is_err());
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_file_over_the_limit_is_refused_and_one_at_it_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        fs::write(&path, [b'x'; 8]).unwrap();
+        assert_eq!(read_limited(&path, 8).unwrap().len(), 8);
+        let err = read_limited(&path, 7).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        let missing = read_limited(&dir.path().join("none"), 8).unwrap_err();
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
     }
 }

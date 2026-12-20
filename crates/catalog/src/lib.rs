@@ -14,7 +14,7 @@ mod state;
 mod transport;
 
 pub use error::{CatalogError, FetchError, InstallError, StateError};
-pub use files::write_atomic;
+pub use files::{read_limited, write_atomic};
 pub use install::Installation;
 pub use model::{Artifact, Catalog, CatalogMatch, ProviderEntry, is_provider_id, version_key};
 pub use signature::{PUBLIC_KEY, verify as verify_signature};

@@ -52,8 +52,8 @@ fn switch_correction_through_the_window() {
     assert_eq!(rows[1].switch.name, "No correction");
     assert_eq!(rows[1].switch.badge, SwitchBadge::None);
     assert!(
-        rig.sw().get_calibrate_available(),
-        "Calibrate is there since the dialog exists"
+        !rig.available_before && rig.sw().get_available(),
+        "the switch line is off until the switch screens are enabled, and on after"
     );
     assert!(rows[0].switch.can_calibrate && rows[0].switch.calibrate_primary);
     assert!(

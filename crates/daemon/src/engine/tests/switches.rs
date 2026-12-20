@@ -179,12 +179,12 @@ fn the_switch_is_saved_listed_and_still_there_after_a_restart() {
     assert_eq!(r.device("A").switch, None);
     assert_eq!(set_switch(&r, "A", Some(jade())), Response::Ok);
 
-    assert_eq!(r.device("A").switch, Some(jade()));
+    assert_eq!(r.device("A").switch.as_deref(), Some(&jade()));
     let heard: Vec<_> = r
         .events()
         .into_iter()
         .filter_map(|e| match e {
-            Event::DeviceChanged(entry) => Some(entry.switch),
+            Event::DeviceChanged(entry) => Some(entry.switch.as_deref().cloned()),
             _ => None,
         })
         .collect();
@@ -194,7 +194,7 @@ fn the_switch_is_saved_listed_and_still_there_after_a_restart() {
 
     let r = r.restart();
     r.plug("A");
-    assert_eq!(r.device("A").switch, Some(jade()));
+    assert_eq!(r.device("A").switch.as_deref(), Some(&jade()));
     assert_eq!(
         r.colors("A"),
         vec![DEFAULT_THROUGH_JADE; 4],
@@ -210,7 +210,7 @@ fn a_switch_set_while_the_board_is_unplugged_applies_when_it_comes_back() {
     let writes = r.fake.writes_to("A").len();
 
     assert_eq!(set_switch(&r, "A", Some(jade())), Response::Ok);
-    assert_eq!(r.device("A").switch, Some(jade()));
+    assert_eq!(r.device("A").switch.as_deref(), Some(&jade()));
     assert_eq!(r.device("A").status, DeviceStatus::Disconnected);
     assert_eq!(r.fake.writes_to("A").len(), writes, "nothing to write to");
     assert_eq!(remembered(&r).switch_of(&key_a()), Some(&jade()));

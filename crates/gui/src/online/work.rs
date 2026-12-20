@@ -4,7 +4,6 @@
 
 use std::{
     collections::HashSet,
-    panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
@@ -20,7 +19,7 @@ use super::{
     cache::Cache,
     job::{self, Failure, IndexOutcome},
 };
-use crate::sdk::backend::Cancel;
+use crate::{sdk::backend::Cancel, worker};
 
 /// The repository the presets are read from, and the index in it (`docs/PRESETS.md` §3).
 pub const FILES_URL: &str = "https://raw.githubusercontent.com/NoxLoveYa/led-setter";
@@ -48,8 +47,8 @@ pub enum Msg {
     },
 }
 
-pub type Post = Arc<dyn Fn(Msg) + Send + Sync>;
-pub type Spawn = Box<dyn Fn(Box<dyn FnOnce() + Send>)>;
+pub type Post = crate::worker::Post<Msg>;
+pub use crate::worker::Spawn;
 
 /// Where the list and the files come from and where they are kept.
 pub struct Backend {
@@ -104,14 +103,7 @@ impl Env {
         Self::new(
             backend,
             post,
-            Box::new(|work| {
-                if let Err(e) = std::thread::Builder::new()
-                    .name("online-presets".into())
-                    .spawn(work)
-                {
-                    log::error!("cannot start a worker thread: {e}");
-                }
-            }),
+            worker::thread("online-presets"),
             Box::new(|| {
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -153,10 +145,10 @@ impl Env {
     pub fn refresh(&self, round: u64, cancel: Cancel) {
         let (backend, post, now) = (self.backend.clone(), self.post.clone(), self.now());
         (self.spawn)(Box::new(move || {
-            let outcome = catch_unwind(AssertUnwindSafe(|| {
-                job::refresh_index(&backend, &cancel, now)
-            }))
-            .unwrap_or(IndexOutcome::Offline);
+            let outcome = worker::guarded(
+                || job::refresh_index(&backend, &cancel, now),
+                || IndexOutcome::Offline,
+            );
             post(Msg::Index { round, outcome });
         }));
     }
@@ -167,20 +159,22 @@ impl Env {
         (self.spawn)(Box::new(move || {
             let mut last = u8::MAX;
             let id = entry.id.clone();
-            let result = catch_unwind(AssertUnwindSafe(|| {
-                job::download(&backend, &entry, &commit, &cancel, &mut |done, total| {
-                    let pct = (done * 100).checked_div(total).unwrap_or(0).min(100) as u8;
-                    if pct != last {
-                        last = pct;
-                        post(Msg::Progress {
-                            round,
-                            id: entry.id.clone(),
-                            pct,
-                        });
-                    }
-                })
-            }))
-            .unwrap_or(Err(Failure::Damaged));
+            let result = worker::guarded(
+                || {
+                    job::download(&backend, &entry, &commit, &cancel, &mut |done, total| {
+                        let pct = (done * 100).checked_div(total).unwrap_or(0).min(100) as u8;
+                        if pct != last {
+                            last = pct;
+                            post(Msg::Progress {
+                                round,
+                                id: entry.id.clone(),
+                                pct,
+                            });
+                        }
+                    })
+                },
+                || Err(Failure::Damaged),
+            );
             post(Msg::Downloaded {
                 round,
                 id,

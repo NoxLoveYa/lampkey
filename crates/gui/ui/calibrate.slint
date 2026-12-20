@@ -14,6 +14,7 @@ component CalRadio inherits Rectangle {
     accessible-label: root.cell.letter + ", " + root.cell.words;
     accessible-checked: root.cell.picked;
     accessible-action-default => { root.clicked(); }
+    forward-focus: scope;
     height: 54px;
     border-radius: 8px;
     border-width: 1px;
@@ -22,8 +23,13 @@ component CalRadio inherits Rectangle {
     animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
     animate border-color { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
-    touch := TouchArea {
-        clicked => { root.clicked(); }
+    // Only the roving stop takes part in Tab and in the accessibility tree's focus; keys bubble up to the dialog.
+    scope := KeyScope {
+        enabled: root.cell.focus && Switches.cal-phase == CalPhase.grid;
+
+        touch := TouchArea {
+            clicked => { root.clicked(); }
+        }
     }
 
     VerticalLayout {
@@ -55,11 +61,12 @@ component CalRadio inherits Rectangle {
         height: parent.height + 6px;
         border-radius: 10px;
         border-width: 2px;
-        border-color: root.cell.focus && FocusMode.keyboard && Switches.cal-phase == CalPhase.grid ? Theme.accent-fg : transparent;
+        border-color: (scope.ring || (root.cell.focus && FocusMode.keyboard)) && Switches.cal-phase == CalPhase.grid ? Theme.accent-fg : transparent;
     }
 }
 
-// A slider of the result step, -1.2 to 1.2. Pointer and keys report; the controller snaps and answers with `value`.
+// A slider of the result step, from -limit to limit (`Switches.cal-limit`). Pointer and keys report; the controller
+// snaps and answers with `value`.
 component CalSlider inherits Rectangle {
     in property <string> name;
     in property <float> value;
@@ -67,15 +74,21 @@ component CalSlider inherits Rectangle {
     callback slid(float);
     callback nudged(float);
 
-    property <float> t: (root.value + 1.2) / 2.4;
+    property <float> limit: Switches.cal-limit;
+    property <float> t: (root.value + root.limit) / (2 * root.limit);
 
     accessible-role: slider;
     accessible-label: root.name;
     accessible-value: root.text;
+    accessible-value-minimum: -root.limit;
+    accessible-value-maximum: root.limit;
+    accessible-value-step: Switches.cal-step;
+    accessible-action-increment => { root.nudged(Switches.cal-step); }
+    accessible-action-decrement => { root.nudged(-Switches.cal-step); }
     height: 20px;
 
     function at(x: length) {
-        root.slid(max(0, min(1, x / root.width)) * 2.4 - 1.2);
+        root.slid((max(0, min(1, x / root.width)) * 2 - 1) * root.limit);
     }
 
     Rectangle {
@@ -107,10 +120,12 @@ component CalSlider inherits Rectangle {
 
     scope := KeyScope {
         key-pressed(event) => {
-            if (event.text == Key.LeftArrow) { root.nudged(-0.05); return accept; }
-            if (event.text == Key.RightArrow) { root.nudged(0.05); return accept; }
-            if (event.text == Key.PageDown) { root.nudged(-0.2); return accept; }
-            if (event.text == Key.PageUp) { root.nudged(0.2); return accept; }
+            if (event.text == Key.LeftArrow) { root.nudged(-Switches.cal-step); return accept; }
+            if (event.text == Key.RightArrow) { root.nudged(Switches.cal-step); return accept; }
+            if (event.text == Key.PageDown) { root.nudged(-Switches.cal-page); return accept; }
+            if (event.text == Key.PageUp) { root.nudged(Switches.cal-page); return accept; }
+            if (event.text == Key.Home) { root.slid(-root.limit); return accept; }
+            if (event.text == Key.End) { root.slid(root.limit); return accept; }
             return reject;
         }
 

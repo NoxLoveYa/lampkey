@@ -164,11 +164,12 @@ component SwitchLineRow inherits Rectangle {
         Rectangle {
             width: 196px;
 
-            LayoutSelect {
+            select := LayoutSelect {
                 y: (parent.height - self.height) / 2;
                 name: "Switch of " + root.device.name;
                 text: root.device.switch.name;
                 clicked => {
+                    Switches.opener = "dev:" + root.device.id;
                     Switches.anchor-x = self.absolute-position.x;
                     Switches.anchor-y = self.absolute-position.y;
                     Switches.anchor-w = self.width;
@@ -182,7 +183,7 @@ component SwitchLineRow inherits Rectangle {
         Rectangle {
             width: 188px;
 
-            if Switches.calibrate-available: Btn {
+            Btn {
                 y: (parent.height - self.height) / 2;
                 text: "Calibrate…";
                 icon: Icons.target;
@@ -193,6 +194,12 @@ component SwitchLineRow inherits Rectangle {
             }
         }
     }
+
+    // The picker gives the focus back to the select that opened it.
+    property <int> tick: Switches.focus-tick;
+    changed tick => {
+        if (Switches.opener == "dev:" + root.device.id) { select.focus(); }
+    }
 }
 
 // One keyboard: name with status chips, USB ids and provider, a note, the layout select and the row action.
@@ -201,7 +208,8 @@ component DeviceCard inherits Rectangle {
     in property <bool> first;
 
     // The switch line's height: taller with the "different switches on some keys" link.
-    property <length> switch-h: !root.device.switch.shown ? 0px : root.device.switch.keys-link != "" ? 96px : 72px;
+    property <bool> switch-shown: root.device.switch.shown && Switches.available;
+    property <length> switch-h: !root.switch-shown ? 0px : root.device.switch.keys-link != "" ? 96px : 72px;
 
     accessible-role: groupbox;
     accessible-label: root.device.name + ", " + root.device.status;
@@ -218,7 +226,7 @@ component DeviceCard inherits Rectangle {
         background: Theme.line-2;
     }
 
-    if root.device.switch.shown: SwitchLineRow {
+    if root.switch-shown: SwitchLineRow {
         y: parent.height - root.switch-h;
         width: parent.width;
         height: root.switch-h;

@@ -26,6 +26,12 @@ impl App {
         self.update_anim();
     }
 
+    /// The OS setting for animations can change while the app runs: the window reads it again when it gets focus.
+    pub fn refresh_reduced_motion(&self) {
+        let reduced = self.host.reduced_motion();
+        self.with_model(|m| m.set_reduced_motion(reduced));
+    }
+
     /// The play/pause button over the canvas: while paused the canvas keeps its last frame (the keyboard itself is
     /// not touched). Resuming asks for a fresh frame.
     pub(crate) fn toggle_preview(&self) {
