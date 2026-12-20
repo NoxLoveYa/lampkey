@@ -110,6 +110,7 @@ pub fn ansi_60(iso: bool) -> Layout {
                 label: label.into(),
                 rect: [x, row as f32, w, 1.0],
                 matrix: (row as u8, col as u8),
+                extra_leds: Vec::new(),
             });
             x += w;
         }
@@ -121,6 +122,7 @@ pub fn ansi_60(iso: bool) -> Layout {
             label: "Enter".into(),
             rect: [13.75, 1.0, 1.25, 2.0],
             matrix: (1, 14),
+            extra_leds: Vec::new(),
         });
     }
     Layout {

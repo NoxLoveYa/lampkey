@@ -10,11 +10,17 @@ Wooting RGB SDK v1.8.0 (`wooting-rgb-sdk64.dll`, MPL-2.0, not redistributed) loa
 - Catalog entry (`catalog/catalog.json`): zip `0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2`, DLL
   `d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9` (Authenticode valid).
 - Hardware check: `cargo run -p provider-wooting --example hw` (writes red, a gradient, times writes, tests `rescan`, then resets).
+- Space bar check: `cargo run -p provider-wooting --example hw -- space-real` writes the board's resolved layout with only
+  `Space` white and prints the cells it owns.
+- Space bar LEDs: 60% and 80% boards have 5 LEDs under the space bar (cells `[5, 4]`..`[5, 8]`, the switch is `[5, 6]`).
+  The `Space` key owns the other four through `extra_leds` in the layout file, so the whole bar takes its color. Full-size
+  and TKL boards have no LED there (SDK matrix picture), split-space layouts stay one cell per key (split undocumented).
+  Confirmed on 60HE+ ANSI (owner, 2026-12-20); ISO, JIS and 80HE assumed from the same PCB.
 
 ## SDK facts (from the v1.8.0 source, confirmed on hardware)
 
 - `wooting_rgb_array_set_full` always reads **6 x 21 x 3 = 378 bytes**, row-major with a stride of 21 cells, whatever the
-  model's `max_columns` (60HE: 14). `buffer.rs` fills only the cells a key uses; the rest stay black. Colors are cut to RGB565.
+  model's `max_columns` (60HE: 14). `buffer.rs` fills only the cells a key uses; the rest stay black. Colors are cut to RGB565 by the SDK (it masks the low bits: 5 bits red and blue, 6 green), so `dither.rs` dithers them in time before `buffer.rs`: while writes come less than 25 ms apart (a write up to 50 ms after a fast one still counts), the part cut off is carried to the key's next frame (a key whose color did not change keeps its output); slower frames are rounded to the nearest level. `write_still` (a frame that stays: the scene has no timer) rounds every key and drops the carry, so a fade ends on the same level as its untouched neighbours. Black and full-scale values pass exactly.
 - `WOOTING_USB_META` has **no serial and no PID**. `DeviceId` is `wooting:<model slug>:<ordinal>`, the ordinal
   counting boards of that model in enumeration order (so a board of another model plugged in ahead does not rename it; unknown
   models share one counter). The SDK index is kept apart for `select_device`. The model comes from the `model` string, else `device_type`.

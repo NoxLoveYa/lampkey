@@ -199,7 +199,7 @@ impl Engine {
         if dev.status != DeviceStatus::Disconnected {
             dev.status = DeviceStatus::from_layout(status);
         }
-        let sent = send_frame(provider, dev);
+        let sent = send_frame(provider, dev, true);
         match (saved, sent) {
             (Ok(()), Ok(())) => Response::Ok,
             (Err(message), _) | (_, Err(message)) => Response::Error(message),
@@ -323,7 +323,7 @@ pub(super) fn end_check(slots: &mut [Slot], devices: &mut [Device], idx: usize) 
         return;
     };
     if touched {
-        if let Err(e) = send_frame(provider, &mut devices[idx]) {
+        if let Err(e) = send_frame(provider, &mut devices[idx], true) {
             log::warn!("cannot restore the frame: {e}");
         }
         return;
