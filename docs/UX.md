@@ -26,6 +26,8 @@ Every change is marked **must** (ship in M2) or **optional** (ship when cheap, o
 
 ## 2. Lighting
 
+Proposed redesign, not built yet: [LIGHTING.md](LIGHTING.md). It replaces §2.1, §2.4 and §2.5 once it is built.
+
 New layout (`ux-lighting-paint.png`, `ux-lighting-wave-dirty.png`): header, then two columns that fill the height. Left: banner (only when needed) and the stage card (info line, canvas, stage toolbar). Right: a 320 px side panel (280 px under 1000 px of content width) holding the Layers card above the inspector. Only the side panel's lists scroll; the screen itself never scrolls.
 
 - **Why:** the layer list moves next to the settings it selects, the canvas gets the full column height, and the side panel can swap to the add-layer gallery without covering the canvas.

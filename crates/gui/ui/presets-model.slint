@@ -1,6 +1,8 @@
 // What the Presets view, the gallery's Presets tab and the Save as preset dialog show and ask for. Rust
 // (`src/app/presets.rs`) fills the `in` properties and answers the callbacks, as for `Model`.
 
+import { LayerKind, StripStop } from "types.slint";
+
 // One preset in a list: the Presets view and the gallery tab.
 export struct PresetRow {
     // `builtin/ember-ripple`, `yours/night-shift.json`.
@@ -20,6 +22,17 @@ export struct PresetRow {
     unusable: bool,
     // The percent of a download under way (a bar at the right); -1 when none.
     progress: int,
+}
+
+// One row of the inspector's preset menu (docs/LIGHTING.md §3.8).
+export struct LayerPresetRow {
+    key: string,
+    name: string,
+    // 0 Yours, 1 Downloaded, 2 Built in, 3 another effect's preset.
+    group: int,
+    kind: LayerKind,
+    strip: [StripStop],
+    yours: bool,
 }
 
 export global PresetsModel {
@@ -173,4 +186,21 @@ export global PresetsModel {
     callback save-export();
     callback save-cancel();
     callback save-share-help();
+
+    // ---- Layer presets: the inspector's Preset menu (docs/LIGHTING.md §3.8, §4) ----
+    // The selected layer's kind, grouped in menu order: Yours, Downloaded, Built in.
+    in property <[LayerPresetRow]> layer-presets;
+    // Every other non-paint kind, grouped by kind: the "Colors from other effects" list.
+    in property <[LayerPresetRow]> other-color-presets;
+    // Index in `layer-presets` of the preset the layer equals by value; -1 shows "Custom".
+    in property <int> layer-preset-current: -1;
+    // Applies a whole preset (effect, colours, speed, direction) to the selected layer. Key as `PresetRow.key`.
+    callback apply-layer-preset(string);
+    // Copies only the preset's colour list onto the selected layer.
+    callback apply-layer-colors(string);
+    // key, new name -> an error text to show under the row, or "" when it was renamed.
+    callback rename-preset(string, string) -> string;
+    callback delete-preset(string);
+    // The Save dialog opened from the inspector: 440 px, no "What to save" cards (docs/LIGHTING.md §3.7).
+    in property <bool> save-layer-only;
 }
