@@ -9,12 +9,13 @@ use std::{
     time::Duration,
 };
 
-use super::{EngineConfig, EngineHandle, Retry};
+use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
     DeviceId, DeviceInfo, KeyDef, KeyId, Layout, LayoutStatus, LayoutVariant, Provider,
-    ProviderError, Rgb,
+    ProviderError, Rgb, Settings,
     provider::{Capabilities, LayoutChoice, Lighting, ProviderFactory, UsbMatch},
 };
+use platform::tray::TrayModel;
 
 pub const VID: u16 = 0xF00D;
 pub const PID: u16 = 0x0100;
@@ -290,19 +291,60 @@ pub fn spawn_engine(
     installed: bool,
     devices_file: Option<PathBuf>,
 ) -> (EngineHandle, &'static FakeFactory) {
+    spawn_engine_with(fake, installed, |config| config.devices_file = devices_file)
+}
+
+/// Like [`spawn_engine`], with `tweak` run on the config first (profile folder, host...). The profile and settings
+/// files default to none, so the profile lives in memory; the renderer is the test one.
+pub fn spawn_engine_with(
+    fake: &Fake,
+    installed: bool,
+    tweak: impl FnOnce(&mut EngineConfig),
+) -> (EngineHandle, &'static FakeFactory) {
     let factory = FakeFactory::leak(fake.clone(), installed);
     let factories: &'static [&'static dyn ProviderFactory] =
         Box::leak(Box::new([factory as &'static dyn ProviderFactory]));
-    let engine = EngineHandle::spawn(EngineConfig {
+    let mut config = EngineConfig {
         factories,
-        devices_file,
+        devices_file: None,
+        profiles_dir: None,
+        settings_file: None,
         retry: Retry {
             delay: Duration::from_millis(2),
             max: 20,
         },
-    })
-    .unwrap();
-    (engine, factory)
+        renderer: super::test_renderer::renderer,
+        host: Arc::new(NoHost),
+    };
+    tweak(&mut config);
+    (EngineHandle::spawn(config).unwrap(), factory)
+}
+
+/// A host with no tray, no keyboard hook and no logger.
+pub struct NoHost;
+
+impl Host for NoHost {}
+
+/// A host that records what the engine asked of it.
+#[derive(Default)]
+pub struct RecordingHost {
+    pub input: Mutex<Vec<bool>>,
+    pub tray: Mutex<Vec<TrayModel>>,
+    pub settings: Mutex<Vec<Settings>>,
+}
+
+impl Host for RecordingHost {
+    fn input_registered(&self, on: bool) {
+        self.input.lock().unwrap().push(on);
+    }
+
+    fn tray(&self, model: TrayModel) {
+        self.tray.lock().unwrap().push(model);
+    }
+
+    fn settings(&self, settings: &Settings) {
+        self.settings.lock().unwrap().push(settings.clone());
+    }
 }
 
 pub struct FakeFactory {

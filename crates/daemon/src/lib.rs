@@ -5,21 +5,29 @@ mod engine;
 mod gui_launcher;
 mod remote;
 mod server;
+mod system_host;
 
 use std::{error::Error, io, sync::Arc, thread};
 
-use led_core::provider::ProviderFactory;
+use led_core::{
+    ProfileId,
+    ipc::{Request, Response},
+    provider::ProviderFactory,
+};
 use platform::{
     autostart::Autostart,
     ipc,
     paths::Paths,
+    raw_input::RawInput,
     single_instance::{self, Instance, InstanceGuard},
     system_events::{self, Handlers, SystemEvents},
-    tray::{self, TrayCommand, TrayConfig},
+    tray::{self, TrayCommand, TrayConfig, TrayHandle},
 };
 
+use client::Client;
 use engine::{EngineConfig, EngineHandle, Retry};
 use gui_launcher::{GuiLauncher, OpenGui};
+use system_host::SystemHost;
 
 pub use remote::open_gui_in_running_daemon;
 
@@ -66,11 +74,29 @@ impl Daemon {
 
         // Bind before the tray appears, so a second launch right after finds the pipe.
         let listener = ipc::bind()?;
+        let paths = Paths::discover();
+        let tray_handle = TrayHandle::new();
+        let host = Arc::new(SystemHost::new(tray_handle.clone()));
         let engine = EngineHandle::spawn(EngineConfig {
             factories,
-            devices_file: Paths::discover().map(|p| p.devices_file()),
+            devices_file: paths.as_ref().map(Paths::devices_file),
+            profiles_dir: paths.as_ref().map(Paths::profiles_dir),
+            settings_file: paths.as_ref().map(Paths::settings_file),
             retry: Retry::default(),
+            renderer: engine::compositor,
+            host: host.clone(),
         })?;
+        // The key window lives on this thread, whose message loop (the tray's) delivers the keys. Without it
+        // reactive effects and the key preview see nothing, and everything else works.
+        let _raw_input = RawInput::install({
+            let engine = engine.clone();
+            move |key, state| engine.key(key, state)
+        })
+        .inspect(|raw| host.attach_input(raw.handle()))
+        .map_err(|e| log::warn!("cannot read key presses: {e}"))
+        .ok();
+        // Tray menu choices go through the same request path as the GUI's.
+        let tray_client = Client::new();
         let launcher = Arc::new(GuiLauncher::new(exe));
         thread::Builder::new()
             .name("led-setter-ipc".into())
@@ -114,31 +140,47 @@ impl Daemon {
                 tooltip: "led-setter",
                 autostart: initial,
             },
-            move |command| match command {
-                TrayCommand::Open => {
-                    if let Err(e) = launcher.open() {
-                        log::error!("cannot open the GUI: {e}");
-                    }
-                    true
-                }
-                TrayCommand::SetAutostart(on) => {
-                    let Some(autostart) = &autostart else {
-                        return false;
-                    };
-                    match autostart.set_enabled(on) {
-                        Ok(()) => {
-                            log::info!("autostart {}", if on { "enabled" } else { "disabled" });
-                            true
-                        }
-                        Err(e) => {
-                            log::error!("cannot change autostart: {e}");
-                            false
+            &tray_handle,
+            {
+                let engine = engine.clone();
+                move |command| match command {
+                    TrayCommand::SelectProfile(id) => {
+                        let Ok(id) = ProfileId::new(id) else {
+                            return false;
+                        };
+                        match engine.request(&tray_client, Request::SetActiveProfile { id }) {
+                            Response::Ok => true,
+                            other => {
+                                log::warn!("cannot switch the profile: {other:?}");
+                                false
+                            }
                         }
                     }
-                }
-                TrayCommand::Quit => {
-                    quit();
-                    true
+                    TrayCommand::Open => {
+                        if let Err(e) = launcher.open() {
+                            log::error!("cannot open the GUI: {e}");
+                        }
+                        true
+                    }
+                    TrayCommand::SetAutostart(on) => {
+                        let Some(autostart) = &autostart else {
+                            return false;
+                        };
+                        match autostart.set_enabled(on) {
+                            Ok(()) => {
+                                log::info!("autostart {}", if on { "enabled" } else { "disabled" });
+                                true
+                            }
+                            Err(e) => {
+                                log::error!("cannot change autostart: {e}");
+                                false
+                            }
+                        }
+                    }
+                    TrayCommand::Quit => {
+                        quit();
+                        true
+                    }
                 }
             },
         );
@@ -157,9 +199,11 @@ fn watch_system(
     on_end_session: impl Fn() + 'static,
 ) -> Option<SystemEvents> {
     let usb = engine.clone();
+    let power = engine.clone();
     let installed = system_events::install(Handlers {
         // The list is read anew after every event, so the engine's board count never drifts.
         on_usb: Box::new(move |event| usb.usb(event, system_events::present_usb().ok())),
+        on_power: Box::new(move |event| power.power(event)),
         on_end_session: Box::new(on_end_session),
     })
     .map_err(|e| log::warn!("cannot watch USB changes: {e}"))

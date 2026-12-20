@@ -5,6 +5,7 @@ use std::{
     collections::BTreeMap,
     fs,
     path::PathBuf,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -19,13 +20,15 @@ use platform::system_events::{UsbEvent, UsbId};
 use super::{
     EngineHandle,
     devices::DIM,
-    fake::{Fake, FakeBoard, FakeFactory, PID, VID, layout, spawn_engine},
+    fake::{Fake, FakeBoard, FakeFactory, PID, RecordingHost, VID, layout, spawn_engine_with},
 };
 use crate::client::Client;
 
 const RED: Rgb = Rgb::new(255, 0, 0);
 const GREEN: Rgb = Rgb::new(0, 255, 0);
 const BLUE: Rgb = Rgb::new(0, 0, 255);
+/// The profile made on first start, which every plugged board shows until another is chosen.
+const DEFAULT_COLOR: Rgb = Rgb::new(0x60, 0xb6, 0xfa);
 
 struct Rig {
     engine: EngineHandle,
@@ -33,6 +36,7 @@ struct Rig {
     factory: &'static FakeFactory,
     client: Client,
     dir: tempfile::TempDir,
+    host: Arc<RecordingHost>,
 }
 
 fn board(key: &'static str, layout: &'static str, status: LayoutStatus) -> FakeBoard {
@@ -45,14 +49,21 @@ impl Rig {
     }
 
     fn start(fake: Fake, dir: tempfile::TempDir, installed: bool) -> Self {
-        let file = dir.path().join("cfg").join("devices.json");
-        let (engine, factory) = spawn_engine(&fake, installed, Some(file));
+        let cfg = dir.path().join("cfg");
+        let host = Arc::new(RecordingHost::default());
+        let (engine, factory) = spawn_engine_with(&fake, installed, |config| {
+            config.devices_file = Some(cfg.join("devices.json"));
+            config.profiles_dir = Some(cfg.join("profiles"));
+            config.settings_file = Some(cfg.join("settings.json"));
+            config.host = host.clone();
+        });
         Self {
             engine,
             fake,
             factory,
             client: Client::new(),
             dir,
+            host,
         }
     }
 
@@ -167,6 +178,9 @@ fn step_key(response: &Response) -> KeyId {
     }
 }
 
+mod profiles;
+mod scheduler;
+
 // --- devices appear and report -------------------------------------------------------------------------------
 
 #[test]
@@ -246,7 +260,8 @@ fn two_boards_both_light() {
         }),
         Response::Ok
     );
-    assert_eq!(r.colors("A"), vec![RED; 4]);
+    // One profile on every keyboard: the second request replaced the first on both boards.
+    assert_eq!(r.colors("A"), vec![BLUE; 4]);
     assert_eq!(r.colors("B"), vec![BLUE; 5]);
 }
 
@@ -289,10 +304,11 @@ fn static_color_fills_every_key_and_is_sent_once() {
     };
     assert_eq!(r.req(set.clone()), Response::Ok);
     assert_eq!(r.colors("A"), vec![GREEN; 4]);
+    let writes = r.fake.writes_to("A").len();
     assert_eq!(r.req(set), Response::Ok);
     assert_eq!(
         r.fake.writes_to("A").len(),
-        1,
+        writes,
         "an unchanged frame is not sent again"
     );
 }
@@ -306,7 +322,12 @@ fn key_colors_merge_and_unknown_keys_are_ignored() {
         keys: keys.iter().copied().collect::<BTreeMap<_, _>>(),
     };
     assert_eq!(r.req(paint(&[(KeyId::KeyA, RED)])), Response::Ok);
-    assert_eq!(r.colors("A"), [RED, Rgb::BLACK, Rgb::BLACK, Rgb::BLACK]);
+    let d = DEFAULT_COLOR;
+    assert_eq!(
+        r.colors("A"),
+        [RED, d, d, d],
+        "painted over the active profile"
+    );
     // IntlBackslash is not on this ANSI board.
     assert_eq!(
         r.req(paint(&[
@@ -315,7 +336,7 @@ fn key_colors_merge_and_unknown_keys_are_ignored() {
         ])),
         Response::Ok
     );
-    assert_eq!(r.colors("A"), [RED, Rgb::BLACK, Rgb::BLACK, BLUE]);
+    assert_eq!(r.colors("A"), [RED, d, d, BLUE]);
 }
 
 #[test]
@@ -326,12 +347,13 @@ fn set_frame_replaces_and_get_frame_reads_it_back() {
         r.req(Request::GetFrame {
             device: Rig::id("A")
         }),
-        Response::Frame(Frame::filled(4, Rgb::BLACK)),
-        "a board nobody painted reads black"
+        Response::Frame(Frame::filled(4, DEFAULT_COLOR)),
+        "a board nobody painted shows the active profile"
     );
-    assert!(
-        r.fake.writes_to("A").is_empty(),
-        "plugging alone does not touch the lighting"
+    assert_eq!(
+        r.fake.writes_to("A").len(),
+        1,
+        "plugging a board lights it with the active profile"
     );
     let frame = frame_of(&[RED, GREEN, BLUE, Rgb::WHITE]);
     assert_eq!(
@@ -362,7 +384,7 @@ fn a_frame_of_the_wrong_size_is_refused() {
         matches!(&reply, Response::Error(m) if m.contains("3 colors") && m.contains("4 keys")),
         "{reply:?}"
     );
-    assert!(r.fake.writes_to("A").is_empty());
+    assert_eq!(r.fake.writes_to("A").len(), 1, "only the plug wrote");
 }
 
 #[test]
@@ -798,9 +820,10 @@ fn the_check_lights_one_key_at_a_time_and_finds_the_layout() {
         matches!(&done, Response::LayoutCheck(LayoutCheckState::Done { layout_id, .. }) if layout_id == "jis"),
         "{done:?}"
     );
-    // The user never painted: this board goes back to its own lighting, nothing else is released.
-    assert_eq!(r.fake.state().restored, [Rig::id("A")]);
+    // The board shows the active profile again; nothing is handed back to the vendor.
+    assert!(r.fake.state().restored.is_empty());
     assert_eq!(r.fake.state().released, 0);
+    assert_eq!(r.colors("A"), vec![DEFAULT_COLOR; 4]);
 }
 
 #[test]
@@ -863,7 +886,7 @@ fn the_check_restores_the_users_frame_when_it_ends() {
 }
 
 #[test]
-fn cancel_on_an_untouched_board_hands_it_back_and_ends_the_check() {
+fn cancel_puts_the_profile_back_and_ends_the_check() {
     let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Guessed)]);
     r.plug("A");
     start_check(&r);
@@ -873,7 +896,8 @@ fn cancel_on_an_untouched_board_hands_it_back_and_ends_the_check() {
         }),
         Response::Ok
     );
-    assert_eq!(r.fake.state().restored, [Rig::id("A")]);
+    assert!(r.fake.state().restored.is_empty());
+    assert_eq!(r.colors("A"), vec![DEFAULT_COLOR; 4]);
     assert!(matches!(answer(&r, None), Response::Error(m) if m.contains("no layout check")));
     // Cancelling again is harmless.
     assert_eq!(
@@ -882,10 +906,10 @@ fn cancel_on_an_untouched_board_hands_it_back_and_ends_the_check() {
         }),
         Response::Ok
     );
-    assert_eq!(r.fake.state().restored.len(), 1);
+    assert!(r.fake.state().restored.is_empty());
     assert_eq!(r.fake.state().released, 0);
 
-    // The board still works afterwards: handing it back did not forget it.
+    // The board still works afterwards.
     let writes = r.fake.writes_to("A").len();
     assert_eq!(
         r.req(Request::SetStaticColor {
@@ -899,7 +923,7 @@ fn cancel_on_an_untouched_board_hands_it_back_and_ends_the_check() {
 }
 
 #[test]
-fn handing_back_one_board_leaves_the_other_alone() {
+fn ending_a_check_rewrites_only_that_board() {
     let r = Rig::new(vec![
         board("A", "ansi", LayoutStatus::Guessed),
         board("B", "ansi", LayoutStatus::Exact),
@@ -915,7 +939,7 @@ fn handing_back_one_board_leaves_the_other_alone() {
     r.req(Request::CancelLayoutCheck {
         device: Rig::id("A"),
     });
-    assert_eq!(r.fake.state().restored, [Rig::id("A")]);
+    assert!(r.fake.state().restored.is_empty());
     assert_eq!(r.fake.state().released, 0);
     assert_eq!(r.fake.writes_to("B").len(), b_writes, "B was not rewritten");
 }
@@ -951,7 +975,7 @@ fn a_gui_that_disconnects_mid_check_cancels_it() {
         r.engine.request(&other, Request::LayoutCheckAnswer { device: Rig::id("A"), pressed: None }),
         Response::Error(m) if m.contains("no layout check")
     ));
-    assert_eq!(r.fake.state().restored, [Rig::id("A")]);
+    assert_eq!(r.colors("A"), vec![DEFAULT_COLOR; 4], "the profile is back");
 }
 
 #[test]

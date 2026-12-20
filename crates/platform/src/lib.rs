@@ -5,6 +5,7 @@ pub mod dialog;
 pub mod instance;
 pub mod ipc;
 pub mod paths;
+pub mod raw_input;
 pub mod single_instance;
 pub mod system_events;
 pub mod tray;

@@ -996,6 +996,7 @@ name = "daemon"
 version = "0.1.0"
 dependencies = [
  "core",
+ "effects",
  "log",
  "platform",
  "tempfile",
@@ -3826,6 +3827,7 @@ name = "platform"
 version = "0.1.0"
 dependencies = [
  "auto-launch",
+ "core",
  "dirs 7.0.0",
  "interprocess",
  "log",

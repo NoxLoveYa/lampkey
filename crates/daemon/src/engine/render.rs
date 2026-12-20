@@ -1,0 +1,291 @@
+//! Keeps the keyboards showing the effective profile (the draft when one is live, else the saved active profile):
+//! builds one scene per keyboard, renders when a scene is due, applies brightness, sends, feeds the preview, and
+//! decides when Raw Input is wanted. The only timer the engine owns besides the USB retry is the earliest due
+//! time of an animated scene; a static profile has none.
+
+use std::time::{Duration, Instant};
+
+use effects::scale_brightness;
+use led_core::{DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event};
+use platform::raw_input::should_register;
+
+use super::{
+    Engine,
+    devices::send_frame,
+    scene::{Scene, interval},
+};
+
+impl Engine {
+    /// The engine clock: time since the engine started. `FrameCtx::t` and `KeyEvent::t` use it.
+    pub(super) fn now(&self) -> Duration {
+        self.epoch.elapsed()
+    }
+
+    /// What the keyboards show: the draft, or else the saved active profile.
+    pub(super) fn profile(&self) -> &Profile {
+        self.draft
+            .as_ref()
+            .map_or_else(|| self.profiles.active(), |d| &d.profile)
+    }
+
+    pub(super) fn paused(&self) -> bool {
+        self.profiles.settings().pause_when_locked && (self.pause.locked || self.pause.display_off)
+    }
+
+    /// Profile brightness times the global one.
+    fn factor(&self) -> f32 {
+        self.profile().brightness * self.profiles.settings().brightness
+    }
+
+    /// Shortest time between two renders of `id`: the lowest of the settings' cap, the profile's rate and what the
+    /// device takes.
+    fn interval_of(&self, id: &DeviceId) -> Option<Duration> {
+        let dev = self.devices.iter().find(|d| &d.id == id)?;
+        let max = u32::from(dev.live.as_ref()?.info.caps.max_fps);
+        let wanted = u32::from(
+            self.profile()
+                .effective_fps(self.profiles.settings().fps_cap),
+        );
+        Some(interval(wanted.min(max.max(1))))
+    }
+
+    /// Brings scenes, brightness, pausing and Raw Input in line with the profile, settings and devices as they are now.
+    /// Called after every command that may have changed any of them.
+    pub(super) fn reconcile(&mut self) {
+        let layers = self.profile().layers.clone();
+        if self.built.as_ref() != Some(&layers) {
+            // The effects hold state (ripples in flight): a changed profile starts them afresh.
+            self.scenes.clear();
+            self.built = Some(layers);
+        }
+        self.sync_scenes();
+        let paused = self.paused();
+        if self.was_paused && !paused {
+            self.render_all();
+        }
+        self.was_paused = paused;
+        let factor = self.factor();
+        if factor != self.factor_sent {
+            self.factor_sent = factor;
+            self.rescale_all();
+        }
+        self.update_input();
+    }
+
+    /// One scene per keyboard that has a layout; a connected scene without a frame yet is rendered.
+    fn sync_scenes(&mut self) {
+        let devices = &self.devices;
+        self.scenes
+            .retain(|id, _| devices.iter().any(|d| &d.id == id && d.live.is_some()));
+        let layers = self.built.as_deref().unwrap_or(&[]);
+        let mut to_render = Vec::new();
+        for dev in &self.devices {
+            let Some(live) = &dev.live else { continue };
+            let connected = dev.connected();
+            let scene = match self.scenes.get_mut(&dev.id) {
+                Some(scene) if scene.layout_id == live.layout.id => scene,
+                _ => {
+                    let scene = Scene::new(&live.layout, (self.renderer)(layers));
+                    self.scenes
+                        .entry(dev.id.clone())
+                        .insert_entry(scene)
+                        .into_mut()
+                }
+            };
+            let was = std::mem::replace(&mut scene.connected, connected);
+            // A scene that never rendered does so at once, also for a board that is unplugged: its frame is kept
+            // and goes out when the board comes back.
+            if scene.raw.is_empty() || (connected && !was) {
+                to_render.push(dev.id.clone());
+            }
+        }
+        for id in to_render {
+            self.render_scene(&id);
+        }
+    }
+
+    /// Renders now and sends. The device is skipped while it is down: it gets a frame when it comes back.
+    pub(super) fn render_scene(&mut self, id: &DeviceId) {
+        let now = self.now();
+        let Some(scene) = self.scenes.get_mut(id) else {
+            return;
+        };
+        scene.render(now);
+        self.send_scene(id);
+        self.push_preview(id);
+    }
+
+    fn render_all(&mut self) {
+        let ids: Vec<DeviceId> = self
+            .scenes
+            .iter()
+            .filter(|(_, s)| s.connected)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ids {
+            self.render_scene(&id);
+        }
+    }
+
+    /// Scales the scene's last frame to the brightness and writes it when it differs from what the board shows.
+    fn send_scene(&mut self, id: &DeviceId) {
+        let factor = self.factor();
+        let Some(scene) = self.scenes.get_mut(id) else {
+            return;
+        };
+        let Some(dev) = self.devices.iter_mut().find(|d| &d.id == id) else {
+            return;
+        };
+        let Some(live) = dev.live.as_mut() else {
+            return;
+        };
+        let mut frame = scene.raw.clone();
+        scale_brightness(&mut frame, factor);
+        if live.frame.as_ref() == Some(&frame) {
+            return;
+        }
+        live.frame = Some(frame);
+        let slot = live.slot;
+        let Some(provider) = self.slots[slot].provider() else {
+            return;
+        };
+        match send_frame(provider, dev) {
+            Ok(()) => scene.write_failed = false,
+            Err(e) => {
+                // Logged once, not on every frame of an animation; the request that caused it hears it.
+                if !scene.write_failed {
+                    scene.write_failed = true;
+                    log::warn!("{id}: cannot write a frame: {e}");
+                }
+                self.write_error = Some(e);
+            }
+        }
+    }
+
+    fn rescale_all(&mut self) {
+        let ids: Vec<DeviceId> = self.scenes.keys().cloned().collect();
+        for id in ids {
+            self.send_scene(&id);
+        }
+    }
+
+    /// When the engine must wake without a command: a USB retry, or the earliest animated scene. `None`: block.
+    pub(super) fn next_wake(&self) -> Option<Instant> {
+        let retry = self.pending.iter().map(|p| p.due).min();
+        let scenes = if self.paused() {
+            None
+        } else {
+            self.scenes
+                .iter()
+                .filter(|(_, s)| s.connected)
+                .filter_map(|(id, s)| s.due(self.interval_of(id)?))
+                .min()
+                .map(|t| self.epoch + t)
+        };
+        match (retry, scenes) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// Renders every scene whose time has come.
+    pub(super) fn render_due(&mut self) {
+        if self.paused() {
+            return;
+        }
+        let now = self.now();
+        let due: Vec<DeviceId> = self
+            .scenes
+            .iter()
+            .filter(|(_, s)| s.connected)
+            .filter(|(id, s)| {
+                self.interval_of(id)
+                    .and_then(|i| s.due(i))
+                    .is_some_and(|t| t <= now)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in due {
+            self.render_scene(&id);
+        }
+    }
+
+    /// A key went down or up (already without key repeat). Reactive effects get it with the engine's time; the
+    /// preview gets the keys that are down. Nothing is kept or logged.
+    pub(super) fn on_key(&mut self, key: KeyId, state: KeyState) {
+        if !self.input.registered {
+            return; // an event that was already on its way when the registration ended
+        }
+        match state {
+            KeyState::Down => self.input.down.insert(key),
+            KeyState::Up => self.input.down.remove(&key),
+        };
+        if !self.paused() {
+            let event = KeyEvent {
+                key,
+                state,
+                t: self.now(),
+            };
+            for scene in self.scenes.values_mut() {
+                scene.push_input(event);
+            }
+            self.render_due();
+        }
+        self.push_previews();
+    }
+
+    fn push_previews(&mut self) {
+        let ids: Vec<DeviceId> = self.scenes.keys().cloned().collect();
+        for id in ids {
+            self.push_preview(&id);
+        }
+    }
+
+    /// The scene's last frame, before brightness, with the keys down: to every preview subscriber.
+    fn push_preview(&mut self, id: &DeviceId) {
+        if !self.preview.has_clients() {
+            return;
+        }
+        if let Some(event) = self.preview_event(id) {
+            self.preview.push(event);
+        }
+    }
+
+    pub(super) fn preview_event(&self, id: &DeviceId) -> Option<Event> {
+        let scene = self.scenes.get(id).filter(|s| !s.raw.is_empty())?;
+        Some(Event::Preview {
+            device: id.clone(),
+            frame: scene.raw.clone(),
+            keys_down: self.input.down.iter().copied().collect(),
+        })
+    }
+
+    pub(super) fn preview_ids(&self) -> Vec<DeviceId> {
+        self.scenes.keys().cloned().collect()
+    }
+
+    /// Raw Input is registered only while an effect reads keys or someone watches the preview.
+    fn update_input(&mut self) {
+        let want = should_register(self.profile().needs_input(), self.preview.has_clients());
+        if want == self.input.registered {
+            return;
+        }
+        self.input.registered = want;
+        if !want {
+            self.input.down.clear();
+            self.push_previews();
+        }
+        self.host.input_registered(want);
+    }
+
+    /// The session locked, the display went off, and their opposites.
+    pub(super) fn on_power(&mut self, event: platform::system_events::PowerEvent) {
+        use platform::system_events::PowerEvent::*;
+        match event {
+            SessionLocked => self.pause.locked = true,
+            SessionUnlocked => self.pause.locked = false,
+            DisplayOff => self.pause.display_off = true,
+            DisplayOn => self.pause.display_off = false,
+        }
+    }
+}

@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 led-core.workspace = true
+effects = { path = "../effects" }
 platform.workspace = true
 log.workspace = true
 
