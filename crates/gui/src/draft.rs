@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 
 use led_core::{
     EffectKind, EffectSpec, KeyId, Layer, Profile, Rgb,
+    color::lookup_color,
     effect::{MAX_LAYERS, MAX_NAME_CHARS, MAX_PAINT_KEYS},
+    key::merge_paint,
 };
 
 use crate::{stack, thumbs};
@@ -212,10 +214,10 @@ impl Draft {
         self.paint_target().is_some()
     }
 
-    /// True when the paint layer the brush draws into holds `key`.
+    /// True when the paint layer the brush draws into gives `key` a colour (the same rule the board shows).
     pub fn paints(&self, key: KeyId) -> bool {
         match self.paint_target().map(|i| &self.profile.layers[i].effect) {
-            Some(EffectSpec::Paint { keys }) => led_core::key::lookup(keys, key).is_some(),
+            Some(EffectSpec::Paint { keys }) => lookup_color(keys, key).is_some(),
             _ => false,
         }
     }
@@ -257,14 +259,15 @@ impl Draft {
         let EffectSpec::Paint { keys: held } = &mut self.profile.layers[target].effect else {
             unreachable!("paint_target returns paint layers")
         };
-        let added = keys.keys().filter(|k| !held.contains_key(k)).count();
-        if held.len() + added > MAX_PAINT_KEYS {
+        let mut merged = held.clone();
+        merge_paint(&mut merged, keys);
+        if merged.len() > MAX_PAINT_KEYS {
             if created {
                 self.profile.layers.remove(target);
             }
             return Err(PaintError::TooManyKeys);
         }
-        held.extend(keys.iter().map(|(k, c)| (*k, *c)));
+        *held = merged;
         self.selected = Some(target);
         Ok(())
     }
@@ -393,6 +396,51 @@ mod tests {
         d.paint(&keys(&[(KeyId::KeyW, Rgb::WHITE)])).unwrap();
         assert!(d.paints(KeyId::KeyW));
         assert!(!d.paints(KeyId::KeyA));
+    }
+
+    #[test]
+    fn paints_follows_the_colour_the_board_shows_for_the_bar() {
+        // A one-LED bar shows the average of the painted segments, so it is painted.
+        let mut d = Draft::new(profile(&[EffectKind::Static]));
+        d.paint(&keys(&[(KeyId::SpaceLed(1), Rgb::WHITE)])).unwrap();
+        assert!(d.paints(KeyId::Space));
+        assert!(d.paints(KeyId::SpaceLed(1)));
+        assert!(!d.paints(KeyId::SpaceLed(2)));
+    }
+
+    #[test]
+    fn the_bar_is_painted_in_one_form_and_counts_once() {
+        let (red, blue) = (Rgb::new(255, 0, 0), Rgb::new(0, 0, 255));
+        let segments: BTreeMap<KeyId, Rgb> = (1..=5).map(|n| (KeyId::SpaceLed(n), blue)).collect();
+        let held = |d: &Draft| match &d.profile().layers[0].effect {
+            EffectSpec::Paint { keys } => keys.clone(),
+            other => panic!("expected Paint, got {other:?}"),
+        };
+        // An old `Space` brushed per segment on a 60HE: the segments replace it.
+        let mut d = Draft::new(profile(&[EffectKind::Static]));
+        d.paint(&keys(&[(KeyId::Space, red)])).unwrap();
+        d.paint(&segments).unwrap();
+        assert_eq!(held(&d), segments);
+        // Then `Space` brushed on a Two: it replaces the segments.
+        d.paint(&keys(&[(KeyId::Space, red)])).unwrap();
+        assert_eq!(held(&d), keys(&[(KeyId::Space, red)]));
+    }
+
+    #[test]
+    fn a_full_paint_layer_still_takes_the_bar_when_the_merge_does_not_grow_it() {
+        let mut d = Draft::new(profile(&[EffectKind::Static]));
+        let all: BTreeMap<KeyId, Rgb> = (0..MAX_PAINT_KEYS as u16 - 4)
+            .map(|n| (KeyId::Grid(n), Rgb::WHITE))
+            .chain((1..=5).map(|n| (KeyId::SpaceLed(n), Rgb::WHITE)))
+            .collect();
+        assert_eq!(all.len(), MAX_PAINT_KEYS + 1);
+        // One over: refused.
+        assert_eq!(d.paint(&all), Err(PaintError::TooManyKeys));
+        let mut all = all;
+        all.remove(&KeyId::Grid(0));
+        d.paint(&all).unwrap();
+        // `Space` replaces five entries with one: it fits.
+        d.paint(&keys(&[(KeyId::Space, Rgb::BLACK)])).unwrap();
     }
 
     #[test]
