@@ -90,6 +90,16 @@ impl Paths {
         self.state_local.join("switches").join("index.json")
     }
 
+    /// "Yours" in the Presets view: the preset files the GUI saves.
+    pub fn presets_dir(&self) -> PathBuf {
+        self.state_config.join("presets")
+    }
+
+    /// The online presets cache: `index.json` and `files\<sha256>.json`. Shared by instances, like the SDKs.
+    pub fn online_presets_dir(&self) -> PathBuf {
+        self.local.join("presets")
+    }
+
     pub fn providers_dir(&self) -> PathBuf {
         self.sdk.join("providers")
     }
@@ -120,8 +130,10 @@ mod tests {
             p.switches_cache_file(),
             loc.join("switches").join("index.json")
         );
+        assert_eq!(p.presets_dir(), cfg.join("presets"));
         assert_eq!(p.providers_dir(), loc.join("providers"));
         assert_eq!(p.catalog_dir(), loc.join("catalog"));
+        assert_eq!(p.online_presets_dir(), loc.join("presets"));
         assert_eq!(p.logs_dir(), loc.join("logs"));
     }
 
@@ -134,6 +146,7 @@ mod tests {
         assert_ne!(dev.profiles_dir(), plain.profiles_dir());
         assert_ne!(dev.switches_dir(), plain.switches_dir());
         assert_ne!(dev.switches_cache_file(), plain.switches_cache_file());
+        assert_ne!(dev.presets_dir(), plain.presets_dir());
         assert_ne!(dev.logs_dir(), plain.logs_dir());
         assert_eq!(
             dev.devices_file(),

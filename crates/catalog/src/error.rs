@@ -34,6 +34,9 @@ pub enum FetchError {
     NotHttps(String),
     #[error("network error: {0}")]
     Network(String),
+    /// The server answered 404: the file is not there (a state of its own for a list that may not exist yet).
+    #[error("not found")]
+    NotFound,
     #[error("download is over the {limit} byte limit")]
     TooLarge { limit: u64 },
     #[error("download failed: {0}")]

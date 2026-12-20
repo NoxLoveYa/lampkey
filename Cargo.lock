@@ -933,6 +933,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
 ]
 
@@ -2029,6 +2030,7 @@ dependencies = [
  "log",
  "platform",
  "png 0.17.16",
+ "provider-wooting",
  "sha2 0.10.9",
  "slint",
  "slint-build",
@@ -6658,7 +6660,10 @@ version = "0.1.0"
 dependencies = [
  "catalog",
  "core",
+ "effects",
  "minisign",
+ "provider-wooting",
+ "serde_json",
  "tempfile",
 ]
 

@@ -12,6 +12,7 @@ impl App {
     /// What the window shows changed (Slint tells on every screen switch).
     pub(crate) fn screen_changed(&self, screen: Screen) {
         self.state.borrow_mut().screen = screen;
+        self.presets_screen_changed(screen);
         self.cancel_pick();
         self.update_preview_subscription();
         self.update_anim();
@@ -103,15 +104,20 @@ impl App {
             let Some(draft) = &s.draft else { return };
             let profile = draft.profile().clone();
             s.gate.sent();
+            // What the keyboard shows from now on: Try on keyboard gives exactly this back.
+            s.presets.shown = Some(profile.clone());
             profile
         };
         self.send(Request::PreviewProfile(profile), Tag::Preview);
     }
 
-    /// Edits not yet sent are forgotten: the draft they belong to ended (saved, reverted, switched away).
+    /// Edits not yet sent are forgotten: the draft they belong to ended (saved, reverted, switched away). The
+    /// daemon's preview ends with it, so the keyboard shows the saved profile again.
     pub(crate) fn drop_pending_preview(&self) {
         self.preview_timer.stop();
-        self.state.borrow_mut().outbox.drop_pending();
+        let mut s = self.state.borrow_mut();
+        s.outbox.drop_pending();
+        s.presets.shown = None;
     }
 
     /// A `Topic::Preview` event: the keys held, and the frame the profile renders when it may replace the canvas.

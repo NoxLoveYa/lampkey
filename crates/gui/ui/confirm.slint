@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { Prompt } from "types.slint";
-import { Btn, Modal } from "widgets.slint";
+import { Btn, KeyScope, Modal } from "widgets.slint";
 import { Model } from "model.slint";
 
 // One dialog for every question the GUI asks (`Model.prompt`): delete a profile, switch away from unsaved edits,
@@ -103,12 +103,44 @@ export component Snack inherits Rectangle {
                 vertical-alignment: center;
             }
 
-            if Model.snack-action != "": Btn {
-                y: (parent.height - self.height) / 2;
-                height: 28px;
-                text: Model.snack-action;
-                subtle: true;
-                clicked => { Model.snack-action-clicked(); }
+            if Model.snack-action != "": Rectangle {
+                width: act.preferred-width + 8px;
+
+                act := Text {
+                    x: 4px;
+                    text: Model.snack-action;
+                    color: Theme.accent-fg;
+                    font-size: 13px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                accessible-role: button;
+                accessible-label: Model.snack-action;
+                accessible-action-default => { Model.snack-action-clicked(); }
+                forward-focus: scope;
+
+                // Reachable by Tab; Enter and Space do what a click does.
+                scope := KeyScope {
+                    key-pressed(event) => {
+                        if (event.text == "\n" || event.text == " ") {
+                            Model.snack-action-clicked();
+                            return accept;
+                        }
+                        return reject;
+                    }
+
+                    TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { Model.snack-action-clicked(); }
+                    }
+                }
+
+                Rectangle {
+                    border-radius: 4px;
+                    border-width: scope.ring ? 2px : 0px;
+                    border-color: Theme.accent-fg;
+                }
             }
         }
     }

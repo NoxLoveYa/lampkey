@@ -13,7 +13,7 @@ Prerequisite: the `effect-colors` branch (profile schema 2, `colors` lists) is m
 |---|---|
 | Kinds | **Profile preset**: a whole layer stack. **Effect preset**: one layer. |
 | Format | A preset is a profile file (schema 2) plus `kind`, `meta`, `layout`. One parser for both. |
-| Built-ins | 6 presets embedded with `include_str!` in the gui, ≤ 8 KiB in total. |
+| Built-ins | 6 presets embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 8 KiB in total. |
 | Online | Files in the repo's `presets/` folder. The app reads an index from raw GitHub, then only the files the user opens. |
 | Sharing | Export a file, then open a pull request. No upload, no login. |
 | Trust | Data only: no code, no URLs, no paths. Value validation plus size limits. No signatures. |
@@ -46,24 +46,25 @@ Old builds ignore unknown fields, so they import any preset as a plain profile. 
 | Field | Rule |
 |---|---|
 | `kind` | `"profile"` or `"effect"`. An effect preset has exactly one layer. |
-| `name` | 1–64 characters, `valid_text` (as profile names). |
-| `meta.author` | Optional, ≤ 64 characters. |
-| `meta.description` | Optional, ≤ 280 characters, plain text, no markup. |
+| `name` | 1–64 characters, `valid_text` (as profile names): not blank, no control characters, no text-direction marks (U+200E/F, U+202A–202E, U+2066–2069). Same for `layout.name`. |
+| `meta.author` | Optional; when present, `valid_text` (1–64 characters, not blank). |
+| `meta.description` | Optional, ≤ 280 characters, plain text, no markup; line breaks allowed, no other control or text-direction characters. |
 | `meta.tags` | ≤ 8 tags, each `[a-z0-9-]{1,24}`. |
 | `meta.app` | The led-setter version that wrote the file. Informational only. |
 | `layout` | Required when any layer has Paint keys or a mask; absent otherwise. `id` is a layout id (§5 of ARCHITECTURE), `name` is for display when the id is unknown. |
-| `fps` | Dropped on import of an effect preset. |
+| `fps` | Dropped on import of an effect preset, before validation: any value is accepted there. |
 
 - No key list or layout hash in the file: the app gets the geometry from the layout id.
-  Generic grid ids (`generic/6x22`) carry their own size.
+  Generic grid ids (`generic-6x21`) carry their own size.
 - **Validation** (`core::preset::Preset::validate`): `ProfileFile` validation (every
   `Layer::validate` and `Profile::validate` limit, including 16 layers, 256 paint keys, 1–16
   colors, speed 0.1–4.0), then the table above. A preset that fails is rejected whole, with
   the first error in plain words.
 - **Size limits:** a local file ≤ `PROFILE_JSON_LIMIT` (256 KiB); an online file ≤ 64 KiB; the
   index ≤ 1 MiB. Limits are checked before parsing.
-- **Newer files:** a `schema` above `PROFILE_SCHEMA` or an unknown effect `type` marks the
-  preset "Needs led-setter X" (X from `meta.app`). It is listed, greyed, and cannot be added.
+- **Newer files:** a `schema` above `PROFILE_SCHEMA`, an unknown effect `type`, or a Paint or
+  mask key name this build lacks marks the preset "Needs led-setter X" (X from `meta.app`). It
+  is listed, greyed, and cannot be added.
 
 ## 3. Hosting and the index
 
@@ -91,7 +92,7 @@ online list hides a built-in id.
   "presets": [
     { "id": "profile/tactical-wasd", "kind": "profile", "name": "Tactical WASD", "author": "rr",
       "description": "…", "tags": ["gaming"], "layers": 2, "layout": "wooting/60he-ansi",
-      "keys": ["Digit1", "Escape", "KeyA"], "schema": 2, "size": 1288,
+      "keys": ["Digit1", "Escape", "KeyA"], "schema": 2, "app": "0.4.0", "size": 1288,
       "sha256": "…64 hex", "colors": ["#ff3b3b", "#ffd23f", "#0b1430"], "frame": "0b1430ff3b3b…" }
   ]
 }
@@ -99,7 +100,14 @@ online list hides a built-in id.
 
 - `effect` replaces `layers` for an effect preset (the effect `type`). `keys` lists the
   Paint and mask keys and is absent when there are none: the list can show "N keys to map"
-  without downloading the file.
+  without downloading the file. `app` is the file's `meta.app` (absent when it has none), for
+  "Needs led-setter X" without a download.
+- **Size:** the file is compact JSON (one line), ≤ 1 MiB (`INDEX_LIMIT`), at most 2048 entries.
+  One entry is ≤ 16 KiB of compact JSON (`MAX_ENTRY_JSON`). `xtask presets check` and `index`
+  build the index in memory and fail on any of these, so CI never publishes an index the app refuses.
+- **Reading:** a bad header, more than 2048 entries or a repeated id refuse the whole index. An
+  entry the app cannot read (a key or kind from a newer build, a broken field) is left out and
+  counted in the log; the others show.
 - `frame` is one `rrggbb` per key of the source layout (or of `wooting/two-he-iso` when there
   is no layout), in layout key order, rendered by CI with the `effects` crate at t = 1.1 s.
   Reactive effects get one simulated press of the centre key at t = 0.5 s. The thumbnail is
@@ -122,9 +130,15 @@ online list hides a built-in id.
   the folder; slug matches the file name; `validate`; meta limits; layout id is known
   (`provider_wooting::load_layout` or a generic id); every key exists in that layout; names
   are unique; built-ins ≤ 8 KiB. Errors name the file and the field.
-- **Index** (`cargo xtask presets index`, on push to `main` when `presets/**` changed):
-  regenerates `index.json` with frames and hashes; a bot commit pushes it only if it changed.
-  The job needs `contents: write`; every other job keeps the read-only token.
+  `check` also builds the index in memory and fails when it breaks a limit of §3 (the 1 MiB
+  size, the entry cap). `ci.yml` fails a pull request that changes `presets/index.json`: only
+  the bot writes it. The symlinks of `presets/` are refused.
+- **Index** (`presets-index.yml`, on push to `main` when `presets/**`, the effects crate, the
+  layout JSONs, the preset code of `core` or `xtask presets` changed, or by hand): two jobs.
+  `build` has the read-only token, runs `cargo xtask presets check` and `index` (`--locked`) and
+  uploads `index.json`. `commit` has `contents: write` and runs no cargo and no repo script: it
+  downloads the file, commits it only if it changed and pushes, retrying up to 3 times after a
+  rebase on a racing push. Every other job keeps the read-only token.
 
 ### `presets/README.md` outline
 
@@ -237,7 +251,8 @@ Lighting inspector (**Save layer as preset…**).
 - A preset with no `layout` never maps.
 - On Add, the GUI compares `used_keys` (Paint keys and mask keys of all layers) with the
   target layout. Keys present by name need nothing.
-- The window opens **only** when used keys are missing on the target. Otherwise the add goes
+- The window opens **only** when `Resolution::unmapped()` is not empty (used keys missing on the
+  target that no fill covers, e.g. plain → split `Space` needs no window). Otherwise the add goes
   straight through, and the detail offers "Review key mapping…" for the optional filling of
   new keys (`presets-map-60-to-full.png`).
 - **Target keyboard:** the title-bar device. With several keyboards, the window has a
@@ -258,7 +273,9 @@ one source. Positions are key centres in key units; no scaling.
    With fewer than 3 common keys, align the layout bounds' top-left instead.
 3. **Suggestions:** for each used key missing on the target, project its centre by (dx, dy);
    the free target key whose rect contains it (0.1u tolerance) becomes a suggestion. Free =
-   not already painted. Suggestions are applied and labelled "same spot".
+   not already painted. Where several sources compete for a target, or a source fits several
+   targets, the nearest centre wins; an exact tie goes to the lower `KeyId`. Suggestions are
+   applied and labelled "same spot".
 4. **Fill new keys** (switch, on): each target key absent from the source layout takes the
    used source key whose rect contains its back-projected centre. Examples: IntlBackslash ←
    ShiftLeft, SpaceLeft and SpaceRight ← Space, Backquote ← Escape on 60 % → full.

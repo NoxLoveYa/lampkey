@@ -1,0 +1,344 @@
+//! `presets check`: every file under `presets/` is a valid, shareable preset in the right place.
+//! The rules are in `docs/PRESETS.md` Â§2 and Â§3 ("CI"); the value limits come from `led_core::preset`.
+
+use std::collections::BTreeMap;
+
+use led_core::{
+    key::KeyId,
+    preset::{BUILTIN_LIMIT, ONLINE_PRESET_LIMIT, Preset, PresetId},
+    profile_file::PROFILE_SCHEMA,
+};
+
+use super::{layouts, source::SourceFile};
+
+/// A file that fails a rule, and the first rule it fails, in plain words.
+#[derive(Debug)]
+pub struct Problem {
+    /// Relative to `presets/`; empty for a problem of the folder as a whole.
+    pub path: String,
+    pub reason: String,
+}
+
+/// A file that passed [`check_file`].
+#[derive(Debug)]
+pub struct Checked {
+    pub id: PresetId,
+    pub preset: Preset,
+    pub bytes: Vec<u8>,
+}
+
+/// Checks every file, then the rules across files (unique names, built-ins). Returns the files
+/// that passed and every problem found. A path names one id, so ids cannot repeat.
+pub fn check(files: &[SourceFile], builtin: &[(PresetId, &str)]) -> (Vec<Checked>, Vec<Problem>) {
+    let mut good = Vec::new();
+    let mut problems = Vec::new();
+    for file in files {
+        match check_file(file) {
+            Ok(checked) => good.push(checked),
+            Err(reason) => problems.push(Problem {
+                path: file.path.clone(),
+                reason,
+            }),
+        }
+    }
+
+    let mut names: BTreeMap<String, &PresetId> = BTreeMap::new();
+    for c in &good {
+        if let Some(first) = names.insert(c.preset.name.trim().to_lowercase(), &c.id) {
+            problems.push(Problem {
+                path: format!("{}.json", c.id),
+                reason: format!(
+                    "the name {:?} is already used by {first}: names are unique, ignoring case",
+                    c.preset.name
+                ),
+            });
+        }
+    }
+
+    problems.extend(check_builtin(files, builtin));
+    (good, problems)
+}
+
+/// Built-ins are files of the folder, unchanged since the app was built, within the size budget.
+fn check_builtin(files: &[SourceFile], builtin: &[(PresetId, &str)]) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    let total: usize = builtin.iter().map(|(_, json)| json.len()).sum();
+    if total > BUILTIN_LIMIT {
+        problems.push(Problem {
+            path: String::new(),
+            reason: format!(
+                "the built-in presets are {total} bytes, over the {BUILTIN_LIMIT} byte limit"
+            ),
+        });
+    }
+    for (id, embedded) in builtin {
+        let path = format!("{id}.json");
+        match files.iter().find(|f| f.path == path) {
+            None => problems.push(Problem {
+                path,
+                reason: "this built-in preset has no file".into(),
+            }),
+            Some(f) if lf(&String::from_utf8_lossy(&f.bytes)) != lf(embedded) => {
+                problems.push(Problem {
+                    path,
+                    reason: "the file differs from the copy built into the app: rebuild xtask"
+                        .into(),
+                });
+            }
+            Some(_) => {}
+        }
+    }
+    problems
+}
+
+fn lf(text: &str) -> String {
+    text.replace("\r\n", "\n")
+}
+
+/// One file: where it is, what it holds, and whether its layout has its keys.
+fn check_file(file: &SourceFile) -> Result<Checked, String> {
+    let kind_folders = "a preset goes in `profile/<slug>.json` or `effect/<slug>.json`";
+    let (folder, name) = file
+        .path
+        .split_once('/')
+        .filter(|(_, name)| !name.contains('/'))
+        .ok_or(kind_folders)?;
+    let kind = led_core::preset::Kind::ALL
+        .into_iter()
+        .find(|k| k.as_str() == folder)
+        .ok_or(kind_folders)?;
+    let slug = name
+        .strip_suffix(".json")
+        .ok_or("the file name must end in `.json`")?;
+    let id = PresetId::new(kind, slug).map_err(|_| {
+        format!(
+            "the slug {slug:?} must be 1 to 48 characters of a-z, 0-9 and '-' (it is the file name)"
+        )
+    })?;
+
+    let text = std::str::from_utf8(&file.bytes).map_err(|_| "the file is not UTF-8 text")?;
+    let preset = Preset::parse(text, ONLINE_PRESET_LIMIT).map_err(|e| e.to_string())?;
+
+    // `parse` accepts what an import accepts: older schemas, a missing `kind`. A shared file may not.
+    let json: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if json.get("schema").and_then(serde_json::Value::as_u64) != Some(u64::from(PROFILE_SCHEMA)) {
+        return Err(format!("`schema` must be {PROFILE_SCHEMA}"));
+    }
+    if json.get("kind").is_none() {
+        return Err(format!("`kind` is missing: it must be {:?}", kind.as_str()));
+    }
+    if preset.kind != kind {
+        return Err(format!(
+            "`kind` is {:?} but the file is in `{folder}/`",
+            preset.kind.as_str()
+        ));
+    }
+    preset.validate_for_sharing().map_err(|e| e.to_string())?;
+
+    if let Some(layout_ref) = &preset.layout {
+        let layout = layouts::load(&layout_ref.id).ok_or_else(|| {
+            format!(
+                "`layout.id` {:?} is not a known layout (a Wooting layout id such as `wooting/60he-ansi`, or `generic-<rows>x<cols>`)",
+                layout_ref.id
+            )
+        })?;
+        let missing: Vec<KeyId> = preset
+            .used_keys()
+            .into_iter()
+            .filter(|k| layout.index_of(*k).is_none())
+            .collect();
+        if layout.keys.is_empty() {
+            return Err(format!("the layout {} has no keys", layout_ref.id));
+        }
+        if !missing.is_empty() {
+            let shown: Vec<String> = missing.iter().take(6).map(KeyId::to_string).collect();
+            let more = missing.len().saturating_sub(shown.len());
+            return Err(format!(
+                "keys not in the layout {}: {}{}",
+                layout_ref.id,
+                shown.join(", "),
+                if more > 0 {
+                    format!(" and {more} more")
+                } else {
+                    String::new()
+                }
+            ));
+        }
+    }
+
+    Ok(Checked {
+        id,
+        preset,
+        bytes: file.bytes.clone(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GOOD: &str = r##"{ "schema": 2, "kind": "effect", "name": "Calm", "brightness": 1.0,
+        "meta": { "author": "me", "tags": ["calm"] },
+        "layers": [ { "effect": { "type": "static", "colors": ["#102030", "#405060"] } } ] }"##;
+
+    const PAINT: &str = r##"{ "schema": 2, "kind": "effect", "name": "Paint", "brightness": 1.0,
+        "layout": { "id": "wooting/60he-ansi" },
+        "layers": [ { "effect": { "type": "paint", "keys": { "KeyW": "#ffffff" } } } ] }"##;
+
+    fn file(path: &str, json: &str) -> SourceFile {
+        SourceFile {
+            path: path.into(),
+            bytes: json.as_bytes().to_vec(),
+        }
+    }
+
+    /// The reason the only file fails with; panics when it passes.
+    fn reason(path: &str, json: &str) -> String {
+        let (good, mut problems) = check(&[file(path, json)], &[]);
+        assert!(good.is_empty(), "{path} should fail");
+        assert_eq!(problems.len(), 1);
+        let problem = problems.remove(0);
+        assert_eq!(problem.path, path);
+        problem.reason
+    }
+
+    #[test]
+    fn valid_files_pass() {
+        let files = [
+            file("effect/calm.json", GOOD),
+            file("effect/paint.json", PAINT),
+        ];
+        let (good, problems) = check(&files, &[]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(good.len(), 2);
+        assert_eq!(good[0].id.to_string(), "effect/calm");
+    }
+
+    #[test]
+    fn file_over_the_online_limit_fails() {
+        let padded = GOOD.replace(
+            "\"me\"",
+            &format!("\"{}\"", "x".repeat(ONLINE_PRESET_LIMIT)),
+        );
+        let why = reason("effect/calm.json", &padded);
+        assert!(why.contains("over the 65536 byte limit"), "{why}");
+    }
+
+    #[test]
+    fn wrong_folder_name_or_slug_fails() {
+        assert!(reason("calm.json", GOOD).contains("`profile/<slug>.json`"));
+        assert!(reason("themes/calm.json", GOOD).contains("`profile/<slug>.json`"));
+        assert!(reason("effect/sub/calm.json", GOOD).contains("`profile/<slug>.json`"));
+        assert!(reason("effect/calm.txt", GOOD).contains("end in `.json`"));
+        assert!(reason("effect/Calm.json", GOOD).contains("slug"));
+        assert!(reason("effect/calm_down.json", GOOD).contains("slug"));
+        let long = format!("effect/{}.json", "a".repeat(49));
+        assert!(reason(&long, GOOD).contains("slug"));
+    }
+
+    #[test]
+    fn kind_must_match_the_folder_and_be_present() {
+        let why = reason("profile/calm.json", GOOD);
+        assert!(
+            why.contains("`kind` is \"effect\" but the file is in `profile/`"),
+            "{why}"
+        );
+        let no_kind = GOOD.replace("\"kind\": \"effect\",", "");
+        assert!(reason("effect/calm.json", &no_kind).contains("`kind` is missing"));
+    }
+
+    #[test]
+    fn old_and_newer_schemas_fail() {
+        let old = GOOD.replace("\"schema\": 2", "\"schema\": 1");
+        assert!(!reason("effect/calm.json", &old).is_empty());
+        let newer = GOOD.replace("\"schema\": 2", "\"schema\": 3");
+        assert!(reason("effect/calm.json", &newer).contains("newer"));
+    }
+
+    #[test]
+    fn invalid_colors_fail() {
+        let bad = GOOD.replace("#102030", "#12345");
+        let why = reason("effect/calm.json", &bad);
+        assert!(why.contains("not a valid preset file"), "{why}");
+        let none = GOOD.replace("\"#102030\", \"#405060\"", "");
+        let why = reason("effect/calm.json", &none);
+        assert!(why.contains("color"), "{why}");
+    }
+
+    #[test]
+    fn paint_without_a_layout_fails() {
+        let no_layout = PAINT.replace("\"layout\": { \"id\": \"wooting/60he-ansi\" },", "");
+        let why = reason("effect/paint.json", &no_layout);
+        assert!(why.contains("must name the layout"), "{why}");
+    }
+
+    #[test]
+    fn layout_must_be_known_and_have_the_keys() {
+        let unknown = PAINT.replace("wooting/60he-ansi", "wooting/nope");
+        assert!(reason("effect/paint.json", &unknown).contains("not a known layout"));
+        let numpad = PAINT.replace("KeyW", "Numpad7");
+        let why = reason("effect/paint.json", &numpad);
+        assert!(
+            why.contains("keys not in the layout wooting/60he-ansi: Numpad7"),
+            "{why}"
+        );
+        let grid = PAINT
+            .replace("wooting/60he-ansi", "generic-6x21")
+            .replace("KeyW", "Grid5");
+        let (good, problems) = check(&[file("effect/paint.json", &grid)], &[]);
+        assert!(problems.is_empty() && good.len() == 1, "{problems:?}");
+    }
+
+    #[test]
+    fn unused_layout_fails() {
+        let with_layout = GOOD.replace(
+            "\"layers\"",
+            "\"layout\": { \"id\": \"wooting/60he-ansi\" }, \"layers\"",
+        );
+        let why = reason("effect/calm.json", &with_layout);
+        assert!(why.contains("must not name a layout"), "{why}");
+    }
+
+    #[test]
+    fn names_are_unique_ignoring_case() {
+        let other = GOOD.replace("Calm", " CALM ");
+        let (good, problems) = check(
+            &[file("effect/a.json", GOOD), file("effect/b.json", &other)],
+            &[],
+        );
+        assert_eq!(good.len(), 2);
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].path, "effect/b.json");
+        assert!(problems[0].reason.contains("already used by effect/a"));
+    }
+
+    #[test]
+    fn built_ins_need_their_file_unchanged_and_few_bytes() {
+        let id: PresetId = "effect/calm".parse().unwrap();
+        let ok = check(&[file("effect/calm.json", GOOD)], &[(id.clone(), GOOD)]);
+        assert!(ok.1.is_empty(), "{:?}", ok.1);
+
+        let crlf = GOOD.replace('\n', "\r\n");
+        let ok = check(&[file("effect/calm.json", &crlf)], &[(id.clone(), GOOD)]);
+        assert!(ok.1.is_empty(), "line endings do not count: {:?}", ok.1);
+
+        let changed = GOOD.replace("Calm", "Calmer");
+        let (_, problems) = check(&[file("effect/calm.json", &changed)], &[(id.clone(), GOOD)]);
+        assert!(
+            problems[0]
+                .reason
+                .contains("differs from the copy built into the app")
+        );
+
+        let (_, problems) = check(&[], &[(id.clone(), GOOD)]);
+        assert!(problems[0].reason.contains("no file"));
+
+        let big = "x".repeat(BUILTIN_LIMIT + 1);
+        let (_, problems) = check(&[file("effect/calm.json", GOOD)], &[(id, big.as_str())]);
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.reason.contains("over the 8192 byte limit"))
+        );
+    }
+}

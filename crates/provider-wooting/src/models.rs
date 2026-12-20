@@ -239,6 +239,14 @@ pub fn load_layout(id: &str) -> Option<Layout> {
     LAYOUTS.get_or_init(parse_all).get(id).cloned()
 }
 
+/// The embedded layout with this id, or the generic grid its id names (`generic-RxC`); `None` for any other id.
+pub fn load_layout_or_generic(id: &str) -> Option<Layout> {
+    load_layout(id).or_else(|| {
+        let (rows, cols) = Layout::parse_generic_id(id)?;
+        Some(Layout::generic_grid(rows, cols))
+    })
+}
+
 fn parse_all() -> HashMap<String, Layout> {
     let mut layouts = HashMap::new();
     for m in MODELS {

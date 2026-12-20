@@ -1,0 +1,1681 @@
+//! Presets: the Presets view (Built in and Yours), Add, Try on keyboard, Save as preset, Import and Export, and the
+//! gallery's Presets tab (`docs/PRESETS.md` §4). What a preset is and how it is stored is in `crate::presets`; this
+//! file is the screen's behaviour. Nothing here asks the daemon for a preset: files are the GUI's, and a profile
+//! preset reaches the daemon as a plain profile (`ImportProfile`), an effect preset as a layer of the draft.
+
+use std::{collections::HashMap, rc::Rc};
+
+use led_core::{
+    DeviceId, Layer, Layout, Profile, ProfileId,
+    ipc::Request,
+    preset::{self, Kind, MAX_DESCRIPTION_CHARS, MAX_TAGS, Preset},
+};
+use slint::{ComponentHandle, Image, Model as _, ModelRc, SharedString, VecModel};
+
+use super::{
+    App, MapRequest, MapTarget, SnackAction, State, Tag,
+    anim::{TILE_SIZE, with_layout},
+    online::{self, Intent, OnlineState},
+    profiles::{file_name, unique_name},
+};
+use crate::{
+    PresetRow, PresetsModel, Prompt, REPO_URL, Screen,
+    draft::Draft,
+    host::export_file_name,
+    online::entries as online_entries,
+    presets::{self, Entry, Fetch, Field, Filter, Form, Source, Store, Subject},
+    reference_layout, thumbs,
+};
+
+/// The preview card's picture before the card has told its size.
+const PREVIEW_SIZE: (u32, u32) = (480, 160);
+/// The picture in the Save dialog's strip, at twice the 120 x 40 it is shown at.
+const SAVE_THUMB: (u32, u32) = (240, 80);
+
+#[derive(Default)]
+pub(crate) struct Models {
+    rows: Rc<VecModel<PresetRow>>,
+    gallery: Rc<VecModel<PresetRow>>,
+    tag_options: Rc<VecModel<SharedString>>,
+    tags: Rc<VecModel<SharedString>>,
+    save_tags: Rc<VecModel<SharedString>>,
+}
+
+/// A preset the keyboard shows for a moment (Try on keyboard).
+struct Trying {
+    key: String,
+    name: String,
+    /// The profile that was active: when another one is by the time Try ends, there is nothing to restore.
+    active: ProfileId,
+    /// What the keyboard showed before Try (`PresetsState::shown`, or the draft when its edits were about to go
+    /// out); `None` when it showed the saved profile.
+    restore: Option<Profile>,
+}
+
+/// What a row draws that costs something (its picture, and the "N keys to map" line), kept per row so a keystroke
+/// in the search box does not draw every row again. Slint compares images by pointer: a row built from a cached
+/// picture is equal to the one it replaces, so `sync_model` leaves it alone.
+#[derive(Default)]
+pub(crate) struct RowArt {
+    /// The id of the layout the pictures were drawn for; another one empties the cache.
+    layout: Option<String>,
+    rows: HashMap<String, (Image, SharedString)>,
+    /// Pictures drawn so far: the tests read it to see that a second pass draws nothing.
+    pub(crate) draws: usize,
+}
+
+/// More than this many cached rows: stale ones (an index that was replaced) go. The online list has at most 2048.
+const ART_LIMIT: usize = 4096;
+
+impl RowArt {
+    /// The layout shown changed: what was drawn for the old one is of no use.
+    fn for_layout(&mut self, layout: Option<&Layout>) {
+        let id = layout.map(|l| l.id.clone());
+        if self.layout != id {
+            self.layout = id;
+            self.rows.clear();
+        }
+        if self.rows.len() > ART_LIMIT {
+            self.rows.clear();
+        }
+    }
+
+    /// The files of Yours were read again: those may have other content under the same name.
+    pub(crate) fn forget_yours(&mut self) {
+        self.rows.retain(|key, _| !key.starts_with("yours/"));
+    }
+
+    /// The picture and the warning of `entry`'s row on `layout`.
+    fn of(&mut self, entry: &Entry, layout: Option<&Layout>) -> (Image, SharedString) {
+        if entry.item.is_err() && entry.online.is_none() {
+            return (Image::default(), SharedString::new());
+        }
+        // A file that arrived or an index that was replaced is another picture under the same key.
+        let key = match &entry.online {
+            Some(r) => format!("{}#{}#{}", entry.key, r.index.sha256, entry.item.is_ok()),
+            None => entry.key.clone(),
+        };
+        if let Some(hit) = self.rows.get(&key) {
+            return hit.clone();
+        }
+        let to_map = |preset: &Preset| layout.map_or(0, |l| presets::to_map(preset, l));
+        let (thumb, to_map) = match (&entry.item, &entry.online) {
+            (Ok(preset), _) => {
+                let shown = on_keyboard(preset, layout);
+                let thumb = with_layout(layout, |l| {
+                    let colors = thumbs::still(l, &shown.layers);
+                    thumbs::draw(l, &colors, TILE_SIZE.0, TILE_SIZE.1)
+                });
+                (thumb, to_map(preset))
+            }
+            // From the index alone: the file is not here.
+            (Err(_), Some(remote)) => (
+                frame_picture(&remote.index, TILE_SIZE),
+                to_map(&online_entries::keyed(&remote.index)),
+            ),
+            (Err(_), None) => unreachable!("an unusable file returned above"),
+        };
+        self.draws += 1;
+        let warn = match to_map {
+            0 => SharedString::new(),
+            n => format!("{} to map", presets::count(n, "key", "keys")).into(),
+        };
+        self.rows.insert(key, (thumb.clone(), warn.clone()));
+        (thumb, warn)
+    }
+}
+
+/// What the Save dialog was opened on, as it was then.
+struct SaveCtx {
+    whole: Option<Profile>,
+    layer: Option<Layer>,
+    what: i32,
+    /// The name the dialog suggested: a change of subject replaces it only while it is untouched.
+    default_name: String,
+    tags: Vec<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct PresetsState {
+    builtin: Vec<Entry>,
+    yours: Vec<Entry>,
+    /// The key of the preset the detail shows; always one of the rows when there are any.
+    pub(super) selected: Option<String>,
+    filter: Filter,
+    /// "Any tag" first, then every tag of the presets.
+    tag_options: Vec<String>,
+    pub(crate) paused: bool,
+    trying: Option<Trying>,
+    /// The entry of Yours the delete prompt asks about.
+    deleting: Option<String>,
+    save: Option<SaveCtx>,
+    /// The Online group: the list, and where each file is.
+    pub(super) online: OnlineState,
+    /// The profile the daemon was last told to show as a preview, while it is still what the keyboard shows (the
+    /// preview of the draft, or a Try that was stopped). `None`: the keyboard shows the saved profile. Set when a
+    /// preview goes out, cleared whenever the daemon's draft ends (`drop_pending_preview`).
+    pub(crate) shown: Option<Profile>,
+    art: RowArt,
+}
+
+impl PresetsState {
+    pub(super) fn entry(&self, key: &str) -> Option<&Entry> {
+        self.builtin
+            .iter()
+            .chain(&self.yours)
+            .chain(&self.online.entries)
+            .find(|e| e.key == key)
+    }
+}
+
+/// The row with `key` shows `pct` percent of a download: the bar moves, nothing else is built again.
+pub(super) fn sync_row(models: &Models, key: &str, pct: i32) {
+    for (i, mut row) in models.rows.iter().enumerate() {
+        if row.key == key {
+            row.progress = pct;
+            models.rows.set_row_data(i, row);
+            return;
+        }
+    }
+}
+
+impl State {
+    /// The selected preset's layers on the selected keyboard while the Presets view is up and it moves: the picture
+    /// of the detail card plays them. `playing` is the key already playing: it keeps playing, so its layers are not
+    /// worked out again (they come back empty).
+    pub(crate) fn playing_preset(&self, playing: Option<&str>) -> Option<(String, Vec<Layer>)> {
+        if self.screen != Screen::Presets || self.presets.paused {
+            return None;
+        }
+        let key = self.presets.selected.clone()?;
+        if playing == Some(key.as_str()) {
+            return Some((key, Vec::new()));
+        }
+        let preset = self.presets.entry(&key)?.preset()?;
+        let layers = on_keyboard(preset, self.layout.as_ref()).layers;
+        thumbs::moves(&layers).then_some((key, layers))
+    }
+}
+
+/// `preset` with its keys placed on the keyboard shown (the sample keyboard when there is none).
+fn on_keyboard(preset: &Preset, layout: Option<&Layout>) -> Preset {
+    with_layout(layout, |l| {
+        presets::mapped(preset, l).unwrap_or_else(|_| preset.clone())
+    })
+}
+
+fn row(entry: &Entry, layout: Option<&Layout>, selected: bool, art: &mut RowArt) -> PresetRow {
+    let (thumb, warn) = art.of(entry, layout);
+    let mut row = PresetRow {
+        key: entry.key.as_str().into(),
+        name: entry.title.as_str().into(),
+        sub: SharedString::new(),
+        warn,
+        state: SharedString::new(),
+        thumb,
+        heading: SharedString::new(),
+        selected,
+        unusable: false,
+        progress: -1,
+    };
+    match (&entry.item, &entry.online) {
+        (Ok(preset), _) => row.sub = presets::sub_line(preset).into(),
+        (Err(_), Some(remote)) => row.sub = online_entries::sub_line(&remote.index).into(),
+        (Err(why), None) => {
+            row.state = if why.newer {
+                "Needs a newer app"
+            } else {
+                "Can't read"
+            }
+            .into();
+            row.unusable = true;
+        }
+    }
+    if let Some(remote) = &entry.online {
+        match &remote.fetch {
+            Fetch::Cached | Fetch::Ready => row.state = "✓ Downloaded".into(),
+            Fetch::Downloading(pct) => row.progress = i32::from(*pct),
+            Fetch::Failed(failure) => {
+                row.state = failure.state().into();
+                row.unusable = matches!(failure, crate::online::Failure::Newer(_));
+            }
+            Fetch::Idle => {}
+        }
+        if remote.index.needs_newer_app() {
+            row.state = "Needs a newer app".into();
+            row.unusable = true;
+        }
+    }
+    row
+}
+
+/// The thumbnail the index describes: `frame` on the layout the preset was made on (the reference keyboard when it
+/// names none). Empty when this build does not know the layout or the frame does not fit it.
+pub(super) fn frame_picture(index: &led_core::preset_index::IndexEntry, size: (u32, u32)) -> Image {
+    let id = index
+        .layout
+        .as_deref()
+        .unwrap_or(reference_layout::REFERENCE);
+    let Some(layout) = reference_layout::load(id) else {
+        return Image::default();
+    };
+    let colors = index.frame_colors();
+    if colors.len() != layout.keys.len() {
+        return Image::default();
+    }
+    thumbs::draw(&layout, &colors, size.0, size.1)
+}
+
+/// The rows of `entries`, each group opened by a heading with its count. `keep` filters; the selection marks one;
+/// `online` is what the group of online presets is called (the gallery's tab lists only the downloaded ones).
+fn rows_of<'a>(
+    groups: [&'a [Entry]; 3],
+    keep: impl Fn(&Entry) -> bool,
+    layout: Option<&Layout>,
+    selected: Option<&str>,
+    online: &str,
+    art: &mut RowArt,
+) -> (Vec<PresetRow>, Vec<&'a Entry>) {
+    let mut rows = Vec::new();
+    let mut shown = Vec::new();
+    for group in groups {
+        let first = rows.len();
+        for entry in group.iter().filter(|e| keep(e)) {
+            rows.push(row(
+                entry,
+                layout,
+                selected == Some(entry.key.as_str()),
+                art,
+            ));
+            shown.push(entry);
+        }
+        let count = rows.len() - first;
+        if let Some(r) = rows.get_mut(first) {
+            let source = match shown[first].source {
+                Source::Online => online,
+                other => other.label(),
+            };
+            r.heading = format!("{}  {count}", source.to_uppercase()).into();
+        }
+    }
+    (rows, shown)
+}
+
+/// What the detail card shows.
+struct Detail {
+    broken: bool,
+    title: String,
+    chip: String,
+    meta: String,
+    note: String,
+    note_ok: bool,
+    note_warn: bool,
+    desc: String,
+    tags: Vec<String>,
+    reactive: bool,
+    preview: Image,
+    caption: String,
+    add_label: String,
+    can_add: bool,
+    can_try: bool,
+    can_review: bool,
+    can_delete: bool,
+    can_export: bool,
+}
+
+/// What the Add and Try buttons say and whether they are on, for a preset of `kind` (here or only in the index).
+/// `usable` is false when something else rules both out (the preset needs a newer app, or is not here and no network
+/// is known).
+fn actions(s: &State, entry: &Entry, kind: Kind, usable: bool) -> (String, bool, bool) {
+    let draft = s.draft.as_ref();
+    let room = usable && draft.is_some_and(|d| kind == Kind::Profile || d.can_add());
+    let label = match (kind, draft) {
+        (Kind::Effect, Some(d)) => format!("Add to {}", d.profile().name),
+        _ => "Add to profiles".to_owned(),
+    };
+    let tried = s.presets.trying.as_ref().map(|t| &t.key) == Some(&entry.key);
+    (label, room, room && !tried)
+}
+
+/// An online preset that is not downloaded: what the index tells, and how its download stands.
+fn remote_detail(
+    s: &State,
+    entry: &Entry,
+    remote: &presets::Remote,
+    preview_size: (u32, u32),
+) -> Detail {
+    let index = &remote.index;
+    let newer = index.needs_newer_app()
+        || matches!(
+            &remote.fetch,
+            Fetch::Failed(crate::online::Failure::Newer(_))
+        );
+    let compat = presets::compat(&online_entries::keyed(index), s.layout.as_ref());
+    let (note, note_ok, note_warn) = match &remote.fetch {
+        Fetch::Failed(failure) => (failure.text(), false, true),
+        Fetch::Downloading(_) => ("Downloading…".to_owned(), false, false),
+        _ if newer => (
+            "Made by a newer led-setter. Update the app to use it.".to_owned(),
+            false,
+            true,
+        ),
+        _ if s.presets.online.offline() => ("Not downloaded yet".to_owned(), false, true),
+        _ => (compat.text, compat.ok, compat.warn),
+    };
+    let reachable = !(s.presets.online.offline() && !matches!(remote.fetch, Fetch::Downloading(_)));
+    let (add_label, can_add, can_try) = actions(s, entry, index.kind, reachable && !newer);
+    Detail {
+        broken: false,
+        title: index.name.clone(),
+        chip: entry.source.label().to_owned(),
+        meta: online_entries::meta_line(index),
+        note,
+        note_ok,
+        note_warn,
+        desc: index.description.clone().unwrap_or_default(),
+        tags: index.tags.clone(),
+        reactive: false,
+        preview: frame_picture(index, preview_size),
+        caption: "Preview as made".to_owned(),
+        add_label,
+        can_add,
+        can_try,
+        // The keys are only known once the file is here.
+        can_review: false,
+        can_delete: false,
+        can_export: false,
+    }
+}
+
+fn detail_of(s: &State, entry: &Entry, preview_size: (u32, u32)) -> Detail {
+    if let (Err(_), Some(remote)) = (&entry.item, &entry.online) {
+        return remote_detail(s, entry, remote, preview_size);
+    }
+    let layout = s.layout.as_ref();
+    let chip = entry.source.label().to_owned();
+    let can_delete = entry.source == Source::Yours;
+    let preset = match &entry.item {
+        Ok(preset) => preset,
+        Err(why) => {
+            return Detail {
+                broken: true,
+                title: entry.title.clone(),
+                chip,
+                meta: String::new(),
+                note: if why.newer {
+                    "Made by a newer led-setter. Update the app to use it.".to_owned()
+                } else {
+                    format!("This file can't be used: {}", why.why)
+                },
+                note_ok: false,
+                note_warn: true,
+                desc: String::new(),
+                tags: Vec::new(),
+                reactive: false,
+                preview: Image::default(),
+                caption: String::new(),
+                add_label: String::new(),
+                can_add: false,
+                can_try: false,
+                can_review: false,
+                can_delete,
+                can_export: false,
+            };
+        }
+    };
+    let compat = presets::compat(preset, layout);
+    let shown = on_keyboard(preset, layout);
+    let preview = with_layout(layout, |l| {
+        let colors = thumbs::still(l, &shown.layers);
+        thumbs::draw(l, &colors, preview_size.0, preview_size.1)
+    });
+    let (add_label, can_add, can_try) = actions(s, entry, preset.kind, true);
+    Detail {
+        broken: false,
+        title: preset.name.clone(),
+        chip,
+        meta: presets::meta_line(preset),
+        note: compat.text,
+        note_ok: compat.ok,
+        note_warn: compat.warn,
+        desc: preset.meta.description.clone().unwrap_or_default(),
+        tags: preset.meta.tags.clone(),
+        reactive: presets::is_reactive(preset),
+        preview,
+        caption: match layout {
+            Some(l) => format!("Preview on your {}", l.model),
+            None => "Preview on a sample keyboard".to_owned(),
+        },
+        add_label,
+        can_add,
+        can_try,
+        // The window can be asked for even when no key is missing, to see or change where the keys go.
+        can_review: can_add && layout.is_some() && preset.needs_mapping(),
+        can_delete,
+        can_export: true,
+    }
+}
+
+/// Everything the Presets view and the gallery tab show.
+struct View {
+    rows: Vec<PresetRow>,
+    gallery: Vec<PresetRow>,
+    tag_options: Vec<String>,
+    tag: i32,
+    fit_label: String,
+    fit_enabled: bool,
+    empty: String,
+    filtered: bool,
+    detail: Option<Detail>,
+    trying: Option<String>,
+    online: online::OnlineView,
+    /// "ONLINE  0" over the note of an Online group that has no rows.
+    online_heading: String,
+    /// The selection had to move to a row that is shown (a filter hid the selected one).
+    selection_moved: bool,
+}
+
+fn build_view(s: &mut State, preview_size: (u32, u32), now: Option<u64>) -> View {
+    let layout = s.layout.clone();
+    let layout = layout.as_ref();
+    let p = &mut s.presets;
+    p.art.for_layout(layout);
+    let mut tag_options = vec!["Any tag".to_owned()];
+    tag_options.extend(presets::all_tags(
+        p.builtin.iter().chain(&p.yours).chain(&p.online.entries),
+    ));
+    // A tag no preset has any more is no filter.
+    if let Some(tag) = &p.filter.tag
+        && !tag_options.contains(tag)
+    {
+        p.filter.tag = None;
+    }
+    let tag = p
+        .filter
+        .tag
+        .as_ref()
+        .and_then(|t| tag_options.iter().position(|o| o == t))
+        .unwrap_or(0) as i32;
+    let filter = p.filter.clone();
+    let selected = p.selected.clone();
+    let (mut rows, shown) = rows_of(
+        [&p.builtin, &p.yours, &p.online.entries],
+        |e| presets::matches(e, &filter, layout),
+        layout,
+        selected.as_deref(),
+        Source::Online.label(),
+        &mut p.art,
+    );
+    // The selection stays on a row that is shown; else the first one is selected.
+    let effective = selected
+        .clone()
+        .filter(|k| shown.iter().any(|e| &e.key == k))
+        .or_else(|| shown.first().map(|e| e.key.clone()));
+    for (r, e) in rows.iter_mut().zip(&shown) {
+        r.selected = effective.as_deref() == Some(e.key.as_str());
+    }
+    let online_rows = shown.iter().any(|e| e.source == Source::Online);
+    drop(shown);
+    let selection_moved = selected.is_some() && selected != effective;
+    p.selected = effective.clone();
+    p.tag_options = tag_options.clone();
+
+    // The gallery's tab: the effects that are here, built in, downloaded, then yours.
+    let p = &mut s.presets;
+    let (gallery, _) = rows_of(
+        [&p.builtin, &p.online.entries, &p.yours],
+        |e| e.preset().is_some_and(|preset| preset.kind == Kind::Effect),
+        layout,
+        None,
+        "Downloaded",
+        &mut p.art,
+    );
+    let gallery = gallery
+        .into_iter()
+        .map(|mut r| {
+            // The tab says "Ripple · 3 colors", without the author, like the gallery's own tiles.
+            r.warn = SharedString::new();
+            r
+        })
+        .collect();
+    let narrowed = filter.kind.is_some()
+        || filter.tag.is_some()
+        || filter.fit
+        || !filter.search.trim().is_empty();
+    let empty = if rows.is_empty() {
+        let search = filter.search.trim();
+        if !narrowed {
+            "Presets you save show up here.".to_owned()
+        } else if search.is_empty() {
+            "No presets match these filters.".to_owned()
+        } else {
+            format!("No presets match “{search}”.")
+        }
+    } else {
+        String::new()
+    };
+    let detail = effective
+        .as_deref()
+        .and_then(|k| s.presets.entry(k))
+        .map(|e| detail_of(s, e, preview_size));
+    let online = online::view(&s.presets.online, now);
+    // A search or a filter that hides every online row hides the note too.
+    let online_heading = if !online_rows && !narrowed && !online.note.is_empty() {
+        "ONLINE  0".to_owned()
+    } else {
+        String::new()
+    };
+    View {
+        rows,
+        gallery,
+        tag_options,
+        tag,
+        fit_label: match layout {
+            Some(l) => format!("Only presets that fit my {}", l.model),
+            None => "Only presets that fit my keyboard".to_owned(),
+        },
+        fit_enabled: layout.is_some(),
+        empty,
+        filtered: narrowed,
+        detail,
+        trying: s.presets.trying.as_ref().map(|t| t.name.clone()),
+        online,
+        online_heading,
+        selection_moved,
+    }
+}
+
+impl App {
+    fn with_presets<R>(&self, f: impl FnOnce(&PresetsModel<'_>) -> R) -> Option<R> {
+        let window = self.window.upgrade()?;
+        let model = window.global::<PresetsModel>();
+        Some(f(&model))
+    }
+
+    fn store(&self) -> Option<Store> {
+        self.host.presets_dir().map(Store::new)
+    }
+
+    /// The presets folder is read, the models are handed to the screens, and the callbacks are wired.
+    pub(crate) fn presets_init(&self) {
+        {
+            let mut s = self.state.borrow_mut();
+            s.presets.builtin = presets::builtin();
+            s.presets.online = OnlineState::new(presets::builtin_ids());
+        }
+        self.reload_yours();
+        self.with_presets(|m| {
+            m.set_rows(ModelRc::from(self.preset_models.rows.clone()));
+            m.set_gallery_rows(ModelRc::from(self.preset_models.gallery.clone()));
+            m.set_tag_options(ModelRc::from(self.preset_models.tag_options.clone()));
+            m.set_tags(ModelRc::from(self.preset_models.tags.clone()));
+            m.set_save_tags(ModelRc::from(self.preset_models.save_tags.clone()));
+        });
+        self.wire_presets();
+        self.sync_presets_ui();
+    }
+
+    fn reload_yours(&self) {
+        let yours = self.store().map(|s| s.load()).unwrap_or_default();
+        let mut s = self.state.borrow_mut();
+        s.presets.yours = yours;
+        s.presets.art.forget_yours();
+    }
+
+    pub(crate) fn preset_preview_size(&self) -> (u32, u32) {
+        self.with_presets(|m| (m.get_preview_w(), m.get_preview_h()))
+            .filter(|&(w, h)| w >= 1.0 && h >= 1.0)
+            .map_or(PREVIEW_SIZE, |(w, h)| {
+                (w.round().min(2048.0) as u32, h.round().min(2048.0) as u32)
+            })
+    }
+
+    pub(crate) fn show_preset_preview(&self, image: Image) {
+        self.with_presets(|m| m.set_preview(image));
+    }
+
+    /// Writes the lists and the detail of the Presets view and the gallery tab.
+    pub(crate) fn sync_presets_ui(&self) {
+        let size = self.preset_preview_size();
+        let now = self.online_now();
+        let view = {
+            let mut s = self.state.borrow_mut();
+            build_view(&mut s, size, now)
+        };
+        // The detail the keyboard shows moved on to another preset: Try ends, and the view is built again for it.
+        if view.selection_moved && self.state.borrow().presets.trying.is_some() {
+            return self.stop_try();
+        }
+        super::sync_model(&self.preset_models.rows, view.rows);
+        super::sync_model(&self.preset_models.gallery, view.gallery);
+        super::sync_model(
+            &self.preset_models.tag_options,
+            view.tag_options
+                .iter()
+                .map(|t| SharedString::from(t.as_str()))
+                .collect::<Vec<_>>(),
+        );
+        let detail = view.detail;
+        self.preset_models.tags.set_vec(
+            detail
+                .as_ref()
+                .map(|d| {
+                    d.tags
+                        .iter()
+                        .map(|t| SharedString::from(t.as_str()))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default(),
+        );
+        self.with_presets(|m| {
+            m.set_tag(view.tag);
+            m.set_fit_label(view.fit_label.as_str().into());
+            m.set_fit_enabled(view.fit_enabled);
+            m.set_empty(view.empty.as_str().into());
+            m.set_filtered(view.filtered);
+            m.set_online_age(view.online.age.as_str().into());
+            m.set_online_busy(view.online.busy);
+            m.set_online_banner_subject(view.online.banner_subject.as_str().into());
+            m.set_online_banner_message(view.online.banner_message.as_str().into());
+            let note = if view.online_heading.is_empty() {
+                ""
+            } else {
+                view.online.note.as_str()
+            };
+            m.set_online_note(note.into());
+            m.set_online_retry(view.online.retry && !view.online_heading.is_empty());
+            m.set_online_heading(view.online_heading.as_str().into());
+            m.set_trying(view.trying.is_some());
+            m.set_trying_name(view.trying.unwrap_or_default().as_str().into());
+            m.set_has_detail(detail.is_some());
+            if let Some(d) = detail {
+                m.set_broken(d.broken);
+                m.set_title(d.title.as_str().into());
+                m.set_chip(d.chip.as_str().into());
+                m.set_meta(d.meta.as_str().into());
+                m.set_note(d.note.as_str().into());
+                m.set_note_ok(d.note_ok);
+                m.set_note_warn(d.note_warn);
+                m.set_desc(d.desc.as_str().into());
+                m.set_reactive(d.reactive);
+                m.set_preview(d.preview);
+                m.set_caption(d.caption.as_str().into());
+                m.set_add_label(d.add_label.as_str().into());
+                m.set_can_add(d.can_add);
+                m.set_can_try(d.can_try);
+                m.set_can_review(d.can_review);
+                m.set_can_delete(d.can_delete);
+                m.set_can_export(d.can_export);
+            }
+        });
+        // What plays is rebuilt from what is selected now.
+        self.state.borrow_mut().anim.reset();
+        self.update_anim();
+    }
+
+    /// The window shows another screen: Try ends on leaving, and the folder is read again on arriving.
+    pub(crate) fn presets_screen_changed(&self, screen: Screen) {
+        if screen == Screen::Presets {
+            self.reload_yours();
+            // Shows the list: with the Online group's list, or alone when there is none.
+            self.online_opened();
+        } else {
+            self.stop_try();
+            self.online_left();
+        }
+    }
+
+    /// The profiles or the draft changed (the active profile, a rename, an edit): what Add says follows.
+    pub(crate) fn profile_state_changed(&self) {
+        let stale = {
+            let s = self.state.borrow();
+            s.presets
+                .trying
+                .as_ref()
+                .is_some_and(|t| s.active.as_ref() != Some(&t.active))
+        };
+        if stale {
+            // The profile Try was on is gone: the daemon dropped its draft with it.
+            self.state.borrow_mut().presets.trying = None;
+        }
+        if stale || self.state.borrow().screen == Screen::Presets {
+            self.sync_presets_ui();
+        }
+    }
+
+    // ---- The toolbar and the list ----
+
+    fn filters_changed(&self) {
+        let Some((search, kind, tag, fit)) = self.with_presets(|m| {
+            (
+                m.get_search().to_string(),
+                m.get_kind(),
+                m.get_tag(),
+                m.get_fit(),
+            )
+        }) else {
+            return;
+        };
+        {
+            let mut s = self.state.borrow_mut();
+            let p = &mut s.presets;
+            p.filter.search = search;
+            p.filter.kind = match kind {
+                1 => Some(Kind::Profile),
+                2 => Some(Kind::Effect),
+                _ => None,
+            };
+            p.filter.tag = usize::try_from(tag)
+                .ok()
+                .filter(|&i| i > 0)
+                .and_then(|i| p.tag_options.get(i).cloned());
+            p.filter.fit = fit;
+        }
+        self.sync_presets_ui();
+        self.online_selection_changed();
+    }
+
+    fn clear_filters(&self) {
+        self.state.borrow_mut().presets.filter = Filter::default();
+        self.with_presets(|m| {
+            m.set_search(SharedString::new());
+            m.set_kind(0);
+            m.set_tag(0);
+            m.set_fit(false);
+        });
+        self.sync_presets_ui();
+        self.online_selection_changed();
+    }
+
+    /// "Browse all presets" of the gallery: the Presets view, on effects.
+    fn browse_effects(&self) {
+        self.clear_filters();
+        self.state.borrow_mut().presets.filter.kind = Some(Kind::Effect);
+        self.with_presets(|m| m.set_kind(2));
+        self.sync_presets_ui();
+        self.with_model(|m| m.set_screen(Screen::Presets));
+    }
+
+    fn tag_clicked(&self, tag: &str) {
+        let at = self
+            .state
+            .borrow()
+            .presets
+            .tag_options
+            .iter()
+            .position(|t| t == tag);
+        if let Some(at) = at {
+            self.with_presets(|m| m.set_tag(at as i32));
+            self.filters_changed();
+        }
+    }
+
+    fn select_preset(&self, key: &str) {
+        let same = self.state.borrow().presets.selected.as_deref() == Some(key);
+        if same {
+            return;
+        }
+        // Another preset: the keyboard goes back to what it showed.
+        self.stop_try();
+        self.state.borrow_mut().presets.selected = Some(key.to_owned());
+        self.sync_presets_ui();
+        self.online_selection_changed();
+    }
+
+    fn toggle_paused(&self) {
+        let paused = {
+            let mut s = self.state.borrow_mut();
+            s.presets.paused = !s.presets.paused;
+            s.presets.paused
+        };
+        self.with_presets(|m| m.set_paused(paused));
+        self.sync_presets_ui();
+    }
+
+    fn selected_preset(&self) -> Option<(Entry, Preset)> {
+        let s = self.state.borrow();
+        let entry = s.presets.entry(s.presets.selected.as_deref()?)?;
+        let preset = entry.preset()?.clone();
+        Some((entry.clone(), preset))
+    }
+
+    // ---- Add ----
+
+    /// "Add" of the detail card, or "Keep" of the banner.
+    pub(super) fn add_selected(&self) {
+        if self.online_gate(Intent::Add) {
+            return;
+        }
+        let Some((_, preset)) = self.selected_preset() else {
+            return;
+        };
+        // Try ends after the add, not before: a revert that is still on its way would replace a draft the add changed.
+        self.add_preset(preset);
+        self.stop_try();
+    }
+
+    /// "Review key mapping…" of the detail card: the mapping window for the selected preset on the keyboard shown,
+    /// also when every key has a place already. Apply adds the preset as fitted.
+    fn review_selected(&self) {
+        let Some((_, preset)) = self.selected_preset() else {
+            return;
+        };
+        self.stop_try();
+        let device = self.state.borrow().selected.clone();
+        self.start_mapping(preset, device);
+    }
+
+    /// A preset of the gallery's tab: one layer into the draft.
+    fn gallery_pick(&self, key: &str) {
+        let preset = {
+            let s = self.state.borrow();
+            s.presets.entry(key).and_then(Entry::preset).cloned()
+        };
+        if let Some(preset) = preset {
+            self.add_preset(preset);
+        }
+    }
+
+    /// Adds `preset` for the selected keyboard: through the mapping window when keys need a place, else at once.
+    pub(crate) fn add_preset(&self, preset: Preset) {
+        let (layout, device) = {
+            let s = self.state.borrow();
+            (s.layout.clone(), s.selected.clone())
+        };
+        let Some(layout) = layout else {
+            return self.finish_add(preset);
+        };
+        if presets::to_map(&preset, &layout) > 0 {
+            return self.start_mapping(preset, device);
+        }
+        match presets::mapped(&preset, &layout) {
+            Ok(mapped) => self.finish_add(mapped),
+            Err(e) => self.show_error(&format!("Couldn't add the preset: {e}")),
+        }
+    }
+
+    /// Opens the key mapping window for `preset`: it was made on its own layout, and the person places the keys the
+    /// keyboards lack. The source is the keyboard shown when it has that layout, else the layout as data; the targets
+    /// are the connected keyboards. Apply adds the mapped preset, Cancel adds nothing. Without a source layout the
+    /// preset is added as it is, and the person is told.
+    pub(crate) fn start_mapping(&self, preset: Preset, target_device: Option<DeviceId>) {
+        let (source, targets, current) = {
+            let s = self.state.borrow();
+            let source = preset
+                .layout
+                .as_ref()
+                .and_then(|l| match s.layout.as_ref() {
+                    Some(shown) if shown.id == l.id => Some(shown.clone()),
+                    _ => reference_layout::load(&l.id),
+                });
+            let mut targets = Vec::new();
+            let mut current = None;
+            for device in s.devices.iter().filter(|d| crate::devices::is_usable(d)) {
+                let layout = device.layout.as_ref().and_then(|l| {
+                    let shown = (s.selected.as_ref() == Some(&device.id))
+                        .then(|| s.layout.clone())
+                        .flatten();
+                    shown.or_else(|| reference_layout::load(&l.id))
+                });
+                let Some(layout) = layout else { continue };
+                if target_device.as_ref() == Some(&device.id) {
+                    current = Some(targets.len());
+                }
+                targets.push(MapTarget {
+                    name: device.name.clone(),
+                    layout,
+                });
+            }
+            // The keyboard Add checked is the one shown. When it is none of the usable ones (its device is gone or
+            // its layout unknown to this build), it is still the one to fit, named after its device.
+            if current.is_none()
+                && let Some(layout) = s.layout.clone()
+            {
+                let name = s
+                    .devices
+                    .iter()
+                    .find(|d| Some(&d.id) == target_device.as_ref())
+                    .map_or_else(|| layout.model.clone(), |d| d.name.clone());
+                current = Some(targets.len());
+                targets.push(MapTarget { name, layout });
+            }
+            (source, targets, current)
+        };
+        let (Some(source), Some(current)) = (source, current) else {
+            self.show_error("Key mapping unavailable for this layout");
+            return self.finish_add(preset);
+        };
+        let request = MapRequest {
+            name: preset.name.clone(),
+            layers: preset.layers.clone(),
+            source,
+            targets,
+            current,
+            confirm: match preset.kind {
+                Kind::Profile => "Add profile",
+                Kind::Effect => "Add layer",
+            }
+            .to_owned(),
+        };
+        let weak = self.me.clone();
+        self.open_mapping(request, move |fitted| {
+            let (Some(app), Some(fitted)) = (weak.upgrade(), fitted) else {
+                return;
+            };
+            match fitted.apply(&preset.layers) {
+                Ok(layers) => app.finish_add(Preset { layers, ..preset }),
+                Err(e) => app.show_error(&format!("Couldn't add the preset: {e}")),
+            }
+        });
+    }
+
+    /// `preset` has its keys on the keyboard now: a profile preset becomes a profile, an effect preset a layer.
+    fn finish_add(&self, preset: Preset) {
+        match preset.kind {
+            Kind::Profile => self.add_profile(preset),
+            Kind::Effect => self.add_effect(preset),
+        }
+    }
+
+    fn add_profile(&self, preset: Preset) {
+        let mut file = preset.to_profile_file();
+        {
+            let s = self.state.borrow();
+            let names: Vec<&str> = s.profiles.iter().map(|p| p.name.as_str()).collect();
+            file.name = unique_name(&names, &file.name);
+        }
+        match file.to_json() {
+            Ok(json) => self.send(Request::ImportProfile { json }, Tag::AddPreset),
+            Err(e) => self.show_error(&format!("Couldn't add the preset: {e}")),
+        }
+    }
+
+    /// The daemon made the profile of a preset: it is selected in Profiles, and the toast offers to use it.
+    pub(crate) fn preset_added(&self, profile: Profile) {
+        let (id, name) = (profile.id.clone(), profile.name.clone());
+        self.profile_added(profile, false);
+        self.show_snack_action(
+            &format!("Added {name} to profiles"),
+            SnackAction::UseProfile(id),
+        );
+    }
+
+    fn add_effect(&self, preset: Preset) {
+        let name = preset.name.clone();
+        let Ok(layer) = preset.into_layer() else {
+            return;
+        };
+        let added = self.with_draft(|d| (d.add_preset_layer(layer), d.profile().name.clone()));
+        let (done, profile) = match added {
+            None => {
+                self.show_error("The profile is still loading. Try again in a moment.");
+                return;
+            }
+            Some(added) => added,
+        };
+        if !done {
+            self.show_error("A profile has at most 16 layers. Remove one to add another.");
+            return;
+        }
+        self.state.borrow_mut().color_index = 0;
+        self.pull_picker_from_layer();
+        // Before the view changes: leaving it ends Try, and that must see the layer as an edit that goes out
+        // (reverting would replace the draft with the saved profile and lose it).
+        self.edited(true);
+        self.with_model(|m| {
+            m.set_gallery_open(false);
+            m.set_screen(Screen::Lighting);
+        });
+        if let Some(at) = self.with_draft(|d| d.selected()).flatten() {
+            self.focus_layer_row(at);
+        }
+        self.show_snack(&format!("Added {name} to {profile}"));
+    }
+
+    // ---- Try on keyboard ----
+
+    pub(super) fn try_selected(&self) {
+        if self.online_gate(Intent::Try) {
+            return;
+        }
+        let Some((entry, preset)) = self.selected_preset() else {
+            return;
+        };
+        // One try at a time; another preset first gives the keyboard back.
+        self.stop_try();
+        let trial = {
+            let s = self.state.borrow();
+            match (s.draft.as_ref(), s.active.clone()) {
+                (Some(draft), Some(active)) => {
+                    // What the keyboard shows now, which the trial is built on and Stop gives back. Edits that
+                    // were about to go out (Apply live) are what it would show a moment later.
+                    let restore = if s.outbox.is_pending() {
+                        Some(draft.profile().clone())
+                    } else {
+                        s.presets.shown.clone()
+                    };
+                    let base = restore.as_ref().unwrap_or_else(|| draft.saved());
+                    let on_board = on_keyboard(&preset, s.layout.as_ref());
+                    Some(
+                        presets::trial_profile(base, &on_board)
+                            .map(|profile| (profile, active, restore)),
+                    )
+                }
+                _ => None,
+            }
+        };
+        let (profile, active, restore) = match trial {
+            None => {
+                self.show_error("The profile is still loading. Try again in a moment.");
+                return;
+            }
+            Some(None) => {
+                self.show_error("A profile has at most 16 layers. Remove one to try another.");
+                return;
+            }
+            Some(Some(trial)) => trial,
+        };
+        self.drop_pending_preview();
+        self.state.borrow_mut().gate.sent();
+        self.send(Request::PreviewProfile(profile), Tag::Preview);
+        self.state.borrow_mut().presets.trying = Some(Trying {
+            key: entry.key,
+            name: entry.title,
+            active,
+            restore,
+        });
+        self.sync_presets_ui();
+    }
+
+    /// Gives the keyboard back what it showed before Try: the profile it was showing as a preview, else the saved
+    /// profile. The GUI's draft was never touched by Try, and `revert_profile` would replace it, so while the draft
+    /// has edits the saved profile goes out as a preview too, and the edits stay.
+    pub(crate) fn stop_try(&self) {
+        let Some(trying) = self.state.borrow_mut().presets.trying.take() else {
+            return;
+        };
+        let (same, pending, saved_if_dirty) = {
+            let s = self.state.borrow();
+            (
+                s.active.as_ref() == Some(&trying.active),
+                // Edits made while Try was up (Keep adds a layer) that are about to go out: they win.
+                s.draft
+                    .as_ref()
+                    .filter(|_| s.outbox.is_pending())
+                    .map(|d| d.profile().clone()),
+                s.draft
+                    .as_ref()
+                    .filter(|d| d.is_dirty())
+                    .map(|d| d.saved().clone()),
+            )
+        };
+        if same {
+            match (pending.or(trying.restore), saved_if_dirty) {
+                (Some(shown), _) | (None, Some(shown)) => self.preview_on_keyboard(shown),
+                (None, None) => self.revert_profile(),
+            }
+        }
+        self.sync_presets_ui();
+    }
+
+    /// Sends `profile` as the daemon's preview and remembers that the keyboard shows it.
+    fn preview_on_keyboard(&self, profile: Profile) {
+        self.drop_pending_preview();
+        self.state.borrow_mut().gate.sent();
+        self.send(Request::PreviewProfile(profile.clone()), Tag::Preview);
+        self.state.borrow_mut().presets.shown = Some(profile);
+    }
+
+    /// "Keep" of the banner: adds the preset on the keyboard. Selecting another preset ends Try, so it is the one.
+    fn try_keep(&self) {
+        let tried = {
+            let s = self.state.borrow();
+            s.presets.trying.as_ref().map(|t| t.key.clone())
+        };
+        match tried {
+            Some(key) if self.state.borrow().presets.selected.as_ref() == Some(&key) => {
+                self.add_selected();
+            }
+            Some(_) => self.stop_try(),
+            None => {}
+        }
+    }
+
+    // ---- Export, import, delete ----
+
+    fn export_selected(&self) {
+        let Some((_, preset)) = self.selected_preset() else {
+            return;
+        };
+        self.write_preset_file(&preset);
+    }
+
+    /// Asks where to write `preset` and writes it, as a shareable file.
+    fn write_preset_file(&self, preset: &Preset) -> bool {
+        if let Err(e) = preset.validate_for_sharing() {
+            self.show_error(&format!("Couldn't export “{}”: {e}", preset.name));
+            return false;
+        }
+        let Some(path) = self.host.pick_save(&export_file_name(&preset.name)) else {
+            return false;
+        };
+        match preset
+            .to_json()
+            .map_err(std::io::Error::other)
+            .and_then(|json| catalog::write_atomic(&path, json.as_bytes()))
+        {
+            Ok(()) => {
+                self.show_snack(&format!("Exported to {}", file_name(&path)));
+                true
+            }
+            Err(e) => {
+                self.show_error(&format!("Couldn't write {}: {e}", file_name(&path)));
+                false
+            }
+        }
+    }
+
+    fn import_file(&self) {
+        let Some(path) = self.host.pick_open() else {
+            return;
+        };
+        let parsed = presets::read_limited(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|json| {
+                Preset::parse(&json, led_core::profile::PROFILE_JSON_LIMIT)
+                    .map_err(|e| e.to_string())
+            });
+        match parsed {
+            Ok(preset) => {
+                self.stop_try();
+                self.add_preset(preset);
+            }
+            Err(e) => self.show_error(&format!("Couldn't read {}: {e}", file_name(&path))),
+        }
+    }
+
+    fn delete_selected(&self) {
+        let Some((key, name)) = ({
+            let s = self.state.borrow();
+            s.presets
+                .selected
+                .as_deref()
+                .and_then(|k| s.presets.entry(k))
+                .filter(|e| e.source == Source::Yours)
+                .map(|e| (e.key.clone(), e.title.clone()))
+        }) else {
+            return;
+        };
+        self.state.borrow_mut().presets.deleting = Some(key);
+        self.open_prompt(
+            Prompt::DeletePreset,
+            &format!("Delete “{name}”?"),
+            "The preset file is removed for good. Profiles and layers made from it stay as they are.",
+            "Delete",
+            "",
+            true,
+        );
+    }
+
+    pub(crate) fn delete_preset_confirmed(&self) {
+        let entry = {
+            let mut s = self.state.borrow_mut();
+            let key = s.presets.deleting.take();
+            key.and_then(|k| s.presets.entry(&k).cloned())
+        };
+        let (Some(entry), Some(store)) = (entry, self.store()) else {
+            return;
+        };
+        match store.delete(&entry) {
+            Ok(()) => {
+                self.stop_try();
+                self.reload_yours();
+                self.sync_presets_ui();
+                self.show_snack(&format!("Deleted {}", entry.title));
+            }
+            Err(e) => self.show_error(&format!("Couldn't delete {}: {e}", entry.title)),
+        }
+    }
+
+    // ---- Save as preset ----
+
+    fn open_save(&self, what: i32) {
+        let (whole, layer) = {
+            let s = self.state.borrow();
+            let id = if s.screen == Screen::Profiles {
+                s.selected_profile.as_ref()
+            } else {
+                s.active.as_ref()
+            };
+            let whole = if id == s.active.as_ref() {
+                s.draft.as_ref().map(|d| d.profile().clone())
+            } else {
+                s.detail.clone().filter(|d| Some(&d.id) == id)
+            };
+            let layer = s.draft.as_ref().and_then(Draft::selected_layer).cloned();
+            (whole, layer)
+        };
+        let what = match (what, &whole, &layer) {
+            (1, _, Some(_)) | (_, None, Some(_)) => 1,
+            _ => 0,
+        };
+        if whole.is_none() && layer.is_none() {
+            self.show_error("The profile is still loading. Try again in a moment.");
+            return;
+        }
+        let author = self.store().map(|s| s.author()).unwrap_or_default();
+        let ctx = SaveCtx {
+            what,
+            default_name: String::new(),
+            tags: Vec::new(),
+            whole,
+            layer,
+        };
+        self.state.borrow_mut().presets.save = Some(ctx);
+        self.preset_models.save_tags.set_vec(Vec::new());
+        self.with_presets(|m| {
+            m.set_save_author(author.as_str().into());
+            m.set_save_desc(SharedString::new());
+            m.set_save_tag_text(SharedString::new());
+            m.set_save_error(SharedString::new());
+        });
+        self.save_subject_changed(true);
+        self.clear_save_errors();
+        self.save_edited();
+        self.with_presets(|m| m.set_save_open(true));
+    }
+
+    /// The subject (whole or layer) is set: its sentences, the suggested name and the picture follow.
+    fn save_subject_changed(&self, force_name: bool) {
+        let layout = self.state.borrow().layout.clone();
+        let (what, whole, layer, previous) = {
+            let s = self.state.borrow();
+            let Some(ctx) = s.presets.save.as_ref() else {
+                return;
+            };
+            (
+                ctx.what,
+                ctx.whole.clone(),
+                ctx.layer.clone(),
+                ctx.default_name.clone(),
+            )
+        };
+        let (name, layers): (String, Vec<Layer>) = match (what, &whole, &layer) {
+            (1, _, Some(l)) => (crate::layer_view::title(l), vec![l.clone()]),
+            (_, Some(p), _) => (p.name.clone(), p.layers.clone()),
+            _ => return,
+        };
+        let keys = preset::used_keys(&layers);
+        let note = match (keys.is_empty(), layout.as_ref(), what) {
+            (true, _, 1) => "Works on any keyboard. This layer paints no keys and has no mask.",
+            (true, _, _) => "Works on any keyboard. This profile paints no keys and has no mask.",
+            (false, Some(_), _) => "The keys it paints are saved with your keyboard's layout.",
+            (false, None, _) => "Connect a keyboard to save the keys it paints.",
+        };
+        let thumb = with_layout(layout.as_ref(), |l| {
+            let colors = thumbs::still(l, &layers);
+            thumbs::draw(l, &colors, SAVE_THUMB.0, SAVE_THUMB.1)
+        });
+        let whole_text = whole
+            .as_ref()
+            .map(|p| {
+                format!(
+                    "{} · {}",
+                    p.name,
+                    presets::count(p.layers.len(), "layer", "layers")
+                )
+            })
+            .unwrap_or_default();
+        let layer_text = layer.as_ref().map(presets::effect_line).unwrap_or_default();
+        self.with_presets(|m| {
+            m.set_save_what(what);
+            m.set_save_whole(whole_text.as_str().into());
+            m.set_save_layer(layer_text.as_str().into());
+            m.set_save_layer_ok(layer.is_some());
+            m.set_save_note(note.into());
+            m.set_save_thumb(thumb);
+            if force_name || m.get_save_name().as_str() == previous {
+                m.set_save_name(name.as_str().into());
+            }
+        });
+        if let Some(ctx) = self.state.borrow_mut().presets.save.as_mut() {
+            ctx.default_name = name;
+        }
+    }
+
+    fn save_pick(&self, what: i32) {
+        {
+            let mut s = self.state.borrow_mut();
+            let Some(ctx) = s.presets.save.as_mut() else {
+                return;
+            };
+            let has = if what == 1 {
+                ctx.layer.is_some()
+            } else {
+                ctx.whole.is_some()
+            };
+            if !has {
+                return;
+            }
+            ctx.what = what;
+        }
+        self.save_subject_changed(false);
+    }
+
+    fn clear_save_errors(&self) {
+        self.with_presets(|m| {
+            m.set_save_name_error(SharedString::new());
+            m.set_save_author_error(SharedString::new());
+            m.set_save_desc_error(SharedString::new());
+            m.set_save_tags_error(SharedString::new());
+            m.set_save_error(SharedString::new());
+        });
+    }
+
+    /// A field changed: the counter is current and the old errors are gone.
+    fn save_edited(&self) {
+        self.clear_save_errors();
+        self.with_presets(|m| {
+            let n = m.get_save_desc().chars().count();
+            m.set_save_desc_count(format!("{n} of {MAX_DESCRIPTION_CHARS}").into());
+        });
+    }
+
+    fn save_tags_written(&self) {
+        let tags = self
+            .state
+            .borrow()
+            .presets
+            .save
+            .as_ref()
+            .map(|c| c.tags.clone())
+            .unwrap_or_default();
+        self.preset_models.save_tags.set_vec(
+            tags.iter()
+                .map(|t| t.as_str().into())
+                .collect::<Vec<SharedString>>(),
+        );
+    }
+
+    /// The tag box changed: it keeps lowercase letters, digits and `-`, and a comma or space ends the tag.
+    fn save_tag_edited(&self, text: &str) {
+        if let Some(done) = text.strip_suffix([',', ' ']) {
+            return self.save_tag_add(done);
+        }
+        let typed = presets::tag_typing(text);
+        if typed != text {
+            self.with_presets(|m| m.set_save_tag_text(typed.as_str().into()));
+        }
+    }
+
+    fn save_tag_add(&self, text: &str) {
+        let tag = presets::tag_typing(text.trim());
+        let tag = tag.trim_matches('-');
+        self.with_presets(|m| m.set_save_tag_text(SharedString::new()));
+        if tag.is_empty() {
+            return;
+        }
+        let full = {
+            let mut s = self.state.borrow_mut();
+            let Some(ctx) = s.presets.save.as_mut() else {
+                return;
+            };
+            if ctx.tags.iter().any(|t| t == tag) {
+                false
+            } else if ctx.tags.len() >= MAX_TAGS {
+                true
+            } else {
+                ctx.tags.push(tag.to_owned());
+                false
+            }
+        };
+        self.save_tags_written();
+        self.with_presets(|m| {
+            m.set_save_tags_error(if full {
+                format!("At most {MAX_TAGS} tags.").into()
+            } else {
+                SharedString::new()
+            });
+        });
+    }
+
+    /// `index` -1 is the last tag (Backspace in the empty box).
+    fn save_tag_remove(&self, index: i32) {
+        {
+            let mut s = self.state.borrow_mut();
+            let Some(ctx) = s.presets.save.as_mut() else {
+                return;
+            };
+            let at = usize::try_from(index).unwrap_or(ctx.tags.len().saturating_sub(1));
+            if at < ctx.tags.len() {
+                ctx.tags.remove(at);
+            }
+        }
+        self.save_tags_written();
+        self.with_presets(|m| m.set_save_tags_error(SharedString::new()));
+    }
+
+    /// The preset the dialog describes, or the error shown at the field to blame.
+    fn save_built(&self) -> Option<Preset> {
+        let (form, typing) = self.with_presets(|m| {
+            let form = Form {
+                name: m.get_save_name().to_string(),
+                author: m.get_save_author().to_string(),
+                description: m.get_save_desc().to_string(),
+                tags: Vec::new(),
+            };
+            (form, m.get_save_tag_text().to_string())
+        })?;
+        let (what, whole, layer, tags, layout) = {
+            let s = self.state.borrow();
+            let ctx = s.presets.save.as_ref()?;
+            (
+                ctx.what,
+                ctx.whole.clone(),
+                ctx.layer.clone(),
+                ctx.tags.clone(),
+                s.layout.clone(),
+            )
+        };
+        // A tag typed and not yet ended with a comma or a space is still part of what was written.
+        let mut tags = tags;
+        let typing = presets::tag_typing(typing.trim());
+        let typing = typing.trim_matches('-');
+        if !typing.is_empty() && !tags.iter().any(|t| t == typing) {
+            tags.push(typing.to_owned());
+        }
+        let form = Form { tags, ..form };
+        let subject = match (what, &whole, &layer) {
+            (1, _, Some(layer)) => Subject::Layer(layer),
+            (_, Some(profile), _) => Subject::Profile(profile),
+            _ => return None,
+        };
+        match presets::build(subject, &form, layout.as_ref()) {
+            Ok(preset) => Some(preset),
+            Err((field, text)) => {
+                self.clear_save_errors();
+                self.with_presets(|m| {
+                    let text = SharedString::from(text.as_str());
+                    match field {
+                        Field::Name => m.set_save_name_error(text),
+                        Field::Author => m.set_save_author_error(text),
+                        Field::Description => m.set_save_desc_error(text),
+                        Field::Tags => m.set_save_tags_error(text),
+                        Field::Other => m.set_save_error(text),
+                    }
+                });
+                None
+            }
+        }
+    }
+
+    fn save_commit(&self) {
+        let Some(preset) = self.save_built() else {
+            return;
+        };
+        let Some(store) = self.store() else {
+            self.with_presets(|m| m.set_save_error("Couldn't find the presets folder.".into()));
+            return;
+        };
+        match store.save(&preset) {
+            Ok(entry) => {
+                if let Some(author) = &preset.meta.author {
+                    store.set_author(author);
+                }
+                self.close_save();
+                self.reload_yours();
+                self.state.borrow_mut().presets.selected = Some(entry.key);
+                self.sync_presets_ui();
+                self.show_snack(&format!("Saved {} to Yours", preset.name));
+            }
+            Err(e) => {
+                self.with_presets(|m| m.set_save_error(format!("Couldn't save: {e}").into()));
+            }
+        }
+    }
+
+    fn save_export(&self) {
+        let Some(preset) = self.save_built() else {
+            return;
+        };
+        if self.write_preset_file(&preset) {
+            if let (Some(author), Some(store)) = (&preset.meta.author, self.store()) {
+                store.set_author(author);
+            }
+            self.close_save();
+        }
+    }
+
+    fn close_save(&self) {
+        self.state.borrow_mut().presets.save = None;
+        self.with_presets(|m| m.set_save_open(false));
+    }
+
+    fn save_share_help(&self) {
+        let url = format!("{REPO_URL}/blob/main/presets/README.md");
+        if let Err(e) = self.host.open_url(&url) {
+            self.show_error(&format!("Couldn't open the link: {e}"));
+        }
+    }
+
+    // ---- Wiring ----
+
+    fn wire_presets(&self) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let model = window.global::<PresetsModel>();
+        let app = self
+            .me
+            .upgrade()
+            .expect("the app outlives its window callbacks");
+        macro_rules! on {
+            ($register:ident, |$a:ident $(, $arg:ident)*| $body:expr) => {{
+                let weak = app.me.clone();
+                model.$register(move |$($arg),*| {
+                    if let Some($a) = weak.upgrade() {
+                        $body
+                    }
+                });
+            }};
+        }
+        on!(on_online_refresh, |a| a.online_refresh());
+        on!(on_filters_changed, |a| a.filters_changed());
+        on!(on_clear_filters, |a| a.clear_filters());
+        on!(on_import_file, |a| a.import_file());
+        on!(on_select, |a, key| a.select_preset(&key));
+        on!(on_preview_resized, |a| a.sync_presets_ui());
+        on!(on_toggle_paused, |a| a.toggle_paused());
+        on!(on_add, |a| a.add_selected());
+        on!(on_try_on, |a| a.try_selected());
+        on!(on_export_file, |a| a.export_selected());
+        on!(on_delete_selected, |a| a.delete_selected());
+        on!(on_tag_clicked, |a, tag| a.tag_clicked(&tag));
+        on!(on_review, |a| a.review_selected());
+        on!(on_try_keep, |a| a.try_keep());
+        on!(on_try_stop, |a| a.stop_try());
+        on!(on_gallery_pick, |a, key| a.gallery_pick(&key));
+        on!(on_browse_effects, |a| a.browse_effects());
+        on!(on_open_save, |a, what| a.open_save(what));
+        on!(on_save_pick, |a, what| a.save_pick(what));
+        on!(on_save_edited, |a| a.save_edited());
+        on!(on_save_tag_edited, |a, text| a.save_tag_edited(&text));
+        on!(on_save_tag_add, |a, text| a.save_tag_add(&text));
+        on!(on_save_tag_remove, |a, i| a.save_tag_remove(i));
+        on!(on_save_commit, |a| a.save_commit());
+        on!(on_save_export, |a| a.save_export());
+        on!(on_save_cancel, |a| a.close_save());
+        on!(on_save_share_help, |a| a.save_share_help());
+    }
+
+    /// For tests: the names the Presets view lists, in order.
+    #[doc(hidden)]
+    pub fn preset_row_names(&self) -> Vec<String> {
+        self.preset_models
+            .rows
+            .iter()
+            .map(|r| r.name.to_string())
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use led_core::{EffectSpec, Rgb, preset::Meta};
+
+    use super::*;
+    use crate::sample;
+
+    fn entries(n: usize) -> Vec<Entry> {
+        (0..n)
+            .map(|i| {
+                let layer = Layer::new(EffectSpec::solid(Rgb::new((i % 256) as u8, 7, 9)));
+                let preset =
+                    Preset::from_layer(&layer, format!("Preset {i}"), Meta::default(), None);
+                Entry {
+                    key: format!("yours/{i}.json"),
+                    source: Source::Yours,
+                    file: None,
+                    title: preset.name.clone(),
+                    item: Ok(preset),
+                    online: None,
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_second_pass_over_the_same_rows_draws_nothing_and_changes_no_row() {
+        let layout = sample::ansi_60(false);
+        let list = entries(500);
+        let mut art = RowArt::default();
+        let pass = |art: &mut RowArt, layout: &Layout| {
+            art.for_layout(Some(layout));
+            rows_of(
+                [&list, &[], &[]],
+                |_| true,
+                Some(layout),
+                None,
+                "Online",
+                art,
+            )
+            .0
+        };
+        let first = pass(&mut art, &layout);
+        assert_eq!((first.len(), art.draws), (500, 500));
+        let second = pass(&mut art, &layout);
+        assert_eq!(art.draws, 500, "every picture came from the cache");
+        assert!(
+            first == second,
+            "equal rows: the model has nothing to write"
+        );
+
+        // Another keyboard needs other pictures; Yours read again forgets only its own.
+        let iso = sample::ansi_60(true);
+        pass(&mut art, &iso);
+        assert_eq!(art.draws, 1_000);
+        art.forget_yours();
+        pass(&mut art, &iso);
+        assert_eq!(art.draws, 1_500);
+    }
+}

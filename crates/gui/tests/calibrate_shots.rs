@@ -15,7 +15,8 @@ use led_core::{
     switches::{CalibrationPattern, How, NEUTRAL, SwitchFile, SwitchSetting},
 };
 use slint::platform::Key;
-use switch_rig::{Rig, key, press_alt, press_text, settle, shot_both};
+use std::sync::atomic::Ordering;
+use switch_rig::{CLOCK_MS, Rig, key, press_alt, press_text, settle, shot_both};
 
 const D1: &str = "d1";
 
@@ -309,6 +310,14 @@ fn calibration_through_the_window() {
         DeviceStatus::Ready,
         Some(jade()),
     ));
+
+    // The toast has a button: once its timer fired, the button does nothing (the action went with it).
+    assert_eq!(model.get_snack_action(), "Undo");
+    CLOCK_MS.fetch_add(9_000, Ordering::Relaxed);
+    slint::platform::update_timers_and_animations();
+    assert!(!model.get_snack_open());
+    model.invoke_snack_action_clicked();
+    assert!(rig.take_all().is_empty());
 
     // The daemon refuses: its words are the dialog's, and the override is not ours to end.
     for words in [

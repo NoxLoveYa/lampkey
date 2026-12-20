@@ -17,9 +17,12 @@ pub mod host;
 mod keymap;
 mod layer_view;
 mod legend;
+pub mod online;
 mod picker;
+mod presets;
 mod press;
 pub mod preview;
+mod reference_layout;
 pub mod sample;
 pub mod sdk;
 mod selection;
@@ -110,6 +113,22 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
             app.enable_sdk(sdk::Env::native(backend, post));
         }
         None => log::warn!("no data folder: vendor SDKs can't be installed"),
+    }
+    // The online presets: nothing is fetched here, only when the Presets view opens.
+    match online::Backend::native() {
+        Some(backend) => {
+            let post: online::Post = std::sync::Arc::new(|msg| {
+                let _ = slint::invoke_from_event_loop(move || {
+                    APP.with(|app| {
+                        if let Some(app) = app.borrow().clone() {
+                            app.online_msg(msg);
+                        }
+                    });
+                });
+            });
+            app.enable_online(online::Env::native(backend, post));
+        }
+        None => log::warn!("no data folder: online presets are off"),
     }
     match platform::paths::Paths::discover() {
         Some(paths) => {

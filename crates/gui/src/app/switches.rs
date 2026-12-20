@@ -90,11 +90,10 @@ pub(crate) struct SwitchCtl {
     dialog: Option<Dialog>,
     /// The device whose layout the dialog waits for.
     waiting: Option<DeviceId>,
-    /// The calibration dialog (`calibrate.rs`), the device whose layout it waits for, and what its Undo restores.
+    /// The calibration dialog (`calibrate.rs`) and the device whose layout it waits for.
     pub(super) cal: Option<Cal>,
     pub(super) cal_waiting: Option<DeviceId>,
     pub(super) cal_models: CalModels,
-    pub(super) undo: Option<(DeviceId, Option<SwitchSetting>)>,
 }
 
 impl SwitchCtl {
@@ -214,7 +213,6 @@ impl App {
             cal: None,
             cal_waiting: None,
             cal_models: CalModels::default(),
-            undo: None,
         };
         let sw = window.global::<Switches>();
         ctl.cal_models.attach(&sw);

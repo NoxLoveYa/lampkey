@@ -15,6 +15,10 @@ pub trait Host {
     fn open_folder(&self, dir: &Path) -> io::Result<()>;
     /// The folder with settings and profiles (`%APPDATA%\led-setter`), when the OS tells.
     fn data_dir(&self) -> Option<PathBuf>;
+    /// Where the preset files of "Yours" live (`%APPDATA%\led-setter\presets`, per instance).
+    fn presets_dir(&self) -> Option<PathBuf>;
+    /// Opens an https link in the browser.
+    fn open_url(&self, url: &str) -> io::Result<()>;
     /// Whether the app starts at login; `None` when it can't be told here.
     fn autostart(&self) -> Option<bool>;
     fn set_autostart(&self, on: bool) -> io::Result<()>;
@@ -74,6 +78,14 @@ impl Host for Native {
             .settings_file()
             .parent()
             .map(Path::to_path_buf)
+    }
+
+    fn presets_dir(&self) -> Option<PathBuf> {
+        Some(platform::paths::Paths::discover()?.presets_dir())
+    }
+
+    fn open_url(&self, url: &str) -> io::Result<()> {
+        platform::url::open(url)
     }
 
     fn autostart(&self) -> Option<bool> {

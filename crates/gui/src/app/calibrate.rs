@@ -20,7 +20,7 @@ use led_core::{
 use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use super::{
-    App, Tag,
+    App, SnackAction, Tag,
     lighting::{CHECK_CAP, caps},
     sync_model,
 };
@@ -708,11 +708,10 @@ impl App {
         self.set_board_switch(&device, Some(&entry));
         let device_name = self.entry(&device).map_or_else(String::new, |e| e.name);
         self.cal_close();
-        self.with_ctl(|c| c.undo = Some((device, before)));
         self.sync_device_rows();
         self.show_snack_action(
             &format!("Saved. {device_name} now uses {}.", entry.name),
-            "Undo",
+            SnackAction::UndoSwitch { device, before },
         );
     }
 
@@ -742,11 +741,8 @@ impl App {
         }
     }
 
-    /// The button on the toast: the board's setting from before the save is back; the file stays.
-    pub(crate) fn snack_action_clicked(&self) {
-        let Some((device, switch)) = self.with_ctl(|c| c.undo.take()).flatten() else {
-            return;
-        };
+    /// "Undo" on the toast: the board's setting from before the save is back; the file stays.
+    pub(super) fn undo_switch(&self, device: DeviceId, switch: Option<SwitchSetting>) {
         self.send(
             Request::SetSwitch {
                 device: device.clone(),

@@ -22,6 +22,7 @@ use led_core::{
     device::{DeviceEntry, Event, Topic},
     ipc::{Request, Response},
     profile::ProfileSummary,
+    switches::SwitchSetting,
 };
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, Timer, VecModel};
 
@@ -42,6 +43,10 @@ mod check;
 mod devices;
 mod layers;
 mod lighting;
+mod mapping;
+pub use mapping::{Fitted, MapRequest, Target as MapTarget};
+mod online;
+mod presets;
 mod preview;
 mod profiles;
 mod sdk;
@@ -58,6 +63,27 @@ const SNACK_TIME: Duration = Duration::from_millis(2600);
 const SNACK_ACTION_TIME: Duration = Duration::from_secs(8);
 /// How long an inline error stays when nothing else clears it. It has no Dismiss button.
 const ERROR_TIME: Duration = Duration::from_secs(8);
+
+/// What the button on the snack does.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum SnackAction {
+    /// "Undo" after a calibration was saved: the board gets its setting from before the save back.
+    UndoSwitch {
+        device: DeviceId,
+        before: Option<SwitchSetting>,
+    },
+    /// "Use now" after a profile preset was added.
+    UseProfile(ProfileId),
+}
+
+impl SnackAction {
+    fn label(&self) -> &'static str {
+        match self {
+            SnackAction::UndoSwitch { .. } => "Undo",
+            SnackAction::UseProfile(_) => "Use now",
+        }
+    }
+}
 
 /// What a request was for, so its reply can be interpreted. The client hands it back with the reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +113,8 @@ pub enum Tag {
     Create,
     Duplicate,
     Import,
+    /// The plain profile of a profile preset.
+    AddPreset,
     Export(PathBuf),
     Rename(ProfileId, String),
     Delete(ProfileId),
@@ -129,6 +157,7 @@ impl Tag {
             Tag::Create => "create the profile",
             Tag::Duplicate => "duplicate the profile",
             Tag::Import => "import the profile",
+            Tag::AddPreset => "add the preset",
             Tag::Export(_) => "export the profile",
             Tag::Rename(..) => "rename the profile",
             Tag::Delete(_) => "delete the profile",
@@ -149,6 +178,7 @@ impl Tag {
                 | Tag::Create
                 | Tag::Duplicate
                 | Tag::Import
+                | Tag::AddPreset
                 | Tag::Export(_)
                 | Tag::Rename(..)
                 | Tag::Delete(_)
@@ -186,6 +216,8 @@ pub(crate) struct State {
     pub cursor: Option<KeyId>,
     pub picker_device: Option<DeviceId>,
     pub check: Option<check::Check>,
+    /// The key mapping window while it is open.
+    pub mapping: Option<mapping::Session>,
     /// True once the winit hook reports physical keys; the text fallback then stays quiet.
     pub physical_keys: bool,
 
@@ -211,6 +243,7 @@ pub(crate) struct State {
     /// The add-layer tile under the pointer or the keyboard, and the pictures playing for it.
     pub hovered_tile: Option<usize>,
     pub anim: anim::Anim,
+    pub presets: presets::PresetsState,
 
     // The Profiles screen.
     pub selected_profile: Option<ProfileId>,
@@ -236,6 +269,8 @@ pub struct App {
     pub(crate) sdk: RefCell<Option<sdk::SdkCtl>>,
     /// The switch picker and per-key dialog; `None` until `enable_switches`.
     pub(crate) switches: RefCell<Option<switches::SwitchCtl>>,
+    /// The online presets' workers; `None` until `enable_online`.
+    pub(crate) online: RefCell<Option<online::Ctl>>,
     pub(crate) keys: Rc<VecModel<KeyCap>>,
     pub(crate) check_keys: Rc<VecModel<KeyCap>>,
     pub(crate) devices_model: Rc<VecModel<crate::DeviceRow>>,
@@ -246,9 +281,12 @@ pub struct App {
     pub(crate) swatches_model: Rc<VecModel<slint::Color>>,
     pub(crate) strip_model: Rc<VecModel<crate::StripStop>>,
     pub(crate) profiles_model: Rc<VecModel<crate::ProfileRow>>,
+    pub(crate) preset_models: presets::Models,
     pub(crate) preview_timer: Timer,
     pub(crate) settings_timer: Timer,
     pub(crate) snack_timer: Timer,
+    /// What the button of the snack on screen does; gone when the snack is replaced or its timer fires.
+    snack_action: RefCell<Option<SnackAction>>,
     pub(crate) error_timer: Timer,
     pub(crate) anim_timer: Timer,
 }
@@ -296,6 +334,7 @@ impl App {
                 cursor: None,
                 picker_device: None,
                 check: None,
+                mapping: None,
                 physical_keys: false,
                 profiles: Vec::new(),
                 active: None,
@@ -312,6 +351,7 @@ impl App {
                 preview_paused: false,
                 hovered_tile: None,
                 anim: anim::Anim::default(),
+                presets: presets::PresetsState::default(),
                 selected_profile: None,
                 detail: None,
                 pending_profile: None,
@@ -321,6 +361,7 @@ impl App {
             }),
             sdk: RefCell::new(None),
             switches: RefCell::new(None),
+            online: RefCell::new(None),
             keys: Rc::new(VecModel::default()),
             check_keys: Rc::new(VecModel::default()),
             devices_model: Rc::new(VecModel::default()),
@@ -331,9 +372,11 @@ impl App {
             swatches_model: Rc::new(VecModel::default()),
             strip_model: Rc::new(VecModel::default()),
             profiles_model: Rc::new(VecModel::default()),
+            preset_models: presets::Models::default(),
             preview_timer: Timer::default(),
             settings_timer: Timer::default(),
             snack_timer: Timer::default(),
+            snack_action: RefCell::new(None),
             error_timer: Timer::default(),
             anim_timer: Timer::default(),
         });
@@ -351,6 +394,8 @@ impl App {
         model.set_apply_live(true);
         model.set_reduced_motion(app.host.reduced_motion());
         app.wire(&model);
+        app.wire_mapping();
+        app.presets_init();
         app.show_no_keyboard();
         app.sync_picker_color();
         app.sync_settings_ui();
@@ -437,6 +482,7 @@ impl App {
             (Tag::Duplicate | Tag::Import, Response::Profile(profile)) => {
                 self.profile_added(profile, false)
             }
+            (Tag::AddPreset, Response::Profile(profile)) => self.preset_added(profile),
             (Tag::Export(path), Response::ProfileJson(json)) => self.exported(&path, &json),
             (Tag::Rename(id, name), Response::Ok) => self.renamed(&id, &name),
             (Tag::Delete(id), Response::Ok) => self.deleted(&id),
@@ -519,27 +565,46 @@ impl App {
 
     /// A short confirmation at the bottom of the window.
     pub(crate) fn show_snack(&self, text: &str) {
-        self.snack(text, "", SNACK_TIME);
+        self.snack(text, None, SNACK_TIME);
     }
 
     /// A confirmation with a button ("Undo"); it stays longer, so there is time to read it and decide.
-    pub(crate) fn show_snack_action(&self, text: &str, action: &str) {
-        self.snack(text, action, SNACK_ACTION_TIME);
+    pub(crate) fn show_snack_action(&self, text: &str, action: SnackAction) {
+        self.snack(text, Some(action), SNACK_ACTION_TIME);
     }
 
-    fn snack(&self, text: &str, action: &str, time: Duration) {
+    /// Replaces the snack and its action; both go when the timer fires.
+    fn snack(&self, text: &str, action: Option<SnackAction>, time: Duration) {
         self.with_model(|m| {
             m.set_snack_text(SharedString::from(text));
-            m.set_snack_action(SharedString::from(action));
+            m.set_snack_action(SharedString::from(
+                action.as_ref().map_or("", SnackAction::label),
+            ));
             m.set_snack_open(true);
         });
-        let weak = self.window.clone();
+        *self.snack_action.borrow_mut() = action;
+        let weak = self.me.clone();
         self.snack_timer
             .start(slint::TimerMode::SingleShot, time, move || {
-                if let Some(w) = weak.upgrade() {
-                    w.global::<Model>().set_snack_open(false);
+                if let Some(app) = weak.upgrade() {
+                    app.snack_action.borrow_mut().take();
+                    app.with_model(|m| m.set_snack_open(false));
                 }
             });
+    }
+
+    /// The button on the snack. Only what the snack on screen offers: once it timed out or was replaced, nothing.
+    pub(crate) fn snack_action_clicked(&self) {
+        let Some(action) = self.snack_action.borrow_mut().take() else {
+            return;
+        };
+        match action {
+            SnackAction::UndoSwitch { device, before } => self.undo_switch(device, before),
+            SnackAction::UseProfile(id) => {
+                self.with_model(|m| m.set_snack_open(false));
+                self.pick_profile_id(id);
+            }
+        }
     }
 
     /// Rebuilds the recents row of the inspector.

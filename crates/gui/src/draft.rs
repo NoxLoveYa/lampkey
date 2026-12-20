@@ -104,6 +104,18 @@ impl Draft {
         true
     }
 
+    /// Puts `layer` (an effect preset's) where `stack::insert_index` says for its effect and selects it. False at
+    /// the layer limit.
+    pub fn add_preset_layer(&mut self, layer: Layer) -> bool {
+        if !self.can_add() {
+            return false;
+        }
+        let at = stack::insert_index(&self.profile.layers, layer.effect.kind());
+        self.profile.layers.insert(at, layer);
+        self.selected = Some(at);
+        true
+    }
+
     /// Moves layer `from` to row `to`, the rows between shifting by one. The selection stays on the same layer.
     pub fn move_to(&mut self, from: usize, to: usize) -> bool {
         let n = self.profile.layers.len();

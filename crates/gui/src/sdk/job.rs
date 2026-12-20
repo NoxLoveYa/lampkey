@@ -78,7 +78,9 @@ impl Failure {
 /// An install error in the user's words. `host` names the server for a network failure.
 fn failure_of(error: InstallError, host: &str) -> Failure {
     match error {
-        InstallError::Fetch(FetchError::Network(_)) => Failure::Network { host: host.into() },
+        InstallError::Fetch(FetchError::Network(_) | FetchError::NotFound) => {
+            Failure::Network { host: host.into() }
+        }
         InstallError::Fetch(FetchError::Io(e)) | InstallError::Io(e) => {
             Failure::Disk(e.to_string())
         }

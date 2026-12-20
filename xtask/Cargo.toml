@@ -10,6 +10,9 @@ rust-version.workspace = true
 [dependencies]
 # `download`: `catalog-sign --check-artifacts` downloads every artifact the way the app does.
 catalog = { workspace = true, features = ["download"] }
-led-core.workspace = true # `switches check|index` read the switch files with the app's own types
 minisign = "0.11"
+effects = { path = "../crates/effects" }
+led-core.workspace = true # `presets` and `switches` check|index read the files with the app's own types
+provider-wooting.workspace = true # layouts: the check and the thumbnails read them as data
+serde_json.workspace = true
 tempfile.workspace = true
