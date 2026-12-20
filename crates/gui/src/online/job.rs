@@ -86,12 +86,15 @@ pub fn refresh_index(backend: &Backend, cancel: &Cancel, now: u64) -> IndexOutco
         }
         Err(FetchError::Network(_) | FetchError::Io(_)) => return IndexOutcome::Offline,
     }
-    let Some((text, index)) = String::from_utf8(bytes)
-        .ok()
-        .and_then(|text| Index::parse(&text).ok().map(|index| (text, index)))
-    else {
+    let Some((text, index, skipped)) = String::from_utf8(bytes).ok().and_then(|text| {
+        let (index, skipped) = Index::parse_counting(&text).ok()?;
+        Some((text, index, skipped))
+    }) else {
         return IndexOutcome::Unreadable;
     };
+    if skipped > 0 {
+        log::warn!("{skipped} online presets need a newer led-setter");
+    }
     if let Err(e) = backend.cache.store_index(&text, now) {
         // The list still shows; the next start fetches again.
         log::warn!("cannot keep the online preset list: {e}");
