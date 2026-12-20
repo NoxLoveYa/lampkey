@@ -1,0 +1,52 @@
+# provider-wooting
+
+Wooting RGB SDK v1.8.0 (`wooting-rgb-sdk64.dll`, MPL-2.0, not redistributed) loaded at run time with
+`libloading`. `ffi.rs` holds the declarations under an MPL-2.0 header.
+
+- DLL path: `LED_SETTER_WOOTING_DLL`, else `%LOCALAPPDATA%\led-setter\providers\wooting-rgb\1.8.0\wooting-rgb-sdk64.dll`
+  (`platform::paths`, architecture "Install flow"). Missing: `NotInstalled`. SHA-256 is checked against
+  `PINNED_DLL_SHA256` before `LoadLibrary` (flags `SEARCH_DLL_LOAD_DIR | SEARCH_SYSTEM32`); mismatch or load error: `LoadFailed`.
+- Pinned: zip `0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2`, DLL
+  `d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9` (Authenticode valid).
+- Hardware check: `cargo run -p provider-wooting --example hw` (writes red, a gradient, times writes, tests `rescan`, then resets).
+
+## SDK facts (from the v1.8.0 source, confirmed on hardware)
+
+- `wooting_rgb_array_set_full` always reads **6 x 21 x 3 = 378 bytes**, row-major with a stride of 21 cells, whatever the
+  model's `max_columns` (60HE: 14). `buffer.rs` fills only the cells a key uses; the rest stay black. Colors are cut to RGB565.
+- `WOOTING_USB_META` has **no serial and no PID**. `DeviceId` is `wooting:<model slug>:<index>`; the model comes from
+  the `model` string, else `device_type`.
+- `wooting_rgb_reset` and `wooting_rgb_close` are the same call: reset every board's LEDs, close every handle.
+- A failed write makes the SDK close all handles, call the disconnect callback and report zero devices.
+- While any handle is open, `wooting_rgb_kbd_connected` never looks for new boards.
+
+## What the owner's board reports
+
+| Field | Value |
+|---|---|
+| model | `Wooting 60HE+` |
+| device_type | 3 (`DEVICE_KEYBOARD_60`) |
+| layout | 0 (ANSI) |
+| max_rows x max_columns | 6 x 14 |
+| led_index_max | 116 |
+| v2 interface / small packets / multi report | true / true / true |
+| serial | not exposed |
+| USB (derived from the model table) | `31E3:1320` |
+
+## Timing (debug build, Windows 11, board idle)
+
+300 distinct full-board writes: 4.78 s, **62.7 fps**, 16.0 ms per write (min 15.99, p99 16.09, max 16.14).
+Each write blocks about 16 ms, so the SDK or board paces at about 62 fps. `max_fps = 60`. An identical frame is skipped in about 20 us.
+
+## Disconnect and rescan
+
+- `write_frame`: if `select_device`, `array_set_full` or `array_update_keyboard` returns false, the provider sets a flag and
+  returns `Disconnected`. The SDK's disconnect callback sets the same static flag. While it is set, `write_frame` returns
+  `Disconnected` and `devices()` returns an empty list, both without touching the SDK (an SDK write re-enumerates USB each call).
+- `rescan()`: `wooting_rgb_close` (drops all handles, restores the boards' own lighting for a moment), clear the flag,
+  `wooting_rgb_kbd_connected` (fresh enumeration), re-read the metas. Measured about 130 ms. The caller then re-sends the frame
+  (the last-frame cache is cleared).
+- Tested on hardware: closing the SDK behind the provider's back (same SDK state as after a failed write) gives
+  `Disconnected` on the next write, an empty `devices()`, and `rescan()` recovers with a successful write.
+- **Owner to test:** physically unplug and replug the board with the daemon running (the real failed-write path, `nusb` arrival event, 2 s target).
+- Wootility running at the same time may overwrite LEDs; not tested here.
