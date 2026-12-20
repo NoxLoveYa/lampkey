@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
-import { Btn, IconBtn, Chip, Segmented, Select, Toggle, KeyScope, ThemedScroll, Note, Banner } from "widgets.slint";
+import { Btn, IconBtn, Chip, Segmented, Select, Toggle, KeyScope, ThemedScroll, ListView, Note, Banner } from "widgets.slint";
 import { PresetsModel, PresetRow } from "presets-model.slint";
 import { StatusKind } from "types.slint";
 
@@ -102,14 +102,20 @@ component PresetListRow inherits Rectangle {
     in property <int> count;
     // Arrow keys: the row at this index takes the selection and the focus.
     callback go(int);
-    // The keyboard moved here: where the row is, so the list scrolls to it.
-    callback focused(length, length);
+
+    // A row made after the request (the list scrolled to it) never sees the tick change: it asks once, when made.
+    init => {
+        PresetsModel.rows-built += 1;
+        root.take-focus();
+    }
 
     property <int> focus-tick: PresetsModel.focus-tick;
-    changed focus-tick => {
-        if (PresetsModel.focus-key == root.data.key) {
+    changed focus-tick => { root.take-focus(); }
+
+    function take-focus() {
+        if (PresetsModel.focus-pending && PresetsModel.focus-key == root.data.key) {
             scope.focus();
-            root.focused(root.absolute-position.y, root.height);
+            PresetsModel.focus-pending = false;
         }
     }
 
@@ -255,32 +261,40 @@ component PresetListRow inherits Rectangle {
     }
 }
 
-// A group heading ("BUILT IN  2") on the first row of a group, then the row.
-component PresetEntry inherits VerticalLayout {
+// A group heading ("BUILT IN  2") on the first row of a group, then the row. The list's padding (8 px around, 14 px
+// at the right under the scrollbar) and the 2 px between rows are part of the entry: a ListView stacks them as they
+// are. Only the first entry of a group is taller, by the heading.
+component PresetEntry inherits Rectangle {
     in property <PresetRow> data;
     in property <int> index;
     in property <int> count;
     callback go(int);
-    callback focused(length, length);
 
-    spacing: 2px;
+    height: stack.preferred-height;
 
-    if root.data.heading != "": Text {
-        text: root.data.heading;
-        color: Theme.tx-3;
-        font-size: 11px;
-        font-weight: 700;
-        height: root.index == 0 ? 26px : 36px;
-        vertical-alignment: bottom;
-        accessible-role: AccessibleRole.text;
-    }
+    stack := VerticalLayout {
+        padding-left: 8px;
+        padding-right: 14px;
+        padding-top: root.index == 0 ? 8px : 0px;
+        padding-bottom: root.index == root.count - 1 ? 10px : 2px;
+        spacing: 2px;
 
-    PresetListRow {
-        data: root.data;
-        index: root.index;
-        count: root.count;
-        go(t) => { root.go(t); }
-        focused(y, h) => { root.focused(y, h); }
+        if root.data.heading != "": Text {
+            text: root.data.heading;
+            color: Theme.tx-3;
+            font-size: 11px;
+            font-weight: 700;
+            height: root.index == 0 ? 26px : 36px;
+            vertical-alignment: bottom;
+            accessible-role: AccessibleRole.text;
+        }
+
+        PresetListRow {
+            data: root.data;
+            index: root.index;
+            count: root.count;
+            go(t) => { root.go(t); }
+        }
     }
 }
 
@@ -750,59 +764,64 @@ export component PresetsView inherits Rectangle {
                     border-width: 1px;
                     border-color: Theme.line-2;
 
-                    scroll := ThemedScroll {
-                        list := VerticalLayout {
-                            padding: 8px;
-                            padding-right: 14px;
-                            spacing: 2px;
-                            alignment: start;
+                    VerticalLayout {
+                        // Only the rows in view are made: the Online group may list 2048.
+                        list := ListView {
+                            vertical-stretch: 1;
 
                             for row[i] in PresetsModel.rows: PresetEntry {
+                                width: parent.width;
                                 data: row;
                                 index: i;
                                 count: PresetsModel.rows.length;
                                 go(t) => {
                                     PresetsModel.select(PresetsModel.rows[t].key);
-                                    PresetsModel.focus-key = PresetsModel.rows[t].key;
-                                    PresetsModel.focus-tick += 1;
-                                }
-                                focused(y, h) => { scroll.reveal(y - list.absolute-position.y, h); }
-                            }
-
-                            // The Online group has no rows: why, in place of them.
-                            if PresetsModel.online-heading != "": VerticalLayout {
-                                spacing: 8px;
-
-                                Text {
-                                    text: PresetsModel.online-heading;
-                                    color: Theme.tx-3;
-                                    font-size: 11px;
-                                    font-weight: 700;
-                                    height: PresetsModel.rows.length == 0 ? 26px : 36px;
-                                    vertical-alignment: bottom;
-                                    accessible-role: AccessibleRole.text;
-                                }
-
-                                Text {
-                                    text: PresetsModel.online-note;
-                                    color: Theme.tx-3;
-                                    font-size: 13px;
-                                    wrap: word-wrap;
-                                    accessible-role: AccessibleRole.text;
-                                }
-
-                                if PresetsModel.online-retry: HorizontalLayout {
-                                    alignment: start;
-
-                                    Btn {
-                                        text: "Retry";
-                                        icon: Icons.refresh;
-                                        enabled: !PresetsModel.online-busy;
-                                        clicked => { PresetsModel.online-refresh(); }
-                                    }
+                                    PresetsModel.request-focus(t, PresetsModel.rows[t].key);
                                 }
                             }
                         }
+
+                        // The Online group has no rows: why, under the list (a list in a ListView cannot be followed
+                        // by anything inside it).
+                        if PresetsModel.online-heading != "": VerticalLayout {
+                            padding: 8px;
+                            padding-right: 14px;
+                            spacing: 8px;
+
+                            Text {
+                                text: PresetsModel.online-heading;
+                                color: Theme.tx-3;
+                                font-size: 11px;
+                                font-weight: 700;
+                                height: PresetsModel.rows.length == 0 ? 26px : 36px;
+                                vertical-alignment: bottom;
+                                accessible-role: AccessibleRole.text;
+                            }
+
+                            Text {
+                                text: PresetsModel.online-note;
+                                color: Theme.tx-3;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                                accessible-role: AccessibleRole.text;
+                            }
+
+                            if PresetsModel.online-retry: HorizontalLayout {
+                                alignment: start;
+
+                                Btn {
+                                    text: "Retry";
+                                    icon: Icons.refresh;
+                                    enabled: !PresetsModel.online-busy;
+                                    clicked => { PresetsModel.online-refresh(); }
+                                }
+                            }
+                        }
+                    }
+
+                    property <int> focus-tick: PresetsModel.focus-tick;
+                    changed focus-tick => {
+                        list.ensure-row-visible(PresetsModel.focus-row, ScrollBehavior.instant);
                     }
 
                     if PresetsModel.rows.length == 0: VerticalLayout {

@@ -44,9 +44,21 @@ export global PresetsModel {
     // The empty list is the filters' doing: the button clears them.
     in property <bool> filtered;
     callback clear-filters();
-    // Keyboard moves between rows: the key of the row to focus, then bump the tick.
+    // Keyboard moves between rows: `request-focus` names the row (its place and key) and bumps the tick. Only the
+    // rows in view exist, so the list scrolls to the place first, and the row takes the focus when it exists
+    // (`focus-pending` is cleared then, so a row made later by the wheel does not take it).
     in-out property <string> focus-key;
+    in-out property <int> focus-row;
+    in-out property <bool> focus-pending;
     in-out property <int> focus-tick;
+    public function request-focus(row: int, key: string) {
+        focus-row = row;
+        focus-key = key;
+        focus-pending = true;
+        focus-tick += 1;
+    }
+    // How many row items the list has made so far: a long list makes a screenful, not all of it (tests read it).
+    in-out property <int> rows-built;
     callback select(string);
 
     // ---- The Online group ----

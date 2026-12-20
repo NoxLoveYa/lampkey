@@ -31,6 +31,7 @@ export component ThemedScroll inherits Rectangle {
     in-out property <length> content-y <=> fl.content-y;
     // Set by content that is not a layout (absolutely placed rows); a layout sizes it by itself.
     in-out property <length> content-height <=> fl.content-height;
+    in-out property <length> content-width <=> fl.content-width;
     // Scrolls so that the span [top, top + span) shows, e.g. a row the keyboard moved to.
     public function reveal(top: length, span: length) {
         if (top < -fl.content-y) {
@@ -107,6 +108,18 @@ export component ThemedScroll inherits Rectangle {
             }
         }
     }
+}
+
+// A ThemedScroll for one `for` of rows: only the rows in view (and a screen around them) exist. The name and the
+// five lengths are what the compiler looks for in a ListView; it fills `content-height` and `content-width`, and
+// `ensure-row-visible(row, behavior)` scrolls to a row that may not exist yet. Rows may differ in height: the
+// heights of the ones made give the estimate for the rest.
+export component ListView inherits ThemedScroll {
+    out property <length> visible-width: self.width;
+    out property <length> visible-height: self.height;
+
+    // The body is the compiler's.
+    public function ensure-row-visible(row: int, behavior: ScrollBehavior) {}
 }
 
 // Button: ctl-bg with a line border; `primary` fills with the accent. Reachable by Tab, Enter and Space.

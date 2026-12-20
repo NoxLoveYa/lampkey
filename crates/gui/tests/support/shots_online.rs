@@ -65,9 +65,24 @@ fn row(pm: &PresetsModel<'_>, name: &str) -> PresetRow {
 
 /// Scrolls the list to the row, the way the arrow keys do.
 fn reveal(pm: &PresetsModel<'_>, name: &str) {
-    pm.set_focus_key(row(pm, name).key);
-    pm.set_focus_tick(pm.get_focus_tick() + 1);
+    let place = pm.get_rows().iter().position(|r| r.name == name).unwrap();
+    pm.invoke_request_focus(place as i32, row(pm, name).key);
     settle();
+}
+
+fn key(k: slint::platform::Key) -> String {
+    SharedString::from(k).to_string()
+}
+
+/// One frame: layout runs on a draw, and the list makes the rows it shows then.
+fn render() {
+    let adapter = adapter();
+    adapter.window().request_redraw();
+    let size = adapter.size();
+    let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::new(size.width, size.height);
+    adapter.draw_if_needed(|renderer| {
+        renderer.render(buffer.make_mut_slice(), size.width as usize);
+    });
 }
 
 fn select(pm: &PresetsModel<'_>, name: &str) {
@@ -384,6 +399,135 @@ pub fn run(c: &Ctx, files: &Path) {
         "",
         "the 404 emptied the cache: the downloads went with it"
     );
+
+    // ---- A file that comes back after a refresh listed another one under its id is dropped ----
+    let stored = |sha: &str| {
+        files
+            .join("online-presets")
+            .join("files")
+            .join(format!("{sha}.json"))
+            .exists()
+    };
+    let new_dusk = DUSK.1.replacen("#ff7a45", "#ff7a46", 1);
+    let changed = fixture::publish(&[SUNRISE, NUMPAD_GLOW, TIDE, (DUSK.0, &new_dusk), DAWN]);
+    let sha_of = |p: &fixture::Published| {
+        p.index
+            .presets
+            .iter()
+            .find(|e| e.id == id(DUSK.0))
+            .map(|e| e.sha256.clone())
+            .unwrap()
+    };
+    let (old_sha, new_sha) = (sha_of(&published), sha_of(&changed));
+    assert_ne!(old_sha, new_sha);
+    select(&pm, "Dusk");
+    settle();
+    assert!(
+        app.online_states()
+            .join(" | ")
+            .contains("Dusk: Downloading(0)")
+    );
+    // The download runs and answers, but the answer is not delivered yet.
+    let job = on
+        .jobs
+        .borrow_mut()
+        .pop_front()
+        .expect("the download is queued");
+    job();
+    let late = on
+        .inbox
+        .lock()
+        .unwrap()
+        .pop_back()
+        .expect("the download answered");
+    assert!(matches!(late, Msg::Downloaded { .. }), "{late:?}");
+    // The list is refreshed meanwhile and lists another file under the id.
+    net.put(&changed);
+    pm.invoke_online_refresh();
+    on.run();
+    // Now the old answer arrives.
+    app.online_msg(late);
+    let states = app.online_states().join(" | ");
+    assert!(states.contains("Dusk: Idle"), "{states}");
+    assert_ne!(row(&pm, "Dusk").state, "✓ Downloaded");
+    assert!(!stored(&new_sha), "nothing is kept under the new hash");
+    assert!(!stored(&old_sha), "the old file went with the old list");
+    // The row may be asked again, and gets the new file.
+    settle();
+    on.run();
+    assert_eq!(row(&pm, "Dusk").state, "✓ Downloaded");
+    assert!(stored(&new_sha) && !stored(&old_sha));
+
+    // ---- ↑ and ↓ go from row to row: a group heading is not one ----
+    let selected_after = |name: &str, key: &str| {
+        reveal(&pm, name);
+        render();
+        press_text(window, key);
+        settle();
+        render();
+        pm.get_title().to_string()
+    };
+    assert_eq!(
+        selected_after("Movement keys", &key(slint::platform::Key::DownArrow)),
+        "Dawn",
+        "↓ from the last Built in row lands on the first Online row, not on the heading"
+    );
+    assert_eq!(
+        selected_after("Dawn", &key(slint::platform::Key::UpArrow)),
+        "Movement keys"
+    );
+
+    // ---- A long Online list makes a screenful of rows, not all of them ----
+    let long: Vec<(String, String)> = (0..2000)
+        .map(|i| {
+            let json = format!(
+                r##"{{ "schema": 2, "kind": "effect", "name": "Long {i:04}",
+  "meta": {{ "author": "kiko", "tags": ["calm"], "app": "0.1.0" }}, "brightness": 1.0,
+  "layers": [ {{ "effect": {{ "type": "static", "colors": ["#ffd9a0"] }} }} ] }}"##
+            );
+            (format!("effect/long-{i:04}"), json)
+        })
+        .collect();
+    let long_refs: Vec<(&str, &str)> = long.iter().map(|(i, j)| (i.as_str(), j.as_str())).collect();
+    // The index is limited to 1 MiB: a short frame per entry lets 2000 of them in.
+    let mut long_published = fixture::publish(&long_refs);
+    for e in &mut long_published.index.presets {
+        e.frame.truncate(6 * 8);
+    }
+    net.put(&long_published);
+    let built = pm.get_rows_built();
+    let started = std::time::Instant::now();
+    pm.invoke_online_refresh();
+    on.run();
+    render();
+    let took = started.elapsed();
+    assert_eq!(pm.get_rows().row_count(), 6 + 2000);
+    let made = pm.get_rows_built() - built;
+    assert!(made <= 40, "{made} row items were made for 2006 rows");
+    eprintln!("2000 online rows: list refreshed and drawn in {took:?}, {made} row items made");
+    // Debug builds and a busy machine: a generous bound, far under what 2000 row items would take.
+    assert!(took < std::time::Duration::from_secs(20), "{took:?}");
+    // End jumps to the last row, which did not exist: it is made, selected and has the focus (↑ then steps from it).
+    reveal(&pm, "Long 0000");
+    render();
+    press_text(window, &key(slint::platform::Key::End));
+    settle();
+    render();
+    assert_eq!(pm.get_title(), "Long 1999");
+    press_text(window, &key(slint::platform::Key::UpArrow));
+    settle();
+    render();
+    assert_eq!(
+        pm.get_title(),
+        "Long 1998",
+        "the row that End scrolled to has the focus"
+    );
+    assert!(
+        pm.get_rows_built() - built <= 100,
+        "{}",
+        pm.get_rows_built() - built
+    );
+    shot("presets-online-long-dark");
     model.set_screen(Screen::Lighting);
     c.pump();
 }
