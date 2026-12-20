@@ -29,7 +29,13 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<SourceFile>) -> Result<(), Strin
         } else {
             format!("{prefix}/{name}")
         };
-        if entry.file_type().map_err(read)?.is_dir() {
+        let file_type = entry.file_type().map_err(read)?;
+        // A link could point outside the folder (a key file, a runner secret) and have its target
+        // read into a preset, an index entry and a commit.
+        if file_type.is_symlink() {
+            return Err(format!("presets/{rel}: symbolic links are not allowed"));
+        }
+        if file_type.is_dir() {
             walk(&entry.path(), &rel, out)?;
         } else if !prefix.is_empty()
             || !(ROOT_FILES.contains(&name.as_str()) || name.starts_with('.'))
@@ -40,4 +46,40 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<SourceFile>) -> Result<(), Strin
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn symlinks_are_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let secret = tmp.path().join("secret.txt");
+        fs::write(&secret, "token").unwrap();
+        let dir = tmp.path().join("presets");
+        fs::create_dir_all(dir.join("effect")).unwrap();
+        fs::write(dir.join("effect/a.json"), "{}").unwrap();
+        assert_eq!(load(&dir).unwrap().len(), 1);
+
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&secret, dir.join("effect/b.json"));
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&secret, dir.join("effect/b.json"));
+        if let Err(e) = linked {
+            // Windows without Developer Mode or elevation cannot create one: nothing to test here.
+            eprintln!("skipped: cannot create a symlink here ({e})");
+            return;
+        }
+        let err = load(&dir).err().expect("the link is refused");
+        assert_eq!(err, "presets/effect/b.json: symbolic links are not allowed");
+
+        // A root file that `ROOT_FILES` would skip is refused too.
+        fs::remove_file(dir.join("effect/b.json")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&secret, dir.join("README.md")).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_file(&secret, dir.join("README.md")).unwrap();
+        assert!(load(&dir).is_err());
+    }
 }

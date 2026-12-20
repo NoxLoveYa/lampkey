@@ -31,6 +31,8 @@ pub const MAX_INDEX_ENTRIES: usize = 2048;
 pub const MAX_FRAME_KEYS: usize = 1024;
 /// Distinct Paint and mask keys per entry: no preset names more keys than a layout has.
 pub const MAX_ENTRY_KEYS: usize = 1024;
+/// Largest JSON of one entry (compact), so a few big presets cannot push the index over [`INDEX_LIMIT`].
+pub const MAX_ENTRY_JSON: usize = 16 * 1024;
 const MAX_EFFECT_TYPE_CHARS: usize = 24;
 
 /// `index.json`.
@@ -141,6 +143,8 @@ pub enum EntryError {
     Colors,
     #[error("`frame` must be 1 to {MAX_FRAME_KEYS} keys of 6 lower-case hex digits")]
     Frame,
+    #[error("the entry is over {MAX_ENTRY_JSON} bytes of JSON")]
+    TooBig,
 }
 
 /// Why a download was refused. The GUI shows one message for all of them ("This preset is
@@ -172,8 +176,16 @@ impl Index {
         }
     }
 
-    /// Size limit (before parsing), schema, parse, [`Index::validate`]. Any failure refuses the whole index.
+    /// [`Index::parse_counting`] without the count.
     pub fn parse(json: &str) -> Result<Self, IndexError> {
+        Self::parse_counting(json).map(|(index, _)| index)
+    }
+
+    /// Size limit (before parsing), schema, header, entry count, then every entry alone: an entry
+    /// this build cannot read (a newer build's key or kind) or that fails [`IndexEntry::check`] is
+    /// left out, and the second value counts them (for a log line). A bad header, too many entries
+    /// or a repeated id refuse the whole index.
+    pub fn parse_counting(json: &str) -> Result<(Self, usize), IndexError> {
         if json.len() > INDEX_LIMIT {
             return Err(IndexError::TooLarge {
                 size: json.len(),
@@ -188,13 +200,42 @@ impl Index {
         if head.schema != INDEX_SCHEMA {
             return Err(IndexError::UnknownSchema { found: head.schema });
         }
-        let index: Index = serde_json::from_str(json)?;
+        #[derive(Deserialize)]
+        struct Raw {
+            schema: u32,
+            generated: String,
+            commit: String,
+            presets: Vec<serde_json::Value>,
+        }
+        let raw: Raw = serde_json::from_str(json)?;
+        if raw.presets.len() > MAX_INDEX_ENTRIES {
+            return Err(IndexError::TooManyEntries(raw.presets.len()));
+        }
+        let total = raw.presets.len();
+        let presets: Vec<IndexEntry> = raw
+            .presets
+            .into_iter()
+            .filter_map(|value| {
+                let entry: IndexEntry = serde_json::from_value(value).ok()?;
+                entry.check().ok()?;
+                Some(entry)
+            })
+            .collect();
+        let skipped = total - presets.len();
+        let index = Self {
+            schema: raw.schema,
+            generated: raw.generated,
+            commit: raw.commit,
+            presets,
+        };
         index.validate()?;
-        Ok(index)
+        Ok((index, skipped))
     }
 
+    /// Compact JSON: one entry's `frame` and `keys` would make the pretty form several times larger,
+    /// and the app refuses an index over [`INDEX_LIMIT`].
     pub fn to_json(&self) -> Result<String, IndexError> {
-        Ok(serde_json::to_string_pretty(self)?)
+        Ok(serde_json::to_string(self)?)
     }
 
     /// Header formats, the entry count, unique ids and [`IndexEntry::check`] of every entry.
@@ -335,7 +376,12 @@ impl IndexEntry {
         {
             return Err(EntryError::Frame);
         }
-        Ok(())
+        // The fields above bound it near 20 KiB; the cap keeps 2048 entries under `INDEX_LIMIT`
+        // in practice and stops one preset from filling the index.
+        match serde_json::to_string(self) {
+            Ok(json) if json.len() <= MAX_ENTRY_JSON => Ok(()),
+            _ => Err(EntryError::TooBig),
+        }
     }
 
     /// True when this build cannot add the preset: its file has a newer `schema`, or an effect type
@@ -870,12 +916,89 @@ mod tests {
                 "{bad:?}"
             );
         }
-        // One bad entry spoils the index.
+    }
+
+    /// The index of one good entry as JSON, to add entries to.
+    fn index_json_with(extra: impl FnOnce(&mut serde_json::Value, &serde_json::Value)) -> String {
         let (a, _) = entry_of("effect/ember", &ripple());
-        let mut idx = index(vec![a]);
-        idx.presets[0].frame = "xx".into();
-        let json = serde_json::to_string(&idx).unwrap();
-        assert!(matches!(Index::parse(&json), Err(IndexError::Entry { .. })));
+        let mut v: serde_json::Value =
+            serde_json::from_str(&index(vec![a]).to_json().unwrap()).unwrap();
+        let good = v["presets"][0].clone();
+        extra(&mut v, &good);
+        v.to_string()
+    }
+
+    #[test]
+    fn an_entry_this_build_cannot_read_is_skipped_alone() {
+        let json = index_json_with(|v, good| {
+            let list = v["presets"].as_array_mut().unwrap();
+            // A key a newer build added, a kind it added, a broken field.
+            for (id, edit) in [
+                (
+                    "profile/newer-key",
+                    ("keys", serde_json::json!(["KeyW", "Lang1"])),
+                ),
+                ("scene/x", ("kind", "scene".into())),
+                ("effect/bad-frame", ("frame", "xx".into())),
+            ] {
+                let mut e = good.clone();
+                e["id"] = id.into();
+                e[edit.0] = edit.1;
+                if edit.0 == "keys" {
+                    e["kind"] = "profile".into();
+                    e["layers"] = 1.into();
+                    e.as_object_mut().unwrap().remove("effect");
+                    e["layout"] = "wooting/80he-iso".into();
+                }
+                list.push(e);
+            }
+        });
+        let (idx, skipped) = Index::parse_counting(&json).unwrap();
+        assert_eq!(skipped, 3);
+        assert_eq!(idx.presets.len(), 1);
+        assert_eq!(idx.presets[0].id.to_string(), "effect/ember");
+        assert_eq!(Index::parse(&json).unwrap(), idx);
+        assert_eq!(
+            Index::parse_counting(&index_json_with(|_, _| {}))
+                .unwrap()
+                .1,
+            0
+        );
+    }
+
+    #[test]
+    fn a_bad_header_too_many_entries_or_a_repeated_id_still_refuse_the_whole_index() {
+        let repeated =
+            index_json_with(|v, good| v["presets"].as_array_mut().unwrap().push(good.clone()));
+        assert!(matches!(
+            Index::parse(&repeated),
+            Err(IndexError::DuplicateId(id)) if id == "effect/ember"
+        ));
+        let bad_commit = index_json_with(|v, _| v["commit"] = "9F3C".into());
+        assert!(matches!(Index::parse(&bad_commit), Err(IndexError::Commit)));
+        // Counted before any entry is read: garbage entries do not hide the excess.
+        let many = index_json_with(|v, _| {
+            let list = v["presets"].as_array_mut().unwrap();
+            list.extend((0..MAX_INDEX_ENTRIES).map(|_| serde_json::json!({})));
+        });
+        assert!(matches!(
+            Index::parse(&many),
+            Err(IndexError::TooManyEntries(n)) if n == MAX_INDEX_ENTRIES + 1
+        ));
+    }
+
+    #[test]
+    fn one_entry_is_capped_and_the_index_is_compact() {
+        let (a, _) = entry_of("effect/ember", &ripple());
+        let json = index(vec![a.clone()]).to_json().unwrap();
+        assert!(!json.contains('\n') && !json.contains(": "), "compact JSON");
+        // Every key of a 32 x 32 grid and its frame: over the cap, so CI refuses the preset.
+        let mut big = entry_of("profile/tactical-wasd", &tactical()).0;
+        big.layout = Some("generic-32x32".into());
+        big.keys = (0..MAX_ENTRY_KEYS as u16).map(KeyId::Grid).collect();
+        big.frame = "0".repeat(6 * MAX_FRAME_KEYS);
+        assert!(matches!(big.check(), Err(EntryError::TooBig)));
+        assert!(index(vec![a]).validate().is_ok());
     }
 
     #[test]

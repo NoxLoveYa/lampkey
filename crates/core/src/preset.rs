@@ -15,7 +15,7 @@ use std::{collections::BTreeSet, fmt, str::FromStr};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
-    effect::{EffectKind, EffectSpec, Layer, valid_text},
+    effect::{EffectKind, EffectSpec, Layer, is_bidi_control, valid_text},
     key::KeyId,
     profile::{PROFILE_JSON_LIMIT, Profile, ProfileError, ProfileId},
     profile_file::{PROFILE_SCHEMA, ProfileFile, StoreError},
@@ -76,15 +76,17 @@ pub struct Meta {
 
 impl Meta {
     pub fn validate(&self) -> Result<(), PresetError> {
+        // `valid_text` allows MAX_NAME_CHARS, which is MAX_AUTHOR_CHARS.
         if let Some(author) = &self.author
-            && !(author.chars().count() <= MAX_AUTHOR_CHARS
-                && !author.chars().any(char::is_control))
+            && !valid_text(author, false)
         {
             return Err(PresetError::Author);
         }
         if let Some(text) = &self.description
             && !(text.chars().count() <= MAX_DESCRIPTION_CHARS
-                && !text.chars().any(|c| c.is_control() && c != '\n'))
+                && !text
+                    .chars()
+                    .any(|c| (c.is_control() && c != '\n') || is_bidi_control(c)))
         {
             return Err(PresetError::Description);
         }
@@ -231,7 +233,7 @@ pub enum PresetError {
     EffectLayers(usize),
     #[error("not an effect preset")]
     NotAnEffect,
-    #[error("the author is over {MAX_AUTHOR_CHARS} characters or has control characters")]
+    #[error("the author is blank, over {MAX_AUTHOR_CHARS} characters or has control characters")]
     Author,
     #[error("the description is over {MAX_DESCRIPTION_CHARS} characters or has control characters")]
     Description,
@@ -374,9 +376,8 @@ impl Preset {
         let file = match ProfileFile::from_json(json) {
             Ok(file) => file,
             Err(StoreError::UnknownSchema { .. }) => return Err(newer(json)),
-            Err(StoreError::Json(_)) if has_unknown_effect(json) => return Err(newer(json)),
+            Err(StoreError::Json(_)) if has_newer_content(json) => return Err(newer(json)),
             Err(StoreError::Json(e)) => return Err(PresetError::Json(e)),
-            Err(StoreError::TooLarge(size)) => return Err(PresetError::TooLarge { size, limit }),
             Err(e) => return Err(PresetError::Store(e)),
         };
         let extras: Extras = serde_json::from_str(json)?;
@@ -389,10 +390,11 @@ impl Preset {
             brightness: file.brightness,
             layers: file.layers,
         };
-        preset.validate()?;
+        // An effect preset has no fps (the layer plays at the target's); drop it before it is checked.
         if preset.kind == Kind::Effect {
             preset.fps = None;
         }
+        preset.validate()?;
         Ok(preset)
     }
 
@@ -575,18 +577,33 @@ pub fn is_known_effect_type(name: &str) -> bool {
     effect_kind_of_type(name).is_some()
 }
 
-/// A file with a layer effect `type` this build lacks: written by a newer led-setter.
-fn has_unknown_effect(json: &str) -> bool {
+/// A file with a layer effect `type`, or a Paint or mask key name, that this build lacks: written
+/// by a newer led-setter.
+fn has_newer_content(json: &str) -> bool {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
         return false;
     };
+    let unknown_key = |name: &str| name.parse::<KeyId>().is_err();
     value
         .get("layers")
         .and_then(|l| l.as_array())
         .into_iter()
         .flatten()
-        .filter_map(|layer| layer.pointer("/effect/type")?.as_str())
-        .any(|t| !is_known_effect_type(t))
+        .any(|layer| {
+            let unknown_type = layer
+                .pointer("/effect/type")
+                .and_then(|t| t.as_str())
+                .is_some_and(|t| !is_known_effect_type(t));
+            let unknown_paint = layer
+                .pointer("/effect/keys")
+                .and_then(|k| k.as_object())
+                .is_some_and(|keys| keys.keys().any(|k| unknown_key(k)));
+            let unknown_mask = layer
+                .get("mask")
+                .and_then(|m| m.as_array())
+                .is_some_and(|mask| mask.iter().filter_map(|k| k.as_str()).any(unknown_key));
+            unknown_type || unknown_paint || unknown_mask
+        })
 }
 
 fn newer(json: &str) -> PresetError {
@@ -783,6 +800,16 @@ mod tests {
         assert!(json.contains("\"fps\": 30"));
         let back = Preset::parse(&json, PROFILE_JSON_LIMIT).unwrap();
         assert_eq!(back.fps, None);
+        // The fps is dropped before it is checked: a value no profile accepts does not refuse the file.
+        let odd = json.replace("\"fps\": 30", "\"fps\": 17");
+        assert_eq!(Preset::parse(&odd, PROFILE_JSON_LIMIT).unwrap().fps, None);
+        // A profile preset still refuses it.
+        let mut profile = tactical();
+        profile.fps = Some(17);
+        assert!(matches!(
+            Preset::parse(&profile.to_json().unwrap(), PROFILE_JSON_LIMIT),
+            Err(PresetError::Profile(ProfileError::Fps(17)))
+        ));
     }
 
     #[test]
@@ -958,8 +985,44 @@ mod tests {
             bad(&|m| m.author = Some("a\u{7}".into())),
             PresetError::Author
         ));
+        for blank in ["", "  "] {
+            assert!(
+                matches!(bad(&|m| m.author = Some(blank.into())), PresetError::Author),
+                "{blank:?}"
+            );
+        }
+        // Characters that flip the text direction would disguise a name, author or description.
+        for c in [
+            '\u{200E}', '\u{200F}', '\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}',
+        ] {
+            let text = format!("Aurora{c}lmth.exe");
+            assert!(
+                matches!(bad(&|m| m.author = Some(text.clone())), PresetError::Author),
+                "{c:?}"
+            );
+            assert!(
+                matches!(
+                    bad(&|m| m.description = Some(text.clone())),
+                    PresetError::Description
+                ),
+                "{c:?}"
+            );
+            let mut p = tactical();
+            p.name = text.clone();
+            assert!(matches!(p.validate(), Err(PresetError::Name)), "{c:?}");
+            p.name = "x".into();
+            p.layout = Some(LayoutRef {
+                id: "x/y".into(),
+                name: Some(text),
+            });
+            assert!(
+                matches!(p.validate(), Err(PresetError::LayoutName)),
+                "{c:?}"
+            );
+        }
         ok(&|m| m.description = Some("é".repeat(280)));
         ok(&|m| m.description = Some("two\nlines".into()));
+        ok(&|m| m.description = Some("עברית and العربية stay: no marks".into()));
         assert!(matches!(
             bad(&|m| m.description = Some("d".repeat(281))),
             PresetError::Description
@@ -1055,6 +1118,23 @@ mod tests {
         assert!(matches!(
             Preset::parse(weird, ONLINE_PRESET_LIMIT),
             Err(PresetError::Newer { app: None })
+        ));
+        // A key name this build lacks (a newer build knows more keys) is "newer" too, in Paint and in a mask.
+        let unknown_key = r##"{"schema":2,"name":"x","meta":{"app":"0.9.0"},"layout":{"id":"wooting/80he-iso"},
+            "brightness":1,"layers":[{"effect":{"type":"paint","keys":{"Lang1":"#ffffff"}}}]}"##;
+        let unknown_mask = r##"{"schema":2,"name":"x","meta":{"app":"0.9.0"},"layout":{"id":"wooting/80he-iso"},
+            "brightness":1,"layers":[{"mask":["KeyW","Lang1"],"effect":{"type":"static","colors":["#ffffff"]}}]}"##;
+        for json in [unknown_key, unknown_mask] {
+            assert!(matches!(
+                Preset::parse(json, ONLINE_PRESET_LIMIT),
+                Err(PresetError::Newer { app: Some(a) }) if a == "0.9.0"
+            ));
+        }
+        // Known keys with a different mistake stay plain errors.
+        let bad_color = r##"{"schema":2,"name":"x","brightness":1,"layers":[{"effect":{"type":"paint","keys":{"KeyW":"red"}}}]}"##;
+        assert!(matches!(
+            Preset::parse(bad_color, ONLINE_PRESET_LIMIT),
+            Err(PresetError::Json(_))
         ));
         // A broken known effect is still a plain error.
         let broken = r#"{"schema":2,"name":"x","brightness":1,"layers":[{"effect":{"type":"static","colors":"red"}}]}"#;

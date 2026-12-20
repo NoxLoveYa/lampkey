@@ -16,6 +16,7 @@ mod layouts;
 mod source;
 
 use std::{
+    io::ErrorKind,
     path::{Path, PathBuf},
     process::{Command, ExitCode},
     time::{SystemTime, UNIX_EPOCH},
@@ -26,6 +27,11 @@ use led_core::preset_index::Index;
 use check::Checked;
 
 const USAGE: &str = "usage: cargo xtask presets check [--dir DIR]\n       cargo xtask presets index [--dir DIR] [--check] [--commit SHA] [--generated TIMESTAMP]";
+
+/// Header values of an index that is built only to be measured or compared, never written. They
+/// have the length of the real ones.
+const PLACEHOLDER_TIME: &str = "1970-01-01T00:00:00Z";
+const PLACEHOLDER_COMMIT: &str = "0000000000000000000000000000000000000000";
 
 #[derive(Default)]
 struct Options {
@@ -56,6 +62,13 @@ fn try_run(args: &[String]) -> Result<(), String> {
         "check" => {
             let files = checked_files(&dir)?;
             check_index_file(&dir)?;
+            // The index CI would write for these files must be one the app reads.
+            let entries = index::build(&files)?;
+            checked_json(&Index::new(
+                PLACEHOLDER_TIME.into(),
+                PLACEHOLDER_COMMIT.into(),
+                entries,
+            ))?;
             println!("presets: {} files ok", files.len());
             Ok(())
         }
@@ -103,25 +116,73 @@ fn checked_files(dir: &Path) -> Result<Vec<Checked>, String> {
 
 /// `index.json` is written by CI; a hand edit that breaks it breaks the app's list.
 fn check_index_file(dir: &Path) -> Result<(), String> {
-    match read_index(dir) {
-        Some(Err(e)) => Err(format!("presets/index.json: {e}")),
+    match read_index(dir)? {
+        IndexFile::Broken(why) => Err(format!("presets/index.json: {why}")),
+        IndexFile::Read { skipped, .. } if skipped > 0 => Err(format!(
+            "presets/index.json: {skipped} entries cannot be read"
+        )),
         _ => Ok(()),
     }
 }
 
-/// `None` when there is no index file yet.
-fn read_index(dir: &Path) -> Option<Result<Index, String>> {
-    let text = std::fs::read_to_string(dir.join("index.json")).ok()?;
-    Some(Index::parse(&text).map_err(|e| e.to_string()))
+/// What `presets/index.json` holds.
+enum IndexFile {
+    /// There is no file yet.
+    Missing,
+    /// The file is not text or not an index the app reads.
+    Broken(String),
+    Read {
+        index: Index,
+        skipped: usize,
+    },
+}
+
+/// Reads the index. Only a missing file is `Missing`: any other read failure is an error, so a
+/// permission problem is not mistaken for "write a fresh one".
+fn read_index(dir: &Path) -> Result<IndexFile, String> {
+    let bytes = match std::fs::read(dir.join("index.json")) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(IndexFile::Missing),
+        Err(e) => return Err(format!("presets/index.json: {e}")),
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Ok(IndexFile::Broken("the file is not UTF-8 text".into()));
+    };
+    Ok(match Index::parse_counting(&text) {
+        Ok((index, skipped)) => IndexFile::Read { index, skipped },
+        Err(e) => IndexFile::Broken(e.to_string()),
+    })
+}
+
+/// The index as the file text (one line and a newline), after checking that the app reads the text
+/// back as the same index: under [`led_core::preset_index::INDEX_LIMIT`], no entry left out.
+fn checked_json(index: &Index) -> Result<String, String> {
+    index
+        .validate()
+        .map_err(|e| format!("the new index is invalid: {e}"))?;
+    let mut json = index.to_json().map_err(|e| e.to_string())?;
+    json.push('\n');
+    let (back, skipped) = Index::parse_counting(&json)
+        .map_err(|e| format!("the new index would be refused by the app: {e}"))?;
+    if back != *index {
+        return Err(format!(
+            "the new index does not read back as written ({skipped} entries unreadable)"
+        ));
+    }
+    Ok(json)
 }
 
 fn write_index(dir: &Path, options: &Options, files: &[Checked]) -> Result<(), String> {
-    let old = read_index(dir).and_then(Result::ok);
+    // A broken old index is replaced; one that cannot be read at all is an error.
+    let old = match read_index(dir)? {
+        IndexFile::Read { index, .. } => Some(index),
+        IndexFile::Missing | IndexFile::Broken(_) => None,
+    };
     let entries = index::build(files)?;
     let count = entries.len();
     let stamp = || {
         if options.check_only {
-            return Ok(("1970-01-01T00:00:00Z".into(), "0".repeat(40))); // never written
+            return Ok((PLACEHOLDER_TIME.into(), PLACEHOLDER_COMMIT.into())); // never written
         }
         let generated = match &options.generated {
             Some(g) => g.clone(),
@@ -142,13 +203,11 @@ fn write_index(dir: &Path, options: &Options, files: &[Checked]) -> Result<(), S
         println!("presets/index.json is up to date ({count} presets)");
         return Ok(());
     };
-    new.validate()
-        .map_err(|e| format!("the new index is invalid: {e}"))?;
+    // Before anything is written (and in `--check`): a text the app would refuse is an error.
+    let json = checked_json(&new)?;
     if options.check_only {
         return Err("presets/index.json is out of date: run `cargo xtask presets index`".into());
     }
-    let mut json = new.to_json().map_err(|e| e.to_string())?;
-    json.push('\n');
     std::fs::write(dir.join("index.json"), json).map_err(|e| format!("presets/index.json: {e}"))?;
     println!("presets/index.json written ({count} presets)");
     Ok(())
@@ -250,6 +309,104 @@ mod tests {
         );
     }
 
+    /// `count` profile presets on a 32 x 32 grid, each masking its first `keys` keys (a mask holds 256,
+    /// so one layer per 256 keys).
+    fn write_mask_presets(dir: &Path, count: usize, keys: usize) {
+        let layers = (0..keys.div_ceil(256))
+            .map(|l| {
+                let mask = (l * 256..keys.min(l * 256 + 256))
+                    .map(|i| format!("\"Grid{i}\""))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                format!(
+                    r##"{{"effect":{{"type":"static","colors":["#102030"]}},"mask":[{mask}]}}"##
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        for i in 0..count {
+            let json = format!(
+                r##"{{"schema":2,"kind":"profile","name":"Big {i}","layout":{{"id":"generic-32x32"}},
+                "brightness":1.0,"layers":[{layers}]}}"##
+            );
+            fs::write(dir.join(format!("profile/big-{i}.json")), json).unwrap();
+        }
+    }
+
+    #[test]
+    fn an_index_the_app_would_refuse_fails_check_and_index() {
+        let dir_arg = |tmp: &tempfile::TempDir| tmp.path().to_str().unwrap().to_owned();
+        // Every file is a valid preset; one entry (1024 keys and their frame) is over its cap.
+        let tmp = copy_of_repo_dir();
+        write_mask_presets(tmp.path(), 1, 1024);
+        let err = try_run(&args(&["check", "--dir", &dir_arg(&tmp)])).unwrap_err();
+        assert!(
+            err.contains("profile/big-0") && err.contains("16384"),
+            "{err}"
+        );
+
+        // Each entry is within its cap, together they are over the 1 MiB the app reads.
+        let tmp = copy_of_repo_dir();
+        write_mask_presets(tmp.path(), 80, 800);
+        let dir = dir_arg(&tmp);
+        let err = try_run(&args(&["check", "--dir", &dir])).unwrap_err();
+        assert!(
+            err.contains("refused by the app") && err.contains("limit"),
+            "{err}"
+        );
+        let err = try_run(&args(&[
+            "index",
+            "--dir",
+            &dir,
+            "--commit",
+            &"a".repeat(40),
+        ]))
+        .unwrap_err();
+        assert!(err.contains("refused by the app"), "{err}");
+        assert!(
+            !tmp.path().join("index.json").exists(),
+            "nothing is written"
+        );
+    }
+
+    #[test]
+    fn an_index_file_that_cannot_be_read_is_not_a_missing_one() {
+        let tmp = copy_of_repo_dir();
+        let dir = tmp.path().to_str().unwrap();
+        let path = tmp.path().join("index.json");
+        // Not UTF-8 text: broken, so `check` fails and `index` replaces it.
+        fs::write(&path, [0xff, 0xfe, 0xfd]).unwrap();
+        assert!(
+            try_run(&args(&["check", "--dir", dir]))
+                .unwrap_err()
+                .contains("not UTF-8")
+        );
+        try_run(&args(&["index", "--dir", dir, "--commit", &"a".repeat(40)])).unwrap();
+        try_run(&args(&["check", "--dir", dir])).unwrap();
+        // Unreadable (a folder where the file should be): an error, never "no index yet".
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(try_run(&args(&["check", "--dir", dir])).is_err());
+        assert!(try_run(&args(&["index", "--dir", dir, "--commit", &"a".repeat(40)])).is_err());
+        fs::remove_dir(&path).unwrap();
+        assert!(matches!(read_index(tmp.path()), Ok(IndexFile::Missing)));
+    }
+
+    #[test]
+    fn an_entry_the_app_would_skip_fails_the_check() {
+        let tmp = copy_of_repo_dir();
+        let dir = tmp.path().to_str().unwrap();
+        try_run(&args(&["index", "--dir", dir, "--commit", &"a".repeat(40)])).unwrap();
+        let path = tmp.path().join("index.json");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, text.replacen("\"frame\":\"", "\"frame\":\"zz", 1)).unwrap();
+        assert!(
+            try_run(&args(&["check", "--dir", dir]))
+                .unwrap_err()
+                .contains("1 entries cannot be read")
+        );
+    }
+
     #[test]
     fn index_twice_gives_identical_bytes_and_check_mode_sees_stale() {
         let tmp = copy_of_repo_dir();
@@ -274,6 +431,11 @@ mod tests {
         write_index(dir, &fixed(&"b".repeat(40)), &files).unwrap();
         assert_eq!(fs::read(&index_path).unwrap(), first, "no change, no write");
         assert!(first.ends_with(b"}\n"));
+        assert_eq!(
+            first.iter().filter(|&&b| b == b'\n').count(),
+            1,
+            "compact JSON: one line"
+        );
         write_index(dir, &stale, &files).unwrap();
 
         let sunset = fs::read_to_string(dir.join("effect/sunset.json")).unwrap();

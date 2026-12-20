@@ -103,10 +103,7 @@ mod http {
 
     impl Transport for Http {
         fn get(&self, url: &str) -> Result<Response, FetchError> {
-            let response = self.agent.get(url).call().map_err(|e| match e {
-                ureq::Error::StatusCode(404) => FetchError::NotFound,
-                e => FetchError::Network(e.to_string()),
-            })?;
+            let response = self.agent.get(url).call().map_err(map_error)?;
             let content_length = response
                 .headers()
                 .get("content-length")
@@ -116,6 +113,35 @@ mod http {
                 content_length,
                 body: Box::new(response.into_body().into_reader()),
             })
+        }
+    }
+
+    /// A 404 is "not there"; every other failure is the network's.
+    fn map_error(e: ureq::Error) -> FetchError {
+        match e {
+            ureq::Error::StatusCode(404) => FetchError::NotFound,
+            e => FetchError::Network(e.to_string()),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_404_is_not_found_and_other_failures_are_the_networks() {
+            assert!(matches!(
+                map_error(ureq::Error::StatusCode(404)),
+                FetchError::NotFound
+            ));
+            assert!(matches!(
+                map_error(ureq::Error::StatusCode(500)),
+                FetchError::Network(m) if m.contains("500")
+            ));
+            assert!(matches!(
+                map_error(ureq::Error::ConnectionFailed),
+                FetchError::Network(_)
+            ));
         }
     }
 }

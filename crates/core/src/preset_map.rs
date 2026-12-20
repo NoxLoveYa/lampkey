@@ -54,7 +54,9 @@ pub struct Resolution {
     pub offset: [f32; 2],
     /// Used keys the target has: they map to themselves.
     pub same_name: BTreeSet<KeyId>,
-    /// Used keys the target lacks ("Not on your keyboard"). The mapping window opens only when this is not empty.
+    /// Used keys the target lacks ("Not on your keyboard"). The mapping window opens only when
+    /// [`Resolution::unmapped`] is not empty (`docs/PRESETS.md` §5.1): keys with a suggestion or a fill are applied
+    /// without asking.
     pub missing: BTreeSet<KeyId>,
     /// Source key → target key, for missing keys whose spot holds a free target key ("same spot").
     /// Never two sources on one target.
@@ -66,13 +68,9 @@ pub struct Resolution {
 }
 
 impl Resolution {
-    /// True when used keys are missing on the target: the point where the window must open.
-    pub fn needs_mapping(&self) -> bool {
-        !self.missing.is_empty()
-    }
-
     /// Missing keys that neither have a suggestion nor feed a fill ("Not mapped"). They stay in the
     /// layers unless the user drops them. With fills off, a missing `Space` on a split board is here.
+    /// The mapping window opens when this is not empty.
     pub fn unmapped(&self) -> impl Iterator<Item = KeyId> + '_ {
         let fed: BTreeSet<KeyId> = self.fills.values().copied().collect();
         self.missing
@@ -442,7 +440,7 @@ mod tests {
         assert_eq!(used.len(), 48);
         let r = resolve(&src, &dst, &used, ResolveOptions::default());
 
-        assert!(r.needs_mapping());
+        assert!(!r.missing.is_empty());
         assert_eq!(r.offset, [0.0, -1.5]);
         assert_eq!(r.same_name, set(&WASD), "4 same name");
         assert_eq!(r.missing.len(), 44, "Not on your keyboard · 44");
@@ -502,7 +500,7 @@ mod tests {
         ]);
         let r = resolve(&src, &dst, &used, ResolveOptions::default());
         assert!(
-            !r.needs_mapping(),
+            r.missing.is_empty(),
             "nothing is missing: the window stays closed"
         );
         assert_eq!(r.same_name.len(), 13, "13 same name");
@@ -544,7 +542,7 @@ mod tests {
         // Every 60 % key exists on the full-size board, so no key of a 60 % preset is missing.
         let used = set(&sixty.keys.iter().map(|k| k.id).collect::<Vec<_>>());
         let r = resolve(&sixty, &full, &used, ResolveOptions::default());
-        assert!(!r.needs_mapping());
+        assert!(r.missing.is_empty());
     }
 
     #[test]
@@ -555,7 +553,7 @@ mod tests {
         assert!(used_of(&layers).is_empty());
         let (a, b) = (layout!("two-he-iso"), layout!("60he-ansi"));
         let r = resolve(&a, &b, &BTreeSet::new(), ResolveOptions::default());
-        assert!(!r.needs_mapping() && r.fills.is_empty() && r.suggestions.is_empty());
+        assert!(r.missing.is_empty() && r.fills.is_empty() && r.suggestions.is_empty());
         assert_eq!(r.unmapped().count(), 0);
         assert!(r.initial_map().is_empty());
         // The layers pass through apply_map as they are.
@@ -614,7 +612,7 @@ mod tests {
         // New JIS keys take the colour of the painted ISO key under them.
         let used = set(&[KeyId::Backspace, KeyId::ShiftRight, KeyId::Space]);
         let r = resolve(&iso, &jis, &used, ResolveOptions::default());
-        assert!(!r.needs_mapping());
+        assert!(r.missing.is_empty());
         assert_eq!(
             r.fills,
             KeyMap::from([

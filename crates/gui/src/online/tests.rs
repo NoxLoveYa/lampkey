@@ -208,7 +208,7 @@ fn an_unreadable_index_is_refused_and_the_last_good_one_stays() {
             .index
             .to_json()
             .unwrap()
-            .replacen("\"schema\": 1", "\"schema\": 9", 1)
+            .replacen("\"schema\":1", "\"schema\":9", 1)
             .into_bytes(),
         // Over the limit.
         vec![b' '; led_core::preset_index::INDEX_LIMIT + 10],
