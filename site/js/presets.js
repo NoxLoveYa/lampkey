@@ -7,7 +7,7 @@ import { createBoard2D } from './board-2d.js';
 const $ = (s, r = document) => r.querySelector(s);
 const STILL_AT = 1100;
 const THUMB_LAYOUT = 'wooting/60he-ansi';
-const SHARE_URL = 'https://github.com/NoxLoveYa/led-setter/blob/main/docs/PRESETS.md';
+const SHARE_URL = 'https://github.com/NoxLoveYa/led-setter/blob/main/presets/README.md';
 const GROUPS = [['profile', 'Profiles'], ['effect', 'Effects']];
 
 const state = { q: '', kind: 'all', tags: new Set(), id: null, text: '', layoutId: null, userLayout: false };
