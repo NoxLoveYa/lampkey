@@ -970,6 +970,7 @@ dependencies = [
  "core",
  "log",
  "platform",
+ "tempfile",
 ]
 
 [[package]]

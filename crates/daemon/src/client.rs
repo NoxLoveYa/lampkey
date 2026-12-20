@@ -1,0 +1,196 @@
+//! What the IPC threads and the engine share about one connected GUI: the messages waiting to be written to it.
+
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+use led_core::{DeviceId, device::Event, ipc::Response};
+
+/// A connected GUI. The id tells the engine whose layout check is whose.
+#[derive(Clone)]
+pub struct Client {
+    pub id: u64,
+    pub outbox: Arc<Outbox>,
+}
+
+impl Client {
+    pub fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            outbox: Arc::new(Outbox::default()),
+        }
+    }
+}
+
+/// Messages for one GUI, read by that client's writer thread.
+///
+/// Replies queue in order. Events are state, not history (`DeviceChanged` carries the whole entry), so only the
+/// newest event per device is kept: a GUI that stops reading costs a few entries, never grows the queue, and
+/// never blocks the engine, and when it reads again it sees the current state.
+#[derive(Default)]
+pub struct Outbox {
+    queue: Mutex<Queue>,
+    ready: Condvar,
+}
+
+#[derive(Default)]
+struct Queue {
+    replies: VecDeque<Response>,
+    events: BTreeMap<DeviceId, Event>,
+    closed: bool,
+}
+
+fn device_of(event: &Event) -> DeviceId {
+    match event {
+        Event::DeviceChanged(entry) => entry.id.clone(),
+        Event::DeviceRemoved(id) => id.clone(),
+    }
+}
+
+impl Outbox {
+    fn lock(&self) -> MutexGuard<'_, Queue> {
+        self.queue.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn push_reply(&self, reply: Response) {
+        let mut queue = self.lock();
+        if !queue.closed {
+            queue.replies.push_back(reply);
+            self.ready.notify_one();
+        }
+    }
+
+    /// Replaces an older event about the same device.
+    pub fn push_event(&self, event: Event) {
+        let mut queue = self.lock();
+        if !queue.closed {
+            queue.events.insert(device_of(&event), event);
+            self.ready.notify_one();
+        }
+    }
+
+    /// Ends the queue: pending messages are dropped and [`Outbox::next`] returns `None`.
+    pub fn close(&self) {
+        let mut queue = self.lock();
+        queue.closed = true;
+        queue.replies.clear();
+        queue.events.clear();
+        self.ready.notify_all();
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.lock().closed
+    }
+
+    /// Blocks for the next message, replies first. `None` once closed.
+    pub fn next(&self) -> Option<Response> {
+        let mut queue = self.lock();
+        loop {
+            if queue.closed {
+                return None;
+            }
+            if let Some(reply) = queue.replies.pop_front() {
+                return Some(reply);
+            }
+            if let Some((_, event)) = queue.events.pop_first() {
+                return Some(Response::Event(event));
+            }
+            queue = self.ready.wait(queue).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    #[cfg(test)]
+    pub fn try_next(&self) -> Option<Response> {
+        let mut queue = self.lock();
+        queue
+            .replies
+            .pop_front()
+            .or_else(|| queue.events.pop_first().map(|(_, e)| Response::Event(e)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::thread;
+
+    use led_core::device::{DeviceEntry, DeviceStatus};
+
+    use super::*;
+
+    fn entry(id: &str, status: DeviceStatus) -> DeviceEntry {
+        DeviceEntry {
+            id: DeviceId(id.into()),
+            provider: "p".into(),
+            name: id.into(),
+            usb: (1, 2),
+            status,
+            layout: None,
+            caps: None,
+        }
+    }
+
+    #[test]
+    fn replies_come_first_and_in_order() {
+        let outbox = Outbox::default();
+        outbox.push_event(Event::DeviceRemoved(DeviceId("a".into())));
+        outbox.push_reply(Response::Ok);
+        outbox.push_reply(Response::Error("x".into()));
+        assert_eq!(outbox.next(), Some(Response::Ok));
+        assert_eq!(outbox.next(), Some(Response::Error("x".into())));
+        assert!(matches!(outbox.next(), Some(Response::Event(_))));
+    }
+
+    #[test]
+    fn a_slow_reader_only_sees_the_newest_event_per_device() {
+        let outbox = Outbox::default();
+        for status in [
+            DeviceStatus::Ready,
+            DeviceStatus::Disconnected,
+            DeviceStatus::Ready,
+        ] {
+            outbox.push_event(Event::DeviceChanged(entry("a", status)));
+        }
+        outbox.push_event(Event::DeviceChanged(entry("b", DeviceStatus::Ready)));
+        outbox.push_event(Event::DeviceRemoved(DeviceId("b".into())));
+        let mut seen = Vec::new();
+        while let Some(r) = outbox.try_next() {
+            seen.push(r);
+        }
+        assert_eq!(
+            seen,
+            [
+                Response::Event(Event::DeviceChanged(entry("a", DeviceStatus::Ready))),
+                Response::Event(Event::DeviceRemoved(DeviceId("b".into()))),
+            ]
+        );
+    }
+
+    #[test]
+    fn next_blocks_until_a_push_and_ends_on_close() {
+        let outbox = Arc::new(Outbox::default());
+        let reader = thread::spawn({
+            let outbox = Arc::clone(&outbox);
+            move || (outbox.next(), outbox.next())
+        });
+        // Whether the reader waits first or the push comes first, close ends it: the reply may or may not be
+        // taken before the queue is dropped.
+        outbox.push_reply(Response::Ok);
+        outbox.close();
+        let (first, second) = reader.join().unwrap();
+        assert!(matches!(first, Some(Response::Ok) | None));
+        assert_eq!(second, None);
+        outbox.push_reply(Response::Ok);
+        assert_eq!(outbox.next(), None, "nothing is queued after close");
+        assert!(outbox.is_closed());
+    }
+
+    #[test]
+    fn client_ids_differ() {
+        assert_ne!(Client::new().id, Client::new().id);
+    }
+}
