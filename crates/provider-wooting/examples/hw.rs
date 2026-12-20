@@ -7,6 +7,7 @@
 //! lights matrix cells (5, 3)..(5, 9) in distinct colors (`all` at once, held SECONDS, default 10;
 //! `each` one after the other, SECONDS per cell, default 3), prints the cell-to-color legend, then
 //! resets the board. Use it to see which LEDs sit under the space bar.
+//! `-- space-real` writes the board's resolved layout with only `Space` white and prints the cells it owns.
 
 use std::{
     process::ExitCode,
@@ -48,6 +49,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!("DLL: {}", path.display());
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Parse before loading the SDK, so a typo never touches the board.
+    if args.first().map(String::as_str) == Some("space-real") {
+        let mut provider = provider_wooting::factory().load(&path)?;
+        let result = space_real(provider.as_mut());
+        provider.release();
+        println!("release: boards back on their own lighting");
+        return result;
+    }
     let probe = match args.first().map(String::as_str) {
         None => None,
         Some("space") => Some(parse_probe_args(&args[1..])?),
@@ -149,6 +157,33 @@ fn space_probe(
         }
         sleep(Duration::from_secs(secs));
     }
+    Ok(())
+}
+
+/// `space-real`: the board's own resolved layout with only `Space` white; prints the cells `Space` owns and holds
+/// the frame for 3 s.
+fn space_real(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Error>> {
+    let devices = provider.devices()?;
+    let info = devices.first().ok_or("no Wooting board found")?;
+    let layout = provider
+        .layout(&info.layout)
+        .ok_or_else(|| format!("no layout {}", info.layout))?;
+    let space = layout.key(KeyId::Space).ok_or("layout has no Space")?;
+    println!(
+        "board {} layout {}: Space owns cells {:?}",
+        info.name,
+        layout.id,
+        space.cells().collect::<Vec<_>>()
+    );
+    let mut frame = Frame::for_layout(&layout, Rgb::BLACK);
+    for (key, slot) in layout.keys.iter().zip(frame.as_mut_slice()) {
+        if key.id == KeyId::Space {
+            *slot = Rgb::WHITE;
+        }
+    }
+    provider.write_frame(&info.id, &layout, &frame)?;
+    println!("wrote a frame with only Space white");
+    sleep(Duration::from_secs(3));
     Ok(())
 }
 
