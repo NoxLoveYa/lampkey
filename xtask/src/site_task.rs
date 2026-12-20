@@ -33,10 +33,12 @@ pub fn run() -> Res<()> {
     fs::copy(&wasm, gen_dir.join("effects.wasm"))?;
     written.push("effects.wasm".to_string());
     written.extend(copy_layouts(&root, &gen_dir)?);
-    let presets = root.join("presets");
-    if presets.is_dir() {
-        copy_dir(&presets, &gen_dir.join("presets"), "presets", &mut written)?;
-    }
+    copy_dir(
+        &presets_source(&root),
+        &gen_dir.join("presets"),
+        "presets",
+        &mut written,
+    )?;
 
     for name in &written {
         println!("site/gen/{name}");
@@ -162,13 +164,28 @@ fn sorted_entries(dir: &Path) -> Res<Vec<PathBuf>> {
     Ok(paths)
 }
 
+/// The repo's `presets/` folder; until it exists, the samples the site ships, so the page always
+/// loads `gen/presets/index.json`.
+fn presets_source(root: &Path) -> PathBuf {
+    let presets = root.join("presets");
+    let real_dir = fs::symlink_metadata(&presets).is_ok_and(|m| m.is_dir());
+    if real_dir {
+        presets
+    } else {
+        root.join("site").join("samples")
+    }
+}
+
+/// Copies the `.json` files below `src`, keeping the folders. Symlinks and every other kind of
+/// file are skipped: preset folders take community pull requests, and the output is published.
 fn copy_dir(src: &Path, dst: &Path, shown: &str, written: &mut Vec<String>) -> Res<()> {
     fs::create_dir_all(dst)?;
     for path in sorted_entries(src)? {
+        let kind = fs::symlink_metadata(&path)?.file_type();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if path.is_dir() {
+        if kind.is_dir() {
             copy_dir(&path, &dst.join(&name), &format!("{shown}/{name}"), written)?;
-        } else {
+        } else if kind.is_file() && path.extension().is_some_and(|e| e == "json") {
             fs::copy(&path, dst.join(&name))?;
             written.push(format!("{shown}/{name}"));
         }
@@ -198,5 +215,39 @@ mod tests {
         sorted.sort();
         assert_eq!(names, sorted);
         assert_eq!(written.len(), layouts.len() + 1);
+    }
+
+    #[test]
+    fn copy_dir_keeps_json_files_and_folders_and_skips_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let (src, dst) = (dir.path().join("src"), dir.path().join("dst"));
+        fs::create_dir_all(src.join("profile")).unwrap();
+        fs::write(src.join("index.json"), "{}").unwrap();
+        fs::write(src.join("README.md"), "text").unwrap();
+        fs::write(src.join("profile/a.json"), "{}").unwrap();
+        fs::write(src.join("profile/a.json.bak"), "{}").unwrap();
+        #[cfg(unix)]
+        {
+            let secret = dir.path().join("secret.json");
+            fs::write(&secret, "{}").unwrap();
+            std::os::unix::fs::symlink(&secret, src.join("link.json")).unwrap();
+            std::os::unix::fs::symlink(dir.path(), src.join("link-dir")).unwrap();
+        }
+        let mut written = Vec::new();
+        copy_dir(&src, &dst, "presets", &mut written).unwrap();
+        assert_eq!(written, ["presets/index.json", "presets/profile/a.json"]);
+        assert!(dst.join("profile/a.json").is_file());
+        assert!(!dst.join("README.md").exists());
+        assert!(!dst.join("link.json").exists() && !dst.join("link-dir").exists());
+    }
+
+    #[test]
+    fn presets_come_from_the_repo_folder_else_from_the_samples() {
+        let root = tempfile::tempdir().unwrap();
+        let samples = root.path().join("site").join("samples");
+        fs::create_dir_all(&samples).unwrap();
+        assert_eq!(presets_source(root.path()), samples);
+        fs::create_dir(root.path().join("presets")).unwrap();
+        assert_eq!(presets_source(root.path()), root.path().join("presets"));
     }
 }
