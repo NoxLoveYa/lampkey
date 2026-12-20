@@ -55,7 +55,8 @@ pub const MAX_FRAME: u32 = 1024 * 1024;
 ///   device's layout.
 ///
 /// `device` selects the layout to check against, but the profile (and so the paint) applies to
-/// every keyboard. `GetFrame` still returns the frame last sent to the device (after brightness).
+/// every keyboard. `GetFrame` returns the profile's frame as authored: before brightness and the switch
+/// correction, so a client that paints from it does not correct twice.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Request {
     Hello {
@@ -95,7 +96,8 @@ pub enum Request {
         device: DeviceId,
         frame: Frame,
     },
-    /// The frame last sent to the device. Reply: `Frame`.
+    /// The profile's current frame for the device's layout, uncorrected (see above). `Error` while it has none.
+    /// Reply: `Frame`.
     GetFrame {
         device: DeviceId,
     },

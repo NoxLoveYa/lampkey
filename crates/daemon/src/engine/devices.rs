@@ -1,5 +1,7 @@
 //! The engine's per-device state, and how a provider's device list becomes that state.
 
+use std::{sync::Arc, time::Instant};
+
 use led_core::{
     DeviceId, DeviceInfo, Frame, Layout, LayoutStatus, Provider, ProviderError, Rgb,
     device::{DeviceEntry, DeviceLayout, DeviceStatus, SdkOffer},
@@ -8,7 +10,7 @@ use led_core::{
     switches::{Correction, SwitchSetting},
 };
 
-use super::{calibration::Calibration, layout_check::Check};
+use super::{Slot, calibration::Calibration, layout_check::Check};
 
 pub struct Device {
     pub id: DeviceId,
@@ -38,11 +40,15 @@ pub struct Live {
     /// The frame the user last set, as sent: brightness and the switch correction already applied. `None` until
     /// then: the board keeps its own lighting.
     pub frame: Option<Frame>,
+    /// `frame` is not what the board shows: its last write failed, or none was made while a check, a calibration
+    /// or a lost connection held the board. The engine sends it again at the next reconcile.
+    pub unsent: bool,
     pub check: Option<ActiveCheck>,
     /// The layout the last finished check ended on, so the confirming override is stored as a check result.
     pub last_check_result: Option<String>,
-    /// The switch colour correction of this board, as saved in `devices.json`.
-    pub switch: Option<SwitchSetting>,
+    /// The switch colour correction of this board, as saved in `devices.json`. Shared: the engine compares and
+    /// resolves it on every wake.
+    pub switch: Option<Arc<SwitchSetting>>,
     /// `switch` resolved against `layout`: rebuilt whenever either changes, applied to every scene frame.
     pub correction: Correction,
     /// The calibration test pattern, while one runs: nothing else is written to the board meanwhile.
@@ -51,14 +57,14 @@ pub struct Live {
 
 impl Live {
     /// Sets the switch and rebuilds the correction for the current layout.
-    pub fn set_switch(&mut self, switch: Option<SwitchSetting>) {
+    pub fn set_switch(&mut self, switch: Option<Arc<SwitchSetting>>) {
         self.switch = switch;
         self.rebuild_correction();
     }
 
     /// Resolves the switch against the current layout; call after the layout changed.
     pub fn rebuild_correction(&mut self) {
-        self.correction = Correction::new(self.switch.as_ref(), &self.layout);
+        self.correction = Correction::new(self.switch.as_deref(), &self.layout);
     }
 }
 
@@ -84,7 +90,10 @@ impl Device {
             }),
             caps: self.live.as_ref().map(|l| l.info.caps),
             sdk_offer: self.offer.clone().map(Box::new),
-            switch: self.live.as_ref().and_then(|l| l.switch.clone()),
+            switch: self
+                .live
+                .as_ref()
+                .and_then(|l| l.switch.as_deref().cloned()),
         }
     }
 
@@ -119,9 +128,37 @@ pub fn remap_frame(frame: &Frame, from: &Layout, to: &Layout) -> Frame {
     out
 }
 
+/// The one place a frame goes to the board. `Ok(true)`: the board is gone and `status` says so (the engine
+/// schedules the retry that notices it); `Err`: any other write error. A `still` frame is one that stays, so the
+/// provider may show it exactly.
+pub fn write(
+    provider: &mut dyn Provider,
+    id: &DeviceId,
+    status: &mut DeviceStatus,
+    layout: &Layout,
+    frame: &[Rgb],
+    still: bool,
+) -> Result<bool, String> {
+    let started = Instant::now();
+    let written = if still {
+        provider.write_still(id, layout, frame)
+    } else {
+        provider.write_frame(id, layout, frame)
+    };
+    log::debug!("{id}: frame write took {:?}", started.elapsed());
+    match written {
+        Ok(()) => Ok(false),
+        Err(ProviderError::Disconnected) => {
+            *status = DeviceStatus::Disconnected;
+            Ok(true)
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Sends the device's frame when there is one and the board is up and not in a layout check or a calibration.
-/// `Disconnected` marks the device; the frame stays and goes out again on replug (the engine schedules the retry
-/// that notices it). A `still` frame is one that stays, so the provider may show it exactly.
+/// `Disconnected` marks the device; the frame stays and goes out again on replug. A frame that did not go out
+/// stays `unsent` until one does.
 pub fn send_frame(
     provider: &mut dyn Provider,
     dev: &mut Device,
@@ -135,22 +172,40 @@ pub fn send_frame(
         return Ok(());
     };
     if *status == DeviceStatus::Disconnected || live.check.is_some() || live.calibration.is_some() {
+        live.unsent = true;
         return Ok(());
     }
-    let started = std::time::Instant::now();
-    let written = if still {
-        provider.write_still(id, &live.layout, frame)
-    } else {
-        provider.write_frame(id, &live.layout, frame)
+    let written = write(provider, id, status, &live.layout, frame, still);
+    live.unsent = !matches!(written, Ok(false));
+    written.map(|_| ())
+}
+
+/// Puts the board back after a layout check or a calibration: the user's frame, or the vendor's own lighting when
+/// the user never set one (for this board only).
+pub fn restore_board(slots: &mut [Slot], devices: &mut [Device], idx: usize) {
+    let Some(live) = devices[idx].live.as_ref() else {
+        return;
     };
-    log::debug!("{id}: frame write took {:?}", started.elapsed());
-    match written {
-        Ok(()) => Ok(()),
-        Err(ProviderError::Disconnected) => {
-            *status = DeviceStatus::Disconnected;
-            Ok(())
+    let touched = live.frame.is_some();
+    let Some(provider) = slots[live.slot].provider() else {
+        return;
+    };
+    let dev = &mut devices[idx];
+    if touched {
+        if let Err(e) = send_frame(provider, dev, true) {
+            log::warn!("cannot restore the frame: {e}");
         }
-        Err(e) => Err(e.to_string()),
+    } else {
+        hand_back(provider, dev);
+    }
+}
+
+/// Only this board goes back to the vendor's lighting: the others, and the provider, stay as they are.
+pub fn hand_back(provider: &mut dyn Provider, dev: &mut Device) {
+    match provider.restore(&dev.id) {
+        Ok(()) => {}
+        Err(ProviderError::Disconnected) => dev.status = DeviceStatus::Disconnected,
+        Err(e) => log::warn!("{}: cannot hand the board back: {e}", dev.id),
     }
 }
 
@@ -169,15 +224,11 @@ fn relight_check(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), St
     let Some(layout) = active.check.layout_with(key).cloned() else {
         return Ok(());
     };
-    match provider.write_frame(id, &layout, &lit_key_frame(&layout, key)) {
-        Ok(()) => Ok(()),
-        Err(ProviderError::Disconnected) => {
-            *status = DeviceStatus::Disconnected;
-            live.check = None;
-            Ok(())
-        }
-        Err(e) => Err(e.to_string()),
+    let frame = lit_key_frame(&layout, key);
+    if write(provider, id, status, &layout, &frame, false)? {
+        live.check = None;
     }
+    Ok(())
 }
 
 /// Shows the calibration pattern again: a rescan may have reset the board's lighting.
@@ -189,15 +240,17 @@ fn relight_calibration(provider: &mut dyn Provider, dev: &mut Device) -> Result<
     let Some(calibration) = &live.calibration else {
         return Ok(());
     };
-    match provider.write_still(id, &live.layout, calibration.shown()) {
-        Ok(()) => Ok(()),
-        Err(ProviderError::Disconnected) => {
-            *status = DeviceStatus::Disconnected;
-            live.calibration = None;
-            Ok(())
-        }
-        Err(e) => Err(e.to_string()),
+    if write(
+        provider,
+        id,
+        status,
+        &live.layout,
+        calibration.shown(),
+        true,
+    )? {
+        live.calibration = None;
     }
+    Ok(())
 }
 
 /// The layout in use for `info`: the remembered choice when the provider still has it, else the detected one.
@@ -262,7 +315,7 @@ fn upsert(
             return;
         }
     };
-    let (frame, check, last_check_result, calibration) = match old {
+    let (frame, unsent, check, last_check_result, calibration) = match old {
         Some(o) => {
             let same_layout = o.layout.id == layout.id;
             let frame = o.frame.map(|f| {
@@ -274,20 +327,21 @@ fn upsert(
             });
             // A test pattern is drawn for one layout.
             let calibration = o.calibration.filter(|_| same_layout);
-            (frame, o.check, o.last_check_result, calibration)
+            (frame, o.unsent, o.check, o.last_check_result, calibration)
         }
-        None => (None, None, None, None),
+        None => (None, false, None, None, None),
     };
-    let switch = switch.cloned();
+    let switch = switch.cloned().map(Arc::new);
     let live = Live {
         slot,
         key,
         choices: provider.layout_choices(&info.id),
-        correction: Correction::new(switch.as_ref(), &layout),
+        correction: Correction::new(switch.as_deref(), &layout),
         switch,
         layout,
         layout_status,
         frame,
+        unsent,
         check,
         last_check_result,
         calibration,

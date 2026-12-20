@@ -1,7 +1,9 @@
 //! The engine's answers to GUI requests.
 
+use std::sync::Arc;
+
 use led_core::{
-    DeviceId, ProviderError,
+    DeviceId,
     device::{DeviceStatus, LayoutCheckState, Topic},
     devices_file::LayoutSource,
     ipc::{Request, Response},
@@ -10,8 +12,7 @@ use led_core::{
 
 use super::{
     Engine, Slot,
-    calibration::end_calibration,
-    devices::{Device, black_frame, lit_key_frame, remap_frame, send_frame},
+    devices::{Device, hand_back, lit_key_frame, remap_frame, restore_board, send_frame},
     layout_check::{Candidate, Check, Outcome},
     providers::BEING_UPDATED,
 };
@@ -32,18 +33,13 @@ impl Engine {
                 Response::Ok
             }
             Request::GetLayout { device, layout_id } => self.get_layout(&device, layout_id),
+            // The scene's frame as authored: the GUI paints from it and the board's correction is applied once,
+            // on the way out.
             Request::GetFrame { device } => match self.live_index(&device) {
-                Ok(idx) => {
-                    let live = self.devices[idx]
-                        .live
-                        .as_ref()
-                        .expect("checked by live_index");
-                    Response::Frame(
-                        live.frame
-                            .clone()
-                            .unwrap_or_else(|| black_frame(&live.layout)),
-                    )
-                }
+                Ok(idx) => match self.scenes.get(&device).filter(|s| !s.raw.is_empty()) {
+                    Some(scene) => Response::Frame(scene.raw.clone()),
+                    None => Response::Error(format!("{} has no frame yet", self.devices[idx].name)),
+                },
                 Err(message) => Response::Error(message),
             },
             Request::SetLayoutOverride { device, layout_id } => {
@@ -159,9 +155,6 @@ impl Engine {
             Ok(idx) => idx,
             Err(message) => return Response::Error(message),
         };
-        end_check(&mut self.slots, &mut self.devices, idx);
-        // The test pattern is drawn for the old layout.
-        end_calibration(&mut self.slots, &mut self.devices, idx);
         let dev = &mut self.devices[idx];
         let live = dev.live.as_mut().expect("checked by live_index");
         let Some(provider) = self.slots[live.slot].provider() else {
@@ -191,6 +184,9 @@ impl Engine {
                 (layout, live.info.layout_status, saved)
             }
         };
+        // A bad id was refused above and left a check or calibration alone. From here the board gets the new
+        // layout's frame: the check's keys and the test pattern are drawn for the old one, so they just end.
+        let overridden = live.check.take().is_some() | live.calibration.take().is_some();
         live.frame = live.frame.take().map(|frame| {
             if live.layout.id == layout.id {
                 frame
@@ -201,10 +197,14 @@ impl Engine {
         live.layout = layout;
         live.rebuild_correction();
         live.layout_status = status;
+        let untouched = live.frame.is_none();
         if dev.status != DeviceStatus::Disconnected {
             dev.status = DeviceStatus::from_layout(status);
         }
         let sent = send_frame(provider, dev, true);
+        if overridden && untouched {
+            hand_back(provider, dev);
+        }
         match (saved, sent) {
             (Ok(()), Ok(())) => Response::Ok,
             (Err(message), _) | (_, Err(message)) => Response::Error(message),
@@ -267,7 +267,7 @@ impl Engine {
             .as_mut()
             .expect("checked by live_index");
         let saved = self.store.set_switch(&live.key, switch.clone());
-        live.set_switch(switch);
+        live.set_switch(switch.map(Arc::new));
         self.send_scene(device);
         match saved {
             Ok(()) => Response::Ok,
@@ -350,31 +350,5 @@ pub(super) fn end_check(slots: &mut [Slot], devices: &mut [Device], idx: usize) 
     };
     if live.check.take().is_some() {
         restore_board(slots, devices, idx);
-    }
-}
-
-/// Puts the board back after a layout check or a calibration: the user's frame, or the vendor's own lighting when
-/// the user never set one (for this board only).
-pub(super) fn restore_board(slots: &mut [Slot], devices: &mut [Device], idx: usize) {
-    let Some(live) = devices[idx].live.as_mut() else {
-        return;
-    };
-    let slot = live.slot;
-    let touched = live.frame.is_some();
-    let Some(provider) = slots[slot].provider() else {
-        return;
-    };
-    if touched {
-        if let Err(e) = send_frame(provider, &mut devices[idx], true) {
-            log::warn!("cannot restore the frame: {e}");
-        }
-        return;
-    }
-    // Only this board goes back to the vendor's lighting: the others, and the provider, stay as they are.
-    let dev = &mut devices[idx];
-    match provider.restore(&dev.id) {
-        Ok(()) => {}
-        Err(ProviderError::Disconnected) => dev.status = DeviceStatus::Disconnected,
-        Err(e) => log::warn!("{}: cannot hand the board back: {e}", dev.id),
     }
 }

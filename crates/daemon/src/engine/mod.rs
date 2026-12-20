@@ -516,6 +516,11 @@ impl Engine {
     /// Ends the engine. `Restore` hands every board back to its own lighting; `Keep` leaves what is shown, which
     /// means dropping the providers without their `release` (the Wooting one resets the SDK when dropped).
     fn finish(&mut self) {
+        // A test pattern or a lit check key must not outlive the daemon, `Keep` or not.
+        for idx in 0..self.devices.len() {
+            requests::end_check(&mut self.slots, &mut self.devices, idx);
+            calibration::end_calibration(&mut self.slots, &mut self.devices, idx);
+        }
         if self.profiles.settings().on_exit != OnExit::Keep {
             self.release_all();
             return;
@@ -546,18 +551,20 @@ impl Engine {
         if self.draft.as_ref().is_some_and(|d| d.owner == id) {
             self.draft = None;
         }
-        // A check lights keys on the board; without its GUI nobody can finish it.
+        // A check or a calibration lights the board; without its GUI nobody can finish it.
         for idx in 0..self.devices.len() {
-            let owned = self.devices[idx]
-                .live
-                .as_ref()
-                .and_then(|l| l.check.as_ref())
-                .is_some_and(|c| c.client == id);
-            if owned {
+            let Some(live) = self.devices[idx].live.as_ref() else {
+                continue;
+            };
+            let owns_check = live.check.as_ref().is_some_and(|c| c.client == id);
+            let owns_calibration = live.calibration.as_ref().is_some_and(|c| c.client == id);
+            if owns_check {
                 requests::end_check(&mut self.slots, &mut self.devices, idx);
             }
+            if owns_calibration {
+                calibration::end_calibration(&mut self.slots, &mut self.devices, idx);
+            }
         }
-        self.end_client_calibrations(id);
     }
 
     /// Sends subscribers what changed since they were last told.

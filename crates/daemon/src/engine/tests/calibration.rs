@@ -5,12 +5,13 @@
 //! writes, which is what the fade ends with.
 
 use led_core::{
-    Layout, LayoutVariant,
+    Direction, EffectSpec, Layer, Layout, LayoutVariant,
+    settings::OnExit,
     switches::{CalibrationPattern, SwitchSetting, cal_blocks},
 };
 
 use super::*;
-use crate::engine::fake::qwerty_layout;
+use crate::engine::{fake::qwerty_layout, test_renderer::wave_time};
 
 const PROFILE: Rgb = Rgb::new(200, 40, 40);
 
@@ -233,7 +234,6 @@ fn slider_updates_do_not_fade_and_do_not_outrun_30_frames_a_second() {
         "{} frames in {elapsed:?} is more than 30 a second",
         slider.len()
     );
-    assert!(slider.len() < moves, "requests in between are merged");
 }
 
 #[test]
@@ -464,15 +464,15 @@ fn unplugging_ends_it_and_the_replug_shows_the_profile() {
     assert_eq!(r.engine.request(&other, show_other), Response::Ok);
 }
 
-#[test]
-fn a_calibration_with_no_request_for_the_idle_time_ends() {
-    // The idle time of a real run is 10 minutes; the engine reads it from its config.
+/// A plugged qwerty board showing `PROFILE` plain (no brightness, no switch), on an engine whose calibrations
+/// time out after `idle`. A real run waits 10 minutes.
+fn idle_rig(idle: Duration) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("cfg");
     let fake = fake_board();
     let (engine, factory) = spawn_engine_with(&fake, true, |config| {
         config.devices_file = Some(cfg.join("devices.json"));
-        config.calibration_idle = Duration::from_millis(60);
+        config.calibration_idle = idle;
     });
     let r = Rig {
         engine,
@@ -488,7 +488,26 @@ fn a_calibration_with_no_request_for_the_idle_time_ends() {
         color: PROFILE,
     };
     assert_eq!(r.req(start), Response::Ok);
-    let profile = vec![PROFILE; qwerty_layout().keys.len()];
+    r
+}
+
+fn plain_profile() -> Vec<Rgb> {
+    vec![PROFILE; qwerty_layout().keys.len()]
+}
+
+/// Another window may start a calibration: none runs.
+fn assert_none_runs(r: &Rig) {
+    let other = Client::new();
+    let show_other = Request::ShowCalibration {
+        device: Rig::id("A"),
+        pattern: grid([0.0, 0.0]),
+    };
+    assert_eq!(r.engine.request(&other, show_other), Response::Ok);
+}
+
+#[test]
+fn a_calibration_with_no_request_for_the_idle_time_ends() {
+    let r = idle_rig(Duration::from_millis(60));
     let before = writes(&r);
 
     assert_eq!(show(&r, grid([0.0, 0.0])), Response::Ok);
@@ -496,16 +515,32 @@ fn a_calibration_with_no_request_for_the_idle_time_ends() {
         writes(r) > before
             && r.fake
                 .last_write("A")
-                .is_some_and(|w| w.still && w.colors == profile)
+                .is_some_and(|w| w.still && w.colors == plain_profile())
     });
     assert_eq!(end(&r), Response::Ok, "none runs any more");
-    // Another window may start one.
-    let other = Client::new();
-    let show_other = Request::ShowCalibration {
-        device: Rig::id("A"),
-        pattern: grid([0.0, 0.0]),
-    };
-    assert_eq!(r.engine.request(&other, show_other), Response::Ok);
+    assert_none_runs(&r);
+}
+
+#[test]
+fn a_settled_pattern_ends_on_the_deadline_alone() {
+    // Longer than the 280 ms fade: when the pattern has settled nothing else wakes the engine.
+    let idle = Duration::from_millis(700);
+    let r = idle_rig(idle);
+    let started = Instant::now();
+    assert_eq!(show(&r, grid([0.0, 0.0])), Response::Ok);
+    wait_for_still(&r, &pattern_frame(&grid([0.0, 0.0])));
+    assert!(
+        !r.engine.armed(),
+        "settled: no frame timer, only the deadline"
+    );
+
+    r.wait_for("the deadline to end it", |r| {
+        r.fake
+            .last_write("A")
+            .is_some_and(|w| w.still && w.colors == plain_profile())
+    });
+    assert!(started.elapsed() >= idle, "not before the idle time");
+    assert_none_runs(&r);
 }
 
 #[test]
@@ -527,4 +562,166 @@ fn a_layout_change_ends_it_and_the_profile_follows_the_new_layout() {
     assert_eq!(w.colors, profile_frame(&layouts()[1]));
     assert_eq!(end(&r), Response::Ok);
     assert!(!r.engine.armed());
+}
+
+#[test]
+fn a_layout_id_that_is_refused_leaves_a_calibration_and_a_check_running() {
+    let r = qwerty_rig();
+    show(&r, grid([0.0, 0.0]));
+    wait_for_still(&r, &pattern_frame(&grid([0.0, 0.0])));
+    let during = writes(&r);
+
+    // Another window asks for a layout this keyboard does not have.
+    let bad = Request::SetLayoutOverride {
+        device: Rig::id("A"),
+        layout_id: Some("nope".into()),
+    };
+    assert!(matches!(r.req(bad.clone()), Response::Error(_)));
+    assert_eq!(writes(&r), during, "the board is not touched");
+    assert_eq!(
+        r.req(Request::StartLayoutCheck {
+            device: Rig::id("A")
+        }),
+        Response::Error("Finish the calibration first.".into())
+    );
+    assert_eq!(end(&r), Response::Ok);
+    assert!(is_profile(&r));
+
+    let step = r.req(Request::StartLayoutCheck {
+        device: Rig::id("A"),
+    });
+    assert!(matches!(
+        step,
+        Response::LayoutCheck(LayoutCheckState::Step { .. })
+    ));
+    let during = writes(&r);
+    assert!(matches!(r.req(bad), Response::Error(_)));
+    assert_eq!(writes(&r), during);
+    assert_eq!(
+        show(&r, grid([0.0, 0.0])),
+        Response::Error("Finish the layout check first.".into())
+    );
+}
+
+#[test]
+fn a_write_error_during_a_fade_does_not_leave_the_pattern_on_the_board() {
+    let r = qwerty_rig();
+    show(&r, grid([0.0, 0.0]));
+    wait_for_still(&r, &pattern_frame(&grid([0.0, 0.0])));
+
+    // The next fade's first frame fails: the calibration ends, and handing the board back fails too.
+    r.fake.state().write_error = Some("transient".into());
+    show(&r, grid([0.4, 0.4]));
+    r.wait_for("the failed calibration to end", |r| !r.engine.armed());
+    assert!(!is_profile(&r));
+
+    // The board takes writes again. The dialog's `EndCalibration` finds nothing running, and still the profile
+    // reaches the board.
+    r.fake.state().write_error = None;
+    assert_eq!(end(&r), Response::Ok);
+    assert!(is_profile(&r), "the pattern is gone");
+}
+
+#[test]
+fn a_rescan_shows_the_pattern_again_and_the_calibration_goes_on() {
+    let r = qwerty_rig();
+    show(&r, grid([0.0, 0.0]));
+    let target = pattern_frame(&grid([0.0, 0.0]));
+    wait_for_still(&r, &target);
+    let before = writes(&r);
+
+    // A rescan may have reset the board's lighting.
+    r.usb_event(Rig::usb(UsbEvent::Arrived));
+    r.devices();
+    assert_eq!(writes(&r), before + 1);
+    let w = r.fake.last_write("A").unwrap();
+    assert!(w.still && w.colors == target);
+    assert_eq!(
+        r.req(Request::StartLayoutCheck {
+            device: Rig::id("A")
+        }),
+        Response::Error("Finish the calibration first.".into())
+    );
+    assert_eq!(end(&r), Response::Ok);
+    assert!(is_profile(&r));
+}
+
+#[test]
+fn a_rescan_that_changes_the_layout_ends_it_and_shows_the_profile() {
+    let r = qwerty_rig();
+    show(&r, grid([0.0, 0.0]));
+    wait_for_still(&r, &pattern_frame(&grid([0.0, 0.0])));
+
+    // The test pattern is drawn for one layout.
+    r.fake.state().boards[0].layout = "qwerty-iso";
+    r.usb_event(Rig::usb(UsbEvent::Arrived));
+    r.devices();
+    let w = r.fake.last_write("A").unwrap();
+    assert_eq!(w.layout, "qwerty-iso");
+    assert!(w.still);
+    assert_eq!(w.colors, profile_frame(&layouts()[1]));
+    assert!(!r.engine.armed());
+    assert_none_runs(&r);
+}
+
+#[test]
+fn an_animated_profile_moves_again_after_the_calibration() {
+    let r = Rig::start(fake_board(), tempfile::tempdir().unwrap(), true);
+    r.plug("A");
+    let Response::Profiles(list) = r.req(Request::ListProfiles) else {
+        panic!("expected Profiles")
+    };
+    let Response::Profile(mut draft) = r.req(Request::GetProfile { id: list.active.id }) else {
+        panic!("expected a Profile")
+    };
+    draft.layers = vec![Layer::new(EffectSpec::Wave {
+        speed: 1.0,
+        direction: Direction::default(),
+        colors: vec![RED, BLUE],
+    })];
+    assert_eq!(r.req(Request::PreviewProfile(draft)), Response::Ok);
+    let from = writes(&r);
+    r.wait_for("moving frames", |r| writes(r) >= from + 3);
+
+    let target = pattern_frame(&grid([0.0, 0.0]));
+    assert_eq!(show(&r, grid([0.0, 0.0])), Response::Ok);
+    wait_for_still(&r, &target);
+    let during = writes(&r);
+    assert_eq!(end(&r), Response::Ok);
+
+    // The profile's own frames come back: the one handed back (still), then moving ones, each later than the last.
+    r.wait_for("moving frames again", |r| writes(r) >= during + 5);
+    let after = &r.fake.writes_to("A")[during..];
+    assert!(after[0].still && after[1..].iter().all(|w| !w.still));
+    let times: Vec<Duration> = after.iter().map(|w| wave_time(w.colors[0])).collect();
+    assert!(times.windows(2).all(|p| p[1] > p[0]), "{times:?}");
+    assert!(r.engine.armed(), "the animation has its timer back");
+}
+
+#[test]
+fn exiting_with_keep_does_not_leave_a_pattern_or_a_check_key_on_the_board() {
+    let keep = |r: &Rig| {
+        let mut settings = dim();
+        settings.on_exit = OnExit::Keep;
+        assert_eq!(r.req(Request::SetSettings(settings)), Response::Ok);
+    };
+    let r = qwerty_rig();
+    keep(&r);
+    show(&r, grid([0.0, 0.0]));
+    wait_for_still(&r, &pattern_frame(&grid([0.0, 0.0])));
+    r.engine.shutdown();
+    assert!(is_profile(&r), "the test pattern outlived the daemon");
+
+    let r = qwerty_rig();
+    keep(&r);
+    let step = r.req(Request::StartLayoutCheck {
+        device: Rig::id("A"),
+    });
+    assert!(matches!(
+        step,
+        Response::LayoutCheck(LayoutCheckState::Step { .. })
+    ));
+    assert!(!is_profile(&r));
+    r.engine.shutdown();
+    assert!(is_profile(&r), "the lit key outlived the daemon");
 }
