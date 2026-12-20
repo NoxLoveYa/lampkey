@@ -1,0 +1,207 @@
+//! The shim renders exactly what the `effects` crate renders, and the frames stay the same
+//! (golden files). `UPDATE_GOLDEN=1 cargo test -p effects-wasm` rewrites the golden files; check
+//! the diff before you commit it.
+
+use std::{fs, path::PathBuf, time::Duration};
+
+use effects::{Compositor, KeyGrid, scale_brightness};
+use effects_wasm::{Preview, parse_layout, parse_preset};
+use led_core::{KeyDef, KeyEvent, KeyState, Layout};
+
+const LAYOUT: &str = "two-he-iso";
+const PRESS_MS: u64 = 500;
+const FRAME_MS: u64 = 1100;
+
+fn fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+fn layout_text(name: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../provider-wooting/layouts/wooting")
+        .join(format!("{name}.json"));
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+fn preset_text(name: &str) -> String {
+    fs::read_to_string(fixtures().join(format!("{name}.json"))).unwrap()
+}
+
+fn hex(rgb: &[u8]) -> String {
+    rgb.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Index of the key whose centre is nearest the layout's centre (the first on a tie): the key
+/// the golden frames press for a reactive preset, as the preset index's CI does.
+fn centre_key(layout: &Layout) -> usize {
+    let [w, h] = layout.size;
+    let dist = |k: &KeyDef| {
+        let [x, y, kw, kh] = k.rect;
+        (x + kw / 2.0 - w / 2.0).powi(2) + (y + kh / 2.0 - h / 2.0).powi(2)
+    };
+    let mut best = (0, f32::INFINITY);
+    for (i, k) in layout.keys.iter().enumerate() {
+        let d = dist(k);
+        if d < best.1 {
+            best = (i, d);
+        }
+    }
+    best.0
+}
+
+/// One render at the press time, the press of the centre key when a layer listens, one render at
+/// the frame time.
+fn shim_frame(preset: &str, layout: &str) -> (Option<usize>, Vec<u8>) {
+    let mut preview = Preview::new(preset, layout).unwrap();
+    preview.render(PRESS_MS as f64);
+    let press = preview
+        .needs_input()
+        .then(|| centre_key(&parse_layout(layout).unwrap()));
+    if let Some(index) = press {
+        preview.press(index, true);
+    }
+    (press, preview.render(FRAME_MS as f64).to_vec())
+}
+
+/// The same frame straight from the compositor, as the app's engine calls it.
+fn direct_frame(preset: &str, layout: &Layout, press: Option<usize>) -> Vec<u8> {
+    let profile = parse_preset(preset).unwrap();
+    let grid = KeyGrid::from_layout(layout);
+    let mut compositor = Compositor::new(&profile.layers);
+    let at = Duration::from_millis;
+    compositor.render(&grid.ctx(at(PRESS_MS), Duration::ZERO, &[]));
+    let events: Vec<KeyEvent> = press
+        .map(|i| KeyEvent {
+            key: layout.keys[i].id,
+            state: KeyState::Down,
+            t: at(PRESS_MS),
+        })
+        .into_iter()
+        .collect();
+    let (mut frame, _) =
+        compositor.render(&grid.ctx(at(FRAME_MS), at(FRAME_MS - PRESS_MS), &events));
+    scale_brightness(&mut frame, profile.brightness);
+    frame.iter().flat_map(|c| [c.r, c.g, c.b]).collect()
+}
+
+fn golden(name: &str) {
+    let (preset, layout_json) = (preset_text(name), layout_text(LAYOUT));
+    let layout = Layout::from_json(&layout_json).unwrap();
+    let (press, shim) = shim_frame(&preset, &layout_json);
+    assert_eq!(shim.len(), layout.keys.len() * 3);
+    assert_eq!(
+        shim,
+        direct_frame(&preset, &layout, press),
+        "{name}: shim differs from Compositor"
+    );
+
+    let text = format!(
+        "press {}\n{}\n",
+        press.map_or("none".to_string(), |i| i.to_string()),
+        hex(&shim)
+    );
+    let path = fixtures().join(format!("golden/{name}.{LAYOUT}.txt"));
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, &text).unwrap();
+    }
+    let expected = fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("{} missing: run with UPDATE_GOLDEN=1", path.display()));
+    assert_eq!(
+        text,
+        expected.replace("\r\n", "\n"),
+        "{name}: frame changed"
+    );
+}
+
+#[test]
+fn aurora_matches_compositor_and_golden() {
+    golden("aurora");
+}
+
+#[test]
+fn reactive_ember_ripple_matches_compositor_and_golden() {
+    let preset = preset_text("ember-ripple");
+    let mut quiet = Preview::new(&preset, &layout_text(LAYOUT)).unwrap();
+    assert!(quiet.needs_input());
+    let idle = quiet.render(FRAME_MS as f64).to_vec();
+    assert!(idle.iter().all(|b| *b == 0), "no press, no ring");
+    golden("ember-ripple");
+    let (press, frame) = shim_frame(&preset, &layout_text(LAYOUT));
+    assert!(
+        press.is_some() && frame.iter().any(|b| *b != 0),
+        "the press lights keys"
+    );
+}
+
+#[test]
+fn paint_wave_and_a_masked_ripple_match_compositor_and_golden() {
+    // Paint names NumpadEnter, which this 60 % layout lacks: it is ignored, not an error.
+    golden("compose");
+    let layout = layout_text("60he-ansi");
+    let preset = preset_text("compose");
+    let (press, frame) = shim_frame(&preset, &layout);
+    assert_eq!(
+        frame,
+        direct_frame(&preset, &Layout::from_json(&layout).unwrap(), press)
+    );
+}
+
+#[test]
+fn a_press_is_handed_over_once() {
+    let (preset, layout) = (preset_text("ember-ripple"), layout_text(LAYOUT));
+    let mut a = Preview::new(&preset, &layout).unwrap();
+    a.render(500.0);
+    a.press(0, true);
+    let first = a.render(600.0).to_vec();
+    assert!(first.iter().any(|b| *b != 0));
+    // Rendering again at the same time with no new press must not add a second ring.
+    assert_eq!(a.render(600.0), first.as_slice());
+}
+
+#[test]
+fn bad_input_is_an_error_or_ignored_never_a_panic() {
+    let layout = layout_text(LAYOUT);
+    assert!(parse_preset("{").is_err());
+    assert!(parse_preset(r#"{"schema":2,"name":"x","brightness":3,"layers":[]}"#).is_err());
+    assert!(parse_preset(r#"{"schema":9,"name":"x","brightness":1,"layers":[]}"#).is_err());
+    assert!(Preview::new(&preset_text("aurora"), "{}").is_err());
+    assert!(Preview::new("nope", &layout).is_err());
+
+    let mut p = Preview::new(&preset_text("aurora"), &layout).unwrap();
+    p.press(10_000, true);
+    for t in [f64::NAN, f64::INFINITY, -5.0, 0.0] {
+        assert_eq!(p.render(t).len(), p.key_count() * 3);
+    }
+}
+
+/// A time too large for a `Duration` used to panic, which in the wasm module leaves it unusable.
+#[test]
+fn a_huge_time_never_panics_for_any_effect() {
+    let layout = layout_text(LAYOUT);
+    for name in ["aurora", "compose", "ember-ripple"] {
+        let mut p = Preview::new(&preset_text(name), &layout).unwrap();
+        p.render(500.0);
+        p.press(3, true);
+        for t in [1e12, 1e300, f64::MAX] {
+            assert_eq!(p.render(t).len(), p.key_count() * 3, "{name} at {t}");
+        }
+        p.press(3, false);
+        assert_eq!(p.render(f64::MAX).len(), p.key_count() * 3);
+    }
+}
+
+#[test]
+fn every_shipped_layout_loads_and_renders() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../provider-wooting/layouts/wooting");
+    let mut seen = 0;
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let text = fs::read_to_string(&path).unwrap();
+        let mut p = Preview::new(&preset_text("compose"), &text)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert_eq!(p.render(1000.0).len(), p.key_count() * 3);
+        seen += 1;
+    }
+    assert!(seen >= 25);
+}

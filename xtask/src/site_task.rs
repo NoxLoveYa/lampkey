@@ -1,0 +1,253 @@
+//! `cargo xtask site`: builds the effects as WebAssembly and gathers what the project site loads
+//! into `site/gen/` (never committed): `effects.wasm`, the keyboard layouts with an index, and
+//! the repo's `presets/` folder when it has one.
+
+use std::{
+    error::Error,
+    fs,
+    io::{BufRead, BufReader},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+type Res<T> = Result<T, Box<dyn Error>>;
+
+const TARGET: &str = "wasm32-unknown-unknown";
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+pub fn run() -> Res<()> {
+    let root = root();
+    check_target()?;
+    let wasm = build_wasm(&root)?;
+
+    let gen_dir = root.join("site").join("gen");
+    if gen_dir.exists() {
+        fs::remove_dir_all(&gen_dir)?;
+    }
+    fs::create_dir_all(&gen_dir)?;
+
+    let mut written = Vec::new();
+    fs::copy(&wasm, gen_dir.join("effects.wasm"))?;
+    written.push("effects.wasm".to_string());
+    written.extend(copy_layouts(&root, &gen_dir)?);
+    copy_dir(
+        &presets_source(&root),
+        &gen_dir.join("presets"),
+        "presets",
+        &mut written,
+    )?;
+
+    for name in &written {
+        println!("site/gen/{name}");
+    }
+    println!(
+        "wrote {} files; effects.wasm is {} bytes",
+        written.len(),
+        fs::metadata(gen_dir.join("effects.wasm"))?.len()
+    );
+    Ok(())
+}
+
+fn check_target() -> Res<()> {
+    // No rustup (a distro toolchain): let the build report what is missing.
+    let Ok(out) = Command::new("rustup")
+        .args(["target", "list", "--installed"])
+        .output()
+    else {
+        return Ok(());
+    };
+    if String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .any(|l| l.trim() == TARGET)
+    {
+        return Ok(());
+    }
+    Err(format!("the {TARGET} target is not installed: run `rustup target add {TARGET}`").into())
+}
+
+/// Release build of `effects-wasm`; returns the `.wasm` path cargo reports, wherever the target
+/// folder is.
+fn build_wasm(root: &Path) -> Res<PathBuf> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut child = Command::new(cargo)
+        .current_dir(root)
+        .args([
+            "build",
+            "--release",
+            "--locked",
+            "-p",
+            "effects-wasm",
+            "--target",
+            TARGET,
+            "--message-format=json-render-diagnostics",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut wasm = None;
+    for line in BufReader::new(child.stdout.take().ok_or("no cargo output")?).lines() {
+        let msg: serde_json::Value = serde_json::from_str(&line?)?;
+        if msg["reason"] == "compiler-artifact" && msg["target"]["name"] == "effects_wasm" {
+            let files = msg["filenames"].as_array().into_iter().flatten();
+            if let Some(f) = files
+                .filter_map(|f| f.as_str())
+                .find(|f| f.ends_with(".wasm"))
+            {
+                wasm = Some(PathBuf::from(f));
+            }
+        }
+    }
+    if !child.wait()?.success() {
+        return Err("cargo build of effects-wasm failed".into());
+    }
+    wasm.ok_or_else(|| "cargo built no effects_wasm .wasm file".into())
+}
+
+/// Copies every layout file as `layouts/<id>.json` and writes `layouts/index.json`, sorted by name.
+fn copy_layouts(root: &Path, gen_dir: &Path) -> Res<Vec<String>> {
+    let src = root.join("crates/provider-wooting/layouts");
+    let dst = gen_dir.join("layouts");
+    let mut written = Vec::new();
+    let mut entries: Vec<(String, String)> = Vec::new(); // (name, id)
+    for provider in sorted_entries(&src)? {
+        if !provider.is_dir() {
+            continue;
+        }
+        let provider_name = provider.file_name().unwrap().to_string_lossy().into_owned();
+        for file in sorted_entries(&provider)? {
+            if file.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let id = format!(
+                "{provider_name}/{}",
+                file.file_stem().unwrap().to_string_lossy()
+            );
+            let text = fs::read_to_string(&file)?;
+            let json: serde_json::Value =
+                serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+            if json["id"] != id.as_str() {
+                return Err(
+                    format!("{}: its id is {}, not {id}", file.display(), json["id"]).into(),
+                );
+            }
+            let name = json["name"]
+                .as_str()
+                .ok_or_else(|| format!("{}: no name", file.display()))?;
+            entries.push((name.to_string(), id.clone()));
+            let out = dst.join(format!("{id}.json"));
+            fs::create_dir_all(out.parent().unwrap())?;
+            fs::write(&out, text)?;
+            written.push(format!("layouts/{id}.json"));
+        }
+    }
+    entries.sort();
+    let list: Vec<_> = entries
+        .iter()
+        .map(|(name, id)| serde_json::json!({ "id": id, "name": name }))
+        .collect();
+    fs::write(
+        dst.join("index.json"),
+        serde_json::to_string(&serde_json::json!({ "layouts": list }))?,
+    )?;
+    written.push("layouts/index.json".to_string());
+    Ok(written)
+}
+
+/// Sorted so the output (and the printed list) is the same on every machine.
+fn sorted_entries(dir: &Path) -> Res<Vec<PathBuf>> {
+    let mut paths = fs::read_dir(dir)?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<Result<Vec<_>, _>>()?;
+    paths.sort();
+    Ok(paths)
+}
+
+/// The repo's `presets/` folder; until it exists, the samples the site ships, so the page always
+/// loads `gen/presets/index.json`.
+fn presets_source(root: &Path) -> PathBuf {
+    let presets = root.join("presets");
+    let real_dir = fs::symlink_metadata(&presets).is_ok_and(|m| m.is_dir());
+    if real_dir {
+        presets
+    } else {
+        root.join("site").join("samples")
+    }
+}
+
+/// Copies the `.json` files below `src`, keeping the folders. Symlinks and every other kind of
+/// file are skipped: preset folders take community pull requests, and the output is published.
+fn copy_dir(src: &Path, dst: &Path, shown: &str, written: &mut Vec<String>) -> Res<()> {
+    fs::create_dir_all(dst)?;
+    for path in sorted_entries(src)? {
+        let kind = fs::symlink_metadata(&path)?.file_type();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if kind.is_dir() {
+            copy_dir(&path, &dst.join(&name), &format!("{shown}/{name}"), written)?;
+        } else if kind.is_file() && path.extension().is_some_and(|e| e == "json") {
+            fs::copy(&path, dst.join(&name))?;
+            written.push(format!("{shown}/{name}"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_index_is_sorted_by_name_and_ids_match_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let gen_dir = dir.path().join("gen");
+        let written = copy_layouts(&root(), &gen_dir).unwrap();
+        assert!(written.contains(&"layouts/wooting/60he-ansi.json".to_string()));
+        let index: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(gen_dir.join("layouts/index.json")).unwrap())
+                .unwrap();
+        let layouts = index["layouts"].as_array().unwrap();
+        let names: Vec<&str> = layouts
+            .iter()
+            .map(|l| l["name"].as_str().unwrap())
+            .collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
+        assert_eq!(written.len(), layouts.len() + 1);
+    }
+
+    #[test]
+    fn copy_dir_keeps_json_files_and_folders_and_skips_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let (src, dst) = (dir.path().join("src"), dir.path().join("dst"));
+        fs::create_dir_all(src.join("profile")).unwrap();
+        fs::write(src.join("index.json"), "{}").unwrap();
+        fs::write(src.join("README.md"), "text").unwrap();
+        fs::write(src.join("profile/a.json"), "{}").unwrap();
+        fs::write(src.join("profile/a.json.bak"), "{}").unwrap();
+        #[cfg(unix)]
+        {
+            let secret = dir.path().join("secret.json");
+            fs::write(&secret, "{}").unwrap();
+            std::os::unix::fs::symlink(&secret, src.join("link.json")).unwrap();
+            std::os::unix::fs::symlink(dir.path(), src.join("link-dir")).unwrap();
+        }
+        let mut written = Vec::new();
+        copy_dir(&src, &dst, "presets", &mut written).unwrap();
+        assert_eq!(written, ["presets/index.json", "presets/profile/a.json"]);
+        assert!(dst.join("profile/a.json").is_file());
+        assert!(!dst.join("README.md").exists());
+        assert!(!dst.join("link.json").exists() && !dst.join("link-dir").exists());
+    }
+
+    #[test]
+    fn presets_come_from_the_repo_folder_else_from_the_samples() {
+        let root = tempfile::tempdir().unwrap();
+        let samples = root.path().join("site").join("samples");
+        fs::create_dir_all(&samples).unwrap();
+        assert_eq!(presets_source(root.path()), samples);
+        fs::create_dir(root.path().join("presets")).unwrap();
+        assert_eq!(presets_source(root.path()), root.path().join("presets"));
+    }
+}

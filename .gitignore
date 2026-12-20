@@ -4,3 +4,6 @@
 .idea/
 mockup/.taste-skill/
 crates/gui/target-shots/
+site/gen/
+site/.taste-skill/
+site/shots/

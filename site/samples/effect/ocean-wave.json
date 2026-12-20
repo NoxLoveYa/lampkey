@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "kind": "effect",
+  "name": "Ocean wave",
+  "meta": { "author": "led-setter", "description": "Three blues rolling left to right.",
+            "tags": ["calm", "animated"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "wave", "speed": 0.8, "direction": "right",
+                  "colors": ["#0b3d91", "#1e88e5", "#4dd0e1"] } }
+  ]
+}

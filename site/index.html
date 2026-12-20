@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sand" data-buttons="arrow" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>led-setter: layered RGB lighting for Wooting keyboards</title>
+<meta name="description" content="A free Windows app for Wooting keyboards. Paint keys, add waves and ripples, stack them into profiles and share them as plain files.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="led-setter: layered RGB lighting for Wooting keyboards">
+<meta property="og:description" content="Paint keys, add waves and ripples, stack them into profiles and share them as plain files. Free and open source.">
+<meta property="og:image" content="https://noxloveya.github.io/led-setter/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://noxloveya.github.io/led-setter/share.jpg">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#070d1b">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #070d1b; --p-surface: #0f1624; --p-ink: #ebeff5; --p-muted: #828793;
+  --p-accent: #60b6fa; --p-accent-ink: #070d1b; --p-action: #60b6fa; --p-action-ink: #070d1b;
+  --p-inv-bg: #ebeff5; --p-inv-surface: #d8dde4; --p-inv-ink: #070d1b; --p-inv-muted: #525966;
+  --p-inv-accent: #070d1b; --p-inv-accent-ink: #ebeff5; --p-inv-action: #070d1b; --p-inv-action-ink: #ebeff5;
+  --font-display: "Geist", system-ui, sans-serif;
+  --font-text: "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.045em;
+}
+</style>
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/word-highlight/moment.js">
+<link rel="modulepreload" href="assets/moments/iris-opens/moment.js">
+<style>
+  /* hero: the lit keyboard stands where the product window would */
+  .hero--centred .hero__lead { color: var(--ink); }
+  @media (max-width: 1279px) { #install .wrap { padding-block: var(--s-8); } }
+  .hero--centred .hero__window { background: #05070d; --fx-bg: #05070d; }
+  .hero__board { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .hero__ctl { position: absolute; z-index: 2; top: var(--s-4); left: var(--s-4); display: flex; align-items: center; gap: var(--s-3); }
+  .hero__ctl .now { font: 500 13px/1 var(--font-mono); color: var(--ink); letter-spacing: 0; padding: 8px 12px; border-radius: 99px; background: rgb(5 7 13 / .86); }
+  .hero__ctl .now:empty { display: none; }
+  @media (max-width: 639px) { .nav:not(.is-open) .nav-long { display: none; } }
+  .round-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--ink); background: color-mix(in oklab, var(--ink) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ink) 14%, transparent); cursor: pointer; transition: background 160ms var(--ease, ease); }
+  .round-btn:hover { background: color-mix(in oklab, var(--ink) 16%, transparent); }
+  .round-btn svg { width: 16px; height: 16px; fill: currentColor; }
+  .round-btn [data-ic="play"] { display: none; }
+  .round-btn[data-state="paused"] [data-ic="play"] { display: block; }
+  .round-btn[data-state="paused"] [data-ic="pause"] { display: none; }
+
+  /* the Lighting window (the app's own screen, drawn in HTML) */
+  .lw { --lw-line: #1e283c; --lw-line2: #2e3950; --lw-tx: #ebeff5; --lw-tx3: #9aa5bb; --lw-surface: #0c1424; --lw-bg: #070d1b;
+    display: grid; grid-template-rows: 40px minmax(0, 1fr); margin-top: var(--s-7); height: min(560px, 58svh); min-height: 460px; background: var(--lw-bg); color: var(--lw-tx);
+    border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--lw-line2), 0 40px 80px -40px rgb(0 0 0 / .8); overflow: hidden; font: 400 14px/1.4 var(--font-text); }
+  .lw__bar { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-4); border-bottom: 1px solid var(--lw-line); font-weight: 500; }
+  .lw__bar .mark { width: 16px; height: 16px; color: var(--accent); }
+  .lw__id { display: inline-flex; align-items: center; gap: 8px; }
+  .lw__bar .sp { flex: 1; }
+  .lw__chip { display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 10px; border-radius: 99px; background: var(--lw-surface); box-shadow: inset 0 0 0 1px var(--lw-line2); color: var(--lw-tx3); font-size: 12px; }
+  .lw__chip i { width: 6px; height: 6px; border-radius: 50%; background: #5dd68f; }
+  .lw__body { display: grid; grid-template-columns: 152px minmax(0, 1fr) 300px; min-height: 0; }
+  .lw__rail { padding: var(--s-3); border-right: 1px solid var(--lw-line); display: grid; align-content: start; gap: 2px; }
+  .lw__rail span { height: 36px; display: flex; align-items: center; padding: 0 12px; border-radius: 6px; color: var(--lw-tx3); }
+  .lw__rail span[aria-current] { background: var(--lw-surface); color: var(--lw-tx); box-shadow: inset 2px 0 0 var(--accent); }
+  .lw__main { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; }
+  .lw__head { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-3) var(--s-5); border-bottom: 1px solid var(--lw-line); }
+  .lw__head h3 { font: 500 20px/1.2 var(--font-display); letter-spacing: -0.02em; margin: 0; }
+  .lw__head .sp { flex: 1; }
+  .lw__live { display: inline-flex; align-items: center; gap: 8px; color: var(--lw-tx3); font-size: 13px; }
+  .lw__sw { width: 32px; height: 18px; border-radius: 99px; background: var(--accent); position: relative; }
+  .lw__sw::after { content: ""; position: absolute; top: 3px; right: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent-ink, #070d1b); }
+  .lw__saved { color: var(--lw-tx3); font-size: 13px; }
+  .lw__stage { position: relative; min-height: 0; background: #04060d; }
+  .lw__stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .lw__side { border-left: 1px solid var(--lw-line); padding: var(--s-4); display: grid; align-content: start; gap: var(--s-4); overflow: hidden; }
+  .lw__side h4 { margin: 0; display: flex; justify-content: space-between; font: 500 14px/1.2 var(--font-text); }
+  .lw__side h4 span { color: var(--lw-tx3); font-weight: 400; }
+  .lw-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .lw-row { display: grid; grid-template-columns: 1fr; }
+  .lw-row button { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 12px 8px 8px; text-align: left; color: inherit; background: var(--lw-surface); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--lw-line); cursor: pointer; transition: box-shadow 160ms var(--ease, ease), opacity 160ms; }
+  .lw-row button:hover { box-shadow: inset 0 0 0 1px var(--lw-line2); }
+  .lw-row b { display: block; font-weight: 500; }
+  .lw-row small { color: var(--lw-tx3); font-size: 12px; }
+  .lw-row .th { width: 36px; height: 36px; border-radius: 6px; }
+  .lw-row .eye { width: 32px; height: 18px; border-radius: 99px; position: relative; background: var(--accent); transition: background 160ms; }
+  .lw-row .eye::after { content: ""; position: absolute; top: 3px; right: 3px; width: 12px; height: 12px; border-radius: 50%; background: #070d1b; transition: right 160ms, background 160ms; }
+  .lw-row.is-off button { opacity: .6; }
+  .lw-row.is-off .eye { background: var(--lw-line2); }
+  .lw-row.is-off .eye::after { right: 17px; background: var(--lw-tx3); }
+  .lw-row button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .lw-set { display: grid; gap: 14px; padding-top: var(--s-4); border-top: 1px solid var(--lw-line); }
+  .lw-set div { display: grid; grid-template-columns: 70px 1fr 40px; align-items: center; gap: 12px; color: var(--lw-tx3); font-size: 13px; }
+  .lw-set i { height: 4px; border-radius: 4px; background: var(--lw-line2); position: relative; }
+  .lw-set i::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--v); border-radius: 4px; background: var(--accent); }
+  .lw-set output { color: var(--lw-tx); text-align: right; font-family: var(--font-mono); font-size: 12px; }
+  @media (max-width: 1279px) { .lw__body { grid-template-columns: minmax(0, 1fr) 280px; } .lw__rail { display: none; } }
+  @media (max-width: 1023px) {
+    .lw { height: auto; min-height: 0; }
+    .lw__body { grid-template-columns: minmax(0, 1fr); }
+    .lw__stage { height: 240px; }
+    .lw__side { border-left: 0; border-top: 1px solid var(--lw-line); }
+    .lw-set { display: none; }
+  }
+  @media (max-width: 639px) { .lw__head .lw__saved, .lw__chip { display: none; } .lw__stage { height: 150px; } }
+
+  /* feature cards: a small board or the file itself in each panel */
+  #features .panel { --p-h: 300px; background: #05070d; }
+  #features .panel canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #features .wrap > .grid { align-items: start; }
+  #features .panel pre { margin: 0; padding: var(--s-5) var(--s-6); font: 400 13px/1.6 var(--font-mono); color: #9aa5bb; white-space: pre; overflow: hidden; }
+  #features .panel pre b { color: #60b6fa; font-weight: 400; }
+  #features .panel pre s { color: #ebeff5; text-decoration: none; }
+  #features .wrap > .grid:last-child .panel { --p-h: 400px; }
+  #features .panel pre { font-size: 16px; line-height: 1.7; }
+  @media (max-width: 1279px) { #features .panel { --p-h: 270px; } #features .wrap > .grid:last-child .panel { --p-h: 270px; } #features .panel pre { font-size: 13px; } }
+  @media (max-width: 639px) { #features .panel { --p-h: 140px; } #features .wrap > .grid:last-child .panel { --p-h: 214px; } #features .panel pre { font-size: 10px; line-height: 1.6; padding: var(--s-4); } }
+
+  /* the install steps in the iris section */
+  .steps-ui { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+  .steps-ui li { display: grid; grid-template-columns: 40px 1fr; gap: var(--s-4); align-items: center; padding: var(--s-5) 0; border-top: 1px solid color-mix(in oklab, var(--ink) 12%, transparent); }
+  .steps-ui li:first-child { border-top: 0; }
+  .steps-ui { counter-reset: st; } .steps-ui li { counter-increment: st; } .steps-ui .n::before { content: counter(st); }
+  .steps-ui .n { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font: 500 14px/1 var(--font-mono); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ink) 25%, transparent); }
+  .steps-ui b { display: block; font-weight: 500; font-size: var(--t-card, 20px); }
+  .steps-ui span.d { color: var(--muted); }
+  .install-panel { padding: var(--s-5) var(--s-6); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ink) 14%, transparent); background: color-mix(in oklab, var(--ink) 3%, var(--bg)); }
+  .statement > .wrap { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: var(--s-9, 96px); }
+  .statement .t-label { color: var(--muted); margin-bottom: var(--s-6); }
+  .facts > div { display: grid; gap: var(--s-2); padding-top: var(--s-5); border-top: 1px solid color-mix(in oklab, var(--ink) 14%, transparent); align-content: start; }
+  .facts strong { font: var(--display-weight) 28px/1.1 var(--font-display); letter-spacing: var(--display-tracking); }
+  .install-copy { display: flex; flex-direction: column; gap: var(--s-5); }
+  .install-copy .note { margin-top: auto; padding: var(--s-5); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ink) 16%, transparent); color: var(--muted); }
+  .install-copy .note b { color: var(--ink); font-weight: 500; }
+  #install .grid { min-height: 600px; }
+  .install-visual { display: flex; }
+  .install-visual .install-panel { flex: 1; display: grid; grid-template-rows: repeat(3, 1fr); align-content: stretch; }
+  .install-visual .install-panel li { align-items: center; }
+  .close__word { font-size: min(20.7vw, 300px); line-height: 1.04; margin-bottom: -0.06em; }
+  @media (min-width: 640px) and (max-width: 1279px) { .close__word { font-size: 19.9vw; } }
+  @media (max-width: 639px) { .install-copy .btn { width: 100%; } .lw { margin-top: var(--s-8); } }
+  .faq-board { --p-h: 220px; background: #05070d; margin-top: var(--s-6); }
+  .faq-board canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  @media (max-width: 639px) { .facts > div { padding-block: var(--s-4) var(--s-5); } }
+</style>
+</head>
+<body>
+<!-- type: software
+     deal: hero centred (WebGL keyboard in the frame), nav nav-centre (re-dealt from nav-cards: no photographs for panel cards), close close-word, footer footer-dark, rhythm surface-pairs, buttons arrow, mark dots, grounds none
+     moments: word-highlight on #tray, iris-opens on #install
+     plan: 1 hero (the lit keyboard) | 2 #lighting app-frame: the Lighting window, live | 3 #features 2x2, four small boards and one file | 4 #tray statement | 5 #install steps on the inverse ground | 6 #faq | close: Download for Windows -->
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top"><span class="mark" data-mark="dots" aria-hidden="true"></span>led-setter</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item"><a class="nav__link" href="#lighting">Lighting</a></div>
+      <div class="nav__item"><a class="nav__link" href="presets.html">Presets</a></div>
+      <div class="nav__item"><a class="nav__link" href="#install">Install</a></div>
+      <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="nav__link" href="https://github.com/NoxLoveYa/led-setter">GitHub</a>
+      <a class="btn btn--primary" href="https://github.com/NoxLoveYa/led-setter/releases/latest"><span>Download<span class="nav-long"> for Windows</span></span></a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--centred" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text">
+      <div class="hero__c">
+        <a class="pill" href="https://github.com/NoxLoveYa/led-setter"><span>Open source</span><span class="muted">MIT or Apache-2.0</span></a>
+        <h1 id="hero-h">Layered lighting for Wooting keyboards</h1>
+        <p class="hero__lead">led-setter is a small Windows app. Paint keys, add waves and ripples, stack them into profiles and share them as plain files.</p>
+        <div class="btn-row">
+          <a class="btn btn--primary" href="https://github.com/NoxLoveYa/led-setter/releases/latest">Download for Windows<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+          <a class="btn btn--secondary" href="presets.html">Browse presets</a>
+        </div>
+      </div>
+      <div class="hero__window" role="group" aria-label="A Wooting keyboard playing led-setter presets. Press keys to light them.">
+        <canvas class="hero__board" id="hero-board" aria-hidden="true"></canvas>
+        <div class="hero__ctl">
+          <button class="round-btn" id="hero-pause" type="button" aria-pressed="false" aria-label="Pause the keyboard animation" data-state="playing">
+            <svg data-ic="pause" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg>
+            <svg data-ic="play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2v11.6a.8.8 0 0 0 1.2.7l9-5.8a.8.8 0 0 0 0-1.4l-9-5.8A.8.8 0 0 0 4 2.2z"/></svg>
+          </button>
+          <span class="now" id="hero-now" aria-live="off"></span>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section" id="lighting" aria-labelledby="lighting-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5"><h2 id="lighting-h">Build a lighting profile in layers. <span class="muted">The keyboard answers as you edit.</span></h2></div>
+        <div class="span-6 start-7 stack-4">
+          <p>Every profile is a stack of layers: paint a few keys, add a wave, set a base colour. Each layer has its own opacity and mask. The window below runs the same effects code as the app, so switch a layer off and watch the board change.</p>
+          <p><a class="link" href="https://github.com/NoxLoveYa/led-setter/blob/main/docs/UX.md">How the Lighting screen works</a></p>
+        </div>
+      </div>
+      <div class="lw ui" role="group" aria-label="The Lighting screen of led-setter, with three layers you can switch on and off">
+        <div class="lw__bar"><span class="lw__id"><span class="mark" data-mark="dots" aria-hidden="true"></span>led-setter</span><span class="sp"></span><span class="lw__chip"><i></i>Wooting 80HE · Ready</span></div>
+        <div class="lw__body">
+          <nav class="lw__rail" aria-hidden="true"><span aria-current="page">Lighting</span><span>Profiles</span><span>Devices</span><span>Settings</span></nav>
+          <section class="lw__main">
+            <header class="lw__head"><h3>Gaming lighting</h3><span class="sp"></span><span class="lw__live" aria-hidden="true"><span class="lw__sw"></span>Apply live</span><span class="lw__saved" aria-hidden="true">Saved</span></header>
+            <div class="lw__stage"><canvas id="win-board" aria-hidden="true"></canvas></div>
+          </section>
+          <aside class="lw__side" aria-label="Layers">
+            <h4>Layers <span>3 layers</span></h4>
+            <ul class="lw-list">
+              <li class="lw-row"><button type="button" data-layer="keys" aria-pressed="true"><span class="th" style="background:linear-gradient(135deg,#fff 0 30%,#ff3b3b 30% 60%,#0b1a3a 60%)"></span><span><b>WASD and Esc</b><small>Paint</small></span><span class="eye" aria-hidden="true"></span></button></li>
+              <li class="lw-row"><button type="button" data-layer="wave" aria-pressed="true"><span class="th" style="background:linear-gradient(90deg,#1de9b6,#2f6bff,#9b5cff)"></span><span><b>Wave</b><small>Moves right</small></span><span class="eye" aria-hidden="true"></span></button></li>
+              <li class="lw-row"><button type="button" data-layer="base" aria-pressed="true"><span class="th" style="background:#0b1a3a"></span><span><b>Base colour</b><small>Static</small></span><span class="eye" aria-hidden="true"></span></button></li>
+            </ul>
+            <div class="lw-set" aria-hidden="true">
+              <div>Speed<i style="--v:60%"></i><output>0.9</output></div>
+              <div>Opacity<i style="--v:100%"></i><output>100%</output></div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section g2" id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <div>
+      <div class="section-head"><h2 id="features-h">Four ways to light a keyboard. <span class="muted">Mix them in one profile.</span></h2></div>
+      <div class="grid">
+        <article class="card card--row span-6">
+          <h3>Paint the keys you use</h3>
+          <p>Colour WASD, the arrows or any key you choose, over a base colour.</p>
+          <div class="panel panel--flush"><canvas data-preset="profile/wasd-focus" aria-hidden="true"></canvas></div>
+        </article>
+        <article class="card card--row span-6">
+          <h3>React to every press</h3>
+          <p>Ripples and fades answer your keystrokes, read through Raw Input. Nothing is stored.</p>
+          <div class="panel panel--flush"><canvas data-preset="effect/ember-ripple" aria-hidden="true"></canvas></div>
+        </article>
+      </div>
+      </div>
+      <div class="grid">
+        <article class="card card--row span-6">
+          <h3>Run waves and spectrums</h3>
+          <p>Wave, spectrum, breathing and static layers move on their own, at the speed you set.</p>
+          <div class="panel panel--flush"><canvas data-preset="effect/ocean-wave" aria-hidden="true"></canvas></div>
+        </article>
+        <article class="card card--row span-6">
+          <h3>Share a preset as a file</h3>
+          <p>A preset is one JSON file under CC0, shared by pull request. No account needed.</p>
+          <div class="panel panel--flush" role="img" aria-label="The Ocean wave preset: a JSON file with one wave layer in three blues"><pre aria-hidden="true">{
+  <b>"schema"</b>: 2,
+  <b>"kind"</b>: <s>"effect"</s>,
+  <b>"name"</b>: <s>"Ocean wave"</s>,
+  <b>"layers"</b>: [{ <b>"effect"</b>: {
+    <b>"type"</b>: <s>"wave"</s>, <b>"speed"</b>: 0.8,
+    <b>"direction"</b>: <s>"right"</s>,
+    <b>"colors"</b>: [
+      <s>"#0b3d91"</s>, <s>"#1e88e5"</s>, <s>"#4dd0e1"</s>
+    ]
+  } }]
+}</pre></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section statement" id="tray" data-moment="word-highlight" aria-labelledby="tray-h">
+    <div class="wrap">
+      <div class="statement__top">
+      <p class="t-label">Built to stay small</p>
+      <h2 class="mo-wh__text" id="tray-h">led-setter keeps a small daemon in your <strong>tray</strong> and opens its window only when you edit. Your lights keep running while you play.</h2>
+      </div>
+      <div class="grid facts">
+        <div class="span-4"><strong>5 MB or less</strong><span class="muted">Target for the daemon with a static profile</span></div>
+        <div class="span-4"><strong>50 MB or less</strong><span class="muted">Target for the window while it is open</span></div>
+        <div class="span-4"><strong>Native Rust</strong><span class="muted">No webview: the window is drawn with Slint</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-inverse" id="install" data-moment="iris-opens" data-moment-opts='{"from": "base"}' aria-labelledby="install-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-6 install-copy">
+          <h2 id="install-h">Install it on Windows for yourself. <span class="muted">No admin rights needed.</span></h2>
+          <p>The installer works per user. The Wooting SDK is not bundled: led-setter downloads it when you agree and checks its hash first.</p>
+          <p><a class="btn btn--primary" href="https://github.com/NoxLoveYa/led-setter/releases/latest">Get the latest release<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></p>
+          <p class="note"><b>Heads up.</b> Releases stay unsigned until SignPath signing is set up, so Windows SmartScreen may warn you.</p>
+        </div>
+        <div class="span-5 start-8 install-visual">
+          <ol class="steps-ui install-panel">
+            <li><span class="n" aria-hidden="true"></span><span><b>Run the installer</b><span class="d">It installs for your user only.</span></span></li>
+            <li><span class="n" aria-hidden="true"></span><span><b>Allow the Wooting SDK</b><span class="d">Downloaded once and hash-checked.</span></span></li>
+            <li><span class="n" aria-hidden="true"></span><span><b>Plug in your keyboard</b><span class="d">The daemon lights it from the tray.</span></span></li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-4">
+          <h2 id="faq-h">Questions</h2>
+          <p class="muted">Short answers about keyboards, cost and privacy.</p>
+          <p><a class="link" href="https://github.com/NoxLoveYa/led-setter/issues">Ask on GitHub</a></p>
+          <div class="panel panel--flush faq-board" role="img" aria-label="A Wooting keyboard lit by the Sunset effect"><canvas data-preset="effect/sunset" data-still aria-hidden="true"></canvas></div>
+        </div>
+        <div class="span-6 start-7 faq">
+          <div class="faq__item"><h3>Which Wooting keyboards work?</h3><p>Every Wooting model and layout the pinned SDK knows. Other brands come later.</p></div>
+          <div class="faq__item"><h3>Does the lighting app cost anything?</h3><p>No. It is open source under MIT or Apache-2.0.</p></div>
+          <div class="faq__item"><h3>Why does Windows warn me?</h3><p>Releases are unsigned until SignPath signing is set up, so SmartScreen warns.</p></div>
+          <div class="faq__item"><h3>Does the lighting app run on Mac or Linux?</h3><p>No. led-setter is a Windows app.</p></div>
+          <div class="faq__item"><h3>What does reactive lighting read from my keys?</h3><p>Reactive effects listen to presses through Raw Input. Nothing is stored.</p></div>
+          <div class="faq__item"><h3>Can I share my own lighting preset?</h3><p>Yes. Send the JSON file as a pull request. You need no account.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--dark ground-inverse" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--word">
+      <div class="section-head--split">
+        <div><h2 id="close-h">Download <span style="white-space:nowrap">led-setter</span> for Windows</h2><p class="t-lead">Free, open source and installed per user.</p></div>
+        <a class="btn btn--primary" href="https://github.com/NoxLoveYa/led-setter/releases/latest">Download for Windows<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+      </div>
+      <p class="close__word" aria-hidden="true">led-setter</p>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4"><p class="footer__lede">Layered RGB lighting for Wooting keyboards, on Windows.</p></div>
+        <div class="span-2 start-9 footer__col"><h3>Product</h3><ul><li><a href="#lighting">Lighting</a></li><li><a href="presets.html">Presets</a></li><li><a href="#install">Install</a></li><li><a href="#faq">Questions</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Project</h3><ul><li><a href="https://github.com/NoxLoveYa/led-setter">GitHub</a></li><li><a href="https://github.com/NoxLoveYa/led-setter/releases/latest">Releases</a></li><li><a href="https://github.com/NoxLoveYa/led-setter/blob/main/docs/PRESETS.md">Share a preset</a></li></ul></div>
+      </div>
+      <div class="footer__legal"><span>&copy; 2026 led-setter &nbsp; MIT or Apache-2.0</span></div>
+    </div>
+  </div>
+</footer>
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="js/home.js"></script>
+</body>
+</html>

@@ -1,0 +1,250 @@
+// Drives one keyboard canvas: preview from the engine, draw loop, press easing, the visitor's own keys.
+// Imports the engine only through the objects it is given (engine.preview / preview.render / preview.press).
+
+import { createGLBoard } from './board-gl.js';
+import { createBoard2D } from './board-2d.js';
+
+export function reducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+// Keys typed into a text field are not for the keyboard on the page; a radio button or a checkbox takes no text.
+const NO_TEXT = /^(radio|checkbox|button|submit|reset|range|color)$/;
+const typing = (el) => !!el && (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName) || (el.tagName === 'INPUT' && !NO_TEXT.test(el.type)));
+
+const LOST_GIVE_UP = 3000; // a lost WebGL context that does not come back in this long: draw flat instead
+
+export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fps = 40, legends = true, margin = 8, pad = 0.55, lift = 0, gain = 1, ghost = false }) {
+  let board = null;
+  let preview = null;
+  let presetText = '';
+  let reactive = false;
+  let t0 = performance.now();
+  let tPaused = 0;
+  let lastT = -1; // time of the last render of `preview`: the engine's clock only goes forward
+  let playing = false;
+  let raf = 0;
+  let last = 0;
+  let visible = true;
+  let lastUserPress = -1e9;
+  let nextGhost = 0;
+  let index = new Map();
+  let pressed = new Float32Array(0);
+  let target = new Uint8Array(0);
+  let ghostRelease = [];
+  let lostTimer = 0;
+  let io;
+  let ro;
+
+  // A canvas that has given out a WebGL context never gives a 2D one: put a fresh element in its place.
+  function freshCanvas() {
+    const old = canvas;
+    canvas = old.cloneNode(false);
+    old.replaceWith(canvas);
+    if (io) {
+      io.unobserve(old);
+      ro.unobserve(old);
+      io.observe(canvas);
+      ro.observe(canvas);
+    }
+  }
+
+  function makeBoard() {
+    clearTimeout(lostTimer);
+    if (board && board.destroy) board.destroy();
+    board = null;
+    if (gl) board = createGLBoard(canvas, layout, { margin, pad, gain, lift, onLost, onRestored });
+    if (!board) {
+      if (!canvas.getContext('2d')) freshCanvas();
+      board = createBoard2D(canvas, layout, { legends, margin, pad, lift, background: '#04060d' });
+    }
+    board.resize();
+  }
+
+  function onLost() {
+    clearTimeout(lostTimer);
+    lostTimer = setTimeout(() => {
+      gl = false;
+      makeBoard();
+      if (!playing) paintOnce();
+    }, LOST_GIVE_UP);
+  }
+
+  function onRestored() {
+    clearTimeout(lostTimer);
+    if (!playing) paintOnce();
+  }
+
+  function makePreview() {
+    if (preview) preview.free();
+    preview = null;
+    lastT = -1;
+    if (presetText) preview = engine.preview(presetText, layoutText);
+  }
+
+  // A new preview of the same preset: the engine cannot go back in time and the old one may belong to a
+  // restarted engine. The keys held down stay held.
+  function revive() {
+    makePreview();
+    if (preview) target.forEach((down, i) => { if (down) preview.press(i, true); });
+  }
+
+  function build() {
+    index = new Map(layout.keys.map((k, i) => [k.id, i]));
+    pressed = new Float32Array(layout.keys.length);
+    target = new Uint8Array(layout.keys.length);
+    makePreview();
+  }
+
+  function frameAt(tMs, dt) {
+    if (presetText && (!preview || preview.stale || tMs < lastT)) revive();
+    if (!preview) {
+      board.draw(null, null);
+      return;
+    }
+    const rgb = preview.render(tMs);
+    lastT = tMs;
+    for (let i = 0; i < pressed.length; i++) {
+      const goal = target[i];
+      const rate = goal ? dt / 60 : dt / 140;
+      pressed[i] = goal ? Math.min(1, pressed[i] + rate) : Math.max(0, pressed[i] - rate);
+    }
+    board.draw(rgb, pressed);
+  }
+
+  function now() {
+    return playing ? performance.now() - t0 : tPaused;
+  }
+
+  const active = () => playing && visible && !document.hidden;
+
+  // The loop only runs while the canvas is on screen, the tab is shown and the player plays.
+  function schedule() {
+    if (!active() || raf) return;
+    last = 0;
+    raf = requestAnimationFrame(loop);
+  }
+
+  function loop(ts) {
+    raf = 0;
+    if (!active()) return;
+    raf = requestAnimationFrame(loop);
+    const dt = ts - last;
+    if (dt < 1000 / fps - 2) return;
+    last = ts;
+    const t = now();
+    if (ghost && reactive && t - lastUserPress > 5000 && t > nextGhost) {
+      const i = Math.floor(Math.random() * layout.keys.length);
+      press(i, true);
+      ghostRelease.push([t + 140, i]);
+      nextGhost = t + 700 + Math.random() * 600;
+    }
+    if (ghostRelease.length) {
+      ghostRelease = ghostRelease.filter(([at, i]) => {
+        if (t < at) return true;
+        press(i, false);
+        return false;
+      });
+    }
+    try {
+      frameAt(t, Math.min(dt, 80));
+    } catch {
+      /* a failed frame keeps the last picture */
+    }
+  }
+
+  function press(i, down) {
+    if (!preview || i == null || i < 0 || i >= target.length) return;
+    if (!!target[i] === down) return;
+    try {
+      if (preview.stale) revive();
+      target[i] = down ? 1 : 0;
+      preview.press(i, down);
+    } catch {
+      /* a lost press: the next frame makes a new preview if the engine restarted */
+    }
+    if (!playing) paintOnce();
+  }
+
+  const onKey = (down) => (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !visible) return;
+    const i = index.get(e.code);
+    if (i === undefined) return;
+    lastUserPress = now();
+    press(i, down);
+  };
+  window.addEventListener('keydown', onKey(true));
+  window.addEventListener('keyup', onKey(false));
+  // The keyup of a held key never arrives once the window loses focus.
+  window.addEventListener('blur', () => target.forEach((down, i) => { if (down) press(i, false); }));
+  document.addEventListener('visibilitychange', schedule);
+
+  io = new IntersectionObserver((es) => {
+    visible = es[es.length - 1].isIntersecting;
+    schedule();
+  }, { threshold: 0.05 });
+  io.observe(canvas);
+  ro = new ResizeObserver(() => {
+    if (!board) return;
+    board.resize();
+    if (!playing) paintOnce();
+  });
+  ro.observe(canvas);
+
+  function paintOnce() {
+    try { frameAt(tPaused, 16); } catch { /* ignore */ }
+  }
+
+  const api = {
+    get board() { return board; },
+    get playing() { return playing; },
+    get reactive() { return reactive; },
+    // The preset text, or '' for an empty board.
+    setPreset(text, startAt = 0) {
+      const old = presetText;
+      presetText = text;
+      try {
+        build();
+      } catch (e) {
+        presetText = old;
+        try { build(); } catch { /* old preset no longer builds: leave empty */ }
+        throw e;
+      }
+      reactive = !!(preview && preview.needsInput);
+      t0 = performance.now() - startAt;
+      tPaused = startAt;
+      nextGhost = startAt + 900;
+      lastUserPress = -1e9;
+      if (!playing) paintOnce();
+    },
+    setLayout(l, text) {
+      layout = l;
+      layoutText = text;
+      board.setLayout(l);
+      build();
+      board.resize();
+      if (!playing) paintOnce();
+    },
+    // a single still frame at tMs, drawn now
+    showAt(tMs) {
+      tPaused = tMs;
+      paintOnce();
+    },
+    play() {
+      if (playing) return;
+      t0 = performance.now() - tPaused;
+      playing = true;
+      schedule();
+    },
+    pause() {
+      if (!playing) return;
+      tPaused = performance.now() - t0;
+      playing = false;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+    },
+  };
+
+  makeBoard();
+  return api;
+}
