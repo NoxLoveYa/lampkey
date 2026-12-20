@@ -17,6 +17,8 @@ log.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
 
 # Key injection in examples/profile_smoke.
 [target.'cfg(windows)'.dev-dependencies]

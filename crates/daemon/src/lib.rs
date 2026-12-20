@@ -83,7 +83,10 @@ impl Daemon {
             profiles_dir: paths.as_ref().map(Paths::profiles_dir),
             settings_file: paths.as_ref().map(Paths::settings_file),
             providers_dir: paths.as_ref().map(Paths::providers_dir),
-            catalog_dir: paths.as_ref().map(Paths::catalog_dir),
+            catalog: paths.as_ref().map_or_else(
+                || catalog::embedded().clone(),
+                |p| catalog::load(&p.catalog_dir()),
+            ),
             retry: Retry::default(),
             renderer: engine::compositor,
             host: host.clone(),
@@ -164,6 +167,21 @@ impl Daemon {
                         }
                         true
                     }
+                    TrayCommand::Install(provider) => {
+                        if let Err(e) =
+                            launcher.open_install(&provider, || engine.open_install(&provider))
+                        {
+                            log::error!("cannot open the install dialog: {e}");
+                        }
+                        true
+                    }
+                    TrayCommand::DontAskInstall => {
+                        let stopped = dont_ask_sdk_install(&engine, &tray_client);
+                        if let Err(e) = &stopped {
+                            log::warn!("cannot store \"don't ask again\": {e}");
+                        }
+                        stopped.is_ok()
+                    }
                     TrayCommand::SetAutostart(on) => {
                         let Some(autostart) = &autostart else {
                             return false;
@@ -191,6 +209,19 @@ impl Daemon {
         ran?;
         log::info!("daemon quit");
         Ok(())
+    }
+}
+
+/// The tray's "Don't ask again": keeps every other setting and sets the flag.
+fn dont_ask_sdk_install(engine: &EngineHandle, client: &Client) -> Result<(), String> {
+    let Response::Settings(mut settings) = engine.request(client, Request::GetSettings) else {
+        return Err("cannot read the settings".into());
+    };
+    settings.dont_ask_sdk_install = true;
+    match engine.request(client, Request::SetSettings(settings)) {
+        Response::Ok => Ok(()),
+        Response::Error(e) => Err(e),
+        other => Err(format!("unexpected reply {other:?}")),
     }
 }
 

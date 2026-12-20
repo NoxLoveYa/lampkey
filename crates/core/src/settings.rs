@@ -46,6 +46,8 @@ pub struct Settings {
     pub pause_when_locked: bool,
     pub on_exit: OnExit,
     pub check_sdk_updates: bool,
+    /// The tray no longer shows a notification when a keyboard needs its vendor SDK (its menu item stays).
+    pub dont_ask_sdk_install: bool,
     pub log_level: LogLevel,
     pub theme: Theme,
 }
@@ -58,6 +60,7 @@ impl Default for Settings {
             pause_when_locked: true,
             on_exit: OnExit::Restore,
             check_sdk_updates: true,
+            dont_ask_sdk_install: false,
             log_level: LogLevel::Info,
             theme: Theme::Dark,
         }
@@ -105,6 +108,7 @@ mod tests {
         assert_eq!(s.theme, Theme::Light);
         assert_eq!(s.brightness, 1.0);
         assert!(s.pause_when_locked);
+        assert!(!s.dont_ask_sdk_install, "a file from before M3 asks again");
         assert!(serde_json::from_str::<Settings>(r#"{"theme":"neon"}"#).is_err());
     }
 
