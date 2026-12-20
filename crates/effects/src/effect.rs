@@ -57,6 +57,7 @@ impl Next {
 pub struct KeyGrid {
     keys: Vec<KeyId>,
     centers: Vec<[f32; 2]>,
+    size: [f32; 2],
 }
 
 impl KeyGrid {
@@ -65,6 +66,7 @@ impl KeyGrid {
     pub fn from_layout(layout: &Layout) -> Self {
         let [w, h] = layout.size;
         Self {
+            size: layout.size,
             keys: layout.keys.iter().map(|k| k.id).collect(),
             centers: layout
                 .keys
@@ -92,6 +94,7 @@ impl KeyGrid {
             dt,
             keys: &self.keys,
             centers: &self.centers,
+            size: self.size,
             input,
         }
     }
@@ -108,6 +111,9 @@ pub struct FrameCtx<'a> {
     pub keys: &'a [KeyId],
     /// `[x, y]` center of each slot, each in `0.0..=1.0` of the layout size.
     pub centers: &'a [[f32; 2]],
+    /// Layout size in key units (`[width, height]`). Centers times this are distances in key units, so a
+    /// ring spreads as a circle, not an ellipse, and moves at the same pace on every board.
+    pub size: [f32; 2],
     /// Key presses and releases since the previous render, oldest first. Empty unless an effect
     /// of the compositor `needs_input`.
     pub input: &'a [KeyEvent],

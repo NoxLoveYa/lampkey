@@ -8,6 +8,8 @@ mod builtin;
 mod compositor;
 mod effect;
 mod factory;
+#[cfg(test)]
+mod testing;
 
 pub use compositor::{Compositor, scale_brightness};
 pub use effect::{Effect, FrameCtx, KeyGrid, Next, Rgba};
