@@ -1,6 +1,7 @@
 //! `cargo xtask site`: builds the effects as WebAssembly and gathers what the project site loads
-//! into `site/gen/` (never committed): `effects.wasm`, the keyboard layouts with an index, and
-//! the repo's `presets/` folder when it has one.
+//! into `site/gen/` (never committed): `effects.wasm`, the keyboard layouts (the generic boards of
+//! `site/layouts` first, then the vendors') with an index, the provider `catalog.json`, and the
+//! repo's `presets/` folder when it has one.
 
 use std::{
     error::Error,
@@ -33,6 +34,12 @@ pub fn run() -> Res<()> {
     fs::copy(&wasm, gen_dir.join("effects.wasm"))?;
     written.push("effects.wasm".to_string());
     written.extend(copy_layouts(&root, &gen_dir)?);
+    // The supported-hardware list on the page reads the catalog's providers.
+    fs::copy(
+        root.join("catalog").join("catalog.json"),
+        gen_dir.join("catalog.json"),
+    )?;
+    written.push("catalog.json".to_string());
     copy_dir(
         &presets_source(&root),
         &gen_dir.join("presets"),
@@ -105,47 +112,55 @@ fn build_wasm(root: &Path) -> Res<PathBuf> {
     wasm.ok_or_else(|| "cargo built no effects_wasm .wasm file".into())
 }
 
-/// Copies every layout file as `layouts/<id>.json` and writes `layouts/index.json`, sorted by name.
+/// Folder of the vendor-neutral boards; their ids start with this.
+const GENERIC: &str = "generic";
+
+/// Copies every layout file as `layouts/<id>.json` and writes `layouts/index.json`: the generic
+/// boards first, then the vendors' layouts, each group sorted by name.
 fn copy_layouts(root: &Path, gen_dir: &Path) -> Res<Vec<String>> {
-    let src = root.join("crates/provider-wooting/layouts");
     let dst = gen_dir.join("layouts");
     let mut written = Vec::new();
-    let mut entries: Vec<(String, String)> = Vec::new(); // (name, id)
-    for provider in sorted_entries(&src)? {
-        if !provider.is_dir() {
-            continue;
-        }
-        let provider_name = provider.file_name().unwrap().to_string_lossy().into_owned();
-        for file in sorted_entries(&provider)? {
-            if file.extension().is_none_or(|e| e != "json") {
+    let mut entries: Vec<(bool, String, String)> = Vec::new(); // (vendor layout, name, id)
+    for src in [
+        root.join("site/layouts"),
+        root.join("crates/provider-wooting/layouts"),
+    ] {
+        for provider in sorted_entries(&src)? {
+            if !provider.is_dir() {
                 continue;
             }
-            let id = format!(
-                "{provider_name}/{}",
-                file.file_stem().unwrap().to_string_lossy()
-            );
-            let text = fs::read_to_string(&file)?;
-            let json: serde_json::Value =
-                serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
-            if json["id"] != id.as_str() {
-                return Err(
-                    format!("{}: its id is {}, not {id}", file.display(), json["id"]).into(),
+            let provider_name = provider.file_name().unwrap().to_string_lossy().into_owned();
+            for file in sorted_entries(&provider)? {
+                if file.extension().is_none_or(|e| e != "json") {
+                    continue;
+                }
+                let id = format!(
+                    "{provider_name}/{}",
+                    file.file_stem().unwrap().to_string_lossy()
                 );
+                let text = fs::read_to_string(&file)?;
+                let json: serde_json::Value =
+                    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+                if json["id"] != id.as_str() {
+                    return Err(
+                        format!("{}: its id is {}, not {id}", file.display(), json["id"]).into(),
+                    );
+                }
+                let name = json["name"]
+                    .as_str()
+                    .ok_or_else(|| format!("{}: no name", file.display()))?;
+                entries.push((provider_name != GENERIC, name.to_string(), id.clone()));
+                let out = dst.join(format!("{id}.json"));
+                fs::create_dir_all(out.parent().unwrap())?;
+                fs::write(&out, text)?;
+                written.push(format!("layouts/{id}.json"));
             }
-            let name = json["name"]
-                .as_str()
-                .ok_or_else(|| format!("{}: no name", file.display()))?;
-            entries.push((name.to_string(), id.clone()));
-            let out = dst.join(format!("{id}.json"));
-            fs::create_dir_all(out.parent().unwrap())?;
-            fs::write(&out, text)?;
-            written.push(format!("layouts/{id}.json"));
         }
     }
     entries.sort();
     let list: Vec<_> = entries
         .iter()
-        .map(|(name, id)| serde_json::json!({ "id": id, "name": name }))
+        .map(|(_, name, id)| serde_json::json!({ "id": id, "name": name }))
         .collect();
     fs::write(
         dst.join("index.json"),
@@ -198,23 +213,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layout_index_is_sorted_by_name_and_ids_match_paths() {
+    fn layout_index_lists_generic_boards_first_then_vendors_sorted_by_name() {
         let dir = tempfile::tempdir().unwrap();
         let gen_dir = dir.path().join("gen");
         let written = copy_layouts(&root(), &gen_dir).unwrap();
         assert!(written.contains(&"layouts/wooting/60he-ansi.json".to_string()));
+        for board in ["ansi-full", "ansi-tkl", "ansi-75", "ansi-60"] {
+            assert!(written.contains(&format!("layouts/generic/{board}.json")));
+        }
         let index: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(gen_dir.join("layouts/index.json")).unwrap())
                 .unwrap();
         let layouts = index["layouts"].as_array().unwrap();
-        let names: Vec<&str> = layouts
-            .iter()
-            .map(|l| l["name"].as_str().unwrap())
-            .collect();
-        let mut sorted = names.clone();
-        sorted.sort();
-        assert_eq!(names, sorted);
+        let ids: Vec<&str> = layouts.iter().map(|l| l["id"].as_str().unwrap()).collect();
+        let generic = ids.iter().take_while(|i| i.starts_with("generic/")).count();
+        assert_eq!(generic, 4, "the generic boards come first: {ids:?}");
+        assert!(ids[generic..].iter().all(|i| !i.starts_with("generic/")));
+        for group in [&layouts[..generic], &layouts[generic..]] {
+            let names: Vec<&str> = group.iter().map(|l| l["name"].as_str().unwrap()).collect();
+            let mut sorted = names.clone();
+            sorted.sort();
+            assert_eq!(names, sorted);
+        }
         assert_eq!(written.len(), layouts.len() + 1);
+    }
+
+    #[test]
+    fn generic_boards_are_valid_layouts_with_the_documented_key_counts() {
+        use led_core::Layout;
+        let dir = root().join("site/layouts/generic");
+        for (board, keys) in [
+            ("ansi-full", 104),
+            ("ansi-tkl", 87),
+            ("ansi-75", 81),
+            ("ansi-60", 61),
+        ] {
+            let file = dir.join(format!("{board}.json"));
+            let layout = Layout::from_json(&fs::read_to_string(&file).unwrap())
+                .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+            assert_eq!(layout.id, format!("generic/{board}"));
+            assert_eq!(layout.keys.len(), keys, "{board}");
+            layout
+                .validate(8, 24)
+                .unwrap_or_else(|e| panic!("{board}: {e}"));
+        }
     }
 
     #[test]
