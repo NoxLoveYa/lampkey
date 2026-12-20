@@ -180,6 +180,10 @@ impl App {
             Incoming::Reply(tag, response) => self.on_reply(tag, response),
             Incoming::Event(Event::DeviceChanged(entry)) => self.device_changed(entry),
             Incoming::Event(Event::DeviceRemoved(id)) => self.device_removed(&id),
+            // M2: handled by the GUI session. The GUI subscribes to `Devices` only, so none arrive yet.
+            Incoming::Event(
+                Event::Preview { .. } | Event::ProfilesChanged | Event::ActiveProfile(_),
+            ) => {}
             Incoming::Closed(why) => {
                 log::info!("daemon closed the pipe ({why}), closing the window");
                 let _ = slint::quit_event_loop();

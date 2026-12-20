@@ -88,6 +88,23 @@ impl Engine {
                 }
                 None => Response::Error(unknown(&device)),
             },
+            // M2: implemented by the daemon session (profile store, drafts, preview stream).
+            Request::Subscribe(Topic::Preview | Topic::Profiles)
+            | Request::Unsubscribe(Topic::Preview | Topic::Profiles)
+            | Request::ListProfiles
+            | Request::GetProfile { .. }
+            | Request::CreateProfile { .. }
+            | Request::DuplicateProfile { .. }
+            | Request::RenameProfile { .. }
+            | Request::DeleteProfile { .. }
+            | Request::SetActiveProfile { .. }
+            | Request::ImportProfile { .. }
+            | Request::ExportProfile { .. }
+            | Request::SaveProfile(_)
+            | Request::PreviewProfile(_)
+            | Request::RevertProfile
+            | Request::GetSettings
+            | Request::SetSettings(_) => Response::Error("not supported yet".into()),
             // Answered by the IPC server before it reaches the engine.
             Request::Hello { .. } | Request::OpenGui => {
                 Response::Error("not a device request".into())

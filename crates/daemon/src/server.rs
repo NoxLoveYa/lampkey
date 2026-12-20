@@ -285,6 +285,66 @@ mod tests {
         );
     }
 
+    /// One of every protocol 3 request.
+    fn profile_requests() -> Vec<Request> {
+        use led_core::{Profile, ProfileId, Settings};
+        let id = || ProfileId::new("p1").unwrap();
+        let profile = || Profile::new(id(), "Gaming");
+        vec![
+            Request::Subscribe(Topic::Preview),
+            Request::Unsubscribe(Topic::Preview),
+            Request::Subscribe(Topic::Profiles),
+            Request::Unsubscribe(Topic::Profiles),
+            Request::ListProfiles,
+            Request::GetProfile { id: id() },
+            Request::CreateProfile { name: "n".into() },
+            Request::DuplicateProfile { id: id() },
+            Request::RenameProfile {
+                id: id(),
+                name: "n".into(),
+            },
+            Request::DeleteProfile { id: id() },
+            Request::SetActiveProfile { id: id() },
+            Request::ImportProfile { json: "{}".into() },
+            Request::ExportProfile { id: id() },
+            Request::SaveProfile(profile()),
+            Request::PreviewProfile(profile()),
+            Request::RevertProfile,
+            Request::GetSettings,
+            Request::SetSettings(Settings::default()),
+        ]
+    }
+
+    #[test]
+    fn profile_requests_before_hello_are_refused() {
+        let opener = CountingOpener(Cell::new(0), false);
+        let requests = profile_requests();
+        let (replies, result) = run(&requests, &opener);
+        assert!(result.is_ok());
+        assert_eq!(replies.len(), requests.len());
+        assert!(
+            replies
+                .iter()
+                .all(|r| matches!(r, Response::Error(m) if m.contains("Hello")))
+        );
+    }
+
+    #[test]
+    fn profile_requests_after_hello_are_not_supported_yet() {
+        // M2: the daemon session replaces this with the real answers.
+        let opener = CountingOpener(Cell::new(0), false);
+        let mut requests = vec![hello()];
+        requests.extend(profile_requests());
+        let (replies, _) = run(&requests, &opener);
+        assert_eq!(replies.len(), requests.len());
+        assert!(matches!(replies[0], Response::Hello { .. }));
+        assert!(
+            replies[1..]
+                .iter()
+                .all(|r| matches!(r, Response::Error(m) if m.contains("not supported yet")))
+        );
+    }
+
     #[test]
     fn device_requests_after_hello_reach_the_engine() {
         let opener = CountingOpener(Cell::new(0), false);

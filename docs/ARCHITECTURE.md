@@ -56,7 +56,7 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 
 - Transport: `interprocess` named pipe with a current-user-only DACL (the default pipe DACL grants Everyone read). Unix later: socket in `$XDG_RUNTIME_DIR`, mode 0700.
 - Framing: `u32` LE length + JSON serde enum, frames over 1 MB rejected. First message `Hello { protocol, app_version }`; on mismatch the GUI shows "Restart led-setter".
-- GUI → daemon: `GetState`, `SetDraft(Profile)` (live on the keyboard, unsaved), `SaveProfile`, `DeleteProfile`, `ActivateProfile`, `SetSettings`, `ReloadProviders`, `RemoveProvider`, `Quit`. Daemon → GUI: `State`, `DeviceChanged`, `Error`.
+- Messages are `ipc::Request` / `ipc::Response` in `core` (protocol 3; the doc comment on `Request` defines profiles, drafts and how M1 painting maps onto them). Profiles: `ListProfiles`, `GetProfile`, `CreateProfile`, `DuplicateProfile`, `RenameProfile`, `DeleteProfile`, `SetActiveProfile`, `ImportProfile`/`ExportProfile` (JSON payload), `PreviewProfile(draft)` (live, unsaved), `SaveProfile`, `RevertProfile`, `GetSettings`/`SetSettings`. Pushes after `Subscribe(Topic::{Devices, Preview, Profiles})`: `DeviceChanged`, `DeviceRemoved`, `Preview { device, frame, keys_down }`, `ProfilesChanged`, `ActiveProfile`. Planned, not in the protocol yet: `ReloadProviders`, `RemoveProvider`, `Quit`.
 - The daemon is the only writer of profiles and settings. The GUI writes only SDK files during install, then sends `ReloadProviders`.
 
 ### Resource targets (acceptance numbers)
@@ -115,21 +115,24 @@ Built in M1 (`crates/core`): `key.rs` (`KeyId`, W3C `code` names plus `Grid<n>` 
 ### Effect trait (crate `effects`)
 
 ```rust
-pub enum Next { Static, At(Instant), OnInput }
+pub enum Next { Static, At(Duration), OnInput }   // engine clock: time since the daemon epoch
 
 pub struct FrameCtx<'a> {
-    pub now: Instant,
-    pub keys: &'a [KeyDef],
-    pub input: &'a [KeyEvent], // key presses since the last frame
+    pub t: Duration, pub dt: Duration,
+    pub keys: &'a [KeyId],         // frame slot -> key
+    pub centers: &'a [[f32; 2]],   // key centers, 0..1 of the layout size (KeyGrid::from_layout)
+    pub input: &'a [KeyEvent],     // presses and releases since the last frame
 }
 
+pub struct Rgba { pub rgb: Rgb, pub a: u8 }  // an effect leaves keys it does not draw at CLEAR
+
 pub trait Effect: Send {
-    fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgb]) -> Next;
+    fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next;
     fn needs_input(&self) -> bool { false }
 }
 ```
 
-v1 effects: static color, per-key paint, breathing, wave, spectrum cycle, reactive ripple, reactive key fade.
+v1 effects (`EffectSpec` in `core`: `static`, `paint`, `breathing`, `wave`, `spectrum`, `ripple`, `fade`; `effects::build` makes them): static color, per-key paint, breathing, wave, spectrum cycle, reactive ripple, reactive key fade. `Layer`, `Profile`, `Settings` and their files are in `core` (`effect.rs`, `profile.rs`, `settings.rs`, `profile_file.rs`) because IPC carries them. `effects::Compositor::new(&layers).render(&ctx) -> (Frame, Next)`; `layers[0]` is the top layer.
 
 ### Compositor and scheduling
 
@@ -288,6 +291,7 @@ The OpenRGB SDK server (TCP 6742, `openrgb2` crate) covers many keyboards. It fi
   ] }
 ```
 
+- The file holds no id: the file name is the id (`ProfileId`: 1 to 64 of `A-Za-z0-9-_`). `settings.json` is `{ schema, active_profile, settings: {...} }`. Profile list order: by name, case-insensitive. Limits: 16 layers, 256 keys per paint layer or mask, 16 palette colors, file at most 256 KiB (`core::profile`, `core::effect`).
 - Writes are atomic: write `<file>.tmp`, then rename.
 - `schema` gates migrations. An unknown or newer schema is skipped with a log entry and a GUI warning, never overwritten.
 - A corrupt file is renamed `<file>.bad`. The other profiles still load.

@@ -3,8 +3,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    color::Frame,
     key::KeyId,
     layout::LayoutVariant,
+    profile::ActiveProfile,
     provider::{Capabilities, DeviceId, LayoutChoice, LayoutStatus},
 };
 
@@ -90,12 +92,32 @@ pub enum Event {
     DeviceChanged(DeviceEntry),
     /// A device left the list (its provider was removed).
     DeviceRemoved(DeviceId),
+
+    /// `Topic::Preview`. What the profile renders on `device` now, before brightness (the colors the
+    /// profile designs), and the keys physically down. Sent only while subscribed, when the frame or
+    /// the keys change, at most at the profile's frame rate. Static profile: one event per change, then none.
+    Preview {
+        device: DeviceId,
+        frame: Frame,
+        keys_down: Vec<KeyId>,
+    },
+    /// `Topic::Profiles`. Profiles were created, renamed, saved, duplicated, imported or deleted:
+    /// the list is stale, send `Request::ListProfiles`.
+    ProfilesChanged,
+    /// `Topic::Profiles`. The active profile changed (tray, `SetActiveProfile`, a delete) or its
+    /// `unsaved` mark did (a draft started, was saved or reverted).
+    ActiveProfile(ActiveProfile),
 }
 
-/// What a client can subscribe to. `Preview` (frames and key events) arrives in M2.
+/// What a client can subscribe to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Topic {
     Devices,
+    /// Frames and key states: `Event::Preview`. The GUI subscribes while the Lighting screen is
+    /// visible. The daemon registers Raw Input while anyone is subscribed.
+    Preview,
+    /// `Event::ProfilesChanged` and `Event::ActiveProfile`.
+    Profiles,
 }
 
 #[cfg(test)]

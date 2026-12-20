@@ -7,3 +7,5 @@ repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[dependencies]
+led-core.workspace = true
