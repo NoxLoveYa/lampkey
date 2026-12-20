@@ -280,6 +280,21 @@ mod tests {
     }
 
     #[test]
+    fn a_space_press_on_a_segmented_bar_starts_one_ring_per_led() {
+        let g = crate::testing::bar_grid(true);
+        let mut e = Ripple::new(vec![CYAN], 1.0);
+        let press = crate::testing::named(led_core::KeyId::Space, led_core::KeyState::Down, ms(0));
+        let (out, _) = render(&mut e, &g, ms(0), &[press]);
+        assert_eq!(e.rings.len(), 5);
+        // The 5 slots are held: lit together, fully.
+        assert!(out[1..].iter().all(|px| px.a == 255 && *px == out[1]));
+        // On a board with one space LED it is still one ring.
+        let mut one = Ripple::new(vec![CYAN], 1.0);
+        render(&mut one, &crate::testing::bar_grid(false), ms(0), &[press]);
+        assert_eq!(one.rings.len(), 1);
+    }
+
+    #[test]
     fn many_presses_keep_at_most_max_rings() {
         let g = row();
         let mut e = Ripple::new(vec![CYAN], 1.0);

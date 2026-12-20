@@ -32,22 +32,30 @@ impl KeyLight {
     }
 
     /// Takes the frame's key events. `on_down` is called with the slot and time of each press.
+    ///
+    /// An event lights every slot of its physical key (`KeyId::base`): a `Space` press lights all 5 slots
+    /// under a segmented space bar, and calls `on_down` for each, so a ripple starts one ring per LED.
     pub(crate) fn apply(&mut self, ctx: &FrameCtx, mut on_down: impl FnMut(usize, Duration)) {
         if self.states.len() != ctx.keys.len() {
             self.states.resize(ctx.keys.len(), State::Idle);
         }
         for ev in ctx.input {
-            let Some(slot) = ctx.keys.iter().position(|k| *k == ev.key) else {
-                continue;
-            };
-            match (ev.state, self.states[slot]) {
-                (KeyState::Down, _) => {
-                    self.states[slot] = State::Held;
-                    on_down(slot, ev.t);
+            let slots = ctx
+                .keys
+                .iter()
+                .enumerate()
+                .filter(|(_, k)| k.base() == ev.key.base())
+                .map(|(slot, _)| slot);
+            for slot in slots {
+                match (ev.state, self.states[slot]) {
+                    (KeyState::Down, _) => {
+                        self.states[slot] = State::Held;
+                        on_down(slot, ev.t);
+                    }
+                    (KeyState::Up, State::Held) => self.states[slot] = State::Fading(ev.t),
+                    // A release with no press seen (started mid-press): nothing is lit.
+                    (KeyState::Up, _) => {}
                 }
-                (KeyState::Up, State::Held) => self.states[slot] = State::Fading(ev.t),
-                // A release with no press seen (started mid-press): nothing is lit.
-                (KeyState::Up, _) => {}
             }
         }
     }
@@ -92,4 +100,63 @@ impl KeyLight {
 /// Coverage of a light level as alpha.
 pub(crate) fn alpha(level: f32) -> u8 {
     (level.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use led_core::KeyId;
+
+    use super::*;
+    use crate::testing::{bar_grid, named};
+
+    const fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    fn press(
+        light: &mut KeyLight,
+        grid: &crate::KeyGrid,
+        events: &[led_core::KeyEvent],
+    ) -> Vec<usize> {
+        let mut downs = Vec::new();
+        light.apply(&grid.ctx(ms(0), ms(0), events), |slot, _| downs.push(slot));
+        downs
+    }
+
+    #[test]
+    fn a_space_press_lights_all_five_slots_of_a_segmented_bar() {
+        let grid = bar_grid(true);
+        let mut light = KeyLight::new(1.0);
+        let down = named(KeyId::Space, KeyState::Down, ms(0));
+        assert_eq!(
+            press(&mut light, &grid, &[down]),
+            [1, 2, 3, 4, 5],
+            "one on_down per LED"
+        );
+        assert_eq!(light.level(0, ms(0)), 0.0, "KeyA stays dark");
+        assert!((1..=5).all(|slot| light.level(slot, ms(0)) == 1.0));
+        // The release starts the fade of all 5.
+        let up = named(KeyId::Space, KeyState::Up, ms(100));
+        assert!(press(&mut light, &grid, &[up]).is_empty());
+        assert!(
+            (1..=5)
+                .all(|slot| light.level(slot, ms(600)) < 1.0 && light.level(slot, ms(600)) > 0.0)
+        );
+        assert!(light.settle(ms(600)));
+        assert!(!light.settle(ms(5000)));
+    }
+
+    #[test]
+    fn a_press_on_one_segment_lights_the_whole_bar_and_a_one_led_bar_lights_its_key() {
+        let grid = bar_grid(true);
+        let mut light = KeyLight::new(1.0);
+        let down = named(KeyId::SpaceLed(4), KeyState::Down, ms(0));
+        assert_eq!(press(&mut light, &grid, &[down]), [1, 2, 3, 4, 5]);
+        // `Space.n` on a one-LED board is the physical key.
+        let one = bar_grid(false);
+        let mut light = KeyLight::new(1.0);
+        assert_eq!(press(&mut light, &one, &[down]), [1]);
+        let a = named(KeyId::KeyA, KeyState::Down, ms(0));
+        assert_eq!(press(&mut KeyLight::new(1.0), &grid, &[a]), [0]);
+    }
 }

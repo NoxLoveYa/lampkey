@@ -6,7 +6,7 @@ use std::{fs, path::PathBuf, time::Duration};
 
 use effects::{Compositor, KeyGrid, scale_brightness};
 use effects_wasm::{Preview, parse_layout, parse_preset};
-use led_core::{KeyDef, KeyEvent, KeyState, Layout};
+use led_core::{KeyDef, KeyEvent, KeyId, KeyState, Layout};
 
 const LAYOUT: &str = "two-he-iso";
 const PRESS_MS: u64 = 500;
@@ -159,6 +159,21 @@ fn a_press_is_handed_over_once() {
     assert_eq!(a.render(600.0), first.as_slice());
 }
 
+#[test]
+fn a_press_on_one_space_bar_segment_lights_all_five() {
+    let layout_json = layout_text("60he-plus-ansi");
+    let layout = Layout::from_json(&layout_json).unwrap();
+    let slots: Vec<usize> = (1..=5)
+        .map(|n| layout.index_of(KeyId::SpaceLed(n)).unwrap())
+        .collect();
+    let mut p = Preview::new(&preset_text("ember-ripple"), &layout_json).unwrap();
+    p.render(500.0);
+    p.press(slots[3], true); // Space.4
+    let frame = p.render(520.0).to_vec();
+    let px = |i: usize| &frame[i * 3..i * 3 + 3];
+    assert!(px(slots[0]).iter().any(|b| *b != 0), "Space.1 is lit");
+    assert!(slots.iter().all(|&i| px(i) == px(slots[0])), "all 5 alike");
+}
 #[test]
 fn bad_input_is_an_error_or_ignored_never_a_panic() {
     let layout = layout_text(LAYOUT);
