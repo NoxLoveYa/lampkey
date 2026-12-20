@@ -28,7 +28,7 @@ fn wave() -> EffectSpec {
 }
 
 /// The effect named on the command line, with default parameters.
-fn effect(name: &str) -> Option<EffectSpec> {
+pub fn effect(name: &str) -> Option<EffectSpec> {
     Some(match name {
         "static" => EffectSpec::Static { color: ORANGE },
         "breathing" => EffectSpec::Breathing {
