@@ -1,12 +1,12 @@
 // Writes site/layouts/generic/<board>.json: vendor-neutral ANSI boards in the format of
-// crates/provider-wooting/layouts/*.json. Run: node site/layouts/generate.mjs (from any folder).
+// crates/provider-wooting/layouts/*.json. Run: node scripts/generate-generic-layouts.mjs (from any folder).
 // Key ids are KeyboardEvent.code names, the same ones the Wooting files use, so presets match by name.
 // The matrix cell is (row, position in the row): these boards drive no hardware.
 
 import fs from 'node:fs';
 import path from 'node:path';
 
-const out = path.join(import.meta.dirname, 'generic');
+const out = path.join(import.meta.dirname, '..', 'site', 'layouts', 'generic');
 const k = (id, label, x, y, w = 1, h = 1) => ({ id, label, x, y, w, h });
 
 const letters = (ids, x0, y) => [...ids].map((c, i) => k(`Key${c}`, c, x0 + i, y));

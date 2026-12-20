@@ -116,11 +116,11 @@ fn build_wasm(root: &Path) -> Res<PathBuf> {
 const GENERIC: &str = "generic";
 
 /// Copies every layout file as `layouts/<id>.json` and writes `layouts/index.json`: the generic
-/// boards first, then the vendors' layouts, each group sorted by name.
+/// boards first (the largest board first, so the default full-size one leads), then the vendors' layouts sorted by name.
 fn copy_layouts(root: &Path, gen_dir: &Path) -> Res<Vec<String>> {
     let dst = gen_dir.join("layouts");
     let mut written = Vec::new();
-    let mut entries: Vec<(bool, String, String)> = Vec::new(); // (vendor layout, name, id)
+    let mut entries: Vec<(bool, usize, String, String)> = Vec::new(); // (vendor layout, rank, name, id)
     for src in [
         root.join("site/layouts"),
         root.join("crates/provider-wooting/layouts"),
@@ -149,7 +149,14 @@ fn copy_layouts(root: &Path, gen_dir: &Path) -> Res<Vec<String>> {
                 let name = json["name"]
                     .as_str()
                     .ok_or_else(|| format!("{}: no name", file.display()))?;
-                entries.push((provider_name != GENERIC, name.to_string(), id.clone()));
+                let vendor = provider_name != GENERIC;
+                // generic boards: the more keys, the earlier; vendor layouts all tie and go by name
+                let rank = if vendor {
+                    0
+                } else {
+                    usize::MAX - json["keys"].as_array().map_or(0, Vec::len)
+                };
+                entries.push((vendor, rank, name.to_string(), id.clone()));
                 let out = dst.join(format!("{id}.json"));
                 fs::create_dir_all(out.parent().unwrap())?;
                 fs::write(&out, text)?;
@@ -160,7 +167,7 @@ fn copy_layouts(root: &Path, gen_dir: &Path) -> Res<Vec<String>> {
     entries.sort();
     let list: Vec<_> = entries
         .iter()
-        .map(|(_, name, id)| serde_json::json!({ "id": id, "name": name }))
+        .map(|(_, _, name, id)| serde_json::json!({ "id": id, "name": name }))
         .collect();
     fs::write(
         dst.join("index.json"),
@@ -213,7 +220,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layout_index_lists_generic_boards_first_then_vendors_sorted_by_name() {
+    fn layout_index_lists_generic_boards_first_largest_first_then_vendors_sorted_by_name() {
         let dir = tempfile::tempdir().unwrap();
         let gen_dir = dir.path().join("gen");
         let written = copy_layouts(&root(), &gen_dir).unwrap();
@@ -229,12 +236,23 @@ mod tests {
         let generic = ids.iter().take_while(|i| i.starts_with("generic/")).count();
         assert_eq!(generic, 4, "the generic boards come first: {ids:?}");
         assert!(ids[generic..].iter().all(|i| !i.starts_with("generic/")));
-        for group in [&layouts[..generic], &layouts[generic..]] {
-            let names: Vec<&str> = group.iter().map(|l| l["name"].as_str().unwrap()).collect();
-            let mut sorted = names.clone();
-            sorted.sort();
-            assert_eq!(names, sorted);
-        }
+        assert_eq!(
+            ids[..generic],
+            [
+                "generic/ansi-full",
+                "generic/ansi-tkl",
+                "generic/ansi-75",
+                "generic/ansi-60"
+            ],
+            "the generic boards go by key count, the largest first"
+        );
+        let names: Vec<&str> = layouts[generic..]
+            .iter()
+            .map(|l| l["name"].as_str().unwrap())
+            .collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
         assert_eq!(written.len(), layouts.len() + 1);
     }
 
