@@ -8,3 +8,10 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+effects = { path = "../crates/effects" }
+led-core.workspace = true
+provider-wooting.workspace = true # layouts: the check and the thumbnails read them as data
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

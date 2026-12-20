@@ -1,0 +1,83 @@
+# led-setter presets
+
+Ready-made lighting for [led-setter](../README.md). The app lists the files in this folder under
+**Presets → Online**; anyone can add one with a pull request.
+
+![The Presets view](../mockup/shots/presets-library.png)
+
+## 1. What a preset is
+
+| Kind | Holds | Folder | Added to the app as |
+|---|---|---|---|
+| **Profile preset** | A whole layer stack (1 to 16 layers). | `profile/` | A new profile. |
+| **Effect preset** | One layer: an effect with its colors, speed and direction. | `effect/` | A layer in the profile you are editing. |
+
+A preset is data only: no code, no links, no file paths. Effects work on every keyboard. Only
+**Paint** keys and layer masks name keys, so a preset that uses them also names the keyboard layout
+it was made on, and the app helps the user fit it to theirs.
+
+## 2. Make one
+
+1. Build the lighting in led-setter.
+2. Open **Save as preset…** (Profiles page for a whole profile, Lighting page for the selected
+   layer). Fill in the name, your name (optional), a description and tags.
+3. Choose **Export file…** and save the `.json` file.
+
+The file name is the preset's id. Rename it to a *slug*: 1 to 48 characters of `a-z`, `0-9` and
+`-` (`tactical-wasd.json`). Do not edit the JSON by hand unless you know the limits below.
+
+## 3. Share it
+
+1. Fork the repository.
+2. Put the file in `presets/profile/` (a profile preset) or `presets/effect/` (an effect preset).
+3. Open a pull request with **one preset** and nothing else. Do not touch `index.json`.
+4. CI checks the file and tells you what to fix. A maintainer reads it and merges.
+5. After the merge, a bot refreshes `index.json`. The app shows the preset within an hour.
+
+Check it yourself before you push, from the repository root:
+
+```
+cargo xtask presets check
+```
+
+## 4. Rules
+
+- **Licence.** Everything in this folder is released under
+  [CC0 1.0](LICENSE), public domain. By opening a pull request you agree that your preset is
+  released under CC0 and that you have the right to do so. Do not submit work of others. `author`
+  is shown in the app; leave it out to stay anonymous.
+- **Size.** A file is at most 64 KiB (a typical preset is 0.5 to 3 KiB).
+- **Names.** `name` is 1 to 64 characters, unique in this folder (ignoring case).
+- **Meta.** `author` up to 64 characters. `description` up to 280 characters of plain text. At most
+  8 `tags`, each `a-z`, `0-9` or `-`, 1 to 24 characters (`gaming`, `calm`, `reactive`). `app` is the
+  led-setter version that wrote the file.
+- **Layers.** At most 16 layers; 1 to 16 colors per effect; speed 0.1 to 4.0; at most 256 painted
+  keys per layer. An effect preset has exactly one layer.
+- **Layout.** `layout.id` is required when a layer paints keys or has a mask, and absent
+  otherwise. It is a Wooting layout id (`wooting/60he-ansi`) or a generic grid (`generic-6x21`). Every
+  painted key must exist on that layout.
+- **Format.** `"schema": 2` and a `"kind"` that matches the folder. Files use LF line endings
+  (`.gitattributes` does this for you).
+- **One preset per pull request**, so a problem with one does not block the others.
+
+## 5. Fix a failing check
+
+CI prints one line per problem: `presets/<folder>/<file>: <what is wrong>`.
+
+| Message | Fix |
+|---|---|
+| `a preset goes in profile/<slug>.json or effect/<slug>.json` | Move the file straight into one of the two folders. |
+| `the slug "…" must be 1 to 48 characters of a-z, 0-9 and '-'` | Rename the file: lower case, no spaces or underscores. |
+| `` `kind` is "effect" but the file is in `profile/` `` | Move the file to the folder named by `kind`. |
+| `` `kind` is missing `` / `` `schema` must be 2 `` | Export again from a current led-setter. |
+| `the file is N bytes, over the 65536 byte limit` | Remove layers, or paint fewer keys. |
+| `not a valid preset file: …` | The JSON is broken or a value is wrong: a color is not `#rrggbb`, a key name is unknown, a number is missing. The message gives the line and column. |
+| `an effect preset has exactly one layer, got N` | Make it a profile preset (`profile/`, `"kind": "profile"`), or keep one layer. |
+| `this preset paints or masks keys, so it must name the layout it was made on` | Add `"layout": { "id": "wooting/60he-ansi" }` with the layout you made it on. |
+| `this preset paints and masks no keys, so it must not name a layout` | Remove `layout`. |
+| `keys not in the layout wooting/…: Numpad7, …` | Paint only keys the layout has, or pick the layout you made it on. |
+| `` `layout.id` "…" is not a known layout `` | Use an id from the app's layout list, e.g. `wooting/80he-ansi`. |
+| `the name "…" is already used by …` | Choose another `name`. |
+| `the tag "…" must be 1 to 24 characters of a-z, 0-9 and '-'` | Lower case, no spaces; split `fps shooter` into `fps` and `shooter`. |
+| `this preset needs a newer led-setter` | Update led-setter and export again. |
+| `presets/index.json: …` | You edited `index.json`. Undo it: the bot writes that file. |

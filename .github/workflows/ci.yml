@@ -47,6 +47,7 @@ jobs:
       # Slint's font stack (fontique) links fontconfig.
       - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
       - run: cargo test -p core -p effects -p catalog
+      - run: cargo xtask presets check
       - run: cargo check --workspace
 
   release:

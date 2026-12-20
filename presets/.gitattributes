@@ -1,0 +1,2 @@
+# The index hashes the bytes of each file, and the app downloads them as stored: keep them LF on every checkout.
+* text eol=lf
