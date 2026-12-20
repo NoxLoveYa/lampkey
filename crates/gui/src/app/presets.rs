@@ -207,6 +207,7 @@ fn on_keyboard(preset: &Preset, layout: Option<&Layout>) -> Preset {
 fn row(entry: &Entry, layout: Option<&Layout>, selected: bool, art: &mut RowArt) -> PresetRow {
     let (thumb, warn) = art.of(entry, layout);
     let mut row = PresetRow {
+        yours: entry.source == Source::Yours,
         key: entry.key.as_str().into(),
         name: entry.title.as_str().into(),
         sub: SharedString::new(),

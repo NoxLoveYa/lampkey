@@ -1,0 +1,687 @@
+import { Theme, FocusMode } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { LayerKind, StripStop } from "types.slint";
+import { KeyScope, ThemedScroll, IconBtn } from "widgets.slint";
+import { Model } from "model.slint";
+import { PresetsModel, LayerPresetRow } from "presets-model.slint";
+
+// The name of an effect in the menu's group headers.
+global KindName {
+    public pure function of(kind: LayerKind) -> string {
+        return kind == LayerKind.static-color ? "STATIC COLOR"
+            : kind == LayerKind.paint ? "PER-KEY PAINT"
+            : kind == LayerKind.breathing ? "BREATHING"
+            : kind == LayerKind.wave ? "WAVE"
+            : kind == LayerKind.spectrum ? "SPECTRUM"
+            : kind == LayerKind.ripple ? "RIPPLE"
+            : "FADE";
+    }
+
+    public pure function title(kind: LayerKind) -> string {
+        return kind == LayerKind.static-color ? "Static color"
+            : kind == LayerKind.paint ? "Per-key paint"
+            : kind == LayerKind.breathing ? "Breathing"
+            : kind == LayerKind.wave ? "Wave"
+            : kind == LayerKind.spectrum ? "Spectrum"
+            : kind == LayerKind.ripple ? "Ripple"
+            : "Fade";
+    }
+}
+
+// The gradient of a preset's colors: the `[StripStop]` segments `color_list::strip_pairs` makes.
+component StripBar inherits Rectangle {
+    in property <[StripStop]> stops;
+
+    border-radius: 3px;
+    clip: true;
+    background: Theme.card-2;
+    accessible-role: AccessibleRole.none;
+
+    HorizontalLayout {
+        for piece in root.stops: Rectangle {
+            horizontal-stretch: 1;
+            background: @linear-gradient(90deg, piece.a 0%, piece.b 100%);
+        }
+    }
+
+    Rectangle {
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: #7f7f7f33;
+    }
+}
+
+// The same gradient from a color list (the layer's own colors, shown in the combo).
+component ColorsStrip inherits Rectangle {
+    in property <[color]> colors;
+
+    border-radius: 3px;
+    clip: true;
+    background: root.colors.length > 0 ? root.colors[0] : Theme.card-2;
+    accessible-role: AccessibleRole.none;
+
+    HorizontalLayout {
+        for c[i] in root.colors: Rectangle {
+            property <bool> last: i == root.colors.length - 1;
+            horizontal-stretch: self.last ? 0 : 1;
+            max-width: self.last ? 0px : 100000px;
+            background: @linear-gradient(90deg, c 0%, root.colors[min(i + 1, root.colors.length - 1)] 100%);
+        }
+    }
+
+    Rectangle {
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: #7f7f7f33;
+    }
+}
+
+component GroupHeader inherits Rectangle {
+    in property <string> text;
+
+    height: 26px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+
+    Text {
+        x: 10px;
+        y: 4px;
+        height: parent.height - 4px;
+        text: root.text;
+        color: Theme.tx-3;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.55px;
+        vertical-alignment: center;
+    }
+}
+
+// One preset of the menu: its strip and name, a check on the current one. A Yours row shows rename and delete on
+// hover and while it is the keyboard's row; rename turns the name into a text box.
+component MenuRow inherits Rectangle {
+    in property <LayerPresetRow> data;
+    in property <int> index;
+    in property <bool> current;
+    // The keyboard's row.
+    in property <bool> cursor;
+    in property <bool> renaming;
+    callback picked();
+    callback rename-asked();
+    callback rename-ended();
+    callback delete-asked();
+    // The keyboard's row moved here: the menu scrolls it into view (window y).
+    callback cursor-moved(length);
+
+    property <bool> hot: touch.has-hover || root.cursor || rename-btn.has-focus || delete-btn.has-focus || rename-btn.hovered || delete-btn.hovered;
+    property <string> error;
+    property <string> group-name: root.data.group == 0 ? "yours" : root.data.group == 1 ? "downloaded" : "built in";
+
+    function start-rename() {
+        root.error = "";
+        name-input.text = root.data.name;
+        name-input.focus();
+        name-input.select-all();
+    }
+
+    function commit() {
+        root.error = PresetsModel.rename-preset(root.data.key, name-input.text);
+        if (root.error == "") { root.rename-ended(); }
+    }
+
+    changed renaming => {
+        if (self.renaming) { root.start-rename(); }
+    }
+    changed cursor => {
+        if (self.cursor) { root.cursor-moved(self.absolute-position.y); }
+    }
+
+    height: root.error != "" && root.renaming ? 52px : 32px;
+    accessible-role: list-item;
+    accessible-label: root.data.name + ", " + root.group-name + (root.current ? ", selected" : "");
+    accessible-checkable: true;
+    accessible-checked: root.current;
+    accessible-action-default => { root.picked(); }
+
+    Rectangle {
+        height: 32px;
+        border-radius: 6px;
+        background: root.current ? Theme.accent-tint : touch.pressed ? Theme.ctl-press : root.hot ? Theme.ctl-hover : transparent;
+        animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+        touch := TouchArea {
+            enabled: !root.renaming;
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { root.picked(); }
+        }
+
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 6px;
+            spacing: 10px;
+
+            StripBar {
+                y: (parent.height - self.height) / 2;
+                width: 40px;
+                height: 12px;
+                stops: root.data.strip;
+            }
+
+            Text {
+                max-width: root.renaming ? 0px : 100000px;
+                text: root.data.name;
+                color: Theme.tx;
+                font-size: 13px;
+                font-weight: root.current ? 600 : 400;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                max-width: root.renaming ? 100000px : 0px;
+                visible: root.renaming;
+                y: 3px;
+                height: parent.height - 6px;
+                border-radius: 5px;
+                border-width: 1px;
+                border-color: root.error != "" ? Theme.err : Theme.accent;
+                background: Theme.ctl-bg;
+
+                name-input := TextInput {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    color: Theme.tx;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    single-line: true;
+                    accessible-role: text-input;
+                    accessible-label: "Preset name";
+                    accepted => { root.commit(); }
+                    key-pressed(event) => {
+                        if (event.text == Key.Escape) {
+                            root.error = "";
+                            root.rename-ended();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+            }
+
+            // Built, not conditional, so the pointer moving onto a button does not make it vanish.
+            HorizontalLayout {
+                horizontal-stretch: 0;
+                spacing: 0px;
+                alignment: end;
+                opacity: root.data.yours && root.hot && !root.renaming ? 1 : 0;
+                animate opacity { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+                rename-btn := IconBtn {
+                    y: (parent.height - self.height) / 2;
+                    width: root.data.yours ? 24px : 0px;
+                    height: 24px;
+                    icon: Icons.edit;
+                    name: "Rename " + root.data.name;
+                    enabled: root.data.yours && root.hot && !root.renaming;
+                    clicked => { root.rename-asked(); }
+                }
+
+                delete-btn := IconBtn {
+                    y: (parent.height - self.height) / 2;
+                    width: root.data.yours ? 24px : 0px;
+                    height: 24px;
+                    icon: Icons.trash;
+                    name: "Delete " + root.data.name;
+                    enabled: root.data.yours && root.hot && !root.renaming;
+                    clicked => { root.delete-asked(); }
+                }
+            }
+
+            if root.current && !(root.data.yours && root.hot) && !root.renaming: Icon {
+                y: (parent.height - self.height) / 2;
+                d: Icons.check;
+                tint: Theme.accent-fg;
+            }
+        }
+
+        // The keyboard's row.
+        Rectangle {
+            border-radius: 6px;
+            border-width: root.cursor && FocusMode.keyboard && !root.renaming ? 2px : 0px;
+            border-color: Theme.accent-fg;
+        }
+    }
+
+    if root.renaming && root.error != "": Text {
+        x: 60px;
+        y: 33px;
+        width: parent.width - 66px;
+        text: root.error;
+        color: Theme.err;
+        font-size: 12px;
+        overflow: elide;
+        accessible-role: AccessibleRole.text;
+    }
+}
+
+// A row that is not a preset: "Colors from other effects  23", or the way back "‹ Wave presets".
+component MenuLink inherits Rectangle {
+    in property <string> text;
+    in property <string> note;
+    in property <bool> back;
+    in property <bool> cursor;
+    callback clicked();
+
+    height: 32px;
+    border-radius: 6px;
+    background: touch.pressed ? Theme.ctl-press : touch.has-hover || root.cursor ? Theme.ctl-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: root.text + (root.note != "" ? ", " + root.note : "");
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+
+        if root.back: Icon {
+            y: (parent.height - self.height) / 2;
+            d: Icons.left;
+            tint: Theme.tx-2;
+        }
+
+        Text {
+            text: root.text;
+            color: Theme.tx;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+
+        if root.note != "": Text {
+            text: root.note;
+            color: Theme.tx-3;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        if !root.back: Icon {
+            y: (parent.height - self.height) / 2;
+            d: Icons.chevron-right;
+            tint: Theme.tx-3;
+        }
+    }
+
+    Rectangle {
+        border-radius: 6px;
+        border-width: root.cursor && FocusMode.keyboard ? 2px : 0px;
+        border-color: Theme.accent-fg;
+    }
+}
+
+// A footer button of the menu (also the gallery's "All presets").
+export component FooterBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> icon-after;
+    callback clicked();
+
+    height: 28px;
+    preferred-width: row.preferred-width + 16px;
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    background: touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+
+        if !root.icon-after: Icon {
+            y: (parent.height - self.height) / 2;
+            d: root.icon;
+            tint: Theme.tx-2;
+        }
+
+        Text {
+            text: root.text;
+            color: Theme.tx-2;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+
+        if root.icon-after: Icon {
+            y: (parent.height - self.height) / 2;
+            d: root.icon;
+            tint: Theme.tx-2;
+        }
+    }
+}
+
+// The Preset row's combobox: a strip of the layer's colors, the matching preset's name (or "Custom") and a chevron.
+// It opens `PresetMenu`. Enter, Space or Alt+Down opens it too.
+export component PresetCombo inherits Rectangle {
+    property <bool> open: Model.preset-menu-open;
+    property <int> current: PresetsModel.layer-preset-current;
+    property <bool> known: root.current >= 0 && root.current < PresetsModel.layer-presets.length;
+    property <string> shown-name: root.known ? PresetsModel.layer-presets[root.current].name : "Custom";
+    // Where the menu hangs: just under this box. Kept up to date so anything that opens the menu finds it in place.
+    property <length> menu-y: root.absolute-position.y + root.height + 4px;
+    // The menu closed: the keyboard comes back here.
+    property <int> focus-tick: Model.preset-focus-tick;
+
+    function toggle() {
+        Model.preset-menu-open = !Model.preset-menu-open;
+    }
+
+    forward-focus: scope;
+    height: 32px;
+    horizontal-stretch: 1;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.open ? Theme.accent : Theme.line;
+    background: touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : Theme.ctl-bg;
+    accessible-role: combobox;
+    accessible-label: "Preset: " + root.shown-name;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.toggle(); }
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+    animate border-color { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    init => { Model.preset-menu-y = root.menu-y; }
+    changed menu-y => { Model.preset-menu-y = self.menu-y; }
+    changed focus-tick => { scope.focus(); }
+
+    scope := KeyScope {
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " " || (event.modifiers.alt && event.text == Key.DownArrow)) {
+                root.toggle();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { root.toggle(); }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 8px;
+
+        ColorsStrip {
+            y: (parent.height - self.height) / 2;
+            width: 34px;
+            height: 12px;
+            colors: Model.insp-swatches;
+        }
+
+        Text {
+            text: root.shown-name;
+            color: root.known ? Theme.tx : Theme.tx-2;
+            font-size: 13px;
+            font-weight: root.known ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Icon {
+            y: (parent.height - self.height) / 2;
+            d: Icons.chevron-down;
+            tint: Theme.tx-2;
+        }
+    }
+
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 8px;
+        border-width: scope.ring ? 2px : 0px;
+        border-color: Theme.accent-fg;
+    }
+}
+
+// The menu of presets for the selected layer's effect. An overlay over the whole window (a full-window scrim closes
+// it), drawn under `PresetCombo`'s row, as wide as the side panel less 8 px each side. Its list swaps in place
+// between this effect's presets and "Colors from other effects".
+export component PresetMenu inherits Rectangle {
+    // The side panel's left edge and width, in window coordinates.
+    in property <length> panel-x;
+    in property <length> panel-w;
+
+    property <bool> open: Model.preset-menu-open;
+    property <int> current: PresetsModel.layer-preset-current;
+    property <bool> other;
+    property <int> cursor;
+    property <int> renaming: -1;
+    property <int> rows: root.other ? PresetsModel.other-color-presets.length + 1 : PresetsModel.layer-presets.length + 1;
+    property <length> list-h: max(40px, min(296px, min(inner.preferred-height, Theme.window-h - 8px - Model.preset-menu-y - 43px)));
+
+    function close-menu() {
+        Model.preset-menu-open = false;
+    }
+
+    function activate(i: int) {
+        if (root.other) {
+            if (i == 0) {
+                root.other = false;
+                root.cursor = PresetsModel.layer-presets.length;
+            } else {
+                PresetsModel.apply-layer-colors(PresetsModel.other-color-presets[i - 1].key);
+                root.close-menu();
+            }
+        } else if (i == PresetsModel.layer-presets.length) {
+            root.other = true;
+            root.cursor = 0;
+        } else {
+            PresetsModel.apply-layer-preset(PresetsModel.layer-presets[i].key);
+            root.close-menu();
+        }
+    }
+
+    visible: root.open || card.opacity > 0.01;
+
+    changed open => {
+        if (self.open) {
+            self.other = false;
+            self.renaming = -1;
+            self.cursor = self.current >= 0 && self.current < PresetsModel.layer-presets.length ? self.current : 0;
+            menu-scope.focus();
+        } else {
+            Model.preset-focus-tick += 1;
+        }
+    }
+
+    TouchArea {
+        enabled: root.open;
+        clicked => { root.close-menu(); }
+    }
+
+    card := Rectangle {
+        x: root.panel-x - root.absolute-position.x + 8px;
+        y: Model.preset-menu-y - root.absolute-position.y + (root.open ? 0px : -4px);
+        width: root.panel-w - 16px;
+        height: root.list-h + 43px;
+        background: Theme.card-2;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.line;
+        opacity: root.open ? 1 : 0;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: Theme.pop-shadow;
+        animate opacity { duration: root.open ? Theme.dur-fast : 0ms; easing: Theme.ease-out; }
+
+        // A click on the card must not reach the scrim under it.
+        TouchArea { }
+
+        menu-scope := KeyScope {
+            key-pressed(event) => {
+                if (root.renaming >= 0) { return reject; }
+                if (event.text == Key.Escape) {
+                    root.close-menu();
+                    return accept;
+                }
+                if (event.text == Key.UpArrow) {
+                    root.cursor = max(0, root.cursor - 1);
+                    return accept;
+                }
+                if (event.text == Key.DownArrow) {
+                    root.cursor = min(root.rows - 1, root.cursor + 1);
+                    return accept;
+                }
+                if (event.text == Key.Home) { root.cursor = 0; return accept; }
+                if (event.text == Key.End) { root.cursor = root.rows - 1; return accept; }
+                if (event.text == "\n" || event.text == " ") {
+                    root.activate(root.cursor);
+                    return accept;
+                }
+                if (event.text == Key.RightArrow && !root.other && root.cursor == PresetsModel.layer-presets.length) {
+                    root.activate(root.cursor);
+                    return accept;
+                }
+                if (event.text == Key.LeftArrow && root.other) {
+                    root.other = false;
+                    root.cursor = PresetsModel.layer-presets.length;
+                    return accept;
+                }
+                if (event.text == Key.F2 && !root.other && root.cursor < PresetsModel.layer-presets.length && PresetsModel.layer-presets[root.cursor].yours) {
+                    root.renaming = root.cursor;
+                    return accept;
+                }
+                if (event.text == Key.Delete && !root.other && root.cursor < PresetsModel.layer-presets.length && PresetsModel.layer-presets[root.cursor].yours) {
+                    PresetsModel.delete-preset(PresetsModel.layer-presets[root.cursor].key);
+                    return accept;
+                }
+                return reject;
+            }
+
+            VerticalLayout {
+                padding: 1px;
+
+                scroll := ThemedScroll {
+                    height: root.list-h;
+
+                    inner := VerticalLayout {
+                        padding: 6px;
+                        spacing: 0px;
+                        alignment: start;
+
+                        if !root.other: VerticalLayout {
+                            for row[i] in PresetsModel.layer-presets: VerticalLayout {
+                                if i == 0 || PresetsModel.layer-presets[i - 1].group != row.group: GroupHeader {
+                                    text: (row.group == 0 ? "YOURS" : row.group == 1 ? "DOWNLOADED" : "BUILT IN")
+                                        + (row.group < PresetsModel.layer-group-counts.length ? "  \{PresetsModel.layer-group-counts[row.group]}" : "");
+                                }
+
+                                MenuRow {
+                                    data: row;
+                                    index: i;
+                                    current: i == root.current;
+                                    cursor: i == root.cursor;
+                                    renaming: root.renaming == i;
+                                    picked => { root.activate(i); }
+                                    rename-asked => { root.renaming = i; }
+                                    rename-ended => {
+                                        root.renaming = -1;
+                                        menu-scope.focus();
+                                    }
+                                    delete-asked => { PresetsModel.delete-preset(row.key); }
+                                    cursor-moved(y) => { scroll.reveal(y - inner.absolute-position.y, 32px); }
+                                }
+                            }
+
+                            MenuLink {
+                                text: "Colors from other effects";
+                                note: "\{PresetsModel.other-color-presets.length}";
+                                cursor: root.cursor == PresetsModel.layer-presets.length;
+                                clicked => { root.activate(PresetsModel.layer-presets.length); }
+                            }
+                        }
+
+                        if root.other: VerticalLayout {
+                            MenuLink {
+                                back: true;
+                                text: KindName.title(Model.insp-kind) + " presets";
+                                cursor: root.cursor == 0;
+                                clicked => { root.activate(0); }
+                            }
+
+                            for row[i] in PresetsModel.other-color-presets: VerticalLayout {
+                                if i == 0 || PresetsModel.other-color-presets[i - 1].kind != row.kind: GroupHeader {
+                                    text: KindName.of(row.kind);
+                                }
+
+                                MenuRow {
+                                    data: row;
+                                    index: i;
+                                    cursor: i + 1 == root.cursor;
+                                    picked => { root.activate(i + 1); }
+                                    cursor-moved(y) => { scroll.reveal(y - inner.absolute-position.y, 32px); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.line-2;
+                }
+
+                HorizontalLayout {
+                    height: 40px;
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 4px;
+
+                    FooterBtn {
+                        y: (parent.height - self.height) / 2;
+                        text: "Save as preset…";
+                        icon: Icons.bookmark;
+                        clicked => {
+                            root.close-menu();
+                            PresetsModel.open-save(1);
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    FooterBtn {
+                        y: (parent.height - self.height) / 2;
+                        text: "All presets";
+                        icon: Icons.right;
+                        icon-after: true;
+                        clicked => {
+                            root.close-menu();
+                            PresetsModel.browse-effects();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

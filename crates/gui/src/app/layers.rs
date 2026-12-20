@@ -573,18 +573,6 @@ impl App {
         });
     }
 
-    /// The "Rainbow" quick fill: the list becomes the six hues of the default Wave.
-    pub(crate) fn fill_rainbow(&self) {
-        self.edit_colors(|colors| {
-            let rainbow = led_core::effect::rainbow_palette();
-            if *colors == rainbow {
-                return None;
-            }
-            *colors = rainbow;
-            Some(0)
-        });
-    }
-
     pub(crate) fn set_layer_brightness(&self, v: f32) {
         self.edit_selected(false, |l| l.brightness = v.clamp(0.0, 1.0));
     }

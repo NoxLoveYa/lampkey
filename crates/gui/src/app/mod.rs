@@ -709,7 +709,6 @@ impl App {
         on!(on_remove_color, |a, i| a.remove_color(i as usize));
         on!(on_move_color, |a, from, to| a
             .move_color(from as usize, to as usize));
-        on!(on_fill_rainbow, |a| a.fill_rainbow());
         on!(on_set_layer_brightness, |a, v| a.set_layer_brightness(v));
         on!(on_set_layer_opacity, |a, v| a.set_layer_opacity(v));
 
