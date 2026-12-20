@@ -22,11 +22,14 @@ param(
     [int]$HoldMs = 30,
     # LED_SETTER_INSTANCE of the daemon this script starts (its own lock, pipe and log folder).
     [string]$Instance = 'motion',
-    [string]$Exe = (Join-Path $PSScriptRoot '..\target\release\led-setter.exe'),
-    [string]$Smoke = (Join-Path $PSScriptRoot '..\target\release\examples\profile_smoke.exe')
+    [string]$Exe,
+    [string]$Smoke
 )
 
 $ErrorActionPreference = 'Stop'
+# Not parameter defaults: Windows PowerShell 5.1 leaves $PSScriptRoot empty there when a parameter is Mandatory.
+if (-not $Exe) { $Exe = Join-Path $PSScriptRoot '..\target\release\led-setter.exe' }
+if (-not $Smoke) { $Smoke = Join-Path $PSScriptRoot '..\target\release\examples\profile_smoke.exe' }
 $env:LED_SETTER_INSTANCE = $Instance
 $env:LED_SETTER_LOG = 'debug'
 $log = Join-Path $env:LOCALAPPDATA "led-setter-$Instance\logs\daemon.log"
