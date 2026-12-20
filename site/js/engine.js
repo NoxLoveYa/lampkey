@@ -3,7 +3,9 @@
 //
 //   const engine = await loadEngine();                       // site/gen/effects.wasm next to the page
 //   const error = engine.validate(presetText);               // string, or null when the preset is valid
-//   const preview = engine.preview(presetText, layoutText); // throws Error(message) when invalid
+//   const preview = engine.preview(presetText, layoutText[, sourceLayoutText]); // throws Error(message) when invalid
+//                                                            // with the layout file the preset was made on, its painted keys
+//                                                            // are fitted to layoutText as the app's key mapping does
 //   preview.keyCount;                                        // keys of the layout
 //   preview.needsInput;                                      // true when the preset reacts to key presses
 //   preview.press(keyIndex, true);                           // press / release (a reactive preset ripples)
@@ -73,10 +75,12 @@ export async function loadEngine(wasmUrl = new URL('../gen/effects.wasm', import
   return {
     validate: (presetText) => run(current, (x) => (withTexts(x, [String(presetText)], x.ls_validate) === 0 ? null : lastError(x))),
 
-    preview(presetText, layoutText) {
+    preview(presetText, layoutText, sourceLayoutText) {
       const inst = current;
       const handle = run(inst, (x) => {
-        const h = withTexts(x, [String(presetText), String(layoutText)], x.ls_create);
+        const fitted = sourceLayoutText != null;
+        const texts = [String(presetText), String(layoutText), ...(fitted ? [String(sourceLayoutText)] : [])];
+        const h = withTexts(x, texts, fitted ? x.ls_create_fitted : x.ls_create);
         if (h === 0) throw new Error(lastError(x));
         return h;
       });
@@ -156,4 +160,4 @@ async function compile(source) {
   return WebAssembly.instantiate(bytes, {});
 }
 
-/** @typedef {{ validate(presetText: string): string | null, preview(presetText: string, layoutText: string): Preview, restart(): void }} Engine */
+/** @typedef {{ validate(presetText: string): string | null, preview(presetText: string, layoutText: string, sourceLayoutText?: string): Preview, restart(): void }} Engine */

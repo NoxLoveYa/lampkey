@@ -1,7 +1,9 @@
 // The home page's live parts: the hero keyboard, the Lighting window and the small boards in the feature cards.
 
-import { engineReady, loadPresetIndex, presetText, loadLayout } from './data.js';
+import { engineReady, loadPresetIndex, presetText, loadLayout, loadVendors } from './data.js';
 import { createPlayer, reducedMotion } from './player.js';
+import { ambient } from './ambient.js';
+import { startFluid } from './fluid.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const STILL_AT = 1100;
@@ -37,9 +39,14 @@ function calm(player, el) {
 async function hero(engine, index) {
   const canvas = $('#hero-board');
   if (!canvas) return;
-  const narrow = matchMedia('(max-width: 639px)').matches;
-  const { layout, text } = await loadLayout(narrow ? 'wooting/60he-ansi' : 'wooting/two-he-iso');
-  const player = createPlayer({ engine, canvas, layout, layoutText: text, ghost: true, margin: 30, pad: 0.5, lift: -0.05 });
+  // A generic board: the full-size one on a wide screen, a tenkeyless below it, a 60 % on a phone.
+  const { layout, text } = await loadLayout(innerWidth < 640 ? 'generic/ansi-60' : innerWidth < 1100 ? 'generic/ansi-tkl' : 'generic/ansi-full');
+  // The playing keyboard lights the page: its colours go to the ground (ambient.js).
+  const player = createPlayer({
+    engine, canvas, layout, layoutText: text, ghost: true, margin: 44, pad: 0.55,
+    onFrame: (rgb, dt) => ambient.push(rgb, player.playing ? dt : 400),
+  });
+  ambient.focus(canvas);
   const label = $('#hero-now');
   const toggle = $('#hero-pause');
   // A short featured list: the first presets of the index that load and that the engine accepts.
@@ -116,7 +123,7 @@ const WINDOW_LAYERS = [
 async function lightingWindow(engine) {
   const canvas = $('#win-board');
   if (!canvas) return;
-  const { layout, text } = await loadLayout('wooting/80he-ansi');
+  const { layout, text } = await loadLayout('generic/ansi-75');
   const player = createPlayer({ engine, canvas, layout, layoutText: text, gl: false, fps: 30, margin: 4, pad: 0.4 });
   const on = new Set(WINDOW_LAYERS.map((l) => l.id));
   const build = () => JSON.stringify({ schema: 2, kind: 'profile', name: 'Gaming', brightness: 1, layers: WINDOW_LAYERS.filter((l) => on.has(l.id)).map((l) => l.layer) });
@@ -140,12 +147,12 @@ async function lightingWindow(engine) {
 // ---- small boards in the feature cards ------------------------------------------------------------------------
 async function minis(engine, index) {
   const listed = new Set(index.presets.map((p) => p.id));
-  const { layout, text } = await loadLayout('wooting/60he-ansi');
+  const { layout, text } = await loadLayout('generic/ansi-60');
   for (const canvas of document.querySelectorAll('canvas[data-preset]')) {
     const id = canvas.dataset.preset;
     try {
       const body = await presetText(listed.has(id) ? index.base : 'samples', id);
-      const player = createPlayer({ engine, canvas, layout, layoutText: text, gl: false, fps: 24, legends: false, ghost: true, margin: 10, pad: 0.35 });
+      const player = createPlayer({ engine, canvas, layout, layoutText: text, gl: false, fps: 24, legends: false, ghost: true, margin: 10, pad: 0.35, look: 'lit' });
       player.setPreset(body, STILL_AT);
       if (reducedMotion() || canvas.hasAttribute('data-still')) player.showAt(STILL_AT);
       else calm(player, canvas.closest('.panel'));
@@ -155,9 +162,17 @@ async function minis(engine, index) {
   }
 }
 
+// The FAQ answer about hardware lists the vendors of the signed provider catalog.
+async function vendors() {
+  const out = $('#vendors');
+  const list = await loadVendors();
+  if (out && list.length) out.textContent = `Supported now: ${list.join(', ')}.`;
+}
+
 async function main() {
+  startFluid($('#ground-canvas'));
   const [engine, index] = await Promise.all([engineReady(), loadPresetIndex()]);
-  await Promise.allSettled([hero(engine, index), lightingWindow(engine), minis(engine, index)]).then((rs) => {
+  await Promise.allSettled([hero(engine, index), lightingWindow(engine), minis(engine, index), vendors()]).then((rs) => {
     for (const r of rs) if (r.status === 'rejected') console.warn(r.reason);
   });
 }

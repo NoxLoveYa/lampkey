@@ -2,9 +2,12 @@
 // Serves site/ under /led-setter/ (as GitHub Pages does), loads both pages in headless Chrome with the
 // real engine and fails on: any console error, exception or failed request; a deep link or a malformed
 // hash that does not open; a preset switch or a search that leaves previews behind; an engine clock that
-// goes back; a key still held after the window loses focus; keys ignored after a click on a radio button
-// or while paused; the space bar of a 60 % board not pressed by the Space key. No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
-// Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. Gives up after 120 s.
+// goes back; a key still held after the window loses focus; keys ignored after a click on a radio button;
+// Back that leaves the page instead of closing the detail; the space bar of a 60 % board not pressed by the Space key;
+// cards that stay blank. A second view of the site holds
+// 48 presets (the real ones, copied under new ids, in memory) so that more cards than the live limit are on screen.
+// No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
+// Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. Gives up after 240 s.
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -29,10 +32,24 @@ function findChrome() {
 }
 
 // ---- static server ----------------------------------------------------------------------------------------------
+const indexPath = ['gen/presets/index.json', 'samples/index.json'].map((f) => path.join(siteDir, f)).find((f) => fs.existsSync(f));
+const indexJson = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+const entries = indexJson.presets;
+const ids = entries.map((e) => e.id);
+const nameOf = (id) => entries.find((e) => e.id === id).name;
+const COPIES = 8;
+// The many-presets view, under /many/led-setter/: the same site with `COPIES` copies of every preset (ids `<id>-<n>`).
+// Nothing is written: the index is made in memory and a copy's file is the original's.
+const manyIndex = JSON.stringify({ ...indexJson, presets: entries.flatMap((e) => Array.from({ length: COPIES }, (_, n) => ({ ...e, id: `${e.id}-${n}`, name: `${e.name} ${n}` }))) });
 const server = http.createServer((req, res) => {
-  const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  let rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  const many = rel.startsWith('/many/');
+  if (many) rel = rel.slice('/many'.length);
   if (!rel.startsWith('/led-setter/')) { res.writeHead(404).end(); return; }
-  let file = path.resolve(siteDir, '.' + rel.slice('/led-setter'.length));
+  rel = rel.slice('/led-setter'.length);
+  if (many && rel === `/${path.relative(siteDir, indexPath).split(path.sep).join('/')}`) { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(manyIndex); return; }
+  if (many) rel = rel.replace(/^(\/(?:gen\/presets|samples)\/(?:profile|effect)\/[a-z0-9-]+)-\d+\.json$/, '$1.json');
+  let file = path.resolve(siteDir, '.' + rel);
   if (!file.startsWith(path.resolve(siteDir) + path.sep)) { res.writeHead(403).end(); return; }
   if (rel.endsWith('/')) file = path.join(file, 'index.html');
   fs.readFile(file, (err, body) => {
@@ -41,7 +58,9 @@ const server = http.createServer((req, res) => {
   });
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const base = `http://127.0.0.1:${server.address().port}/led-setter/`;
+const origin = `http://127.0.0.1:${server.address().port}`;
+const base = `${origin}/led-setter/`;
+const manyBase = `${origin}/many/led-setter/`;
 
 // ---- Chrome -------------------------------------------------------------------------------------------------------
 const chromeExe = findChrome();
@@ -56,7 +75,7 @@ function finish(code) {
   server.close();
   setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* the browser still holds a file: the OS temp folder is cleaned later */ } process.exit(code); }, 500);
 }
-const hard = setTimeout(() => { console.error('TIMEOUT after 120 s'); finish(2); }, 120000);
+const hard = setTimeout(() => { console.error('TIMEOUT after 240 s'); finish(2); }, 240000);
 const wsUrl = await new Promise((resolve) => {
   let buf = '';
   chrome.stderr.on('data', (d) => { buf += d; const m = buf.match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
@@ -84,12 +103,23 @@ const INSTRUMENT = `(() => {
   const s = window.__site = { create: 0, destroy: 0, press: 0, render: 0, backwards: 0, lastLit: -1, held: 0, heldKeys: [] };
   const lastT = new Map();
   const held = new Map();
+  // every WebGL context the page makes: a page may hold at most 4 live ones
+  const gl = new Set();
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+    const c = getContext.call(this, type, ...rest);
+    if (c && /webgl/.test(type)) gl.add(c);
+    return c;
+  };
+  s.contexts = () => [...gl].filter((c) => !c.isContextLost()).length;
   const inst = WebAssembly.instantiate;
   WebAssembly.instantiate = async function (...a) {
     const r = await inst.apply(this, a);
     const x = r.instance.exports;
     const w = { ...x };
-    w.ls_create = (...v) => { const h = x.ls_create(...v); if (h) { s.create++; lastT.delete(h); held.set(h, new Set()); } return h; };
+    const created = (make) => (...v) => { const h = make(...v); if (h) { s.create++; lastT.delete(h); held.set(h, new Set()); } return h; };
+    w.ls_create = created(x.ls_create);
+    w.ls_create_fitted = created(x.ls_create_fitted);
     w.ls_destroy = (h) => { s.destroy++; lastT.delete(h); held.delete(h); s.held = [...held.values()].reduce((n, k) => n + k.size, 0); return x.ls_destroy(h); };
     w.ls_press = (h, i, d) => { s.press++; const k = held.get(h); if (k) { if (d) k.add(i); else k.delete(i); } s.held = [...held.values()].reduce((n, k2) => n + k2.size, 0); s.heldKeys = [...held.values()].flatMap((k2) => [...k2]); return x.ls_press(h, i, d); };
     w.ls_render = (h, t) => {
@@ -108,7 +138,9 @@ const INSTRUMENT = `(() => {
   };
 })();`;
 
-async function openPage(url, { reduced = false } = {}) {
+const VK = { Escape: 27, Enter: 13, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35 };
+
+async function openPage(url, { reduced = false, viewport = null } = {}) {
   const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
   const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
   const S = (method, params) => send(method, params, sessionId);
@@ -121,7 +153,7 @@ async function openPage(url, { reduced = false } = {}) {
     if (m.method === 'Log.entryAdded' && p.entry.level === 'error') problems.push(`log: ${p.entry.text} ${p.entry.url || ''}`);
     // The pages load web fonts from Google: answer them empty, so the check needs no network.
     if (m.method === 'Fetch.requestPaused') {
-      const own = p.request.url.startsWith(base);
+      const own = p.request.url.startsWith(origin);
       if (own) S('Fetch.continueRequest', { requestId: p.requestId });
       else S('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/css' }], body: '' });
     }
@@ -130,6 +162,7 @@ async function openPage(url, { reduced = false } = {}) {
   await S('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
   await S('Page.addScriptToEvaluateOnNewDocument', { source: INSTRUMENT });
   if (reduced) await S('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  if (viewport) await S('Emulation.setDeviceMetricsOverride', { width: viewport[0], height: viewport[1], deviceScaleFactor: 1, mobile: false });
   await S('Page.navigate', { url });
   const ev = async (expr) => {
     const r = (await S('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result;
@@ -140,7 +173,26 @@ async function openPage(url, { reduced = false } = {}) {
     problems,
     ev,
     send: S,
-    stats: () => ev('({...window.__site, live: __site.create - __site.destroy})'),
+    stats: () => ev('({...window.__site, live: __site.create - __site.destroy, contexts: __site.contexts()})'),
+    // live engine previews equal the live cards on the grid (plus `extra`, the detail's own)
+    liveIs: (extra = 0) => page.reaches(`live previews = live cards + ${extra}`, `(__site.create - __site.destroy) === document.querySelectorAll('.pcard[data-live]').length + ${extra}`, 8000),
+    // true when `expr` becomes truthy within `ms`, else false: what a check reports
+    reaches: (what, expr, ms = 8000) => page.waitFor(what, expr, ms).then(() => true, () => false),
+    async named(code) {
+      await S('Input.dispatchKeyEvent', { type: 'rawKeyDown', code, key: code, windowsVirtualKeyCode: VK[code] });
+      await S('Input.dispatchKeyEvent', { type: 'keyUp', code, key: code, windowsVirtualKeyCode: VK[code] });
+    },
+    async hover(sel) {
+      await ev(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' })`);
+      // the page scrolls smoothly: aim when the scroll position has stood still for three reads
+      for (let still = 0, last = -1; still < 3; await sleep(60)) {
+        const now = await ev('scrollY');
+        still = now === last ? still + 1 : 0;
+        last = now;
+      }
+      const [x, y] = await ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
+      await S('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    },
     // Polls `fn` (a page expression's value) until it is truthy; the answer is what happens, not how long it takes.
     async waitFor(what, expr, ms = 20000) {
       const end = Date.now() + ms;
@@ -183,10 +235,6 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${detail}`}`);
   if (!ok) failed++;
 }
-const indexPath = ['gen/presets/index.json', 'samples/index.json'].map((f) => path.join(siteDir, f)).find((f) => fs.existsSync(f));
-const entries = JSON.parse(fs.readFileSync(indexPath, 'utf8')).presets;
-const ids = entries.map((e) => e.id);
-const nameOf = (id) => entries.find((e) => e.id === id).name;
 const REACTIVE = 'effect/ember-ripple';
 const none = (page) => check(`${page.name}: no console error, exception or failed request`, page.problems.length === 0, page.problems.join(' | '));
 
@@ -194,49 +242,189 @@ async function scenario(name, fn) {
   try { await fn(); } catch (e) { check(name, false, e.message); }
 }
 
+const CARD = (id) => `.pcard[data-id="${id}"]`;
+const dataLive = `document.querySelectorAll('.pcard[data-live]').length`;
+// card-hub.js: at most CAP cards hold a live preview, the ones nearest the middle of the screen; the rest on screen get a still frame
+const CAP = 12;
+const nearScreen = `[...document.querySelectorAll('.pcard')].filter((c) => { if (c.offsetParent === null) return false; const r = c.getBoundingClientRect(); return r.bottom > -60 && r.top < innerHeight + 60; })`;
+const wantLive = `Math.min(${CAP}, ${nearScreen}.length)`;
+// cards near the screen whose canvas holds no picture at all
+const blankNear = `${nearScreen}.filter((c) => { const cv = c.querySelector('canvas'); const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return false; return true; }).length`;
+const ground = (p) => p.ev(`(() => { const d = document.querySelector('#ground-canvas').dataset; return { state: d.state, frames: +d.frames, sample: (d.sample || '').split(',').reduce((n, v) => n + (+v || 0), 0) }; })()`);
+
+// The one background canvas: it draws, and the page keeps to 4 live WebGL contexts.
+async function backgroundOk(p, label) {
+  // the canvas writes its frame count every 30 frames (and once at the first)
+  await p.waitFor('the ground to draw', `(document.querySelector('#ground-canvas').dataset.frames || 0) >= 30`, 25000);
+  const a = await ground(p);
+  await p.waitFor('the ground to go on drawing', `+document.querySelector('#ground-canvas').dataset.frames > ${a.frames}`, 25000);
+  check(`${label}: the background canvas draws (WebGL, not the CSS fallback)`, a.state === 'live' && a.sample > 0, JSON.stringify(a));
+  const s = await p.stats();
+  check(`${label}: at most 4 live WebGL contexts`, s.contexts >= 1 && s.contexts <= 4, `${s.contexts}`);
+}
+
+await scenario('presets grid', async () => {
+  const p = await openPage(`${base}presets.html`);
+  p.name = 'presets';
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  await p.settled();
+  await backgroundOk(p, 'presets');
+  const total = await p.ev(`document.querySelectorAll('.pcard').length`);
+  check('presets: one card per preset', total === ids.length, `${total} cards, ${ids.length} presets`);
+  check('presets: the grid has a count in each section header', await p.ev(`[...document.querySelectorAll('.pr-sec__h span')].every((s) => /^\\d+$/.test(s.textContent))`));
+  check('presets: the cards near the screen (at most the live limit) hold a preview each, and nothing else does', await p.reaches('live cards', `${dataLive} === ${wantLive}`) && await p.liveIs(0), JSON.stringify(await p.stats()));
+  check('presets: every card near the screen shows a picture', await p.reaches('no blank card', `${blankNear} === 0`), `${await p.ev(blankNear)} blank`);
+  // the cards on screen animate: the engine is rendered on and the clock moves
+  const r0 = (await p.stats()).render;
+  check('presets: cards on screen animate', await p.reaches('the cards to animate', `__site.render > ${r0 + 20}`, 20000));
+  check('presets: live contexts stay at 4 or fewer with the grid up', (await p.stats()).contexts <= 4, `${(await p.stats()).contexts}`);
+
+  // a reactive card answers keys while the pointer is on it
+  await p.hover(`${CARD(REACTIVE)} .pcard__btn`);
+  await p.waitFor('the reactive card hovered', `document.querySelector('${CARD(REACTIVE)}').matches(':hover')`);
+  check('presets: a reactive card shows its hint', await p.ev(`getComputedStyle(document.querySelector('${CARD(REACTIVE)} .pcard__hint')).display !== 'none'`));
+  const s0 = await p.stats();
+  for (const [code, key] of [['KeyW', 'w'], ['KeyA', 'a'], ['KeyS', 's']]) await p.key(code, key);
+  await p.waitFor('the card to react', `__site.press >= ${s0.press + 6}`, 5000);
+  check('presets: a hovered reactive card takes the visitor\'s keys', (await p.stats()).press - s0.press >= 6);
+
+  // search and filters hide cards and give their previews back; no extra preview is left behind
+  const type = (q) => p.ev(`(() => { const e = document.querySelector('#pr-search'); e.value = ${JSON.stringify(q)}; e.dispatchEvent(new Event('input')); })()`);
+  await type('zzzz');
+  check('presets: a search without a match hides every card and shows the note', await p.ev(`[...document.querySelectorAll('.pcard')].every((c) => c.hidden) && !document.querySelector('#pr-empty').hidden`));
+  await p.waitFor('the previews to be given back', `${dataLive} === 0`);
+  check('presets: hidden cards give their previews back', await p.liveIs(0), JSON.stringify(await p.stats()));
+  const needle = nameOf(REACTIVE).toLowerCase();
+  const hits = entries.filter((e) => [e.name, e.author, e.description, ...(e.tags || [])].join(' ').toLowerCase().includes(needle)).length;
+  await type(needle);
+  const shown = `[...document.querySelectorAll('.pcard')].filter((c) => !c.hidden).length`;
+  check(`presets: a search for "${needle}" shows its ${hits} match(es) and live previews follow`, hits > 0 && await p.reaches('the matches live', `${shown} === ${hits} && ${dataLive} === ${wantLive}`) && await p.liveIs(0), `${await p.ev(shown)} shown, ${await p.ev(dataLive)} live`);
+  await type('');
+  check('presets: clearing the search brings every card back, live equals the cards near the screen', await p.reaches('every card back', `${shown} === ${total} && ${dataLive} === ${wantLive}`) && await p.liveIs(0));
+  await p.ev('scrollTo(0, 0)');
+  await sleep(200);
+  await p.clickAt('input[name="kind"][value="effect"]');
+  await p.waitFor('the effects only', `document.querySelector('#pr-sec-profile').closest('section').hidden`);
+  await p.waitFor('the profile previews given back', `${dataLive} === ${wantLive} && !${nearScreen}.some((c) => c.dataset.id.startsWith('profile/'))`);
+  check('presets: the kind filter leaves only the visible cards live', await p.liveIs(0));
+  await p.clickAt('input[name="kind"][value="all"]');
+  await p.waitFor('every card live again', `${dataLive} === ${wantLive}`);
+
+  // pause the grid: nothing moves, the clock never goes back; play again
+  await p.ev(`document.querySelector('#pr-grid-pause').click()`);
+  await sleep(300);
+  const r1 = (await p.stats()).render;
+  await sleep(500);
+  check('presets: the grid pause stops every card', (await p.stats()).render === r1, `${(await p.stats()).render - r1} frames while paused`);
+  await p.ev(`document.querySelector('#pr-grid-pause').click()`);
+  await p.waitFor('the cards to play again', `__site.render > ${r1 + 10}`);
+  check('presets: the clock never went back', (await p.stats()).backwards === 0, `${(await p.stats()).backwards}`);
+  none(p);
+  await p.close();
+});
+
+await scenario('presets listbox', async () => {
+  const p = await openPage(`${base}presets.html`);
+  p.name = 'presets (listbox)';
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  await p.settled();
+  const btn = '.pr-bar .lb__btn';
+  const first = await p.ev(`document.querySelector('${btn}').dataset.value`);
+  check('presets: the board listbox starts on a generic board', /^generic\//.test(first), first);
+  check('presets: the listbox is a button with the listbox popup', await p.ev(`(() => { const b = document.querySelector('${btn}'); return b.getAttribute('aria-haspopup') === 'listbox' && b.getAttribute('aria-expanded') === 'false'; })()`));
+  await p.clickAt(btn);
+  await p.waitFor('the popover', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'true' && !document.querySelector('.pr-bar .lb__pop').hidden`);
+  check('presets: the popover has groups and options, generic boards first', await p.ev(`(() => { const g = [...document.querySelectorAll('.pr-bar [role=group]')]; return g.length >= 2 && /generic/i.test(g[0].textContent) && document.querySelectorAll('.pr-bar [role=option]').length > 4 && document.querySelectorAll('.pr-bar [role=option][aria-selected=true]').length === 1; })()`));
+  const act = () => p.ev(`document.querySelector('.pr-bar [role=listbox]').getAttribute('aria-activedescendant')`);
+  const a0 = await act();
+  await p.named('ArrowDown');
+  await p.named('ArrowDown');
+  const a2 = await act();
+  check('presets: the arrow keys move the active option', a2 && a2 !== a0, `${a0} -> ${a2}`);
+  await p.named('End');
+  const aEnd = await act();
+  await p.named('Home');
+  const aHome = await act();
+  check('presets: Home and End jump to the ends', aEnd !== aHome && aHome === (await p.ev(`document.querySelector('.pr-bar [role=option]').id`)));
+  await p.named('Escape');
+  await p.waitFor('the popover closed', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'false'`);
+  check('presets: Esc closes the listbox and returns the focus to its button', await p.ev(`document.activeElement === document.querySelector('${btn}')`));
+  check('presets: Esc on the listbox leaves the page (no dialog) as it was', first === (await p.ev(`document.querySelector('${btn}').dataset.value`)));
+
+  // choose another board with the keyboard
+  await p.named('ArrowDown'); // from the button: opens
+  await p.waitFor('the popover', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'true'`);
+  await p.named('ArrowDown');
+  await p.named('Enter');
+  await p.waitFor('another board', `document.querySelector('${btn}').dataset.value !== ${JSON.stringify(first)}`);
+  await p.settled();
+  check('presets: Enter chooses the board, the popover closes', await p.ev(`document.querySelector('${btn}').getAttribute('aria-expanded') === 'false'`));
+  check('presets: a new board rebuilds the cards\' previews, no more', await p.liveIs(0), JSON.stringify(await p.stats()));
+  await p.ev(`document.querySelector('${btn}').click()`);
+  await p.waitFor('the popover', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'true'`);
+  await p.clickAt('#tool-h'); // outside click
+  check('presets: an outside click closes the listbox', await p.reaches('the popover closed by an outside click', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'false'`));
+
+  // type-ahead: a Space inside a word extends the search; it does not choose
+  await p.ev(`document.querySelector('${btn}').click()`);
+  await p.waitFor('the popover', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'true'`);
+  const before = await p.ev(`document.querySelector('${btn}').dataset.value`);
+  await p.key('KeyG', 'g');
+  await p.key('Space', ' ');
+  check('presets: Space after a letter extends the type-ahead and chooses nothing', await p.ev(`document.querySelector('${btn}').getAttribute('aria-expanded') === 'true' && document.querySelector('${btn}').dataset.value === ${JSON.stringify(before)}`));
+  await p.named('Escape');
+  await p.waitFor('the popover closed', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'false'`);
+
+  // with the detail open: exactly one more preview than the cards, also after a board change
+  await p.ev(`document.querySelector('${CARD(ids[0])} .pcard__btn').click()`);
+  await p.waitFor('the detail', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(ids[0]))}`);
+  await p.settled();
+  check('presets: the open detail holds one preview besides the cards\'', await p.liveIs(1), JSON.stringify(await p.stats()));
+  await p.ev(`document.querySelector('#pr-dialog').close()`);
+  await p.waitFor('the detail closed', `!document.querySelector('#pr-dialog').open`);
+  await p.ev(`document.querySelector('${btn}').click()`);
+  await p.named('End');
+  await p.named('Enter');
+  await p.waitFor('the last board', `document.querySelector('${btn}').dataset.value !== ${JSON.stringify(first)}`);
+  await p.ev(`document.querySelector('${CARD(ids[1])} .pcard__btn').click()`);
+  await p.waitFor('the detail', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(ids[1]))}`);
+  await p.settled();
+  check('presets: a board change with the detail open leaves one preview for it', await p.liveIs(1), JSON.stringify(await p.stats()) + ' ' + await p.ev(`JSON.stringify({ cards: document.querySelectorAll('.pcard[data-live]').length, open: document.querySelector('#pr-dialog').open, name: document.querySelector('#pr-name').textContent, layout: document.querySelector('.pr-bar .lb__btn').dataset.value })`));
+  none(p);
+  await p.close();
+});
+
 await scenario('presets deep link', async () => {
   const p = await openPage(`${base}presets.html#${REACTIVE}`);
-  p.name = 'presets';
-  await p.waitFor('the deep-linked preset', `document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
+  p.name = 'presets (deep link)';
+  await p.waitFor('the deep-linked preset', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
   await p.settled();
-  check('presets: deep link opens the preset, no error shown', await p.ev(`document.querySelector('#pr-error').hidden && document.querySelector('#pr-hint').textContent !== ''`));
-  let s = await p.stats();
-  check('presets: only the board holds a preview once the thumbnails are drawn', s.live === 1, `live ${s.live}`);
+  check('presets: the deep link opens the detail, no error shown', await p.ev(`document.querySelector('#pr-error').hidden && document.querySelector('#pr-hint').textContent !== ''`));
+  check('presets: only the cards and the detail\'s board hold a preview', await p.liveIs(1), JSON.stringify(await p.stats()));
+  check('presets: at most 4 live WebGL contexts with the detail open', (await p.stats()).contexts <= 4, `${(await p.stats()).contexts}`);
 
+  // switch presets while it is open: no preview is left behind
   for (let k = 0; k < 3; k++) {
     for (const id of ids) {
-      await p.ev(`document.querySelector('.pr-row[data-id="${id}"]').click()`);
+      await p.ev(`document.querySelector('${CARD(id)} .pcard__btn').click()`);
       await p.waitFor(id, `document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(id))}`);
     }
   }
   await p.settled();
-  s = await p.stats();
-  check(`presets: ${3 * ids.length} switches leave one preview`, s.live === 1, `live ${s.live}`);
+  check(`presets: ${3 * ids.length} switches leave one preview for the detail`, await p.liveIs(1), JSON.stringify(await p.stats()));
   check('presets: the hash follows the selection', (await p.ev('location.hash')) === `#${ids.at(-1)}`);
 
-  const rowsBefore = await p.ev('document.querySelectorAll(".pr-row").length');
-  const created = s.create;
-  for (const q of ['a', 'au', 'a', '']) {
-    await p.ev(`(() => { const e = document.querySelector('#pr-search'); e.value = ${JSON.stringify(q)}; e.dispatchEvent(new Event('input')); })()`);
-  }
-  await p.settled();
-  s = await p.stats();
-  check('presets: searching makes no preview and keeps every row', s.create === created && (await p.ev('document.querySelectorAll(".pr-row").length')) === rowsBefore, `created ${s.create - created}`);
-  await p.ev(`(() => { const e = document.querySelector('#pr-search'); e.value = 'zzzz'; e.dispatchEvent(new Event('input')); })()`);
-  check('presets: a search without a match hides the rows and shows the note', await p.ev(`[...document.querySelectorAll('#pr-list li')].every((li) => li.hidden) && !document.querySelector('#pr-empty').hidden`));
-  await p.ev(`(() => { const e = document.querySelector('#pr-search'); e.value = ''; e.dispatchEvent(new Event('input')); })()`);
-
   // pause on a reactive preset after presses: the engine clock must not go back, and nothing stays lit
-  await p.ev(`document.querySelector('.pr-row[data-id="${REACTIVE}"]').click()`);
+  await p.ev(`document.querySelector('${CARD(REACTIVE)} .pcard__btn').click()`);
   await p.waitFor('the reactive preset', `document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
-  await p.waitFor('the preset past its still frame', '__site.lastT > 2500'); // the still frame is at 1.1 s
+  await p.waitFor('the preset past its still frame', '__site.lastT > 2500');
   for (const [code, key] of [['KeyW', 'w'], ['KeyA', 'a'], ['KeyS', 's']]) await p.key(code, key);
   await p.waitFor('a ripple', '__site.lastLit > 0');
   await p.ev(`document.querySelector('#pr-pause').click()`);
-  s = await p.stats();
+  let s = await p.stats();
   check('presets: pause shows a clean still frame', s.lastLit === 0 && s.backwards === 0, `lit ${s.lastLit}, clock went back ${s.backwards} times`);
   await p.ev(`document.querySelector('#pr-pause').click()`);
-  await p.waitFor('playing again', '__site.render > 0');
+  await p.waitFor('playing again', `__site.render > ${s.render}`);
 
   // a key held while the window loses focus is released
   await p.key('KeyW', 'w', false);
@@ -244,75 +432,189 @@ await scenario('presets deep link', async () => {
   await p.ev(`window.dispatchEvent(new Event('blur'))`);
   await p.waitFor('every key released after blur', '__site.held === 0', 5000).catch(() => {});
   check('presets: blur releases the held keys', (await p.stats()).held === 0, `held ${(await p.stats()).held}`);
-
-  // changing the layout rebuilds the preview, no more
-  s = await p.stats();
-  const before = s.live;
-  await p.ev(`(() => { const e = document.querySelector('#pr-layout'); e.value = 'wooting/60he-ansi'; e.dispatchEvent(new Event('change')); })()`);
-  await p.waitFor('the new layout', `document.querySelector('#pr-layout').value === 'wooting/60he-ansi'`);
-  await p.settled();
-  check('presets: a layout change leaves the preview count', (await p.stats()).live === before, `live ${(await p.stats()).live}, was ${before}`);
   check('presets: the clock never went back', (await p.stats()).backwards === 0, `${(await p.stats()).backwards}`);
+
+  // Esc closes the detail, the focus goes back to its card and the preview is given back
+  await p.named('Escape');
+  check('presets: Esc closes the detail', await p.reaches('the detail closed', `!document.querySelector('#pr-dialog').open`));
+  await p.waitFor('the close handler', `location.hash === ''`, 3000).catch(() => {});
+  check('presets: the focus returns to the card that opened it', await p.ev(`document.activeElement && document.activeElement.closest('.pcard') && document.activeElement.closest('.pcard').dataset.id === ${JSON.stringify(REACTIVE)}`));
+  check('presets: closing the detail clears the hash', (await p.ev('location.hash')) === '');
+  await p.settled();
+  check('presets: closing the detail gives its preview back', await p.liveIs(0), JSON.stringify(await p.stats()));
+  none(p);
+  await p.close();
+});
+
+await scenario('presets scrolled', async () => {
+  const p = await openPage(`${base}presets.html`, { viewport: [390, 640] });
+  p.name = 'presets (phone)';
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  await p.settled();
+  const total = await p.ev(`document.querySelectorAll('.pcard').length`);
+  const [firstId, lastId] = await p.ev(`(() => { const c = document.querySelectorAll('.pcard'); return [c[0].dataset.id, c[c.length - 1].dataset.id]; })()`);
+  const atTop = await p.ev(`${dataLive}`);
+  check('presets: on a phone only the cards near the screen are live', atTop < total && atTop === (await p.ev(wantLive)), `${atTop} live, ${await p.ev(wantLive)} wanted, ${total} cards`);
+  await p.ev(`document.querySelector('${CARD(lastId)}').scrollIntoView({ block: 'center' })`);
+  await p.waitFor('the cards at the end', `[...document.querySelectorAll('.pcard[data-live]')].some((c) => c.dataset.id === ${JSON.stringify(lastId)})`);
+  await p.waitFor('the cards left behind to give their previews back', `![...document.querySelectorAll('.pcard[data-live]')].some((c) => c.dataset.id === ${JSON.stringify(firstId)})`);
+  check('presets: cards scrolled off give their previews back, live stays bounded', (await p.ev(`${dataLive}`)) < total && await p.liveIs(0), JSON.stringify(await p.stats()));
+  check('presets: the cards scrolled off keep their last picture', await p.ev(`(() => { const c = document.querySelector('${CARD(firstId)} canvas'); return c.width > 0 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 !== 3 && v > 8); })()`));
   none(p);
   await p.close();
 });
 
 await scenario('reduced motion', async () => {
-  const p = await openPage(`${base}presets.html#${REACTIVE}`, { reduced: true });
+  const p = await openPage(`${base}presets.html`, { reduced: true });
   p.name = 'presets (reduced motion)';
-  await p.waitFor('the deep-linked preset', `document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
   await p.settled();
+  check('presets (reduced motion): the grid pause starts pressed', await p.ev(`document.querySelector('#pr-grid-pause').getAttribute('aria-pressed') === 'true'`));
+  const r0 = (await p.stats()).render;
+  await sleep(600);
+  check('presets (reduced motion): the cards are still pictures', (await p.stats()).render === r0, `${(await p.stats()).render - r0} frames`);
+  const g0 = await ground(p);
+  await sleep(600);
+  check('presets (reduced motion): the background is a still gradient', (await ground(p)).frames === g0.frames, `${g0.frames} -> ${(await ground(p)).frames}`);
   await p.clickAt('input[name="kind"][value="effect"]');
   await p.waitFor('the radio button focused', `document.activeElement && document.activeElement.type === 'radio'`);
-  const s0 = await p.stats();
+  await p.clickAt('input[name="kind"][value="all"]');
+  await p.waitFor('the cards live again', `${dataLive} === ${wantLive}`);
+  // a still grid still answers a reactive card's keys: the press reaches the engine and is drawn
+  await p.hover(`${CARD(REACTIVE)} .pcard__btn`);
+  await p.waitFor('the reactive card hovered', `document.querySelector('${CARD(REACTIVE)}').matches(':hover')`);
+  const c0 = await p.stats();
   await p.key('KeyW', 'w');
-  await p.waitFor('the press reaches the engine', `__site.press > ${s0.press}`, 3000).catch(() => {});
-  await p.waitFor('the press is drawn', `__site.render > ${s0.render}`, 3000).catch(() => {});
-  const s1 = await p.stats();
-  check('presets (reduced motion): keys work after a click on a radio button', s1.press - s0.press === 2, `${s1.press - s0.press} presses`);
-  // with no field focused, so that only the drawing is in question
-  await p.ev('document.activeElement.blur()');
-  await p.key('KeyD', 'd', false);
-  await p.waitFor('the press reaches the engine', `__site.press > ${s1.press}`, 3000).catch(() => {});
-  const s2 = await p.stats();
+  await p.key('KeyA', 'a');
+  check('presets (reduced motion): a press on a card of the still grid reaches the engine and is drawn', await p.reaches('the press', `__site.press >= ${c0.press + 4} && __site.render > ${c0.render}`, 5000), JSON.stringify(await p.stats()));
+  none(p);
+  await p.close();
+
+  const q = await openPage(`${base}presets.html#${REACTIVE}`, { reduced: true });
+  q.name = 'presets (reduced motion, detail)';
+  await q.waitFor('the deep-linked preset', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
+  await q.settled();
+  check('presets (reduced motion): the detail board starts paused', await q.ev(`document.querySelector('#pr-pause').getAttribute('aria-pressed') === 'true'`));
+  await q.ev('document.activeElement.blur()');
+  const s1 = await q.stats();
+  await q.key('KeyD', 'd', false);
+  await q.waitFor('the press reaches the engine', `__site.press > ${s1.press}`, 3000).catch(() => {});
+  await q.waitFor('the press is drawn', `__site.render > ${s1.render}`, 3000).catch(() => {});
+  const s2 = await q.stats();
   check('presets (reduced motion): a press on a paused board is drawn', s2.press > s1.press && s2.render > s1.render, `${s2.press - s1.press} presses, ${s2.render - s1.render} renders`);
+  none(q);
+  await q.close();
+});
+
+await scenario('presets history', async () => {
+  const p = await openPage(`${base}presets.html`);
+  p.name = 'presets (history)';
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  await p.settled();
+  const open = async (id) => {
+    await p.ev(`document.querySelector('${CARD(id)} .pcard__btn').click()`);
+    await p.waitFor('the detail', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(id))}`);
+  };
+  await open(ids[0]);
+  await open(ids[1]); // a switch inside the open detail replaces the entry
+  await p.ev('history.back()');
+  check('presets: Back closes the open detail and stays on the page', await p.reaches('the detail closed', `!document.querySelector('#pr-dialog').open && location.hash === '' && /presets\\.html$/.test(location.pathname)`), await p.ev('location.href'));
+  await open(ids[0]);
+  await p.named('Escape');
+  check('presets: Esc closes the detail and the page is still there', await p.reaches('the detail closed', `!document.querySelector('#pr-dialog').open && location.hash === ''`));
   none(p);
   await p.close();
 });
 
-// 60 / 80 % boards have the slots `Space.1..5` and no `Space`: a press of the space bar lights the whole bar.
-// SHOT_DIR=<folder> also saves a picture of the bar.
+await scenario('presets board errors', async () => {
+  const p = await openPage(`${base}presets.html`);
+  p.name = 'presets (board load)';
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  await p.settled();
+  // a board whose file is gone: the listbox goes back to the board in use and the message shows beside it
+  await p.ev(`(() => { const f = window.fetch; window.fetch = (u, ...a) => (String(u).includes('wooting/one-ansi') ? Promise.reject(new TypeError('offline')) : f(u, ...a)); })()`);
+  const btn = '.pr-bar .lb__btn';
+  const first = await p.ev(`document.querySelector('${btn}').dataset.value`);
+  await p.ev(`document.querySelector('${btn}').click()`);
+  await p.ev(`document.querySelector('.lb__opt[data-id="wooting/one-ansi"]').click()`);
+  check('presets: a board that fails to load shows an alert and the listbox keeps the board in use', await p.reaches('the alert', `(() => { const e = document.querySelector('#pr-board-error'); return !e.hidden && e.getBoundingClientRect().height > 0 && e.getAttribute('role') === 'alert' && document.querySelector('${btn}').dataset.value === ${JSON.stringify(first)}; })()`), await p.ev(`document.querySelector('${btn}').dataset.value`));
+  none(p);
+  await p.close();
+});
+
+// More cards on screen than the live limit: the others hold a still picture; a new board draws them again.
+await scenario('presets many', async () => {
+  const p = await openPage(`${manyBase}presets.html`, { viewport: [1920, 2400] });
+  p.name = 'presets (48 presets)';
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  await p.settled();
+  const total = await p.ev(`document.querySelectorAll('.pcard').length`);
+  const near = await p.ev(`${nearScreen}.length`);
+  check('presets (48): more cards are near the screen than the live limit', total === entries.length * COPIES && near > CAP, `${total} cards, ${near} near the screen`);
+  check(`presets (48): ${CAP} cards are live, no more`, await p.reaches('the live cards', `${dataLive} === ${CAP}`) && await p.liveIs(0), `${await p.ev(dataLive)} live`);
+  check('presets (48): every card near the screen shows a picture, the live ones too', await p.reaches('no blank card', `${blankNear} === 0`), `${await p.ev(blankNear)} of ${near} blank`);
+  const btn = '.pr-bar .lb__btn';
+  await p.ev(`document.querySelector('${btn}').click()`);
+  await p.ev(`document.querySelector('.lb__opt[data-id="generic/ansi-60"]').click()`);
+  await p.waitFor('the board', `document.querySelector('${btn}').dataset.value === 'generic/ansi-60'`);
+  await p.settled();
+  check('presets (48): a new board draws the cards beyond the live limit again', await p.reaches('no blank card', `${blankNear} === 0 && ${dataLive} === ${CAP}`), `${await p.ev(blankNear)} blank, ${await p.ev(dataLive)} live`);
+  check('presets (48): the cards hold the new board\'s size', await p.ev(`[...document.querySelectorAll('.pcard canvas')].every((c) => c.width === document.querySelector('.pcard canvas').width)`));
+  none(p);
+  await p.close();
+});
+
+// 60 / 80 % boards have the slots `Space.1..5` and no `Space`: the Space key presses the bar, on a card and in the detail.
+// The engine lights all five slots for a press on one (native test in effects); here the page only has to send it.
+// SHOT_DIR=<folder> also saves a picture of the card and of the detail board.
 await scenario('space bar', async () => {
   const layoutId = 'wooting/60he-ansi';
-  const p = await openPage(`${base}presets.html#${REACTIVE}`);
+  const btn = '.pr-bar .lb__btn';
+  const p = await openPage(`${base}presets.html`);
   p.name = 'presets (space bar)';
-  await p.waitFor('the deep-linked preset', `document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
-  await p.ev(`(() => { const e = document.querySelector('#pr-layout'); e.value = ${JSON.stringify(layoutId)}; e.dispatchEvent(new Event('change')); })()`);
-  await p.waitFor('the 60 % layout', `document.querySelector('#pr-layout').value === ${JSON.stringify(layoutId)}`);
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  await p.ev(`document.querySelector('${btn}').click()`);
+  await p.ev(`document.querySelector('.lb__opt[data-id="${layoutId}"]').click()`);
+  await p.waitFor('the 60 % layout', `document.querySelector('${btn}').dataset.value === ${JSON.stringify(layoutId)}`);
+  await p.settled();
+  const slots = await p.ev(`fetch('gen/layouts/${layoutId}.json').then((r) => r.json()).then((l) => ({ bar: l.keys.flatMap((k, i) => (/^Space\\.\\d$/.test(k.id) ? [i] : [])), space: l.keys.some((k) => k.id === 'Space') }))`);
+  const first = slots.bar[0];
+  check('space bar: the layout has five slots and no Space key', slots.bar.length === 5 && !slots.space);
+  // The page's own idle presses are released within 140 ms and pick any key: the first slot still held 400 ms later is the visitor's.
+  const pressed = async () => {
+    await p.key('Space', ' ', false);
+    await p.waitFor('the press reaches the engine', `__site.heldKeys.includes(${first})`, 3000).catch(() => false);
+    await sleep(400);
+    return (await p.stats()).heldKeys.includes(first);
+  };
+  const shot = async (sel, name) => {
+    if (!process.env.SHOT_DIR) return;
+    const { x, y, width, height } = await p.ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: b.x + scrollX, y: b.y + scrollY, width: b.width, height: b.height }; })()`);
+    const { result: { data } } = await p.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height, scale: 2 } });
+    fs.writeFileSync(path.join(process.env.SHOT_DIR, name), Buffer.from(data, 'base64'));
+  };
+
+  await p.hover(`${CARD(REACTIVE)} .pcard__btn`);
+  await p.waitFor('the reactive card hovered', `document.querySelector('${CARD(REACTIVE)}').matches(':hover')`);
+  check('space bar: the Space key presses the hovered card', await pressed(), `held keys ${JSON.stringify((await p.stats()).heldKeys)}`);
+  await shot(`${CARD(REACTIVE)} canvas`, 'space-bar-card.png');
+  await p.key('Space', ' ');
+
+  await p.ev(`document.querySelector('${CARD(REACTIVE)} .pcard__btn').click()`);
+  await p.waitFor('the detail', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
   await p.settled();
   await p.ev('document.activeElement.blur()');
-  const bar = await p.ev(`fetch('gen/layouts/${layoutId}.json').then((r) => r.json()).then((l) => l.keys.flatMap((k, i) => (/^Space\\.\\d$/.test(k.id) ? [i] : [])))`);
-  check('space bar: the layout has five slots and no Space key', bar.length === 5 && await p.ev(`fetch('gen/layouts/${layoutId}.json').then((r) => r.json()).then((l) => !l.keys.some((k) => k.id === 'Space'))`));
-  await p.key('Space', ' ', false);
-  // The page's own idle presses are released within 140 ms and pick any key: the first slot held at once is the visitor's.
-  const held = await p.waitFor('the press reaches the engine', `__site.heldKeys.includes(${bar[0]})`, 3000).catch(() => false);
-  check('space bar: the Space key presses the preview', !!held, `held keys ${JSON.stringify((await p.stats()).heldKeys)}`);
-  // The engine lights all five slots for a press on one (native test in effects); here the page only has to send it.
-  if (process.env.SHOT_DIR) {
-    const { x, y, width, height } = await p.ev(`(() => { const b = document.querySelector('#pr-board').getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()`);
-    const { result: { data } } = await p.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height, scale: 2 } });
-    fs.writeFileSync(path.join(process.env.SHOT_DIR, 'space-bar.png'), Buffer.from(data, 'base64'));
-  }
+  check('space bar: the Space key presses the detail preview', await pressed(), `held keys ${JSON.stringify((await p.stats()).heldKeys)}`);
+  await shot('#pr-board', 'space-bar.png');
   await p.key('Space', ' ');
   none(p);
   await p.close();
 });
-
 await scenario('malformed hash', async () => {
   const p = await openPage(`${base}presets.html#%E0%A4%A`);
   p.name = 'presets (malformed hash)';
-  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && document.querySelector('#pr-name').textContent !== ''`);
-  check('presets: a malformed hash opens the first preset', true);
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  check('presets: a malformed hash opens nothing and shows the grid', await p.ev(`!document.querySelector('#pr-dialog').open && document.querySelectorAll('.pcard').length > 0`));
   none(p);
   await p.close();
 });
@@ -322,6 +624,7 @@ await scenario('home', async () => {
   p.name = 'home';
   await p.waitFor('the hero label', `document.querySelector('#hero-now').textContent !== ''`);
   await p.waitFor('frames', '__site.render > 30');
+  await backgroundOk(p, 'home');
   check('home: the hero pause button starts unpressed', (await p.ev(`document.querySelector('#hero-pause').getAttribute('aria-pressed')`)) !== null);
   if (await p.ev(`!document.querySelector('#hero-pause').hidden`)) {
     await p.ev(`document.querySelector('#hero-pause').click()`);
@@ -332,9 +635,16 @@ await scenario('home', async () => {
     check('home: resuming the hero keeps the clock forward', (await p.stats()).backwards === 0);
   }
   check('home: previews of the hero, the window and the cards are all that is live', (await p.stats()).live <= 8, `live ${(await p.stats()).live}`);
+  // the page names no vendor but in the answer built from the provider catalog
+  await p.waitFor('the vendors', `document.querySelector('#vendors').textContent.length > 0`);
+  const text = await p.ev(`(() => { const c = document.documentElement.cloneNode(true); c.querySelector('#vendors').remove(); c.querySelectorAll('script, style').forEach((n) => n.remove()); return c.textContent + [...c.querySelectorAll('[aria-label], [alt], meta[content]')].map((n) => n.getAttribute('aria-label') || n.getAttribute('alt') || n.getAttribute('content')).join(' '); })()`);
+  check('home: no vendor name outside the data-driven answer', !/wooting/i.test(text), (text.match(/.{0,30}wooting.{0,30}/i) || [''])[0]);
+  check('home: the vendor answer comes from the catalog', /wooting/i.test(await p.ev(`document.querySelector('#vendors').textContent`)) === /wooting/i.test(fs.readFileSync(path.join(siteDir, 'gen/catalog.json'), 'utf8')));
   none(p);
   await p.close();
 });
+
+check('home: index.html names no vendor (the vendor answer is filled in from the catalog)', !/wooting/i.test(fs.readFileSync(path.join(siteDir, 'index.html'), 'utf8')));
 
 clearTimeout(hard);
 console.log(failed ? `\n${failed} check(s) failed` : '\nsite check passed');

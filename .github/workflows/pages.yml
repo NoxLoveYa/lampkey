@@ -37,9 +37,11 @@ jobs:
       - run: node site/js/site.check.mjs
         env:
           CHROME_PATH: /usr/bin/google-chrome
+      # Publish a copy without the design-check notes, the screenshots and the layout sources (gen/layouts has them).
+      - run: rsync -a --exclude '/.taste-skill/' --exclude '/shots/' --exclude '/layouts/' site/ "$RUNNER_TEMP/site-dist/"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
-          path: site
+          path: ${{ runner.temp }}/site-dist
 
   deploy:
     needs: build

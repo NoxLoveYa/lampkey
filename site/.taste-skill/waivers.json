@@ -1,0 +1,22 @@
+[
+  {
+    "check": "tilt",
+    "target": "canvas#hero-board",
+    "reason": "the owner asked for the keyboard in a gentle 3D perspective (tilted back, seen slightly from above) floating on the page"
+  },
+  {
+    "check": "container-edges",
+    "target": "p.note.callout",
+    "reason": "the owner asked for the SmartScreen note as a subtle glass callout; its padding puts the text inside the container line"
+  },
+  {
+    "check": "container-edges",
+    "target": "aside.ground",
+    "reason": "the fixed full-screen background canvas the owner asked for is a layer behind the page, not content in the page flow"
+  },
+  {
+    "check": "container-edges",
+    "target": "aside.grain",
+    "reason": "the fixed grain texture layer over the gradient the owner asked for is a layer behind the page, not content in the page flow"
+  }
+]

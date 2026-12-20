@@ -4,7 +4,7 @@
 
 import { loadEngine } from './engine.js';
 
-export const DEFAULT_LAYOUT = 'wooting/two-he-iso';
+export const DEFAULT_LAYOUT = 'generic/ansi-full';
 
 // Limits from docs/PRESETS.md sections 2 and 3.
 const INDEX_LIMIT = 1024 * 1024;
@@ -13,7 +13,6 @@ const PRESET_LIMIT = 64 * 1024;
 export const PRESET_ID = /^(profile|effect)\/[a-z0-9-]{1,48}$/;
 export const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const LAYOUT_ID = /^[a-z0-9-]{1,32}\/[a-z0-9-]{1,48}$/;
-const FRAME = /^(?:[0-9a-f]{6})+$/i;
 
 /** The body of `url` as text; refuses a body over `limit` bytes before it is read in full. */
 async function getText(url, limit = Infinity) {
@@ -57,8 +56,7 @@ function cleanEntry(e) {
     author: text(e.author),
     description: text(e.description),
     tags: Array.isArray(e.tags) ? e.tags.filter((t) => typeof t === 'string' && t) : [],
-    layout: typeof e.layout === 'string' && LAYOUT_ID.test(e.layout) ? e.layout : '',
-    frame: typeof e.frame === 'string' && FRAME.test(e.frame) ? e.frame : '',
+    layout: typeof e.layout === 'string' && LAYOUT_ID.test(e.layout) ? e.layout : '', // the board the preset was made on
   };
 }
 
@@ -93,6 +91,31 @@ export function presetText(base, id) {
 export async function loadLayoutList() {
   const idx = JSON.parse(await getText('gen/layouts/index.json'));
   return idx.layouts;
+}
+
+/** The vendors of the signed provider catalog (gen/catalog.json), in catalog order; [] when it cannot be read. */
+export async function loadVendors() {
+  try {
+    const cat = JSON.parse(await getText('gen/catalog.json', INDEX_LIMIT));
+    const names = (Array.isArray(cat.providers) ? cat.providers : []).map((p) => (p && typeof p.vendor === 'string' ? p.vendor.trim() : '')).filter(Boolean);
+    return [...new Set(names)];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The layout list as picker groups: the generic boards first, then one group per vendor (the folder of the id;
+ * its name is the first word of the first layout's name). Each group: { key, title, layouts }.
+ */
+export function groupLayouts(list) {
+  const groups = new Map();
+  for (const l of list) {
+    const key = l.id.split('/')[0];
+    if (!groups.has(key)) groups.set(key, { key, title: key === 'generic' ? 'Generic boards' : (l.name || key).split(' ')[0], layouts: [] });
+    groups.get(key).layouts.push(l);
+  }
+  return [...groups.values()];
 }
 
 const layoutCache = new Map();
