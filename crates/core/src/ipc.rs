@@ -19,7 +19,7 @@ use crate::{
 /// Bump when a message changes shape. A mismatch makes the GUI ask for a restart.
 /// 3: profiles, settings, drafts, `Topic::{Preview, Profiles}`.
 /// 4: vendor SDK install flow: `DeviceEntry::sdk_offer`, `Request::{ReloadProvider, UnloadProvider}`,
-/// `Event::ProviderChanged`.
+/// `Event::{ProviderChanged, OpenInstall}`.
 pub const PROTOCOL: u32 = 4;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
@@ -676,6 +676,9 @@ mod tests {
             roundtrip(r);
         }
         roundtrip(Response::Event(Event::ProviderChanged {
+            provider: "wooting-rgb".into(),
+        }));
+        roundtrip(Response::Event(Event::OpenInstall {
             provider: "wooting-rgb".into(),
         }));
         let mut e = entry(DeviceStatus::SdkMissing);

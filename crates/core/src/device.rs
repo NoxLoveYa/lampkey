@@ -121,6 +121,9 @@ pub enum Event {
     /// `ReloadProvider` or `UnloadProvider`; its devices also arrive as `DeviceChanged`. Sent to every subscriber, so
     /// a second GUI window learns about an install the first one made.
     ProviderChanged { provider: String },
+    /// `Topic::Devices`. The user chose "Install <vendor> support…" in the tray while this GUI is open: show the
+    /// consent dialog for provider `provider` (the same one `led-setter --gui --install <provider>` opens).
+    OpenInstall { provider: String },
 
     /// `Topic::Preview`. What the profile renders on `device` now, before brightness (the colors the
     /// profile designs), and the keys physically down. Sent only while subscribed, when the frame or

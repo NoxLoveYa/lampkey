@@ -1,6 +1,8 @@
 //! A scripted provider for tests: boards that plug and unplug, and a record of every write.
 
 use std::{
+    fs::{File, OpenOptions},
+    io::Read,
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -15,7 +17,8 @@ use led_core::{
     ProviderError, Rgb, Settings,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
-use platform::tray::TrayModel;
+use platform::tray::{Notice, TrayModel};
+use sha2::{Digest, Sha256};
 
 pub const VID: u16 = 0xF00D;
 pub const PID: u16 = 0x0100;
@@ -44,6 +47,42 @@ pub fn layout(id: &str, variant: LayoutVariant, keys: &[KeyId]) -> Layout {
             })
             .collect(),
         size: [keys.len() as f32, 1.0],
+    }
+}
+
+/// A catalog that offers the fake SDK (built for this OS) for the fake boards; `entry_sha256` is the hash of the
+/// library file the engine may adopt or load.
+pub fn catalog_with_fake_sdk(entry_sha256: &str) -> catalog::Catalog {
+    catalog::Catalog {
+        schema: catalog::SCHEMA,
+        serial: 1,
+        providers: vec![catalog::ProviderEntry {
+            id: "fake-rgb".into(),
+            name: "Fake RGB SDK".into(),
+            vendor: "Fakery".into(),
+            license: "MIT".into(),
+            license_url: "https://example.com/license".into(),
+            source_url: "https://example.com/source".into(),
+            usb: vec![catalog::CatalogMatch {
+                vid: VID,
+                pid: PID,
+                pid_mask: 0xFFF0,
+            }],
+            requires: None,
+            artifacts: vec![catalog::Artifact {
+                os: std::env::consts::OS.into(),
+                arch: std::env::consts::ARCH.into(),
+                version: "1.0.0".into(),
+                kind: "download".into(),
+                url: "https://example.com/fake-rgb.zip".into(),
+                sha256: "ab".repeat(32),
+                size: 1000,
+                entry: "fake.dll".into(),
+                entry_sha256: entry_sha256.into(),
+                authenticode_subject: None,
+                min_app_version: None,
+            }],
+        }],
     }
 }
 
@@ -124,6 +163,8 @@ pub struct FakeState {
     pub write_error: Option<String>,
     /// The next writes fail with `Disconnected` although the board is plugged in (a USB glitch).
     pub drop_writes: u32,
+    /// Providers dropped: the library would be unmapped each time.
+    pub dropped: u32,
 }
 
 /// The test's view of the provider the engine drives.
@@ -165,17 +206,24 @@ impl Fake {
     pub fn last_write(&self, key: &str) -> Option<Write> {
         self.writes_to(key).pop()
     }
+}
 
-    pub fn provider(&self) -> FakeProvider {
-        FakeProvider(self.clone())
+pub struct FakeProvider {
+    fake: Fake,
+    /// The library file, held open without share-delete like a loaded DLL: it cannot be renamed or deleted while the
+    /// provider lives.
+    _library: Option<File>,
+}
+
+impl Drop for FakeProvider {
+    fn drop(&mut self) {
+        self.fake.state().dropped += 1;
     }
 }
 
-pub struct FakeProvider(Fake);
-
 impl Provider for FakeProvider {
     fn devices(&mut self) -> Result<Vec<DeviceInfo>, ProviderError> {
-        let mut state = self.0.state();
+        let mut state = self.fake.state();
         state.closed = false;
         Ok(state
             .boards
@@ -198,11 +246,16 @@ impl Provider for FakeProvider {
     }
 
     fn layout(&self, id: &str) -> Option<Layout> {
-        self.0.state().layouts.iter().find(|l| l.id == id).cloned()
+        self.fake
+            .state()
+            .layouts
+            .iter()
+            .find(|l| l.id == id)
+            .cloned()
     }
 
     fn layout_choices(&self, _: &DeviceId) -> Vec<LayoutChoice> {
-        self.0
+        self.fake
             .state()
             .layouts
             .iter()
@@ -221,7 +274,7 @@ impl Provider for FakeProvider {
         layout: &Layout,
         frame: &[Rgb],
     ) -> Result<(), ProviderError> {
-        let mut state = self.0.state();
+        let mut state = self.fake.state();
         let board = state.boards.iter().find(|b| &b.id() == dev);
         match board {
             None => return Err(ProviderError::UnknownDevice(dev.clone())),
@@ -251,7 +304,7 @@ impl Provider for FakeProvider {
     }
 
     fn rescan(&mut self) -> Result<(), ProviderError> {
-        let mut state = self.0.state();
+        let mut state = self.fake.state();
         state.rescans += 1;
         state.closed = false;
         for board in &mut state.boards {
@@ -267,7 +320,7 @@ impl Provider for FakeProvider {
     }
 
     fn restore(&mut self, dev: &DeviceId) -> Result<(), ProviderError> {
-        let mut state = self.0.state();
+        let mut state = self.fake.state();
         match state.boards.iter().find(|b| &b.id() == dev) {
             Some(_) if state.closed => return Err(ProviderError::UnknownDevice(dev.clone())),
             None => return Err(ProviderError::UnknownDevice(dev.clone())),
@@ -279,7 +332,7 @@ impl Provider for FakeProvider {
     }
 
     fn release(&mut self) {
-        let mut state = self.0.state();
+        let mut state = self.fake.state();
         state.released += 1;
         state.closed = true;
     }
@@ -310,7 +363,7 @@ pub fn spawn_engine_with(
         profiles_dir: None,
         settings_file: None,
         providers_dir: None,
-        catalog_dir: None,
+        catalog: catalog::embedded().clone(),
         retry: Retry {
             delay: Duration::from_millis(2),
             max: 20,
@@ -335,6 +388,7 @@ pub struct RecordingHost {
     pub fine_timer: Mutex<Vec<bool>>,
     pub tray: Mutex<Vec<TrayModel>>,
     pub settings: Mutex<Vec<Settings>>,
+    pub notices: Mutex<Vec<Notice>>,
 }
 
 impl Host for RecordingHost {
@@ -357,11 +411,18 @@ impl Host for RecordingHost {
     fn settings(&self, settings: &Settings) {
         self.settings.lock().unwrap().push(settings.clone());
     }
+
+    fn notify(&self, notice: Notice) {
+        self.notices.lock().unwrap().push(notice);
+    }
 }
 
 pub struct FakeFactory {
     pub fake: Fake,
     pub installed: AtomicBool,
+    /// Loads like the real factory: no `library_override`, the file `installed.json` names is hashed and kept open
+    /// while the provider lives. Set before the first USB event.
+    pub from_install: AtomicBool,
 }
 
 impl FakeFactory {
@@ -370,7 +431,39 @@ impl FakeFactory {
         Box::leak(Box::new(FakeFactory {
             fake,
             installed: AtomicBool::new(installed),
+            from_install: AtomicBool::new(false),
         }))
+    }
+}
+
+/// What the real factory does before it loads: the file must exist, be readable and have the entry's SHA-256. The
+/// handle stays open (no write or delete by others) like the mapped library does.
+fn open_checked(lib: &LibraryRef) -> Result<File, ProviderError> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(1); // FILE_SHARE_READ
+    }
+    let mut file = match options.open(&lib.path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(ProviderError::NotInstalled);
+        }
+        Err(e) => return Err(ProviderError::LoadFailed(e.to_string())),
+    };
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    if digest.eq_ignore_ascii_case(&lib.sha256) {
+        Ok(file)
+    } else {
+        Err(ProviderError::LoadFailed(format!(
+            "{} has SHA-256 {digest}, expected {}",
+            lib.path.display(),
+            lib.sha256
+        )))
     }
 }
 
@@ -384,6 +477,9 @@ impl ProviderFactory for FakeFactory {
     }
 
     fn library_override(&self) -> Option<LibraryRef> {
+        if self.from_install.load(Ordering::SeqCst) {
+            return None;
+        }
         Some(LibraryRef {
             path: PathBuf::from("fake.dll"),
             sha256: String::new(),
@@ -395,11 +491,18 @@ impl ProviderFactory for FakeFactory {
         (vid, pid & 0xFFF0)
     }
 
-    fn load(&self, _: &LibraryRef) -> Result<Box<dyn Provider>, ProviderError> {
-        if self.installed.load(Ordering::SeqCst) {
-            Ok(Box::new(self.fake.provider()))
-        } else {
-            Err(ProviderError::NotInstalled)
+    fn load(&self, lib: &LibraryRef) -> Result<Box<dyn Provider>, ProviderError> {
+        if !self.installed.load(Ordering::SeqCst) {
+            return Err(ProviderError::NotInstalled);
         }
+        let library = if self.from_install.load(Ordering::SeqCst) {
+            Some(open_checked(lib)?)
+        } else {
+            None
+        };
+        Ok(Box::new(FakeProvider {
+            fake: self.fake.clone(),
+            _library: library,
+        }))
     }
 }

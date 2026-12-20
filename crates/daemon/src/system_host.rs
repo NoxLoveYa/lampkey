@@ -7,7 +7,7 @@ use log::LevelFilter;
 use platform::{
     raw_input::RawInputHandle,
     timer::FineTimer,
-    tray::{TrayHandle, TrayModel},
+    tray::{Notice, TrayHandle, TrayModel},
 };
 
 use crate::engine::Host;
@@ -73,6 +73,10 @@ impl Host for SystemHost {
 
     fn tray(&self, model: TrayModel) {
         self.tray.set(model);
+    }
+
+    fn notify(&self, notice: Notice) {
+        self.tray.notify(notice);
     }
 
     fn settings(&self, settings: &Settings) {

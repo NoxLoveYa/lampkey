@@ -2,7 +2,7 @@
 //! The engine thread calls these, so they must return quickly and never wait on the engine.
 
 use led_core::Settings;
-use platform::tray::TrayModel;
+use platform::tray::{Notice, TrayModel};
 
 pub trait Host: Send + Sync {
     /// Key events are wanted (`true`) or not (`false`). Called only when the answer changes.
@@ -18,6 +18,9 @@ pub trait Host: Send + Sync {
 
     /// The status line, profile list and active profile for the tray.
     fn tray(&self, _model: TrayModel) {}
+
+    /// A one-off notification: a keyboard that needs its vendor SDK was found. Called at most once per board and run.
+    fn notify(&self, _notice: Notice) {}
 
     /// The settings at start and after every change.
     fn settings(&self, _settings: &Settings) {}

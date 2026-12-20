@@ -11,6 +11,7 @@ use super::{
     Engine, Slot,
     devices::{Device, black_frame, lit_key_frame, remap_frame, send_frame},
     layout_check::{Candidate, Check, Outcome},
+    providers::BEING_UPDATED,
 };
 use crate::client::Client;
 
@@ -88,10 +89,8 @@ impl Engine {
             | Request::RevertProfile
             | Request::GetSettings
             | Request::SetSettings(_) => self.profile_request(client, request),
-            // The install flow's daemon half is not built yet; the GUI session's calls get a clear answer meanwhile.
-            Request::ReloadProvider { .. } | Request::UnloadProvider { .. } => {
-                Response::Error("not supported yet: reloading vendor SDKs".into())
-            }
+            Request::ReloadProvider { id } => self.reload_provider(client, &id),
+            Request::UnloadProvider { id } => self.unload_provider(client, &id),
             // Answered by the IPC server before it reaches the engine.
             Request::Hello { .. } | Request::OpenGui => {
                 Response::Error("not a device request".into())
@@ -111,6 +110,9 @@ impl Engine {
             return Ok(idx);
         }
         Err(match &dev.status {
+            DeviceStatus::SdkMissing if self.is_held(dev.provider) => {
+                format!("{}: {BEING_UPDATED}", dev.name)
+            }
             DeviceStatus::SdkMissing => format!("the vendor SDK for {} is not installed", dev.name),
             DeviceStatus::Error(message) => format!("{}: {message}", dev.name),
             _ => format!("{} is not ready", dev.name),
