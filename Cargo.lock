@@ -1328,6 +1328,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "effects-wasm"
+version = "0.1.0"
+dependencies = [
+ "core",
+ "effects",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6657,6 +6665,7 @@ version = "0.1.0"
 dependencies = [
  "catalog",
  "minisign",
+ "serde_json",
  "tempfile",
 ]
 

@@ -1,0 +1,16 @@
+{
+  "schema": 2,
+  "kind": "profile",
+  "name": "Compose test",
+  "layout": { "id": "wooting/80he-ansi", "name": "Wooting 80HE (ANSI)" },
+  "brightness": 0.8,
+  "layers": [
+    { "name": "Rings", "opacity": 0.9, "mask": ["KeyW", "KeyA", "KeyS", "KeyD", "Space", "Grid3"],
+      "effect": { "type": "ripple", "speed": 1.5, "colors": ["#ffffff", "#ffd23f"] } },
+    { "name": "Paint", "brightness": 0.9, "effect": { "type": "paint", "keys": {
+        "Escape": "#ff3b3b", "KeyW": "#ffffff", "ShiftLeft": "#35c4f0",
+        "NumpadEnter": "#00ff00", "Grid5": "#ff00ff" } } },
+    { "name": "Wave", "effect": { "type": "wave", "speed": 1.0, "direction": "left",
+                                 "colors": ["#ff0000", "#0000ff"] } }
+  ]
+}

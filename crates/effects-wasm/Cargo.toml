@@ -1,0 +1,16 @@
+[package]
+name = "effects-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+description = "The effects crate as a WebAssembly module, for the project site's live previews."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+led-core.workspace = true
+effects = { path = "../effects" }
