@@ -20,7 +20,7 @@ use crate::{ProfileRow, Prompt, Screen, draft::Draft, host::export_file_name, la
 const NAME_MAX: usize = 64;
 
 /// `base`, or `base 2`, `base 3` ... when a profile of that name exists (compared without case).
-fn unique_name(existing: &[&str], base: &str) -> String {
+pub(super) fn unique_name(existing: &[&str], base: &str) -> String {
     let taken = |name: &str| existing.iter().any(|e| e.eq_ignore_ascii_case(name));
     if !taken(base) {
         return base.to_owned();
@@ -346,6 +346,7 @@ impl App {
         // What it plays is rebuilt from the layers now held.
         self.state.borrow_mut().anim.reset();
         self.update_anim();
+        self.profile_state_changed();
     }
 
     /// The selected profile is not the active one: its layers are asked for.
@@ -600,6 +601,7 @@ impl App {
                 self.save_profile();
             }
             Prompt::ResetSettings => self.reset_settings(),
+            Prompt::DeletePreset => self.delete_preset_confirmed(),
             Prompt::None => {}
         }
     }
@@ -651,7 +653,7 @@ fn read_profile_json(path: &Path) -> std::io::Result<String> {
     Ok(json)
 }
 
-fn file_name(path: &Path) -> String {
+pub(super) fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string())

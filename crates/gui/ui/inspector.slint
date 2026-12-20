@@ -1,9 +1,10 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
-import { SliderRow, Note, KeyScope, ThemedScroll } from "widgets.slint";
+import { Btn, SliderRow, Note, KeyScope, ThemedScroll } from "widgets.slint";
 import { ColorPicker } from "picker.slint";
 import { LayerThumb } from "layers.slint";
 import { Model } from "model.slint";
+import { PresetsModel } from "presets-model.slint";
 
 // The layer's name: it looks like a heading, shows a border on hover and an accent one on focus. Enter or leaving the
 // field keeps the new name, Esc gives the old one back.
@@ -560,6 +561,12 @@ export component Inspector inherits Rectangle {
                 text: Model.insp-opacity-text;
                 value <=> Model.insp-opacity;
                 edited(v) => { Model.set-layer-opacity(v); }
+            }
+
+            if Model.has-layer: Btn {
+                text: "Save layer as preset…";
+                icon: Icons.presets;
+                clicked => { PresetsModel.open-save(1); }
             }
         }
     }

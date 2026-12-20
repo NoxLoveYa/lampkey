@@ -41,6 +41,7 @@ mod check;
 mod devices;
 mod layers;
 mod lighting;
+mod presets;
 mod preview;
 mod profiles;
 mod settings;
@@ -82,6 +83,8 @@ pub enum Tag {
     Create,
     Duplicate,
     Import,
+    /// The plain profile of a profile preset.
+    AddPreset,
     Export(PathBuf),
     Rename(ProfileId, String),
     Delete(ProfileId),
@@ -108,6 +111,7 @@ impl Tag {
             Tag::Create => "create the profile",
             Tag::Duplicate => "duplicate the profile",
             Tag::Import => "import the profile",
+            Tag::AddPreset => "add the preset",
             Tag::Export(_) => "export the profile",
             Tag::Rename(..) => "rename the profile",
             Tag::Delete(_) => "delete the profile",
@@ -127,6 +131,7 @@ impl Tag {
                 | Tag::Create
                 | Tag::Duplicate
                 | Tag::Import
+                | Tag::AddPreset
                 | Tag::Export(_)
                 | Tag::Rename(..)
                 | Tag::Delete(_)
@@ -188,6 +193,7 @@ pub(crate) struct State {
     /// The add-layer tile under the pointer or the keyboard, and the pictures playing for it.
     pub hovered_tile: Option<usize>,
     pub anim: anim::Anim,
+    pub presets: presets::PresetsState,
 
     // The Profiles screen.
     pub selected_profile: Option<ProfileId>,
@@ -219,6 +225,7 @@ pub struct App {
     pub(crate) swatches_model: Rc<VecModel<slint::Color>>,
     pub(crate) strip_model: Rc<VecModel<crate::StripStop>>,
     pub(crate) profiles_model: Rc<VecModel<crate::ProfileRow>>,
+    pub(crate) preset_models: presets::Models,
     pub(crate) preview_timer: Timer,
     pub(crate) settings_timer: Timer,
     pub(crate) snack_timer: Timer,
@@ -285,6 +292,7 @@ impl App {
                 preview_paused: false,
                 hovered_tile: None,
                 anim: anim::Anim::default(),
+                presets: presets::PresetsState::default(),
                 selected_profile: None,
                 detail: None,
                 pending_profile: None,
@@ -302,6 +310,7 @@ impl App {
             swatches_model: Rc::new(VecModel::default()),
             strip_model: Rc::new(VecModel::default()),
             profiles_model: Rc::new(VecModel::default()),
+            preset_models: presets::Models::default(),
             preview_timer: Timer::default(),
             settings_timer: Timer::default(),
             snack_timer: Timer::default(),
@@ -321,6 +330,7 @@ impl App {
         model.set_profiles(ModelRc::from(app.profiles_model.clone()));
         model.set_apply_live(true);
         app.wire(&model);
+        app.presets_init();
         app.show_no_keyboard();
         app.sync_picker_color();
         app.sync_settings_ui();
@@ -396,6 +406,7 @@ impl App {
             (Tag::Duplicate | Tag::Import, Response::Profile(profile)) => {
                 self.profile_added(profile, false)
             }
+            (Tag::AddPreset, Response::Profile(profile)) => self.preset_added(profile),
             (Tag::Export(path), Response::ProfileJson(json)) => self.exported(&path, &json),
             (Tag::Rename(id, name), Response::Ok) => self.renamed(&id, &name),
             (Tag::Delete(id), Response::Ok) => self.deleted(&id),
@@ -463,6 +474,7 @@ impl App {
             m.set_snack_text(SharedString::from(text));
             m.set_snack_open(true);
         });
+        self.clear_snack_action();
         let weak = self.window.clone();
         self.snack_timer
             .start(slint::TimerMode::SingleShot, SNACK_TIME, move || {

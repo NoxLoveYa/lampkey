@@ -29,6 +29,8 @@ struct Playing<K> {
 pub(crate) struct Anim {
     tile: Option<Playing<usize>>,
     detail: Option<Playing<ProfileId>>,
+    /// The preset the Presets view shows, by its key.
+    preset: Option<Playing<String>>,
 }
 
 impl Anim {
@@ -36,6 +38,7 @@ impl Anim {
     pub(crate) fn reset(&mut self) {
         self.tile = None;
         self.detail = None;
+        self.preset = None;
     }
 }
 
@@ -86,10 +89,24 @@ impl App {
     /// the gallery, the hovered tile or the selected profile changes.
     pub(crate) fn update_anim(&self) {
         let gallery = self.with_model(|m| m.get_gallery_shown()).unwrap_or(false);
-        let (tile, detail) = {
+        let (tile, detail, preset) = {
             let mut s = self.state.borrow_mut();
             let s = &mut *s;
             let seen = s.window_visible;
+            let preset = if seen { s.playing_preset() } else { None };
+            match &preset {
+                Some((key, _)) if s.anim.preset.as_ref().map(|p| &p.key) == Some(key) => {}
+                Some((key, layers)) => {
+                    let player = with_layout(s.layout.as_ref(), |l| thumbs::Player::new(l, layers));
+                    s.anim.preset = Some(Playing {
+                        key: key.clone(),
+                        player,
+                        since: Instant::now(),
+                    });
+                }
+                None => s.anim.preset = None,
+            }
+            let preset = preset.map(|(key, _)| key);
             // A plain color or paint stays as its still: there is nothing to play, so no timer for it.
             let tile = s.hovered_tile.filter(|&i| {
                 seen && gallery
@@ -130,12 +147,12 @@ impl App {
                 Some(_) => {}
                 None => s.anim.detail = None,
             }
-            (tile, detail)
+            (tile, detail, preset)
         };
         if tile.is_none() {
             self.with_model(|m| m.set_gallery_hot(-1));
         }
-        if tile.is_none() && detail.is_none() {
+        if tile.is_none() && detail.is_none() && preset.is_none() {
             self.anim_timer.stop();
             return;
         }
@@ -153,7 +170,8 @@ impl App {
     /// Draws the next frame of every playing picture.
     fn anim_tick(&self) {
         let (dw, dh) = self.detail_size();
-        let (tile, detail): (Option<(usize, Image)>, Option<Image>) = {
+        let (pw, ph) = self.preset_preview_size();
+        let (tile, detail, preset): (Option<(usize, Image)>, Option<Image>, Option<Image>) = {
             let mut s = self.state.borrow_mut();
             let s = &mut *s;
             let layout = s.layout.as_ref();
@@ -168,8 +186,15 @@ impl App {
                 let colors = p.player.colors_at(p.since.elapsed());
                 with_layout(layout, |l| thumbs::draw(l, &colors, dw, dh))
             });
-            (tile, detail)
+            let preset = s.anim.preset.as_mut().map(|p| {
+                let colors = p.player.colors_at(p.since.elapsed());
+                with_layout(layout, |l| thumbs::draw(l, &colors, pw, ph))
+            });
+            (tile, detail, preset)
         };
+        if let Some(image) = preset {
+            self.show_preset_preview(image);
+        }
         self.with_model(|m| {
             if let Some((i, image)) = tile {
                 m.set_gallery_hot_image(image);

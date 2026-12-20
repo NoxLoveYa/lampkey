@@ -343,6 +343,7 @@ impl App {
             with_layout(s.layout.as_ref(), add_options)
         };
         self.with_model(|m| m.set_add_options(ModelRc::new(VecModel::from(options))));
+        self.sync_presets_ui();
     }
 
     /// `Model.gallery-open` flipped: the gallery shows, or the layers do.
@@ -362,7 +363,7 @@ impl App {
     }
 
     /// Moves the keyboard focus to row `i` of the layer list, once the list holds it.
-    fn focus_layer_row(&self, i: usize) {
+    pub(crate) fn focus_layer_row(&self, i: usize) {
         self.with_model(|m| {
             m.set_focus_row(i as i32);
             m.set_focus_row_tick(m.get_focus_row_tick() + 1);

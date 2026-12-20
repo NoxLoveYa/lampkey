@@ -1,0 +1,421 @@
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { Btn, Modal, KeyScope, TextField } from "widgets.slint";
+import { PresetsModel } from "presets-model.slint";
+
+// One of the two "What to save" choices: a radio, the thing and what it holds.
+component WhatCard inherits Rectangle {
+    in property <bool> on;
+    in property <string> title;
+    in property <string> sub;
+    in property <bool> enabled: true;
+    callback picked();
+
+    forward-focus: scope;
+    accessible-role: radio-button;
+    accessible-label: root.title + ", " + root.sub;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) { root.picked(); }
+    }
+
+    height: 52px;
+    border-radius: 8px;
+    border-width: root.on ? 2px : 1px;
+    border-color: root.on ? Theme.accent : Theme.line;
+    background: root.on ? Theme.accent-tint : touch.has-hover && root.enabled ? Theme.ctl-hover : Theme.ctl-bg;
+    opacity: root.enabled ? 1 : 0.5;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    scope := KeyScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                root.picked();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => { root.picked(); }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            border-width: 2px;
+            border-color: root.on ? Theme.accent : Theme.tx-3;
+
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.accent;
+                visible: root.on;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            Text {
+                text: root.title;
+                color: Theme.tx;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.sub;
+                color: Theme.tx-2;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+
+    Rectangle {
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: scope.ring ? Theme.accent-fg : transparent;
+    }
+}
+
+// A field's label, and its error when it has one.
+component Label inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> hint;
+    in property <string> error;
+
+    spacing: 8px;
+
+    Text {
+        horizontal-stretch: 0;
+        text: root.text;
+        color: Theme.tx;
+        font-size: 12px;
+        font-weight: 600;
+        accessible-role: AccessibleRole.none;
+    }
+
+    Text {
+        horizontal-stretch: 1;
+        horizontal-alignment: left;
+        text: root.error != "" ? root.error : root.hint;
+        color: root.error != "" ? Theme.err : Theme.tx-3;
+        font-size: 12px;
+        overflow: elide;
+        accessible-role: AccessibleRole.text;
+    }
+}
+
+// The description: a few lines, Enter starts a new one.
+component DescriptionField inherits Rectangle {
+    height: 62px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.line;
+    background: Theme.ctl-bg;
+    forward-focus: input;
+
+    input := TextInput {
+        x: 10px;
+        y: 8px;
+        width: parent.width - 20px;
+        height: parent.height - 16px;
+        text <=> PresetsModel.save-desc;
+        color: Theme.tx;
+        font-size: 13px;
+        wrap: word-wrap;
+        single-line: false;
+        accessible-role: text-input;
+        accessible-label: "Description";
+        edited => { PresetsModel.save-edited(); }
+    }
+}
+
+// The tags: chips with a remove button, then the box the next one is typed in. Enter, comma or space adds it.
+component TagsField inherits Rectangle {
+    height: 34px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.line;
+    background: Theme.ctl-bg;
+    clip: true;
+    forward-focus: input;
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 6px;
+
+        for tag[i] in PresetsModel.save-tags: Rectangle {
+            horizontal-stretch: 0;
+            preferred-width: t.preferred-width + 30px;
+            border-radius: 13px;
+            background: Theme.card-2;
+            accessible-role: AccessibleRole.text;
+            accessible-label: "Tag " + tag;
+
+            t := Text {
+                x: 10px;
+                text: "#" + tag;
+                color: Theme.tx-2;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                x: parent.width - 24px;
+                width: 22px;
+                height: parent.height;
+                accessible-role: button;
+                accessible-label: "Remove the tag " + tag;
+                accessible-action-default => { PresetsModel.save-tag-remove(i); }
+
+                Text {
+                    text: "×";
+                    color: remove.has-hover ? Theme.tx : Theme.tx-3;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                remove := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { PresetsModel.save-tag-remove(i); }
+                }
+            }
+        }
+
+        input := TextInput {
+            horizontal-stretch: 1;
+            min-width: 90px;
+            text <=> PresetsModel.save-tag-text;
+            color: Theme.tx;
+            font-size: 13px;
+            vertical-alignment: center;
+            single-line: true;
+            accessible-role: text-input;
+            accessible-label: "Add a tag";
+            edited => { PresetsModel.save-tag-edited(self.text); }
+            accepted => { PresetsModel.save-tag-add(self.text); }
+            key-pressed(event) => {
+                if (event.text == Key.Backspace && self.text == "") {
+                    PresetsModel.save-tag-remove(-1);
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+}
+
+// "Save as preset": keep it in Yours, or export a file to share.
+export component SavePresetDialog inherits Modal {
+    open: PresetsModel.save-open;
+    card-width: 600px;
+    dismissed => { PresetsModel.save-cancel(); }
+
+    property <bool> opened: PresetsModel.save-open;
+    changed opened => {
+        if (self.opened) { name-field.focus(); }
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-bottom: 16px;
+        spacing: 10px;
+
+        VerticalLayout {
+            spacing: 2px;
+
+            Text {
+                text: "Save as preset";
+                color: Theme.tx;
+                font-size: 18px;
+                font-weight: 700;
+                accessible-role: AccessibleRole.text;
+            }
+
+            Text {
+                text: "Keep it in Yours, or export a file to share.";
+                color: Theme.tx-2;
+                font-size: 13px;
+                accessible-role: AccessibleRole.text;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+
+            WhatCard {
+                on: PresetsModel.save-what == 0;
+                title: "Whole profile";
+                sub: PresetsModel.save-whole;
+                picked => { PresetsModel.save-pick(0); }
+            }
+
+            WhatCard {
+                on: PresetsModel.save-what == 1;
+                title: "Selected layer";
+                sub: PresetsModel.save-layer;
+                enabled: PresetsModel.save-layer-ok;
+                picked => { PresetsModel.save-pick(1); }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+
+            Label {
+                text: "Name";
+                error: PresetsModel.save-name-error;
+            }
+
+            name-field := TextField {
+                name: "Name";
+                text <=> PresetsModel.save-name;
+                edited(t) => { PresetsModel.save-edited(); }
+                accepted(t) => { PresetsModel.save-commit(); }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+
+            Label {
+                text: "Author";
+                hint: "Shown to others when you share. Remembered for next time.";
+                error: PresetsModel.save-author-error;
+            }
+
+            TextField {
+                name: "Author";
+                text <=> PresetsModel.save-author;
+                edited(t) => { PresetsModel.save-edited(); }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+
+            Label {
+                text: "Description";
+                hint: PresetsModel.save-desc-count;
+                error: PresetsModel.save-desc-error;
+            }
+
+            DescriptionField { }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+
+            Label {
+                text: "Tags";
+                hint: "Up to 8. Enter adds one.";
+                error: PresetsModel.save-tags-error;
+            }
+
+            TagsField { }
+        }
+
+        Rectangle {
+            height: 56px;
+            border-radius: 8px;
+            background: Theme.card-2;
+
+            HorizontalLayout {
+                padding: 8px;
+                spacing: 12px;
+
+                Rectangle {
+                    width: 120px;
+                    border-radius: 4px;
+                    background: #05080f;
+
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: PresetsModel.save-thumb;
+                        image-fit: contain;
+                        image-rendering: smooth;
+                        accessible-role: AccessibleRole.none;
+                    }
+                }
+
+                Text {
+                    text: PresetsModel.save-note;
+                    color: Theme.tx-2;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    accessible-role: AccessibleRole.text;
+                }
+            }
+        }
+
+        if PresetsModel.save-error != "": Text {
+            text: PresetsModel.save-error;
+            color: Theme.err;
+            font-size: 12px;
+            wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: Theme.line-2;
+    }
+
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 8px;
+
+        Btn {
+            text: "How to share";
+            icon: Icons.link-out;
+            subtle: true;
+            clicked => { PresetsModel.save-share-help(); }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        Btn {
+            text: "Cancel";
+            clicked => { PresetsModel.save-cancel(); }
+        }
+
+        Btn {
+            text: "Export file…";
+            icon: Icons.download;
+            clicked => { PresetsModel.save-export(); }
+        }
+
+        Btn {
+            text: "Save preset";
+            icon: Icons.save;
+            primary: true;
+            clicked => { PresetsModel.save-commit(); }
+        }
+    }
+}

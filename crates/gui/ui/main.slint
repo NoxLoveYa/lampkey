@@ -9,6 +9,9 @@ import { ResizeEdge, ResizeEdges } from "resize-edges.slint";
 import { NavRail } from "nav.slint";
 import { LightingView } from "lighting.slint";
 import { ProfilesView } from "profiles.slint";
+import { PresetsView } from "presets.slint";
+import { SavePresetDialog } from "save-preset.slint";
+import { PresetsModel, PresetRow } from "presets-model.slint";
 import { DevicesView } from "devices.slint";
 import { SettingsView } from "settings.slint";
 import { DeviceMenu } from "device-menu.slint";
@@ -16,6 +19,7 @@ import { ProfileMenu } from "menus.slint";
 import { ConfirmDialog, Snack } from "confirm.slint";
 import { LayoutCheckDialog, LayoutPickerDialog } from "layout-check.slint";
 
+export { PresetsModel, PresetRow }
 export { ResizeEdge, Model, Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt }
 
 export component MainWindow inherits Window {
@@ -125,6 +129,13 @@ export component MainWindow inherits Window {
                         ViewSlot {
                             width: parent.width;
                             height: parent.height;
+                            shown: Model.screen == Screen.presets;
+                            PresetsView { }
+                        }
+
+                        ViewSlot {
+                            width: parent.width;
+                            height: parent.height;
                             shown: Model.screen == Screen.devices;
                             DevicesView { }
                         }
@@ -170,6 +181,11 @@ export component MainWindow inherits Window {
     }
 
     ConfirmDialog {
+        width: root.width;
+        height: root.height;
+    }
+
+    SavePresetDialog {
         width: root.width;
         height: root.height;
     }

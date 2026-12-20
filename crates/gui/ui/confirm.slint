@@ -3,6 +3,7 @@ import { Icon, Icons } from "icon.slint";
 import { Prompt } from "types.slint";
 import { Btn, Modal } from "widgets.slint";
 import { Model } from "model.slint";
+import { PresetsModel } from "presets-model.slint";
 
 // One dialog for every question the GUI asks (`Model.prompt`): delete a profile, switch away from unsaved edits,
 // reset the settings. Cancel is always there and is what Escape and the scrim do.
@@ -101,6 +102,28 @@ export component Snack inherits Rectangle {
                 color: Theme.tx;
                 font-size: 13px;
                 vertical-alignment: center;
+            }
+
+            if PresetsModel.snack-action != "": Rectangle {
+                width: act.preferred-width + 8px;
+
+                act := Text {
+                    x: 4px;
+                    text: PresetsModel.snack-action;
+                    color: Theme.accent-fg;
+                    font-size: 13px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                accessible-role: button;
+                accessible-label: PresetsModel.snack-action;
+                accessible-action-default => { PresetsModel.snack-action-clicked(); }
+
+                TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { PresetsModel.snack-action-clicked(); }
+                }
             }
         }
     }
