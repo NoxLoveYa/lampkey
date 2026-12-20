@@ -113,6 +113,13 @@ export component NavRail inherits Rectangle {
         }
 
         NavItem {
+            label: "Presets";
+            icon: Icons.presets;
+            active: Model.screen == Screen.presets;
+            clicked => { Model.screen = Screen.presets; }
+        }
+
+        NavItem {
             label: "Devices";
             icon: Icons.plug;
             badge: Model.devices-attention;

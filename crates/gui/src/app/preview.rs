@@ -12,6 +12,7 @@ impl App {
     /// What the window shows changed (Slint tells on every screen switch).
     pub(crate) fn screen_changed(&self, screen: Screen) {
         self.state.borrow_mut().screen = screen;
+        self.presets_screen_changed(screen);
         self.cancel_pick();
         self.update_preview_subscription();
         self.update_anim();

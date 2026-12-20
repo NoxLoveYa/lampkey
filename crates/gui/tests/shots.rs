@@ -14,7 +14,7 @@ use std::{
 };
 
 use gui::{
-    CheckPhase, LayerKind, MainWindow, Model, Prompt, Screen, Tool,
+    CheckPhase, LayerKind, MainWindow, Model, PresetsModel, Prompt, Screen, Tool,
     app::{App, Tag},
     client::Incoming,
     host::Host,
@@ -25,6 +25,7 @@ use led_core::{
     Profile, ProfileId, Rgb, Settings,
     device::{DeviceEntry, DeviceLayout, DeviceStatus, Event, LayoutCheckState, Topic},
     ipc::{Request, Response},
+    preset::Preset,
     profile::{ActiveProfile, ProfileList},
     provider::{Capabilities, LayoutChoice, Lighting},
     settings::{LogLevel, OnExit, Theme},
@@ -595,12 +596,31 @@ impl Ctx {
     }
 }
 
-#[derive(Default)]
+/// Its own presets folder under the temp folder, so a run shares nothing with another (or with the user's).
 struct StubHost {
     open: RefCell<Option<PathBuf>>,
     save: RefCell<Option<PathBuf>>,
     autostart: Cell<bool>,
     opened: RefCell<Vec<PathBuf>>,
+    links: RefCell<Vec<String>>,
+    presets: PathBuf,
+}
+
+impl Default for StubHost {
+    fn default() -> Self {
+        let presets = std::env::temp_dir()
+            .join(format!("led-setter-shots-{}", std::process::id()))
+            .join("presets");
+        let _ = std::fs::remove_dir_all(&presets);
+        Self {
+            open: RefCell::default(),
+            save: RefCell::default(),
+            autostart: Cell::default(),
+            opened: RefCell::default(),
+            links: RefCell::default(),
+            presets,
+        }
+    }
 }
 
 impl Host for StubHost {
@@ -616,6 +636,13 @@ impl Host for StubHost {
     }
     fn data_dir(&self) -> Option<PathBuf> {
         Some(PathBuf::from(r"C:\Users\you\AppData\Roaming\led-setter"))
+    }
+    fn presets_dir(&self) -> Option<PathBuf> {
+        Some(self.presets.clone())
+    }
+    fn open_url(&self, url: &str) -> io::Result<()> {
+        self.links.borrow_mut().push(url.to_owned());
+        Ok(())
     }
     fn autostart(&self) -> Option<bool> {
         Some(self.autostart.get())
@@ -1460,6 +1487,206 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     assert!(log.contains(&Request::SetActiveProfile { id: pid("work") }));
     assert_eq!(model.get_screen(), Screen::Lighting);
     assert_eq!(model.get_profile_name(), "Work");
+
+    // ---- Presets: browse, try, add, save, export and import ----
+    let pm = window.global::<PresetsModel>();
+    let key_of = |name: &str| -> String {
+        pm.get_rows()
+            .iter()
+            .find(|r| r.name == name)
+            .unwrap_or_else(|| panic!("no preset row named {name}"))
+            .key
+            .to_string()
+    };
+    let before = c.draft();
+    assert!(!model.get_unsaved());
+    model.set_screen(Screen::Presets);
+    c.pump();
+    assert_eq!(app.preset_row_names(), ["Ember ripple", "Aurora"]);
+    assert_eq!(pm.get_rows().row_data(0).unwrap().heading, "BUILT IN  2");
+    pm.invoke_select(key_of("Aurora").into());
+    c.pump();
+    assert_eq!(pm.get_title(), "Aurora");
+    assert_eq!(pm.get_add_label(), "Add to profiles");
+    shot_both("presets-library", &model);
+    pm.invoke_select(key_of("Ember ripple").into());
+    c.pump();
+    assert_eq!(pm.get_add_label(), "Add to Work");
+    shot_both("presets-effect", &model);
+
+    // Try on keyboard shows the preset unsaved; Stop gives the saved profile back.
+    pm.invoke_try_on();
+    let log = c.pump();
+    let tried = Ctx::previews(&log).last().map(|p| (*p).clone()).unwrap();
+    assert_eq!(tried.layers.len(), before.layers.len() + 1);
+    assert_eq!(tried.layers[0].effect.kind(), EffectKind::Ripple);
+    assert!(pm.get_trying());
+    assert_eq!(pm.get_trying_name(), "Ember ripple");
+    assert_eq!(c.draft(), before, "Try never touches the draft");
+    shot("presets-try-dark");
+    pm.invoke_try_stop();
+    let log = c.pump();
+    assert!(log.contains(&Request::RevertProfile), "{log:?}");
+    assert!(!pm.get_trying());
+    assert_eq!(c.draft(), before);
+    assert!(!model.get_unsaved());
+
+    // With edits in the draft, every way out of Try sends the draft back: another row, Esc-like Stop, leaving.
+    model.invoke_add_layer(LayerKind::Breathing);
+    c.pump();
+    let edited = c.draft();
+    assert_ne!(edited, before);
+    pm.invoke_try_on();
+    c.pump();
+    pm.invoke_select(key_of("Aurora").into());
+    let log = c.pump();
+    assert_eq!(
+        Ctx::previews(&log).last().map(|p| (*p).clone()),
+        Some(edited.clone()),
+        "another row restores the draft with its edits"
+    );
+    assert!(!pm.get_trying());
+    pm.invoke_try_on();
+    let log = c.pump();
+    assert_eq!(Ctx::previews(&log).last().unwrap().layers.len(), 2);
+    model.set_screen(Screen::Lighting);
+    let log = c.pump();
+    assert_eq!(
+        Ctx::previews(&log).last().map(|p| (*p).clone()),
+        Some(edited.clone()),
+        "leaving the view restores the draft with its edits"
+    );
+    assert!(!pm.get_trying());
+    assert_eq!(c.draft(), edited);
+    model.invoke_revert_profile();
+    c.pump();
+    assert_eq!(c.draft(), before);
+
+    // Add a profile preset: a new profile through ImportProfile, then "Use now".
+    model.set_screen(Screen::Presets);
+    c.pump();
+    pm.invoke_select(key_of("Aurora").into());
+    pm.invoke_add();
+    let log = c.pump();
+    let json = log
+        .iter()
+        .find_map(|r| match r {
+            Request::ImportProfile { json } => Some(json.clone()),
+            _ => None,
+        })
+        .expect("the preset goes to the daemon as a profile file");
+    assert!(json.contains("Aurora"), "{json}");
+    assert_eq!(model.get_snack_text(), "Added Imported to profiles");
+    assert_eq!(pm.get_snack_action(), "Use now");
+    shot("presets-added-dark");
+    pm.invoke_snack_action_clicked();
+    let log = c.pump();
+    assert!(log.contains(&Request::SetActiveProfile {
+        id: pid("imported")
+    }));
+    model.invoke_pick_profile("work".into());
+    c.pump();
+    assert_eq!(model.get_profile_name(), "Work");
+
+    // Add an effect preset: its layer goes where `insert_index` says and is selected in Lighting.
+    let before = c.draft();
+    model.set_screen(Screen::Presets);
+    c.pump();
+    pm.invoke_select(key_of("Ember ripple").into());
+    pm.invoke_add();
+    c.pump();
+    assert_eq!(model.get_screen(), Screen::Lighting);
+    let added = c.draft();
+    assert_eq!(added.layers.len(), before.layers.len() + 1);
+    assert_eq!(added.layers[0].effect.kind(), EffectKind::Ripple);
+    assert_eq!(&added.layers[1..], &before.layers[..]);
+    assert!(model.get_unsaved());
+
+    // Save the layer as a preset: it shows under Yours, and its file is where the host keeps them.
+    pm.invoke_open_save(1);
+    assert!(pm.get_save_open());
+    assert_eq!(pm.get_save_what(), 1);
+    pm.set_save_name("Night ember".into());
+    pm.invoke_save_edited();
+    pm.invoke_save_tag_add("warm".into());
+    pm.invoke_save_tag_add("Warm".into());
+    assert_eq!(pm.get_save_tags().row_count(), 1, "a tag is added once");
+    pm.set_save_desc("Rings that cool as they spread.".into());
+    pm.invoke_save_edited();
+    shot("presets-save-dark");
+    pm.invoke_save_commit();
+    c.pump();
+    assert!(!pm.get_save_open());
+    assert_eq!(
+        std::fs::read_dir(&c.host.presets).unwrap().count(),
+        1,
+        "one file in the presets folder"
+    );
+    model.set_screen(Screen::Presets);
+    c.pump();
+    assert_eq!(
+        app.preset_row_names(),
+        ["Ember ripple", "Aurora", "Night ember"]
+    );
+    assert_eq!(pm.get_title(), "Night ember");
+    assert_eq!(pm.get_chip(), "Yours");
+
+    // Export, then import the file: the layer comes back as it was saved.
+    let out = files.join("preset-export.json");
+    let _ = std::fs::remove_file(&out);
+    *c.host.save.borrow_mut() = Some(out.clone());
+    pm.invoke_export_file();
+    c.pump();
+    let exported = Preset::parse(&std::fs::read_to_string(&out).unwrap(), 1_000_000).unwrap();
+    exported.validate_for_sharing().unwrap();
+    assert_eq!(exported.name, "Night ember");
+    assert_eq!(exported.meta.tags, ["warm"]);
+    let before = c.draft();
+    *c.host.open.borrow_mut() = Some(out);
+    pm.invoke_import_file();
+    c.pump();
+    let imported = c.draft();
+    assert_eq!(imported.layers.len(), before.layers.len() + 1);
+    assert_eq!(imported.layers[0], exported.into_layer().unwrap());
+    *c.host.open.borrow_mut() = None;
+    // A file that is no preset is refused with its name; nothing is sent.
+    let junk = files.join("preset-junk.json");
+    std::fs::write(&junk, "{\"not\":\"a preset\"}").unwrap();
+    *c.host.open.borrow_mut() = Some(junk);
+    pm.invoke_import_file();
+    assert!(c.pump().is_empty());
+    assert!(
+        model.get_error().contains("preset-junk.json"),
+        "{}",
+        model.get_error()
+    );
+    *c.host.open.borrow_mut() = None;
+    expire_error(&model);
+    // Delete asks first and removes the file.
+    pm.invoke_delete_selected();
+    assert_eq!(model.get_prompt(), Prompt::DeletePreset);
+    model.invoke_prompt_primary_clicked();
+    c.pump();
+    assert_eq!(app.preset_row_names(), ["Ember ripple", "Aurora"]);
+    assert_eq!(std::fs::read_dir(&c.host.presets).unwrap().count(), 0);
+
+    // The gallery's Presets tab lists effect presets and adds one straight away.
+    model.invoke_revert_profile();
+    c.pump();
+    model.set_screen(Screen::Lighting);
+    model.set_gallery_open(true);
+    pm.set_gallery_tab(1);
+    settle();
+    assert_eq!(pm.get_gallery_rows().row_count(), 1, "effects only");
+    shot("presets-gallery-dark");
+    let before = c.draft();
+    pm.invoke_gallery_pick(key_of("Ember ripple").into());
+    c.pump();
+    assert_eq!(c.draft().layers.len(), before.layers.len() + 1);
+    assert!(!model.get_gallery_open());
+    model.invoke_revert_profile();
+    c.pump();
+    pm.set_gallery_tab(0);
 
     // ---- Settings ----
     model.set_screen(Screen::Settings);

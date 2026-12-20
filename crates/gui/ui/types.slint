@@ -1,6 +1,6 @@
 // Types shared by the Rust controller (`src/app`) and the screens.
 
-export enum Screen { lighting, profiles, devices, settings, about }
+export enum Screen { lighting, profiles, presets, devices, settings, about }
 
 export enum Tool { select, brush, eyedropper }
 
@@ -110,4 +110,4 @@ export struct StripStop {
 }
 
 // What the confirm dialog is about.
-export enum Prompt { none, delete-profile, switch-profile, reset-settings }
+export enum Prompt { none, delete-profile, switch-profile, reset-settings, delete-preset }

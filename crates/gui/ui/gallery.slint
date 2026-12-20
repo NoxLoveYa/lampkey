@@ -1,8 +1,9 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { AddOption } from "types.slint";
-import { IconBtn, KeyScope, ThemedScroll } from "widgets.slint";
+import { Btn, IconBtn, KeyScope, Segmented, ThemedScroll } from "widgets.slint";
 import { Model } from "model.slint";
+import { PresetsModel, PresetRow } from "presets-model.slint";
 
 // One effect of the gallery: a picture of it on a keyboard, its name and one line about it. The picture plays while
 // the pointer or the keyboard is on the tile, and stands still on every other tile.
@@ -162,6 +163,111 @@ component GalleryEntry inherits VerticalLayout {
     }
 }
 
+// A preset of the gallery's Presets tab: a still picture, its name and the line under it; a group heading on the
+// first of a group.
+component PresetGalleryEntry inherits VerticalLayout {
+    in property <int> index;
+    in property <PresetRow> data;
+    in property <bool> enabled;
+    callback picked();
+
+    spacing: 2px;
+
+    if root.data.heading != "": Text {
+        text: root.data.heading;
+        color: Theme.tx-3;
+        font-size: 11px;
+        font-weight: 700;
+        height: root.index == 0 ? 24px : 34px;
+        vertical-alignment: bottom;
+        accessible-role: AccessibleRole.text;
+    }
+
+    Rectangle {
+        height: 52px;
+        border-radius: 6px;
+        background: !root.enabled ? transparent : touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.card-2 : transparent;
+        animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+        forward-focus: scope;
+        accessible-role: button;
+        accessible-label: root.data.name + ", " + root.data.sub;
+        accessible-enabled: root.enabled;
+        accessible-action-default => {
+            if (root.enabled) { root.picked(); }
+        }
+
+        scope := KeyScope {
+            enabled: root.enabled;
+            key-pressed(event) => {
+                if (event.text == "\n" || event.text == " ") {
+                    root.picked();
+                    return accept;
+                }
+                return reject;
+            }
+
+            touch := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+                clicked => { root.picked(); }
+            }
+        }
+
+        HorizontalLayout {
+            padding: 8px;
+            spacing: 12px;
+            opacity: root.enabled ? 1 : 0.5;
+
+            Rectangle {
+                width: 76px;
+                border-radius: 4px;
+                background: #05080f;
+
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    image-fit: contain;
+                    image-rendering: smooth;
+                    source: root.data.thumb;
+                    accessible-role: AccessibleRole.none;
+                }
+
+                Rectangle {
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: #ffffff14;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 1px;
+
+                Text {
+                    text: root.data.name;
+                    color: Theme.tx;
+                    font-size: 13px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.data.sub;
+                    color: Theme.tx-2;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+            }
+        }
+
+        Rectangle {
+            border-radius: 6px;
+            border-width: 2px;
+            border-color: scope.ring ? Theme.accent-fg : transparent;
+        }
+    }
+}
+
 // The add-layer gallery that takes the side panel's place: Back, the title and count, one line about where the layer
 // goes, then the effects in three groups.
 export component AddGallery inherits Rectangle {
@@ -221,7 +327,20 @@ export component AddGallery inherits Rectangle {
             }
         }
 
-        ThemedScroll {
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 8px;
+
+            Segmented {
+                name: "Add from";
+                options: [{ label: "Effects", icon: "" }, { label: "Presets", icon: "" }];
+                current: PresetsModel.gallery-tab;
+                picked(i) => { PresetsModel.gallery-tab = i; }
+            }
+        }
+
+        if PresetsModel.gallery-tab == 0: ThemedScroll {
             vertical-stretch: 1;
 
             VerticalLayout {
@@ -238,6 +357,76 @@ export component AddGallery inherits Rectangle {
                     picked => {
                         Model.gallery-open = false;
                         Model.add-layer(option.kind);
+                    }
+                }
+            }
+        }
+
+        if PresetsModel.gallery-tab == 1: VerticalLayout {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 8px;
+
+                Text {
+                    text: "Saved effect settings. A preset adds one layer, placed like its effect.";
+                    color: Theme.tx-2;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+
+            ThemedScroll {
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    padding-left: 8px;
+                    padding-right: 20px;
+                    padding-top: 4px;
+                    padding-bottom: 12px;
+
+                    for row[i] in PresetsModel.gallery-rows: PresetGalleryEntry {
+                        index: i;
+                        data: row;
+                        enabled: Model.can-add-layer && !row.unusable;
+                        picked => {
+                            Model.gallery-open = false;
+                            PresetsModel.gallery-pick(row.key);
+                        }
+                    }
+
+                    if PresetsModel.gallery-rows.length == 0: Text {
+                        text: "No effect presets yet. Save a layer as a preset to see it here.";
+                        color: Theme.tx-3;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                        accessible-role: AccessibleRole.text;
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.line-2;
+            }
+
+            HorizontalLayout {
+                height: 48px;
+                padding-left: 16px;
+                padding-right: 16px;
+                alignment: end;
+
+                Btn {
+                    y: (parent.height - self.height) / 2;
+                    text: "Browse all presets";
+                    icon: Icons.right;
+                    subtle: true;
+                    clicked => {
+                        Model.gallery-open = false;
+                        PresetsModel.browse-effects();
                     }
                 }
             }

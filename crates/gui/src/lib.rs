@@ -18,6 +18,7 @@ mod keymap;
 mod layer_view;
 mod legend;
 mod picker;
+mod presets;
 mod press;
 pub mod preview;
 pub mod sample;
