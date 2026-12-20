@@ -160,6 +160,7 @@ mod imp {
     const USB_DEVICE: GUID = GUID::from_u128(0xA5DCBF10_6530_11D2_901F_00C04FB951ED);
     /// `GUID_CONSOLE_DISPLAY_STATE`: sent when the display turns off or on (and once on registering).
     const DISPLAY_STATE: GUID = GUID::from_u128(0x6FE69556_704A_47A0_8F24_C28D936FDA47);
+    /// The installer finds the real daemon by this class (unlabelled name); a labelled test daemon gets a suffix.
     const CLASS_NAME: &str = "led-setter-system-events";
 
     thread_local! {
@@ -182,7 +183,8 @@ mod imp {
             if HANDLERS.with(|h| h.borrow().is_some()) {
                 return Err(io::Error::other("system events are already installed"));
             }
-            let class = U16CString::from_str(CLASS_NAME).expect("no NUL in the class name");
+            let class = U16CString::from_str(crate::instance::scoped(CLASS_NAME))
+                .expect("no NUL in the class name");
             // SAFETY: a null module name gives this exe's handle.
             let instance = unsafe { GetModuleHandleW(ptr::null()) };
             let wc = WNDCLASSEXW {

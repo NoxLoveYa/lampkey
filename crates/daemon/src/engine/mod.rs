@@ -9,6 +9,7 @@ mod host;
 mod layout_check;
 mod profile_store;
 mod profiles;
+mod providers;
 mod render;
 mod requests;
 mod scene;
@@ -22,7 +23,7 @@ mod test_renderer;
 mod tests;
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     io, mem,
     path::PathBuf,
     sync::{
@@ -35,7 +36,7 @@ use std::{
 
 use led_core::{
     DeviceId, KeyId, KeyState, Layer, Provider, ProviderError,
-    device::{DeviceStatus, Event},
+    device::{DeviceStatus, Event, SdkOffer},
     ipc::{Request, Response},
     profile::ActiveProfile,
     provider::ProviderFactory,
@@ -79,6 +80,12 @@ pub struct EngineConfig {
     /// `None` for these two: nothing is read or written and the profile lives in memory.
     pub profiles_dir: Option<PathBuf>,
     pub settings_file: Option<PathBuf>,
+    /// Where `installed.json` and the vendor libraries live (`Paths::providers_dir`). `None`: only a factory's own
+    /// `library_override` can load.
+    pub providers_dir: Option<PathBuf>,
+    /// What the vendor SDKs of boards without one are offered from: `catalog::load` of the cache dir, else the
+    /// embedded catalog.
+    pub catalog: catalog::Catalog,
     pub retry: Retry,
     /// Builds the renderer of a profile's layers: `scene::compositor` outside tests.
     pub renderer: RendererFactory,
@@ -95,6 +102,11 @@ enum Command {
     /// A key went down or up (key repeat is already dropped).
     Key(KeyId, KeyState),
     Power(PowerEvent),
+    /// The tray's install item: tells the open GUIs to show provider's consent dialog. `reply`: someone was told.
+    OpenInstall {
+        provider: String,
+        reply: Sender<bool>,
+    },
     /// Asks whether a timer is armed: lets a test see that a static profile has none.
     #[cfg(test)]
     Armed(Sender<bool>),
@@ -157,6 +169,16 @@ impl EngineHandle {
         let _ = self.tx.send(Command::Power(event));
     }
 
+    /// Sends `Event::OpenInstall` to the GUIs that listen for devices. `false`: none does, so the caller starts one.
+    pub fn open_install(&self, provider: &str) -> bool {
+        let (reply, wait) = mpsc::channel();
+        let command = Command::OpenInstall {
+            provider: provider.to_owned(),
+            reply,
+        };
+        self.tx.send(command).is_ok() && wait.recv().unwrap_or(false)
+    }
+
     /// True while the engine has a timer: an animated scene or a USB retry. Answered after every command sent before.
     #[cfg(test)]
     pub fn armed(&self) -> bool {
@@ -211,6 +233,9 @@ enum SlotState {
 struct Slot {
     factory: &'static dyn ProviderFactory,
     state: SlotState,
+    /// The connection that unloaded this provider and has not loaded it again: its library is being replaced, so
+    /// nothing loads it meanwhile. Ends with `ReloadProvider` or when that connection closes.
+    held: Option<u64>,
 }
 
 impl Slot {
@@ -240,10 +265,16 @@ impl Bus {
     }
 
     fn push(&mut self, event: Event) {
+        self.deliver(event);
+    }
+
+    /// Queues `event` for every open client; returns how many there were.
+    fn deliver(&mut self, event: Event) -> usize {
         self.clients.retain(|c| !c.outbox.is_closed());
         for client in &self.clients {
             client.outbox.push_event(event.clone());
         }
+        self.clients.len()
     }
 
     /// Whether anyone still listens (a client whose connection closed does not count).
@@ -288,6 +319,11 @@ struct Engine {
     /// USB devices present, from the snapshot and the events since.
     usb: Vec<UsbId>,
     store: DevicesStore,
+    /// What the vendor SDKs of boards without one are offered from: the cached catalog, else the embedded one.
+    catalog: catalog::Catalog,
+    installs: Option<catalog::Installs>,
+    /// Boards (by placeholder id) the tray already announced as needing their SDK in this run.
+    notified: HashSet<DeviceId>,
     /// `Topic::Devices`.
     bus: Bus,
     retry: Retry,
@@ -344,11 +380,15 @@ impl Engine {
                 .map(|&factory| Slot {
                     factory,
                     state: SlotState::Unloaded,
+                    held: None,
                 })
                 .collect(),
             devices: Vec::new(),
             usb: Vec::new(),
             store: DevicesStore::load(config.devices_file),
+            catalog: config.catalog,
+            installs: config.providers_dir.map(catalog::Installs::new),
+            notified: HashSet::new(),
             bus: Bus::default(),
             retry: config.retry,
             pending: Vec::new(),
@@ -409,6 +449,11 @@ impl Engine {
                     continue;
                 }
                 Command::Power(event) => self.on_power(event),
+                Command::OpenInstall { provider, reply } => {
+                    let heard = self.bus.deliver(Event::OpenInstall { provider });
+                    let _ = reply.send(heard > 0);
+                    continue;
+                }
                 #[cfg(test)]
                 Command::Armed(reply) => {
                     let _ = reply.send(self.next_wake().is_some());
@@ -481,6 +526,7 @@ impl Engine {
         self.bus.unsubscribe(id);
         self.preview.unsubscribe(id);
         self.profile_bus.unsubscribe(id);
+        self.release_holds(id);
         if self.draft.as_ref().is_some_and(|d| d.owner == id) {
             self.draft = None;
         }
@@ -507,6 +553,7 @@ impl Engine {
             }
         }
         self.publish_profiles();
+        self.announce_missing_sdks();
     }
 
     fn matching_slots(&self, id: UsbId) -> Vec<usize> {
@@ -590,8 +637,9 @@ impl Engine {
             self.sync_placeholders(slot, None);
             return;
         }
-        if !loaded {
-            self.slots[slot].state = load(self.slots[slot].factory);
+        // A provider whose library is being replaced stays unloaded until its `ReloadProvider`.
+        if !loaded && self.slots[slot].held.is_none() {
+            self.slots[slot].state = load(self.slots[slot].factory, self.installs.as_ref());
         }
         let factory = self.slots[slot].factory;
         let present = self.present(slot);
@@ -654,6 +702,7 @@ impl Engine {
     /// Keeps one entry per plugged-in board type whose SDK is unavailable (`Some(status)`), and none otherwise.
     fn sync_placeholders(&mut self, slot: usize, unavailable: Option<DeviceStatus>) {
         let factory = self.slots[slot].factory;
+        let offer = catalog::offer(&self.catalog, factory.id());
         // One entry per board type, under the id a ready board of it would report.
         let mut wanted: Vec<(u16, u16)> = Vec::new();
         if unavailable.is_some() {
@@ -678,7 +727,10 @@ impl Engine {
         for usb in wanted {
             let id = DeviceId(format!("{}:{:04x}:{:04x}:usb", factory.id(), usb.0, usb.1));
             match self.devices.iter_mut().find(|d| d.id == id) {
-                Some(d) => d.status = status.clone(),
+                Some(d) => {
+                    d.status = status.clone();
+                    d.offer = offer_for(&status, &offer);
+                }
                 None => self.devices.push(Device {
                     name: format!("{} device {:04x}:{:04x}", factory.id(), usb.0, usb.1),
                     id,
@@ -688,6 +740,7 @@ impl Engine {
                     live: None,
                     placeholder: true,
                     published: None,
+                    offer: offer_for(&status, &offer),
                 }),
             }
         }
@@ -701,20 +754,40 @@ fn matches_usb(factory: &dyn ProviderFactory, id: UsbId) -> bool {
         .any(|m| m.matches(id.vid, id.pid))
 }
 
-fn load(factory: &dyn ProviderFactory) -> SlotState {
-    let Some(path) = factory.library_path() else {
-        log::info!("{}: no vendor library installed", factory.id());
-        return SlotState::Unavailable(DeviceStatus::SdkMissing);
-    };
-    match factory.load(&path) {
-        Ok(provider) => {
-            log::info!("{}: loaded {}", factory.id(), path.display());
-            SlotState::Loaded(provider)
-        }
+/// The offer a placeholder carries: only while its SDK is missing.
+fn offer_for(status: &DeviceStatus, offer: &Option<SdkOffer>) -> Option<SdkOffer> {
+    (*status == DeviceStatus::SdkMissing)
+        .then(|| offer.clone())
+        .flatten()
+}
+
+/// The factory's own library if it names one, else what `installed.json` lists. The factory checks the file's hash
+/// against the entry's (or the override's) as it loads.
+fn load(factory: &dyn ProviderFactory, installs: Option<&catalog::Installs>) -> SlotState {
+    match load_provider(factory, installs) {
+        Ok(provider) => SlotState::Loaded(provider),
         Err(ProviderError::NotInstalled) => SlotState::Unavailable(DeviceStatus::SdkMissing),
-        Err(e) => {
-            log::error!("{}: {e}", factory.id());
-            SlotState::Unavailable(DeviceStatus::Error(e.to_string()))
-        }
+        Err(e) => SlotState::Unavailable(DeviceStatus::Error(e.to_string())),
     }
+}
+
+/// [`load`] with the reason a library did not load.
+fn load_provider(
+    factory: &dyn ProviderFactory,
+    installs: Option<&catalog::Installs>,
+) -> Result<Box<dyn Provider>, ProviderError> {
+    let library = factory
+        .library_override()
+        .or_else(|| installs.and_then(|i| i.resolve(factory.id())));
+    let Some(library) = library else {
+        log::info!("{}: no vendor library installed", factory.id());
+        return Err(ProviderError::NotInstalled);
+    };
+    let provider = factory.load(&library).inspect_err(|e| {
+        if !matches!(e, ProviderError::NotInstalled) {
+            log::error!("{}: {e}", factory.id());
+        }
+    })?;
+    log::info!("{}: loaded {}", factory.id(), library.path.display());
+    Ok(provider)
 }

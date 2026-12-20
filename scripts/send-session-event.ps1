@@ -7,7 +7,8 @@
   resumes its animation), `endsession` is WM_QUERYENDSESSION followed by WM_ENDSESSION with wParam TRUE (the daemon
   releases or keeps the boards by its on_exit setting and exits). Display on/off cannot be sent from another process
   (the message carries a pointer); the unit tests inject those.
-  Only for a daemon you started yourself: pass its pid.
+  Only for a daemon you started yourself: pass its pid. A daemon with LED_SETTER_INSTANCE has the class name
+  `led-setter-system-events-<label>`, so the window is found by the class prefix and the pid.
 
 .EXAMPLE
   powershell -NoProfile -File scripts\send-session-event.ps1 -ProcessId 1234 -Event lock
@@ -33,7 +34,7 @@ public static class SessionMsg {
     EnumWindows((h, l) => {
       uint p; GetWindowThreadProcessId(h, out p);
       var s = new StringBuilder(256); GetClassName(h, s, 256);
-      if (p == pid && s.ToString() == "led-setter-system-events") found = h;
+      if (p == pid && s.ToString().StartsWith("led-setter-system-events")) found = h;
       return true;
     }, IntPtr.Zero);
     return found;

@@ -8,5 +8,5 @@ pub mod models;
 mod provider;
 mod resolve;
 
-pub use dll::{DLL_ENV, DLL_NAME, PINNED_DLL_SHA256, SDK_VERSION, default_dll_path};
+pub use dll::{DLL_ENV, env_override};
 pub use provider::{WootingProvider, factory};

@@ -9,6 +9,10 @@ const APP_DIR: &str = "led-setter";
 /// With an instance label (`LED_SETTER_INSTANCE`, see `instance`) the state a running daemon writes (settings,
 /// `devices.json`, profiles, logs) lives in `led-setter-<label>` dirs, so a build under test never touches the
 /// main instance's files. SDKs and the catalog cache are not state of an instance and stay shared.
+///
+/// `LED_SETTER_SDK_DIR=<dir>` (a test aid, like the label) moves exactly those two: `providers_dir` becomes
+/// `<dir>\providers` and `catalog_dir` becomes `<dir>\catalog`, so a run can start as a user with no SDK installed
+/// without touching the real one. It is independent of the label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
     config: PathBuf,
@@ -16,16 +20,33 @@ pub struct Paths {
     /// Config and local dirs of this instance's state: the same as above without a label.
     state_config: PathBuf,
     state_local: PathBuf,
+    /// Where `providers` and `catalog` live: `local` unless `SDK_DIR_ENV` says otherwise.
+    sdk: PathBuf,
 }
+
+/// Debug aid, see [`Paths`].
+pub const SDK_DIR_ENV: &str = "LED_SETTER_SDK_DIR";
 
 impl Paths {
     /// `%APPDATA%\led-setter` and `%LOCALAPPDATA%\led-setter` on Windows. `None` if the OS gives no home.
     pub fn discover() -> Option<Self> {
-        Some(Self::from_bases_labeled(
+        let paths = Self::from_bases_labeled(
             &dirs::config_dir()?,
             &dirs::data_local_dir()?,
             crate::instance::label().as_deref(),
-        ))
+        );
+        Some(
+            match std::env::var_os(SDK_DIR_ENV).filter(|v| !v.is_empty()) {
+                Some(dir) => paths.with_sdk_dir(dir.into()),
+                None => paths,
+            },
+        )
+    }
+
+    /// `providers_dir` and `catalog_dir` under `dir` instead of the local data dir.
+    pub fn with_sdk_dir(mut self, dir: PathBuf) -> Self {
+        self.sdk = dir;
+        self
     }
 
     pub fn from_bases(config_base: &Path, local_base: &Path) -> Self {
@@ -39,6 +60,7 @@ impl Paths {
         };
         Self {
             config: config_base.join(APP_DIR),
+            sdk: local_base.join(APP_DIR),
             local: local_base.join(APP_DIR),
             state_config: config_base.join(&state_dir),
             state_local: local_base.join(state_dir),
@@ -59,11 +81,11 @@ impl Paths {
     }
 
     pub fn providers_dir(&self) -> PathBuf {
-        self.local.join("providers")
+        self.sdk.join("providers")
     }
 
     pub fn catalog_dir(&self) -> PathBuf {
-        self.local.join("catalog")
+        self.sdk.join("catalog")
     }
 
     pub fn logs_dir(&self) -> PathBuf {
@@ -108,6 +130,16 @@ mod tests {
         );
         assert_eq!(dev.providers_dir(), plain.providers_dir());
         assert_eq!(dev.catalog_dir(), plain.catalog_dir());
+    }
+
+    #[test]
+    fn the_sdk_dir_moves_only_providers_and_catalog() {
+        let plain = Paths::from_bases_labeled(Path::new("cfg"), Path::new("loc"), Some("t"));
+        let moved = plain.clone().with_sdk_dir(PathBuf::from("sdk"));
+        assert_eq!(moved.providers_dir(), Path::new("sdk").join("providers"));
+        assert_eq!(moved.catalog_dir(), Path::new("sdk").join("catalog"));
+        assert_eq!(moved.settings_file(), plain.settings_file());
+        assert_eq!(moved.logs_dir(), plain.logs_dir());
     }
 
     #[test]

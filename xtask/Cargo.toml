@@ -8,3 +8,7 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# `download`: `catalog-sign --check-artifacts` downloads every artifact the way the app does.
+catalog = { workspace = true, features = ["download"] }
+minisign = "0.11"
+tempfile.workspace = true

@@ -7,3 +7,26 @@ repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[features]
+# The HTTP transport (`ureq` + rustls). Only the GUI turns it on: the daemon links this crate without it and
+# so its code path never builds `Http`. Everything else here (parsing, signature check, install state, unzip) is offline.
+download = ["dep:ureq"]
+
+[dependencies]
+led-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+minisign-verify = "0.3"
+sha2 = "0.10"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+ureq = { version = "3", optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+minisign = "0.11"
+
+[target.'cfg(windows)'.dev-dependencies]
+# Loads a copy of a system DLL to prove that uninstall cannot delete a library that is in use.
+libloading = "0.8"

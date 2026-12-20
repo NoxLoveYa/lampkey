@@ -1,0 +1,84 @@
+name: release
+
+# A `v*` tag builds the release files and attaches them to a draft GitHub Release; review it, then publish.
+# "Run workflow" (a dry run) builds the same files and keeps them as a workflow artifact only.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# Jobs get a read-only token; only the publish job asks for more.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # The development catalog key must never ship (catalog/README.md, "The signing key").
+      - name: No development key
+        shell: pwsh
+        run: |
+          if (Select-String -Path crates/catalog/src/signature.rs -Pattern 'TODO\(owner\)' -Quiet) {
+            throw 'crates/catalog/src/signature.rs still carries the development key (TODO(owner))'
+          }
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked
+      # Inno Setup 6 is preinstalled on the runner. Not code signed yet (SignPath later).
+      - name: Installer
+        id: installer
+        shell: pwsh
+        run: |
+          $r = ./installer/build.ps1 -OutDir dist
+          "version=$($r.Version)" >> $env:GITHUB_OUTPUT
+      - name: Tag matches the workspace version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.installer.outputs.version }}
+        run: |
+          if ("v$env:VERSION" -ne $env:GITHUB_REF_NAME) {
+            throw "tag $env:GITHUB_REF_NAME does not match workspace version $env:VERSION"
+          }
+      - name: Portable zip and checksums
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.installer.outputs.version }}
+        run: |
+          New-Item -ItemType Directory dist/led-setter | Out-Null
+          Copy-Item target/release/led-setter.exe, LICENSE-MIT, LICENSE-APACHE, README.md dist/led-setter/
+          Compress-Archive -Path dist/led-setter -DestinationPath "dist/led-setter-$env:VERSION-windows-x64.zip"
+          Remove-Item -Recurse dist/led-setter
+          # `sha256sum -c` format: lowercase hash, two spaces, name.
+          $files = Get-ChildItem dist -File | Sort-Object Name
+          $files | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content dist/SHA256SUMS
+          Get-Content dist/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-files
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-files
+          path: dist
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --draft --generate-notes
