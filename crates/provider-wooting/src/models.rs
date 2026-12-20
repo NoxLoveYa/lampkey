@@ -497,18 +497,12 @@ mod tests {
                     cells.sort_unstable();
                     assert_eq!(cells, (4..=8).map(|c| (5, c)).collect::<Vec<_>>(), "{name}");
                 }
-                // Split space bar: which LED belongs to which half is undocumented.
-                (DEVICE_KEYBOARD_60, true) => {}
+                // Split space bar: which LED belongs to which half is undocumented, so no key owns extra LEDs.
+                // Full-size and TKL boards have no LED there.
                 _ => assert!(
                     layout.keys.iter().all(|k| k.extra_leds.is_empty()),
                     "{name}: extra LEDs without a source"
                 ),
-            }
-            if split {
-                assert!(
-                    layout.keys.iter().all(|k| k.extra_leds.is_empty()),
-                    "{name}"
-                );
             }
         }
     }

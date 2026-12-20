@@ -72,36 +72,6 @@ mod tests {
     }
 
     #[test]
-    fn the_60he_plus_space_bar_lights_all_five_cells() {
-        use led_core::{KeyId, LayoutVariant};
-
-        use crate::models;
-
-        let model = models::all()
-            .iter()
-            .find(|m| m.slug == "60he-plus")
-            .unwrap();
-        let layout = models::load_layout(&models::layout_id(model, LayoutVariant::Ansi)).unwrap();
-        let frame: Vec<Rgb> = layout
-            .keys
-            .iter()
-            .map(|k| {
-                if k.id == KeyId::Space {
-                    Rgb::WHITE
-                } else {
-                    Rgb::BLACK
-                }
-            })
-            .collect();
-        let buf = build(&layout, &frame, 6, 14);
-        let lit: Vec<(usize, usize)> = (0..ROWS * COLS)
-            .filter(|i| buf[i * 3..i * 3 + 3] != [0, 0, 0])
-            .map(|i| (i / COLS, i % COLS))
-            .collect();
-        assert_eq!(lit, (4..=8).map(|c| (5, c)).collect::<Vec<_>>());
-    }
-
-    #[test]
     fn cells_outside_the_device_matrix_are_skipped() {
         let layout = Layout::generic_grid(6, 21);
         let frame = vec![Rgb::WHITE; layout.keys.len()];
