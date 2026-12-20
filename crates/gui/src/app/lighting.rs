@@ -141,19 +141,27 @@ impl App {
     }
 
     pub(crate) fn request_frame(&self, device: &DeviceId) {
+        let paint_gen = self.state.borrow().paint_gen;
         self.send(
             Request::GetFrame {
                 device: device.clone(),
             },
-            Tag::Frame(device.clone()),
+            Tag::Frame(device.clone(), paint_gen),
         );
     }
 
-    pub(crate) fn frame_arrived(&self, device: &DeviceId, frame: Frame) {
+    /// Counts local paints: a `GetFrame` answer older than the last paint would draw over it.
+    #[doc(hidden)]
+    pub fn paint_gen(&self) -> u64 {
+        self.state.borrow().paint_gen
+    }
+
+    /// `paint_gen` is the paint count when the frame was asked for; a later paint makes the answer stale.
+    pub(crate) fn frame_arrived(&self, device: &DeviceId, paint_gen: u64, frame: Frame) {
         {
             let mut s = self.state.borrow_mut();
             let fits = s.layout.as_ref().is_some_and(|l| frame.fits(l));
-            if s.selected.as_ref() != Some(device) || !fits {
+            if s.selected.as_ref() != Some(device) || !fits || s.paint_gen != paint_gen {
                 return;
             }
             s.frame = Some(frame);
@@ -178,6 +186,7 @@ impl App {
             let (Some(layout), Some(frame)) = (&s.layout, &mut s.frame) else {
                 return;
             };
+            s.paint_gen += 1;
             let mut armed = false;
             for &key in keys {
                 if frame.set(layout, key, color) {
@@ -224,6 +233,7 @@ impl App {
                 return;
             };
             s.batcher.take();
+            s.paint_gen += 1;
             s.frame = Some(Frame::for_layout(layout, color));
             device.clone()
         };

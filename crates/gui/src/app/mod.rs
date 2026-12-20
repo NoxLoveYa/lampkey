@@ -38,7 +38,8 @@ pub enum Tag {
     ListDevices,
     /// The layout in use of the device.
     Layout(DeviceId),
-    Frame(DeviceId),
+    /// `GetFrame`, with the paint count when it was sent (`State::paint_gen`).
+    Frame(DeviceId, u64),
     /// `SetKeyColors` or `SetStaticColor`.
     Paint(DeviceId),
     SetOverride(DeviceId),
@@ -56,7 +57,7 @@ impl Tag {
             Tag::Subscribe => "watch for keyboard changes",
             Tag::ListDevices => "list the keyboards",
             Tag::Layout(_) | Tag::CheckLayout(..) => "load the keyboard layout",
-            Tag::Frame(_) => "read the key colors",
+            Tag::Frame(..) => "read the key colors",
             Tag::Paint(_) => "apply the color",
             Tag::SetOverride(_) => "change the layout",
             Tag::CheckStart(_) | Tag::CheckAnswer(_) | Tag::CheckCancel => "run the layout check",
@@ -74,6 +75,8 @@ pub(crate) struct State {
     /// is updated at once on every paint and corrected by `GetFrame` and by errors.
     pub layout: Option<Layout>,
     pub frame: Option<Frame>,
+    /// Bumped by every local paint; a `GetFrame` answer from before it is stale and dropped.
+    pub paint_gen: u64,
     pub selection: Selection,
     pub batcher: PaintBatcher,
     pub recents: Recents,
@@ -118,6 +121,7 @@ impl App {
                 selected: None,
                 layout: None,
                 frame: None,
+                paint_gen: 0,
                 selection: Selection::default(),
                 batcher: PaintBatcher::default(),
                 recents: Recents::default(),
@@ -189,7 +193,9 @@ impl App {
             (Tag::Subscribe | Tag::CheckCancel, Response::Ok) => {}
             (Tag::ListDevices, Response::Devices(list)) => self.devices_listed(list),
             (Tag::Layout(device), Response::Layout(layout)) => self.layout_arrived(&device, layout),
-            (Tag::Frame(device), Response::Frame(frame)) => self.frame_arrived(&device, frame),
+            (Tag::Frame(device, paint_gen), Response::Frame(frame)) => {
+                self.frame_arrived(&device, paint_gen, frame)
+            }
             (Tag::Paint(_) | Tag::SetOverride(_), Response::Ok) => {}
             (Tag::CheckStart(d) | Tag::CheckAnswer(d), Response::LayoutCheck(state)) => {
                 self.check_state(&d, state);

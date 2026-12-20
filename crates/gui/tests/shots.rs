@@ -282,8 +282,9 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     ));
     let asked = drain(&sent);
     assert_eq!(asked[0].0, Request::GetFrame { device: d1.clone() });
+    let first_frame_tag = asked[0].1.clone();
     app.handle(Incoming::Reply(
-        Tag::Frame(d1.clone()),
+        first_frame_tag.clone(),
         Response::Frame(rainbow(&ansi)),
     ));
     assert!(model.get_has_keyboard());
@@ -317,11 +318,22 @@ fn every_screen_renders_and_talks_to_the_daemon() {
         assert_eq!(after[key], *color);
         assert_ne!(before[key], *color);
     }
-    // Put the rainbow back, then select a few keys with the select tool.
+    // An answer to a GetFrame sent before the paint is stale: it must not undo the painted keys.
     app.handle(Incoming::Reply(
-        Tag::Frame(d1.clone()),
+        first_frame_tag,
         Response::Frame(rainbow(&ansi)),
     ));
+    assert_eq!(
+        app.frame_colors(),
+        after,
+        "a stale frame overwrote the paint"
+    );
+    // Put the rainbow back with a fresh answer, then select a few keys with the select tool.
+    app.handle(Incoming::Reply(
+        Tag::Frame(d1.clone(), app.paint_gen()),
+        Response::Frame(rainbow(&ansi)),
+    ));
+    assert_ne!(app.frame_colors(), after);
     model.set_tool(Tool::Select);
     drag(&window, (330.0, 260.0), (440.0, 330.0));
     assert!(
@@ -346,7 +358,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     );
     // Back to the rainbow for the shot, keys still selected.
     app.handle(Incoming::Reply(
-        Tag::Frame(d1.clone()),
+        Tag::Frame(d1.clone(), app.paint_gen()),
         Response::Frame(rainbow(&ansi)),
     ));
     shot("lighting-dark");
