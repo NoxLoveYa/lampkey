@@ -15,7 +15,7 @@ Status: plan, not built. Facts checked 2026-12-19: Wooting RGB SDK v1.8.0, Slint
 | Reactive input | Windows Raw Input (`RIDEV_INPUTSINK`), registered only while a reactive effect runs. Not a low-level hook, not the Wooting Analog SDK. |
 | Frame pacing | Event-driven. Static lighting means no timer at all. Animated lighting runs at the profile FPS (default 30), capped by the device. |
 | Storage | JSON files. Settings and profiles in the roaming config dir, SDKs, catalog cache and logs in the local data dir. |
-| Release | Single exe, target ≤ 10 MB. Portable zip from M0, per-user installer from M3. GitHub Actions CI. |
+| Release | Single exe, no hard size target (CI guard at 25 MB). Portable zip from M0, per-user installer from M3. GitHub Actions CI. |
 | OpenRGB | Not in v1. Fits later as an optional provider over its SDK server. |
 
 ## 2. Constraints
@@ -351,7 +351,7 @@ scripts/measure-idle.ps1
 
 - Release profile: `opt-level = "s"`, `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "abort"`.
 - `#![windows_subsystem = "windows"]`. The app manifest declares PerMonitorV2 DPI awareness and common controls v6 (needed by `muda` menus). Icon and manifest are embedded with `winresource`.
-- Size target: exe ≤ 10 MB, stretch 8 MB. CI fails above 10 MB.
+- Size: no hard target (owner decision 2026-12-20); keep it reasonable. CI fails above 25 MB only to catch egregious growth. Runtime RAM/CPU targets still apply.
 - CI (GitHub Actions):
   - `windows-latest`: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace`, release build, size check, upload artifact.
   - `ubuntu-latest`: `cargo test -p core -p effects -p catalog` plus `cargo check --workspace`, which keeps the code cross-ready.
@@ -397,7 +397,7 @@ Each milestone ends with its checks passing in CI, plus the listed manual checks
 
 ### M0: skeleton
 Workspace, CI, single-exe arg dispatch, daemon with tray (Open, Quit), single instance, IPC `Hello`, empty GUI window with About, autostart toggle, logging, paths, `measure-idle.ps1`.
-- CI green on both runners. Exe ≤ 10 MB.
+- CI green on both runners. Exe under the CI size guard.
 - Tray-only daemon: ≤ 5 MB private bytes, 0 context switches per second from our threads over 60 s.
 - A second launch opens the GUI instead of a second daemon. Closing the GUI ends its process.
 - Autostart toggle adds and removes the Run key. The app starts tray-only after login.

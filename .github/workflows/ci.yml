@@ -12,7 +12,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  MAX_EXE_BYTES: 10485760 # 10 MB, architecture section 10
+  MAX_EXE_BYTES: 26214400 # 25 MB guard against egregious growth, architecture section 10
 
 jobs:
   # The two jobs start together.
