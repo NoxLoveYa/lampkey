@@ -70,7 +70,11 @@ enum Command {
     ClientGone(u64),
     /// Every USB device present right now; replaces what the engine knew.
     UsbSnapshot(Vec<UsbId>),
-    Usb(UsbEvent),
+    /// A USB device came or went. `present` is the list read right after, `None` when it could not be read.
+    Usb {
+        event: UsbEvent,
+        present: Option<Vec<UsbId>>,
+    },
     /// Release the providers and stop. `done` gets a message when the boards are back to their own lighting.
     Shutdown {
         done: Sender<()>,
@@ -119,8 +123,10 @@ impl EngineHandle {
         let _ = self.tx.send(Command::UsbSnapshot(present));
     }
 
-    pub fn usb(&self, event: UsbEvent) {
-        let _ = self.tx.send(Command::Usb(event));
+    /// `present` is every USB device plugged in after `event`, read anew each time: the engine never tracks arrivals
+    /// and removals itself, so a missed or doubled event cannot leave it with a wrong count.
+    pub fn usb(&self, event: UsbEvent, present: Option<Vec<UsbId>>) {
+        let _ = self.tx.send(Command::Usb { event, present });
     }
 
     /// Returns every provider to the vendor's lighting and stops the engine. Safe to call again.
@@ -246,7 +252,9 @@ impl Engine {
                     request,
                     reply,
                 } => {
+                    let down = self.disconnected();
                     let response = self.handle(&client, request);
+                    self.retry_new_disconnects(&down);
                     self.publish_changes();
                     let _ = reply.send(response);
                     continue;
@@ -258,7 +266,7 @@ impl Engine {
                         self.refresh_slot(slot, 0);
                     }
                 }
-                Command::Usb(event) => self.on_usb(event),
+                Command::Usb { event, present } => self.on_usb(event, present),
                 Command::Shutdown { done } => {
                     self.release_all();
                     let _ = done.send(());
@@ -320,21 +328,46 @@ impl Engine {
             .count()
     }
 
-    fn on_usb(&mut self, event: UsbEvent) {
-        let id = match event {
-            UsbEvent::Arrived(id) => {
-                self.usb.push(id);
-                id
-            }
-            UsbEvent::Removed(id) => {
-                if let Some(i) = self.usb.iter().position(|&u| u == id) {
-                    self.usb.remove(i);
-                }
-                id
-            }
-        };
+    fn on_usb(&mut self, event: UsbEvent, present: Option<Vec<UsbId>>) {
+        let (UsbEvent::Arrived(id) | UsbEvent::Removed(id)) = event;
+        match present {
+            Some(present) => self.usb = present,
+            None => log::warn!("cannot list the USB devices: the board count may be stale"),
+        }
         for slot in self.matching_slots(id) {
             self.refresh_slot(slot, 0);
+        }
+    }
+
+    /// Devices whose last write failed or whose board went away.
+    fn disconnected(&self) -> Vec<DeviceId> {
+        self.devices
+            .iter()
+            .filter(|d| d.live.is_some() && d.status == DeviceStatus::Disconnected)
+            .map(|d| d.id.clone())
+            .collect()
+    }
+
+    /// A write that fails while USB still shows the board (a glitch, not an unplug) leaves no event to wait for:
+    /// ask the provider again soon, the same way as after a USB event. Only for boards that were not down before
+    /// the request, so a board that stays unreachable is not retried on every paint.
+    fn retry_new_disconnects(&mut self, down_before: &[DeviceId]) {
+        let mut slots: Vec<usize> = Vec::new();
+        for dev in &self.devices {
+            let Some(live) = dev.live.as_ref() else {
+                continue;
+            };
+            if dev.status == DeviceStatus::Disconnected
+                && !down_before.contains(&dev.id)
+                && !slots.contains(&live.slot)
+            {
+                slots.push(live.slot);
+            }
+        }
+        for slot in slots {
+            if !self.pending.iter().any(|p| p.slot == slot) {
+                self.schedule_retry(slot, 0);
+            }
         }
     }
 
@@ -365,11 +398,17 @@ impl Engine {
             self.slots[slot].state = load(self.slots[slot].factory);
         }
         let factory = self.slots[slot].factory;
+        let present = self.present(slot);
         let unavailable = match &mut self.slots[slot].state {
             SlotState::Loaded(provider) => {
-                match provider.rescan() {
-                    Ok(()) | Err(ProviderError::Disconnected) => {}
-                    Err(e) => log::warn!("{}: rescan failed: {e}", factory.id()),
+                // A rescan resets every board's lighting for a moment: skip it when the SDK already lists as many
+                // boards as USB shows (a board only changed its PID, say).
+                let listed = provider.devices().map_or(0, |list| list.len());
+                if listed != present {
+                    match provider.rescan() {
+                        Ok(()) | Err(ProviderError::Disconnected) => {}
+                        Err(e) => log::warn!("{}: rescan failed: {e}", factory.id()),
+                    }
                 }
                 if let Err(e) = devices::sync_provider(
                     &mut self.devices,
@@ -419,11 +458,13 @@ impl Engine {
     /// Keeps one entry per plugged-in board type whose SDK is unavailable (`Some(status)`), and none otherwise.
     fn sync_placeholders(&mut self, slot: usize, unavailable: Option<DeviceStatus>) {
         let factory = self.slots[slot].factory;
+        // One entry per board type, under the id a ready board of it would report.
         let mut wanted: Vec<(u16, u16)> = Vec::new();
         if unavailable.is_some() {
             for u in self.usb.iter().filter(|&&u| matches_usb(factory, u)) {
-                if !wanted.contains(&(u.vid, u.pid)) {
-                    wanted.push((u.vid, u.pid));
+                let usb = factory.base_usb(u.vid, u.pid);
+                if !wanted.contains(&usb) {
+                    wanted.push(usb);
                 }
             }
         }

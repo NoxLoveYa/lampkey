@@ -78,16 +78,37 @@ impl Rig {
         event(UsbId { vid: VID, pid: PID })
     }
 
+    /// What `present_usb` would list: every plugged fake board.
+    fn present(&self) -> Option<Vec<UsbId>> {
+        let state = self.fake.state();
+        Some(
+            state
+                .boards
+                .iter()
+                .filter(|b| b.plugged)
+                .map(|b| UsbId {
+                    vid: VID,
+                    pid: b.pid,
+                })
+                .collect(),
+        )
+    }
+
+    /// Sends `event` with the list read after it.
+    fn usb_event(&self, event: UsbEvent) {
+        self.engine.usb(event, self.present());
+    }
+
     /// Returns once the engine has handled the event: the SDK state must not change under a pending event.
     fn plug(&self, key: &str) {
         self.fake.set_plugged(key, true);
-        self.engine.usb(Self::usb(UsbEvent::Arrived));
+        self.usb_event(Self::usb(UsbEvent::Arrived));
         self.devices();
     }
 
     fn unplug(&self, key: &str) {
         self.fake.set_plugged(key, false);
-        self.engine.usb(Self::usb(UsbEvent::Removed));
+        self.usb_event(Self::usb(UsbEvent::Removed));
         self.devices();
     }
 
@@ -152,7 +173,8 @@ fn step_key(response: &Response) -> KeyId {
 fn nothing_is_listed_until_usb_reports_a_matching_board() {
     let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact)]);
     assert!(r.devices().is_empty());
-    r.engine.usb(UsbEvent::Arrived(UsbId { vid: 1, pid: 2 }));
+    let other = UsbId { vid: 1, pid: 2 };
+    r.engine.usb(UsbEvent::Arrived(other), Some(vec![other]));
     assert!(r.devices().is_empty());
     assert_eq!(
         r.fake.state().rescans,
@@ -467,6 +489,64 @@ fn a_failed_write_marks_the_board_disconnected_before_usb_says_so() {
 }
 
 #[test]
+fn a_failed_write_with_the_board_still_plugged_is_retried_without_a_usb_event() {
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact)]);
+    r.plug("A");
+    r.fake.state().drop_writes = 1;
+    assert_eq!(
+        r.req(Request::SetStaticColor {
+            device: Rig::id("A"),
+            color: GREEN
+        }),
+        Response::Ok
+    );
+    // Nothing is plugged or unplugged: only the engine's own retry can bring the board back.
+    r.wait_for("the board to be ready again", |r| {
+        r.device("A").status == DeviceStatus::Ready
+    });
+    assert_eq!(r.colors("A"), vec![GREEN; 4]);
+}
+
+#[test]
+fn a_board_inserted_ahead_in_the_enumeration_keeps_its_identity() {
+    let mut a = board("A", "ansi", LayoutStatus::Exact);
+    a.serial = None; // keyed by position only
+    let mut b = board("B", "ansi", LayoutStatus::Exact);
+    b.serial = None;
+    b.pid = PID | 2; // another model of the family
+    let r = Rig::new(vec![a, b]);
+    r.plug("A");
+    r.req(Request::SetLayoutOverride {
+        device: Rig::id("A"),
+        layout_id: Some("iso".into()),
+    });
+    r.req(Request::SetStaticColor {
+        device: Rig::id("A"),
+        color: RED,
+    });
+    let key = DeviceKey::new(PID, None, 0);
+    assert_eq!(remembered(&r).find(&key).unwrap().layout_id, "iso");
+
+    // B joins the SDK's list ahead of A.
+    r.fake.state().boards.swap(0, 1);
+    r.plug("B");
+    assert_eq!(r.devices().len(), 2);
+    let a = r.device("A");
+    assert_eq!(
+        a.layout.unwrap().id,
+        "iso",
+        "the remembered layout still applies"
+    );
+    assert_eq!(
+        r.req(Request::GetFrame {
+            device: Rig::id("A")
+        }),
+        Response::Frame(Frame::filled(5, RED))
+    );
+    assert_eq!(r.colors("A"), vec![RED; 5]);
+}
+
+#[test]
 fn a_board_plugged_in_later_does_not_dim_the_first() {
     let mut b = board("B", "ansi", LayoutStatus::Exact);
     b.serial = Some("B");
@@ -512,7 +592,8 @@ fn a_board_without_its_sdk_shows_as_sdk_missing_until_it_leaves() {
     let fake = Fake::new(vec![board("A", "ansi", LayoutStatus::Exact)]);
     let r = Rig::start(fake, tempfile::tempdir().unwrap(), false);
     r.subscribe();
-    r.engine.usb(Rig::usb(UsbEvent::Arrived));
+    r.fake.set_plugged("A", true);
+    r.usb_event(Rig::usb(UsbEvent::Arrived));
     let list = r.devices();
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].status, DeviceStatus::SdkMissing);
@@ -528,13 +609,30 @@ fn a_board_without_its_sdk_shows_as_sdk_missing_until_it_leaves() {
     );
     r.events();
 
-    r.engine.usb(Rig::usb(UsbEvent::Removed));
+    r.fake.set_plugged("A", false);
+    r.usb_event(Rig::usb(UsbEvent::Removed));
     assert!(r.devices().is_empty());
     assert_eq!(r.events(), [Event::DeviceRemoved(list[0].id.clone())]);
     assert!(
         !r.factory
             .installed
             .load(std::sync::atomic::Ordering::SeqCst)
+    );
+}
+
+#[test]
+fn a_placeholder_shows_the_base_pid_a_ready_board_would() {
+    let mut a = board("A", "ansi", LayoutStatus::Exact);
+    a.pid = PID | 1; // gamepad mode of the same model
+    let r = Rig::start(Fake::new(vec![a]), tempfile::tempdir().unwrap(), false);
+    r.fake.set_plugged("A", true);
+    r.usb_event(Rig::usb(UsbEvent::Arrived));
+    let list = r.devices();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].usb, (VID, PID));
+    assert_eq!(
+        list[0].id,
+        DeviceId(format!("fake-rgb:{VID:04x}:{PID:04x}:usb"))
     );
 }
 
@@ -700,8 +798,9 @@ fn the_check_lights_one_key_at_a_time_and_finds_the_layout() {
         matches!(&done, Response::LayoutCheck(LayoutCheckState::Done { layout_id, .. }) if layout_id == "jis"),
         "{done:?}"
     );
-    // The user never painted: the board goes back to its own lighting.
-    assert_eq!(r.fake.state().released, 1);
+    // The user never painted: this board goes back to its own lighting, nothing else is released.
+    assert_eq!(r.fake.state().restored, [Rig::id("A")]);
+    assert_eq!(r.fake.state().released, 0);
 }
 
 #[test]
@@ -760,6 +859,7 @@ fn the_check_restores_the_users_frame_when_it_ends() {
         0,
         "a painted board is not handed back to the vendor"
     );
+    assert!(r.fake.state().restored.is_empty());
 }
 
 #[test]
@@ -773,7 +873,7 @@ fn cancel_on_an_untouched_board_hands_it_back_and_ends_the_check() {
         }),
         Response::Ok
     );
-    assert_eq!(r.fake.state().released, 1);
+    assert_eq!(r.fake.state().restored, [Rig::id("A")]);
     assert!(matches!(answer(&r, None), Response::Error(m) if m.contains("no layout check")));
     // Cancelling again is harmless.
     assert_eq!(
@@ -782,7 +882,42 @@ fn cancel_on_an_untouched_board_hands_it_back_and_ends_the_check() {
         }),
         Response::Ok
     );
-    assert_eq!(r.fake.state().released, 1);
+    assert_eq!(r.fake.state().restored.len(), 1);
+    assert_eq!(r.fake.state().released, 0);
+
+    // The board still works afterwards: handing it back did not forget it.
+    let writes = r.fake.writes_to("A").len();
+    assert_eq!(
+        r.req(Request::SetStaticColor {
+            device: Rig::id("A"),
+            color: RED
+        }),
+        Response::Ok
+    );
+    assert_eq!(r.fake.writes_to("A").len(), writes + 1);
+    assert_eq!(r.colors("A"), vec![RED; 4]);
+}
+
+#[test]
+fn handing_back_one_board_leaves_the_other_alone() {
+    let r = Rig::new(vec![
+        board("A", "ansi", LayoutStatus::Guessed),
+        board("B", "ansi", LayoutStatus::Exact),
+    ]);
+    r.plug("A");
+    r.plug("B");
+    r.req(Request::SetStaticColor {
+        device: Rig::id("B"),
+        color: BLUE,
+    });
+    let b_writes = r.fake.writes_to("B").len();
+    start_check(&r);
+    r.req(Request::CancelLayoutCheck {
+        device: Rig::id("A"),
+    });
+    assert_eq!(r.fake.state().restored, [Rig::id("A")]);
+    assert_eq!(r.fake.state().released, 0);
+    assert_eq!(r.fake.writes_to("B").len(), b_writes, "B was not rewritten");
 }
 
 #[test]
@@ -816,7 +951,98 @@ fn a_gui_that_disconnects_mid_check_cancels_it() {
         r.engine.request(&other, Request::LayoutCheckAnswer { device: Rig::id("A"), pressed: None }),
         Response::Error(m) if m.contains("no layout check")
     ));
-    assert_eq!(r.fake.state().released, 1);
+    assert_eq!(r.fake.state().restored, [Rig::id("A")]);
+}
+
+#[test]
+fn a_second_client_cannot_start_a_check_over_a_running_one() {
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Guessed)]);
+    r.plug("A");
+    let first = start_check(&r);
+    let other = Client::new();
+    let reply = r.engine.request(
+        &other,
+        Request::StartLayoutCheck {
+            device: Rig::id("A"),
+        },
+    );
+    assert!(
+        matches!(&reply, Response::Error(m) if m.contains("already running")),
+        "{reply:?}"
+    );
+    // The owner's check goes on, and the owner may restart it.
+    assert_eq!(start_check(&r), first);
+}
+
+#[test]
+fn layouts_are_only_served_when_the_board_offers_them() {
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Guessed)]);
+    r.plug("A");
+    for id in ["generic-255x255", "generic-32x32", "some/other"] {
+        let reply = r.req(Request::GetLayout {
+            device: Rig::id("A"),
+            layout_id: Some(id.into()),
+        });
+        assert!(
+            matches!(&reply, Response::Error(m) if m.contains("not a layout of this keyboard")),
+            "{id}: {reply:?}"
+        );
+    }
+    // The detected layout and every choice are served.
+    for id in ["ansi", "iso", "jis"] {
+        let reply = r.req(Request::GetLayout {
+            device: Rig::id("A"),
+            layout_id: Some(id.into()),
+        });
+        assert!(matches!(&reply, Response::Layout(l) if l.id == id), "{id}");
+    }
+}
+
+#[test]
+fn a_running_check_survives_another_board_plugging_in() {
+    let mut b = board("B", "ansi", LayoutStatus::Exact);
+    b.serial = Some("B");
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Guessed), b]);
+    r.plug("A");
+    let Response::LayoutCheck(LayoutCheckState::Step { key, .. }) = start_check(&r) else {
+        panic!("expected a step")
+    };
+    let rescans = r.fake.state().rescans;
+    let writes = r.fake.writes_to("A").len();
+    r.plug("B");
+    assert!(r.fake.state().rescans > rescans, "B needed a rescan");
+    // The rescan may have reset A's lighting: its key is lit again.
+    assert_eq!(r.fake.writes_to("A").len(), writes + 1);
+    let lit = r.fake.last_write("A").unwrap();
+    let on = lit.colors.iter().position(|c| *c == Rgb::WHITE).unwrap();
+    let layout = r
+        .fake
+        .state()
+        .layouts
+        .iter()
+        .find(|l| l.id == lit.layout)
+        .cloned();
+    assert_eq!(layout.unwrap().keys[on].id, key);
+    // And the check is still answerable.
+    assert!(matches!(
+        answer(&r, Some(key)),
+        Response::LayoutCheck(LayoutCheckState::Done { .. })
+    ));
+}
+
+#[test]
+fn no_rescan_when_the_sdk_already_lists_every_board_usb_shows() {
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact)]);
+    r.plug("A");
+    let rescans = r.fake.state().rescans;
+    // The board only changed its PID (gamepad mode): same count, nothing to rescan.
+    let moved = UsbId {
+        vid: VID,
+        pid: PID | 1,
+    };
+    r.engine.usb(UsbEvent::Arrived(moved), Some(vec![moved]));
+    assert_eq!(r.device("A").status, DeviceStatus::Ready);
+    assert_eq!(r.fake.state().rescans, rescans);
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! The layout check: which of a board's candidate layouts is the physical one?
 //!
-//! Layouts differ in which keys exist (the ISO key left of Z, the JIS keys, the two halves of a split space bar).
+//! Layouts differ in which keys exist (the ISO key left of Z, the JIS keys, a split space bar instead of a whole one).
 //! The check lights one such key, the user presses it or says none is lit, and the answer drops the candidates that
 //! disagree. Each step picks the key that splits the remaining candidates most evenly. This module is pure: the
 //! engine lights the keys and talks to the GUI.
@@ -11,9 +11,8 @@
 use led_core::{KeyId, Layout, provider::LayoutChoice};
 
 /// Keys the user can find fastest, tried first when two keys split the candidates equally.
-const PREFERRED: [KeyId; 8] = [
+const PREFERRED: [KeyId; 7] = [
     KeyId::IntlBackslash,
-    KeyId::SpaceLeft,
     KeyId::IntlYen,
     KeyId::IntlRo,
     KeyId::Convert,
@@ -66,6 +65,11 @@ impl Check {
         &self.candidates
     }
 
+    /// The key the user was last asked about; `None` before the first step.
+    pub fn shown(&self) -> Option<KeyId> {
+        self.shown
+    }
+
     /// The layout to light `key` with: a remaining candidate that has it, else any candidate.
     pub fn layout_with(&self, key: KeyId) -> Option<&Layout> {
         let has = |l: &&Layout| l.index_of(key).is_some();
@@ -76,15 +80,15 @@ impl Check {
             .or_else(|| self.candidates.iter().map(|c| &c.layout).find(has))
     }
 
-    /// Takes the user's answer to the key last shown. `Some(key)` is a press: it counts when it is the lit key
-    /// (either half of a split space bar answers as `Space`), and any other key asks the same question again.
+    /// Takes the user's answer to the key last shown. `Some(key)` is a press: it counts when it is the lit key, and
+    /// any other key (a `Space` press for a lit `SpaceLeft` included) asks the same question again.
     /// `None` says no key was lit: the board lacks that key.
     pub fn answer(&mut self, pressed: Option<KeyId>) -> Outcome {
         let Some(shown) = self.shown else {
             return self.decide();
         };
         let has_it = match pressed {
-            Some(key) if same_key(shown, key) => true,
+            Some(key) if key == shown => true,
             Some(_) => return self.decide(),
             None => false,
         };
@@ -113,12 +117,6 @@ impl Check {
     }
 }
 
-/// A press of `Space` answers either half of a split space bar: the OS reports one key for both.
-fn same_key(shown: KeyId, pressed: KeyId) -> bool {
-    shown == pressed
-        || (matches!(shown, KeyId::SpaceLeft | KeyId::SpaceRight) && pressed == KeyId::Space)
-}
-
 fn count_with(candidates: &[Candidate], remaining: &[usize], key: KeyId) -> usize {
     remaining
         .iter()
@@ -127,6 +125,11 @@ fn count_with(candidates: &[Candidate], remaining: &[usize], key: KeyId) -> usiz
 }
 
 /// The key present in some remaining candidates but not all, splitting them most evenly.
+///
+/// A split space bar is told from a whole one by asking for the whole bar's `Space`, never for a half: the halves
+/// sit on cells the whole bar does not use, so on a whole bar nothing lights for them, but the OS reports `Space`
+/// for either half and for the whole bar, so a press would not tell the two apart. A half is asked about only when
+/// `Space` cannot split the candidates.
 fn pick(candidates: &[Candidate], remaining: &[usize]) -> Option<KeyId> {
     let mut keys: Vec<KeyId> = remaining
         .iter()
@@ -134,7 +137,13 @@ fn pick(candidates: &[Candidate], remaining: &[usize]) -> Option<KeyId> {
         .collect();
     keys.sort();
     keys.dedup();
+    let splits = |key| {
+        let with = count_with(candidates, remaining, key);
+        with > 0 && with < remaining.len()
+    };
+    let space_splits = splits(KeyId::Space);
     keys.into_iter()
+        .filter(|&key| !(space_splits && matches!(key, KeyId::SpaceLeft | KeyId::SpaceRight)))
         .filter_map(|key| {
             let with = count_with(candidates, remaining, key);
             (with > 0 && with < remaining.len()).then(|| {
@@ -259,10 +268,10 @@ mod tests {
             KeyId::IntlBackslash,
             "the splitter users find fastest"
         );
-        // Pressing it leaves ISO and ISO split; the next key tells them apart.
+        // Pressing it leaves ISO and ISO split; the whole space bar tells them apart.
         let second = check.answer(Some(KeyId::IntlBackslash));
-        assert_eq!(key_of(&second), KeyId::SpaceLeft);
-        let end = check.answer(None);
+        assert_eq!(key_of(&second), KeyId::Space);
+        let end = check.answer(Some(KeyId::Space));
         assert_eq!(done_id(&check, &end), "iso");
     }
 
@@ -270,8 +279,8 @@ mod tests {
     fn iso_split_board() {
         let (mut check, _) = Check::start(all_five());
         check.answer(Some(KeyId::IntlBackslash));
-        // The OS reports Space for either half.
-        let end = check.answer(Some(KeyId::Space));
+        // Nothing lights for the whole bar's cell on a split board.
+        let end = check.answer(None);
         assert_eq!(done_id(&check, &end), "iso-split");
     }
 
@@ -279,13 +288,13 @@ mod tests {
     fn ansi_board_is_found_by_the_absence_of_the_other_keys() {
         let (mut check, first) = Check::start(all_five());
         assert_eq!(key_of(&first), KeyId::IntlBackslash);
-        // No key lit: ANSI, ANSI split, JIS remain.
-        let next = check.answer(None);
-        assert_eq!(key_of(&next), KeyId::SpaceLeft);
-        // Still no key lit: ANSI, JIS remain; JIS has the Yen key.
+        // No key lit: ANSI, ANSI split, JIS remain; JIS has the Yen key.
         let next = check.answer(None);
         assert_eq!(key_of(&next), KeyId::IntlYen);
-        let end = check.answer(None);
+        // Still no key lit: ANSI and ANSI split remain.
+        let next = check.answer(None);
+        assert_eq!(key_of(&next), KeyId::Space);
+        let end = check.answer(Some(KeyId::Space));
         assert_eq!(done_id(&check, &end), "ansi");
     }
 
@@ -293,7 +302,6 @@ mod tests {
     fn jis_board() {
         let (mut check, _) = Check::start(all_five());
         check.answer(None); // no ISO key
-        check.answer(None); // no split space
         let end = check.answer(Some(KeyId::IntlYen));
         assert_eq!(done_id(&check, &end), "jis");
     }
@@ -301,9 +309,43 @@ mod tests {
     #[test]
     fn ansi_split_board() {
         let (mut check, _) = Check::start(all_five());
-        check.answer(None);
-        let end = check.answer(Some(KeyId::Space));
+        check.answer(None); // no ISO key
+        check.answer(None); // no Yen key
+        let end = check.answer(None); // no whole space bar
         assert_eq!(done_id(&check, &end), "ansi-split");
+    }
+
+    #[test]
+    fn a_split_is_asked_through_the_whole_bar_and_a_space_press_never_picks_it() {
+        let ansi = || candidate("ansi", LayoutVariant::Ansi, &with(&[KeyId::Space]));
+        let split = || {
+            candidate(
+                "ansi-split",
+                LayoutVariant::AnsiSplit,
+                &with(&[KeyId::SpaceLeft, KeyId::SpaceRight]),
+            )
+        };
+        let (mut check, first) = Check::start(vec![ansi(), split()]);
+        assert_eq!(key_of(&first), KeyId::Space, "not a half");
+        let end = check.answer(Some(KeyId::Space));
+        assert_eq!(done_id(&check, &end), "ansi");
+        let (mut check, _) = Check::start(vec![ansi(), split()]);
+        let end = check.answer(None);
+        assert_eq!(done_id(&check, &end), "ansi-split");
+
+        // Without a whole bar to ask about, a half is asked, and a Space press is not its answer.
+        let (mut check, first) = Check::start(vec![
+            candidate("plain", LayoutVariant::Ansi, &BASE),
+            candidate(
+                "split",
+                LayoutVariant::AnsiSplit,
+                &with(&[KeyId::SpaceLeft]),
+            ),
+        ]);
+        assert_eq!(key_of(&first), KeyId::SpaceLeft);
+        assert_eq!(check.answer(Some(KeyId::Space)), first);
+        let end = check.answer(None);
+        assert_eq!(done_id(&check, &end), "plain");
     }
 
     #[test]

@@ -95,7 +95,8 @@ pub fn remap_frame(frame: &Frame, from: &Layout, to: &Layout) -> Frame {
 }
 
 /// Sends the device's frame when there is one and the board is up and not in a layout check.
-/// `Disconnected` marks the device; the frame stays and goes out again on replug.
+/// `Disconnected` marks the device; the frame stays and goes out again on replug (the engine schedules the retry
+/// that notices it).
 pub fn send_frame(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), String> {
     let Device {
         id, status, live, ..
@@ -114,6 +115,32 @@ pub fn send_frame(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), S
         Ok(()) => Ok(()),
         Err(ProviderError::Disconnected) => {
             *status = DeviceStatus::Disconnected;
+            Ok(())
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Lights the key a running check is asking about again: a rescan may have reset the board's lighting.
+fn relight_check(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), String> {
+    let Device {
+        id, status, live, ..
+    } = dev;
+    let Some(live) = live else { return Ok(()) };
+    let Some(active) = &live.check else {
+        return Ok(());
+    };
+    let Some(key) = active.check.shown() else {
+        return Ok(());
+    };
+    let Some(layout) = active.check.layout_with(key).cloned() else {
+        return Ok(());
+    };
+    match provider.write_frame(id, &layout, &lit_key_frame(&layout, key)) {
+        Ok(()) => Ok(()),
+        Err(ProviderError::Disconnected) => {
+            *status = DeviceStatus::Disconnected;
+            live.check = None;
             Ok(())
         }
         Err(e) => Err(e.to_string()),
@@ -255,9 +282,15 @@ pub fn sync_provider(
     }
     let mut result = Ok(());
     for dev in devices.iter_mut().filter(|d| d.connected()) {
-        if dev.live.as_ref().is_some_and(|l| l.slot == slot)
-            && let Err(e) = send_frame(provider, dev)
-        {
+        let Some(live) = dev.live.as_ref().filter(|l| l.slot == slot) else {
+            continue;
+        };
+        let sent = if live.check.is_some() {
+            relight_check(provider, dev)
+        } else {
+            send_frame(provider, dev)
+        };
+        if let Err(e) = sent {
             result = Err(e);
         }
     }

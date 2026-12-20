@@ -389,11 +389,13 @@ mod tests {
             fn usb(&self, plugged: bool) {
                 self.fake.set_plugged("A", plugged);
                 let id = UsbId { vid: VID, pid: PID };
-                self.engine.usb(if plugged {
+                let event = if plugged {
                     UsbEvent::Arrived(id)
                 } else {
                     UsbEvent::Removed(id)
-                });
+                };
+                self.engine
+                    .usb(event, Some(if plugged { vec![id] } else { vec![] }));
             }
         }
 
@@ -562,10 +564,14 @@ mod tests {
             let mut stuck = rig.connect();
             stuck.hello();
             stuck.call(Request::Subscribe(Topic::Devices));
-            // Hundreds of replies pile up unread behind this client.
-            for _ in 0..500 {
-                stuck.send(&Request::ListDevices);
-            }
+            // Replies pile up unread behind this client until its queue is full; then its reader thread waits, the
+            // pipe fills and this sender blocks with it, so it floods from a thread of its own. The thread is left
+            // blocked: only the engine and the other client are under test.
+            thread::spawn(move || {
+                for _ in 0..500 {
+                    stuck.send(&Request::ListDevices);
+                }
+            });
             let mut live = rig.connect();
             live.hello();
             live.call(Request::Subscribe(Topic::Devices));

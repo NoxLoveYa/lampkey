@@ -211,13 +211,22 @@ fn board(s: &mut Session) -> Result<(), String> {
     );
     let layout = s.layout(&id)?;
 
+    // Untouched board: a layout check, cancelled, hands the board back to the vendor; painting still works after.
+    let started = s.check_state(Request::StartLayoutCheck { device: id.clone() });
+    s.check(
+        "layout check starts on an untouched board",
+        started.map(|state| format!("{state:?}")),
+    );
+    let cancelled = s.expect_ok(Request::CancelLayoutCheck { device: id.clone() });
+    s.check("cancel hands the board back", cancelled.map(ms));
+
     let t = s.expect_ok(Request::SetStaticColor {
         device: id.clone(),
         color: Rgb::new(0, 0, 80),
     });
     let frame = s.frame(&id)?;
     s.check(
-        "SetStaticColor blue (look at the board)",
+        "SetStaticColor blue after a cancelled check lights the board (look at it)",
         t.and_then(|t| {
             if frame.iter().all(|c| *c == Rgb::new(0, 0, 80)) && frame.len() == layout.keys.len() {
                 Ok(format!("{} keys, request->reply {}", frame.len(), ms(t)))

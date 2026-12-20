@@ -113,9 +113,16 @@ pub struct FakeState {
     pub layouts: Vec<Layout>,
     pub writes: Vec<Write>,
     pub released: u32,
+    /// Boards handed back one by one (`restore`).
+    pub restored: Vec<DeviceId>,
+    /// Set by `release`, like the real SDK closing every handle: no board is listed or writable until the next
+    /// `devices()` or `rescan()`.
+    pub closed: bool,
     pub rescans: u32,
     /// Makes every write fail with this SDK error.
     pub write_error: Option<String>,
+    /// The next writes fail with `Disconnected` although the board is plugged in (a USB glitch).
+    pub drop_writes: u32,
 }
 
 /// The test's view of the provider the engine drives.
@@ -167,9 +174,9 @@ pub struct FakeProvider(Fake);
 
 impl Provider for FakeProvider {
     fn devices(&mut self) -> Result<Vec<DeviceInfo>, ProviderError> {
-        Ok(self
-            .0
-            .state()
+        let mut state = self.0.state();
+        state.closed = false;
+        Ok(state
             .boards
             .iter()
             .filter(|b| b.visible)
@@ -217,8 +224,13 @@ impl Provider for FakeProvider {
         let board = state.boards.iter().find(|b| &b.id() == dev);
         match board {
             None => return Err(ProviderError::UnknownDevice(dev.clone())),
+            Some(_) if state.closed => return Err(ProviderError::UnknownDevice(dev.clone())),
             Some(b) if !b.plugged => return Err(ProviderError::Disconnected),
             Some(_) => {}
+        }
+        if state.drop_writes > 0 {
+            state.drop_writes -= 1;
+            return Err(ProviderError::Disconnected);
         }
         if let Some(message) = &state.write_error {
             return Err(ProviderError::Sdk(message.clone()));
@@ -240,6 +252,7 @@ impl Provider for FakeProvider {
     fn rescan(&mut self) -> Result<(), ProviderError> {
         let mut state = self.0.state();
         state.rescans += 1;
+        state.closed = false;
         for board in &mut state.boards {
             if !board.plugged {
                 board.visible = false;
@@ -252,8 +265,22 @@ impl Provider for FakeProvider {
         Ok(())
     }
 
+    fn restore(&mut self, dev: &DeviceId) -> Result<(), ProviderError> {
+        let mut state = self.0.state();
+        match state.boards.iter().find(|b| &b.id() == dev) {
+            Some(_) if state.closed => return Err(ProviderError::UnknownDevice(dev.clone())),
+            None => return Err(ProviderError::UnknownDevice(dev.clone())),
+            Some(b) if !b.plugged => return Err(ProviderError::Disconnected),
+            Some(_) => {}
+        }
+        state.restored.push(dev.clone());
+        Ok(())
+    }
+
     fn release(&mut self) {
-        self.0.state().released += 1;
+        let mut state = self.0.state();
+        state.released += 1;
+        state.closed = true;
     }
 }
 
@@ -304,6 +331,11 @@ impl ProviderFactory for FakeFactory {
 
     fn library_path(&self) -> Option<PathBuf> {
         Some(PathBuf::from("fake.dll"))
+    }
+
+    /// The low nibble is the gamepad-mode variant of the same model.
+    fn base_usb(&self, vid: u16, pid: u16) -> (u16, u16) {
+        (vid, pid & 0xFFF0)
     }
 
     fn load(&self, _: &Path) -> Result<Box<dyn Provider>, ProviderError> {

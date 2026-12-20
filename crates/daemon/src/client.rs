@@ -35,8 +35,14 @@ impl Client {
 #[derive(Default)]
 pub struct Outbox {
     queue: Mutex<Queue>,
+    /// Something to read.
     ready: Condvar,
+    /// Room for another reply.
+    space: Condvar,
 }
+
+/// Replies a GUI may leave unread before its reader thread waits.
+const MAX_REPLIES: usize = 64;
 
 #[derive(Default)]
 struct Queue {
@@ -57,8 +63,14 @@ impl Outbox {
         self.queue.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Queues a reply, waiting while [`MAX_REPLIES`] are already queued: a GUI that sends requests but never reads
+    /// its answers stalls its own reader thread, not the daemon's memory. Only that thread calls this, never the
+    /// engine. Returns at once when the queue is closed.
     pub fn push_reply(&self, reply: Response) {
         let mut queue = self.lock();
+        while !queue.closed && queue.replies.len() >= MAX_REPLIES {
+            queue = self.space.wait(queue).unwrap_or_else(|e| e.into_inner());
+        }
         if !queue.closed {
             queue.replies.push_back(reply);
             self.ready.notify_one();
@@ -81,6 +93,7 @@ impl Outbox {
         queue.replies.clear();
         queue.events.clear();
         self.ready.notify_all();
+        self.space.notify_all();
     }
 
     pub fn is_closed(&self) -> bool {
@@ -95,6 +108,7 @@ impl Outbox {
                 return None;
             }
             if let Some(reply) = queue.replies.pop_front() {
+                self.space.notify_one();
                 return Some(reply);
             }
             if let Some((_, event)) = queue.events.pop_first() {
@@ -187,6 +201,53 @@ mod tests {
         outbox.push_reply(Response::Ok);
         assert_eq!(outbox.next(), None, "nothing is queued after close");
         assert!(outbox.is_closed());
+    }
+
+    #[test]
+    fn replies_wait_for_a_reader_beyond_the_limit() {
+        let outbox = Arc::new(Outbox::default());
+        let (done, finished) = std::sync::mpsc::channel();
+        let writer = thread::spawn({
+            let outbox = Arc::clone(&outbox);
+            move || {
+                for _ in 0..=MAX_REPLIES {
+                    outbox.push_reply(Response::Ok);
+                }
+                done.send(()).unwrap();
+            }
+        });
+        // MAX_REPLIES + 1 pushes and nobody reading: the last one waits. The wait below is for something that must
+        // not happen, so it can only make a broken queue pass by luck, never a working one fail.
+        while outbox.lock().replies.len() < MAX_REPLIES {
+            thread::yield_now();
+        }
+        assert!(
+            finished
+                .recv_timeout(std::time::Duration::from_millis(100))
+                .is_err(),
+            "the 65th reply went through with no reader"
+        );
+        // Reading one makes room.
+        assert_eq!(outbox.next(), Some(Response::Ok));
+        finished
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the waiting push resumes once a reply is read");
+        writer.join().unwrap();
+        // Closing wakes a waiting push as well.
+        let outbox = Arc::new(Outbox::default());
+        let writer = thread::spawn({
+            let outbox = Arc::clone(&outbox);
+            move || {
+                for _ in 0..=MAX_REPLIES {
+                    outbox.push_reply(Response::Ok);
+                }
+            }
+        });
+        while outbox.lock().replies.len() < MAX_REPLIES {
+            thread::yield_now();
+        }
+        outbox.close();
+        writer.join().unwrap();
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! The engine's answers to GUI requests.
 
 use led_core::{
-    DeviceId, Frame, Layout,
+    DeviceId, Frame, Layout, ProviderError,
     device::{DeviceStatus, LayoutCheckState, Topic},
     devices_file::LayoutSource,
     ipc::{Request, Response},
@@ -125,6 +125,16 @@ impl Engine {
         let Some(id) = layout_id.filter(|id| *id != live.layout.id) else {
             return Response::Layout(live.layout.clone());
         };
+        // Only layouts this keyboard offers: the provider would also build a grid of any size on request.
+        let offered = id == live.info.layout
+            || live.choices.iter().any(|c| c.id == id)
+            || live
+                .check
+                .as_ref()
+                .is_some_and(|active| active.check.candidates().iter().any(|c| c.choice.id == id));
+        if !offered {
+            return Response::Error(format!("{id:?} is not a layout of this keyboard"));
+        }
         match self.slots[live.slot].provider().and_then(|p| p.layout(&id)) {
             Some(layout) => Response::Layout(layout),
             None => Response::Error(format!("no layout {id:?} for this keyboard")),
@@ -225,6 +235,9 @@ impl Engine {
             return Response::Error(format!("{} is not connected", dev.name));
         }
         let live = dev.live.as_mut().expect("checked by live_index");
+        if live.check.as_ref().is_some_and(|c| c.client != client.id) {
+            return Response::Error("a layout check is already running on this keyboard".into());
+        }
         let Some(provider) = self.slots[live.slot].provider() else {
             return Response::Error("the vendor SDK is not loaded".into());
         };
@@ -315,7 +328,7 @@ fn present(slots: &mut [Slot], devices: &mut [Device], idx: usize, outcome: Outc
 }
 
 /// Stops a check (if one runs) and puts the board back: the user's frame, or the vendor's own lighting when the
-/// user never set one.
+/// user never set one (for this board only).
 pub(super) fn end_check(slots: &mut [Slot], devices: &mut [Device], idx: usize) {
     let Some(live) = devices[idx].live.as_mut() else {
         return;
@@ -334,14 +347,11 @@ pub(super) fn end_check(slots: &mut [Slot], devices: &mut [Device], idx: usize) 
         }
         return;
     }
-    // `release` covers every board of the provider, so the others get their own frames again.
-    provider.release();
-    for dev in devices
-        .iter_mut()
-        .filter(|d| d.connected() && d.live.as_ref().is_some_and(|l| l.slot == slot))
-    {
-        if let Err(e) = send_frame(provider, dev) {
-            log::warn!("cannot restore the frame: {e}");
-        }
+    // Only this board goes back to the vendor's lighting: the others, and the provider, stay as they are.
+    let dev = &mut devices[idx];
+    match provider.restore(&dev.id) {
+        Ok(()) => {}
+        Err(ProviderError::Disconnected) => dev.status = DeviceStatus::Disconnected,
+        Err(e) => log::warn!("{}: cannot hand the board back: {e}", dev.id),
     }
 }

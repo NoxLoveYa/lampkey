@@ -142,7 +142,8 @@ fn watch_system(engine: &EngineHandle) -> Option<SystemEvents> {
     let usb = engine.clone();
     let end = engine.clone();
     let installed = system_events::install(Handlers {
-        on_usb: Box::new(move |event| usb.usb(event)),
+        // The list is read anew after every event, so the engine's board count never drifts.
+        on_usb: Box::new(move |event| usb.usb(event, system_events::present_usb().ok())),
         on_end_session: Box::new(move || end.shutdown()),
     })
     .map_err(|e| log::warn!("cannot watch USB changes: {e}"))
