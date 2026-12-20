@@ -1,5 +1,5 @@
-//! Debug aid: `LED_SETTER_INSTANCE=name` gives the daemon its own instance lock and pipe, so a build under
-//! test can run beside an installed one. Unset, there is one daemon per user session.
+//! Debug aid: `LED_SETTER_INSTANCE=name` gives the daemon its own instance lock, pipe and state dirs (`paths`),
+//! so a build under test can run beside an installed one. Unset, there is one daemon per user session.
 
 const VAR: &str = "LED_SETTER_INSTANCE";
 const MAX_CHARS: usize = 32;

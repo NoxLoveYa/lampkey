@@ -201,6 +201,24 @@ mod tests {
     }
 
     #[test]
+    fn newer_schema_with_a_changed_shape_is_kept_not_quarantined() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let text = r#"{"schema": 99, "devices": "changed-shape"}"#;
+        fs::write(&path, text).unwrap();
+        let mut store = DevicesStore::load(Some(path.clone()));
+        assert!(store.file().devices.is_empty());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        assert!(!sibling(&path, ".bad").exists());
+        assert!(
+            store
+                .remember(key(), "iso".into(), LayoutSource::Manual)
+                .is_err()
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+
+    #[test]
     fn without_a_path_nothing_is_written() {
         let mut store = DevicesStore::load(None);
         store

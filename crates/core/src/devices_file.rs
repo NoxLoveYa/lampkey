@@ -69,12 +69,17 @@ impl Default for DevicesFile {
 }
 
 impl DevicesFile {
+    /// Reads only the schema first: a newer file whose other fields changed shape is `UnknownSchema`, not a parse error.
     pub fn from_json(json: &str) -> Result<Self, DevicesFileError> {
-        let file: DevicesFile = serde_json::from_str(json)?;
-        if file.schema != DEVICES_SCHEMA {
-            return Err(DevicesFileError::UnknownSchema(file.schema));
+        #[derive(Deserialize)]
+        struct Head {
+            schema: u32,
         }
-        Ok(file)
+        let head: Head = serde_json::from_str(json)?;
+        if head.schema != DEVICES_SCHEMA {
+            return Err(DevicesFileError::UnknownSchema(head.schema));
+        }
+        Ok(serde_json::from_str(json)?)
     }
 
     pub fn to_json(&self) -> Result<String, DevicesFileError> {
@@ -172,6 +177,11 @@ mod tests {
         assert!(matches!(
             DevicesFile::from_json(r#"{"schema": 2, "devices": []}"#),
             Err(DevicesFileError::UnknownSchema(2))
+        ));
+        // A newer file may have changed shape: still a schema error, so the daemon keeps it.
+        assert!(matches!(
+            DevicesFile::from_json(r#"{"schema": 99, "devices": "changed-shape"}"#),
+            Err(DevicesFileError::UnknownSchema(99))
         ));
         assert!(matches!(
             DevicesFile::from_json("{"),
