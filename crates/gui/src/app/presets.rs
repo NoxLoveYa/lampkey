@@ -6,7 +6,7 @@
 use std::{collections::HashMap, rc::Rc};
 
 use led_core::{
-    DeviceId, Layer, Layout, Profile, ProfileId,
+    DeviceId, EffectKind, Layer, Layout, Profile, ProfileId,
     ipc::Request,
     preset::{self, Kind, MAX_DESCRIPTION_CHARS, MAX_TAGS, Preset},
 };
@@ -14,12 +14,13 @@ use slint::{ComponentHandle, Image, Model as _, ModelRc, SharedString, VecModel}
 
 use super::{
     App, MapRequest, MapTarget, SnackAction, State, Tag,
-    anim::{TILE_SIZE, with_layout},
+    anim::with_layout,
+    layer_presets,
     online::{self, Intent, OnlineState},
     profiles::{file_name, unique_name},
 };
 use crate::{
-    PresetRow, PresetsModel, Prompt, REPO_URL, Screen,
+    LayerPresetRow, PresetRow, PresetsModel, Prompt, REPO_URL, Screen,
     draft::Draft,
     host::export_file_name,
     online::entries as online_entries,
@@ -27,6 +28,10 @@ use crate::{
     reference_layout, thumbs,
 };
 
+/// A picture in a row of the Presets view.
+const LIST_SIZE: (u32, u32) = (152, 68);
+/// A picture in a row of the gallery's Presets tab (`docs/LIGHTING.md` §3.6).
+pub const GALLERY_ROW_SIZE: (u32, u32) = (56, 24);
 /// The stage's picture before the card has told its size.
 const PREVIEW_SIZE: (u32, u32) = (378, 126);
 /// The picture in the Save dialog's strip, at twice the 120 x 40 it is shown at.
@@ -39,6 +44,9 @@ pub(crate) struct Models {
     tag_options: Rc<VecModel<SharedString>>,
     tags: Rc<VecModel<SharedString>>,
     save_tags: Rc<VecModel<SharedString>>,
+    /// The inspector's Preset menu (`layer_presets`).
+    pub(super) layer_presets: Rc<VecModel<LayerPresetRow>>,
+    pub(super) other_colors: Rc<VecModel<LayerPresetRow>>,
 }
 
 /// A preset the keyboard shows for a moment (Try on keyboard).
@@ -85,15 +93,28 @@ impl RowArt {
         self.rows.retain(|key, _| !key.starts_with("yours/"));
     }
 
-    /// The picture and the warning of `entry`'s row on `layout`.
-    fn of(&mut self, entry: &Entry, layout: Option<&Layout>) -> (Image, SharedString) {
+    /// The picture (`size` pixels) and the warning of `entry`'s row on `layout`.
+    fn of(
+        &mut self,
+        entry: &Entry,
+        layout: Option<&Layout>,
+        size: (u32, u32),
+    ) -> (Image, SharedString) {
         if entry.item.is_err() && entry.online.is_none() {
             return (Image::default(), SharedString::new());
         }
-        // A file that arrived or an index that was replaced is another picture under the same key.
+        // A file that arrived or an index that was replaced is another picture under the same key. The size is the
+        // tail, so `forget_yours` still finds the key by its head.
         let key = match &entry.online {
-            Some(r) => format!("{}#{}#{}", entry.key, r.index.sha256, entry.item.is_ok()),
-            None => entry.key.clone(),
+            Some(r) => format!(
+                "{}#{}#{}@{}x{}",
+                entry.key,
+                r.index.sha256,
+                entry.item.is_ok(),
+                size.0,
+                size.1
+            ),
+            None => format!("{}@{}x{}", entry.key, size.0, size.1),
         };
         if let Some(hit) = self.rows.get(&key) {
             return hit.clone();
@@ -104,13 +125,13 @@ impl RowArt {
                 let shown = on_keyboard(preset, layout);
                 let thumb = with_layout(layout, |l| {
                     let colors = thumbs::still(l, &shown.layers);
-                    thumbs::draw(l, &colors, TILE_SIZE.0, TILE_SIZE.1)
+                    thumbs::draw(l, &colors, size.0, size.1)
                 });
                 (thumb, to_map(preset))
             }
             // From the index alone: the file is not here.
             (Err(_), Some(remote)) => (
-                frame_picture(&remote.index, TILE_SIZE),
+                frame_picture(&remote.index, size),
                 to_map(&online_entries::keyed(&remote.index)),
             ),
             (Err(_), None) => unreachable!("an unusable file returned above"),
@@ -133,6 +154,8 @@ struct SaveCtx {
     /// The name the dialog suggested: a change of subject replaces it only while it is untouched.
     default_name: String,
     tags: Vec<String>,
+    /// Opened from the inspector: the layer only, 440 px wide, saved for every profile (`docs/LIGHTING.md` §3.7).
+    layer_only: bool,
 }
 
 #[derive(Default)]
@@ -156,9 +179,16 @@ pub(crate) struct PresetsState {
     /// preview goes out, cleared whenever the daemon's draft ends (`drop_pending_preview`).
     pub(crate) shown: Option<Profile>,
     art: RowArt,
+    /// What the inspector's Preset menu lists now, so a slider drag does not write the same rows again.
+    pub(super) layer_menu: layer_presets::Shown,
 }
 
 impl PresetsState {
+    /// The presets on this computer: built in, Yours and downloaded.
+    pub(super) fn local(&self) -> [&[Entry]; 3] {
+        [&self.builtin, &self.yours, &self.online.entries]
+    }
+
     pub(super) fn entry(&self, key: &str) -> Option<&Entry> {
         self.builtin
             .iter()
@@ -204,9 +234,16 @@ fn on_keyboard(preset: &Preset, layout: Option<&Layout>) -> Preset {
     })
 }
 
-fn row(entry: &Entry, layout: Option<&Layout>, selected: bool, art: &mut RowArt) -> PresetRow {
-    let (thumb, warn) = art.of(entry, layout);
+fn row(
+    entry: &Entry,
+    layout: Option<&Layout>,
+    selected: bool,
+    size: (u32, u32),
+    art: &mut RowArt,
+) -> PresetRow {
+    let (thumb, warn) = art.of(entry, layout, size);
     let mut row = PresetRow {
+        yours: entry.source == Source::Yours,
         key: entry.key.as_str().into(),
         name: entry.title.as_str().into(),
         sub: SharedString::new(),
@@ -289,6 +326,7 @@ fn rows_of<'a>(
                 entry,
                 layout,
                 selected == Some(entry.key.as_str()),
+                LIST_SIZE,
                 art,
             ));
             shown.push(entry);
@@ -303,6 +341,45 @@ fn rows_of<'a>(
         }
     }
     (rows, shown)
+}
+
+/// The rows of the gallery's Presets tab (`docs/LIGHTING.md` §3.6): every local effect preset, grouped by effect in
+/// the order of the tiles, each group opened by a heading ("WAVE  9"). In a group Yours come first, then the
+/// downloaded ones, then the built-in ones, each by name.
+fn gallery_rows(
+    builtin: &[Entry],
+    yours: &[Entry],
+    downloaded: &[Entry],
+    layout: Option<&Layout>,
+    art: &mut RowArt,
+) -> Vec<PresetRow> {
+    let mut rows = Vec::new();
+    for kind in EffectKind::ALL {
+        let first = rows.len();
+        for group in [yours, downloaded, builtin] {
+            let mut of_kind: Vec<(&Entry, &Layer)> = group
+                .iter()
+                .filter_map(|e| {
+                    let preset = e.preset().filter(|p| p.kind == Kind::Effect)?;
+                    let layer = preset.layers.first()?;
+                    (layer.effect.kind() == kind).then_some((e, layer))
+                })
+                .collect();
+            of_kind.sort_by_cached_key(|(e, _)| e.title.to_lowercase());
+            for (entry, layer) in of_kind {
+                let mut r = row(entry, layout, false, GALLERY_ROW_SIZE, art);
+                // "3 colors · 1.2×", without the author and the keys to map: the tab is a pick list.
+                r.sub = presets::row_facts(layer).into();
+                r.warn = SharedString::new();
+                rows.push(r);
+            }
+        }
+        let count = rows.len() - first;
+        if let Some(r) = rows.get_mut(first) {
+            r.heading = format!("{}  {count}", kind.label().to_uppercase()).into();
+        }
+    }
+    rows
 }
 
 /// How the stage's picture is drawn: the size of its keys area in pixels, and the theme (unlit keys follow it).
@@ -615,24 +692,10 @@ fn build_view(s: &mut State, preview: PreviewSpec, now: Option<u64>) -> View {
     p.selected = effective.clone();
     p.tag_options = tag_options.clone();
 
-    // The gallery's tab: the effects that are here, built in, downloaded, then yours.
+    // The gallery's tab: the effects that are here, by effect.
     let p = &mut s.presets;
-    let (gallery, _) = rows_of(
-        [&p.builtin, &p.online.entries, &p.yours],
-        |e| e.preset().is_some_and(|preset| preset.kind == Kind::Effect),
-        layout,
-        None,
-        "Downloaded",
-        &mut p.art,
-    );
-    let gallery = gallery
-        .into_iter()
-        .map(|mut r| {
-            // The tab says "Ripple · 3 colors", without the author, like the gallery's own tiles.
-            r.warn = SharedString::new();
-            r
-        })
-        .collect();
+    let [builtin, yours, downloaded] = [&p.builtin[..], &p.yours[..], &p.online.entries[..]];
+    let gallery = gallery_rows(builtin, yours, downloaded, layout, &mut p.art);
     let narrowed = filter.kind.is_some()
         || filter.tag.is_some()
         || filter.fit
@@ -681,13 +744,13 @@ fn build_view(s: &mut State, preview: PreviewSpec, now: Option<u64>) -> View {
 }
 
 impl App {
-    fn with_presets<R>(&self, f: impl FnOnce(&PresetsModel<'_>) -> R) -> Option<R> {
+    pub(super) fn with_presets<R>(&self, f: impl FnOnce(&PresetsModel<'_>) -> R) -> Option<R> {
         let window = self.window.upgrade()?;
         let model = window.global::<PresetsModel>();
         Some(f(&model))
     }
 
-    fn store(&self) -> Option<Store> {
+    pub(super) fn store(&self) -> Option<Store> {
         self.host.presets_dir().map(Store::new)
     }
 
@@ -710,7 +773,7 @@ impl App {
         self.sync_presets_ui();
     }
 
-    fn reload_yours(&self) {
+    pub(super) fn reload_yours(&self) {
         let yours = self.store().map(|s| s.load()).unwrap_or_default();
         let mut s = self.state.borrow_mut();
         s.presets.yours = yours;
@@ -816,6 +879,8 @@ impl App {
                 m.set_can_export(d.can_export);
             }
         });
+        // The inspector's Preset menu lists the same files.
+        self.sync_layer_presets();
         // What plays is rebuilt from what is selected now.
         self.state.borrow_mut().anim.reset();
         self.update_anim();
@@ -1363,6 +1428,7 @@ impl App {
             let layer = s.draft.as_ref().and_then(Draft::selected_layer).cloned();
             (whole, layer)
         };
+        let layer_only = what == 1 && layer.is_some();
         let what = match (what, &whole, &layer) {
             (1, _, Some(_)) | (_, None, Some(_)) => 1,
             _ => 0,
@@ -1373,6 +1439,7 @@ impl App {
         }
         let author = self.store().map(|s| s.author()).unwrap_or_default();
         let ctx = SaveCtx {
+            layer_only,
             what,
             default_name: String::new(),
             tags: Vec::new(),
@@ -1382,6 +1449,7 @@ impl App {
         self.state.borrow_mut().presets.save = Some(ctx);
         self.preset_models.save_tags.set_vec(Vec::new());
         self.with_presets(|m| {
+            m.set_save_layer_only(layer_only);
             m.set_save_author(author.as_str().into());
             m.set_save_desc(SharedString::new());
             m.set_save_tag_text(SharedString::new());
@@ -1396,7 +1464,7 @@ impl App {
     /// The subject (whole or layer) is set: its sentences, the suggested name and the picture follow.
     fn save_subject_changed(&self, force_name: bool) {
         let layout = self.state.borrow().layout.clone();
-        let (what, whole, layer, previous) = {
+        let (what, whole, layer, previous, layer_only) = {
             let s = self.state.borrow();
             let Some(ctx) = s.presets.save.as_ref() else {
                 return;
@@ -1406,6 +1474,7 @@ impl App {
                 ctx.whole.clone(),
                 ctx.layer.clone(),
                 ctx.default_name.clone(),
+                ctx.layer_only,
             )
         };
         let (name, layers): (String, Vec<Layer>) = match (what, &whole, &layer) {
@@ -1419,6 +1488,12 @@ impl App {
             (true, _, _) => "Works on any keyboard. This profile paints no keys and has no mask.",
             (false, Some(_), _) => "The keys it paints are saved with your keyboard's layout.",
             (false, None, _) => "Connect a keyboard to save the keys it paints.",
+        };
+        let note = match (&layer, layer_only) {
+            (Some(l), true) => {
+                presets::layer_save_note(l, layout.as_ref().map(|l| l.model.as_str()))
+            }
+            _ => note.to_owned(),
         };
         let thumb = with_layout(layout.as_ref(), |l| {
             let colors = thumbs::still(l, &layers);
@@ -1440,7 +1515,7 @@ impl App {
             m.set_save_whole(whole_text.as_str().into());
             m.set_save_layer(layer_text.as_str().into());
             m.set_save_layer_ok(layer.is_some());
-            m.set_save_note(note.into());
+            m.set_save_note(note.as_str().into());
             m.set_save_thumb(thumb);
             if force_name || m.get_save_name().as_str() == previous {
                 m.set_save_name(name.as_str().into());
@@ -1625,6 +1700,13 @@ impl App {
             self.with_presets(|m| m.set_save_error("Couldn't find the presets folder.".into()));
             return;
         };
+        let layer_only = self
+            .state
+            .borrow()
+            .presets
+            .save
+            .as_ref()
+            .is_some_and(|c| c.layer_only);
         match store.save(&preset) {
             Ok(entry) => {
                 if let Some(author) = &preset.meta.author {
@@ -1634,7 +1716,11 @@ impl App {
                 self.reload_yours();
                 self.state.borrow_mut().presets.selected = Some(entry.key);
                 self.sync_presets_ui();
-                self.show_snack(&format!("Saved {} to Yours", preset.name));
+                self.show_snack(&if layer_only {
+                    format!("Saved {} · in all profiles", preset.name)
+                } else {
+                    format!("Saved {} to Yours", preset.name)
+                });
             }
             Err(e) => {
                 self.with_presets(|m| m.set_save_error(format!("Couldn't save: {e}").into()));
@@ -1656,7 +1742,10 @@ impl App {
 
     fn close_save(&self) {
         self.state.borrow_mut().presets.save = None;
-        self.with_presets(|m| m.set_save_open(false));
+        self.with_presets(|m| {
+            m.set_save_open(false);
+            m.set_save_layer_only(false);
+        });
     }
 
     fn save_share_help(&self) {
@@ -1785,5 +1874,71 @@ mod tests {
         art.forget_yours();
         pass(&mut art, &iso);
         assert_eq!(art.draws, 1_500);
+    }
+
+    fn named(source: Source, key: &str, name: &str, layer: &Layer) -> Entry {
+        let preset = Preset::from_layer(layer, name, Meta::default(), None);
+        Entry {
+            key: key.into(),
+            source,
+            file: None,
+            title: name.into(),
+            item: Ok(preset),
+            online: None,
+        }
+    }
+
+    #[test]
+    fn the_gallery_tab_lists_every_effect_preset_by_effect_yours_first() {
+        let layout = sample::ansi_60(false);
+        let wave = Layer::new(EffectSpec::default_for(EffectKind::Wave));
+        let ripple = Layer::new(EffectSpec::default_for(EffectKind::Ripple));
+        let yours = [
+            named(Source::Yours, "yours/b.json", "beta", &wave),
+            named(Source::Yours, "yours/a.json", "Alpha", &ripple),
+            named(Source::Yours, "yours/w.json", "Zulu", &wave),
+        ];
+        let downloaded = [named(Source::Online, "online/d", "Delta", &wave)];
+        let built = crate::presets::builtin();
+        let mut art = RowArt::default();
+        art.for_layout(Some(&layout));
+        let rows = gallery_rows(&built, &yours, &downloaded, Some(&layout), &mut art);
+        let headings: Vec<(usize, &str)> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| !r.heading.is_empty())
+            .map(|(i, r)| (i, r.heading.as_str()))
+            .collect();
+        // The order of `EffectKind::ALL`; Wave: 8 built-in + 3 of the person's; Ripple: 4 + 1.
+        assert_eq!(
+            headings.iter().map(|h| h.1).collect::<Vec<_>>(),
+            [
+                "STATIC COLOR  6",
+                "PER-KEY PAINT  1",
+                "BREATHING  4",
+                "WAVE  11",
+                "SPECTRUM CYCLE  4",
+                "REACTIVE RIPPLE  5",
+                "REACTIVE KEY FADE  4"
+            ]
+        );
+        assert_eq!(rows.len(), 35);
+        let wave_at = headings[3].0;
+        let wave_names: Vec<&str> = rows[wave_at..wave_at + 11]
+            .iter()
+            .map(|r| r.name.as_str())
+            .collect();
+        assert_eq!(&wave_names[..4], ["beta", "Zulu", "Delta", "Aurora wave"]);
+        assert!(rows[wave_at..wave_at + 2].iter().all(|r| r.yours) && !rows[wave_at + 2].yours);
+        assert_eq!(rows[wave_at].sub, "6 colors · 1.0×");
+        assert_eq!(
+            rows[headings[5].0].name, "Alpha",
+            "Yours before the built-in ones"
+        );
+        assert!(rows.iter().all(|r| r.warn.is_empty()));
+        // A second pass draws nothing: the 56 x 24 pictures are cached apart from the lists' bigger ones.
+        let draws = art.draws;
+        gallery_rows(&built, &yours, &downloaded, Some(&layout), &mut art);
+        assert_eq!(art.draws, draws);
     }
 }

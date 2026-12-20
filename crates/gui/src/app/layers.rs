@@ -3,12 +3,7 @@
 use led_core::{EffectKind, EffectSpec, Layout, Rgb};
 use slint::{ModelRc, SharedString, VecModel};
 
-use super::{
-    App,
-    anim::{TILE_SIZE, with_layout},
-    lighting::to_color,
-    sync_model,
-};
+use super::{App, anim::with_layout, lighting::to_color, sync_model};
 use crate::{
     AddOption, LayerKind, LayerRow, StripStop, color_list,
     draft::Draft,
@@ -63,7 +58,7 @@ fn group(kind: EffectKind) -> i32 {
 }
 
 /// The add-layer gallery: every effect, in its group, with its picture on `layout`.
-pub fn add_options(layout: &Layout) -> Vec<AddOption> {
+pub fn add_options(layout: &Layout, size: (u32, u32)) -> Vec<AddOption> {
     EffectKind::ALL
         .iter()
         .map(|&kind| {
@@ -73,7 +68,7 @@ pub fn add_options(layout: &Layout) -> Vec<AddOption> {
                 label: kind.label().into(),
                 desc: describe(kind).into(),
                 group: group(kind),
-                thumb: thumbs::draw(layout, &colors, TILE_SIZE.0, TILE_SIZE.1),
+                thumb: thumbs::draw(layout, &colors, size.0, size.1),
             }
         })
         .collect()
@@ -235,6 +230,7 @@ impl App {
     /// The draft changed: redraw the layer list and inspector, and send it to the daemon when Apply live is on.
     /// `write_sliders` is false while a slider of the inspector is being dragged, so it isn't moved under the pointer.
     pub(crate) fn edited(&self, write_sliders: bool) {
+        self.drop_layer_undo();
         self.state.borrow_mut().paint_gen += 1;
         self.sync_draft_ui(write_sliders);
         self.schedule_preview();
@@ -260,6 +256,8 @@ impl App {
                 m.set_gallery_shown(false);
             });
             sync_model(&self.layers_model, Vec::new());
+            self.with_presets(|m| m.set_gallery_count_text(SharedString::new()));
+            self.sync_layer_presets();
             self.update_anim();
             return;
         };
@@ -333,14 +331,19 @@ impl App {
             );
         }
         sync_model(&self.layers_model, ui.rows);
+        self.with_presets(|m| {
+            m.set_gallery_count_text(format!("{} layers", ui.count_text).into());
+        });
+        self.sync_layer_presets();
         self.update_anim();
     }
 
     /// Rebuilds the gallery's pictures for the selected keyboard's layout (or the sample keyboard).
     pub(crate) fn sync_add_options(&self) {
+        let size = self.tile_size();
         let options = {
             let s = self.state.borrow();
-            with_layout(s.layout.as_ref(), add_options)
+            with_layout(s.layout.as_ref(), |l| add_options(l, size))
         };
         self.with_model(|m| m.set_add_options(ModelRc::new(VecModel::from(options))));
         self.sync_presets_ui();
@@ -570,18 +573,6 @@ impl App {
         let selected = self.state.borrow().color_index;
         self.edit_colors(|colors| {
             color_list::move_to(colors, from, to).then(|| color_list::follow(selected, from, to))
-        });
-    }
-
-    /// The "Rainbow" quick fill: the list becomes the six hues of the default Wave.
-    pub(crate) fn fill_rainbow(&self) {
-        self.edit_colors(|colors| {
-            let rainbow = led_core::effect::rainbow_palette();
-            if *colors == rainbow {
-                return None;
-            }
-            *colors = rainbow;
-            Some(0)
         });
     }
 

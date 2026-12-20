@@ -22,6 +22,8 @@ export struct PresetRow {
     unusable: bool,
     // The percent of a download under way (a bar at the right); -1 when none.
     progress: int,
+    // A preset of Yours (the gallery's Presets tab shows the "Yours" chip).
+    yours: bool,
 }
 
 // One row of the inspector's preset menu (docs/LIGHTING.md §3.8).
@@ -150,7 +152,16 @@ export global PresetsModel {
     // ---- The add-layer gallery's Presets tab ----
     // 0 Effects, 1 Presets.
     in-out property <int> gallery-tab;
+    // Every local effect preset, grouped by effect (`heading` opens a group: "WAVE  9"), Yours first in a group.
+    // The count of presets is `gallery-rows.length`: the tab's "Presets 33" and the "From a preset" tile's "Pick from 33".
     in property <[PresetRow]> gallery-rows;
+    // "3 of 16 layers": the gallery's count (`Model.layer-count-text` stays "3 of 16" for the layer list).
+    in property <string> gallery-count-text;
+    // The window is compact (height under 650 px): lighting.slint sets it from `Theme.compact`, and Rust draws the
+    // gallery's tile pictures at the compact size (118 x 36 instead of 132 x 44) when `compact-changed` fires.
+    in-out property <bool> compact;
+    callback compact-changed();
+    changed compact => { root.compact-changed(); }
     callback gallery-pick(string);
     // "Browse all presets": the Presets view, filtered to effects.
     callback browse-effects();

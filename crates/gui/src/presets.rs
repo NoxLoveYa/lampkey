@@ -11,7 +11,7 @@ use std::{
 };
 
 use led_core::{
-    APP_VERSION, KeyId, Layer, Layout, Profile,
+    APP_VERSION, Direction, EffectSpec, KeyId, Layer, Layout, Profile,
     preset::{
         Kind, LayoutRef, MAX_TAG_CHARS, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId,
     },
@@ -167,6 +167,34 @@ impl Store {
                 "not a file of Yours",
             )),
         }
+    }
+
+    /// Rewrites `name` in the entry's own file (atomic). The file name and the key stay, so references hold. The file
+    /// is read again first, so nothing but the name changes in it. Only a file of this folder is touched; a name
+    /// that is not 1 to 64 characters of plain text is refused and the file stays as it was.
+    pub fn rename(&self, entry: &Entry, name: &str) -> io::Result<Entry> {
+        use io::{Error, ErrorKind};
+        let file = match &entry.file {
+            Some(file) if file.parent() == Some(self.dir.as_path()) => file,
+            _ => return Err(Error::new(ErrorKind::InvalidInput, "not a file of Yours")),
+        };
+        let name = name.trim();
+        if !led_core::text::valid_text(name, 1, MAX_NAME_CHARS) {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                format!("Use 1 to {MAX_NAME_CHARS} characters"),
+            ));
+        }
+        let mut preset =
+            read_preset(file).map_err(|e| Error::new(ErrorKind::InvalidData, e.why))?;
+        preset.name = name.to_owned();
+        let json = preset.to_json().map_err(Error::other)?;
+        catalog::write_atomic(file, json.as_bytes())?;
+        Ok(Entry {
+            title: preset.name.clone(),
+            item: Ok(preset),
+            ..entry.clone()
+        })
     }
 
     pub fn author(&self) -> String {
@@ -375,6 +403,56 @@ pub fn effect_line(layer: &Layer) -> String {
     match layer.effect.colors() {
         Some(colors) => format!("{label} · {}", count(colors.len(), "color", "colors")),
         None => label.to_owned(),
+    }
+}
+
+/// The facts under a name in a pick list: "3 colors · 1.2×", "8 keys" for a paint layer.
+pub fn row_facts(layer: &Layer) -> String {
+    match (&layer.effect, layer.effect.colors()) {
+        (EffectSpec::Paint { keys }, _) => count(keys.len(), "key", "keys"),
+        (spec, Some(colors)) => {
+            let colors = count(colors.len(), "color", "colors");
+            match layer_view::speed(spec) {
+                Some(speed) => format!("{colors} · {speed:.1}×"),
+                None => colors,
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+/// The note of the Save dialog opened from the inspector (`docs/LIGHTING.md` §3.7): what the preset keeps, and where
+/// it works. `keyboard` is the model name of the keyboard shown, if any.
+pub fn layer_save_note(layer: &Layer, keyboard: Option<&str>) -> String {
+    let keys = led_core::preset::used_keys(std::slice::from_ref(layer)).len();
+    if keys > 0 {
+        return match keyboard {
+            Some(model) => format!("Made for {model}: {}", count(keys, "key", "keys")),
+            None => "Connect a keyboard to save the keys it paints.".to_owned(),
+        };
+    }
+    let word = |d: Direction| match d {
+        Direction::Left => "left",
+        Direction::Right => "right",
+        Direction::Up => "up",
+        Direction::Down => "down",
+    };
+    let mut facts = Vec::new();
+    if let Some(speed) = layer_view::speed(&layer.effect) {
+        facts.push(format!("Speed {speed:.1}×"));
+    }
+    if let Some(direction) = layer_view::direction(&layer.effect) {
+        let verb = if matches!(layer.effect, EffectSpec::Wave { .. }) {
+            "rolls"
+        } else {
+            "runs"
+        };
+        facts.push(format!("{verb} {}", word(direction)));
+    }
+    if facts.is_empty() {
+        "Works on any keyboard.".to_owned()
+    } else {
+        format!("{}. Works on any keyboard.", facts.join(" · "))
     }
 }
 
@@ -658,6 +736,10 @@ mod tests {
             .unwrap_or_else(|| panic!("no built-in {key}"))
     }
 
+    fn built_in_entry() -> Entry {
+        builtin().remove(0)
+    }
+
     fn painted(keys: &[KeyId]) -> Preset {
         painted_on("sample-60-ansi", keys)
     }
@@ -770,6 +852,113 @@ mod tests {
             ..entry
         };
         assert!(store.delete(&outside).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rename_rewrites_the_name_in_the_same_file_and_keeps_the_key() {
+        let dir = temp("rename");
+        let store = Store::new(dir.clone());
+        let mut preset = effect("Night shift");
+        preset.meta.author = Some("kiko".into());
+        let entry = store.save(&preset).unwrap();
+        let renamed = store.rename(&entry, "  Night drive ").unwrap();
+        assert_eq!(
+            (renamed.key.as_str(), &renamed.file),
+            ("yours/night-shift.json", &entry.file)
+        );
+        assert_eq!(renamed.title, "Night drive");
+        let loaded = store.load();
+        assert_eq!(loaded.len(), 1, "no second file");
+        assert_eq!(loaded[0].key, entry.key);
+        let expected = Preset {
+            name: "Night drive".into(),
+            ..preset
+        };
+        assert_eq!(loaded[0].preset(), Some(&expected), "only the name changed");
+        assert_eq!(renamed.preset(), Some(&expected));
+        assert!(
+            fs::read_dir(&dir).unwrap().all(|e| !e
+                .unwrap()
+                .path()
+                .to_string_lossy()
+                .ends_with(".tmp")),
+            "no temp file stays"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bad_name_is_refused_and_the_file_stays_as_it_was() {
+        let dir = temp("rename-bad");
+        let store = Store::new(dir.clone());
+        let entry = store.save(&effect("Keep")).unwrap();
+        let file = entry.file.clone().unwrap();
+        let before = fs::read(&file).unwrap();
+        for bad in [
+            "",
+            "   ",
+            "tab\there",
+            "a\u{200b}b",
+            &"x".repeat(MAX_NAME_CHARS + 1),
+        ] {
+            let e = store.rename(&entry, bad).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{bad:?}");
+            assert_eq!(e.to_string(), "Use 1 to 64 characters", "{bad:?}");
+            assert_eq!(fs::read(&file).unwrap(), before, "{bad:?}");
+        }
+        assert!(store.rename(&entry, &"x".repeat(MAX_NAME_CHARS)).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rename_refuses_a_file_outside_the_folder_and_one_that_cannot_be_read() {
+        let dir = temp("rename-outside");
+        let store = Store::new(dir.clone());
+        let entry = store.save(&effect("Mine")).unwrap();
+        let other = temp("rename-elsewhere");
+        fs::create_dir_all(&other).unwrap();
+        let outside = other.join("x.json");
+        fs::write(&outside, effect("Theirs").to_json().unwrap()).unwrap();
+        let foreign = Entry {
+            file: Some(outside.clone()),
+            ..entry.clone()
+        };
+        let e = store.rename(&foreign, "Changed").unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            Preset::parse(&fs::read_to_string(&outside).unwrap(), PROFILE_JSON_LIMIT)
+                .unwrap()
+                .name,
+            "Theirs"
+        );
+        assert!(store.rename(&built_in_entry(), "Changed").is_err());
+        fs::write(entry.file.as_ref().unwrap(), "{ not json").unwrap();
+        assert!(store.rename(&entry, "Changed").is_err());
+        assert_eq!(
+            fs::read_to_string(entry.file.as_ref().unwrap()).unwrap(),
+            "{ not json"
+        );
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn deleting_then_saving_the_same_preset_restores_an_equal_one() {
+        let dir = temp("undo-delete");
+        let store = Store::new(dir.clone());
+        let mut preset = effect("Night drive");
+        preset.meta.description = Some("Blue".into());
+        let entry = store.save(&preset).unwrap();
+        store.delete(&entry).unwrap();
+        assert!(store.load().is_empty());
+        let back = store.save(entry.preset().unwrap()).unwrap();
+        assert_eq!(back.key, "yours/night-drive.json");
+        assert_eq!(store.load()[0].preset(), Some(&preset));
+        // A file made meanwhile under that name: the restored one takes the next free name.
+        store.delete(&back).unwrap();
+        store.save(&effect("Night drive")).unwrap();
+        assert_eq!(store.save(&preset).unwrap().key, "yours/night-drive-2.json");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1029,7 +1218,7 @@ mod tests {
     fn built_ins_are_the_files_of_the_repo_and_are_shareable() {
         let entries = builtin();
         assert_eq!(entries.len(), builtin_ids().len());
-        assert_eq!(entries.len(), 6);
+        assert_eq!(entries.len(), 33);
         assert_eq!(entries[0].key, "builtin/profile/aurora");
         assert!(entries.iter().all(|e| e.source == Source::BuiltIn));
         for e in &entries {
@@ -1040,7 +1229,9 @@ mod tests {
         }
         assert_eq!(
             all_tags(&entries),
-            ["animated", "calm", "gaming", "reactive", "still", "warm"]
+            [
+                "animated", "calm", "cool", "gaming", "neon", "pastel", "reactive", "still", "warm"
+            ]
         );
         assert!(is_reactive(&built_in("builtin/effect/ember-ripple")));
         assert!(!is_reactive(&built_in("builtin/profile/aurora")));
