@@ -123,7 +123,7 @@ pub fn scale_brightness(frame: &mut Frame, factor: f32) {
 mod tests {
     use std::time::Duration;
 
-    use led_core::{Direction, EffectKind, Layout};
+    use led_core::{Direction, EffectKind, KeyEvent, KeyState, Layout};
 
     use super::*;
     use crate::KeyGrid;
@@ -346,6 +346,24 @@ mod tests {
             !animating(probe(true, Next::OnInput), probe(false, at)),
             "an idle or held reactive layer has no timer"
         );
+    }
+
+    #[test]
+    fn a_real_fade_animates_until_it_is_gone_and_the_compositor_forgets_it() {
+        let mut c = Compositor::new(&[Layer::new(EffectSpec::default_for(EffectKind::Fade))]);
+        let g = grid();
+        let event = |state| KeyEvent {
+            key: KeyId::Grid(0),
+            state,
+            t: Duration::from_secs(1),
+        };
+        let tap = [event(KeyState::Down), event(KeyState::Up)];
+        c.render(&g.ctx(Duration::from_secs(1), Duration::from_millis(16), &tap));
+        assert!(c.reactive_animating(), "the key is fading");
+        // The fade lasts about 1.1 s: two seconds on, nothing moves, and the flag is not left over from before.
+        let (_, next) = c.render(&g.ctx(Duration::from_secs(3), Duration::from_secs(2), &[]));
+        assert_eq!(next, Next::OnInput);
+        assert!(!c.reactive_animating());
     }
 
     #[test]

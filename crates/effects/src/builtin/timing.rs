@@ -6,7 +6,6 @@ use std::time::Duration;
 use crate::Next;
 
 const MIN_STEP: Duration = Duration::from_millis(1);
-const FRAME_STEP: Duration = Duration::from_millis(16);
 
 /// The next frame at the earliest sensible time for something changing `levels_per_s` color levels
 /// per second on its fastest channel: one level apart, never sooner than 1 ms.
@@ -15,10 +14,10 @@ pub(crate) fn after_level_change(t: Duration, levels_per_s: f32) -> Next {
     Next::At(t + step.max(MIN_STEP))
 }
 
-/// The next frame of a reactive animation: 16 ms on, just under 60 fps, which is what the engine runs a
-/// scene at while one animates. Asking for 1 ms would only wake the engine ahead of every frame slot.
+/// The next frame of a reactive animation: as soon as the engine allows. The scene's own interval (60 fps while one
+/// animates) sets the real time, so a longer step here would change nothing.
 pub(crate) fn next_frame(t: Duration) -> Next {
-    Next::At(t + FRAME_STEP)
+    Next::At(t + MIN_STEP)
 }
 
 #[cfg(test)]
@@ -40,6 +39,6 @@ mod tests {
             after_level_change(t, 0.0),
             Next::At(t + Duration::from_secs(1))
         );
-        assert_eq!(next_frame(t), Next::At(t + Duration::from_millis(16)));
+        assert_eq!(next_frame(t), Next::At(t + Duration::from_millis(1)));
     }
 }
