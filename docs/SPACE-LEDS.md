@@ -14,10 +14,11 @@ two:
 
 - **Lookup:** a per-key map (paint colours, mask, switch override) is read for slot `Space.n` as
   `Space.n`, else `Space`. For a `Space` slot (a board with one LED there) it is read as `Space`, else
-  `Space.3` (the centre).
+  from the `Space.1..5` entries that exist: a colour is their average (per channel, in the frame's
+  colour space), a mask covers the bar when any segment is covered. Owner decision, 2026-12-20.
 
 So an old profile that paints `Space` lights all 5 LEDs the same, and a profile painted per segment on
-a 60HE shows its centre colour on a Wooting Two. No file migration.
+a 60HE shows the average of its segments on a Wooting Two: the whole bar is one colour there. No file migration.
 
 `KeyDef.extra_leds` goes away: after this change no layout uses it.
 
@@ -119,7 +120,7 @@ their centres.
 | Old profiles (`"Space": "#…"`, mask `["Space"]`) | Load as they are; all 5 slots read `Space`. No migration. |
 | Profile schema | `PROFILE_SCHEMA = 3`. A file is written as **3 only when** a paint key or mask names a `Space.n`, else 2, so older builds keep reading it. Reading accepts 1 (migrated), 2, 3. An older build skips a schema-3 file (never renamed `.bad`), as the schema rule says; without the bump it would fail to parse `Space.1` and quarantine the file. |
 | Presets, same name (`preset_map.rs` §5.2 step 1) | A used key counts as present when `target.covers(key)`. `Space` onto a 60HE and `Space.1..5` onto a Two need no mapping window. The target slot that serves it (`Space` or `Space.3`) is marked taken. |
-| Presets, fill new keys (step 4) | A target key whose `fallback()` is a used source key is not new (`Space.1..5` from `Space`, `Space` from `Space.3`). |
+| Presets, fill new keys (step 4) | A target key whose `fallback()` is a used source key is not new (`Space.1..5` from `Space`, `Space` from any `Space.n`). |
 | `xtask presets check` | "Every key exists in the layout" uses `covers`. The built-in `wasd-focus` (80HE, `Space`) keeps passing. |
 | Preset index | `frame` follows the new key order; `index-bot` regenerates on the layout JSON change. Older builds show no thumbnail for 60 / 80 % entries (frame does not fit) and leave out entries whose `keys` name `Space.n` (current rule). |
 | Switch overrides | Stored on `Space`; apply to all 5 slots through `lookup`. |
@@ -139,7 +140,7 @@ job per checkout). Step 1 first; then 2, 3 and 5 in parallel; 4 after 2; 6 after
 | 2 | Layouts and provider | `layouts/generate.py` (5 slots instead of `extra`), regenerated `layouts/wooting/*.json`, `src/models.rs` test (slots and cells per table §3), `src/buffer.rs` (one cell per key), `examples/hw.rs` (`space-real` becomes `space-order`: `Space.1..5` red, orange, yellow, green, blue, held 5 s), `README.md` | `cargo test -p provider-wooting`; new `tests/space_wave.rs` (dev-dependency `effects`): a wave on `wooting/60he-plus-ansi` gives 5 different colours at buffer cells (5,4)..(5,8), in hue order left to right; `python generate.py` twice gives no diff |
 | 3 | Effects and wasm | `effects/src/builtin/paint.rs`, `compositor.rs` (mask), `key_light.rs` (all slots of the base); `effects-wasm` test | `cargo test -p effects`: a `Space` press on a segmented grid lights 5 slots and starts 5 rings; a paint `{Space: red}` fills 5 slots; `cargo test -p effects-wasm`: press on slot `Space.4` lights all 5 |
 | 4 | Daemon | `engine/layout_check.rs` (presence by `slots`), `engine/devices.rs`, `examples/ipc_smoke.rs`, engine tests with a segmented fake layout | `cargo test -p daemon`: the check lights 5 cells for `Space` and still tells split from whole; an old profile renders 5 equal; a Raw Input `Space` press through the scene lights 5 slots |
-| 5 | Preset mapping and CI check | `core/src/preset_map.rs` (steps 1 and 4 by `covers` / `fallback`), `xtask/src/presets_task/check.rs` | `cargo test -p led-core preset`: `wasd-focus` (80HE, `Space`) onto 60HE+ has nothing unmapped; a 60HE preset with `Space.1..5` onto `two-he-iso` opens no window and `Space` shows `Space.3`; `cargo xtask presets check` passes |
+| 5 | Preset mapping and CI check | `core/src/preset_map.rs` (steps 1 and 4 by `covers` / `fallback`), `xtask/src/presets_task/check.rs` | `cargo test -p led-core preset`: `wasd-focus` (80HE, `Space`) onto 60HE+ has nothing unmapped; a 60HE preset with `Space.1..5` onto `two-he-iso` opens no window and `Space` shows the average of `Space.1..5`; `cargo xtask presets check` passes |
 | 6 | GUI | `ui/types.slint` (`KeyCap.join-left/right`), `ui/keyboard.slint` (joined caps), `src/app/lighting.rs` (`cap`, `refresh_keys` down by base, `describe_key`), `src/geometry.rs` (`whole_keys`), `src/app/check.rs`, `src/app/switches.rs`, shot tests | `cargo test -p gui`: hover over `Space.3` shows "Space 3"; brush across the bar paints 5 slots; eyedropper on `Space.5` picks its colour; held `Space` sets `down` on 5 caps; check dialog has one lit `Space` cap; switch override on the bar is stored as `Space`. Headless shots of Lighting with a wave on a 60HE: the bar shows 5 colours and one legend |
 | 7 | Docs | `ARCHITECTURE.md` §3 IPC (protocol 8), §5 key model (slots, `lookup`), §6 detection step 4, §7 profile schema 3 rule; `PRESETS.md` §5.2 (`covers`); `SWITCHES.md` §7 (overrides on `Space` apply to all slots); this file becomes the reference, "Design, not built yet" removed | review |
 
@@ -152,10 +153,9 @@ hw -- space-order`; red must be leftmost. If the order is reversed, swap the cel
 - **LED order** left to right is assumed from the cell numbers (col 4 leftmost); see the owner check.
 - **LED spacing** is assumed even under the cap; the real LED x positions are not in any source. Only
   the look of a wave depends on it.
-- **Ripple from Space:** one ring per LED (proposed: reads as a band leaving the bar) or one ring from
-  the bar centre. Owner's call; one line in `ripple.rs` either way.
-- **Full-size boards** show the centre segment's colour when a profile paints segments only. Owner may
-  prefer another rule (first painted segment, or an average).
+- **Ripple from Space:** one ring per LED (owner decision, 2026-12-20).
+- **Full-size boards** show the average of the painted segments when a profile paints segments only
+  (owner decision, 2026-12-20).
 - **Split space bar** (60HE V2 split) likely has LEDs under both halves too; mapping unknown without a
   board, so it stays one cell per key.
 - **Merge risk:** `types.slint` and `src/app/lighting.rs` are near the parallel Lighting panel rebuild;
