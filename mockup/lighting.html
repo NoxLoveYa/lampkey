@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>led-setter Lighting v2 mockup</title>
+<meta name="description" content="Static mockup of the compact Lighting side panel and layer presets (docs/LIGHTING.md). Not the app.">
+<style>
+/* =====================================================================
+   Lighting v2: compact side panel, inline layer presets, colour popover, 2-column add gallery.
+   Spec: docs/LIGHTING.md. States: ?state=wave3|wave16|static|color|presets|save|gallery|gallery-presets|rows|drag
+   &theme=light  &size=min (900x600).
+   Slint 1.19 (software renderer): fills, borders, radii, linear gradients, drop shadows <= 16 px blur.
+   No blur, no scale or rotation, no dashed lines, no inner shadows. Everything below keeps to that.
+   ===================================================================== */
+:root{
+  --font:"Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --mono:"Cascadia Mono",Consolas,ui-monospace,monospace;
+  --ease-out:cubic-bezier(0.22,1,0.36,1);
+  --dur-fast:120ms; --dur:200ms; --dur-slow:280ms;
+}
+[data-theme=dark]{color-scheme:dark;
+  --desk:#020309; --base:#070d1b; --layer:#0c1424; --card:#131b2e; --card-2:#1a2337;
+  --ctl-bg:#172033; --ctl-hover:#212b40; --ctl-press:#121a2b; --seg-bg:#070d1b; --seg-on:#27334a; --seg-line:transparent;
+  --line:#2e3950; --line-2:#1e283c; --tx:#ebeff5; --tx-2:#b4bed2; --tx-3:#9aa5bb; --tx-4:#5f697d;
+  --stage:#060911; --plate:#040508; --key-off:#1a1d24; --key-off-side:#0d0f15;
+  --ok:#5dd68f; --warn:#f9c04c; --err:#fe7878; --scrim:rgba(3,5,12,.66);
+  --grip:#5f697d; --accent:#60b6fa; --accent-hover:#80c5ff; --accent-fg:#60b6fa; --on-accent:#0e141d; --accent-tint:rgba(96,182,250,.16);
+  --pop-shadow:0 8px 16px rgba(0,2,8,.55);}
+[data-theme=light]{color-scheme:light;
+  --desk:#dae0eb; --base:#edf0f7; --layer:#f4f7fc; --card:#fdfdff; --card-2:#ecf0f8;
+  --ctl-bg:#fdfdff; --ctl-hover:#eef2f9; --ctl-press:#e4e9f2; --seg-bg:#e5eaf3; --seg-on:#ffffff; --seg-line:#cfd4df;
+  --line:#cdd3dd; --line-2:#dfe3eb; --tx:#181e2a; --tx-2:#475061; --tx-3:#586171; --tx-4:#9398a4;
+  --stage:#e4e8f0; --plate:#1b1e24; --key-off:#303339; --key-off-side:#202328;
+  --ok:#016d3c; --warn:#8c4d04; --err:#b7191c; --scrim:rgba(18,24,42,.38);
+  --grip:#868c98; --accent:#0c63bd; --accent-hover:#0055a7; --accent-fg:#0c63bd; --on-accent:#ffffff; --accent-tint:rgba(12,99,189,.10);
+  --pop-shadow:0 8px 16px rgba(20,28,52,.16);}
+
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--desk);color:var(--tx);font:400 13px/1.35 var(--font);-webkit-font-smoothing:antialiased;padding:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ic.s14{width:14px;height:14px}.ic.s12{width:12px;height:12px}.ic.s11{width:11px;height:11px}
+
+/* ---------- window ---------- */
+.win{position:relative;width:1100px;height:700px;display:grid;grid-template-columns:84px 1fr;grid-template-rows:44px 1fr;background:var(--base);overflow:hidden}
+.win.min{width:900px;height:600px}
+.titlebar{grid-column:1/3;display:flex;align-items:center;gap:16px;padding-left:16px}
+.appid{display:flex;align-items:center;gap:10px;width:180px;font-size:12px;color:var(--tx-2)}
+.appid .logo{width:20px;height:20px;border-radius:5px;background:var(--accent);display:grid;place-items:center;color:var(--on-accent)}
+.devsw{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border:1px solid var(--line-2);border-radius:6px;background:var(--layer);font-weight:600}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:11px;font-size:12px;font-weight:600}
+.chip.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.chip.acc{color:var(--accent-fg);background:var(--accent-tint);height:18px;padding:0 6px;font-size:11px}
+.chip.mute{color:var(--tx-3);background:var(--card-2);height:18px;padding:0 6px;font-size:11px;font-weight:600}
+.wbtns{margin-left:auto;display:flex}
+.wbtns span{width:46px;height:44px;display:grid;place-items:center;color:var(--tx-2)}
+.rail{display:flex;flex-direction:column;gap:4px;padding:8px 8px 8px}
+.rail .sp{flex:1}
+.nav{position:relative;height:56px;border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--tx-2);font-size:12px}
+.nav.on{background:var(--card);color:var(--tx);font-weight:600}
+.nav.on .ic{color:var(--accent-fg)}
+.nav.on::before{content:"";position:absolute;left:0;top:19px;width:3px;height:18px;border-radius:2px;background:var(--accent)}
+.nav .badge{position:absolute;top:6px;left:44px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--warn);color:#261704;font:700 10px/16px var(--font);text-align:center}
+.main{position:relative;background:var(--layer);border-top-left-radius:8px;border-top:1px solid var(--line-2);border-left:1px solid var(--line-2);
+  display:flex;flex-direction:column;padding:16px 24px 24px;gap:16px;min-width:0;min-height:0}
+
+/* ---------- header ---------- */
+.hdr{height:36px;display:flex;align-items:center;gap:12px;flex:none}
+.prof{display:flex;align-items:center;gap:8px;padding:0 8px;height:36px;border-radius:6px;font:700 22px/1 var(--font)}
+.prof .ic{color:var(--tx-2)}
+.hdr .grow{flex:1}
+.lbl{color:var(--tx-2);font-size:13px}
+.tgl{width:40px;height:22px;border-radius:11px;background:var(--accent);position:relative}
+.tgl::after{content:"";position:absolute;top:3px;left:21px;width:16px;height:16px;border-radius:8px;background:var(--on-accent)}
+.vsep{width:1px;height:20px;background:var(--line-2)}
+.unsaved{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx-2)}
+.unsaved i{width:8px;height:8px;border-radius:4px;background:var(--warn)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 12px;border-radius:6px;background:var(--ctl-bg);border:1px solid var(--line);white-space:nowrap;color:var(--tx)}
+.btn .ic{color:var(--tx-2)}
+.btn.sub{background:transparent;border-color:transparent}
+.btn.pri{background:var(--accent);border-color:transparent;color:var(--on-accent);font-weight:600}
+.btn.pri .ic{color:var(--on-accent)}
+.btn.sm{height:28px;padding:0 10px;gap:6px}
+.btn.icon{width:32px;padding:0}
+.btn.icon.sm{width:28px}
+.ibtn{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--tx-2);flex:none}
+.ibtn.sm{width:24px;height:24px}
+.ibtn.hov{background:var(--ctl-hover)}
+
+/* ---------- body ---------- */
+.body{flex:1;min-height:0;display:grid;grid-template-columns:1fr 320px;gap:12px}
+.win.min .body{grid-template-columns:1fr 280px}
+.stagecard{background:var(--card);border:1px solid var(--line-2);border-radius:10px;padding:14px 16px 0;display:flex;flex-direction:column;min-width:0;position:relative}
+.sinfo{height:24px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx-3)}
+.sinfo .grow{flex:1}
+.canvas{flex:1;min-height:0;margin-top:8px;border-radius:8px;background:radial-gradient(circle at 50% 45%,#0c111d,var(--stage) 70%);display:grid;place-items:center;position:relative;overflow:hidden}
+[data-theme=light] .canvas{background:radial-gradient(circle at 50% 45%,#f1f3f9,var(--stage) 70%)}
+.kbd{position:relative;background:var(--plate);border-radius:8px}
+.key{position:absolute;border-radius:5px;background:var(--key-off-side)}
+.key b{position:absolute;inset:1px 2px 4px;border-radius:4px;display:grid;place-items:center;font:500 10px/1 var(--font);color:#111}
+.stb{height:56px;display:flex;align-items:center;gap:12px;border-top:1px solid var(--line-2);margin-top:12px}
+.stb .tbnote{font-size:12px;color:var(--tx-3)}
+
+/* ---------- side panel: one card ---------- */
+.side{position:relative;background:var(--card);border:1px solid var(--line-2);border-radius:10px;display:flex;flex-direction:column;min-height:0;min-width:0}
+.sec-h{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 16px}
+.win.min .sec-h{height:40px}
+.sec-h h2{margin:0;font:700 13px/1 var(--font)}
+.sec-h .cnt{font-size:12px;color:var(--tx-3)}
+.sec-h .grow{flex:1}
+.layers{list-style:none;margin:0;padding:0 6px 6px;display:flex;flex-direction:column;gap:2px;flex:none;max-height:calc(4 * 38px + 4px);overflow:hidden}
+.win.min .layers{max-height:calc(3 * 36px + 4px)}
+.lrow{position:relative;height:36px;border-radius:6px;display:flex;align-items:center;gap:4px;padding:0 8px 0 4px}
+.win.min .lrow{height:34px}
+.lrow.sel{background:var(--card-2)}
+.lrow.sel::before{content:"";position:absolute;left:0;top:9px;width:3px;height:18px;border-radius:2px;background:var(--accent)}
+/* grip: six filled 3 px dots (not stroked zero-length segments), always shown; brighter on hover/selection */
+.lrow .grip{width:16px;align-self:stretch;display:grid;place-items:center;cursor:grab;color:var(--grip)}
+.lrow .grip b{display:grid;grid-template-columns:3px 3px;grid-auto-rows:3px;gap:2px 3px}
+.lrow .grip b i{border-radius:2px;background:currentColor}
+.lrow.sel .grip,.lrow.hov .grip{color:var(--tx-2)}
+.lrow.held .grip{color:var(--tx);cursor:grabbing}
+.lrow.hov{background:var(--ctl-hover)}
+.lrow.held{background:var(--card-2);box-shadow:0 4px 8px rgba(0,0,0,.45);z-index:2}
+.layers{position:relative}
+.lrow .ibtn.dis{color:var(--tx-4);opacity:.7}
+.gtip{position:absolute;z-index:5;height:24px;padding:0 8px;border-radius:6px;background:var(--tx);color:var(--base);font-size:12px;display:flex;align-items:center;white-space:nowrap;box-shadow:var(--pop-shadow)}
+.lrow .ibtn{width:24px;height:24px}
+.lthumb{width:20px;height:20px;border-radius:5px;flex:none;box-shadow:inset 0 0 0 1px rgba(127,127,127,.25);margin:0 4px 0 2px}
+.lname{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
+.lname b{font:600 13px/16px var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lname s{text-decoration:none;font-size:11.5px;line-height:14px;color:var(--tx-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lrow.cov .lname,.lrow.cov .lthumb{opacity:.55}
+.lrow.cov .lname s{color:var(--warn);opacity:1}
+.lrow .acts{display:flex;gap:0}
+.lrow .acts .ibtn{width:24px;height:24px}
+.divider{height:1px;background:var(--line-2);flex:none}
+
+/* inspector */
+.insp{flex:1;min-height:0;overflow:hidden;padding:10px 16px 12px;display:flex;flex-direction:column;gap:10px}
+.win.min .insp{padding:8px 14px 10px;gap:8px}
+.ih{height:40px;display:flex;align-items:center;gap:10px;flex:none}
+.ih .thumb{width:28px;height:28px;border-radius:7px;flex:none;box-shadow:inset 0 0 0 1px rgba(127,127,127,.25)}
+.ih .nm{flex:1;min-width:0;height:32px;margin-left:-4px;padding:0 6px;border-radius:6px;border:1px solid transparent;display:flex;align-items:center;gap:8px}
+.ih .nm b{font:600 14px/1 var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ih .nm s{text-decoration:none;font-size:12px;color:var(--tx-3);white-space:nowrap}
+.row{display:grid;grid-template-columns:72px 1fr;align-items:center;gap:0;min-height:28px;flex:none}
+.win.min .row{grid-template-columns:64px 1fr}
+.row>.k{font-size:13px;color:var(--tx-2)}
+/* preset combobox */
+.pick{display:flex;gap:6px}
+.combo{flex:1;min-width:0;height:32px;border-radius:6px;border:1px solid var(--line);background:var(--ctl-bg);display:flex;align-items:center;gap:8px;padding:0 8px 0 8px}
+.combo.open{border-color:var(--accent)}
+.combo .strip{width:34px;height:12px;border-radius:3px;flex:none;box-shadow:inset 0 0 0 1px rgba(127,127,127,.3)}
+.combo b{font-weight:400;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.combo b.custom{color:var(--tx-2)}
+.combo .ic{color:var(--tx-2)}
+/* colors */
+.colors{display:flex;flex-direction:column;gap:8px;flex:none}
+.colors .h{display:flex;align-items:baseline;gap:8px;height:18px}
+.colors .h .k{font-size:13px;color:var(--tx-2)}
+.colors .h .n{font-size:12px;color:var(--tx-3)}
+.sws{display:flex;flex-wrap:wrap;gap:8px}
+.sw{position:relative;width:24px;height:24px;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(127,127,127,.45)}
+.sw.cur::after{content:"";position:absolute;inset:-3px;border-radius:8px;border:2px solid var(--tx)}
+.sw.add{display:grid;place-items:center;background:var(--ctl-bg);box-shadow:inset 0 0 0 1px var(--line);color:var(--tx-2)}
+.stripline{display:flex;align-items:center;gap:10px;height:26px}
+.stripline .bar{flex:1;height:8px;border-radius:4px}
+.dir{display:flex;height:26px;padding:2px;gap:2px;border-radius:6px;background:var(--seg-bg);border:1px solid var(--line-2);flex:none}
+.dir span{width:24px;border-radius:4px;display:grid;place-items:center;color:var(--tx-2)}
+.dir span.on{background:var(--seg-on);color:var(--accent-fg);box-shadow:inset 0 0 0 1px var(--seg-line)}
+.dir .ic{width:14px;height:14px}
+/* sliders */
+.sl{display:grid;grid-template-columns:72px 1fr 40px;align-items:center;height:28px;flex:none}
+.win.min .sl{grid-template-columns:64px 1fr 38px;height:24px}
+.sl .k{font-size:13px;color:var(--tx-2)}
+.sl .v{font-size:13px;color:var(--tx-2);text-align:right;font-variant-numeric:tabular-nums}
+.trk{position:relative;height:4px;border-radius:2px;background:var(--line);margin-right:8px}
+.trk i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--accent)}
+.trk u{position:absolute;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:8px;background:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.7)}
+.note{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--tx-2);background:var(--card-2);border-radius:8px;padding:8px 10px;flex:none}
+.note .ic{color:var(--tx-3);margin-top:1px}
+
+/* ---------- popovers ---------- */
+.pop{position:absolute;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:var(--pop-shadow)}
+/* colour popover: an overlay over the stage, left of the side panel */
+.cpop{width:252px;padding:10px 12px 12px;display:flex;flex-direction:column;gap:10px}
+.cpop .t{display:flex;align-items:center;gap:6px;height:24px}
+.cpop .t b{flex:1;font:600 13px/1 var(--font)}
+.sv{position:relative;height:120px;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(127,127,127,.35)}
+.sv u{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:7px;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.7)}
+.hue{position:relative;height:12px;border-radius:6px;background:linear-gradient(90deg,#f00 0%,#ff0 17%,#0f0 33%,#0ff 50%,#00f 67%,#f0f 83%,#f00 100%)}
+.hue u{position:absolute;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:8px;background:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.7)}
+.hexrow{display:flex;gap:6px;height:28px}
+.hexrow .pv{width:28px;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(127,127,127,.45)}
+.hexrow .hx{flex:1;border:1px solid var(--line);background:var(--ctl-bg);border-radius:6px;display:flex;align-items:center;padding:0 8px;font:13px var(--mono)}
+.hexrow .pp{width:28px;border:1px solid var(--line);background:var(--ctl-bg);border-radius:6px;display:grid;place-items:center;color:var(--tx-2)}
+.recents{display:flex;gap:6px;align-items:center}
+.recents .k{font-size:11px;color:var(--tx-3);margin-right:2px}
+.recents i{width:18px;height:18px;border-radius:5px;box-shadow:inset 0 0 0 1px rgba(127,127,127,.45)}
+/* preset menu (Slint PopupWindow under the combobox) */
+.ppop{width:100%;display:flex;flex-direction:column;overflow:hidden}
+.ppop .scroll{max-height:296px;overflow:hidden;padding:4px}
+.ppop .g{height:26px;display:flex;align-items:flex-end;gap:6px;padding:0 8px 5px;font:700 11px/1 var(--font);letter-spacing:.05em;color:var(--tx-3)}
+.ppop .g span{font-weight:400;letter-spacing:0}
+.pi{height:32px;border-radius:6px;display:flex;align-items:center;gap:10px;padding:0 6px 0 8px}
+.pi .strip{width:40px;height:12px;border-radius:3px;flex:none;box-shadow:inset 0 0 0 1px rgba(127,127,127,.3)}
+.pi b{font-weight:400;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pi .ck{color:var(--accent-fg)}
+.pi.cur{background:var(--accent-tint)}
+.pi.hov{background:var(--ctl-hover)}
+.pi .acts{display:flex;gap:2px}
+.pi .acts .ibtn{width:24px;height:24px}
+.pi.more{color:var(--tx-2)}
+.pi.more b{color:var(--tx-2)}
+.ppop .foot{border-top:1px solid var(--line-2);display:flex;align-items:center;padding:6px;gap:4px}
+.ppop .foot .btn{height:28px;padding:0 8px}
+.ppop .foot .grow{flex:1}
+
+/* ---------- gallery ---------- */
+.gal-h{height:44px;flex:none;display:flex;align-items:center;gap:6px;padding:0 14px 0 8px}
+.gal-h h2{margin:0;font:700 14px/1 var(--font);flex:1}
+.win.min .gal-h{height:40px}
+.gal-h .cnt{font-size:12px;color:var(--tx-3)}
+.tabs{margin:0 12px;height:32px;flex:none;display:grid;grid-template-columns:1fr 1fr;padding:2px;gap:2px;border-radius:7px;background:var(--seg-bg);border:1px solid var(--line-2)}
+.tabs span{border-radius:5px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--tx-2)}
+.tabs span.on{background:var(--seg-on);color:var(--tx);font-weight:600;box-shadow:inset 0 0 0 1px var(--seg-line)}
+.tabs span em{font-style:normal;font-weight:400;font-size:12px;color:var(--tx-3)}
+.grid{padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:none}
+.win.min .grid{gap:6px;padding:10px 10px}
+.tile{position:relative;height:96px;border-radius:8px;background:var(--card-2);border:1px solid transparent;display:flex;flex-direction:column;overflow:hidden}
+.win.min .tile{height:80px}
+.tile.hov{border-color:var(--line);background:var(--ctl-hover)}
+.tile.focus::after{content:"";position:absolute;inset:0;border-radius:8px;border:2px solid var(--accent-fg)}
+.tile .art{height:50px;flex:none;background:#05080f;display:grid;place-items:center;position:relative}
+.win.min .tile .art{height:40px}
+.tile .art .lock{position:absolute;top:5px;right:5px;width:18px;height:18px;border-radius:9px;background:rgba(0,0,0,.6);display:grid;place-items:center;color:#fff}
+.tile .txt{padding:6px 10px 0;display:flex;flex-direction:column;gap:1px}
+.tile .txt b{font:600 13px/16px var(--font);white-space:nowrap}
+.tile .txt s{text-decoration:none;font-size:12px;line-height:15px;color:var(--tx-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile.presets .art{background:var(--card);display:flex;flex-direction:column;gap:4px;justify-content:center;align-items:stretch;padding:0 22px}
+.tile.presets .art i{display:block;height:8px;border-radius:4px}
+.gfoot{margin:0 12px;display:flex;gap:8px;font-size:12px;color:var(--tx-3);line-height:16px}
+.gfoot .ic{margin-top:1px}
+.plist{flex:1;min-height:0;overflow:hidden;padding:4px 6px}
+.plist .g{height:30px;display:flex;align-items:flex-end;gap:6px;padding:0 8px 6px;font:700 11px/1 var(--font);letter-spacing:.05em;color:var(--tx-3)}
+.plist .g span{font-weight:400;letter-spacing:0}
+.prow{height:40px;border-radius:6px;display:flex;align-items:center;gap:10px;padding:0 8px}
+.prow.hov{background:var(--ctl-hover)}
+.prow .art{width:56px;height:24px;border-radius:4px;background:#05080f;flex:none;display:grid;place-items:center;overflow:hidden}
+.prow .t{flex:1;min-width:0;display:flex;flex-direction:column}
+.prow .t b{font:600 13px/16px var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prow .t s{text-decoration:none;font-size:11.5px;line-height:14px;color:var(--tx-3)}
+.side .foot{border-top:1px solid var(--line-2);height:44px;flex:none;display:flex;align-items:center;justify-content:flex-end;padding:0 10px}
+
+/* ---------- dialog, snack ---------- */
+.scrim{position:absolute;inset:0;z-index:30;background:var(--scrim);display:grid;place-items:center}
+.dlg{width:440px;background:var(--layer);border:1px solid var(--line);border-radius:12px;box-shadow:var(--pop-shadow)}
+.dlg .in{padding:22px 24px 16px;display:flex;flex-direction:column;gap:12px}
+.dlg h3{margin:0;font:700 18px/1.2 var(--font)}
+.dlg p{margin:2px 0 0;color:var(--tx-2);font-size:13px}
+.dlg .prev{display:flex;gap:12px;align-items:center;background:var(--card-2);border-radius:8px;padding:8px}
+.dlg .prev .art{width:120px;height:44px;border-radius:4px;background:#05080f;display:grid;place-items:center;flex:none}
+.dlg .prev div{font-size:12px;color:var(--tx-2);line-height:1.45}
+.dlg .prev div b{display:block;color:var(--tx);font-weight:600;font-size:13px}
+.fld{display:flex;flex-direction:column;gap:4px}
+.fld label{font:600 12px/1 var(--font)}
+.fld label span{font-weight:400;color:var(--tx-3);margin-left:6px}
+.fld .tf{height:32px;border-radius:6px;border:1px solid var(--accent);background:var(--ctl-bg);display:flex;align-items:center;padding:0 10px}
+.fld .tf i{width:1px;height:16px;background:var(--tx);margin-left:1px}
+.disc{display:flex;align-items:center;gap:6px;color:var(--tx-2);font-size:13px;height:24px}
+.dlg .ft{border-top:1px solid var(--line-2);padding:14px 24px;display:flex;gap:8px;align-items:center}
+.dlg .ft .grow{flex:1}
+.snack{position:absolute;z-index:25;left:50%;bottom:20px;transform:translateX(-50%);background:var(--tx);color:var(--base);border-radius:8px;height:40px;display:flex;align-items:center;gap:14px;padding:0 8px 0 14px;font-size:13px;box-shadow:var(--pop-shadow)}
+.snack button{color:var(--accent);font-weight:600;padding:0 8px;height:28px;border-radius:6px}
+[data-theme=dark] .snack button{color:#0c63bd}
+[data-theme=light] .snack button{color:#80c5ff}
+
+/* annotation outside the window (only in ?anno=1) */
+.anno{font:12px/1.4 var(--font);color:var(--tx-3);padding:8px 2px 0;width:1100px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// ---------------------------------------------------------------- data
+const Q = new URLSearchParams(location.search);
+const THEME = Q.get("theme") || "dark";
+const STATE = Q.get("state") || "wave3";
+const MIN = Q.get("size") === "min";
+document.documentElement.dataset.theme = THEME;
+
+const I = {
+  plus:"M12 5v14M5 12h14", chev:"m6 9 6 6 6-6", chevR:"m9 6 6 6-6 6", back:"M19 12H5M12 19l-7-7 7-7",
+  left:"M19 12H5M12 19l-7-7 7-7", right:"M5 12h14M12 5l7 7-7 7", up:"M12 19V5M5 12l7-7 7 7", down:"M12 5v14M19 12l-7 7-7-7",
+  eye:"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z",
+  eyeOff:"M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.9 8.3 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6",
+  grip:"M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01",
+  trash:"M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14", pencil:"M4 20h4L19 9l-4-4L4 16v4Z",
+  bookmark:"M6 3h12v18l-6-4-6 4V3ZM12 7v6M9 10h6", pip:"M14.5 4.5l5 5M17 2l5 5-3 3-5-5 3-3ZM13 8 4 17v3h3l9-9",
+  x:"M18 6 6 18M6 6l12 12", lock:"M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4", check:"M20 6 9 17l-5-5",
+  undo:"M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3", save:"M5 3h11l3 3v15H5zM8 3v5h7M8 21v-7h8v7",
+  kbd:"M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10", layers:"m12 3 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5",
+  image:"M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15 9h.01", plug:"M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0V7ZM12 17v5",
+  gear:"M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1",
+  info:"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM12 16v-4M12 8h.01", pause:"M8 5v14M16 5v14",
+  brush:"M18 2l4 4-10 10-4-4L18 2ZM8 12l-4 4c-1 1-1 4-2 6 2-1 5-1 6-2l4-4", min:"M5 12h14", max:"M5 5h14v14H5z",
+  arrowR:"M5 12h14M13 6l6 6-6 6",
+};
+const ic = (n, c = "") => `<svg class="ic ${c}" viewBox="0 0 24 24"><path d="${I[n]}"/></svg>`;
+const grad = (cs, deg = 90, loop = false) => {
+  const l = loop ? [...cs, cs[0]] : cs;
+  if (l.length === 1) return l[0];
+  return `linear-gradient(${deg}deg,${l.map((c, i) => `${c} ${Math.round(i / (l.length - 1) * 100)}%`).join(",")})`;
+};
+const thumbBg = cs => cs.length >= 3 ? grad([cs[0], cs[1], cs[2]], 135) : cs.length === 2 ? grad(cs, 135) : cs[0];
+
+// Built-in presets (docs/LIGHTING.md §4.4): name, colors, speed, direction. Yours: saved by the user.
+const P = {
+  wave: [
+    ["Rainbow", ["#ff0000","#ffff00","#00ff00","#00ffff","#0000ff","#ff00ff"]],
+    ["Ocean wave", ["#0b3d91","#1e88e5","#4dd0e1"]],
+    ["Synthwave", ["#ff2fb3","#7a2cff","#00e5ff"]],
+    ["Aurora", ["#00ffa3","#00b3ff","#7a5cff"]],
+    ["Wildfire", ["#ff2a00","#ff7a00","#ffd000"]],
+    ["Glacier", ["#ffffff","#7fdbff","#1e6bff"]],
+    ["Forest", ["#0b6623","#3cb043","#b2ff59"]],
+    ["Candy", ["#ff6fb5","#ffd1f0","#8fd3ff"]],
+  ],
+  static: [
+    ["Sunset gradient", ["#c2185b","#ff7043","#ffca28"]],
+    ["Warm white", ["#ffd8a8"]], ["Cool white", ["#dfe9ff"]],
+    ["Dusk", ["#1a1446","#5b2a86","#c2185b"]], ["Lagoon", ["#00c9a7","#c4fcef"]], ["Cyber", ["#00e5ff","#ff2fb3"]],
+  ],
+  breathing: [["Calm blue",["#2f6bff"]],["Heartbeat",["#ff1744"]],["Pastel breath",["#ffb3c7","#b3e5ff","#c8f7c5"]],["Glowing coal",["#ff5a00","#ff9e00"]]],
+  spectrum: [["Spectrum",["#ff2626","#ffff26","#26ff26","#26ffff","#2626ff","#ff26ff"]],["Pastel cycle",["#ffb3ba","#ffdfba","#ffffba","#baffc9","#bae1ff"]],["Neon cycle",["#ff00ff","#00ffff","#ffff00"]],["Deep sea",["#0b3d91","#1e88e5","#4dd0e1","#26a69a"]]],
+  ripple: [["Ember ripple",["#ffd23f","#ff8a3d","#ff3b1f"]],["Ice ripple",["#ffffff","#7fdbff","#1e6bff"]],["Toxic ripple",["#ccff00","#00ff6a","#003b1f"]],["Plasma ripple",["#ff2fb3","#7a2cff","#00e5ff"]]],
+  fade: [["Afterglow",["#ffffff","#ff8a3d"]],["Neon trail",["#00e5ff","#7a2cff"]],["Embers",["#ffd23f","#ff3b1f"]],["Frost",["#ffffff","#1e6bff"]]],
+};
+const YOURS = { wave: [["Night drive", ["#1a1446","#ff2fb3","#ffb020"]]], static: [["Desk lamp", ["#ffe0b2"]]] };
+const KIND_LABEL = { static:"Static color", paint:"Per-key paint", breathing:"Breathing", wave:"Wave", spectrum:"Spectrum cycle", ripple:"Reactive ripple", fade:"Reactive key fade" };
+
+const C16 = ["#ff2a2a","#ffb020","#c6ff1a","#1aff3c","#1affc6","#1ab8ff","#2a3cff","#b02aff","#ff2ab8","#ff3b3b","#ffc040","#d6ff4a","#4aff6a","#4affd6","#4ac8ff","#3a2aff"];
+
+const S = {
+  wave3: { sel: 1, kind: "wave", colors: P.wave[2][1], cur: 2, preset: "Synthwave", name: "Synthwave", speed: .45, speedT: "0.8×", dir: 1 },
+  wave16:{ sel: 1, kind: "wave", colors: C16, cur: 15, preset: null, name: "Wave", speed: .5, speedT: "1.0×", dir: 1 },
+  static:{ sel: 1, kind: "static", colors: ["#35c4f0"], cur: 0, preset: null, name: "Base color", hideWave: true },
+};
+S.color = { ...S.wave3, cur: 1, colorPop: true };
+S.presets = { ...S.wave3, presetPop: true };
+S.save = { ...S.wave16, preset: null, save: true };
+S.gallery = { ...S.wave3, gallery: "effects" };
+S["gallery-presets"] = { ...S.wave3, gallery: "presets" };
+S.rows = { ...S.wave3, hover: 2, tip: true };
+S.drag = { ...S.wave3, drag: { from: 1, dy: -26 } };
+const st = S[STATE] || S.wave3;
+
+// ---------------------------------------------------------------- keyboard (60 % ANSI, as the real shots)
+const ROWS = [
+  [["`",1],["1",1],["2",1],["3",1],["4",1],["5",1],["6",1],["7",1],["8",1],["9",1],["0",1],["-",1],["=",1],["Bksp",2]],
+  [["Tab",1.5],["Q",1],["W",1],["E",1],["R",1],["T",1],["Y",1],["U",1],["I",1],["O",1],["P",1],["[",1],["]",1],["\\",1.5]],
+  [["Caps",1.75],["A",1],["S",1],["D",1],["F",1],["G",1],["H",1],["J",1],["K",1],["L",1],[";",1],["'",1],["Enter",2.25]],
+  [["Shift",2.25],["Z",1],["X",1],["C",1],["V",1],["B",1],["N",1],["M",1],[",",1],[".",1],["/",1],["Shift",2.75]],
+  [["Ctrl",1.25],["Win",1.25],["Alt",1.25],["Space",6.25],["Alt",1.25],["Fn",1.25],["Menu",1.25],["Ctrl",1.25]],
+];
+const KEYS = []; ROWS.forEach((r, y) => { let x = 0; r.forEach(([l, w]) => { KEYS.push({ l, x, y, w }); x += w; }); });
+const hex = h => [1,3,5].map(i => parseInt(h.slice(i, i + 2), 16));
+const toHex = a => "#" + a.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
+const lerp = (a, b, t) => toHex(hex(a).map((v, i) => v + (hex(b)[i] - v) * t));
+function waveAt(cs, p) { const n = cs.length; if (n === 1) return cs[0]; const s = ((p % 1) + 1) % 1 * n; const i = Math.floor(s); return lerp(cs[i], cs[(i + 1) % n], s - i); }
+function stillAt(cs, p) { const n = cs.length; if (n === 1) return cs[0]; const s = p * (n - 1); const i = Math.min(n - 2, Math.floor(s)); return lerp(cs[i], cs[i + 1], s - i); }
+function keyColor(k, kind, cs) {
+  const cx = (k.x + k.w / 2) / 15, cy = (k.y + .5) / 5;
+  if (kind === "wave") return waveAt(cs, cx * .9 + .1);
+  if (kind === "static") return stillAt(cs, cx);
+  if (kind === "breathing") return cs[0];
+  if (kind === "spectrum") return cs[1 % cs.length];
+  if (kind === "ripple") { const d = Math.hypot((cx - .48) * 3, (cy - .55) * 1.1); const ring = Math.abs(d - .45); return ring < .16 ? stillAt(cs, Math.min(1, d / .9)) : "#16181e"; }
+  if (kind === "fade") return ["E","R","T","G","Space"].includes(k.l) ? cs[0] : ["W","Y","F","H"].includes(k.l) ? lerp(cs[cs.length - 1], "#16181e", .4) : "#16181e";
+  if (kind === "paint") return ["W","A","S","D","`"].includes(k.l) ? "#ffffff" : ["Q","E"].includes(k.l) ? "#ff3b3b" : "#16181e";
+  return "#16181e";
+}
+const ink = c => { const [r, g, b] = hex(c); return (r * 299 + g * 587 + b * 114) / 1000 > 120 ? "#111418" : "#e8ecf2"; };
+function stageKeyboard(u, kind, cs) {
+  const W = 15 * u, H = 5 * u, pad = Math.round(u * .3);
+  let h = `<div class="kbd" style="width:${W + pad * 2}px;height:${H + pad * 2}px">`;
+  for (const k of KEYS) {
+    let c = keyColor(k, kind, cs);
+    if (["W","A","S","D","`"].includes(k.l)) c = "#ffffff";
+    h += `<div class="key" style="left:${pad + k.x * u + 1}px;top:${pad + k.y * u + 1}px;width:${k.w * u - 2}px;height:${u - 2}px;background:${lerp(c, "#000000", .45)}"><b style="background:${c};color:${ink(c)};font-size:${u < 34 ? 8 : 10}px">${k.l}</b></div>`;
+  }
+  return h + "</div>";
+}
+// A tile picture: the board as plain rects (like Rust `thumbs::draw`), at a size where keys read.
+function miniKbd(w, h, kind, cs) {
+  const u = Math.min((w - 8) / 15, (h - 6) / 5), ox = (w - 15 * u) / 2, oy = (h - 5 * u) / 2;
+  let s = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`;
+  for (const k of KEYS) s += `<rect x="${(ox + k.x * u + .5).toFixed(1)}" y="${(oy + k.y * u + .5).toFixed(1)}" width="${(k.w * u - 1).toFixed(1)}" height="${(u - 1).toFixed(1)}" rx="1.2" fill="${keyColor(k, kind, cs)}"/>`;
+  return s + "</svg>";
+}
+
+// ---------------------------------------------------------------- pieces
+function titlebar() {
+  return `<div class="titlebar"><div class="appid"><span class="logo">${ic("layers","s12")}</span>led-setter</div>
+    <div class="devsw">${ic("kbd")} Wooting 60HE <span class="chip ok">${ic("check","s12")} Ready</span>${ic("chev")}</div>
+    <div class="wbtns"><span>${ic("min","s12")}</span><span>${ic("max","s12")}</span><span>${ic("x","s12")}</span></div></div>`;
+}
+function rail() {
+  const it = [["kbd","Lighting",1],["layers","Profiles"],["image","Presets"],["plug","Devices",0,3],["gear","Settings"]];
+  return `<nav class="rail">${it.map(([i, l, on, b]) => `<div class="nav ${on ? "on" : ""}">${ic(i, "s20")}${l}${b ? `<span class="badge">${b}</span>` : ""}</div>`).join("")}<div class="sp"></div><div class="nav">${ic("info")}About</div></nav>`;
+}
+function header() {
+  return `<div class="hdr"><div class="prof">Gaming ${ic("chev")}</div><div class="grow"></div><span class="lbl">Apply live</span><span class="tgl"></span><span class="vsep"></span>
+    <span class="unsaved"><i></i>Unsaved</span><span class="btn sub">${ic("undo")}Revert</span><span class="btn pri">${ic("save")}Save</span></div>`;
+}
+function layersData() {
+  const L = [
+    { name: "WASD", sub: "Per-key paint", colors: ["#ffffff","#ff3b3b","#16181e"], on: true },
+    { name: st.kind === "static" ? "Base color" : st.name, sub: st.kind === "static" ? "" : (st.name !== "Wave" ? "Wave" : ""), colors: st.colors, on: true },
+  ];
+  if (st.kind !== "static") L.push({ name: "Base color", sub: `Hidden by ${st.name}`, cov: true, colors: ["#0b1430"], on: true });
+  return L;
+}
+function layersSection() {
+  const L = layersData();
+  const grip = L.length > 1 ? `<span class="grip" title="Drag to reorder · Alt+↑/↓"><b>${"<i></i>".repeat(6)}</b></span>` : `<span class="grip"></span>`;
+  // Drag frame: the held row follows the pointer (dy), the rows it passes slide one pitch to make room.
+  const P = MIN ? 36 : 38, d = st.drag, target = d ? Math.round((d.from * P + d.dy) / P) : -1;
+  const shift = i => !d || i === d.from ? 0 : (i >= target && i < d.from ? P : i <= target && i > d.from ? -P : 0);
+  return `<div class="sec-h"><h2>Layers</h2><span class="cnt">${L.length} of 16</span><div class="grow"></div><span class="btn sm">${ic("plus")}Add</span></div>
+  <ul class="layers">${L.map((l, i) => {
+    const sel = i === st.sel, hov = i === st.hover, held = d && i === d.from;
+    const ty = held ? d.dy : shift(i);
+    // Up, Down, Remove always come as the three; at the top or bottom the arrow is disabled, never hidden.
+    const acts = sel || hov || held ? `<span class="acts"><span class="ibtn ${i === 0 ? "dis" : ""}">${ic("up","s14")}</span><span class="ibtn ${i === L.length - 1 ? "dis" : ""}">${ic("down","s14")}</span><span class="ibtn">${ic("trash","s14")}</span></span>` : "";
+    return `<li class="lrow ${sel ? "sel" : ""} ${hov ? "hov" : ""} ${held ? "held" : ""} ${l.cov ? "cov" : ""}" ${ty ? `style="transform:translateY(${ty}px)"` : ""}>${grip}
+      <span class="ibtn">${ic(l.on ? "eye" : "eyeOff","s14")}</span><span class="lthumb" style="background:${thumbBg(l.colors)}"></span>
+      <span class="lname"><b>${l.name}</b>${l.sub ? `<s>${l.sub}</s>` : ""}</span>${acts}</li>`;
+  }).join("")}</ul><div class="divider"></div>`;
+}
+function slider(k, p, v) { return `<div class="sl"><span class="k">${k}</span><span class="trk"><i style="width:${p * 100}%"></i><u style="left:${p * 100}%"></u></span><span class="v">${v}</span></div>`; }
+function inspector() {
+  const cs = st.colors, kind = st.kind;
+  const showDir = kind === "wave" || (kind === "static" && cs.length > 1);
+  const loop = kind === "wave" || kind === "spectrum";
+  const strip = (kind === "wave" || kind === "spectrum" || (kind === "static" && cs.length > 1));
+  const presetName = st.preset;
+  const sw = cs.map((c, i) => `<span class="sw ${i === st.cur ? "cur" : ""}" style="background:${c}"></span>`).join("") + (cs.length < 16 ? `<span class="sw add">${ic("plus","s14")}</span>` : "");
+  return `<div class="insp">
+    <div class="ih"><span class="thumb" style="background:${thumbBg(cs)}"></span><div class="nm"><b>${st.kind === "static" ? "Base color" : st.name}</b>${(st.kind === "static" || st.name !== "Wave") ? `<s>${KIND_LABEL[kind]}</s>` : ""}</div></div>
+    <div class="row"><span class="k">Preset</span><div class="pick">
+      <div class="combo ${st.presetPop ? "open" : ""}" id="combo"><span class="strip" style="background:${grad(cs, 90, loop)}"></span><b class="${presetName ? "" : "custom"}">${presetName || "Custom"}</b>${ic("chev")}</div>
+      <span class="btn icon" title="Save as preset…">${ic("bookmark")}</span></div></div>
+    <div class="colors"><div class="h"><span class="k">Colors</span><span class="n">${cs.length} of 16</span></div>
+      <div class="sws" id="sws">${sw}</div>
+      ${strip || showDir ? `<div class="stripline"><span class="bar" style="background:${grad(cs, 90, loop)}"></span>${showDir ? `<span class="dir">${["left","right","up","down"].map((d, i) => `<span class="${i === (st.dir ?? 1) ? "on" : ""}">${ic(d)}</span>`).join("")}</span>` : ""}</div>` : ""}
+    </div>
+    ${kind === "wave" || kind === "spectrum" || kind === "breathing" ? slider("Speed", st.speed, st.speedT) : ""}
+    ${slider("Brightness", 1, "100%")}
+    ${slider("Opacity", 1, "100%")}
+  </div>`;
+}
+function colorPopover() {
+  const c = st.colors[st.cur];
+  return `<div class="pop cpop" id="cpop">
+    <div class="t"><b>Color ${st.cur + 1} of ${st.colors.length}</b><span class="ibtn sm" title="Remove color">${ic("trash","s14")}</span><span class="ibtn sm" title="Close">${ic("x","s14")}</span></div>
+    <div class="sv" style="background:linear-gradient(180deg,transparent,#000),linear-gradient(90deg,#fff,hsl(267 100% 50%))"><u style="left:83%;top:17%"></u></div>
+    <div class="hue"><u style="left:74%"></u></div>
+    <div class="hexrow"><span class="pv" style="background:${c}"></span><span class="hx">${c.toUpperCase()}</span><span class="pp" title="Pick a color from a key">${ic("pip","s14")}</span></div>
+    <div class="recents"><span class="k">Recent</span>${["#ff2fb3","#00e5ff","#ffb020","#35c4f0","#ffffff","#ff3b3b"].map(x => `<i style="background:${x}"></i>`).join("")}</div>
+  </div>`;
+}
+function presetPopover() {
+  const row = ([n, cs], extra = "") => `<div class="pi ${extra}"><span class="strip" style="background:${grad(cs, 90, true)}"></span><b>${n}</b>${extra.includes("cur") ? `<span class="ck">${ic("check","s14")}</span>` : ""}${extra.includes("hov") ? `<span class="acts"><span class="ibtn" title="Rename">${ic("pencil","s14")}</span><span class="ibtn" title="Delete">${ic("trash","s14")}</span></span>` : ""}</div>`;
+  return `<div class="pop ppop" id="ppop"><div class="scroll">
+    <div class="g">YOURS <span>1</span></div>${row(YOURS.wave[0], "hov")}
+    <div class="g">BUILT IN <span>8</span></div>${P.wave.map(p => row(p, p[0] === st.preset ? "cur" : "")).join("")}
+    <div class="pi more"><span style="width:40px;display:grid;place-items:center">${ic("chevR","s14")}</span><b>Colors from other effects</b><span class="cnt" style="font-size:12px;color:var(--tx-3)">23</span></div>
+  </div><div class="foot"><span class="btn sub">${ic("bookmark")}Save as preset…</span><div class="grow"></div><span class="btn sub">All presets ${ic("arrowR","s14")}</span></div></div>`;
+}
+function galleryEffects() {
+  const T = [
+    ["static","Static color","One solid color",["#35c4f0"]],
+    ["paint","Per-key paint","Paint by hand",[]],
+    ["breathing","Breathing","Fades in and out",["#2f6bff"]],
+    ["wave","Wave","Colors roll by",P.wave[0][1]],
+    ["spectrum","Spectrum cycle","Cycles all hues",["#ff2626","#ffb000"]],
+    ["ripple","Reactive ripple","Rings on presses",P.ripple[0][1],1],
+    ["fade","Reactive key fade","Glow, then fade",["#3dd598","#0b3d2e"],1],
+  ];
+  const aw = MIN ? 128 : 142, ah = MIN ? 40 : 50;
+  return `<div class="gal-h"><span class="ibtn">${ic("back")}</span><h2>Add a layer</h2><span class="cnt">${layersData().length} of 16 layers</span></div>
+  <div class="tabs"><span class="on">Effects</span><span>Presets <em>33</em></span></div>
+  <div class="grid">${T.map(([k, n, d, cs, r], i) => `<div class="tile ${i === 3 ? "hov" : ""} ${i === 0 ? "focus" : ""}"><div class="art">${miniKbd(aw - 10, ah - 6, k, cs)}${r ? `<span class="lock" title="Listens to key presses">${ic("lock","s11")}</span>` : ""}</div><div class="txt"><b>${n}</b><s>${d}</s></div></div>`).join("")}
+    <div class="tile presets"><div class="art"><i style="background:${grad(P.wave[2][1])}"></i><i style="background:${grad(P.static[0][1])}"></i><i style="background:${grad(P.wave[1][1])}"></i></div><div class="txt"><b>From a preset</b><s>Pick from 33</s></div></div>
+  </div>
+  <div class="gfoot">${ic("lock","s12")}<span>Reactive effects listen to key presses system-wide. Nothing is stored or sent.</span></div>`;
+}
+function galleryPresets() {
+  const pr = (n, cs, kind, sub, cls = "") => `<div class="prow ${cls}"><span class="art">${miniKbd(56, 24, kind, cs)}</span><span class="t"><b>${n}</b><s>${sub}</s></span>${cls.includes("yours") ? `<span class="chip acc">Yours</span>` : ""}</div>`;
+  const cnt = n => `${n} color${n > 1 ? "s" : ""}`;
+  return `<div class="gal-h"><span class="ibtn">${ic("back")}</span><h2>Add a layer</h2><span class="cnt">${layersData().length} of 16 layers</span></div>
+  <div class="tabs"><span>Effects</span><span class="on">Presets <em>33</em></span></div>
+  <div class="plist">
+    <div class="g">STATIC COLOR <span>7</span></div>
+    ${pr("Desk lamp", YOURS.static[0][1], "static", "1 color", "yours")}
+    ${P.static.slice(0, 2).map(([n, cs]) => pr(n, cs, "static", cnt(cs.length))).join("")}
+    <div class="g">WAVE <span>9</span></div>
+    ${pr("Night drive", YOURS.wave[0][1], "wave", "3 colors · 1.2×", "yours hov")}
+    ${P.wave.slice(0, 5).map(([n, cs]) => pr(n, cs, "wave", cnt(cs.length))).join("")}
+  </div>
+  <div class="foot"><span class="btn sub">All presets ${ic("arrowR","s14")}</span></div>`;
+}
+function saveDialog() {
+  return `<div class="scrim"><div class="dlg"><div class="in">
+    <div><h3>Save as preset</h3><p>Keeps this layer's effect, colors, speed and direction. Use it from any profile.</p></div>
+    <div class="prev"><span class="art">${miniKbd(116, 40, "wave", st.colors)}</span><div><b>Wave · 16 colors</b>Speed 1.0× · rolls right. Works on any keyboard.</div></div>
+    <div class="fld"><label>Name</label><div class="tf">Rainbow 16<i></i></div></div>
+    <div class="disc">${ic("chevR","s14")}Details for sharing <span style="color:var(--tx-3)">· author, description, tags</span></div>
+  </div><div class="ft"><span class="btn sub">Export file…</span><div class="grow"></div><span class="btn">Cancel</span><span class="btn pri">${ic("save")}Save preset</span></div></div></div>`;
+}
+
+// ---------------------------------------------------------------- page
+const winCls = "win" + (MIN ? " min" : "");
+const kind = st.kind;
+const side = st.gallery === "effects" ? `<div class="side" id="side">${galleryEffects()}</div>`
+  : st.gallery === "presets" ? `<div class="side" id="side">${galleryPresets()}</div>`
+  : `<div class="side" id="side">${layersSection()}${inspector()}${st.presetPop ? "" : ""}</div>`;
+document.getElementById("root").innerHTML = `<div class="${winCls}" id="win">${titlebar()}${rail()}
+  <div class="main" id="main">${header()}
+    <div class="body"><div class="stagecard" id="stage"><div class="sinfo">Hover a key to see its name and color.<span class="grow"></span><span class="ibtn sm">${ic("pause","s14")}</span></div>
+      <div class="canvas" id="canvas"></div>
+      <div class="stb"><span class="btn">${ic("brush")}Paint keys</span><span class="tbnote">Switches to the Per-key paint layer.</span></div></div>
+      ${side}</div></div>
+  ${st.save ? saveDialog() : ""}
+</div>`;
+
+// stage keyboard sized to the canvas
+const cv = document.getElementById("canvas");
+const u = Math.floor(Math.min((cv.clientWidth - 36) / 15.6, (cv.clientHeight - 30) / 5.6));
+const showKind = st.gallery ? "wave" : (st.hideWave ? "static" : kind);
+cv.innerHTML = stageKeyboard(u, showKind, st.colors);
+
+// popovers, placed from their anchors
+const win = document.getElementById("win"), wr = win.getBoundingClientRect();
+if (st.colorPop) {
+  const sws = document.getElementById("sws").children[st.cur].getBoundingClientRect();
+  const sr = document.getElementById("side").getBoundingClientRect();
+  win.insertAdjacentHTML("beforeend", colorPopover());
+  const p = document.getElementById("cpop");
+  p.style.left = (sr.left - wr.left - 252 - 8) + "px";
+  p.style.top = Math.min(wr.height - p.offsetHeight - 24, sws.top - wr.top - 40) + "px";
+}
+if (st.tip) {
+  const g = document.querySelector(".lrow.hov .grip").getBoundingClientRect();
+  win.insertAdjacentHTML("beforeend", `<div class="gtip" id="gtip">Drag to reorder · Alt+↑/↓</div>`);
+  const tp = document.getElementById("gtip");
+  tp.style.left = (g.left - wr.left + 4) + "px"; tp.style.top = (g.bottom - wr.top + 6) + "px";
+}
+if (st.presetPop) {
+  const c = document.getElementById("combo").getBoundingClientRect(), sr = document.getElementById("side").getBoundingClientRect();
+  win.insertAdjacentHTML("beforeend", presetPopover());
+  const p = document.getElementById("ppop");
+  p.style.left = (sr.left - wr.left + 8) + "px"; p.style.width = (sr.width - 16) + "px";
+  p.style.top = (c.bottom - wr.top + 4) + "px";
+  // Slint: the PopupWindow's list takes min(296 px, room to the window bottom - 8 - footer); the rest scrolls.
+  const room = wr.height - (c.bottom - wr.top + 4) - 8 - p.querySelector(".foot").offsetHeight - 2;
+  p.querySelector(".scroll").style.maxHeight = Math.min(296, room) + "px";
+}
+</script>
+</body>
+</html>
