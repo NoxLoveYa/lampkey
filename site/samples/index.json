@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "presets": [
+    {
+      "id": "profile/aurora",
+      "kind": "profile",
+      "name": "Aurora",
+      "author": "led-setter",
+      "description": "A slow teal-to-violet wave. Works on every keyboard.",
+      "tags": [
+        "calm",
+        "animated"
+      ],
+      "layers": 1,
+      "schema": 2,
+      "size": 414,
+      "colors": [
+        "#1de9b6",
+        "#2f6bff",
+        "#9b5cff"
+      ]
+    },
+    {
+      "id": "profile/wasd-focus",
+      "kind": "profile",
+      "name": "WASD focus",
+      "author": "led-setter",
+      "description": "Movement keys in white over a deep blue board.",
+      "tags": [
+        "gaming"
+      ],
+      "layers": 2,
+      "layout": "wooting/80he-ansi",
+      "keys": [
+        "Escape",
+        "KeyW",
+        "KeyA",
+        "KeyS",
+        "KeyD",
+        "ShiftLeft",
+        "Space",
+        "ControlLeft"
+      ],
+      "schema": 2,
+      "size": 681,
+      "colors": [
+        "#ff3b3b",
+        "#ffffff",
+        "#35c4f0",
+        "#0b1a3a"
+      ]
+    },
+    {
+      "id": "effect/ember-ripple",
+      "kind": "effect",
+      "name": "Ember ripple",
+      "author": "led-setter",
+      "description": "Rings that cool from yellow to red as they spread.",
+      "tags": [
+        "reactive",
+        "warm"
+      ],
+      "effect": "ripple",
+      "schema": 2,
+      "size": 397,
+      "colors": [
+        "#ffd23f",
+        "#ff8a3d",
+        "#ff3b1f"
+      ]
+    },
+    {
+      "id": "effect/movement-keys",
+      "kind": "effect",
+      "name": "Movement keys",
+      "author": "led-setter",
+      "description": "WASD and the arrow keys in amber; the layers below show on every other key.",
+      "tags": [
+        "gaming",
+        "still"
+      ],
+      "effect": "paint",
+      "layout": "wooting/80he-ansi",
+      "keys": [
+        "KeyW",
+        "KeyA",
+        "KeyS",
+        "KeyD",
+        "ArrowUp",
+        "ArrowLeft",
+        "ArrowDown",
+        "ArrowRight"
+      ],
+      "schema": 2,
+      "size": 639,
+      "colors": [
+        "#ffb020"
+      ]
+    },
+    {
+      "id": "effect/ocean-wave",
+      "kind": "effect",
+      "name": "Ocean wave",
+      "author": "led-setter",
+      "description": "Three blues rolling left to right.",
+      "tags": [
+        "calm",
+        "animated"
+      ],
+      "effect": "wave",
+      "schema": 2,
+      "size": 399,
+      "colors": [
+        "#0b3d91",
+        "#1e88e5",
+        "#4dd0e1"
+      ]
+    },
+    {
+      "id": "effect/sunset",
+      "kind": "effect",
+      "name": "Sunset gradient",
+      "author": "led-setter",
+      "description": "A still gradient from magenta to orange.",
+      "tags": [
+        "still",
+        "warm"
+      ],
+      "effect": "static",
+      "schema": 2,
+      "size": 354,
+      "colors": [
+        "#c2185b",
+        "#ff7043",
+        "#ffca28"
+      ]
+    }
+  ]
+}

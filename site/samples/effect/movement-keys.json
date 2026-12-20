@@ -1,0 +1,14 @@
+{
+  "schema": 2,
+  "kind": "effect",
+  "name": "Movement keys",
+  "meta": { "author": "led-setter", "description": "WASD and the arrow keys in amber; the layers below show on every other key.",
+            "tags": ["gaming", "still"], "app": "0.1.0" },
+  "layout": { "id": "wooting/80he-ansi", "name": "Wooting 80HE (ANSI)" },
+  "brightness": 1.0,
+  "layers": [
+    { "name": "Movement", "effect": { "type": "paint", "keys": {
+        "KeyW": "#ffb020", "KeyA": "#ffb020", "KeyS": "#ffb020", "KeyD": "#ffb020",
+        "ArrowUp": "#ffb020", "ArrowLeft": "#ffb020", "ArrowDown": "#ffb020", "ArrowRight": "#ffb020" } } }
+  ]
+}
