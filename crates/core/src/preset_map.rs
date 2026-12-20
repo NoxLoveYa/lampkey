@@ -718,6 +718,7 @@ mod tests {
                     label: id.to_string(),
                     rect: [x, y, 1.0, 1.0],
                     matrix: (0, i as u8),
+                    extra_leds: Vec::new(),
                 })
                 .collect(),
             size: [8.0, 8.0],

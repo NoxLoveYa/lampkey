@@ -533,6 +533,7 @@ fn the_mapping_window_fits_both_mockup_cases() {
                 label: i.to_string(),
                 rect: [f32::from(i % 16), f32::from(i / 16), 1.0, 1.0],
                 matrix: (0, 0),
+                extra_leds: Vec::new(),
             })
             .collect();
         layout.size = [16.0, 16.0];
