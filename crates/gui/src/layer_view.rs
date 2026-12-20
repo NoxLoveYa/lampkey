@@ -1,0 +1,291 @@
+//! How a layer is shown and edited in the layer list and the inspector: titles, thumbnails, and typed access to
+//! the parameters the effects share (color, speed, direction, palette).
+
+use led_core::{
+    Direction, EffectSpec, Layer, Profile, Rgb,
+    effect::{MAX_SPEED, MIN_SPEED, rainbow_palette},
+};
+
+/// Stripes in a layer thumbnail.
+const THUMB_MAX: usize = 6;
+/// The slider's middle is the effect's natural pace (`effect.rs`), so each half has its own scale.
+const SPEED_MID: f32 = 1.0;
+
+/// The name the user gave the layer, else the effect's label.
+pub fn title(layer: &Layer) -> String {
+    if layer.name.is_empty() {
+        layer.effect.kind().label().to_owned()
+    } else {
+        layer.name.clone()
+    }
+}
+
+/// "3 layers: Per-key paint, Wave, Static color" (top layer first).
+pub fn summary(profile: &Profile) -> String {
+    let n = profile.layers.len();
+    if n == 0 {
+        return "No layers".to_owned();
+    }
+    let kinds: Vec<&str> = profile
+        .layers
+        .iter()
+        .map(|l| l.effect.kind().label())
+        .collect();
+    format!(
+        "{n} layer{}: {}",
+        if n == 1 { "" } else { "s" },
+        kinds.join(", ")
+    )
+}
+
+fn spread(colors: &[Rgb]) -> Vec<Rgb> {
+    if colors.len() <= THUMB_MAX {
+        return colors.to_vec();
+    }
+    (0..THUMB_MAX)
+        .map(|i| colors[i * (colors.len() - 1) / (THUMB_MAX - 1)])
+        .collect()
+}
+
+/// Up to six stripes that say what the layer looks like; empty for an empty paint layer.
+pub fn thumb(layer: &Layer) -> Vec<Rgb> {
+    match &layer.effect {
+        EffectSpec::Static { color }
+        | EffectSpec::Breathing { color, .. }
+        | EffectSpec::Ripple { color, .. }
+        | EffectSpec::Fade { color, .. } => vec![*color],
+        EffectSpec::Paint { keys } => {
+            let mut out: Vec<Rgb> = Vec::new();
+            for c in keys.values() {
+                if out.len() < 3 && !out.contains(c) {
+                    out.push(*c);
+                }
+            }
+            out
+        }
+        EffectSpec::Wave { palette, .. } => spread(palette),
+        EffectSpec::Spectrum { .. } => spread(&rainbow_palette()),
+    }
+}
+
+/// `n` colors spread evenly over `colors`, ends included (a one-color list repeats); empty stays empty.
+/// The thumbnail and the palette preset draw a gradient with a fixed number of stops.
+pub fn resample(colors: &[Rgb], n: usize) -> Vec<Rgb> {
+    match colors {
+        [] => Vec::new(),
+        _ if n < 2 => colors[..1].to_vec(),
+        _ => (0..n)
+            .map(|i| colors[(i * (colors.len() - 1) + (n - 1) / 2) / (n - 1)])
+            .collect(),
+    }
+}
+
+/// The one color of the effect, for the picker; `None` for paint (the brush color), wave and spectrum.
+pub fn color(spec: &EffectSpec) -> Option<Rgb> {
+    match spec {
+        EffectSpec::Static { color }
+        | EffectSpec::Breathing { color, .. }
+        | EffectSpec::Ripple { color, .. }
+        | EffectSpec::Fade { color, .. } => Some(*color),
+        _ => None,
+    }
+}
+
+/// True when the color was applied (the effect has one).
+pub fn set_color(spec: &mut EffectSpec, c: Rgb) -> bool {
+    match spec {
+        EffectSpec::Static { color }
+        | EffectSpec::Breathing { color, .. }
+        | EffectSpec::Ripple { color, .. }
+        | EffectSpec::Fade { color, .. } => {
+            *color = c;
+            true
+        }
+        _ => false,
+    }
+}
+
+pub fn speed(spec: &EffectSpec) -> Option<f32> {
+    match spec {
+        EffectSpec::Breathing { speed, .. }
+        | EffectSpec::Wave { speed, .. }
+        | EffectSpec::Spectrum { speed }
+        | EffectSpec::Ripple { speed, .. }
+        | EffectSpec::Fade { speed, .. } => Some(*speed),
+        _ => None,
+    }
+}
+
+pub fn set_speed(spec: &mut EffectSpec, value: f32) -> bool {
+    match spec {
+        EffectSpec::Breathing { speed, .. }
+        | EffectSpec::Wave { speed, .. }
+        | EffectSpec::Spectrum { speed }
+        | EffectSpec::Ripple { speed, .. }
+        | EffectSpec::Fade { speed, .. } => {
+            *speed = value.clamp(MIN_SPEED, MAX_SPEED);
+            true
+        }
+        _ => false,
+    }
+}
+
+pub fn direction(spec: &EffectSpec) -> Option<Direction> {
+    match spec {
+        EffectSpec::Wave { direction, .. } => Some(*direction),
+        _ => None,
+    }
+}
+
+pub fn palette(spec: &EffectSpec) -> Option<&[Rgb]> {
+    match spec {
+        EffectSpec::Wave { palette, .. } => Some(palette),
+        _ => None,
+    }
+}
+
+/// Order of the direction control: left, right, up, down.
+pub const DIRECTIONS: [Direction; 4] = [
+    Direction::Left,
+    Direction::Right,
+    Direction::Up,
+    Direction::Down,
+];
+
+/// Speed 0.1 .. 4.0 as a 0 .. 1 slider with 1.0 in the middle.
+pub fn speed_to_slider(speed: f32) -> f32 {
+    let s = speed.clamp(MIN_SPEED, MAX_SPEED);
+    if s <= SPEED_MID {
+        (s - MIN_SPEED) / (SPEED_MID - MIN_SPEED) * 0.5
+    } else {
+        0.5 + (s - SPEED_MID) / (MAX_SPEED - SPEED_MID) * 0.5
+    }
+}
+
+pub fn slider_to_speed(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    if v <= 0.5 {
+        MIN_SPEED + v / 0.5 * (SPEED_MID - MIN_SPEED)
+    } else {
+        SPEED_MID + (v - 0.5) / 0.5 * (MAX_SPEED - SPEED_MID)
+    }
+}
+
+/// "1.5x"; one decimal below ten.
+pub fn speed_text(speed: f32) -> String {
+    format!("{speed:.1}x")
+}
+
+pub fn percent(unit: f32) -> String {
+    format!("{}%", (unit * 100.0).round() as i32)
+}
+
+#[cfg(test)]
+mod tests {
+    use led_core::{EffectKind, ProfileId};
+
+    use super::*;
+
+    fn layer(kind: EffectKind) -> Layer {
+        Layer::new(EffectSpec::default_for(kind))
+    }
+
+    #[test]
+    fn title_is_the_name_or_the_effect_label() {
+        let mut l = layer(EffectKind::Wave);
+        assert_eq!(title(&l), "Wave");
+        l.name = "WASD and Esc".into();
+        assert_eq!(title(&l), "WASD and Esc");
+    }
+
+    #[test]
+    fn summary_lists_the_kinds_top_first() {
+        let mut p = Profile::new(ProfileId::new("p").unwrap(), "Gaming");
+        p.layers = vec![layer(EffectKind::Paint), layer(EffectKind::Wave)];
+        assert_eq!(summary(&p), "2 layers: Per-key paint, Wave");
+        p.layers.truncate(1);
+        assert_eq!(summary(&p), "1 layer: Per-key paint");
+        p.layers.clear();
+        assert_eq!(summary(&p), "No layers");
+    }
+
+    #[test]
+    fn thumbs_are_short_and_distinct() {
+        assert_eq!(thumb(&layer(EffectKind::Static)).len(), 1);
+        assert!(thumb(&layer(EffectKind::Paint)).is_empty());
+        assert_eq!(thumb(&layer(EffectKind::Wave)).len(), 6);
+        assert_eq!(thumb(&layer(EffectKind::Spectrum)).len(), 6);
+        let mut paint = layer(EffectKind::Paint);
+        if let EffectSpec::Paint { keys } = &mut paint.effect {
+            use led_core::KeyId::{KeyA, KeyB, KeyC, KeyD};
+            for (i, key) in [KeyA, KeyB, KeyC, KeyD].into_iter().enumerate() {
+                keys.insert(key, Rgb::new(i as u8 % 2, 0, 0));
+            }
+        }
+        assert_eq!(thumb(&paint).len(), 2, "distinct colors only");
+        // A long palette is spread, ends included.
+        let mut wave = layer(EffectKind::Wave);
+        let long: Vec<Rgb> = (0..16).map(|i| Rgb::new(i, 0, 0)).collect();
+        if let EffectSpec::Wave { palette, .. } = &mut wave.effect {
+            *palette = long.clone();
+        }
+        let t = thumb(&wave);
+        assert_eq!((t.len(), t[0], t[5]), (6, long[0], long[15]));
+    }
+
+    #[test]
+    fn resample_keeps_the_ends_and_repeats_short_lists() {
+        let l: Vec<Rgb> = (0..6).map(|i| Rgb::new(i, 0, 0)).collect();
+        assert_eq!(resample(&l, 3), vec![l[0], l[3], l[5]]);
+        assert_eq!(resample(&l[..1], 3), vec![l[0]; 3]);
+        assert_eq!(resample(&l[..2], 3), vec![l[0], l[1], l[1]]);
+        assert_eq!(resample(&l, 6), l);
+        assert!(resample(&[], 3).is_empty());
+        assert_eq!(resample(&l, 1), vec![l[0]]);
+    }
+
+    #[test]
+    fn color_speed_and_direction_follow_the_effect() {
+        let mut spec = EffectSpec::default_for(EffectKind::Ripple);
+        assert!(color(&spec).is_some() && speed(&spec).is_some());
+        assert!(set_color(&mut spec, Rgb::WHITE));
+        assert_eq!(color(&spec), Some(Rgb::WHITE));
+        assert!(set_speed(&mut spec, 99.0));
+        assert_eq!(
+            speed(&spec),
+            Some(MAX_SPEED),
+            "clamped into the valid range"
+        );
+        assert!(set_speed(&mut spec, 0.0));
+        assert_eq!(speed(&spec), Some(MIN_SPEED));
+
+        let mut paint = EffectSpec::default_for(EffectKind::Paint);
+        assert!(color(&paint).is_none() && speed(&paint).is_none());
+        assert!(!set_color(&mut paint, Rgb::WHITE) && !set_speed(&mut paint, 1.0));
+
+        let wave = EffectSpec::default_for(EffectKind::Wave);
+        assert_eq!(direction(&wave), Some(Direction::Right));
+        assert_eq!(palette(&wave).map(<[Rgb]>::len), Some(6));
+        assert!(color(&wave).is_none());
+        assert!(direction(&spec).is_none() && palette(&spec).is_none());
+    }
+
+    #[test]
+    fn the_speed_slider_is_centered_on_the_natural_pace() {
+        assert_eq!(speed_to_slider(1.0), 0.5);
+        assert!((slider_to_speed(0.5) - 1.0).abs() < 1e-6);
+        assert!((slider_to_speed(0.0) - MIN_SPEED).abs() < 1e-6);
+        assert!((slider_to_speed(1.0) - MAX_SPEED).abs() < 1e-6);
+        for speed in [0.1, 0.4, 1.0, 2.5, 4.0] {
+            let back = slider_to_speed(speed_to_slider(speed));
+            assert!((back - speed).abs() < 1e-5, "{speed} -> {back}");
+        }
+        // Whatever the slider says is a valid speed.
+        for i in 0..=100 {
+            let s = slider_to_speed(i as f32 / 100.0);
+            assert!((MIN_SPEED..=MAX_SPEED).contains(&s));
+        }
+        assert_eq!(speed_text(1.0), "1.0x");
+        assert_eq!(percent(0.855), "86%");
+    }
+}

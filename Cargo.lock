@@ -996,9 +996,11 @@ name = "daemon"
 version = "0.1.0"
 dependencies = [
  "core",
+ "effects",
  "log",
  "platform",
  "tempfile",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1188,6 +1190,9 @@ checksum = "edf234dd1594d6dd434a8fb8cada51ddbbc593e40e4a01556a0b31c62da2775b"
 [[package]]
 name = "effects"
 version = "0.1.0"
+dependencies = [
+ "core",
+]
 
 [[package]]
 name = "either"
@@ -1875,11 +1880,13 @@ name = "gui"
 version = "0.1.0"
 dependencies = [
  "core",
+ "effects",
  "log",
  "platform",
  "png 0.17.16",
  "slint",
  "slint-build",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3823,6 +3830,7 @@ name = "platform"
 version = "0.1.0"
 dependencies = [
  "auto-launch",
+ "core",
  "dirs 7.0.0",
  "interprocess",
  "log",

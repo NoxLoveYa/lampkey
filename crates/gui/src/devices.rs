@@ -28,9 +28,35 @@ pub struct Row {
     pub layout_label: String,
     pub can_pick_layout: bool,
     pub can_check: bool,
+    /// Disconnected or in error: Retry asks the daemon for the list again.
+    pub can_retry: bool,
     pub sdk_missing: bool,
     pub in_use: bool,
     pub usable: bool,
+}
+
+/// What the strip over the Lighting stage says about the selected device: `{name} {message}`, and the one action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Banner {
+    pub name: String,
+    pub message: String,
+    pub kind: Kind,
+    pub action: Option<BannerAction>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BannerAction {
+    CheckLayout,
+    Retry,
+}
+
+impl BannerAction {
+    pub fn label(self) -> &'static str {
+        match self {
+            BannerAction::CheckLayout => "Check layout",
+            BannerAction::Retry => "Retry",
+        }
+    }
 }
 
 /// One entry of the layout list: `id` is empty for "Auto".
@@ -56,6 +82,14 @@ pub fn is_usable(entry: &DeviceEntry) -> bool {
             entry.status,
             DeviceStatus::Ready | DeviceStatus::LayoutGuessed | DeviceStatus::UnknownModel
         )
+}
+
+/// The keyboard needs the user to do something: the Devices badge in the nav rail counts these.
+pub fn needs_attention(entry: &DeviceEntry) -> bool {
+    matches!(
+        entry.status,
+        DeviceStatus::SdkMissing | DeviceStatus::LayoutGuessed | DeviceStatus::Error(_)
+    )
 }
 
 pub fn status_text(status: &DeviceStatus) -> &'static str {
@@ -93,8 +127,9 @@ fn layout_name(entry: &DeviceEntry) -> Option<String> {
 fn note(entry: &DeviceEntry) -> (String, Kind) {
     match &entry.status {
         DeviceStatus::Error(message) => (message.clone(), Kind::Err),
+        // The installer is not built yet: say so instead of offering a button that does nothing.
         DeviceStatus::SdkMissing => (
-            format!("Needs the {}", provider_name(&entry.provider)),
+            "Support for this keyboard is coming in a later version".into(),
             Kind::Neutral,
         ),
         DeviceStatus::Disconnected => (
@@ -147,10 +182,53 @@ pub fn row(entry: &DeviceEntry, in_use: bool) -> Row {
         layout_label,
         can_pick_layout: live && layout.is_some_and(|l| !l.choices.is_empty()),
         can_check: is_usable(entry) && needs_check,
+        can_retry: matches!(
+            entry.status,
+            DeviceStatus::Disconnected | DeviceStatus::Error(_)
+        ),
         sdk_missing: entry.status == DeviceStatus::SdkMissing,
         in_use,
         usable: is_usable(entry),
     }
+}
+
+/// The banner over the stage for the device Lighting draws; `None` when the keyboard is fine. It stays as long as
+/// the problem does.
+pub fn banner(entry: &DeviceEntry) -> Option<Banner> {
+    let (message, kind, action) = match &entry.status {
+        DeviceStatus::Ready => return None,
+        DeviceStatus::SdkMissing => (
+            "needs lighting support before changes reach it.".to_owned(),
+            Kind::Warn,
+            None,
+        ),
+        DeviceStatus::LayoutGuessed => (
+            "layout is a guess. Check it so keys light in the right place.".to_owned(),
+            Kind::Warn,
+            Some(BannerAction::CheckLayout),
+        ),
+        DeviceStatus::UnknownModel => (
+            "is not supported yet. You can still edit the profile.".to_owned(),
+            Kind::Neutral,
+            None,
+        ),
+        DeviceStatus::Disconnected => (
+            "is disconnected. Changes apply when it is back.".to_owned(),
+            Kind::Neutral,
+            Some(BannerAction::Retry),
+        ),
+        DeviceStatus::Error(why) => (
+            format!("can't be lit. {why}"),
+            Kind::Err,
+            Some(BannerAction::Retry),
+        ),
+    };
+    Some(Banner {
+        name: entry.name.clone(),
+        message,
+        kind,
+        action,
+    })
 }
 
 /// The layout list of a device: "Auto" first, then every choice.
@@ -302,7 +380,52 @@ mod tests {
         );
         assert!(r.sdk_missing && !r.can_check && !r.can_pick_layout && !r.usable);
         assert_eq!(r.layout_label, "");
-        assert_eq!(r.note, "Needs the Wooting RGB SDK");
+        assert_eq!(
+            r.note,
+            "Support for this keyboard is coming in a later version"
+        );
+    }
+
+    #[test]
+    fn only_a_disconnected_or_failed_device_offers_retry() {
+        let can_retry =
+            |status: DeviceStatus| row(&entry("a", status, LayoutStatus::Exact), false).can_retry;
+        assert!(can_retry(DeviceStatus::Disconnected));
+        assert!(can_retry(DeviceStatus::Error("x".into())));
+        assert!(!can_retry(DeviceStatus::Ready));
+        assert!(!can_retry(DeviceStatus::SdkMissing));
+        assert!(!can_retry(DeviceStatus::LayoutGuessed));
+    }
+
+    #[test]
+    fn only_a_device_that_needs_the_user_counts_for_the_badge() {
+        let counts =
+            |status: DeviceStatus| needs_attention(&entry("a", status, LayoutStatus::Exact));
+        assert!(counts(DeviceStatus::SdkMissing));
+        assert!(counts(DeviceStatus::LayoutGuessed));
+        assert!(counts(DeviceStatus::Error("x".into())));
+        assert!(!counts(DeviceStatus::Ready));
+        assert!(!counts(DeviceStatus::UnknownModel));
+        assert!(!counts(DeviceStatus::Disconnected));
+    }
+
+    #[test]
+    fn the_banner_names_the_problem_and_offers_at_most_one_action() {
+        let b = |status: DeviceStatus| banner(&entry("a", status, LayoutStatus::Exact));
+        assert_eq!(b(DeviceStatus::Ready), None);
+        let sdk = b(DeviceStatus::SdkMissing).unwrap();
+        assert_eq!((sdk.kind, sdk.action), (Kind::Warn, None));
+        assert_eq!(sdk.name, "Wooting a");
+        let guessed = b(DeviceStatus::LayoutGuessed).unwrap();
+        assert_eq!(guessed.action, Some(BannerAction::CheckLayout));
+        let unknown = b(DeviceStatus::UnknownModel).unwrap();
+        assert_eq!(unknown.action, None);
+        let gone = b(DeviceStatus::Disconnected).unwrap();
+        assert_eq!(gone.action, Some(BannerAction::Retry));
+        let failed = b(DeviceStatus::Error("Windows blocked access.".into())).unwrap();
+        assert_eq!(failed.kind, Kind::Err);
+        assert!(failed.message.ends_with("Windows blocked access."));
+        assert_eq!(failed.action, Some(BannerAction::Retry));
     }
 
     #[test]

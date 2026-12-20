@@ -1,0 +1,333 @@
+//! Files of the store: `profiles\<id>.json` ([`ProfileFile`]) and `settings.json` ([`SettingsFile`]).
+//! The daemon is the only writer (atomic: `<file>.tmp`, then rename). Export and import use the
+//! same JSON as a profile file; the file name carries the id, so the JSON has none.
+//!
+//! Reading checks the schema first, so a newer file that changed shape is `UnknownSchema` (skipped,
+//! never overwritten), not a parse error (quarantined as `.bad`).
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    effect::Layer,
+    profile::{PROFILE_JSON_LIMIT, Profile, ProfileError, ProfileId},
+    settings::{Settings, SettingsError},
+};
+
+pub const PROFILE_SCHEMA: u32 = 1;
+pub const SETTINGS_SCHEMA: u32 = 1;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("not valid JSON for this file: {0}")]
+    Json(#[from] serde_json::Error),
+    /// Newer than this build understands: skip the file, log it, show a warning, never overwrite it.
+    #[error("file has schema {found}, this build reads {supported}")]
+    UnknownSchema { found: u32, supported: u32 },
+    #[error("profile JSON of {0} bytes is over the {PROFILE_JSON_LIMIT} byte limit")]
+    TooLarge(usize),
+    #[error("invalid profile: {0}")]
+    InvalidProfile(#[from] ProfileError),
+    #[error("invalid settings: {0}")]
+    InvalidSettings(#[from] SettingsError),
+}
+
+/// Reads only `schema` first, then the whole file.
+fn parse_checked<T: for<'de> Deserialize<'de>>(
+    json: &str,
+    supported: u32,
+) -> Result<T, StoreError> {
+    #[derive(Deserialize)]
+    struct Head {
+        schema: u32,
+    }
+    let head: Head = serde_json::from_str(json)?;
+    if head.schema != supported {
+        return Err(StoreError::UnknownSchema {
+            found: head.schema,
+            supported,
+        });
+    }
+    Ok(serde_json::from_str(json)?)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProfileFile {
+    pub schema: u32,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<u8>,
+    pub brightness: f32,
+    pub layers: Vec<Layer>,
+}
+
+impl ProfileFile {
+    pub fn from_profile(profile: &Profile) -> Self {
+        Self {
+            schema: PROFILE_SCHEMA,
+            name: profile.name.clone(),
+            fps: profile.fps,
+            brightness: profile.brightness,
+            layers: profile.layers.clone(),
+        }
+    }
+
+    pub fn into_profile(self, id: ProfileId) -> Result<Profile, StoreError> {
+        let profile = Profile {
+            id,
+            name: self.name,
+            layers: self.layers,
+            fps: self.fps,
+            brightness: self.brightness,
+        };
+        profile.validate()?;
+        Ok(profile)
+    }
+
+    /// Size limit, schema, parse. Does not validate: [`ProfileFile::into_profile`] does.
+    pub fn from_json(json: &str) -> Result<Self, StoreError> {
+        if json.len() > PROFILE_JSON_LIMIT {
+            return Err(StoreError::TooLarge(json.len()));
+        }
+        parse_checked(json, PROFILE_SCHEMA)
+    }
+
+    /// Parse and validate in one step: a stored file (`id` from the file name) or an import (a fresh `id`).
+    pub fn parse(id: ProfileId, json: &str) -> Result<Profile, StoreError> {
+        Self::from_json(json)?.into_profile(id)
+    }
+
+    pub fn to_json(&self) -> Result<String, StoreError> {
+        Ok(serde_json::to_string_pretty(self)?)
+    }
+}
+
+/// `settings.json`: the Settings screen plus which profile is active.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SettingsFile {
+    pub schema: u32,
+    /// `None` until the first start picks one; an id with no file falls back to the first profile.
+    #[serde(default)]
+    pub active_profile: Option<ProfileId>,
+    #[serde(default)]
+    pub settings: Settings,
+}
+
+impl Default for SettingsFile {
+    fn default() -> Self {
+        Self {
+            schema: SETTINGS_SCHEMA,
+            active_profile: None,
+            settings: Settings::default(),
+        }
+    }
+}
+
+impl SettingsFile {
+    /// Schema, parse, validate.
+    pub fn from_json(json: &str) -> Result<Self, StoreError> {
+        let file: Self = parse_checked(json, SETTINGS_SCHEMA)?;
+        file.settings.validate()?;
+        Ok(file)
+    }
+
+    pub fn to_json(&self) -> Result<String, StoreError> {
+        Ok(serde_json::to_string_pretty(self)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        color::Rgb,
+        effect::{Direction, EffectSpec},
+        key::KeyId,
+        settings::{OnExit, Theme},
+    };
+
+    fn id(s: &str) -> ProfileId {
+        ProfileId::new(s).unwrap()
+    }
+
+    fn gaming() -> Profile {
+        let mut p = Profile::new(id("p1"), "Gaming");
+        p.fps = Some(30);
+        p.brightness = 0.5;
+        p.layers = vec![
+            Layer {
+                opacity: 0.8,
+                mask: Some([KeyId::KeyW, KeyId::KeyA].into()),
+                ..Layer::new(EffectSpec::Ripple {
+                    color: Rgb::WHITE,
+                    speed: 2.0,
+                })
+            },
+            Layer::new(EffectSpec::Paint {
+                keys: [(KeyId::KeyW, Rgb::new(0, 255, 0))].into(),
+            }),
+            Layer {
+                name: "Back".into(),
+                ..Layer::new(EffectSpec::Wave {
+                    speed: 1.0,
+                    direction: Direction::Left,
+                    palette: vec![Rgb::new(255, 0, 0), Rgb::new(0, 0, 255)],
+                })
+            },
+        ];
+        p
+    }
+
+    #[test]
+    fn profile_file_roundtrip_has_no_id_and_gets_the_given_one() {
+        let p = gaming();
+        let json = ProfileFile::from_profile(&p).to_json().unwrap();
+        assert!(!json.contains("\"id\""), "the file name is the id");
+        assert!(json.contains("\"schema\": 1"));
+        assert_eq!(ProfileFile::parse(id("p1"), &json).unwrap(), p);
+        let other = ProfileFile::parse(id("copy"), &json).unwrap();
+        assert_eq!(other.id, id("copy"));
+        assert_eq!(other.layers, p.layers);
+    }
+
+    #[test]
+    fn architecture_example_file_loads() {
+        let json = r##"{ "schema": 1, "name": "Gaming", "fps": 30, "brightness": 0.8,
+          "layers": [
+            { "effect": { "type": "wave", "speed": 1.0, "direction": "right",
+                          "palette": ["#ff0000", "#0000ff"] }, "opacity": 1.0 },
+            { "effect": { "type": "paint", "keys": { "KeyW": "#00ff00", "KeyA": "#00ff00" } } },
+            { "effect": { "type": "ripple", "color": "#ffffff", "speed": 2.0 }, "opacity": 0.8 }
+          ] }"##;
+        let p = ProfileFile::parse(id("x"), json).unwrap();
+        assert_eq!(
+            (p.name.as_str(), p.fps, p.layers.len()),
+            ("Gaming", Some(30), 3)
+        );
+        assert!(p.needs_input());
+    }
+
+    #[test]
+    fn newer_schema_is_not_a_parse_error() {
+        assert!(matches!(
+            ProfileFile::from_json(r#"{"schema": 2, "name": "x"}"#),
+            Err(StoreError::UnknownSchema {
+                found: 2,
+                supported: 1
+            })
+        ));
+        // A newer file may have changed shape: still a schema error, so the daemon keeps it.
+        assert!(matches!(
+            ProfileFile::from_json(r#"{"schema": 99, "layers": "changed-shape"}"#),
+            Err(StoreError::UnknownSchema { found: 99, .. })
+        ));
+        assert!(matches!(
+            SettingsFile::from_json(r#"{"schema": 7, "settings": 3}"#),
+            Err(StoreError::UnknownSchema { found: 7, .. })
+        ));
+    }
+
+    #[test]
+    fn corrupt_files_are_json_errors() {
+        for bad in ["", "{", "{}", r#"{"schema":"1"}"#, "[]"] {
+            assert!(
+                matches!(ProfileFile::from_json(bad), Err(StoreError::Json(_))),
+                "{bad:?}"
+            );
+            assert!(
+                matches!(SettingsFile::from_json(bad), Err(StoreError::Json(_))),
+                "{bad:?}"
+            );
+        }
+        // Right schema, wrong shape.
+        assert!(matches!(
+            ProfileFile::from_json(
+                r#"{"schema":1,"name":"x","brightness":1,"layers":[{"effect":{"type":"laser"}}]}"#
+            ),
+            Err(StoreError::Json(_))
+        ));
+    }
+
+    #[test]
+    fn invalid_content_is_refused_by_into_profile() {
+        let mut file = ProfileFile::from_profile(&gaming());
+        file.fps = Some(17);
+        let json = file.to_json().unwrap();
+        // Parses (a hand-edited file), but is not accepted.
+        assert!(ProfileFile::from_json(&json).is_ok());
+        assert!(matches!(
+            ProfileFile::parse(id("p1"), &json),
+            Err(StoreError::InvalidProfile(ProfileError::Fps(17)))
+        ));
+    }
+
+    #[test]
+    fn oversized_json_is_refused_before_parsing() {
+        let json = format!(
+            r#"{{"schema":1,"pad":"{}"}}"#,
+            "x".repeat(PROFILE_JSON_LIMIT)
+        );
+        assert!(matches!(
+            ProfileFile::from_json(&json),
+            Err(StoreError::TooLarge(n)) if n == json.len()
+        ));
+    }
+
+    #[test]
+    fn the_largest_valid_profile_fits_the_limits() {
+        use crate::{
+            effect::{MAX_LAYERS, MAX_MASK_KEYS, MAX_PAINT_KEYS},
+            ipc::{MAX_FRAME, Request, write_frame},
+        };
+        let paint = EffectSpec::Paint {
+            keys: (0..MAX_PAINT_KEYS as u16)
+                .map(|i| (KeyId::Grid(i), Rgb::new(255, 255, 255)))
+                .collect(),
+        };
+        let mut p = Profile::new(id("big"), "n".repeat(64));
+        p.layers = (0..MAX_LAYERS)
+            .map(|_| Layer {
+                name: "n".repeat(64),
+                mask: Some((0..MAX_MASK_KEYS as u16).map(KeyId::Grid).collect()),
+                ..Layer::new(paint.clone())
+            })
+            .collect();
+        p.validate().unwrap();
+        let json = ProfileFile::from_profile(&p).to_json().unwrap();
+        assert!(json.len() < PROFILE_JSON_LIMIT, "{} bytes", json.len());
+        assert!(ProfileFile::parse(id("big"), &json).is_ok());
+        // Over IPC: as a draft, and as an import (JSON text inside JSON).
+        for req in [Request::PreviewProfile(p), Request::ImportProfile { json }] {
+            let mut out = Vec::new();
+            write_frame(&mut out, &req).unwrap();
+            assert!(out.len() < MAX_FRAME as usize);
+        }
+    }
+
+    #[test]
+    fn settings_file_roundtrip_and_defaults() {
+        let mut f = SettingsFile::default();
+        assert_eq!(SettingsFile::from_json(&f.to_json().unwrap()).unwrap(), f);
+        f.active_profile = Some(id("p1"));
+        f.settings.theme = Theme::Light;
+        f.settings.on_exit = OnExit::Keep;
+        f.settings.fps_cap = 60;
+        assert_eq!(SettingsFile::from_json(&f.to_json().unwrap()).unwrap(), f);
+        // Only the schema: everything else defaults.
+        assert_eq!(
+            SettingsFile::from_json(r#"{"schema":1}"#).unwrap(),
+            SettingsFile::default()
+        );
+    }
+
+    #[test]
+    fn settings_file_with_bad_values_is_invalid() {
+        assert!(matches!(
+            SettingsFile::from_json(r#"{"schema":1,"settings":{"fps_cap":17}}"#),
+            Err(StoreError::InvalidSettings(SettingsError::FpsCap(17)))
+        ));
+        assert!(matches!(
+            SettingsFile::from_json(r#"{"schema":1,"active_profile":"../x"}"#),
+            Err(StoreError::Json(_))
+        ));
+    }
+}

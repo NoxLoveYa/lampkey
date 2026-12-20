@@ -9,8 +9,13 @@ rust-version.workspace = true
 
 [dependencies]
 led-core.workspace = true
+effects = { path = "../effects" }
 platform.workspace = true
 log.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+# Key injection in examples/profile_smoke.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.101", features = ["Win32_UI_Input_KeyboardAndMouse"] }

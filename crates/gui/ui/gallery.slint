@@ -1,0 +1,252 @@
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { AddOption } from "types.slint";
+import { IconBtn, KeyScope, ThemedScroll } from "widgets.slint";
+import { Model } from "model.slint";
+
+// One effect of the gallery: a picture of it on a keyboard, its name and one line about it. The picture plays while
+// the pointer or the keyboard is on the tile, and stands still on every other tile.
+component GalleryTile inherits Rectangle {
+    in property <int> index;
+    in property <AddOption> option;
+    in property <bool> enabled: true;
+    callback picked();
+
+    property <bool> over: touch.has-hover || scope.has-focus;
+    // Plays only while the gallery is the side panel: a closed gallery keeps no tile hot.
+    property <bool> hot: self.over && self.enabled && Model.gallery-shown;
+    property <bool> shown: Model.gallery-shown;
+
+    forward-focus: scope;
+    accessible-role: button;
+    accessible-label: root.option.label + ", " + root.option.desc;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) { root.picked(); }
+    }
+
+    height: 52px;
+    border-radius: 6px;
+    background: !root.enabled ? transparent : touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.card-2 : transparent;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    // The first tile takes the keyboard when the gallery opens.
+    changed shown => {
+        if (self.shown && root.index == 0 && root.enabled) { scope.focus(); }
+    }
+    changed hot => { Model.gallery-hover(root.index, self.hot); }
+
+    scope := KeyScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                root.picked();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+            clicked => { root.picked(); }
+        }
+    }
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+        opacity: root.enabled ? 1 : 0.5;
+
+        // The picture is the plate's own shape (76 x 34), so it needs no rounded clip; the hairline softens its corners.
+        Rectangle {
+            width: 76px;
+            border-radius: 4px;
+            background: #05080f;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                image-fit: contain;
+                image-rendering: smooth;
+                source: Model.gallery-hot == root.index ? Model.gallery-hot-image : root.option.thumb;
+                accessible-role: AccessibleRole.none;
+            }
+
+            Rectangle {
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: #ffffff14;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+
+            Text {
+                text: root.option.label;
+                color: Theme.tx;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.option.desc;
+                color: Theme.tx-2;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+
+    Rectangle {
+        border-radius: 6px;
+        border-width: 2px;
+        border-color: scope.ring ? Theme.accent-fg : transparent;
+    }
+}
+
+// A group heading, plus the privacy note above the typing effects, then the tile.
+component GalleryEntry inherits VerticalLayout {
+    in property <int> index;
+    in property <AddOption> option;
+    in property <bool> first-of-group;
+    in property <bool> enabled;
+    callback picked();
+
+    spacing: 2px;
+
+    if root.first-of-group: Text {
+        text: root.option.group == 0 ? "COLOR" : root.option.group == 1 ? "ANIMATED" : "REACTS TO TYPING";
+        color: Theme.tx-3;
+        font-size: 11px;
+        font-weight: 700;
+        height: root.index == 0 ? 24px : 34px;
+        vertical-alignment: bottom;
+        accessible-role: AccessibleRole.text;
+    }
+
+    if root.first-of-group && root.option.group == 2: Rectangle {
+        height: note.preferred-height;
+        border-radius: 6px;
+        background: Theme.card-2;
+        accessible-role: AccessibleRole.text;
+        accessible-label: "Listens to key presses system-wide. Nothing is stored or sent.";
+
+        note := HorizontalLayout {
+            padding: 10px;
+            spacing: 10px;
+
+            Icon {
+                y: 1px;
+                d: Icons.lock;
+                tint: Theme.tx-2;
+            }
+
+            Text {
+                text: "Listens to key presses system-wide. Nothing is stored or sent.";
+                color: Theme.tx-2;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    GalleryTile {
+        index: root.index;
+        option: root.option;
+        enabled: root.enabled;
+        picked => { root.picked(); }
+    }
+}
+
+// The add-layer gallery that takes the side panel's place: Back, the title and count, one line about where the layer
+// goes, then the effects in three groups.
+export component AddGallery inherits Rectangle {
+    callback close();
+
+    property <int> count: Model.layers.length;
+
+    // No rounded clip (it is redrawn with every frame of a playing tile): the border is an overlay on top.
+    background: Theme.card;
+    border-radius: 10px;
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 52px;
+            padding-left: root.count > 0 ? 10px : 16px;
+            padding-right: 16px;
+            spacing: 8px;
+
+            if root.count > 0: IconBtn {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.left;
+                name: "Back to layers";
+                clicked => { root.close(); }
+            }
+
+            Text {
+                text: "Add a layer";
+                color: Theme.tx;
+                font-size: 14px;
+                font-weight: 700;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+                accessible-role: AccessibleRole.text;
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            Text {
+                text: Model.layer-count-text;
+                color: Theme.tx-3;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+
+            Text {
+                text: !Model.can-add-layer ? "This profile has 16 layers, the most it can hold. Remove one to add another."
+                    : root.count == 0 ? "This profile has no layers, so the keyboard stays dark. Pick an effect to start."
+                    : "Painted keys and typing effects stay on top. Drag to reorder later.";
+                color: Theme.tx-2;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+
+        ThemedScroll {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding-left: 8px;
+                padding-right: 20px;
+                padding-top: 4px;
+                padding-bottom: 12px;
+
+                for option[i] in Model.add-options: GalleryEntry {
+                    index: i;
+                    option: option;
+                    first-of-group: i == 0 || Model.add-options[i - 1].group != option.group;
+                    enabled: Model.can-add-layer;
+                    picked => {
+                        Model.gallery-open = false;
+                        Model.add-layer(option.kind);
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.line-2;
+    }
+}

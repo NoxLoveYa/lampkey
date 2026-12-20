@@ -1,0 +1,134 @@
+//! The Settings screen's fields. "Start on login" is not here: it is the autostart Run key (`platform`).
+
+use serde::{Deserialize, Serialize};
+
+/// Frame rates a profile or the cap may use.
+pub const FPS_CHOICES: [u8; 3] = [15, 30, 60];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OnExit {
+    /// Hand the keyboard back to its own lighting.
+    #[default]
+    Restore,
+    /// Leave the last frame on the keyboard.
+    Keep,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    Error,
+    Warn,
+    #[default]
+    Info,
+    Debug,
+}
+
+/// Stored in `settings.json`; changed with `Request::SetSettings`. A missing field takes its default,
+/// so a file from an older build still loads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Highest frame rate of any profile: one of [`FPS_CHOICES`].
+    pub fps_cap: u8,
+    /// Global brightness, 0.0 to 1.0, multiplied with the profile's.
+    pub brightness: f32,
+    /// Stop animating while the session is locked or the display is off.
+    pub pause_when_locked: bool,
+    pub on_exit: OnExit,
+    pub check_sdk_updates: bool,
+    pub log_level: LogLevel,
+    pub theme: Theme,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            fps_cap: 30,
+            brightness: 1.0,
+            pause_when_locked: true,
+            on_exit: OnExit::Restore,
+            check_sdk_updates: true,
+            log_level: LogLevel::Info,
+            theme: Theme::Dark,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum SettingsError {
+    #[error("fps cap {0} is not one of 15, 30, 60")]
+    FpsCap(u8),
+    #[error("brightness {0} must be between 0 and 1")]
+    Brightness(f32),
+}
+
+impl Settings {
+    pub fn validate(&self) -> Result<(), SettingsError> {
+        if !FPS_CHOICES.contains(&self.fps_cap) {
+            return Err(SettingsError::FpsCap(self.fps_cap));
+        }
+        if !(0.0..=1.0).contains(&self.brightness) {
+            return Err(SettingsError::Brightness(self.brightness));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid_and_roundtrip() {
+        let s = Settings::default();
+        assert_eq!(s.validate(), Ok(()));
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
+        assert!(json.contains(r#""on_exit":"restore""#) && json.contains(r#""theme":"dark""#));
+        assert!(json.contains(r#""log_level":"info""#));
+    }
+
+    #[test]
+    fn missing_fields_take_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"fps_cap":60,"theme":"light"}"#).unwrap();
+        assert_eq!(s.fps_cap, 60);
+        assert_eq!(s.theme, Theme::Light);
+        assert_eq!(s.brightness, 1.0);
+        assert!(s.pause_when_locked);
+        assert!(serde_json::from_str::<Settings>(r#"{"theme":"neon"}"#).is_err());
+    }
+
+    #[test]
+    fn validation_failures() {
+        let bad = |f: &dyn Fn(&mut Settings)| {
+            let mut s = Settings::default();
+            f(&mut s);
+            s.validate()
+        };
+        for fps in [0, 17, 144] {
+            assert_eq!(bad(&|s| s.fps_cap = fps), Err(SettingsError::FpsCap(fps)));
+        }
+        for fps in FPS_CHOICES {
+            assert_eq!(bad(&|s| s.fps_cap = fps), Ok(()));
+        }
+        assert!(matches!(
+            bad(&|s| s.brightness = 1.01),
+            Err(SettingsError::Brightness(_))
+        ));
+        assert!(matches!(
+            bad(&|s| s.brightness = f32::NAN),
+            Err(SettingsError::Brightness(_))
+        ));
+        assert_eq!(bad(&|s| s.brightness = 0.0), Ok(()));
+    }
+}

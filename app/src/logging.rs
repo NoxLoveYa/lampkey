@@ -48,9 +48,12 @@ pub fn init(file: LogFile, rotate: bool) {
         .set_thread_level(LevelFilter::Error)
         .set_thread_mode(ThreadLogMode::Names)
         .build();
-    if WriteLogger::init(level, config, file).is_err() {
+    // The writer lets everything through; the max level decides, so the daemon can change it when the log level
+    // setting does (log::set_max_level).
+    if WriteLogger::init(LevelFilter::Trace, config, file).is_err() {
         return;
     }
+    log::set_max_level(level);
     std::panic::set_hook(Box::new(|info| {
         log::error!("panic: {info}");
         log::logger().flush();

@@ -1,6 +1,6 @@
 //! The GUI process: connects to the daemon, shows the window, and ends when the window closes.
 
-use std::{cell::RefCell, error::Error, rc::Rc};
+use std::{cell::RefCell, error::Error, rc::Rc, time::Duration};
 
 use led_core::{APP_VERSION, ipc::handshake};
 use platform::ipc;
@@ -9,14 +9,21 @@ use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 pub mod app;
 pub mod client;
 mod devices;
+pub mod draft;
 mod frame;
 mod geometry;
+pub mod host;
 mod keymap;
+mod layer_view;
 mod legend;
-mod paint;
+mod palette;
 mod picker;
+mod press;
+pub mod preview;
 pub mod sample;
 mod selection;
+mod stack;
+mod thumbs;
 
 slint::include_modules!();
 
@@ -73,6 +80,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let app = App::new(
         &window,
         Rc::new(move |request, tag| client.send(request, tag)),
+        Rc::new(host::Native),
     );
     hook_physical_keys(&window, &app);
     APP.with(|slot| *slot.borrow_mut() = Some(app));
@@ -91,6 +99,7 @@ fn hook_physical_keys(window: &MainWindow, app: &Rc<App>) {
     };
 
     let weak = Rc::downgrade(app);
+    let main = window.as_weak();
     window.window().on_winit_window_event(move |_, event| {
         if let WindowEvent::KeyboardInput { event, .. } = event
             && event.state == ElementState::Pressed
@@ -102,6 +111,19 @@ fn hook_physical_keys(window: &MainWindow, app: &Rc<App>) {
                 PhysicalKey::Unidentified(_) => None,
             };
             app.check_physical_key(key);
+        }
+        // Windows does not shrink a minimized window to zero: it moves it off screen and sizes it to its icon.
+        // Slint learns that from this same event, after this hook, so the check waits for the next loop turn.
+        if let WindowEvent::Resized(_) = event {
+            let (weak, main) = (weak.clone(), main.clone());
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                if let (Some(app), Some(main)) = (weak.upgrade(), main.upgrade()) {
+                    let size = main.window().size();
+                    app.set_window_visible(
+                        size.width > 0 && size.height > 0 && !main.window().is_minimized(),
+                    );
+                }
+            });
         }
         EventResult::Propagate
     });

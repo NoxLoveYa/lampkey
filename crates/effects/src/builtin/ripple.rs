@@ -1,0 +1,274 @@
+//! Reactive: a ring leaves each pressed key.
+
+use std::time::Duration;
+
+use led_core::Rgb;
+
+use super::{
+    key_light::{KeyLight, alpha},
+    timing::next_frame,
+};
+use crate::{Effect, FrameCtx, Next, Rgba};
+
+/// Key units per second the ring grows at speed 1.0.
+const RING_SPEED: f32 = 9.0;
+/// Half the ring's width in key units: coverage falls off linearly to 0 this far from the ring.
+const HALF_WIDTH: f32 = 1.4;
+/// Seconds a ring lives at speed 1.0; its coverage fades linearly over that time.
+const LIFETIME: f32 = 2.2;
+/// More presses than this in one lifetime drop the oldest ring (bounds the work and memory).
+const MAX_RINGS: usize = 64;
+
+struct Ring {
+    /// Origin in key units.
+    origin: [f32; 2],
+    started: Duration,
+}
+
+pub(crate) struct Ripple {
+    color: Rgb,
+    speed: f32,
+    rings: Vec<Ring>,
+    /// The pressed key itself: lit while held, fading after the release, as in `Fade`.
+    light: KeyLight,
+}
+
+impl Ripple {
+    pub(crate) fn new(color: Rgb, speed: f32) -> Self {
+        Self {
+            color,
+            speed,
+            rings: Vec::with_capacity(MAX_RINGS),
+            light: KeyLight::new(speed),
+        }
+    }
+}
+
+impl Effect for Ripple {
+    /// Each press starts a ring at the key's center. A key at distance `d` (key units, so it is a
+    /// circle on any board) from a ring of age `a` is covered by
+    /// `max(0, 1 - |d - a * 9 * speed| / 1.4) * max(0, 1 - a * speed / 2.2)`. Rings overlap with
+    /// `max`; the pressed key also stays lit while held and fades after, like [`Fade`](super::Fade).
+    ///
+    /// `Next`: `At` while a ring is in flight or a key is fading, else `OnInput`; a held key alone
+    /// needs no timer.
+    fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
+        let [w, h] = ctx.size;
+        let rings = &mut self.rings;
+        self.light.apply(ctx, |slot, started| {
+            if rings.len() == MAX_RINGS {
+                rings.remove(0);
+            }
+            let [x, y] = ctx.centers[slot];
+            rings.push(Ring {
+                origin: [x * w, y * h],
+                started,
+            });
+        });
+        let life = LIFETIME / self.speed;
+        rings.retain(|r| ctx.t.saturating_sub(r.started).as_secs_f32() < life);
+        let fading = self.light.settle(ctx.t);
+
+        for (slot, (px, [x, y])) in out.iter_mut().zip(ctx.centers).enumerate() {
+            let (kx, ky) = (x * w, y * h);
+            let mut level = self.light.level(slot, ctx.t);
+            for ring in rings.iter() {
+                let age = ctx.t.saturating_sub(ring.started).as_secs_f32();
+                let d = (kx - ring.origin[0]).hypot(ky - ring.origin[1]);
+                let radius = age * RING_SPEED * self.speed;
+                let cover = (1.0 - (d - radius).abs() / HALF_WIDTH).max(0.0) * (1.0 - age / life);
+                level = level.max(cover);
+            }
+            let a = alpha(level);
+            if a > 0 {
+                *px = Rgba::new(self.color, a);
+            }
+        }
+        if fading || !rings.is_empty() {
+            next_frame(ctx.t)
+        } else {
+            Next::OnInput
+        }
+    }
+
+    fn needs_input(&self) -> bool {
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        KeyGrid,
+        testing::{down, grid, ms, render, secs, up},
+    };
+
+    const CYAN: Rgb = Rgb::new(53, 196, 240);
+
+    /// A 1 x 21 row: key `i` is `i` key units from key 0.
+    fn row() -> KeyGrid {
+        grid(1, 21)
+    }
+
+    fn lit(out: &[Rgba]) -> Vec<usize> {
+        (0..out.len()).filter(|&i| out[i].a > 0).collect()
+    }
+
+    fn peak(out: &[Rgba]) -> usize {
+        (0..out.len()).max_by_key(|&i| out[i].a).unwrap()
+    }
+
+    #[test]
+    fn idle_draws_nothing_and_sleeps_until_input() {
+        let mut e = Ripple::new(CYAN, 1.0);
+        let (out, next) = render(&mut e, &row(), ms(50), &[]);
+        assert!(out.iter().all(|px| *px == Rgba::CLEAR));
+        assert_eq!(next, Next::OnInput);
+        assert!(e.needs_input());
+    }
+
+    #[test]
+    fn the_ring_is_at_distance_age_times_nine_and_keeps_its_width() {
+        let g = row();
+        let mut e = Ripple::new(CYAN, 1.0);
+        // Press and release at once; the key's own fade (1.1 s) is the only other light.
+        render(&mut e, &g, ms(0), &[down(0, ms(0)), up(0, ms(0))]);
+        // Age 1.0 s: radius 9; the brightest key is key 9 and keys beyond +-1.4 are dark.
+        let (out, next) = render(&mut e, &g, ms(1000), &[]);
+        assert_eq!(peak(&out), 9);
+        assert_eq!(lit(&out)[1..], [8, 9, 10]);
+        assert!(out[9].a > out[8].a && out[9].a > out[10].a);
+        // Coverage at the ring: 1 - age / lifetime = 1 - 1/2.2.
+        assert_eq!(out[9], Rgba::new(CYAN, alpha(1.0 - 1.0 / 2.2)));
+        assert!(matches!(next, Next::At(_)));
+        // Later it is farther out: radius 14 at age 14 / 9 s.
+        let (out, _) = render(&mut e, &g, secs(14.0 / RING_SPEED), &[]);
+        assert_eq!(peak(&out), 14);
+    }
+
+    #[test]
+    fn the_ring_is_round_on_a_two_dimensional_board() {
+        // 9 x 9: from the center key, keys 4 units left/right/up/down are at the same coverage.
+        let g = grid(9, 9);
+        let mut e = Ripple::new(CYAN, 1.0);
+        render(&mut e, &g, ms(0), &[down(40, ms(0)), up(40, ms(0))]);
+        let (out, _) = render(&mut e, &g, secs(4.0 / RING_SPEED), &[]);
+        let at = |row: usize, col: usize| out[row * 9 + col];
+        assert!(at(4, 8).a > 100);
+        assert_eq!(at(4, 8), at(4, 0));
+        assert_eq!(at(4, 8), at(0, 4));
+        assert_eq!(at(4, 8), at(8, 4));
+        // The diagonal is 4 * sqrt(2) = 5.7 units out: dark.
+        assert_eq!(at(0, 0), Rgba::CLEAR);
+    }
+
+    #[test]
+    fn the_ring_is_a_circle_on_a_wide_board_too() {
+        // 3 x 15, press the middle of the left edge: the key 4 columns away and the key 1 row away
+        // are at distances 4 and 1, not the same fraction of the layout.
+        let g = grid(3, 15);
+        let mut e = Ripple::new(CYAN, 1.0);
+        render(&mut e, &g, ms(0), &[down(15, ms(0)), up(15, ms(0))]);
+        let (out, _) = render(&mut e, &g, secs(4.0 / RING_SPEED), &[]);
+        assert!(out[15 + 4].a > out[15 + 3].a); // on the ring
+        assert_eq!(out[4].a, out[15 * 2 + 4].a); // symmetric
+        assert!(out[1].a == 0); // the key above the origin is 1 unit out, not on the ring
+    }
+
+    #[test]
+    fn speed_scales_the_ring_and_its_life() {
+        let g = row();
+        let mut fast = Ripple::new(CYAN, 2.0);
+        render(&mut fast, &g, ms(0), &[down(0, ms(0)), up(0, ms(0))]);
+        // Twice as fast: radius 9 after half a second, gone after 1.1 s.
+        let (out, _) = render(&mut fast, &g, ms(500), &[]);
+        assert_eq!(peak(&out), 9);
+        let (out, next) = render(&mut fast, &g, ms(1200), &[]);
+        assert!(out.iter().all(|px| *px == Rgba::CLEAR));
+        assert_eq!(next, Next::OnInput);
+    }
+
+    #[test]
+    fn concurrent_rings_overlap_and_expire_on_their_own_clock() {
+        let g = row();
+        let mut e = Ripple::new(CYAN, 1.0);
+        let events = [
+            down(0, ms(0)),
+            up(0, ms(0)),
+            down(20, ms(500)),
+            up(20, ms(500)),
+        ];
+        render(&mut e, &g, ms(0), &events[..2]);
+        let (out, _) = render(&mut e, &g, ms(500), &events[2..]);
+        // Ring 0 is 4.5 out; ring 20 starts at its key.
+        assert!(out[4].a > 0 && out[5].a > 0);
+        assert!(out[20].a > 0);
+        // At 1.0 s ring 0 is at 9, ring 20 (age 0.5) at 20 - 4.5 = 15.5.
+        let (out, _) = render(&mut e, &g, ms(1000), &[]);
+        assert!(out[9].a > 0 && out[15].a > 0 && out[16].a > 0);
+        // Ring 0 expires at 2.2 s, ring 20 at 2.7 s: still animating in between, then idle.
+        let (_, next) = render(&mut e, &g, ms(2300), &[]);
+        assert!(matches!(next, Next::At(_)));
+        let (out, next) = render(&mut e, &g, ms(2800), &[]);
+        assert!(out.iter().all(|px| *px == Rgba::CLEAR));
+        assert_eq!(next, Next::OnInput);
+    }
+
+    #[test]
+    fn a_held_key_stays_lit_after_its_ring_is_gone() {
+        let g = row();
+        let mut e = Ripple::new(CYAN, 1.0);
+        render(&mut e, &g, ms(0), &[down(3, ms(0))]);
+        let (out, next) = render(&mut e, &g, secs(5.0), &[]);
+        assert_eq!(lit(&out), vec![3]);
+        assert_eq!(out[3], Rgba::opaque(CYAN));
+        assert_eq!(next, Next::OnInput);
+        // Released: fades, then the effect sleeps again.
+        let (out, next) = render(&mut e, &g, secs(5.5), &[up(3, secs(5.5))]);
+        assert_eq!(out[3], Rgba::opaque(CYAN));
+        assert!(matches!(next, Next::At(_)));
+        let (out, next) = render(&mut e, &g, secs(6.7), &[]);
+        assert_eq!(out[3], Rgba::CLEAR);
+        assert_eq!(next, Next::OnInput);
+    }
+
+    #[test]
+    fn many_presses_keep_at_most_max_rings() {
+        let g = row();
+        let mut e = Ripple::new(CYAN, 1.0);
+        let events: Vec<_> = (0..200).map(|i| down(i % 21, ms(0))).collect();
+        render(&mut e, &g, ms(0), &events);
+        assert_eq!(e.rings.len(), MAX_RINGS);
+    }
+
+    /// 10,000 frames of a full-size board with 8 rings in flight. Slow in debug builds:
+    /// `cargo test --release -p effects -- --ignored bench --nocapture`.
+    #[test]
+    #[ignore = "benchmark: run in release"]
+    fn bench_ripple_110_keys_8_rings() {
+        let g = grid(5, 22);
+        assert_eq!(g.len(), 110);
+        let mut e = Ripple::new(CYAN, 1.0);
+        let events: Vec<_> = (0..8).map(|i| down(i * 13, ms(0))).collect();
+        let mut out = vec![Rgba::CLEAR; g.len()];
+        e.render(&g.ctx(ms(0), ms(0), &events), &mut out);
+        assert_eq!(e.rings.len(), 8);
+        let mut checksum = 0u64;
+        let start = std::time::Instant::now();
+        for i in 0..10_000u64 {
+            // Time cycles inside the rings' lifetime, so all 8 stay in flight.
+            let t = ms(i % 200 * 10);
+            out.fill(Rgba::CLEAR);
+            e.render(&g.ctx(t, ms(10), &[]), &mut out);
+            checksum += out.iter().map(|px| u64::from(px.a)).sum::<u64>();
+        }
+        let elapsed = start.elapsed();
+        println!(
+            "ripple bench: 10000 frames, 110 keys, 8 rings: {elapsed:?} (checksum {checksum})"
+        );
+        assert_eq!(e.rings.len(), 8);
+        assert!(checksum > 0);
+        assert!(elapsed < ms(200), "{elapsed:?}");
+    }
+}

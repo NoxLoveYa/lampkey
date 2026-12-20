@@ -47,8 +47,8 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 
 ### Daemon threads (all block, none poll)
 
-- **main**, on Win32 `GetMessageW`: tray icon and menu (`tray-icon` needs a message loop), Raw Input message-only window, session lock, display-off and resume notifications.
-- **engine**, on `mpsc` `recv()` or `recv_timeout(next_frame)`: owns providers, profiles and effects. All vendor SDK calls run here, because the Wooting SDK is global and not thread-safe.
+- **main**, on Win32 `GetMessageW`: tray icon and menu (`tray-icon` needs a message loop, and the Profiles submenu), the Raw Input message-only window (`platform::raw_input`), and a hidden top-level window for session lock, display-off, USB and end-of-session messages (`platform::system_events`; message-only windows get no `WM_ENDSESSION`). Both feed the engine through its command channel.
+- **engine** (`crates/daemon/src/engine`), on `mpsc` `recv()` or, only while something is due, `recv_timeout(next due time)`: owns providers, profiles, drafts, scenes and effects. All vendor SDK calls run here, because the Wooting SDK is global and not thread-safe. The engine reaches the rest of the process only through the `Host` trait (`input_registered(bool)`, `fine_timer(bool)`, `tray(TrayModel)`, `settings(&Settings)`); `SystemHost` implements it for the real process and tests use a fake, so the engine has no Win32 code.
 - **ipc**, on the named pipe: forwards GUI requests to engine, sends state back.
 - **hotplug**, on `nusb::watch_devices()`: USB arrival and removal, sent to engine.
 
@@ -56,7 +56,7 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 
 - Transport: `interprocess` named pipe with a current-user-only DACL (the default pipe DACL grants Everyone read). Unix later: socket in `$XDG_RUNTIME_DIR`, mode 0700.
 - Framing: `u32` LE length + JSON serde enum, frames over 1 MB rejected. First message `Hello { protocol, app_version }`; on mismatch the GUI shows "Restart led-setter".
-- GUI → daemon: `GetState`, `SetDraft(Profile)` (live on the keyboard, unsaved), `SaveProfile`, `DeleteProfile`, `ActivateProfile`, `SetSettings`, `ReloadProviders`, `RemoveProvider`, `Quit`. Daemon → GUI: `State`, `DeviceChanged`, `Error`.
+- Messages are `ipc::Request` / `ipc::Response` in `core` (protocol 3; the doc comment on `Request` defines profiles, drafts and how M1 painting maps onto them). Profiles: `ListProfiles`, `GetProfile`, `CreateProfile`, `DuplicateProfile`, `RenameProfile`, `DeleteProfile`, `SetActiveProfile`, `ImportProfile`/`ExportProfile` (JSON payload), `PreviewProfile(draft)` (live, unsaved), `SaveProfile`, `RevertProfile`, `GetSettings`/`SetSettings`. Pushes after `Subscribe(Topic::{Devices, Preview, Profiles})`: `DeviceChanged`, `DeviceRemoved`, `Preview { device, frame, keys_down }`, `ProfilesChanged`, `ActiveProfile`. Planned, not in the protocol yet: `ReloadProviders`, `RemoveProvider`, `Quit`.
 - The daemon is the only writer of profiles and settings. The GUI writes only SDK files during install, then sends `ReloadProviders`.
 
 ### Resource targets (acceptance numbers)
@@ -69,7 +69,7 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 | GUI open, nothing animating | ≤ 50 MB | 0 % | 0 (Slint timer only while a preview animates) |
 | GUI closed | process gone | 0 | 0 |
 
-`scripts/measure-idle.ps1` (M0) samples `PrivateMemorySize64` and CPU time from `Get-Process`, and the `\Thread(led-setter*)\Context Switches/sec` counter.
+`scripts/measure-idle.ps1` samples `PrivateMemorySize64` and CPU time from `Get-Process`, and the `\Thread(led-setter*)\Context Switches/sec` counter. `-Effect <wave|fade|ripple|...> -Fps <n> [-Tap]` sets that profile through `profile_smoke` first (and removes it after); `-Tap` presses a key before sampling.
 
 Power: animation pauses while the session is locked or the display is off (setting, default on). After resume the last frame is sent again.
 
@@ -115,31 +115,41 @@ Built in M1 (`crates/core`): `key.rs` (`KeyId`, W3C `code` names plus `Grid<n>` 
 ### Effect trait (crate `effects`)
 
 ```rust
-pub enum Next { Static, At(Instant), OnInput }
+pub enum Next { Static, At(Duration), OnInput }   // engine clock: time since the daemon epoch
 
 pub struct FrameCtx<'a> {
-    pub now: Instant,
-    pub keys: &'a [KeyDef],
-    pub input: &'a [KeyEvent], // key presses since the last frame
+    pub t: Duration, pub dt: Duration,
+    pub keys: &'a [KeyId],         // frame slot -> key
+    pub centers: &'a [[f32; 2]],   // key centers, 0..1 of the layout size (KeyGrid::from_layout)
+    pub size: [f32; 2],            // layout size in key units, so a ripple is round on any board
+    pub input: &'a [KeyEvent],     // presses and releases since the last frame
 }
 
+pub struct Rgba { pub rgb: Rgb, pub a: u8 }  // an effect leaves keys it does not draw at CLEAR
+
 pub trait Effect: Send {
-    fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgb]) -> Next;
+    fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next;
     fn needs_input(&self) -> bool { false }
 }
 ```
 
-v1 effects: static color, per-key paint, breathing, wave, spectrum cycle, reactive ripple, reactive key fade.
+v1 effects (`EffectSpec` in `core`: `static`, `paint`, `breathing`, `wave`, `spectrum`, `ripple`, `fade`; `effects::build` makes them): static color, per-key paint, breathing, wave, spectrum cycle, reactive ripple, reactive key fade. `Layer`, `Profile`, `Settings` and their files are in `core` (`effect.rs`, `profile.rs`, `settings.rs`, `profile_file.rs`) because IPC carries them. `effects::Compositor::new(&layers).render(&ctx) -> (Frame, Next)`; `layers[0]` is the top layer.
 
 ### Compositor and scheduling
 
 - A profile is an ordered list of layers. Each layer is an effect, an optional key mask, and an opacity, blended "over". Per-key painting is a paint layer, so painted keys can sit on top of a wave.
-- After each frame the engine takes the earliest `Next` of all layers:
-  - All `Static`: the engine blocks on `recv()`. No timer exists.
-  - `At(t)`: `recv_timeout(t - now)`, capped at `min(profile.fps, device.max_fps)`.
-  - `OnInput`: block until a key event or command arrives. A reactive ripple runs at full FPS until it fades, then the engine sleeps again.
-- The engine sends a frame to a provider only when it differs from the last one sent to that device.
-- Rust `std` sleeps on Windows use a high-resolution waitable timer. Frame jitter is measured in M2. A custom timer is added only if the measured jitter is visible.
+- The engine keeps one `Scene` per keyboard that has a layout: the `KeyGrid` of that layout, a compositor built from the profile's layers, the last frame before brightness (`raw`, what the preview shows), the `Next` of the last render and the key events waiting for the next one. A changed layer list rebuilds the scenes (effects hold state), a changed layout rebuilds one.
+- The engine shows the *effective* profile: the draft when one is live, else the saved active profile. A draft (`PreviewProfile`, or an M1 paint request) belongs to the connection that made it and ends on `SaveProfile`, `RevertProfile`, a profile switch or when that connection closes.
+- Frame interval = `1 / min(settings.fps_cap, profile.fps, device.max_fps)`. A scene is due at:
+  - `Next::Static` or `OnInput`, no key waiting: never. If every scene is never due and no USB retry is pending, the engine blocks on `recv()`. No timer exists.
+  - `Next::At(t)`: `max(t, last render + interval)`. The effects ask for the next frame a few ms ahead (breathing, wave and spectrum step by one color level, at least 1 ms), so the interval is what sets the real rate: a scene never renders more often than the fps cap.
+  - A key event waiting: `last render + interval` (the next frame slot).
+  - A scene that never rendered, or whose board came back: now.
+- A reactive effect returns `At(t + 1 ms)` while a ring or a fade is moving and `OnInput` otherwise, so holding a key is `OnInput`: the picture does not change until the release. After the last fade the engine sleeps again.
+- Each render: composite, keep `raw`, multiply by `profile.brightness * settings.brightness`, send only when the result differs from the frame last written, then push `Event::Preview { device, frame: raw, keys_down }` to `Topic::Preview` subscribers. A brightness change re-sends without rendering. A frame write error marks the board disconnected and is retried; the request that caused it gets the error.
+- Pause: `Power(SessionLocked | DisplayOff)` with `settings.pause_when_locked` stops all rendering and timers; the unlock or display-on event renders and sends once. Raw events keep updating `keys_down` but no scene is fed.
+- `on_exit`: `Restore` calls `release()` on every provider (the board returns to its own lighting); `Keep` drops the providers without it, so the last frame stays. Both run on tray Quit and on Windows end-of-session, which ends the tray loop too.
+- A thread that waits with `recv_timeout` wakes on the Windows clock tick, 15.6 ms, so 30 FPS would run at about 21. While `next_wake()` is `Some`, the engine tells the host (`Host::fine_timer(true)`), and `SystemHost` holds a `platform::timer::FineTimer`: `timeBeginPeriod(1)` plus an opt-out of Windows 11's timer-resolution throttling of hidden-window processes. It is dropped when the engine goes back to `recv()`, so a static profile keeps the default tick. The wait is rounded up to a whole millisecond, or the thread wakes early and waits twice per frame.
 
 ### Keypress input source
 
@@ -147,9 +157,9 @@ Chosen: **Raw Input**. It is event-driven on the existing message loop, receives
 - Rejected: low-level hook `WH_KEYBOARD_LL`. Every key in the system waits on our callback, it can block and inject keys, and anti-cheat and AV heuristics flag it.
 - Rejected: Wooting Analog SDK. It polls (one wake per poll), works only on Wooting boards, and needs a separate SDK and plugin install.
 
-- Registered (`RIDEV_INPUTSINK`) only while the active profile has a layer with `needs_input()` or the GUI shows the Lighting screen, removed (`RIDEV_REMOVE`) otherwise.
-- `KeyEvent { key: KeyId, state: Down | Up, t: Instant }`. Key repeat is filtered, so effects see press, hold (down without up yet) and release. Reactive effects can light on press, stay lit while held, and fade from release.
-- Live preview in the GUI: while the Lighting screen is visible, the daemon streams `KeyEvent`s and the composited frames over IPC (`Subscribe(Preview)`, ended when the screen hides or the GUI exits). The canvas shows the real reactive effect, and each key cap animates its physical state: on Down it sinks (y offset ~2 px, darker top face, smaller bottom edge, ~60 ms ease-out), stays down while held, and on Up rises back (~140 ms ease-out). Translation and color only, so the Slint software renderer can draw it.
+- The registration rule is `platform::raw_input::should_register(profile.needs_input(), preview_subscribed)`, where the profile is the effective one (draft included). The engine evaluates it after every command and calls `Host::input_registered` only when the answer changes; `SystemHost` posts the change to the Raw Input window on the main thread, which registers (`RIDEV_INPUTSINK`) or removes (`RIDEV_REMOVE`) the device. A request made before the window exists is applied when it attaches. Events still in flight after the removal are dropped by the engine.
+- `KeyEvent { key: KeyId, state: Down | Up, t: Duration }` (engine clock). Raw Input scan codes map to `KeyId` (`key_from_scan`); key repeat is filtered by `KeyTracker`, so effects see press, hold (down without up yet) and release. Reactive effects can light on press, stay lit while held, and fade from release.
+- Live preview in the GUI: while the Lighting screen is visible and the window is not minimized, the GUI subscribes to `Topic::Preview` and the daemon pushes `Preview { frame, keys_down }` after every render and on every key down or up, and once on subscribe (ended when the screen hides, the window minimizes or the GUI exits). The canvas shows the real reactive effect, and each key cap animates its physical state: on Down it sinks (y offset ~2 px, darker top face, smaller bottom edge, ~60 ms ease-out), stays down while held, and on Up rises back (~140 ms ease-out). Translation and color only, so the Slint software renderer can draw it.
 - Privacy: events become `KeyId` and are dropped after the frame. Never logged, stored or sent. The effect picker labels reactive effects "listens to key presses system-wide, nothing is stored".
 - Limit: while an elevated window has focus, events may not arrive. Documented, not fixed.
 - Extension point: `InputSource` trait in `platform`. Later sources (analog pressure, audio, screen colors) feed the same `FrameCtx`.
@@ -288,6 +298,7 @@ The OpenRGB SDK server (TCP 6742, `openrgb2` crate) covers many keyboards. It fi
   ] }
 ```
 
+- The file holds no id: the file name is the id (`ProfileId`: 1 to 64 of `A-Za-z0-9-_`). `settings.json` is `{ schema, active_profile, settings: {...} }`. Profile list order: by name, case-insensitive. Limits: 16 layers, 256 keys per paint layer or mask, 16 palette colors, file at most 256 KiB (`core::profile`, `core::effect`).
 - Writes are atomic: write `<file>.tmp`, then rename.
 - `schema` gates migrations. An unknown or newer schema is skipped with a log entry and a GUI warning, never overwritten.
 - A corrupt file is renamed `<file>.bad`. The other profiles still load.
@@ -414,8 +425,19 @@ Key model, layout files for every Wooting model and layout variant in the pinned
 
 ### M2: effects and profiles
 Effect trait, compositor, the v1 effects, Raw Input source, profile CRUD, tray profile switching, settings, GUI preview.
-- Wave at 30 FPS: ≤ 0.5 % of one core, wakeups ≈ 30 per second. Back to static: 0 wakeups.
-- Reactive profile with no keys pressed: 0 wakeups. Raw Input stays unregistered when no reactive layer is active (unit test on the registration state).
+- Wave at 30 FPS: ≤ 0.5 % of one core, engine-thread wakeups ≈ 30 per second. Back to static: 0 wakeups.
+- Reactive profile with no keys pressed: 0 wakeups. Raw Input is registered only while the active profile has a reactive layer or a GUI shows the Lighting screen (`Topic::Preview` has a subscriber); the GUI unsubscribes when it leaves Lighting or is minimized.
+
+Measured on a Wooting 60HE+ (release build, 60 s, `scripts/measure-idle.ps1 -Fresh`):
+
+| Case | Private | CPU of one core | Engine thread cs/s | All threads cs/s |
+|---|---|---|---|---|
+| Static | 2.6 MB | 0.000 % | 0 | 0 |
+| Wave 30 FPS | 2.7 MB | 0.23 % | 25.7 | 75 |
+| Wave 60 FPS | 2.8 MB | 0.16 % | 50.3 | 148 |
+| Fade or Ripple, after a key press | 2.7 MB | 0.000 % | 0 | 0 |
+
+The rest of the all-threads number is the Wooting SDK's own thread, which blocks on its 16 ms USB write. Reactive: a key lights about 16 ms after the press, a held key stays lit, and the board is dark about 1.1 s after the release. Pause was checked by sending `WM_WTSSESSION_CHANGE` lock and unlock to the daemon window (`scripts/send-session-event.ps1`): the frame stops and the engine thread has 0 wakeups, then the wave moves again. `on_exit` was checked by `WM_ENDSESSION` and the log line (`released` for Restore, `left as it is` for Keep); how the board looks afterwards is for a person to check.
 - Profiles survive a restart. A corrupt file is quarantined and the rest load.
 - Effects have deterministic unit tests (render at fixed times, compare frames).
 

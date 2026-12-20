@@ -11,18 +11,46 @@ use crate::{
     device::{DeviceEntry, Event, LayoutCheckState, Topic},
     key::KeyId,
     layout::Layout,
+    profile::{Profile, ProfileId, ProfileList},
     provider::DeviceId,
+    settings::Settings,
 };
 
 /// Bump when a message changes shape. A mismatch makes the GUI ask for a restart.
-pub const PROTOCOL: u32 = 2;
+/// 3: profiles, settings, drafts, `Topic::{Preview, Profiles}`.
+pub const PROTOCOL: u32 = 3;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
 /// One connection per GUI. The first request must be `Hello`; the daemon refuses anything else
 /// with `Response::Error` until then. Each request gets one reply, except `Hello` (a `Hello` reply)
 /// and that `Event`s may arrive at any time after `Subscribe`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// # Profiles and drafts (protocol 3)
+///
+/// The daemon keeps every profile on disk and one active profile, rendered on all keyboards.
+/// There is always at least one profile (the daemon makes "Default" on first start).
+///
+/// **Draft.** The Lighting screen edits a copy of the active profile. With "Apply live" on, each edit
+/// is sent as `PreviewProfile(draft)`: the daemon validates it and renders it instead of the saved
+/// profile, without writing anything. `SaveProfile` writes it, `RevertProfile` drops it. A draft
+/// ends on `SaveProfile`, `RevertProfile`, `SetActiveProfile`, `DeleteProfile` of its profile, or
+/// when the connection that sent it closes. `ActiveProfile::unsaved` says a draft is live.
+/// The GUI keeps its own "differs from saved" comparison for the Save button; the flag matters to
+/// the tray and to a second GUI connection.
+///
+/// **M1 painting.** `SetStaticColor`, `SetKeyColors` and `SetFrame` stay and edit the active
+/// *draft*, then apply it live like `PreviewProfile` (so `unsaved` becomes true and they are
+/// saved with `SaveProfile`, dropped with `RevertProfile`):
+/// - `SetKeyColors`: merges the keys into the draft's top-most enabled Paint layer; adds a Paint
+///   layer on top when there is none. Over `MAX_PAINT_KEYS` keys: `Error`.
+/// - `SetStaticColor`: replaces the draft's layers with one Static layer.
+/// - `SetFrame`: replaces the draft's layers with one Paint layer holding every key of the
+///   device's layout.
+///
+/// `device` selects the layout to check against, but the profile (and so the paint) applies to
+/// every keyboard. `GetFrame` still returns the frame last sent to the device (after brightness).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Request {
     Hello {
         protocol: u32,
@@ -45,18 +73,18 @@ pub enum Request {
         device: DeviceId,
         layout_id: Option<String>,
     },
-    /// Every key one color. Applied live, not saved. Reply: `Ok`.
+    /// Every key one color. Edits the draft (see above), applied live, not saved. Reply: `Ok`.
     SetStaticColor {
         device: DeviceId,
         color: Rgb,
     },
     /// Sparse paint: the listed keys change, the others keep their color. Keys the layout lacks are
-    /// ignored. Reply: `Ok`.
+    /// kept in the profile and ignored when rendering. Edits the draft. Reply: `Ok`.
     SetKeyColors {
         device: DeviceId,
         keys: BTreeMap<KeyId, Rgb>,
     },
-    /// Full frame, one color per key of the device's layout (else `Error`). Reply: `Ok`.
+    /// Full frame, one color per key of the device's layout (else `Error`). Edits the draft. Reply: `Ok`.
     SetFrame {
         device: DeviceId,
         frame: Frame,
@@ -86,6 +114,61 @@ pub enum Request {
     CancelLayoutCheck {
         device: DeviceId,
     },
+
+    /// Reply: `Profiles`.
+    ListProfiles,
+    /// The saved profile. Reply: `Profile`.
+    GetProfile {
+        id: ProfileId,
+    },
+    /// A new profile named `name` with one Static layer; the daemon picks the id. Not activated.
+    /// Reply: `Profile`. `ProfilesChanged` follows.
+    CreateProfile {
+        name: String,
+    },
+    /// A saved copy named "<name> copy" (cut to fit), new id. Reply: `Profile`.
+    DuplicateProfile {
+        id: ProfileId,
+    },
+    /// Reply: `Ok`. A draft of that profile keeps its edits and takes the new name.
+    RenameProfile {
+        id: ProfileId,
+        name: String,
+    },
+    /// Deleting the active profile activates the first remaining one (list order); deleting the
+    /// last profile is `Error`. Reply: `Ok`.
+    DeleteProfile {
+        id: ProfileId,
+    },
+    /// Drops any draft. Reply: `Ok`; `ActiveProfile` follows.
+    SetActiveProfile {
+        id: ProfileId,
+    },
+    /// A profile file's JSON (`ProfileFile`, at most `PROFILE_JSON_LIMIT` bytes), saved as a new
+    /// profile with a new id (a name clash gets a " 2" suffix). Reply: `Profile`, or `Error` with
+    /// the reason (bad JSON, newer schema, failed validation). The file dialog is GUI-side.
+    ImportProfile {
+        json: String,
+    },
+    /// The saved profile as file JSON. Reply: `ProfileJson`. The file dialog is GUI-side.
+    ExportProfile {
+        id: ProfileId,
+    },
+    /// Writes the profile, which must already exist (`CreateProfile` makes new ones), after
+    /// `Profile::validate`. Ends a draft of it. Reply: `Ok`; `ProfilesChanged` follows.
+    SaveProfile(Profile),
+    /// Renders the draft instead of the saved profile; nothing is written. `draft.id` must be the
+    /// active profile (else `Error`). Reply: `Ok`, or `Error` with the validation failure.
+    /// Sent on every edit: the daemon rebuilds the compositor, so a slider drag is a stream of these.
+    PreviewProfile(Profile),
+    /// Drops the draft and renders the saved active profile again. Reply: `Profile` (the saved
+    /// one, for the GUI to reload its draft from).
+    RevertProfile,
+
+    /// Reply: `Settings`.
+    GetSettings,
+    /// Validates, applies and stores. Reply: `Ok`, or `Error` for an invalid value.
+    SetSettings(Settings),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -100,6 +183,11 @@ pub enum Response {
     Layout(Layout),
     Frame(Frame),
     LayoutCheck(LayoutCheckState),
+    Profiles(ProfileList),
+    Profile(Profile),
+    /// Profile file JSON, for the GUI to write where the user chose.
+    ProfileJson(String),
+    Settings(Settings),
     /// Daemon-initiated; not a reply to any request.
     Event(Event),
 }
@@ -435,6 +523,123 @@ mod tests {
         }
     }
 
+    fn pid(s: &str) -> ProfileId {
+        ProfileId::new(s).unwrap()
+    }
+
+    fn sample_profile() -> Profile {
+        use crate::effect::{EffectKind, EffectSpec, Layer};
+        let mut p = Profile::new(pid("p1"), "Gaming");
+        p.fps = Some(60);
+        p.brightness = 0.75;
+        p.layers.push(Layer {
+            mask: Some([KeyId::KeyW].into()),
+            ..Layer::new(EffectSpec::default_for(EffectKind::Wave))
+        });
+        p
+    }
+
+    #[test]
+    fn every_profile_and_settings_request_roundtrips() {
+        let p = sample_profile();
+        let requests = [
+            Request::Subscribe(Topic::Preview),
+            Request::Unsubscribe(Topic::Preview),
+            Request::Subscribe(Topic::Profiles),
+            Request::Unsubscribe(Topic::Profiles),
+            Request::ListProfiles,
+            Request::GetProfile { id: pid("p1") },
+            Request::CreateProfile { name: "New".into() },
+            Request::DuplicateProfile { id: pid("p1") },
+            Request::RenameProfile {
+                id: pid("p1"),
+                name: "Work".into(),
+            },
+            Request::DeleteProfile { id: pid("p1") },
+            Request::SetActiveProfile { id: pid("p1") },
+            Request::ImportProfile {
+                json: r#"{"schema":1}"#.into(),
+            },
+            Request::ExportProfile { id: pid("p1") },
+            Request::SaveProfile(p.clone()),
+            Request::PreviewProfile(p),
+            Request::RevertProfile,
+            Request::GetSettings,
+            Request::SetSettings(Settings::default()),
+        ];
+        for r in requests {
+            roundtrip(r);
+        }
+    }
+
+    #[test]
+    fn every_profile_and_settings_response_roundtrips() {
+        use crate::profile::ActiveProfile;
+        let p = sample_profile();
+        let responses = [
+            Response::Profiles(ProfileList {
+                profiles: vec![p.summary()],
+                active: ActiveProfile {
+                    id: pid("p1"),
+                    unsaved: true,
+                },
+            }),
+            Response::Profile(p),
+            Response::ProfileJson("{}".into()),
+            Response::Settings(Settings::default()),
+            Response::Event(Event::Preview {
+                device: dev(),
+                frame: Frame::filled(3, Rgb::WHITE),
+                keys_down: vec![KeyId::KeyW, KeyId::Grid(3)],
+            }),
+            Response::Event(Event::Preview {
+                device: dev(),
+                frame: Frame::default(),
+                keys_down: vec![],
+            }),
+            Response::Event(Event::ProfilesChanged),
+            Response::Event(Event::ActiveProfile(ActiveProfile {
+                id: pid("p2"),
+                unsaved: false,
+            })),
+        ];
+        for r in responses {
+            assert_eq!(r.is_event(), matches!(r, Response::Event(_)));
+            roundtrip(r);
+        }
+    }
+
+    #[test]
+    fn profile_wire_shape_is_stable() {
+        assert_eq!(
+            serde_json::to_string(&Request::RevertProfile).unwrap(),
+            "\"RevertProfile\""
+        );
+        assert_eq!(
+            serde_json::to_string(&Request::SetActiveProfile { id: pid("p1") }).unwrap(),
+            r#"{"SetActiveProfile":{"id":"p1"}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Request::Subscribe(Topic::Preview)).unwrap(),
+            r#"{"Subscribe":"Preview"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Response::Event(Event::ProfilesChanged)).unwrap(),
+            r#"{"Event":"ProfilesChanged"}"#
+        );
+    }
+
+    #[test]
+    fn protocol_is_3() {
+        // A GUI built for protocol 2 must be told to restart.
+        assert_eq!(PROTOCOL, 3);
+        let old = DaemonInfo {
+            protocol: 2,
+            app_version: "0.1.0".into(),
+        };
+        assert!(!old.is_compatible("0.1.0"));
+    }
+
     #[test]
     fn wire_shape_is_stable() {
         let json = serde_json::to_string(&Request::SetStaticColor {
@@ -498,8 +703,11 @@ mod tests {
         for body in [
             r##"{"SetStaticColor":{"device":"d","color":"red"}}"##,
             r##"{"SetKeyColors":{"device":"d","keys":{"NoSuchKey":"#000000"}}}"##,
-            r#"{"Subscribe":"Preview"}"#,
+            r#"{"Subscribe":"Keys"}"#,
             r#"{"LayoutCheckAnswer":{"device":"d","pressed":"KeyAA"}}"#,
+            r#"{"GetProfile":{"id":"../etc"}}"#,
+            r#"{"SetSettings":{"theme":"neon"}}"#,
+            r#"{"PreviewProfile":{"id":"p","name":"x","layers":[{"effect":{"type":"laser"}}],"fps":null,"brightness":1.0}}"#,
         ] {
             let mut bytes = (body.len() as u32).to_le_bytes().to_vec();
             bytes.extend_from_slice(body.as_bytes());

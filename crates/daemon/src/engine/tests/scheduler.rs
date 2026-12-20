@@ -1,0 +1,506 @@
+//! The frame scheduler, Raw Input registration, the preview stream, pausing and exit behavior.
+//!
+//! The animated and reactive profiles come from `test_renderer`: `Wave` asks to run again at once, so only the
+//! frame rate cap paces it, and each of its frames holds the time it was rendered at. No test sleeps: the engine
+//! answers `armed()` after everything sent before, and polling is for events that need time to pass.
+
+use std::cell::RefCell;
+
+use led_core::{Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit};
+use platform::system_events::PowerEvent;
+
+use super::*;
+use crate::engine::test_renderer::wave_time;
+
+fn one_board() -> Rig {
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact)]);
+    r.plug("A");
+    r
+}
+
+fn saved(r: &Rig) -> Profile {
+    let Response::Profiles(list) = r.req(Request::ListProfiles) else {
+        panic!("expected Profiles")
+    };
+    match r.req(Request::GetProfile { id: list.active.id }) {
+        Response::Profile(p) => p,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn wave() -> Layer {
+    Layer::new(EffectSpec::Wave {
+        speed: 1.0,
+        direction: Direction::default(),
+        palette: vec![RED, BLUE],
+    })
+}
+
+fn ripple() -> Layer {
+    Layer::new(EffectSpec::Ripple {
+        color: RED,
+        speed: 1.0,
+    })
+}
+
+/// Shows `layers` as a draft, at `fps` when given.
+fn show(r: &Rig, layers: Vec<Layer>, fps: Option<u8>) {
+    let mut draft = saved(r);
+    draft.layers = layers;
+    draft.fps = fps;
+    assert_eq!(r.req(Request::PreviewProfile(draft)), Response::Ok);
+}
+
+fn set_settings(r: &Rig, change: impl FnOnce(&mut Settings)) {
+    let mut settings = Settings::default();
+    change(&mut settings);
+    assert_eq!(r.req(Request::SetSettings(settings)), Response::Ok);
+}
+
+fn writes(r: &Rig) -> usize {
+    r.fake.writes_to("A").len()
+}
+
+/// Polls until board A has `count` more writes than `from`.
+fn wait_for_writes(r: &Rig, from: usize, count: usize) {
+    r.wait_for("more frames", |r| writes(r) >= from + count);
+}
+
+/// The render times of the frames written to A since write number `from`.
+fn frame_times(r: &Rig, from: usize) -> Vec<Duration> {
+    r.fake
+        .writes_to("A")
+        .iter()
+        .skip(from)
+        .map(|w| wave_time(w.colors[0]))
+        .collect()
+}
+
+fn assert_spaced(times: &[Duration], at_least: Duration) {
+    assert!(times.len() >= 2);
+    for pair in times.windows(2) {
+        // The frames hold whole milliseconds.
+        assert!(
+            pair[1] >= pair[0] + at_least - Duration::from_millis(1),
+            "frames at {:?} and {:?} are closer than {at_least:?}",
+            pair[0],
+            pair[1]
+        );
+    }
+}
+
+// --- the timer ----------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_static_profile_arms_no_timer_and_writes_nothing_more() {
+    let r = one_board();
+    assert!(!r.engine.armed(), "no animation, no wakeups");
+    let before = writes(&r);
+    assert_eq!(before, 1);
+    // Requests that change nothing on the board do not write either.
+    r.req(Request::ListProfiles);
+    r.req(Request::GetSettings);
+    assert!(!r.engine.armed());
+    assert_eq!(writes(&r), before);
+}
+
+#[test]
+fn an_animated_profile_runs_at_the_capped_rate_and_stops_when_it_ends() {
+    let r = one_board();
+    set_settings(&r, |s| s.fps_cap = 15);
+    let from = writes(&r);
+    show(&r, vec![wave()], None);
+    assert!(r.engine.armed());
+    wait_for_writes(&r, from, 4);
+    assert_spaced(&frame_times(&r, from), interval_of_fps(15));
+    assert_eq!(
+        *r.host.fine_timer.lock().unwrap(),
+        [true],
+        "the finer tick is on while animating"
+    );
+
+    // Back to the saved static profile: the timer goes.
+    r.req(Request::RevertProfile);
+    assert!(!r.engine.armed());
+    // The host hears of it as the engine goes back to waiting, a moment after the reply.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while r.host.fine_timer.lock().unwrap().last() != Some(&false) {
+        assert!(Instant::now() < deadline, "the finer tick stayed on");
+        std::thread::yield_now();
+    }
+    let after = writes(&r);
+    assert!(!r.engine.armed());
+    assert_eq!(
+        writes(&r),
+        after,
+        "nothing is written once the animation ended"
+    );
+    assert_eq!(r.colors("A"), vec![DEFAULT_COLOR; 4]);
+}
+
+#[test]
+fn the_lowest_of_the_settings_cap_the_profile_rate_and_the_device_rate_wins() {
+    let r = one_board();
+    // The fake board takes 60; the settings allow 60; the profile asks for 15.
+    set_settings(&r, |s| s.fps_cap = 60);
+    let from = writes(&r);
+    show(&r, vec![wave()], Some(15));
+    wait_for_writes(&r, from, 4);
+    assert_spaced(&frame_times(&r, from), interval_of_fps(15));
+
+    // The cap is applied live: the profile has no rate of its own now.
+    set_settings(&r, |s| s.fps_cap = 30);
+    show(&r, vec![wave()], None);
+    let from = writes(&r);
+    wait_for_writes(&r, from, 4);
+    assert_spaced(&frame_times(&r, from), interval_of_fps(30));
+}
+
+fn interval_of_fps(fps: u32) -> Duration {
+    super::super::scene::interval(fps)
+}
+
+#[test]
+fn a_reactive_profile_waits_for_keys_without_a_timer() {
+    let r = one_board();
+    show(&r, vec![ripple()], None);
+    assert!(
+        !r.engine.armed(),
+        "OnInput blocks until a key event or a command"
+    );
+    let from = writes(&r);
+    assert_eq!(r.colors("A"), vec![Rgb::BLACK; 4]);
+
+    r.engine.key(KeyId::Space, KeyState::Down);
+    r.wait_for("the key's frame", |r| writes(r) > from);
+    assert_eq!(
+        r.colors("A"),
+        [Rgb::BLACK, Rgb::BLACK, Rgb::BLACK, Rgb::WHITE]
+    );
+
+    // The key is spent: waiting again.
+    assert!(!r.engine.armed());
+    let after = writes(&r);
+    // The release is an event too: one more frame, then waiting again.
+    r.engine.key(KeyId::Space, KeyState::Up);
+    r.wait_for("the key's release", |r| writes(r) > after);
+    assert_eq!(r.colors("A"), vec![Rgb::BLACK; 4]);
+    assert!(!r.engine.armed());
+}
+
+#[test]
+fn keys_do_nothing_while_no_effect_reads_them() {
+    let r = one_board();
+    r.engine.key(KeyId::KeyA, KeyState::Down);
+    assert!(!r.engine.armed());
+    assert_eq!(writes(&r), 1);
+    assert!(
+        r.host.input.lock().unwrap().is_empty(),
+        "Raw Input was never asked for"
+    );
+}
+
+// --- Raw Input registration -----------------------------------------------------------------------------------------
+
+fn registrations(r: &Rig) -> Vec<bool> {
+    r.host.input.lock().unwrap().clone()
+}
+
+#[test]
+fn raw_input_is_registered_only_while_something_needs_keys() {
+    let r = one_board();
+    assert!(registrations(&r).is_empty());
+
+    show(&r, vec![ripple()], None);
+    assert_eq!(registrations(&r), [true]);
+    // Another edit that still needs keys does not register again.
+    show(&r, vec![ripple(), wave()], None);
+    assert_eq!(registrations(&r), [true]);
+
+    r.req(Request::RevertProfile);
+    assert_eq!(registrations(&r), [true, false]);
+}
+
+#[test]
+fn a_preview_subscriber_keeps_raw_input_registered_until_it_leaves() {
+    let r = one_board();
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    assert_eq!(registrations(&r), [true]);
+    // A profile that needs keys as well changes nothing while someone watches.
+    show(&r, vec![ripple()], None);
+    r.req(Request::RevertProfile);
+    assert_eq!(registrations(&r), [true]);
+
+    assert_eq!(r.req(Request::Unsubscribe(Topic::Preview)), Response::Ok);
+    assert_eq!(registrations(&r), [true, false]);
+}
+
+#[test]
+fn a_closed_connection_ends_its_preview_and_the_registration() {
+    let r = one_board();
+    let gui = Client::new();
+    assert_eq!(
+        r.engine.request(&gui, Request::Subscribe(Topic::Preview)),
+        Response::Ok
+    );
+    assert_eq!(registrations(&r), [true]);
+    r.engine.client_gone(gui.id);
+    assert!(!r.engine.armed());
+    assert_eq!(registrations(&r), [true, false]);
+}
+
+// --- the preview ------------------------------------------------------------------------------------------------------
+
+fn previews(r: &Rig) -> Vec<(Vec<Rgb>, Vec<KeyId>)> {
+    r.events()
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::Preview {
+                frame, keys_down, ..
+            } => Some((frame.to_vec(), keys_down)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn subscribing_sends_the_current_frame_before_brightness_and_key_changes_follow() {
+    let r = one_board();
+    set_settings(&r, |s| s.brightness = 0.5);
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    assert_eq!(
+        previews(&r),
+        [(vec![DEFAULT_COLOR; 4], vec![])],
+        "the preview shows the effect, not the dimmed board"
+    );
+
+    r.engine.key(KeyId::KeyA, KeyState::Down);
+    r.engine.key(KeyId::Space, KeyState::Down);
+    assert!(!r.engine.armed());
+    let mut down = vec![KeyId::KeyA, KeyId::Space];
+    down.sort();
+    assert_eq!(
+        previews(&r),
+        [(vec![DEFAULT_COLOR; 4], down)],
+        "the newest state of the keys, with no new write to the board"
+    );
+    r.engine.key(KeyId::KeyA, KeyState::Up);
+    r.engine.armed();
+    assert_eq!(previews(&r), [(vec![DEFAULT_COLOR; 4], vec![KeyId::Space])]);
+
+    // Unsubscribing clears what the engine knew of the keys: a new subscriber starts from none.
+    r.req(Request::Unsubscribe(Topic::Preview));
+    r.req(Request::Subscribe(Topic::Preview));
+    assert_eq!(previews(&r), [(vec![DEFAULT_COLOR; 4], vec![])]);
+}
+
+#[test]
+fn the_preview_follows_the_frame_rate_cap_and_stops_on_unsubscribe() {
+    let r = one_board();
+    set_settings(&r, |s| s.fps_cap = 15);
+    show(&r, vec![wave()], None);
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+
+    // Poll the outbox, which keeps only the newest preview: each different frame is a different render.
+    let times = RefCell::new(Vec::<Duration>::new());
+    r.wait_for("four different previews", |r| {
+        let mut times = times.borrow_mut();
+        for (frame, _) in previews(r) {
+            let t = wave_time(frame[0]);
+            if times.last() != Some(&t) {
+                times.push(t);
+            }
+        }
+        times.len() >= 4
+    });
+    assert_spaced(&times.borrow(), interval_of_fps(15));
+
+    // After the reply nothing more is pushed, though the board goes on.
+    assert_eq!(r.req(Request::Unsubscribe(Topic::Preview)), Response::Ok);
+    previews(&r);
+    let from = writes(&r);
+    wait_for_writes(&r, from, 3);
+    assert!(previews(&r).is_empty());
+}
+
+// --- pausing --------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_locked_session_or_an_off_display_pauses_animation_with_no_wakeups() {
+    let r = one_board();
+    show(&r, vec![wave()], None);
+    assert!(r.engine.armed());
+
+    for (pause, resume) in [
+        (PowerEvent::SessionLocked, PowerEvent::SessionUnlocked),
+        (PowerEvent::DisplayOff, PowerEvent::DisplayOn),
+    ] {
+        r.engine.power(pause);
+        assert!(!r.engine.armed(), "{pause:?}: nothing is scheduled");
+        let paused = writes(&r);
+        assert!(!r.engine.armed());
+        assert_eq!(writes(&r), paused);
+
+        r.engine.power(resume);
+        assert!(r.engine.armed(), "{resume:?}: animation goes on");
+        wait_for_writes(&r, paused, 2);
+    }
+
+    // Both reasons must end before it runs again.
+    r.engine.power(PowerEvent::SessionLocked);
+    r.engine.power(PowerEvent::DisplayOff);
+    r.engine.power(PowerEvent::SessionUnlocked);
+    assert!(!r.engine.armed());
+    r.engine.power(PowerEvent::DisplayOn);
+    assert!(r.engine.armed());
+}
+
+#[test]
+fn pausing_can_be_turned_off_and_takes_effect_at_once() {
+    let r = one_board();
+    show(&r, vec![wave()], None);
+    set_settings(&r, |s| s.pause_when_locked = false);
+    r.engine.power(PowerEvent::SessionLocked);
+    assert!(r.engine.armed(), "the setting is off: lock changes nothing");
+
+    set_settings(&r, |s| s.pause_when_locked = true);
+    assert!(!r.engine.armed(), "turning it on pauses a locked session");
+    set_settings(&r, |s| s.pause_when_locked = false);
+    assert!(r.engine.armed(), "and turning it off resumes");
+}
+
+#[test]
+fn a_paused_reactive_profile_ignores_keys() {
+    let r = one_board();
+    show(&r, vec![ripple()], None);
+    r.engine.power(PowerEvent::DisplayOff);
+    let from = writes(&r);
+    r.engine.key(KeyId::KeyA, KeyState::Down);
+    assert!(!r.engine.armed());
+    assert_eq!(writes(&r), from);
+}
+
+fn lit(r: &Rig) -> bool {
+    r.colors("A")[3] == Rgb::WHITE
+}
+
+/// A fade layer with the space bar down and lit.
+fn fade_with_space_held(r: &Rig) {
+    show(
+        r,
+        vec![Layer::new(EffectSpec::Fade {
+            color: RED,
+            speed: 1.0,
+        })],
+        None,
+    );
+    r.engine.key(KeyId::Space, KeyState::Down);
+    r.wait_for("the key to light", lit);
+}
+
+fn nothing_held(r: &Rig) -> bool {
+    r.colors("A") == vec![Rgb::BLACK; 4]
+}
+
+#[test]
+fn a_session_lock_releases_the_keys_that_were_down() {
+    let r = one_board();
+    fade_with_space_held(&r);
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    assert_eq!(previews(&r)[0].1, [KeyId::Space]);
+
+    // Win+L: the release never reaches us.
+    r.engine.power(PowerEvent::SessionLocked);
+    r.engine.power(PowerEvent::SessionUnlocked);
+    r.wait_for("the key to fade", nothing_held);
+    r.req(Request::GetSettings);
+    assert_eq!(previews(&r).last().unwrap().1, [], "no key is down");
+    assert_eq!(*r.host.input_resets.lock().unwrap(), 2, "lock and unlock");
+}
+
+#[test]
+fn a_release_during_a_pause_still_reaches_the_effect() {
+    let r = one_board();
+    fade_with_space_held(&r);
+    r.engine.power(PowerEvent::DisplayOff);
+    r.engine.key(KeyId::Space, KeyState::Up);
+    r.engine.power(PowerEvent::DisplayOn);
+    r.wait_for("the key to fade", nothing_held);
+}
+
+#[test]
+fn an_unchanged_preview_is_not_sent_again() {
+    let r = one_board();
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    let pushed = || {
+        r.client
+            .outbox
+            .events_pushed
+            .load(std::sync::atomic::Ordering::Relaxed)
+    };
+    let before = pushed();
+    r.engine.key(KeyId::Space, KeyState::Down);
+    r.req(Request::GetSettings); // the engine has handled the key
+    assert_eq!(pushed(), before + 1, "a key going down is news");
+    // The same state again, from a repeat or a reconcile, is not.
+    r.engine.key(KeyId::Space, KeyState::Down);
+    r.req(Request::GetSettings);
+    assert_eq!(pushed(), before + 1);
+    r.engine.key(KeyId::Space, KeyState::Up);
+    r.req(Request::GetSettings);
+    assert_eq!(pushed(), before + 2);
+}
+
+// --- a busy engine ---------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_steady_stream_of_requests_does_not_starve_the_frames() {
+    let r = one_board();
+    set_settings(&r, |s| s.fps_cap = 30);
+    let from = writes(&r);
+    show(&r, vec![wave()], Some(30));
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(200) {
+        r.req(Request::GetSettings);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        writes(&r) >= from + 5,
+        "{} frames in 200 ms",
+        writes(&r) - from
+    );
+}
+
+// --- leaving ------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn on_exit_restore_hands_the_board_back_and_keep_leaves_the_colors() {
+    let restore = one_board();
+    restore.engine.shutdown();
+    assert_eq!(
+        restore.fake.state().released,
+        1,
+        "Restore releases the provider"
+    );
+
+    let keep = one_board();
+    set_settings(&keep, |s| s.on_exit = OnExit::Keep);
+    keep.engine.shutdown();
+    assert_eq!(keep.fake.state().released, 0, "Keep does not release");
+    assert!(keep.fake.state().restored.is_empty());
+    assert!(!keep.fake.state().closed);
+    assert_eq!(keep.colors("A"), vec![DEFAULT_COLOR; 4]);
+}
+
+#[test]
+fn the_wait_for_a_due_time_is_a_whole_number_of_milliseconds_and_never_short() {
+    let due = Instant::now() + Duration::from_millis(40) + Duration::from_micros(300);
+    let wait = wait_until(due);
+    assert_eq!(wait.subsec_nanos() % 1_000_000, 0, "{wait:?}");
+    assert!(wait <= Duration::from_millis(41), "{wait:?}");
+    assert_eq!(
+        wait_until(Instant::now()),
+        Duration::ZERO,
+        "a time that has come waits no longer"
+    );
+}

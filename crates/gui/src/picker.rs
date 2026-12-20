@@ -60,13 +60,6 @@ impl Hsv {
     }
 }
 
-/// `color` scaled by `brightness` (0 to 1), channel by channel.
-pub fn scaled(color: Rgb, brightness: f32) -> Rgb {
-    let k = brightness.clamp(0.0, 1.0);
-    let ch = |v: u8| (f32::from(v) * k).round() as u8;
-    Rgb::new(ch(color.r), ch(color.g), ch(color.b))
-}
-
 /// Accepts `#rrggbb` and `rrggbb`, either case, surrounding spaces ignored.
 pub fn parse_hex(text: &str) -> Option<Rgb> {
     let text = text.trim();
@@ -213,14 +206,6 @@ mod tests {
             .to_rgb(),
             Rgb::new(255, 0, 255)
         );
-    }
-
-    #[test]
-    fn brightness_scales_and_clamps() {
-        assert_eq!(scaled(Rgb::new(200, 100, 50), 0.5), Rgb::new(100, 50, 25));
-        assert_eq!(scaled(Rgb::WHITE, 1.0), Rgb::WHITE);
-        assert_eq!(scaled(Rgb::WHITE, 0.0), Rgb::BLACK);
-        assert_eq!(scaled(Rgb::WHITE, 7.0), Rgb::WHITE);
     }
 
     #[test]

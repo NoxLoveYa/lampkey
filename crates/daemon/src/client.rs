@@ -39,6 +39,9 @@ pub struct Outbox {
     ready: Condvar,
     /// Room for another reply.
     space: Condvar,
+    /// Events queued so far, also those a newer one replaced: tests count what the engine sent.
+    #[cfg(test)]
+    pub events_pushed: std::sync::atomic::AtomicUsize,
 }
 
 /// Replies a GUI may leave unread before its reader thread waits.
@@ -47,14 +50,26 @@ const MAX_REPLIES: usize = 64;
 #[derive(Default)]
 struct Queue {
     replies: VecDeque<Response>,
-    events: BTreeMap<DeviceId, Event>,
+    events: BTreeMap<EventKey, Event>,
     closed: bool,
 }
 
-fn device_of(event: &Event) -> DeviceId {
+/// Events with the same key replace each other: each carries the whole state of its subject.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum EventKey {
+    Device(DeviceId),
+    Preview(DeviceId),
+    ProfilesChanged,
+    ActiveProfile,
+}
+
+fn key_of(event: &Event) -> EventKey {
     match event {
-        Event::DeviceChanged(entry) => entry.id.clone(),
-        Event::DeviceRemoved(id) => id.clone(),
+        Event::DeviceChanged(entry) => EventKey::Device(entry.id.clone()),
+        Event::DeviceRemoved(id) => EventKey::Device(id.clone()),
+        Event::Preview { device, .. } => EventKey::Preview(device.clone()),
+        Event::ProfilesChanged => EventKey::ProfilesChanged,
+        Event::ActiveProfile(_) => EventKey::ActiveProfile,
     }
 }
 
@@ -81,7 +96,10 @@ impl Outbox {
     pub fn push_event(&self, event: Event) {
         let mut queue = self.lock();
         if !queue.closed {
-            queue.events.insert(device_of(&event), event);
+            #[cfg(test)]
+            self.events_pushed
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            queue.events.insert(key_of(&event), event);
             self.ready.notify_one();
         }
     }
@@ -182,6 +200,39 @@ mod tests {
                 Response::Event(Event::DeviceRemoved(DeviceId("b".into()))),
             ]
         );
+    }
+
+    #[test]
+    fn previews_and_profile_events_replace_only_their_own_kind() {
+        use led_core::{Frame, ProfileId, Rgb, profile::ActiveProfile};
+        let id = DeviceId("a".into());
+        let preview = |n| Event::Preview {
+            device: id.clone(),
+            frame: Frame::filled(n, Rgb::WHITE),
+            keys_down: vec![],
+        };
+        let active = |unsaved| {
+            Event::ActiveProfile(ActiveProfile {
+                id: ProfileId::new("p").unwrap(),
+                unsaved,
+            })
+        };
+        let outbox = Outbox::default();
+        outbox.push_event(Event::DeviceChanged(entry("a", DeviceStatus::Ready)));
+        outbox.push_event(preview(1));
+        outbox.push_event(preview(2));
+        outbox.push_event(Event::ProfilesChanged);
+        outbox.push_event(Event::ProfilesChanged);
+        outbox.push_event(active(true));
+        outbox.push_event(active(false));
+        let mut seen = Vec::new();
+        while let Some(Response::Event(e)) = outbox.try_next() {
+            seen.push(e);
+        }
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert!(seen.contains(&preview(2)) && !seen.contains(&preview(1)));
+        assert!(seen.contains(&active(false)) && !seen.contains(&active(true)));
+        assert!(seen.contains(&Event::DeviceChanged(entry("a", DeviceStatus::Ready))));
     }
 
     #[test]

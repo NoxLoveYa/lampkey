@@ -17,10 +17,21 @@ param(
     [int]$Seconds = 60,
     [double]$MaxPrivateMB = 5,
     # Start a daemon of its own even when another one runs (set LED_SETTER_INSTANCE so it has its own lock and pipe).
-    [switch]$Fresh
+    [switch]$Fresh,
+    # Measure a profile with this effect instead of the active one: static, breathing, wave, spectrum, ripple or fade.
+    # Needs the profile_smoke example (cargo build --release -p daemon --example profile_smoke) and the same
+    # LED_SETTER_INSTANCE as the daemon. The profile is deleted again at the end.
+    [string]$Effect,
+    [int]$Fps = 30,
+    # With a reactive -Effect: press a key once before sampling, so the sample covers the time after the fade.
+    [switch]$Tap,
+    [double]$MaxAnimatedPrivateMB = 6,
+    [double]$MaxAnimatedCpuPercent = 0.5,
+    [string]$Smoke = (Join-Path $PSScriptRoot '..\target\release\examples\profile_smoke.exe')
 )
 
 $ErrorActionPreference = 'Stop'
+$animated = $Effect -in 'breathing', 'wave', 'spectrum'
 
 function Get-Daemon {
     # The daemon is the led-setter process without --gui.
@@ -42,7 +53,12 @@ else {
 }
 
 try {
-    # Let start-up work settle before sampling.
+    if ($Effect) {
+        & $Smoke set $Effect $Fps | Out-Host
+        if ($LASTEXITCODE) { throw "profile_smoke set $Effect $Fps failed" }
+        if ($Tap) { & $Smoke tap | Out-Host }
+    }
+    # Let start-up work, and a faded key press, settle before sampling.
     Start-Sleep -Seconds 5
 
     $proc = Get-Process -Id $daemonPid
@@ -85,14 +101,23 @@ try {
     $active = @($perThread | Where-Object { $_.Total -gt 0 })
     if ($active.Count) { $active | Format-Table -AutoSize | Out-String | Write-Host } else { 'none' }
 
-    '--- result'
+    $cpuPercent = 100 * $cpuSeconds / $Seconds
+    # Animated: one timer wakeup per frame, plus about 1.5 per frame while the Wooting SDK blocks on its 16 ms USB
+    # write (measured on a 60HE+): between 0.8x and 3x of the fps. Everything else: none.
+    $maxMB = if ($animated) { $MaxAnimatedPrivateMB } else { $MaxPrivateMB }
+    $wakeTarget = if ($animated) { '{0} to {1}/s' -f (0.8 * $Fps), (3 * $Fps) } else { '0' }
+    $wakeOk = if ($animated) { $totalPerSec -ge 0.8 * $Fps -and $totalPerSec -le 3 * $Fps } else { $totalPerSec -eq 0 }
+    $cpuOk = if ($animated) { $cpuPercent -le $MaxAnimatedCpuPercent } else { $true }
+
+    '--- result' + $(if ($Effect) { " ($Effect, $Fps fps$(if ($Tap) { ', after a key press' }))" })
     'Threads sampled   : {0}' -f $switches.Count
-    'Private bytes     : {0:N2} MB (target <= {1} MB)' -f $privateMB, $MaxPrivateMB
+    'Private bytes     : {0:N2} MB (target <= {1} MB)' -f $privateMB, $maxMB
     'Working set       : {0:N2} MB' -f $workingMB
-    'CPU time          : {0:N3} s over {1} s ({2:N3} % of one core)' -f $cpuSeconds, $Seconds, (100 * $cpuSeconds / $Seconds)
-    'Context switches  : {0:N3} /s total, {1} in {2} samples ({3} skipped) (target 0)' -f $totalPerSec, [math]::Round(($switches.Values | Measure-Object -Sum).Sum), $samples.Count, $skipped
-    if ($privateMB -le $MaxPrivateMB -and $totalPerSec -eq 0) { 'PASS' } else { 'MISS' }
+    'CPU time          : {0:N3} s over {1} s ({2:N3} % of one core{3})' -f $cpuSeconds, $Seconds, $cpuPercent, $(if ($animated) { ", target <= $MaxAnimatedCpuPercent %" })
+    'Context switches  : {0:N3} /s total, {1} in {2} samples ({3} skipped) (target {4})' -f $totalPerSec, [math]::Round(($switches.Values | Measure-Object -Sum).Sum), $samples.Count, $skipped, $wakeTarget
+    if ($privateMB -le $maxMB -and $wakeOk -and $cpuOk) { 'PASS' } else { 'MISS' }
 }
 finally {
+    if ($Effect) { & $Smoke clean | Out-Host }
     if ($started) { Stop-Process -Id $started.Id -Force -ErrorAction SilentlyContinue }
 }

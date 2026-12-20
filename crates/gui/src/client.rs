@@ -18,7 +18,7 @@ use std::{
 
 use led_core::{
     device::Event,
-    ipc::{Request, Response, read_frame, write_frame},
+    ipc::{IpcError, Request, Response, read_frame, write_frame},
 };
 
 #[derive(Debug)]
@@ -84,9 +84,19 @@ impl<T: Send + 'static> Client<T> {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .push_back(tag);
-                    if let Err(e) = write_frame(&mut writer, &request) {
-                        sink(Incoming::Closed(e.to_string()));
-                        break;
+                    match write_frame(&mut writer, &request) {
+                        Ok(()) => {}
+                        // Checked before any byte is written: the pipe is intact, only this request fails.
+                        Err(e @ IpcError::FrameTooLarge(_)) => {
+                            let tag = waiting.lock().unwrap_or_else(|e| e.into_inner()).pop_back();
+                            if let Some(tag) = tag {
+                                sink(Incoming::Reply(tag, Response::Error(e.to_string())));
+                            }
+                        }
+                        Err(e) => {
+                            sink(Incoming::Closed(e.to_string()));
+                            break;
+                        }
                     }
                 }
             })?;
@@ -284,6 +294,31 @@ mod tests {
         assert!(matches!(
             out.recv_timeout(WAIT).unwrap(),
             Incoming::Closed(_)
+        ));
+    }
+
+    #[test]
+    fn an_oversized_request_fails_alone_and_the_client_stays_usable() {
+        let (client, out, mut daemon_in, mut daemon_out) = setup();
+        client.send(
+            Request::ImportProfile {
+                json: " ".repeat(1_100_000),
+            },
+            "big",
+        );
+        match out.recv_timeout(WAIT).unwrap() {
+            Incoming::Reply("big", Response::Error(_)) => {}
+            other => panic!("{other:?}"),
+        }
+        client.send(Request::ListDevices, "list");
+        assert_eq!(
+            read_frame::<_, Request>(&mut daemon_in).unwrap(),
+            Request::ListDevices
+        );
+        write_frame(&mut daemon_out, &Response::Devices(vec![])).unwrap();
+        assert!(matches!(
+            out.recv_timeout(WAIT).unwrap(),
+            Incoming::Reply("list", Response::Devices(_))
         ));
     }
 

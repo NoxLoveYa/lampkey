@@ -1,18 +1,28 @@
 //! Shared types: key model, layouts, frames, the `Provider` trait, device state, `devices.json`,
-//! and the IPC messages with their framing. Profiles and effect types come in M2.
+//! effect parameters, profiles and settings (with their files), and the IPC messages with their
+//! framing. The code that renders effects is in the `effects` crate, which depends on this one.
 
 pub mod color;
 pub mod device;
 pub mod devices_file;
+pub mod effect;
+pub mod input;
 pub mod ipc;
 pub mod key;
 pub mod layout;
+pub mod profile;
+pub mod profile_file;
 pub mod provider;
+pub mod settings;
 
 pub use color::{Frame, Rgb};
+pub use effect::{Direction, EffectKind, EffectSpec, Layer};
+pub use input::{KeyEvent, KeyState};
 pub use key::KeyId;
 pub use layout::{KeyDef, Layout, LayoutVariant};
+pub use profile::{Profile, ProfileId};
 pub use provider::{DeviceId, DeviceInfo, LayoutStatus, Provider, ProviderError};
+pub use settings::Settings;
 
 /// Every crate in the workspace shares one version, and daemon and GUI are one exe.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");

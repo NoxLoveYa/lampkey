@@ -29,11 +29,11 @@ pub fn contrast(a: Rgb, b: Rgb) -> f32 {
 pub fn ink_for(cap: Rgb) -> Rgb {
     for [dark, light] in [SOFT, PURE] {
         let (on_dark, on_light) = (contrast(cap, dark), contrast(cap, light));
-        if on_dark.max(on_light) >= MIN_CONTRAST {
+        if on_dark.max(on_light) >= MIN_CONTRAST || [dark, light] == PURE {
             return if on_dark >= on_light { dark } else { light };
         }
     }
-    unreachable!("pure black or white always reaches 4.58:1 against any colour")
+    unreachable!("the pure pair answers in the loop")
 }
 
 #[cfg(test)]
@@ -61,6 +61,19 @@ mod tests {
         for v in 0..=255u8 {
             let cap = Rgb::new(v, v, v);
             assert!(contrast(cap, ink_for(cap)) >= 4.58, "grey {v}");
+        }
+    }
+
+    #[test]
+    fn any_color_gets_an_ink_it_can_be_read_with() {
+        // Pressed caps are darkened colors, so the legend must cope with every one.
+        for r in (0..=255u8).step_by(15) {
+            for g in (0..=255u8).step_by(15) {
+                for b in (0..=255u8).step_by(15) {
+                    let cap = Rgb::new(r, g, b);
+                    assert!(contrast(cap, ink_for(cap)) >= 4.5, "{cap}");
+                }
+            }
         }
     }
 

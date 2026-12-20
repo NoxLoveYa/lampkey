@@ -213,8 +213,20 @@ input[type=range]::-moz-range-thumb{width:10px;height:10px;border-radius:50%;bac
 .vhead{flex:none;display:flex;align-items:center;gap:12px;min-height:72px;padding:16px var(--pad) 16px}
 .vhead h1,.h1{font:600 var(--t-title)/1.2 var(--font-d);white-space:nowrap}
 .vbody{flex:1;min-height:0;overflow:auto;padding:0 var(--pad) var(--pad)}
-.vbody::-webkit-scrollbar{width:12px}
-.vbody::-webkit-scrollbar-thumb{background:var(--line);border-radius:6px;border:4px solid var(--layer)}
+/* The one scrollbar of the app (the app's ThemedScroll): a 12px gutter, a thin faint track and a rounded thumb that
+   grows from 3px to 6px and darkens on hover and while dragged. Tokens: --line, --tx-4, --tx-3 and --sb-track. */
+[data-theme=dark]{--sb-track:rgba(255,255,255,.05)}
+[data-theme=light]{--sb-track:rgba(0,0,0,.05)}
+*::-webkit-scrollbar{width:12px;height:12px}
+*::-webkit-scrollbar-track{margin:4px 0;background:var(--sb-track);background-clip:padding-box;border-radius:6px;
+  border-style:solid;border-color:transparent;border-width:0 5px 0 4px;transition:border-width var(--dur-fast,120ms) cubic-bezier(.22,1,.36,1)}
+*::-webkit-scrollbar-track:hover{border-width:0 3px 0 3px}
+*::-webkit-scrollbar-thumb{background:var(--line);background-clip:padding-box;border-radius:6px;
+  border-style:solid;border-color:transparent;border-width:0 5px 0 4px}
+*::-webkit-scrollbar-thumb:hover{background:var(--tx-4);border-width:0 3px 0 3px}
+*::-webkit-scrollbar-thumb:active{background:var(--tx-3)}
+*::-webkit-scrollbar-corner{background:transparent}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--line) var(--sb-track)}}
 
 /* ---------- lighting ---------- */
 .ph{min-width:0;display:flex}
@@ -226,14 +238,51 @@ input[type=range]::-moz-range-thumb{width:10px;height:10px;border-radius:50%;bac
 .dirty{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-sm);color:var(--tx-2);animation:chipIn var(--dur) var(--ease-out)}
 .dirty i{width:8px;height:8px;border-radius:50%;background:var(--warn)}
 .live{display:inline-flex;align-items:center;gap:10px;color:var(--tx-2);font-size:var(--t-sm);cursor:pointer;margin-right:4px;white-space:nowrap}
-.ed{display:grid;grid-template-columns:minmax(0,1fr) 296px;gap:var(--gap);align-items:start}
-.col{display:flex;flex-direction:column;gap:12px;min-width:0}
-.tb{display:flex;align-items:center;gap:8px;min-height:var(--ctl)}
+.ed{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:var(--gap)}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0}
+/* Lighting body: the stage and the side panel fill the height; only the panel's lists scroll (Slint: no outer ScrollView) */
+.vbody.ltb{display:flex;flex-direction:column;overflow:hidden}
+.ed>.col>.stagecard{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 16px 12px}
+.stage-top{display:flex;align-items:center;gap:8px;min-height:28px}
+.stage-info{flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:20px;font-size:var(--t-sm);color:var(--tx-3);white-space:nowrap;overflow:hidden}
+.stage-info b{color:var(--tx);font-weight:600}
+.stage-info .ic{flex:none}
+.stage-info .sw{width:12px;height:12px;border-radius:3px;box-shadow:inset 0 0 0 1px rgba(127,127,127,.5);flex:none}
+.stage-c{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;padding:12px 0}
+.stage-tb{display:flex;align-items:center;gap:8px;min-height:calc(var(--ctl) + 12px);padding-top:12px;border-top:1px solid var(--line-2)}
+.stage-tb .tbnote{font-size:var(--t-sm);color:var(--tx-3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kbd[data-tool=none] .key{cursor:default}
+.side{display:flex;flex-direction:column;min-height:0;min-width:0}
+.pane{flex:1;min-height:0;display:flex;flex-direction:column;gap:var(--gap)}
+.pane.enter{animation:paneIn var(--dur-slow) var(--ease-out)}
+@keyframes paneIn{from{opacity:0;transform:translateX(12px)}}
+.layers-card{flex:none}
+.layers-card .layers{max-height:calc(5 * (var(--row) + 2px) + 6px);overflow:auto}
+.side .insp{flex:1;min-height:0;overflow:auto}
+.side .insp>*{flex:none}
+.saved{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-sm);color:var(--tx-3);white-space:nowrap;padding:0 4px;border-radius:var(--r)}
+.saved .ic{color:var(--ok)}
+.layer.cov .lsel>*:not(.lop){opacity:.55}
+.insp .grp{font:600 var(--t-xs)/1 var(--font);letter-spacing:.06em;text-transform:uppercase;color:var(--tx-3);border-top:1px solid var(--line-2);padding-top:14px;margin-top:2px}
+/* Add-layer gallery: replaces the side panel (Slint: a second pane in the same column, x/opacity animation) */
+.gal{flex:1;min-height:0;overflow:auto;padding:6px 6px 10px}
+.gal-h{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 8px 0 4px}
+.gal-h h2{font:600 var(--t-sub)/1.3 var(--font);flex:1}
+.gal-sub{padding:0 10px 2px;font-size:var(--t-sm);color:var(--tx-3)}
+.gal-g{padding:14px 10px 6px;font:600 var(--t-xs)/1 var(--font);letter-spacing:.06em;text-transform:uppercase;color:var(--tx-3)}
+.gal .note{margin:0 4px 6px}
+.fx{display:grid;grid-template-columns:76px minmax(0,1fr);align-items:center;gap:12px;width:100%;padding:8px;border-radius:var(--r);text-align:left}
+.fx:hover:not(:disabled){background:var(--card-2)}
+.fx:active:not(:disabled){background:var(--ctl-press)}
+.fx:focus-visible{outline-offset:-2px}
+.fx:disabled{opacity:.42}
+.fx .pv{display:block;background:var(--plate);border-radius:5px;padding:3px}
+.fx .pv .kbd{display:block}
+.fx .pv .kbd i{position:absolute;border-radius:1px}
+.fx b{display:block;font-weight:600}
+.fx small{display:block;color:var(--tx-2);font-size:var(--t-sm);line-height:1.3}
 #banner:empty{display:none}
 .vsep{width:1px;height:20px;background:var(--line);margin:0 4px;flex:none}
-.swbtn{width:var(--ctl);height:var(--ctl);border-radius:var(--r);border:1px solid var(--line);padding:4px;background:var(--ctl-bg);flex:none}
-.swbtn:hover{background:var(--ctl-hover)}
-.swbtn i{display:block;width:100%;height:100%;border-radius:3px;background:var(--sw);box-shadow:inset 0 0 0 1px rgba(0,0,0,.25);transition:background-color var(--dur-fast) var(--ease-out)}
 .stagecard{position:relative;border-radius:var(--r-lg);border:1px solid var(--line-2);padding:16px 16px 10px;
   /* Slint @radial-gradient is circle-only, centred: keep this a centred circle */
   background:radial-gradient(circle,var(--stage-hi) 0%,var(--stage) 70%)}
@@ -255,11 +304,6 @@ input[type=range]::-moz-range-thumb{width:10px;height:10px;border-radius:50%;bac
 .kbd.off .key{pointer-events:none}
 .kbd>i{position:absolute;border-radius:2px;background:var(--key-off)}
 .marq{position:absolute;border:1px solid var(--accent-plate);background:color-mix(in srgb,var(--accent-plate) 16%,transparent);border-radius:3px;pointer-events:none;z-index:3}
-.stage-ft{display:flex;align-items:center;gap:8px;min-height:28px;margin-top:8px;font-size:var(--t-sm);color:var(--tx-2)}
-.stage-ft b{color:var(--tx);font-weight:600}
-.stage-ft.hint{min-height:20px;margin-top:0;color:var(--tx-3)}
-.stage-ft.hint svg{flex:none}
-.stage-ft .sw{width:12px;height:12px;border-radius:3px;box-shadow:inset 0 0 0 1px rgba(127,127,127,.5)}
 .empty{position:absolute;inset:0;display:grid;place-items:center;border-radius:var(--r-lg);background:color-mix(in srgb,var(--stage) 55%,transparent)}
 .empty .box{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:20px 28px;border-radius:var(--r-lg);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);max-width:340px}
 .empty .box .ic{color:var(--tx-2)}
@@ -284,6 +328,16 @@ input[type=range]::-moz-range-thumb{width:10px;height:10px;border-radius:50%;bac
 @keyframes rowIn{from{opacity:0;transform:translateY(-6px)}}
 .layer .lsel{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:36px;padding:0 6px;border-radius:var(--r)}
 .layer.off .lsel>*:not(.lop){opacity:.5}
+.lnm{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.lnm .lt{flex:none}
+.layer.cov .lt{color:var(--warn)}
+.grip{width:16px;height:28px;display:grid;place-items:center;color:var(--tx-3);cursor:grab;flex:none;opacity:0;transition:opacity var(--dur-fast) var(--ease-out)}
+.layer:hover .grip,.layer.sel .grip{opacity:1}
+.layer.drag{background:var(--card-2);box-shadow:var(--shadow);z-index:2;transition:none}
+.layers.dragging .layer{cursor:grabbing}
+/* row actions sit over the row's right end; shown on hover, keyboard focus and the selected row (Slint: opacity 120 ms) */
+.layer .racts{position:absolute;right:6px;top:50%;margin-top:-14px;padding-left:16px;background:linear-gradient(90deg,transparent,var(--card-2) 16px);opacity:0;pointer-events:none;transition:opacity var(--dur-fast) var(--ease-out)}
+.layer:hover .racts,.layer:focus-within .racts,.layer.sel .racts{opacity:1;pointer-events:auto}
 .thumb{width:22px;height:22px;border-radius:5px;flex:none;box-shadow:inset 0 0 0 1px rgba(127,127,127,.35)}
 .thumb.lg{width:32px;height:32px;border-radius:7px}
 .ln{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -299,7 +353,14 @@ input[type=range]::-moz-range-thumb{width:10px;height:10px;border-radius:50%;bac
 .insp{padding:var(--cpad);display:flex;flex-direction:column;gap:12px}
 .insp-h{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line-2)}
 .insp-h h2{font:600 var(--t-sub)/1.3 var(--font)}
-.insp-h p{font-size:var(--t-sm);color:var(--tx-3)}
+.insp-h p{font-size:var(--t-sm);color:var(--tx-3);padding-left:7px}
+.insp-h .nmw{flex:1;min-width:0}
+/* layer name edits in place: looks like a heading until hovered or focused */
+.insp-h .nmin{width:100%;height:var(--ctl);padding:0 6px;border-radius:var(--r);border:1px solid transparent;background:transparent;color:var(--tx);font:600 var(--t-sub)/1 var(--font);text-overflow:ellipsis;
+  transition:border-color var(--dur-fast) var(--ease-out),background-color var(--dur-fast) var(--ease-out)}
+.insp-h .nmin:hover{border-color:var(--line);background:transparent}
+.insp-h .nmin:focus{border-color:var(--accent);background:var(--ctl-bg);outline:none}
+.insp-h .nmin:focus-visible{box-shadow:0 0 0 1px var(--accent)}
 .insp .lbl2{font-size:var(--t-sm);color:var(--tx-2);margin-bottom:-4px}
 .insp.swap{animation:viewIn var(--dur) var(--ease-out)}
 .pal{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -310,7 +371,7 @@ input[type=range]::-moz-range-thumb{width:10px;height:10px;border-radius:50%;bac
 .seg.dir>button{padding:0 8px}
 /* colour picker */
 .cp{display:flex;flex-direction:column;gap:10px}
-.sv{position:relative;height:128px;border-radius:var(--r);cursor:crosshair;touch-action:none;
+.sv{position:relative;height:112px;border-radius:var(--r);cursor:crosshair;touch-action:none;
   background-image:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(var(--hue,0) 100% 50%))}
 .sv i{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.6);pointer-events:none}
 .sv:focus-visible{outline-offset:2px}
@@ -470,9 +531,10 @@ details.exp ul{margin:0;padding:0 16px 14px 42px;color:var(--tx-2);display:grid;
 
 /* ---------- narrow window (900 x 600) ---------- */
 @container (max-width:880px){
-  .ed{grid-template-columns:minmax(0,1fr) 256px}
-  .tb .lbl{display:none}
-  .tb .btn:has(.lbl){width:var(--ctl);padding:0}
+  .ed{grid-template-columns:minmax(0,1fr) 280px}
+  .stage-tb .btn:not(#b-paint) .lbl,.stage-tb .tbnote{display:none}
+  .stage-tb .btn:has(.lbl):not(#b-paint){width:var(--ctl);padding:0}
+  .stage-tb .seg>button{padding:0 10px}
   .live span.t{display:none}
   .pgrid{grid-template-columns:232px minmax(0,1fr)}
   .drow{grid-template-columns:36px minmax(0,1fr) 168px 136px}
@@ -563,6 +625,7 @@ details.exp ul{margin:0;padding:0 16px 14px 42px;color:var(--tx-2);display:grid;
 <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M9.9 5.8A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4M6.4 6.9C3.9 8.6 2.5 12 2.5 12S6 18.5 12 18.5c1.7 0 3.2-.5 4.5-1.2M3.5 3.5l17 17M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
 <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5"/></symbol>
 <symbol id="i-dn" viewBox="0 0 24 24"><path d="M12 5v14M6.5 13.5L12 19l5.5-5.5"/></symbol>
+<symbol id="i-grip" viewBox="0 0 24 24"><path d="M9 6.5h.01M15 6.5h.01M9 12h.01M15 12h.01M9 17.5h.01M15 17.5h.01" stroke-width="3"/></symbol>
 <symbol id="i-left" viewBox="0 0 24 24"><path d="M19 12H5M10.5 6.5L5 12l5.5 5.5"/></symbol>
 <symbol id="i-right" viewBox="0 0 24 24"><path d="M5 12h14M13.5 6.5L19 12l-5.5 5.5"/></symbol>
 <symbol id="i-chevd" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
@@ -841,7 +904,7 @@ function fresh() {
   const P = (id, name, layers, paint = {}) => ({ id, name, layers, paint });
   return {
     screen: "lighting", device: "d1", tool: "brush", sel: new Set(), color: WHITE, live: true,
-    anim: !REDUCED(), layer: null,
+    anim: !REDUCED(), layer: null, side: "", pickOnce: false,
     recents: ["#ffffff", "#ff3b3b", "#ff8a3d", "#ffd23f", "#3dd598", "#35c4f0", "#2f6bff", "#ff5c7c"],
     profiles: [
       P("p1", "Gaming", [{ id: "g1", type: "paint", name: "WASD and Esc", vis: true, op: 100, bright: 100 },
@@ -859,7 +922,7 @@ function fresh() {
       { id: "d3", name: "Wooting Two HE", vidpid: "31E3:1200", provider: "Wooting RGB SDK", layout: "ISO (UK)", auto: true, state: "guessed" },
       { id: "d4", name: "USB keyboard", vidpid: "046D:C34B", provider: "None", layout: "Unknown", auto: true, state: "unknown" },
       { id: "d5", name: "Corsair K70 RGB", vidpid: "1B1C:1B49", provider: "Corsair iCUE SDK", layout: "ANSI (US)", auto: true, state: "off", seen: "Last seen 2 days ago" },
-      { id: "d6", name: "Logitech G915", vidpid: "046D:C541", provider: "Logitech LED SDK", layout: "ANSI (US)", auto: true, state: "error", msg: "Provider failed to start: access denied (0x5)." }],
+      { id: "d6", name: "Logitech G915", vidpid: "046D:C541", provider: "Logitech LED SDK", layout: "ANSI (US)", auto: true, state: "error", msg: "Windows blocked access to the Logitech LED SDK." }],
     sdks: [
       { name: "Wooting RGB SDK", ver: "1.7.0", lic: "MPL-2.0", upd: "1.8.0" },
       { name: "Corsair iCUE SDK", ver: "4.0.84", lic: "Vendor license", upd: null },
@@ -955,42 +1018,48 @@ const mi = (act, label, o = {}) => `<button class="mi" role="${o.radio ? "menuit
 let keyEls = [], lastBg = [];
 const TOOLS = [["select", "Select", "select", "Select keys"], ["brush", "Brush", "brush", "Brush"], ["pick", "Eyedropper", "pipette", "Eyedropper"]];
 const TOOL_HINT = { select: "Click keys or drag a box. Shift adds. Then pick a color.", brush: "Click or drag across keys to paint.", pick: "Click a key to take its color." };
+const MAX_LAYERS = 16, MAX_PAINT = 256;
+const FX_DESC = { static: "One color on every key", paint: "Paint keys one by one", breathing: "One color fades in and out", wave: "Colors roll across the keys",
+  spectrum: "Every key cycles through hues", ripple: "Rings spread from each press", fade: "Pressed keys glow, then fade" };
+const FX_GROUPS = [["Color", ["static", "paint"]], ["Animated", ["breathing", "wave", "spectrum"]], ["Reacts to typing", ["ripple", "fade"]]];
+/* effects that draw every key: at 100% opacity they hide every layer below */
+const COVERS = t => ["static", "breathing", "wave", "spectrum"].includes(t);
+const coveredBy = i => S.draft.layers.slice(0, i).find(A => A.vis && A.op >= 100 && COVERS(A.type)) || null;
+const paintMode = () => !!(curL() && curL().type === "paint");
 function buildLighting() {
   const v = document.createElement("section"); v.id = "v-lighting"; v.className = "view"; v.setAttribute("aria-labelledby", "profname");
   v.innerHTML = `
   <header class="vhead">
     <h1 class="h1 ph"><button class="profsw" id="profsw" aria-haspopup="menu" aria-expanded="false" aria-describedby="dirty"><span id="profname"></span>${ic("chevd", "s20")}</button></h1>
-    <span class="dirty" id="dirty" hidden><i aria-hidden="true"></i>Unsaved changes</span>
     <span class="grow"></span>
     <label class="live" title="Show changes on the keyboard while you edit"><button class="switch" id="live" role="switch" aria-checked="true" aria-label="Apply live"></button><span class="t" aria-hidden="true">Apply live</span></label>
-    <button class="btn subtle" id="b-revert" data-act="revert">${ic("undo")}Revert</button>
-    <button class="btn primary" id="b-save" data-act="save" title="Save (Ctrl+S)" aria-keyshortcuts="Control+S">${ic("save")}Save</button>
+    <span class="vsep" aria-hidden="true"></span>
+    <span class="saved" id="saved" role="status" tabindex="-1">${ic("check")}Saved</span>
+    <span class="dirty" id="dirty" role="status" hidden><i aria-hidden="true"></i>Unsaved</span>
+    <button class="btn subtle" id="b-revert" data-act="revert" hidden>${ic("undo")}Revert</button>
+    <button class="btn primary" id="b-save" data-act="save" hidden title="Save (Ctrl+S)" aria-keyshortcuts="Control+S">${ic("save")}Save</button>
   </header>
-  <div class="vbody"><div class="ed">
+  <div class="vbody ltb"><div class="ed">
     <div class="col">
       <div id="banner"></div>
-      <div class="tb" role="toolbar" aria-label="Paint tools">
-        ${seg(TOOLS, S.tool, 'aria-label="Tool" id="tools"')}
-        <button class="swbtn" id="brushsw" data-act="brushsw"><i></i></button>
-        <span class="vsep" aria-hidden="true"></span>
-        <button class="btn subtle" id="b-fill" data-act="fill">${ic("fill")}<span class="lbl">Fill all</span></button>
-        <button class="btn subtle" id="b-clear" data-act="clear">${ic("eraser")}<span class="lbl">Clear paint</span></button>
-        <span class="grow"></span>
-        <button class="btn subtle icon" id="b-anim" data-act="anim"></button>
-      </div>
       <div class="stagecard">
-        <div class="plate"><div class="kbd" id="kbd" data-tool="${S.tool}" role="group" aria-roledescription="keyboard canvas" aria-label="Keyboard canvas. Arrow keys move between keys, Enter or Space applies the tool.">${keysHTML("edit")}<div class="marq" id="marq" hidden></div></div></div>
-        <div class="stage-ft"><span id="keyinfo">Hover or focus a key to see its name and color.</span><span class="grow"></span><span id="toolhint" class="tx3"></span></div>
-        <div class="stage-ft hint" id="reacthint" hidden>${ic("lock")}<span>Press keys to preview — key presses are never stored</span></div>
+        <div class="stage-top"><div class="stage-info" id="keyinfo"></div><button class="ibtn" id="b-anim" data-act="anim"></button></div>
+        <div class="stage-c"><div class="plate"><div class="kbd" id="kbd" data-tool="${S.tool}" role="group" aria-roledescription="keyboard canvas" aria-label="Keyboard canvas. Arrow keys move between keys, Enter or Space applies the tool.">${keysHTML("edit")}<div class="marq" id="marq" hidden></div></div></div></div>
+        <div class="stage-tb" id="stagetb" role="toolbar" aria-label="Paint tools"></div>
         <div class="empty" id="empty" hidden><div class="box">${ic("kbd", "s32")}<b>Connect a keyboard</b><p>led-setter finds supported keyboards as soon as you plug them in. You can still edit this profile.</p><button class="btn primary" data-go="devices">${ic("plug")}Open Devices</button></div></div>
       </div>
-      <section class="card" aria-labelledby="lay-h">
-        <div class="card-h"><h2 id="lay-h">Layers</h2><span class="tx3 num" id="laycount"></span>
-          <button class="btn sm" id="b-addl" data-act="l-addmenu" aria-haspopup="menu" aria-expanded="false">${ic("plus")}Add layer</button></div>
-        <ul class="layers" id="layers" aria-label="Layers, top layer first"></ul>
-      </section>
     </div>
-    <aside class="card insp" id="insp" aria-label="Layer settings"></aside>
+    <div class="side" id="side">
+      <div class="pane" id="pane-layers">
+        <section class="card layers-card" aria-labelledby="lay-h">
+          <div class="card-h"><h2 id="lay-h">Layers</h2><span class="tx3 num" id="laycount"></span>
+            <button class="btn sm" id="b-addl" data-act="l-addmenu" aria-controls="pane-add" aria-expanded="false" aria-keyshortcuts="Control+L">${ic("plus")}Add layer</button></div>
+          <ul class="layers" id="layers" aria-label="Layers, top layer first"></ul>
+        </section>
+        <aside class="card insp" id="insp" aria-label="Layer settings"></aside>
+      </div>
+      <div class="pane" id="pane-add" hidden></div>
+    </div>
   </div></div>`;
   $("#views").appendChild(v);
   const kb = $("#kbd"); keyEls = $$(".key", kb); lastBg = [];
@@ -1000,41 +1069,98 @@ function renderLighting() {
   const p = activeP(), d = curDev();
   $("#profname").textContent = p.name;
   $("#profsw").setAttribute("aria-label", `Profile ${p.name}. Change profile`);
-  $("#dirty").hidden = !S.dirty;
-  $("#b-save").disabled = !S.dirty; $("#b-revert").disabled = !S.dirty;
+  syncDirty();
   $("#live").setAttribute("aria-checked", S.live);
   $("#empty").hidden = !!d; $("#kbd").classList.toggle("off", !d);
-  $$("#v-lighting .tb button").forEach(b => { if (b.id !== "b-anim") b.disabled = !d; });
-  renderTools(); renderBanner(); renderLayers(); renderInsp(false);
+  renderBanner(); renderSide(false);
   if (!d) paintOff();
 }
+/* header: clean = a quiet "Saved" status; dirty = the unsaved dot, Revert and Save */
+function syncDirty() {
+  $("#dirty").hidden = !S.dirty; $("#saved").hidden = S.dirty;
+  $("#b-save").hidden = !S.dirty; $("#b-revert").hidden = !S.dirty;
+  const pc = $("#paintcount"); if (pc) pc.textContent = paintCountText();
+}
+const paintCountText = () => `${Object.keys(S.draft.paint).length} of ${MAX_PAINT} keys painted`;
+/* side panel: the layer list and the selected layer's settings, or the add-layer gallery in their place */
+function renderSide(anim) {
+  const add = S.side === "add" || !S.draft.layers.length, pl = $("#pane-layers"), pa = $("#pane-add"), was = !pa.hidden;
+  pl.hidden = add; pa.hidden = !add; $("#b-addl").setAttribute("aria-expanded", add);
+  if (add) { pa.innerHTML = galleryHTML(); paintGallery(); } else { renderLayers(); renderInsp(false); }
+  renderTools();
+  if (anim && was !== add && !REDUCED()) { const p = add ? pa : pl; p.classList.remove("enter"); p.offsetHeight; p.classList.add("enter"); }
+}
+function galleryHTML() {
+  const n = S.draft.layers.length, full = n >= MAX_LAYERS;
+  return `<section class="card gal" aria-labelledby="gal-h">
+    <div class="gal-h">${n ? `<button class="ibtn" data-act="gal-x" aria-label="Back to layers" title="Back (Esc)">${ic("left")}</button>` : ""}<h2 id="gal-h">Add a layer</h2><span class="tx3 num">${n} of ${MAX_LAYERS}</span></div>
+    <p class="gal-sub">${full ? "This profile has 16 layers, the most it can hold. Remove one to add another." : n ? "Painted keys and typing effects stay on top. Drag to reorder later." : "This profile has no layers, so the keyboard stays dark. Pick an effect to start."}</p>
+    ${FX_GROUPS.map(([g, ts], gi) => `<div class="gal-g" id="gg-${gi}">${g}</div>` +
+      (gi === 2 ? `<div class="note">${ic("lock")}<span>Listens to key presses system-wide. Nothing is stored or sent.</span></div>` : "") +
+      `<div role="group" aria-labelledby="gg-${gi}">` + ts.map(t => `<button type="button" class="fx" data-act="l-add" data-t="${t}" ${full ? "disabled" : ""} aria-label="Add ${FX[t].name}: ${FX_DESC[t]}">
+        <span class="pv" aria-hidden="true"><span class="kbd" data-fx="${t}">${keysHTML("mini")}</span></span><span><b>${FX[t].name}</b><small>${FX_DESC[t]}</small></span></button>`).join("") + `</div>`).join("")}
+  </section>`;
+}
+/* the gallery's mini previews run the real effects with fixed demo settings, only while the gallery shows */
+const DEMO_COLOR = { static: "#35c4f0", breathing: "#2f6bff", ripple: "#ff8a3d", fade: "#3dd598" };
+const DEMO = Object.fromEntries(FX_ORDER.map(t => [t, { ...newLayer(t, DEMO_COLOR[t]), speed: 60 }]));
+const DEMO_PAINT = {}; ["W", "A", "S", "D"].forEach(k => DEMO_PAINT[keyIdx(k)] = "#ffffff"); ["Esc", "F1", "F2", "F3", "F4"].forEach(k => DEMO_PAINT[keyIdx(k)] = "#ff3b3b"); ["1", "2", "3", "4", "5"].forEach(k => DEMO_PAINT[keyIdx(k)] = "#ffd23f");
+/* still frame at t = 1.1 s: breathing at its peak, a ripple ring mid-spread */
+function paintGallery() { $$("#pane-add [data-fx]").forEach(box => paintEls($$("i", box).map(wrapMini), [DEMO[box.dataset.fx]], DEMO_PAINT, 1.1)); }
+/* stage toolbar: paint tools when a Per-key paint layer is selected, otherwise one way to get to them */
 function renderTools() {
-  syncSeg($("#tools"), S.tool); $("#kbd").dataset.tool = S.tool;
-  $("#brushsw").style.setProperty("--sw", S.color);
-  $("#brushsw").setAttribute("aria-label", `Brush color ${S.color.toUpperCase()}. Edit brush color`);
-  const n = S.sel.size;
-  $("#b-fill").setAttribute("aria-label", n ? `Fill ${n} selected keys` : "Fill all keys"); $("#b-fill .lbl").textContent = n ? "Fill selection" : "Fill all";
-  $("#b-clear").setAttribute("aria-label", n ? `Clear paint on ${n} selected keys` : "Clear all paint");
-  $("#b-anim").innerHTML = ic(S.anim ? "pause" : "play");
-  $("#b-anim").setAttribute("aria-label", S.anim ? "Pause preview" : "Play preview"); $("#b-anim").title = S.anim ? "Pause preview" : "Play preview";
-  $("#toolhint").textContent = n ? `${n} key${n > 1 ? "s" : ""} selected · Esc clears` : TOOL_HINT[S.tool];
+  const tb = $("#stagetb"); if (!tb) return;
+  const d = curDev(), paint = paintMode(), hasPaint = S.draft.layers.some(l => l.type === "paint"), mode = !d ? "off" : paint ? "paint" : hasPaint ? "other-p" : "other";
+  if (tb.dataset.mode !== mode) {
+    tb.dataset.mode = mode;
+    tb.innerHTML = mode === "off" ? "" : mode === "paint"
+      ? `${seg(TOOLS, S.tool, 'aria-label="Tool" id="tools"')}<span class="vsep" aria-hidden="true"></span>
+        <button class="btn subtle" id="b-fill" data-act="fill">${ic("fill")}<span class="lbl">Fill all</span></button>
+        <button class="btn subtle" id="b-clear" data-act="clear">${ic("eraser")}<span class="lbl">Clear paint</span></button>`
+      : `<button class="btn" id="b-paint" data-act="paint-keys" aria-label="Paint keys" ${d ? "" : "disabled"}>${ic("brush")}<span class="lbl">Paint keys</span></button>
+        <span class="tbnote">${hasPaint ? "Switches to the Per-key paint layer." : "Adds a Per-key paint layer on top."}</span>`;
+  }
+  $("#kbd").dataset.tool = paint ? S.tool : S.pickOnce ? "pick" : "none";
+  if (mode === "paint") {
+    syncSeg($("#tools"), S.tool); const n = S.sel.size;
+    $("#b-fill").setAttribute("aria-label", n ? `Fill ${n} selected keys` : "Fill all keys"); $("#b-fill .lbl").textContent = n ? "Fill selection" : "Fill all";
+    $("#b-clear").setAttribute("aria-label", n ? `Clear paint on ${n} selected keys` : "Clear all paint");
+  }
+  const an = $("#b-anim"); an.innerHTML = ic(S.anim ? "pause" : "play"); an.title = S.anim ? "Pause preview" : "Play preview"; an.setAttribute("aria-label", an.title);
+  showHint();
+}
+/* one line above the keyboard: the hovered or focused key, else what a click does */
+let hoverKey = null;
+function showHint() {
+  const h = $("#keyinfo"); if (!h) return; const n = S.sel.size;
+  if (!curDev()) { h.textContent = ""; return; }
+  if (hoverKey !== null) { const i = hoverKey, c = rgb2hex(lastRGB[i] || BLACK).toUpperCase();
+    h.innerHTML = `<b>${esc(KEYS[i].name)}</b><span class="sw" style="background:${c}"></span><span class="mono">${c}</span>${S.draft.paint[i] ? `<span>· painted</span>` : ""}`; return; }
+  if (S.pickOnce) h.textContent = TOOL_HINT.pick;
+  else if (paintMode()) h.textContent = n ? `${n} key${n > 1 ? "s" : ""} selected · Esc clears` : TOOL_HINT[S.tool];
+  else if (S.draft.layers.some(L => L.vis && FX[L.type].input)) h.innerHTML = `${ic("lock")}<span>Press keys to preview. Key presses are never stored.</span>`;
+  else h.textContent = "Hover a key to see its name and color.";
 }
 function renderBanner() {
   const b = $("#banner"), d = curDev();
   if (!d || d.state === "ready") { b.innerHTML = ""; return; }
   const m = DEV_META[d.state];
   const msg = { sdk: "needs lighting support before changes reach it.", guessed: "layout is a guess. Check it so keys light in the right place.",
-    unknown: "is not supported yet. You can still edit the profile.", off: "is disconnected. Changes apply when it is back.", error: d.msg }[d.state];
+    unknown: "is not supported yet. You can still edit the profile.", off: "is disconnected. Changes apply when it is back.", error: `can't be lit. ${d.msg}` }[d.state];
   const act = { sdk: ["Install support", "dev-install"], guessed: ["Check layout", "dev-layout"], off: ["Retry", "dev-retry"], error: ["Retry", "dev-retry"] }[d.state];
   b.innerHTML = `<div class="banner" role="status" style="--c:var(--${m[0] === "neutral" ? "neutral" : m[0]})">${ic(m[1], "s20")}<div class="msg"><b>${esc(d.name)}</b> ${esc(msg)}</div>${act ? `<button class="btn sm" data-act="${act[1]}" data-id="${d.id}">${act[0]}</button>` : ""}</div>`;
 }
+/* row: grip · eye · [thumb name / type · opacity] · hover/focus actions. Opacity shows only below 100%. */
 function rowHTML(L, i, n) {
-  const sel = L.id === S.layer;
-  return `<li class="layer${sel ? " sel" : ""}${L.vis ? "" : " off"}" data-id="${L.id}">
-    <button class="ibtn" data-act="l-vis" data-id="${L.id}" data-fk="lv-${L.id}" aria-label="${L.vis ? "Hide" : "Show"} layer ${esc(L.name)}">${ic(L.vis ? "eye" : "eyeoff")}</button>
-    <button class="lsel" data-act="l-sel" data-id="${L.id}" data-fk="ls-${L.id}" aria-current="${sel}" aria-label="${esc(L.name)}, ${FX[L.type].name}, opacity ${L.op}%${L.vis ? "" : ", hidden"}">
-      <span class="thumb" style="background:${thumbCss(L)}"></span><span class="ln">${esc(L.name)}</span>${L.name !== FX[L.type].name ? `<span class="lt">${FX[L.type].name}</span>` : `<span class="lt"></span>`}<span class="lop">${L.op}%</span></button>
-    ${sel ? `<span class="racts"><button class="ibtn" data-act="l-up" data-fk="lu" ${i ? "" : "disabled"} aria-label="Move ${esc(L.name)} up">${ic("up")}</button><button class="ibtn" data-act="l-dn" data-fk="ld" ${i < n - 1 ? "" : "disabled"} aria-label="Move ${esc(L.name)} down">${ic("dn")}</button><button class="ibtn danger" data-act="l-rm" data-fk="lr" ${n > 1 ? "" : "disabled"} aria-label="Remove ${esc(L.name)}">${ic("trash")}</button></span>` : ""}
+  const sel = L.id === S.layer, cov = coveredBy(i), nm = esc(L.name), id = L.id;
+  const sub = cov ? `Hidden by ${esc(cov.name)}` : L.name !== FX[L.type].name ? FX[L.type].name : "";
+  return `<li class="layer${sel ? " sel" : ""}${L.vis ? "" : " off"}${cov ? " cov" : ""}" data-id="${id}">
+    <span class="grip" data-grip="${id}" aria-hidden="true" title="Drag to reorder">${ic("grip")}</span>
+    <button class="ibtn" data-act="l-vis" data-id="${id}" data-fk="lv-${id}" aria-label="${L.vis ? "Hide" : "Show"} layer ${nm}">${ic(L.vis ? "eye" : "eyeoff")}</button>
+    <button class="lsel" data-act="l-sel" data-id="${id}" data-fk="ls-${id}" aria-current="${sel}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete"
+      aria-label="${nm}, ${FX[L.type].name}, opacity ${L.op}%${L.vis ? "" : ", hidden"}${cov ? `, hidden by ${esc(cov.name)} above` : ""}">
+      <span class="thumb" style="background:${thumbCss(L)}"></span><span class="lnm"><span class="ln">${nm}</span>${sub ? `<span class="lt">${sub}</span>` : ""}</span>${L.op < 100 ? `<span class="lop">${L.op}%</span>` : ""}</button>
+    <span class="racts"><button class="ibtn" data-act="l-up" data-id="${id}" data-fk="lu-${id}" ${i ? "" : "disabled"} aria-label="Move ${nm} up">${ic("up")}</button><button class="ibtn" data-act="l-dn" data-id="${id}" data-fk="ld-${id}" ${i < n - 1 ? "" : "disabled"} aria-label="Move ${nm} down">${ic("dn")}</button><button class="ibtn danger" data-act="l-rm" data-id="${id}" data-fk="lr-${id}" ${n > 1 ? "" : "disabled"} aria-label="Remove ${nm}">${ic("trash")}</button></span>
   </li>`;
 }
 /* FLIP: rows that moved slide to their new place; new rows fade in (Slint: animate y / opacity) */
@@ -1043,23 +1169,25 @@ function renderLayers(opts = {}) {
   $$(".layer", ul).forEach(li => before[li.dataset.id] = li.getBoundingClientRect().top);
   const fk = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fk : null;
   const Ls = S.draft.layers; ul.innerHTML = Ls.map((L, i) => rowHTML(L, i, Ls.length)).join("");
-  $("#laycount").textContent = `${Ls.length} layer${Ls.length > 1 ? "s" : ""}`;
-  syncReactHint();
+  $("#laycount").textContent = `${Ls.length} of ${MAX_LAYERS}`;
+  $("#b-addl").disabled = Ls.length >= MAX_LAYERS;
   if (!REDUCED()) $$(".layer", ul).forEach(li => {
     const b = before[li.dataset.id];
     if (b === undefined) { if (opts.added === li.dataset.id) li.classList.add("in"); return; }
     const dy = b - li.getBoundingClientRect().top; if (!dy) return;
     li.style.transition = "none"; li.style.transform = `translateY(${dy}px)`; li.offsetHeight; li.style.transition = ""; li.style.transform = "";
   });
-  if (fk) { const n = $(`[data-fk="${fk}"]`, ul); if (n && !n.disabled) n.focus(); else if (fk === "lu" || fk === "ld" || fk === "lr") { const s = $(".layer.sel .lsel", ul); if (s) s.focus(); } }
+  if (fk) { const n = $(`[data-fk="${fk}"]`, ul); if (n && !n.disabled) n.focus(); else if (/^l[udr]-/.test(fk)) { const s = $(".layer.sel .lsel", ul); if (s) s.focus(); } }
+  showHint();
 }
-function syncReactHint() { $("#reacthint").hidden = !curDev() || !S.draft.layers.some(L => L.vis && FX[L.type].input); }
 function renderInsp(swap) {
   const L = curL(), el = $("#insp"); if (!L) { el.innerHTML = ""; return; }
   const rng = (k, lab, min = 0, max = 100, unit = "%") => `<div class="field"><label for="p-${k}">${lab}</label><div class="rng"><input id="p-${k}" type="range" min="${min}" max="${max}" value="${L[k]}" data-k="${k}" data-u="${unit}"><output for="p-${k}">${L[k]}${unit}</output></div></div>`;
   const usesColor = L.type === "paint" || L.color;
-  let h = `<div class="insp-h"><span class="thumb lg" style="background:${thumbCss(L)}"></span><div style="min-width:0"><h2>${esc(L.name)}</h2><p>${FX[L.type].name}</p></div></div>`;
-  if (L.type === "paint") h += `<p class="tx2" style="font-size:var(--t-sm)">Paint keys with the brush, or select keys and pick a color.</p>`;
+  const i = S.draft.layers.indexOf(L), cov = coveredBy(i);
+  let h = `<div class="insp-h"><span class="thumb lg" style="background:${thumbCss(L)}"></span><div class="nmw"><label class="sr" for="lname">Layer name</label><input id="lname" class="nmin" type="text" maxlength="32" spellcheck="false" autocomplete="off" value="${esc(L.name)}">${L.name !== FX[L.type].name ? `<p>${FX[L.type].name}</p>` : ""}</div></div>`;
+  if (cov) h += `<div class="note warn" role="status">${ic("alert")}<span><b>${esc(cov.name)} hides this layer.</b> It covers every key at 100% opacity. Lower its opacity, or move this layer above it.</span></div>`;
+  if (L.type === "paint") h += `<p class="tx2" style="font-size:var(--t-sm)"><span id="paintcount" class="num">${paintCountText()}</span>. Unpainted keys show the layers below.</p>`;
   if (FX[L.type].input) h += `<div class="note">${ic("lock")}<span>Listens to key presses system-wide. Nothing is stored or sent.</span></div>`;
   if (usesColor) h += `<div class="lbl2" id="cp-l">${L.type === "paint" ? (S.sel.size ? `Color for ${S.sel.size} selected key${S.sel.size > 1 ? "s" : ""}` : "Brush color") : "Color"}</div>${colorPickerHTML()}`;
   if (L.type === "wave") h += `<div class="field"><span class="fl" id="dir-l">Direction</span>${seg([["left", "", "left", "Left"], ["right", "", "right", "Right"], ["up", "", "up", "Up"], ["down", "", "dn", "Down"]], L.dir, 'aria-labelledby="dir-l" id="dirseg"', "dir")}</div>
@@ -1102,16 +1230,20 @@ function syncColorUI(from) {
 function pushRecent(c) { S.recents = [c, ...S.recents.filter(x => x !== c)].slice(0, 8); const r = $("#recents"); if (r) r.innerHTML = S.recents.map(c => `<button type="button" style="background:${c}" data-act="recent" data-c="${c}" aria-label="Recent color ${c.toUpperCase()}"></button>`).join(""); }
 function syncRange(el) { if (el) el.style.setProperty("--p", (el.value - el.min) / (el.max - el.min) * 100 + "%"); }
 function markDirty() {
-  const p = activeP(); S.dirty = JSON.stringify(S.draft) !== JSON.stringify({ layers: p.layers, paint: p.paint });
-  $("#dirty").hidden = !S.dirty; $("#b-save").disabled = !S.dirty; $("#b-revert").disabled = !S.dirty;
+  const p = activeP(), was = S.dirty; S.dirty = JSON.stringify(S.draft) !== JSON.stringify({ layers: p.layers, paint: p.paint });
+  /* keep keyboard focus when Save/Revert vanish under it */
+  const f = document.activeElement, lost = was && !S.dirty && f && (f.id === "b-save" || f.id === "b-revert");
+  syncDirty(); if (lost) $("#saved").focus();
 }
+/* the Paint keys button: select the Per-key paint layer, or add one on top */
 function ensurePaintLayer() {
   let L = S.draft.layers.find(l => l.type === "paint");
-  if (!L) { L = newLayer("paint"); L.name = "Painted keys"; S.draft.layers.unshift(L); renderLayers({ added: L.id }); }
-  if (S.layer !== L.id) { S.layer = L.id; renderLayers(); renderInsp(true); }
+  if (!L) { if (S.draft.layers.length >= MAX_LAYERS) { snack("This profile has 16 layers. Remove one first.", "alert"); return null; }
+    L = newLayer("paint"); L.name = "Painted keys"; S.draft.layers.unshift(L); S.layer = L.id; S.side = ""; renderSide(true); renderLayers({ added: L.id }); markDirty(); }
+  if (S.layer !== L.id) { S.layer = L.id; renderLayers(); renderInsp(true); renderTools(); }
   return L;
 }
-function setTool(t) { S.tool = t; if (t !== "select") clearSel(); ensurePaintLayer(); renderTools(); }
+function setTool(t) { S.tool = t; S.pickOnce = false; if (t !== "select") clearSel(); renderTools(); }
 function clearSel() { S.sel.forEach(i => keyEls[i] && keyEls[i].setAttribute("aria-pressed", "false")); S.sel.clear(); }
 function selSync() { keyEls.forEach((el, i) => el.setAttribute("aria-pressed", S.sel.has(i))); renderTools(); if (curL() && curL().type === "paint") { const l = $("#cp-l"); if (l) l.textContent = S.sel.size ? `Color for ${S.sel.size} selected key${S.sel.size > 1 ? "s" : ""}` : "Brush color"; } }
 
@@ -1120,19 +1252,23 @@ function wireCanvas(kb) {
   const keyAt = e => { const el = document.elementFromPoint(e.clientX, e.clientY); const k = el && el.closest && el.closest(".key"); return k && kb.contains(k) ? +k.dataset.i : null; };
   const use = i => {
     if (!curDev()) return;
-    if (S.tool === "brush") { ensurePaintLayer(); if (S.draft.paint[i] !== S.color) { S.draft.paint[i] = S.color; stroke = true; markDirty(); paintNow(); } }
-    else if (S.tool === "pick") { const c = rgb2hex(lastRGB[i] || BLACK); setTool("brush"); setColor(c); pushRecent(c); snack(`Picked ${c.toUpperCase()}`, "pipette"); }
-    else { S.sel.has(i) ? S.sel.delete(i) : S.sel.add(i); ensurePaintLayer(); selSync(); }
+    /* eyedropper: in paint mode it is a tool; for other layers it is a one-shot pick into the layer's colour */
+    if (S.pickOnce || (paintMode() && S.tool === "pick")) { const c = rgb2hex(lastRGB[i] || BLACK); if (paintMode()) setTool("brush"); else { S.pickOnce = false; renderTools(); } setColor(c); pushRecent(c); snack(`Picked ${c.toUpperCase()}`, "pipette"); return; }
+    if (!paintMode()) return;
+    if (S.tool === "brush") { if (S.draft.paint[i] !== S.color) {
+      if (!S.draft.paint[i] && Object.keys(S.draft.paint).length >= MAX_PAINT) { if (!stroke) snack(`A profile can paint ${MAX_PAINT} keys at most`, "alert"); return; }
+      S.draft.paint[i] = S.color; stroke = true; markDirty(); paintNow(); } }
+    else { S.sel.has(i) ? S.sel.delete(i) : S.sel.add(i); selSync(); }
   };
   kb.addEventListener("pointerdown", e => {
     if (e.button) return; const i = keyAt(e);
-    if (S.tool === "select") { const r = kb.getBoundingClientRect(); start = [e.clientX - r.left, e.clientY - r.top]; base = e.shiftKey ? new Set(S.sel) : new Set(); moved = false; down = true; kb.setPointerCapture(e.pointerId); kb._hit = i; return; }
-    if (i === null) return; down = true; use(i);
+    if (S.tool === "select" && paintMode() && !S.pickOnce) { const r = kb.getBoundingClientRect(); start = [e.clientX - r.left, e.clientY - r.top]; base = e.shiftKey ? new Set(S.sel) : new Set(); moved = false; down = true; kb.setPointerCapture(e.pointerId); kb._hit = i; return; }
+    start = null; if (i === null) return; down = true; use(i);
   });
   kb.addEventListener("pointermove", e => {
     if (!down) return;
     if (S.tool === "brush") { const i = keyAt(e); if (i !== null) use(i); return; }
-    if (S.tool !== "select") return;
+    if (!start) return;
     const r = kb.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     if (!moved && Math.hypot(x - start[0], y - start[1]) < 5) return; moved = true;
     const x0 = Math.min(x, start[0]), y0 = Math.min(y, start[1]), x1 = Math.max(x, start[0]), y1 = Math.max(y, start[1]), m = $("#marq");
@@ -1142,23 +1278,23 @@ function wireCanvas(kb) {
   });
   const up = e => {
     if (!down) return; down = false;
-    if (S.tool === "select") { $("#marq").hidden = true; if (!moved) { if (kb._hit !== null && kb._hit !== undefined) { if (!e.shiftKey) { const had = S.sel.has(kb._hit) && S.sel.size === 1; S.sel.clear(); if (!had) S.sel.add(kb._hit); } else use(kb._hit); } else S.sel.clear(); ensurePaintLayer(); selSync(); } }
+    if (start) { $("#marq").hidden = true; if (!moved) { if (kb._hit !== null && kb._hit !== undefined) { if (!e.shiftKey) { const had = S.sel.has(kb._hit) && S.sel.size === 1; S.sel.clear(); if (!had) S.sel.add(kb._hit); } else use(kb._hit); } else S.sel.clear(); selSync(); } start = null; }
     if (stroke) pushRecent(S.color); stroke = false;
   };
   addEventListener("pointerup", up); addEventListener("pointercancel", up);
   kb.addEventListener("keydown", e => {
     const el = e.target.closest(".key"); if (!el) return; const i = +el.dataset.i;
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (S.tool === "select" && !e.shiftKey) { S.sel.has(i) ? S.sel.delete(i) : S.sel.add(i); ensurePaintLayer(); selSync(); } else use(i); if (S.tool === "brush") pushRecent(S.color); return; }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (paintMode() && !S.pickOnce && S.tool === "select" && !e.shiftKey) { S.sel.has(i) ? S.sel.delete(i) : S.sel.add(i); selSync(); } else use(i); if (paintMode() && S.tool === "brush") pushRecent(S.color); return; }
     const k = KEYS[i]; let n = null;
     if (e.key === "ArrowRight") n = KEYS[i + 1]; else if (e.key === "ArrowLeft") n = KEYS[i - 1];
     else if (e.key === "Home") n = KEYS.find(q => q.r === k.r); else if (e.key === "End") n = KEYS.filter(q => q.r === k.r).at(-1);
     else if (e.key === "ArrowDown" || e.key === "ArrowUp") { const r = k.r + (e.key === "ArrowDown" ? 1 : -1), cx = k.x + k.w / 2; n = KEYS.filter(q => q.r === r).sort((a, b) => Math.abs(a.x + a.w / 2 - cx) - Math.abs(b.x + b.w / 2 - cx))[0]; }
     if (n) { e.preventDefault(); keyEls[i].tabIndex = -1; keyEls[n.i].tabIndex = 0; keyEls[n.i].focus(); }
   });
-  const info = e => { const el = e.target.closest && e.target.closest(".key"); if (!el) return; const i = +el.dataset.i, c = rgb2hex(lastRGB[i] || BLACK).toUpperCase();
-    $("#keyinfo").innerHTML = `<b>${esc(KEYS[i].name)}</b><span class="sw" style="background:${c}"></span><span class="mono">${c}</span>${S.draft.paint[i] ? `<span class="tx3">· painted</span>` : ""}`;
-    if (e.type === "focusin") el.setAttribute("aria-label", `${KEYS[i].name}, ${c}${S.draft.paint[i] ? ", painted" : ""}`); };
+  const info = e => { const el = e.target.closest && e.target.closest(".key"); if (!el) return; const i = +el.dataset.i; hoverKey = i; showHint();
+    if (e.type === "focusin") { const c = rgb2hex(lastRGB[i] || BLACK).toUpperCase(); el.setAttribute("aria-label", `${KEYS[i].name}, ${c}${S.draft.paint[i] ? ", painted" : ""}`); } };
   kb.addEventListener("pointerover", info); kb.addEventListener("focusin", info);
+  kb.addEventListener("pointerleave", () => { hoverKey = null; showHint(); }); kb.addEventListener("focusout", () => { hoverKey = null; showHint(); });
 }
 /* SV square + hue + hex (delegated, inspector re-renders) */
 let svDown = false;
@@ -1195,6 +1331,8 @@ function frame(ts) {
   requestAnimationFrame(frame);
   if (document.hidden || ts - lastTs < 33) return; lastTs = ts;
   if (S.screen === "lighting" && curDev()) paintNow();
+  /* gallery: only the hovered or focused tile animates (Slint: one tile of 82 rects at the preview frame rate) */
+  if (S.screen === "lighting" && S.side === "add") { const f = $("#pane-add .fx:hover:not(:disabled) [data-fx], #pane-add .fx:focus-visible [data-fx]"); if (f) paintEls($$("i", f).map(wrapMini), [DEMO[f.dataset.fx]], DEMO_PAINT, nowT()); }
   else if (S.screen === "profiles") { const box = $("#pd-kbd"), p = prof(S.selProfile); if (box && p) { const isA = p.id === S.active; paintEls($$("i", box).map(i => wrapMini(i)), isA ? S.draft.layers : p.layers, isA ? S.draft.paint : p.paint, nowT()); } }
 }
 /* ================= real key presses (live preview of the engine's KeyEvent stream) =================
@@ -1254,7 +1392,7 @@ const SCREENS = {
     const sp = prof(S.selProfile) || activeP(), isA = sp.id === S.active, d = curDev();
     return `<header class="vhead"><h1 id="h-profiles">Profiles</h1><span class="grow"></span>
       <button class="btn" data-act="p-imp">${ic("upl")}Import</button>
-      <button class="btn primary" data-act="p-new">${ic("plus")}New profile</button></header>
+      <button class="btn" data-act="p-new">${ic("plus")}New profile</button></header>
     <div class="vbody"><div class="pgrid">
       <div class="card"><ul class="plist" aria-label="Profiles">${S.profiles.map(p => `<li><button class="prow" data-act="p-select" data-id="${p.id}" data-fk="ps-${p.id}" aria-current="${p.id === sp.id}" aria-label="${esc(p.name)}${p.id === S.active ? ", active" : ""}">
         <span class="mini" aria-hidden="true"><span class="kbd" data-mini="${p.id}">${keysHTML("mini")}</span></span><span class="nm">${esc(p.name)}</span>${p.id === S.active ? `<span class="act">${ic("check")}Active</span>` : ""}</button></li>`).join("")}</ul></div>
@@ -1470,28 +1608,37 @@ $("#pk-dlg").addEventListener("click", e => { const b = e.target.closest(".seg>b
 const A = {
   noop() { snack("Opens in your browser (mockup)", "ext"); },
   /* lighting */
-  brushsw() { ensurePaintLayer(); if (S.tool === "pick") setTool("brush"); const sv = $("#sv"); if (sv) sv.focus(); },
-  fill() { const L = ensurePaintLayer(), ks = S.sel.size ? [...S.sel] : KEYS.map(k => k.i); ks.forEach(i => S.draft.paint[i] = S.color); pushRecent(S.color); markDirty(); paintNow(); snack(S.sel.size ? `Filled ${ks.length} keys` : "Filled all keys", "fill"); },
-  clear() { ensurePaintLayer(); if (S.sel.size) S.sel.forEach(i => delete S.draft.paint[i]); else S.draft.paint = {}; markDirty(); paintNow(); snack(S.sel.size ? "Cleared paint on selection" : "Cleared all paint", "eraser"); },
+  "paint-keys"() { if (!ensurePaintLayer()) return; setTool("brush"); const s = $(".layer.sel .lsel"); if (s) s.focus(); },
+  fill() { const ks = S.sel.size ? [...S.sel] : KEYS.map(k => k.i); ks.forEach(i => S.draft.paint[i] = S.color); pushRecent(S.color); markDirty(); paintNow(); snack(S.sel.size ? `Filled ${ks.length} keys` : "Filled all keys", "fill"); },
+  clear() { if (S.sel.size) S.sel.forEach(i => delete S.draft.paint[i]); else S.draft.paint = {}; markDirty(); paintNow(); snack(S.sel.size ? "Cleared paint on selection" : "Cleared all paint", "eraser"); },
   anim() { if (S.anim) { tPause = nowT(); } else { t0 = performance.now() - tPause * 1000; } S.anim = !S.anim; renderTools(); },
-  "tool-pick"() { setTool("pick"); snack("Click a key to take its color", "pipette"); const k = keyEls.find(k => k.tabIndex === 0); if (k) k.focus(); },
+  "tool-pick"() { if (paintMode()) setTool("pick"); else { S.pickOnce = true; renderTools(); } snack("Click a key to take its color", "pipette"); const k = keyEls.find(k => k.tabIndex === 0); if (k) k.focus(); },
   recent(b) { setColor(b.dataset.c); },
   pal(b) { const L = curL(); L.pal = b.dataset.v; $$(".pal button").forEach(x => x.setAttribute("aria-pressed", x === b)); markDirty(); renderLayerThumb(L); $(".insp-h .thumb").style.background = thumbCss(L); },
   save() { if (!S.dirty) return; const p = activeP(); p.layers = clone(S.draft.layers); p.paint = clone(S.draft.paint); markDirty(); renderChrome(); snack(`Saved “${p.name}”`, "save"); },
   revert() { const keep = S.layer; loadDraft(); if (S.draft.layers.some(l => l.id === keep)) S.layer = keep; renderLighting(); paintNow(); snack("Reverted to the saved profile", "undo"); },
-  "l-sel"(b) { if (S.layer === b.dataset.id) return; S.layer = b.dataset.id; renderLayers(); renderInsp(true); },
-  "l-vis"(b) { const L = S.draft.layers.find(l => l.id === b.dataset.id); L.vis = !L.vis; renderLayers(); markDirty(); },
-  "l-addmenu"(b) {
-    openPop(b, `<div class="mhd">Add layer</div>` + FX_ORDER.map(t => mi("l-add", FX[t].name, { icon: FX[t].icon, data: `data-t="${t}"`, sub: FX[t].input ? "Listens to key presses, stores nothing" : null })).join(""), "Add layer");
+  "l-sel"(b) { if (S.layer === b.dataset.id) return; S.layer = b.dataset.id; S.pickOnce = false; clearSel(); renderLayers(); renderInsp(true); renderTools(); },
+  "l-vis"(b) { const L = S.draft.layers.find(l => l.id === b.dataset.id); L.vis = !L.vis; renderLayers(); renderInsp(false); markDirty(); },
+  /* Add layer swaps the side panel for the effect gallery; Back or Esc swaps it back */
+  "l-addmenu"() { if (S.draft.layers.length >= MAX_LAYERS) return; S.side = "add"; renderSide(true); const f = $("#pane-add .fx:not(:disabled)"); if (f) f.focus(); },
+  "gal-x"() { S.side = ""; renderSide(true); $("#b-addl").focus(); },
+  "l-add"(b) {
+    if (S.draft.layers.length >= MAX_LAYERS) return;
+    /* full-key effects go under painted and reactive layers (above the highest full-key one), so nothing the user drew vanishes;
+       paint and reactive layers go on top. New layers take the colour their gallery tile showed. */
+    const t = b.dataset.t, L = newLayer(t, DEMO_COLOR[t] || S.color), a = S.draft.layers, f = a.findIndex(x => COVERS(x.type));
+    a.splice(COVERS(t) ? (f < 0 ? a.length : f) : 0, 0, L); S.layer = L.id; S.side = ""; clearSel();
+    renderSide(true); renderLayers({ added: L.id }); markDirty(); const s = $(`.layer[data-id="${L.id}"] .lsel`); if (s) s.focus();
   },
-  "l-add"(b) { closePop(false, false); const L = newLayer(b.dataset.t, S.color); S.draft.layers.unshift(L); S.layer = L.id; renderLayers({ added: L.id }); renderInsp(true); markDirty(); const s = $(`.layer[data-id="${L.id}"] .lsel`); if (s) s.focus(); },
-  "l-rm"() {
-    if (S.draft.layers.length < 2) return; const id = S.layer, li = $(`.layer[data-id="${id}"]`);
-    const go2 = () => { const i = S.draft.layers.findIndex(l => l.id === id); S.draft.layers.splice(i, 1); S.layer = S.draft.layers[Math.min(i, S.draft.layers.length - 1)].id; renderLayers(); renderInsp(true); markDirty(); const s = $(".layer.sel .lsel"); if (s) s.focus(); };
+  "l-rm"(b) {
+    if (S.draft.layers.length < 2) return; const id = (b && b.dataset.id) || S.layer, li = $(`.layer[data-id="${id}"]`);
+    const go2 = () => { const i = S.draft.layers.findIndex(l => l.id === id); S.draft.layers.splice(i, 1);
+      if (S.layer === id) { S.layer = S.draft.layers[Math.min(i, S.draft.layers.length - 1)].id; renderInsp(true); renderTools(); }
+      renderLayers(); markDirty(); const s = $(".layer.sel .lsel"); if (s) s.focus(); };
     if (li && DUR()) { li.classList.add("out"); later(DUR(), go2); } else go2();
   },
-  "l-up"() { const a = S.draft.layers, i = a.findIndex(l => l.id === S.layer); if (i > 0) { [a[i - 1], a[i]] = [a[i], a[i - 1]]; renderLayers(); markDirty(); } },
-  "l-dn"() { const a = S.draft.layers, i = a.findIndex(l => l.id === S.layer); if (i < a.length - 1) { [a[i + 1], a[i]] = [a[i], a[i + 1]]; renderLayers(); markDirty(); } },
+  "l-up"(b) { moveLayer((b && b.dataset.id) || S.layer, -1); },
+  "l-dn"(b) { moveLayer((b && b.dataset.id) || S.layer, 1); },
   /* profile switcher */
   profsw(b) { openPop(b, `<div class="mhd">Profiles</div>` + S.profiles.map(p => mi("prof-pick", p.name, { radio: true, checked: p.id === S.active, data: `data-id="${p.id}"` })).join("") + `<hr>` + mi("prof-manage", "Manage profiles", { icon: "layers" }), "Switch profile"); },
   "prof-pick"(b) { closePop(false, true); switchProfile(b.dataset.id); },
@@ -1557,6 +1704,41 @@ function switchProfile(id, after) {
   else doIt();
 }
 A["confirm-run"] = () => S.modal.fn();
+function moveLayer(id, by) {
+  const a = S.draft.layers, i = a.findIndex(l => l.id === id), j = i + by; if (i < 0 || j < 0 || j >= a.length) return;
+  a.splice(j, 0, a.splice(i, 1)[0]); renderLayers(); if (id === S.layer || coveredBy(a.findIndex(l => l.id === S.layer)) !== null) renderInsp(false); markDirty();
+}
+/* layer list keys: Alt+Up/Down move the focused row, Delete removes it, Ctrl+L opens the gallery, Esc closes it */
+document.addEventListener("keydown", e => {
+  if (S.screen !== "lighting" || S.modal) return;
+  if (e.ctrlKey && e.key.toLowerCase() === "l") { e.preventDefault(); S.side === "add" ? A["gal-x"]() : A["l-addmenu"](); return; }
+  if (e.key === "Escape" && S.side === "add" && S.draft.layers.length) { e.preventDefault(); A["gal-x"](); return; }
+  if (e.key === "Escape" && S.pickOnce) { S.pickOnce = false; renderTools(); return; }
+  const row = e.target.closest && e.target.closest("#layers .lsel"); if (!row) return; const id = row.dataset.id;
+  if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); moveLayer(id, e.key === "ArrowUp" ? -1 : 1); const s = $(`[data-fk="ls-${id}"]`); if (s) s.focus(); }
+  else if (e.key === "Delete") { e.preventDefault(); A["l-rm"](row); }
+  else if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); const all = $$("#layers .lsel"), n = all[all.indexOf(row) + (e.key === "ArrowUp" ? -1 : 1)]; if (n) n.focus(); }
+});
+/* drag a row by its grip; the row follows the pointer and the list reorders at row midpoints (Slint: TouchArea on the grip, animate y) */
+document.addEventListener("pointerdown", e => {
+  const g = e.target.closest && e.target.closest("[data-grip]"); if (!g || e.button) return; e.preventDefault();
+  const ul = $("#layers"), id = g.dataset.grip, li = g.closest(".layer"), grab = e.clientY - li.getBoundingClientRect().top; let moved = false;
+  const rows0 = $$(".layer", ul), pitch = rows0.length > 1 ? rows0[1].offsetTop - rows0[0].offsetTop : li.offsetHeight, top0 = rows0[0].offsetTop;
+  ul.classList.add("dragging"); li.classList.add("drag");   /* no pointer capture: moving the row in the DOM would drop it */
+  const onMove = ev => {
+    const want = ev.clientY - ul.getBoundingClientRect().top + ul.scrollTop - grab, rows = $$(".layer", ul), me = rows.indexOf(li);
+    const t = clamp(Math.round((want - top0) / pitch), 0, rows.length - 1);
+    if (t !== me) { const a = S.draft.layers, from = a.findIndex(l => l.id === id); a.splice(t, 0, a.splice(from, 1)[0]); moved = true;
+      ul.insertBefore(li, t < me ? rows[t] : rows[t].nextSibling); }
+    li.style.transform = `translateY(${want - li.offsetTop}px)`;
+  };
+  const up = () => { removeEventListener("pointermove", onMove); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+    ul.classList.remove("dragging"); li.classList.remove("drag"); li.style.transform = ""; if (moved) { renderLayers(); renderInsp(false); markDirty(); } };
+  addEventListener("pointermove", onMove); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+});
+/* layer name: typed in the inspector header, committed on Enter or blur; empty falls back to the effect name */
+document.addEventListener("change", e => { if (e.target.id !== "lname") return; const L = curL(); L.name = e.target.value.trim() || FX[L.type].name; e.target.value = L.name; renderLayers(); renderInsp(false); markDirty(); });
+document.addEventListener("keydown", e => { if (e.target.id === "lname" && (e.key === "Enter" || e.key === "Escape")) { if (e.key === "Escape") { e.stopPropagation(); e.target.value = curL().name; } e.target.blur(); } }, true);
 function commitRename(v) { const p = prof(S.selProfile); v = v.trim(); if (!v) { $("#rn").setAttribute("aria-invalid", "true"); return; } p.name = v; S.renaming = false; renderChrome(); renderScreen("profiles"); const b = $('[data-fk="p-ren"]'); if (b) b.focus(); }
 
 document.addEventListener("click", e => {
@@ -1617,6 +1799,7 @@ showToast();
 if (Q.get("device") && (dev(Q.get("device")) || Q.get("device") === "none")) { S.device = Q.get("device"); $("#pk-nokb").setAttribute("aria-checked", S.device === "none"); renderChrome(); }
 if (Q.get("tool") && TOOLS.some(t => t[0] === Q.get("tool"))) S.tool = Q.get("tool");
 if (Q.get("dirty")) { S.draft.paint[keyIdx("Q")] = "#ff5c7c"; S.draft.paint[keyIdx("E")] = "#ff5c7c"; }
+if (Q.get("cover")) S.draft.layers.find(l => l.type === "wave").op = 100;
 if (Q.get("layer")) { const L = S.draft.layers.find(l => l.type === Q.get("layer")); if (L) S.layer = L.id; }
 const want = Q.get("screen"); S.screen = "";
 go(["lighting", "profiles", "devices", "settings", "about"].includes(want) ? want : "lighting", { quiet: true });
@@ -1626,7 +1809,7 @@ if (Q.get("dialog") === "layout") { S.layDev = "d3"; S.lay = pick(LAY_STATES, Q.
 if (Q.get("dialog") === "confirm") A["p-del"]();
 if (Q.get("menu") === "device") A.devsw($("#devsw"));
 if (Q.get("menu") === "profile") A.profsw($("#profsw"));
-if (Q.get("menu") === "addlayer") A["l-addmenu"]($("#b-addl"));
+if (Q.get("side") === "add" || Q.get("menu") === "addlayer") { S.side = "add"; renderSide(false); }
 requestAnimationFrame(() => placeInd(false));
 requestAnimationFrame(frame);
 </script>

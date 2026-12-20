@@ -2,28 +2,32 @@ import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { Screen } from "types.slint";
 import { Model } from "model.slint";
+import { KeyScope } from "widgets.slint";
 
 component NavItem inherits Rectangle {
     in property <string> label;
     in property <string> icon;
     in property <bool> active;
+    // A count on the icon's corner (keyboards that need attention); 0 shows nothing.
+    in property <int> badge;
     callback clicked();
 
     forward-focus: scope;
     accessible-role: tab;
-    accessible-label: root.label;
+    accessible-label: root.badge > 0 ? root.label + ", " + root.badge + " need attention" : root.label;
     accessible-checkable: true;
     accessible-checked: root.active;
     accessible-action-default => { root.clicked(); }
 
     height: 56px;
     border-radius: 8px;
-    background: root.active ? Theme.card-2 : touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : transparent;
-    border-width: scope.has-focus ? 2px : 0px;
-    border-color: Theme.focus;
+    // The active pill is the `card` surface in both themes (Light's card-2 vanished against the rail).
+    background: root.active ? Theme.card : touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : transparent;
+    border-width: scope.ring ? 2px : root.active && !Theme.dark ? 1px : 0px;
+    border-color: scope.ring ? Theme.accent-fg : Theme.line-2;
     animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
-    scope := FocusScope {
+    scope := KeyScope {
         key-pressed(event) => {
             if (event.text == "\n" || event.text == " ") { root.clicked(); return accept; }
             return reject;
@@ -64,9 +68,28 @@ component NavItem inherits Rectangle {
             horizontal-alignment: center;
         }
     }
+
+    if root.badge > 0: Rectangle {
+        x: 38px;
+        y: 6px;
+        width: max(16px, badge-text.preferred-width + 8px);
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.warn;
+        accessible-role: AccessibleRole.none;
+
+        badge-text := Text {
+            text: root.badge;
+            color: Theme.on-warn;
+            font-size: 10px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
 }
 
-// The left rail: Lighting, Devices and Settings on top, About at the bottom. Profiles joins in M2.
+// The left rail: Lighting, Profiles, Devices and Settings on top, About at the bottom.
 export component NavRail inherits Rectangle {
     width: 84px;
     background: Theme.base;
@@ -83,8 +106,16 @@ export component NavRail inherits Rectangle {
         }
 
         NavItem {
+            label: "Profiles";
+            icon: Icons.layers;
+            active: Model.screen == Screen.profiles;
+            clicked => { Model.screen = Screen.profiles; }
+        }
+
+        NavItem {
             label: "Devices";
             icon: Icons.plug;
+            badge: Model.devices-attention;
             active: Model.screen == Screen.devices;
             clicked => { Model.screen = Screen.devices; }
         }

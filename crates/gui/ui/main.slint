@@ -1,19 +1,22 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
-import { Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption } from "types.slint";
+import { Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, PaletteOption, Prompt } from "types.slint";
 import { Model } from "model.slint";
-import { Btn, ViewSlot } from "widgets.slint";
+import { Banner, ViewSlot } from "widgets.slint";
 import { AboutView } from "about.slint";
 import { TitleBar, DeviceSwitcher } from "titlebar.slint";
 import { ResizeEdge, ResizeEdges } from "resize-edges.slint";
 import { NavRail } from "nav.slint";
 import { LightingView } from "lighting.slint";
+import { ProfilesView } from "profiles.slint";
 import { DevicesView } from "devices.slint";
 import { SettingsView } from "settings.slint";
 import { DeviceMenu } from "device-menu.slint";
+import { ProfileMenu } from "menus.slint";
+import { ConfirmDialog, Snack } from "confirm.slint";
 import { LayoutCheckDialog, LayoutPickerDialog } from "layout-check.slint";
 
-export { ResizeEdge, Model, Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption }
+export { ResizeEdge, Model, Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, PaletteOption, Prompt }
 
 export component MainWindow inherits Window {
     in property <string> version;
@@ -31,6 +34,10 @@ export component MainWindow inherits Window {
     callback minimize();
     callback toggle-maximize();
     callback close-window();
+
+    // The controller starts and stops the live preview with what the window shows.
+    property <Screen> shown-screen: Model.screen;
+    changed shown-screen => { Model.screen-changed(self.shown-screen); }
 
     title: "led-setter";
     no-frame: root.custom-frame;
@@ -84,37 +91,16 @@ export component MainWindow inherits Window {
                 background: Theme.layer;
 
                 VerticalLayout {
-                    // A calm inline error: what failed and the daemon's words, one click to dismiss.
-                    if Model.error != "": Rectangle {
-                        height: 44px;
-                        background: Theme.err.with-alpha(0.12);
-                        accessible-role: text;
-                        accessible-label: Model.error;
+                    // A calm inline error: what failed and the daemon's words. It goes by itself after a few
+                    // seconds, and when the next action works.
+                    if Model.error != "": VerticalLayout {
+                        padding: Theme.pad;
+                        padding-bottom: 0px;
 
-                        HorizontalLayout {
-                            padding-left: Theme.pad;
-                            padding-right: Theme.pad;
-                            spacing: 10px;
-
-                            Icon {
-                                y: (parent.height - self.height) / 2;
-                                d: Icons.alert;
-                                tint: Theme.err;
-                            }
-
-                            Text {
-                                text: Model.error;
-                                color: Theme.tx;
-                                font-size: 13px;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            Btn {
-                                y: (parent.height - self.height) / 2;
-                                text: "Dismiss";
-                                clicked => { Model.dismiss-error(); }
-                            }
+                        Banner {
+                            kind: StatusKind.err;
+                            icon: Icons.alert;
+                            message: Model.error;
                         }
                     }
 
@@ -127,6 +113,13 @@ export component MainWindow inherits Window {
                             height: parent.height;
                             shown: Model.screen == Screen.lighting;
                             LightingView { }
+                        }
+
+                        ViewSlot {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: Model.screen == Screen.profiles;
+                            ProfilesView { }
                         }
 
                         ViewSlot {
@@ -164,6 +157,21 @@ export component MainWindow inherits Window {
         width: root.width;
         height: root.height;
         menu-x: root.custom-frame ? 212px : 16px;
+    }
+
+    ProfileMenu {
+        width: root.width;
+        height: root.height;
+    }
+
+    Snack {
+        width: root.width;
+        height: root.height;
+    }
+
+    ConfirmDialog {
+        width: root.width;
+        height: root.height;
     }
 
     LayoutPickerDialog {

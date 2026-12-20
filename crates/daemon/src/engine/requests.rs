@@ -1,7 +1,7 @@
 //! The engine's answers to GUI requests.
 
 use led_core::{
-    DeviceId, Frame, Layout, ProviderError,
+    DeviceId, ProviderError,
     device::{DeviceStatus, LayoutCheckState, Topic},
     devices_file::LayoutSource,
     ipc::{Request, Response},
@@ -29,25 +29,6 @@ impl Engine {
                 Response::Ok
             }
             Request::GetLayout { device, layout_id } => self.get_layout(&device, layout_id),
-            Request::SetStaticColor { device, color } => {
-                self.change_frame(&device, |layout, _| Ok(Frame::for_layout(layout, color)))
-            }
-            Request::SetKeyColors { device, keys } => self.change_frame(&device, |layout, now| {
-                let mut frame = now.cloned().unwrap_or_else(|| black_frame(layout));
-                frame.paint(layout, &keys);
-                Ok(frame)
-            }),
-            Request::SetFrame { device, frame } => self.change_frame(&device, |layout, _| {
-                if frame.fits(layout) {
-                    Ok(frame)
-                } else {
-                    Err(format!(
-                        "the frame has {} colors but the layout has {} keys",
-                        frame.len(),
-                        layout.keys.len()
-                    ))
-                }
-            }),
             Request::GetFrame { device } => match self.live_index(&device) {
                 Ok(idx) => {
                     let live = self.devices[idx]
@@ -88,6 +69,25 @@ impl Engine {
                 }
                 None => Response::Error(unknown(&device)),
             },
+            Request::SetStaticColor { .. }
+            | Request::SetKeyColors { .. }
+            | Request::SetFrame { .. }
+            | Request::Subscribe(Topic::Preview | Topic::Profiles)
+            | Request::Unsubscribe(Topic::Preview | Topic::Profiles)
+            | Request::ListProfiles
+            | Request::GetProfile { .. }
+            | Request::CreateProfile { .. }
+            | Request::DuplicateProfile { .. }
+            | Request::RenameProfile { .. }
+            | Request::DeleteProfile { .. }
+            | Request::SetActiveProfile { .. }
+            | Request::ImportProfile { .. }
+            | Request::ExportProfile { .. }
+            | Request::SaveProfile(_)
+            | Request::PreviewProfile(_)
+            | Request::RevertProfile
+            | Request::GetSettings
+            | Request::SetSettings(_) => self.profile_request(client, request),
             // Answered by the IPC server before it reaches the engine.
             Request::Hello { .. } | Request::OpenGui => {
                 Response::Error("not a device request".into())
@@ -100,7 +100,7 @@ impl Engine {
     }
 
     /// Index of a device that has a layout (its SDK is loaded and lists it), or the error to send back.
-    fn live_index(&self, id: &DeviceId) -> Result<usize, String> {
+    pub(super) fn live_index(&self, id: &DeviceId) -> Result<usize, String> {
         let idx = self.find(id).ok_or_else(|| unknown(id))?;
         let dev = &self.devices[idx];
         if dev.live.is_some() {
@@ -138,36 +138,6 @@ impl Engine {
         match self.slots[live.slot].provider().and_then(|p| p.layout(&id)) {
             Some(layout) => Response::Layout(layout),
             None => Response::Error(format!("no layout {id:?} for this keyboard")),
-        }
-    }
-
-    /// Sets the device's frame to what `make` builds from the layout and the current frame, and sends it.
-    fn change_frame(
-        &mut self,
-        device: &DeviceId,
-        make: impl FnOnce(&Layout, Option<&Frame>) -> Result<Frame, String>,
-    ) -> Response {
-        let idx = match self.live_index(device) {
-            Ok(idx) => idx,
-            Err(message) => return Response::Error(message),
-        };
-        let dev = &mut self.devices[idx];
-        let live = dev.live.as_mut().expect("checked by live_index");
-        let new = match make(&live.layout, live.frame.as_ref()) {
-            Ok(frame) => frame,
-            Err(message) => return Response::Error(message),
-        };
-        if live.frame.as_ref() == Some(&new) {
-            return Response::Ok; // the board already shows it
-        }
-        let slot = live.slot;
-        live.frame = Some(new);
-        match self.slots[slot].provider() {
-            Some(provider) => match send_frame(provider, dev) {
-                Ok(()) => Response::Ok,
-                Err(message) => Response::Error(message),
-            },
-            None => Response::Ok,
         }
     }
 
