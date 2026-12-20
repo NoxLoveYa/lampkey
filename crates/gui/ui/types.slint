@@ -43,6 +43,8 @@ export struct DeviceRow {
     layout-label: string,
     can-pick-layout: bool,
     can-check: bool,
+    // Disconnected or in error: Retry asks again.
+    can-retry: bool,
     sdk-missing: bool,
     in-use: bool,
     // Lighting can use this device now.
@@ -64,30 +66,37 @@ export enum LayerKind { static-color, paint, breathing, wave, spectrum, ripple, 
 export struct LayerRow {
     name: string,
     kind: LayerKind,
-    kind-label: string,
+    // The line under the name: the effect's name when the layer has a name of its own, or "Hidden by Wave" when an
+    // upper layer covers it. Empty when there is nothing to add.
+    sub: string,
+    covered: bool,
     // Stripes of the thumbnail; empty for an empty paint layer.
     colors: [color],
     enabled: bool,
     selected: bool,
+    // "85%"; empty at 100%.
     opacity-text: string,
     can-up: bool,
     can-down: bool,
 }
 
-// One entry of the add-layer menu.
+// One tile of the add-layer gallery.
 export struct AddOption {
     kind: LayerKind,
     label: string,
-    // "Listens to key presses, stores nothing" for the reactive effects.
-    note: string,
+    desc: string,
+    // 0 Color, 1 Animated, 2 Reacts to typing.
+    group: int,
+    // The effect on a keyboard, one still frame.
+    thumb: image,
 }
 
 // One profile in the switcher menu and in the Profiles list.
 export struct ProfileRow {
     id: string,
     name: string,
-    // The small color strip.
-    colors: [color],
+    // The mini keyboard drawn from the profile's own layers.
+    thumb: image,
     active: bool,
     selected: bool,
 }

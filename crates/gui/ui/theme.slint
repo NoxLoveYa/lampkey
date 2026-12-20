@@ -2,6 +2,12 @@
 // token names match that file. Screens read colours from here and never hard-code one. `dark` switches both
 // themes at once, so Settings can flip it at run time.
 
+// True while the last focus change came from the keyboard (or from code), false after a mouse click: a focus ring
+// shows only then, like CSS `:focus-visible`. `KeyScope` (widgets.slint) sets it.
+export global FocusMode {
+    in-out property <bool> keyboard;
+}
+
 export global Theme {
     in-out property <bool> dark: true;
 
@@ -59,6 +65,12 @@ export global Theme {
     out property <color> accent-plate: #60b6fa;
     // Layout check: the lit key (the same in every theme) and its legend.
     out property <color> lit: #ffd23f;
+
+    // Scrollbar (ThemedScroll): a thin track and a rounded thumb that darkens on hover and drag.
+    out property <color> scroll-track: root.dark ? #ffffff0d : #0000000d;
+    out property <color> scroll-thumb: root.line;
+    out property <color> scroll-thumb-hover: root.tx-4;
+    out property <color> scroll-thumb-press: root.tx-3;
 
     // Window close button, the Windows red in every theme.
     out property <color> close: #c42b1c;

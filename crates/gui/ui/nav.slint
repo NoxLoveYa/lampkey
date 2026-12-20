@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { Screen } from "types.slint";
 import { Model } from "model.slint";
+import { KeyScope } from "widgets.slint";
 
 component NavItem inherits Rectangle {
     in property <string> label;
@@ -18,12 +19,13 @@ component NavItem inherits Rectangle {
 
     height: 56px;
     border-radius: 8px;
-    background: root.active ? Theme.card-2 : touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : transparent;
-    border-width: scope.has-focus ? 2px : 0px;
-    border-color: Theme.focus;
+    // The active pill is the `card` surface in both themes (Light's card-2 vanished against the rail).
+    background: root.active ? Theme.card : touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : transparent;
+    border-width: scope.ring ? 2px : root.active && !Theme.dark ? 1px : 0px;
+    border-color: scope.ring ? Theme.accent-fg : Theme.line-2;
     animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
-    scope := FocusScope {
+    scope := KeyScope {
         key-pressed(event) => {
             if (event.text == "\n" || event.text == " ") { root.clicked(); return accept; }
             return reject;

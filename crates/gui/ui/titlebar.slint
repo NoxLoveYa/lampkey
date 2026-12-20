@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
-import { Chip } from "widgets.slint";
+import { Chip, KeyScope } from "widgets.slint";
 import { StatusKind } from "types.slint";
 import { Model } from "model.slint";
 
@@ -18,15 +18,15 @@ component CaptionButton inherits Rectangle {
     accessible-action-default => { root.clicked(); }
 
     width: 46px;
-    border-width: scope.has-focus ? 2px : 0px;
-    border-color: Theme.focus;
+    border-width: scope.ring ? 2px : 0px;
+    border-color: Theme.accent-fg;
     background: touch.pressed ? (root.danger ? Theme.close-press : Theme.ctl-press)
         : touch.has-hover ? (root.danger ? Theme.close : Theme.ctl-hover)
         : transparent;
 
     animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
-    scope := FocusScope {
+    scope := KeyScope {
         key-pressed(event) => {
             if (event.text == "\n" || event.text == " ") {
                 root.clicked();
@@ -80,12 +80,12 @@ export component DeviceSwitcher inherits Rectangle {
     height: 32px;
     preferred-width: row.preferred-width;
     border-radius: 6px;
-    border-width: scope.has-focus ? 2px : 1px;
-    border-color: scope.has-focus ? Theme.focus : Theme.line-2;
+    border-width: scope.ring ? 2px : 1px;
+    border-color: scope.ring ? Theme.accent-fg : Theme.line-2;
     background: touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : Theme.layer;
     animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
-    scope := FocusScope {
+    scope := KeyScope {
         key-pressed(event) => {
             if (event.text == "\n" || event.text == " ") {
                 Model.device-menu-open = !Model.device-menu-open;

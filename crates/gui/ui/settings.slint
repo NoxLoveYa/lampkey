@@ -1,7 +1,6 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icon.slint";
-import { Btn, Segmented, Select, Toggle, Track } from "widgets.slint";
+import { Btn, Segmented, Select, Toggle, Track, ThemedScroll } from "widgets.slint";
 import { Model } from "model.slint";
 
 // One setting: its name and one line of help on the left, the control (the children) on the right.
@@ -96,7 +95,7 @@ export component SettingsView inherits Rectangle {
             font-weight: 700;
         }
 
-        ScrollView {
+        ThemedScroll {
             VerticalLayout {
                 spacing: 20px;
                 padding-right: 12px;

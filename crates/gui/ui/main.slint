@@ -2,7 +2,7 @@ import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, PaletteOption, Prompt } from "types.slint";
 import { Model } from "model.slint";
-import { Btn, ViewSlot } from "widgets.slint";
+import { Banner, ViewSlot } from "widgets.slint";
 import { AboutView } from "about.slint";
 import { TitleBar, DeviceSwitcher } from "titlebar.slint";
 import { ResizeEdge, ResizeEdges } from "resize-edges.slint";
@@ -12,7 +12,7 @@ import { ProfilesView } from "profiles.slint";
 import { DevicesView } from "devices.slint";
 import { SettingsView } from "settings.slint";
 import { DeviceMenu } from "device-menu.slint";
-import { AddLayerMenu, ProfileMenu } from "menus.slint";
+import { ProfileMenu } from "menus.slint";
 import { ConfirmDialog, Snack } from "confirm.slint";
 import { LayoutCheckDialog, LayoutPickerDialog } from "layout-check.slint";
 
@@ -91,37 +91,16 @@ export component MainWindow inherits Window {
                 background: Theme.layer;
 
                 VerticalLayout {
-                    // A calm inline error: what failed and the daemon's words, one click to dismiss.
-                    if Model.error != "": Rectangle {
-                        height: 44px;
-                        background: Theme.err.with-alpha(0.12);
-                        accessible-role: text;
-                        accessible-label: Model.error;
+                    // A calm inline error: what failed and the daemon's words. It goes by itself after a few
+                    // seconds, and when the next action works.
+                    if Model.error != "": VerticalLayout {
+                        padding: Theme.pad;
+                        padding-bottom: 0px;
 
-                        HorizontalLayout {
-                            padding-left: Theme.pad;
-                            padding-right: Theme.pad;
-                            spacing: 10px;
-
-                            Icon {
-                                y: (parent.height - self.height) / 2;
-                                d: Icons.alert;
-                                tint: Theme.err;
-                            }
-
-                            Text {
-                                text: Model.error;
-                                color: Theme.tx;
-                                font-size: 13px;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            Btn {
-                                y: (parent.height - self.height) / 2;
-                                text: "Dismiss";
-                                clicked => { Model.dismiss-error(); }
-                            }
+                        Banner {
+                            kind: StatusKind.err;
+                            icon: Icons.alert;
+                            message: Model.error;
                         }
                     }
 
@@ -178,11 +157,6 @@ export component MainWindow inherits Window {
         width: root.width;
         height: root.height;
         menu-x: root.custom-frame ? 212px : 16px;
-    }
-
-    AddLayerMenu {
-        width: root.width;
-        height: root.height;
     }
 
     ProfileMenu {

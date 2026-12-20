@@ -1,0 +1,274 @@
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { Screen, Tool } from "types.slint";
+import { Btn, IconBtn, Segmented } from "widgets.slint";
+import { KeyboardView } from "keyboard.slint";
+import { Model } from "model.slint";
+
+// The line above the canvas: the key under the pointer (name, colour, hex, "painted"), else what the current tool
+// does, else a general hint; and the play/pause button of the preview at its right.
+component InfoLine inherits Rectangle {
+    property <string> hint: Model.pick-armed ? "Click a key to copy its color. Esc cancels."
+        : Model.insp-paint && Model.selection-count > 0 ? Model.selection-count + (Model.selection-count == 1 ? " key" : " keys") + " selected · Esc clears"
+        : Model.insp-paint ? (Model.tool == Tool.brush ? "Click or drag across keys to paint."
+            : Model.tool == Tool.select ? "Click keys or drag a box, then pick a color."
+            : "Click a key to copy its color.")
+        : Model.react-hint ? "Press keys to preview. Key presses are never stored."
+        : "Hover a key to see its name and color.";
+
+    height: 28px;
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        if Model.has-keyboard && Model.hover-name != "": HorizontalLayout {
+            spacing: 8px;
+            accessible-role: AccessibleRole.text;
+            accessible-label: Model.hover-name + ", " + Model.hover-hex + (Model.hover-painted ? ", painted" : "");
+
+            Text {
+                text: Model.hover-name;
+                color: Theme.tx;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 12px;
+                height: 12px;
+                border-radius: 3px;
+                background: Model.hover-color;
+                border-width: 1px;
+                border-color: #7f7f7f66;
+            }
+
+            Text {
+                text: Model.hover-hex;
+                color: Theme.tx;
+                font-size: 12px;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+
+            if Model.hover-painted: Text {
+                text: "painted";
+                color: Theme.tx-3;
+                font-size: 12px;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+
+            Rectangle { }
+        }
+
+        if !(Model.has-keyboard && Model.hover-name != ""): Text {
+            text: Model.has-keyboard ? root.hint : "";
+            color: Theme.tx-3;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: AccessibleRole.text;
+        }
+
+        if Model.has-keyboard: IconBtn {
+            y: (parent.height - self.height) / 2;
+            icon: Model.preview-paused ? Icons.play : Icons.pause;
+            name: Model.preview-paused ? "Resume preview" : "Pause preview";
+            clicked => { Model.toggle-preview(); }
+        }
+    }
+}
+
+// The row under the canvas: the paint tools while a paint layer is selected, else one button that gets there.
+component StageToolbar inherits Rectangle {
+    // Under 1000 px of content the tool labels turn into tooltips.
+    in property <bool> compact;
+
+    height: 45px;
+
+    Rectangle {
+        height: 1px;
+        background: Theme.line-2;
+    }
+
+    if Model.has-keyboard && Model.insp-paint: HorizontalLayout {
+        y: 1px;
+        height: parent.height - 1px;
+        spacing: 12px;
+        alignment: start;
+
+        Segmented {
+            y: (parent.height - self.height) / 2;
+            name: "Tool";
+            compact: root.compact;
+            options: [
+                { label: "Select", icon: Icons.select },
+                { label: "Brush", icon: Icons.brush },
+                { label: "Eyedropper", icon: Icons.pipette },
+            ];
+            current: Model.tool == Tool.select ? 0 : Model.tool == Tool.brush ? 1 : 2;
+            picked(i) => { Model.tool = i == 0 ? Tool.select : i == 1 ? Tool.brush : Tool.eyedropper; }
+        }
+
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 1px;
+            height: 24px;
+            background: Theme.line-2;
+        }
+
+        Btn {
+            y: (parent.height - self.height) / 2;
+            text: Model.selection-count > 0 ? "Fill selection" : "Fill all";
+            icon: Icons.fill;
+            subtle: true;
+            clicked => { Model.fill-all(); }
+        }
+
+        Btn {
+            y: (parent.height - self.height) / 2;
+            text: "Clear paint";
+            icon: Icons.eraser;
+            subtle: true;
+            clicked => { Model.clear-paint(); }
+        }
+    }
+
+    if Model.has-keyboard && !Model.insp-paint: HorizontalLayout {
+        y: 1px;
+        height: parent.height - 1px;
+        spacing: 12px;
+        alignment: start;
+
+        Btn {
+            y: (parent.height - self.height) / 2;
+            text: "Paint keys";
+            icon: Icons.brush;
+            clicked => { Model.paint-keys(); }
+        }
+
+        Text {
+            text: Model.has-paint-layer ? "Switches to the Per-key paint layer." : "Adds a Per-key paint layer on top.";
+            color: Theme.tx-3;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// The stage: the info line, the keyboard canvas that takes the height that is left, and the toolbar.
+export component StageCard inherits Rectangle {
+    in property <bool> compact;
+
+    background: Theme.card;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.line-2;
+
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 8px;
+
+        InfoLine { }
+
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 140px;
+
+            KeyboardView {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                name: "Keyboard";
+                keys: Model.keys;
+                layout-w: Model.layout-w;
+                layout-h: Model.layout-h;
+                interactive: Model.has-keyboard;
+                boxing: Model.boxing;
+                box-x1: Model.box-x1;
+                box-y1: Model.box-y1;
+                box-x2: Model.box-x2;
+                box-y2: Model.box-y2;
+                pointer-down(x, y, shift, ctrl) => { Model.canvas-down(x, y, shift, ctrl); }
+                pointer-move(x, y, pressed) => { Model.canvas-move(x, y, pressed); }
+                pointer-up(x, y) => { Model.canvas-up(x, y); }
+                pointer-leave => { Model.canvas-leave(); }
+                arrow(d) => { Model.canvas-arrow(d); }
+                activate => { Model.canvas-activate(); }
+
+                Rectangle {
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.line-2;
+                }
+
+                // No keyboard: the placeholder keys stay but dim under a card.
+                if !Model.has-keyboard: Rectangle {
+                    background: Theme.card.with-alpha(0.55);
+                }
+
+                if !Model.has-keyboard: Rectangle {
+                    width: min(380px, parent.width - 32px);
+                    height: empty.preferred-height + 40px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    background: Theme.card;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.line;
+
+                    empty := VerticalLayout {
+                        padding: 20px;
+                        spacing: 8px;
+                        alignment: center;
+
+                        Icon {
+                            size: 28px;
+                            weight: 1.4px;
+                            d: Icons.kbd;
+                            tint: Theme.tx-2;
+                            x: (parent.width - self.width) / 2;
+                        }
+
+                        Text {
+                            text: Model.empty-title;
+                            color: Theme.tx;
+                            font-size: 15px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+
+                        Text {
+                            text: Model.empty-body;
+                            color: Theme.tx-2;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+
+                        HorizontalLayout {
+                            alignment: center;
+
+                            Btn {
+                                text: "Open Devices";
+                                primary: true;
+                                clicked => { Model.screen = Screen.devices; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        StageToolbar {
+            compact: root.compact;
+        }
+    }
+}

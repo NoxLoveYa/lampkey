@@ -1,24 +1,24 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { ProfileRow } from "types.slint";
-import { Btn, IconBtn, TextField } from "widgets.slint";
+import { Btn, IconBtn, TextField, KeyScope, ThemedScroll } from "widgets.slint";
 import { Model } from "model.slint";
 
-// The colors of a profile as side-by-side stripes, the "small color strip" of the list and the big band of the
-// detail card.
-component ColorStrip inherits Rectangle {
-    in property <[color]> colors;
+// A keyboard drawn from a profile's own layers, on its dark plate.
+component MiniKeyboard inherits Rectangle {
+    in property <image> source;
 
     border-radius: 5px;
     clip: true;
-    background: Theme.card-2;
+    background: #05080f;
     accessible-role: AccessibleRole.none;
 
-    HorizontalLayout {
-        for tone in root.colors: Rectangle {
-            background: tone;
-        }
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: contain;
+        image-rendering: smooth;
     }
 
     Rectangle {
@@ -43,7 +43,7 @@ component ProfileListRow inherits Rectangle {
     background: root.data.selected ? Theme.card-2 : touch.has-hover ? Theme.ctl-hover : transparent;
     animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
-    scope := FocusScope {
+    scope := KeyScope {
         key-pressed(event) => {
             if (event.text == "\n" || event.text == " ") {
                 Model.select-profile(root.data.id);
@@ -72,11 +72,11 @@ component ProfileListRow inherits Rectangle {
         padding-right: 12px;
         spacing: 12px;
 
-        ColorStrip {
+        MiniKeyboard {
             y: (parent.height - self.height) / 2;
             width: 64px;
-            height: 24px;
-            colors: root.data.colors;
+            height: 28px;
+            source: root.data.thumb;
         }
 
         Text {
@@ -108,16 +108,26 @@ component ProfileListRow inherits Rectangle {
             }
         }
     }
+
+    Rectangle {
+        border-radius: 6px;
+        border-width: scope.ring ? 2px : 0px;
+        border-color: Theme.accent-fg;
+    }
 }
 
 // Profiles: the list on the left, the selected profile with its actions on the right.
 export component ProfilesView inherits Rectangle {
+    // The detail keyboard takes what the window leaves over the header, the name line and the actions.
+    property <length> preview-h: max(110px, min(280px, root.height - 330px));
+
     VerticalLayout {
         padding: Theme.pad;
+        padding-top: 16px;
         spacing: 18px;
 
         HorizontalLayout {
-            height: 32px;
+            height: 36px;
             spacing: 8px;
 
             Text {
@@ -139,7 +149,6 @@ export component ProfilesView inherits Rectangle {
             Btn {
                 text: "New profile";
                 icon: Icons.plus;
-                primary: true;
                 clicked => { Model.new-profile(); }
             }
         }
@@ -159,9 +168,10 @@ export component ProfilesView inherits Rectangle {
                     border-color: Theme.line-2;
                     preferred-height: min(list.preferred-height + 16px, 400px);
 
-                    ScrollView {
+                    ThemedScroll {
                         list := VerticalLayout {
                             padding: 8px;
+                            padding-right: 14px;
                             spacing: 2px;
 
                             for row in Model.profiles: ProfileListRow {
@@ -177,130 +187,135 @@ export component ProfilesView inherits Rectangle {
                 alignment: start;
 
                 if Model.has-profile-selected: Rectangle {
-                background: Theme.card;
-                border-radius: 10px;
-                border-width: 1px;
-                border-color: Theme.line-2;
-                preferred-height: detail.preferred-height;
+                    background: Theme.card;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.line-2;
+                    preferred-height: detail.preferred-height;
 
-                detail := VerticalLayout {
-                    padding: 16px;
-                    spacing: 14px;
+                    detail := VerticalLayout {
+                        padding: 16px;
+                        spacing: 14px;
 
-                    ColorStrip {
-                        height: 120px;
-                        border-radius: 8px;
-                        colors: Model.pd-colors;
+                        MiniKeyboard {
+                            height: root.preview-h;
+                            border-radius: 8px;
+                            source: Model.pd-thumb;
+                        }
+
+                        HorizontalLayout {
+                            height: 34px;
+                            spacing: 8px;
+
+                            if !Model.renaming: Text {
+                                horizontal-stretch: 0;
+                                text: Model.pd-name;
+                                color: Theme.tx;
+                                font-size: 20px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: AccessibleRole.text;
+                            }
+
+                            if !Model.renaming: IconBtn {
+                                y: (parent.height - self.height) / 2;
+                                icon: Icons.edit;
+                                name: "Rename " + Model.pd-name;
+                                clicked => { Model.start-rename(); }
+                            }
+
+                            if Model.renaming: TextField {
+                                name: "Profile name";
+                                text <=> Model.rename-text;
+                                accepted(t) => { Model.commit-rename(t); }
+                            }
+
+                            if Model.renaming: Btn {
+                                text: "Rename";
+                                primary: true;
+                                clicked => { Model.commit-rename(Model.rename-text); }
+                            }
+
+                            if Model.renaming: Btn {
+                                text: "Cancel";
+                                clicked => { Model.cancel-rename(); }
+                            }
+
+                            if !Model.renaming: Rectangle { }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+
+                            Text {
+                                horizontal-stretch: 0;
+                                text: Model.pd-status;
+                                color: Model.pd-active ? Theme.ok : Theme.tx-3;
+                                font-size: 12px;
+                                font-weight: Model.pd-active ? 600 : 400;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: Model.pd-layers;
+                                color: Theme.tx-2;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            Rectangle { }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.line-2;
+                        }
+
+                        // One primary action: Set active on an inactive profile, Edit lighting on the active one.
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            Btn {
+                                text: Model.pd-active ? "Edit lighting" : "Set active";
+                                icon: Model.pd-active ? Icons.brush : Icons.check;
+                                primary: true;
+                                clicked => {
+                                    if (Model.pd-active) { Model.edit-lighting(); } else { Model.activate-profile(); }
+                                }
+                            }
+
+                            if !Model.pd-active: Btn {
+                                text: "Edit lighting";
+                                icon: Icons.brush;
+                                clicked => { Model.edit-lighting(); }
+                            }
+
+                            Btn {
+                                text: "Duplicate";
+                                icon: Icons.copy;
+                                clicked => { Model.duplicate-profile(); }
+                            }
+
+                            Btn {
+                                text: "Export";
+                                icon: Icons.download;
+                                clicked => { Model.export-profile(); }
+                            }
+
+                            Rectangle { }
+
+                            Btn {
+                                text: "Delete";
+                                icon: Icons.trash;
+                                danger: true;
+                                subtle: true;
+                                enabled: Model.pd-can-delete;
+                                clicked => { Model.delete-profile(); }
+                            }
+                        }
                     }
-
-                    HorizontalLayout {
-                        height: 34px;
-                        spacing: 8px;
-
-                        if !Model.renaming: Text {
-                            text: Model.pd-name;
-                            color: Theme.tx;
-                            font-size: 20px;
-                            font-weight: 700;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            accessible-role: AccessibleRole.text;
-                        }
-
-                        if !Model.renaming: IconBtn {
-                            y: (parent.height - self.height) / 2;
-                            icon: Icons.edit;
-                            name: "Rename " + Model.pd-name;
-                            clicked => { Model.start-rename(); }
-                        }
-
-                        if Model.renaming: TextField {
-                            name: "Profile name";
-                            text <=> Model.rename-text;
-                            accepted(t) => { Model.commit-rename(t); }
-                        }
-
-                        if Model.renaming: Btn {
-                            text: "Rename";
-                            primary: true;
-                            clicked => { Model.commit-rename(Model.rename-text); }
-                        }
-
-                        if Model.renaming: Btn {
-                            text: "Cancel";
-                            clicked => { Model.cancel-rename(); }
-                        }
-
-                        if !Model.renaming: Rectangle { }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 12px;
-
-                        Text {
-                            horizontal-stretch: 0;
-                            text: Model.pd-status;
-                            color: Model.pd-active ? Theme.ok : Theme.tx-3;
-                            font-size: 12px;
-                            font-weight: Model.pd-active ? 600 : 400;
-                            vertical-alignment: center;
-                        }
-
-                        Text {
-                            text: Model.pd-layers;
-                            color: Theme.tx-2;
-                            font-size: 12px;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-
-                        Rectangle { }
-                    }
-
-                    Rectangle {
-                        height: 1px;
-                        background: Theme.line-2;
-                    }
-
-                    HorizontalLayout {
-                        spacing: 8px;
-
-                        Btn {
-                            text: "Edit lighting";
-                            icon: Icons.brush;
-                            primary: true;
-                            clicked => { Model.edit-lighting(); }
-                        }
-
-                        if !Model.pd-active: Btn {
-                            text: "Set active";
-                            icon: Icons.check;
-                            clicked => { Model.activate-profile(); }
-                        }
-
-                        Btn {
-                            text: "Duplicate";
-                            icon: Icons.copy;
-                            clicked => { Model.duplicate-profile(); }
-                        }
-
-                        Btn {
-                            text: "Export";
-                            icon: Icons.download;
-                            clicked => { Model.export-profile(); }
-                        }
-
-                        Rectangle { }
-
-                        Btn {
-                            text: "Delete";
-                            icon: Icons.trash;
-                            danger: true;
-                            enabled: Model.pd-can-delete;
-                            clicked => { Model.delete-profile(); }
-                        }
-                    }
-                }
                 }
             }
         }

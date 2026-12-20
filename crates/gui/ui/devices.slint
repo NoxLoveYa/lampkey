@@ -1,8 +1,7 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { StatusKind, DeviceRow } from "types.slint";
-import { Btn, Chip, Status } from "widgets.slint";
+import { Btn, Chip, Status, KeyScope, ThemedScroll } from "widgets.slint";
 import { Model } from "model.slint";
 
 // The layout select of a row: shows the layout in use and opens the layout list.
@@ -28,7 +27,7 @@ component LayoutSelect inherits Rectangle {
     background: !root.enabled ? Theme.ctl-bg : touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : Theme.ctl-bg;
     animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
-    scope := FocusScope {
+    scope := KeyScope {
         enabled: root.enabled;
         key-pressed(event) => {
             if (event.text == "\n" || event.text == " ") { root.clicked(); return accept; }
@@ -68,7 +67,7 @@ component LayoutSelect inherits Rectangle {
         height: parent.height + 6px;
         border-radius: 8px;
         border-width: 2px;
-        border-color: scope.has-focus ? Theme.focus : transparent;
+        border-color: scope.ring ? Theme.accent-fg : transparent;
     }
 }
 
@@ -99,7 +98,7 @@ component DeviceCard inherits Rectangle {
         Rectangle {
             width: 36px;
             height: 36px;
-            y: 2px;
+            y: (parent.height - self.height) / 2;
             border-radius: 8px;
             background: Theme.card-2;
             border-width: 1px;
@@ -176,27 +175,36 @@ component DeviceCard inherits Rectangle {
             }
         }
 
-        if root.device.layout-label != "": LayoutSelect {
-            y: (parent.height - self.height) / 2;
-            width: 200px;
-            name: "Layout of " + root.device.name;
-            text: root.device.layout-label;
-            enabled: root.device.can-pick-layout;
-            clicked => { Model.open-layout-picker(root.device.id); }
+        // The grid is fixed (tile 36, text 1fr, select 196, action 156), so every row lines up.
+        Rectangle {
+            width: 196px;
+
+            if root.device.layout-label != "": LayoutSelect {
+                y: (parent.height - self.height) / 2;
+                name: "Layout of " + root.device.name;
+                text: root.device.layout-label;
+                enabled: root.device.can-pick-layout;
+                clicked => { Model.open-layout-picker(root.device.id); }
+            }
         }
 
-        if root.device.sdk-missing: Btn {
-            y: (parent.height - self.height) / 2;
-            text: "Install support (coming soon)";
-            icon: Icons.download;
-            enabled: false;
-        }
+        // No install button until the installer ships: the note under the name says so.
+        Rectangle {
+            width: 156px;
 
-        if root.device.can-check: Btn {
-            y: (parent.height - self.height) / 2;
-            text: "Check layout";
-            icon: Icons.kbd;
-            clicked => { Model.start-check(root.device.id); }
+            if root.device.can-check: Btn {
+                y: (parent.height - self.height) / 2;
+                text: "Check layout";
+                icon: Icons.kbd;
+                clicked => { Model.start-check(root.device.id); }
+            }
+
+            if root.device.can-retry: Btn {
+                y: (parent.height - self.height) / 2;
+                text: "Retry";
+                icon: Icons.refresh;
+                clicked => { Model.retry-device(root.device.id); }
+            }
         }
     }
 }
@@ -272,7 +280,7 @@ export component DevicesView inherits Rectangle {
             max-height: parent.height - 120px;
             preferred-height: list.preferred-height;
 
-            ScrollView {
+            ThemedScroll {
                 list := VerticalLayout {
                     for device[i] in Model.devices: DeviceCard {
                         device: device;

@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { Screen } from "types.slint";
 import { Model } from "model.slint";
+import { KeyScope } from "widgets.slint";
 
 // A menu card next to the button that opened it (`Model.menu-a*`): under it, or above when the window ends first.
 // The full-window scrim and Escape close it. Items go in the card.
@@ -38,7 +39,7 @@ component MenuSurface inherits Rectangle {
 
         TouchArea { }
 
-        scope := FocusScope {
+        scope := KeyScope {
             key-pressed(event) => {
                 if (event.text == Key.Escape) {
                     root.dismissed();
@@ -88,7 +89,7 @@ component MenuItem inherits Rectangle {
     background: touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : root.checked ? Theme.accent-tint : transparent;
     animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
-    item-scope := FocusScope {
+    item-scope := KeyScope {
         key-pressed(event) => {
             if (event.text == "\n" || event.text == " ") {
                 root.clicked();
@@ -142,26 +143,8 @@ component MenuItem inherits Rectangle {
     // Focus ring inside the card: the card clips nothing, but the ring would touch its neighbours.
     Rectangle {
         border-radius: 6px;
-        border-width: item-scope.has-focus ? 2px : 0px;
-        border-color: Theme.focus;
-    }
-}
-
-export component AddLayerMenu inherits MenuSurface {
-    open: Model.add-menu-open;
-    align-right: true;
-    card-width: 290px;
-    heading: "ADD LAYER";
-    dismissed => { Model.add-menu-open = false; }
-
-    for option in Model.add-options: MenuItem {
-        icon: Icons.for-kind(option.kind);
-        text: option.label;
-        note: option.note;
-        clicked => {
-            Model.add-menu-open = false;
-            Model.add-layer(option.kind);
-        }
+        border-width: item-scope.ring ? 2px : 0px;
+        border-color: Theme.accent-fg;
     }
 }
 

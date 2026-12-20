@@ -1,15 +1,122 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
-import { Screen, Tool } from "types.slint";
-import { Btn, Segmented, Toggle } from "widgets.slint";
-import { KeyboardView } from "keyboard.slint";
+import { Btn, KeyScope, Toggle, Banner } from "widgets.slint";
+import { StageCard } from "stage.slint";
 import { LayersCard } from "layers.slint";
 import { Inspector } from "inspector.slint";
+import { AddGallery } from "gallery.slint";
+import { StatusKind } from "types.slint";
 import { Model } from "model.slint";
 
-// Lighting: the draft's header (profile, Apply live, Revert, Save), tools, the keyboard canvas and the layer list on
-// the left; the inspector of the selected layer on the right.
+// The saved/unsaved cluster at the right end of the header. It keeps one width so Apply live does not move when it
+// swaps. `Saved` can take the keyboard: it is where focus goes when Save disappears under it.
+component SaveCluster inherits Rectangle {
+    // Set by the Save and Revert buttons: the keyboard was on one of them, so it follows them out.
+    property <bool> focus-follows;
+
+    public function focus-status() {
+        if (root.focus-follows) {
+            root.focus-follows = false;
+            saved-scope.focus();
+        }
+    }
+
+    width: 300px;
+
+    HorizontalLayout {
+        alignment: end;
+
+        saved-scope := KeyScope {
+            visible: !Model.unsaved;
+            horizontal-stretch: 0;
+            preferred-width: saved-row.preferred-width + 8px;
+            accessible-role: AccessibleRole.text;
+            accessible-label: "Saved";
+
+            saved-row := HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 4px;
+                spacing: 6px;
+
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    size: 14px;
+                    weight: 2px;
+                    d: Icons.check;
+                    tint: Theme.ok;
+                }
+
+                Text {
+                    text: "Saved";
+                    color: Theme.tx-3;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+
+            Rectangle {
+                border-radius: 4px;
+                border-width: saved-scope.ring ? 2px : 0px;
+                border-color: Theme.accent-fg;
+            }
+        }
+    }
+
+    if Model.unsaved: HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            padding-right: 4px;
+            accessible-role: AccessibleRole.text;
+            accessible-label: "Unsaved changes";
+
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.warn;
+            }
+
+            Text {
+                text: "Unsaved";
+                color: Theme.tx-2;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+
+        Btn {
+            text: "Revert";
+            icon: Icons.undo;
+            subtle: true;
+            clicked => {
+                root.focus-follows = true;
+                Model.revert-profile();
+            }
+        }
+
+        Btn {
+            text: "Save";
+            icon: Icons.save;
+            primary: true;
+            clicked => {
+                root.focus-follows = true;
+                Model.save-profile();
+            }
+        }
+    }
+}
+
+// Lighting: the header (profile, Apply live, saved state), then the stage on the left and the side panel (layers and
+// the inspector of the selected one, or the add-layer gallery) on the right. The screen never scrolls; the lists in
+// the side panel do.
 export component LightingView inherits Rectangle {
+    property <bool> narrow: self.width < 1000px;
+    property <bool> unsaved: Model.unsaved;
+
     function open-profile-menu() {
         Model.menu-ax = switcher.absolute-position.x;
         Model.menu-ay = switcher.absolute-position.y;
@@ -18,15 +125,54 @@ export component LightingView inherits Rectangle {
         Model.profile-menu-open = true;
     }
 
-    HorizontalLayout {
-        padding: Theme.pad;
-        spacing: 20px;
+    // Closing without picking returns to Add layer, the button that opened the gallery.
+    function close-gallery() {
+        Model.gallery-open = false;
+        layers-card.focus-add();
+    }
+
+    property <bool> gallery-open: Model.gallery-open;
+    changed gallery-open => { Model.gallery-changed(); }
+
+    // Save left the screen under the focus: land on the status that replaced it.
+    changed unsaved => {
+        if (!self.unsaved) { cluster.focus-status(); }
+    }
+
+    shortcuts := KeyScope {
+        key-pressed(event) => {
+            if (event.modifiers.control && (event.text == "s" || event.text == "S" || event.text == "\u{13}")) {
+                if (Model.unsaved) { Model.save-profile(); }
+                return accept;
+            }
+            if (event.modifiers.control && (event.text == "l" || event.text == "L" || event.text == "\u{c}")) {
+                if (Model.gallery-open) {
+                    root.close-gallery();
+                } else if (Model.can-add-layer) {
+                    Model.gallery-open = true;
+                }
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                if (Model.gallery-open && Model.layers.length > 0) {
+                    root.close-gallery();
+                } else if (Model.pick-armed) {
+                    Model.cancel-pick();
+                } else {
+                    Model.clear-selection();
+                }
+                return accept;
+            }
+            return reject;
+        }
 
         VerticalLayout {
-            spacing: 14px;
+            padding: Theme.pad;
+            padding-top: 16px;
+            spacing: 16px;
 
             HorizontalLayout {
-                height: 32px;
+                height: 36px;
                 spacing: 12px;
 
                 switcher := Rectangle {
@@ -40,7 +186,7 @@ export component LightingView inherits Rectangle {
                     forward-focus: sw-scope;
                     animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
-                    sw-scope := FocusScope {
+                    sw-scope := KeyScope {
                         key-pressed(event) => {
                             if (event.text == "\n" || event.text == " ") {
                                 root.open-profile-menu();
@@ -82,28 +228,7 @@ export component LightingView inherits Rectangle {
                         height: parent.height + 4px;
                         border-radius: 8px;
                         border-width: 2px;
-                        border-color: sw-scope.has-focus ? Theme.focus : transparent;
-                    }
-                }
-
-                if Model.unsaved: HorizontalLayout {
-                    spacing: 8px;
-                    accessible-role: AccessibleRole.text;
-                    accessible-label: "Unsaved changes";
-
-                    Rectangle {
-                        y: (parent.height - self.height) / 2;
-                        width: 8px;
-                        height: 8px;
-                        border-radius: 4px;
-                        background: Theme.warn;
-                    }
-
-                    Text {
-                        text: "Unsaved changes";
-                        color: Theme.tx-2;
-                        font-size: 12px;
-                        vertical-alignment: center;
+                        border-color: sw-scope.ring ? Theme.accent-fg : transparent;
                     }
                 }
 
@@ -123,189 +248,79 @@ export component LightingView inherits Rectangle {
                     toggled(on) => { Model.set-apply-live(on); }
                 }
 
-                Btn {
-                    text: "Revert";
-                    icon: Icons.undo;
-                    enabled: Model.unsaved;
-                    clicked => { Model.revert-profile(); }
-                }
-
-                Btn {
-                    text: "Save";
-                    icon: Icons.save;
-                    primary: true;
-                    enabled: Model.unsaved;
-                    clicked => { Model.save-profile(); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: start;
-                height: 34px;
-
-                Segmented {
-                    name: "Tool";
-                    options: [
-                        { label: "Select", icon: Icons.select },
-                        { label: "Brush", icon: Icons.brush },
-                        { label: "Eyedropper", icon: Icons.pipette },
-                    ];
-                    current: Model.tool == Tool.select ? 0 : Model.tool == Tool.brush ? 1 : 2;
-                    picked(i) => { Model.tool = i == 0 ? Tool.select : i == 1 ? Tool.brush : Tool.eyedropper; }
-                }
-
                 Rectangle {
-                    y: 1px;
-                    width: 32px;
-                    height: 32px;
-                    border-radius: 6px;
-                    background: Model.picked;
-                    border-width: 1px;
-                    border-color: Theme.line;
-                    accessible-role: image;
-                    accessible-label: "Current color " + Model.hex;
-                    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
-                }
-
-                Rectangle {
+                    y: (parent.height - self.height) / 2;
                     width: 1px;
+                    height: 20px;
                     background: Theme.line-2;
                 }
 
-                Btn {
-                    y: 1px;
-                    text: "Fill all";
-                    icon: Icons.fill;
-                    enabled: Model.has-keyboard;
-                    clicked => { Model.fill-all(); }
-                }
-
-                Btn {
-                    y: 1px;
-                    text: "Clear paint";
-                    icon: Icons.eraser;
-                    enabled: Model.has-keyboard;
-                    clicked => { Model.clear-paint(); }
+                cluster := SaveCluster {
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
                 }
             }
 
-            // The canvas is as tall as the keyboard needs; what is left over goes below the layer list.
-            stage := Rectangle {
-                property <length> ratio-h: (Model.layout-h / max(1, Model.layout-w)) * (self.width - 28px) + 28px;
-                vertical-stretch: 0;
-                min-height: 140px;
-                preferred-height: max(self.ratio-h, Model.has-keyboard ? 0px : 260px);
+            HorizontalLayout {
+                spacing: Theme.gap;
 
-                KeyboardView {
-                    x: 0px;
-                    y: 0px;
-                    width: parent.width;
-                    height: parent.height;
-                    name: "Keyboard";
-                    keys: Model.keys;
-                    layout-w: Model.layout-w;
-                    layout-h: Model.layout-h;
-                    interactive: Model.has-keyboard;
-                    boxing: Model.boxing;
-                    box-x1: Model.box-x1;
-                    box-y1: Model.box-y1;
-                    box-x2: Model.box-x2;
-                    box-y2: Model.box-y2;
-                    pointer-down(x, y, shift, ctrl) => { Model.canvas-down(x, y, shift, ctrl); }
-                    pointer-move(x, y, pressed) => { Model.canvas-move(x, y, pressed); }
-                    pointer-up(x, y) => { Model.canvas-up(x, y); }
-                    pointer-leave => { Model.canvas-leave(); }
-                    arrow(d) => { Model.canvas-arrow(d); }
-                    activate => { Model.canvas-activate(); }
+                VerticalLayout {
+                    spacing: Theme.gap;
 
-                    Rectangle {
-                        border-radius: 10px;
-                        border-width: 1px;
-                        border-color: Theme.line-2;
+                    if Model.banner-subject != "": Banner {
+                        kind: Model.banner-kind;
+                        icon: Model.banner-kind == StatusKind.err ? Icons.x-circle : Model.banner-kind == StatusKind.warn ? Icons.alert : Icons.info;
+                        subject: Model.banner-subject;
+                        message: Model.banner-message;
+                        action: Model.banner-action;
+                        action-clicked => { Model.banner-clicked(); }
                     }
 
-                    // Empty state over the dimmed placeholder keys.
-                    if !Model.has-keyboard: Rectangle {
-                        width: min(380px, parent.width - 32px);
-                        height: empty.preferred-height + 40px;
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        background: Theme.card;
-                        border-radius: 10px;
-                        border-width: 1px;
-                        border-color: Theme.line;
+                    StageCard {
+                        vertical-stretch: 1;
+                        compact: root.narrow;
+                    }
+                }
 
-                        empty := VerticalLayout {
-                            padding: 20px;
-                            spacing: 8px;
-                            alignment: center;
+                // The side panel: both panes stay built; one fades and slides out while the other comes in.
+                Rectangle {
+                    horizontal-stretch: 0;
+                    width: root.narrow ? 280px : 320px;
+                    clip: true;
 
-                            Icon {
-                                size: 28px;
-                                weight: 1.4px;
-                                d: Icons.kbd;
-                                tint: Theme.tx-2;
-                                x: (parent.width - self.width) / 2;
+                    list-pane := Rectangle {
+                        property <bool> away: Model.gallery-shown;
+                        x: self.away ? -12px : 0px;
+                        opacity: self.away ? 0 : 1;
+                        visible: self.opacity > 0.01;
+                        animate x { duration: Theme.dur-slow; easing: Theme.ease-out; }
+                        animate opacity { duration: Theme.dur-slow; easing: Theme.ease-out; }
+
+                        VerticalLayout {
+                            spacing: Theme.gap;
+
+                            layers-card := LayersCard { }
+
+                            Inspector {
+                                vertical-stretch: 1;
                             }
+                        }
+                    }
 
-                            Text {
-                                text: Model.empty-title;
-                                color: Theme.tx;
-                                font-size: 15px;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                            }
+                    gallery-pane := Rectangle {
+                        property <bool> here: Model.gallery-shown;
+                        x: self.here ? 0px : 12px;
+                        opacity: self.here ? 1 : 0;
+                        visible: self.opacity > 0.01;
+                        animate x { duration: Theme.dur-slow; easing: Theme.ease-out; }
+                        animate opacity { duration: Theme.dur-slow; easing: Theme.ease-out; }
 
-                            Text {
-                                text: Model.empty-body;
-                                color: Theme.tx-2;
-                                font-size: 13px;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
-                            }
-
-                            HorizontalLayout {
-                                alignment: center;
-                                Btn {
-                                    text: "Open Devices";
-                                    primary: true;
-                                    clicked => { Model.screen = Screen.devices; }
-                                }
-                            }
+                        AddGallery {
+                            close => { root.close-gallery(); }
                         }
                     }
                 }
             }
-
-            HorizontalLayout {
-                spacing: 12px;
-
-                Text {
-                    text: Model.has-keyboard ? (Model.hover-text != "" ? Model.hover-text : "Hover or focus a key to see its name and color.") : "";
-                    color: Theme.tx-3;
-                    font-size: 12px;
-                    accessible-role: AccessibleRole.text;
-                }
-
-                Text {
-                    text: !Model.has-keyboard ? ""
-                        : Model.react-hint ? "Press keys to preview — key presses are never stored."
-                        : Model.tool == Tool.brush ? "Click or drag across keys to paint."
-                        : Model.tool == Tool.select ? "Click keys or drag a box, then pick a color."
-                        : "Click a key to copy its color.";
-                    color: Theme.tx-3;
-                    font-size: 12px;
-                    horizontal-alignment: right;
-                }
-            }
-
-            LayersCard { }
-
-            Rectangle { }
-        }
-
-        Inspector {
-            width: 310px;
         }
     }
 }

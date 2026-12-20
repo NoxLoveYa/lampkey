@@ -27,9 +27,33 @@ export global Model {
     in property <string> empty-title: "Connect a Wooting keyboard";
     in property <string> empty-body: "led-setter finds supported keyboards as soon as you plug them in.";
     in property <bool> has-keyboard;
-    in property <string> hover-text;
+    // The key under the pointer or the keyboard cursor: name, color, hex and whether the paint layer holds it.
+    // Empty `hover-name` when there is none.
+    in property <string> hover-name;
+    in property <string> hover-hex;
+    in property <color> hover-color;
+    in property <bool> hover-painted;
     in property <int> selection-count;
     in-out property <Tool> tool: Tool.brush;
+    // The one-shot eyedropper of the color picker is waiting for a click on a key.
+    in-out property <bool> pick-armed;
+    // The live preview on the canvas is paused (the keyboard keeps its lighting).
+    in-out property <bool> preview-paused;
+    // A device problem for the banner over the stage; `banner-subject` empty hides it.
+    in property <string> banner-subject;
+    in property <string> banner-message;
+    in property <StatusKind> banner-kind;
+    // The one action of the banner; empty for none.
+    in property <string> banner-action;
+    callback banner-clicked();
+    callback toggle-preview();
+    callback arm-pick();
+    callback cancel-pick();
+    callback paint-keys();
+    // Esc with nothing else to close: clear the key selection (or a one-shot pick).
+    callback clear-selection();
+    // The selected layer is a paint layer, or there is a paint layer to switch to (the toolbar's note).
+    in property <bool> has-paint-layer;
     in-out property <float> hue: 0;
     in-out property <float> sat: 0;
     in-out property <float> val: 1;
@@ -74,12 +98,12 @@ export global Model {
     callback open-layout-picker(string);
     callback layout-picked(string);
     callback start-check(string);
+    callback retry-device(string);
     callback check-skip();
     callback check-cancel();
     callback check-confirm();
     callback check-choose-manually();
     callback check-key-text(string);
-    callback dismiss-error();
     // ---- Profile switcher and draft (Lighting header) ----
     in property <string> profile-name;
     // The draft differs from the saved profile.
@@ -100,19 +124,43 @@ export global Model {
 
     // ---- Layers and the inspector of the selected one ----
     in property <[LayerRow]> layers;
+    // "3 of 16".
     in property <string> layer-count-text;
     in property <bool> can-add-layer: true;
-    in-out property <bool> add-menu-open;
+    // The side panel shows the add-layer gallery instead of the layer list and the inspector. It also does while
+    // the profile has no layers (`gallery-shown`).
+    in-out property <bool> gallery-open;
+    in property <bool> gallery-shown;
     in property <[AddOption]> add-options;
+    // The tile the pointer or the keyboard is on; its picture then plays (-1 for none).
+    in property <int> gallery-hot: -1;
+    in property <image> gallery-hot-image;
+    callback gallery-hover(int, bool);
+    // `gallery-open` flipped: Rust works out `gallery-shown`.
+    callback gallery-changed();
+    // Where the layer a drag started on would land, and how many rows another row moves aside (see `stack.rs`).
+    pure callback drop-index(int, length, int) -> int;
+    pure callback row-shift(int, int, int) -> int;
     callback select-layer(int);
     callback toggle-layer(int);
     callback move-layer(int, bool);
+    callback move-layer-to(int, int);
     callback delete-layer(int);
     callback add-layer(LayerKind);
+    callback rename-layer(int, string);
+    // Moves the keyboard focus to a row of the list: set the row, then bump the tick (Rust does it once the list
+    // is rebuilt; the rows' arrow keys do it too).
+    in-out property <int> focus-row: -1;
+    in-out property <int> focus-row-tick;
 
     in property <bool> has-layer;
+    in property <int> selected-layer: -1;
     in property <string> insp-name;
-    in property <string> insp-kind-label;
+    // The effect's name, when the layer has a name of its own.
+    in property <string> insp-sub;
+    in property <string> insp-paint-text;
+    // Non-empty: the selected layer is hidden by an upper one (the warning note).
+    in property <string> insp-covered-note;
     in property <LayerKind> insp-kind: LayerKind.static-color;
     in property <[color]> insp-colors;
     // The colour picker shows (paint: the brush; static, breathing and reactive: the layer's colour).
@@ -159,7 +207,8 @@ export global Model {
     in property <bool> pd-active;
     in property <string> pd-status;
     in property <string> pd-layers;
-    in property <[color]> pd-colors;
+    // The selected profile's keyboard; it plays while the Profiles screen shows.
+    in property <image> pd-thumb;
     in property <bool> pd-can-delete;
     in property <bool> has-profile-selected;
     in-out property <bool> renaming;

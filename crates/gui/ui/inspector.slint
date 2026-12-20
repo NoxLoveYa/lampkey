@@ -1,10 +1,64 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
-import { SliderRow, Note } from "widgets.slint";
+import { SliderRow, Note, KeyScope, ThemedScroll } from "widgets.slint";
 import { ColorPicker } from "picker.slint";
 import { LayerThumb } from "layers.slint";
 import { Model } from "model.slint";
+
+// The layer's name: it looks like a heading, shows a border on hover and an accent one on focus. Enter or leaving the
+// field keeps the new name, Esc gives the old one back.
+component NameField inherits Rectangle {
+    in property <string> value;
+    callback committed(string);
+
+    function commit() {
+        if (input.text != root.value) { root.committed(input.text); }
+    }
+
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent-fg : touch.has-hover ? Theme.line : transparent;
+    animate border-color { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    init => { input.text = root.value; }
+    changed value => { input.text = self.value; }
+
+    scope := KeyScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape && input.has-focus) {
+                input.text = root.value;
+                input.clear-focus();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.text;
+        }
+
+        input := TextInput {
+            x: 8px;
+            width: parent.width - 16px;
+            height: parent.height;
+            color: Theme.tx;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+            single-line: true;
+            accessible-role: text-input;
+            accessible-label: "Layer name";
+            // Leaving the field commits, so Enter only has to leave it.
+            accepted => { self.clear-focus(); }
+        }
+    }
+
+    property <bool> editing: input.has-focus;
+    changed editing => {
+        if (!self.editing) { root.commit(); }
+    }
+}
 
 // Wave direction: four icon buttons in one pill.
 component DirectionControl inherits Rectangle {
@@ -45,7 +99,7 @@ component DirectionControl inherits Rectangle {
 
             forward-focus: scope;
 
-            scope := FocusScope {
+            scope := KeyScope {
                 key-pressed(event) => {
                     if (event.text == "\n" || event.text == " ") {
                         root.picked(i);
@@ -68,8 +122,12 @@ component DirectionControl inherits Rectangle {
 
             Rectangle {
                 border-radius: 5px;
-                border-width: scope.has-focus ? 2px : 0px;
-                border-color: Theme.focus;
+                border-width: scope.ring ? 2px : 0px;
+                border-color: Theme.accent-fg;
+            }
+
+            Tooltip {
+                text: @markdown("\{option.name}");
             }
         }
     }
@@ -83,10 +141,11 @@ export component Inspector inherits Rectangle {
     border-color: Theme.line-2;
     clip: true;
 
-    ScrollView {
+    ThemedScroll {
         VerticalLayout {
             padding: 16px;
-            spacing: 14px;
+            padding-right: 22px;
+            spacing: 12px;
             alignment: start;
 
             if !Model.has-layer: Text {
@@ -98,36 +157,43 @@ export component Inspector inherits Rectangle {
 
             if Model.has-layer: HorizontalLayout {
                 spacing: 12px;
-                height: 40px;
+                height: Model.insp-sub != "" ? 44px : 32px;
 
                 LayerThumb {
+                    y: (parent.height - self.height) / 2;
                     colors: Model.insp-colors;
                     icon: Icons.for-kind(Model.insp-kind);
-                    size: 40px;
+                    size: 32px;
                 }
 
                 VerticalLayout {
                     alignment: center;
-                    spacing: 1px;
+                    spacing: 0px;
 
-                    Text {
-                        text: Model.insp-name;
-                        color: Theme.tx;
-                        font-size: 16px;
-                        font-weight: 700;
-                        overflow: elide;
+                    NameField {
+                        value: Model.insp-name;
+                        committed(name) => { Model.rename-layer(Model.selected-layer, name); }
                     }
 
-                    Text {
-                        text: Model.insp-kind-label;
-                        color: Theme.tx-3;
-                        font-size: 12px;
+                    if Model.insp-sub != "": HorizontalLayout {
+                        padding-left: 9px;
+
+                        Text {
+                            text: Model.insp-sub;
+                            color: Theme.tx-3;
+                            font-size: 12px;
+                        }
                     }
                 }
             }
 
+            if Model.insp-covered-note != "": Note {
+                warn: true;
+                text: Model.insp-covered-note;
+            }
+
             if Model.insp-paint: Text {
-                text: "Paint keys with the brush, or select keys and pick a color.";
+                text: Model.insp-paint-text;
                 color: Theme.tx-2;
                 font-size: 12px;
                 wrap: word-wrap;
@@ -185,7 +251,7 @@ export component Inspector inherits Rectangle {
                         accessible-checked: option.current;
                         accessible-action-default => { Model.pick-palette(i); }
 
-                        scope := FocusScope {
+                        scope := KeyScope {
                             key-pressed(event) => {
                                 if (event.text == "\n" || event.text == " ") {
                                     Model.pick-palette(i);
@@ -223,8 +289,8 @@ export component Inspector inherits Rectangle {
                             width: parent.width + 6px;
                             height: parent.height + 6px;
                             border-radius: 8px;
-                            border-width: scope.has-focus ? 2px : 0px;
-                            border-color: Theme.focus;
+                            border-width: scope.ring ? 2px : 0px;
+                            border-color: Theme.accent-fg;
                         }
                     }
                 }

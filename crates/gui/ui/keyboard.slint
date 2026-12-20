@@ -1,5 +1,6 @@
-import { Theme } from "theme.slint";
+import { Theme, FocusMode } from "theme.slint";
 import { KeyCap } from "types.slint";
+import { KeyScope } from "widgets.slint";
 
 // The keyboard drawn from a layout: a dark plate with rounded key caps at rect x unit size, scaled to fit.
 // Pointer positions leave in key units, so the controller never needs the pixel size.
@@ -150,7 +151,7 @@ export component KeyboardView inherits Rectangle {
         border-color: Theme.accent-plate;
     }
 
-    if root.interactive: scope := FocusScope {
+    if root.interactive: scope := KeyScope {
         key-pressed(event) => {
             if (event.text == Key.UpArrow) { root.arrow(0); return accept; }
             if (event.text == Key.DownArrow) { root.arrow(1); return accept; }
@@ -164,6 +165,8 @@ export component KeyboardView inherits Rectangle {
             pointer-event(event) => {
                 if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
                     scope.focus();
+                    // A click is not a key: no focus ring after it.
+                    FocusMode.keyboard = false;
                     root.pointer-down((self.mouse-x - root.ox) / root.unit, (self.mouse-y - root.oy) / root.unit,
                         event.modifiers.shift, event.modifiers.control);
                 } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {

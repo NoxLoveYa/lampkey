@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { KeyScope } from "widgets.slint";
 
 // Accent-coloured text that acts as a button: reachable by Tab, activated by click, Enter or Space.
 export component Link inherits Rectangle {
@@ -13,10 +14,10 @@ export component Link inherits Rectangle {
     preferred-width: label.preferred-width + 8px;
     preferred-height: label.preferred-height + 6px;
     border-radius: 4px;
-    border-width: scope.has-focus ? 2px : 0px;
-    border-color: Theme.focus;
+    border-width: scope.ring ? 2px : 0px;
+    border-color: Theme.accent-fg;
 
-    scope := FocusScope {
+    scope := KeyScope {
         key-pressed(event) => {
             if (event.text == "\n" || event.text == " ") {
                 root.clicked();
