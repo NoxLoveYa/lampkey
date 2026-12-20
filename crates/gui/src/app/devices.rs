@@ -30,6 +30,7 @@ fn slint_row(row: devices::Row) -> DeviceRow {
         layout_label: row.layout_label.into(),
         can_pick_layout: row.can_pick_layout,
         can_check: row.can_check,
+        can_retry: row.can_retry,
         sdk_missing: row.sdk_missing,
         in_use: row.in_use,
         usable: row.usable,
@@ -146,6 +147,7 @@ impl App {
             .map(|r| (r.name.clone(), r.status, r.kind));
         self.devices_model
             .set_vec(rows.into_iter().map(slint_row).collect::<Vec<_>>());
+        self.sync_banner();
         self.with_model(|m| {
             m.set_selected_device(SharedString::from(
                 selected.map(|d| d.0).unwrap_or_default(),
@@ -163,6 +165,51 @@ impl App {
                 }
             }
         });
+    }
+
+    /// The device the banner over the stage talks about: the one Lighting draws, else the first one listed (so a
+    /// keyboard that can't be lit is still explained on the empty stage).
+    fn banner_entry(&self) -> Option<DeviceEntry> {
+        let s = self.state.borrow();
+        s.selected
+            .as_ref()
+            .and_then(|id| s.devices.iter().find(|d| &d.id == id))
+            .or_else(|| s.devices.first())
+            .cloned()
+    }
+
+    fn sync_banner(&self) {
+        let banner = self.banner_entry().as_ref().and_then(devices::banner);
+        self.with_model(|m| match banner {
+            Some(b) => {
+                m.set_banner_subject(b.name.as_str().into());
+                m.set_banner_message(b.message.as_str().into());
+                m.set_banner_kind(status_kind(b.kind));
+                m.set_banner_action(b.action.map_or("", devices::BannerAction::label).into());
+            }
+            None => {
+                m.set_banner_subject(SharedString::new());
+                m.set_banner_message(SharedString::new());
+                m.set_banner_action(SharedString::new());
+            }
+        });
+    }
+
+    /// The banner's one button: check the layout, or ask for the device list again.
+    pub(crate) fn banner_clicked(&self) {
+        let Some(entry) = self.banner_entry() else {
+            return;
+        };
+        match devices::banner(&entry).and_then(|b| b.action) {
+            Some(devices::BannerAction::CheckLayout) => self.start_check(&entry.id),
+            Some(devices::BannerAction::Retry) => self.retry_devices(),
+            None => {}
+        }
+    }
+
+    /// The daemon has no rescan request: it watches the hardware itself, so Retry asks for the list it holds now.
+    pub(crate) fn retry_devices(&self) {
+        self.send(Request::ListDevices, Tag::ListDevices);
     }
 
     /// The user picks a keyboard in the title bar menu.

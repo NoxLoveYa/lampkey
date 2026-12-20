@@ -8,10 +8,14 @@ use led_core::{
     ipc::Request,
     profile::{ProfileList, ProfileSummary},
 };
-use slint::SharedString;
+use slint::{Image, SharedString};
 
-use super::{App, Tag, layers::colors_model, sync_model};
-use crate::{ProfileRow, Prompt, Screen, draft::Draft, host::export_file_name, layer_view};
+use super::{
+    App, Tag,
+    anim::{DETAIL_SIZE, ROW_SIZE, known_layers, with_layout},
+    sync_model,
+};
+use crate::{ProfileRow, Prompt, Screen, draft::Draft, host::export_file_name, layer_view, thumbs};
 
 const NAME_MAX: usize = 64;
 
@@ -255,19 +259,29 @@ impl App {
             active: bool,
             status: String,
             layers: String,
-            colors: Vec<led_core::Rgb>,
+            thumb: Image,
             can_delete: bool,
         }
         let (rows, active_name, detail) = {
             let s = self.state.borrow();
             let active = s.active.as_ref();
+            // The mini keyboard of a profile: its layers when the GUI holds them, else its color strip.
+            let picture = |p: &ProfileSummary, (w, h): (u32, u32)| {
+                with_layout(s.layout.as_ref(), |layout| {
+                    let colors = match known_layers(&s, &p.id) {
+                        Some(layers) => thumbs::still(layout, layers),
+                        None => thumbs::strip(layout, &p.colors),
+                    };
+                    thumbs::draw(layout, &colors, w, h)
+                })
+            };
             let rows: Vec<ProfileRow> = s
                 .profiles
                 .iter()
                 .map(|p| ProfileRow {
                     id: p.id.as_str().into(),
                     name: p.name.as_str().into(),
-                    colors: colors_model(&p.colors),
+                    thumb: picture(p, ROW_SIZE),
                     active: active == Some(&p.id),
                     selected: s.selected_profile.as_ref() == Some(&p.id),
                 })
@@ -307,7 +321,7 @@ impl App {
                             (false, _) => "Not active".to_owned(),
                         },
                         layers: saved.map(layer_view::summary).unwrap_or_default(),
-                        colors: p.colors.clone(),
+                        thumb: picture(p, DETAIL_SIZE),
                         can_delete: s.profiles.len() > 1,
                     }
                 });
@@ -325,16 +339,12 @@ impl App {
                 m.set_pd_status(d.status.as_str().into());
                 m.set_pd_layers(d.layers.as_str().into());
                 m.set_pd_can_delete(d.can_delete);
+                m.set_pd_thumb(d.thumb.clone());
             }
         });
-        if let Some(d) = detail {
-            self.pd_colors_model.set_vec(
-                d.colors
-                    .iter()
-                    .map(|&c| super::lighting::to_color(c))
-                    .collect::<Vec<_>>(),
-            );
-        }
+        // What it plays is rebuilt from the layers now held.
+        self.state.borrow_mut().anim.reset();
+        self.update_anim();
     }
 
     /// The selected profile is not the active one: its layers are asked for.

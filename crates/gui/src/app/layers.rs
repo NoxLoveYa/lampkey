@@ -1,14 +1,19 @@
 //! Layers: the layer list, the inspector of the selected layer, and the edits that go into the draft.
 
-use led_core::{EffectKind, EffectSpec, Rgb};
+use led_core::{EffectKind, EffectSpec, Layout, Rgb};
 use slint::{ModelRc, SharedString, VecModel};
 
-use super::{App, lighting::to_color, sync_model};
+use super::{
+    App,
+    anim::{TILE_SIZE, with_layout},
+    lighting::to_color,
+    sync_model,
+};
 use crate::{
     AddOption, LayerKind, LayerRow, PaletteOption,
     draft::Draft,
     layer_view::{self, DIRECTIONS},
-    palette, picker,
+    palette, picker, stack, thumbs,
 };
 
 pub fn layer_kind(kind: EffectKind) -> LayerKind {
@@ -35,18 +40,41 @@ fn effect_kind(kind: LayerKind) -> EffectKind {
     }
 }
 
-/// The add-layer menu: every effect, with a note on those that listen to key presses.
-pub fn add_options() -> Vec<AddOption> {
+/// One line under the name of a gallery tile.
+fn describe(kind: EffectKind) -> &'static str {
+    match kind {
+        EffectKind::Static => "One color on every key",
+        EffectKind::Paint => "Paint keys one by one",
+        EffectKind::Breathing => "One color fades in and out",
+        EffectKind::Wave => "Colors roll across the keys",
+        EffectKind::Spectrum => "Every key cycles through hues",
+        EffectKind::Ripple => "Rings spread from each press",
+        EffectKind::Fade => "Pressed keys glow, then fade",
+    }
+}
+
+/// The gallery heading a tile sits under: 0 Color, 1 Animated, 2 Reacts to typing.
+fn group(kind: EffectKind) -> i32 {
+    match kind {
+        EffectKind::Static | EffectKind::Paint => 0,
+        EffectKind::Breathing | EffectKind::Wave | EffectKind::Spectrum => 1,
+        EffectKind::Ripple | EffectKind::Fade => 2,
+    }
+}
+
+/// The add-layer gallery: every effect, in its group, with its picture on `layout`.
+pub fn add_options(layout: &Layout) -> Vec<AddOption> {
     EffectKind::ALL
         .iter()
-        .map(|&kind| AddOption {
-            kind: layer_kind(kind),
-            label: kind.label().into(),
-            note: if kind.needs_input() {
-                "Listens to key presses, stores nothing".into()
-            } else {
-                SharedString::new()
-            },
+        .map(|&kind| {
+            let colors = thumbs::still(layout, &[thumbs::demo_layer(kind)]);
+            AddOption {
+                kind: layer_kind(kind),
+                label: kind.label().into(),
+                desc: describe(kind).into(),
+                group: group(kind),
+                thumb: thumbs::draw(layout, &colors, TILE_SIZE.0, TILE_SIZE.1),
+            }
         })
         .collect()
 }
@@ -62,18 +90,13 @@ fn thumb_stops(layer: &led_core::Layer) -> Vec<Rgb> {
     layer_view::resample(&layer_view::thumb(layer), 3)
 }
 
-fn layer_count_text(n: usize) -> String {
-    match n {
-        0 => "No layers".to_owned(),
-        1 => "1 layer".to_owned(),
-        n => format!("{n} layers"),
-    }
-}
-
 /// What the inspector shows for the selected layer.
 struct Inspector {
     name: String,
-    kind_label: &'static str,
+    /// The effect's name, when the layer has a name of its own.
+    sub: String,
+    paint_text: String,
+    covered_note: String,
     kind: LayerKind,
     stops: Vec<Rgb>,
     picker: bool,
@@ -93,7 +116,11 @@ struct DraftUi {
     unsaved: bool,
     rows: Vec<LayerRow>,
     count_text: String,
+    layers: usize,
+    selected: i32,
     can_add: bool,
+    /// The brush has a layer to draw into (the toolbar's note says which).
+    has_paint: bool,
     react_hint: bool,
     inspector: Option<Inspector>,
 }
@@ -115,6 +142,8 @@ fn draft_ui(draft: &Draft, selected_keys: usize) -> DraftUi {
     let profile = draft.profile();
     let selected = draft.selected();
     let n = profile.layers.len();
+    let covered = stack::covered_by(&profile.layers);
+    let cover_name = |i: usize| layer_view::title(&profile.layers[i]);
     let rows = profile
         .layers
         .iter()
@@ -122,14 +151,25 @@ fn draft_ui(draft: &Draft, selected_keys: usize) -> DraftUi {
         .map(|(i, layer)| {
             let title = layer_view::title(layer);
             let label = layer.effect.kind().label();
+            let hidden_by = covered[i].map(cover_name);
             LayerRow {
                 kind: layer_kind(layer.effect.kind()),
-                kind_label: if title == label { "" } else { label }.into(),
+                sub: match &hidden_by {
+                    Some(by) => format!("Hidden by {by}"),
+                    None if title != label => label.to_owned(),
+                    None => String::new(),
+                }
+                .into(),
+                covered: hidden_by.is_some(),
                 name: title.into(),
                 colors: colors_model(&thumb_stops(layer)),
                 enabled: layer.enabled,
                 selected: selected == Some(i),
-                opacity_text: layer_view::percent(layer.opacity).into(),
+                opacity_text: if layer.opacity >= 1.0 {
+                    SharedString::new()
+                } else {
+                    layer_view::percent(layer.opacity).into()
+                },
                 can_up: draft.can_move(i, true),
                 can_down: draft.can_move(i, false),
             }
@@ -139,9 +179,24 @@ fn draft_ui(draft: &Draft, selected_keys: usize) -> DraftUi {
         let spec = &layer.effect;
         let paint = matches!(spec, EffectSpec::Paint { .. });
         let has_color = layer_view::color(spec).is_some();
+        let title = layer_view::title(layer);
+        let label = spec.kind().label();
         Inspector {
-            name: layer_view::title(layer),
-            kind_label: spec.kind().label(),
+            sub: if title == label {
+                String::new()
+            } else {
+                label.to_owned()
+            },
+            name: title,
+            paint_text: draft
+                .painted_keys()
+                .map(stack::painted_text)
+                .unwrap_or_default(),
+            covered_note: draft
+                .selected()
+                .and_then(|i| covered[i])
+                .map(|by| stack::covered_note(&cover_name(by)))
+                .unwrap_or_default(),
             kind: layer_kind(spec.kind()),
             stops: thumb_stops(layer),
             picker: paint || has_color,
@@ -165,8 +220,11 @@ fn draft_ui(draft: &Draft, selected_keys: usize) -> DraftUi {
         profile_name: profile.name.clone(),
         unsaved: draft.is_dirty(),
         rows,
-        count_text: layer_count_text(n),
+        count_text: stack::layer_count(n),
+        layers: n,
+        selected: selected.map_or(-1, |i| i as i32),
         can_add: draft.can_add(),
+        has_paint: draft.has_paint_layer(),
         react_hint: profile.needs_input(),
         inspector,
     }
@@ -197,10 +255,16 @@ impl App {
         let Some(ui) = ui else {
             self.with_model(|m| {
                 m.set_has_layer(false);
+                m.set_insp_paint(false);
+                m.set_has_paint_layer(false);
+                m.set_selected_layer(-1);
                 m.set_unsaved(false);
                 m.set_layer_count_text(SharedString::new());
+                // No draft yet is not "no layers": the gallery waits for the profile.
+                m.set_gallery_shown(false);
             });
             sync_model(&self.layers_model, Vec::new());
+            self.update_anim();
             return;
         };
         self.with_model(|m| {
@@ -209,13 +273,22 @@ impl App {
             m.set_layer_count_text(ui.count_text.as_str().into());
             m.set_can_add_layer(ui.can_add);
             m.set_react_hint(ui.react_hint);
+            m.set_selected_layer(ui.selected);
+            m.set_has_paint_layer(ui.has_paint);
+            m.set_gallery_shown(stack::gallery_shown(m.get_gallery_open(), ui.layers));
             let Some(i) = &ui.inspector else {
                 m.set_has_layer(false);
+                m.set_insp_paint(false);
+                m.set_insp_picker(false);
+                m.set_insp_reactive(false);
+                m.set_insp_covered_note(SharedString::new());
                 return;
             };
             m.set_has_layer(true);
             m.set_insp_name(i.name.as_str().into());
-            m.set_insp_kind_label(i.kind_label.into());
+            m.set_insp_sub(i.sub.as_str().into());
+            m.set_insp_paint_text(i.paint_text.as_str().into());
+            m.set_insp_covered_note(i.covered_note.as_str().into());
             m.set_insp_kind(i.kind);
             m.set_insp_picker(i.picker);
             m.set_color_title(i.color_title.as_str().into());
@@ -244,6 +317,40 @@ impl App {
             self.palettes_model.set_vec(i.palettes.unwrap_or_default());
         }
         sync_model(&self.layers_model, ui.rows);
+        self.update_anim();
+    }
+
+    /// Rebuilds the gallery's pictures for the selected keyboard's layout (or the sample keyboard).
+    pub(crate) fn sync_add_options(&self) {
+        let options = {
+            let s = self.state.borrow();
+            with_layout(s.layout.as_ref(), add_options)
+        };
+        self.with_model(|m| m.set_add_options(ModelRc::new(VecModel::from(options))));
+    }
+
+    /// `Model.gallery-open` flipped: the gallery shows, or the layers do.
+    pub(crate) fn gallery_changed(&self) {
+        let layers = self
+            .state
+            .borrow()
+            .draft
+            .as_ref()
+            .map(|d| d.profile().layers.len());
+        self.with_model(|m| {
+            m.set_gallery_shown(
+                layers.is_some_and(|n| stack::gallery_shown(m.get_gallery_open(), n)),
+            );
+        });
+        self.update_anim();
+    }
+
+    /// Moves the keyboard focus to row `i` of the layer list, once the list holds it.
+    fn focus_layer_row(&self, i: usize) {
+        self.with_model(|m| {
+            m.set_focus_row(i as i32);
+            m.set_focus_row_tick(m.get_focus_row_tick() + 1);
+        });
     }
 
     /// A layer with a color of its own puts that color in the picker.
@@ -287,20 +394,70 @@ impl App {
         }
     }
 
-    pub(crate) fn delete_layer(&self, i: usize) {
-        if self.with_draft(|d| d.remove_layer(i)).unwrap_or(false) {
-            self.pull_picker_from_layer();
+    /// Drag and drop: layer `from` goes to row `to`.
+    pub(crate) fn move_layer_to(&self, from: usize, to: usize) {
+        if self.with_draft(|d| d.move_to(from, to)).unwrap_or(false) {
             self.edited(true);
         }
     }
 
+    pub(crate) fn rename_layer(&self, i: usize, name: &str) {
+        if self
+            .with_draft(|d| d.rename_layer(i, name))
+            .unwrap_or(false)
+        {
+            self.edited(true);
+        }
+    }
+
+    /// Removes layer `i` (down to none: the gallery is then the side panel). The focus goes to the row that took
+    /// its place.
+    pub(crate) fn delete_layer(&self, i: usize) {
+        if self.with_draft(|d| d.remove_layer(i)).unwrap_or(false) {
+            self.pull_picker_from_layer();
+            self.edited(true);
+            if let Some(next) = self.with_draft(|d| d.selected()).flatten() {
+                self.focus_layer_row(next);
+            }
+        }
+    }
+
+    /// Adds a layer of `kind` where `stack::insert_index` puts it; the gallery closes and its row takes the focus.
     pub(crate) fn add_layer(&self, kind: LayerKind) {
         let kind = effect_kind(kind);
         if self.with_draft(|d| d.add_layer(kind)).unwrap_or(false) {
+            self.with_model(|m| m.set_gallery_open(false));
             self.pull_picker_from_layer();
             self.edited(true);
+            if let Some(at) = self.with_draft(|d| d.selected()).flatten() {
+                self.focus_layer_row(at);
+            }
         } else {
             self.show_error("A profile has at most 16 layers. Remove one to add another.");
+        }
+    }
+
+    /// "Paint keys": the toolbar's button selects the brush layer, or adds one on top.
+    pub(crate) fn show_paint_layer(&self) {
+        let result = self.with_draft(|d| {
+            let before = d.profile().layers.len();
+            d.show_paint_layer()
+                .map(|()| d.profile().layers.len() != before)
+        });
+        let added = match result {
+            None => return,
+            Some(Err(e)) => {
+                self.show_error(e.text());
+                return;
+            }
+            Some(Ok(added)) => added,
+        };
+        self.with_model(|m| m.set_tool(crate::Tool::Brush));
+        self.pull_picker_from_layer();
+        if added {
+            self.edited(true);
+        } else {
+            self.sync_draft_ui(true);
         }
     }
 

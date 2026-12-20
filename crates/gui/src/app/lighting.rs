@@ -86,14 +86,25 @@ impl App {
             m.set_has_keyboard(false);
             m.set_selection_count(0);
             m.set_boxing(false);
-            m.set_hover_text(SharedString::new());
+            m.set_hover_name(SharedString::new());
+            m.set_pick_armed(false);
         });
-        let mut s = self.state.borrow_mut();
-        s.layout = None;
-        s.frame = None;
-        s.selection.clear();
-        s.cursor = None;
-        s.stroke = None;
+        {
+            let mut s = self.state.borrow_mut();
+            s.layout = None;
+            s.frame = None;
+            s.selection.clear();
+            s.cursor = None;
+            s.stroke = None;
+        }
+        self.layout_changed();
+    }
+
+    /// The pictures drawn on the keyboard (gallery tiles, profiles) follow its layout.
+    fn layout_changed(&self) {
+        self.state.borrow_mut().anim.reset();
+        self.sync_add_options();
+        self.sync_profiles_ui();
     }
 
     /// Redraws the canvas from the layout, frame, selection and cursor.
@@ -138,6 +149,7 @@ impl App {
                 m.set_has_keyboard(true);
             });
         }
+        self.layout_changed();
         self.refresh_keys();
         self.request_frame(device);
     }
@@ -338,8 +350,10 @@ impl App {
         self.commit_recent();
     }
 
-    /// Eyedropper: the color of `key` becomes the picker color and the brush comes back.
+    /// Eyedropper: the color of `key` becomes the picker color. The persistent tool then gives the brush back; the
+    /// one-shot pick of the picker only stops waiting.
     fn pick_from(&self, key: KeyId) {
+        let one_shot = self.with_model(|m| m.get_pick_armed()).unwrap_or(false);
         let color = {
             let s = self.state.borrow();
             let (Some(layout), Some(frame)) = (&s.layout, &s.frame) else {
@@ -353,31 +367,93 @@ impl App {
             s.hsv = picker::Hsv::from_rgb(color, s.hsv.h);
         }
         self.sync_picker(true);
-        self.with_model(|m| m.set_tool(Tool::Brush));
+        self.with_model(|m| {
+            if one_shot {
+                m.set_pick_armed(false);
+            } else {
+                m.set_tool(Tool::Brush);
+            }
+        });
     }
 
+    /// The info line above the canvas: name, color and hex of `key`, and whether the paint layer holds it.
     fn describe_key(&self, key: Option<KeyId>) {
-        let text = key
-            .and_then(|key| {
-                let s = self.state.borrow();
-                let (layout, frame) = (s.layout.as_ref()?, s.frame.as_ref()?);
-                let def = layout.key(key)?;
-                let name = if def.label.is_empty() {
-                    key.to_string()
-                } else {
-                    def.label.clone()
-                };
-                Some(format!("{name} · {}", hex(frame.get(layout, key)?)))
-            })
-            .unwrap_or_default();
-        self.with_model(|m| m.set_hover_text(SharedString::from(text)));
+        let info = key.and_then(|key| {
+            let s = self.state.borrow();
+            let (layout, frame) = (s.layout.as_ref()?, s.frame.as_ref()?);
+            let def = layout.key(key)?;
+            let name = if def.label.is_empty() {
+                key.to_string()
+            } else {
+                def.label.clone()
+            };
+            let color = frame.get(layout, key)?;
+            let painted = s.draft.as_ref().is_some_and(|d| d.paints(key));
+            Some((name, color, painted))
+        });
+        self.with_model(|m| match info {
+            Some((name, color, painted)) => {
+                m.set_hover_name(SharedString::from(name));
+                m.set_hover_hex(SharedString::from(hex(color)));
+                m.set_hover_color(to_color(color));
+                m.set_hover_painted(painted);
+            }
+            None => {
+                m.set_hover_name(SharedString::new());
+                m.set_hover_painted(false);
+            }
+        });
+    }
+
+    /// Where a click on the canvas does something: on a paint layer (the tools), or while the eyedropper waits.
+    fn canvas_live(&self) -> bool {
+        self.with_model(|m| m.get_insp_paint() || m.get_pick_armed())
+            .unwrap_or(false)
+    }
+
+    /// The picker's eyedropper waits for one click on a key; a second press of it, or Esc, stops waiting.
+    pub(crate) fn arm_pick(&self) {
+        self.with_model(|m| m.set_pick_armed(!m.get_pick_armed()));
+    }
+
+    pub(crate) fn cancel_pick(&self) {
+        self.with_model(|m| m.set_pick_armed(false));
+    }
+
+    /// Esc with nothing else to close.
+    pub(crate) fn clear_selection(&self) {
+        let had = {
+            let mut s = self.state.borrow_mut();
+            let had = !s.selection.keys().is_empty();
+            s.selection.clear();
+            had
+        };
+        if had {
+            self.refresh_keys();
+            self.sync_box();
+        }
     }
 
     pub(crate) fn canvas_down(&self, at: (f32, f32), additive: bool) {
         if self.state.borrow().layout.is_none() {
             return;
         }
+        if !self.canvas_live() {
+            return;
+        }
         self.commit_recent();
+        if self.with_model(|m| m.get_pick_armed()).unwrap_or(false) {
+            let key = self
+                .state
+                .borrow()
+                .layout
+                .as_ref()
+                .and_then(|l| geometry::key_at(l, at));
+            if let Some(key) = key {
+                self.pick_from(key);
+            }
+            return;
+        }
         match self.tool() {
             Tool::Select => {
                 self.state.borrow_mut().selection.press(at, additive);
@@ -412,7 +488,10 @@ impl App {
 
     pub(crate) fn canvas_move(&self, at: (f32, f32), pressed: bool) {
         self.state.borrow_mut().pointer = at;
-        if pressed {
+        let tools_live = self
+            .with_model(|m| m.get_insp_paint() && !m.get_pick_armed())
+            .unwrap_or(false);
+        if pressed && tools_live {
             match self.tool() {
                 Tool::Select => {
                     let changed = {
@@ -514,7 +593,14 @@ impl App {
         let Some(key) = self.state.borrow().cursor else {
             return;
         };
+        if !self.canvas_live() {
+            return;
+        }
         self.commit_recent();
+        if self.with_model(|m| m.get_pick_armed()).unwrap_or(false) {
+            self.pick_from(key);
+            return;
+        }
         match self.tool() {
             Tool::Select => {
                 self.state.borrow_mut().selection.toggle(key);

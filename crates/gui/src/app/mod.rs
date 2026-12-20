@@ -33,8 +33,10 @@ use crate::{
     picker::{Hsv, Recents},
     preview::{FrameGate, Outbox},
     selection::Selection,
+    stack,
 };
 
+mod anim;
 mod check;
 mod devices;
 mod layers;
@@ -49,6 +51,8 @@ const PREVIEW_TICK: Duration = Duration::from_millis(16);
 const SETTINGS_TICK: Duration = Duration::from_millis(150);
 /// How long "“Work” is active" stays on screen.
 const SNACK_TIME: Duration = Duration::from_millis(2600);
+/// How long an inline error stays when nothing else clears it. It has no Dismiss button.
+const ERROR_TIME: Duration = Duration::from_secs(8);
 
 /// What a request was for, so its reply can be interpreted. The client hands it back with the reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +115,25 @@ impl Tag {
             Tag::SetSettings => "save the settings",
         }
     }
+
+    /// A request the user's own action made (not the GUI's reads): its success clears an old error.
+    fn is_user_action(&self) -> bool {
+        matches!(
+            self,
+            Tag::Preview
+                | Tag::Save
+                | Tag::Revert
+                | Tag::SetActive(_)
+                | Tag::Create
+                | Tag::Duplicate
+                | Tag::Import
+                | Tag::Export(_)
+                | Tag::Rename(..)
+                | Tag::Delete(_)
+                | Tag::SetSettings
+                | Tag::SetOverride(_)
+        )
+    }
 }
 
 /// Queues a request for the daemon; never blocks.
@@ -158,6 +181,11 @@ pub(crate) struct State {
     pub screen: Screen,
     pub window_visible: bool,
     pub preview_on: bool,
+    /// The canvas is frozen: the daemon's preview frames are ignored (the keyboard keeps its lighting).
+    pub preview_paused: bool,
+    /// The add-layer tile under the pointer or the keyboard, and the pictures playing for it.
+    pub hovered_tile: Option<usize>,
+    pub anim: anim::Anim,
 
     // The Profiles screen.
     pub selected_profile: Option<ProfileId>,
@@ -188,10 +216,11 @@ pub struct App {
     pub(crate) insp_colors_model: Rc<VecModel<slint::Color>>,
     pub(crate) palettes_model: Rc<VecModel<crate::PaletteOption>>,
     pub(crate) profiles_model: Rc<VecModel<crate::ProfileRow>>,
-    pub(crate) pd_colors_model: Rc<VecModel<slint::Color>>,
     pub(crate) preview_timer: Timer,
     pub(crate) settings_timer: Timer,
     pub(crate) snack_timer: Timer,
+    pub(crate) error_timer: Timer,
+    pub(crate) anim_timer: Timer,
 }
 
 /// Writes `next` into `model`, touching only the rows that differ.
@@ -249,6 +278,9 @@ impl App {
                 screen: Screen::Lighting,
                 window_visible: true,
                 preview_on: false,
+                preview_paused: false,
+                hovered_tile: None,
+                anim: anim::Anim::default(),
                 selected_profile: None,
                 detail: None,
                 pending_profile: None,
@@ -265,10 +297,11 @@ impl App {
             insp_colors_model: Rc::new(VecModel::default()),
             palettes_model: Rc::new(VecModel::default()),
             profiles_model: Rc::new(VecModel::default()),
-            pd_colors_model: Rc::new(VecModel::default()),
             preview_timer: Timer::default(),
             settings_timer: Timer::default(),
             snack_timer: Timer::default(),
+            error_timer: Timer::default(),
+            anim_timer: Timer::default(),
         });
         let model = window.global::<Model>();
         model.set_keys(ModelRc::from(app.keys.clone()));
@@ -280,8 +313,6 @@ impl App {
         model.set_insp_colors(ModelRc::from(app.insp_colors_model.clone()));
         model.set_palettes(ModelRc::from(app.palettes_model.clone()));
         model.set_profiles(ModelRc::from(app.profiles_model.clone()));
-        model.set_pd_colors(ModelRc::from(app.pd_colors_model.clone()));
-        model.set_add_options(ModelRc::new(VecModel::from(layers::add_options())));
         model.set_apply_live(true);
         app.wire(&model);
         app.show_no_keyboard();
@@ -330,6 +361,9 @@ impl App {
     }
 
     fn on_reply(&self, tag: Tag, response: Response) {
+        if tag.is_user_action() && !matches!(response, Response::Error(_)) {
+            self.dismiss_error();
+        }
         match (tag, response) {
             (tag, Response::Error(message)) => self.on_error(tag, &message),
             (Tag::Subscribe | Tag::Unsubscribe | Tag::CheckCancel, Response::Ok) => {}
@@ -396,12 +430,25 @@ impl App {
         }
     }
 
+    /// The inline error has no Dismiss: it goes after a while, or with the next action that works.
     pub(crate) fn show_error(&self, text: &str) {
         self.with_model(|m| m.set_error(SharedString::from(text)));
+        let weak = self.window.clone();
+        self.error_timer
+            .start(slint::TimerMode::SingleShot, ERROR_TIME, move || {
+                if let Some(w) = weak.upgrade() {
+                    w.global::<Model>().set_error(SharedString::new());
+                }
+            });
     }
 
     pub(crate) fn dismiss_error(&self) {
-        self.with_model(|m| m.set_error(SharedString::new()));
+        self.error_timer.stop();
+        self.with_model(|m| {
+            if !m.get_error().is_empty() {
+                m.set_error(SharedString::new());
+            }
+        });
     }
 
     /// A short confirmation at the bottom of the window.
@@ -474,7 +521,13 @@ impl App {
         on!(on_check_confirm, |a| a.check_confirm());
         on!(on_check_choose_manually, |a| a.check_choose_manually());
         on!(on_check_key_text, |a, text| a.check_key_text(&text));
-        on!(on_dismiss_error, |a| a.dismiss_error());
+        on!(on_retry_device, |a, _id| a.retry_devices());
+        on!(on_banner_clicked, |a| a.banner_clicked());
+        on!(on_toggle_preview, |a| a.toggle_preview());
+        on!(on_arm_pick, |a| a.arm_pick());
+        on!(on_cancel_pick, |a| a.cancel_pick());
+        on!(on_paint_keys, |a| a.show_paint_layer());
+        on!(on_clear_selection, |a| a.clear_selection());
 
         // Draft header and layers.
         on!(on_set_apply_live, |a, on| a.set_apply_live(on));
@@ -486,7 +539,23 @@ impl App {
         on!(on_toggle_layer, |a, i| a.toggle_layer(i as usize));
         on!(on_move_layer, |a, i, up| a.move_layer(i as usize, up));
         on!(on_delete_layer, |a, i| a.delete_layer(i as usize));
+        on!(on_move_layer_to, |a, from, to| a
+            .move_layer_to(from as usize, to as usize));
         on!(on_add_layer, |a, kind| a.add_layer(kind));
+        on!(on_rename_layer, |a, i, name| a
+            .rename_layer(i as usize, &name));
+        on!(on_gallery_hover, |a, i, over| a.gallery_hover(i, over));
+        on!(on_gallery_changed, |a| a.gallery_changed());
+        model.on_drop_index(|from, dy, len| {
+            stack::drop_index(from.max(0) as usize, dy, len.max(0) as usize) as i32
+        });
+        model.on_row_shift(|row, from, target| {
+            stack::make_room(
+                row.max(0) as usize,
+                from.max(0) as usize,
+                target.max(0) as usize,
+            )
+        });
         on!(on_set_speed, |a, v| a.set_speed(v));
         on!(on_set_direction, |a, i| a.set_direction(i as usize));
         on!(on_pick_palette, |a, i| a.pick_palette(i as usize));

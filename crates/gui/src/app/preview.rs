@@ -10,14 +10,31 @@ impl App {
     /// What the window shows changed (Slint tells on every screen switch).
     pub(crate) fn screen_changed(&self, screen: Screen) {
         self.state.borrow_mut().screen = screen;
+        self.cancel_pick();
         self.update_preview_subscription();
+        self.update_anim();
     }
 
-    /// The window was minimized or restored: a window nobody sees needs no frames.
+    /// The window was minimized or restored: a window nobody sees needs no frames, and no animation.
     pub fn set_window_visible(&self, visible: bool) {
         log::debug!("window visible: {visible}");
         self.state.borrow_mut().window_visible = visible;
         self.update_preview_subscription();
+        self.update_anim();
+    }
+
+    /// The play/pause button over the canvas: while paused the canvas keeps its last frame (the keyboard itself is
+    /// not touched). Resuming asks for a fresh frame.
+    pub(crate) fn toggle_preview(&self) {
+        let (paused, device) = {
+            let mut s = self.state.borrow_mut();
+            s.preview_paused = !s.preview_paused;
+            (s.preview_paused, s.selected.clone())
+        };
+        self.with_model(|m| m.set_preview_paused(paused));
+        if let (false, Some(device)) = (paused, device) {
+            self.request_frame(&device);
+        }
     }
 
     /// Subscribes to `Topic::Preview` while Lighting is visible, and only then.
@@ -99,7 +116,7 @@ impl App {
     pub(crate) fn preview_arrived(&self, device: &DeviceId, frame: Frame, keys_down: Vec<KeyId>) {
         {
             let mut s = self.state.borrow_mut();
-            if s.selected.as_ref() != Some(device) {
+            if s.selected.as_ref() != Some(device) || s.preview_paused {
                 return;
             }
             let dirty = s.draft.as_ref().is_some_and(|d| d.is_dirty());

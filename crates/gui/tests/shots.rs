@@ -558,6 +558,17 @@ fn shot_both(name: &str, model: &Model) {
     model.set_dark(true);
 }
 
+/// The inline error has no Dismiss: it leaves by itself after a few seconds.
+fn expire_error(model: &Model) {
+    assert!(!model.get_error().is_empty());
+    CLOCK_MS.fetch_add(7_000, Ordering::Relaxed);
+    slint::platform::update_timers_and_animations();
+    assert!(!model.get_error().is_empty(), "still there after 7 s");
+    CLOCK_MS.fetch_add(2_000, Ordering::Relaxed);
+    slint::platform::update_timers_and_animations();
+    assert!(model.get_error().is_empty(), "gone after 9 s");
+}
+
 fn held_keys(model: &Model) -> usize {
     model.get_keys().iter().filter(|k| k.down).count()
 }
@@ -794,14 +805,17 @@ fn every_screen_renders_and_talks_to_the_daemon() {
 
     // ---- Add layer ----
     model.set_tool(Tool::Brush);
-    click(window, (579.0, 466.0));
-    assert!(
-        model.get_add_menu_open(),
-        "the Add layer button opens its menu"
-    );
-    shot_both("menu-add-layer", &model);
-    model.set_add_menu_open(false);
+    assert!(!model.get_gallery_shown());
+    model.set_gallery_open(true);
+    settle();
+    assert!(model.get_gallery_shown(), "Add layer swaps in the gallery");
+    shot_both("add-layer", &model);
     model.invoke_add_layer(LayerKind::Ripple);
+    settle();
+    assert!(
+        !model.get_gallery_open() && !model.get_gallery_shown(),
+        "a pick closes the gallery"
+    );
     assert!(model.get_insp_reactive());
     assert!(model.get_react_hint());
     assert_eq!(model.get_layers().row_count(), 3);
@@ -841,10 +855,12 @@ fn every_screen_renders_and_talks_to_the_daemon() {
         "{}",
         model.get_error()
     );
-    model.invoke_dismiss_error();
-    c.pump();
     model.invoke_revert_profile();
     c.pump();
+    assert!(
+        model.get_error().is_empty(),
+        "the next action that works clears the error"
+    );
 
     // Layer list: hide, move, delete.
     model.invoke_toggle_layer(1);
@@ -947,8 +963,9 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     assert!(!model.get_unsaved());
     assert_eq!(model.get_snack_text(), "“Work” is active");
     assert_eq!(
-        kinds(&c.fake.borrow().saved(&pid("gaming")).unwrap().clone())[0],
-        EffectKind::Spectrum
+        kinds(&c.fake.borrow().saved(&pid("gaming")).unwrap().clone()),
+        [EffectKind::Paint, EffectKind::Spectrum, EffectKind::Wave],
+        "a full-key effect goes just above the Wave, under the Paint"
     );
 
     // Discard: the edits go and the switch happens at once.
@@ -1002,8 +1019,8 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     model.invoke_start_rename();
     model.invoke_commit_rename("   ".into());
     assert!(model.get_error().contains("1 to 64"));
-    model.invoke_dismiss_error();
     model.invoke_cancel_rename();
+    expire_error(&model);
 
     // New, duplicate.
     model.invoke_new_profile();
@@ -1250,8 +1267,7 @@ fn every_screen_renders_and_talks_to_the_daemon() {
     assert!(model.get_error().contains("not supported yet"));
     model.set_screen(Screen::Lighting);
     shot("lighting-error");
-    model.invoke_dismiss_error();
-    assert!(model.get_error().is_empty());
+    expire_error(&model);
 
     // The selected keyboard goes away: the empty state returns and Lighting moves to a usable keyboard or none.
     let mut remaining = devices();
