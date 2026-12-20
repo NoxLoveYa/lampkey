@@ -114,6 +114,12 @@ impl Host for StubHost {
     fn data_dir(&self) -> Option<PathBuf> {
         None
     }
+    fn presets_dir(&self) -> Option<PathBuf> {
+        None
+    }
+    fn open_url(&self, _: &str) -> io::Result<()> {
+        Ok(())
+    }
     fn autostart(&self) -> Option<bool> {
         Some(self.autostart.get())
     }
