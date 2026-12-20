@@ -193,7 +193,6 @@ mod tests {
                 label: id.to_string(),
                 rect: [i as f32, 0.0, 1.0, 1.0],
                 matrix: (0, i as u8),
-                extra_leds: Vec::new(),
             })
             .collect();
         Candidate {

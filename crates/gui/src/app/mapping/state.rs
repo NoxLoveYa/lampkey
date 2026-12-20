@@ -616,7 +616,6 @@ mod tests {
                 label: id.to_string(),
                 rect: [x, 0.0, 1.0, 1.0],
                 matrix: (0, i as u8),
-                extra_leds: Vec::new(),
             })
             .collect();
         l.size = [8.0, 1.0];
@@ -967,7 +966,6 @@ mod tests {
                     label: i.to_string(),
                     rect: [f32::from(i), 0.0, 1.0, 1.0],
                     matrix: (0, 0),
-                    extra_leds: Vec::new(),
                 })
                 .collect();
             l.size = [f32::from(n), 1.0];

@@ -18,7 +18,7 @@ use crate::{
     effect::{EffectKind, EffectSpec, Layer, MAX_NAME_CHARS},
     key::KeyId,
     profile::{PROFILE_JSON_LIMIT, Profile, ProfileError, ProfileId},
-    profile_file::{PROFILE_SCHEMA, ProfileFile, StoreError},
+    profile_file::{ProfileFile, StoreError, schema_for},
     text::{is_invisible, valid_text},
 };
 
@@ -363,7 +363,7 @@ impl Preset {
     /// entry's `size`, if lower) for a download; it is checked before parsing and never raised above
     /// [`PROFILE_JSON_LIMIT`]. A schema 1 file is migrated, as for a profile.
     ///
-    /// A `schema` above [`PROFILE_SCHEMA`], or an effect `type` this build does not know, gives
+    /// A `schema` above [`crate::profile_file::PROFILE_SCHEMA`], or an effect `type` this build does not know, gives
     /// [`PresetError::Newer`] with `meta.app` (when it is plain text), not a parse error.
     pub fn parse(json: &str, limit: usize) -> Result<Self, PresetError> {
         let limit = limit.min(PROFILE_JSON_LIMIT);
@@ -401,7 +401,7 @@ impl Preset {
     /// The preset file (pretty JSON), which is also a valid profile file. Does not validate.
     pub fn to_json(&self) -> Result<String, PresetError> {
         let out = FileOut {
-            schema: PROFILE_SCHEMA,
+            schema: schema_for(&self.layers),
             kind: self.kind,
             name: &self.name,
             meta: &self.meta,
@@ -492,7 +492,7 @@ impl Preset {
     /// layers are mapped to the target keyboard.
     pub fn to_profile_file(&self) -> ProfileFile {
         ProfileFile {
-            schema: PROFILE_SCHEMA,
+            schema: schema_for(&self.layers),
             name: self.name.clone(),
             fps: self.fps,
             brightness: self.brightness,
@@ -1098,10 +1098,10 @@ mod tests {
 
     #[test]
     fn newer_files_are_marked_not_broken() {
-        let schema3 =
-            r#"{"schema":3,"kind":"profile","name":"x","meta":{"app":"0.9.1"},"layers":"changed"}"#;
+        let schema4 =
+            r#"{"schema":4,"kind":"profile","name":"x","meta":{"app":"0.9.1"},"layers":"changed"}"#;
         assert!(matches!(
-            Preset::parse(schema3, ONLINE_PRESET_LIMIT),
+            Preset::parse(schema4, ONLINE_PRESET_LIMIT),
             Err(PresetError::Newer { app: Some(a) }) if a == "0.9.1"
         ));
         let unknown_type = r##"{"schema":2,"name":"x","meta":{"app":"0.7.0"},"brightness":1,"layers":[

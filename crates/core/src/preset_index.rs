@@ -20,7 +20,7 @@ use crate::{
         Kind, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId, is_known_effect_type,
         placeholder_id, valid_layout_id,
     },
-    profile_file::PROFILE_SCHEMA,
+    profile_file::{PROFILE_SCHEMA, schema_for},
     text::valid_text,
 };
 
@@ -280,7 +280,8 @@ impl IndexEntry {
     /// preset's layout (of `wooting/two-he-iso` without one), in layout key order. The result passes
     /// [`IndexEntry::check`], or the first problem is returned.
     ///
-    /// `schema` is written as `PROFILE_SCHEMA`: CI refuses files of any other schema.
+    /// `schema` is written as [`schema_for`] the preset's layers (2, or 3 when a key is `Space.n`): CI refuses
+    /// files of any other schema.
     pub fn new(
         id: PresetId,
         preset: &Preset,
@@ -305,7 +306,7 @@ impl IndexEntry {
                 .filter(|_| !keys.is_empty())
                 .map(|l| l.id.clone()),
             keys,
-            schema: PROFILE_SCHEMA,
+            schema: schema_for(&preset.layers),
             app: preset.meta.app.clone(),
             size: file.len(),
             sha256: sha256_hex(file),
@@ -696,7 +697,7 @@ mod tests {
     #[test]
     fn newer_entries_are_flagged_but_valid() {
         let (mut e, _) = entry_of("profile/tactical-wasd", &tactical());
-        e.schema = 3;
+        e.schema = 4;
         e.check().unwrap();
         assert!(e.needs_newer_app());
         let (mut e, _) = entry_of("effect/ember", &ripple());
@@ -769,7 +770,7 @@ mod tests {
 
     #[test]
     fn a_newer_file_downloads_as_newer() {
-        let bytes = br#"{"schema":3,"name":"x","meta":{"app":"0.9.0"}}"#;
+        let bytes = br#"{"schema":4,"name":"x","meta":{"app":"0.9.0"}}"#;
         let (mut e, _) = entry_of("profile/tactical-wasd", &tactical());
         e.size = bytes.len();
         e.sha256 = sha256_hex(bytes);

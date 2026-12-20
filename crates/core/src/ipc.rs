@@ -24,7 +24,8 @@ use crate::{
 /// 5: `EffectSpec` colors are a list (`colors`) on every effect but Paint.
 /// 6: 4 and 5 merged.
 /// 7: switch colour correction: `DeviceEntry::switch`, `Request::{SetSwitch, ShowCalibration, EndCalibration}`.
-pub const PROTOCOL: u32 = 7;
+/// 8: the space bar is five slots `Space.1..5` on 60 / 80 % boards: frames grow by 4 and messages carry `Space.n` key text.
+pub const PROTOCOL: u32 = 8;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
@@ -692,14 +693,14 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_7() {
-        // A GUI built for protocol 3, or 6 (before switch correction), must be told to restart.
-        assert_eq!(PROTOCOL, 7);
-        let six = DaemonInfo {
-            protocol: 6,
+    fn protocol_is_8() {
+        // A GUI built for protocol 3, or 7 (before the space bar slots), must be told to restart.
+        assert_eq!(PROTOCOL, 8);
+        let seven = DaemonInfo {
+            protocol: 7,
             app_version: "0.1.0".into(),
         };
-        assert!(!six.is_compatible("0.1.0"));
+        assert!(!seven.is_compatible("0.1.0"));
         let old = DaemonInfo {
             protocol: 3,
             app_version: "0.1.0".into(),
