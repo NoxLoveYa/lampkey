@@ -733,6 +733,47 @@ textarea{font:inherit;color:var(--tx);width:100%;min-height:64px;resize:none;pad
 .map .dlg-f .btn.primary{min-width:128px}
 .note.ok{background:color-mix(in srgb,var(--ok) 12%,var(--card));color:var(--tx)}
 .note.ok>.ic{color:var(--ok)}
+/* ---------- detail card v2 (?state=detail-v2, docs/PRESETS.md §4.1 "Detail card"): one pinned stage, a facts list,
+   quiet secondary actions. Flat fills, no gradient under the animated preview, no shadow: buildable on Slint's
+   software renderer. ---------- */
+.dcard.v2{overflow:hidden}
+.v2 .hero{position:relative;flex:none;height:200px;display:flex;align-items:center;justify-content:center;padding:40px 24px 12px;
+  background:var(--stage);border-bottom:1px solid var(--line-2)}
+.v2 .plate2{background:var(--plate);border-radius:10px;padding:10px;border:1px solid rgba(255,255,255,.05)}
+.kb2{position:relative;display:block;width:min(460px,calc(126px * var(--a)));aspect-ratio:var(--a)}
+.kb2 i{position:absolute;border-radius:3px}
+.kb2 b{position:absolute;left:0;right:0;top:0;bottom:2px;border-radius:3px}
+.v2 .pill{position:absolute;left:12px;top:12px;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 8px;border-radius:13px;
+  background:var(--card);border:1px solid var(--line-2);font-size:var(--t-sm);color:var(--tx-2);white-space:nowrap}
+.v2 .pill b{color:var(--tx);font-weight:600}
+.v2 .pill .ic{width:14px;height:14px;color:var(--tx-3)}
+.v2 button.pill:hover{background:var(--ctl-hover)}
+.v2 button.pill .ic{color:var(--tx)}
+.v2 .hero .seg{position:absolute;right:12px;top:11px;padding:1px}
+.v2 .hero .seg>.thumb{top:1px;bottom:1px;left:1px;width:calc((100% - 2px) / var(--n))}
+.v2 .hero .seg>button{height:22px;font-size:var(--t-sm);padding:0 10px}
+.v2 .info{flex:1;min-height:0;overflow:auto;padding:16px 20px;display:flex;flex-direction:column}
+.v2 .t-row{display:flex;align-items:center;gap:10px;min-height:28px}
+.v2 .t-row h2{font:600 20px/1.3 var(--font-d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v2 .sub{margin-top:2px;font-size:var(--t-body);color:var(--tx-2)}
+.v2 .desc{margin-top:12px;font-size:var(--t-sub);line-height:1.5;color:var(--tx);max-width:60ch}
+.v2 .tags{margin-top:12px;gap:6px}
+.v2 .tag{height:24px;padding:0 10px;border-radius:12px;background:transparent;border:1px solid var(--line);color:var(--tx-2)}
+.v2 .tag:hover{background:var(--ctl-hover);color:var(--tx)}
+.v2 .rule{height:1px;background:var(--line-2);margin:14px 0 12px;flex:none}
+.v2 .facts2{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px 12px;margin:0;font-size:var(--t-body)}
+.v2 .facts2 dt{color:var(--tx-3);font-size:var(--t-sm);line-height:20px}
+.v2 .facts2 dd{margin:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;line-height:20px;color:var(--tx);min-width:0}
+.v2 .fv{display:flex;gap:8px;align-items:flex-start}
+.v2 .fv .ic{margin-top:2px}
+.v2 .fv.ok .ic{color:var(--ok)}
+.v2 .fv.warn .ic{color:var(--warn)}
+.v2 .fv.quiet{color:var(--tx-2)}
+.v2 .fv.quiet .ic{color:var(--tx-3)}
+.v2 .lnk{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 6px;margin-left:18px;border-radius:4px;color:var(--accent-fg);font-size:var(--t-body)}
+.v2 .lnk:hover{background:var(--ctl-hover)}
+.v2 .lnk .ic{width:14px;height:14px}
+.v2 .dacts{padding:12px 20px}
 @container (max-width:880px){.lgrid{grid-template-columns:300px minmax(0,1fr)}.srch{width:200px}}
 </style>
 </head>
@@ -817,7 +858,8 @@ textarea{font:inherit;color:var(--tx);width:100%;min-height:64px;resize:none;pad
 
 <script>
 "use strict";
-/* Static mockup: ?state=library|offline|effect|gallery|save|map-up|map-down, ?theme=dark|light. See docs/PRESETS.md. */
+/* Static mockup: ?state=library|offline|effect|gallery|save|map-up|map-down|detail-v2 (&sel=fits|mapping|effect|reactive),
+   ?theme=dark|light. See docs/PRESETS.md. */
 const $ = (s, r = document) => r.querySelector(s);
 const ic = (n, c = "") => `<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -1005,7 +1047,7 @@ function libraryHTML(o) {
       ${o.offline ? `<div class="banner" role="status" style="--c:var(--warn)">${ic("cloudoff", "s20")}<div class="msg"><b>Can't reach GitHub.</b> Online presets are the list from 2 days ago. Downloaded ones still work.</div><button class="btn sm">Retry</button></div>` : ""}
       <div class="lgrid">
         <section class="card lcard" aria-label="Preset list"><div class="pl">${grp("builtin", "Built in")}${grp("yours", "Yours")}${grp("online", "Online")}</div></section>
-        <section class="card dcard" aria-label="Preset details">${detailHTML(byId(o.sel), o)}</section>
+        <section class="card dcard${o.v2 ? " v2" : ""}" aria-label="Preset details">${(o.v2 ? detailV2HTML : detailHTML)(byId(o.sel), o)}</section>
       </div>
     </div></section>`;
 }
@@ -1040,6 +1082,49 @@ function detailHTML(p, o) {
     ${reactive ? `<div class="note">${ic("lock")}<span>Listens to key presses system-wide. Nothing is stored or sent.</span></div>` : ""}</div>
     <div class="dacts"><button class="btn primary" ${notCached ? "disabled" : ""}>${primary}</button>${p.kind === "profile" ? `<button class="btn" ${notCached ? "disabled" : ""}>${ic("play")}Try on keyboard</button>` : ""}
       <button class="btn">${ic("down")}Export…</button><span class="grow"></span>${p.src === "yours" ? `<button class="btn danger">${ic("trash")}Delete</button>` : ""}</div>`;
+}
+
+/* ================= detail card v2 (docs/PRESETS.md §4.1 "Detail card") ================= */
+const moving = p => p.layers.some(L => !["static", "paint"].includes(L.effect.type));
+// The preview as the app draws it: caps with a 2 px darker skirt, no legends, on a plate sized to the keyboard.
+function bigKbd(lid, col) {
+  const L = LAY[lid], g = 1.4;
+  return `<span class="kb2" style="--a:${(L.w / L.h).toFixed(4)}" aria-hidden="true">` + L.keys.map(k => {
+    const c = col[k[0]], top = c ? css(c) : "var(--key-off)", side = c ? css(mix(c, [0, 0, 0], .42)) : "var(--key-off-side)";
+    return `<i style="left:calc(${k[2] / L.w * 100}% + ${g}px);top:calc(${k[3] / L.h * 100}% + ${g}px);width:calc(${k[4] / L.w * 100}% - ${2 * g}px);height:calc(${k[5] / L.h * 100}% - ${2 * g}px);background:${side}"><b style="background:${top}"></b></i>`;
+  }).join("") + `</span>`;
+}
+function detailV2HTML(p, o) {
+  const m = miss(p), asMade = m > 0 && p.layout, lid = asMade ? p.layout : dev.lid;
+  const shown = compose(asMade || !p.layout ? p.layers : applyMap(p.layers, resolve(p.layout, dev.lid, usedKeys(p.layers)).map), lid);
+  const e0 = p.layers[0].effect, reactive = p.layers.some(L => ["ripple", "fade"].includes(L.effect.type));
+  const sub = [p.kind === "profile" ? "Profile" : "Effect", p.src === "yours" ? "" : `by ${esc(p.author)}`].filter(Boolean).join(" · ");
+  const canReview = p.layout && p.layout !== dev.lid;
+  const cap = asMade ? `As made on <b>${esc(LAY[p.layout].name)}</b>` : `On your <b>${esc(dev.name)}</b>`;
+  const pill = moving(p) ? `<button class="pill" aria-label="Pause the preview" title="Pause the preview">${ic("pause")}<span>${cap}</span></button>`
+    : `<span class="pill">${ic("kbd")}<span>${cap}</span></span>`;
+  const fit = m ? `<span class="fv warn">${ic("alert")}<span>${m} painted keys are not on your ${esc(dev.name)}. They are kept, but light nothing here.</span></span>`
+    : p.layout ? `<span class="fv ok">${ic("checkc")}<span>Fits your ${esc(dev.name)}.</span></span>`
+    : `<span class="fv ok">${ic("checkc")}<span>Works on any keyboard. No key is painted or masked.</span></span>`;
+  const what = p.kind === "profile" ? ["Layers", p.layers.map(L => FX_NAME[L.effect.type]).join(", ")]
+    : ["Effect", `${FX_NAME[e0.type]} · ${e0.colors.length} colors · speed ${e0.speed}×`];
+  const primary = p.kind === "profile" ? "Add to profiles" : "Add to Gaming";
+  return `<div class="hero">${pill}${asMade ? seg([["you", "Your keyboard"], ["made", "As made"]], "made", 'aria-label="Preview on"') : ""}
+      <div class="plate2" role="img" aria-label="Preview of ${esc(p.name)}">${bigKbd(lid, shown)}</div></div>
+    <div class="info">
+      <div class="t-row"><h2>${esc(p.name)}</h2><span class="chip t-neutral">${{ builtin: "Built in", yours: "Yours", online: "Online" }[p.src]}</span></div>
+      <p class="sub">${sub}</p>
+      <p class="desc">${esc(p.desc)}</p>
+      <div class="tags" aria-label="Tags">${p.tags.map(t => `<button class="tag" title="Search this tag">#${esc(t)}</button>`).join("")}</div>
+      <div class="rule" aria-hidden="true"></div>
+      <dl class="facts2">
+        <dt>${what[0]}</dt><dd>${esc(what[1])}</dd>
+        <dt>Keyboard</dt><dd>${fit}${canReview ? `<button class="lnk">Review key mapping…</button>` : ""}</dd>
+        ${reactive ? `<dt>Privacy</dt><dd><span class="fv quiet">${ic("lock")}<span>Listens to key presses system-wide. Nothing is stored or sent.</span></span></dd>` : ""}
+      </dl>
+    </div>
+    <div class="dacts"><button class="btn primary">${ic("plus")}${primary}</button>${p.kind === "profile" ? `<button class="btn">${ic("play")}Try on keyboard</button>` : ""}
+      <span class="grow"></span><button class="btn subtle">${ic("down")}Export…</button>${p.src === "yours" ? `<button class="btn subtle danger">${ic("trash")}Delete</button>` : ""}</div>`;
 }
 
 /* ================= Lighting with the gallery Presets tab, and the Save dialog backdrop ================= */
@@ -1152,7 +1237,10 @@ function show(screenHTML, screen, overlay) {
   const ov = $("#overlay"); if (overlay) { ov.innerHTML = overlay; ov.hidden = false; ov.classList.add("in"); }
   // the list keeps its scroll position; these states show it scrolled to the Online group
   const pl = $(".pl"), g = $("#g-online"); if (pl && g && screen === "presets" && STATE !== "effect") pl.scrollTop = g.getBoundingClientRect().top - pl.getBoundingClientRect().top - 170;
+  const r = $('.prr[aria-current="true"]'); if (pl && r && STATE === "detail-v2") pl.scrollTop += r.getBoundingClientRect().top - pl.getBoundingClientRect().top - pl.clientHeight / 2 + 30;
 }
+// ?state=detail-v2&sel=fits|mapping|effect|reactive: the redesigned detail card on the owner's Wooting 60HE+.
+const V2_SEL = { fits: "profile/wasd-focus", mapping: "profile/synthwave-grid", effect: "effect/ocean-wave", reactive: "yours/night-shift" };
 const S = {
   library: () => show(libraryHTML({ sel: "profile/synthwave-grid" }), "presets"),
   offline: () => show(libraryHTML({ sel: "profile/tactical-wasd", offline: true }), "presets"),
@@ -1161,6 +1249,11 @@ const S = {
   save: () => show(lightingHTML(layersPaneHTML()), "lighting", saveDlgHTML()),
   "map-down": () => show(libraryHTML({ sel: "profile/synthwave-grid" }), "presets", mapHTML(true)),
   "map-up": () => { dev = DEV.two; show(libraryHTML({ sel: "profile/tactical-wasd" }), "presets", mapHTML(false)); },
+  "detail-v2": () => {
+    dev = { name: "Wooting 60HE+", lid: "wooting/60he-ansi", lay: "ANSI" };
+    byId("profile/synthwave-grid").cached = true;
+    show(libraryHTML({ sel: V2_SEL[Q.get("sel")] || V2_SEL.fits, v2: true }), "presets");
+  },
 };
 (S[STATE] || S.library)();
 </script>
