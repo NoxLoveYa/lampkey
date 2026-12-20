@@ -1,0 +1,64 @@
+import { Theme } from "theme.slint";
+import { Icons } from "icon.slint";
+import { Segmented } from "widgets.slint";
+
+// Settings: only the theme for now. Start on login, FPS cap and the rest arrive with profiles (M2).
+export component SettingsView inherits Rectangle {
+    VerticalLayout {
+        padding: Theme.pad;
+        spacing: 14px;
+        alignment: start;
+
+        Text {
+            text: "Settings";
+            color: Theme.tx;
+            font-size: Theme.title-size;
+            font-weight: 700;
+        }
+
+        Rectangle {
+            background: Theme.card;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.line-2;
+
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 16px;
+
+                VerticalLayout {
+                    spacing: 2px;
+
+                    Text {
+                        text: "Theme";
+                        color: Theme.tx;
+                        font-size: 14px;
+                        font-weight: 600;
+                    }
+
+                    Text {
+                        text: "Dark is the default.";
+                        color: Theme.tx-3;
+                        font-size: 12px;
+                    }
+                }
+
+                Segmented {
+                    name: "Theme";
+                    options: [
+                        { label: "Dark", icon: Icons.moon },
+                        { label: "Light", icon: Icons.sun },
+                    ];
+                    current: Theme.dark ? 0 : 1;
+                    picked(i) => { Theme.dark = i == 0; }
+                }
+            }
+        }
+
+        Text {
+            text: "More settings arrive with profiles.";
+            color: Theme.tx-3;
+            font-size: 12px;
+        }
+    }
+}

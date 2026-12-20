@@ -2,9 +2,11 @@
 
 pub mod autostart;
 pub mod dialog;
+pub mod instance;
 pub mod ipc;
 pub mod paths;
 pub mod single_instance;
+pub mod system_events;
 pub mod tray;
 pub mod url;
 pub mod window;

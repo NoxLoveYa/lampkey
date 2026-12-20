@@ -1,0 +1,174 @@
+import { Theme } from "theme.slint";
+import { KeyCap } from "types.slint";
+
+// The keyboard drawn from a layout: a dark plate with rounded key caps at rect x unit size, scaled to fit.
+// Pointer positions leave in key units, so the controller never needs the pixel size.
+export component KeyboardView inherits Rectangle {
+    in property <[KeyCap]> keys;
+    // Layout size in key units.
+    in property <float> layout-w: 15;
+    in property <float> layout-h: 5;
+    in property <bool> interactive: true;
+    in property <string> name: "Keyboard";
+    // The select tool's marquee, in key units. Drawn only while `boxing`.
+    in property <bool> boxing;
+    in property <float> box-x1;
+    in property <float> box-y1;
+    in property <float> box-x2;
+    in property <float> box-y2;
+
+    // Press, move and release of the pointer. `pressed` tells a drag from a hover.
+    callback pointer-down(float, float, bool, bool);
+    callback pointer-move(float, float, bool);
+    callback pointer-up(float, float);
+    callback pointer-leave();
+    // Keyboard cursor: arrows move it (0 up, 1 down, 2 left, 3 right), Space or Enter acts on it.
+    callback arrow(int);
+    callback activate();
+
+    property <length> margin: 14px;
+    property <length> unit: max(1px, min((root.width - 2 * root.margin) / max(1, root.layout-w),
+        (root.height - 2 * root.margin) / max(1, root.layout-h)));
+    property <length> ox: (root.width - root.layout-w * root.unit) / 2;
+    property <length> oy: (root.height - root.layout-h * root.unit) / 2;
+    property <length> cap-gap: max(1px, root.unit * 0.04);
+    property <length> cap-radius: max(2px, root.unit * 0.12);
+
+    accessible-role: groupbox;
+    accessible-label: root.name;
+    background: @radial-gradient(circle, Theme.stage-hi 0%, Theme.stage 100%);
+    border-radius: 10px;
+    clip: true;
+
+    Rectangle {
+        x: root.ox - 10px;
+        y: root.oy - 10px;
+        width: root.layout-w * root.unit + 20px;
+        height: root.layout-h * root.unit + 20px;
+        border-radius: 10px;
+        background: Theme.plate;
+    }
+
+    for key[i] in root.keys: Rectangle {
+        x: root.ox + key.x * root.unit;
+        y: root.oy + key.y * root.unit;
+        width: key.w * root.unit;
+        height: key.h * root.unit;
+
+        // The skirt shows under the cap; the cap colour changes in 120 ms, the legend with it.
+        Rectangle {
+            x: root.cap-gap;
+            y: root.cap-gap;
+            width: parent.width - 2 * root.cap-gap;
+            height: parent.height - 2 * root.cap-gap;
+            border-radius: root.cap-radius;
+            background: key.color.darker(0.6);
+            animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+        }
+
+        Rectangle {
+            x: root.cap-gap;
+            y: root.cap-gap;
+            width: parent.width - 2 * root.cap-gap;
+            height: parent.height - 2 * root.cap-gap - max(1px, root.unit * 0.05);
+            border-radius: root.cap-radius;
+            background: key.color;
+            animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: key.label;
+                color: key.ink;
+                font-size: max(7px, min(13px, root.unit * 0.27));
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+                animate color { duration: Theme.dur-fast; easing: Theme.ease-out; }
+            }
+        }
+
+        // Selection: a white ring with a black outline reads on any key colour.
+        if key.selected: Rectangle {
+            x: root.cap-gap - 1px;
+            y: root.cap-gap - 1px;
+            width: parent.width - 2 * root.cap-gap + 2px;
+            height: parent.height - 2 * root.cap-gap + 2px;
+            border-radius: root.cap-radius + 1px;
+            border-width: 3px;
+            border-color: #000000d9;
+            Rectangle {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                border-radius: root.cap-radius;
+                border-width: 2px;
+                border-color: #ffffff;
+            }
+        }
+
+        // The key the layout check lights: a ring in the same yellow as the LED.
+        if key.lit: Rectangle {
+            x: root.cap-gap - 4px;
+            y: root.cap-gap - 4px;
+            width: parent.width - 2 * root.cap-gap + 8px;
+            height: parent.height - 2 * root.cap-gap + 8px;
+            border-radius: root.cap-radius + 4px;
+            border-width: 2px;
+            border-color: Theme.lit;
+        }
+
+        if key.focused: Rectangle {
+            x: root.cap-gap - 3px;
+            y: root.cap-gap - 3px;
+            width: parent.width - 2 * root.cap-gap + 6px;
+            height: parent.height - 2 * root.cap-gap + 6px;
+            border-radius: root.cap-radius + 3px;
+            border-width: 2px;
+            border-color: Theme.accent-plate;
+        }
+    }
+
+    if root.boxing: Rectangle {
+        x: root.ox + min(root.box-x1, root.box-x2) * root.unit;
+        y: root.oy + min(root.box-y1, root.box-y2) * root.unit;
+        width: abs(root.box-x2 - root.box-x1) * root.unit;
+        height: abs(root.box-y2 - root.box-y1) * root.unit;
+        background: Theme.accent-plate.with-alpha(0.18);
+        border-width: 1px;
+        border-color: Theme.accent-plate;
+    }
+
+    if root.interactive: scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) { root.arrow(0); return accept; }
+            if (event.text == Key.DownArrow) { root.arrow(1); return accept; }
+            if (event.text == Key.LeftArrow) { root.arrow(2); return accept; }
+            if (event.text == Key.RightArrow) { root.arrow(3); return accept; }
+            if (event.text == "\n" || event.text == " ") { root.activate(); return accept; }
+            return reject;
+        }
+
+        TouchArea {
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    scope.focus();
+                    root.pointer-down((self.mouse-x - root.ox) / root.unit, (self.mouse-y - root.oy) / root.unit,
+                        event.modifiers.shift, event.modifiers.control);
+                } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
+                    root.pointer-up((self.mouse-x - root.ox) / root.unit, (self.mouse-y - root.oy) / root.unit);
+                } else if (event.kind == PointerEventKind.move) {
+                    root.pointer-move((self.mouse-x - root.ox) / root.unit, (self.mouse-y - root.oy) / root.unit, self.pressed);
+                }
+            }
+            changed has-hover => {
+                if (!self.has-hover) { root.pointer-leave(); }
+            }
+        }
+    }
+
+    // Overlays of the owner (the empty-state card).
+    @children
+}

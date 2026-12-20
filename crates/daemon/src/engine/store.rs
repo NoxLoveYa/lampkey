@@ -1,0 +1,229 @@
+//! `devices.json`: the layout choices remembered per board. The daemon is the only writer.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use led_core::devices_file::{DeviceKey, DevicesFile, DevicesFileError, LayoutSource};
+
+pub struct DevicesStore {
+    /// `None`: nothing is read or saved (no config dir).
+    path: Option<PathBuf>,
+    file: DevicesFile,
+    /// False after a file from a newer version: it is kept as it is, never overwritten.
+    writable: bool,
+}
+
+impl DevicesStore {
+    /// Reads the file. A missing file is empty; a corrupt one is renamed `devices.json.bad` and ignored; one with a
+    /// newer schema is ignored and never written over.
+    pub fn load(path: Option<PathBuf>) -> Self {
+        let mut store = Self {
+            file: DevicesFile::default(),
+            writable: true,
+            path,
+        };
+        let Some(path) = store.path.clone() else {
+            return store;
+        };
+        match fs::read_to_string(&path) {
+            Ok(text) => match DevicesFile::from_json(&text) {
+                Ok(file) => store.file = file,
+                Err(DevicesFileError::UnknownSchema(schema)) => {
+                    log::warn!(
+                        "{} has schema {schema}: ignored and left alone",
+                        path.display()
+                    );
+                    store.writable = false;
+                }
+                Err(e) => {
+                    log::warn!("{}: {e}", path.display());
+                    quarantine(&path);
+                }
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => log::warn!("cannot read {}: {e}", path.display()),
+        }
+        store
+    }
+
+    pub fn file(&self) -> &DevicesFile {
+        &self.file
+    }
+
+    /// Remembers `layout_id` for `key` and saves. The choice holds for this run even when saving fails.
+    pub fn remember(
+        &mut self,
+        key: DeviceKey,
+        layout_id: String,
+        source: LayoutSource,
+    ) -> Result<(), String> {
+        self.file.remember(key, layout_id, source);
+        self.save()
+    }
+
+    /// Forgets `key` and saves (nothing is written when it was not remembered).
+    pub fn forget(&mut self, key: &DeviceKey) -> Result<(), String> {
+        if self.file.forget(key) {
+            self.save()
+        } else {
+            Ok(())
+        }
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        if !self.writable {
+            return Err("devices.json comes from a newer version and is left alone".into());
+        }
+        write_atomic(path, &self.file).map_err(|e| format!("cannot save {}: {e}", path.display()))
+    }
+}
+
+/// Temp file, then rename, so a crash never leaves half a file.
+fn write_atomic(path: &Path, file: &DevicesFile) -> io::Result<()> {
+    let json = file.to_json().map_err(io::Error::other)?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = sibling(path, ".tmp");
+    fs::write(&tmp, json)?;
+    fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
+}
+
+fn quarantine(path: &Path) {
+    let bad = sibling(path, ".bad");
+    match fs::rename(path, &bad) {
+        Ok(()) => log::warn!("moved the unreadable file to {}", bad.display()),
+        Err(e) => log::error!("cannot move {} aside: {e}", path.display()),
+    }
+}
+
+fn sibling(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key() -> DeviceKey {
+        DeviceKey::new(0x1400, Some("S1"), 0)
+    }
+
+    #[test]
+    fn choices_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cfg").join("devices.json");
+        let mut store = DevicesStore::load(Some(path.clone()));
+        assert!(store.file().devices.is_empty());
+        store
+            .remember(key(), "iso".into(), LayoutSource::Check)
+            .unwrap();
+        assert!(
+            !sibling(&path, ".tmp").exists(),
+            "temp file is renamed away"
+        );
+
+        let again = DevicesStore::load(Some(path));
+        let found = again.file().find(&key()).unwrap();
+        assert_eq!(found.layout_id, "iso");
+        assert_eq!(found.source, LayoutSource::Check);
+    }
+
+    #[test]
+    fn override_replaces_and_forget_removes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let mut store = DevicesStore::load(Some(path.clone()));
+        store
+            .remember(key(), "iso".into(), LayoutSource::Check)
+            .unwrap();
+        store
+            .remember(key(), "jis".into(), LayoutSource::Manual)
+            .unwrap();
+        let on_disk = DevicesStore::load(Some(path.clone()));
+        assert_eq!(on_disk.file().devices.len(), 1);
+        assert_eq!(on_disk.file().find(&key()).unwrap().layout_id, "jis");
+
+        store.forget(&key()).unwrap();
+        assert!(DevicesStore::load(Some(path)).file().devices.is_empty());
+    }
+
+    #[test]
+    fn corrupt_file_is_quarantined_and_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        fs::write(&path, "{ not json").unwrap();
+        let mut store = DevicesStore::load(Some(path.clone()));
+        assert!(store.file().devices.is_empty());
+        assert!(!path.exists());
+        assert_eq!(
+            fs::read_to_string(sibling(&path, ".bad")).unwrap(),
+            "{ not json"
+        );
+
+        // The store works afterwards and writes a fresh file.
+        store
+            .remember(key(), "iso".into(), LayoutSource::Manual)
+            .unwrap();
+        assert!(path.exists());
+        assert_eq!(
+            fs::read_to_string(sibling(&path, ".bad")).unwrap(),
+            "{ not json",
+            "the quarantined copy stays"
+        );
+    }
+
+    #[test]
+    fn newer_schema_is_ignored_and_never_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let text = r#"{"schema": 99, "devices": []}"#;
+        fs::write(&path, text).unwrap();
+        let mut store = DevicesStore::load(Some(path.clone()));
+        assert!(store.file().devices.is_empty());
+        let err = store
+            .remember(key(), "iso".into(), LayoutSource::Manual)
+            .unwrap_err();
+        assert!(err.contains("newer version"), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        assert!(!sibling(&path, ".bad").exists());
+        // The choice still holds for this run.
+        assert!(store.file().find(&key()).is_some());
+    }
+
+    #[test]
+    fn newer_schema_with_a_changed_shape_is_kept_not_quarantined() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let text = r#"{"schema": 99, "devices": "changed-shape"}"#;
+        fs::write(&path, text).unwrap();
+        let mut store = DevicesStore::load(Some(path.clone()));
+        assert!(store.file().devices.is_empty());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        assert!(!sibling(&path, ".bad").exists());
+        assert!(
+            store
+                .remember(key(), "iso".into(), LayoutSource::Manual)
+                .is_err()
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+
+    #[test]
+    fn without_a_path_nothing_is_written() {
+        let mut store = DevicesStore::load(None);
+        store
+            .remember(key(), "iso".into(), LayoutSource::Manual)
+            .unwrap();
+        assert!(store.file().find(&key()).is_some());
+    }
+}

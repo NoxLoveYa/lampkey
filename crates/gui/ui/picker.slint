@@ -1,0 +1,242 @@
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { Tool } from "types.slint";
+import { Track } from "widgets.slint";
+import { Model } from "model.slint";
+
+// Saturation / value square of the current hue.
+component SvSquare inherits Rectangle {
+    property <color> hue-color: Colors.hsv(Model.hue, 1, 1, 1);
+
+    accessible-role: slider;
+    accessible-label: "Saturation and brightness";
+    height: 128px;
+    border-radius: 6px;
+    clip: true;
+    background: @linear-gradient(90deg, #ffffff 0%, root.hue-color 100%);
+
+    Rectangle {
+        background: @linear-gradient(180deg, #00000000 0%, #000000 100%);
+    }
+
+    function at(x: length, y: length) {
+        Model.sat = max(0, min(1, x / root.width));
+        Model.val = 1 - max(0, min(1, y / root.height));
+        Model.color-edited();
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) { Model.sat = max(0, Model.sat - 0.02); Model.color-edited(); return accept; }
+            if (event.text == Key.RightArrow) { Model.sat = min(1, Model.sat + 0.02); Model.color-edited(); return accept; }
+            if (event.text == Key.UpArrow) { Model.val = min(1, Model.val + 0.02); Model.color-edited(); return accept; }
+            if (event.text == Key.DownArrow) { Model.val = max(0, Model.val - 0.02); Model.color-edited(); return accept; }
+            return reject;
+        }
+
+        TouchArea {
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    scope.focus();
+                    root.at(self.mouse-x, self.mouse-y);
+                }
+            }
+            moved => {
+                if (self.pressed) { root.at(self.mouse-x, self.mouse-y); }
+            }
+        }
+    }
+
+    // Handle: white ring with a dark outline, centred on the picked point.
+    Rectangle {
+        x: Model.sat * parent.width - self.width / 2;
+        y: (1 - Model.val) * parent.height - self.height / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        border-width: 2px;
+        border-color: #ffffff;
+        Rectangle {
+            x: -3px;
+            y: -3px;
+            width: parent.width + 6px;
+            height: parent.height + 6px;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: #000000b3;
+        }
+    }
+
+    Rectangle {
+        border-radius: 6px;
+        border-width: scope.has-focus ? 2px : 1px;
+        border-color: scope.has-focus ? Theme.focus : #7f7f7f59;
+    }
+}
+
+component Swatch inherits Rectangle {
+    in property <color> tone;
+    in property <string> name;
+    callback clicked();
+
+    forward-focus: scope;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    preferred-width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    background: root.tone;
+    border-width: 1px;
+    border-color: #7f7f7f73;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") { root.clicked(); return accept; }
+            return reject;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: scope.has-focus ? Theme.focus : transparent;
+    }
+}
+
+// The colour picker of the inspector: square, hue, hex, recent swatches and brightness.
+export component ColorPicker inherits VerticalLayout {
+    spacing: 12px;
+
+    Text {
+        text: Model.selection-count > 0 ? "Color of " + Model.selection-count + (Model.selection-count == 1 ? " selected key" : " selected keys") : "Brush color";
+        color: Theme.tx-2;
+        font-size: 13px;
+    }
+
+    SvSquare { }
+
+    Track {
+        name: "Hue";
+        value: Model.hue / 360;
+        fill: @linear-gradient(90deg, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%);
+        edited(v) => {
+            Model.hue = v * 360;
+            Model.color-edited();
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        height: 32px;
+
+        Rectangle {
+            width: 32px;
+            border-radius: 6px;
+            background: Model.picked;
+            border-width: 1px;
+            border-color: #7f7f7f73;
+            animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+        }
+
+        Rectangle {
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: hex-input.has-focus ? Theme.accent : Theme.line;
+            background: Theme.ctl-bg;
+
+            hex-input := TextInput {
+                x: 10px;
+                width: parent.width - 20px;
+                height: parent.height;
+                text <=> Model.hex;
+                color: Theme.tx;
+                font-size: 13px;
+                font-family: "Consolas";
+                vertical-alignment: center;
+                single-line: true;
+                accessible-role: text-input;
+                accessible-label: "Hex color";
+                edited => { Model.hex-edited(self.text); }
+            }
+        }
+
+        Rectangle {
+            width: 32px;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Model.tool == Tool.eyedropper ? Theme.accent-tint : (pip.pressed ? Theme.ctl-press : pip.has-hover ? Theme.ctl-hover : Theme.ctl-bg);
+            accessible-role: button;
+            accessible-label: "Eyedropper";
+            accessible-action-default => { Model.tool = Tool.eyedropper; }
+
+            pip := TouchArea {
+                clicked => { Model.tool = Tool.eyedropper; }
+            }
+
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                d: Icons.pipette;
+                tint: Model.tool == Tool.eyedropper ? Theme.accent-fg : Theme.tx-2;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+
+        for tone[i] in Model.recents: Swatch {
+            tone: tone;
+            name: "Recent color " + (i + 1);
+            clicked => { Model.swatch-clicked(i); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            text: "Brightness";
+            color: Theme.tx-2;
+            font-size: 13px;
+            vertical-alignment: center;
+            width: 76px;
+        }
+
+        Track {
+            name: "Brightness";
+            fill: @linear-gradient(90deg, #000000 0%, Model.picked 100%);
+            value <=> Model.brightness;
+            edited(v) => { Model.color-edited(); }
+        }
+
+        Text {
+            text: round(Model.brightness * 100) + "%";
+            color: Theme.tx-2;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            width: 40px;
+        }
+    }
+
+    Text {
+        text: "Brightness scales the colors you apply.";
+        color: Theme.tx-3;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+}

@@ -12,6 +12,9 @@ use crate::key::KeyId;
 /// Rects may overlap or leave the layout bounds by this much (key units) before validation fails.
 pub const RECT_TOLERANCE: f32 = 0.02;
 
+/// Longest side of a generic grid, in cells.
+pub const MAX_GENERIC_SIDE: u8 = 32;
+
 /// Physical layout variant, in the Wooting SDK's naming.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum LayoutVariant {
@@ -76,7 +79,7 @@ pub struct KeyDef {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
-    /// Unique, stable. File name without extension, e.g. `wooting-80he-iso`; `generic-6x21` for grids.
+    /// Unique, stable. File name without extension, e.g. `wooting/80he-iso`; `generic-6x21` for grids.
     pub id: String,
     pub name: String,
     /// Model name, e.g. `Wooting 80HE`; `generic` for grids.
@@ -200,18 +203,20 @@ impl Layout {
         format!("generic-{rows}x{cols}")
     }
 
-    /// Inverse of [`Layout::generic_id`]; `None` for any other id.
+    /// Inverse of [`Layout::generic_id`]; `None` for any other id, and for a side longer than [`MAX_GENERIC_SIDE`].
     pub fn parse_generic_id(id: &str) -> Option<(u8, u8)> {
         let (rows, cols) = id.strip_prefix("generic-")?.split_once('x')?;
-        let (rows, cols) = (rows.parse().ok()?, cols.parse().ok()?);
-        (Self::generic_id(rows, cols) == id).then_some((rows, cols))
+        let (rows, cols): (u8, u8) = (rows.parse().ok()?, cols.parse().ok()?);
+        (rows <= MAX_GENERIC_SIDE && cols <= MAX_GENERIC_SIDE && Self::generic_id(rows, cols) == id)
+            .then_some((rows, cols))
     }
 
     /// A layout for a model we do not know: one 1u key per matrix cell, row-major, ids `Grid0..`.
     /// Per-key painting works on it; effects sample the grid positions. Marked verified because it
-    /// matches the matrix by construction.
-    /// shortcut: not size-limited; a 255 x 255 grid exceeds the IPC frame limit, real boards are about 6 x 21.
+    /// matches the matrix by construction. Each side is cut to [`MAX_GENERIC_SIDE`] (real boards are about
+    /// 6 x 21), so a grid always fits an IPC frame.
     pub fn generic_grid(rows: u8, cols: u8) -> Layout {
+        let (rows, cols) = (rows.min(MAX_GENERIC_SIDE), cols.min(MAX_GENERIC_SIDE));
         let keys = (0..rows)
             .flat_map(|row| (0..cols).map(move |col| (row, col)))
             .map(|(row, col)| KeyDef {
@@ -414,15 +419,22 @@ mod tests {
             Layout::generic_grid(0, 5).validate(5, 5),
             Err(LayoutError::Empty)
         ));
+        // A matrix the SDK reports bigger than any real board is cut, so the layout fits an IPC frame.
         let max = Layout::generic_grid(255, 255);
-        assert_eq!(max.keys.len(), 255 * 255);
-        assert_eq!(max.keys.last().unwrap().id, KeyId::Grid(65024));
+        assert_eq!(max.id, "generic-32x32");
+        assert_eq!(max.keys.len(), 32 * 32);
+        assert_eq!(max.keys.last().unwrap().id, KeyId::Grid(1023));
+        assert!(max.to_json().unwrap().len() < 1 << 18);
     }
 
     #[test]
     fn generic_id_roundtrip() {
         assert_eq!(Layout::parse_generic_id("generic-6x21"), Some((6, 21)));
+        assert_eq!(Layout::parse_generic_id("generic-32x32"), Some((32, 32)));
         for bad in [
+            "generic-33x1",
+            "generic-1x33",
+            "generic-255x255",
             "generic-06x21",
             "generic-6x",
             "generic-x2",

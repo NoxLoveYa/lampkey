@@ -44,7 +44,10 @@ mod imp {
     }
 
     pub fn acquire() -> io::Result<Instance> {
-        acquire_named("Local\\led-setter")
+        match crate::instance::label() {
+            Some(label) => acquire_named(&format!("Local\\led-setter-{label}")),
+            None => acquire_named("Local\\led-setter"),
+        }
     }
 
     pub fn acquire_named(name: &str) -> io::Result<Instance> {

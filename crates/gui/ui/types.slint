@@ -1,0 +1,56 @@
+// Types shared by the Rust controller (`src/app`) and the screens.
+
+export enum Screen { lighting, devices, settings, about }
+
+export enum Tool { select, brush, eyedropper }
+
+// Colour of a status chip. The chip always carries text and an icon too.
+export enum StatusKind { ok, warn, neutral, err }
+
+// Where the layout check stands.
+export enum CheckPhase { starting, step, done, inconclusive }
+
+// One key cap. x, y, w, h are in key units (1u = one standard key); the canvas scales them.
+export struct KeyCap {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    label: string,
+    color: color,
+    // Legend colour, chosen from `color` for contrast.
+    ink: color,
+    selected: bool,
+    // The key the layout check asks for.
+    lit: bool,
+    // Keyboard cursor of the canvas.
+    focused: bool,
+}
+
+// One keyboard in the Devices list and in the title bar menu.
+export struct DeviceRow {
+    id: string,
+    name: string,
+    // "31E3:1400 · Wooting RGB SDK"
+    meta: string,
+    note: string,
+    note-kind: StatusKind,
+    status: string,
+    kind: StatusKind,
+    // "Auto: ANSI" and so on; empty when the layout can't be chosen.
+    layout-label: string,
+    can-pick-layout: bool,
+    can-check: bool,
+    sdk-missing: bool,
+    in-use: bool,
+    // Lighting can use this device now.
+    usable: bool,
+}
+
+// One entry of the layout list.
+export struct LayoutOption {
+    id: string,
+    name: string,
+    note: string,
+    current: bool,
+}

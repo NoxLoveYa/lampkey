@@ -1,65 +1,74 @@
-// Design tokens. Colours are the "Dark" theme (deep navy, formerly "Dark B") and the Azure accent from
-// mockup/COLORS.md; token names match that file. Screens read colours from here and never hard-code one.
+// Design tokens: the Dark (deep navy, default) and Light themes with the Azure accent from mockup/COLORS.md;
+// token names match that file. Screens read colours from here and never hard-code one. `dark` switches both
+// themes at once, so Settings can flip it at run time.
 
 export global Theme {
+    in-out property <bool> dark: true;
+
     // Surfaces, from the window outwards: base < layer < card < card-2.
-    out property <color> base: #070d1b;
-    out property <color> layer: #0c1424;
-    out property <color> card: #131b2e;
-    out property <color> card-2: #1a2337;
+    out property <color> base: root.dark ? #070d1b : #edf0f7;
+    out property <color> layer: root.dark ? #0c1424 : #f4f7fc;
+    out property <color> card: root.dark ? #131b2e : #fdfdff;
+    out property <color> card-2: root.dark ? #1a2337 : #ecf0f8;
 
     // Controls.
-    out property <color> ctl-bg: #172033;
-    out property <color> ctl-hover: #212b40;
-    out property <color> ctl-press: #121a2b;
-    out property <color> seg-bg: #070d1b;
-    out property <color> seg-on: #27334a;
+    out property <color> ctl-bg: root.dark ? #172033 : #fdfdff;
+    out property <color> ctl-hover: root.dark ? #212b40 : #eef2f9;
+    out property <color> ctl-press: root.dark ? #121a2b : #e4e9f2;
+    out property <color> seg-bg: root.dark ? #070d1b : #e5eaf3;
+    out property <color> seg-on: root.dark ? #27334a : #ffffff;
+    out property <color> seg-line: root.dark ? transparent : #cfd4df;
 
     // Borders.
-    out property <color> line: #2e3950;
-    out property <color> line-2: #1e283c;
+    out property <color> line: root.dark ? #2e3950 : #cdd3dd;
+    out property <color> line-2: root.dark ? #1e283c : #dfe3eb;
 
     // Text. tx-4 is for disabled text only.
-    out property <color> tx: #ebeff5;
-    out property <color> tx-2: #b4bed2;
-    out property <color> tx-3: #9aa5bb;
-    out property <color> tx-4: #5f697d;
-    out property <color> focus: #ebeff5;
+    out property <color> tx: root.dark ? #ebeff5 : #181e2a;
+    out property <color> tx-2: root.dark ? #b4bed2 : #475061;
+    out property <color> tx-3: root.dark ? #9aa5bb : #586171;
+    out property <color> tx-4: root.dark ? #5f697d : #9398a4;
+    out property <color> focus: root.dark ? #ebeff5 : #181e2a;
 
     // Keyboard canvas.
-    out property <color> stage: #060911;
-    out property <color> stage-hi: #0c111d;
-    out property <color> plate: #040508;
-    out property <color> key-off: #1a1d24;
-    out property <color> key-off-side: #0d0f15;
-    out property <color> key-off-ink: #9ba2ae;
+    out property <color> stage: root.dark ? #060911 : #e4e8f0;
+    out property <color> stage-hi: root.dark ? #0c111d : #f1f3f9;
+    out property <color> plate: root.dark ? #040508 : #1b1e24;
+    out property <color> key-off: root.dark ? #1a1d24 : #303339;
+    out property <color> key-off-side: root.dark ? #0d0f15 : #202328;
+    out property <color> key-off-ink: root.dark ? #9ba2ae : #b3b7bf;
 
     // Status. Never use these alone to carry meaning; pair them with text or an icon.
-    out property <color> ok: #5dd68f;
-    out property <color> warn: #f9c04c;
-    out property <color> err: #fe7878;
-    out property <color> info: #67bff0;
-    out property <color> neutral: #a6aebe;
-    out property <color> on-warn: #261704;
-    out property <color> on-err: #250e0e;
-    out property <color> scrim: #03050ca8;
+    out property <color> ok: root.dark ? #5dd68f : #016d3c;
+    out property <color> warn: root.dark ? #f9c04c : #8c4d04;
+    out property <color> err: root.dark ? #fe7878 : #b7191c;
+    out property <color> info: root.dark ? #67bff0 : #015ea4;
+    out property <color> neutral: root.dark ? #a6aebe : #596170;
+    out property <color> on-warn: root.dark ? #261704 : #ffffff;
+    out property <color> on-err: root.dark ? #250e0e : #ffffff;
+    out property <color> scrim: root.dark ? #03050ca8 : #12182a61;
 
     // Accent: Azure. Fills primary buttons, switches and selection; accent-fg is accent text and icons.
-    out property <color> accent: #60b6fa;
-    out property <color> accent-hover: #80c5ff;
-    out property <color> accent-pressed: #499fe3;
-    out property <color> accent-fg: #60b6fa;
-    out property <color> on-accent: #0e141d;
-    out property <color> accent-tint: #60b6fa29; // accent at 16 % over a surface
+    out property <color> accent: root.dark ? #60b6fa : #0c63bd;
+    out property <color> accent-hover: root.dark ? #80c5ff : #0055a7;
+    out property <color> accent-pressed: root.dark ? #499fe3 : #014a93;
+    out property <color> accent-fg: root.accent;
+    out property <color> on-accent: root.dark ? #0e141d : #ffffff;
+    out property <color> accent-tint: root.dark ? #60b6fa29 : #0c63bd1a; // accent at 16 % / 10 % over a surface
+    // Key focus ring and selection marquee: always the dark accent, the keyboard plate is dark in both themes.
     out property <color> accent-plate: #60b6fa;
+    // Layout check: the lit key (the same in every theme) and its legend.
+    out property <color> lit: #ffd23f;
 
     // Window close button, the Windows red in every theme.
     out property <color> close: #c42b1c;
     out property <color> close-press: #c42b1ce6;
     out property <color> on-close: #ffffff;
 
-    // Motion: hover and press take 120 ms on one ease-out curve (mockup --dur-fast, --ease-out).
-    out property <duration> dur-fast: 120ms;
+    // Motion (mockup --dur-*, --ease-out): one ease-out curve everywhere.
+    out property <duration> dur-fast: 120ms; // hover, press, focus ring, key paint
+    out property <duration> dur: 200ms; // state changes: chips, rows, toggles
+    out property <duration> dur-slow: 280ms; // screens and dialogs
     out property <easing> ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
     // Metrics.
@@ -67,5 +76,6 @@ export global Theme {
     out property <length> gap: 12px;
     out property <length> pad: 24px;
     out property <length> text-size: 14px;
-    out property <length> title-size: 28px;
+    out property <length> small-size: 12px;
+    out property <length> title-size: 22px;
 }

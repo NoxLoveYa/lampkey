@@ -1,0 +1,298 @@
+//! The engine's per-device state, and how a provider's device list becomes that state.
+
+use led_core::{
+    DeviceId, DeviceInfo, Frame, Layout, LayoutStatus, Provider, ProviderError, Rgb,
+    device::{DeviceEntry, DeviceLayout, DeviceStatus},
+    devices_file::{DeviceKey, DevicesFile},
+    provider::LayoutChoice,
+};
+
+use super::layout_check::Check;
+
+pub struct Device {
+    pub id: DeviceId,
+    /// Factory id.
+    pub provider: &'static str,
+    pub name: String,
+    pub usb: (u16, u16),
+    pub status: DeviceStatus,
+    /// Set while the vendor SDK is loaded and has listed the board; `None` for the rest.
+    pub live: Option<Live>,
+    /// A board seen on USB whose SDK is missing or failed to load. It has no `live`.
+    pub placeholder: bool,
+    /// What subscribers last heard about this device.
+    pub published: Option<DeviceEntry>,
+}
+
+pub struct Live {
+    /// Index of the provider slot that owns the device.
+    pub slot: usize,
+    pub info: DeviceInfo,
+    pub key: DeviceKey,
+    pub layout: Layout,
+    pub layout_status: LayoutStatus,
+    pub choices: Vec<LayoutChoice>,
+    /// The frame the user last set. `None` until then: the board keeps its own lighting.
+    pub frame: Option<Frame>,
+    pub check: Option<ActiveCheck>,
+    /// The layout the last finished check ended on, so the confirming override is stored as a check result.
+    pub last_check_result: Option<String>,
+}
+
+pub struct ActiveCheck {
+    /// The GUI connection that started it.
+    pub client: u64,
+    pub check: Check,
+}
+
+impl Device {
+    pub fn entry(&self) -> DeviceEntry {
+        DeviceEntry {
+            id: self.id.clone(),
+            provider: self.provider.to_owned(),
+            name: self.name.clone(),
+            usb: self.usb,
+            status: self.status.clone(),
+            layout: self.live.as_ref().map(|l| DeviceLayout {
+                id: l.layout.id.clone(),
+                status: l.layout_status,
+                verified: l.layout.verified,
+                choices: l.choices.clone(),
+            }),
+            caps: self.live.as_ref().map(|l| l.info.caps),
+        }
+    }
+
+    /// Listed by its SDK and plugged in.
+    pub fn connected(&self) -> bool {
+        self.live.is_some() && self.status != DeviceStatus::Disconnected
+    }
+}
+
+/// Dim backdrop and bright key of a layout check frame.
+pub(super) const DIM: Rgb = Rgb::new(16, 16, 16);
+
+/// All keys dim except `key`, in `layout` order.
+pub fn lit_key_frame(layout: &Layout, key: led_core::KeyId) -> Frame {
+    let mut frame = Frame::for_layout(layout, DIM);
+    frame.set(layout, key, Rgb::WHITE);
+    frame
+}
+
+pub fn black_frame(layout: &Layout) -> Frame {
+    Frame::for_layout(layout, Rgb::BLACK)
+}
+
+/// The same colors on another layout: keys both have keep their color, new keys are black.
+pub fn remap_frame(frame: &Frame, from: &Layout, to: &Layout) -> Frame {
+    let mut out = black_frame(to);
+    for key in &to.keys {
+        if let Some(color) = frame.get(from, key.id) {
+            out.set(to, key.id, color);
+        }
+    }
+    out
+}
+
+/// Sends the device's frame when there is one and the board is up and not in a layout check.
+/// `Disconnected` marks the device; the frame stays and goes out again on replug (the engine schedules the retry
+/// that notices it).
+pub fn send_frame(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), String> {
+    let Device {
+        id, status, live, ..
+    } = dev;
+    let Some(live) = live else { return Ok(()) };
+    let Some(frame) = &live.frame else {
+        return Ok(());
+    };
+    if *status == DeviceStatus::Disconnected || live.check.is_some() {
+        return Ok(());
+    }
+    let started = std::time::Instant::now();
+    let written = provider.write_frame(id, &live.layout, frame);
+    log::debug!("{id}: frame write took {:?}", started.elapsed());
+    match written {
+        Ok(()) => Ok(()),
+        Err(ProviderError::Disconnected) => {
+            *status = DeviceStatus::Disconnected;
+            Ok(())
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Lights the key a running check is asking about again: a rescan may have reset the board's lighting.
+fn relight_check(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), String> {
+    let Device {
+        id, status, live, ..
+    } = dev;
+    let Some(live) = live else { return Ok(()) };
+    let Some(active) = &live.check else {
+        return Ok(());
+    };
+    let Some(key) = active.check.shown() else {
+        return Ok(());
+    };
+    let Some(layout) = active.check.layout_with(key).cloned() else {
+        return Ok(());
+    };
+    match provider.write_frame(id, &layout, &lit_key_frame(&layout, key)) {
+        Ok(()) => Ok(()),
+        Err(ProviderError::Disconnected) => {
+            *status = DeviceStatus::Disconnected;
+            live.check = None;
+            Ok(())
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// The layout in use for `info`: the remembered choice when the provider still has it, else the detected one.
+fn resolve_layout(
+    provider: &dyn Provider,
+    info: &DeviceInfo,
+    remembered: Option<&str>,
+) -> Result<(Layout, LayoutStatus), String> {
+    if let Some(id) = remembered {
+        match provider.layout(id) {
+            Some(layout) => return Ok((layout, LayoutStatus::UserOverride)),
+            None => log::warn!(
+                "remembered layout {id} is unknown to the provider; using the detected one"
+            ),
+        }
+    }
+    provider
+        .layout(&info.layout)
+        .map(|layout| (layout, info.layout_status))
+        .ok_or_else(|| format!("layout {} is missing", info.layout))
+}
+
+pub fn key_of(info: &DeviceInfo) -> DeviceKey {
+    DeviceKey::new(info.usb.1, info.serial.as_deref(), info.index)
+}
+
+/// Adds or updates the device `info` describes. A known device keeps its frame, remapped when the layout changed.
+fn upsert(
+    devices: &mut Vec<Device>,
+    slot: usize,
+    factory: &'static str,
+    provider: &dyn Provider,
+    info: DeviceInfo,
+    remembered: &DevicesFile,
+) {
+    let key = key_of(&info);
+    let remembered = remembered.find(&key).map(|r| r.layout_id.as_str());
+    let resolved = resolve_layout(provider, &info, remembered);
+    let existing = devices.iter().position(|d| d.id == info.id);
+    let old = existing.and_then(|i| devices[i].live.take());
+
+    let (layout, layout_status) = match resolved {
+        Ok(found) => found,
+        Err(message) => {
+            log::error!("{}: {message}", info.id);
+            let dev = Device {
+                id: info.id.clone(),
+                provider: factory,
+                name: info.name.clone(),
+                usb: info.usb,
+                status: DeviceStatus::Error(message),
+                live: None,
+                placeholder: false,
+                published: existing.and_then(|i| devices[i].published.take()),
+            };
+            match existing {
+                Some(i) => devices[i] = dev,
+                None => devices.push(dev),
+            }
+            return;
+        }
+    };
+    let (frame, check, last_check_result) = match old {
+        Some(o) => {
+            let frame = o.frame.map(|f| {
+                if o.layout.id == layout.id {
+                    f
+                } else {
+                    remap_frame(&f, &o.layout, &layout)
+                }
+            });
+            (frame, o.check, o.last_check_result)
+        }
+        None => (None, None, None),
+    };
+    let live = Live {
+        slot,
+        key,
+        choices: provider.layout_choices(&info.id),
+        layout,
+        layout_status,
+        frame,
+        check,
+        last_check_result,
+        info,
+    };
+    let status = DeviceStatus::from_layout(live.layout_status);
+    match existing {
+        Some(i) => {
+            let dev = &mut devices[i];
+            dev.name = live.info.name.clone();
+            dev.usb = live.info.usb;
+            dev.status = status;
+            dev.placeholder = false;
+            dev.live = Some(live);
+        }
+        None => devices.push(Device {
+            id: live.info.id.clone(),
+            provider: factory,
+            name: live.info.name.clone(),
+            usb: live.info.usb,
+            status,
+            live: Some(live),
+            placeholder: false,
+            published: None,
+        }),
+    }
+}
+
+/// Brings the device list in line with what `provider` lists now: new boards appear, boards that came back are
+/// `Ready` again, boards that went are `Disconnected` (they keep their frame). Then every board of the provider
+/// gets its frame again, because a rescan may have reset the lighting. Returns the first write error.
+pub fn sync_provider(
+    devices: &mut Vec<Device>,
+    slot: usize,
+    factory: &'static str,
+    provider: &mut dyn Provider,
+    remembered: &DevicesFile,
+) -> Result<(), String> {
+    let list = match provider.devices() {
+        Ok(list) => list,
+        Err(ProviderError::Disconnected) => Vec::new(),
+        Err(e) => return Err(format!("cannot list devices: {e}")),
+    };
+    let listed: Vec<DeviceId> = list.iter().map(|i| i.id.clone()).collect();
+    for info in list {
+        upsert(devices, slot, factory, provider, info, remembered);
+    }
+    for dev in devices.iter_mut() {
+        let Some(live) = &mut dev.live else { continue };
+        if live.slot == slot && !listed.contains(&dev.id) {
+            dev.status = DeviceStatus::Disconnected;
+            live.check = None; // nothing to restore on a board that is gone
+        }
+    }
+    let mut result = Ok(());
+    for dev in devices.iter_mut().filter(|d| d.connected()) {
+        let Some(live) = dev.live.as_ref().filter(|l| l.slot == slot) else {
+            continue;
+        };
+        let sent = if live.check.is_some() {
+            relight_check(provider, dev)
+        } else {
+            send_frame(provider, dev)
+        };
+        if let Err(e) = sent {
+            result = Err(e);
+        }
+    }
+    result
+}

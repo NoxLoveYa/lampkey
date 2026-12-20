@@ -1,4 +1,4 @@
-//! IPC server: one thread per client, requests answered in order.
+//! IPC server: per client one thread reads requests and one writes replies and events.
 
 use std::{
     io::{self, Read, Write},
@@ -13,7 +13,11 @@ use led_core::{
 };
 use platform::ipc::IpcListener;
 
-use crate::gui_launcher::OpenGui;
+use crate::{
+    client::{Client, Outbox},
+    engine::EngineHandle,
+    gui_launcher::OpenGui,
+};
 
 /// Pause after a failed `accept`; it doubles with every failure in a row.
 const ACCEPT_BACKOFF_START: Duration = Duration::from_secs(1);
@@ -25,23 +29,31 @@ fn next_backoff(current: Duration) -> Duration {
     (current * 2).min(ACCEPT_BACKOFF_MAX)
 }
 
-pub fn serve(listener: IpcListener, opener: Arc<impl OpenGui + Send + Sync + 'static>) {
+pub fn serve(
+    listener: IpcListener,
+    opener: Arc<impl OpenGui + Send + Sync + 'static>,
+    engine: EngineHandle,
+) {
     let mut failures = 0u32;
     let mut backoff = ACCEPT_BACKOFF_START;
     loop {
         match listener.accept() {
-            Ok(mut stream) => {
+            Ok(stream) => {
                 if failures > 0 {
                     log::info!("ipc accept works again after {failures} failures");
                     failures = 0;
                     backoff = ACCEPT_BACKOFF_START;
                 }
                 let opener = Arc::clone(&opener);
+                let engine = engine.clone();
                 let spawned = thread::Builder::new()
                     .name("led-setter-ipc-client".into())
-                    .spawn(move || match handle_client(&mut stream, opener.as_ref()) {
-                        Ok(()) => log::debug!("ipc client left"),
-                        Err(e) => log::warn!("ipc client dropped: {e}"),
+                    .spawn(move || {
+                        let (reader, writer) = platform::ipc::split(stream);
+                        match run_client(reader, writer, opener.as_ref(), &engine) {
+                            Ok(()) => log::debug!("ipc client left"),
+                            Err(e) => log::warn!("ipc client dropped: {e}"),
+                        }
                     });
                 if let Err(e) = spawned {
                     log::error!("cannot start an ipc client thread: {e}");
@@ -61,11 +73,45 @@ pub fn serve(listener: IpcListener, opener: Arc<impl OpenGui + Send + Sync + 'st
     }
 }
 
+/// Serves one GUI until it leaves: this thread reads and answers, a second one writes what is queued for the client.
+fn run_client<R: Read, W: Write + Send + 'static>(
+    mut reader: R,
+    writer: W,
+    opener: &impl OpenGui,
+    engine: &EngineHandle,
+) -> Result<(), IpcError> {
+    let client = Client::new();
+    let outbox = Arc::clone(&client.outbox);
+    thread::Builder::new()
+        .name("led-setter-ipc-writer".into())
+        .spawn(move || write_loop(&outbox, writer))?;
+    let result = handle_client(&mut reader, &client, opener, engine);
+    client.outbox.close();
+    engine.client_gone(client.id);
+    result
+}
+
+/// Writes queued messages until the outbox closes or the client stops reading.
+fn write_loop(outbox: &Outbox, mut writer: impl Write) {
+    while let Some(message) = outbox.next() {
+        if let Err(e) = write_frame(&mut writer, &message) {
+            log::debug!("ipc write failed: {e}");
+            outbox.close();
+            return;
+        }
+    }
+}
+
 /// Answers requests until the client closes the pipe.
-fn handle_client<S: Read + Write>(stream: &mut S, opener: &impl OpenGui) -> Result<(), IpcError> {
+fn handle_client(
+    reader: &mut impl Read,
+    client: &Client,
+    opener: &impl OpenGui,
+    engine: &EngineHandle,
+) -> Result<(), IpcError> {
     let mut greeted = false;
     loop {
-        let request = match read_frame(stream) {
+        let request = match read_frame(reader) {
             Ok(request) => request,
             Err(IpcError::Io(e))
                 if matches!(
@@ -77,7 +123,9 @@ fn handle_client<S: Read + Write>(stream: &mut S, opener: &impl OpenGui) -> Resu
             }
             Err(e) => return Err(e),
         };
-        write_frame(stream, &answer(request, opener, &mut greeted))?;
+        client
+            .outbox
+            .push_reply(answer(request, client, opener, engine, &mut greeted));
     }
 }
 
@@ -90,7 +138,13 @@ fn loggable(text: &str) -> String {
 }
 
 /// `greeted` turns true at the first `Hello`; every other request before it is refused.
-fn answer(request: Request, opener: &impl OpenGui, greeted: &mut bool) -> Response {
+fn answer(
+    request: Request,
+    client: &Client,
+    opener: &impl OpenGui,
+    engine: &EngineHandle,
+    greeted: &mut bool,
+) -> Response {
     if !*greeted && !matches!(request, Request::Hello { .. }) {
         return Response::Error("send Hello first".into());
     }
@@ -116,8 +170,7 @@ fn answer(request: Request, opener: &impl OpenGui, greeted: &mut bool) -> Respon
             Ok(()) => Response::Ok,
             Err(e) => Response::Error(format!("cannot open the GUI: {e}")),
         },
-        // The M1 device messages are served by the engine once it exists.
-        _ => Response::Error("not supported yet".into()),
+        device_request => engine.request(client, device_request),
     }
 }
 
@@ -125,7 +178,10 @@ fn answer(request: Request, opener: &impl OpenGui, greeted: &mut bool) -> Respon
 mod tests {
     use std::{cell::Cell, io::Cursor};
 
+    use led_core::{LayoutStatus, device::Topic};
+
     use super::*;
+    use crate::engine::fake::{Fake, FakeBoard, spawn_engine};
 
     struct CountingOpener(Cell<u32>, bool);
 
@@ -140,53 +196,34 @@ mod tests {
         }
     }
 
+    fn engine() -> EngineHandle {
+        let fake = Fake::new(vec![FakeBoard::new("A", "ansi", LayoutStatus::Exact)]);
+        spawn_engine(&fake, true, None).0
+    }
+
     /// Feeds requests in, collects the replies.
-    struct Fake {
-        input: Cursor<Vec<u8>>,
-        output: Vec<u8>,
-    }
-
-    impl Read for Fake {
-        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            self.input.read(buf)
-        }
-    }
-
-    impl Write for Fake {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.output.write(buf)
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
     fn run(requests: &[Request], opener: &CountingOpener) -> (Vec<Response>, Result<(), IpcError>) {
         let mut input = Vec::new();
         for r in requests {
             write_frame(&mut input, r).unwrap();
         }
-        let mut s = Fake {
-            input: Cursor::new(input),
-            output: Vec::new(),
-        };
-        let result = handle_client(&mut s, opener);
-        let mut out = Cursor::new(s.output);
-        let mut replies = Vec::new();
-        while let Ok(r) = read_frame::<_, Response>(&mut out) {
-            replies.push(r);
-        }
+        let client = Client::new();
+        let result = handle_client(&mut Cursor::new(input), &client, opener, &engine());
+        let replies = std::iter::from_fn(|| client.outbox.try_next()).collect();
         (replies, result)
+    }
+
+    fn hello() -> Request {
+        Request::Hello {
+            protocol: PROTOCOL,
+            app_version: APP_VERSION.into(),
+        }
     }
 
     #[test]
     fn hello_then_open_gui() {
         let opener = CountingOpener(Cell::new(0), false);
-        let hello = Request::Hello {
-            protocol: PROTOCOL,
-            app_version: APP_VERSION.into(),
-        };
-        let (replies, result) = run(&[hello, Request::OpenGui], &opener);
+        let (replies, result) = run(&[hello(), Request::OpenGui], &opener);
         assert!(result.is_ok(), "client EOF ends the loop cleanly");
         assert_eq!(
             replies,
@@ -221,11 +258,7 @@ mod tests {
     #[test]
     fn open_failure_is_reported_not_fatal() {
         let opener = CountingOpener(Cell::new(0), true);
-        let hello = Request::Hello {
-            protocol: PROTOCOL,
-            app_version: APP_VERSION.into(),
-        };
-        let (replies, result) = run(&[hello, Request::OpenGui], &opener);
+        let (replies, result) = run(&[hello(), Request::OpenGui], &opener);
         assert!(result.is_ok());
         assert!(matches!(&replies[..], [_, Response::Error(m)] if m.contains("boom")));
     }
@@ -243,15 +276,28 @@ mod tests {
     fn device_requests_before_hello_are_refused() {
         let opener = CountingOpener(Cell::new(0), false);
         let (replies, result) = run(
-            &[
-                Request::ListDevices,
-                Request::Subscribe(led_core::device::Topic::Devices),
-            ],
+            &[Request::ListDevices, Request::Subscribe(Topic::Devices)],
             &opener,
         );
         assert!(result.is_ok());
         assert!(
             matches!(&replies[..], [Response::Error(a), Response::Error(b)] if a.contains("Hello") && b.contains("Hello"))
+        );
+    }
+
+    #[test]
+    fn device_requests_after_hello_reach_the_engine() {
+        let opener = CountingOpener(Cell::new(0), false);
+        let (replies, _) = run(
+            &[
+                hello(),
+                Request::ListDevices,
+                Request::Subscribe(Topic::Devices),
+            ],
+            &opener,
+        );
+        assert!(
+            matches!(&replies[..], [Response::Hello { .. }, Response::Devices(d), Response::Ok] if d.is_empty())
         );
     }
 
@@ -274,17 +320,296 @@ mod tests {
         assert_eq!(loggable(&long).len(), 64 + 2);
     }
 
+    /// The same server over a real named pipe, one engine and one fake provider per test.
+    #[cfg(windows)]
+    mod pipe {
+        use std::{
+            collections::BTreeMap,
+            sync::atomic::{AtomicU32, Ordering},
+        };
+
+        use led_core::{
+            DeviceId, Frame, KeyId, Rgb,
+            device::{DeviceStatus, Event, LayoutCheckState},
+        };
+        use platform::{
+            ipc::{self, IpcHalf},
+            system_events::{UsbEvent, UsbId},
+        };
+
+        use super::*;
+        use crate::engine::fake::{PID, VID};
+
+        #[derive(Default)]
+        struct Opened(AtomicU32);
+
+        impl OpenGui for Opened {
+            fn open(&self) -> io::Result<()> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        }
+
+        struct Rig {
+            fake: Fake,
+            engine: EngineHandle,
+            opened: Arc<Opened>,
+            label: String,
+        }
+
+        impl Rig {
+            fn new(installed: bool) -> Self {
+                static NEXT: AtomicU32 = AtomicU32::new(0);
+                let label = format!(
+                    "daemon-test-{}-{}",
+                    std::process::id(),
+                    NEXT.fetch_add(1, Ordering::SeqCst)
+                );
+                let fake = Fake::new(vec![FakeBoard::new("A", "ansi", LayoutStatus::Guessed)]);
+                let engine = spawn_engine(&fake, installed, None).0;
+                let opened = Arc::new(Opened::default());
+                let listener = ipc::bind_labeled(Some(&label)).unwrap();
+                thread::spawn({
+                    let (opened, engine) = (Arc::clone(&opened), engine.clone());
+                    move || serve(listener, opened, engine)
+                });
+                Self {
+                    fake,
+                    engine,
+                    opened,
+                    label,
+                }
+            }
+
+            fn connect(&self) -> Wire {
+                let (reader, writer) = ipc::split(ipc::connect_labeled(Some(&self.label)).unwrap());
+                Wire { reader, writer }
+            }
+
+            fn usb(&self, plugged: bool) {
+                self.fake.set_plugged("A", plugged);
+                let id = UsbId { vid: VID, pid: PID };
+                let event = if plugged {
+                    UsbEvent::Arrived(id)
+                } else {
+                    UsbEvent::Removed(id)
+                };
+                self.engine
+                    .usb(event, Some(if plugged { vec![id] } else { vec![] }));
+            }
+        }
+
+        struct Wire {
+            reader: IpcHalf,
+            writer: IpcHalf,
+        }
+
+        impl Wire {
+            fn send(&mut self, request: &Request) {
+                write_frame(&mut self.writer, request).unwrap();
+            }
+
+            /// Sends `request` and returns its reply; events that arrive first are skipped.
+            fn call(&mut self, request: Request) -> Response {
+                self.send(&request);
+                loop {
+                    match read_frame(&mut self.reader).unwrap() {
+                        Response::Event(_) => {}
+                        reply => return reply,
+                    }
+                }
+            }
+
+            fn next_event(&mut self) -> Event {
+                match read_frame(&mut self.reader).unwrap() {
+                    Response::Event(event) => event,
+                    other => panic!("expected an event, got {other:?}"),
+                }
+            }
+
+            fn hello(&mut self) {
+                assert!(matches!(self.call(hello()), Response::Hello { .. }));
+            }
+        }
+
+        fn id() -> DeviceId {
+            DeviceId("fake:A".into())
+        }
+
+        #[test]
+        fn every_request_round_trips() {
+            let rig = Rig::new(true);
+            let mut wire = rig.connect();
+            wire.hello();
+            assert_eq!(wire.call(Request::Subscribe(Topic::Devices)), Response::Ok);
+            rig.usb(true);
+            let Response::Devices(list) = wire.call(Request::ListDevices) else {
+                panic!("expected devices")
+            };
+            assert_eq!(list.len(), 1);
+            assert_eq!(list[0].status, DeviceStatus::LayoutGuessed);
+
+            let Response::Layout(layout) = wire.call(Request::GetLayout {
+                device: id(),
+                layout_id: None,
+            }) else {
+                panic!("expected a layout")
+            };
+            assert_eq!(layout.id, "ansi");
+
+            let red = Rgb::new(255, 0, 0);
+            assert_eq!(
+                wire.call(Request::SetStaticColor {
+                    device: id(),
+                    color: red
+                }),
+                Response::Ok
+            );
+            let keys = BTreeMap::from([(KeyId::Space, Rgb::WHITE)]);
+            assert_eq!(
+                wire.call(Request::SetKeyColors { device: id(), keys }),
+                Response::Ok
+            );
+            let mut frame = Frame::filled(4, Rgb::BLACK);
+            frame.as_mut_slice()[0] = red;
+            assert_eq!(
+                wire.call(Request::SetFrame {
+                    device: id(),
+                    frame: frame.clone()
+                }),
+                Response::Ok
+            );
+            assert_eq!(
+                wire.call(Request::GetFrame { device: id() }),
+                Response::Frame(frame)
+            );
+            assert_eq!(
+                rig.fake.last_write("A").unwrap().colors,
+                [red, Rgb::BLACK, Rgb::BLACK, Rgb::BLACK]
+            );
+
+            assert_eq!(
+                wire.call(Request::SetLayoutOverride {
+                    device: id(),
+                    layout_id: Some("iso".into())
+                }),
+                Response::Ok
+            );
+            assert!(matches!(
+                wire.call(Request::StartLayoutCheck { device: id() }),
+                Response::LayoutCheck(LayoutCheckState::Step { step: 1, .. })
+            ));
+            assert!(matches!(
+                wire.call(Request::LayoutCheckAnswer {
+                    device: id(),
+                    pressed: Some(KeyId::IntlBackslash)
+                }),
+                Response::LayoutCheck(LayoutCheckState::Done { .. })
+            ));
+            assert!(matches!(
+                wire.call(Request::StartLayoutCheck { device: id() }),
+                Response::LayoutCheck(LayoutCheckState::Step { .. })
+            ));
+            assert_eq!(
+                wire.call(Request::CancelLayoutCheck { device: id() }),
+                Response::Ok
+            );
+            assert_eq!(
+                wire.call(Request::Unsubscribe(Topic::Devices)),
+                Response::Ok
+            );
+            assert_eq!(wire.call(Request::OpenGui), Response::Ok);
+            assert_eq!(rig.opened.0.load(Ordering::SeqCst), 1);
+        }
+
+        #[test]
+        fn subscribers_are_pushed_plug_and_unplug() {
+            let rig = Rig::new(true);
+            let mut wire = rig.connect();
+            wire.hello();
+            wire.call(Request::Subscribe(Topic::Devices));
+            rig.usb(true);
+            let Event::DeviceChanged(entry) = wire.next_event() else {
+                panic!("expected a change")
+            };
+            assert_eq!(
+                (entry.id.clone(), entry.status),
+                (id(), DeviceStatus::LayoutGuessed)
+            );
+            rig.usb(false);
+            let Event::DeviceChanged(entry) = wire.next_event() else {
+                panic!("expected a change")
+            };
+            assert_eq!(entry.status, DeviceStatus::Disconnected);
+        }
+
+        #[test]
+        fn a_board_without_its_sdk_is_pushed_and_then_removed() {
+            let rig = Rig::new(false);
+            let mut wire = rig.connect();
+            wire.hello();
+            wire.call(Request::Subscribe(Topic::Devices));
+            rig.usb(true);
+            let Event::DeviceChanged(entry) = wire.next_event() else {
+                panic!("expected a change")
+            };
+            assert_eq!(entry.status, DeviceStatus::SdkMissing);
+            rig.usb(false);
+            assert_eq!(wire.next_event(), Event::DeviceRemoved(entry.id));
+        }
+
+        #[test]
+        fn a_client_that_never_reads_does_not_stall_the_engine() {
+            let rig = Rig::new(true);
+            let mut stuck = rig.connect();
+            stuck.hello();
+            stuck.call(Request::Subscribe(Topic::Devices));
+            // Replies pile up unread behind this client until its queue is full; then its reader thread waits, the
+            // pipe fills and this sender blocks with it, so it floods from a thread of its own. The thread is left
+            // blocked: only the engine and the other client are under test.
+            thread::spawn(move || {
+                for _ in 0..500 {
+                    stuck.send(&Request::ListDevices);
+                }
+            });
+            let mut live = rig.connect();
+            live.hello();
+            live.call(Request::Subscribe(Topic::Devices));
+            for _ in 0..20 {
+                rig.usb(true);
+                assert!(
+                    matches!(live.next_event(), Event::DeviceChanged(e) if e.status == DeviceStatus::LayoutGuessed)
+                );
+                rig.usb(false);
+                assert!(
+                    matches!(live.next_event(), Event::DeviceChanged(e) if e.status == DeviceStatus::Disconnected)
+                );
+            }
+        }
+
+        #[test]
+        fn a_closed_client_does_not_break_events_for_the_others() {
+            let rig = Rig::new(true);
+            let mut gone = rig.connect();
+            gone.hello();
+            gone.call(Request::Subscribe(Topic::Devices));
+            drop(gone);
+            let mut live = rig.connect();
+            live.hello();
+            live.call(Request::Subscribe(Topic::Devices));
+            rig.usb(true);
+            assert!(matches!(live.next_event(), Event::DeviceChanged(_)));
+        }
+    }
+
     #[test]
     fn garbage_request_ends_the_connection_with_an_error() {
         let mut bytes = 1u32.to_le_bytes().to_vec();
         bytes.push(b'x');
-        let mut s = Fake {
-            input: Cursor::new(bytes),
-            output: Vec::new(),
-        };
         let opener = CountingOpener(Cell::new(0), false);
+        let client = Client::new();
         assert!(matches!(
-            handle_client(&mut s, &opener),
+            handle_client(&mut Cursor::new(bytes), &client, &opener, &engine()),
             Err(IpcError::Json(_))
         ));
     }

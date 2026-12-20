@@ -1,18 +1,24 @@
 //! The always-on process: tray, GUI launcher and the IPC server.
 
+mod client;
+mod engine;
 mod gui_launcher;
 mod remote;
 mod server;
 
 use std::{error::Error, io, sync::Arc, thread};
 
+use led_core::provider::ProviderFactory;
 use platform::{
     autostart::Autostart,
     ipc,
+    paths::Paths,
     single_instance::{self, Instance, InstanceGuard},
+    system_events::{self, Handlers, SystemEvents},
     tray::{self, TrayCommand, TrayConfig},
 };
 
+use engine::{EngineConfig, EngineHandle, Retry};
 use gui_launcher::{GuiLauncher, OpenGui};
 
 pub use remote::open_gui_in_running_daemon;
@@ -39,7 +45,12 @@ pub struct Daemon {
 impl Daemon {
     /// Serve IPC and show the tray icon. Returns when the user chooses Quit.
     /// `open_gui`: open the window right away (manual launch); false for autostart (`--tray`).
-    pub fn run(self, open_gui: bool) -> Result<(), Box<dyn Error>> {
+    /// `factories`: the lighting backends; each loads its vendor library when one of its boards is plugged in.
+    pub fn run(
+        self,
+        open_gui: bool,
+        factories: &'static [&'static dyn ProviderFactory],
+    ) -> Result<(), Box<dyn Error>> {
         let exe = std::env::current_exe()?;
         // Without autostart the daemon still works: the tray shows the item unchecked and disabled.
         let autostart = Autostart::new(&exe)
@@ -55,13 +66,21 @@ impl Daemon {
 
         // Bind before the tray appears, so a second launch right after finds the pipe.
         let listener = ipc::bind()?;
+        let engine = EngineHandle::spawn(EngineConfig {
+            factories,
+            devices_file: Paths::discover().map(|p| p.devices_file()),
+            retry: Retry::default(),
+        })?;
         let launcher = Arc::new(GuiLauncher::new(exe));
         thread::Builder::new()
             .name("led-setter-ipc".into())
             .spawn({
                 let launcher = Arc::clone(&launcher);
-                move || server::serve(listener, launcher)
+                let engine = engine.clone();
+                move || server::serve(listener, launcher, engine)
             })?;
+        // Kept alive until the tray loop ends: its window is what hears about USB changes and the end of the session.
+        let _system_events = watch_system(&engine);
         if open_gui && let Err(e) = launcher.open() {
             log::error!("cannot open the GUI: {e}");
         }
@@ -74,7 +93,8 @@ impl Daemon {
                 None => "unavailable",
             }
         );
-        tray::run(
+        let quit_engine = engine.clone();
+        let ran = tray::run(
             TrayConfig {
                 tooltip: "led-setter",
                 autostart: initial,
@@ -103,11 +123,35 @@ impl Daemon {
                 }
                 TrayCommand::Quit => {
                     launcher.begin_quit();
+                    quit_engine.shutdown();
                     true
                 }
             },
-        )?;
+        );
+        // Also covers a tray that failed: the boards must not stay on our lighting.
+        engine.shutdown();
+        ran?;
         log::info!("daemon quit");
         Ok(())
     }
+}
+
+/// Feeds USB changes to the engine and hands the boards back when Windows ends the session.
+/// Without it the daemon still works, only without hotplug.
+fn watch_system(engine: &EngineHandle) -> Option<SystemEvents> {
+    let usb = engine.clone();
+    let end = engine.clone();
+    let installed = system_events::install(Handlers {
+        // The list is read anew after every event, so the engine's board count never drifts.
+        on_usb: Box::new(move |event| usb.usb(event, system_events::present_usb().ok())),
+        on_end_session: Box::new(move || end.shutdown()),
+    })
+    .map_err(|e| log::warn!("cannot watch USB changes: {e}"))
+    .ok()?;
+    // After the window exists, so a board plugged in between is not missed; events queue until the loop runs.
+    match system_events::present_usb() {
+        Ok(present) => engine.usb_snapshot(present),
+        Err(e) => log::warn!("cannot list the USB devices: {e}"),
+    }
+    Some(installed)
 }
