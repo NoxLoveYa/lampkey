@@ -14,7 +14,8 @@ pub(crate) fn after_level_change(t: Duration, levels_per_s: f32) -> Next {
     Next::At(t + step.max(MIN_STEP))
 }
 
-/// The next frame as soon as the engine's fps cap allows.
+/// The next frame of a reactive animation: as soon as the engine allows. The scene's own interval (60 fps while one
+/// animates) sets the real time, so a longer step here would change nothing.
 pub(crate) fn next_frame(t: Duration) -> Next {
     Next::At(t + MIN_STEP)
 }

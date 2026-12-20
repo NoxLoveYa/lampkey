@@ -21,6 +21,7 @@ use super::{
     EngineHandle,
     devices::DIM,
     fake::{Fake, FakeBoard, FakeFactory, PID, RecordingHost, VID, layout, spawn_engine_with},
+    scene::RendererFactory,
     wait_until,
 };
 use crate::client::Client;
@@ -49,7 +50,22 @@ impl Rig {
         Self::start(Fake::new(boards), tempfile::tempdir().unwrap(), true)
     }
 
+    /// Like `new`, with a renderer of the test's own instead of `test_renderer`.
+    fn with_renderer(boards: Vec<FakeBoard>, renderer: RendererFactory) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        Self::start_with(Fake::new(boards), dir, true, Some(renderer))
+    }
+
     fn start(fake: Fake, dir: tempfile::TempDir, installed: bool) -> Self {
+        Self::start_with(fake, dir, installed, None)
+    }
+
+    fn start_with(
+        fake: Fake,
+        dir: tempfile::TempDir,
+        installed: bool,
+        renderer: Option<RendererFactory>,
+    ) -> Self {
         let cfg = dir.path().join("cfg");
         let host = Arc::new(RecordingHost::default());
         let (engine, factory) = spawn_engine_with(&fake, installed, |config| {
@@ -57,6 +73,9 @@ impl Rig {
             config.profiles_dir = Some(cfg.join("profiles"));
             config.settings_file = Some(cfg.join("settings.json"));
             config.host = host.clone();
+            if let Some(renderer) = renderer {
+                config.renderer = renderer;
+            }
         });
         Self {
             engine,

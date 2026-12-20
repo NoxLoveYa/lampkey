@@ -2,6 +2,8 @@
 //! Lists boards, writes solid red and a per-key gradient, times full-board writes, tests `rescan`,
 //! then restores the board's own lighting. The DLL comes from `LED_SETTER_WOOTING_DLL` or the
 //! per-user providers dir. Changes the board's LEDs only; sends no input.
+//!
+//! `-- space-real` writes the board's resolved layout with only `Space` white and prints the cells it owns.
 
 use std::{
     process::ExitCode,
@@ -9,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use led_core::{Frame, Layout, Provider, color::Rgb, provider::LibraryRef};
+use led_core::{Frame, KeyId, Layout, Provider, color::Rgb, provider::LibraryRef};
 
 const TIMED_WRITES: u32 = 300;
 
@@ -27,13 +29,53 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     static LOG: StdoutLog = StdoutLog;
     log::set_logger(&LOG).map_err(|e| e.to_string())?;
     log::set_max_level(log::LevelFilter::Debug);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Parse before loading the SDK, so a typo never touches the board.
+    let space_real_mode = match args.first().map(String::as_str) {
+        None => false,
+        Some("space-real") => true,
+        Some(other) => return Err(format!("unknown mode {other:?}; use: space-real").into()),
+    };
     let library = installed_library()?;
     println!("DLL: {}", library.path.display());
     let mut provider = provider_wooting::factory().load(&library)?;
+    if space_real_mode {
+        let result = space_real(provider.as_mut());
+        provider.release();
+        println!("release: boards back on their own lighting");
+        return result;
+    }
     let result = exercise(provider.as_mut());
     provider.release();
     println!("release: boards back on their own lighting");
     result
+}
+
+/// `space-real`: the board's own resolved layout with only `Space` white; prints the cells `Space` owns and holds
+/// the frame for 3 s.
+fn space_real(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Error>> {
+    let devices = provider.devices()?;
+    let info = devices.first().ok_or("no Wooting board found")?;
+    let layout = provider
+        .layout(&info.layout)
+        .ok_or_else(|| format!("no layout {}", info.layout))?;
+    let space = layout.key(KeyId::Space).ok_or("layout has no Space")?;
+    println!(
+        "board {} layout {}: Space owns cells {:?}",
+        info.name,
+        layout.id,
+        space.cells().collect::<Vec<_>>()
+    );
+    let mut frame = Frame::for_layout(&layout, Rgb::BLACK);
+    for (key, slot) in layout.keys.iter().zip(frame.as_mut_slice()) {
+        if key.id == KeyId::Space {
+            *slot = Rgb::WHITE;
+        }
+    }
+    provider.write_frame(&info.id, &layout, &frame)?;
+    println!("wrote a frame with only Space white");
+    sleep(Duration::from_secs(3));
+    Ok(())
 }
 
 /// `LED_SETTER_WOOTING_DLL`, else the SDK `installed.json` lists, as the daemon resolves it.

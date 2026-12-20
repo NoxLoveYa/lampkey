@@ -492,6 +492,30 @@ mod tests {
     }
 
     #[test]
+    fn the_space_bar_owns_all_five_leds_on_60_and_80_percent_boards_only() {
+        for (m, v) in all_pairs() {
+            let layout = load_layout(&layout_id(m, v)).unwrap();
+            let name = &layout.id;
+            let space = layout.key(KeyId::Space);
+            let split = matches!(v, AnsiSplit | IsoSplit);
+            match (m.device_type, split) {
+                (DEVICE_KEYBOARD_60 | DEVICE_KEYBOARD_80, false) => {
+                    let space = space.unwrap_or_else(|| panic!("{name}: no Space"));
+                    let mut cells: Vec<_> = space.cells().collect();
+                    cells.sort_unstable();
+                    assert_eq!(cells, (4..=8).map(|c| (5, c)).collect::<Vec<_>>(), "{name}");
+                }
+                // Split space bar: which LED belongs to which half is undocumented, so no key owns extra LEDs.
+                // Full-size and TKL boards have no LED there.
+                _ => assert!(
+                    layout.keys.iter().all(|k| k.extra_leds.is_empty()),
+                    "{name}: extra LEDs without a source"
+                ),
+            }
+        }
+    }
+
+    #[test]
     fn ansi_and_iso_enter_cells_follow_the_sdk_picture() {
         let cell = |slug: &str, v: LayoutVariant, k: KeyId| {
             let m = all().iter().find(|m| m.slug == slug).unwrap();

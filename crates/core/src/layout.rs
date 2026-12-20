@@ -73,6 +73,17 @@ pub struct KeyDef {
     pub rect: [f32; 4],
     /// `(row, col)` in the device's LED matrix. Opaque to the engine; the provider maps it.
     pub matrix: (u8, u8),
+    /// More cells that show this key's color, e.g. the LEDs under a wide space bar. Same rules as
+    /// `matrix`; absent in the file means none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_leds: Vec<(u8, u8)>,
+}
+
+impl KeyDef {
+    /// Every cell the key owns: `matrix` first, then `extra_leds`.
+    pub fn cells(&self) -> impl Iterator<Item = (u8, u8)> + '_ {
+        std::iter::once(self.matrix).chain(self.extra_leds.iter().copied())
+    }
 }
 
 /// A keyboard layout. `keys` order is the order of a [`crate::Frame`].
@@ -159,21 +170,22 @@ impl Layout {
             if !ids.insert(key.id) {
                 return Err(LayoutError::DuplicateKey(key.id));
             }
-            let (row, col) = key.matrix;
-            if row >= max_rows || col >= max_cols {
-                return Err(LayoutError::CellOutsideMatrix {
-                    key: key.id,
-                    cell: key.matrix,
-                    max_rows,
-                    max_cols,
-                });
-            }
-            if let Some(first) = cells.insert(key.matrix, key.id) {
-                return Err(LayoutError::DuplicateCell {
-                    first,
-                    second: key.id,
-                    cell: key.matrix,
-                });
+            for cell in key.cells() {
+                if cell.0 >= max_rows || cell.1 >= max_cols {
+                    return Err(LayoutError::CellOutsideMatrix {
+                        key: key.id,
+                        cell,
+                        max_rows,
+                        max_cols,
+                    });
+                }
+                if let Some(first) = cells.insert(cell, key.id) {
+                    return Err(LayoutError::DuplicateCell {
+                        first,
+                        second: key.id,
+                        cell,
+                    });
+                }
             }
             let [x, y, kw, kh] = key.rect;
             if !key.rect.iter().all(|v| v.is_finite()) || kw <= 0.0 || kh <= 0.0 {
@@ -224,6 +236,7 @@ impl Layout {
                 label: format!("{}.{}", row + 1, col + 1),
                 rect: [f32::from(col), f32::from(row), 1.0, 1.0],
                 matrix: (row, col),
+                extra_leds: Vec::new(),
             })
             .collect();
         Layout {
@@ -254,6 +267,7 @@ mod tests {
             label: id.to_string(),
             rect: [x, y, 1.0, 1.0],
             matrix: cell,
+            extra_leds: Vec::new(),
         }
     }
 
@@ -348,6 +362,66 @@ mod tests {
         ));
         // The same layout is fine on a bigger matrix.
         l.validate(3, 2).unwrap();
+    }
+
+    #[test]
+    fn extra_leds_parse_validate_and_roundtrip() {
+        let json = |extra: &str| {
+            format!(
+                r#"{{ "id": "x", "name": "X", "model": "X", "variant": "ANSI", "verified": false,
+                "size": [2.0, 1.0], "keys": [
+                  {{ "id": "KeyA", "label": "A", "rect": [0,0,1,1], "matrix": [0,0]{extra} }},
+                  {{ "id": "KeyS", "label": "S", "rect": [1,0,1,1], "matrix": [0,3] }}] }}"#
+            )
+        };
+        // Absent: no extra cells, and none written back.
+        let plain = Layout::from_json(&json("")).unwrap();
+        assert!(plain.keys[0].extra_leds.is_empty());
+        assert!(!plain.to_json().unwrap().contains("extra_leds"));
+        plain.validate(1, 4).unwrap();
+
+        let l = Layout::from_json(&json(r#", "extra_leds": [[0,1],[0,2]]"#)).unwrap();
+        assert_eq!(l.keys[0].extra_leds, vec![(0, 1), (0, 2)]);
+        assert_eq!(
+            l.keys[0].cells().collect::<Vec<_>>(),
+            vec![(0, 0), (0, 1), (0, 2)]
+        );
+        l.validate(1, 4).unwrap();
+        assert_eq!(Layout::from_json(&l.to_json().unwrap()).unwrap(), l);
+
+        // Outside the device matrix.
+        assert!(matches!(
+            l.validate(1, 2),
+            Err(LayoutError::CellOutsideMatrix {
+                key: KeyId::KeyA,
+                cell: (0, 2),
+                ..
+            })
+        ));
+        // Same cell as another key's main cell, and listed twice on one key.
+        let clash = Layout::from_json(&json(r#", "extra_leds": [[0,3]]"#)).unwrap();
+        assert!(matches!(
+            clash.validate(1, 4),
+            Err(LayoutError::DuplicateCell {
+                first: KeyId::KeyA,
+                second: KeyId::KeyS,
+                cell: (0, 3)
+            })
+        ));
+        let twice = Layout::from_json(&json(r#", "extra_leds": [[0,1],[0,1]]"#)).unwrap();
+        assert!(matches!(
+            twice.validate(1, 4),
+            Err(LayoutError::DuplicateCell {
+                first: KeyId::KeyA,
+                second: KeyId::KeyA,
+                cell: (0, 1)
+            })
+        ));
+        let own = Layout::from_json(&json(r#", "extra_leds": [[0,0]]"#)).unwrap();
+        assert!(matches!(
+            own.validate(1, 4),
+            Err(LayoutError::DuplicateCell { .. })
+        ));
     }
 
     #[test]

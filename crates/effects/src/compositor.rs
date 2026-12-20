@@ -22,6 +22,8 @@ struct Slot {
 pub struct Compositor {
     /// In profile order: `slots[0]` is the top layer.
     slots: Vec<Slot>,
+    /// Whether the last render had a layer that reads keys and asked for a timed frame (a fade or ripple in flight).
+    reactive_animating: bool,
 }
 
 impl Compositor {
@@ -46,7 +48,10 @@ impl Compositor {
                 buf: Vec::new(),
             })
             .collect();
-        Self { slots }
+        Self {
+            slots,
+            reactive_animating: false,
+        }
     }
 
     /// True when a layer reads key events: the daemon registers Raw Input only then.
@@ -54,16 +59,26 @@ impl Compositor {
         self.slots.iter().any(|s| s.effect.needs_input())
     }
 
+    /// True when the last [`render`](Self::render) had a key-reading layer that wants timed frames (a fade or ripple
+    /// in flight). The daemon runs the scene at 60 fps meanwhile, whatever its cap.
+    pub fn reactive_animating(&self) -> bool {
+        self.reactive_animating
+    }
+
     /// One frame of `ctx.keys.len()` colors, over opaque black, and when to render again
     /// (the merge of every layer's [`Next`]; no layers: `Static`).
     pub fn render(&mut self, ctx: &FrameCtx) -> (Frame, Next) {
         let mut frame = vec![Rgb::BLACK; ctx.keys.len()];
         let mut next = Next::Static;
+        self.reactive_animating = false;
         // The last layer is drawn first.
         for slot in self.slots.iter_mut().rev() {
             slot.buf.clear();
             slot.buf.resize(ctx.keys.len(), Rgba::CLEAR);
-            next = next.merge(slot.effect.render(ctx, &mut slot.buf));
+            let layer_next = slot.effect.render(ctx, &mut slot.buf);
+            self.reactive_animating |=
+                slot.effect.needs_input() && matches!(layer_next, Next::At(_));
+            next = next.merge(layer_next);
             for ((dst, src), key) in frame.iter_mut().zip(&slot.buf).zip(ctx.keys) {
                 if slot.mask.as_ref().is_some_and(|m| !m.contains(key)) {
                     continue;
@@ -108,7 +123,7 @@ pub fn scale_brightness(frame: &mut Frame, factor: f32) {
 mod tests {
     use std::time::Duration;
 
-    use led_core::{Direction, EffectKind, Layout};
+    use led_core::{Direction, EffectKind, KeyEvent, KeyState, Layout};
 
     use super::*;
     use crate::KeyGrid;
@@ -305,6 +320,50 @@ mod tests {
         let mut hidden = reactive[0].clone();
         hidden.enabled = false;
         assert!(!Compositor::new(&[hidden]).needs_input());
+    }
+
+    #[test]
+    fn only_a_key_reading_layer_with_a_timer_is_a_reactive_animation() {
+        let at = Next::At(Duration::from_secs(2));
+        let layers = [layer(1.0), layer(1.0)];
+        let probe = |input, next| Probe {
+            input,
+            ..Probe::new(Rgba::CLEAR, next)
+        };
+        let animating = |top: Probe, bottom: Probe| {
+            let mut c = comp(&layers, vec![top, bottom]);
+            assert!(!c.reactive_animating(), "nothing rendered yet");
+            render(&mut c, &grid());
+            c.reactive_animating()
+        };
+        assert!(animating(probe(true, at), probe(false, Next::Static)));
+        assert!(animating(probe(false, at), probe(true, at)));
+        assert!(
+            !animating(probe(false, at), probe(false, Next::Static)),
+            "a wave is not reactive"
+        );
+        assert!(
+            !animating(probe(true, Next::OnInput), probe(false, at)),
+            "an idle or held reactive layer has no timer"
+        );
+    }
+
+    #[test]
+    fn a_real_fade_animates_until_it_is_gone_and_the_compositor_forgets_it() {
+        let mut c = Compositor::new(&[Layer::new(EffectSpec::default_for(EffectKind::Fade))]);
+        let g = grid();
+        let event = |state| KeyEvent {
+            key: KeyId::Grid(0),
+            state,
+            t: Duration::from_secs(1),
+        };
+        let tap = [event(KeyState::Down), event(KeyState::Up)];
+        c.render(&g.ctx(Duration::from_secs(1), Duration::from_millis(16), &tap));
+        assert!(c.reactive_animating(), "the key is fading");
+        // The fade lasts about 1.1 s: two seconds on, nothing moves, and the flag is not left over from before.
+        let (_, next) = c.render(&g.ctx(Duration::from_secs(3), Duration::from_secs(2), &[]));
+        assert_eq!(next, Next::OnInput);
+        assert!(!c.reactive_animating());
     }
 
     #[test]

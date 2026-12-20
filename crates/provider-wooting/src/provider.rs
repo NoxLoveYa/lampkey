@@ -1,9 +1,10 @@
-//! `Provider` for Wooting boards on top of the loaded SDK.
+﻿//! `Provider` for Wooting boards on top of the loaded SDK.
 
 use std::{
     collections::HashMap,
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
 };
 
 use led_core::{
@@ -14,6 +15,7 @@ use led_core::{
 
 use crate::{
     buffer::{self, Buffer},
+    dither::Dither,
     dll,
     ffi::Sdk,
     models::{self, Model},
@@ -52,6 +54,8 @@ pub struct WootingProvider {
     devices: Vec<Device>,
     /// Last buffer sent per SDK device index, to skip identical writes.
     last_sent: HashMap<u8, Buffer>,
+    /// Temporal dithering state per SDK device index.
+    dithers: HashMap<u8, Dither>,
 }
 
 struct WootingFactory;
@@ -143,6 +147,7 @@ impl WootingProvider {
             sdk,
             devices: Vec::new(),
             last_sent: HashMap::new(),
+            dithers: HashMap::new(),
         })
     }
 
@@ -300,32 +305,16 @@ impl Provider for WootingProvider {
         layout: &Layout,
         frame: &[Rgb],
     ) -> Result<(), ProviderError> {
-        let dev = self.device(dev)?;
-        let (index, rows, cols) = (dev.index, dev.max_rows, dev.max_cols);
-        if frame.len() != layout.keys.len() {
-            return Err(ProviderError::FrameSize {
-                expected: layout.keys.len(),
-                got: frame.len(),
-            });
-        }
-        if DISCONNECTED.load(Ordering::SeqCst) {
-            return Err(ProviderError::Disconnected);
-        }
-        let buf = buffer::build(layout, frame, rows, cols);
-        if self.last_sent.get(&index) == Some(&buf) {
-            return Ok(());
-        }
-        let sent = self.sdk.select_device(index)
-            && self.sdk.array_set_full(&buf)
-            && self.sdk.array_update_keyboard();
-        if !sent {
-            // The SDK reports every failed write as a lost device and has closed all handles.
-            DISCONNECTED.store(true, Ordering::SeqCst);
-            self.last_sent.clear();
-            return Err(ProviderError::Disconnected);
-        }
-        self.last_sent.insert(index, buf);
-        Ok(())
+        self.write(dev, layout, frame, false)
+    }
+
+    fn write_still(
+        &mut self,
+        dev: &DeviceId,
+        layout: &Layout,
+        frame: &[Rgb],
+    ) -> Result<(), ProviderError> {
+        self.write(dev, layout, frame, true)
     }
 
     /// `wooting_rgb_close` drops every handle (and restores the boards' own lighting for a moment),
@@ -333,6 +322,7 @@ impl Provider for WootingProvider {
     /// while any handle is open the SDK never looks for new boards.
     fn rescan(&mut self) -> Result<(), ProviderError> {
         self.last_sent.clear();
+        self.dithers.clear();
         self.sdk.close();
         DISCONNECTED.store(false, Ordering::SeqCst);
         self.refresh();
@@ -346,11 +336,13 @@ impl Provider for WootingProvider {
             return Err(ProviderError::Disconnected);
         }
         self.last_sent.remove(&index);
+        self.dithers.remove(&index);
         if self.sdk.select_device(index) && self.sdk.reset_rgb() {
             Ok(())
         } else {
             DISCONNECTED.store(true, Ordering::SeqCst);
             self.last_sent.clear();
+            self.dithers.clear();
             Err(ProviderError::Disconnected)
         }
     }
@@ -358,8 +350,56 @@ impl Provider for WootingProvider {
     fn release(&mut self) {
         self.sdk.reset();
         self.last_sent.clear();
+        self.dithers.clear();
         self.devices.clear();
         DISCONNECTED.store(false, Ordering::SeqCst);
+    }
+}
+
+impl WootingProvider {
+    /// Writes `frame` to the board, dithered as it moves or rounded when it `still` stays. Nothing goes to the SDK
+    /// when the result is what the board already shows.
+    fn write(
+        &mut self,
+        dev: &DeviceId,
+        layout: &Layout,
+        frame: &[Rgb],
+        still: bool,
+    ) -> Result<(), ProviderError> {
+        let dev = self.device(dev)?;
+        let (index, rows, cols) = (dev.index, dev.max_rows, dev.max_cols);
+        if frame.len() != layout.keys.len() {
+            return Err(ProviderError::FrameSize {
+                expected: layout.keys.len(),
+                got: frame.len(),
+            });
+        }
+        if DISCONNECTED.load(Ordering::SeqCst) {
+            return Err(ProviderError::Disconnected);
+        }
+        let dither = self.dithers.entry(index).or_default();
+        let frame = if still {
+            dither.settle(frame)
+        } else {
+            dither.apply(Instant::now(), frame)
+        };
+        let buf = buffer::build(layout, frame, rows, cols);
+        if self.last_sent.get(&index) == Some(&buf) {
+            log::debug!("unchanged on the RGB565 grid, not written");
+            return Ok(());
+        }
+        let sent = self.sdk.select_device(index)
+            && self.sdk.array_set_full(&buf)
+            && self.sdk.array_update_keyboard();
+        if !sent {
+            // The SDK reports every failed write as a lost device and has closed all handles.
+            DISCONNECTED.store(true, Ordering::SeqCst);
+            self.last_sent.clear();
+            self.dithers.clear();
+            return Err(ProviderError::Disconnected);
+        }
+        self.last_sent.insert(index, buf);
+        Ok(())
     }
 }
 

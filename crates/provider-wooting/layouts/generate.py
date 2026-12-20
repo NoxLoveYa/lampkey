@@ -48,6 +48,9 @@ MODELS = [
     ("uwu-rgb", "Wooting UwU RGB", "uwu", [ANSI]),
 ]
 
+# The four LEDs under the space bar besides the one at its switch (5, 6); 60/80% boards only.
+SPACE_BAR_LEDS = [(5, 4), (5, 5), (5, 7), (5, 8)]
+
 LETTERS = "QWERTYUIOP"
 HOME = "ASDFGHJKL"
 BOTTOM = "ZXCVBNM"
@@ -63,8 +66,8 @@ class Board:
     def __init__(self):
         self.keys = []
 
-    def add(self, key, label, x, y, w, h, cell):
-        self.keys.append((key, label, x, y, w, h, cell))
+    def add(self, key, label, x, y, w, h, cell, extra=()):
+        self.keys.append((key, label, x, y, w, h, cell, extra))
 
 
 def main_block(b, fam, var, y0):
@@ -135,14 +138,18 @@ def main_block(b, fam, var, y0):
     else:
         b.add("ShiftRight", "Shift", 12.25, y, 2.75, 1, (4, ec))
 
-    # Row 5: bottom row. Cells 4, 5, 7, 8 on 60/80% boards are extra LEDs under the space bar (no key).
+    # Row 5: bottom row. Cells 4, 5, 7, 8 on 60/80% boards are extra LEDs under the space bar (no key):
+    # the whole-bar Space key owns them via `extra_leds`. The full-size/TKL SDK picture has no LEDs
+    # there (cells 3, 4, 5, 7, 8, 9 are blank), so those boards get none.
+    # Split-space layouts: which of the 5 LEDs belong to which half is undocumented, so no extras.
+    bar = SPACE_BAR_LEDS if fam in ("60", "80") else ()
     y = y0 + 4
     b.add("ControlLeft", "Ctrl", 0, y, 1.25, 1, (5, 0))
     b.add("MetaLeft", "Win", 1.25, y, 1.25, 1, (5, 1))
     b.add("AltLeft", "Alt", 2.5, y, 1.25, 1, (5, 2))
     if jis:
         b.add("NonConvert", "無変換", 3.75, y, 1, 1, (5, 3))
-        b.add("Space", "Space", 4.75, y, 4.75, 1, (5, 6))
+        b.add("Space", "Space", 4.75, y, 4.75, 1, (5, 6), bar)
         b.add("Convert", "変換", 9.5, y, 1, 1, (5, 9))
         b.add("AltRight", "Alt", 10.5, y, 1.25, 1, (5, 10))
         b.add("MetaRight", "Win", 11.75, y, 1.25, 1, (5, 11))
@@ -155,7 +162,7 @@ def main_block(b, fam, var, y0):
             b.add("Vendor1", "Mid", 6.5, y, 1.25, 1, (5, 6))
             b.add("SpaceRight", "Space", 7.75, y, 2.25, 1, (5, 7))
         else:
-            b.add("Space", "Space", 3.75, y, 6.25, 1, (5, 6))
+            b.add("Space", "Space", 3.75, y, 6.25, 1, (5, 6), bar)
         b.add("AltRight", "Alt", 10, y, 1.25, 1, (5, 10))
         if fam == "80":
             b.add("MetaRight", "Win", 11.25, y, 1.25, 1, (5, 11))
@@ -269,11 +276,14 @@ def write(slug, name, fam, var):
         b, size = build_uwu()
     lid = f"wooting/{slug}-{SLUG[var]}"
     lines = []
-    for key, label, x, y, w, h, (r, c) in b.keys:
+    for key, label, x, y, w, h, (r, c), extra in b.keys:
+        extra_json = ""
+        if extra:
+            extra_json = ', "extra_leds": [' + ", ".join(f"[{er}, {ec}]" for er, ec in extra) + "]"
         lines.append(
             "    { "
             + f'"id": {json.dumps(key)}, "label": {json.dumps(label, ensure_ascii=False)}, '
-            + f'"rect": [{x:g}, {y:g}, {w:g}, {h:g}], "matrix": [{r}, {c}]'
+            + f'"rect": [{x:g}, {y:g}, {w:g}, {h:g}], "matrix": [{r}, {c}]{extra_json}'
             + " }"
         )
     text = (

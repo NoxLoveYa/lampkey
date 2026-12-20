@@ -99,8 +99,12 @@ pub fn remap_frame(frame: &Frame, from: &Layout, to: &Layout) -> Frame {
 
 /// Sends the device's frame when there is one and the board is up and not in a layout check.
 /// `Disconnected` marks the device; the frame stays and goes out again on replug (the engine schedules the retry
-/// that notices it).
-pub fn send_frame(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), String> {
+/// that notices it). A `still` frame is one that stays, so the provider may show it exactly.
+pub fn send_frame(
+    provider: &mut dyn Provider,
+    dev: &mut Device,
+    still: bool,
+) -> Result<(), String> {
     let Device {
         id, status, live, ..
     } = dev;
@@ -112,7 +116,11 @@ pub fn send_frame(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), S
         return Ok(());
     }
     let started = std::time::Instant::now();
-    let written = provider.write_frame(id, &live.layout, frame);
+    let written = if still {
+        provider.write_still(id, &live.layout, frame)
+    } else {
+        provider.write_frame(id, &live.layout, frame)
+    };
     log::debug!("{id}: frame write took {:?}", started.elapsed());
     match written {
         Ok(()) => Ok(()),
@@ -294,7 +302,7 @@ pub fn sync_provider(
         let sent = if live.check.is_some() {
             relight_check(provider, dev)
         } else {
-            send_frame(provider, dev)
+            send_frame(provider, dev, true)
         };
         if let Err(e) = sent {
             result = Err(e);

@@ -6,11 +6,15 @@
 
 use std::cell::RefCell;
 
+use effects::{FrameCtx, Next};
 use led_core::{Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit};
 use platform::system_events::PowerEvent;
 
 use super::*;
-use crate::engine::test_renderer::wave_time;
+use crate::engine::{
+    scene::Renderer,
+    test_renderer::{is_fading, wave_time},
+};
 
 fn one_board() -> Rig {
     let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact)]);
@@ -213,6 +217,156 @@ fn a_reactive_profile_waits_for_keys_without_a_timer() {
     r.wait_for("the key's release", |r| writes(r) > after);
     assert_eq!(r.colors("A"), vec![Rgb::BLACK; 4]);
     assert!(!r.engine.armed());
+}
+
+fn fade() -> Layer {
+    Layer::new(EffectSpec::Fade {
+        colors: vec![RED],
+        speed: 1.0,
+    })
+}
+
+/// The space bar's color in each frame written to A since write number `from`.
+fn space_colors(r: &Rig, from: usize) -> Vec<Rgb> {
+    r.fake
+        .writes_to("A")
+        .iter()
+        .skip(from)
+        .map(|w| w.colors[3])
+        .collect()
+}
+
+#[test]
+fn a_fading_key_renders_at_60_fps_under_a_15_fps_cap_and_the_engine_then_sleeps() {
+    let r = one_board();
+    set_settings(&r, |s| s.fps_cap = 15);
+    show(&r, vec![fade()], None);
+    r.engine.key(KeyId::Space, KeyState::Down);
+    r.wait_for("the key to light", lit);
+    assert!(!r.engine.armed(), "a held key has no timer");
+
+    let from = writes(&r);
+    r.engine.key(KeyId::Space, KeyState::Up);
+    r.wait_for("the fade to end", nothing_held);
+    let times: Vec<Duration> = space_colors(&r, from)
+        .into_iter()
+        .filter(|c| is_fading(*c))
+        .map(wave_time)
+        .collect();
+    assert!(times.len() >= 6, "{times:?}");
+    assert_spaced(&times, interval_of_fps(60));
+    assert!(
+        times
+            .windows(2)
+            .any(|p| p[1] - p[0] < Duration::from_millis(40)),
+        "at the 15 fps cap: {times:?}"
+    );
+    assert!(!r.engine.armed(), "the fade is over: no wakeups");
+    let after = writes(&r);
+    r.req(Request::GetSettings);
+    assert_eq!(writes(&r), after);
+}
+
+#[test]
+fn a_wave_under_a_fade_goes_back_to_its_own_cadence_when_the_fade_ends() {
+    let r = one_board();
+    set_settings(&r, |s| s.fps_cap = 15);
+    show(&r, vec![fade(), wave()], None);
+    r.engine.key(KeyId::Space, KeyState::Down);
+    r.wait_for("the key to light", lit);
+
+    let from = writes(&r);
+    r.engine.key(KeyId::Space, KeyState::Up);
+    // The wave's color on the space bar: the fade is gone.
+    r.wait_for("the fade to end", |r| {
+        let c = r.colors("A")[3];
+        c != Rgb::WHITE && !is_fading(c)
+    });
+    let ended = writes(&r) - 1;
+    let during = frame_times(&r, from);
+    assert!(
+        during
+            .windows(2)
+            .any(|p| p[1] - p[0] < Duration::from_millis(40)),
+        "the wave sped up with the fade: {during:?}"
+    );
+
+    wait_for_writes(&r, ended, 5);
+    assert_spaced(&frame_times(&r, ended), interval_of_fps(15));
+}
+
+/// Moves for two renders (a timer), then stays on the color of the second: the frame that ends the motion equals the
+/// one before it.
+struct Settling {
+    renders: u8,
+}
+
+impl Renderer for Settling {
+    fn render(&mut self, ctx: &FrameCtx) -> (Frame, Next) {
+        self.renders += 1;
+        let v = self.renders.min(2) * 10;
+        let next = if self.renders < 3 {
+            Next::At(ctx.t)
+        } else {
+            Next::OnInput
+        };
+        (Frame::filled(ctx.keys.len(), Rgb::new(v, v, v)), next)
+    }
+
+    fn needs_input(&self) -> bool {
+        false
+    }
+}
+
+fn settling(_: &[Layer]) -> Box<dyn Renderer> {
+    Box::new(Settling { renders: 0 })
+}
+
+fn stills(r: &Rig, from: usize) -> Vec<bool> {
+    r.fake
+        .writes_to("A")
+        .iter()
+        .skip(from)
+        .map(|w| w.still)
+        .collect()
+}
+
+#[test]
+fn the_frame_that_ends_a_motion_is_written_still_even_when_equal_to_the_one_before() {
+    let r = Rig::with_renderer(vec![board("A", "ansi", LayoutStatus::Exact)], settling);
+    r.plug("A");
+    r.wait_for("the third frame", |r| writes(r) >= 3);
+    let written = r.fake.writes_to("A");
+    assert_eq!(stills(&r, 0), [false, false, true]);
+    assert_eq!(
+        written[1].colors, written[2].colors,
+        "the same 8-bit frame, written again as still"
+    );
+    // Nothing more once it stays.
+    r.req(Request::GetSettings);
+    assert!(!r.engine.armed());
+    assert_eq!(writes(&r), 3);
+}
+
+#[test]
+fn a_scene_that_stays_is_written_still_and_one_with_a_timer_is_not() {
+    let r = one_board();
+    assert_eq!(stills(&r, 0), [true], "a static profile");
+    set_settings(&r, |s| s.brightness = 0.5);
+    assert_eq!(
+        stills(&r, 0),
+        [true, true],
+        "a brightness change rescales a still scene"
+    );
+
+    let from = writes(&r);
+    show(&r, vec![wave()], None);
+    wait_for_writes(&r, from, 3);
+    assert!(
+        stills(&r, from).iter().all(|s| !s),
+        "{:?}",
+        stills(&r, from)
+    );
 }
 
 #[test]
