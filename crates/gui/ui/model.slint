@@ -10,6 +10,8 @@ export global Model {
 
     // The theme switch of Settings.
     in-out property <bool> dark <=> Theme.dark;
+    // The OS asks for no animation: every GUI duration becomes 0 (`Host::reduced_motion`).
+    in-out property <bool> reduced-motion <=> Theme.reduced-motion;
 
     // Devices.
     in property <[DeviceRow]> devices;
@@ -216,6 +218,9 @@ export global Model {
 
     in property <string> snack-text;
     in property <bool> snack-open;
+    // A button on the snack ("Undo"); empty for none.
+    in property <string> snack-action;
+    callback snack-action-clicked();
 
     // ---- Profiles screen ----
     in property <string> pd-name;

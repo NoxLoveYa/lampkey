@@ -12,6 +12,8 @@ use led_core::switches::{SWITCH_FILE_LIMIT, SwitchError, SwitchFile, slugify};
 
 use super::lists::Entry;
 
+const AUTHOR_FILE: &str = "author.txt";
+
 /// Most files read from the folder: the picker stays quick however full it gets.
 pub const MAX_FILES: usize = 256;
 
@@ -56,6 +58,22 @@ fn read_limited(path: &Path) -> Result<String, YoursError> {
 impl Store {
     pub fn new(dir: PathBuf) -> Self {
         Self { dir }
+    }
+
+    /// The author the user last gave a calibration (`author.txt` next to the switch files); empty when none.
+    pub fn author(&self) -> String {
+        fs::read_to_string(self.dir.join(AUTHOR_FILE))
+            .map(|text| text.trim().to_owned())
+            .unwrap_or_default()
+    }
+
+    /// Remembers `author` for the next calibration. Best effort: a failure only means it is not remembered.
+    pub fn set_author(&self, author: &str) {
+        let written = fs::create_dir_all(&self.dir)
+            .and_then(|()| fs::write(self.dir.join(AUTHOR_FILE), author));
+        if let Err(e) = written {
+            log::warn!("cannot remember the author: {e}");
+        }
     }
 
     fn files(&self) -> Vec<PathBuf> {

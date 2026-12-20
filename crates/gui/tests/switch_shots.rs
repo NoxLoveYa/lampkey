@@ -4,282 +4,22 @@
 //!
 //! One `#[test]` only: a process can set the Slint platform once (`shots.rs` and `sdk_shots.rs` have their own).
 
-use std::{
-    cell::{Cell, RefCell},
-    path::PathBuf,
-    rc::Rc,
-    sync::atomic::{AtomicU64, Ordering},
-    time::Duration,
-};
+mod switch_rig;
 
-use gui::{
-    MainWindow, Model, PickKind, Screen, SwitchBadge, Switches,
-    app::{App, Tag},
-    client::Incoming,
-    host::Host,
-    sample,
-};
+use std::sync::atomic::Ordering;
+
+use gui::{PickKind, Screen, SwitchBadge, Switches, app::Tag, client::Incoming, sample};
 use led_core::{
     DeviceId,
-    device::{DeviceEntry, DeviceLayout, DeviceStatus, Event},
+    device::DeviceStatus,
     ipc::{Request, Response},
-    provider::{Capabilities, Lighting},
     switches::{NEUTRAL, SWITCH_SCHEMA, SwitchFile, SwitchSetting},
 };
-use slint::{
-    ComponentHandle, LogicalPosition, Model as _, PhysicalSize, Rgb8Pixel, SharedPixelBuffer,
-    SharedString,
-    platform::{
-        Platform, PlatformError, PointerEventButton, WindowAdapter, WindowEvent,
-        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
-    },
-};
-
-const WIDTH: u32 = 1100;
-const HEIGHT: u32 = 700;
-
-static CLOCK_MS: AtomicU64 = AtomicU64::new(0);
-
-thread_local! {
-    static ADAPTER: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
-}
-
-struct OffScreen;
-
-impl Platform for OffScreen {
-    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-        ADAPTER.with(|a| *a.borrow_mut() = Some(adapter.clone()));
-        Ok(adapter)
-    }
-
-    fn duration_since_start(&self) -> Duration {
-        Duration::from_millis(CLOCK_MS.load(Ordering::Relaxed))
-    }
-}
-
-fn adapter() -> Rc<MinimalSoftwareWindow> {
-    ADAPTER.with(|a| a.borrow().clone().expect("a window was created"))
-}
-
-fn settle() {
-    for _ in 0..16 {
-        CLOCK_MS.fetch_add(50, Ordering::Relaxed);
-        slint::platform::update_timers_and_animations();
-    }
-}
-
-fn shot(name: &str) {
-    settle();
-    let adapter = adapter();
-    adapter.window().request_redraw();
-    let size = adapter.size();
-    let (width, height) = (size.width, size.height);
-    let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::new(width, height);
-    let drew = adapter.draw_if_needed(|renderer| {
-        renderer.render(buffer.make_mut_slice(), width as usize);
-    });
-    assert!(drew, "{name}: nothing was drawn");
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target-shots");
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = std::fs::File::create(dir.join(format!("{name}.png"))).unwrap();
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
-    encoder.set_color(png::ColorType::Rgb);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(buffer.as_bytes()).unwrap();
-}
-
-/// `name-dark.png` and `name-light.png`.
-fn shot_both(name: &str, model: &Model) {
-    shot(&format!("{name}-dark"));
-    model.set_dark(false);
-    shot(&format!("{name}-light"));
-    model.set_dark(true);
-}
-
-fn click(window: &MainWindow, at: (f32, f32)) {
-    let position = LogicalPosition::new(at.0, at.1);
-    let w = window.window();
-    w.dispatch_event(WindowEvent::PointerMoved { position });
-    w.dispatch_event(WindowEvent::PointerPressed {
-        position,
-        button: PointerEventButton::Left,
-    });
-    w.dispatch_event(WindowEvent::PointerReleased {
-        position,
-        button: PointerEventButton::Left,
-    });
-    settle();
-}
-
-fn press_text(window: &MainWindow, text: &str) {
-    let text = SharedString::from(text);
-    window
-        .window()
-        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-    window
-        .window()
-        .dispatch_event(WindowEvent::KeyReleased { text });
-    settle();
-}
-
-/// A host that never opens a dialog: "Import…" gets the file the test set.
-#[derive(Default)]
-struct StubHost {
-    pick: RefCell<Option<PathBuf>>,
-    picks: Cell<usize>,
-}
-
-impl Host for StubHost {
-    fn pick_open(&self) -> Option<PathBuf> {
-        self.picks.set(self.picks.get() + 1);
-        self.pick.borrow_mut().take()
-    }
-    fn pick_save(&self, _: &str) -> Option<PathBuf> {
-        None
-    }
-    fn open_folder(&self, _: &std::path::Path) -> std::io::Result<()> {
-        Ok(())
-    }
-    fn data_dir(&self) -> Option<PathBuf> {
-        None
-    }
-    fn autostart(&self) -> Option<bool> {
-        None
-    }
-    fn set_autostart(&self, _: bool) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-type Sent = Rc<RefCell<Vec<(Request, Tag)>>>;
-
-struct Rig {
-    window: MainWindow,
-    app: Rc<App>,
-    sent: Sent,
-    host: Rc<StubHost>,
-    yours: PathBuf,
-    dir: tempfile::TempDir,
-}
-
-fn device(
-    id: &str,
-    name: &str,
-    status: DeviceStatus,
-    switch: Option<SwitchSetting>,
-) -> DeviceEntry {
-    DeviceEntry {
-        id: DeviceId(id.into()),
-        provider: "wooting-rgb".into(),
-        name: name.into(),
-        usb: (0x31E3, 0x1312),
-        status,
-        layout: Some(DeviceLayout {
-            id: "sample-60-ansi".into(),
-            status: led_core::LayoutStatus::Exact,
-            verified: true,
-            choices: Vec::new(),
-        }),
-        caps: Some(Capabilities {
-            lighting: Lighting::PerKey,
-            max_fps: 60,
-        }),
-        sdk_offer: None,
-        switch,
-    }
-}
-
-impl Rig {
-    fn new() -> Self {
-        slint::platform::set_platform(Box::new(OffScreen)).expect("first platform of the process");
-        let window = MainWindow::new().unwrap();
-        window.set_custom_frame(true);
-        window.show().unwrap();
-        adapter().set_size(PhysicalSize::new(WIDTH, HEIGHT));
-
-        let dir = tempfile::tempdir().unwrap();
-        let yours = dir.path().join("switches");
-        let sent: Sent = Rc::default();
-        let recorder = sent.clone();
-        let host = Rc::new(StubHost::default());
-        let app = App::new(
-            &window,
-            Rc::new(move |request, tag| recorder.borrow_mut().push((request, tag))),
-            host.clone(),
-        );
-        app.enable_switches(yours.clone());
-        sent.borrow_mut().clear();
-        Self {
-            window,
-            app,
-            sent,
-            host,
-            yours,
-            dir,
-        }
-    }
-
-    fn model(&self) -> Model<'_> {
-        self.window.global::<Model>()
-    }
-
-    fn sw(&self) -> Switches<'_> {
-        self.window.global::<Switches>()
-    }
-
-    fn set_device(&self, entry: DeviceEntry) {
-        self.app
-            .handle(Incoming::Event(Event::DeviceChanged(entry)));
-        settle();
-    }
-
-    /// What the switch screens asked of the daemon; Lighting's own reads (layout, colours) are not theirs.
-    fn take(&self) -> Vec<(Request, Tag)> {
-        std::mem::take(&mut *self.sent.borrow_mut())
-            .into_iter()
-            .filter(|(_, tag)| matches!(tag, Tag::SetSwitch(_) | Tag::SwitchLayout(_)))
-            .collect()
-    }
-
-    /// The one `SetSwitch` that was sent, with its tag; replies `Ok`.
-    fn sent_switch(&self, device: &str) -> Option<SwitchSetting> {
-        let mut sent = self.take();
-        assert_eq!(sent.len(), 1, "exactly one request: {sent:?}");
-        let (request, tag) = sent.remove(0);
-        let Request::SetSwitch { device: d, switch } = request else {
-            panic!("not a SetSwitch: {request:?}");
-        };
-        assert_eq!(d.0, device);
-        assert_eq!(tag, Tag::SetSwitch(d));
-        self.app.handle(Incoming::Reply(tag, Response::Ok));
-        switch
-    }
-
-    fn titles(&self) -> Vec<String> {
-        self.sw()
-            .get_rows()
-            .iter()
-            .map(|r| r.title.to_string())
-            .collect()
-    }
-
-    fn row_of(&self, id: &str) -> gui::PickRow {
-        self.sw()
-            .get_rows()
-            .iter()
-            .find(|r| r.id == id)
-            .unwrap_or_else(|| panic!("no row {id}: {:?}", self.titles()))
-    }
-}
-
-/// Where the switch select of the first keyboard is in the 1100 x 700 window (custom frame, Devices screen).
-const SELECT_AT: (f32, f32) = (792.0, 270.0);
-
+use slint::{ComponentHandle, Model as _, SharedString};
+use switch_rig::{CLOCK_MS, Rig, SELECT_AT, click, device, press_text, settle, shot, shot_both};
 #[test]
 fn switch_correction_through_the_window() {
-    let rig = Rig::new();
+    let rig = Rig::new(None);
     let model = rig.model();
     let jade = SwitchSetting::new("gateron/magnetic-jade", "Magnetic Jade", NEUTRAL);
     rig.set_device(device(
@@ -312,8 +52,13 @@ fn switch_correction_through_the_window() {
     assert_eq!(rows[1].switch.name, "No correction");
     assert_eq!(rows[1].switch.badge, SwitchBadge::None);
     assert!(
-        !rig.sw().get_calibrate_available(),
-        "Calibrate waits for its step"
+        rig.sw().get_calibrate_available(),
+        "Calibrate is there since the dialog exists"
+    );
+    assert!(rows[0].switch.can_calibrate && rows[0].switch.calibrate_primary);
+    assert!(
+        !rows[1].switch.can_calibrate,
+        "an unplugged board cannot show colours"
     );
     shot_both("switches-devices", &model);
 

@@ -37,6 +37,7 @@ use crate::{
 };
 
 mod anim;
+mod calibrate;
 mod check;
 mod devices;
 mod layers;
@@ -53,6 +54,8 @@ const PREVIEW_TICK: Duration = Duration::from_millis(16);
 const SETTINGS_TICK: Duration = Duration::from_millis(150);
 /// How long "“Work” is active" stays on screen.
 const SNACK_TIME: Duration = Duration::from_millis(2600);
+/// A snack with a button, such as the Undo after saving a calibration.
+const SNACK_ACTION_TIME: Duration = Duration::from_secs(8);
 /// How long an inline error stays when nothing else clears it. It has no Dismiss button.
 const ERROR_TIME: Duration = Duration::from_secs(8);
 
@@ -95,6 +98,12 @@ pub enum Tag {
     SetSwitch(DeviceId),
     /// The layout the per-key switch dialog draws.
     SwitchLayout(DeviceId),
+    /// The layout the calibration dialog draws and finds its blocks on.
+    CalLayout(DeviceId),
+    /// `ShowCalibration`: the lit pattern of the calibration dialog.
+    CalShow(DeviceId),
+    /// `EndCalibration`: the keyboard goes back to the profile.
+    CalEnd(DeviceId),
 }
 
 impl Tag {
@@ -103,9 +112,10 @@ impl Tag {
         match self {
             Tag::Subscribe | Tag::Unsubscribe => "watch for changes",
             Tag::ListDevices => "list the keyboards",
-            Tag::Layout(_) | Tag::CheckLayout(..) | Tag::SwitchLayout(_) => {
+            Tag::Layout(_) | Tag::CheckLayout(..) | Tag::SwitchLayout(_) | Tag::CalLayout(_) => {
                 "load the keyboard layout"
             }
+            Tag::CalShow(_) | Tag::CalEnd(_) => "calibrate the switch colour",
             Tag::SetSwitch(_) => "change the switch correction",
             Tag::Frame(..) => "read the key colors",
             Tag::SetOverride(_) => "change the layout",
@@ -339,6 +349,7 @@ impl App {
         model.set_insp_strip(ModelRc::from(app.strip_model.clone()));
         model.set_profiles(ModelRc::from(app.profiles_model.clone()));
         model.set_apply_live(true);
+        model.set_reduced_motion(app.host.reduced_motion());
         app.wire(&model);
         app.show_no_keyboard();
         app.sync_picker_color();
@@ -407,6 +418,8 @@ impl App {
             (Tag::SwitchLayout(d), Response::Layout(layout)) => {
                 self.switch_layout_arrived(&d, layout)
             }
+            (Tag::CalLayout(d), Response::Layout(layout)) => self.cal_layout_arrived(&d, layout),
+            (Tag::CalShow(_) | Tag::CalEnd(_), Response::Ok) => {}
             (Tag::CheckStart(d) | Tag::CheckAnswer(d), Response::LayoutCheck(state)) => {
                 self.check_state(&d, state);
             }
@@ -448,6 +461,12 @@ impl App {
         if let Tag::SetSwitch(_) = tag {
             self.switch_refused(message);
             return;
+        }
+        // The calibration dialog tells its own failures; one on its way out is not worth the user's attention.
+        match tag {
+            Tag::CalLayout(d) | Tag::CalShow(d) => return self.cal_refused(&d, message),
+            Tag::CalEnd(_) => return,
+            _ => {}
         }
         // Cancelling a check the daemon already ended is not worth the user's attention.
         if tag != Tag::CheckCancel {
@@ -500,13 +519,23 @@ impl App {
 
     /// A short confirmation at the bottom of the window.
     pub(crate) fn show_snack(&self, text: &str) {
+        self.snack(text, "", SNACK_TIME);
+    }
+
+    /// A confirmation with a button ("Undo"); it stays longer, so there is time to read it and decide.
+    pub(crate) fn show_snack_action(&self, text: &str, action: &str) {
+        self.snack(text, action, SNACK_ACTION_TIME);
+    }
+
+    fn snack(&self, text: &str, action: &str, time: Duration) {
         self.with_model(|m| {
             m.set_snack_text(SharedString::from(text));
+            m.set_snack_action(SharedString::from(action));
             m.set_snack_open(true);
         });
         let weak = self.window.clone();
         self.snack_timer
-            .start(slint::TimerMode::SingleShot, SNACK_TIME, move || {
+            .start(slint::TimerMode::SingleShot, time, move || {
                 if let Some(w) = weak.upgrade() {
                     w.global::<Model>().set_snack_open(false);
                 }
@@ -568,6 +597,7 @@ impl App {
         on!(on_check_confirm, |a| a.check_confirm());
         on!(on_check_choose_manually, |a| a.check_choose_manually());
         on!(on_check_key_text, |a, text| a.check_key_text(&text));
+        on!(on_snack_action_clicked, |a| a.snack_action_clicked());
         on!(on_retry_device, |a, _id| a.retry_devices());
         on!(on_banner_clicked, |a| a.banner_clicked());
         on!(on_toggle_preview, |a| a.toggle_preview());

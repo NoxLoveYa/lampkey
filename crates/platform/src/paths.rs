@@ -85,6 +85,11 @@ impl Paths {
         self.state_config.join("switches")
     }
 
+    /// The online switch list the GUI last fetched, per instance (a cache, so it lives in the local dir).
+    pub fn switches_cache_file(&self) -> PathBuf {
+        self.state_local.join("switches").join("index.json")
+    }
+
     pub fn providers_dir(&self) -> PathBuf {
         self.sdk.join("providers")
     }
@@ -111,6 +116,10 @@ mod tests {
         assert_eq!(p.devices_file(), cfg.join("devices.json"));
         assert_eq!(p.profiles_dir(), cfg.join("profiles"));
         assert_eq!(p.switches_dir(), cfg.join("switches"));
+        assert_eq!(
+            p.switches_cache_file(),
+            loc.join("switches").join("index.json")
+        );
         assert_eq!(p.providers_dir(), loc.join("providers"));
         assert_eq!(p.catalog_dir(), loc.join("catalog"));
         assert_eq!(p.logs_dir(), loc.join("logs"));
@@ -124,6 +133,7 @@ mod tests {
         assert_ne!(dev.settings_file(), plain.settings_file());
         assert_ne!(dev.profiles_dir(), plain.profiles_dir());
         assert_ne!(dev.switches_dir(), plain.switches_dir());
+        assert_ne!(dev.switches_cache_file(), plain.switches_cache_file());
         assert_ne!(dev.logs_dir(), plain.logs_dir());
         assert_eq!(
             dev.devices_file(),

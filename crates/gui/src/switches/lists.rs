@@ -72,8 +72,12 @@ pub struct Lists {
     pub yours: Vec<Entry>,
     /// Files of Yours that could not be read, by file name.
     pub broken: Vec<String>,
-    /// UTC time of the built-in list, `2026-12-20T10:12:00Z`.
+    /// UTC time of the list in use, `2026-12-20T10:12:00Z`.
     pub generated: String,
+    /// The list in use came from the network (fetched or cached), not from the app.
+    pub online: bool,
+    /// The last fetch failed and no online list is in use.
+    pub unavailable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,10 +129,18 @@ impl PickRow {
 
 impl Lists {
     pub fn new(index: &Index) -> Self {
-        Self {
-            builtin: index.switches.iter().map(Entry::from_index).collect(),
-            generated: index.generated.clone(),
-            ..Self::default()
+        let mut lists = Self::default();
+        lists.use_index(index, false);
+        lists
+    }
+
+    /// Lists the switches of `index` (`online`: it came from the network).
+    pub fn use_index(&mut self, index: &Index, online: bool) {
+        self.builtin = index.switches.iter().map(Entry::from_index).collect();
+        self.generated = index.generated.clone();
+        self.online = online;
+        if online {
+            self.unavailable = false;
         }
     }
 
@@ -136,11 +148,15 @@ impl Lists {
         self.yours.iter().chain(&self.builtin).find(|e| e.id == id)
     }
 
-    /// The footer of the picker.
+    /// The footer of the picker: the age of the list in use, or that the online list could not be had.
     pub fn age_text(&self) -> String {
+        if self.unavailable {
+            return "Online list unavailable. Showing the built-in list.".into();
+        }
+        let kind = if self.online { "Online" } else { "Built-in" };
         match self.generated.get(..10) {
-            Some(day) => format!("Built-in list of {day}"),
-            None => "Built-in list".into(),
+            Some(day) => format!("{kind} list of {day}"),
+            None => format!("{kind} list"),
         }
     }
 
@@ -374,5 +390,14 @@ mod tests {
     fn the_age_text_names_the_day() {
         assert_eq!(lists().age_text(), "Built-in list of 2026-12-20");
         assert_eq!(Lists::default().age_text(), "Built-in list");
+        let mut l = lists();
+        l.online = true;
+        assert_eq!(l.age_text(), "Online list of 2026-12-20");
+        l.online = false;
+        l.unavailable = true;
+        assert_eq!(
+            l.age_text(),
+            "Online list unavailable. Showing the built-in list."
+        );
     }
 }

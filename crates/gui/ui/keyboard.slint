@@ -28,10 +28,11 @@ export component KeyboardView inherits Rectangle {
     callback activate();
 
     property <length> margin: 14px;
-    property <length> unit: max(1px, min((root.width - 2 * root.margin) / max(1, root.layout-w),
+    // Where a key unit lands in pixels: overlays of the owner (the calibration letters) sit on it.
+    out property <length> unit: max(1px, min((root.width - 2 * root.margin) / max(1, root.layout-w),
         (root.height - 2 * root.margin) / max(1, root.layout-h)));
-    property <length> ox: (root.width - root.layout-w * root.unit) / 2;
-    property <length> oy: (root.height - root.layout-h * root.unit) / 2;
+    out property <length> ox: (root.width - root.layout-w * root.unit) / 2;
+    out property <length> oy: (root.height - root.layout-h * root.unit) / 2;
     property <length> cap-gap: max(1px, root.unit * 0.04);
     property <length> cap-radius: max(2px, root.unit * 0.12);
 

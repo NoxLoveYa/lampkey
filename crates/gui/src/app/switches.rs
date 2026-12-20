@@ -3,25 +3,31 @@
 //! `crate::switches`; this file puts them on screen and sends `Request::SetSwitch`. The preview and every colour the
 //! GUI draws stay uncorrected: only the keyboard gets the correction, in the daemon.
 
-use std::{collections::BTreeSet, path::PathBuf, rc::Rc};
+use std::{collections::BTreeSet, path::PathBuf, rc::Rc, time::SystemTime};
 
 use led_core::{
     DeviceId, KeyId, Layout, Rgb,
     device::DeviceEntry,
     ipc::Request,
+    switch_index::Index,
     switches::{Status, SwitchSetting},
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{App, Tag, lighting, sync_model};
+use super::{
+    App, Tag,
+    calibrate::{Cal, Models as CalModels},
+    lighting, sync_model,
+};
 use crate::{
     KeyCap, OverrideRow, PickKind, PickRow as SlintRow, SwitchBadge, SwitchLine, Switches,
     geometry::{self, Dir},
     selection::Selection,
     switches::{
-        assign, builtin,
+        assign,
         line::{self, Line},
         lists::{self, Lists, RowKind, step_highlight},
+        online::{Fetched, Fetcher, SwitchSetup, cache_is_stale, load_cache},
         yours::Store,
     },
 };
@@ -69,8 +75,14 @@ struct Dialog {
 }
 
 pub(crate) struct SwitchCtl {
-    store: Store,
-    lists: Lists,
+    pub(super) store: Store,
+    pub(super) lists: Lists,
+    /// The list in `lists`, kept to judge a download against.
+    index: Index,
+    cache: PathBuf,
+    fetcher: Option<Fetcher>,
+    /// The online list is asked for once per run, the first time the picker opens.
+    fetch_started: bool,
     rows: Rc<VecModel<SlintRow>>,
     caps: Rc<VecModel<KeyCap>>,
     overrides: Rc<VecModel<OverrideRow>>,
@@ -78,10 +90,15 @@ pub(crate) struct SwitchCtl {
     dialog: Option<Dialog>,
     /// The device whose layout the dialog waits for.
     waiting: Option<DeviceId>,
+    /// The calibration dialog (`calibrate.rs`), the device whose layout it waits for, and what its Undo restores.
+    pub(super) cal: Option<Cal>,
+    pub(super) cal_waiting: Option<DeviceId>,
+    pub(super) cal_models: CalModels,
+    pub(super) undo: Option<(DeviceId, Option<SwitchSetting>)>,
 }
 
 impl SwitchCtl {
-    fn refresh_yours(&mut self) {
+    pub(super) fn refresh_yours(&mut self) {
         let listing = self.store.list();
         self.lists.yours = listing.entries;
         self.lists.broken = listing.broken;
@@ -107,6 +124,8 @@ fn slint_line(l: Line) -> SwitchLine {
         note: l.note.into(),
         note_warn: l.note_warn,
         keys_link: l.keys_link.into(),
+        can_calibrate: l.can_calibrate,
+        calibrate_primary: l.calibrate_primary,
     }
 }
 
@@ -165,26 +184,41 @@ fn count_text(n: usize) -> String {
 impl App {
     /// Turns the switch screens on. `yours` is the folder of the user's own switch files
     /// (`Paths::switches_dir()`).
-    pub fn enable_switches(&self, yours: PathBuf) {
+    pub fn enable_switches(&self, setup: SwitchSetup) {
         let Some(window) = self.window.upgrade() else {
             return;
         };
-        let store = Store::new(yours);
-        let mut lists = Lists::new(&builtin::builtin_index());
+        let store = Store::new(setup.yours);
+        // A cached online list newer than the one in the app is the list in use from the first frame on.
+        let cached = load_cache(&setup.cache, &setup.builtin);
+        let mut lists = Lists::new(&setup.builtin);
+        if let Some(index) = &cached {
+            lists.use_index(index, true);
+        }
         let listing = store.list();
         lists.yours = listing.entries;
         lists.broken = listing.broken;
         let ctl = SwitchCtl {
             store,
             lists,
+            index: cached.unwrap_or(setup.builtin),
+            cache: setup.cache,
+            fetcher: setup.online,
+            fetch_started: false,
             rows: Rc::new(VecModel::default()),
             caps: Rc::new(VecModel::default()),
             overrides: Rc::new(VecModel::default()),
             picker: None,
             dialog: None,
             waiting: None,
+            cal: None,
+            cal_waiting: None,
+            cal_models: CalModels::default(),
+            undo: None,
         };
         let sw = window.global::<Switches>();
+        ctl.cal_models.attach(&sw);
+        self.wire_calibration(&sw);
         sw.set_rows(ModelRc::from(ctl.rows.clone()));
         sw.set_keys(ModelRc::from(ctl.caps.clone()));
         sw.set_overrides(ModelRc::from(ctl.overrides.clone()));
@@ -226,11 +260,11 @@ impl App {
         self.sync_device_rows();
     }
 
-    fn with_ctl<R>(&self, f: impl FnOnce(&mut SwitchCtl) -> R) -> Option<R> {
+    pub(super) fn with_ctl<R>(&self, f: impl FnOnce(&mut SwitchCtl) -> R) -> Option<R> {
         self.switches.borrow_mut().as_mut().map(f)
     }
 
-    fn with_switches<R>(&self, f: impl FnOnce(&Switches<'_>) -> R) -> Option<R> {
+    pub(super) fn with_switches<R>(&self, f: impl FnOnce(&Switches<'_>) -> R) -> Option<R> {
         let window = self.window.upgrade()?;
         let sw = window.global::<Switches>();
         Some(f(&sw))
@@ -259,7 +293,44 @@ impl App {
         );
     }
 
+    /// Starts the one fetch of the online list of this run (not when the cache is fresh). The worker answers through
+    /// [`App::switch_list_fetched`].
+    fn start_list_fetch(&self) {
+        let job = self.with_ctl(|c| {
+            if c.fetch_started || c.fetcher.is_none() {
+                return None;
+            }
+            c.fetch_started = true;
+            cache_is_stale(&c.cache, SystemTime::now()).then(|| (c.index.clone(), c.cache.clone()))
+        });
+        // Outside the borrow: a fetcher that works on the spot answers into `switch_list_fetched`.
+        if let Some(Some((index, cache))) = job
+            && let Some(fetcher) = self.with_ctl(|c| c.fetcher.take()).flatten()
+        {
+            fetcher.start(index, cache);
+            self.with_ctl(|c| c.fetcher = Some(fetcher));
+        }
+    }
+
+    /// What the worker brought (UI thread).
+    pub fn switch_list_fetched(&self, fetched: Fetched) {
+        self.with_ctl(|c| match fetched {
+            Fetched::Newer(index) => {
+                c.lists.use_index(&index, true);
+                c.index = index;
+            }
+            Fetched::NotNewer | Fetched::Missing => {}
+            Fetched::Failed(why) => {
+                log::info!("online switch list unavailable: {why}");
+                c.lists.unavailable = !c.lists.online;
+            }
+        });
+        self.sync_switch_rows(Highlight::Current);
+        self.sync_device_rows();
+    }
+
     fn show_picker(&self, target: Target, title: String) {
+        self.start_list_fetch();
         let opened = self.with_ctl(|c| {
             c.refresh_yours();
             c.picker = Some(Picker {
@@ -412,7 +483,7 @@ impl App {
         }
     }
 
-    fn set_board_switch(&self, device: &DeviceId, pick: Option<&lists::Entry>) {
+    pub(super) fn set_board_switch(&self, device: &DeviceId, pick: Option<&lists::Entry>) {
         let Some(entry) = self.entry(device) else {
             return;
         };

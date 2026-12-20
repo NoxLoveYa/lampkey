@@ -1,15 +1,15 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
 import { StatusKind, KeyCap } from "types.slint";
-import { SwitchBadge, PickKind, PickRow, OverrideRow } from "switch-types.slint";
+import { SwitchBadge, PickKind, PickRow, OverrideRow, CalPhase, CalCell, CellLabel } from "switch-types.slint";
 import { Btn, Chip, KeyScope, Modal, TextField, ThemedScroll } from "widgets.slint";
 import { KeyboardView } from "keyboard.slint";
 
 // The switch colour correction screens: the picker, and the dialog that gives some keys another switch. The
 // controller (`app/switches.rs`) fills it; the Devices row (`devices.slint`) opens both.
 export global Switches {
-    // Flipped by the calibration step (docs/SWITCHES.md §8, step 5): until then "Calibrate…" is not shown.
-    in property <bool> calibrate-available: false;
+    // False hides "Calibrate…" (a build without the dialog).
+    in property <bool> calibrate-available: true;
 
     // The picker popover, anchored on the button that opened it (window coordinates).
     in-out property <bool> picker-open;
@@ -63,6 +63,54 @@ export global Switches {
     callback remove-override(string);
     callback keys-apply();
     callback keys-cancel();
+
+    // The calibration dialog (`calibrate.slint`, `app/calibrate.rs`). The schematic never shows candidate colours:
+    // the screen cannot show what the housing does.
+    in-out property <bool> cal-open;
+    in property <CalPhase> cal-phase: CalPhase.grid;
+    in property <string> cal-title: "Calibrate switch colour";
+    in property <string> cal-subtitle;
+    // Pips lit, 1 to 3, and the text next to them.
+    in property <int> cal-round: 1;
+    in property <string> cal-progress;
+    in property <[KeyCap]> cal-keys;
+    in property <float> cal-w: 15;
+    in property <float> cal-h: 5;
+    in property <[CellLabel]> cal-labels;
+    in property <[CalCell]> cal-cells;
+    in property <bool> cal-can-back;
+    in property <bool> cal-can-next;
+    // The third round: Next reads "Use this".
+    in property <bool> cal-last;
+    in property <bool> cal-can-widen;
+    // Rounds 2 and 3: how the rows differ.
+    in property <string> cal-round-hint;
+    // The sliders (u, v in -1.2..1.2) and what they read.
+    in property <float> cal-u;
+    in property <float> cal-v;
+    in property <string> cal-u-text;
+    in property <string> cal-v-text;
+    in property <string> cal-gains;
+    in property <string> cal-started;
+    in-out property <string> cal-name;
+    in-out property <string> cal-author;
+    in property <string> cal-error;
+    callback cal-choose(int);
+    // The arrow keys of the grid: columns and rows to move.
+    callback cal-move(int, int);
+    callback cal-next();
+    callback cal-back();
+    callback cal-widen();
+    callback cal-by-hand();
+    callback cal-cancel();
+    // Pointer on a slider (axis 0 or 1, the new value) and a key on it (axis, change).
+    callback cal-slide(int, float);
+    callback cal-nudge(int, float);
+    callback cal-reset();
+    callback cal-name-edited(string);
+    callback cal-author-edited(string);
+    callback cal-export();
+    callback cal-save();
 }
 
 // The status of a switch: tinted pill with icon and text, never colour alone.

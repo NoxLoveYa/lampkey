@@ -31,6 +31,7 @@ slint::include_modules!();
 
 use app::{App, Tag};
 use client::{Client, Incoming};
+pub use switches::online::{Fetched, Fetcher, SwitchSetup};
 
 const REPO_URL: &str = "https://github.com/NoxLoveYa/led-setter";
 const LICENSE: &str = "MIT OR Apache-2.0";
@@ -111,7 +112,24 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
         None => log::warn!("no data folder: vendor SDKs can't be installed"),
     }
     match platform::paths::Paths::discover() {
-        Some(paths) => app.enable_switches(paths.switches_dir()),
+        Some(paths) => {
+            // The list of switches comes from GitHub once per run, on the first open of the picker.
+            let post: switches::online::Post = std::sync::Arc::new(|fetched| {
+                let _ = slint::invoke_from_event_loop(move || {
+                    APP.with(|app| {
+                        if let Some(app) = app.borrow().clone() {
+                            app.switch_list_fetched(fetched);
+                        }
+                    });
+                });
+            });
+            app.enable_switches(SwitchSetup {
+                yours: paths.switches_dir(),
+                cache: paths.switches_cache_file(),
+                builtin: led_core::switches::builtin_index(),
+                online: Some(Fetcher::native(post)),
+            });
+        }
         None => log::warn!("no data folder: switches of your own can't be saved"),
     }
     if let Some(provider) = &launch.install {

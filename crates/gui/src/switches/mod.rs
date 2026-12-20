@@ -4,14 +4,16 @@
 //!
 //! | Module | What |
 //! |---|---|
-//! | [`builtin`] | the built-in list |
 //! | [`lists`] | the picker's entries: filter, groups, status |
+//! | [`online`] | the online list: fetch, check, cache |
+//! | [`calibrate`] | the calibration dialog's flow: rounds, result sliders, the file it saves |
 //! | [`yours`] | `%APPDATA%\led-setter\switches\`: the user's own files, import |
 //! | [`line`] | what a board's row says about its switch |
 //! | [`assign`] | building the `SwitchSetting` a pick or a per-key choice sends |
 
 pub mod assign;
-pub mod builtin;
+pub mod calibrate;
 pub mod line;
 pub mod lists;
+pub mod online;
 pub mod yours;

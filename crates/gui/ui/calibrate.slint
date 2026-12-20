@@ -1,0 +1,588 @@
+import { Theme, FocusMode } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { CalPhase, CalCell } from "switch-types.slint";
+import { Btn, KeyScope, Modal, Note, TextField } from "widgets.slint";
+import { KeyboardView } from "keyboard.slint";
+import { Switches } from "switches.slint";
+
+// One of the nine radios: its letter and a direction word. The pick is the accent; the arrow keys move it.
+component CalRadio inherits Rectangle {
+    in property <CalCell> cell;
+    callback clicked();
+
+    accessible-role: radio-button;
+    accessible-label: root.cell.letter + ", " + root.cell.words;
+    accessible-checked: root.cell.picked;
+    accessible-action-default => { root.clicked(); }
+    height: 54px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.cell.picked ? Theme.accent : touch.has-hover ? Theme.line : Theme.line-2;
+    background: root.cell.picked ? Theme.accent.with-alpha(0.16) : touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : Theme.ctl-bg;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+    animate border-color { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 1px;
+
+        Text {
+            text: root.cell.letter;
+            color: root.cell.picked ? Theme.accent-fg : Theme.tx;
+            font-size: 13px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: root.cell.short;
+            color: Theme.tx-2;
+            font-size: 11px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    // The roving tab stop, drawn only for the keyboard.
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 10px;
+        border-width: 2px;
+        border-color: root.cell.focus && FocusMode.keyboard && Switches.cal-phase == CalPhase.grid ? Theme.accent-fg : transparent;
+    }
+}
+
+// A slider of the result step, -1.2 to 1.2. Pointer and keys report; the controller snaps and answers with `value`.
+component CalSlider inherits Rectangle {
+    in property <string> name;
+    in property <float> value;
+    in property <string> text;
+    callback slid(float);
+    callback nudged(float);
+
+    property <float> t: (root.value + 1.2) / 2.4;
+
+    accessible-role: slider;
+    accessible-label: root.name;
+    accessible-value: root.text;
+    height: 20px;
+
+    function at(x: length) {
+        root.slid(max(0, min(1, x / root.width)) * 2.4 - 1.2);
+    }
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.line;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: root.t * parent.width;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+
+    Rectangle {
+        x: max(0px, min(parent.width - self.width, root.t * parent.width - self.width / 2));
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: #ffffff;
+        border-width: 2px;
+        border-color: #000000b3;
+    }
+
+    scope := KeyScope {
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) { root.nudged(-0.05); return accept; }
+            if (event.text == Key.RightArrow) { root.nudged(0.05); return accept; }
+            if (event.text == Key.PageDown) { root.nudged(-0.2); return accept; }
+            if (event.text == Key.PageUp) { root.nudged(0.2); return accept; }
+            return reject;
+        }
+
+        TouchArea {
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) { root.at(self.mouse-x); }
+            }
+            moved => {
+                if (self.pressed) { root.at(self.mouse-x); }
+            }
+        }
+    }
+
+    Rectangle {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: scope.ring ? Theme.accent-fg : transparent;
+    }
+}
+
+// A label, the reading in bold and the slider under it with its two ends named.
+component CalAxis inherits VerticalLayout {
+    in property <string> label;
+    in property <string> low;
+    in property <string> high;
+    in property <float> value;
+    in property <string> text;
+    callback slid(float);
+    callback nudged(float);
+
+    spacing: 4px;
+
+    HorizontalLayout {
+        Text {
+            text: root.label;
+            color: Theme.tx-2;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.text;
+            color: Theme.tx;
+            font-size: 12px;
+            font-weight: 700;
+            font-family: "Consolas";
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    CalSlider {
+        name: root.label;
+        value: root.value;
+        text: root.text;
+        slid(v) => { root.slid(v); }
+        nudged(d) => { root.nudged(d); }
+    }
+
+    HorizontalLayout {
+        Text {
+            text: root.low;
+            color: Theme.tx-3;
+            font-size: 12px;
+        }
+
+        Text {
+            text: root.high;
+            color: Theme.tx-3;
+            font-size: 12px;
+            horizontal-alignment: right;
+        }
+    }
+}
+
+// Modal: calibrate the colour of a switch by eye (docs/SWITCHES.md §5). Rounds of nine blocks lit on the keyboard,
+// then sliders. The window only holds the controls: what the user compares is the keyboard.
+export component CalibrateDialog inherits Modal {
+    property <bool> grid: Switches.cal-phase == CalPhase.grid;
+    property <bool> fine: Switches.cal-phase == CalPhase.fine;
+    property <bool> failed: Switches.cal-phase == CalPhase.error;
+    property <length> left-w: 720px - 40px - 224px - 20px;
+
+    open: Switches.cal-open;
+    card-width: 720px;
+    // The dialog reads Escape itself (Cancel restores the keyboard), and the arrow keys and Enter.
+    escape-closes: false;
+    dismissed => { Switches.cal-cancel(); }
+    key-text(text) => {
+        if (text == Key.Escape) { Switches.cal-cancel(); }
+        else if (root.grid && text == Key.LeftArrow) { Switches.cal-move(-1, 0); }
+        else if (root.grid && text == Key.RightArrow) { Switches.cal-move(1, 0); }
+        else if (root.grid && text == Key.UpArrow) { Switches.cal-move(0, -1); }
+        else if (root.grid && text == Key.DownArrow) { Switches.cal-move(0, 1); }
+        else if (root.grid && text == "\n" && Switches.cal-can-next) { Switches.cal-next(); }
+    }
+    alt-key(text) => {
+        if (text == Key.LeftArrow && Switches.cal-can-back) { Switches.cal-back(); }
+    }
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            spacing: 14px;
+
+            Rectangle {
+                y: 2px;
+                width: 40px;
+                height: 40px;
+                border-radius: 8px;
+                background: Theme.card-2;
+                border-width: 1px;
+                border-color: Theme.line-2;
+
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: 22px;
+                    d: Icons.target;
+                    tint: Theme.tx-2;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+
+                Text {
+                    text: Switches.cal-title;
+                    color: Theme.tx;
+                    font-size: 18px;
+                    font-weight: 700;
+                    accessible-role: text;
+                }
+
+                Text {
+                    text: Switches.cal-subtitle;
+                    color: Theme.tx-2;
+                    font-size: 13px;
+                    overflow: elide;
+                }
+            }
+        }
+
+        if !root.failed: HorizontalLayout {
+            spacing: 12px;
+            height: 22px;
+
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                width: 3 * 32px;
+
+                for pip[i] in 3: Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 28px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: i < Switches.cal-round ? Theme.accent : Theme.line;
+                    animate background { duration: Theme.dur; easing: Theme.ease-out; }
+                }
+            }
+
+            Text {
+                text: Switches.cal-progress;
+                color: Theme.tx-2;
+                font-size: 13px;
+                vertical-alignment: center;
+                accessible-role: text;
+            }
+        }
+
+        if root.failed: Rectangle {
+            height: 56px;
+            border-radius: 8px;
+            background: Theme.warn.with-alpha(0.12);
+
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    d: Icons.alert;
+                    tint: Theme.warn;
+                }
+
+                Text {
+                    text: Switches.cal-error;
+                    color: Theme.tx;
+                    font-size: 14px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    accessible-role: text;
+                }
+            }
+        }
+
+        if !root.failed: HorizontalLayout {
+            spacing: 20px;
+
+            // The schematic: the user's layout, the lit blocks as neutral grey, the pick ringed.
+            VerticalLayout {
+                width: root.left-w;
+                spacing: 10px;
+                alignment: start;
+
+                Rectangle {
+                    height: (Switches.cal-h / max(1, Switches.cal-w)) * (root.left-w - 28px) + 28px;
+
+                    kv := KeyboardView {
+                        name: "Keyboard with the lit blocks marked";
+                        keys: Switches.cal-keys;
+                        layout-w: Switches.cal-w;
+                        layout-h: Switches.cal-h;
+                        interactive: false;
+
+                        for l in root.grid ? Switches.cal-labels : []: Rectangle {
+                            x: kv.ox + l.x * kv.unit - self.width / 2;
+                            y: kv.oy + l.y * kv.unit - self.height / 2;
+                            width: 20px;
+                            height: 20px;
+                            border-radius: 5px;
+                            background: #040508cc;
+
+                            Text {
+                                text: l.letter;
+                                color: l.picked ? Theme.accent-plate : #e8ecf4;
+                                font-size: 12px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle {
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Theme.line-2;
+                        }
+                    }
+                }
+
+                Note {
+                    text: root.grid ? "The screen cannot show what your switches do, so these blocks are grey. Compare the lit keys on your keyboard."
+                        : "Every lit key shows the result. Move a slider and watch the keyboard, not the screen.";
+                    boxed: true;
+                }
+
+                if root.fine: Rectangle {
+                    height: 36px;
+                    border-radius: 8px;
+                    background: Theme.card-2;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+
+                        Text {
+                            text: "Gains";
+                            color: Theme.tx-2;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: Switches.cal-gains;
+                            color: Theme.tx;
+                            font-size: 12px;
+                            font-weight: 700;
+                            font-family: "Consolas";
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle { horizontal-stretch: 1; }
+
+                        Text {
+                            text: Switches.cal-started;
+                            color: Theme.tx-2;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                width: 224px;
+                spacing: 10px;
+                alignment: start;
+
+                if root.grid: Text {
+                    text: "Look at the lit keys on your keyboard. Pick the block that looks most like plain white.";
+                    color: Theme.tx-2;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+
+                if root.grid: Rectangle {
+                    height: 3 * 54px + 2 * 6px;
+                    accessible-role: groupbox;
+                    accessible-label: "Blocks of lit keys";
+
+                    for cell[i] in Switches.cal-cells: CalRadio {
+                        x: mod(i, 3) * ((parent.width - 12px) / 3 + 6px);
+                        y: floor(i / 3) * 60px;
+                        width: (parent.width - 12px) / 3;
+                        cell: cell;
+                        clicked => { Switches.cal-choose(i); }
+                    }
+                }
+
+                if root.grid: HorizontalLayout {
+                    Text {
+                        text: "← cooler";
+                        color: Theme.tx-3;
+                        font-size: 12px;
+                    }
+
+                    Text {
+                        text: "warmer →";
+                        color: Theme.tx-3;
+                        font-size: 12px;
+                        horizontal-alignment: right;
+                    }
+                }
+
+                if root.grid && Switches.cal-can-widen: HorizontalLayout {
+                    alignment: center;
+
+                    Btn {
+                        text: "None look white";
+                        icon: Icons.refresh;
+                        subtle: true;
+                        clicked => { Switches.cal-widen(); }
+                    }
+                }
+
+                if root.grid && Switches.cal-round-hint != "": Text {
+                    text: Switches.cal-round-hint;
+                    color: Theme.tx-2;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+
+                if root.fine: CalAxis {
+                    label: "Cool ↔ Warm";
+                    low: "Cool";
+                    high: "Warm";
+                    value: Switches.cal-u;
+                    text: Switches.cal-u-text;
+                    slid(v) => { Switches.cal-slide(0, v); }
+                    nudged(d) => { Switches.cal-nudge(0, d); }
+                }
+
+                if root.fine: CalAxis {
+                    label: "Green ↔ Magenta";
+                    low: "Green";
+                    high: "Magenta";
+                    value: Switches.cal-v;
+                    text: Switches.cal-v-text;
+                    slid(v) => { Switches.cal-slide(1, v); }
+                    nudged(d) => { Switches.cal-nudge(1, d); }
+                }
+
+                if root.fine: VerticalLayout {
+                    spacing: 6px;
+
+                    Text {
+                        text: "Name";
+                        color: Theme.tx-2;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+
+                    TextField {
+                        name: "Name of the switch";
+                        text <=> Switches.cal-name;
+                        edited(t) => { Switches.cal-name-edited(t); }
+                    }
+                }
+
+                if root.fine: VerticalLayout {
+                    spacing: 6px;
+
+                    Text {
+                        text: "Author";
+                        color: Theme.tx-2;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+
+                    TextField {
+                        name: "Author (optional)";
+                        text <=> Switches.cal-author;
+                        edited(t) => { Switches.cal-author-edited(t); }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: Theme.line-2;
+    }
+
+    Rectangle {
+        height: 60px;
+        background: Theme.base;
+        border-bottom-left-radius: 12px;
+        border-bottom-right-radius: 12px;
+
+        HorizontalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            if root.grid: Btn {
+                text: "Adjust by hand";
+                icon: Icons.sliders;
+                subtle: true;
+                clicked => { Switches.cal-by-hand(); }
+            }
+
+            if root.fine: Btn {
+                text: "Reset";
+                icon: Icons.undo;
+                subtle: true;
+                clicked => { Switches.cal-reset(); }
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            if !root.failed: Btn {
+                text: "Back";
+                icon: Icons.left;
+                enabled: Switches.cal-can-back;
+                clicked => { Switches.cal-back(); }
+            }
+
+            Btn {
+                text: root.failed ? "Close" : "Cancel";
+                clicked => { Switches.cal-cancel(); }
+            }
+
+            if root.fine: Btn {
+                text: "Export…";
+                icon: Icons.download;
+                clicked => { Switches.cal-export(); }
+            }
+
+            if root.grid: Btn {
+                text: Switches.cal-last ? "Use this" : "Next";
+                icon: Switches.cal-last ? Icons.check : Icons.right;
+                primary: true;
+                enabled: Switches.cal-can-next;
+                clicked => { Switches.cal-next(); }
+            }
+
+            if root.fine: Btn {
+                text: "Save";
+                icon: Icons.save;
+                primary: true;
+                clicked => { Switches.cal-save(); }
+            }
+        }
+    }
+}

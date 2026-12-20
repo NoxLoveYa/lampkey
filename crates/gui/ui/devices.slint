@@ -178,15 +178,17 @@ component SwitchLineRow inherits Rectangle {
             }
         }
 
-        // Hidden until the calibration step exists (docs/SWITCHES.md §8, step 5).
+        // Main button for a switch with no measured correction; disabled while the keyboard is unplugged.
         Rectangle {
             width: 188px;
 
             if Switches.calibrate-available: Btn {
                 y: (parent.height - self.height) / 2;
                 text: "Calibrate…";
-                icon: Icons.pipette;
-                primary: true;
+                icon: Icons.target;
+                primary: root.device.switch.calibrate-primary;
+                enabled: root.device.switch.can-calibrate;
+                tip: "Calibrate switch colour for " + root.device.name;
                 clicked => { Switches.calibrate(root.device.id); }
             }
         }

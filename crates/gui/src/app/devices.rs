@@ -55,6 +55,7 @@ impl App {
     }
 
     pub(crate) fn device_changed(&self, entry: DeviceEntry) {
+        self.cal_device_changed(&entry);
         {
             let mut s = self.state.borrow_mut();
             match s.devices.iter_mut().find(|d| d.id == entry.id) {
@@ -66,6 +67,7 @@ impl App {
     }
 
     pub(crate) fn device_removed(&self, id: &DeviceId) {
+        self.cal_device_removed(id);
         self.state.borrow_mut().devices.retain(|d| &d.id != id);
         self.devices_changed();
     }

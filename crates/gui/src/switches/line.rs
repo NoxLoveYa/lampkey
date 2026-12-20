@@ -25,7 +25,13 @@ pub struct Line {
     pub note_warn: bool,
     /// The link under the note; empty when the keyboard has no layout to pick keys on.
     pub keys_link: String,
+    /// "Calibrate…" works: the keyboard is connected. Unplugged, the note says to connect it.
+    pub can_calibrate: bool,
+    /// "Calibrate…" is the main button of the row: the switch has no measured correction yet.
+    pub calibrate_primary: bool,
 }
+
+const CONNECT_TO_CALIBRATE: &str = "Connect the keyboard to calibrate";
 
 fn gains_text(g: [f32; 3]) -> String {
     format!("R {:.2} · G {:.2} · B {:.2}", g[0], g[1], g[2])
@@ -41,6 +47,20 @@ pub fn status_of(setting: &SwitchSetting, lists: &Lists) -> Status {
 }
 
 pub fn line(entry: &DeviceEntry, lists: &Lists) -> Line {
+    let mut line = describe(entry, lists);
+    if entry.status == DeviceStatus::Disconnected {
+        line.can_calibrate = false;
+        line.calibrate_primary = false;
+        line.note = if line.note.is_empty() {
+            CONNECT_TO_CALIBRATE.into()
+        } else {
+            format!("{} · {CONNECT_TO_CALIBRATE}", line.note)
+        };
+    }
+    line
+}
+
+fn describe(entry: &DeviceEntry, lists: &Lists) -> Line {
     let shown = !matches!(
         entry.status,
         DeviceStatus::SdkMissing | DeviceStatus::Error(_)
@@ -61,6 +81,8 @@ pub fn line(entry: &DeviceEntry, lists: &Lists) -> Line {
         note: "Colours are sent as they are".into(),
         note_warn: false,
         keys_link,
+        can_calibrate: shown,
+        calibrate_primary: false,
     };
     let Some(setting) = entry.switch.as_ref().filter(|s| s.id != NONE_ID) else {
         return line;
@@ -69,6 +91,7 @@ pub fn line(entry: &DeviceEntry, lists: &Lists) -> Line {
     line.name = setting.name.clone();
     line.status = Some(status);
     line.yours = setting.id.starts_with("yours/");
+    line.calibrate_primary = status == Status::Unmeasured;
     match status {
         Status::Unmeasured => {
             line.note = "No correction measured for this switch yet".into();
@@ -161,6 +184,13 @@ mod tests {
         assert!(l.note_warn);
         assert_eq!(l.note, "No correction measured for this switch yet");
         assert!(l.gains.is_empty());
+        assert!(
+            l.can_calibrate && l.calibrate_primary,
+            "Calibrate is the main button"
+        );
+        let measured = SwitchSetting::new("wooting/lekker", "Lekker", [1.0, 0.9, 0.85]);
+        let l = line(&device(DeviceStatus::Ready, Some(measured), true), &lists());
+        assert!(l.can_calibrate && !l.calibrate_primary);
     }
 
     #[test]
@@ -219,6 +249,11 @@ mod tests {
         );
         let off = line(&device(DeviceStatus::Disconnected, None, true), &lists());
         assert!(off.shown, "a board that is unplugged keeps its setting");
+        assert!(!off.can_calibrate);
+        assert_eq!(
+            off.note,
+            "Colours are sent as they are · Connect the keyboard to calibrate"
+        );
         assert!(
             line(&device(DeviceStatus::Ready, None, false), &lists())
                 .keys_link
