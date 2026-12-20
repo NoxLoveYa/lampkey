@@ -61,6 +61,31 @@ pub struct DeviceEntry {
     pub status: DeviceStatus,
     pub layout: Option<DeviceLayout>,
     pub caps: Option<Capabilities>,
+    /// Set while `status` is `SdkMissing` and the catalog has a build for this OS: what the consent dialog shows.
+    #[serde(default)]
+    pub sdk_offer: Option<Box<SdkOffer>>,
+}
+
+/// The vendor SDK a board needs, from the catalog the daemon holds (the signed cache, else the embedded copy).
+/// The GUI shows it before anything downloads, then fetches a fresh catalog itself and installs what that says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SdkOffer {
+    /// Catalog and factory id, e.g. `wooting-rgb`. Also the argument of `led-setter --gui --install <id>`.
+    pub provider: String,
+    /// SDK name, e.g. `Wooting RGB SDK`.
+    pub name: String,
+    pub vendor: String,
+    pub version: String,
+    pub license: String,
+    pub license_url: String,
+    /// Host of the download URL, e.g. `github.com`.
+    pub download_host: String,
+    /// Archive size in bytes.
+    pub size: u64,
+    /// SHA-256 of the archive, lower-case hex.
+    pub sha256: String,
+    /// A vendor service that must run for the SDK to work.
+    pub requires: Option<String>,
 }
 
 /// Progress of the layout check. The GUI draws `layout_id` (`Request::GetLayout`), highlights `key`
@@ -92,6 +117,10 @@ pub enum Event {
     DeviceChanged(DeviceEntry),
     /// A device left the list (its provider was removed).
     DeviceRemoved(DeviceId),
+    /// `Topic::Devices`. The vendor SDK of provider `provider` was loaded, unloaded or failed to load after a
+    /// `ReloadProvider` or `UnloadProvider`; its devices also arrive as `DeviceChanged`. Sent to every subscriber, so
+    /// a second GUI window learns about an install the first one made.
+    ProviderChanged { provider: String },
 
     /// `Topic::Preview`. What the profile renders on `device` now, before brightness (the colors the
     /// profile designs), and the keys physically down. Sent only while subscribed, when the frame or

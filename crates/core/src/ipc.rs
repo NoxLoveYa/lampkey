@@ -18,7 +18,9 @@ use crate::{
 
 /// Bump when a message changes shape. A mismatch makes the GUI ask for a restart.
 /// 3: profiles, settings, drafts, `Topic::{Preview, Profiles}`.
-pub const PROTOCOL: u32 = 3;
+/// 4: vendor SDK install flow: `DeviceEntry::sdk_offer`, `Request::{ReloadProvider, UnloadProvider}`,
+/// `Event::ProviderChanged`.
+pub const PROTOCOL: u32 = 4;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
@@ -169,6 +171,25 @@ pub enum Request {
     GetSettings,
     /// Validates, applies and stores. Reply: `Ok`, or `Error` for an invalid value.
     SetSettings(Settings),
+
+    /// Vendor SDK install flow (protocol 4). Order of the GUI, which owns the download (the daemon has no network
+    /// code): `UnloadProvider` (when updating or removing a loaded SDK), install or delete the files with the
+    /// `catalog` crate, then `ReloadProvider`. After a new version loads fine the GUI calls `Installs::commit`
+    /// (deletes the old version), after a failed load `Installs::rollback` and `ReloadProvider` again.
+    ///
+    /// Loads (or loads again) the SDK of provider `id` from `installed.json` and re-lists its boards. The daemon
+    /// checks the file's SHA-256 against the entry before it loads. Reply: `Ok` when the provider is loaded, or
+    /// `Error` with the reason (not installed, hash mismatch, load failure). `Event::ProviderChanged` and
+    /// `DeviceChanged` follow either way.
+    ReloadProvider {
+        id: String,
+    },
+    /// Restores the lighting of the boards of provider `id`, releases its SDK and unloads the library, so its
+    /// files can be replaced or deleted. The boards stay listed as `SdkMissing`. Reply: `Ok`, also when it was
+    /// not loaded; `Error` for an unknown provider id.
+    UnloadProvider {
+        id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -431,6 +452,7 @@ mod tests {
                 lighting: Lighting::PerKey,
                 max_fps: 60,
             }),
+            sdk_offer: None,
         }
     }
 
@@ -630,14 +652,52 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_3() {
-        // A GUI built for protocol 2 must be told to restart.
-        assert_eq!(PROTOCOL, 3);
+    fn protocol_is_4() {
+        // A GUI built for protocol 3 must be told to restart.
+        assert_eq!(PROTOCOL, 4);
         let old = DaemonInfo {
-            protocol: 2,
+            protocol: 3,
             app_version: "0.1.0".into(),
         };
         assert!(!old.is_compatible("0.1.0"));
+    }
+
+    #[test]
+    fn the_sdk_install_messages_roundtrip() {
+        use crate::device::SdkOffer;
+        for r in [
+            Request::ReloadProvider {
+                id: "wooting-rgb".into(),
+            },
+            Request::UnloadProvider {
+                id: "wooting-rgb".into(),
+            },
+        ] {
+            roundtrip(r);
+        }
+        roundtrip(Response::Event(Event::ProviderChanged {
+            provider: "wooting-rgb".into(),
+        }));
+        let mut e = entry(DeviceStatus::SdkMissing);
+        e.sdk_offer = Some(Box::new(SdkOffer {
+            provider: "wooting-rgb".into(),
+            name: "Wooting RGB SDK".into(),
+            vendor: "Wooting".into(),
+            version: "1.8.0".into(),
+            license: "MPL-2.0".into(),
+            license_url: "https://example.com/LICENSE".into(),
+            download_host: "github.com".into(),
+            size: 179_800,
+            sha256: "0".repeat(64),
+            requires: None,
+        }));
+        roundtrip(Response::Devices(vec![e]));
+        // A reply from an older daemon has no offer: the field defaults.
+        let old = r#"{"id":"a","provider":"p","name":"n","usb":[1,2],"status":"Ready","layout":null,"caps":null}"#;
+        assert_eq!(
+            serde_json::from_str::<DeviceEntry>(old).unwrap().sdk_offer,
+            None
+        );
     }
 
     #[test]

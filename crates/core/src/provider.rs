@@ -1,9 +1,6 @@
 //! The provider interface: one implementation per vendor SDK, owned by the daemon's engine thread.
 
-use std::{
-    io,
-    path::{Path, PathBuf},
-};
+use std::{io, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -119,9 +116,9 @@ pub trait ProviderFactory: Sync {
     fn usb_matches(&self) -> &'static [UsbMatch] {
         &[]
     }
-    /// Where this provider's vendor library is installed; `None` when there is no place to look.
-    /// Until the install flow (M3) exists the factory decides, e.g. from a development env variable.
-    fn library_path(&self) -> Option<PathBuf> {
+    /// A vendor library chosen outside the install state (a development env variable, a test double). The daemon
+    /// uses it when there is one; otherwise it loads what `installed.json` lists for `id()`.
+    fn library_override(&self) -> Option<LibraryRef> {
         None
     }
     /// The `(vid, pid)` a listed board of this family reports in `DeviceInfo::usb`, for a raw USB id that matched
@@ -130,8 +127,18 @@ pub trait ProviderFactory: Sync {
     fn base_usb(&self, vid: u16, pid: u16) -> (u16, u16) {
         (vid, pid)
     }
-    /// Loads the vendor library at an absolute path.
-    fn load(&self, lib: &Path) -> Result<Box<dyn Provider>, ProviderError>;
+    /// Loads the vendor library at an absolute path, after checking the file against `lib.sha256`.
+    fn load(&self, lib: &LibraryRef) -> Result<Box<dyn Provider>, ProviderError>;
+}
+
+/// An installed vendor library and the SHA-256 it must have. The daemon takes both from `installed.json`, so the
+/// hash is the one that was verified at install time and the provider crate holds no hash of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRef {
+    /// Absolute path.
+    pub path: PathBuf,
+    /// Lower-case hex, 64 digits.
+    pub sha256: String,
 }
 
 /// All calls come from the engine thread; vendor SDKs are global and not thread-safe.
