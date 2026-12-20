@@ -215,13 +215,27 @@ impl App {
         self.paint_keys(&keys, color);
     }
 
-    /// Empties the paint layer. The canvas shows the layers below once the daemon's next frame arrives, which
-    /// needs Apply live.
+    /// Empties the paint layer. The cleared keys go dark on the canvas at once (the GUI cannot render the layers
+    /// below); the daemon's frame shows them as they are once Apply live sends the draft.
     pub(crate) fn clear_paint(&self) {
-        if self.with_draft(|d| d.clear_paint()).unwrap_or(false) {
-            self.edited(false);
+        let cleared = self.with_draft(|d| d.clear_paint()).unwrap_or_default();
+        if cleared.is_empty() {
+            return;
         }
+        {
+            let mut s = self.state.borrow_mut();
+            let s = &mut *s;
+            s.paint_gen += 1;
+            if let (Some(layout), Some(frame)) = (&s.layout, &mut s.frame) {
+                for key in cleared {
+                    frame.set(layout, key, Rgb::BLACK);
+                }
+            }
+        }
+        self.refresh_keys();
+        self.edited(false);
     }
+
     /// Records the last picked color in the recents (once it was used).
     pub(crate) fn commit_recent(&self) {
         let recorded = {

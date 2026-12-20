@@ -15,6 +15,7 @@ impl App {
 
     /// The window was minimized or restored: a window nobody sees needs no frames.
     pub fn set_window_visible(&self, visible: bool) {
+        log::debug!("window visible: {visible}");
         self.state.borrow_mut().window_visible = visible;
         self.update_preview_subscription();
     }

@@ -194,18 +194,18 @@ impl Draft {
         Ok(())
     }
 
-    /// Empties the paint layer the brush draws into, so the layers below show again. False when there is none.
-    pub fn clear_paint(&mut self) -> bool {
+    /// Empties the paint layer the brush draws into, so the layers below show again. Returns the keys it held
+    /// (none when there is no such layer or it was empty).
+    pub fn clear_paint(&mut self) -> Vec<KeyId> {
         let Some(target) = self.paint_target() else {
-            return false;
+            return Vec::new();
         };
         let EffectSpec::Paint { keys } = &mut self.profile.layers[target].effect else {
             unreachable!("paint_target returns paint layers")
         };
-        let had = !keys.is_empty();
-        keys.clear();
+        let cleared = std::mem::take(keys).into_keys().collect();
         self.selected = Some(target);
-        had
+        cleared
     }
 }
 
@@ -387,10 +387,10 @@ mod tests {
     #[test]
     fn clear_paint_empties_the_target_layer_only() {
         let mut d = Draft::new(profile(&[EffectKind::Wave]));
-        assert!(!d.clear_paint());
+        assert!(d.clear_paint().is_empty());
         d.paint(&keys(&[(KeyId::KeyW, Rgb::WHITE)])).unwrap();
-        assert!(d.clear_paint());
-        assert!(!d.clear_paint(), "already empty");
+        assert_eq!(d.clear_paint(), [KeyId::KeyW]);
+        assert!(d.clear_paint().is_empty(), "already empty");
         assert_eq!(d.profile().layers.len(), 2, "the layer stays, its keys go");
     }
 }
