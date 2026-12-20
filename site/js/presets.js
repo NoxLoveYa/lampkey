@@ -1,24 +1,31 @@
-// The presets page: a filterable list with small thumbnails, and one large animated keyboard for the selected preset.
+// The presets page: a toolbar (search, kind, tags, the board to preview on) over a grid of live cards. A card plays its
+// preset only while it is on screen (card-hub.js, one WebGL context for all cards); opening one shows the detail in a
+// dialog with the large keyboard. Deep link: presets.html#<kind>/<slug>.
 
-import { engineReady, loadPresetIndex, presetText, loadLayoutList, loadLayout, DEFAULT_LAYOUT, PRESET_ID, HEX_COLOR } from './data.js';
+import { engineReady, loadPresetIndex, presetText, loadLayoutList, loadLayout, groupLayouts, DEFAULT_LAYOUT, PRESET_ID, HEX_COLOR } from './data.js';
 import { createPlayer, reducedMotion } from './player.js';
-import { createBoard2D } from './board-2d.js';
+import { createCardHub } from './card-hub.js';
+import { createListbox } from './listbox.js';
+import { ambient } from './ambient.js';
+import { startFluid } from './fluid.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const STILL_AT = 1100;
-const THUMB_LAYOUT = 'wooting/60he-ansi';
 const SHARE_URL = 'https://github.com/NoxLoveYa/led-setter/blob/main/presets/README.md';
 const GROUPS = [['profile', 'Profiles'], ['effect', 'Effects']];
 
-const state = { q: '', kind: 'all', tags: new Set(), id: null, text: '', layoutId: null, userLayout: false };
+const state = { q: '', kind: 'all', tags: new Set(), id: null, text: '', layoutId: DEFAULT_LAYOUT, open: false };
 let engine;
 let index;
-let layoutList = [];
+let hub;
 let player;
 let downloadUrl = '';
-let selectToken = 0;
-const rows = new Map(); // preset id -> its list item
-const groups = new Map(); // kind -> { li, count }
+let openToken = 0;
+let opener = null;
+let gridPaused = false;
+let detailPaused = false;
+const cards = new Map(); // preset id -> its list item
+const sections = new Map(); // kind -> { el, count }
 
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -45,45 +52,7 @@ function matches(p) {
   return [p.name, p.author, p.description, ...p.tags].join(' ').toLowerCase().includes(q);
 }
 
-// ---- thumbnails: the index's frame, else the preset's frame at 1.1 s, on a small flat board -----------------------
-const thumbObserver = new IntersectionObserver((entries) => {
-  for (const e of entries) {
-    if (!e.isIntersecting) continue;
-    thumbObserver.unobserve(e.target);
-    drawThumb(e.target, byId(e.target.dataset.id)).catch(() => {});
-  }
-}, { rootMargin: '120px' });
-
-// `frame` is one rrggbb per key of the preset's layout; null when it does not fit the layout.
-function frameRgb(frame, layout) {
-  if (frame.length !== layout.keys.length * 6) return null;
-  const rgb = new Uint8Array(layout.keys.length * 3);
-  for (let i = 0; i < rgb.length; i++) rgb[i] = parseInt(frame.slice(i * 2, i * 2 + 2), 16);
-  return rgb;
-}
-
-async function drawThumb(canvas, p) {
-  const look = { pad: 0.3, margin: 3, background: '#04060d' };
-  if (p.frame) {
-    try {
-      const { layout } = await loadLayout(p.layout || DEFAULT_LAYOUT);
-      const rgb = frameRgb(p.frame, layout);
-      if (rgb) {
-        createBoard2D(canvas, layout, look).draw(rgb, null);
-        return;
-      }
-    } catch { /* render it instead */ }
-  }
-  const [{ layout, text }, preset] = await Promise.all([loadLayout(THUMB_LAYOUT), presetText(index.base, p.id)]);
-  const pv = engine.preview(preset, text);
-  try {
-    createBoard2D(canvas, layout, look).draw(pv.render(STILL_AT), null);
-  } finally {
-    pv.free();
-  }
-}
-
-// ---- the list ---------------------------------------------------------------------------------------------------
+// ---- the toolbar ------------------------------------------------------------------------------------------------
 function renderTags() {
   const box = $('#tag-filter');
   const all = [...new Set(index.presets.flatMap((p) => p.tags))].sort();
@@ -93,62 +62,72 @@ function renderTags() {
       if (state.tags.has(t)) state.tags.delete(t);
       else state.tags.add(t);
       renderTags();
-      renderList();
+      renderGrid();
     });
     return b;
   }));
 }
 
-function row(p) {
-  const canvas = el('canvas', { 'aria-hidden': 'true', width: '152', height: '88', 'data-id': p.id });
-  const b = el('button', { type: 'button', class: 'pr-row', 'data-id': p.id, 'aria-pressed': String(p.id === state.id) },
-    el('span', { class: 'pr-thumb' }, canvas),
-    el('span', { class: 'pr-text' }, el('b', { text: p.name }), el('small', { text: `${p.author || 'Unknown'}${p.tags.length ? ' · ' + p.tags.join(', ') : ''}` })));
-  b.addEventListener('click', () => select(p.id, true));
-  thumbObserver.observe(canvas);
-  const li = el('li', {}, b);
-  rows.set(p.id, li);
+// ---- the grid ---------------------------------------------------------------------------------------------------
+function card(p) {
+  const canvas = el('canvas', { 'aria-hidden': 'true' });
+  const btn = el('button', { type: 'button', class: 'pcard__btn', 'aria-haspopup': 'dialog' },
+    el('span', { class: 'pcard__board' }, canvas, el('span', { class: 'pcard__hint', 'aria-hidden': 'true', text: 'Press keys' })),
+    el('span', { class: 'pcard__text' }, el('b', { text: p.name }), el('small', { text: `by ${p.author || 'unknown'}` })),
+    el('span', { class: 'pcard__meta' }, el('span', { class: 'pcard__kind', text: cap(p.kind) }), ...p.tags.map((t) => el('span', { text: t }))));
+  btn.addEventListener('click', () => openDetail(p.id, true, btn));
+  const li = el('li', { class: 'pcard', 'data-id': p.id }, btn);
+  cards.set(p.id, li);
+  hub.add(li, canvas, p.id);
   return li;
 }
 
-// Every row is built once; a search or a filter only hides rows.
-function buildList() {
+// Every card is built once; a search or a filter only hides cards (a hidden card gives its preview back).
+function buildGrid() {
   const nodes = [];
   for (const [kind, title] of GROUPS) {
     const items = index.presets.filter((p) => p.kind === kind);
     if (!items.length) continue;
     const count = el('span');
-    const li = el('li', { class: 'pr-group', role: 'presentation' }, el('b', { text: title }), count);
-    groups.set(kind, { li, count });
-    nodes.push(li, ...items.map(row));
+    const hid = `pr-sec-${kind}`;
+    const sec = el('section', { class: 'pr-sec', 'aria-labelledby': hid }, el('h2', { class: 'pr-sec__h', id: hid }, el('b', { text: title, style: 'font-weight:inherit' }), count), el('ul', { class: 'pr-cards' }, ...items.map(card)));
+    sections.set(kind, { el: sec, count });
+    nodes.push(sec);
   }
-  $('#pr-list').replaceChildren(...nodes);
+  $('#pr-grid').replaceChildren(...nodes);
 }
 
-function renderList() {
+function renderGrid() {
   const shown = { profile: 0, effect: 0 };
   for (const p of index.presets) {
     const show = matches(p);
-    rows.get(p.id).hidden = !show;
+    cards.get(p.id).hidden = !show;
     if (show) shown[p.kind]++;
   }
-  for (const [kind, g] of groups) {
-    g.li.hidden = shown[kind] === 0;
-    g.count.textContent = String(shown[kind]);
+  for (const [kind, s] of sections) {
+    s.el.hidden = shown[kind] === 0;
+    s.count.textContent = String(shown[kind]);
   }
   const total = shown.profile + shown.effect;
   $('#pr-empty').hidden = total > 0;
   $('#pr-count').textContent = `${total} of ${index.presets.length} presets`;
 }
 
-// ---- the selected preset ----------------------------------------------------------------------------------------
-function setHash(id) {
-  const h = `#${id}`;
-  if (location.hash !== h) history.replaceState(null, '', h);
+// ---- the board the grid and the detail are drawn on --------------------------------------------------------------
+async function useBoard(id) {
+  const { layout, text } = await loadLayout(id);
+  state.layoutId = id;
+  hub.setLayout(layout, text);
+  if (player) {
+    player.setLayout(layout, text);
+    if (state.text) player.setPreset(state.text, startAt());
+  }
 }
 
-function markSelected() {
-  for (const b of document.querySelectorAll('.pr-row')) b.setAttribute('aria-pressed', String(b.dataset.id === state.id));
+// ---- the detail dialog ------------------------------------------------------------------------------------------
+function setHash(id) {
+  const h = id ? `#${id}` : '';
+  if (location.hash !== h) history.replaceState(null, '', `${location.pathname}${location.search}${h}`);
 }
 
 function showError(msg) {
@@ -157,14 +136,39 @@ function showError(msg) {
   box.hidden = !msg;
 }
 
-async function select(id, push) {
+function setPausedUi(paused) {
+  const b = $('#pr-pause');
+  b.setAttribute('aria-pressed', String(paused));
+  b.dataset.state = paused ? 'paused' : 'playing';
+  b.setAttribute('aria-label', paused ? 'Play the keyboard animation' : 'Pause the keyboard animation');
+}
+
+async function ensurePlayer() {
+  if (player) return;
+  const { layout, text } = await loadLayout(state.layoutId);
+  const canvas = $('#pr-board');
+  player = createPlayer({
+    engine, canvas, layout, layoutText: text, ghost: true, margin: 44, pad: 0.55,
+    onFrame: (rgb, dt) => ambient.push(rgb, player.playing ? dt : 400),
+  });
+  detailPaused = reducedMotion() || player.board.kind !== 'gl';
+  setPausedUi(detailPaused);
+}
+
+async function openDetail(id, push, from) {
   const p = byId(id);
   if (!p) return;
-  const token = ++selectToken;
+  const token = ++openToken;
   state.id = id;
-  markSelected();
+  if (from) opener = from;
   if (push) setHash(id);
   showError('');
+  const dlg = $('#pr-dialog');
+  if (!dlg.open) {
+    dlg.showModal();
+    state.open = true;
+    hub.suspend(true);
+  }
   let text = '';
   let data = null;
   let error = '';
@@ -175,12 +179,10 @@ async function select(id, push) {
   } catch {
     error = 'This preset could not be loaded. Try again later.';
   }
-  if (token !== selectToken) return;
-  const own = data && data.layout && data.layout.id;
-  const wanted = state.userLayout ? state.layoutId : (layoutList.some((l) => l.id === own) ? own : DEFAULT_LAYOUT);
-  await useLayout(wanted);
-  if (token !== selectToken) return;
-  $('#pr-layout').value = state.layoutId;
+  if (token !== openToken || !dlg.open) return;
+  await ensurePlayer();
+  if (token !== openToken || !dlg.open) return;
+  ambient.focus($('.pr-stage'));
   if (!error) {
     try {
       player.setPreset(text, startAt());
@@ -195,21 +197,27 @@ async function select(id, push) {
     player.setPreset('', startAt());
     showError(error);
   }
+  if (!detailPaused) player.play();
   state.text = text;
   fillDetail(p, data, text);
 }
 
-async function useLayout(id) {
-  if (state.layoutId === id && player) return;
-  const { layout, text } = await loadLayout(id);
-  state.layoutId = id;
-  if (!player) {
-    player = createPlayer({ engine, canvas: $('#pr-board'), layout, layoutText: text, ghost: true, margin: 40, pad: 0.55, lift: 0 });
-    if (reducedMotion() || player.board.kind !== 'gl') $('#pr-pause').click();
-    else player.play();
-    return;
+function closeCleanup() {
+  if ($('#pr-dialog').open) return; // closed and opened again before this event ran: the new detail owns the state
+  openToken++;
+  state.open = false;
+  state.id = null;
+  state.text = '';
+  if (player) {
+    player.pause();
+    player.setPreset('', 0); // gives the large preview back
   }
-  player.setLayout(layout, text);
+  document.title = 'Presets: lighting profiles and effects for led-setter';
+  setHash('');
+  hub.suspend(false);
+  const back = opener && opener.isConnected ? opener : null;
+  opener = null;
+  if (back) back.focus();
 }
 
 function fillDetail(p, data, text) {
@@ -261,42 +269,63 @@ function fromHash() {
 }
 
 async function main() {
+  startFluid($('#ground-canvas'));
+  let layoutList;
   [engine, index, layoutList] = await Promise.all([engineReady(), loadPresetIndex(), loadLayoutList()]);
-  const sel = $('#pr-layout');
-  sel.replaceChildren(...layoutList.map((l) => el('option', { value: l.id, text: l.name || l.id })));
-  sel.addEventListener('change', async () => {
-    state.userLayout = true;
-    try {
-      await useLayout(sel.value);
-      if (state.text) {
-        player.setPreset(state.text, startAt());
-        showError('');
-      }
-    } catch (e) {
-      showError(e.message);
-    }
+  const first = await loadLayout(DEFAULT_LAYOUT);
+  gridPaused = reducedMotion();
+  hub = createCardHub({ engine, base: index.base, layout: first.layout, layoutText: first.text, paused: gridPaused });
+
+  const lb = createListbox({
+    root: $('#pr-lb'),
+    label: 'Preview on',
+    groups: groupLayouts(layoutList).map((g) => ({ key: g.key, title: g.title, items: g.layouts.map((l) => ({ id: l.id, label: l.name || l.id })) })),
+    value: DEFAULT_LAYOUT,
+    onChange: (id) => useBoard(id).catch((e) => showError(e.message)),
   });
-  $('#pr-search').addEventListener('input', (e) => { state.q = e.target.value; renderList(); });
+  lb.button.id = 'pr-layout';
+
+  $('#pr-search').addEventListener('input', (e) => { state.q = e.target.value; renderGrid(); });
   for (const r of document.querySelectorAll('input[name="kind"]')) {
-    r.addEventListener('change', () => { state.kind = r.value; renderList(); });
+    r.addEventListener('change', () => { state.kind = r.value; renderGrid(); });
   }
+  const gp = $('#pr-grid-pause');
+  const paintGridPause = () => {
+    gp.setAttribute('aria-pressed', String(gridPaused));
+    gp.dataset.state = gridPaused ? 'paused' : 'playing';
+    gp.setAttribute('aria-label', gridPaused ? 'Play all card animations' : 'Pause all card animations');
+  };
+  paintGridPause();
+  gp.addEventListener('click', () => {
+    gridPaused = !gridPaused;
+    paintGridPause();
+    hub.setPaused(gridPaused);
+  });
   $('#pr-pause').addEventListener('click', () => {
     const paused = $('#pr-pause').getAttribute('aria-pressed') !== 'true';
-    $('#pr-pause').setAttribute('aria-pressed', String(paused));
-    $('#pr-pause').dataset.state = paused ? 'paused' : 'playing';
-    $('#pr-pause').setAttribute('aria-label', paused ? 'Play the keyboard animation' : 'Pause the keyboard animation');
+    detailPaused = paused;
+    setPausedUi(paused);
     if (!player) return;
     if (paused) { player.pause(); player.showAt(STILL_AT); } else player.play();
   });
+  $('#pr-close').addEventListener('click', () => $('#pr-dialog').close());
+  const dlg = $('#pr-dialog');
+  dlg.addEventListener('close', closeCleanup);
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }); // a click on the backdrop
   $('#pr-share').href = SHARE_URL;
-  buildList();
+
+  buildGrid();
   renderTags();
-  renderList();
+  renderGrid();
   $('#pr-loading').hidden = true;
   $('#pr-tool').hidden = false;
-  const first = fromHash() || (index.presets.find(matches) || index.presets[0]).id;
-  await select(first, false);
-  window.addEventListener('hashchange', () => { const id = fromHash(); if (id && id !== state.id) select(id, false); });
+  const id = fromHash();
+  if (id) await openDetail(id, false, cards.get(id).querySelector('button'));
+  window.addEventListener('hashchange', () => {
+    const next = fromHash();
+    if (next && next !== state.id) openDetail(next, false);
+    else if (!next && dlg.open && !location.hash) dlg.close();
+  });
 }
 
 main().catch((e) => {

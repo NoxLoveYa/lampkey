@@ -10,11 +10,11 @@ export function reducedMotion() {
 
 // Keys typed into a text field are not for the keyboard on the page; a radio button or a checkbox takes no text.
 const NO_TEXT = /^(radio|checkbox|button|submit|reset|range|color)$/;
-const typing = (el) => !!el && (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName) || (el.tagName === 'INPUT' && !NO_TEXT.test(el.type)));
+export const typing = (el) => !!el && (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName) || (el.tagName === 'INPUT' && !NO_TEXT.test(el.type)));
 
 const LOST_GIVE_UP = 3000; // a lost WebGL context that does not come back in this long: draw flat instead
 
-export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fps = 40, legends = true, margin = 8, pad = 0.55, lift = 0, gain = 1, ghost = false }) {
+export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fps = 40, legends = true, margin = 8, pad = 0.55, lift = 0, gain = 1, ghost = false, onFrame = null }) {
   let board = null;
   let preview = null;
   let presetText = '';
@@ -53,10 +53,10 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     clearTimeout(lostTimer);
     if (board && board.destroy) board.destroy();
     board = null;
-    if (gl) board = createGLBoard(canvas, layout, { margin, pad, gain, lift, onLost, onRestored });
+    if (gl) board = createGLBoard(canvas, layout, { margin, pad, gain, lift, legends, onLost, onRestored });
     if (!board) {
       if (!canvas.getContext('2d')) freshCanvas();
-      board = createBoard2D(canvas, layout, { legends, margin, pad, lift, background: '#04060d' });
+      board = createBoard2D(canvas, layout, { legends, margin, pad, lift, background: null });
     }
     board.resize();
   }
@@ -100,10 +100,12 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     if (presetText && (!preview || preview.stale || tMs < lastT)) revive();
     if (!preview) {
       board.draw(null, null);
+      if (onFrame) onFrame(null, dt);
       return;
     }
     const rgb = preview.render(tMs);
     lastT = tMs;
+    if (onFrame) onFrame(rgb, dt); // before the next engine call: `rgb` is a view into wasm memory
     for (let i = 0; i < pressed.length; i++) {
       const goal = target[i];
       const rate = goal ? dt / 60 : dt / 140;
