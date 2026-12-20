@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use led_core::{
     DeviceId, Frame, KeyId, Layout, Rgb,
-    ipc::Response,
+    ipc::{CAL_CHECK_RUNNING, CAL_NO_LETTERS, CAL_OTHER_WINDOW, Response},
     switches::{CELLS, CalibrationPattern, cal_blocks, cal_blocks_usable},
 };
 
@@ -207,18 +207,18 @@ impl Engine {
         }
         let live = dev.live.as_mut().expect("checked by live_index");
         if live.check.is_some() {
-            return Response::Error("Finish the layout check first.".into());
+            return Response::Error(CAL_CHECK_RUNNING.into());
         }
         if live
             .calibration
             .as_ref()
             .is_some_and(|c| c.client != client.id)
         {
-            return Response::Error("Calibration is already running from another window.".into());
+            return Response::Error(CAL_OTHER_WINDOW.into());
         }
         let blocks = cal_blocks(&live.layout);
         if !cal_blocks_usable(&blocks) {
-            return Response::Error("This keyboard has no letter keys to calibrate on.".into());
+            return Response::Error(CAL_NO_LETTERS.into());
         }
         let to = pattern_frame(&live.layout, &blocks, &pattern);
         let uniform = matches!(pattern, CalibrationPattern::Uniform { .. });
@@ -254,9 +254,7 @@ impl Engine {
             .and_then(|l| l.calibration.as_ref())
             .map(|c| c.client);
         match owner {
-            Some(owner) if owner != client.id => {
-                Response::Error("Calibration is already running from another window.".into())
-            }
+            Some(owner) if owner != client.id => Response::Error(CAL_OTHER_WINDOW.into()),
             Some(_) => {
                 end_calibration(&mut self.slots, &mut self.devices, idx);
                 Response::Ok

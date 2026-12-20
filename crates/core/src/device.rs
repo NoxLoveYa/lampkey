@@ -1,5 +1,7 @@
 //! Device state as the GUI sees it: payloads of the IPC messages in `ipc`.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -65,9 +67,10 @@ pub struct DeviceEntry {
     /// Set while `status` is `SdkMissing` and the catalog has a build for this OS: what the consent dialog shows.
     #[serde(default)]
     pub sdk_offer: Option<Box<SdkOffer>>,
-    /// The board's colour correction from `devices.json`; `None` sends colours as they are.
+    /// The board's colour correction from `devices.json`; `None` sends colours as they are. Shared with the engine's
+    /// own copy (serde writes the same JSON as for a plain value).
     #[serde(default)]
-    pub switch: Option<SwitchSetting>,
+    pub switch: Option<Arc<SwitchSetting>>,
 }
 
 /// The vendor SDK a board needs, from the catalog the daemon holds (the signed cache, else the embedded copy).
