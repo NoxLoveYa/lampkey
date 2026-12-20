@@ -8,6 +8,7 @@ use led_core::{
     device::{Event, Topic},
     effect::MAX_PAINT_KEYS,
     ipc::{Request, Response},
+    key::merge_paint,
     profile::{ActiveProfile, ProfileList},
 };
 use platform::tray::{TrayModel, TrayProfile};
@@ -286,7 +287,7 @@ fn paint_keys(profile: &mut Profile, keys: &BTreeMap<led_core::KeyId, Rgb>) -> R
     let EffectSpec::Paint { keys: painted } = &mut profile.layers[index].effect else {
         unreachable!("the layer at `index` is a Paint layer");
     };
-    painted.extend(keys.iter().map(|(k, c)| (*k, *c)));
+    merge_paint(painted, keys);
     if painted.len() > MAX_PAINT_KEYS {
         return Err(format!(
             "a paint layer holds at most {MAX_PAINT_KEYS} keys, got {}",
@@ -313,4 +314,31 @@ fn paint_frame(profile: &mut Profile, layout: &Layout, frame: &Frame) -> Result<
         .collect();
     profile.layers = vec![Layer::new(EffectSpec::Paint { keys })];
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use led_core::KeyId;
+
+    use super::*;
+
+    #[test]
+    fn painting_the_bar_in_one_form_replaces_the_other() {
+        let (red, blue) = (Rgb::new(255, 0, 0), Rgb::new(0, 0, 255));
+        let mut profile = Profile::new(ProfileId::new("p1").unwrap(), "P");
+        let held = |p: &Profile| match &p.layers[0].effect {
+            EffectSpec::Paint { keys } => keys.clone(),
+            other => panic!("expected Paint, got {other:?}"),
+        };
+        let segments: BTreeMap<_, _> = (1..=5).map(|n| (KeyId::SpaceLed(n), blue)).collect();
+        paint_keys(&mut profile, &BTreeMap::from([(KeyId::Space, red)])).unwrap();
+        paint_keys(&mut profile, &segments).unwrap();
+        assert_eq!(
+            held(&profile),
+            segments,
+            "the five segments replace `Space`"
+        );
+        paint_keys(&mut profile, &BTreeMap::from([(KeyId::Space, red)])).unwrap();
+        assert_eq!(held(&profile), BTreeMap::from([(KeyId::Space, red)]));
+    }
 }
