@@ -6,6 +6,7 @@ use led_core::{Settings, settings::LogLevel};
 use log::LevelFilter;
 use platform::{
     raw_input::RawInputHandle,
+    timer::FineTimer,
     tray::{TrayHandle, TrayModel},
 };
 
@@ -17,6 +18,8 @@ const LOG_ENV: &str = "LED_SETTER_LOG";
 pub struct SystemHost {
     tray: TrayHandle,
     input: Mutex<Input>,
+    /// Held while the engine has a timer.
+    fine: Mutex<Option<FineTimer>>,
 }
 
 #[derive(Default)]
@@ -31,6 +34,7 @@ impl SystemHost {
         Self {
             tray,
             input: Mutex::default(),
+            fine: Mutex::default(),
         }
     }
 
@@ -48,9 +52,17 @@ impl Host for SystemHost {
     fn input_registered(&self, on: bool) {
         let mut input = self.input.lock().unwrap_or_else(|e| e.into_inner());
         input.wanted = on;
+        log::debug!(
+            "raw input {}",
+            if on { "registered" } else { "unregistered" }
+        );
         if let Some(handle) = &input.handle {
             handle.set_registered(on);
         }
+    }
+
+    fn fine_timer(&self, on: bool) {
+        *self.fine.lock().unwrap_or_else(|e| e.into_inner()) = on.then(FineTimer::begin);
     }
 
     fn tray(&self, model: TrayModel) {

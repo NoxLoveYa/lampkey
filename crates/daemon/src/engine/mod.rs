@@ -190,6 +190,13 @@ impl EngineHandle {
     }
 }
 
+/// The time to wait for `due`, rounded up to a whole millisecond. The wait is in ms: rounded down, the thread wakes
+/// a fraction early, finds nothing due, and waits (and is scheduled) a second time for every frame.
+fn wait_until(due: Instant) -> Duration {
+    let left = due.saturating_duration_since(Instant::now());
+    Duration::from_millis(left.as_nanos().div_ceil(1_000_000) as u64)
+}
+
 fn stopped() -> Response {
     Response::Error("led-setter is shutting down".into())
 }
@@ -307,6 +314,8 @@ struct Engine {
     factor_sent: f32,
     /// The latest frame write error of the request being handled.
     write_error: Option<String>,
+    /// The host was told a timer is armed.
+    fine_timer: bool,
 }
 
 impl Engine {
@@ -328,6 +337,7 @@ impl Engine {
             was_paused: false,
             factor_sent: f32::NAN,
             write_error: None,
+            fine_timer: false,
             slots: config
                 .factories
                 .iter()
@@ -352,12 +362,14 @@ impl Engine {
         self.reconcile();
         self.publish_changes();
         loop {
-            let command = match self.next_wake() {
+            let wake = self.next_wake();
+            self.set_fine_timer(wake.is_some());
+            let command = match wake {
                 None => match rx.recv() {
                     Ok(command) => command,
                     Err(_) => break,
                 },
-                Some(due) => match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
+                Some(due) => match rx.recv_timeout(wait_until(due)) {
                     Ok(command) => command,
                     Err(RecvTimeoutError::Timeout) => {
                         let down = self.disconnected();
@@ -420,6 +432,13 @@ impl Engine {
             self.publish_changes();
         }
         self.finish();
+    }
+
+    fn set_fine_timer(&mut self, on: bool) {
+        if on != self.fine_timer {
+            self.fine_timer = on;
+            self.host.fine_timer(on);
+        }
     }
 
     /// Ends the engine. `Restore` hands every board back to its own lighting; `Keep` leaves what is shown, which

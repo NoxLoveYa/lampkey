@@ -8,6 +8,7 @@ pub mod paths;
 pub mod raw_input;
 pub mod single_instance;
 pub mod system_events;
+pub mod timer;
 pub mod tray;
 pub mod url;
 pub mod window;

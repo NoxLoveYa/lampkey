@@ -113,10 +113,21 @@ fn an_animated_profile_runs_at_the_capped_rate_and_stops_when_it_ends() {
     assert!(r.engine.armed());
     wait_for_writes(&r, from, 4);
     assert_spaced(&frame_times(&r, from), interval_of_fps(15));
+    assert_eq!(
+        *r.host.fine_timer.lock().unwrap(),
+        [true],
+        "the finer tick is on while animating"
+    );
 
     // Back to the saved static profile: the timer goes.
     r.req(Request::RevertProfile);
     assert!(!r.engine.armed());
+    // The host hears of it as the engine goes back to waiting, a moment after the reply.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while r.host.fine_timer.lock().unwrap().last() != Some(&false) {
+        assert!(Instant::now() < deadline, "the finer tick stayed on");
+        std::thread::yield_now();
+    }
     let after = writes(&r);
     assert!(!r.engine.armed());
     assert_eq!(
@@ -388,4 +399,17 @@ fn on_exit_restore_hands_the_board_back_and_keep_leaves_the_colors() {
     assert!(keep.fake.state().restored.is_empty());
     assert!(!keep.fake.state().closed);
     assert_eq!(keep.colors("A"), vec![DEFAULT_COLOR; 4]);
+}
+
+#[test]
+fn the_wait_for_a_due_time_is_a_whole_number_of_milliseconds_and_never_short() {
+    let due = Instant::now() + Duration::from_millis(40) + Duration::from_micros(300);
+    let wait = wait_until(due);
+    assert_eq!(wait.subsec_nanos() % 1_000_000, 0, "{wait:?}");
+    assert!(wait <= Duration::from_millis(41), "{wait:?}");
+    assert_eq!(
+        wait_until(Instant::now()),
+        Duration::ZERO,
+        "a time that has come waits no longer"
+    );
 }

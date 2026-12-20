@@ -329,6 +329,7 @@ impl Host for NoHost {}
 #[derive(Default)]
 pub struct RecordingHost {
     pub input: Mutex<Vec<bool>>,
+    pub fine_timer: Mutex<Vec<bool>>,
     pub tray: Mutex<Vec<TrayModel>>,
     pub settings: Mutex<Vec<Settings>>,
 }
@@ -336,6 +337,10 @@ pub struct RecordingHost {
 impl Host for RecordingHost {
     fn input_registered(&self, on: bool) {
         self.input.lock().unwrap().push(on);
+    }
+
+    fn fine_timer(&self, on: bool) {
+        self.fine_timer.lock().unwrap().push(on);
     }
 
     fn tray(&self, model: TrayModel) {

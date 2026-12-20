@@ -8,6 +8,10 @@ pub trait Host: Send + Sync {
     /// Key events are wanted (`true`) or not (`false`). Called only when the answer changes.
     fn input_registered(&self, _on: bool) {}
 
+    /// A timer is armed (`true`) or not: the finer clock tick is wanted only while one is. Called only when the
+    /// answer changes.
+    fn fine_timer(&self, _on: bool) {}
+
     /// The status line, profile list and active profile for the tray.
     fn tray(&self, _model: TrayModel) {}
 

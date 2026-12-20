@@ -1000,6 +1000,7 @@ dependencies = [
  "log",
  "platform",
  "tempfile",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

@@ -21,6 +21,7 @@ use super::{
     EngineHandle,
     devices::DIM,
     fake::{Fake, FakeBoard, FakeFactory, PID, RecordingHost, VID, layout, spawn_engine_with},
+    wait_until,
 };
 use crate::client::Client;
 
