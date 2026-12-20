@@ -100,6 +100,9 @@ const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   StartupApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
 
+var
+  RestartDaemon: Boolean; { the daemon ran when Setup closed it }
+
 function DaemonRunning: Boolean;
 begin
   Result := CheckForMutexes(DaemonMutex);
@@ -131,8 +134,39 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  // An upgrade over a running daemon starts it again when Setup is done (CurStepChanged, ssDone).
+  if DaemonRunning then
+    RestartDaemon := True;
   if not StopDaemon then
     Result := '{#AppName} is still running. Choose Quit from its tray icon, then run Setup again.';
+end;
+
+{ True when the finish page's "Launch led-setter" box was ticked. Its entry has already run when ssDone comes. }
+function LaunchOptionTicked: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to WizardForm.RunList.Items.Count - 1 do
+    if WizardForm.RunList.Checked[I] then
+      Result := True;
+end;
+
+{ Brings the daemon back after an upgrade, as the signed-in user and without a window (--tray), in every mode. The
+  ticked launch option starts the plain exe instead, which is the daemon plus its window, so only one of the two runs. }
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+begin
+  if (CurStep = ssDone) and RestartDaemon then
+  begin
+    if LaunchOptionTicked then
+      Log('Daemon was running; the Launch option starts it again.')
+    else if ExecAsOriginalUser(ExpandConstant('{app}\{#AppExe}'), '--tray', '', SW_HIDE, ewNoWait, ResultCode) then
+      Log('Daemon was running; started it again with --tray.')
+    else
+      Log('Daemon was running; starting it again failed: ' + SysErrorMessage(ResultCode));
+  end;
 end;
 
 function CmdLineParamExists(const Param: String): Boolean;
