@@ -38,8 +38,19 @@ thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
 }
 
+/// How the daemon (or the command line) started this GUI.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Launch {
+    /// `--gui --install <provider-id>`: open on that vendor SDK's install dialog.
+    pub install: Option<String>,
+}
+
 /// Runs until the window closes or the daemon goes away. Fails if no daemon answers.
-pub fn run() -> Result<(), Box<dyn Error>> {
+pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
+    if let Some(provider) = &launch.install {
+        // The consent dialog is built in the next step; until then the GUI opens as usual.
+        log::info!("asked to install the SDK of {provider}");
+    }
     let mut stream =
         ipc::connect().map_err(|e| format!("cannot reach the led-setter daemon: {e}"))?;
     let daemon = handshake(&mut stream, APP_VERSION)?;

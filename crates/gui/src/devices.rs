@@ -308,6 +308,7 @@ mod tests {
                 lighting: Lighting::PerKey,
                 max_fps: 60,
             }),
+            sdk_offer: None,
         }
     }
 

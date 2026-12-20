@@ -9,10 +9,12 @@ rust-version.workspace = true
 
 [dependencies]
 led-core.workspace = true
-platform.workspace = true
 libloading = "0.8"
 log.workspace = true
 sha2 = "0.10"
 
 [dev-dependencies]
+# Only the hw example, to find the installed SDK the way the daemon does.
+catalog.workspace = true
+platform.workspace = true
 tempfile.workspace = true

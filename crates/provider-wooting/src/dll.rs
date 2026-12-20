@@ -1,4 +1,4 @@
-//! Where the SDK DLL lives and whether it is the one we pinned.
+//! The SDK DLL: the development override and the locked-handle hash check run before every load.
 
 use std::{
     ffi::OsString,
@@ -7,44 +7,40 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use led_core::ProviderError;
-use platform::paths::Paths;
+use led_core::{ProviderError, provider::LibraryRef};
 use sha2::{Digest, Sha256};
 
-/// Env var that overrides the DLL location (development, tests). The hash check still applies.
+/// Env var that overrides the DLL location (development, tests). Whatever file it names loads: there is no install
+/// entry to check it against, so the hash passed to `verify` is the file's own.
 pub const DLL_ENV: &str = "LED_SETTER_WOOTING_DLL";
-pub const SDK_VERSION: &str = "1.8.0";
-pub const DLL_NAME: &str = "wooting-rgb-sdk64.dll";
-/// SHA-256 of `wooting-rgb-sdk64.dll` from `wooting-rgb-sdk-v1.8.0-win-x64.zip` (zip hash
-/// `0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2`, Authenticode-signed).
-/// The M3 catalog replaces this constant.
-pub const PINNED_DLL_SHA256: &str =
-    "d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9";
 
-/// `LED_SETTER_WOOTING_DLL` if set, else `<providers dir>/wooting-rgb/1.8.0/wooting-rgb-sdk64.dll`.
-/// `None` when neither the env var nor a home dir exists.
-pub fn default_dll_path() -> Option<PathBuf> {
-    resolve_dll_path(std::env::var_os(DLL_ENV), Paths::discover().as_ref())
+/// The library `LED_SETTER_WOOTING_DLL` names, with its current hash. An unreadable file gets an empty hash, which
+/// `verify` then reports as `NotInstalled` (missing) or a mismatch.
+pub fn env_override() -> Option<LibraryRef> {
+    library_from_env(std::env::var_os(DLL_ENV))
 }
 
-pub(crate) fn resolve_dll_path(env: Option<OsString>, paths: Option<&Paths>) -> Option<PathBuf> {
-    match env.filter(|v| !v.is_empty()) {
-        Some(path) => Some(PathBuf::from(path)),
-        None => Some(
-            paths?
-                .providers_dir()
-                .join("wooting-rgb")
-                .join(SDK_VERSION)
-                .join(DLL_NAME),
-        ),
-    }
+pub(crate) fn library_from_env(env: Option<OsString>) -> Option<LibraryRef> {
+    let path = PathBuf::from(env.filter(|v| !v.is_empty())?);
+    let sha256 = hash_file(&path).unwrap_or_default();
+    Some(LibraryRef { path, sha256 })
 }
 
+fn hash_file(path: &Path) -> io::Result<String> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    io::copy(&mut file, &mut hasher)?;
+    Ok(hex(&hasher.finalize()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
 /// Opens the file so nobody can write to it, and hashes it from that handle. The caller keeps the returned handle
 /// open until the loader has mapped the DLL: the file that was checked is then the file that runs.
 ///
 /// `NotInstalled` when the file is missing, `LoadFailed` when it cannot be read or its hash differs.
-pub(crate) fn verify(path: &Path, pinned_sha256: &str) -> Result<File, ProviderError> {
+pub(crate) fn verify(path: &Path, expected_sha256: &str) -> Result<File, ProviderError> {
     let unreadable =
         |e: io::Error| ProviderError::LoadFailed(format!("cannot read {}: {e}", path.display()));
     let mut options = OpenOptions::new();
@@ -70,16 +66,12 @@ pub(crate) fn verify(path: &Path, pinned_sha256: &str) -> Result<File, ProviderE
             Err(e) => return Err(unreadable(e)),
         }
     }
-    let digest: String = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    if digest.eq_ignore_ascii_case(pinned_sha256) {
+    let digest = hex(&hasher.finalize());
+    if digest.eq_ignore_ascii_case(expected_sha256) {
         Ok(file)
     } else {
         Err(ProviderError::LoadFailed(format!(
-            "{} has SHA-256 {digest}, expected {pinned_sha256}",
+            "{} has SHA-256 {digest}, expected {expected_sha256}",
             path.display()
         )))
     }
@@ -92,27 +84,20 @@ mod tests {
     const HELLO_SHA256: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
     #[test]
-    fn env_var_beats_the_providers_dir() {
-        let paths = Paths::from_bases(Path::new("cfg"), Path::new("loc"));
-        assert_eq!(
-            resolve_dll_path(Some("C:\\x\\sdk.dll".into()), Some(&paths)),
-            Some(PathBuf::from("C:\\x\\sdk.dll"))
-        );
-        let expected = Path::new("loc")
-            .join("led-setter")
-            .join("providers")
-            .join("wooting-rgb")
-            .join("1.8.0")
-            .join(DLL_NAME);
-        assert_eq!(resolve_dll_path(None, Some(&paths)), Some(expected.clone()));
-        // An empty value counts as unset.
-        assert_eq!(
-            resolve_dll_path(Some("".into()), Some(&paths)),
-            Some(expected)
-        );
-        assert_eq!(resolve_dll_path(None, None), None);
+    fn the_env_var_names_a_library_with_its_own_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sdk.dll");
+        std::fs::write(&file, b"hello").unwrap();
+        let lib = library_from_env(Some(file.clone().into_os_string())).unwrap();
+        assert_eq!(lib.path, file);
+        assert_eq!(lib.sha256, HELLO_SHA256);
+        // Missing file: no hash, so `verify` reports NotInstalled.
+        let gone = library_from_env(Some(dir.path().join("gone.dll").into_os_string())).unwrap();
+        assert_eq!(gone.sha256, "");
+        // Unset and empty both mean no override.
+        assert_eq!(library_from_env(None), None);
+        assert_eq!(library_from_env(Some("".into())), None);
     }
-
     #[test]
     fn missing_file_is_not_installed() {
         let dir = tempfile::tempdir().unwrap();
@@ -127,7 +112,7 @@ mod tests {
         std::fs::write(&file, b"hello").unwrap();
         verify(&file, HELLO_SHA256).unwrap();
         verify(&file, &HELLO_SHA256.to_uppercase()).unwrap();
-        let err = verify(&file, PINNED_DLL_SHA256).unwrap_err();
+        let err = verify(&file, &"0".repeat(64)).unwrap_err();
         assert!(matches!(err, ProviderError::LoadFailed(_)), "{err}");
     }
 

@@ -2,14 +2,14 @@
 
 use std::{
     collections::HashMap,
-    path::{Path, PathBuf},
+    path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
 
 use led_core::{
     DeviceId, DeviceInfo, Layout, LayoutStatus, Provider, ProviderError,
     color::Rgb,
-    provider::{Capabilities, LayoutChoice, Lighting, ProviderFactory, UsbMatch},
+    provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 
 use crate::{
@@ -72,19 +72,16 @@ impl ProviderFactory for WootingFactory {
         USB_MATCHES
     }
 
-    fn library_path(&self) -> Option<PathBuf> {
-        dll::default_dll_path()
+    fn library_override(&self) -> Option<LibraryRef> {
+        dll::env_override()
     }
 
     fn base_usb(&self, vid: u16, pid: u16) -> (u16, u16) {
         models::by_pid(pid).map_or((vid, pid), |m| (vendor_id(m.pid), m.pid))
     }
 
-    fn load(&self, lib: &Path) -> Result<Box<dyn Provider>, ProviderError> {
-        Ok(Box::new(WootingProvider::load(
-            lib,
-            dll::PINNED_DLL_SHA256,
-        )?))
+    fn load(&self, lib: &LibraryRef) -> Result<Box<dyn Provider>, ProviderError> {
+        Ok(Box::new(WootingProvider::load(&lib.path, &lib.sha256)?))
     }
 }
 
@@ -134,10 +131,10 @@ fn vendor_id(pid: u16) -> u16 {
 }
 
 impl WootingProvider {
-    /// Checks the DLL at `path` against `pinned_sha256`, loads it and hooks the disconnect callback.
-    pub(crate) fn load(path: &Path, pinned_sha256: &str) -> Result<Self, ProviderError> {
+    /// Checks the DLL at `path` against `expected_sha256`, loads it and hooks the disconnect callback.
+    pub(crate) fn load(path: &Path, expected_sha256: &str) -> Result<Self, ProviderError> {
         // Held until the loader has the DLL mapped, so the file cannot change after the hash check.
-        let checked = dll::verify(path, pinned_sha256)?;
+        let checked = dll::verify(path, expected_sha256)?;
         let sdk = Sdk::open(path);
         drop(checked);
         let sdk = sdk?;
@@ -382,9 +379,20 @@ mod tests {
     }
 
     #[test]
+    fn the_embedded_catalog_matches_the_same_usb_ids_as_the_factory() {
+        let entry = catalog::embedded()
+            .provider(factory().id())
+            .expect("the catalog lists this provider");
+        assert_eq!(entry.usb_matches(), factory().usb_matches());
+    }
+
+    #[test]
     fn missing_dll_is_not_installed() {
         let dir = tempfile::tempdir().unwrap();
-        let err = factory().load(&dir.path().join("wooting-rgb-sdk64.dll"));
+        let err = factory().load(&LibraryRef {
+            path: dir.path().join("wooting-rgb-sdk64.dll"),
+            sha256: "0".repeat(64),
+        });
         assert!(matches!(err, Err(ProviderError::NotInstalled)));
     }
 
@@ -393,7 +401,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("wooting-rgb-sdk64.dll");
         std::fs::write(&file, b"not the sdk").unwrap();
-        let Err(err) = factory().load(&file) else {
+        // The install entry says the file has another hash: one flipped byte is enough to refuse it.
+        let Err(err) = factory().load(&LibraryRef {
+            path: file,
+            sha256: "d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9".into(),
+        }) else {
             panic!("a file with the wrong hash must not load");
         };
         assert!(

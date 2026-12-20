@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use led_core::{Frame, Layout, Provider, color::Rgb};
+use led_core::{Frame, Layout, Provider, color::Rgb, provider::LibraryRef};
 
 const TIMED_WRITES: u32 = 300;
 
@@ -27,13 +27,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     static LOG: StdoutLog = StdoutLog;
     log::set_logger(&LOG).map_err(|e| e.to_string())?;
     log::set_max_level(log::LevelFilter::Debug);
-    let path = provider_wooting::default_dll_path().ok_or("no DLL path")?;
-    println!("DLL: {}", path.display());
-    let mut provider = provider_wooting::factory().load(&path)?;
+    let library = installed_library()?;
+    println!("DLL: {}", library.path.display());
+    let mut provider = provider_wooting::factory().load(&library)?;
     let result = exercise(provider.as_mut());
     provider.release();
     println!("release: boards back on their own lighting");
     result
+}
+
+/// `LED_SETTER_WOOTING_DLL`, else the SDK `installed.json` lists, as the daemon resolves it.
+fn installed_library() -> Result<LibraryRef, Box<dyn std::error::Error>> {
+    let factory = provider_wooting::factory();
+    let paths = platform::paths::Paths::discover().ok_or("no home directory")?;
+    factory
+        .library_override()
+        .or_else(|| catalog::Installs::new(paths.providers_dir()).resolve(factory.id()))
+        .ok_or_else(|| "the Wooting SDK is not installed".into())
 }
 
 fn exercise(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Error>> {
@@ -122,7 +132,7 @@ fn exercise(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Error
 }
 
 fn sdk_close_behind_the_provider() -> Result<(), Box<dyn std::error::Error>> {
-    let path = provider_wooting::default_dll_path().ok_or("no DLL path")?;
+    let path = installed_library()?.path;
     // Safety: the same DLL the provider loaded (Windows refcounts the module); the hash was verified.
     unsafe {
         let lib = libloading::Library::new(&path)?;

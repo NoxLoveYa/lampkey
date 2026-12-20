@@ -7,3 +7,22 @@ repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[features]
+# The HTTP transport (`ureq` + rustls). Only the GUI turns it on: the daemon links this crate without it and
+# so has no network code. Everything else here (parsing, signature check, install state, unzip) is offline.
+download = ["dep:ureq"]
+
+[dependencies]
+led-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+minisign-verify = "0.3"
+sha2 = "0.10"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+ureq = { version = "3", optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+minisign = "0.11"

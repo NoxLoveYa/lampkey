@@ -11,6 +11,8 @@ rust-version.workspace = true
 led-core.workspace = true
 effects = { path = "../effects" }
 platform.workspace = true
+# No `download` feature: the daemon opens no sockets.
+catalog.workspace = true
 log.workspace = true
 
 [dev-dependencies]

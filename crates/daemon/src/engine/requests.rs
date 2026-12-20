@@ -88,6 +88,10 @@ impl Engine {
             | Request::RevertProfile
             | Request::GetSettings
             | Request::SetSettings(_) => self.profile_request(client, request),
+            // The install flow's daemon half is not built yet; the GUI session's calls get a clear answer meanwhile.
+            Request::ReloadProvider { .. } | Request::UnloadProvider { .. } => {
+                Response::Error("not supported yet: reloading vendor SDKs".into())
+            }
             // Answered by the IPC server before it reaches the engine.
             Request::Hello { .. } | Request::OpenGui => {
                 Response::Error("not a device request".into())
