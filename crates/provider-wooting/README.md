@@ -10,12 +10,14 @@ Wooting RGB SDK v1.8.0 (`wooting-rgb-sdk64.dll`, MPL-2.0, not redistributed) loa
 - Catalog entry (`catalog/catalog.json`): zip `0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2`, DLL
   `d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9` (Authenticode valid).
 - Hardware check: `cargo run -p provider-wooting --example hw` (writes red, a gradient, times writes, tests `rescan`, then resets).
-- Space bar check: `cargo run -p provider-wooting --example hw -- space-real` writes the board's resolved layout with only
-  `Space` white and prints the cells it owns.
+- Space bar order check: `cargo run -p provider-wooting --example hw -- space-order` writes `Space.1..5` red, orange,
+  yellow, green, blue (everything else black) and holds it 5 s. Red must be leftmost; see `docs/SPACE-LEDS.md` §9.
 - Space bar LEDs: 60% and 80% boards have 5 LEDs under the space bar (cells `[5, 4]`..`[5, 8]`, the switch is `[5, 6]`).
-  The `Space` key owns the other four through `extra_leds` in the layout file, so the whole bar takes its color. Full-size
-  and TKL boards have no LED there (SDK matrix picture), split-space layouts stay one cell per key (split undocumented).
-  Confirmed on 60HE+ ANSI (owner, 2026-12-20); ISO, JIS and 80HE assumed from the same PCB.
+  The layout files give each its own key `Space.1`..`Space.5`, left to right, one fifth of the bar each (`Space` stays the
+  physical key in the GUI and Raw Input; `docs/SPACE-LEDS.md`). Full-size and TKL boards have no LED there (SDK matrix
+  picture) and keep one `Space` key; split-space layouts stay one cell per key (split undocumented).
+  All 5 lit as one bar on 60HE+ ANSI (owner, 2026-12-20); the left-to-right order is assumed from the cell numbers.
+  ISO, JIS and 80HE assumed from the same PCB.
 
 ## SDK facts (from the v1.8.0 source, confirmed on hardware)
 

@@ -1,5 +1,7 @@
 // Flat 2D board: still fallback, list thumbnails, the app window's keyboard. Same interface as board-gl.js.
 
+import { barJoins } from './space-bar.js';
+
 const PLATE = '#040508';
 const KEY_OFF = '#1a1d24';
 const KEY_SIDE = '#0d0f15';
@@ -59,12 +61,18 @@ export function createBoard2D(canvas, layout, opts = {}) {
     const gap = Math.max(1, 0.07 * f.s);
     const rad = Math.max(2, 0.14 * f.s);
     const keys = layout.keys;
+    const joins = barJoins(layout);
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
-      const x = f.ox + k.rect[0] * f.s + gap / 2;
+      // The slots of the space bar touch: no gap and a square corner on a joined side.
+      const [jl, jr] = joins[i];
+      const gl = jl ? 0 : gap / 2;
+      const gr = jr ? 0 : gap / 2;
+      const x = f.ox + k.rect[0] * f.s + gl;
       const y = f.oy + k.rect[1] * f.s + gap / 2;
-      const w = k.rect[2] * f.s - gap;
+      const w = k.rect[2] * f.s - gl - gr;
       const h = k.rect[3] * f.s - gap;
+      const radii = [jl ? 0 : rad, jr ? 0 : rad, jr ? 0 : rad, jl ? 0 : rad];
       const r = rgb ? rgb[i * 3] : 0;
       const g = rgb ? rgb[i * 3 + 1] : 0;
       const b = rgb ? rgb[i * 3 + 2] : 0;
@@ -72,12 +80,12 @@ export function createBoard2D(canvas, layout, opts = {}) {
       const sink = pressed && pressed[i] ? pressed[i] * 0.05 * f.s : 0;
       ctx.fillStyle = lit ? `rgb(${(r * 0.55) | 0} ${(g * 0.55) | 0} ${(b * 0.55) | 0})` : KEY_SIDE;
       ctx.beginPath();
-      ctx.roundRect(x, y + sink, w, h, rad);
+      ctx.roundRect(x, y + sink, w, h, radii);
       ctx.fill();
       const edge = Math.max(1, 0.06 * f.s);
       ctx.fillStyle = lit ? `rgb(${r | 0} ${g | 0} ${b | 0})` : KEY_OFF;
       ctx.beginPath();
-      ctx.roundRect(x, y + sink, w, h - edge, rad);
+      ctx.roundRect(x, y + sink, w, h - edge, radii);
       ctx.fill();
       if (o.legends && f.s > 16) {
         ctx.fillStyle = lit ? (luma(r, g, b) > 0.55 ? '#0b0e14' : '#ffffff') : KEY_INK;
@@ -122,22 +130,30 @@ export function createBoard2D(canvas, layout, opts = {}) {
       ctx.drawImage(glow, 0, 0, cw, ch);
       ctx.restore();
     }
+    const joins = barJoins(layout);
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
-      const x = f.ox + k.rect[0] * f.s + gap / 2;
+      // The slots of the space bar touch: no gap, no inset and a square corner on a joined side.
+      const [jl, jr] = joins[i];
+      const gl = jl ? 0 : gap / 2;
+      const gr = jr ? 0 : gap / 2;
+      const x = f.ox + k.rect[0] * f.s + gl;
       const y = f.oy + k.rect[1] * f.s + gap / 2;
-      const w = k.rect[2] * f.s - gap;
+      const w = k.rect[2] * f.s - gl - gr;
       const h = k.rect[3] * f.s - gap;
       const c = rgb ? [rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]] : [0, 0, 0];
       const sink = pressed && pressed[i] ? pressed[i] * 0.04 * f.s : 0;
       ctx.fillStyle = mix(LIT_SIDE, c, 0.38);
       ctx.beginPath();
-      ctx.roundRect(x, y + sink, w, h, rad);
+      ctx.roundRect(x, y + sink, w, h, [jl ? 0 : rad, jr ? 0 : rad, jr ? 0 : rad, jl ? 0 : rad]);
       ctx.fill();
       const e = Math.max(1, 0.09 * f.s);
+      const el = jl ? 0 : e;
+      const er = jr ? 0 : e;
+      const re = Math.max(1.5, rad - e * 0.5);
       ctx.fillStyle = mix(LIT_TOP, c, 0.2);
       ctx.beginPath();
-      ctx.roundRect(x + e, y + sink + e * 0.55, w - 2 * e, h - 2.1 * e, Math.max(1.5, rad - e * 0.5));
+      ctx.roundRect(x + el, y + sink + e * 0.55, w - el - er, h - 2.1 * e, [jl ? 0 : re, jr ? 0 : re, jr ? 0 : re, jl ? 0 : re]);
       ctx.fill();
     }
   }

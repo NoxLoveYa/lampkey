@@ -10,12 +10,17 @@ use serde::{Deserialize, Serialize};
 use crate::{
     effect::Layer,
     index_file::schema_of,
+    preset::used_keys,
     profile::{PROFILE_JSON_LIMIT, Profile, ProfileError, ProfileId},
     settings::{Settings, SettingsError},
 };
 
-/// 2: effects take a colors list (1 had one color, and the Wave a palette).
-pub const PROFILE_SCHEMA: u32 = 2;
+/// The newest profile schema this build reads. 2: effects take a colors list (1 had one color, and the
+/// Wave a palette). 3: a paint key or mask names a `Space.n` (an older build cannot parse that key, so it
+/// must skip the file, not quarantine it); see [`schema_for`].
+pub const PROFILE_SCHEMA: u32 = 3;
+/// Schema of a profile that names no `Space.n`: written as 2, so older builds keep reading it.
+pub const PROFILE_SCHEMA_PLAIN: u32 = 2;
 pub const SETTINGS_SCHEMA: u32 = 1;
 
 #[derive(Debug, thiserror::Error)]
@@ -31,6 +36,16 @@ pub enum StoreError {
     InvalidProfile(#[from] ProfileError),
     #[error("invalid settings: {0}")]
     InvalidSettings(#[from] SettingsError),
+}
+
+/// The schema to write for `layers`: [`PROFILE_SCHEMA`] when a paint key or a mask names a `Space.n`,
+/// else [`PROFILE_SCHEMA_PLAIN`].
+pub fn schema_for(layers: &[Layer]) -> u32 {
+    if used_keys(layers).iter().any(|k| k.is_space_led()) {
+        PROFILE_SCHEMA
+    } else {
+        PROFILE_SCHEMA_PLAIN
+    }
 }
 
 /// Reads only `schema` first, then the whole file.
@@ -65,7 +80,7 @@ fn migrate_v1(file: &mut serde_json::Value) {
             effect.insert("colors".into(), Value::Array(vec![color]));
         }
     }
-    file["schema"] = PROFILE_SCHEMA.into();
+    file["schema"] = PROFILE_SCHEMA_PLAIN.into();
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -81,7 +96,7 @@ pub struct ProfileFile {
 impl ProfileFile {
     pub fn from_profile(profile: &Profile) -> Self {
         Self {
-            schema: PROFILE_SCHEMA,
+            schema: schema_for(&profile.layers),
             name: profile.name.clone(),
             fps: profile.fps,
             brightness: profile.brightness,
@@ -111,7 +126,15 @@ impl ProfileFile {
             migrate_v1(&mut value);
             return Ok(serde_json::from_value(value)?);
         }
-        parse_checked(json, PROFILE_SCHEMA)
+        // 2 and 3 have one shape; 3 only marks a file that names a `Space.n` key.
+        let found = schema_of(json)?;
+        if !(PROFILE_SCHEMA_PLAIN..=PROFILE_SCHEMA).contains(&found) {
+            return Err(StoreError::UnknownSchema {
+                found,
+                supported: PROFILE_SCHEMA,
+            });
+        }
+        Ok(serde_json::from_str(json)?)
     }
 
     /// Parse and validate in one step: a stored file (`id` from the file name) or an import (a fresh `id`).
@@ -213,6 +236,46 @@ mod tests {
     }
 
     #[test]
+    fn a_space_segment_key_makes_a_schema_3_file_and_only_then() {
+        let schema = |p: &Profile| {
+            let json = ProfileFile::from_profile(p).to_json().unwrap();
+            serde_json::from_str::<serde_json::Value>(&json).unwrap()["schema"]
+                .as_u64()
+                .unwrap()
+        };
+        let mut p = gaming();
+        assert_eq!(schema(&p), 2);
+        // The whole `Space` key is an old key: still schema 2.
+        p.layers[1] = Layer::new(EffectSpec::Paint {
+            keys: [(KeyId::Space, Rgb::WHITE)].into(),
+        });
+        p.layers[0].mask = Some([KeyId::Space].into());
+        assert_eq!(schema(&p), 2);
+        // A paint key `Space.2`, or a mask naming one, makes it 3.
+        p.layers[1] = Layer::new(EffectSpec::Paint {
+            keys: [(KeyId::SpaceLed(2), Rgb::WHITE)].into(),
+        });
+        assert_eq!(schema(&p), 3);
+        p.layers[1] = Layer::new(EffectSpec::Paint {
+            keys: Default::default(),
+        });
+        p.layers[0].mask = Some([KeyId::SpaceLed(5)].into());
+        assert_eq!(schema(&p), 3);
+
+        // Schema 3 reads back, and so does a schema 2 file that names a segment.
+        let json = ProfileFile::from_profile(&p).to_json().unwrap();
+        assert!(json.contains("\"schema\": 3") && json.contains("\"Space.5\""));
+        assert_eq!(ProfileFile::parse(id("p1"), &json).unwrap(), p);
+        let as_2 = json.replace("\"schema\": 3", "\"schema\": 2");
+        assert_eq!(ProfileFile::parse(id("p1"), &as_2).unwrap(), p);
+        // An old file with `Space` loads as it is.
+        let old = r##"{ "schema": 2, "name": "Old", "brightness": 1.0, "layers": [
+            { "mask": ["Space"], "effect": { "type": "paint", "keys": { "Space": "#ff0000" } } }] }"##;
+        let p = ProfileFile::parse(id("old"), old).unwrap();
+        assert_eq!(p.layers[0].mask, Some([KeyId::Space].into()));
+    }
+
+    #[test]
     fn architecture_example_file_loads() {
         let json = r##"{ "schema": 1, "name": "Gaming", "fps": 30, "brightness": 0.8,
           "layers": [
@@ -303,10 +366,10 @@ mod tests {
     #[test]
     fn newer_schema_is_not_a_parse_error() {
         assert!(matches!(
-            ProfileFile::from_json(r#"{"schema": 3, "name": "x"}"#),
+            ProfileFile::from_json(r#"{"schema": 4, "name": "x"}"#),
             Err(StoreError::UnknownSchema {
-                found: 3,
-                supported: 2
+                found: 4,
+                supported: 3
             })
         ));
         // A newer file may have changed shape: still a schema error, so the daemon keeps it.

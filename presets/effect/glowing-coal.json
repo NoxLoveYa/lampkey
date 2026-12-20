@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "kind": "effect",
+  "name": "Glowing coal",
+  "meta": { "author": "led-setter", "description": "Orange embers that swell and fade.",
+            "tags": ["animated", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "breathing", "speed": 0.5,
+                  "colors": ["#ff5a00", "#ff9e00"] } }
+  ]
+}

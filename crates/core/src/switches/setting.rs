@@ -4,7 +4,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{color::Rgb, key::KeyId, layout::Layout, text::valid_text};
+use crate::{
+    color::Rgb,
+    key::{KeyId, lookup},
+    layout::Layout,
+    text::valid_text,
+};
 
 use super::{
     MAX_TEXT, SwitchError,
@@ -29,8 +34,9 @@ pub struct SwitchSetting {
     pub name: String,
     /// For every key without an entry in `keys`.
     pub gains: Gains,
-    /// Keys with another switch (a mixed switch set): replace `gains` for that key. A key with several LED cells
-    /// uses its key's gains, because frames hold one colour per key. Keys the layout lacks are ignored.
+    /// Keys with another switch (a mixed switch set): replace `gains` for that key. An entry on the physical
+    /// key `Space` applies to all 5 slots `Space.1..5` of a segmented bar (see [`crate::key::lookup`]). Keys
+    /// the layout lacks are ignored.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub keys: BTreeMap<KeyId, KeySwitch>,
 }
@@ -129,12 +135,13 @@ impl Correction {
         let Some(s) = setting else {
             return Self::default();
         };
-        let mut per_key: Vec<(usize, Gains)> = s
+        // By slot, so an override on `Space` (the switch is one key) scales all 5 slots of a segmented bar.
+        let per_key = layout
             .keys
             .iter()
-            .filter_map(|(k, s)| Some((layout.index_of(*k)?, s.gains)))
+            .enumerate()
+            .filter_map(|(i, k)| Some((i, lookup(&s.keys, k.id)?.gains)))
             .collect();
-        per_key.sort_by_key(|(i, _)| *i);
         Self {
             base: s.gains,
             per_key,
@@ -225,6 +232,46 @@ mod tests {
         assert_eq!(f[1], Rgb::new(100, 100, 25));
         assert_eq!(f[0], Rgb::new(100, 50, 50));
         assert_eq!(f[5], Rgb::new(100, 100, 100));
+    }
+
+    #[test]
+    fn a_space_override_scales_all_five_slots_of_a_segmented_bar() {
+        use crate::layout::{KeyDef, LayoutVariant};
+        let key = |id: KeyId, col: u8| KeyDef {
+            id,
+            label: id.to_string(),
+            rect: [f32::from(col), 0.0, 1.0, 1.0],
+            matrix: (0, col),
+        };
+        let mut keys = vec![key(KeyId::KeyA, 0)];
+        keys.extend((1..=5).map(|n| key(KeyId::SpaceLed(n), n + 1)));
+        let layout = Layout {
+            id: "bar".into(),
+            name: "Bar".into(),
+            model: "Bar".into(),
+            variant: LayoutVariant::Ansi,
+            verified: false,
+            keys,
+            size: [8.0, 1.0],
+        };
+        let mut s = setting(NEUTRAL);
+        s.keys.insert(KeyId::Space, ks([0.5, 1.0, 1.0]));
+        // A slot of its own wins over the physical key's entry.
+        s.keys.insert(KeyId::SpaceLed(5), ks([1.0, 0.5, 1.0]));
+        let mut f = vec![Rgb::new(100, 100, 100); 6];
+        Correction::new(Some(&s), &layout).apply(&mut f, 1.0);
+        let half_red = Rgb::new(50, 100, 100);
+        assert_eq!(
+            f,
+            [
+                Rgb::new(100, 100, 100),
+                half_red,
+                half_red,
+                half_red,
+                half_red,
+                Rgb::new(100, 50, 100)
+            ]
+        );
     }
 
     #[test]

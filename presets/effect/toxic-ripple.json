@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "kind": "effect",
+  "name": "Toxic ripple",
+  "meta": { "author": "led-setter", "description": "Acid green rings fading into the dark.",
+            "tags": ["reactive", "neon"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "ripple", "speed": 1.4,
+                  "colors": ["#ccff00", "#00ff6a", "#003b1f"] } }
+  ]
+}

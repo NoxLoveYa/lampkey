@@ -1,51 +1,29 @@
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icon.slint";
-import { Btn, IconBtn, Chip, Segmented, Select, Toggle, KeyScope, ThemedScroll, ListView, Note, Banner } from "widgets.slint";
+import { Btn, IconBtn, Chip, Segmented, Select, Toggle, KeyScope, ThemedScroll, ListView, LinkBtn, Banner } from "widgets.slint";
 import { PresetsModel, PresetRow } from "presets-model.slint";
 import { StatusKind } from "types.slint";
 
-// A keyboard drawn from a preset's layers, on its dark plate (the plate stays dark in the Light theme, as in the
-// Profiles screen).
+// A keyboard thumbnail of a list row, on its dark plate (the plate stays dark in the Light theme, as in the Profiles
+// screen).
 component Plate inherits Rectangle {
     in property <image> source;
-    // The detail card's plate: the keys sit on an inner keyboard plate with a hairline, inside the frame.
-    in property <bool> framed;
-    // The size the picture is shown at, so the controller can draw it at that size.
-    out property <length> pic-w: pic.width;
-    out property <length> pic-h: pic.height;
 
-    property <length> inset: root.framed ? 10px : 0px;
-
-    border-radius: root.framed ? 8px : 5px;
-    clip: !root.framed;
+    border-radius: 5px;
+    clip: true;
     background: #05080f;
     accessible-role: AccessibleRole.none;
 
-    Rectangle {
-        x: root.inset;
-        y: root.inset;
-        width: parent.width - 2 * root.inset;
-        height: parent.height - 2 * root.inset;
-        border-radius: 5px;
-        background: root.framed ? #0a0c12 : transparent;
-
-        pic := Image {
-            width: parent.width;
-            height: parent.height;
-            source: root.source;
-            image-fit: contain;
-            image-rendering: smooth;
-        }
-
-        if root.framed: Rectangle {
-            border-radius: 5px;
-            border-width: 1px;
-            border-color: #ffffff1a;
-        }
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: contain;
+        image-rendering: smooth;
     }
 
     Rectangle {
-        border-radius: root.framed ? 8px : 5px;
+        border-radius: 5px;
         border-width: 1px;
         border-color: #7f7f7f40;
     }
@@ -298,34 +276,7 @@ component PresetEntry inherits Rectangle {
     }
 }
 
-// How the preset fits the keyboard: a tinted strip with an icon.
-component CompatNote inherits Rectangle {
-    accessible-role: AccessibleRole.text;
-    accessible-label: PresetsModel.note;
-    preferred-height: row.preferred-height + 20px;
-    border-radius: 8px;
-    background: PresetsModel.note-warn ? Theme.warn.with-alpha(0.12) : PresetsModel.note-ok ? Theme.ok.with-alpha(0.12) : Theme.card-2;
-
-    row := HorizontalLayout {
-        padding: 10px;
-        spacing: 10px;
-
-        Icon {
-            y: 2px;
-            d: PresetsModel.note-warn ? Icons.alert : PresetsModel.note-ok ? Icons.check-circle : Icons.info;
-            tint: PresetsModel.note-warn ? Theme.warn : PresetsModel.note-ok ? Theme.ok : Theme.tx-3;
-        }
-
-        Text {
-            text: PresetsModel.note;
-            color: Theme.tx;
-            font-size: 13px;
-            wrap: word-wrap;
-            vertical-alignment: center;
-        }
-    }
-}
-
+// A tag under the description: outlined, a fill on hover; a click searches it.
 component TagChip inherits Rectangle {
     in property <string> text;
     callback clicked();
@@ -334,11 +285,13 @@ component TagChip inherits Rectangle {
     accessible-role: button;
     accessible-label: "Search the tag " + root.text;
     accessible-action-default => { root.clicked(); }
-    height: 26px;
+    height: 24px;
     preferred-width: label.preferred-width + 20px;
     horizontal-stretch: 0;
-    border-radius: 13px;
-    background: touch.has-hover ? Theme.ctl-hover : Theme.card-2;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: touch.has-hover ? Theme.ctl-hover : transparent;
     animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
     scope := KeyScope {
@@ -354,58 +307,165 @@ component TagChip inherits Rectangle {
 
     label := Text {
         text: "#" + root.text;
-        color: Theme.tx-2;
+        color: touch.has-hover ? Theme.tx : Theme.tx-2;
         font-size: 12px;
         horizontal-alignment: center;
         vertical-alignment: center;
+        animate color { duration: Theme.dur-fast; easing: Theme.ease-out; }
     }
 
     Rectangle {
-        border-radius: 13px;
+        border-radius: 12px;
         border-width: scope.ring ? 2px : 0px;
         border-color: Theme.accent-fg;
     }
 }
 
-// The large keyboard of the selected preset, playing while the view shows.
-component PreviewCard inherits Rectangle {
-    height: 200px;
-    border-radius: 10px;
+// The label of a fact, on the first line of its row.
+component FactLabel inherits Text {
+    color: Theme.tx-3;
+    font-size: 12px;
+    height: 20px;
+    min-width: 76px;
+    max-width: 76px;
+    vertical-alignment: center;
+    accessible-role: AccessibleRole.none;
+}
+
+// The caption over the stage's corner: an icon, "On your" and the board's name. `PillButton` and `PillText` give it a
+// role (an accessible role must be constant).
+component CaptionPill inherits Rectangle {
+    // The pointer is over a pill that is a button.
+    in property <bool> hot;
+    in property <bool> ring;
+
+    height: 26px;
+    preferred-width: row.preferred-width;
+    border-radius: 13px;
     border-width: 1px;
-    border-color: #ffffff1a;
-    background: #070b14;
+    border-color: Theme.line-2;
+    background: root.hot ? Theme.ctl-hover : Theme.card;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
-    Text {
-        x: 16px;
-        y: 12px;
-        width: parent.width - 64px;
-        text: PresetsModel.caption;
-        color: #aab2c4;
-        font-size: 12px;
-        overflow: elide;
-        accessible-role: AccessibleRole.text;
+    row := HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 11px;
+        spacing: 6px;
+
+        Icon {
+            y: (parent.height - self.height) / 2;
+            size: 14px;
+            d: !PresetsModel.moving ? Icons.kbd : PresetsModel.paused ? Icons.play : Icons.pause;
+            tint: PresetsModel.moving ? Theme.tx : Theme.tx-3;
+        }
+
+        HorizontalLayout {
+            spacing: 3px;
+
+            Text {
+                horizontal-stretch: 0;
+                text: PresetsModel.caption-lead;
+                color: Theme.tx-2;
+                font-size: 12px;
+                vertical-alignment: center;
+                accessible-role: AccessibleRole.none;
+            }
+
+            Text {
+                text: PresetsModel.caption-board;
+                color: Theme.tx;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: AccessibleRole.none;
+            }
+        }
     }
 
-    IconBtn {
-        x: parent.width - self.width - 8px;
-        y: 6px;
-        icon: PresetsModel.paused ? Icons.play : Icons.pause;
-        name: PresetsModel.paused ? "Play the preview" : "Pause the preview";
-        tone: #aab2c4;
-        clicked => { PresetsModel.toggle-paused(); }
+    Rectangle {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        border-radius: 15px;
+        border-width: root.ring ? 2px : 0px;
+        border-color: Theme.accent-fg;
     }
+}
 
-    stage := Rectangle {
+// The pill of a preset that moves: it pauses and plays the preview.
+component PillButton inherits CaptionPill {
+    forward-focus: scope;
+    accessible-role: button;
+    accessible-label: PresetsModel.paused ? "Play the preview" : "Pause the preview";
+    accessible-action-default => { PresetsModel.toggle-paused(); }
+    hot: touch.has-hover;
+    ring: scope.ring;
+
+    scope := KeyScope {
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                PresetsModel.toggle-paused();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            clicked => { PresetsModel.toggle-paused(); }
+        }
+    }
+}
+
+// The pill of a still preset: text only.
+component PillText inherits CaptionPill {
+    accessible-role: AccessibleRole.text;
+    accessible-label: PresetsModel.caption-lead + " " + PresetsModel.caption-board;
+}
+// The stage of the detail card: one flat band, edge to edge, with the selected preset's keys on a plate that hugs
+// them, and the caption pill over its corner. The pill is the pause and play button when the preset moves. The
+// stage and the plate are flat fills and the keys a picture: nothing under the animated keys is a gradient, a
+// shadow or a rounded clip, so a frame redraws only the keys.
+component PreviewStage inherits Rectangle {
+    // The card's height: the stage is 40 % of it, from 160 to 200 px.
+    in property <length> card-h;
+
+    property <float> aspect: max(PresetsModel.preview-aspect, 0.5);
+    // The keys area: as wide as the board allows, whole logical pixels so the picture is drawn at its own size.
+    out property <length> keys-w: max(40px, round(min(min(460px, (root.height - 74px) * root.aspect), root.width - 70px) / 1px) * 1px);
+    out property <length> keys-h: max(20px, round(root.keys-w / root.aspect / 1px) * 1px);
+    property <length> plate-w: root.keys-w + 22px;
+    property <length> plate-h: root.keys-h + 22px;
+    // The unlit keys follow the theme: Rust draws the picture again when it changes.
+    property <bool> dark: Theme.dark;
+    changed dark => { PresetsModel.preview-resized(); }
+
+    height: clamp(root.card-h * 0.4, 160px, 200px);
+    background: Theme.stage;
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
+    accessible-role: groupbox;
+    accessible-label: "Preview of " + PresetsModel.title;
+
+    // The plate sits between y = 40 and the bottom edge less 12.
+    Rectangle {
         x: (parent.width - self.width) / 2;
-        y: 40px;
-        width: min(parent.width - 32px, 420px);
-        height: parent.height - 56px;
+        y: 40px + (parent.height - 52px - self.height) / 2;
+        width: root.plate-w;
+        height: root.plate-h;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: #ffffff0d;
+        background: Theme.plate;
 
         Image {
-            width: parent.width;
-            height: parent.height;
+            x: 11px;
+            y: 11px;
+            width: root.keys-w;
+            height: root.keys-h;
             source: PresetsModel.preview;
-            image-fit: contain;
+            image-fit: fill;
             image-rendering: smooth;
             accessible-role: AccessibleRole.none;
 
@@ -420,15 +480,32 @@ component PreviewCard inherits Rectangle {
             }
         }
     }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line-2;
+    }
+
+    if PresetsModel.moving: PillButton {
+        x: 12px;
+        y: 12px;
+        width: min(self.preferred-width, root.width - 24px);
+    }
+
+    if !PresetsModel.moving: PillText {
+        x: 12px;
+        y: 12px;
+        width: min(self.preferred-width, root.width - 24px);
+    }
 }
 
-// The selected preset: its picture, what it is, how it fits, and the actions pinned at the bottom.
+// The selected preset: its stage, what it is, what it holds and how it fits, and the actions pinned at the bottom.
 component DetailCard inherits Rectangle {
     background: Theme.card;
     border-radius: 10px;
     border-width: 1px;
     border-color: Theme.line-2;
-    clip: true;
 
     if !PresetsModel.has-detail: Text {
         text: "Select a preset to see it here.";
@@ -438,19 +515,26 @@ component DetailCard inherits Rectangle {
         vertical-alignment: center;
     }
 
+    // Inside the 1 px border: the stage rounds its own top corners, the rest is square.
     if PresetsModel.has-detail: VerticalLayout {
+        padding: 1px;
+
+        if !PresetsModel.broken: PreviewStage {
+            card-h: root.height;
+        }
+
         ThemedScroll {
             vertical-stretch: 1;
 
             VerticalLayout {
-                padding: 16px;
-                padding-right: 22px;
-                spacing: 12px;
+                padding-top: 16px;
+                padding-bottom: 16px;
+                padding-left: 20px;
+                padding-right: 20px;
                 alignment: start;
 
-                if !PresetsModel.broken: PreviewCard { }
-
                 HorizontalLayout {
+                    min-height: 28px;
                     spacing: 10px;
 
                     Text {
@@ -458,7 +542,7 @@ component DetailCard inherits Rectangle {
                         text: PresetsModel.title;
                         color: Theme.tx;
                         font-size: 20px;
-                        font-weight: 700;
+                        font-weight: 600;
                         vertical-alignment: center;
                         overflow: elide;
                         accessible-role: AccessibleRole.text;
@@ -473,44 +557,136 @@ component DetailCard inherits Rectangle {
                     Rectangle { horizontal-stretch: 1; }
                 }
 
-                if PresetsModel.meta != "": Text {
-                    text: PresetsModel.meta;
-                    color: Theme.tx-2;
-                    font-size: 12px;
-                    wrap: word-wrap;
-                }
+                if PresetsModel.subline != "": VerticalLayout {
+                    padding-top: 2px;
 
-                CompatNote { }
-
-                if PresetsModel.can-review: HorizontalLayout {
-                    alignment: start;
-
-                    Btn {
-                        text: "Review key mapping…";
-                        subtle: true;
-                        clicked => { PresetsModel.review(); }
+                    Text {
+                        text: PresetsModel.subline;
+                        color: Theme.tx-2;
+                        font-size: 13px;
+                        overflow: elide;
                     }
                 }
 
-                if PresetsModel.desc != "": Text {
-                    text: PresetsModel.desc;
-                    color: Theme.tx;
-                    font-size: 14px;
-                    wrap: word-wrap;
-                }
+                if PresetsModel.desc != "": VerticalLayout {
+                    padding-top: 12px;
 
-                if PresetsModel.tags.length > 0: HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-
-                    for tag in PresetsModel.tags: TagChip {
-                        text: tag;
-                        clicked => { PresetsModel.tag-clicked(tag); }
+                    Text {
+                        max-width: 460px;
+                        text: PresetsModel.desc;
+                        color: Theme.tx;
+                        font-size: 14px;
+                        wrap: word-wrap;
                     }
                 }
 
-                if PresetsModel.reactive: Note {
-                    text: "Listens to key presses system-wide. Nothing is stored or sent.";
+                if PresetsModel.tags.length > 0: VerticalLayout {
+                    padding-top: 12px;
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+
+                        for tag in PresetsModel.tags: TagChip {
+                            text: tag;
+                            clicked => { PresetsModel.tag-clicked(tag); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    padding-top: 14px;
+                    padding-bottom: 12px;
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.line-2;
+                    }
+                }
+
+                GridLayout {
+                    spacing-horizontal: 12px;
+                    spacing-vertical: 8px;
+
+                    if PresetsModel.facts-text != "": Row {
+                        FactLabel { text: PresetsModel.facts-label; }
+
+                        Text {
+                            min-height: 20px;
+                            text: PresetsModel.facts-text;
+                            color: Theme.tx;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                            accessible-role: AccessibleRole.text;
+                            accessible-label: PresetsModel.facts-label + ": " + PresetsModel.facts-text;
+                        }
+                    }
+
+                    Row {
+                        FactLabel { text: "Keyboard"; }
+
+                        VerticalLayout {
+                            spacing: 2px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                accessible-role: AccessibleRole.text;
+                                accessible-label: "Keyboard: " + PresetsModel.note;
+
+                                Icon {
+                                    y: 2px;
+                                    d: PresetsModel.note-warn ? Icons.alert : PresetsModel.note-ok ? Icons.check-circle : Icons.info;
+                                    tint: PresetsModel.note-warn ? Theme.warn : PresetsModel.note-ok ? Theme.ok : Theme.tx-3;
+                                }
+
+                                Text {
+                                    min-height: 20px;
+                                    text: PresetsModel.note;
+                                    color: PresetsModel.note-warn || PresetsModel.note-ok ? Theme.tx : Theme.tx-2;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            // The link's text lines up with the text after the 16 px icon and its 8 px gap.
+                            if PresetsModel.can-review: HorizontalLayout {
+                                padding-left: 18px;
+                                alignment: start;
+
+                                LinkBtn {
+                                    text: "Review key mapping…";
+                                    clicked => { PresetsModel.review(); }
+                                }
+                            }
+                        }
+                    }
+
+                    if PresetsModel.reactive: Row {
+                        FactLabel { text: "Privacy"; }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            accessible-role: AccessibleRole.text;
+                            accessible-label: "Privacy: Listens to key presses system-wide. Nothing is stored or sent.";
+
+                            Icon {
+                                y: 2px;
+                                d: Icons.lock;
+                                tint: Theme.tx-3;
+                            }
+
+                            Text {
+                                min-height: 20px;
+                                text: "Listens to key presses system-wide. Nothing is stored or sent.";
+                                color: Theme.tx-2;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -521,7 +697,10 @@ component DetailCard inherits Rectangle {
         }
 
         HorizontalLayout {
-            padding: 16px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            padding-left: 20px;
+            padding-right: 20px;
             spacing: 8px;
 
             if !PresetsModel.broken: Btn {
@@ -538,13 +717,14 @@ component DetailCard inherits Rectangle {
                 clicked => { PresetsModel.try-on(); }
             }
 
+            Rectangle { horizontal-stretch: 1; }
+
             if PresetsModel.can-export: Btn {
                 text: "Export…";
                 icon: Icons.download;
+                subtle: true;
                 clicked => { PresetsModel.export-file(); }
             }
-
-            Rectangle { horizontal-stretch: 1; }
 
             if PresetsModel.can-delete: Btn {
                 text: "Delete";

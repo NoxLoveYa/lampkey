@@ -561,6 +561,68 @@ export component IconBtn inherits Rectangle {
     }
 }
 
+// A text link: accent text, a fill on hover, a focus ring; Tab, Enter and Space reach it. It does not stretch in a row
+// (give it an alignment); Slint text has no underline.
+export component LinkBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <color> tone: Theme.accent-fg;
+    out property <bool> has-focus: scope.has-focus;
+    callback clicked();
+
+    forward-focus: scope;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) { root.clicked(); }
+    }
+
+    height: 24px;
+    preferred-width: label.preferred-width + 12px;
+    horizontal-stretch: 0;
+    border-radius: 4px;
+    background: !root.enabled ? transparent : touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : transparent;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    scope := KeyScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => { root.clicked(); }
+        }
+    }
+
+    label := Text {
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height;
+        text: root.text;
+        color: root.enabled ? root.tone : Theme.tx-4;
+        font-size: 13px;
+        vertical-alignment: center;
+        accessible-role: AccessibleRole.none;
+    }
+
+    Rectangle {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        border-radius: 6px;
+        border-width: 2px;
+        border-color: scope.ring ? Theme.accent-fg : transparent;
+    }
+}
+
 // On / off switch. The owner keeps `checked` bound to its state and changes the state in `toggled`.
 export component Toggle inherits Rectangle {
     in property <bool> checked;

@@ -18,6 +18,7 @@ daemon = { path = "crates/daemon" }
 gui = { path = "crates/gui" }
 provider-wooting = { path = "crates/provider-wooting" }
 catalog = { path = "crates/catalog" }
+effects = { path = "crates/effects" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

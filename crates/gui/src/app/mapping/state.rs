@@ -364,8 +364,18 @@ impl Fit {
     }
 
     /// Selects a painted key of the source board; the same key again clears it. False for a key the preset does not paint.
+    /// A segment of a bar the preset paints as `Space` (or that is missing as `Space`) selects that `Space`.
     pub fn select(&mut self, key: KeyId) -> bool {
-        if !self.used.contains(&key) {
+        let base = key.base();
+        let key = if base != key
+            && (self.res.missing.contains(&base)
+                || !self.used.contains(&key) && self.used.contains(&base))
+        {
+            base
+        } else {
+            key
+        };
+        if !self.used.contains(&key) && !self.res.missing.contains(&key) {
             return false;
         }
         self.selected = (self.selected != Some(key)).then_some(key);
@@ -616,7 +626,6 @@ mod tests {
                 label: id.to_string(),
                 rect: [x, 0.0, 1.0, 1.0],
                 matrix: (0, i as u8),
-                extra_leds: Vec::new(),
             })
             .collect();
         l.size = [8.0, 1.0];
@@ -685,6 +694,51 @@ mod tests {
         assert_eq!(f.status(B), Status::Open);
         // A key the preset does not paint is not selectable.
         assert!(!f.select(KeyId::KeyZ));
+    }
+
+    #[test]
+    fn a_segment_of_the_source_bar_selects_the_space_key_the_preset_uses() {
+        macro_rules! wooting {
+            ($name:literal) => {
+                layout(include_str!(concat!(
+                    "../../../../provider-wooting/layouts/wooting/",
+                    $name,
+                    ".json"
+                )))
+            };
+        }
+        let split = wooting!("60he-v2-ansi-split");
+        // `wasd-focus`: painted as `Space` on an 80HE whose picture has only `Space.1..5`.
+        let src = wooting!("80he-ansi");
+        let layers = vec![paint([
+            (KeyId::Space, Rgb::WHITE),
+            (KeyId::KeyW, Rgb::WHITE),
+        ])];
+        let mut f = fit(layers, src, split.clone());
+        assert!(f.resolution().missing.contains(&KeyId::Space));
+        assert!(f.select(KeyId::SpaceLed(2)), "a click on a segment");
+        assert_eq!(f.selected(), Some(KeyId::Space));
+        assert!(
+            f.select(KeyId::SpaceLed(4)) && f.selected().is_none(),
+            "the same key again clears it"
+        );
+
+        // The preset painted the segments (a 60HE): the target sees one `Space`, so a segment selects it.
+        let src = wooting!("60he-plus-ansi");
+        let layers = vec![paint((1..=5).map(|n| (KeyId::SpaceLed(n), Rgb::WHITE)))];
+        let mut f = fit(layers, src.clone(), split);
+        assert_eq!(f.resolution().missing, BTreeSet::from([KeyId::Space]));
+        assert!(f.select(KeyId::SpaceLed(4)));
+        assert_eq!(f.selected(), Some(KeyId::Space));
+        // Onto a board that has the segments, a segment is its own key.
+        let mut f = fit(
+            vec![paint([(KeyId::SpaceLed(1), Rgb::WHITE)])],
+            src.clone(),
+            src,
+        );
+        assert!(f.select(KeyId::SpaceLed(1)));
+        assert_eq!(f.selected(), Some(KeyId::SpaceLed(1)));
+        assert!(!f.select(KeyId::SpaceLed(2)), "not painted");
     }
 
     #[test]
@@ -967,7 +1021,6 @@ mod tests {
                     label: i.to_string(),
                     rect: [f32::from(i), 0.0, 1.0, 1.0],
                     matrix: (0, 0),
-                    extra_leds: Vec::new(),
                 })
                 .collect();
             l.size = [f32::from(n), 1.0];

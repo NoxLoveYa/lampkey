@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use led_core::{KeyEvent, KeyId, KeyState, Layout};
+use led_core::{KeyDef, KeyEvent, KeyId, KeyState, Layout, LayoutVariant};
 
 use crate::{Effect, KeyGrid, Next, Rgba};
 
@@ -36,6 +36,42 @@ pub(crate) fn up(cell: u16, t: Duration) -> KeyEvent {
         state: KeyState::Up,
         t,
     }
+}
+
+/// A 5 x 2 board: `KeyA` at the top left, and a space bar on the row below, either one `Space` key or 5 slots
+/// `Space.1..5` (a fifth each), as on a 60 / 80 % Wooting board. Frame order: `KeyA`, then the bar.
+pub(crate) fn bar_grid(segmented: bool) -> KeyGrid {
+    let def = |id: KeyId, x: f32, w: f32, col: u8| KeyDef {
+        id,
+        label: id.to_string(),
+        rect: [x, 1.0, w, 1.0],
+        matrix: (1, col),
+    };
+    let mut keys = vec![KeyDef {
+        id: KeyId::KeyA,
+        label: "A".into(),
+        rect: [0.0, 0.0, 1.0, 1.0],
+        matrix: (0, 0),
+    }];
+    if segmented {
+        keys.extend((1..=5u8).map(|n| def(KeyId::SpaceLed(n), f32::from(n - 1), 1.0, n - 1)));
+    } else {
+        keys.push(def(KeyId::Space, 0.0, 5.0, 2));
+    }
+    KeyGrid::from_layout(&Layout {
+        id: "bar".into(),
+        name: "Bar".into(),
+        model: "Bar".into(),
+        variant: LayoutVariant::Ansi,
+        verified: false,
+        keys,
+        size: [5.0, 2.0],
+    })
+}
+
+/// A press or release of a named key (not a grid cell).
+pub(crate) fn named(key: KeyId, state: KeyState, t: Duration) -> KeyEvent {
+    KeyEvent { key, state, t }
 }
 
 /// One render at `t` with `input`, over a cleared frame.

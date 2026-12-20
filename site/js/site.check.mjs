@@ -3,7 +3,8 @@
 // real engine and fails on: any console error, exception or failed request; a deep link or a malformed
 // hash that does not open; a preset switch or a search that leaves previews behind; an engine clock that
 // goes back; a key still held after the window loses focus; keys ignored after a click on a radio button;
-// Back that leaves the page instead of closing the detail; cards that stay blank. A second view of the site holds
+// Back that leaves the page instead of closing the detail; the space bar of a 60 % board not pressed by the Space key;
+// cards that stay blank. A second view of the site holds
 // 48 presets (the real ones, copied under new ids, in memory) so that more cards than the live limit are on screen.
 // No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
 // Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. Gives up after 240 s.
@@ -99,7 +100,7 @@ const send = (method, params = {}, sessionId) => new Promise((resolve) => {
 
 // What the pages' engine does, counted at the wasm exports.
 const INSTRUMENT = `(() => {
-  const s = window.__site = { create: 0, destroy: 0, press: 0, render: 0, backwards: 0, lastLit: -1, held: 0 };
+  const s = window.__site = { create: 0, destroy: 0, press: 0, render: 0, backwards: 0, lastLit: -1, held: 0, heldKeys: [] };
   const lastT = new Map();
   const held = new Map();
   // every WebGL context the page makes: a page may hold at most 4 live ones
@@ -120,7 +121,7 @@ const INSTRUMENT = `(() => {
     w.ls_create = created(x.ls_create);
     w.ls_create_fitted = created(x.ls_create_fitted);
     w.ls_destroy = (h) => { s.destroy++; lastT.delete(h); held.delete(h); s.held = [...held.values()].reduce((n, k) => n + k.size, 0); return x.ls_destroy(h); };
-    w.ls_press = (h, i, d) => { s.press++; const k = held.get(h); if (k) { if (d) k.add(i); else k.delete(i); } s.held = [...held.values()].reduce((n, k2) => n + k2.size, 0); return x.ls_press(h, i, d); };
+    w.ls_press = (h, i, d) => { s.press++; const k = held.get(h); if (k) { if (d) k.add(i); else k.delete(i); } s.held = [...held.values()].reduce((n, k2) => n + k2.size, 0); s.heldKeys = [...held.values()].flatMap((k2) => [...k2]); return x.ls_press(h, i, d); };
     w.ls_render = (h, t) => {
       s.render++;
       if (t < (lastT.get(h) ?? -Infinity)) s.backwards++;
@@ -171,6 +172,7 @@ async function openPage(url, { reduced = false, viewport = null } = {}) {
   const page = {
     problems,
     ev,
+    send: S,
     stats: () => ev('({...window.__site, live: __site.create - __site.destroy, contexts: __site.contexts()})'),
     // live engine previews equal the live cards on the grid (plus `extra`, the detail's own)
     liveIs: (extra = 0) => page.reaches(`live previews = live cards + ${extra}`, `(__site.create - __site.destroy) === document.querySelectorAll('.pcard[data-live]').length + ${extra}`, 8000),
@@ -182,7 +184,12 @@ async function openPage(url, { reduced = false, viewport = null } = {}) {
     },
     async hover(sel) {
       await ev(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' })`);
-      await sleep(150);
+      // the page scrolls smoothly: aim when the scroll position has stood still for three reads
+      for (let still = 0, last = -1; still < 3; await sleep(60)) {
+        const now = await ev('scrollY');
+        still = now === last ? still + 1 : 0;
+        last = now;
+      }
       const [x, y] = await ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
       await S('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     },
@@ -557,6 +564,52 @@ await scenario('presets many', async () => {
   await p.close();
 });
 
+// 60 / 80 % boards have the slots `Space.1..5` and no `Space`: the Space key presses the bar, on a card and in the detail.
+// The engine lights all five slots for a press on one (native test in effects); here the page only has to send it.
+// SHOT_DIR=<folder> also saves a picture of the card and of the detail board.
+await scenario('space bar', async () => {
+  const layoutId = 'wooting/60he-ansi';
+  const btn = '.pr-bar .lb__btn';
+  const p = await openPage(`${base}presets.html`);
+  p.name = 'presets (space bar)';
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  await p.ev(`document.querySelector('${btn}').click()`);
+  await p.ev(`document.querySelector('.lb__opt[data-id="${layoutId}"]').click()`);
+  await p.waitFor('the 60 % layout', `document.querySelector('${btn}').dataset.value === ${JSON.stringify(layoutId)}`);
+  await p.settled();
+  const slots = await p.ev(`fetch('gen/layouts/${layoutId}.json').then((r) => r.json()).then((l) => ({ bar: l.keys.flatMap((k, i) => (/^Space\\.\\d$/.test(k.id) ? [i] : [])), space: l.keys.some((k) => k.id === 'Space') }))`);
+  const first = slots.bar[0];
+  check('space bar: the layout has five slots and no Space key', slots.bar.length === 5 && !slots.space);
+  // The page's own idle presses are released within 140 ms and pick any key: the first slot still held 400 ms later is the visitor's.
+  const pressed = async () => {
+    await p.key('Space', ' ', false);
+    await p.waitFor('the press reaches the engine', `__site.heldKeys.includes(${first})`, 3000).catch(() => false);
+    await sleep(400);
+    return (await p.stats()).heldKeys.includes(first);
+  };
+  const shot = async (sel, name) => {
+    if (!process.env.SHOT_DIR) return;
+    const { x, y, width, height } = await p.ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: b.x + scrollX, y: b.y + scrollY, width: b.width, height: b.height }; })()`);
+    const { result: { data } } = await p.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height, scale: 2 } });
+    fs.writeFileSync(path.join(process.env.SHOT_DIR, name), Buffer.from(data, 'base64'));
+  };
+
+  await p.hover(`${CARD(REACTIVE)} .pcard__btn`);
+  await p.waitFor('the reactive card hovered', `document.querySelector('${CARD(REACTIVE)}').matches(':hover')`);
+  check('space bar: the Space key presses the hovered card', await pressed(), `held keys ${JSON.stringify((await p.stats()).heldKeys)}`);
+  await shot(`${CARD(REACTIVE)} canvas`, 'space-bar-card.png');
+  await p.key('Space', ' ');
+
+  await p.ev(`document.querySelector('${CARD(REACTIVE)} .pcard__btn').click()`);
+  await p.waitFor('the detail', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
+  await p.settled();
+  await p.ev('document.activeElement.blur()');
+  check('space bar: the Space key presses the detail preview', await pressed(), `held keys ${JSON.stringify((await p.stats()).heldKeys)}`);
+  await shot('#pr-board', 'space-bar.png');
+  await p.key('Space', ' ');
+  none(p);
+  await p.close();
+});
 await scenario('malformed hash', async () => {
   const p = await openPage(`${base}presets.html#%E0%A4%A`);
   p.name = 'presets (malformed hash)';

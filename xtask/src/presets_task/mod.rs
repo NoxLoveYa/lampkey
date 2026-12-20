@@ -360,8 +360,8 @@ mod tests {
 
         let sunset = fs::read_to_string(dir.join("effect/sunset.json")).unwrap();
         fs::write(
-            dir.join("effect/dusk.json"),
-            sunset.replace("Sunset gradient", "Dusk"),
+            dir.join("effect/test-dawn.json"),
+            sunset.replace("Sunset gradient", "Test dawn"),
         )
         .unwrap();
         write_index(dir, &fixed(&"c".repeat(40)), &checked_files(dir).unwrap()).unwrap();

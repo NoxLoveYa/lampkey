@@ -1,6 +1,10 @@
 //! Stable, keyboard-independent key identity.
 
-use std::{fmt, str::FromStr};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    str::FromStr,
+};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
@@ -17,6 +21,9 @@ macro_rules! named_keys {
             $($(#[$doc])* $name,)*
             /// Cell `n` of a generic grid (row-major), for boards with an unknown model. Text `Grid17`.
             Grid(u16),
+            /// LED `n` (1..=[`SPACE_LEDS`], left to right) under a space bar that has several: a slot of its
+            /// own, with `Space` as the physical key. Text `Space.3`. See `docs/SPACE-LEDS.md`.
+            SpaceLed(u8),
         }
 
         impl KeyId {
@@ -26,12 +33,15 @@ macro_rules! named_keys {
             fn named_str(self) -> Option<&'static str> {
                 match self {
                     $(KeyId::$name => Some(stringify!($name)),)*
-                    KeyId::Grid(_) => None,
+                    KeyId::Grid(_) | KeyId::SpaceLed(_) => None,
                 }
             }
         }
     };
 }
+
+/// LEDs under a space bar that has several (every Wooting board with them has 5).
+pub const SPACE_LEDS: u8 = 5;
 
 named_keys! {
     Escape,
@@ -88,10 +98,79 @@ impl fmt::Display for KeyId {
             Some(name) => f.write_str(name),
             None => match self {
                 KeyId::Grid(n) => write!(f, "Grid{n}"),
+                KeyId::SpaceLed(n) => {
+                    debug_assert!(
+                        (1..=SPACE_LEDS).contains(n),
+                        "Space.{n} does not parse back"
+                    );
+                    write!(f, "Space.{n}")
+                }
                 _ => unreachable!("named keys have a name"),
             },
         }
     }
+}
+
+impl KeyId {
+    /// The physical key: `Space` for `SpaceLed(_)`, else itself.
+    pub fn base(self) -> KeyId {
+        match self {
+            KeyId::SpaceLed(_) => KeyId::Space,
+            key => key,
+        }
+    }
+
+    /// Where a slot reads a per-key map that has no entry for it: `SpaceLed(_)` -> `Space`,
+    /// `Space` -> `SpaceLed(3)` (the centre; shortcut: assumes [`SPACE_LEDS`] = 5), else `None`.
+    pub fn fallback(self) -> Option<KeyId> {
+        match self {
+            KeyId::SpaceLed(_) => Some(KeyId::Space),
+            KeyId::Space => Some(KeyId::SpaceLed(SPACE_LEDS.div_ceil(2))),
+            _ => None,
+        }
+    }
+
+    /// True for `Space.1..=Space.5`.
+    pub fn is_space_led(self) -> bool {
+        matches!(self, KeyId::SpaceLed(1..=SPACE_LEDS))
+    }
+}
+
+/// `map[slot]`, else `map[slot.fallback()]`: a per-key map read for a slot. An old entry for `Space`
+/// serves all of `Space.1..5`. For `Space` itself the fallback is only the centre slot `Space.3`, so use
+/// this for maps that are written on `Space` (switch overrides). Paint colours go through
+/// [`crate::color::lookup_color`], which averages the segments of a bar painted per segment.
+pub fn lookup<V>(map: &BTreeMap<KeyId, V>, slot: KeyId) -> Option<&V> {
+    map.get(&slot)
+        .or_else(|| slot.fallback().and_then(|key| map.get(&key)))
+}
+
+/// True when `set` (a mask) covers `slot`: it holds the slot or the physical key, and a `Space` slot is
+/// covered when any segment is.
+pub fn in_set(set: &BTreeSet<KeyId>, slot: KeyId) -> bool {
+    set.contains(&slot)
+        || match slot {
+            KeyId::SpaceLed(_) => set.contains(&KeyId::Space),
+            KeyId::Space => set
+                .range(KeyId::SpaceLed(1)..=KeyId::SpaceLed(SPACE_LEDS))
+                .next()
+                .is_some(),
+            _ => false,
+        }
+}
+
+/// Writes `new` into a per-key paint map `held`, so the bar has one form afterwards: writing `Space`
+/// drops the held `Space.1..5`, writing all five `Space.n` drops the held `Space`. Writing some of the
+/// segments keeps `Space` (the other segments still read it, see [`lookup`]).
+pub fn merge_paint<V: Copy>(held: &mut BTreeMap<KeyId, V>, new: &BTreeMap<KeyId, V>) {
+    let segments = KeyId::SpaceLed(1)..=KeyId::SpaceLed(SPACE_LEDS);
+    if new.contains_key(&KeyId::Space) {
+        held.retain(|key, _| !segments.contains(key));
+    }
+    if new.range(segments).count() == usize::from(SPACE_LEDS) {
+        held.remove(&KeyId::Space);
+    }
+    held.extend(new.iter().map(|(&key, &value)| (key, value)));
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -110,15 +189,28 @@ impl FromStr for KeyId {
             return Ok(key);
         }
         // `Grid7` only; "Grid07" or "Grid+7" would give one key two names.
-        s.strip_prefix("Grid")
+        let grid = s
+            .strip_prefix("Grid")
             .and_then(|n| n.parse::<u16>().ok().filter(|v| v.to_string() == n))
-            .map(KeyId::Grid)
+            .map(KeyId::Grid);
+        // `Space.1` to `Space.5`: exactly one digit.
+        let led = s
+            .strip_prefix("Space.")
+            .filter(|n| n.len() == 1)
+            .and_then(|n| n.parse::<u8>().ok())
+            .filter(|n| (1..=SPACE_LEDS).contains(n))
+            .map(KeyId::SpaceLed);
+        grid.or(led)
             .ok_or_else(|| ParseKeyIdError(s.chars().take(32).collect()))
     }
 }
 
 impl Serialize for KeyId {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        // `SpaceLed(0)` or `SpaceLed(9)` would write text that does not parse back.
+        if matches!(self, KeyId::SpaceLed(n) if !(1..=SPACE_LEDS).contains(n)) {
+            return Err(serde::ser::Error::custom("Space slot out of range"));
+        }
         s.collect_str(self)
     }
 }
@@ -165,6 +257,116 @@ mod tests {
         ] {
             assert!(bad.parse::<KeyId>().is_err(), "{bad:?} must fail");
         }
+    }
+
+    #[test]
+    fn space_leds_roundtrip_and_reject_bad_spellings() {
+        for n in 1..=SPACE_LEDS {
+            let key = KeyId::SpaceLed(n);
+            assert_eq!(key.to_string(), format!("Space.{n}"));
+            assert_eq!(key.to_string().parse::<KeyId>().unwrap(), key);
+            let json = serde_json::to_string(&key).unwrap();
+            assert_eq!(serde_json::from_str::<KeyId>(&json).unwrap(), key);
+        }
+        for bad in [
+            "Space.0", "Space.6", "Space.01", "Space.", "Space.+1", "Space.10", "Space.-1",
+            "Space.a", "space.1", "Space 1", "Space1",
+        ] {
+            assert!(bad.parse::<KeyId>().is_err(), "{bad:?} must fail");
+        }
+        assert_eq!("Space".parse::<KeyId>().unwrap(), KeyId::Space);
+        // Works as a JSON map key too.
+        let map = BTreeMap::from([(KeyId::SpaceLed(2), 1), (KeyId::Space, 2)]);
+        let json = serde_json::to_string(&map).unwrap();
+        assert!(json.contains("\"Space.2\":1"), "{json}");
+        assert_eq!(
+            serde_json::from_str::<BTreeMap<KeyId, i32>>(&json).unwrap(),
+            map
+        );
+    }
+
+    #[test]
+    fn base_and_fallback() {
+        assert_eq!(KeyId::SpaceLed(4).base(), KeyId::Space);
+        assert_eq!(KeyId::Space.base(), KeyId::Space);
+        assert_eq!(KeyId::KeyA.base(), KeyId::KeyA);
+        assert_eq!(KeyId::SpaceLed(1).fallback(), Some(KeyId::Space));
+        assert_eq!(KeyId::Space.fallback(), Some(KeyId::SpaceLed(3)));
+        assert_eq!(KeyId::SpaceLeft.fallback(), None);
+        assert_eq!(KeyId::Grid(3).fallback(), None);
+    }
+
+    #[test]
+    fn lookup_reads_the_slot_then_the_physical_key() {
+        let old = BTreeMap::from([(KeyId::Space, 7)]);
+        for n in 1..=SPACE_LEDS {
+            assert_eq!(lookup(&old, KeyId::SpaceLed(n)), Some(&7));
+        }
+        assert_eq!(lookup(&old, KeyId::Space), Some(&7));
+        let segments = BTreeMap::from([(KeyId::SpaceLed(2), 1), (KeyId::SpaceLed(3), 2)]);
+        assert_eq!(lookup(&segments, KeyId::SpaceLed(2)), Some(&1));
+        assert_eq!(lookup(&segments, KeyId::SpaceLed(1)), None);
+        // The slot's own entry wins over `Space`.
+        let both = BTreeMap::from([(KeyId::Space, 7), (KeyId::SpaceLed(2), 1)]);
+        assert_eq!(lookup(&both, KeyId::SpaceLed(2)), Some(&1));
+        assert_eq!(lookup(&both, KeyId::SpaceLed(4)), Some(&7));
+        assert_eq!(lookup(&both, KeyId::KeyA), None);
+    }
+
+    #[test]
+    fn in_set_covers_the_bar_when_any_segment_is_covered() {
+        let whole = BTreeSet::from([KeyId::Space]);
+        assert!((1..=SPACE_LEDS).all(|n| in_set(&whole, KeyId::SpaceLed(n))));
+        assert!(in_set(&whole, KeyId::Space));
+        let part = BTreeSet::from([KeyId::SpaceLed(5), KeyId::KeyA]);
+        assert!(in_set(&part, KeyId::SpaceLed(5)));
+        assert!(!in_set(&part, KeyId::SpaceLed(4)));
+        assert!(in_set(&part, KeyId::Space), "a one-LED board shows it");
+        assert!(!in_set(&BTreeSet::from([KeyId::KeyA]), KeyId::Space));
+        assert!(!in_set(&BTreeSet::new(), KeyId::SpaceLed(1)));
+    }
+
+    #[test]
+    fn merge_paint_keeps_one_form_of_the_bar() {
+        let segments = |v: i32| -> BTreeMap<KeyId, i32> {
+            (1..=SPACE_LEDS).map(|n| (KeyId::SpaceLed(n), v)).collect()
+        };
+        // `Space` replaces the segments.
+        let mut held = segments(1);
+        held.insert(KeyId::KeyA, 9);
+        merge_paint(&mut held, &BTreeMap::from([(KeyId::Space, 2)]));
+        assert_eq!(held, BTreeMap::from([(KeyId::Space, 2), (KeyId::KeyA, 9)]));
+        // All five segments replace `Space`.
+        let mut held = BTreeMap::from([(KeyId::Space, 1)]);
+        merge_paint(&mut held, &segments(2));
+        assert_eq!(held, segments(2));
+        // Some segments keep `Space`: the rest still read it.
+        let mut held = BTreeMap::from([(KeyId::Space, 1)]);
+        merge_paint(&mut held, &BTreeMap::from([(KeyId::SpaceLed(2), 2)]));
+        assert_eq!(held.len(), 2);
+        assert_eq!(lookup(&held, KeyId::SpaceLed(4)), Some(&1));
+        assert_eq!(lookup(&held, KeyId::SpaceLed(2)), Some(&2));
+        // Other keys just merge.
+        let mut held = BTreeMap::from([(KeyId::KeyA, 1)]);
+        merge_paint(
+            &mut held,
+            &BTreeMap::from([(KeyId::KeyA, 2), (KeyId::KeyB, 3)]),
+        );
+        assert_eq!(held, BTreeMap::from([(KeyId::KeyA, 2), (KeyId::KeyB, 3)]));
+    }
+
+    #[test]
+    fn out_of_range_slot_does_not_serialise() {
+        for n in [0, SPACE_LEDS + 1, 9] {
+            assert!(serde_json::to_string(&KeyId::SpaceLed(n)).is_err());
+        }
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "does not parse back")]
+    fn out_of_range_slot_does_not_display() {
+        let _ = KeyId::SpaceLed(9).to_string();
     }
 
     #[test]

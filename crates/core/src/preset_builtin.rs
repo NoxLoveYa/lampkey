@@ -6,10 +6,11 @@
 use crate::preset::PresetId;
 
 /// All built-ins together, in bytes.
-pub const BUILTIN_LIMIT: usize = 8 * 1024;
+pub const BUILTIN_LIMIT: usize = 16 * 1024;
 
-/// `(id, file)`, in the order the app lists them. To add one, add the file under `presets/` and a row here.
-const FILES: [(&str, &str); 6] = [
+/// `(id, file)`, in the order the app lists them (the effect presets by effect, as `docs/LIGHTING.md` §4.4). To add
+/// one, add the file under `presets/` and a row here.
+const FILES: [(&str, &str); 33] = [
     (
         "profile/aurora",
         include_str!("../../../presets/profile/aurora.json"),
@@ -19,23 +20,130 @@ const FILES: [(&str, &str); 6] = [
         include_str!("../../../presets/profile/wasd-focus.json"),
     ),
     (
-        "effect/ember-ripple",
-        include_str!("../../../presets/effect/ember-ripple.json"),
+        "effect/rainbow",
+        include_str!("../../../presets/effect/rainbow.json"),
     ),
     (
         "effect/ocean-wave",
         include_str!("../../../presets/effect/ocean-wave.json"),
     ),
     (
+        "effect/synthwave",
+        include_str!("../../../presets/effect/synthwave.json"),
+    ),
+    (
+        "effect/aurora",
+        include_str!("../../../presets/effect/aurora.json"),
+    ),
+    (
+        "effect/wildfire",
+        include_str!("../../../presets/effect/wildfire.json"),
+    ),
+    (
+        "effect/glacier",
+        include_str!("../../../presets/effect/glacier.json"),
+    ),
+    (
+        "effect/forest",
+        include_str!("../../../presets/effect/forest.json"),
+    ),
+    (
+        "effect/candy",
+        include_str!("../../../presets/effect/candy.json"),
+    ),
+    (
         "effect/sunset",
         include_str!("../../../presets/effect/sunset.json"),
+    ),
+    (
+        "effect/warm-white",
+        include_str!("../../../presets/effect/warm-white.json"),
+    ),
+    (
+        "effect/cool-white",
+        include_str!("../../../presets/effect/cool-white.json"),
+    ),
+    (
+        "effect/dusk",
+        include_str!("../../../presets/effect/dusk.json"),
+    ),
+    (
+        "effect/lagoon",
+        include_str!("../../../presets/effect/lagoon.json"),
+    ),
+    (
+        "effect/cyber",
+        include_str!("../../../presets/effect/cyber.json"),
+    ),
+    (
+        "effect/calm-blue",
+        include_str!("../../../presets/effect/calm-blue.json"),
+    ),
+    (
+        "effect/heartbeat",
+        include_str!("../../../presets/effect/heartbeat.json"),
+    ),
+    (
+        "effect/pastel-breath",
+        include_str!("../../../presets/effect/pastel-breath.json"),
+    ),
+    (
+        "effect/glowing-coal",
+        include_str!("../../../presets/effect/glowing-coal.json"),
+    ),
+    (
+        "effect/spectrum",
+        include_str!("../../../presets/effect/spectrum.json"),
+    ),
+    (
+        "effect/pastel-cycle",
+        include_str!("../../../presets/effect/pastel-cycle.json"),
+    ),
+    (
+        "effect/neon-cycle",
+        include_str!("../../../presets/effect/neon-cycle.json"),
+    ),
+    (
+        "effect/deep-sea",
+        include_str!("../../../presets/effect/deep-sea.json"),
+    ),
+    (
+        "effect/ember-ripple",
+        include_str!("../../../presets/effect/ember-ripple.json"),
+    ),
+    (
+        "effect/ice-ripple",
+        include_str!("../../../presets/effect/ice-ripple.json"),
+    ),
+    (
+        "effect/toxic-ripple",
+        include_str!("../../../presets/effect/toxic-ripple.json"),
+    ),
+    (
+        "effect/plasma-ripple",
+        include_str!("../../../presets/effect/plasma-ripple.json"),
+    ),
+    (
+        "effect/afterglow",
+        include_str!("../../../presets/effect/afterglow.json"),
+    ),
+    (
+        "effect/neon-trail",
+        include_str!("../../../presets/effect/neon-trail.json"),
+    ),
+    (
+        "effect/embers",
+        include_str!("../../../presets/effect/embers.json"),
+    ),
+    (
+        "effect/frost",
+        include_str!("../../../presets/effect/frost.json"),
     ),
     (
         "effect/movement-keys",
         include_str!("../../../presets/effect/movement-keys.json"),
     ),
 ];
-
 /// The built-in presets: their ids and file text, ready for `Preset::parse`.
 pub fn builtin() -> Vec<(PresetId, &'static str)> {
     FILES
@@ -68,6 +176,52 @@ mod tests {
         }
         let ids: BTreeSet<_> = all.iter().map(|(id, _)| id).collect();
         assert_eq!(ids.len(), all.len(), "an id is listed twice");
+    }
+
+    #[test]
+    fn the_effect_presets_are_the_ones_the_lighting_menu_promises() {
+        use crate::effect::{EffectKind, EffectSpec};
+
+        let effects: Vec<Preset> = builtin()
+            .iter()
+            .filter(|(id, _)| id.kind() == Kind::Effect)
+            .map(|(_, json)| Preset::parse(json, ONLINE_PRESET_LIMIT).unwrap())
+            .collect();
+        let count = |kind: EffectKind| {
+            effects
+                .iter()
+                .filter(|p| p.layers[0].effect.kind() == kind)
+                .count()
+        };
+        for (kind, n) in [
+            (EffectKind::Wave, 8),
+            (EffectKind::Static, 6),
+            (EffectKind::Breathing, 4),
+            (EffectKind::Spectrum, 4),
+            (EffectKind::Ripple, 4),
+            (EffectKind::Fade, 4),
+            (EffectKind::Paint, 1),
+        ] {
+            assert_eq!(count(kind), n, "{kind:?}");
+        }
+        // A new Wave or Spectrum layer equals its preset, so the menu names it instead of "Custom".
+        for kind in [EffectKind::Wave, EffectKind::Spectrum] {
+            let fresh = EffectSpec::default_for(kind);
+            let first = effects
+                .iter()
+                .find(|p| p.layers[0].effect.kind() == kind)
+                .unwrap();
+            assert_eq!(first.layers[0].effect, fresh, "{kind:?}");
+        }
+        for p in &effects {
+            assert_eq!(p.meta.author.as_deref(), Some("led-setter"), "{}", p.name);
+            assert!(
+                !p.meta.tags.is_empty() && p.meta.tags.len() <= 3,
+                "{}",
+                p.name
+            );
+            assert!(p.meta.description.is_some(), "{}", p.name);
+        }
     }
 
     #[test]

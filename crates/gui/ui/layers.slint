@@ -10,10 +10,11 @@ export component LayerThumb inherits Rectangle {
     in property <[color]> colors;
     in property <string> icon;
     in property <length> size: 28px;
+    in property <length> radius: root.size * 0.22;
 
     width: root.size;
     height: root.size;
-    border-radius: root.size * 0.22;
+    border-radius: root.radius;
     clip: true;
     background: Theme.card-2;
     accessible-role: AccessibleRole.none;
@@ -30,9 +31,27 @@ export component LayerThumb inherits Rectangle {
     }
 
     Rectangle {
-        border-radius: root.size * 0.22;
+        border-radius: root.radius;
         border-width: 1px;
         border-color: #7f7f7f40;
+    }
+}
+
+// The drag handle: six filled dots, 2 columns by 3 rows (9 x 13 px). Icon strokes of zero length are drawn as
+// nothing by the software renderer, so these are rectangles.
+component GripDots inherits Rectangle {
+    in property <color> tint;
+
+    width: 9px;
+    height: 13px;
+
+    for i in 6: Rectangle {
+        x: mod(i, 2) * 6px;
+        y: floor(i / 2) * 5px;
+        width: 3px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: root.tint;
     }
 }
 
@@ -41,6 +60,8 @@ export component LayerThumb inherits Rectangle {
 component LayerRowView inherits Rectangle {
     in property <int> index;
     in property <LayerRow> data;
+    // The distance between two rows' tops: the row and a 2 px gap.
+    in property <length> pitch;
     // A drag by the grip: which row is held, how far it is from where it started, which row it would land on.
     in property <int> drag-from: -1;
     in property <length> drag-dy;
@@ -51,24 +72,28 @@ component LayerRowView inherits Rectangle {
 
     property <bool> held: root.drag-from == root.index;
     property <bool> shown: root.data.selected || touch.has-hover || grip.has-hover || up.hovered || down.hovered || del.hovered || up.has-focus || down.has-focus || del.has-focus;
-    property <color> face: root.data.selected ? Theme.card-2 : Theme.ctl-hover;
+    property <color> face: root.data.selected || root.held ? Theme.card-2 : Theme.ctl-hover;
 
     forward-focus: scope;
     accessible-role: list-item;
-    accessible-label: root.data.name + (root.data.sub != "" ? ", " + root.data.sub : "") + (root.data.opacity-text != "" ? ", opacity " + root.data.opacity-text : "") + (root.data.enabled ? "" : ", hidden");
+    accessible-label: root.data.name + (root.data.sub != "" ? ", " + root.data.sub : "") + (root.data.opacity-text != "" ? ", opacity " + root.data.opacity-text : "") + (root.data.enabled ? "" : ", hidden") + ", position \{root.index + 1} of \{Model.layers.length}";
     accessible-checkable: true;
     accessible-checked: root.data.selected;
     accessible-action-default => { Model.select-layer(root.index); }
 
-    // The list places rows on a 46 px pitch: 44 px and a 2 px gap. Rows make room for a held one with a 200 ms slide.
+    // The list places rows on `pitch`. Rows make room for a held one with a 200 ms slide.
     x: 0px;
-    y: root.held ? max(0px, min((Model.layers.length - 1) * 46px, root.index * 46px + root.drag-dy))
-        : (root.index + (root.drag-from >= 0 ? Model.row-shift(root.index, root.drag-from, root.drag-target) : 0)) * 46px;
+    y: root.held ? max(0px, min((Model.layers.length - 1) * root.pitch, root.index * root.pitch + root.drag-dy))
+        : (root.index + (root.drag-from >= 0 ? Model.row-shift(root.index, root.drag-from, root.drag-target) : 0)) * root.pitch;
     animate y { duration: root.held ? 0ms : 200ms; easing: Theme.ease-out; }
-    height: 44px;
+    height: Theme.row-h;
     border-radius: 6px;
     background: root.data.selected || root.held ? Theme.card-2 : touch.has-hover ? Theme.ctl-hover : transparent;
+    drop-shadow-offset-y: root.held ? 4px : 0px;
+    drop-shadow-blur: root.held ? 8px : 0px;
+    drop-shadow-color: #00000073;
     animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+    z: root.held ? 10 : 0;
 
     // The accent bar of the selected layer.
     Rectangle {
@@ -114,13 +139,16 @@ component LayerRowView inherits Rectangle {
         }
 
         HorizontalLayout {
-            padding-left: 6px;
+            padding-left: 5px;
             padding-right: 8px;
             spacing: 4px;
 
+            // Visible at rest: a handle that shows on hover only does not tell a mouse user that rows move. Hidden
+            // when there is nothing to reorder.
             grip := TouchArea {
-                width: 16px;
-                mouse-cursor: MouseCursor.move;
+                width: 14px;
+                enabled: Model.layers.length > 1;
+                mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
                 accessible-role: AccessibleRole.none;
 
                 pointer-event(event) => {
@@ -134,18 +162,22 @@ component LayerRowView inherits Rectangle {
                     if (self.pressed) { root.drag-moved(self.absolute-position.y + self.mouse-y); }
                 }
 
-                Icon {
+                if Model.layers.length > 1: GripDots {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
-                    size: 16px;
-                    weight: 2px;
-                    d: Icons.grip;
-                    tint: grip.has-hover || root.held ? Theme.tx-2 : Theme.tx-4;
+                    tint: root.held ? Theme.tx : grip.has-hover || root.data.selected || touch.has-hover ? Theme.tx-2 : Theme.grip;
+                    animate tint { duration: Theme.dur-fast; easing: Theme.ease-out; }
+                }
+
+                Tooltip {
+                    text: @markdown("Drag to reorder · Alt+↑/↓");
                 }
             }
 
             IconBtn {
                 y: (parent.height - self.height) / 2;
+                width: 24px;
+                height: 24px;
                 icon: root.data.enabled ? Icons.eye : Icons.eye-off;
                 name: (root.data.enabled ? "Hide layer " : "Show layer ") + root.data.name;
                 tone: root.data.enabled ? Theme.tx-2 : Theme.tx-4;
@@ -154,14 +186,15 @@ component LayerRowView inherits Rectangle {
 
             LayerThumb {
                 y: (parent.height - self.height) / 2;
-                size: 22px;
+                size: 20px;
+                radius: 5px;
                 colors: root.data.colors;
                 icon: Icons.for-kind(root.data.kind);
             }
 
             VerticalLayout {
                 alignment: center;
-                spacing: 1px;
+                spacing: 0px;
                 padding-left: 4px;
 
                 Text {
@@ -175,7 +208,7 @@ component LayerRowView inherits Rectangle {
                 if root.data.sub != "": Text {
                     text: root.data.sub;
                     color: root.data.covered ? Theme.warn : Theme.tx-3;
-                    font-size: 12px;
+                    font-size: 11.5px;
                     overflow: elide;
                 }
             }
@@ -192,10 +225,11 @@ component LayerRowView inherits Rectangle {
         }
     }
 
-    // Actions: a 16 px fade from the row color, then a solid plate under the three buttons.
+    // Actions: a 16 px fade from the row color, then a solid plate under the three buttons. The arrows are
+    // disabled at the ends, never hidden, so the group is always the same three buttons.
     actions := Rectangle {
-        x: parent.width - self.width - 6px;
-        width: 16px + 3 * 28px + 2 * 2px + 4px;
+        x: parent.width - self.width;
+        width: 16px + 3 * 24px + 8px;
         opacity: root.shown ? 1 : 0;
         animate opacity { duration: Theme.dur-fast; easing: Theme.ease-out; }
 
@@ -210,35 +244,43 @@ component LayerRowView inherits Rectangle {
         Rectangle {
             x: 16px;
             y: 2px;
-            width: parent.width - 16px;
+            width: parent.width - 16px - 6px;
             height: parent.height - 4px;
             background: root.face;
         }
 
         HorizontalLayout {
             x: 16px;
-            width: parent.width - 16px;
-            spacing: 2px;
+            width: 3 * 24px;
+            spacing: 0px;
             alignment: start;
 
             up := IconBtn {
                 y: (parent.height - self.height) / 2;
+                width: 24px;
+                height: 24px;
                 icon: Icons.up;
                 name: "Move " + root.data.name + " up";
                 enabled: root.data.can-up;
+                opacity: root.data.can-up ? 1 : 0.7;
                 clicked => { Model.move-layer(root.index, true); }
             }
 
             down := IconBtn {
                 y: (parent.height - self.height) / 2;
+                width: 24px;
+                height: 24px;
                 icon: Icons.down;
                 name: "Move " + root.data.name + " down";
                 enabled: root.data.can-down;
+                opacity: root.data.can-down ? 1 : 0.7;
                 clicked => { Model.move-layer(root.index, false); }
             }
 
             del := IconBtn {
                 y: (parent.height - self.height) / 2;
+                width: 24px;
+                height: 24px;
                 icon: Icons.trash;
                 name: "Remove " + root.data.name;
                 clicked => { Model.delete-layer(root.index); }
@@ -253,9 +295,12 @@ component LayerRowView inherits Rectangle {
     }
 }
 
-// The layer list: top layer first, at most five rows tall before it scrolls, with the count and Add layer.
-export component LayersCard inherits Rectangle {
-    property <length> rows-h: min(max(Model.layers.length, 1), 5) * 46px;
+// The layer list at the top of the side panel: the header with the count and Add, then the rows, top layer first.
+// Four rows are visible (three when the window is compact), then it scrolls. It has no card: the side panel is one.
+export component LayersSection inherits Rectangle {
+    property <length> pitch: Theme.row-h + 2px;
+    property <int> visible-rows: Theme.compact ? 3 : 4;
+    property <length> rows-h: min(max(Model.layers.length, 1), root.visible-rows) * root.pitch;
     property <int> drag-from: -1;
     property <length> drag-grab;
     property <length> drag-dy;
@@ -270,30 +315,23 @@ export component LayersCard inherits Rectangle {
         add.focus();
     }
 
-    preferred-height: 60px + self.rows-h + 8px;
-    background: Theme.card;
-    border-radius: 10px;
-    border-width: 1px;
-    border-color: Theme.line-2;
+    // The list's padding is 0 6 6: the last row's gap becomes the 6 px below it.
+    preferred-height: Theme.sec-h + root.rows-h + 4px;
 
     VerticalLayout {
-        padding-bottom: 8px;
-
         HorizontalLayout {
-            height: 60px;
+            height: Theme.sec-h;
             padding-left: 16px;
-            padding-right: 12px;
-            spacing: 12px;
+            padding-right: 8px;
+            spacing: 8px;
 
             Text {
                 text: "Layers";
                 color: Theme.tx;
-                font-size: 14px;
+                font-size: 13px;
                 font-weight: 700;
                 vertical-alignment: center;
             }
-
-            Rectangle { horizontal-stretch: 1; }
 
             Text {
                 text: Model.layer-count-text;
@@ -302,29 +340,32 @@ export component LayersCard inherits Rectangle {
                 vertical-alignment: center;
             }
 
+            Rectangle { horizontal-stretch: 1; }
+
             add := Btn {
                 y: (parent.height - self.height) / 2;
-                text: "Add layer";
+                height: 28px;
+                text: "Add";
                 icon: Icons.plus;
                 enabled: Model.can-add-layer;
                 clicked => { Model.gallery-open = true; }
             }
         }
 
-        ThemedScroll {
-            height: root.rows-h;
-            content-height: max(0px, Model.layers.length * 46px - 2px);
+        scroll := ThemedScroll {
+            height: root.rows-h + 4px;
+            content-height: max(0px, Model.layers.length * root.pitch - 2px);
 
             list := Rectangle {
                 x: 6px;
-                width: parent.width - 12px - 12px;
-                height: max(0px, Model.layers.length * 46px - 2px);
+                width: parent.width - 12px - (scroll.bar ? 12px : 0px);
+                height: max(0px, Model.layers.length * root.pitch - 2px);
 
                 if Model.layers.length == 0: Text {
                     text: "No layers. Add one to light the keyboard.";
                     color: Theme.tx-3;
                     font-size: 13px;
-                    height: 44px;
+                    height: Theme.row-h;
                     vertical-alignment: center;
                     horizontal-alignment: center;
                 }
@@ -333,6 +374,7 @@ export component LayersCard inherits Rectangle {
                     width: parent.width;
                     index: i;
                     data: row;
+                    pitch: root.pitch;
                     drag-from: root.drag-from;
                     drag-dy: root.drag-dy;
                     drag-target: root.drag-target;
@@ -344,7 +386,7 @@ export component LayersCard inherits Rectangle {
                     }
                     drag-moved(window-y) => {
                         root.drag-dy = root.list-y(window-y) - root.drag-grab;
-                        root.drag-target = Model.drop-index(root.drag-from, root.drag-dy, Model.layers.length);
+                        root.drag-target = Model.drop-index(root.drag-from, root.drag-dy, root.pitch, Model.layers.length);
                     }
                     drag-ended => {
                         if (root.drag-from >= 0) {

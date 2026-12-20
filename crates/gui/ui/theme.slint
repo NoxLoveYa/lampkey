@@ -88,6 +88,20 @@ export global Theme {
     out property <duration> dur-release: root.reduced-motion ? 0ms : 140ms; // a key cap rises
     out property <easing> ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
+    // Lighting side panel (docs/LIGHTING.md §2). `compact` is set by `LightingView`: window height under 650 px.
+    in-out property <bool> compact;
+    // The window's height, set by `LightingView` with `compact`: menus clamp themselves to the window's bottom.
+    in-out property <length> window-h: 700px;
+    out property <length> row-h: root.compact ? 34px : 36px; // layer row
+    out property <length> sec-h: root.compact ? 40px : 44px; // section header
+    out property <length> label-w: root.compact ? 64px : 72px; // inspector label column
+    out property <length> slider-h: root.compact ? 24px : 28px;
+    out property <length> swatch: 24px;
+    // Colour popover and preset menu drop-shadow (offset-y 8px, blur 16px).
+    out property <color> pop-shadow: root.dark ? #00020899 : #141c3429;
+    // Layer-row drag handle at rest: at least 3:1 on `card` (tx-4 is 2.9:1 in the light theme).
+    out property <color> grip: root.dark ? #5f697d : #868c98;
+
     // Metrics.
     out property <length> radius: 8px;
     out property <length> gap: 12px;

@@ -654,7 +654,6 @@ mod tests {
                 label: "Q".into(),
                 rect: [0.0, 0.0, 1.0, 1.0],
                 matrix: (0, 0),
-                extra_leds: Vec::new(),
             }],
             ..Layout::generic_grid(1, 1)
         };

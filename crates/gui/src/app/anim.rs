@@ -12,8 +12,9 @@ use crate::{Screen, sample, thumbs};
 
 /// About 15 frames a second: a 76 x 34 tile or a thumbnail reads as smooth enough, and each frame is a redraw.
 const FRAME: Duration = Duration::from_millis(66);
-/// A gallery tile's picture, at twice the 76 x 34 it is shown at.
-pub const TILE_SIZE: (u32, u32) = (152, 68);
+/// A gallery tile's picture (`docs/LIGHTING.md` §3.6), and the one in a compact window (`PresetsModel.compact`).
+pub const TILE_SIZE: (u32, u32) = (132, 44);
+pub const TILE_SIZE_COMPACT: (u32, u32) = (118, 36);
 /// A profile in the list, and the one in the detail card.
 pub const ROW_SIZE: (u32, u32) = (128, 44);
 /// The detail card's picture before the card has told its size.
@@ -23,6 +24,8 @@ struct Playing<K> {
     key: K,
     player: thumbs::Player,
     since: Instant,
+    /// The layout it is drawn on when that is not the selected keyboard's (a preset shown as made).
+    layout: Option<Layout>,
 }
 
 #[derive(Default)]
@@ -63,6 +66,16 @@ pub(crate) fn known_layers<'a>(s: &'a State, id: &ProfileId) -> Option<&'a [Laye
 
 impl App {
     /// The pixels the detail card's plate shows, so its picture is drawn at that size and copied as is.
+    /// The gallery tile's picture size now.
+    pub(crate) fn tile_size(&self) -> (u32, u32) {
+        let compact = self.with_presets(|m| m.get_compact()).unwrap_or(false);
+        if compact {
+            TILE_SIZE_COMPACT
+        } else {
+            TILE_SIZE
+        }
+    }
+
     pub(crate) fn detail_size(&self) -> (u32, u32) {
         self.with_model(|m| (m.get_pd_thumb_w(), m.get_pd_thumb_h()))
             .filter(|&(w, h)| w >= 1.0 && h >= 1.0)
@@ -100,13 +113,13 @@ impl App {
                 None
             };
             match &preset {
-                Some((key, _)) if s.anim.preset.as_ref().map(|p| &p.key) == Some(key) => {}
-                Some((key, layers)) => {
-                    let player = with_layout(s.layout.as_ref(), |l| thumbs::Player::new(l, layers));
+                Some((_, None)) => {}
+                Some((key, Some(stage))) => {
                     s.anim.preset = Some(Playing {
                         key: key.clone(),
-                        player,
+                        player: thumbs::Player::new(&stage.layout, &stage.layers),
                         since: Instant::now(),
+                        layout: Some(stage.layout.clone()),
                     });
                 }
                 None => s.anim.preset = None,
@@ -134,6 +147,7 @@ impl App {
                         key: i,
                         player,
                         since: Instant::now(),
+                        layout: None,
                     });
                 }
                 Some(_) => {}
@@ -147,6 +161,7 @@ impl App {
                         key: id.clone(),
                         player,
                         since: Instant::now(),
+                        layout: None,
                     });
                 }
                 Some(_) => {}
@@ -175,25 +190,26 @@ impl App {
     /// Draws the next frame of every playing picture.
     fn anim_tick(&self) {
         let (dw, dh) = self.detail_size();
+        let (tw, th) = self.tile_size();
         let (pw, ph) = self.preset_preview_size();
+        let dark = self.preset_preview_dark();
         let (tile, detail, preset): (Option<(usize, Image)>, Option<Image>, Option<Image>) = {
             let mut s = self.state.borrow_mut();
             let s = &mut *s;
             let layout = s.layout.as_ref();
             let tile = s.anim.tile.as_mut().map(|p| {
                 let colors = p.player.colors_at(p.since.elapsed());
-                let image = with_layout(layout, |l| {
-                    thumbs::draw(l, &colors, TILE_SIZE.0, TILE_SIZE.1)
-                });
+                let image = with_layout(layout, |l| thumbs::draw(l, &colors, tw, th));
                 (p.key, image)
             });
             let detail = s.anim.detail.as_mut().map(|p| {
                 let colors = p.player.colors_at(p.since.elapsed());
                 with_layout(layout, |l| thumbs::draw(l, &colors, dw, dh))
             });
-            let preset = s.anim.preset.as_mut().map(|p| {
+            let preset = s.anim.preset.as_mut().and_then(|p| {
                 let colors = p.player.colors_at(p.since.elapsed());
-                with_layout(layout, |l| thumbs::draw(l, &colors, pw, ph))
+                let on = p.layout.as_ref()?;
+                Some(thumbs::draw_keys(on, &colors, pw, ph, dark))
             });
             (tile, detail, preset)
         };

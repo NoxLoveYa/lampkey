@@ -4,7 +4,10 @@ use std::{collections::BTreeMap, fmt, ops::Deref, str::FromStr};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-use crate::{key::KeyId, layout::Layout};
+use crate::{
+    key::{KeyId, SPACE_LEDS},
+    layout::Layout,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Rgb {
@@ -89,27 +92,63 @@ impl Frame {
         &mut self.0
     }
 
+    /// The colour of `key`: of its slot, or for `Space` on a board with a segmented bar, of the first segment.
     pub fn get(&self, layout: &Layout, key: KeyId) -> Option<Rgb> {
-        self.0.get(layout.index_of(key)?).copied()
+        self.0.get(layout.slots(key).next()?).copied()
     }
 
-    /// Sets one key. Returns false when the layout has no such key (or the frame is too short).
+    /// Sets every slot of `key` (one, or the five of `Space` on a segmented bar). Returns false when the
+    /// layout has none (or the frame is too short).
     pub fn set(&mut self, layout: &Layout, key: KeyId, color: Rgb) -> bool {
-        match layout.index_of(key).and_then(|i| self.0.get_mut(i)) {
-            Some(slot) => {
+        let mut any = false;
+        for i in layout.slots(key) {
+            if let Some(slot) = self.0.get_mut(i) {
                 *slot = color;
-                true
+                any = true;
             }
-            None => false,
         }
+        any
     }
 
-    /// Applies a sparse map. Keys the layout lacks are ignored (profiles are keyboard-independent).
-    /// Returns how many keys were set.
+    /// Applies a sparse map. Each slot reads its colour through [`lookup_color`], so an old `Space`
+    /// entry paints all 5 segments and a one-LED bar shows the average of painted segments. Keys the
+    /// layout lacks are ignored (profiles are keyboard-independent). Returns how many slots were set.
     pub fn paint(&mut self, layout: &Layout, keys: &BTreeMap<KeyId, Rgb>) -> usize {
-        keys.iter()
-            .filter(|&(&key, &color)| self.set(layout, key, color))
-            .count()
+        let mut set = 0;
+        for (slot, key) in self.0.iter_mut().zip(&layout.keys) {
+            if let Some(color) = lookup_color(keys, key.id) {
+                *slot = color;
+                set += 1;
+            }
+        }
+        set
+    }
+}
+
+/// The colour a slot takes from a sparse map of painted keys: its own entry, else the physical key's
+/// (`Space.n` reads `Space`); for a `Space` slot, `Space`, else the average of the `Space.1..5` entries
+/// that exist (per channel, rounded). Owner decision: a one-LED bar shows what the segments average to.
+pub fn lookup_color(map: &BTreeMap<KeyId, Rgb>, slot: KeyId) -> Option<Rgb> {
+    if let Some(&color) = map.get(&slot) {
+        return Some(color);
+    }
+    match slot {
+        KeyId::SpaceLed(_) => map.get(&KeyId::Space).copied(),
+        KeyId::Space => {
+            let (mut n, mut r, mut g, mut b) = (0u32, 0u32, 0u32, 0u32);
+            for c in map
+                .range(KeyId::SpaceLed(1)..=KeyId::SpaceLed(SPACE_LEDS))
+                .map(|(_, c)| c)
+            {
+                n += 1;
+                r += u32::from(c.r);
+                g += u32::from(c.g);
+                b += u32::from(c.b);
+            }
+            let avg = |sum: u32| ((sum + n / 2) / n) as u8;
+            (n > 0).then(|| Rgb::new(avg(r), avg(g), avg(b)))
+        }
+        _ => None,
     }
 }
 
@@ -167,6 +206,99 @@ mod tests {
         assert_eq!(frame[0], Rgb::new(1, 2, 3));
         assert_eq!(frame.len(), 4);
         assert!(!Frame::filled(3, Rgb::BLACK).fits(&layout));
+    }
+
+    /// `KeyA`, then a space bar: `Space.1..5` (matrix cells (1, 0..5)) or one `Space` (cell (1, 2)).
+    fn bar_layout(segments: bool) -> Layout {
+        use crate::layout::{KeyDef, LayoutVariant};
+        let def = |id: KeyId, x: f32, w: f32, col: u8| KeyDef {
+            id,
+            label: id.to_string(),
+            rect: [x, 1.0, w, 1.0],
+            matrix: (1, col),
+        };
+        let mut keys = vec![KeyDef {
+            id: KeyId::KeyA,
+            label: "A".into(),
+            rect: [0.0, 0.0, 1.0, 1.0],
+            matrix: (0, 0),
+        }];
+        if segments {
+            keys.extend((1..=5u8).map(|n| def(KeyId::SpaceLed(n), f32::from(n - 1), 1.0, n - 1)));
+        } else {
+            keys.push(def(KeyId::Space, 0.0, 5.0, 2));
+        }
+        Layout {
+            id: "bar".into(),
+            name: "Bar".into(),
+            model: "Bar".into(),
+            variant: LayoutVariant::Ansi,
+            verified: false,
+            keys,
+            size: [5.0, 2.0],
+        }
+    }
+
+    #[test]
+    fn an_old_space_entry_paints_all_five_slots_equally() {
+        let (segmented, whole) = (bar_layout(true), bar_layout(false));
+        let red = Rgb::new(255, 0, 0);
+        let keys = BTreeMap::from([(KeyId::Space, red)]);
+        let mut frame = Frame::for_layout(&segmented, Rgb::BLACK);
+        assert_eq!(frame.paint(&segmented, &keys), 5);
+        assert_eq!(&frame[1..], [red; 5]);
+        assert_eq!(frame[0], Rgb::BLACK);
+        let mut frame = Frame::for_layout(&whole, Rgb::BLACK);
+        assert_eq!(frame.paint(&whole, &keys), 1);
+        assert_eq!(frame[1], red);
+    }
+
+    #[test]
+    fn segment_entries_paint_their_slot_and_a_whole_bar_shows_the_average() {
+        let (segmented, whole) = (bar_layout(true), bar_layout(false));
+        let keys = BTreeMap::from([
+            (KeyId::SpaceLed(2), Rgb::new(255, 0, 100)),
+            (KeyId::SpaceLed(4), Rgb::new(0, 255, 51)),
+        ]);
+        let mut frame = Frame::for_layout(&segmented, Rgb::BLACK);
+        assert_eq!(frame.paint(&segmented, &keys), 2);
+        assert_eq!(frame[2], Rgb::new(255, 0, 100));
+        assert_eq!(frame[4], Rgb::new(0, 255, 51));
+        assert_eq!(frame[1], Rgb::BLACK, "unpainted segment");
+
+        // One LED: the average of the entries that exist (not of all five), rounded per channel.
+        let mut frame = Frame::for_layout(&whole, Rgb::BLACK);
+        assert_eq!(frame.paint(&whole, &keys), 1);
+        assert_eq!(frame[1], Rgb::new(128, 128, 76));
+        // `Space` itself wins over segments on a whole bar.
+        let both = BTreeMap::from([(KeyId::Space, Rgb::WHITE), (KeyId::SpaceLed(1), Rgb::BLACK)]);
+        assert_eq!(lookup_color(&both, KeyId::Space), Some(Rgb::WHITE));
+        assert_eq!(lookup_color(&both, KeyId::SpaceLed(1)), Some(Rgb::BLACK));
+        assert_eq!(lookup_color(&both, KeyId::SpaceLed(2)), Some(Rgb::WHITE));
+        assert_eq!(lookup_color(&both, KeyId::KeyA), None);
+        assert_eq!(lookup_color(&BTreeMap::new(), KeyId::Space), None);
+    }
+
+    #[test]
+    fn set_lights_every_slot_of_space_and_get_reads_the_first() {
+        let segmented = bar_layout(true);
+        let mut frame = Frame::for_layout(&segmented, Rgb::BLACK);
+        assert!(frame.set(&segmented, KeyId::Space, Rgb::WHITE));
+        assert_eq!(&frame[1..], [Rgb::WHITE; 5]);
+        assert_eq!(frame[0], Rgb::BLACK);
+        assert!(frame.set(&segmented, KeyId::SpaceLed(3), Rgb::new(1, 2, 3)));
+        assert_eq!(
+            frame.get(&segmented, KeyId::SpaceLed(3)),
+            Some(Rgb::new(1, 2, 3))
+        );
+        assert_eq!(
+            frame.get(&segmented, KeyId::Space),
+            Some(Rgb::WHITE),
+            "first slot"
+        );
+        // A one-LED bar has no `Space.n` slot.
+        let mut whole_frame = Frame::for_layout(&bar_layout(false), Rgb::BLACK);
+        assert!(!whole_frame.set(&bar_layout(false), KeyId::SpaceLed(3), Rgb::WHITE));
     }
 
     #[test]

@@ -202,6 +202,7 @@ mod calibration;
 mod profiles;
 mod providers;
 mod scheduler;
+mod space_bar;
 mod switches;
 
 // --- devices appear and report -------------------------------------------------------------------------------

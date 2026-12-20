@@ -73,17 +73,6 @@ pub struct KeyDef {
     pub rect: [f32; 4],
     /// `(row, col)` in the device's LED matrix. Opaque to the engine; the provider maps it.
     pub matrix: (u8, u8),
-    /// More cells that show this key's color, e.g. the LEDs under a wide space bar. Same rules as
-    /// `matrix`; absent in the file means none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub extra_leds: Vec<(u8, u8)>,
-}
-
-impl KeyDef {
-    /// Every cell the key owns: `matrix` first, then `extra_leds`.
-    pub fn cells(&self) -> impl Iterator<Item = (u8, u8)> + '_ {
-        std::iter::once(self.matrix).chain(self.extra_leds.iter().copied())
-    }
 }
 
 /// A keyboard layout. `keys` order is the order of a [`crate::Frame`].
@@ -132,6 +121,9 @@ pub enum LayoutError {
     },
     #[error("keys {0} and {1} overlap")]
     Overlap(KeyId, KeyId),
+    /// The layout has `Space` and a `Space.n`: the bar is one key or five slots, not both.
+    #[error("layout has both the whole space bar {0} and its segments")]
+    WholeAndSegments(KeyId),
 }
 
 impl Layout {
@@ -153,6 +145,25 @@ impl Layout {
         self.keys.iter().find(|k| k.id == key)
     }
 
+    /// The slots (frame indexes) that show `key`: its own, or for the physical key `Space` every
+    /// `Space.n` (5 on a 60HE). Empty when the layout has none.
+    pub fn slots(&self, key: KeyId) -> impl Iterator<Item = usize> + '_ {
+        self.keys
+            .iter()
+            .enumerate()
+            .filter(move |(_, k)| k.id == key || (key == KeyId::Space && k.id.base() == key))
+            .map(|(i, _)| i)
+    }
+
+    /// True when this board shows `key`: it has a slot for it, or for `key.fallback()` (`Space.2` on a
+    /// board with one space LED, `Space` on one with five).
+    pub fn covers(&self, key: KeyId) -> bool {
+        self.slots(key).next().is_some()
+            || key
+                .fallback()
+                .is_some_and(|f| self.slots(f).next().is_some())
+    }
+
     /// Checks the layout against a device matrix of `max_rows` x `max_cols`: no duplicate key ids or
     /// matrix cells, cells inside the matrix, rects valid, inside `size` and not overlapping
     /// (within [`RECT_TOLERANCE`]). Reports the first failure.
@@ -170,22 +181,21 @@ impl Layout {
             if !ids.insert(key.id) {
                 return Err(LayoutError::DuplicateKey(key.id));
             }
-            for cell in key.cells() {
-                if cell.0 >= max_rows || cell.1 >= max_cols {
-                    return Err(LayoutError::CellOutsideMatrix {
-                        key: key.id,
-                        cell,
-                        max_rows,
-                        max_cols,
-                    });
-                }
-                if let Some(first) = cells.insert(cell, key.id) {
-                    return Err(LayoutError::DuplicateCell {
-                        first,
-                        second: key.id,
-                        cell,
-                    });
-                }
+            let cell = key.matrix;
+            if cell.0 >= max_rows || cell.1 >= max_cols {
+                return Err(LayoutError::CellOutsideMatrix {
+                    key: key.id,
+                    cell,
+                    max_rows,
+                    max_cols,
+                });
+            }
+            if let Some(first) = cells.insert(cell, key.id) {
+                return Err(LayoutError::DuplicateCell {
+                    first,
+                    second: key.id,
+                    cell,
+                });
             }
             let [x, y, kw, kh] = key.rect;
             if !key.rect.iter().all(|v| v.is_finite()) || kw <= 0.0 || kh <= 0.0 {
@@ -198,6 +208,9 @@ impl Layout {
             {
                 return Err(LayoutError::OutsideBounds(key.id));
             }
+        }
+        if ids.contains(&KeyId::Space) && self.keys.iter().any(|k| k.id.is_space_led()) {
+            return Err(LayoutError::WholeAndSegments(KeyId::Space));
         }
         // shortcut: O(n^2) pair check, fine for ~130 keys; use a sweep line if layouts ever pass ~1000.
         for (i, a) in self.keys.iter().enumerate() {
@@ -236,7 +249,6 @@ impl Layout {
                 label: format!("{}.{}", row + 1, col + 1),
                 rect: [f32::from(col), f32::from(row), 1.0, 1.0],
                 matrix: (row, col),
-                extra_leds: Vec::new(),
             })
             .collect();
         Layout {
@@ -267,7 +279,6 @@ mod tests {
             label: id.to_string(),
             rect: [x, y, 1.0, 1.0],
             matrix: cell,
-            extra_leds: Vec::new(),
         }
     }
 
@@ -365,62 +376,50 @@ mod tests {
     }
 
     #[test]
-    fn extra_leds_parse_validate_and_roundtrip() {
-        let json = |extra: &str| {
-            format!(
-                r#"{{ "id": "x", "name": "X", "model": "X", "variant": "ANSI", "verified": false,
-                "size": [2.0, 1.0], "keys": [
-                  {{ "id": "KeyA", "label": "A", "rect": [0,0,1,1], "matrix": [0,0]{extra} }},
-                  {{ "id": "KeyS", "label": "S", "rect": [1,0,1,1], "matrix": [0,3] }}] }}"#
-            )
+    fn space_bar_slots_covers_and_whole_and_segments() {
+        let seg = |n: u8, col: u8| {
+            let mut k = key(KeyId::SpaceLed(n), f32::from(n) + 1.0, 1.0, (1, col));
+            k.rect[2] = 1.0;
+            k
         };
-        // Absent: no extra cells, and none written back.
-        let plain = Layout::from_json(&json("")).unwrap();
-        assert!(plain.keys[0].extra_leds.is_empty());
-        assert!(!plain.to_json().unwrap().contains("extra_leds"));
-        plain.validate(1, 4).unwrap();
+        let mut bar = small();
+        bar.size = [8.0, 2.0];
+        bar.keys.extend((1..=5).map(|n| seg(n, n + 3)));
+        bar.validate(2, 9).unwrap();
+        // The physical key has 5 slots; a slot has itself; others have one.
+        assert_eq!(bar.slots(KeyId::Space).collect::<Vec<_>>(), [3, 4, 5, 6, 7]);
+        assert_eq!(bar.slots(KeyId::SpaceLed(2)).collect::<Vec<_>>(), [4]);
+        assert_eq!(bar.slots(KeyId::KeyA).collect::<Vec<_>>(), [0]);
+        assert_eq!(bar.slots(KeyId::KeyQ).count(), 0);
+        assert_eq!(bar.index_of(KeyId::Space), None, "index_of stays exact");
+        assert!(bar.covers(KeyId::Space) && bar.covers(KeyId::SpaceLed(5)));
+        assert!(!bar.covers(KeyId::KeyQ) && !bar.covers(KeyId::SpaceLeft));
 
-        let l = Layout::from_json(&json(r#", "extra_leds": [[0,1],[0,2]]"#)).unwrap();
-        assert_eq!(l.keys[0].extra_leds, vec![(0, 1), (0, 2)]);
-        assert_eq!(
-            l.keys[0].cells().collect::<Vec<_>>(),
-            vec![(0, 0), (0, 1), (0, 2)]
-        );
-        l.validate(1, 4).unwrap();
-        assert_eq!(Layout::from_json(&l.to_json().unwrap()).unwrap(), l);
+        // One LED: `Space` has one slot, and `Space.n` is covered through it.
+        let mut one = small();
+        one.keys.push(key(KeyId::Space, 1.0, 1.0, (1, 1)));
+        one.validate(2, 2).unwrap();
+        assert_eq!(one.slots(KeyId::Space).collect::<Vec<_>>(), [3]);
+        assert!(one.slots(KeyId::SpaceLed(1)).next().is_none());
+        assert!(one.covers(KeyId::Space) && (1..=5).all(|n| one.covers(KeyId::SpaceLed(n))));
 
-        // Outside the device matrix.
+        // Both the whole key and a segment is refused.
+        let mut both = bar.clone();
+        both.keys.push(key(KeyId::Space, 0.0, 1.0, (0, 8)));
         assert!(matches!(
-            l.validate(1, 2),
-            Err(LayoutError::CellOutsideMatrix {
-                key: KeyId::KeyA,
-                cell: (0, 2),
-                ..
-            })
+            both.validate(2, 9),
+            Err(LayoutError::WholeAndSegments(KeyId::Space))
         ));
-        // Same cell as another key's main cell, and listed twice on one key.
-        let clash = Layout::from_json(&json(r#", "extra_leds": [[0,3]]"#)).unwrap();
+    }
+
+    #[test]
+    fn extra_leds_are_no_longer_a_layout_field() {
+        let json = r#"{ "id": "x", "name": "X", "model": "X", "variant": "ANSI", "verified": false,
+            "size": [1.0, 1.0], "keys": [{ "id": "KeyA", "label": "A", "rect": [0,0,1,1],
+            "matrix": [0,0], "extra_leds": [[0,1]] }] }"#;
         assert!(matches!(
-            clash.validate(1, 4),
-            Err(LayoutError::DuplicateCell {
-                first: KeyId::KeyA,
-                second: KeyId::KeyS,
-                cell: (0, 3)
-            })
-        ));
-        let twice = Layout::from_json(&json(r#", "extra_leds": [[0,1],[0,1]]"#)).unwrap();
-        assert!(matches!(
-            twice.validate(1, 4),
-            Err(LayoutError::DuplicateCell {
-                first: KeyId::KeyA,
-                second: KeyId::KeyA,
-                cell: (0, 1)
-            })
-        ));
-        let own = Layout::from_json(&json(r#", "extra_leds": [[0,0]]"#)).unwrap();
-        assert!(matches!(
-            own.validate(1, 4),
-            Err(LayoutError::DuplicateCell { .. })
+            Layout::from_json(json),
+            Err(LayoutError::Parse(_))
         ));
     }
 

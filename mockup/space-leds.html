@@ -1,0 +1,62 @@
+<!doctype html><meta charset="utf-8"><title>Space bar LEDs</title>
+<style>
+body{margin:0;background:#060911;font:13px "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:#c9d1e0}
+.wrap{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:18px;width:1124px}
+.card{background:#0c111d;border-radius:12px;padding:12px 14px}
+h2{margin:0 0 2px;font-size:14px;font-weight:600;color:#eef2f8}
+p{margin:0 0 10px;color:#8d97aa}
+.info{height:20px;margin:6px 0 0;display:flex;gap:8px;align-items:center;color:#c9d1e0}
+.sw{width:14px;height:14px;border-radius:3px;display:inline-block}
+canvas{display:block}
+.zoom{grid-column:1/3}
+</style>
+<div class="wrap">
+ <div class="card"><h2>Today</h2><p>One Space key: the 5 LEDs show one colour, so a wave stops at the bar.</p><canvas id="a"></canvas></div>
+ <div class="card"><h2>Proposed</h2><p>Space.1 to Space.5: each LED samples the effect at its own spot.</p><canvas id="b"></canvas>
+  <div class="info" id="hover"></div></div>
+ <div class="card zoom"><h2>Editor, bottom row at 2x</h2><p>One cap, square inner corners, 1 px dividers. Hover names the segment; brush, select and eyedropper act per segment; a press sinks the whole cap.</p><canvas id="c"></canvas></div>
+</div>
+<script>
+const whole = [{"id":"Escape","label":"Esc","rect":[0,0,1,1]},{"id":"Digit1","label":"1","rect":[1,0,1,1]},{"id":"Digit2","label":"2","rect":[2,0,1,1]},{"id":"Digit3","label":"3","rect":[3,0,1,1]},{"id":"Digit4","label":"4","rect":[4,0,1,1]},{"id":"Digit5","label":"5","rect":[5,0,1,1]},{"id":"Digit6","label":"6","rect":[6,0,1,1]},{"id":"Digit7","label":"7","rect":[7,0,1,1]},{"id":"Digit8","label":"8","rect":[8,0,1,1]},{"id":"Digit9","label":"9","rect":[9,0,1,1]},{"id":"Digit0","label":"0","rect":[10,0,1,1]},{"id":"Minus","label":"-","rect":[11,0,1,1]},{"id":"Equal","label":"=","rect":[12,0,1,1]},{"id":"Backspace","label":"Bksp","rect":[13,0,2,1]},{"id":"Tab","label":"Tab","rect":[0,1,1.5,1]},{"id":"KeyQ","label":"Q","rect":[1.5,1,1,1]},{"id":"KeyW","label":"W","rect":[2.5,1,1,1]},{"id":"KeyE","label":"E","rect":[3.5,1,1,1]},{"id":"KeyR","label":"R","rect":[4.5,1,1,1]},{"id":"KeyT","label":"T","rect":[5.5,1,1,1]},{"id":"KeyY","label":"Y","rect":[6.5,1,1,1]},{"id":"KeyU","label":"U","rect":[7.5,1,1,1]},{"id":"KeyI","label":"I","rect":[8.5,1,1,1]},{"id":"KeyO","label":"O","rect":[9.5,1,1,1]},{"id":"KeyP","label":"P","rect":[10.5,1,1,1]},{"id":"BracketLeft","label":"[","rect":[11.5,1,1,1]},{"id":"BracketRight","label":"]","rect":[12.5,1,1,1]},{"id":"Backslash","label":"\\","rect":[13.5,1,1.5,1]},{"id":"CapsLock","label":"Caps","rect":[0,2,1.75,1]},{"id":"KeyA","label":"A","rect":[1.75,2,1,1]},{"id":"KeyS","label":"S","rect":[2.75,2,1,1]},{"id":"KeyD","label":"D","rect":[3.75,2,1,1]},{"id":"KeyF","label":"F","rect":[4.75,2,1,1]},{"id":"KeyG","label":"G","rect":[5.75,2,1,1]},{"id":"KeyH","label":"H","rect":[6.75,2,1,1]},{"id":"KeyJ","label":"J","rect":[7.75,2,1,1]},{"id":"KeyK","label":"K","rect":[8.75,2,1,1]},{"id":"KeyL","label":"L","rect":[9.75,2,1,1]},{"id":"Semicolon","label":";","rect":[10.75,2,1,1]},{"id":"Quote","label":"'","rect":[11.75,2,1,1]},{"id":"Enter","label":"Enter","rect":[12.75,2,2.25,1]},{"id":"ShiftLeft","label":"Shift","rect":[0,3,2.25,1]},{"id":"KeyZ","label":"Z","rect":[2.25,3,1,1]},{"id":"KeyX","label":"X","rect":[3.25,3,1,1]},{"id":"KeyC","label":"C","rect":[4.25,3,1,1]},{"id":"KeyV","label":"V","rect":[5.25,3,1,1]},{"id":"KeyB","label":"B","rect":[6.25,3,1,1]},{"id":"KeyN","label":"N","rect":[7.25,3,1,1]},{"id":"KeyM","label":"M","rect":[8.25,3,1,1]},{"id":"Comma","label":",","rect":[9.25,3,1,1]},{"id":"Period","label":".","rect":[10.25,3,1,1]},{"id":"Slash","label":"/","rect":[11.25,3,1,1]},{"id":"ShiftRight","label":"Shift","rect":[12.25,3,2.75,1]},{"id":"ControlLeft","label":"Ctrl","rect":[0,4,1.25,1]},{"id":"MetaLeft","label":"Win","rect":[1.25,4,1.25,1]},{"id":"AltLeft","label":"Alt","rect":[2.5,4,1.25,1]},{"id":"Space","label":"Space","rect":[3.75,4,6.25,1]},{"id":"AltRight","label":"Alt","rect":[10,4,1.25,1]},{"id":"MetaRight","label":"Win","rect":[11.25,4,1.25,1]},{"id":"Fn","label":"Fn","rect":[12.5,4,1.25,1]},{"id":"ControlRight","label":"Ctrl","rect":[13.75,4,1.25,1]}];
+const split = [{"id":"Escape","label":"Esc","rect":[0,0,1,1]},{"id":"Digit1","label":"1","rect":[1,0,1,1]},{"id":"Digit2","label":"2","rect":[2,0,1,1]},{"id":"Digit3","label":"3","rect":[3,0,1,1]},{"id":"Digit4","label":"4","rect":[4,0,1,1]},{"id":"Digit5","label":"5","rect":[5,0,1,1]},{"id":"Digit6","label":"6","rect":[6,0,1,1]},{"id":"Digit7","label":"7","rect":[7,0,1,1]},{"id":"Digit8","label":"8","rect":[8,0,1,1]},{"id":"Digit9","label":"9","rect":[9,0,1,1]},{"id":"Digit0","label":"0","rect":[10,0,1,1]},{"id":"Minus","label":"-","rect":[11,0,1,1]},{"id":"Equal","label":"=","rect":[12,0,1,1]},{"id":"Backspace","label":"Bksp","rect":[13,0,2,1]},{"id":"Tab","label":"Tab","rect":[0,1,1.5,1]},{"id":"KeyQ","label":"Q","rect":[1.5,1,1,1]},{"id":"KeyW","label":"W","rect":[2.5,1,1,1]},{"id":"KeyE","label":"E","rect":[3.5,1,1,1]},{"id":"KeyR","label":"R","rect":[4.5,1,1,1]},{"id":"KeyT","label":"T","rect":[5.5,1,1,1]},{"id":"KeyY","label":"Y","rect":[6.5,1,1,1]},{"id":"KeyU","label":"U","rect":[7.5,1,1,1]},{"id":"KeyI","label":"I","rect":[8.5,1,1,1]},{"id":"KeyO","label":"O","rect":[9.5,1,1,1]},{"id":"KeyP","label":"P","rect":[10.5,1,1,1]},{"id":"BracketLeft","label":"[","rect":[11.5,1,1,1]},{"id":"BracketRight","label":"]","rect":[12.5,1,1,1]},{"id":"Backslash","label":"\\","rect":[13.5,1,1.5,1]},{"id":"CapsLock","label":"Caps","rect":[0,2,1.75,1]},{"id":"KeyA","label":"A","rect":[1.75,2,1,1]},{"id":"KeyS","label":"S","rect":[2.75,2,1,1]},{"id":"KeyD","label":"D","rect":[3.75,2,1,1]},{"id":"KeyF","label":"F","rect":[4.75,2,1,1]},{"id":"KeyG","label":"G","rect":[5.75,2,1,1]},{"id":"KeyH","label":"H","rect":[6.75,2,1,1]},{"id":"KeyJ","label":"J","rect":[7.75,2,1,1]},{"id":"KeyK","label":"K","rect":[8.75,2,1,1]},{"id":"KeyL","label":"L","rect":[9.75,2,1,1]},{"id":"Semicolon","label":";","rect":[10.75,2,1,1]},{"id":"Quote","label":"'","rect":[11.75,2,1,1]},{"id":"Enter","label":"Enter","rect":[12.75,2,2.25,1]},{"id":"ShiftLeft","label":"Shift","rect":[0,3,2.25,1]},{"id":"KeyZ","label":"Z","rect":[2.25,3,1,1]},{"id":"KeyX","label":"X","rect":[3.25,3,1,1]},{"id":"KeyC","label":"C","rect":[4.25,3,1,1]},{"id":"KeyV","label":"V","rect":[5.25,3,1,1]},{"id":"KeyB","label":"B","rect":[6.25,3,1,1]},{"id":"KeyN","label":"N","rect":[7.25,3,1,1]},{"id":"KeyM","label":"M","rect":[8.25,3,1,1]},{"id":"Comma","label":",","rect":[9.25,3,1,1]},{"id":"Period","label":".","rect":[10.25,3,1,1]},{"id":"Slash","label":"/","rect":[11.25,3,1,1]},{"id":"ShiftRight","label":"Shift","rect":[12.25,3,2.75,1]},{"id":"ControlLeft","label":"Ctrl","rect":[0,4,1.25,1]},{"id":"MetaLeft","label":"Win","rect":[1.25,4,1.25,1]},{"id":"AltLeft","label":"Alt","rect":[2.5,4,1.25,1]},{"id":"Space.1","label":"","rect":[3.75,4,1.25,1],"seg":1},{"id":"Space.2","label":"","rect":[5,4,1.25,1],"seg":2},{"id":"Space.3","label":"Space","rect":[6.25,4,1.25,1],"seg":3},{"id":"Space.4","label":"","rect":[7.5,4,1.25,1],"seg":4},{"id":"Space.5","label":"","rect":[8.75,4,1.25,1],"seg":5},{"id":"AltRight","label":"Alt","rect":[10,4,1.25,1]},{"id":"MetaRight","label":"Win","rect":[11.25,4,1.25,1]},{"id":"Fn","label":"Fn","rect":[12.5,4,1.25,1]},{"id":"ControlRight","label":"Ctrl","rect":[13.75,4,1.25,1]}];
+const size = [15,5];
+// A wave, left to right, one sample per key centre (the effects crate samples centres the same way).
+const stops = [[255,59,92],[255,170,40],[60,220,140],[40,140,255],[170,80,255]];
+function wave(u){u=((u%1)+1)%1*(stops.length-1);const i=Math.floor(u),f=u-i,a=stops[i],b=stops[Math.min(i+1,stops.length-1)];return a.map((v,j)=>Math.round(v+(b[j]-v)*f));}
+function colorOf(k){const c=(k.rect[0]+k.rect[2]/2)/size[0];return wave(c*0.9+0.05);}
+const hex=c=>'#'+c.map(v=>v.toString(16).padStart(2,'0')).join('');
+function rr(ctx,x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();}
+function draw(id,keys,opts){
+  const cv=document.getElementById(id),unit=opts.unit,ox=12,oy=12;
+  const rows=opts.rows||[0,size[1]];
+  const H=(rows[1]-rows[0])*unit+24,W=size[0]*unit+24;
+  cv.width=W*2;cv.height=H*2;cv.style.width=W+'px';cv.style.height=H+'px';
+  const ctx=cv.getContext('2d');ctx.scale(2,2);
+  ctx.fillStyle='#040508';rr(ctx,2,2,W-4,H-4,10);
+  const gap=Math.max(1,unit*0.04),rad=Math.max(2,unit*0.12),edge=Math.max(1,unit*0.05);
+  for(const k of keys){
+    const [x,y,w,h]=k.rect; if(y<rows[0]||y>=rows[1]) continue;
+    const c=k.id==='Space'&&opts.avg?opts.avg:colorOf(k);
+    const jl=k.seg>1,jr=k.seg&&k.seg<5;
+    const x0=ox+x*unit+(jl?0.5:gap),x1=ox+(x+w)*unit-(jr?0.5:gap);
+    const y0=oy+(y-rows[0])*unit+gap,hh=h*unit-2*gap;
+    const radii=[jl?0:rad,jr?0:rad,jr?0:rad,jl?0:rad];
+    ctx.fillStyle=`rgb(${c.map(v=>v*0.4|0)})`;ctx.beginPath();ctx.roundRect(x0,y0,x1-x0,hh,radii);ctx.fill();
+    ctx.fillStyle=hex(c);ctx.beginPath();ctx.roundRect(x0,y0,x1-x0,hh-edge,radii);ctx.fill();
+    if(k.label){const l=(0.2126*c[0]+0.7152*c[1]+0.0722*c[2])/255;ctx.fillStyle=l>0.55?'#0b0e14':'#ffffff';
+      ctx.font=`600 ${Math.max(7,Math.min(13,unit*0.27))}px "Segoe UI",system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(k.label,(x0+x1)/2,y0+(hh-edge)/2,x1-x0-4);}
+    if(opts.selected&&opts.selected.includes(k.id)){
+      ctx.lineWidth=3;ctx.strokeStyle='#000000d9';ctx.beginPath();ctx.roundRect(x0-1,y0-1,x1-x0+2,hh-edge+2,rad+1);ctx.stroke();
+      ctx.lineWidth=2;ctx.strokeStyle='#ffffff';ctx.beginPath();ctx.roundRect(x0,y0,x1-x0,hh-edge,rad);ctx.stroke();}
+    if(opts.hover===k.id){ctx.lineWidth=2;ctx.strokeStyle='#60b6fa';ctx.beginPath();ctx.roundRect(x0-3,y0-3,x1-x0+6,hh-edge+6,rad+3);ctx.stroke();}
+  }
+}
+const segs=split.filter(k=>k.seg).map(colorOf);
+const avg=colorOf(whole.find(k=>k.id==='Space'));
+draw('a',whole,{unit:34,avg});
+draw('b',split,{unit:34,hover:'Space.3'});
+const h=split.find(k=>k.id==='Space.3'),hc=colorOf(h);
+document.getElementById('hover').innerHTML=`<span class="sw" style="background:${hex(hc)}"></span>Space 3 · ${hex(hc).toUpperCase()} · painted by Wave`;
+draw('c',split,{unit:72,rows:[4,5],selected:['Space.2','Space.4']});
+</script>

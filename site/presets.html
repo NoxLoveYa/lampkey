@@ -45,6 +45,7 @@
   /* a tool page: the page's height follows its content, not the screen */
   .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
   .tool { padding-top: calc(72px + var(--s-7)); padding-bottom: var(--s-9, 96px); }
+  main > section.tool { height: auto; } /* system.css fixes a section to one screen: the grid grows with the presets */
   .tool__head { display: grid; gap: var(--s-3); margin-bottom: var(--s-7); }
   .tool__head p { color: var(--ink); max-width: 60ch; }
   .tool__head h1 { font-size: clamp(40px, 5vw, 56px); line-height: 1.05; }

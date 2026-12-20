@@ -62,6 +62,8 @@ pub(crate) struct OnlineState {
     hide: Vec<PresetId>,
     /// The entries of the Online group, rebuilt from the above.
     pub(crate) entries: Vec<Entry>,
+    /// How many times `entries` was rebuilt.
+    rebuilds: u64,
     intent: Option<(PresetId, Intent)>,
 }
 
@@ -78,7 +80,13 @@ impl OnlineState {
         self.status == Status::Offline
     }
 
+    /// Counts up whenever `entries` is rebuilt.
+    pub(super) fn generation(&self) -> u64 {
+        self.rebuilds
+    }
+
     fn rebuild(&mut self) {
+        self.rebuilds += 1;
         self.entries = match &self.index {
             Some(index) => entries(index, &self.hide, &self.stored, &self.fetch, &self.loaded),
             None => Vec::new(),

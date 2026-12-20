@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "kind": "effect",
+  "name": "Ice ripple",
+  "meta": { "author": "led-setter", "description": "Rings that chill from white to deep blue.",
+            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "ripple", "speed": 1.0,
+                  "colors": ["#ffffff", "#7fdbff", "#1e6bff"] } }
+  ]
+}

@@ -11,7 +11,8 @@ import { LightingView } from "lighting.slint";
 import { ProfilesView } from "profiles.slint";
 import { PresetsView } from "presets.slint";
 import { SavePresetDialog } from "save-preset.slint";
-import { PresetsModel, PresetRow } from "presets-model.slint";
+import { PresetsModel, PresetRow, LayerPresetRow } from "presets-model.slint";
+import { GalleryText } from "gallery.slint";
 import { DevicesView } from "devices.slint";
 import { SettingsView } from "settings.slint";
 import { DeviceMenu } from "device-menu.slint";
@@ -27,7 +28,8 @@ import { MappingDialog, Mapping, MapMark, MapMarkKind, MapChip, MapChipState, Ma
 export { Sdk, SdkPhase, SdkStatus, SdkFact, SdkRow }
 export { Switches, SwitchBadge, PickKind, PickRow, SwitchLine, OverrideRow, CalPhase, CalCell, CellLabel }
 export { Mapping, MapMark, MapMarkKind, MapChip, MapChipState, MapLabel, MapStat }
-export { PresetsModel, PresetRow }
+export { PresetsModel, PresetRow, LayerPresetRow }
+export { GalleryText }
 export { ResizeEdge, Model, Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt }
 
 export component MainWindow inherits Window {

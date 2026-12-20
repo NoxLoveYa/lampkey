@@ -160,6 +160,21 @@ fn a_press_is_handed_over_once() {
 }
 
 #[test]
+fn a_press_on_one_space_bar_segment_lights_all_five() {
+    let layout_json = layout_text("60he-plus-ansi");
+    let layout = Layout::from_json(&layout_json).unwrap();
+    let slots: Vec<usize> = (1..=5)
+        .map(|n| layout.index_of(KeyId::SpaceLed(n)).unwrap())
+        .collect();
+    let mut p = Preview::new(&preset_text("ember-ripple"), &layout_json).unwrap();
+    p.render(500.0);
+    p.press(slots[3], true); // Space.4
+    let frame = p.render(520.0).to_vec();
+    let px = |i: usize| &frame[i * 3..i * 3 + 3];
+    assert!(px(slots[0]).iter().any(|b| *b != 0), "Space.1 is lit");
+    assert!(slots.iter().all(|&i| px(i) == px(slots[0])), "all 5 alike");
+}
+#[test]
 fn bad_input_is_an_error_or_ignored_never_a_panic() {
     let layout = layout_text(LAYOUT);
     assert!(parse_preset("{").is_err());
@@ -249,6 +264,26 @@ fn a_split_space_and_fn_light_the_keys_in_their_spot_on_a_generic_board() {
     );
     let fn_spot = color_of(&frame, &target, KeyId::ContextMenu).unwrap();
     assert_eq!(fn_spot, [0, 0, 255], "the Fn key's spot");
+}
+
+/// A preset made on a split space bar, shown on a board whose bar is five slots (`Space.1..5`): every slot
+/// takes the colour of the nearest half, so the whole bar lights (`docs/SPACE-LEDS.md`).
+#[test]
+fn a_split_space_lights_all_five_slots_of_a_60_percent_board() {
+    let source = layout_text("60he-v2-ansi-split");
+    let target_text = layout_text("60he-ansi");
+    let target = Layout::from_json(&target_text).unwrap();
+    let mut fitted = Preview::new_fitted(SPLIT_PAINT, &target_text, Some(&source)).unwrap();
+    let frame = fitted.render(FRAME_MS as f64).to_vec();
+    let slots: Vec<[u8; 3]> = (1..=5)
+        .map(|n| color_of(&frame, &target, KeyId::SpaceLed(n)).unwrap())
+        .collect();
+    assert!(
+        slots.iter().all(|c| *c != [0, 0, 0]),
+        "every slot lights: {slots:?}"
+    );
+    assert_eq!(slots[0], [255, 0, 0], "the left end takes the left half");
+    assert_eq!(slots[4], [0, 255, 0], "the right end takes the right half");
 }
 
 #[test]

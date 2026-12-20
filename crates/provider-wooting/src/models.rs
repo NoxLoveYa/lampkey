@@ -274,7 +274,7 @@ fn parse_all() -> HashMap<String, Layout> {
 mod tests {
     use std::{collections::HashSet, fs, path::Path};
 
-    use led_core::KeyId;
+    use led_core::{KeyDef, KeyId};
 
     use super::*;
 
@@ -429,7 +429,8 @@ mod tests {
             let name = &layout.id;
             match m.device_type {
                 DEVICE_KEYBOARD_60 => {
-                    assert!((61..=64).contains(&n), "{name}: {n} keys");
+                    // 65..=66 keys with the space bar as 5 slots (61..=62 before), 63..=64 on the split variants.
+                    assert!((63..=66).contains(&n), "{name}: {n} keys");
                     assert!(!f_row && !numpad, "{name}: 60% board with F-row or numpad");
                     assert!(
                         !has(KeyId::ArrowUp) && !has(KeyId::Insert),
@@ -438,7 +439,7 @@ mod tests {
                     assert!(has(KeyId::Escape) && has(KeyId::ShiftRight), "{name}");
                 }
                 DEVICE_KEYBOARD_80 => {
-                    assert!((84..=88).contains(&n), "{name}: {n} keys");
+                    assert!((88..=92).contains(&n), "{name}: {n} keys");
                     assert!(f_row && !numpad && has(KeyId::ArrowUp), "{name}");
                 }
                 DEVICE_KEYBOARD_TKL => {
@@ -481,7 +482,8 @@ mod tests {
             // `Backslash` exists on every variant: the ANSI `\` or the ISO/JIS key next to Enter.
             assert!(ids.contains(&KeyId::Backslash), "{name}");
             let split = matches!(v, AnsiSplit | IsoSplit);
-            assert_eq!(ids.contains(&KeyId::Space), !split, "{name}: Space");
+            let bar = ids.contains(&KeyId::Space) || ids.contains(&KeyId::SpaceLed(3));
+            assert_eq!(bar, !split, "{name}: space bar");
             assert_eq!(ids.contains(&KeyId::SpaceLeft), split, "{name}: SpaceLeft");
             assert_eq!(
                 ids.contains(&KeyId::SpaceRight),
@@ -492,29 +494,60 @@ mod tests {
     }
 
     #[test]
-    fn the_space_bar_owns_all_five_leds_on_60_and_80_percent_boards_only() {
+    fn the_space_bar_is_five_slots_on_60_and_80_percent_boards_only() {
         for (m, v) in all_pairs() {
             let layout = load_layout(&layout_id(m, v)).unwrap();
             let name = &layout.id;
-            let space = layout.key(KeyId::Space);
             let split = matches!(v, AnsiSplit | IsoSplit);
+            let slots: Vec<&KeyDef> = layout.keys.iter().filter(|k| k.id.is_space_led()).collect();
             match (m.device_type, split) {
                 (DEVICE_KEYBOARD_60 | DEVICE_KEYBOARD_80, false) => {
-                    let space = space.unwrap_or_else(|| panic!("{name}: no Space"));
-                    let mut cells: Vec<_> = space.cells().collect();
-                    cells.sort_unstable();
+                    assert!(
+                        layout.key(KeyId::Space).is_none(),
+                        "{name}: Space and slots"
+                    );
+                    // Left to right: Space.1..5, cells (5, 4)..(5, 8), a fifth of the bar each, one legend.
+                    let ids: Vec<_> = slots.iter().map(|k| k.id).collect();
+                    assert_eq!(
+                        ids,
+                        (1..=5).map(KeyId::SpaceLed).collect::<Vec<_>>(),
+                        "{name}"
+                    );
+                    let cells: Vec<_> = slots.iter().map(|k| k.matrix).collect();
                     assert_eq!(cells, (4..=8).map(|c| (5, c)).collect::<Vec<_>>(), "{name}");
+                    let [x, y, w, h] = slots[0].rect;
+                    let bar_w = if v == Jis { 4.75 } else { 6.25 };
+                    for (n, k) in slots.iter().enumerate() {
+                        let want = [x + n as f32 * bar_w / 5.0, y, bar_w / 5.0, h];
+                        assert!(
+                            k.rect.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3),
+                            "{name}: {} rect {:?} want {want:?}",
+                            k.id,
+                            k.rect
+                        );
+                    }
+                    assert!((w - bar_w / 5.0).abs() < 1e-3, "{name}");
+                    let legends: Vec<_> = slots.iter().map(|k| k.label.as_str()).collect();
+                    assert_eq!(legends, ["", "", "Space", "", ""], "{name}");
+                    // The row order of the whole layout keeps the bar where `Space` was: after the left
+                    // modifiers, before the right ones.
+                    let at = layout.index_of(KeyId::SpaceLed(1)).unwrap();
+                    assert_eq!(
+                        layout.keys[at - 1].id,
+                        if v == Jis {
+                            KeyId::NonConvert
+                        } else {
+                            KeyId::AltLeft
+                        },
+                        "{name}"
+                    );
                 }
-                // Split space bar: which LED belongs to which half is undocumented, so no key owns extra LEDs.
-                // Full-size and TKL boards have no LED there.
-                _ => assert!(
-                    layout.keys.iter().all(|k| k.extra_leds.is_empty()),
-                    "{name}: extra LEDs without a source"
-                ),
+                // Split space bar: which LED belongs to which half is undocumented, so the three keys stay.
+                // Full-size and TKL boards have no LED there: one `Space` key.
+                _ => assert!(slots.is_empty(), "{name}: slots without a source"),
             }
         }
     }
-
     #[test]
     fn ansi_and_iso_enter_cells_follow_the_sdk_picture() {
         let cell = |slug: &str, v: LayoutVariant, k: KeyId| {

@@ -266,12 +266,14 @@ fn board(s: &mut Session) -> Result<(), String> {
     let lit: Vec<usize> = (0..frame.len())
         .filter(|&i| frame[i] != Rgb::BLACK)
         .collect();
-    let mut want: Vec<usize> = keys.iter().filter_map(|&k| layout.index_of(k)).collect();
+    // `Space` is 5 slots on a 60 / 80 % board.
+    let mut want: Vec<usize> = keys.iter().flat_map(|&k| layout.slots(k)).collect();
     want.sort_unstable();
+    let slots: usize = keys.iter().map(|&k| layout.slots(k).count()).sum();
     s.check(
         "SetKeyColors Esc W A S D Space",
         t.and_then(|t| {
-            if lit == want && want.len() == keys.len() && lit.iter().all(|&i| frame[i] == red) {
+            if lit == want && want.len() == slots && lit.iter().all(|&i| frame[i] == red) {
                 Ok(format!("lit indices {lit:?}, request->reply {}", ms(t)))
             } else {
                 Err(format!("lit {lit:?}, wanted {want:?}"))

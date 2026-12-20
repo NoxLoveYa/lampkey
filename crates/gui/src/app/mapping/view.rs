@@ -13,7 +13,7 @@ use crate::{
         lighting::{caps, to_color},
         sync_model,
     },
-    thumbs,
+    geometry, thumbs,
 };
 
 /// Everything the window shows, computed from the session.
@@ -251,7 +251,9 @@ impl Session {
             if src_colors[i] == Rgb::BLACK {
                 cap.ink = to_color(OFF_INK);
             }
-            cap.down = fit.selected() == Some(def.id);
+            // The `Space` of a segmented source board presses all its segments.
+            cap.down = fit.selected() == Some(def.id)
+                || fit.selected() == Some(KeyId::Space) && def.id.is_space_led();
             cap.focused = self.cursor[0] == Some(def.id);
         }
         // Your keyboard: the result; a new key that gets nothing is dimmer than a plain unlit key.
@@ -273,8 +275,9 @@ impl Session {
             cap.focused = self.cursor[1] == Some(def.id);
         }
 
+        // A bar of segments is one `Space` key here: a missing `Space` is marked over the whole bar.
         let mut src_marks = Vec::new();
-        for def in &source.keys {
+        for def in &geometry::whole_keys(source).keys {
             if !res.missing.contains(&def.id) {
                 continue;
             }

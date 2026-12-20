@@ -533,7 +533,6 @@ fn the_mapping_window_fits_both_mockup_cases() {
                 label: i.to_string(),
                 rect: [f32::from(i % 16), f32::from(i / 16), 1.0, 1.0],
                 matrix: (0, 0),
-                extra_leds: Vec::new(),
             })
             .collect();
         layout.size = [16.0, 16.0];
@@ -576,6 +575,7 @@ fn the_mapping_window_fits_both_mockup_cases() {
     a_second_window_cancels_the_first(&window, &app);
     new_keys_list_follows_the_footer(&window, &app);
     a_target_left_keeps_its_edits(&window, &app);
+    a_missing_space_is_marked_and_clicked_on_a_segmented_picture(&window, &app);
     arrows_step_the_targets_and_the_select_keeps_the_focus(&window, &app);
 }
 
@@ -739,6 +739,59 @@ fn new_keys_list_follows_the_footer(window: &MainWindow, app: &App) {
             gui::MapChipState::Suggested
         ]
     );
+    m.invoke_cancel();
+    assert_eq!(*done.borrow(), Some(None));
+}
+
+/// `wasd-focus` (made on an 80HE, whose picture has only `Space.1..5`) onto a board with a split bar, which has no
+/// `Space`: the missing `Space` is marked over the whole bar, and a click on any segment selects it.
+fn a_missing_space_is_marked_and_clicked_on_a_segmented_picture(window: &MainWindow, app: &App) {
+    let m = window.global::<Mapping>();
+    let src = Layout::from_json(include_str!(
+        "../../provider-wooting/layouts/wooting/80he-ansi.json"
+    ))
+    .unwrap();
+    let dst = Layout::from_json(include_str!(
+        "../../provider-wooting/layouts/wooting/60he-v2-ansi-split.json"
+    ))
+    .unwrap();
+    let layers = vec![paint(
+        [
+            KeyId::Escape,
+            KeyId::KeyW,
+            KeyId::KeyA,
+            KeyId::KeyS,
+            KeyId::KeyD,
+            KeyId::Space,
+        ]
+        .iter()
+        .map(|&k| (k, Rgb::WHITE))
+        .collect(),
+    )];
+    let done = open(
+        app,
+        layers,
+        src.clone(),
+        (dst, "Wooting 60HE V2 (split)"),
+        "WASD focus",
+    );
+    let bar: Vec<_> = (1..=5)
+        .map(|n| src.key(KeyId::SpaceLed(n)).expect("segment").rect)
+        .collect();
+    let (x0, x1) = (bar[0][0], bar[4][0] + bar[4][2]);
+    let space_marks = |m: &Mapping| -> Vec<(f32, f32)> {
+        m.get_src_marks()
+            .iter()
+            .filter(|k| k.y == bar[0][1])
+            .map(|k| (k.x, k.x + k.w))
+            .collect()
+    };
+    assert_eq!(space_marks(&m), [(x0, x1)], "one mark over the whole bar");
+
+    let (x, y) = center(&src, KeyId::SpaceLed(2));
+    m.invoke_board_down(0, x, y);
+    assert_eq!(selected_keys(&m), 5, "the whole bar sinks");
+    assert_eq!(m.get_hint_key(), "Space");
     m.invoke_cancel();
     assert_eq!(*done.borrow(), Some(None));
 }

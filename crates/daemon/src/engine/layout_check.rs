@@ -5,6 +5,9 @@
 //! disagree. Each step picks the key that splits the remaining candidates most evenly. This module is pure: the
 //! engine lights the keys and talks to the GUI.
 //!
+//! A key is present when the layout has a slot for it: a space bar of 5 slots Space.1..5 has Space. The check
+//! asks about physical keys (KeyId::base) and lights every slot of one.
+//!
 //! shortcut: only key presence is used. Layouts that differ only in a key's shape (ISO vs ANSI Enter) are not told
 //! apart by a key press; the check ends `Inconclusive` and the GUI offers the manual list.
 
@@ -72,7 +75,7 @@ impl Check {
 
     /// The layout to light `key` with: a remaining candidate that has it, else any candidate.
     pub fn layout_with(&self, key: KeyId) -> Option<&Layout> {
-        let has = |l: &&Layout| l.index_of(key).is_some();
+        let has = |l: &&Layout| l.slots(key).next().is_some();
         self.remaining
             .iter()
             .map(|&i| &self.candidates[i].layout)
@@ -93,7 +96,7 @@ impl Check {
             None => false,
         };
         self.remaining
-            .retain(|&i| self.candidates[i].layout.index_of(shown).is_some() == has_it);
+            .retain(|&i| self.candidates[i].layout.slots(shown).next().is_some() == has_it);
         self.asked += 1;
         self.decide()
     }
@@ -120,7 +123,7 @@ impl Check {
 fn count_with(candidates: &[Candidate], remaining: &[usize], key: KeyId) -> usize {
     remaining
         .iter()
-        .filter(|&&i| candidates[i].layout.index_of(key).is_some())
+        .filter(|&&i| candidates[i].layout.slots(key).next().is_some())
         .count()
 }
 
@@ -133,7 +136,7 @@ fn count_with(candidates: &[Candidate], remaining: &[usize], key: KeyId) -> usiz
 fn pick(candidates: &[Candidate], remaining: &[usize]) -> Option<KeyId> {
     let mut keys: Vec<KeyId> = remaining
         .iter()
-        .flat_map(|&i| candidates[i].layout.keys.iter().map(|k| k.id))
+        .flat_map(|&i| candidates[i].layout.keys.iter().map(|k| k.id.base()))
         .collect();
     keys.sort();
     keys.dedup();
@@ -173,7 +176,7 @@ fn depth(candidates: &[Candidate], remaining: &[usize]) -> u8 {
     };
     let (with, without): (Vec<usize>, Vec<usize>) = remaining
         .iter()
-        .partition(|&&i| candidates[i].layout.index_of(key).is_some());
+        .partition(|&&i| candidates[i].layout.slots(key).next().is_some());
     1 + depth(candidates, &with).max(depth(candidates, &without))
 }
 
@@ -193,7 +196,6 @@ mod tests {
                 label: id.to_string(),
                 rect: [i as f32, 0.0, 1.0, 1.0],
                 matrix: (0, i as u8),
-                extra_leds: Vec::new(),
             })
             .collect();
         Candidate {

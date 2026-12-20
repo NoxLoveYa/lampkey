@@ -17,8 +17,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::{
+    color::lookup_color,
     effect::{EffectSpec, Layer, LayerError},
-    key::KeyId,
+    key::{KeyId, in_set},
     layout::{KeyDef, Layout},
 };
 
@@ -28,6 +29,9 @@ pub type KeyMap = BTreeMap<KeyId, KeyId>;
 /// How far (key units) a projected centre may lie outside a target key's rect and still count as
 /// "in the same spot" for [`Resolution::suggestions`].
 pub const SPOT_TOLERANCE: f32 = 0.1;
+
+/// Two distances closer than this (key units) are a tie.
+const TIE: f32 = 1e-3;
 
 /// With fewer common keys than this, the offset comes from the layouts' top-left corners.
 const MIN_COMMON_KEYS: usize = 3;
@@ -102,7 +106,8 @@ impl Resolution {
 ///    and not another suggestion's target. Where several sources compete, the nearest centre wins.
 /// 4. With `fill_new_keys`, each target key the source layout lacks (and no suggestion took) takes the
 ///    used source key whose rect contains its back-projected centre: `IntlBackslash` ← `ShiftLeft`,
-///    `SpaceLeft` and `SpaceRight` ← `Space`, `Backquote` ← `Escape` on 60 % → full-size.
+///    `SpaceLeft` and `SpaceRight` ← `Space`, `Backquote` ← `Escape` on 60 % → full-size. A `Space.n`
+///    slot under no used source key takes the nearest used `SpaceLeft` / `SpaceRight` (tie: left).
 /// 5. The rest stay in [`Resolution::unmapped`].
 ///
 /// A used key that is not in `source` has no spot: it can only match by name. The vendor keys
@@ -114,15 +119,40 @@ pub fn resolve(
     used: &BTreeSet<KeyId>,
     options: ResolveOptions,
 ) -> Resolution {
-    let src: HashMap<KeyId, &KeyDef> = source.keys.iter().map(|k| (k.id, k)).collect();
+    // A segmented space bar is also one `Space` key here: a preset made on it may paint `Space`.
+    let whole_space = whole_space(source);
+    let mut src: HashMap<KeyId, &KeyDef> = source.keys.iter().map(|k| (k.id, k)).collect();
+    if let Some(space) = &whole_space {
+        src.insert(KeyId::Space, space);
+    }
     let tgt: HashMap<KeyId, &KeyDef> = target.keys.iter().map(|k| (k.id, k)).collect();
 
+    // A target with no space bar LED of that kind (a split bar) sees `Space.1..5` as the one key `Space`
+    // (`apply_map` reads it as the average of the segments), so the whole bar maps once.
+    let folded: BTreeSet<KeyId>;
+    let used = if target.covers(KeyId::Space) {
+        used
+    } else {
+        folded = used.iter().map(|key| key.base()).collect();
+        &folded
+    };
+
+    // `covers`: `Space` onto a bar of 5 slots, and `Space.n` onto a one-LED bar, need no mapping.
     let (same_name, missing): (BTreeSet<KeyId>, BTreeSet<KeyId>) =
-        used.iter().partition(|key| tgt.contains_key(key));
+        used.iter().partition(|key| target.covers(**key));
     let offset = offset(source, target, &tgt);
 
     // Suggestions: nearest pairs first, so the result does not depend on the order of the keys.
-    let mut taken: HashSet<KeyId> = same_name.iter().copied().collect();
+    // A covered key takes the target slot that serves it (`Space` or `Space.3`).
+    let mut taken: HashSet<KeyId> = same_name
+        .iter()
+        .filter_map(|&key| {
+            [Some(key), key.fallback()]
+                .into_iter()
+                .flatten()
+                .find(|k| tgt.contains_key(k))
+        })
+        .collect();
     let mut candidates = Vec::new();
     for &key in missing.iter().filter(|k| !is_vendor(**k)) {
         let Some(def) = src.get(&key) else { continue };
@@ -149,7 +179,7 @@ pub fn resolve(
         .keys
         .iter()
         .map(|k| k.id)
-        .filter(|id| !src.contains_key(id))
+        .filter(|&id| !source.covers(id))
         .collect();
 
     let mut fills = KeyMap::new();
@@ -174,6 +204,14 @@ pub fn resolve(
                 });
             if let Some(best) = best {
                 fills.insert(new_key, best.id);
+            } else if new_key.is_space_led() {
+                // A slot under no half (the middle one, over the mode key) takes the nearest half.
+                let nearest = sources
+                    .iter()
+                    .filter(|s| matches!(s.id, KeyId::SpaceLeft | KeyId::SpaceRight))
+                    .map(|s| (distance(spot, centre(s)), s.id))
+                    .reduce(|a, b| if b.0 + TIE < a.0 { b } else { a });
+                fills.extend(nearest.map(|(_, id)| (new_key, id)));
             }
         }
     }
@@ -228,7 +266,8 @@ pub fn apply_map(
         {
             to.retain(|key, _| !dropped.contains(key));
             for (&target, source) in pairs() {
-                if let Some(&color) = from.get(source) {
+                // `Space` also reads the average of `Space.1..5` (a bar painted per segment onto a split bar).
+                if let Some(color) = lookup_color(from, *source) {
                     to.insert(target, color);
                 }
             }
@@ -236,7 +275,7 @@ pub fn apply_map(
         if let (Some(from), Some(to)) = (&layer.mask, &mut mapped.mask) {
             to.retain(|key| !dropped.contains(key));
             for (&target, source) in pairs() {
-                if from.contains(source) {
+                if in_set(from, *source) {
                     to.insert(target);
                 }
             }
@@ -252,6 +291,27 @@ pub fn apply_map(
         out.push(mapped);
     }
     Ok(out)
+}
+
+/// The `Space` key of a layout with a segmented bar: the union of its slots' rects, else `None`.
+fn whole_space(layout: &Layout) -> Option<KeyDef> {
+    let slots: Vec<&KeyDef> = layout
+        .slots(KeyId::Space)
+        .map(|i| &layout.keys[i])
+        .collect();
+    let first = slots.first().filter(|k| k.id != KeyId::Space)?;
+    let edge = |pick: fn(f32, f32) -> f32, side: fn(&KeyDef) -> f32| {
+        slots.iter().map(|k| side(k)).reduce(pick).unwrap_or(0.0)
+    };
+    let (x0, y0) = (edge(f32::min, |k| k.rect[0]), edge(f32::min, |k| k.rect[1]));
+    let x1 = edge(f32::max, |k| k.rect[0] + k.rect[2]);
+    let y1 = edge(f32::max, |k| k.rect[1] + k.rect[3]);
+    Some(KeyDef {
+        id: KeyId::Space,
+        label: "Space".into(),
+        rect: [x0, y0, x1 - x0, y1 - y0],
+        matrix: first.matrix,
+    })
 }
 
 fn is_vendor(key: KeyId) -> bool {
@@ -514,7 +574,8 @@ mod tests {
             "2 copied to new keys"
         );
         assert_eq!(r.new_keys.len(), 48, "New keys on your keyboard · 48");
-        assert_eq!(dst.keys.len() - src.keys.len(), 48);
+        // The 60 % space bar is 5 slots, and the full-size one key: the 4 extra slots are not new keys.
+        assert_eq!(dst.keys.len() + 4 - src.keys.len(), 48);
 
         // Fill off: nothing is copied.
         let off = resolve(
@@ -660,17 +721,64 @@ mod tests {
         );
         assert_eq!(off.unmapped().collect::<Vec<_>>(), [KeyId::Space]);
 
-        // Split -> plain: both halves land on Space; the nearer one gets it, the other is left to the user.
+        // Split -> plain (5 slots): each half lands on the slot under its centre, and fills the free slots
+        // under its rect. The middle slot lies under the mode key (Vendor1): it takes the nearest half, the
+        // left one on a tie.
         let used = set(&[KeyId::SpaceLeft, KeyId::SpaceRight]);
         let r = resolve(&split, &plain, &used, ResolveOptions::default());
         assert_eq!(r.missing, used);
         assert_eq!(
             r.suggestions,
-            BTreeMap::from([(KeyId::SpaceLeft, KeyId::Space)])
+            BTreeMap::from([
+                (KeyId::SpaceLeft, KeyId::SpaceLed(2)),
+                (KeyId::SpaceRight, KeyId::SpaceLed(5))
+            ])
         );
-        assert_eq!(r.unmapped().collect::<Vec<_>>(), [KeyId::SpaceRight]);
-        assert!(r.fills.is_empty(), "Space is taken by the suggestion");
-        assert_eq!(r.new_keys, [KeyId::Space]);
+        assert_eq!(r.unmapped().count(), 0);
+        assert_eq!(
+            r.fills,
+            KeyMap::from([
+                (KeyId::SpaceLed(1), KeyId::SpaceLeft),
+                (KeyId::SpaceLed(3), KeyId::SpaceLeft),
+                (KeyId::SpaceLed(4), KeyId::SpaceRight)
+            ])
+        );
+        assert_eq!(r.new_keys, (1..=5).map(KeyId::SpaceLed).collect::<Vec<_>>());
+        // No slot stays dark.
+        let red = Rgb::new(255, 0, 0);
+        let layers = [paint([(KeyId::SpaceLeft, red), (KeyId::SpaceRight, red)])];
+        let out = apply_map(&layers, &r.initial_map(), &BTreeSet::new()).unwrap();
+        let mut frame = crate::Frame::for_layout(&plain, Rgb::BLACK);
+        frame.paint(&plain, painted(&out[0]));
+        assert!((1..=5).all(|n| frame.get(&plain, KeyId::SpaceLed(n)) == Some(red)));
+    }
+
+    #[test]
+    fn a_bar_painted_per_segment_maps_once_onto_a_split_bar() {
+        let (src, dst) = (layout!("60he-plus-ansi"), layout!("60he-v2-ansi-split"));
+        let blue = Rgb::new(0, 0, 255);
+        let layers = [paint((1..=5).map(|n| (KeyId::SpaceLed(n), blue)))];
+        let used = used_of(&layers);
+        let r = resolve(&src, &dst, &used, ResolveOptions::default());
+        assert_eq!(r.missing, set(&[KeyId::Space]), "one key for the whole bar");
+        assert_eq!(r.unmapped().count(), 0, "no window");
+        // The halves take the average of the segments.
+        let out = apply_map(&layers, &r.initial_map(), &BTreeSet::new()).unwrap();
+        let keys = painted(&out[0]);
+        assert_eq!(keys.get(&KeyId::SpaceLeft), Some(&blue));
+        assert_eq!(keys.get(&KeyId::SpaceRight), Some(&blue));
+        // The same bar painted as the old whole key needs nothing more.
+        let old = [paint([(KeyId::Space, blue)])];
+        let r_old = resolve(&src, &dst, &used_of(&old), ResolveOptions::default());
+        assert_eq!(r_old.unmapped().count(), 0);
+        // A target with the bar in some form keeps the keys as they are.
+        let r = resolve(
+            &src,
+            &layout!("two-he-iso"),
+            &used,
+            ResolveOptions::default(),
+        );
+        assert_eq!(r.same_name, used);
     }
 
     #[test]
@@ -718,7 +826,6 @@ mod tests {
                     label: id.to_string(),
                     rect: [x, y, 1.0, 1.0],
                     matrix: (0, i as u8),
-                    extra_leds: Vec::new(),
                 })
                 .collect(),
             size: [8.0, 8.0],
@@ -864,13 +971,66 @@ mod tests {
 
     #[test]
     fn fills_add_keys_on_top_of_the_original_ones() {
-        // Every key of a 60 % board painted, moved to the full-size board: the 61 stay, the fills come on top.
+        // Every key of a 60 % board painted, moved to the full-size board: its keys stay, the fills come on top.
         let sixty = layout!("60he-ansi");
         let layers = [paint(sixty.keys.iter().map(|k| (k.id, Rgb::WHITE)))];
         let full = layout!("two-he-iso");
         let used = used_of(&layers);
         let r = resolve(&sixty, &full, &used, ResolveOptions::default());
         let out = apply_map(&layers, &r.initial_map(), &BTreeSet::new()).unwrap();
-        assert_eq!(painted(&out[0]).len(), 61 + r.fills.len());
+        assert_eq!(painted(&out[0]).len(), sixty.keys.len() + r.fills.len());
+    }
+
+    #[test]
+    fn space_onto_a_segmented_bar_and_back_needs_no_mapping() {
+        // `wasd-focus` (80HE, one `Space`) onto a 60HE+ with 5 slots: nothing is missing or unmapped.
+        let (src, dst) = (layout!("80he-ansi"), layout!("60he-plus-ansi"));
+        let used = set(&[
+            KeyId::KeyW,
+            KeyId::KeyA,
+            KeyId::KeyS,
+            KeyId::KeyD,
+            KeyId::Space,
+        ]);
+        let r = resolve(&src, &dst, &used, ResolveOptions::default());
+        assert!(r.missing.is_empty() && r.unmapped().count() == 0);
+        assert_eq!(r.same_name, used);
+        assert!(r.fills.is_empty() && !r.new_keys.iter().any(|k| k.is_space_led()));
+        // The serving slot is taken, so no other key is suggested onto it.
+        let used = set(&[KeyId::Space, KeyId::SpaceLeft]);
+        let r = resolve(
+            &layout!("60he-v2-ansi-split"),
+            &dst,
+            &used,
+            ResolveOptions::default(),
+        );
+        assert!(!r.suggestions.values().any(|t| *t == KeyId::SpaceLed(3)));
+
+        // A 60HE preset painted per segment onto a Wooting Two: one `Space` key, no window.
+        let (src, dst) = (layout!("60he-ansi"), layout!("two-he-iso"));
+        let segments = [
+            (KeyId::SpaceLed(1), Rgb::new(255, 0, 0)),
+            (KeyId::SpaceLed(2), Rgb::new(0, 255, 0)),
+            (KeyId::SpaceLed(3), Rgb::new(0, 0, 255)),
+            (KeyId::SpaceLed(4), Rgb::new(255, 255, 0)),
+            (KeyId::SpaceLed(5), Rgb::new(0, 255, 255)),
+        ];
+        let layers = [paint(segments)];
+        let used = used_of(&layers);
+        let r = resolve(&src, &dst, &used, ResolveOptions::default());
+        assert!(r.missing.is_empty() && r.unmapped().count() == 0 && r.fills.is_empty());
+        assert_eq!(r.same_name, used);
+        let out = apply_map(&layers, &r.initial_map(), &BTreeSet::new()).unwrap();
+        // The bar shows the average of the 5 segments (per channel, rounded).
+        let mut frame = crate::Frame::for_layout(&dst, Rgb::BLACK);
+        frame.paint(&dst, painted(&out[0]));
+        assert_eq!(frame.get(&dst, KeyId::Space), Some(Rgb::new(102, 153, 102)));
+        // And on a 60HE it paints the 5 segments as they are.
+        let own = layout!("60he-plus-ansi");
+        let mut frame = crate::Frame::for_layout(&own, Rgb::BLACK);
+        frame.paint(&own, painted(&out[0]));
+        for (key, color) in segments {
+            assert_eq!(frame.get(&own, key), Some(color));
+        }
     }
 }

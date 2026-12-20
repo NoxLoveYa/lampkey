@@ -226,15 +226,123 @@ component TagsField inherits Rectangle {
     }
 }
 
+// The picture of what is saved and a line about it. In the layer-only dialog it sits under the title, 120 x 44.
+component PreviewCard inherits Rectangle {
+    height: PresetsModel.save-layer-only ? 60px : 56px;
+    border-radius: 8px;
+    background: Theme.card-2;
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+
+        Rectangle {
+            width: 120px;
+            border-radius: 4px;
+            background: #05080f;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: PresetsModel.save-thumb;
+                image-fit: contain;
+                image-rendering: smooth;
+                accessible-role: AccessibleRole.none;
+            }
+        }
+
+        Text {
+            text: PresetsModel.save-note;
+            color: Theme.tx-2;
+            font-size: 12px;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            accessible-role: AccessibleRole.text;
+        }
+    }
+}
+
+// "Details for sharing": the row that opens author, description and tags in the layer-only dialog.
+component Disclosure inherits Rectangle {
+    in property <bool> open;
+    callback toggled();
+
+    forward-focus: scope;
+    height: 28px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.ctl-hover : transparent;
+    accessible-role: button;
+    accessible-label: "Details for sharing";
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.toggled(); }
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    scope := KeyScope {
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                root.toggled();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { root.toggled(); }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 6px;
+        spacing: 6px;
+
+        Icon {
+            y: (parent.height - self.height) / 2;
+            d: root.open ? Icons.chevron-down : Icons.chevron-right;
+            tint: Theme.tx-2;
+        }
+
+        Text {
+            text: "Details for sharing";
+            color: Theme.tx;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+
+        Text {
+            text: "· author, description, tags";
+            color: Theme.tx-3;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+
+    Rectangle {
+        border-radius: 6px;
+        border-width: scope.ring ? 2px : 0px;
+        border-color: Theme.accent-fg;
+    }
+}
 // "Save as preset": keep it in Yours, or export a file to share.
 export component SavePresetDialog inherits Modal {
     open: PresetsModel.save-open;
-    card-width: 600px;
+    // From the inspector (`save-layer-only`) it is the small dialog of docs/LIGHTING.md §3.7: the layer is the only
+    // thing to save, and author, description and tags sit in a "Details for sharing" disclosure.
+    card-width: PresetsModel.save-layer-only ? 440px : 600px;
     dismissed => { PresetsModel.save-cancel(); }
 
+    property <bool> layer-only: PresetsModel.save-layer-only;
+    property <bool> details;
+    // The details stay open while one of their fields has something to say.
+    property <bool> show-details: !root.layer-only || root.details || PresetsModel.save-author-error != "" || PresetsModel.save-desc-error != "" || PresetsModel.save-tags-error != "";
     property <bool> opened: PresetsModel.save-open;
     changed opened => {
-        if (self.opened) { name-field.focus(); }
+        if (self.opened) {
+            self.details = false;
+            name-field.focus();
+        }
     }
 
     VerticalLayout {
@@ -254,14 +362,18 @@ export component SavePresetDialog inherits Modal {
             }
 
             Text {
-                text: "Keep it in Yours, or export a file to share.";
+                text: root.layer-only ? "Keeps this layer's effect, colors, speed and direction. Use it from any profile."
+                    : "Keep it in Yours, or export a file to share.";
                 color: Theme.tx-2;
                 font-size: 13px;
+                wrap: word-wrap;
                 accessible-role: AccessibleRole.text;
             }
         }
 
-        HorizontalLayout {
+        if root.layer-only: PreviewCard { }
+
+        if !root.layer-only: HorizontalLayout {
             spacing: 10px;
 
             WhatCard {
@@ -296,7 +408,12 @@ export component SavePresetDialog inherits Modal {
             }
         }
 
-        VerticalLayout {
+        if root.layer-only: Disclosure {
+            open: root.show-details;
+            toggled => { root.details = !root.details; }
+        }
+
+        if root.show-details: VerticalLayout {
             spacing: 4px;
 
             Label {
@@ -312,7 +429,7 @@ export component SavePresetDialog inherits Modal {
             }
         }
 
-        VerticalLayout {
+        if root.show-details: VerticalLayout {
             spacing: 4px;
 
             Label {
@@ -324,7 +441,7 @@ export component SavePresetDialog inherits Modal {
             DescriptionField { }
         }
 
-        VerticalLayout {
+        if root.show-details: VerticalLayout {
             spacing: 4px;
 
             Label {
@@ -336,40 +453,7 @@ export component SavePresetDialog inherits Modal {
             TagsField { }
         }
 
-        Rectangle {
-            height: 56px;
-            border-radius: 8px;
-            background: Theme.card-2;
-
-            HorizontalLayout {
-                padding: 8px;
-                spacing: 12px;
-
-                Rectangle {
-                    width: 120px;
-                    border-radius: 4px;
-                    background: #05080f;
-
-                    Image {
-                        width: parent.width;
-                        height: parent.height;
-                        source: PresetsModel.save-thumb;
-                        image-fit: contain;
-                        image-rendering: smooth;
-                        accessible-role: AccessibleRole.none;
-                    }
-                }
-
-                Text {
-                    text: PresetsModel.save-note;
-                    color: Theme.tx-2;
-                    font-size: 12px;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
-                    accessible-role: AccessibleRole.text;
-                }
-            }
-        }
+        if !root.layer-only: PreviewCard { }
 
         if PresetsModel.save-error != "": Text {
             text: PresetsModel.save-error;
@@ -391,11 +475,18 @@ export component SavePresetDialog inherits Modal {
         padding-right: 24px;
         spacing: 8px;
 
-        Btn {
+        if !root.layer-only: Btn {
             text: "How to share";
             icon: Icons.link-out;
             subtle: true;
             clicked => { PresetsModel.save-share-help(); }
+        }
+
+        if root.layer-only: Btn {
+            text: "Export file…";
+            icon: Icons.download;
+            subtle: true;
+            clicked => { PresetsModel.save-export(); }
         }
 
         Rectangle { horizontal-stretch: 1; }
@@ -405,7 +496,7 @@ export component SavePresetDialog inherits Modal {
             clicked => { PresetsModel.save-cancel(); }
         }
 
-        Btn {
+        if !root.layer-only: Btn {
             text: "Export file…";
             icon: Icons.download;
             clicked => { PresetsModel.save-export(); }

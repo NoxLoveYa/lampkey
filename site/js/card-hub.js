@@ -9,6 +9,7 @@ import { createBoard2D } from './board-2d.js';
 import { presetText } from './data.js';
 import { ambient } from './ambient.js';
 import { typing } from './player.js';
+import { isSpaceSlot } from './space-bar.js';
 
 const STILL_AT = 1100;
 const CAP = 12; // cards that hold a preview (and move) at once; the other cards on screen get one still frame
@@ -16,6 +17,15 @@ const FRAME_MS = 1000 / 30;
 const HUB_W = 560;
 const LOOK = { margin: 6, pad: 0.4, lift: 0, legends: false };
 const GHOST_AFTER = 5000;
+
+// The key of each event.code. A 60 / 80 % board has the slots Space.1..5 and no Space: the Space key is the first slot,
+// and the engine lights the whole bar for a press on any of them.
+function keyIndex(layout) {
+  const m = new Map(layout.keys.map((k, i) => [k.id, i]));
+  const slot = layout.keys.findIndex((k) => isSpaceSlot(k.id));
+  if (slot >= 0 && !m.has('Space')) m.set('Space', slot);
+  return m;
+}
 
 function sizeFor(layout) {
   const [W, H] = layout.size;
@@ -39,7 +49,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
   const cards = new Map(); // element -> card
   const visible = new Set();
   const live = new Set();
-  let index = new Map(layout.keys.map((k, i) => [k.id, i]));
+  let index = keyIndex(layout);
   let raf = 0;
   let last = 0;
   let suspended = false;
@@ -283,7 +293,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
       layout = l;
       layoutText = text;
       size = sizeFor(l);
-      index = new Map(l.keys.map((k, i) => [k.id, i]));
+      index = keyIndex(l);
       hub.width = size.w;
       hub.height = size.h;
       if (board) {

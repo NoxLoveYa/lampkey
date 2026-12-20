@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use led_core::{EffectSpec, Frame, KeyId, Layer, Rgb};
+use led_core::{EffectSpec, Frame, KeyId, Layer, Rgb, key::in_set};
 
 use crate::{Effect, FrameCtx, Next, Rgba, factory::build};
 
@@ -80,7 +80,7 @@ impl Compositor {
                 slot.effect.needs_input() && matches!(layer_next, Next::At(_));
             next = next.merge(layer_next);
             for ((dst, src), key) in frame.iter_mut().zip(&slot.buf).zip(ctx.keys) {
-                if slot.mask.as_ref().is_some_and(|m| !m.contains(key)) {
+                if slot.mask.as_ref().is_some_and(|m| !in_set(m, *key)) {
                     continue;
                 }
                 let alpha = (f32::from(src.a) * slot.opacity).round() as u8;
@@ -266,6 +266,35 @@ mod tests {
             vec![Probe::solid(RED), Probe::solid(BLUE)],
         );
         assert!(render(&mut c, &grid()).0.iter().all(|c| *c == BLUE));
+    }
+
+    #[test]
+    fn a_mask_on_space_covers_the_bar_by_any_segment() {
+        let bar = |segmented| crate::testing::bar_grid(segmented);
+        let render_with = |mask: &[KeyId], segmented| {
+            let mut top = layer(1.0);
+            top.mask = Some(mask.iter().copied().collect());
+            let mut c = comp(
+                &[top, layer(1.0)],
+                vec![Probe::solid(RED), Probe::solid(BLUE)],
+            );
+            c.render(&bar(segmented).ctx(Duration::ZERO, Duration::ZERO, &[]))
+                .0
+                .to_vec()
+        };
+        // An old mask `Space` covers all 5 slots; `KeyA` is outside it.
+        assert_eq!(
+            render_with(&[KeyId::Space], true),
+            [BLUE, RED, RED, RED, RED, RED]
+        );
+        // Segments cover their own slots.
+        assert_eq!(
+            render_with(&[KeyId::SpaceLed(2), KeyId::SpaceLed(3)], true),
+            [BLUE, BLUE, RED, RED, BLUE, BLUE]
+        );
+        // One LED: covered when any segment is.
+        assert_eq!(render_with(&[KeyId::SpaceLed(4)], false), [BLUE, RED]);
+        assert_eq!(render_with(&[KeyId::KeyA], false), [RED, BLUE]);
     }
 
     #[test]

@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "kind": "effect",
+  "name": "Synthwave",
+  "meta": { "author": "led-setter", "description": "Pink, violet and cyan, slow and neon.",
+            "tags": ["animated", "neon"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "wave", "speed": 0.8, "direction": "right",
+                  "colors": ["#ff2fb3", "#7a2cff", "#00e5ff"] } }
+  ]
+}

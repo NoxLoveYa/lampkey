@@ -11,7 +11,7 @@ use std::{
 };
 
 use led_core::{
-    APP_VERSION, KeyId, Layer, Layout, Profile, ProfileId,
+    APP_VERSION, Direction, EffectSpec, KeyId, Layer, Layout, Profile,
     preset::{
         Kind, LayoutRef, MAX_TAG_CHARS, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId,
     },
@@ -167,6 +167,34 @@ impl Store {
                 "not a file of Yours",
             )),
         }
+    }
+
+    /// Rewrites `name` in the entry's own file (atomic). The file name and the key stay, so references hold. The file
+    /// is read again first, so nothing but the name changes in it. Only a file of this folder is touched; a name
+    /// that is not 1 to 64 characters of plain text is refused and the file stays as it was.
+    pub fn rename(&self, entry: &Entry, name: &str) -> io::Result<Entry> {
+        use io::{Error, ErrorKind};
+        let file = match &entry.file {
+            Some(file) if file.parent() == Some(self.dir.as_path()) => file,
+            _ => return Err(Error::new(ErrorKind::InvalidInput, "not a file of Yours")),
+        };
+        let name = name.trim();
+        if !led_core::text::valid_text(name, 1, MAX_NAME_CHARS) {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                format!("Use 1 to {MAX_NAME_CHARS} characters"),
+            ));
+        }
+        let mut preset =
+            read_preset(file).map_err(|e| Error::new(ErrorKind::InvalidData, e.why))?;
+        preset.name = name.to_owned();
+        let json = preset.to_json().map_err(Error::other)?;
+        catalog::write_atomic(file, json.as_bytes())?;
+        Ok(Entry {
+            title: preset.name.clone(),
+            item: Ok(preset),
+            ..entry.clone()
+        })
     }
 
     pub fn author(&self) -> String {
@@ -378,6 +406,56 @@ pub fn effect_line(layer: &Layer) -> String {
     }
 }
 
+/// The facts under a name in a pick list: "3 colors · 1.2×", "8 keys" for a paint layer.
+pub fn row_facts(layer: &Layer) -> String {
+    match (&layer.effect, layer.effect.colors()) {
+        (EffectSpec::Paint { keys }, _) => count(keys.len(), "key", "keys"),
+        (spec, Some(colors)) => {
+            let colors = count(colors.len(), "color", "colors");
+            match layer_view::speed(spec) {
+                Some(speed) => format!("{colors} · {speed:.1}×"),
+                None => colors,
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+/// The note of the Save dialog opened from the inspector (`docs/LIGHTING.md` §3.7): what the preset keeps, and where
+/// it works. `keyboard` is the model name of the keyboard shown, if any.
+pub fn layer_save_note(layer: &Layer, keyboard: Option<&str>) -> String {
+    let keys = led_core::preset::used_keys(std::slice::from_ref(layer)).len();
+    if keys > 0 {
+        return match keyboard {
+            Some(model) => format!("Made for {model}: {}", count(keys, "key", "keys")),
+            None => "Connect a keyboard to save the keys it paints.".to_owned(),
+        };
+    }
+    let word = |d: Direction| match d {
+        Direction::Left => "left",
+        Direction::Right => "right",
+        Direction::Up => "up",
+        Direction::Down => "down",
+    };
+    let mut facts = Vec::new();
+    if let Some(speed) = layer_view::speed(&layer.effect) {
+        facts.push(format!("Speed {speed:.1}×"));
+    }
+    if let Some(direction) = layer_view::direction(&layer.effect) {
+        let verb = if matches!(layer.effect, EffectSpec::Wave { .. }) {
+            "rolls"
+        } else {
+            "runs"
+        };
+        facts.push(format!("{verb} {}", word(direction)));
+    }
+    if facts.is_empty() {
+        "Works on any keyboard.".to_owned()
+    } else {
+        format!("{}. Works on any keyboard.", facts.join(" · "))
+    }
+}
+
 /// The line under the name of a row: "Profile · 2 layers" or "Ripple · 3 colors", then the author.
 pub fn sub_line(preset: &Preset) -> String {
     let what = match (preset.kind, preset.layers.as_slice()) {
@@ -393,43 +471,46 @@ pub fn sub_line(preset: &Preset) -> String {
     }
 }
 
-/// "by kiko · Profile · 2 layers: Per-key paint, Wave · 3.1 KB · made on Wooting Two HE (ISO)".
-pub fn meta_line(preset: &Preset) -> String {
-    let mut parts = Vec::new();
-    if let Some(author) = &preset.meta.author {
-        parts.push(format!("by {author}"));
+/// The line under the name in the detail card: "Profile · by led-setter", "Effect · by kiko", "Profile".
+pub fn subline(kind: Kind, author: Option<&str>) -> String {
+    let what = if kind == Kind::Effect {
+        "Effect"
+    } else {
+        "Profile"
+    };
+    match author {
+        Some(author) => format!("{what} · by {author}"),
+        None => what.to_owned(),
     }
-    match (preset.kind, preset.layers.as_slice()) {
-        (Kind::Effect, [layer]) => {
-            parts.push(format!("Effect · {}", effect_line(layer)));
-            if let Some(speed) = layer_view::speed(&layer.effect) {
-                parts.push(format!("speed {}", layer_view::speed_text(speed)));
-            }
-        }
-        _ => {
-            let id = ProfileId::new("preset").expect("a fixed valid id");
-            let summary = layer_view::summary(&preset.profile(id));
-            parts.push(format!("Profile · {summary}"));
-        }
-    }
-    if let Ok(json) = preset.to_json() {
-        parts.push(size_text(json.len()));
-    }
-    if let Some(layout) = &preset.layout {
-        parts.push(format!(
-            "made on {}",
-            layout.name.as_deref().unwrap_or(&layout.id)
-        ));
-    }
-    parts.join(" · ")
 }
 
-pub fn size_text(bytes: usize) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else {
-        format!("{:.1} KB", bytes as f64 / 1024.0)
+/// The detail card's first fact: "Layers" with the layer effects, top first ("Per-key paint, Static color"), or
+/// "Effect" with the effect ("Wave · 3 colors · speed 0.8×").
+pub fn detail_facts(preset: &Preset) -> (&'static str, String) {
+    match (preset.kind, preset.layers.as_slice()) {
+        (Kind::Effect, [layer]) => {
+            let mut text = effect_line(layer);
+            if let Some(speed) = layer_view::speed(&layer.effect) {
+                let speed = layer_view::speed_text(speed);
+                text.push_str(&format!(" · speed {}×", speed.trim_end_matches('x')));
+            }
+            ("Effect", text)
+        }
+        (_, []) => ("Layers", "No layers".to_owned()),
+        (_, layers) => {
+            let kinds: Vec<&str> = layers.iter().map(|l| l.effect.kind().label()).collect();
+            ("Layers", kinds.join(", "))
+        }
     }
+}
+
+/// The layout the detail card draws `preset` on when `target` lacks keys it paints: the one it was made on. `None`
+/// when no key is missing, or when this build does not know that layout (the keyboard shown stands in).
+pub fn as_made_layout(preset: &Preset, target: &Layout) -> Option<Layout> {
+    if missing_keys(preset, target) == 0 {
+        return None;
+    }
+    crate::reference_layout::load(&preset.layout.as_ref()?.id)
 }
 
 /// How a preset fits the keyboard: the sentence, and whether it is a warning.
@@ -630,7 +711,7 @@ pub fn is_reactive(preset: &Preset) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use led_core::{EffectKind, EffectSpec, Rgb, preset::LayoutRef};
+    use led_core::{EffectKind, EffectSpec, ProfileId, Rgb, preset::LayoutRef};
 
     use super::*;
     use crate::sample;
@@ -653,6 +734,10 @@ mod tests {
             .find(|e| e.key == key)
             .and_then(|e| e.item.ok())
             .unwrap_or_else(|| panic!("no built-in {key}"))
+    }
+
+    fn built_in_entry() -> Entry {
+        builtin().remove(0)
     }
 
     fn painted(keys: &[KeyId]) -> Preset {
@@ -767,6 +852,113 @@ mod tests {
             ..entry
         };
         assert!(store.delete(&outside).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rename_rewrites_the_name_in_the_same_file_and_keeps_the_key() {
+        let dir = temp("rename");
+        let store = Store::new(dir.clone());
+        let mut preset = effect("Night shift");
+        preset.meta.author = Some("kiko".into());
+        let entry = store.save(&preset).unwrap();
+        let renamed = store.rename(&entry, "  Night drive ").unwrap();
+        assert_eq!(
+            (renamed.key.as_str(), &renamed.file),
+            ("yours/night-shift.json", &entry.file)
+        );
+        assert_eq!(renamed.title, "Night drive");
+        let loaded = store.load();
+        assert_eq!(loaded.len(), 1, "no second file");
+        assert_eq!(loaded[0].key, entry.key);
+        let expected = Preset {
+            name: "Night drive".into(),
+            ..preset
+        };
+        assert_eq!(loaded[0].preset(), Some(&expected), "only the name changed");
+        assert_eq!(renamed.preset(), Some(&expected));
+        assert!(
+            fs::read_dir(&dir).unwrap().all(|e| !e
+                .unwrap()
+                .path()
+                .to_string_lossy()
+                .ends_with(".tmp")),
+            "no temp file stays"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bad_name_is_refused_and_the_file_stays_as_it_was() {
+        let dir = temp("rename-bad");
+        let store = Store::new(dir.clone());
+        let entry = store.save(&effect("Keep")).unwrap();
+        let file = entry.file.clone().unwrap();
+        let before = fs::read(&file).unwrap();
+        for bad in [
+            "",
+            "   ",
+            "tab\there",
+            "a\u{200b}b",
+            &"x".repeat(MAX_NAME_CHARS + 1),
+        ] {
+            let e = store.rename(&entry, bad).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{bad:?}");
+            assert_eq!(e.to_string(), "Use 1 to 64 characters", "{bad:?}");
+            assert_eq!(fs::read(&file).unwrap(), before, "{bad:?}");
+        }
+        assert!(store.rename(&entry, &"x".repeat(MAX_NAME_CHARS)).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rename_refuses_a_file_outside_the_folder_and_one_that_cannot_be_read() {
+        let dir = temp("rename-outside");
+        let store = Store::new(dir.clone());
+        let entry = store.save(&effect("Mine")).unwrap();
+        let other = temp("rename-elsewhere");
+        fs::create_dir_all(&other).unwrap();
+        let outside = other.join("x.json");
+        fs::write(&outside, effect("Theirs").to_json().unwrap()).unwrap();
+        let foreign = Entry {
+            file: Some(outside.clone()),
+            ..entry.clone()
+        };
+        let e = store.rename(&foreign, "Changed").unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            Preset::parse(&fs::read_to_string(&outside).unwrap(), PROFILE_JSON_LIMIT)
+                .unwrap()
+                .name,
+            "Theirs"
+        );
+        assert!(store.rename(&built_in_entry(), "Changed").is_err());
+        fs::write(entry.file.as_ref().unwrap(), "{ not json").unwrap();
+        assert!(store.rename(&entry, "Changed").is_err());
+        assert_eq!(
+            fs::read_to_string(entry.file.as_ref().unwrap()).unwrap(),
+            "{ not json"
+        );
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn deleting_then_saving_the_same_preset_restores_an_equal_one() {
+        let dir = temp("undo-delete");
+        let store = Store::new(dir.clone());
+        let mut preset = effect("Night drive");
+        preset.meta.description = Some("Blue".into());
+        let entry = store.save(&preset).unwrap();
+        store.delete(&entry).unwrap();
+        assert!(store.load().is_empty());
+        let back = store.save(entry.preset().unwrap()).unwrap();
+        assert_eq!(back.key, "yours/night-drive.json");
+        assert_eq!(store.load()[0].preset(), Some(&preset));
+        // A file made meanwhile under that name: the restored one takes the next free name.
+        store.delete(&back).unwrap();
+        store.save(&effect("Night drive")).unwrap();
+        assert_eq!(store.save(&preset).unwrap().key, "yours/night-drive-2.json");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -989,20 +1181,57 @@ mod tests {
     }
 
     #[test]
+    fn the_detail_lines_say_what_it_is_and_what_is_in_it_without_size_or_board() {
+        assert_eq!(subline(Kind::Profile, Some("kiko")), "Profile · by kiko");
+        assert_eq!(subline(Kind::Effect, Some("kiko")), "Effect · by kiko");
+        assert_eq!(subline(Kind::Profile, None), "Profile");
+        assert_eq!(
+            detail_facts(&built_in("builtin/profile/wasd-focus")),
+            ("Layers", "Per-key paint, Static color".to_owned())
+        );
+        assert_eq!(
+            detail_facts(&built_in("builtin/effect/ocean-wave")),
+            ("Effect", "Wave · 3 colors · speed 0.8×".to_owned())
+        );
+        // A still effect has no speed to say.
+        assert_eq!(
+            detail_facts(&effect("Plain")),
+            ("Effect", "Static color · 1 color".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_preset_is_drawn_as_made_only_when_the_keyboard_lacks_its_keys() {
+        let sixty = layout_of("wooting/60he-ansi");
+        let full = layout_of("wooting/two-he-iso");
+        let wide = painted_on("wooting/two-he-iso", &[KeyId::Escape, KeyId::NumpadEnter]);
+        let made = as_made_layout(&wide, &sixty).expect("the numpad is not on a 60 %");
+        assert_eq!(made.id, full.id);
+        assert!(as_made_layout(&wide, &full).is_none(), "nothing is missing");
+        assert!(as_made_layout(&effect("Plain"), &sixty).is_none());
+        // A layout this build does not know cannot be drawn: the keyboard stands in.
+        let lost = painted_on("nobody/never", &[KeyId::NumpadEnter]);
+        assert!(as_made_layout(&lost, &sixty).is_none());
+    }
+
+    #[test]
     fn built_ins_are_the_files_of_the_repo_and_are_shareable() {
         let entries = builtin();
         assert_eq!(entries.len(), builtin_ids().len());
-        assert_eq!(entries.len(), 6);
+        assert_eq!(entries.len(), 33);
         assert_eq!(entries[0].key, "builtin/profile/aurora");
         assert!(entries.iter().all(|e| e.source == Source::BuiltIn));
         for e in &entries {
             let p = e.preset().unwrap();
             p.validate_for_sharing().unwrap();
-            assert!(!meta_line(p).is_empty());
+            assert!(!detail_facts(p).1.is_empty());
+            assert!(subline(p.kind, p.meta.author.as_deref()).ends_with("by led-setter"));
         }
         assert_eq!(
             all_tags(&entries),
-            ["animated", "calm", "gaming", "reactive", "still", "warm"]
+            [
+                "animated", "calm", "cool", "gaming", "neon", "pastel", "reactive", "still", "warm"
+            ]
         );
         assert!(is_reactive(&built_in("builtin/effect/ember-ripple")));
         assert!(!is_reactive(&built_in("builtin/profile/aurora")));

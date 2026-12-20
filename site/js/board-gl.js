@@ -7,6 +7,7 @@
 // createGLBoard returns null when WebGL2 is refused; the caller then falls back to the 2D board.
 
 import { fitBoard } from './board-2d.js';
+import { barJoins } from './space-bar.js';
 
 const HEAD = '#version 300 es\nprecision highp float;\n';
 
@@ -124,27 +125,30 @@ void main() {
 }`;
 
 const KEY_VS = HEAD + XF + `
-in vec2 a_c; in vec4 a_rect; in vec4 a_uv; in vec4 a_dyn;
-out vec2 v_p; out vec2 v_half; out vec3 v_col; out float v_press; out vec4 v_cell;
+in vec2 a_c; in vec4 a_rect; in vec4 a_uv; in vec4 a_dyn; in vec2 a_join;
+out vec2 v_p; out vec2 v_half; out vec3 v_col; out float v_press; out vec4 v_cell; out vec2 v_join;
 void main() {
   vec2 hs = a_rect.zw * 0.5;
   vec2 q = (a_c * 2.0 - 1.0) * (hs + 0.03);
-  v_p = q; v_half = hs; v_col = a_dyn.rgb; v_press = a_dyn.w; v_cell = a_uv;
+  v_p = q; v_half = hs; v_col = a_dyn.rgb; v_press = a_dyn.w; v_cell = a_uv; v_join = a_join;
   gl_Position = vec4(toClip(a_rect.xy + hs + q), 0.0, 1.0);
 }`;
 
 const KEY_FS = HEAD + SDF + `
 uniform vec4 u_xf; uniform sampler2D u_atlas; uniform float u_legend;
-in vec2 v_p; in vec2 v_half; in vec3 v_col; in float v_press; in vec4 v_cell;
+in vec2 v_p; in vec2 v_half; in vec3 v_col; in float v_press; in vec4 v_cell; in vec2 v_join;
 out vec4 o;
 float legendAt(vec2 cuv) {
   return texture(u_atlas, v_cell.xy + clamp(cuv, 0.0, 1.0) * v_cell.zw).a;
 }
 void main() {
   float aa = 0.9 / u_xf.x;
-  // the cap: a footprint on the plate, a smaller dished top lifted above it
+  // the cap: a footprint on the plate, a smaller dished top lifted above it. A slot of the space bar that
+  // touches its neighbour (v_join: left, right) has no gap and square corners on that side: its rect is wider
+  // by the gap there, so the cap reaches the shared edge.
+  float jside = v_p.x < 0.0 ? v_join.x : v_join.y;
   vec2 foot = v_half - 0.035;
-  float df = sdBox(v_p, foot, 0.13);
+  float df = sdBox(v_p, foot, mix(0.13, 0.0, jside));
   float cov = 1.0 - smoothstep(-aa, aa, df);
   if (cov <= 0.0) discard;
 
@@ -153,16 +157,22 @@ void main() {
   vec3 col = v_col * (1.0 + 0.45 * v_press);
   float low = smoothstep(-0.6, 0.9, v_p.y / v_half.y);
 
+  // the top stops 0.115 short of the footprint's sides, but not on a joined side
   vec2 tc = vec2(0.0, -0.05 + v_press * 0.04);
-  vec2 th = foot - vec2(0.115, 0.1);
-  float dt = sdBox(v_p - tc, th, 0.1);
+  vec2 inset = vec2(mix(0.115, 0.0, v_join.x), mix(0.115, 0.0, v_join.y));
+  vec2 th = foot - vec2((inset.x + inset.y) * 0.5, 0.1);
+  vec2 fp = v_p - tc - vec2((inset.x - inset.y) * 0.5, 0.0);
+  float tside = fp.x < 0.0 ? v_join.x : v_join.y;
+  float dt = sdBox(fp, th, mix(0.1, 0.0, tside));
   float top = 1.0 - smoothstep(-aa, aa, dt);
-  vec2 tp = (v_p - tc) / th;
+  vec2 tp = fp / th;
+  tp.x *= 1.0 - tside; // one dish across the bar, not one per slot
   float ty = clamp(tp.y, -1.0, 1.0);
 
   // walls: dark, a touch lighter under the lip of the top, key light leaking out of the gap at the base
   vec3 wall = mix(vec3(0.060, 0.068, 0.088), vec3(0.020, 0.023, 0.032), smoothstep(-0.2, 0.7, v_p.y / v_half.y));
-  float base = 1.0 - smoothstep(0.0, 0.085, -df);
+  // no light leaking from the seam between joined slots: there the distance to the edge is the vertical one
+  float base = 1.0 - smoothstep(0.0, 0.085, jside > 0.5 ? foot.y - abs(v_p.y) : -df);
   wall += col * base * (0.30 + 0.75 * low) * 1.15;
   wall += col * 0.05 * low;
 
@@ -171,7 +181,7 @@ void main() {
   float dish = 1.0 - 0.16 * (1.0 - smoothstep(0.0, 1.1, length(tp * vec2(0.8, 1.0))));
   vec3 face = capOff * dish * (1.16 - 0.30 * (ty * 0.5 + 0.5));
   face += col * (0.045 + 0.05 * low) * (0.6 + 0.4 * lit);
-  float inner = (1.0 - smoothstep(0.0, 0.075, -dt)) * step(dt, 0.0);
+  float inner = (1.0 - smoothstep(0.0, 0.075, tside > 0.5 ? th.y - abs(fp.y) : -dt)) * step(dt, 0.0);
   face += vec3(0.115, 0.125, 0.155) * inner * smoothstep(0.35, -0.9, ty) * 0.9;
   face += col * inner * (0.22 + 0.55 * low);
 
@@ -257,6 +267,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
   let rectBuf;
   let uvBuf;
   let dynBuf;
+  let joinBuf;
   let emptyVao;
   let lightVao;
   let shadowVao;
@@ -298,6 +309,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
     rectBuf = gl.createBuffer();
     uvBuf = gl.createBuffer();
     dynBuf = gl.createBuffer();
+    joinBuf = gl.createBuffer();
     emptyVao = gl.createVertexArray();
     atlasTex = gl.createTexture();
     lightVao = null;
@@ -315,8 +327,13 @@ export function createGLBoard(canvas, layout, opts = {}) {
     const rects = new Float32Array(n * 4);
     const uvs = new Float32Array(n * 4);
     const atlas = legendAtlas(l);
+    const joins = barJoins(l);
+    const joined = new Float32Array(n * 2);
     l.keys.forEach((k, i) => {
-      rects.set(k.rect, i * 4);
+      // A joined side grows by the cap's gap (0.035), so the caps of the space bar meet with none.
+      const [jl, jr] = joins[i];
+      rects.set([k.rect[0] - (jl ? 0.035 : 0), k.rect[1], k.rect[2] + (jl ? 0.035 : 0) + (jr ? 0.035 : 0), k.rect[3]], i * 4);
+      joined.set([jl ? 1 : 0, jr ? 1 : 0], i * 2);
       const c = atlas.cells[i];
       uvs.set([c.x / atlas.AW, c.y / atlas.AH, c.w / atlas.AW, c.h / atlas.AH], i * 4);
     });
@@ -327,6 +344,8 @@ export function createGLBoard(canvas, layout, opts = {}) {
     gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf);
     gl.bufferData(gl.ARRAY_BUFFER, dyn, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, joinBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, joined, gl.STATIC_DRAW);
     gl.bindTexture(gl.TEXTURE_2D, atlasTex);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas.canvas);
@@ -351,6 +370,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
     attr(progs.key, 'a_rect', rectBuf, 4, 1);
     attr(progs.key, 'a_uv', uvBuf, 4, 1);
     attr(progs.key, 'a_dyn', dynBuf, 4, 1);
+    attr(progs.key, 'a_join', joinBuf, 2, 1);
     gl.bindVertexArray(null);
   }
 

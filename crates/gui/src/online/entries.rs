@@ -9,7 +9,7 @@ use led_core::{
     preset_index::{Index, IndexEntry},
 };
 
-use crate::presets::{Entry, Fetch, Remote, Source, Unreadable, count, size_text};
+use crate::presets::{Entry, Fetch, Remote, Source, Unreadable, count};
 
 use super::job::Failure;
 
@@ -113,16 +113,16 @@ pub fn sub_line(entry: &IndexEntry) -> String {
     }
 }
 
-/// "by kiko · Profile · 2 layers · 1.3 KB · made on wooting/60he-ansi", as far as the index tells.
-pub fn meta_line(entry: &IndexEntry) -> String {
-    let mut parts = Vec::new();
-    if let Some(author) = &entry.author {
-        parts.push(format!("by {author}"));
+/// The line under the name in the detail card: "Profile · by kiko", "Effect · by june".
+pub fn subline(entry: &IndexEntry) -> String {
+    crate::presets::subline(entry.kind, entry.author.as_deref())
+}
+
+/// The detail card's first fact as far as the index tells: "Layers" with their count (the names are in the file),
+/// or "Effect" with the type and its colors.
+pub fn detail_facts(entry: &IndexEntry) -> (&'static str, String) {
+    match (entry.kind, entry.layers, entry.effect.as_deref()) {
+        (Kind::Effect, _, Some(_)) => ("Effect", what(entry)),
+        (_, layers, _) => ("Layers", count(layers.unwrap_or(1), "layer", "layers")),
     }
-    parts.push(what(entry));
-    parts.push(size_text(entry.size));
-    if let Some(layout) = &entry.layout {
-        parts.push(format!("made on {layout}"));
-    }
-    parts.join(" · ")
 }

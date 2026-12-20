@@ -143,7 +143,7 @@ export global Model {
     // `gallery-open` flipped: Rust works out `gallery-shown`.
     callback gallery-changed();
     // Where the layer a drag started on would land, and how many rows another row moves aside (see `stack.rs`).
-    pure callback drop-index(int, length, int) -> int;
+    pure callback drop-index(int, length, length, int) -> int;
     pure callback row-shift(int, int, int) -> int;
     callback select-layer(int);
     callback toggle-layer(int);
@@ -199,10 +199,23 @@ export global Model {
     callback remove-color(int);
     // Color `from` moves to index `to`.
     callback move-color(int, int);
-    // The "Rainbow" quick fill.
-    callback fill-rainbow();
     callback set-layer-brightness(float);
     callback set-layer-opacity(float);
+    // The colour popover over the stage (docs/LIGHTING.md §3.1) is open: it edits the selected swatch.
+    in-out property <bool> color-pop-open;
+    // Where the swatch that opened it sits (window y, set by the swatch): the popover lines up with it.
+    in-out property <length> color-pop-y;
+    // Bumped to put the keyboard back on the selected swatch (Esc in the popover).
+    in-out property <int> swatch-focus-tick;
+    // The preset menu hangs under the Preset combobox (window y, kept by the combo); bumped to put the keyboard back
+    // on the combo when the menu closes.
+    in-out property <length> preset-menu-y;
+    in-out property <int> preset-focus-tick;
+    // Set by the inspector: its content is taller than its box, so a scroll bar shows. The shots test asserts it
+    // stays false in the states of docs/LIGHTING.md §2.
+    in-out property <bool> insp-overflow;
+    // The inspector's preset menu is open (the combo opens it; tests and shortcuts can too).
+    in-out property <bool> preset-menu-open;
 
     // ---- Confirm dialog, snack ----
     in-out property <Prompt> prompt: Prompt.none;

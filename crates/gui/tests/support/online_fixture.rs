@@ -56,9 +56,9 @@ pub const TIDE: (&str, &str) = (
 );
 
 /// A second effect with no keys: a row that is not downloaded while the others are.
-pub const DUSK: (&str, &str) = (
-    "effect/dusk",
-    r##"{ "schema": 2, "kind": "effect", "name": "Dusk",
+pub const TWILIGHT: (&str, &str) = (
+    "effect/twilight",
+    r##"{ "schema": 2, "kind": "effect", "name": "Twilight",
   "meta": { "author": "kiko", "tags": ["warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [ { "effect": { "type": "breathing", "speed": 0.4, "colors": ["#ff7a45", "#7a3dff"] } } ] }"##,

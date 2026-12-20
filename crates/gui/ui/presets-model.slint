@@ -1,6 +1,8 @@
 // What the Presets view, the gallery's Presets tab and the Save as preset dialog show and ask for. Rust
 // (`src/app/presets.rs`) fills the `in` properties and answers the callbacks, as for `Model`.
 
+import { LayerKind, StripStop } from "types.slint";
+
 // One preset in a list: the Presets view and the gallery tab.
 export struct PresetRow {
     // `builtin/ember-ripple`, `yours/night-shift.json`.
@@ -20,6 +22,19 @@ export struct PresetRow {
     unusable: bool,
     // The percent of a download under way (a bar at the right); -1 when none.
     progress: int,
+    // A preset of Yours (the gallery's Presets tab shows the "Yours" chip).
+    yours: bool,
+}
+
+// One row of the inspector's preset menu (docs/LIGHTING.md §3.8).
+export struct LayerPresetRow {
+    key: string,
+    name: string,
+    // 0 Yours, 1 Downloaded, 2 Built in, 3 another effect's preset.
+    group: int,
+    kind: LayerKind,
+    strip: [StripStop],
+    yours: bool,
 }
 
 export global PresetsModel {
@@ -83,19 +98,32 @@ export global PresetsModel {
     in property <string> title;
     // "Built in" or "Yours".
     in property <string> chip;
-    in property <string> meta;
+    // "Profile · by led-setter", "Effect · by kiko".
+    in property <string> subline;
+    // The first fact: "Layers" with "Per-key paint, Static color", or "Effect" with "Wave · 3 colors · speed 0.8×".
+    in property <string> facts-label;
+    in property <string> facts-text;
+    // The Keyboard fact: how the preset fits.
     in property <string> note;
     in property <bool> note-ok;
     in property <bool> note-warn;
     in property <string> desc;
     in property <[string]> tags;
-    // A reactive layer: the privacy note shows.
+    // A reactive layer: the Privacy fact shows.
     in property <bool> reactive;
+    // The keys of the preset, drawn without a background at the size reported in `preview-w` x `preview-h`.
     in property <image> preview;
-    in property <string> caption;
-    // The size of the plate the preview is shown on, in physical pixels (see `Model.pd-thumb-w`).
+    // The caption pill over the stage: "On your" + "Wooting 60HE+", "As made on" + "Wooting Two HE (ISO)".
+    in property <string> caption-lead;
+    in property <string> caption-board;
+    // The shown layout's width over its height: the plate hugs the keys.
+    in property <float> preview-aspect: 3;
+    // The preset moves: the caption pill is the pause and play button.
+    in property <bool> moving;
+    // The size of the keys area of the stage, in physical pixels (see `Model.pd-thumb-w`).
     in-out property <float> preview-w;
     in-out property <float> preview-h;
+    // The keys area changed size, or the theme changed (unlit keys follow it): Rust draws the picture again.
     callback preview-resized();
     in-out property <bool> paused;
     callback toggle-paused();
@@ -124,7 +152,16 @@ export global PresetsModel {
     // ---- The add-layer gallery's Presets tab ----
     // 0 Effects, 1 Presets.
     in-out property <int> gallery-tab;
+    // Every local effect preset, grouped by effect (`heading` opens a group: "WAVE  9"), Yours first in a group.
+    // The count of presets is `gallery-rows.length`: the tab's "Presets 33" and the "From a preset" tile's "Pick from 33".
     in property <[PresetRow]> gallery-rows;
+    // "3 of 16 layers": the gallery's count (`Model.layer-count-text` stays "3 of 16" for the layer list).
+    in property <string> gallery-count-text;
+    // The window is compact (height under 650 px): lighting.slint sets it from `Theme.compact`, and Rust draws the
+    // gallery's tile pictures at the compact size (118 x 36 instead of 132 x 44) when `compact-changed` fires.
+    in-out property <bool> compact;
+    callback compact-changed();
+    changed compact => { root.compact-changed(); }
     callback gallery-pick(string);
     // "Browse all presets": the Presets view, filtered to effects.
     callback browse-effects();
@@ -160,4 +197,24 @@ export global PresetsModel {
     callback save-export();
     callback save-cancel();
     callback save-share-help();
+
+    // ---- Layer presets: the inspector's Preset menu (docs/LIGHTING.md §3.8, §4) ----
+    // The selected layer's kind, grouped in menu order: Yours, Downloaded, Built in.
+    in property <[LayerPresetRow]> layer-presets;
+    // Every other non-paint kind, grouped by kind: the "Colors from other effects" list.
+    in property <[LayerPresetRow]> other-color-presets;
+    // Index in `layer-presets` of the preset the layer equals by value; -1 shows "Custom".
+    in property <int> layer-preset-current: -1;
+    // How many rows of `layer-presets` each group has (index = group: Yours, Downloaded, Built in): the menu's
+    // "YOURS 1". Empty (or short) leaves the count off the header.
+    in property <[int]> layer-group-counts;
+    // Applies a whole preset (effect, colours, speed, direction) to the selected layer. Key as `PresetRow.key`.
+    callback apply-layer-preset(string);
+    // Copies only the preset's colour list onto the selected layer.
+    callback apply-layer-colors(string);
+    // key, new name -> an error text to show under the row, or "" when it was renamed.
+    callback rename-preset(string, string) -> string;
+    callback delete-preset(string);
+    // The Save dialog opened from the inspector: 440 px, no "What to save" cards (docs/LIGHTING.md §3.7).
+    in property <bool> save-layer-only;
 }
