@@ -6,7 +6,7 @@ use std::{fs, path::PathBuf, time::Duration};
 
 use effects::{Compositor, KeyGrid, scale_brightness};
 use effects_wasm::{Preview, parse_layout, parse_preset};
-use led_core::{KeyEvent, KeyState, Layout};
+use led_core::{KeyDef, KeyEvent, KeyState, Layout};
 
 const LAYOUT: &str = "two-he-iso";
 const PRESS_MS: u64 = 500;
@@ -31,14 +31,32 @@ fn hex(rgb: &[u8]) -> String {
     rgb.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// What the site does for a preview: one render at the press time, the press of the centre key
-/// when a layer listens, one render at the frame time.
+/// Index of the key whose centre is nearest the layout's centre (the first on a tie): the key
+/// the golden frames press for a reactive preset, as the preset index's CI does.
+fn centre_key(layout: &Layout) -> usize {
+    let [w, h] = layout.size;
+    let dist = |k: &KeyDef| {
+        let [x, y, kw, kh] = k.rect;
+        (x + kw / 2.0 - w / 2.0).powi(2) + (y + kh / 2.0 - h / 2.0).powi(2)
+    };
+    let mut best = (0, f32::INFINITY);
+    for (i, k) in layout.keys.iter().enumerate() {
+        let d = dist(k);
+        if d < best.1 {
+            best = (i, d);
+        }
+    }
+    best.0
+}
+
+/// One render at the press time, the press of the centre key when a layer listens, one render at
+/// the frame time.
 fn shim_frame(preset: &str, layout: &str) -> (Option<usize>, Vec<u8>) {
     let mut preview = Preview::new(preset, layout).unwrap();
     preview.render(PRESS_MS as f64);
     let press = preview
         .needs_input()
-        .then(|| Preview::centre_key(&parse_layout(layout).unwrap()));
+        .then(|| centre_key(&parse_layout(layout).unwrap()));
     if let Some(index) = press {
         preview.press(index, true);
     }
@@ -154,6 +172,22 @@ fn bad_input_is_an_error_or_ignored_never_a_panic() {
     p.press(10_000, true);
     for t in [f64::NAN, f64::INFINITY, -5.0, 0.0] {
         assert_eq!(p.render(t).len(), p.key_count() * 3);
+    }
+}
+
+/// A time too large for a `Duration` used to panic, which in the wasm module leaves it unusable.
+#[test]
+fn a_huge_time_never_panics_for_any_effect() {
+    let layout = layout_text(LAYOUT);
+    for name in ["aurora", "compose", "ember-ripple"] {
+        let mut p = Preview::new(&preset_text(name), &layout).unwrap();
+        p.render(500.0);
+        p.press(3, true);
+        for t in [1e12, 1e300, f64::MAX] {
+            assert_eq!(p.render(t).len(), p.key_count() * 3, "{name} at {t}");
+        }
+        p.press(3, false);
+        assert_eq!(p.render(f64::MAX).len(), p.key_count() * 3);
     }
 }
 

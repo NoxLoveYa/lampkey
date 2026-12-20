@@ -4,12 +4,14 @@
 use std::time::Duration;
 
 use effects::{Compositor, KeyGrid, scale_brightness};
-use led_core::{
-    KeyDef, KeyEvent, KeyId, KeyState, Layout, Profile, ProfileId, profile_file::ProfileFile,
-};
+use led_core::{KeyEvent, KeyId, KeyState, Layout, Profile, ProfileId, profile_file::ProfileFile};
 
 /// Key events kept between two renders. A page that never renders must not grow without bound.
 const MAX_PENDING: usize = 1024;
+
+/// The latest time a render takes (about 35 000 years): the effects add small steps to the time
+/// and a `Duration` that overflows panics.
+const MAX_TIME: Duration = Duration::from_secs(1 << 40);
 
 /// Parses and validates a preset file (a profile file plus extra fields, which are ignored) with
 /// the app's own checks. The error is the app's wording.
@@ -65,24 +67,6 @@ impl Preview {
         self.compositor.needs_input()
     }
 
-    /// Index of the key whose centre is nearest the layout's centre (the first on a tie): the
-    /// key the site presses for a reactive preview.
-    pub fn centre_key(layout: &Layout) -> usize {
-        let [w, h] = layout.size;
-        let dist = |k: &KeyDef| {
-            let [x, y, kw, kh] = k.rect;
-            (x + kw / 2.0 - w / 2.0).powi(2) + (y + kh / 2.0 - h / 2.0).powi(2)
-        };
-        let mut best = (0, f32::INFINITY);
-        for (i, k) in layout.keys.iter().enumerate() {
-            let d = dist(k);
-            if d < best.1 {
-                best = (i, d);
-            }
-        }
-        best.0
-    }
-
     /// Queues a press or release of key `index` (layout key order), stamped with the last render
     /// time. An index outside the layout is ignored.
     pub fn press(&mut self, index: usize, down: bool) {
@@ -100,10 +84,12 @@ impl Preview {
     }
 
     /// One frame at `t_ms` (the page's clock, any origin): `key_count * 3` RGB bytes. Queued
-    /// presses are handed to the effects once. A time that is negative or not finite counts as 0.
+    /// presses are handed to the effects once. A time that is negative or not finite counts as 0;
+    /// one beyond `MAX_TIME` counts as `MAX_TIME` (never a panic: a panic in the module leaves it
+    /// unusable).
     pub fn render(&mut self, t_ms: f64) -> &[u8] {
         let t = if t_ms.is_finite() && t_ms > 0.0 {
-            Duration::from_secs_f64(t_ms / 1000.0)
+            Duration::try_from_secs_f64(t_ms / 1000.0).map_or(MAX_TIME, |t| t.min(MAX_TIME))
         } else {
             Duration::ZERO
         };
