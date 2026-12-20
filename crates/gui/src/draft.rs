@@ -10,7 +10,7 @@ use led_core::{
     effect::{MAX_LAYERS, MAX_NAME_CHARS, MAX_PAINT_KEYS},
 };
 
-use crate::stack;
+use crate::{stack, thumbs};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaintError {
@@ -99,9 +99,7 @@ impl Draft {
             return false;
         }
         let at = stack::insert_index(&self.profile.layers, kind);
-        self.profile
-            .layers
-            .insert(at, Layer::new(EffectSpec::default_for(kind)));
+        self.profile.layers.insert(at, thumbs::demo_layer(kind));
         self.selected = Some(at);
         true
     }
@@ -200,6 +198,31 @@ impl Draft {
     /// True when brush strokes land in an existing layer (no layer would be added).
     pub fn has_paint_layer(&self) -> bool {
         self.paint_target().is_some()
+    }
+
+    /// True when the paint layer the brush draws into holds `key`.
+    pub fn paints(&self, key: KeyId) -> bool {
+        match self.paint_target().map(|i| &self.profile.layers[i].effect) {
+            Some(EffectSpec::Paint { keys }) => keys.contains_key(&key),
+            _ => false,
+        }
+    }
+
+    /// "Paint keys": selects the paint layer the brush draws into, or adds an empty one on top when there is none.
+    pub fn show_paint_layer(&mut self) -> Result<(), PaintError> {
+        if let Some(i) = self.paint_target() {
+            self.selected = Some(i);
+            return Ok(());
+        }
+        if !self.can_add() {
+            return Err(PaintError::NoLayerLeft);
+        }
+        self.profile.layers.insert(
+            stack::insert_index(&self.profile.layers, EffectKind::Paint),
+            Layer::new(EffectSpec::default_for(EffectKind::Paint)),
+        );
+        self.selected = Some(0);
+        Ok(())
     }
 
     /// Merges `keys` into the paint layer, adding one on top when there is none, and selects it.
@@ -319,7 +342,11 @@ mod tests {
         let kinds: Vec<_> = d.profile().layers.iter().map(|l| l.effect.kind()).collect();
         assert_eq!(
             kinds,
-            [EffectKind::Ripple, EffectKind::Breathing, EffectKind::Static]
+            [
+                EffectKind::Ripple,
+                EffectKind::Breathing,
+                EffectKind::Static
+            ]
         );
         while d.can_add() {
             assert!(d.add_layer(EffectKind::Spectrum));
@@ -328,6 +355,32 @@ mod tests {
         assert!(!d.add_layer(EffectKind::Wave));
         assert_eq!(d.profile().layers.len(), MAX_LAYERS);
         assert_eq!(d.profile().validate(), Ok(()));
+    }
+
+    #[test]
+    fn show_paint_layer_selects_the_brush_layer_or_adds_one_on_top() {
+        let mut d = Draft::new(profile(&[EffectKind::Ripple, EffectKind::Paint]));
+        d.select(0);
+        assert_eq!(d.show_paint_layer(), Ok(()));
+        assert_eq!(d.selected(), Some(1));
+        assert_eq!(d.profile().layers.len(), 2, "no second paint layer");
+
+        let mut d = Draft::new(profile(&[EffectKind::Static]));
+        assert_eq!(d.show_paint_layer(), Ok(()));
+        assert_eq!(d.selected(), Some(0));
+        assert_eq!(d.profile().layers[0].effect.kind(), EffectKind::Paint);
+
+        let mut full = Draft::new(profile(&[EffectKind::Static; MAX_LAYERS]));
+        assert_eq!(full.show_paint_layer(), Err(PaintError::NoLayerLeft));
+    }
+
+    #[test]
+    fn paints_tells_whether_the_brush_layer_holds_a_key() {
+        let mut d = Draft::new(profile(&[EffectKind::Static]));
+        assert!(!d.paints(KeyId::KeyW));
+        d.paint(&keys(&[(KeyId::KeyW, Rgb::WHITE)])).unwrap();
+        assert!(d.paints(KeyId::KeyW));
+        assert!(!d.paints(KeyId::KeyA));
     }
 
     #[test]

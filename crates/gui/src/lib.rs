@@ -23,6 +23,7 @@ pub mod preview;
 pub mod sample;
 mod selection;
 mod stack;
+mod thumbs;
 
 slint::include_modules!();
 

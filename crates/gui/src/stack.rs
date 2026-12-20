@@ -3,7 +3,7 @@
 //! `layers[0]` is the top layer, as in the profile.
 
 use led_core::{
-    EffectKind, EffectSpec, Layer,
+    EffectKind, Layer,
     effect::{MAX_LAYERS, MAX_PAINT_KEYS},
 };
 
@@ -102,6 +102,8 @@ pub fn covered_note(cover_name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use led_core::EffectSpec;
+
     use super::*;
 
     fn layer(kind: EffectKind) -> Layer {
