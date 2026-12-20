@@ -2,7 +2,7 @@
 //! layer's effect with its colors, speed and direction. This file has the rules as plain functions of entries and
 //! layers (the menu's lists, what a pick does to the layer), and the glue that gives them to the window.
 
-use led_core::{EffectKind, EffectSpec, Layer, Rgb, preset::Preset};
+use led_core::{EffectKind, EffectSpec, Layer, ProfileId, Rgb, preset::Preset};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{App, SnackAction, layers::layer_kind, lighting::to_color};
@@ -30,7 +30,8 @@ pub(crate) struct Item {
     pub yours: bool,
 }
 
-/// What the selected layer's menu offers.
+/// What the selected layer's menu offers: `Shown`'s lists in one piece, for the tests.
+#[cfg(test)]
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Lists {
     /// The layer's effect, grouped Yours, Downloaded, Built in.
@@ -41,11 +42,49 @@ pub(crate) struct Lists {
     pub current: Option<usize>,
 }
 
-/// The lists the window shows now (`current` is cheap, so it is not kept): a drag of a slider writes no rows.
+/// The lists the window shows now, and what they were built for (the layer's effect kind and the generation of the
+/// files, `PresetsState::generation`). While both stay the same the lists are not built again, so a drag of a slider
+/// only looks for `current`.
 #[derive(Debug, Default)]
 pub(crate) struct Shown {
+    built_for: (Option<EffectKind>, u64),
     here: Vec<Item>,
     other: Vec<Item>,
+    /// The effect of each row of `here`: what `current` compares a layer with.
+    effects: Vec<EffectSpec>,
+    /// How many times the lists were built: the tests read it to see that a slider builds nothing.
+    pub(crate) builds: usize,
+}
+
+impl Shown {
+    /// Builds the lists for `kind` (`None`: no layer) unless they are those of `built_for`. Returns which of
+    /// `here` and `other` differ from what the window shows.
+    pub(super) fn refresh(
+        &mut self,
+        local: [&[Entry]; 3],
+        kind: Option<EffectKind>,
+        generation: u64,
+    ) -> (bool, bool) {
+        if self.built_for == (kind, generation) {
+            return (false, false);
+        }
+        self.builds += 1;
+        self.built_for = (kind, generation);
+        let built = kind.map(|k| build(local, k)).unwrap_or_default();
+        let changed = (self.here != built.here, self.other != built.other);
+        (self.here, self.other, self.effects) = (built.here, built.other, built.effects);
+        changed
+    }
+
+    /// The index in `here` of the first preset `effect` equals by value.
+    fn current(&self, effect: &EffectSpec) -> Option<usize> {
+        self.effects.iter().position(|e| e == effect)
+    }
+
+    /// Whether `name` is one a layer takes from a preset of its effect: it was not given by the person.
+    fn is_preset_name(&self, name: &str) -> bool {
+        self.here.iter().any(|i| i.name == name)
+    }
 }
 
 /// The one layer of `preset` when the inspector can offer it: an effect preset of a layer with colors and no mask. A
@@ -70,10 +109,32 @@ fn strip_of(spec: &EffectSpec) -> Vec<(Rgb, Rgb)> {
 /// The menu for `layer`, from the presets on this computer in the order `[built in, Yours, downloaded]`. Every group
 /// goes by name, but the built-in ones keep their own order (Rainbow first). A preset this build cannot read is not
 /// listed: its effect is not known.
+#[cfg(test)]
 pub(crate) fn lists(local: [&[Entry]; 3], layer: &Layer) -> Lists {
-    let kind = layer.effect.kind();
+    let Built {
+        here,
+        other,
+        effects,
+    } = build(local, layer.effect.kind());
+    let current = effects.iter().position(|e| *e == layer.effect);
+    Lists {
+        here,
+        other,
+        current,
+    }
+}
+
+/// The rows of the menu for an effect of `kind`, and the effect of each row of `here`.
+#[derive(Default)]
+struct Built {
+    here: Vec<Item>,
+    other: Vec<Item>,
+    effects: Vec<EffectSpec>,
+}
+
+fn build(local: [&[Entry]; 3], kind: EffectKind) -> Built {
     if kind == EffectKind::Paint {
-        return Lists::default();
+        return Built::default();
     }
     let [builtin, yours, downloaded] = local;
     let mut all: Vec<(i32, &Entry, &Layer)> = Vec::new();
@@ -101,27 +162,29 @@ pub(crate) fn lists(local: [&[Entry]; 3], layer: &Layer) -> Lists {
     };
     let of = |k: EffectKind| all.iter().filter(move |(_, _, l)| l.effect.kind() == k);
     let here: Vec<Item> = of(kind).map(|&(g, e, l)| item(g, e, l)).collect();
-    let current = of(kind).position(|(_, _, l)| l.effect == layer.effect);
+    let effects = of(kind).map(|(_, _, l)| l.effect.clone()).collect();
     let other = EffectKind::ALL
         .into_iter()
         .filter(|&k| k != kind && k != EffectKind::Paint)
         .flat_map(|k| of(k).map(|&(_, e, l)| item(OTHER_EFFECT, e, l)))
         .collect();
-    Lists {
+    Built {
         here,
         other,
-        current,
+        effects,
     }
 }
 
 /// `layer` after picking `preset` (`docs/LIGHTING.md` §4.2): the effect is the preset's; the mask, the enabled flag,
-/// the opacity and the brightness stay. The name becomes the preset's when it is empty or the name of the preset the
-/// layer matched before (`matched`); a name the person gave stays. `None` when the preset cannot be applied.
-pub(crate) fn applied(layer: &Layer, preset: &Preset, matched: Option<&str>) -> Option<Layer> {
+/// the opacity and the brightness stay. The name becomes the preset's when it is empty or the name of a preset of
+/// the layer's effect (`auto_named`, `Shown::is_preset_name`: the layer took it on an earlier pick, and the effect
+/// may have been tweaked or another preset may have the same look since); a name the person gave stays. `None` when
+/// the preset cannot be applied.
+pub(crate) fn applied(layer: &Layer, preset: &Preset, auto_named: bool) -> Option<Layer> {
     let offer = offered(preset).filter(|_| layer.effect.kind() != EffectKind::Paint)?;
     let mut next = layer.clone();
     next.effect = offer.effect.clone();
-    if layer.name.is_empty() || matched == Some(layer.name.as_str()) {
+    if layer.name.is_empty() || auto_named {
         next.name = preset.name.clone();
     }
     Some(next)
@@ -138,6 +201,20 @@ pub(crate) fn recolored(layer: &Layer, preset: &Preset) -> Option<Layer> {
     }
     *list = colors.to_vec();
     Some(next)
+}
+
+/// What the menu's rename says when another preset has the name.
+const NAME_TAKEN: &str = "A preset with this name exists";
+
+/// Whether a preset other than the one with `key` is named `name` (letters of any case are the same): a built-in
+/// one, one of Yours or a downloaded one. The Save dialog does not ask this; a rename does, so the menu never lists
+/// two rows a person cannot tell apart.
+fn name_taken(local: [&[Entry]; 3], key: &str, name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    local
+        .into_iter()
+        .flatten()
+        .any(|e| e.key != key && e.title.to_lowercase() == name)
 }
 
 fn row_of(item: &Item) -> LayerPresetRow {
@@ -168,6 +245,7 @@ impl App {
         let m = window.global::<PresetsModel>();
         m.set_layer_presets(ModelRc::from(self.preset_models.layer_presets.clone()));
         m.set_other_color_presets(ModelRc::from(self.preset_models.other_colors.clone()));
+        m.set_layer_group_counts(ModelRc::from(self.preset_models.group_counts.clone()));
         let weak = self.me.clone();
         m.on_apply_layer_preset({
             let weak = weak.clone();
@@ -210,61 +288,63 @@ impl App {
         self.sync_layer_presets();
     }
 
-    /// The selected layer, or the files, changed: the menu's lists and its current row follow. The rows are written
-    /// only when they differ, so an edit that leaves the lists alone (a slider) only moves `current`.
+    /// The selected layer, or the files, changed: the menu's lists and its current row follow. The lists are built
+    /// again only for another effect or other files, and written only when they differ, so an edit that leaves the
+    /// lists alone (a slider) only moves `current`.
     pub(crate) fn sync_layer_presets(&self) {
-        let (lists, changed) = {
+        let (here, other, current) = {
             let mut s = self.state.borrow_mut();
             let s = &mut *s;
-            let lists = s
-                .draft
-                .as_ref()
-                .and_then(Draft::selected_layer)
-                .map(|layer| lists(s.presets.local(), layer))
-                .unwrap_or_default();
-            let shown = &mut s.presets.layer_menu;
-            let changed = (shown.here != lists.here, shown.other != lists.other);
-            if changed.0 {
-                shown.here.clone_from(&lists.here);
-            }
-            if changed.1 {
-                shown.other.clone_from(&lists.other);
-            }
-            (lists, changed)
+            let layer = s.draft.as_ref().and_then(Draft::selected_layer);
+            let changed = s.presets.refresh_layer_menu(layer.map(|l| l.effect.kind()));
+            let shown = &s.presets.layer_menu;
+            let current = layer.and_then(|l| shown.current(&l.effect));
+            (
+                changed.0.then(|| shown.here.clone()),
+                changed.1.then(|| shown.other.clone()),
+                current,
+            )
         };
-        if changed.0 {
+        if let Some(here) = here {
+            let mut counts = [0; 3];
+            for item in &here {
+                counts[item.group as usize] += 1;
+            }
+            self.preset_models.group_counts.set_vec(counts.to_vec());
             self.preset_models
                 .layer_presets
-                .set_vec(lists.here.iter().map(row_of).collect::<Vec<_>>());
+                .set_vec(here.iter().map(row_of).collect::<Vec<_>>());
         }
-        if changed.1 {
+        if let Some(other) = other {
             self.preset_models
                 .other_colors
-                .set_vec(lists.other.iter().map(row_of).collect::<Vec<_>>());
+                .set_vec(other.iter().map(row_of).collect::<Vec<_>>());
         }
-        self.with_presets(|m| m.set_layer_preset_current(lists.current.map_or(-1, |i| i as i32)));
+        self.with_presets(|m| m.set_layer_preset_current(current.map_or(-1, |i| i as i32)));
     }
 
     /// A pick in the menu: the preset's whole effect, or only its colors (`colors_only`), goes into the selected
     /// layer like any edit. A toast offers Undo until the next edit.
     fn apply_layer_preset(&self, key: &str, colors_only: bool) {
         let picked = {
-            let s = self.state.borrow();
+            let mut s = self.state.borrow_mut();
+            let s = &mut *s;
             (|| {
                 let preset = s.presets.entry(key)?.preset()?.clone();
                 let draft = s.draft.as_ref()?;
                 let (index, layer) = (draft.selected()?, draft.selected_layer()?.clone());
-                let menu = lists(s.presets.local(), &layer);
-                let matched = menu.current.map(|i| menu.here[i].name.clone());
+                s.presets.refresh_layer_menu(Some(layer.effect.kind()));
+                let auto_named = s.presets.layer_menu.is_preset_name(&layer.name);
                 let after = if colors_only {
                     recolored(&layer, &preset)?
                 } else {
-                    applied(&layer, &preset, matched.as_deref())?
+                    applied(&layer, &preset, auto_named)?
                 };
-                (after != layer).then_some((index, layer, after, preset.name))
+                let profile = draft.profile().id.clone();
+                (after != layer).then_some((profile, index, layer, after, preset.name))
             })()
         };
-        let Some((index, before, after, name)) = picked else {
+        let Some((profile, index, before, after, name)) = picked else {
             return;
         };
         let to = after.clone();
@@ -285,6 +365,7 @@ impl App {
         self.show_snack_action(
             &text,
             SnackAction::UndoLayer {
+                profile,
                 index,
                 before: Box::new(before),
                 after: Box::new(after),
@@ -292,11 +373,20 @@ impl App {
         );
     }
 
-    /// "Undo" of the toast: the layer gets back what it was, when it is still as the pick left it.
-    pub(crate) fn undo_layer(&self, index: usize, before: Layer, after: &Layer) {
+    /// "Undo" of the toast: the layer gets back what it was, when the draft is still that of the profile and the
+    /// layer is as the pick left it.
+    pub(crate) fn undo_layer(
+        &self,
+        profile: &ProfileId,
+        index: usize,
+        before: Layer,
+        after: &Layer,
+    ) {
         let done = self
             .with_draft(|d| {
-                d.profile().layers.get(index) == Some(after) && d.edit_layer(index, |l| *l = before)
+                d.profile().id == *profile
+                    && d.profile().layers.get(index) == Some(after)
+                    && d.edit_layer(index, |l| *l = before)
             })
             .unwrap_or(false);
         if done {
@@ -309,16 +399,22 @@ impl App {
 
     /// The menu's inline rename of a preset of Yours: `""` when it was renamed, else the text to show under the row.
     fn rename_preset(&self, key: &str, name: &str) -> String {
-        let entry = self
-            .state
-            .borrow()
-            .presets
-            .entry(key)
-            .filter(|e| e.source == Source::Yours)
-            .cloned();
+        let (entry, taken) = {
+            let s = self.state.borrow();
+            (
+                s.presets
+                    .entry(key)
+                    .filter(|e| e.source == Source::Yours)
+                    .cloned(),
+                name_taken(s.presets.local(), key, name),
+            )
+        };
         let (Some(entry), Some(store)) = (entry, self.store()) else {
             return "Couldn't find that preset.".to_owned();
         };
+        if taken {
+            return NAME_TAKEN.to_owned();
+        }
         match store.rename(&entry, name) {
             Ok(_) => {
                 self.reload_yours();
@@ -554,7 +650,7 @@ mod tests {
         look.opacity = 0.1;
         look.brightness = 0.2;
         look.mask = None;
-        let next = applied(&layer, &preset_of(&look, "Synthwave"), None).unwrap();
+        let next = applied(&layer, &preset_of(&look, "Synthwave"), false).unwrap();
         assert_eq!(
             next.effect, look.effect,
             "type, colors, speed and direction"
@@ -570,40 +666,124 @@ mod tests {
         let mut layer = fresh(EffectKind::Wave);
         let wave_look = preset_of(&wave(0.8, Direction::Up, &["#010101"]), "Night");
         // No name: it takes the preset's.
-        assert_eq!(applied(&layer, &wave_look, None).unwrap().name, "Night");
-        // The name of the preset it matched before: also taken.
+        assert_eq!(applied(&layer, &wave_look, false).unwrap().name, "Night");
+        // The name of a preset of the effect: also taken.
         layer.name = "Rainbow".into();
-        assert_eq!(
-            applied(&layer, &wave_look, Some("Rainbow")).unwrap().name,
-            "Night"
-        );
-        // A name the person gave stays, also when it looks like a preset's.
-        layer.name = "Rainbow".into();
-        assert_eq!(applied(&layer, &wave_look, None).unwrap().name, "Rainbow");
+        assert_eq!(applied(&layer, &wave_look, true).unwrap().name, "Night");
+        // A name the person gave stays.
         layer.name = "Desk glow".into();
         assert_eq!(
-            applied(&layer, &wave_look, Some("Rainbow")).unwrap().name,
+            applied(&layer, &wave_look, false).unwrap().name,
             "Desk glow"
         );
         // Another effect's preset still replaces the effect.
         assert_eq!(
-            applied(&layer, &look, None).unwrap().effect.kind(),
+            applied(&layer, &look, false).unwrap().effect.kind(),
             EffectKind::Spectrum
         );
+    }
+
+    /// The layer's name counts as taken from a preset when any preset of its effect has it: with a Yours preset
+    /// listed before the built-in one of the same look, and after a tweak of the speed (no preset equals the layer
+    /// then, so `current` is `None`).
+    #[test]
+    fn an_auto_name_is_known_while_two_presets_match_or_after_a_tweak() {
+        let built = builtin();
+        let yours = [entry(
+            Source::Yours,
+            "yours/r.json",
+            "My rainbow",
+            &fresh(EffectKind::Wave),
+        )];
+        let ocean = built
+            .iter()
+            .find(|e| e.key == "builtin/effect/ocean-wave")
+            .and_then(|e| e.preset())
+            .unwrap();
+        let mut shown = Shown::default();
+        for tweak in [false, true] {
+            let mut layer = fresh(EffectKind::Wave);
+            layer.name = "Rainbow".into();
+            if tweak {
+                layer_view::set_speed(&mut layer.effect, 1.3);
+            }
+            shown.refresh([&built, &yours, &[]], Some(EffectKind::Wave), 1);
+            assert_eq!(shown.current(&layer.effect).is_none(), tweak);
+            let auto = shown.is_preset_name(&layer.name);
+            assert!(auto, "tweak: {tweak}");
+            assert_eq!(
+                applied(&layer, ocean, auto).unwrap().name,
+                "Ocean wave",
+                "tweak: {tweak}"
+            );
+        }
+        assert!(!shown.is_preset_name("Desk glow"));
+        assert!(
+            !shown.is_preset_name("Ember ripple"),
+            "another effect's name is a name the person gave"
+        );
+    }
+
+    #[test]
+    fn the_lists_are_built_again_only_for_another_kind_or_other_files() {
+        let built = builtin();
+        let mut shown = Shown::default();
+        let wave = Some(EffectKind::Wave);
+        assert_eq!(shown.refresh([&built, &[], &[]], wave, 1), (true, true));
+        assert_eq!(shown.builds, 1);
+        let layer = fresh(EffectKind::Wave);
+        // A slider moves: the same kind and files. Nothing is built, only `current` is looked for.
+        for _ in 0..3 {
+            assert_eq!(shown.refresh([&built, &[], &[]], wave, 1), (false, false));
+            assert!(shown.current(&layer.effect).is_some());
+        }
+        assert_eq!(shown.builds, 1);
+        // Another effect: both lists are built again; the files read again with the same rows change nothing.
+        let static_kind = Some(EffectKind::Static);
+        assert_eq!(
+            shown.refresh([&built, &[], &[]], static_kind, 1),
+            (true, true)
+        );
+        assert_eq!(
+            shown.refresh([&built, &[], &[]], static_kind, 2),
+            (false, false)
+        );
+        assert_eq!(shown.builds, 3);
+        // No layer: empty lists.
+        assert_eq!(shown.refresh([&built, &[], &[]], None, 2), (true, true));
+        assert!(shown.here.is_empty() && shown.other.is_empty());
+    }
+
+    #[test]
+    fn a_name_is_taken_by_any_other_preset_of_any_case() {
+        let built = builtin();
+        let look = fresh(EffectKind::Wave);
+        let yours = [
+            entry(Source::Yours, "yours/a.json", "Alpha", &look),
+            entry(Source::Yours, "yours/b.json", "Beta", &look),
+        ];
+        let local = [&built[..], &yours, &[]];
+        assert!(
+            name_taken(local, "yours/a.json", "beta"),
+            "another of Yours"
+        );
+        assert!(name_taken(local, "yours/a.json", " RAINBOW "), "a built-in");
+        assert!(!name_taken(local, "yours/a.json", "ALPHA"), "its own name");
+        assert!(!name_taken(local, "yours/a.json", "Gamma"));
     }
 
     #[test]
     fn paint_and_masked_presets_and_paint_layers_are_not_applied() {
         let layer = fresh(EffectKind::Wave);
         let paint = preset_of(&Layer::new(EffectSpec::default_for(EffectKind::Paint)), "P");
-        assert!(applied(&layer, &paint, None).is_none());
+        assert!(applied(&layer, &paint, false).is_none());
         assert!(recolored(&layer, &paint).is_none());
         let mut masked = fresh(EffectKind::Static);
         masked.mask = Some([led_core::KeyId::KeyW].into());
-        assert!(applied(&layer, &preset_of(&masked, "M"), None).is_none());
+        assert!(applied(&layer, &preset_of(&masked, "M"), false).is_none());
         let paint_layer = Layer::new(EffectSpec::default_for(EffectKind::Paint));
         let plain = preset_of(&fresh(EffectKind::Wave), "W");
-        assert!(applied(&paint_layer, &plain, None).is_none());
+        assert!(applied(&paint_layer, &plain, false).is_none());
         assert!(recolored(&paint_layer, &plain).is_none());
     }
 

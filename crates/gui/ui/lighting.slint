@@ -156,12 +156,22 @@ export component LightingView inherits Rectangle {
 
     // The colour popover edits the selected swatch of the selected layer: another layer, the gallery or another
     // screen closes it.
+    // The Preset menu lists the selected layer's effect, so the same changes close it.
     property <int> selected-layer: Model.selected-layer;
-    changed selected-layer => { Model.color-pop-open = false; }
+    changed selected-layer => {
+        Model.color-pop-open = false;
+        Model.preset-menu-open = false;
+    }
     property <bool> gallery-shown: Model.gallery-shown;
-    changed gallery-shown => { Model.color-pop-open = false; }
+    changed gallery-shown => {
+        Model.color-pop-open = false;
+        Model.preset-menu-open = false;
+    }
     property <bool> on-screen: Model.screen == Screen.lighting;
-    changed on-screen => { Model.color-pop-open = false; }
+    changed on-screen => {
+        Model.color-pop-open = false;
+        Model.preset-menu-open = false;
+    }
 
     // Save left the screen under the focus: land on the status that replaced it.
     changed unsaved => {

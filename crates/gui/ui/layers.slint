@@ -386,8 +386,7 @@ export component LayersSection inherits Rectangle {
                     }
                     drag-moved(window-y) => {
                         root.drag-dy = root.list-y(window-y) - root.drag-grab;
-                        // `drop-index` counts in the 46 px rows of `stack::ROW_PITCH`.
-                        root.drag-target = Model.drop-index(root.drag-from, root.drag-dy / root.pitch * 46px, Model.layers.length);
+                        root.drag-target = Model.drop-index(root.drag-from, root.drag-dy, root.pitch, Model.layers.length);
                     }
                     drag-ended => {
                         if (root.drag-from >= 0) {

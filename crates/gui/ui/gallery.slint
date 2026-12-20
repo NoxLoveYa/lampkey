@@ -6,6 +6,16 @@ import { FooterBtn } from "preset-menu.slint";
 import { Model } from "model.slint";
 import { PresetsModel, PresetRow } from "presets-model.slint";
 
+export global GalleryText {
+    // What a screen reader says of a tile; a reactive one (`lock`) adds what it listens to (docs/LIGHTING.md §7).
+    public pure function tile-label(label: string, desc: string, lock: bool) -> string {
+        return label + ", " + desc + (lock ? " Listens to key presses." : "");
+    }
+
+    // The lock badge's tooltip, and the line under the grid.
+    out property <string> privacy: "Listens to key presses system-wide. Nothing is stored or sent.";
+}
+
 // One tile of the grid: the picture of an effect on a keyboard in a dark band, its name and one line about it. The
 // picture plays while the pointer or the keyboard is on the tile, and stands still on every other tile. A lock
 // badge marks the effects that listen to typing. The last tile ("From a preset") draws three strips instead of a
@@ -29,7 +39,7 @@ component GalleryTile inherits Rectangle {
 
     forward-focus: scope;
     accessible-role: button;
-    accessible-label: root.label + ", " + root.desc;
+    accessible-label: GalleryText.tile-label(root.label, root.desc, root.lock);
     accessible-enabled: root.enabled;
     accessible-action-default => {
         if (root.enabled) { root.picked(); }
@@ -126,6 +136,10 @@ component GalleryTile inherits Rectangle {
                     size: 11px;
                     d: Icons.lock;
                     tint: #ffffff;
+                }
+
+                Tooltip {
+                    text: @markdown("\{GalleryText.privacy}");
                 }
             }
         }

@@ -47,6 +47,8 @@ pub(crate) struct Models {
     /// The inspector's Preset menu (`layer_presets`).
     pub(super) layer_presets: Rc<VecModel<LayerPresetRow>>,
     pub(super) other_colors: Rc<VecModel<LayerPresetRow>>,
+    /// How many rows of `layer_presets` each group has (Yours, Downloaded, Built in).
+    pub(super) group_counts: Rc<VecModel<i32>>,
 }
 
 /// A preset the keyboard shows for a moment (Try on keyboard).
@@ -179,14 +181,29 @@ pub(crate) struct PresetsState {
     /// preview goes out, cleared whenever the daemon's draft ends (`drop_pending_preview`).
     pub(crate) shown: Option<Profile>,
     art: RowArt,
-    /// What the inspector's Preset menu lists now, so a slider drag does not write the same rows again.
+    /// What the inspector's Preset menu lists now, so a slider drag does not build or write the same rows again.
     pub(super) layer_menu: layer_presets::Shown,
+    /// How many times Yours was read from its folder.
+    yours_reads: u64,
 }
 
 impl PresetsState {
     /// The presets on this computer: built in, Yours and downloaded.
     pub(super) fn local(&self) -> [&[Entry]; 3] {
         [&self.builtin, &self.yours, &self.online.entries]
+    }
+
+    /// Counts up whenever the files behind `local` are read or rebuilt again.
+    fn generation(&self) -> u64 {
+        self.yours_reads + self.online.generation()
+    }
+
+    /// The Preset menu's lists for an effect of `kind`: built again only for another kind or other files. Returns
+    /// which of the two lists changed.
+    pub(super) fn refresh_layer_menu(&mut self, kind: Option<EffectKind>) -> (bool, bool) {
+        let generation = self.generation();
+        let local = [&self.builtin[..], &self.yours, &self.online.entries];
+        self.layer_menu.refresh(local, kind, generation)
     }
 
     pub(super) fn entry(&self, key: &str) -> Option<&Entry> {
@@ -777,6 +794,7 @@ impl App {
         let yours = self.store().map(|s| s.load()).unwrap_or_default();
         let mut s = self.state.borrow_mut();
         s.presets.yours = yours;
+        s.presets.yours_reads += 1;
         s.presets.art.forget_yours();
     }
 
@@ -1813,6 +1831,12 @@ impl App {
             .iter()
             .map(|r| r.name.to_string())
             .collect()
+    }
+
+    /// For tests: how many times the inspector's Preset menu built its lists.
+    #[doc(hidden)]
+    pub fn layer_menu_builds(&self) -> usize {
+        self.state.borrow().presets.layer_menu.builds
     }
 }
 

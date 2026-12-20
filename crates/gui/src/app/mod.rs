@@ -75,9 +75,10 @@ pub(crate) enum SnackAction {
     },
     /// "Use now" after a profile preset was added.
     UseProfile(ProfileId),
-    /// "Undo" after a layer preset was applied: layer `index` gets `before` back while it is still `after`. Ends
-    /// with the next edit of the draft.
+    /// "Undo" after a layer preset was applied: layer `index` of profile `profile` gets `before` back while it is
+    /// still `after`. Ends with the next edit of the draft, a save, a revert or another profile's draft.
     UndoLayer {
+        profile: ProfileId,
         index: usize,
         before: Box<led_core::Layer>,
         after: Box<led_core::Layer>,
@@ -619,10 +620,11 @@ impl App {
                 self.pick_profile_id(id);
             }
             SnackAction::UndoLayer {
+                profile,
                 index,
                 before,
                 after,
-            } => self.undo_layer(index, *before, &after),
+            } => self.undo_layer(&profile, index, *before, &after),
             SnackAction::UndoDeletePreset(preset) => {
                 self.with_model(|m| m.set_snack_open(false));
                 self.undo_delete_preset(&preset);
@@ -725,8 +727,8 @@ impl App {
         on!(on_gallery_hover, |a, i, over| a.gallery_hover(i, over));
         on!(on_pd_thumb_resized, |a| a.sync_profiles_ui());
         on!(on_gallery_changed, |a| a.gallery_changed());
-        model.on_drop_index(|from, dy, len| {
-            stack::drop_index(from.max(0) as usize, dy, len.max(0) as usize) as i32
+        model.on_drop_index(|from, dy, pitch, len| {
+            stack::drop_index(from.max(0) as usize, dy, pitch, len.max(0) as usize) as i32
         });
         model.on_row_shift(|row, from, target| {
             stack::make_room(

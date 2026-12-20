@@ -75,6 +75,7 @@ impl App {
 
     /// Starts a draft from the saved profile `id`.
     fn load_draft(&self, id: ProfileId) {
+        self.drop_layer_undo();
         {
             let mut s = self.state.borrow_mut();
             s.draft = None;
@@ -207,6 +208,7 @@ impl App {
     }
 
     pub(crate) fn saved(&self) {
+        self.drop_layer_undo();
         let sent = self.state.borrow_mut().saving.pop_front();
         if let Some(sent) = sent
             && let Some(draft) = self.state.borrow_mut().draft.as_mut()
@@ -232,6 +234,7 @@ impl App {
     }
 
     pub(crate) fn reverted(&self, profile: Profile) {
+        self.drop_layer_undo();
         let device = {
             let mut s = self.state.borrow_mut();
             s.gate.answered();

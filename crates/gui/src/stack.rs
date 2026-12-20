@@ -7,9 +7,6 @@ use led_core::{
     effect::{MAX_LAYERS, MAX_PAINT_KEYS},
 };
 
-/// Height of a layer row plus the gap below it, in logical pixels. `layers.slint` lays rows out on this pitch.
-pub const ROW_PITCH: f32 = 46.0;
-
 /// The effects that draw on every key: Static, Breathing, Wave and Spectrum. Paint draws only its keys and the
 /// reactive effects only what is pressed, so layers below show through them.
 pub fn fills_every_key(kind: EffectKind) -> bool {
@@ -56,12 +53,13 @@ pub fn covered_by(layers: &[Layer]) -> Vec<Option<usize>> {
         .collect()
 }
 
-/// The row a dragged row lands on: `from` moved by `dy` pixels, rounded to a whole row, kept inside the list.
-pub fn drop_index(from: usize, dy: f32, len: usize) -> usize {
-    if len == 0 {
-        return 0;
+/// The row a dragged row lands on: `from` moved by `dy` pixels (rows are `pitch` pixels apart), rounded to a whole
+/// row, kept inside the list.
+pub fn drop_index(from: usize, dy: f32, pitch: f32, len: usize) -> usize {
+    if len == 0 || pitch <= 0.0 {
+        return from.min(len.saturating_sub(1));
     }
-    let target = from as f32 + (dy / ROW_PITCH).round();
+    let target = from as f32 + (dy / pitch).round();
     target.clamp(0.0, (len - 1) as f32) as usize
 }
 
@@ -165,13 +163,19 @@ mod tests {
 
     #[test]
     fn a_drag_lands_on_the_nearest_row_inside_the_list() {
-        assert_eq!(drop_index(2, 0.0, 5), 2);
-        assert_eq!(drop_index(2, ROW_PITCH * 0.49, 5), 2);
-        assert_eq!(drop_index(2, ROW_PITCH * 0.51, 5), 3);
-        assert_eq!(drop_index(2, -ROW_PITCH * 1.6, 5), 0);
-        assert_eq!(drop_index(0, -500.0, 5), 0, "not above the first row");
-        assert_eq!(drop_index(4, 500.0, 5), 4, "not below the last row");
-        assert_eq!(drop_index(0, 10.0, 0), 0);
+        // The regular window's rows: 36 px and a 2 px gap (34 px in the compact window).
+        let p = 38.0;
+        assert_eq!(drop_index(2, 0.0, p, 5), 2);
+        assert_eq!(drop_index(2, p * 0.49, p, 5), 2);
+        assert_eq!(drop_index(2, p * 0.51, p, 5), 3);
+        assert_eq!(drop_index(2, -p * 1.6, p, 5), 0);
+        assert_eq!(drop_index(0, -500.0, p, 5), 0, "not above the first row");
+        assert_eq!(drop_index(4, 500.0, p, 5), 4, "not below the last row");
+        assert_eq!(drop_index(0, 10.0, p, 0), 0);
+        // Rows of another pitch (the compact window): the same drag in rows lands the same.
+        assert_eq!(drop_index(2, 36.0 * 0.51, 36.0, 5), 3);
+        assert_eq!(drop_index(2, 36.0 * 0.49, 36.0, 5), 2);
+        assert_eq!(drop_index(3, 10.0, 0.0, 5), 3, "no pitch, no move");
     }
 
     #[test]

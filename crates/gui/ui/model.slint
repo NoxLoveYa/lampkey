@@ -143,7 +143,7 @@ export global Model {
     // `gallery-open` flipped: Rust works out `gallery-shown`.
     callback gallery-changed();
     // Where the layer a drag started on would land, and how many rows another row moves aside (see `stack.rs`).
-    pure callback drop-index(int, length, int) -> int;
+    pure callback drop-index(int, length, length, int) -> int;
     pure callback row-shift(int, int, int) -> int;
     callback select-layer(int);
     callback toggle-layer(int);

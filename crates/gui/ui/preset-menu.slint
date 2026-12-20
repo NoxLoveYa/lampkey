@@ -479,8 +479,12 @@ export component PresetMenu inherits Rectangle {
     property <int> renaming: -1;
     property <int> rows: root.other ? PresetsModel.other-color-presets.length + 1 : PresetsModel.layer-presets.length + 1;
     property <length> list-h: max(40px, min(296px, min(inner.preferred-height, Theme.window-h - 8px - Model.preset-menu-y - 43px)));
+    // The menu is closing and the keyboard goes back to the combo: Esc, a click outside, a pick. Save as preset and
+    // All presets open something else that takes the keyboard, so they close without it.
+    property <bool> refocus;
 
-    function close-menu() {
+    function close-menu(back: bool) {
+        root.refocus = back;
         Model.preset-menu-open = false;
     }
 
@@ -491,14 +495,14 @@ export component PresetMenu inherits Rectangle {
                 root.cursor = PresetsModel.layer-presets.length;
             } else {
                 PresetsModel.apply-layer-colors(PresetsModel.other-color-presets[i - 1].key);
-                root.close-menu();
+                root.close-menu(true);
             }
         } else if (i == PresetsModel.layer-presets.length) {
             root.other = true;
             root.cursor = 0;
         } else {
             PresetsModel.apply-layer-preset(PresetsModel.layer-presets[i].key);
-            root.close-menu();
+            root.close-menu(true);
         }
     }
 
@@ -506,18 +510,30 @@ export component PresetMenu inherits Rectangle {
 
     changed open => {
         if (self.open) {
+            self.refocus = false;
             self.other = false;
             self.renaming = -1;
             self.cursor = self.current >= 0 && self.current < PresetsModel.layer-presets.length ? self.current : 0;
             menu-scope.focus();
         } else {
-            Model.preset-focus-tick += 1;
+            if (self.refocus) { Model.preset-focus-tick += 1; }
+            self.refocus = false;
         }
+    }
+
+    // A preset was deleted or came in while the menu is open: the keyboard's row stays on a row, and a rename that
+    // was under way ends (its row is another one now).
+    changed rows => {
+        if (self.renaming >= 0) {
+            self.renaming = -1;
+            menu-scope.focus();
+        }
+        self.cursor = max(0, min(self.cursor, self.rows - 1));
     }
 
     TouchArea {
         enabled: root.open;
-        clicked => { root.close-menu(); }
+        clicked => { root.close-menu(true); }
     }
 
     card := Rectangle {
@@ -542,7 +558,7 @@ export component PresetMenu inherits Rectangle {
             key-pressed(event) => {
                 if (root.renaming >= 0) { return reject; }
                 if (event.text == Key.Escape) {
-                    root.close-menu();
+                    root.close-menu(true);
                     return accept;
                 }
                 if (event.text == Key.UpArrow) {
@@ -665,7 +681,7 @@ export component PresetMenu inherits Rectangle {
                         text: "Save as preset…";
                         icon: Icons.bookmark;
                         clicked => {
-                            root.close-menu();
+                            root.close-menu(false);
                             PresetsModel.open-save(1);
                         }
                     }
@@ -678,7 +694,7 @@ export component PresetMenu inherits Rectangle {
                         icon: Icons.right;
                         icon-after: true;
                         clicked => {
-                            root.close-menu();
+                            root.close-menu(false);
                             PresetsModel.browse-effects();
                         }
                     }

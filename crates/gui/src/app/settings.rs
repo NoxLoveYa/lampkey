@@ -8,7 +8,7 @@ use led_core::{
 use slint::TimerMode;
 
 use super::{App, SETTINGS_TICK, Tag};
-use crate::Prompt;
+use crate::{Prompt, Screen};
 
 const EXITS: [OnExit; 2] = [OnExit::Restore, OnExit::Keep];
 const LOG_LEVELS: [LogLevel; 4] = [
@@ -55,6 +55,14 @@ impl App {
     pub(crate) fn settings_loaded(&self, settings: Settings) {
         self.state.borrow_mut().settings = settings;
         self.sync_settings_ui();
+        self.redraw_preset_preview_for_theme();
+    }
+
+    /// The Presets view draws its preview for the theme (unlit keys); another theme draws it again.
+    fn redraw_preset_preview_for_theme(&self) {
+        if self.state.borrow().screen == Screen::Presets {
+            self.sync_presets_ui();
+        }
     }
 
     fn send_settings(&self) {
@@ -114,6 +122,7 @@ impl App {
 
     pub(crate) fn theme_picked(&self, dark: bool) {
         self.with_model(|m| m.set_dark(dark));
+        self.redraw_preset_preview_for_theme();
         self.change_setting(|s| s.theme = if dark { Theme::Dark } else { Theme::Light });
     }
 
