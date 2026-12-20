@@ -1,11 +1,15 @@
-// The page ground: a slow domain-warped flow noise on one fixed canvas, drawn at about 40 % of the screen's size
-// and upscaled, at 30 fps at most. Near-black navy where nothing glows; the colours of the playing keyboard
-// (ambient.js) tint the flow, and a soft light stands behind the element the keyboard is in.
+// The page ground: one fixed canvas, drawn at about 40 % of the screen's size and upscaled, at 30 fps at most.
+// Deep navy (the app's base, hue 264), darker toward the edges. The colours of the playing keyboard (ambient.js)
+// only light a soft pool under and behind the element the keyboard is in; the pool's rim turns to a cool navy
+// light, so a dim warm colour never washes the page brown.
 // Stops while the tab is hidden; under reduced motion it paints still frames (when the colours change);
 // when WebGL is refused it leaves the CSS gradient of `.ground` in place and says so in `data-state`.
 
 import { ambient } from './ambient.js';
 import { reducedMotion } from './player.js';
+
+// how bright the pool's core is: the one dial for the whole light
+const GAIN = 1;
 
 const VS = `#version 300 es
 void main() {
@@ -13,42 +17,43 @@ void main() {
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-// base: the app's navy (#070d1b). The flow adds at most a few percent of light: text stays AA on it.
+// The light is added in linear light and the sum encoded to sRGB, so the pool's core reads as light, not paint.
+// Text sits on the dark part of the ground: the pool peaks under the focus element, where no text is.
 const FS = `#version 300 es
 precision highp float;
 uniform vec2 u_res; uniform float u_t; uniform vec3 u_c0; uniform vec3 u_c1; uniform vec3 u_c2;
-uniform float u_energy; uniform vec3 u_focus; uniform float u_aspect;
+uniform float u_energy; uniform vec4 u_focus; uniform vec2 u_box; uniform float u_aspect;
 out vec4 o;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p) {
-  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
-float fbm(vec2 p) {
-  float s = 0.0; float a = 0.5;
-  for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
-  return s;
-}
+vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
+// one soft lobe of the pool: a wide ellipse, its size the focus element's
+float lobe(vec2 uv, vec2 c, vec2 r) { vec2 d = (uv - c) / r; return exp(-dot(d, d) * 1.6); }
+// a hue at full strength, with a little of its saturation taken off (a pure LED colour is too loud as a ground)
+vec3 tame(vec3 c) { c /= max(max(c.r, max(c.g, c.b)), 1e-3); float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); return mix(vec3(l), c, 0.9); }
 void main() {
   vec2 uv = gl_FragCoord.xy / u_res;
-  vec2 p = vec2(uv.x * u_aspect, uv.y) * 1.35;
   float t = u_t;
-  vec2 q = vec2(fbm(p + vec2(0.0, t * 0.05)), fbm(p + vec2(5.2, 1.3) - t * 0.04));
-  vec2 r = vec2(fbm(p + 3.2 * q + vec2(1.7, 9.2) + t * 0.06), fbm(p + 3.2 * q + vec2(8.3, 2.8) - t * 0.05));
-  float f = fbm(p + 3.0 * r);
-  vec3 base = vec3(0.0275, 0.051, 0.106);
-  float w0 = smoothstep(0.25, 0.95, q.x);
-  float w1 = smoothstep(0.30, 0.95, r.y);
-  float w2 = smoothstep(0.35, 0.90, f) * 0.8;
-  vec3 flow = (u_c0 * w0 + u_c1 * w1 + u_c2 * w2) * (0.09 + 0.10 * u_energy);
-  // the light of the keyboard: wide and low, a little brighter where the flow is
-  vec2 d = (uv - u_focus.xy) * vec2(u_aspect, 1.0);
-  float spot = exp(-dot(d * vec2(0.55, 1.15), d * vec2(0.55, 1.15)) * 3.2) * u_focus.z;
-  vec3 mixc = (u_c0 * 0.5 + u_c1 * 0.3 + u_c2 * 0.2);
-  vec3 col = base * (0.55 + 0.45 * smoothstep(0.0, 1.0, 1.15 - length((uv - 0.5) * vec2(1.0, 1.25))));
-  col += flow;
-  col += mixc * spot * (0.15 + 0.10 * u_energy) * (0.7 + 0.6 * f);
-  col += (hash(gl_FragCoord.xy + t) - 0.5) / 160.0;
+  // the ground: the app's navy (#070d1b) in the middle, near black at the edges
+  vec3 base = lin(vec3(0.0275, 0.051, 0.106));
+  vec3 deep = lin(vec3(0.012, 0.020, 0.043));
+  float v = length((uv - vec2(0.5, 0.58)) * vec2(0.9, 1.15));
+  vec3 col = mix(base, deep, smoothstep(0.2, 0.85, v));
+
+  // the pool: three lobes, one per board colour, spread along the element and drifting slowly
+  vec2 f = u_focus.xy; vec2 b = max(u_box, vec2(0.08, 0.06));
+  float s = u_focus.z * (0.55 + 0.45 * u_energy);
+  vec2 r = b * vec2(0.5, 0.62);
+  float l0 = lobe(uv, f + vec2(-0.38 * b.x + 0.05 * b.x * sin(t * 0.21), -0.10 * b.y), r);
+  float l1 = lobe(uv, f + vec2(0.04 * b.x * sin(t * 0.17 + 2.0), -0.18 * b.y + 0.04 * b.y * sin(t * 0.13)), r * vec2(1.1, 0.9));
+  float l2 = lobe(uv, f + vec2(0.38 * b.x + 0.05 * b.x * sin(t * 0.19 + 4.0), -0.10 * b.y), r);
+  vec3 light = lin(tame(u_c0)) * l0 * 0.42 + lin(tame(u_c1)) * l1 * 0.3 + lin(tame(u_c2)) * l2 * 0.42;
+  // the rim of the pool: a cool navy light a size wider, so its edge fades to blue, never to brown
+  float halo = lobe(uv, f + vec2(0.0, -0.05 * b.y), b * vec2(1.35, 1.25));
+  vec3 cool = lin(vec3(0.20, 0.30, 0.62));
+  col += (light * u_focus.w + cool * halo * 0.07) * s;
+
+  col = pow(col, vec3(1.0 / 2.2));
+  col += (hash(gl_FragCoord.xy + t) - 0.5) / 255.0;
   o = vec4(col, 1.0);
 }`;
 
@@ -60,22 +65,25 @@ function compile(gl, type, src) {
   return s;
 }
 
-// The film grain over the ground: a small tile of grey noise, painted once and tiled by CSS (.grain in site.css).
+// The film grain over the ground: a small tile of grey noise, painted once at the screen's pixel size (one grain
+// per device pixel: fine, not sandy) and tiled by CSS (.grain in site.css).
 function paintGrain() {
   const el = document.querySelector('.grain');
   if (!el) return;
-  const N = 160;
+  const dpr = Math.min(Math.max(1, Math.round(window.devicePixelRatio || 1)), 3);
+  const N = 128 * dpr;
   const c = document.createElement('canvas');
   c.width = c.height = N;
   const g = c.getContext('2d');
   const img = g.createImageData(N, N);
   for (let i = 0; i < img.data.length; i += 4) {
-    const v = 128 + (Math.random() + Math.random() - 1) * 90;
+    const v = 128 + (Math.random() + Math.random() - 1) * 64;
     img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
     img.data[i + 3] = 255;
   }
   g.putImageData(img, 0, 0);
   el.style.backgroundImage = `url(${c.toDataURL('image/png')})`;
+  el.style.backgroundSize = `${N / dpr}px ${N / dpr}px`;
 }
 
 export function startFluid(canvas) {
@@ -106,7 +114,7 @@ export function startFluid(canvas) {
   }
 
   const still = reducedMotion();
-  const focus = { x: 0.5, y: 0.6, z: 0 };
+  const focus = { x: 0.5, y: 0.6, z: 0, w: 0.3, h: 0.2 };
   let raf = 0;
   let last = 0;
   let clock = 0;
@@ -124,23 +132,29 @@ export function startFluid(canvas) {
     }
   }
 
-  // Where the light stands: behind the middle of the element, fading as it leaves the screen.
+  // Where the light stands: under the middle of the element and as wide as it, fading as it leaves the screen.
   function aim(dt) {
     const el = ambient.state.focusEl;
-    let x = 0.5;
-    let y = 0.6;
+    let x = focus.x;
+    let y = focus.y;
     let z = 0;
+    let w = focus.w;
+    let h = focus.h;
     if (el && el.isConnected) {
       const r = el.getBoundingClientRect();
       const vis = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) / Math.max(1, Math.min(r.height, innerHeight));
       x = (r.left + r.width / 2) / innerWidth;
       y = 1 - (r.top + r.height * 0.55) / innerHeight;
+      w = r.width / 2 / innerWidth;
+      h = r.height / 2 / innerHeight;
       z = Math.min(1, vis);
     }
     const k = 1 - Math.exp(-dt / 250);
     focus.x += (x - focus.x) * k;
     focus.y += (y - focus.y) * k;
     focus.z += (z - focus.z) * k;
+    focus.w += (w - focus.w) * k;
+    focus.h += (h - focus.h) * k;
   }
 
   function paint() {
@@ -155,7 +169,9 @@ export function startFluid(canvas) {
     gl.uniform3f(u.u_c1, c[1][0], c[1][1], c[1][2]);
     gl.uniform3f(u.u_c2, c[2][0], c[2][1], c[2][2]);
     gl.uniform1f(u.u_energy, ambient.state.energy);
-    gl.uniform3f(u.u_focus, focus.x, focus.y, focus.z);
+    // a small element (a preset card) gets a weaker pool than the hero's board
+    gl.uniform4f(u.u_focus, focus.x, focus.y, focus.z, Math.min(1, 0.35 + focus.w * 1.4) * GAIN);
+    gl.uniform2f(u.u_box, focus.w, focus.h);
     gl.bindVertexArray(vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     frames++;
