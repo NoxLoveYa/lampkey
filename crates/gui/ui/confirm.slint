@@ -1,0 +1,107 @@
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { Prompt } from "types.slint";
+import { Btn, Modal } from "widgets.slint";
+import { Model } from "model.slint";
+
+// One dialog for every question the GUI asks (`Model.prompt`): delete a profile, switch away from unsaved edits,
+// reset the settings. Cancel is always there and is what Escape and the scrim do.
+export component ConfirmDialog inherits Modal {
+    open: Model.prompt != Prompt.none;
+    card-width: 480px;
+    dismissed => { Model.prompt-cancelled(); }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-bottom: 20px;
+        spacing: 6px;
+
+        Text {
+            text: Model.prompt-title;
+            color: Theme.tx;
+            font-size: 18px;
+            font-weight: 700;
+            wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
+        }
+
+        Text {
+            text: Model.prompt-body;
+            color: Theme.tx-2;
+            font-size: 13px;
+            wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: Theme.line-2;
+    }
+
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 8px;
+        alignment: end;
+
+        Btn {
+            text: "Cancel";
+            clicked => { Model.prompt-cancelled(); }
+        }
+
+        if Model.prompt-secondary != "": Btn {
+            text: Model.prompt-secondary;
+            danger: true;
+            clicked => { Model.prompt-secondary-clicked(); }
+        }
+
+        Btn {
+            text: Model.prompt-primary;
+            icon: Model.prompt-danger ? Icons.trash : "";
+            primary: true;
+            danger: Model.prompt-danger && Model.prompt-secondary == "";
+            clicked => { Model.prompt-primary-clicked(); }
+        }
+    }
+}
+
+// A short confirmation at the bottom of the window ("Work is active"); the controller clears it after a moment.
+export component Snack inherits Rectangle {
+    visible: Model.snack-open || card.opacity > 0.01;
+
+    card := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 24px + (Model.snack-open ? 0px : 8px);
+        width: row.preferred-width + 32px;
+        height: 40px;
+        opacity: Model.snack-open ? 1 : 0;
+        background: Theme.card;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.line;
+        accessible-role: AccessibleRole.text;
+        accessible-label: Model.snack-text;
+        animate opacity { duration: Theme.dur; easing: Theme.ease-out; }
+
+        row := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 8px;
+
+            Icon {
+                y: (parent.height - self.height) / 2;
+                d: Icons.check-circle;
+                tint: Theme.ok;
+            }
+
+            Text {
+                text: Model.snack-text;
+                color: Theme.tx;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

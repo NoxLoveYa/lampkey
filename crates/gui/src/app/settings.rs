@@ -1,0 +1,170 @@
+//! Settings: the daemon's `Settings` plus start-on-login (the OS's) and the theme, which applies at once.
+
+use led_core::{
+    Settings,
+    ipc::Request,
+    settings::{FPS_CHOICES, LogLevel, OnExit, Theme},
+};
+use slint::TimerMode;
+
+use super::{App, SETTINGS_TICK, Tag};
+use crate::Prompt;
+
+const EXITS: [OnExit; 2] = [OnExit::Restore, OnExit::Keep];
+const LOG_LEVELS: [LogLevel; 4] = [
+    LogLevel::Error,
+    LogLevel::Warn,
+    LogLevel::Info,
+    LogLevel::Debug,
+];
+
+/// Position of `value` in the options of a Select or Segmented; the first when it is not listed.
+fn index_of<T: PartialEq>(options: &[T], value: &T) -> i32 {
+    options.iter().position(|o| o == value).unwrap_or(0) as i32
+}
+
+fn pick<T: Copy>(options: &[T], i: usize) -> Option<T> {
+    options.get(i).copied()
+}
+
+impl App {
+    /// Writes the settings into the Settings screen.
+    pub(crate) fn sync_settings_ui(&self) {
+        let settings = self.state.borrow().settings.clone();
+        let login = self.host.autostart();
+        let folder = self
+            .host
+            .data_dir()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        self.with_model(|m| {
+            m.set_login_available(login.is_some());
+            m.set_setting_login(login.unwrap_or(false));
+            m.set_setting_exit(index_of(&EXITS, &settings.on_exit));
+            m.set_setting_brightness(settings.brightness);
+            m.set_setting_brightness_text(crate::layer_view::percent(settings.brightness).into());
+            m.set_setting_fps(index_of(&FPS_CHOICES, &settings.fps_cap));
+            m.set_setting_pause(settings.pause_when_locked);
+            m.set_setting_updates(settings.check_sdk_updates);
+            m.set_setting_log(index_of(&LOG_LEVELS, &settings.log_level));
+            m.set_data_folder(folder.as_str().into());
+            m.set_dark(settings.theme == Theme::Dark);
+        });
+    }
+
+    pub(crate) fn settings_loaded(&self, settings: Settings) {
+        self.state.borrow_mut().settings = settings;
+        self.sync_settings_ui();
+    }
+
+    fn send_settings(&self) {
+        let settings = self.state.borrow().settings.clone();
+        self.send(Request::SetSettings(settings), Tag::SetSettings);
+    }
+
+    /// Applies `edit` to the settings and sends them.
+    fn change_setting(&self, edit: impl FnOnce(&mut Settings)) {
+        edit(&mut self.state.borrow_mut().settings);
+        self.send_settings();
+    }
+
+    pub(crate) fn exit_picked(&self, i: usize) {
+        if let Some(v) = pick(&EXITS, i) {
+            self.change_setting(|s| s.on_exit = v);
+        }
+    }
+
+    /// The slider sends its value once it has rested a moment, not on every pixel.
+    pub(crate) fn brightness_edited(&self, v: f32) {
+        let v = v.clamp(0.0, 1.0);
+        self.state.borrow_mut().settings.brightness = v;
+        self.with_model(|m| m.set_setting_brightness_text(crate::layer_view::percent(v).into()));
+        let weak = self.me.clone();
+        self.settings_timer
+            .start(TimerMode::SingleShot, SETTINGS_TICK, move || {
+                if let Some(app) = weak.upgrade() {
+                    app.send_settings();
+                }
+            });
+    }
+
+    pub(crate) fn fps_picked(&self, i: usize) {
+        if let Some(v) = pick(&FPS_CHOICES, i) {
+            self.change_setting(|s| s.fps_cap = v);
+        }
+    }
+
+    pub(crate) fn pause_toggled(&self, on: bool) {
+        self.change_setting(|s| s.pause_when_locked = on);
+    }
+
+    pub(crate) fn updates_toggled(&self, on: bool) {
+        self.change_setting(|s| s.check_sdk_updates = on);
+    }
+
+    pub(crate) fn log_picked(&self, i: usize) {
+        if let Some(v) = pick(&LOG_LEVELS, i) {
+            self.change_setting(|s| s.log_level = v);
+        }
+    }
+
+    pub(crate) fn theme_picked(&self, dark: bool) {
+        self.with_model(|m| m.set_dark(dark));
+        self.change_setting(|s| s.theme = if dark { Theme::Dark } else { Theme::Light });
+    }
+
+    pub(crate) fn login_toggled(&self, on: bool) {
+        if let Err(e) = self.host.set_autostart(on) {
+            self.show_error(&format!("Couldn't change start on login: {e}"));
+        }
+        // Shows what the OS says now, also after a failure.
+        self.sync_settings_ui();
+    }
+
+    pub(crate) fn open_data_folder(&self) {
+        let Some(dir) = self.host.data_dir() else {
+            return;
+        };
+        if let Err(e) = self.host.open_folder(&dir) {
+            self.show_error(&format!("Couldn't open the folder: {e}"));
+        }
+    }
+
+    pub(crate) fn ask_reset_settings(&self) {
+        self.open_prompt(
+            Prompt::ResetSettings,
+            "Reset settings?",
+            "Brightness, frame rate, theme and the other settings go back to their defaults. Profiles and installed SDKs are kept.",
+            "Reset",
+            "",
+            true,
+        );
+    }
+
+    pub(crate) fn reset_settings(&self) {
+        self.settings_timer.stop();
+        self.state.borrow_mut().settings = Settings::default();
+        self.sync_settings_ui();
+        self.send_settings();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_and_values_map_both_ways() {
+        for (i, fps) in FPS_CHOICES.iter().enumerate() {
+            assert_eq!(index_of(&FPS_CHOICES, fps), i as i32);
+            assert_eq!(pick(&FPS_CHOICES, i), Some(*fps));
+        }
+        assert_eq!(index_of(&LOG_LEVELS, &LogLevel::Debug), 3);
+        assert_eq!(index_of(&EXITS, &OnExit::Keep), 1);
+        assert_eq!(pick(&EXITS, 2), None);
+        // The defaults must land on the entries the screen starts with.
+        let d = Settings::default();
+        assert_eq!(index_of(&FPS_CHOICES, &d.fps_cap), 1);
+        assert_eq!(index_of(&LOG_LEVELS, &d.log_level), 2);
+    }
+}

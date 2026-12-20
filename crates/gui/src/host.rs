@@ -1,0 +1,202 @@
+//! What the GUI asks of the OS beyond its window: file dialogs for profile import and export, opening the data
+//! folder, and the start-on-login switch. Behind a trait so tests (and the off-screen screenshots) never open a
+//! dialog or touch the registry.
+
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
+
+pub trait Host {
+    /// A profile file to import; `None` when the user cancels.
+    fn pick_open(&self) -> Option<PathBuf>;
+    /// Where to write a profile file, with `file_name` suggested; `None` when the user cancels.
+    fn pick_save(&self, file_name: &str) -> Option<PathBuf>;
+    fn open_folder(&self, dir: &Path) -> io::Result<()>;
+    /// The folder with settings and profiles (`%APPDATA%\led-setter`), when the OS tells.
+    fn data_dir(&self) -> Option<PathBuf>;
+    /// Whether the app starts at login; `None` when it can't be told here.
+    fn autostart(&self) -> Option<bool>;
+    fn set_autostart(&self, on: bool) -> io::Result<()>;
+}
+
+/// The real thing. Windows only for now, like the rest of the GUI.
+pub struct Native;
+
+/// A safe file name for a profile: letters, digits, space, `-` and `_`, else `_`.
+pub fn export_file_name(profile_name: &str) -> String {
+    let stem: String = profile_name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let stem = if stem.trim_matches(['_', ' ']).is_empty() {
+        "profile"
+    } else {
+        stem.trim()
+    };
+    format!("{stem}.json")
+}
+
+impl Host for Native {
+    fn pick_open(&self) -> Option<PathBuf> {
+        win::file_dialog(None)
+    }
+
+    fn pick_save(&self, file_name: &str) -> Option<PathBuf> {
+        win::file_dialog(Some(file_name))
+    }
+
+    fn open_folder(&self, dir: &Path) -> io::Result<()> {
+        win::open_folder(dir)
+    }
+
+    fn data_dir(&self) -> Option<PathBuf> {
+        platform::paths::Paths::discover()?
+            .settings_file()
+            .parent()
+            .map(Path::to_path_buf)
+    }
+
+    fn autostart(&self) -> Option<bool> {
+        let exe = std::env::current_exe().ok()?;
+        platform::autostart::Autostart::new(&exe)
+            .ok()?
+            .is_enabled()
+            .ok()
+    }
+
+    fn set_autostart(&self, on: bool) -> io::Result<()> {
+        platform::autostart::Autostart::new(&std::env::current_exe()?)?.set_enabled(on)
+    }
+}
+
+#[cfg(windows)]
+mod win {
+    use std::{
+        ffi::OsString,
+        io, mem,
+        os::windows::ffi::{OsStrExt, OsStringExt},
+        path::{Path, PathBuf},
+        ptr,
+    };
+
+    use windows_sys::Win32::UI::{
+        Controls::Dialogs::{
+            GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
+            OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+        },
+        Shell::ShellExecuteW,
+        WindowsAndMessaging::SW_SHOWNORMAL,
+    };
+
+    /// MAX_PATH is too short for deep folders; the dialog writes the chosen path here.
+    const PATH_CHARS: usize = 1024;
+
+    fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
+        s.as_ref().encode_wide().chain([0]).collect()
+    }
+
+    /// Open dialog (`save_as: None`) or save dialog (`Some(suggested name)`) for `.json` files.
+    pub fn file_dialog(save_as: Option<&str>) -> Option<PathBuf> {
+        // "name\0pattern\0" pairs, ended by a second NUL.
+        let filter: Vec<u16> = "Profile files (*.json)\0*.json\0All files (*.*)\0*.*\0\0"
+            .encode_utf16()
+            .collect();
+        let ext = wide("json");
+        let mut file = vec![0u16; PATH_CHARS];
+        if let Some(name) = save_as {
+            let name = wide(name);
+            let n = name.len().min(PATH_CHARS - 1);
+            file[..n].copy_from_slice(&name[..n]);
+        }
+        // SAFETY: an all-zero OPENFILENAMEW is the documented starting state; every pointer set below points into
+        // a buffer that outlives the call.
+        let mut ofn: OPENFILENAMEW = unsafe { mem::zeroed() };
+        ofn.lStructSize = mem::size_of::<OPENFILENAMEW>() as u32;
+        ofn.lpstrFilter = filter.as_ptr();
+        ofn.nFilterIndex = 1;
+        ofn.lpstrFile = file.as_mut_ptr();
+        ofn.nMaxFile = PATH_CHARS as u32;
+        ofn.lpstrDefExt = ext.as_ptr();
+        ofn.Flags = OFN_EXPLORER
+            | OFN_NOCHANGEDIR
+            | OFN_PATHMUSTEXIST
+            | if save_as.is_some() {
+                OFN_OVERWRITEPROMPT
+            } else {
+                OFN_FILEMUSTEXIST
+            };
+        // SAFETY: `ofn` is fully initialised above and lives through the call.
+        let ok = unsafe {
+            if save_as.is_some() {
+                GetSaveFileNameW(&mut ofn)
+            } else {
+                GetOpenFileNameW(&mut ofn)
+            }
+        };
+        if ok == 0 {
+            return None; // cancelled (or an error with nothing to say to the user)
+        }
+        let len = file.iter().position(|&c| c == 0).unwrap_or(file.len());
+        Some(PathBuf::from(OsString::from_wide(&file[..len])))
+    }
+
+    pub fn open_folder(dir: &Path) -> io::Result<()> {
+        let (verb, dir) = (wide("open"), wide(dir));
+        // SAFETY: both strings are NUL-terminated and outlive the call.
+        let result = unsafe {
+            ShellExecuteW(
+                ptr::null_mut(),
+                verb.as_ptr(),
+                dir.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        // Values above 32 mean success.
+        if result as usize > 32 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod win {
+    use std::{
+        io,
+        path::{Path, PathBuf},
+    };
+
+    pub fn file_dialog(_: Option<&str>) -> Option<PathBuf> {
+        None
+    }
+
+    pub fn open_folder(_: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_names_are_safe_file_names() {
+        assert_eq!(export_file_name("Gaming"), "Gaming.json");
+        assert_eq!(export_file_name("Night / Work: 2"), "Night _ Work_ 2.json");
+        assert_eq!(export_file_name("  "), "profile.json");
+        assert_eq!(export_file_name("???"), "profile.json");
+        assert_eq!(export_file_name("Ünï-cødé"), "Ünï-cødé.json");
+        assert_eq!(export_file_name("a\\b\"c"), "a_b_c.json");
+    }
+}

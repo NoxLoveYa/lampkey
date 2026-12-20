@@ -1,0 +1,201 @@
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icon.slint";
+import { Screen } from "types.slint";
+import { Model } from "model.slint";
+
+// A menu card next to the button that opened it (`Model.menu-a*`): under it, or above when the window ends first.
+// The full-window scrim and Escape close it. Items go in the card.
+component MenuSurface inherits Rectangle {
+    in property <bool> open;
+    in property <length> card-width: 260px;
+    // The card's right edge lines up with the button's (the add-layer button sits at the right).
+    in property <bool> align-right;
+    in property <string> heading;
+    callback dismissed();
+
+    visible: root.open || card.opacity > 0.01;
+
+    TouchArea {
+        enabled: root.open;
+        clicked => { root.dismissed(); }
+    }
+
+    card := Rectangle {
+        property <length> lift: root.open ? 0px : 6px;
+        property <length> left: root.align-right ? Model.menu-ax + Model.menu-aw - self.width : Model.menu-ax;
+        property <length> below: Model.menu-ay + Model.menu-ah + 4px;
+        x: max(8px, min(self.left, root.width - self.width - 8px));
+        y: (self.below + self.height + 8px <= root.height ? self.below : max(8px, Model.menu-ay - self.height - 4px)) + self.lift;
+        width: root.card-width;
+        height: list.preferred-height;
+        opacity: root.open ? 1 : 0;
+        background: Theme.card;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.line;
+        animate opacity { duration: Theme.dur; easing: Theme.ease-out; }
+        animate lift { duration: Theme.dur-slow; easing: Theme.ease-out; }
+
+        TouchArea { }
+
+        scope := FocusScope {
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.dismissed();
+                    return accept;
+                }
+                return reject;
+            }
+
+            list := VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+
+                Text {
+                    text: root.heading;
+                    color: Theme.tx-3;
+                    font-size: 11px;
+                    font-weight: 700;
+                    height: 26px;
+                    vertical-alignment: center;
+                    accessible-role: AccessibleRole.none;
+                }
+
+                @children
+            }
+        }
+    }
+
+    changed open => {
+        if (self.open) { scope.focus(); }
+    }
+}
+
+component MenuItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> note;
+    in property <bool> checked;
+    callback clicked();
+
+    forward-focus: item-scope;
+    accessible-role: list-item;
+    accessible-label: root.text + (root.note != "" ? ", " + root.note : "");
+    accessible-action-default => { root.clicked(); }
+
+    height: root.note != "" ? 48px : 36px;
+    border-radius: 6px;
+    background: touch.pressed ? Theme.ctl-press : touch.has-hover ? Theme.ctl-hover : root.checked ? Theme.accent-tint : transparent;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    item-scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            clicked => { root.clicked(); }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        // The icon slot is always there so the labels line up; a check marks the current profile.
+        Rectangle {
+            width: 16px;
+
+            Icon {
+                y: (parent.height - self.height) / 2;
+                d: root.checked ? Icons.check : root.icon;
+                tint: root.checked ? Theme.accent-fg : Theme.tx-2;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+
+            Text {
+                text: root.text;
+                color: Theme.tx;
+                font-size: 13px;
+                font-weight: root.checked ? 600 : 400;
+                overflow: elide;
+            }
+
+            if root.note != "": Text {
+                text: root.note;
+                color: Theme.tx-3;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+
+    // Focus ring inside the card: the card clips nothing, but the ring would touch its neighbours.
+    Rectangle {
+        border-radius: 6px;
+        border-width: item-scope.has-focus ? 2px : 0px;
+        border-color: Theme.focus;
+    }
+}
+
+export component AddLayerMenu inherits MenuSurface {
+    open: Model.add-menu-open;
+    align-right: true;
+    card-width: 290px;
+    heading: "ADD LAYER";
+    dismissed => { Model.add-menu-open = false; }
+
+    for option in Model.add-options: MenuItem {
+        icon: Icons.for-kind(option.kind);
+        text: option.label;
+        note: option.note;
+        clicked => {
+            Model.add-menu-open = false;
+            Model.add-layer(option.kind);
+        }
+    }
+}
+
+export component ProfileMenu inherits MenuSurface {
+    open: Model.profile-menu-open;
+    card-width: 260px;
+    heading: "PROFILES";
+    dismissed => { Model.profile-menu-open = false; }
+
+    for profile in Model.profiles: MenuItem {
+        text: profile.name;
+        checked: profile.active;
+        clicked => {
+            Model.profile-menu-open = false;
+            Model.pick-profile(profile.id);
+        }
+    }
+
+    Rectangle {
+        height: 9px;
+
+        Rectangle {
+            y: 4px;
+            height: 1px;
+            background: Theme.line-2;
+        }
+    }
+
+    MenuItem {
+        icon: Icons.layers;
+        text: "Manage profiles";
+        clicked => {
+            Model.profile-menu-open = false;
+            Model.manage-profiles();
+        }
+    }
+}

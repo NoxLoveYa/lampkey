@@ -49,13 +49,18 @@ export component KeyboardView inherits Rectangle {
         background: Theme.plate;
     }
 
-    for key[i] in root.keys: Rectangle {
+    for key[i] in root.keys: kc := Rectangle {
+        // How far the cap is pressed, 0 to 1: it sinks in 60 ms and rises in 140 ms (translation and colour only).
+        property <float> press: key.down ? 1 : 0;
+        property <length> edge: max(1px, root.unit * 0.05);
+        animate press { duration: key.down ? Theme.dur-press : Theme.dur-release; easing: Theme.ease-out; }
+
         x: root.ox + key.x * root.unit;
         y: root.oy + key.y * root.unit;
         width: key.w * root.unit;
         height: key.h * root.unit;
 
-        // The skirt shows under the cap; the cap colour changes in 120 ms, the legend with it.
+        // The skirt shows under the cap. Colours follow the frame at once: they are never eased.
         Rectangle {
             x: root.cap-gap;
             y: root.cap-gap;
@@ -63,17 +68,23 @@ export component KeyboardView inherits Rectangle {
             height: parent.height - 2 * root.cap-gap;
             border-radius: root.cap-radius;
             background: key.color.darker(0.6);
-            animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
         }
 
-        Rectangle {
+        // The cap sinks by the height of the skirt edge, so a held key shows no edge at all.
+        cap := Rectangle {
             x: root.cap-gap;
-            y: root.cap-gap;
+            y: root.cap-gap + parent.press * parent.edge;
             width: parent.width - 2 * root.cap-gap;
-            height: parent.height - 2 * root.cap-gap - max(1px, root.unit * 0.05);
+            height: parent.height - 2 * root.cap-gap - parent.edge;
             border-radius: root.cap-radius;
             background: key.color;
-            animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+            // The face darkens by 24 % while the key is down.
+            Rectangle {
+                border-radius: root.cap-radius;
+                background: #000000;
+                opacity: kc.press * 0.24;
+            }
 
             Text {
                 width: parent.width;
@@ -85,16 +96,15 @@ export component KeyboardView inherits Rectangle {
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 overflow: elide;
-                animate color { duration: Theme.dur-fast; easing: Theme.ease-out; }
             }
         }
 
         // Selection: a white ring with a black outline reads on any key colour.
         if key.selected: Rectangle {
             x: root.cap-gap - 1px;
-            y: root.cap-gap - 1px;
-            width: parent.width - 2 * root.cap-gap + 2px;
-            height: parent.height - 2 * root.cap-gap + 2px;
+            y: cap.y - 1px;
+            width: cap.width + 2px;
+            height: cap.height + 2px;
             border-radius: root.cap-radius + 1px;
             border-width: 3px;
             border-color: #000000d9;
@@ -112,9 +122,9 @@ export component KeyboardView inherits Rectangle {
         // The key the layout check lights: a ring in the same yellow as the LED.
         if key.lit: Rectangle {
             x: root.cap-gap - 4px;
-            y: root.cap-gap - 4px;
-            width: parent.width - 2 * root.cap-gap + 8px;
-            height: parent.height - 2 * root.cap-gap + 8px;
+            y: cap.y - 4px;
+            width: cap.width + 8px;
+            height: cap.height + 8px;
             border-radius: root.cap-radius + 4px;
             border-width: 2px;
             border-color: Theme.lit;
@@ -122,15 +132,14 @@ export component KeyboardView inherits Rectangle {
 
         if key.focused: Rectangle {
             x: root.cap-gap - 3px;
-            y: root.cap-gap - 3px;
-            width: parent.width - 2 * root.cap-gap + 6px;
-            height: parent.height - 2 * root.cap-gap + 6px;
+            y: cap.y - 3px;
+            width: cap.width + 6px;
+            height: cap.height + 6px;
             border-radius: root.cap-radius + 3px;
             border-width: 2px;
             border-color: Theme.accent-plate;
         }
     }
-
     if root.boxing: Rectangle {
         x: root.ox + min(root.box-x1, root.box-x2) * root.unit;
         y: root.oy + min(root.box-y1, root.box-y2) * root.unit;

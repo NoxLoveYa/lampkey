@@ -91,7 +91,6 @@ impl App {
         s.selection.clear();
         s.cursor = None;
         s.stroke = None;
-        s.batcher.take();
     }
 
     /// Asks for the layout in use of the selected device when Lighting doesn't hold it yet; shows the empty
