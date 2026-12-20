@@ -111,6 +111,7 @@ Built in M1 (`crates/core`): `key.rs` (`KeyId`, W3C `code` names plus `Grid<n>` 
 
 - Layouts are JSON data files embedded with `include_str!`, one per model and physical layout (`layouts/wooting/80he-iso.json`). A provider returns the layout id for a device.
 - A frame is `Vec<Rgb>` in layout key order. The provider maps it to LEDs.
+- Planned (design, not built): the 5 LEDs under a 60 / 80 % space bar as slots `Space.1..5`, `docs/SPACE-LEDS.md`.
 - Profiles store colors by `KeyId`, so one profile works on any keyboard. Keys a keyboard lacks are ignored.
 - Effects sample at key centers in key units, normalized to the layout bounds, so a wave crosses a 60 % and a full-size board at the same visual speed.
 
