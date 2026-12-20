@@ -103,9 +103,16 @@ export global Mapping {
     in-out property <bool> fill-new-keys: true;
     in property <bool> can-accept-all;
     in property <bool> can-drop-all;
+    // "Drop all not mapped"; just "Drop all" while Apply is blocked, when placed keys go too.
+    in property <string> drop-all-label: "Drop all not mapped";
     in property <[MapLabel]> labels;
+    // The keys not on this keyboard, each a button that selects the key.
     in property <[MapChip]> chips;
+    // The pairs onto new keys (nothing to press: the boards edit them).
+    in property <[MapChip]> copies;
     in property <float> list-height;
+    // The width of the list in px, as the window last reported it (0 before): the next window wraps the chips by it.
+    in-out property <float> list-w;
     in property <[MapStat]> stats;
 
     // Rust asks for the keyboard to land on a chip (`focus-key`), or on Apply when it is empty.
@@ -121,7 +128,7 @@ export global Mapping {
     // 0 up, 1 down, 2 left, 3 right.
     callback board-arrow(int, int);
     callback board-activate(int);
-    callback chip-clicked(string, bool);
+    callback chip-clicked(string);
     callback chip-drop(string);
     callback group-action(int);
     callback accept-selected();
@@ -255,57 +262,9 @@ component MapBoard inherits Rectangle {
     }
 }
 
-// A key in the list: its color, legend and where it stands.
-component MapChipView inherits Rectangle {
+// What a chip shows: its color, legend and where it stands. The label elides when the chip is narrower than its text.
+component MapChipBody inherits Rectangle {
     in property <MapChip> chip;
-    callback activated(bool);
-    callback drop();
-    // The chip took the keyboard focus: the list scrolls it into view.
-    callback focused();
-
-    property <int> tick: Mapping.focus-tick;
-    changed tick => {
-        if (Mapping.focus-key == root.chip.key) { scope.focus(); }
-    }
-
-    forward-focus: scope;
-    accessible-role: button;
-    accessible-label: root.chip.name;
-    accessible-checkable: true;
-    accessible-checked: root.chip.selected;
-    accessible-action-default => { root.activated(false); }
-
-    height: 26px;
-    border-radius: Theme.radius;
-    border-width: 1px;
-    border-color: root.chip.selected ? Theme.accent
-        : root.chip.state == MapChipState.open ? Theme.warn.with-alpha(0.55)
-        : root.chip.state == MapChipState.dropped ? Theme.line-2
-        : Theme.accent.with-alpha(0.55);
-    background: root.chip.selected ? Theme.accent-tint : touch.has-hover ? Theme.ctl-hover : Theme.ctl-bg;
-    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
-
-    scope := KeyScope {
-        focus-gained(reason) => {
-            FocusMode.keyboard = reason != FocusReason.pointer-click;
-            root.focused();
-        }
-        key-pressed(event) => {
-            if (event.text == "\n" || event.text == " ") {
-                root.activated(true);
-                return accept;
-            }
-            if (event.text == Key.Delete) {
-                root.drop();
-                return accept;
-            }
-            return reject;
-        }
-
-        touch := TouchArea {
-            clicked => { root.activated(false); }
-        }
-    }
 
     HorizontalLayout {
         padding-left: 6px;
@@ -329,6 +288,7 @@ component MapChipView inherits Rectangle {
             color: root.chip.state == MapChipState.dropped ? Theme.tx-3 : Theme.tx;
             font-size: 12px;
             vertical-alignment: center;
+            overflow: elide;
         }
 
         Text {
@@ -340,6 +300,90 @@ component MapChipView inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
+    }
+}
+
+// A pair onto a new key: shown in the list, and nothing to press (the boards make and remove pairs).
+component MapCopyView inherits Rectangle {
+    in property <MapChip> chip;
+
+    accessible-role: text;
+    accessible-label: root.chip.name;
+
+    height: 26px;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.accent.with-alpha(0.55);
+    background: Theme.ctl-bg;
+
+    MapChipBody {
+        width: parent.width;
+        height: parent.height;
+        chip: root.chip;
+    }
+}
+
+// A key of the list: a button that selects it (Enter, Space or a click), and Delete drops it.
+component MapChipView inherits Rectangle {
+    in property <MapChip> chip;
+    callback activated();
+    callback drop();
+    // The chip took the keyboard focus: the list scrolls it into view.
+    callback focused();
+
+    // A chip made after the request (the window just opened) never sees the tick change: it asks once, when made.
+    init => {
+        if (Mapping.focus-key == root.chip.key) { scope.focus(); }
+    }
+
+    property <int> tick: Mapping.focus-tick;
+    changed tick => {
+        if (Mapping.focus-key == root.chip.key) { scope.focus(); }
+    }
+
+    forward-focus: scope;
+    accessible-role: button;
+    accessible-label: root.chip.name;
+    accessible-checkable: true;
+    accessible-checked: root.chip.selected;
+    accessible-action-default => { root.activated(); }
+
+    height: 26px;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: root.chip.selected ? Theme.accent
+        : root.chip.state == MapChipState.open ? Theme.warn.with-alpha(0.55)
+        : root.chip.state == MapChipState.dropped ? Theme.line-2
+        : Theme.accent.with-alpha(0.55);
+    background: root.chip.selected ? Theme.accent-tint : touch.has-hover ? Theme.ctl-hover : Theme.ctl-bg;
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    scope := KeyScope {
+        focus-gained(reason) => {
+            FocusMode.keyboard = reason != FocusReason.pointer-click;
+            root.focused();
+        }
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                root.activated();
+                return accept;
+            }
+            if (event.text == Key.Delete) {
+                root.drop();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            clicked => { root.activated(); }
+        }
+    }
+
+    MapChipBody {
+        width: parent.width;
+        height: parent.height;
+        chip: root.chip;
     }
 
     Rectangle {
@@ -364,6 +408,8 @@ export component MappingDialog inherits Modal {
     open: Mapping.open;
     card-width: 1060px;
     escape-closes: false;
+    // Rust asks for the first focus through `focus-tick`, after the window is up.
+    focus-on-open: false;
     // A click beside the window must not lose the work of a long mapping.
     dismissed => { }
     key-text(text) => {
@@ -373,6 +419,8 @@ export component MappingDialog inherits Modal {
 
     property <int> focus-tick: Mapping.focus-tick;
     changed focus-tick => {
+        // The list's own `changed width` does not fire when the window opens: say the width once more here.
+        Mapping.list-resized(list-body.width / 1px);
         if (Mapping.focus-key == "") { apply-btn.focus(); }
     }
 
@@ -629,7 +677,7 @@ export component MappingDialog inherits Modal {
 
                             if Mapping.lists-missing: Btn {
                                 icon: Icons.trash;
-                                text: "Drop all not mapped";
+                                text: Mapping.drop-all-label;
                                 enabled: Mapping.can-drop-all;
                                 clicked => { Mapping.drop-all(); }
                             }
@@ -644,7 +692,7 @@ export component MappingDialog inherits Modal {
                             vertical-stretch: 1;
                             content-height: Mapping.list-height * 1px;
 
-                            Rectangle {
+                            list-body := Rectangle {
                                 width: parent.width;
                                 height: Mapping.list-height * 1px;
                                 changed width => { Mapping.list-resized(self.width / 1px); }
@@ -694,9 +742,16 @@ export component MappingDialog inherits Modal {
                                     y: chip.y * 1px;
                                     width: chip.w * 1px;
                                     chip: chip;
-                                    activated(by-key) => { Mapping.chip-clicked(chip.key, by-key); }
+                                    activated => { Mapping.chip-clicked(chip.key); }
                                     drop => { Mapping.chip-drop(chip.key); }
                                     focused => { scroll.reveal(chip.y * 1px - 8px, 42px); }
+                                }
+
+                                for copy in Mapping.copies: MapCopyView {
+                                    x: copy.x * 1px;
+                                    y: copy.y * 1px;
+                                    width: copy.w * 1px;
+                                    chip: copy;
                                 }
                             }
                         }

@@ -824,7 +824,7 @@ impl App {
             }
             (source, targets, current)
         };
-        let Some((source, target)) = source.zip(targets.get(current).cloned()) else {
+        let Some((source, _)) = source.zip(targets.get(current)) else {
             self.show_error("Key mapping unavailable for this layout");
             return self.finish_add(preset);
         };
@@ -832,9 +832,14 @@ impl App {
             Kind::Profile => "Add profile",
             Kind::Effect => "Add layer",
         };
-        let mut request = MapRequest::for_preset(&preset, source, target, confirm);
-        request.targets = targets;
-        request.current = current;
+        let request = MapRequest {
+            name: preset.name.clone(),
+            layers: preset.layers.clone(),
+            source,
+            targets,
+            current,
+            confirm: confirm.to_string(),
+        };
         let weak = self.me.clone();
         self.open_mapping(request, move |fitted| {
             let (Some(app), Some(fitted)) = (weak.upgrade(), fitted) else {

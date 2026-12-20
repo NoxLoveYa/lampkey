@@ -67,27 +67,16 @@ impl Region {
     }
 
     pub fn of(key: KeyId) -> Region {
-        let name = key.to_string();
+        use KeyId::*;
         match key {
-            KeyId::PrintScreen
-            | KeyId::ScrollLock
-            | KeyId::Pause
-            | KeyId::Insert
-            | KeyId::Home
-            | KeyId::PageUp
-            | KeyId::Delete
-            | KeyId::End
-            | KeyId::PageDown => Region::Navigation,
-            KeyId::ArrowUp | KeyId::ArrowLeft | KeyId::ArrowDown | KeyId::ArrowRight => {
-                Region::Arrows
+            F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 | F11 | F12 => Region::Function,
+            PrintScreen | ScrollLock | Pause | Insert | Home | PageUp | Delete | End | PageDown => {
+                Region::Navigation
             }
-            _ if name == "NumLock" || name.starts_with("Numpad") => Region::Numpad,
-            _ if name
-                .strip_prefix('F')
-                .is_some_and(|n| n.parse::<u8>().is_ok_and(|n| (1..=12).contains(&n))) =>
-            {
-                Region::Function
-            }
+            ArrowUp | ArrowLeft | ArrowDown | ArrowRight => Region::Arrows,
+            NumLock | Numpad0 | Numpad1 | Numpad2 | Numpad3 | Numpad4 | Numpad5 | Numpad6
+            | Numpad7 | Numpad8 | Numpad9 | NumpadDivide | NumpadMultiply | NumpadSubtract
+            | NumpadAdd | NumpadEnter | NumpadDecimal => Region::Numpad,
             _ => Region::Other,
         }
     }
@@ -129,16 +118,28 @@ pub struct Counts {
     pub kept: usize,
 }
 
+/// The user's edits to the plan of one keyboard, kept while another keyboard is shown.
+struct Plan {
+    fill: bool,
+    map: KeyMap,
+    dropped: BTreeSet<KeyId>,
+    removed_fills: BTreeSet<KeyId>,
+}
+
 pub struct Fit {
     layers: Vec<Layer>,
     source: Layout,
     targets: Vec<Target>,
     current: usize,
+    /// The plan of each keyboard that is not shown now, once it was left.
+    plans: Vec<Option<Plan>>,
     used: BTreeSet<KeyId>,
     fill: bool,
     res: Resolution,
     map: KeyMap,
     dropped: BTreeSet<KeyId>,
+    /// Targets whose pair the user removed: the fill switch does not bring them back.
+    removed_fills: BTreeSet<KeyId>,
     selected: Option<KeyId>,
 }
 
@@ -151,6 +152,7 @@ impl Fit {
             layers,
             source,
             current: current.min(targets.len() - 1),
+            plans: targets.iter().map(|_| None).collect(),
             targets,
             used,
             fill: ResolveOptions::default().fill_new_keys,
@@ -164,6 +166,7 @@ impl Fit {
             },
             map: KeyMap::new(),
             dropped: BTreeSet::new(),
+            removed_fills: BTreeSet::new(),
             selected: None,
         };
         fit.reset();
@@ -217,6 +220,14 @@ impl Fit {
 
     /// The first plan again, nothing selected, nothing dropped.
     pub fn reset(&mut self) {
+        self.resolve_current();
+        self.map = self.res.initial_map();
+        self.dropped.clear();
+        self.removed_fills.clear();
+        self.selected = None;
+    }
+
+    fn resolve_current(&mut self) {
         self.res = resolve(
             &self.source,
             &self.target().layout,
@@ -225,23 +236,40 @@ impl Fit {
                 fill_new_keys: self.fill,
             },
         );
-        self.map = self.res.initial_map();
-        self.dropped.clear();
-        self.selected = None;
     }
 
-    /// Fits another keyboard: the plan starts over.
+    /// Fits another keyboard. The one left keeps its edits for when the user comes back; the new one starts from
+    /// its first plan, or from the edits it had.
     pub fn set_target(&mut self, index: usize) -> bool {
         if index >= self.targets.len() || index == self.current {
             return false;
         }
+        self.plans[self.current] = Some(Plan {
+            fill: self.fill,
+            map: std::mem::take(&mut self.map),
+            dropped: std::mem::take(&mut self.dropped),
+            removed_fills: std::mem::take(&mut self.removed_fills),
+        });
         self.current = index;
-        self.reset();
+        match self.plans[index].take() {
+            Some(plan) => {
+                self.fill = plan.fill;
+                self.resolve_current();
+                self.map = plan.map;
+                self.dropped = plan.dropped;
+                self.removed_fills = plan.removed_fills;
+                self.selected = None;
+            }
+            None => {
+                self.fill = ResolveOptions::default().fill_new_keys;
+                self.reset();
+            }
+        }
         true
     }
 
-    /// The "Fill new keys" switch. The plan keeps the user's edits: only the fill pairs change, and a target the
-    /// user already mapped keeps what they chose.
+    /// The "Fill new keys" switch. The plan keeps the user's edits: only the fill pairs change, a target the
+    /// user already mapped keeps what they chose, and a fill the user removed stays removed.
     pub fn set_fill_new_keys(&mut self, on: bool) -> bool {
         if on == self.fill {
             return false;
@@ -253,14 +281,11 @@ impl Fit {
                 self.map.remove(target);
             }
         }
-        self.res = resolve(
-            &self.source,
-            &self.target().layout,
-            &self.used,
-            ResolveOptions { fill_new_keys: on },
-        );
+        self.resolve_current();
         for (&target, &source) in &self.res.fills {
-            self.map.entry(target).or_insert(source);
+            if !self.removed_fills.contains(&target) {
+                self.map.entry(target).or_insert(source);
+            }
         }
         true
     }
@@ -363,9 +388,11 @@ impl Fit {
                 return Click::Nothing;
             }
             self.map.remove(&target);
+            self.removed_fills.insert(target);
             return Click::Unmapped;
         }
         self.dropped.remove(&source);
+        self.removed_fills.remove(&target);
         self.map.insert(target, source);
         Click::Mapped
     }
@@ -393,24 +420,40 @@ impl Fit {
         }
     }
 
-    /// "Drop all not mapped": the keys that are `Open`. Returns how many.
+    /// True when Apply is blocked: the window then lets "drop all" take placed keys too, as they count too.
+    pub fn is_blocked(&self) -> bool {
+        self.result().is_err()
+    }
+
+    /// The missing keys a drop-all takes: those that are `Open`, or while Apply is `blocked` every one not
+    /// dropped yet.
+    fn droppable(&self, blocked: bool) -> impl Iterator<Item = KeyId> + '_ {
+        self.res.missing.iter().copied().filter(move |&k| {
+            (blocked && !self.dropped.contains(&k)) || self.status(k) == Status::Open
+        })
+    }
+
+    /// "Drop all not mapped": the keys that are `Open` (all not dropped while Apply is blocked). Returns how many.
     pub fn drop_open(&mut self) -> usize {
         self.drop_where(|_| true)
     }
 
-    fn drop_where(&mut self, keep: impl Fn(KeyId) -> bool) -> usize {
-        let open: Vec<KeyId> = self
-            .res
-            .missing
-            .iter()
-            .copied()
-            .filter(|&k| keep(k) && self.status(k) == Status::Open)
-            .collect();
-        self.dropped.extend(&open);
-        open.len()
+    /// True when "Drop all not mapped" has a key to take.
+    pub fn can_drop_open(&self, blocked: bool) -> bool {
+        self.droppable(blocked).next().is_some()
     }
 
-    /// A group's button: drops its keys that are `Open`, or brings all of them back when every key is dropped.
+    fn drop_where(&mut self, keep: impl Fn(KeyId) -> bool) -> usize {
+        let keys: Vec<KeyId> = self
+            .droppable(self.is_blocked())
+            .filter(|&k| keep(k))
+            .collect();
+        self.dropped.extend(&keys);
+        keys.len()
+    }
+
+    /// A group's button: drops its keys that are `Open` (all not dropped while Apply is blocked), or brings all
+    /// of them back when every key is dropped.
     pub fn toggle_drop_region(&mut self, region: Region) -> usize {
         let keys: Vec<KeyId> = self
             .res
@@ -438,11 +481,8 @@ impl Fit {
     }
 
     /// True when the group has a key its button can still drop.
-    pub fn region_has_open(&self, region: Region) -> bool {
-        self.res
-            .missing
-            .iter()
-            .any(|&k| Region::of(k) == region && self.status(k) == Status::Open)
+    pub fn region_can_drop(&self, region: Region, blocked: bool) -> bool {
+        self.droppable(blocked).any(|k| Region::of(k) == region)
     }
 
     /// Takes the plan's spot for `key` (the user had unmapped it, or put another key there).
@@ -474,44 +514,27 @@ impl Fit {
             .any(|&k| self.pending_suggestion(k).is_some())
     }
 
-    /// The footer's numbers.
+    /// The pairs onto keys the source layout lacks (the "Copied" list), in target key order.
+    pub fn copied(&self) -> Vec<(KeyId, KeyId)> {
+        self.effective_map()
+            .into_iter()
+            .filter(|&(target, source)| target != source && self.res.new_keys.contains(&target))
+            .collect()
+    }
+
+    /// The footer's numbers: each missing key counts once, by its status.
     pub fn counts(&self) -> Counts {
         let mut counts = Counts {
             same_name: self.res.same_name.len(),
-            dropped: self
-                .res
-                .missing
-                .iter()
-                .filter(|k| self.dropped.contains(k))
-                .count(),
+            copied: self.copied().len(),
             ..Counts::default()
         };
-        for (&target, &source) in &self.map {
-            if self.dropped.contains(&source) {
-                continue;
-            }
-            if target == source {
-                continue;
-            }
-            if self.source.key(target).is_none() {
-                counts.copied += 1;
-            } else if self.res.suggestions.get(&source) == Some(&target) {
-                counts.same_spot += 1;
-            }
-        }
-        for &key in self
-            .res
-            .missing
-            .iter()
-            .filter(|k| !self.dropped.contains(k))
-        {
-            let targets = self.targets_of(key);
-            if targets.is_empty() {
-                counts.kept += 1;
-            } else if targets.iter().any(|&t| {
-                self.res.suggestions.get(&key) != Some(&t) && self.res.fills.get(&t) != Some(&key)
-            }) {
-                counts.mine += 1;
+        for &key in &self.res.missing {
+            match self.status(key) {
+                Status::Open => counts.kept += 1,
+                Status::Suggested(_) => counts.same_spot += 1,
+                Status::Mapped(_) => counts.mine += 1,
+                Status::Dropped => counts.dropped += 1,
             }
         }
         counts
@@ -719,7 +742,7 @@ mod tests {
         );
         assert_eq!(f.toggle_drop_region(Region::Function), 2);
         assert!(f.region_dropped(Region::Function));
-        assert!(!f.region_has_open(Region::Function));
+        assert!(!f.region_can_drop(Region::Function, false));
         // The button now reads Undo drop and brings both back.
         assert_eq!(f.toggle_drop_region(Region::Function), 2);
         assert!(!f.is_dropped(KeyId::F1));
@@ -834,6 +857,106 @@ mod tests {
     }
 
     #[test]
+    fn a_target_left_keeps_its_edits() {
+        let (full, sixty) = (two_he_iso(), sixty_ansi());
+        let layers = vec![paint(
+            [KeyId::F1, KeyId::F2, KeyId::KeyW]
+                .into_iter()
+                .map(|k| (k, Rgb::WHITE)),
+        )];
+        let targets = vec![
+            Target {
+                name: "60HE".into(),
+                layout: sixty.clone(),
+            },
+            Target {
+                name: "60HE again".into(),
+                layout: sixty,
+            },
+        ];
+        let mut f = Fit::new(layers, full, targets, 0);
+        assert_eq!(f.toggle_drop_region(Region::Function), 2);
+        f.select(KeyId::KeyW);
+        assert_eq!(f.click_target(KeyId::Digit1), Click::Mapped);
+        assert!(f.set_fill_new_keys(false));
+
+        // The other keyboard starts from its first plan.
+        assert!(f.set_target(1));
+        assert_eq!(f.selected(), None);
+        assert!(!f.is_dropped(KeyId::F1) && f.fill_new_keys());
+        assert_eq!(f.status(KeyId::F1), Status::Open);
+        assert_ne!(f.effective_map().get(&KeyId::Digit1), Some(&KeyId::KeyW));
+        assert!(f.drop_key(KeyId::F1));
+
+        // Back on the first one, the edits are there, and the other one keeps its own.
+        assert!(f.set_target(0));
+        assert!(f.is_dropped(KeyId::F1) && f.is_dropped(KeyId::F2));
+        assert_eq!(f.effective_map()[&KeyId::Digit1], KeyId::KeyW);
+        assert!(!f.fill_new_keys());
+        assert!(f.set_target(1));
+        assert!(f.is_dropped(KeyId::F1) && !f.is_dropped(KeyId::F2));
+    }
+
+    #[test]
+    fn a_removed_fill_stays_removed_when_the_switch_comes_back_on() {
+        let (src, dst) = (sixty_ansi(), two_he_iso());
+        let layers = vec![paint(
+            [KeyId::Escape, KeyId::ShiftLeft]
+                .into_iter()
+                .map(|k| (k, Rgb::WHITE)),
+        )];
+        let mut f = fit(layers, src, dst);
+        assert_eq!(f.copied().len(), 2);
+        // The user unmaps the copy on Backquote.
+        f.select(KeyId::Escape);
+        assert_eq!(f.click_target(KeyId::Backquote), Click::Unmapped);
+        assert_eq!(f.copied(), [(KeyId::IntlBackslash, KeyId::ShiftLeft)]);
+        assert!(f.set_fill_new_keys(false) && f.set_fill_new_keys(true));
+        assert_eq!(f.copied(), [(KeyId::IntlBackslash, KeyId::ShiftLeft)]);
+        // Reset brings the first plan back.
+        f.reset();
+        assert_eq!(f.copied().len(), 2);
+    }
+
+    #[test]
+    fn the_footer_counts_each_missing_key_once_and_copies_only_onto_new_keys() {
+        // 60 % on full size: W onto E is a pair between keys both boards have, not a copy.
+        let (src, dst) = (sixty_ansi(), two_he_iso());
+        let layers = vec![paint(
+            [KeyId::Escape, KeyId::ShiftLeft, KeyId::KeyW]
+                .into_iter()
+                .map(|k| (k, Rgb::WHITE)),
+        )];
+        let mut f = fit(layers, src, dst);
+        assert_eq!(f.counts().copied, 2);
+        f.select(KeyId::KeyW);
+        assert_eq!(f.click_target(KeyId::KeyE), Click::Mapped);
+        assert_eq!(f.counts().copied, 2);
+        assert_eq!(f.copied().len(), 2);
+        assert!(
+            f.copied()
+                .iter()
+                .all(|(t, _)| f.resolution().new_keys.contains(t))
+        );
+
+        // Missing keys: one place by the plan and one by the user, still one key.
+        let (src, dst) = (two_he_iso(), sixty_ansi());
+        let layers = vec![paint(
+            [KeyId::F1, KeyId::F2, KeyId::F3]
+                .into_iter()
+                .map(|k| (k, Rgb::WHITE)),
+        )];
+        let mut f = fit(layers, src, dst);
+        f.select(KeyId::F1);
+        f.click_target(KeyId::Digit1);
+        f.click_target(KeyId::Digit2);
+        f.drop_key(KeyId::F3);
+        let c = f.counts();
+        assert_eq!((c.mine, c.dropped, c.kept), (1, 1, 1));
+        assert_eq!(c.mine + c.same_spot + c.dropped + c.kept, 3);
+    }
+
+    #[test]
     fn apply_is_blocked_over_the_paint_limit() {
         let wide = |n: u16| {
             let mut l = Layout::generic_grid(1, 1);
@@ -862,14 +985,21 @@ mod tests {
         assert_eq!(f.resolution().suggestions.len(), MAX_PAINT_KEYS);
         let err = f.result().unwrap_err();
         assert_eq!(err.to_string(), "Too many painted keys. Drop some.");
-        // Dropping one key is not enough (the others still map), dropping them all is.
+        // Dropping one key is not enough (the others still map).
         assert!(f.drop_key(KeyId::Grid(0)));
-        assert!(f.result().is_err(), "255 kept + 255 mapped");
-        assert_eq!(f.drop_open(), 0, "nothing is open: all are placed");
-        for i in 0..MAX_PAINT_KEYS as u16 {
-            f.drop_key(KeyId::Grid(i));
-        }
+        assert!(f.is_blocked(), "255 kept + 255 mapped");
+        // Nothing is open, all are placed, yet "drop all" takes them while Apply is blocked.
+        assert!(f.can_drop_open(true) && !f.can_drop_open(false));
+        assert_eq!(f.drop_open(), MAX_PAINT_KEYS - 1);
         assert!(f.result().is_ok());
+        assert!(!f.can_drop_open(false));
+
+        // A group's button does the same.
+        f.reset();
+        assert!(f.is_blocked());
+        assert!(f.region_can_drop(Region::Other, true) && !f.region_can_drop(Region::Other, false));
+        assert_eq!(f.toggle_drop_region(Region::Other), MAX_PAINT_KEYS);
+        assert!(f.result().is_ok() && f.region_dropped(Region::Other));
     }
 
     #[test]
