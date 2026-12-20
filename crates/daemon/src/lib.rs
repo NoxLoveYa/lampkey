@@ -86,6 +86,7 @@ impl Daemon {
                 |p| catalog::load(&p.catalog_dir()),
             ),
             retry: Retry::default(),
+            calibration_idle: engine::CALIBRATION_IDLE,
             renderer: engine::compositor,
             host: host.clone(),
         })?;

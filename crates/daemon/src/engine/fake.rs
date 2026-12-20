@@ -51,6 +51,47 @@ pub fn layout(id: &str, variant: LayoutVariant, keys: &[KeyId]) -> Layout {
     }
 }
 
+/// A three-row letter block with Tab, Caps Lock, Shift and Space: `cal_blocks` finds nine cells on it.
+pub fn qwerty_layout() -> Layout {
+    use KeyId::*;
+    let mut keys: Vec<KeyDef> = Vec::new();
+    let mut row = |y: f32, x0: f32, ids: &[KeyId]| {
+        for (i, &id) in ids.iter().enumerate() {
+            let matrix = (y as u8, keys.len() as u8);
+            keys.push(KeyDef {
+                id,
+                label: id.to_string(),
+                rect: [x0 + i as f32, y, 1.0, 1.0],
+                matrix,
+                extra_leds: Vec::new(),
+            });
+        }
+    };
+    row(1.0, 0.0, &[Tab]);
+    row(
+        1.0,
+        1.5,
+        &[KeyQ, KeyW, KeyE, KeyR, KeyT, KeyY, KeyU, KeyI, KeyO, KeyP],
+    );
+    row(2.0, 0.0, &[CapsLock]);
+    row(
+        2.0,
+        1.75,
+        &[KeyA, KeyS, KeyD, KeyF, KeyG, KeyH, KeyJ, KeyK, KeyL],
+    );
+    row(3.0, 0.0, &[ShiftLeft]);
+    row(
+        3.0,
+        2.25,
+        &[KeyZ, KeyX, KeyC, KeyV, KeyB, KeyN, KeyM, Comma, Period],
+    );
+    row(4.0, 4.0, &[Space]);
+    let mut layout = layout("qwerty", LayoutVariant::Ansi, &[]);
+    layout.size = [12.0, 5.0];
+    layout.keys = keys;
+    layout
+}
+
 /// A catalog that offers the fake SDK (built for this OS) for the fake boards; `entry_sha256` is the hash of the
 /// library file the engine may adopt or load.
 pub fn catalog_with_fake_sdk(entry_sha256: &str) -> catalog::Catalog {
@@ -399,6 +440,7 @@ pub fn spawn_engine_with(
             delay: Duration::from_millis(2),
             max: 20,
         },
+        calibration_idle: super::CALIBRATION_IDLE,
         renderer: super::test_renderer::renderer,
         host: Arc::new(NoHost),
     };

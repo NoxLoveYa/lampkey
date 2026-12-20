@@ -77,13 +77,6 @@ impl DevicesStore {
 
     /// Sets or clears the colour correction of `key` and saves (nothing is written when it did not change). The
     /// caller validates the setting. The choice holds for this run even when saving fails.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the SetSwitch handler of the daemon stage calls it"
-        )
-    )]
     pub fn set_switch(
         &mut self,
         key: &DeviceKey,

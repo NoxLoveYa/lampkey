@@ -4,6 +4,7 @@
 //! channel and wakes only for a GUI request, a USB event or the end of the daemon. The one timer is a short, bounded
 //! retry after a USB event, for a board the SDK does not list yet.
 
+mod calibration;
 mod devices;
 mod host;
 mod layout_check;
@@ -48,6 +49,7 @@ use platform::{
 };
 
 use crate::client::Client;
+pub use calibration::IDLE as CALIBRATION_IDLE;
 use devices::Device;
 pub use host::Host;
 use profile_store::ProfileStore;
@@ -87,6 +89,8 @@ pub struct EngineConfig {
     /// embedded catalog.
     pub catalog: catalog::Catalog,
     pub retry: Retry,
+    /// How long a calibration may go without a request: `calibration::IDLE` outside tests.
+    pub calibration_idle: Duration,
     /// Builds the renderer of a profile's layers: `scene::compositor` outside tests.
     pub renderer: RendererFactory,
     pub host: Arc<dyn Host>,
@@ -328,6 +332,7 @@ struct Engine {
     bus: Bus,
     retry: Retry,
     pending: Vec<Pending>,
+    calibration_idle: Duration,
     profiles: ProfileStore,
     draft: Option<Draft>,
     /// One per keyboard that has a layout; see `render.rs`.
@@ -392,6 +397,7 @@ impl Engine {
             bus: Bus::default(),
             retry: config.retry,
             pending: Vec::new(),
+            calibration_idle: config.calibration_idle,
         }
     }
 
@@ -402,14 +408,15 @@ impl Engine {
         self.reconcile();
         self.publish_changes();
         loop {
-            let mut wake = self.next_wake();
+            let mut wake = self.next_timer();
             // `recv_timeout` hands out a waiting command before it looks at the clock: a steady stream of them
             // (a GUI polling) would starve the frames and the USB retries.
             if wake.is_some_and(|due| due <= Instant::now()) {
                 self.run_due();
-                wake = self.next_wake();
+                wake = self.next_timer();
             }
-            self.set_fine_timer(wake.is_some());
+            // The finer tick is for frames; a calibration's idle deadline is minutes away and needs none.
+            self.set_fine_timer(self.next_wake().is_some());
             let command = match wake {
                 None => match rx.recv() {
                     Ok(command) => command,
@@ -486,8 +493,17 @@ impl Engine {
         self.retry_due();
         self.reconcile();
         self.render_due();
+        self.run_calibrations();
         self.retry_new_disconnects(&down);
         self.publish_changes();
+    }
+
+    /// The next time the engine must wake: [`Self::next_wake`] or the idle deadline of a calibration.
+    fn next_timer(&self) -> Option<Instant> {
+        [self.next_wake(), self.next_calibration_deadline()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn set_fine_timer(&mut self, on: bool) {
@@ -541,6 +557,7 @@ impl Engine {
                 requests::end_check(&mut self.slots, &mut self.devices, idx);
             }
         }
+        self.end_client_calibrations(id);
     }
 
     /// Sends subscribers what changed since they were last told.

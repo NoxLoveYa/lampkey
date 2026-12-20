@@ -198,9 +198,11 @@ fn step_key(response: &Response) -> KeyId {
     }
 }
 
+mod calibration;
 mod profiles;
 mod providers;
 mod scheduler;
+mod switches;
 
 // --- devices appear and report -------------------------------------------------------------------------------
 

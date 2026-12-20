@@ -5,10 +5,12 @@ use led_core::{
     device::{DeviceStatus, LayoutCheckState, Topic},
     devices_file::LayoutSource,
     ipc::{Request, Response},
+    switches::SwitchSetting,
 };
 
 use super::{
     Engine, Slot,
+    calibration::end_calibration,
     devices::{Device, black_frame, lit_key_frame, remap_frame, send_frame},
     layout_check::{Candidate, Check, Outcome},
     providers::BEING_UPDATED,
@@ -91,11 +93,11 @@ impl Engine {
             | Request::SetSettings(_) => self.profile_request(client, request),
             Request::ReloadProvider { id } => self.reload_provider(client, &id),
             Request::UnloadProvider { id } => self.unload_provider(client, &id),
-            Request::SetSwitch { .. }
-            | Request::ShowCalibration { .. }
-            | Request::EndCalibration { .. } => {
-                Response::Error("switch colour correction is not supported yet".into())
+            Request::SetSwitch { device, switch } => self.set_switch(&device, switch),
+            Request::ShowCalibration { device, pattern } => {
+                self.show_calibration(client, &device, pattern)
             }
+            Request::EndCalibration { device } => self.end_calibration_request(client, &device),
             // Answered by the IPC server before it reaches the engine.
             Request::Hello { .. } | Request::OpenGui => {
                 Response::Error("not a device request".into())
@@ -103,7 +105,7 @@ impl Engine {
         }
     }
 
-    fn find(&self, id: &DeviceId) -> Option<usize> {
+    pub(super) fn find(&self, id: &DeviceId) -> Option<usize> {
         self.devices.iter().position(|d| &d.id == id)
     }
 
@@ -158,6 +160,8 @@ impl Engine {
             Err(message) => return Response::Error(message),
         };
         end_check(&mut self.slots, &mut self.devices, idx);
+        // The test pattern is drawn for the old layout.
+        end_calibration(&mut self.slots, &mut self.devices, idx);
         let dev = &mut self.devices[idx];
         let live = dev.live.as_mut().expect("checked by live_index");
         let Some(provider) = self.slots[live.slot].provider() else {
@@ -195,6 +199,7 @@ impl Engine {
             }
         });
         live.layout = layout;
+        live.rebuild_correction();
         live.layout_status = status;
         if dev.status != DeviceStatus::Disconnected {
             dev.status = DeviceStatus::from_layout(status);
@@ -216,6 +221,9 @@ impl Engine {
             return Response::Error(format!("{} is not connected", dev.name));
         }
         let live = dev.live.as_mut().expect("checked by live_index");
+        if live.calibration.is_some() {
+            return Response::Error("Finish the calibration first.".into());
+        }
         if live.check.as_ref().is_some_and(|c| c.client != client.id) {
             return Response::Error("a layout check is already running on this keyboard".into());
         }
@@ -240,9 +248,35 @@ impl Engine {
         });
         present(&mut self.slots, &mut self.devices, idx, outcome)
     }
+
+    /// `SetSwitch`: validates, saves to `devices.json` (the choice holds for this run even when saving fails),
+    /// rebuilds the board's correction and sends its frame again. A board that is unplugged keeps the new frame and
+    /// shows it on replug.
+    fn set_switch(&mut self, device: &DeviceId, switch: Option<SwitchSetting>) -> Response {
+        if let Some(setting) = &switch
+            && let Err(e) = setting.validate()
+        {
+            return Response::Error(e.to_string());
+        }
+        let idx = match self.live_index(device) {
+            Ok(idx) => idx,
+            Err(message) => return Response::Error(message),
+        };
+        let live = self.devices[idx]
+            .live
+            .as_mut()
+            .expect("checked by live_index");
+        let saved = self.store.set_switch(&live.key, switch.clone());
+        live.set_switch(switch);
+        self.send_scene(device);
+        match saved {
+            Ok(()) => Response::Ok,
+            Err(message) => Response::Error(message),
+        }
+    }
 }
 
-fn unknown(id: &DeviceId) -> String {
+pub(super) fn unknown(id: &DeviceId) -> String {
     format!("no such device: {id}")
 }
 
@@ -314,9 +348,17 @@ pub(super) fn end_check(slots: &mut [Slot], devices: &mut [Device], idx: usize) 
     let Some(live) = devices[idx].live.as_mut() else {
         return;
     };
-    if live.check.take().is_none() {
-        return;
+    if live.check.take().is_some() {
+        restore_board(slots, devices, idx);
     }
+}
+
+/// Puts the board back after a layout check or a calibration: the user's frame, or the vendor's own lighting when
+/// the user never set one (for this board only).
+pub(super) fn restore_board(slots: &mut [Slot], devices: &mut [Device], idx: usize) {
+    let Some(live) = devices[idx].live.as_mut() else {
+        return;
+    };
     let slot = live.slot;
     let touched = live.frame.is_some();
     let Some(provider) = slots[slot].provider() else {
