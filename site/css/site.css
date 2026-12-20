@@ -43,19 +43,18 @@ main > :is(section, .section), footer.closing { background: transparent; }
 /* ---- glass ---------------------------------------------------------------------------------------------------- */
 /* every glass surface: feature cards, install steps, the callout, preset cards (.pcard). The hairline is a masked
    gradient over the border, so the top edge catches the light and the sides stay faint. */
-:is(.glass, .card, .callout, .steps-ui > li, .pcard) {
+:is(.card, .callout, .steps-ui > li, .pcard) {
   position: relative; background: var(--glass-fill); border: 1px solid var(--glass-line);
   box-shadow: var(--glass-shine), var(--glass-drop);
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
 }
-:is(.glass, .card, .callout, .steps-ui > li, .pcard)::before {
+:is(.card, .callout, .steps-ui > li, .pcard)::before {
   content: ""; position: absolute; inset: -1px; z-index: 1; border-radius: inherit; padding: 1px; pointer-events: none;
   background: var(--glass-edge);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
 .card { overflow-clip-margin: 1px; } /* the kit clips a card at its padding box: let the hairline over the border show */
-.glass { border-radius: var(--r-lg, 16px); }
 /* a panel with a small board or a file in it: a darker pane of the same glass (the kit paints a lit mesh here) */
 :root:has(meta[name="site-kind"]:is([content="tech"], [content="software"], [content="gaming"])) .panel:not([data-fx], .panel--device) { background-color: rgb(2 4 9 / .55); background-image: none; }
 .callout { padding: var(--s-5); border-radius: var(--r-lg, 16px); color: var(--muted); }

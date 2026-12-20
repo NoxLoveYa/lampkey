@@ -18,6 +18,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   let board = null;
   let preview = null;
   let presetText = '';
+  let presetSource = null; // the layout file the preset was made on, to fit its painted keys
   let reactive = false;
   let t0 = performance.now();
   let tPaused = 0;
@@ -79,7 +80,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     if (preview) preview.free();
     preview = null;
     lastT = -1;
-    if (presetText) preview = engine.preview(presetText, layoutText);
+    if (presetText) preview = engine.preview(presetText, layoutText, presetSource);
   }
 
   // A new preview of the same preset: the engine cannot go back in time and the old one may belong to a
@@ -201,14 +202,17 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     get board() { return board; },
     get playing() { return playing; },
     get reactive() { return reactive; },
-    // The preset text, or '' for an empty board.
-    setPreset(text, startAt = 0) {
+    // The preset text, or '' for an empty board; `source` is the layout file the preset was made on, or null.
+    setPreset(text, startAt = 0, source = null) {
       const old = presetText;
+      const oldSource = presetSource;
       presetText = text;
+      presetSource = source;
       try {
         build();
       } catch (e) {
         presetText = old;
+        presetSource = oldSource;
         try { build(); } catch { /* old preset no longer builds: leave empty */ }
         throw e;
       }

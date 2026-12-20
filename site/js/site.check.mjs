@@ -2,9 +2,11 @@
 // Serves site/ under /led-setter/ (as GitHub Pages does), loads both pages in headless Chrome with the
 // real engine and fails on: any console error, exception or failed request; a deep link or a malformed
 // hash that does not open; a preset switch or a search that leaves previews behind; an engine clock that
-// goes back; a key still held after the window loses focus; keys ignored after a click on a radio button
-// or while paused. No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
-// Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. Gives up after 120 s.
+// goes back; a key still held after the window loses focus; keys ignored after a click on a radio button;
+// Back that leaves the page instead of closing the detail; cards that stay blank. A second view of the site holds
+// 48 presets (the real ones, copied under new ids, in memory) so that more cards than the live limit are on screen.
+// No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
+// Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. Gives up after 240 s.
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -29,10 +31,24 @@ function findChrome() {
 }
 
 // ---- static server ----------------------------------------------------------------------------------------------
+const indexPath = ['gen/presets/index.json', 'samples/index.json'].map((f) => path.join(siteDir, f)).find((f) => fs.existsSync(f));
+const indexJson = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+const entries = indexJson.presets;
+const ids = entries.map((e) => e.id);
+const nameOf = (id) => entries.find((e) => e.id === id).name;
+const COPIES = 8;
+// The many-presets view, under /many/led-setter/: the same site with `COPIES` copies of every preset (ids `<id>-<n>`).
+// Nothing is written: the index is made in memory and a copy's file is the original's.
+const manyIndex = JSON.stringify({ ...indexJson, presets: entries.flatMap((e) => Array.from({ length: COPIES }, (_, n) => ({ ...e, id: `${e.id}-${n}`, name: `${e.name} ${n}` }))) });
 const server = http.createServer((req, res) => {
-  const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  let rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  const many = rel.startsWith('/many/');
+  if (many) rel = rel.slice('/many'.length);
   if (!rel.startsWith('/led-setter/')) { res.writeHead(404).end(); return; }
-  let file = path.resolve(siteDir, '.' + rel.slice('/led-setter'.length));
+  rel = rel.slice('/led-setter'.length);
+  if (many && rel === `/${path.relative(siteDir, indexPath).split(path.sep).join('/')}`) { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(manyIndex); return; }
+  if (many) rel = rel.replace(/^(\/(?:gen\/presets|samples)\/(?:profile|effect)\/[a-z0-9-]+)-\d+\.json$/, '$1.json');
+  let file = path.resolve(siteDir, '.' + rel);
   if (!file.startsWith(path.resolve(siteDir) + path.sep)) { res.writeHead(403).end(); return; }
   if (rel.endsWith('/')) file = path.join(file, 'index.html');
   fs.readFile(file, (err, body) => {
@@ -41,7 +57,9 @@ const server = http.createServer((req, res) => {
   });
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const base = `http://127.0.0.1:${server.address().port}/led-setter/`;
+const origin = `http://127.0.0.1:${server.address().port}`;
+const base = `${origin}/led-setter/`;
+const manyBase = `${origin}/many/led-setter/`;
 
 // ---- Chrome -------------------------------------------------------------------------------------------------------
 const chromeExe = findChrome();
@@ -56,7 +74,7 @@ function finish(code) {
   server.close();
   setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* the browser still holds a file: the OS temp folder is cleaned later */ } process.exit(code); }, 500);
 }
-const hard = setTimeout(() => { console.error('TIMEOUT after 120 s'); finish(2); }, 120000);
+const hard = setTimeout(() => { console.error('TIMEOUT after 240 s'); finish(2); }, 240000);
 const wsUrl = await new Promise((resolve) => {
   let buf = '';
   chrome.stderr.on('data', (d) => { buf += d; const m = buf.match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
@@ -98,7 +116,9 @@ const INSTRUMENT = `(() => {
     const r = await inst.apply(this, a);
     const x = r.instance.exports;
     const w = { ...x };
-    w.ls_create = (...v) => { const h = x.ls_create(...v); if (h) { s.create++; lastT.delete(h); held.set(h, new Set()); } return h; };
+    const created = (make) => (...v) => { const h = make(...v); if (h) { s.create++; lastT.delete(h); held.set(h, new Set()); } return h; };
+    w.ls_create = created(x.ls_create);
+    w.ls_create_fitted = created(x.ls_create_fitted);
     w.ls_destroy = (h) => { s.destroy++; lastT.delete(h); held.delete(h); s.held = [...held.values()].reduce((n, k) => n + k.size, 0); return x.ls_destroy(h); };
     w.ls_press = (h, i, d) => { s.press++; const k = held.get(h); if (k) { if (d) k.add(i); else k.delete(i); } s.held = [...held.values()].reduce((n, k2) => n + k2.size, 0); return x.ls_press(h, i, d); };
     w.ls_render = (h, t) => {
@@ -132,7 +152,7 @@ async function openPage(url, { reduced = false, viewport = null } = {}) {
     if (m.method === 'Log.entryAdded' && p.entry.level === 'error') problems.push(`log: ${p.entry.text} ${p.entry.url || ''}`);
     // The pages load web fonts from Google: answer them empty, so the check needs no network.
     if (m.method === 'Fetch.requestPaused') {
-      const own = p.request.url.startsWith(base);
+      const own = p.request.url.startsWith(origin);
       if (own) S('Fetch.continueRequest', { requestId: p.requestId });
       else S('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/css' }], body: '' });
     }
@@ -153,7 +173,9 @@ async function openPage(url, { reduced = false, viewport = null } = {}) {
     ev,
     stats: () => ev('({...window.__site, live: __site.create - __site.destroy, contexts: __site.contexts()})'),
     // live engine previews equal the live cards on the grid (plus `extra`, the detail's own)
-    liveIs: (extra = 0) => page.waitFor(`live previews = live cards + ${extra}`, `(__site.create - __site.destroy) === document.querySelectorAll('.pcard[data-live]').length + ${extra}`, 8000).then(() => true, () => false),
+    liveIs: (extra = 0) => page.reaches(`live previews = live cards + ${extra}`, `(__site.create - __site.destroy) === document.querySelectorAll('.pcard[data-live]').length + ${extra}`, 8000),
+    // true when `expr` becomes truthy within `ms`, else false: what a check reports
+    reaches: (what, expr, ms = 8000) => page.waitFor(what, expr, ms).then(() => true, () => false),
     async named(code) {
       await S('Input.dispatchKeyEvent', { type: 'rawKeyDown', code, key: code, windowsVirtualKeyCode: VK[code] });
       await S('Input.dispatchKeyEvent', { type: 'keyUp', code, key: code, windowsVirtualKeyCode: VK[code] });
@@ -206,10 +228,6 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${detail}`}`);
   if (!ok) failed++;
 }
-const indexPath = ['gen/presets/index.json', 'samples/index.json'].map((f) => path.join(siteDir, f)).find((f) => fs.existsSync(f));
-const entries = JSON.parse(fs.readFileSync(indexPath, 'utf8')).presets;
-const ids = entries.map((e) => e.id);
-const nameOf = (id) => entries.find((e) => e.id === id).name;
 const REACTIVE = 'effect/ember-ripple';
 const none = (page) => check(`${page.name}: no console error, exception or failed request`, page.problems.length === 0, page.problems.join(' | '));
 
@@ -219,13 +237,20 @@ async function scenario(name, fn) {
 
 const CARD = (id) => `.pcard[data-id="${id}"]`;
 const dataLive = `document.querySelectorAll('.pcard[data-live]').length`;
+// card-hub.js: at most CAP cards hold a live preview, the ones nearest the middle of the screen; the rest on screen get a still frame
+const CAP = 12;
+const nearScreen = `[...document.querySelectorAll('.pcard')].filter((c) => { if (c.offsetParent === null) return false; const r = c.getBoundingClientRect(); return r.bottom > -60 && r.top < innerHeight + 60; })`;
+const wantLive = `Math.min(${CAP}, ${nearScreen}.length)`;
+// cards near the screen whose canvas holds no picture at all
+const blankNear = `${nearScreen}.filter((c) => { const cv = c.querySelector('canvas'); const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return false; return true; }).length`;
 const ground = (p) => p.ev(`(() => { const d = document.querySelector('#ground-canvas').dataset; return { state: d.state, frames: +d.frames, sample: (d.sample || '').split(',').reduce((n, v) => n + (+v || 0), 0) }; })()`);
 
 // The one background canvas: it draws, and the page keeps to 4 live WebGL contexts.
 async function backgroundOk(p, label) {
-  await p.waitFor('the ground to draw', `(document.querySelector('#ground-canvas').dataset.frames || 0) > 3`, 15000);
+  // the canvas writes its frame count every 30 frames (and once at the first)
+  await p.waitFor('the ground to draw', `(document.querySelector('#ground-canvas').dataset.frames || 0) >= 30`, 25000);
   const a = await ground(p);
-  await p.waitFor('the ground to go on drawing', `+document.querySelector('#ground-canvas').dataset.frames > ${a.frames + 2}`, 15000);
+  await p.waitFor('the ground to go on drawing', `+document.querySelector('#ground-canvas').dataset.frames > ${a.frames}`, 25000);
   check(`${label}: the background canvas draws (WebGL, not the CSS fallback)`, a.state === 'live' && a.sample > 0, JSON.stringify(a));
   const s = await p.stats();
   check(`${label}: at most 4 live WebGL contexts`, s.contexts >= 1 && s.contexts <= 4, `${s.contexts}`);
@@ -240,11 +265,11 @@ await scenario('presets grid', async () => {
   const total = await p.ev(`document.querySelectorAll('.pcard').length`);
   check('presets: one card per preset', total === ids.length, `${total} cards, ${ids.length} presets`);
   check('presets: the grid has a count in each section header', await p.ev(`[...document.querySelectorAll('.pr-sec__h span')].every((s) => /^\\d+$/.test(s.textContent))`));
-  check('presets: the cards on screen hold a preview each, and nothing else does', await p.liveIs(0), JSON.stringify(await p.stats()));
+  check('presets: the cards near the screen (at most the live limit) hold a preview each, and nothing else does', await p.reaches('live cards', `${dataLive} === ${wantLive}`) && await p.liveIs(0), JSON.stringify(await p.stats()));
+  check('presets: every card near the screen shows a picture', await p.reaches('no blank card', `${blankNear} === 0`), `${await p.ev(blankNear)} blank`);
   // the cards on screen animate: the engine is rendered on and the clock moves
   const r0 = (await p.stats()).render;
-  await p.waitFor('the cards to animate', `__site.render > ${r0 + 20}`);
-  check('presets: cards on screen animate', true);
+  check('presets: cards on screen animate', await p.reaches('the cards to animate', `__site.render > ${r0 + 20}`, 20000));
   check('presets: live contexts stay at 4 or fewer with the grid up', (await p.stats()).contexts <= 4, `${(await p.stats()).contexts}`);
 
   // a reactive card answers keys while the pointer is on it
@@ -262,20 +287,21 @@ await scenario('presets grid', async () => {
   check('presets: a search without a match hides every card and shows the note', await p.ev(`[...document.querySelectorAll('.pcard')].every((c) => c.hidden) && !document.querySelector('#pr-empty').hidden`));
   await p.waitFor('the previews to be given back', `${dataLive} === 0`);
   check('presets: hidden cards give their previews back', await p.liveIs(0), JSON.stringify(await p.stats()));
-  await type('ember');
-  await p.waitFor('one card', `${dataLive} === 1`);
-  check('presets: a search leaves one live preview for the one visible card', (await p.ev(`[...document.querySelectorAll('.pcard')].filter((c) => !c.hidden).length`)) === 1 && await p.liveIs(0));
+  const needle = nameOf(REACTIVE).toLowerCase();
+  const hits = entries.filter((e) => [e.name, e.author, e.description, ...(e.tags || [])].join(' ').toLowerCase().includes(needle)).length;
+  await type(needle);
+  const shown = `[...document.querySelectorAll('.pcard')].filter((c) => !c.hidden).length`;
+  check(`presets: a search for "${needle}" shows its ${hits} match(es) and live previews follow`, hits > 0 && await p.reaches('the matches live', `${shown} === ${hits} && ${dataLive} === ${wantLive}`) && await p.liveIs(0), `${await p.ev(shown)} shown, ${await p.ev(dataLive)} live`);
   await type('');
-  await p.waitFor('every card live again', `${dataLive} === ${total}`);
-  check('presets: clearing the search brings every card back, live equals visible', await p.liveIs(0));
+  check('presets: clearing the search brings every card back, live equals the cards near the screen', await p.reaches('every card back', `${shown} === ${total} && ${dataLive} === ${wantLive}`) && await p.liveIs(0));
   await p.ev('scrollTo(0, 0)');
   await sleep(200);
   await p.clickAt('input[name="kind"][value="effect"]');
   await p.waitFor('the effects only', `document.querySelector('#pr-sec-profile').closest('section').hidden`);
-  await p.waitFor('the profile previews given back', `${dataLive} === ${entries.filter((e) => e.kind === 'effect').length}`);
+  await p.waitFor('the profile previews given back', `${dataLive} === ${wantLive} && !${nearScreen}.some((c) => c.dataset.id.startsWith('profile/'))`);
   check('presets: the kind filter leaves only the visible cards live', await p.liveIs(0));
   await p.clickAt('input[name="kind"][value="all"]');
-  await p.waitFor('every card live again', `${dataLive} === ${total}`);
+  await p.waitFor('every card live again', `${dataLive} === ${wantLive}`);
 
   // pause the grid: nothing moves, the clock never goes back; play again
   await p.ev(`document.querySelector('#pr-grid-pause').click()`);
@@ -330,8 +356,17 @@ await scenario('presets listbox', async () => {
   await p.ev(`document.querySelector('${btn}').click()`);
   await p.waitFor('the popover', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'true'`);
   await p.clickAt('#tool-h'); // outside click
-  await p.waitFor('the popover closed by an outside click', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'false'`);
-  check('presets: an outside click closes the listbox', true);
+  check('presets: an outside click closes the listbox', await p.reaches('the popover closed by an outside click', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'false'`));
+
+  // type-ahead: a Space inside a word extends the search; it does not choose
+  await p.ev(`document.querySelector('${btn}').click()`);
+  await p.waitFor('the popover', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'true'`);
+  const before = await p.ev(`document.querySelector('${btn}').dataset.value`);
+  await p.key('KeyG', 'g');
+  await p.key('Space', ' ');
+  check('presets: Space after a letter extends the type-ahead and chooses nothing', await p.ev(`document.querySelector('${btn}').getAttribute('aria-expanded') === 'true' && document.querySelector('${btn}').dataset.value === ${JSON.stringify(before)}`));
+  await p.named('Escape');
+  await p.waitFor('the popover closed', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'false'`);
 
   // with the detail open: exactly one more preview than the cards, also after a board change
   await p.ev(`document.querySelector('${CARD(ids[0])} .pcard__btn').click()`);
@@ -394,9 +429,8 @@ await scenario('presets deep link', async () => {
 
   // Esc closes the detail, the focus goes back to its card and the preview is given back
   await p.named('Escape');
-  await p.waitFor('the detail closed', `!document.querySelector('#pr-dialog').open`);
+  check('presets: Esc closes the detail', await p.reaches('the detail closed', `!document.querySelector('#pr-dialog').open`));
   await p.waitFor('the close handler', `location.hash === ''`, 3000).catch(() => {});
-  check('presets: Esc closes the detail', true);
   check('presets: the focus returns to the card that opened it', await p.ev(`document.activeElement && document.activeElement.closest('.pcard') && document.activeElement.closest('.pcard').dataset.id === ${JSON.stringify(REACTIVE)}`));
   check('presets: closing the detail clears the hash', (await p.ev('location.hash')) === '');
   await p.settled();
@@ -412,9 +446,8 @@ await scenario('presets scrolled', async () => {
   await p.settled();
   const total = await p.ev(`document.querySelectorAll('.pcard').length`);
   const [firstId, lastId] = await p.ev(`(() => { const c = document.querySelectorAll('.pcard'); return [c[0].dataset.id, c[c.length - 1].dataset.id]; })()`);
-  const inView = `[...document.querySelectorAll('.pcard')].filter((c) => { const r = c.getBoundingClientRect(); return r.bottom > -60 && r.top < innerHeight + 60; }).length`;
   const atTop = await p.ev(`${dataLive}`);
-  check('presets: on a phone only the cards near the screen are live', atTop < total && atTop === (await p.ev(inView)), `${atTop} live, ${await p.ev(inView)} near the screen, ${total} cards`);
+  check('presets: on a phone only the cards near the screen are live', atTop < total && atTop === (await p.ev(wantLive)), `${atTop} live, ${await p.ev(wantLive)} wanted, ${total} cards`);
   await p.ev(`document.querySelector('${CARD(lastId)}').scrollIntoView({ block: 'center' })`);
   await p.waitFor('the cards at the end', `[...document.querySelectorAll('.pcard[data-live]')].some((c) => c.dataset.id === ${JSON.stringify(lastId)})`);
   await p.waitFor('the cards left behind to give their previews back', `![...document.querySelectorAll('.pcard[data-live]')].some((c) => c.dataset.id === ${JSON.stringify(firstId)})`);
@@ -439,7 +472,15 @@ await scenario('reduced motion', async () => {
   await p.clickAt('input[name="kind"][value="effect"]');
   await p.waitFor('the radio button focused', `document.activeElement && document.activeElement.type === 'radio'`);
   await p.clickAt('input[name="kind"][value="all"]');
-  await p.waitFor('the cards live again', `${dataLive} === ${ids.length}`);
+  await p.waitFor('the cards live again', `${dataLive} === ${wantLive}`);
+  // a still grid still answers a reactive card's keys: the press reaches the engine and is drawn
+  await p.hover(`${CARD(REACTIVE)} .pcard__btn`);
+  await p.waitFor('the reactive card hovered', `document.querySelector('${CARD(REACTIVE)}').matches(':hover')`);
+  const c0 = await p.stats();
+  await p.key('KeyW', 'w');
+  await p.key('KeyA', 'a');
+  check('presets (reduced motion): a press on a card of the still grid reaches the engine and is drawn', await p.reaches('the press', `__site.press >= ${c0.press + 4} && __site.render > ${c0.render}`, 5000), JSON.stringify(await p.stats()));
+  none(p);
   await p.close();
 
   const q = await openPage(`${base}presets.html#${REACTIVE}`, { reduced: true });
@@ -456,6 +497,64 @@ await scenario('reduced motion', async () => {
   check('presets (reduced motion): a press on a paused board is drawn', s2.press > s1.press && s2.render > s1.render, `${s2.press - s1.press} presses, ${s2.render - s1.render} renders`);
   none(q);
   await q.close();
+});
+
+await scenario('presets history', async () => {
+  const p = await openPage(`${base}presets.html`);
+  p.name = 'presets (history)';
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  await p.settled();
+  const open = async (id) => {
+    await p.ev(`document.querySelector('${CARD(id)} .pcard__btn').click()`);
+    await p.waitFor('the detail', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(id))}`);
+  };
+  await open(ids[0]);
+  await open(ids[1]); // a switch inside the open detail replaces the entry
+  await p.ev('history.back()');
+  check('presets: Back closes the open detail and stays on the page', await p.reaches('the detail closed', `!document.querySelector('#pr-dialog').open && location.hash === '' && /presets\\.html$/.test(location.pathname)`), await p.ev('location.href'));
+  await open(ids[0]);
+  await p.named('Escape');
+  check('presets: Esc closes the detail and the page is still there', await p.reaches('the detail closed', `!document.querySelector('#pr-dialog').open && location.hash === ''`));
+  none(p);
+  await p.close();
+});
+
+await scenario('presets board errors', async () => {
+  const p = await openPage(`${base}presets.html`);
+  p.name = 'presets (board load)';
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  await p.settled();
+  // a board whose file is gone: the listbox goes back to the board in use and the message shows beside it
+  await p.ev(`(() => { const f = window.fetch; window.fetch = (u, ...a) => (String(u).includes('wooting/one-ansi') ? Promise.reject(new TypeError('offline')) : f(u, ...a)); })()`);
+  const btn = '.pr-bar .lb__btn';
+  const first = await p.ev(`document.querySelector('${btn}').dataset.value`);
+  await p.ev(`document.querySelector('${btn}').click()`);
+  await p.ev(`document.querySelector('.lb__opt[data-id="wooting/one-ansi"]').click()`);
+  check('presets: a board that fails to load shows an alert and the listbox keeps the board in use', await p.reaches('the alert', `(() => { const e = document.querySelector('#pr-board-error'); return !e.hidden && e.getBoundingClientRect().height > 0 && e.getAttribute('role') === 'alert' && document.querySelector('${btn}').dataset.value === ${JSON.stringify(first)}; })()`), await p.ev(`document.querySelector('${btn}').dataset.value`));
+  none(p);
+  await p.close();
+});
+
+// More cards on screen than the live limit: the others hold a still picture; a new board draws them again.
+await scenario('presets many', async () => {
+  const p = await openPage(`${manyBase}presets.html`, { viewport: [1920, 2400] });
+  p.name = 'presets (48 presets)';
+  await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+  await p.settled();
+  const total = await p.ev(`document.querySelectorAll('.pcard').length`);
+  const near = await p.ev(`${nearScreen}.length`);
+  check('presets (48): more cards are near the screen than the live limit', total === entries.length * COPIES && near > CAP, `${total} cards, ${near} near the screen`);
+  check(`presets (48): ${CAP} cards are live, no more`, await p.reaches('the live cards', `${dataLive} === ${CAP}`) && await p.liveIs(0), `${await p.ev(dataLive)} live`);
+  check('presets (48): every card near the screen shows a picture, the live ones too', await p.reaches('no blank card', `${blankNear} === 0`), `${await p.ev(blankNear)} of ${near} blank`);
+  const btn = '.pr-bar .lb__btn';
+  await p.ev(`document.querySelector('${btn}').click()`);
+  await p.ev(`document.querySelector('.lb__opt[data-id="generic/ansi-60"]').click()`);
+  await p.waitFor('the board', `document.querySelector('${btn}').dataset.value === 'generic/ansi-60'`);
+  await p.settled();
+  check('presets (48): a new board draws the cards beyond the live limit again', await p.reaches('no blank card', `${blankNear} === 0 && ${dataLive} === ${CAP}`), `${await p.ev(blankNear)} blank, ${await p.ev(dataLive)} live`);
+  check('presets (48): the cards hold the new board\'s size', await p.ev(`[...document.querySelectorAll('.pcard canvas')].every((c) => c.width === document.querySelector('.pcard canvas').width)`));
+  none(p);
+  await p.close();
 });
 
 await scenario('malformed hash', async () => {

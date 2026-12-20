@@ -11,7 +11,7 @@ import { ambient } from './ambient.js';
 import { typing } from './player.js';
 
 const STILL_AT = 1100;
-export const CAP = 12; // cards that hold a preview (and move) at once
+const CAP = 12; // cards that hold a preview (and move) at once; the other cards on screen get one still frame
 const FRAME_MS = 1000 / 30;
 const HUB_W = 560;
 const LOOK = { margin: 6, pad: 0.4, lift: 0, legends: false };
@@ -24,15 +24,16 @@ function sizeFor(layout) {
 }
 
 /**
- * @param {{ engine: any, base: string, layout: any, layoutText: string, paused: boolean }} o
- * `base` is the folder of the preset files (data.js). Returns { add, setLayout, setPaused, suspend, size, stats }.
+ * @param {{ engine: any, base: string, layout: any, layoutText: string, paused: boolean, source?: (id: string) => Promise<string | null> }} o
+ * `base` is the folder of the preset files (data.js). `source(id)` gives the layout file the preset was made on
+ * (to fit its painted keys to the board shown), or null. Returns { add, setLayout, setPaused, suspend, stats }.
  */
-export function createCardHub({ engine, base, layout, layoutText, paused }) {
+export function createCardHub({ engine, base, layout, layoutText, paused, source = async () => null }) {
   const hub = document.createElement('canvas');
   let size = sizeFor(layout);
   hub.width = size.w;
   hub.height = size.h;
-  const board = createGLBoard(hub, layout, { ...LOOK, quality: 'card', preserve: true, onRestored: () => live.forEach((c) => c.preview && frame(c, performance.now())) });
+  const board = createGLBoard(hub, layout, { ...LOOK, quality: 'card', onRestored: () => live.forEach((c) => c.preview && frame(c, performance.now())) });
   if (board) board.setSize(size.w, size.h);
 
   const cards = new Map(); // element -> card
@@ -63,7 +64,15 @@ export function createCardHub({ engine, base, layout, layoutText, paused }) {
   };
 
   function paint(card, rgb) {
+    card.drawn = true;
     if (board && !board.lost) {
+      if (card.flat) {
+        // the flat board of a lost context left its own size and pixel ratio on the canvas
+        card.flat = null;
+        card.canvas.width = size.w;
+        card.canvas.height = size.h;
+        card.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      }
       board.draw(rgb, null);
       card.ctx.clearRect(0, 0, size.w, size.h);
       card.ctx.drawImage(hub, 0, 0);
@@ -75,7 +84,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused }) {
 
   function make(card, at) {
     if (card.preview) card.preview.free();
-    card.preview = engine.preview(card.text, layoutText);
+    card.preview = engine.preview(card.text, layoutText, card.src);
     card.el.dataset.live = '1';
     card.el.toggleAttribute('data-reactive', card.preview.needsInput);
     card.t0 = performance.now() - at;
@@ -127,10 +136,21 @@ export function createCardHub({ engine, base, layout, layoutText, paused }) {
     }
   }
 
+  // The files a card draws from: its preset and the board the preset was made on (the page caches each board's file).
+  // A board change meanwhile (`gen`) drops the answer: it was for the old board.
+  async function load(card, gen) {
+    const text = card.text ?? await presetText(base, card.id);
+    const src = card.src ?? await source(card.id).catch(() => null);
+    if (gen === card.gen) {
+      card.text = text;
+      card.src = src;
+    }
+  }
+
   async function start(card) {
     const gen = ++card.gen;
     try {
-      card.text ??= await presetText(base, card.id);
+      await load(card, gen);
     } catch {
       return; // no file: the card stays as it is
     }
@@ -155,7 +175,26 @@ export function createCardHub({ engine, base, layout, layoutText, paused }) {
     delete card.el.dataset.live;
   }
 
+  // A card on screen beyond CAP: one still frame, from a preview given back at once.
+  async function drawStill(card) {
+    card.drawn = true; // claimed, so the next rebalance does not start a second one
+    const gen = card.gen;
+    try {
+      await load(card, gen);
+      if (gen !== card.gen || live.has(card)) return; // the board changed, or the card went live and draws itself
+      const pv = engine.preview(card.text, layoutText, card.src);
+      try {
+        paint(card, pv.render(STILL_AT));
+      } finally {
+        pv.free();
+      }
+    } catch {
+      card.drawn = false; // no file or a failed frame: the next rebalance tries again
+    }
+  }
+
   function rebalance() {
+    if (suspended) return;
     const order = [...visible].filter((c) => !c.el.hidden && c.el.offsetParent !== null).sort((a, b) => middle(a) - middle(b));
     const want = new Set(order.slice(0, CAP));
     for (const c of [...live]) {
@@ -168,6 +207,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused }) {
       live.add(c);
       start(c);
     }
+    for (const c of order) if (!want.has(c) && !c.drawn) drawStill(c);
     lead = order.find((c) => c === hovered || c === focused) || order[0] || null;
     ambient.focus(lead ? lead.el : null);
   }
@@ -209,12 +249,13 @@ export function createCardHub({ engine, base, layout, layoutText, paused }) {
     if (t) lead = t;
   }
   const onKey = (down) => (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || paused || suspended) return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || e.target.closest?.('[role=listbox]') || suspended) return;
     const card = target();
     const i = index.get(e.code);
     if (!card || !card.preview || i === undefined) return;
     card.lastUser = card.at || 0;
     press(card, i, down);
+    if (paused) frame(card, performance.now()); // a still grid shows the press at its still time
   };
   addEventListener('keydown', onKey(true));
   addEventListener('keyup', onKey(false));
@@ -229,7 +270,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused }) {
     add(el, canvas, id) {
       canvas.width = size.w;
       canvas.height = size.h;
-      const card = { el, canvas, ctx: canvas.getContext('2d'), id, text: null, preview: null, gen: 0, t0: 0, at: STILL_AT, release: [], down: new Set(), flat: null };
+      const card = { el, canvas, ctx: canvas.getContext('2d'), id, text: null, src: null, preview: null, drawn: false, gen: 0, t0: 0, at: STILL_AT, release: [], down: new Set(), flat: null };
       cards.set(el, card);
       el.addEventListener('pointerenter', () => { hovered = card; setHeld(); });
       el.addEventListener('pointerleave', () => { if (hovered === card) hovered = null; setHeld(); });
@@ -250,17 +291,19 @@ export function createCardHub({ engine, base, layout, layoutText, paused }) {
         board.setSize(size.w, size.h);
       }
       for (const c of cards.values()) {
-        c.canvas.width = size.w;
+        c.canvas.width = size.w; // clears the picture
         c.canvas.height = size.h;
         c.flat = null;
+        c.src = null;
+        c.drawn = false;
+        c.gen++; // answers still on their way were for the old board
         if (live.has(c)) {
           stop(c);
           start(c);
         }
       }
+      rebalance(); // the cards on screen that hold no preview draw a still frame again
     },
-    get size() { return size; },
-    get kind() { return board ? 'gl' : '2d'; },
     setPaused(v) {
       paused = v;
       if (v) {
@@ -269,7 +312,6 @@ export function createCardHub({ engine, base, layout, layoutText, paused }) {
           make(c, STILL_AT); // a clean still frame: a new preview, drawn at its still time
           frame(c, performance.now());
         }
-        lead = lead || null;
       } else {
         const now = performance.now();
         for (const c of live) c.t0 = now - (c.at || STILL_AT);
@@ -286,6 +328,5 @@ export function createCardHub({ engine, base, layout, layoutText, paused }) {
         wake();
       }
     },
-    stats: () => ({ live: live.size, visible: visible.size, cards: cards.size }),
   };
 }

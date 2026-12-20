@@ -13,7 +13,6 @@ const PRESET_LIMIT = 64 * 1024;
 export const PRESET_ID = /^(profile|effect)\/[a-z0-9-]{1,48}$/;
 export const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const LAYOUT_ID = /^[a-z0-9-]{1,32}\/[a-z0-9-]{1,48}$/;
-const FRAME = /^(?:[0-9a-f]{6})+$/i;
 
 /** The body of `url` as text; refuses a body over `limit` bytes before it is read in full. */
 async function getText(url, limit = Infinity) {
@@ -57,8 +56,7 @@ function cleanEntry(e) {
     author: text(e.author),
     description: text(e.description),
     tags: Array.isArray(e.tags) ? e.tags.filter((t) => typeof t === 'string' && t) : [],
-    layout: typeof e.layout === 'string' && LAYOUT_ID.test(e.layout) ? e.layout : '',
-    frame: typeof e.frame === 'string' && FRAME.test(e.frame) ? e.frame : '',
+    layout: typeof e.layout === 'string' && LAYOUT_ID.test(e.layout) ? e.layout : '', // the board the preset was made on
   };
 }
 

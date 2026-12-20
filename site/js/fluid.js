@@ -10,6 +10,9 @@ import { reducedMotion } from './player.js';
 
 // how bright the pool's core is: the one dial for the whole light
 const GAIN = 1;
+// the pool's strength below which the ground is idle, and how seldom it is repainted then
+const IDLE_BELOW = 0.004;
+const IDLE_MS = 500;
 
 const VS = `#version 300 es
 void main() {
@@ -22,7 +25,7 @@ void main() {
 const FS = `#version 300 es
 precision highp float;
 uniform vec2 u_res; uniform float u_t; uniform vec3 u_c0; uniform vec3 u_c1; uniform vec3 u_c2;
-uniform float u_energy; uniform vec4 u_focus; uniform vec2 u_box; uniform float u_aspect;
+uniform float u_energy; uniform vec4 u_focus; uniform vec2 u_box;
 out vec4 o;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
@@ -53,7 +56,8 @@ void main() {
   col += (light * u_focus.w + cool * halo * 0.07) * s;
 
   col = pow(col, vec3(1.0 / 2.2));
-  col += (hash(gl_FragCoord.xy + t) - 0.5) / 255.0;
+  // a fixed dither: the ground is the same picture frame after frame while nothing moves
+  col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
   o = vec4(col, 1.0);
 }`;
 
@@ -96,7 +100,8 @@ export function startFluid(canvas) {
   let prog;
   let u;
   let vao;
-  try {
+  // The program and its buffers die with the context: made again when a lost one comes back.
+  function setup() {
     prog = gl.createProgram();
     gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
     gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FS));
@@ -108,6 +113,9 @@ export function startFluid(canvas) {
       u[info.name] = gl.getUniformLocation(prog, info.name);
     }
     vao = gl.createVertexArray();
+  }
+  try {
+    setup();
   } catch {
     canvas.dataset.state = 'css';
     return null;
@@ -117,10 +125,10 @@ export function startFluid(canvas) {
   const focus = { x: 0.5, y: 0.6, z: 0, w: 0.3, h: 0.2 };
   let raf = 0;
   let last = 0;
+  let lastPaint = -Infinity;
   let clock = 0;
   let frames = 0;
   let lost = false;
-  let dirty = true;
 
   function size() {
     const w = Math.max(1, Math.round(innerWidth * 0.4));
@@ -128,7 +136,6 @@ export function startFluid(canvas) {
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
-      dirty = true;
     }
   }
 
@@ -163,7 +170,6 @@ export function startFluid(canvas) {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(prog);
     gl.uniform2f(u.u_res, canvas.width, canvas.height);
-    gl.uniform1f(u.u_aspect, canvas.width / canvas.height);
     gl.uniform1f(u.u_t, clock / 1000);
     gl.uniform3f(u.u_c0, c[0][0], c[0][1], c[0][2]);
     gl.uniform3f(u.u_c1, c[1][0], c[1][1], c[1][2]);
@@ -175,7 +181,7 @@ export function startFluid(canvas) {
     gl.bindVertexArray(vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     frames++;
-    canvas.dataset.frames = String(frames);
+    if (frames === 1 || frames % 30 === 0) canvas.dataset.frames = String(frames); // a write per frame is a style change per frame
     if (frames === 2) {
       // one read-back, once: the ground really has colour (a check reads `data-sample`)
       const px = new Uint8Array(4);
@@ -194,6 +200,10 @@ export function startFluid(canvas) {
     last = ts;
     clock += Math.min(dt, 100);
     aim(Math.min(dt, 100));
+    // With the focus faded out the pool shows nothing, whatever its colours: the ground is the same picture, so it
+    // is repainted rarely (every glass panel over it re-blurs on each repaint).
+    if (focus.z < IDLE_BELOW && ts - lastPaint < IDLE_MS) return;
+    lastPaint = ts;
     paint();
   }
 
@@ -220,16 +230,24 @@ export function startFluid(canvas) {
     });
   }
 
-  addEventListener('resize', () => { size(); if (still) paint(); });
+  addEventListener('resize', () => { size(); paint(); }); // a resized canvas is cleared: no wait for the next frame
   document.addEventListener('visibilitychange', begin);
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     lost = true;
+    cancelAnimationFrame(raf);
+    raf = 0;
     canvas.dataset.state = 'css';
   });
   canvas.addEventListener('webglcontextrestored', () => {
-    // the program died with the context: start again from the page
-    location.reload();
+    try {
+      setup();
+      lost = false;
+      size();
+      begin();
+    } catch {
+      canvas.dataset.state = 'css';
+    }
   });
   size();
   begin();

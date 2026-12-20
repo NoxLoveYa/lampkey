@@ -14,13 +14,17 @@ const STILL_AT = 1100;
 const SHARE_URL = 'https://github.com/NoxLoveYa/led-setter/blob/main/presets/README.md';
 const GROUPS = [['profile', 'Profiles'], ['effect', 'Effects']];
 
-const state = { q: '', kind: 'all', tags: new Set(), id: null, text: '', layoutId: DEFAULT_LAYOUT, open: false };
+const state = { q: '', kind: 'all', tags: new Set(), id: null, text: '', layoutId: DEFAULT_LAYOUT };
 let engine;
 let index;
 let hub;
 let player;
 let downloadUrl = '';
 let openToken = 0;
+let boardToken = 0; // the latest board pick: an older one that finishes later is dropped
+let pushed = false; // the open detail was pushed on the history: closing it goes Back
+let boards = new Set(); // ids of the boards on offer
+let boardPicker;
 let opener = null;
 let gridPaused = false;
 let detailPaused = false;
@@ -42,7 +46,7 @@ const slug = (id) => id.split('/').pop();
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const byId = (id) => index.presets.find((p) => p.id === id);
 // Paused (or reduced motion): the board rests on its picture at 1.1 s; playing starts at 0.
-const startAt = () => (player && !player.playing ? STILL_AT : 0);
+const startAt = () => (detailPaused ? STILL_AT : 0);
 
 function matches(p) {
   if (state.kind !== 'all' && p.kind !== state.kind) return false;
@@ -114,20 +118,53 @@ function renderGrid() {
 }
 
 // ---- the board the grid and the detail are drawn on --------------------------------------------------------------
+// The layout file the preset was made on, to fit its painted keys to the board `onId`; null when it is that board,
+// is not on offer or cannot be loaded (the keys then match by name only).
+async function sourceText(p, onId) {
+  if (!p || !p.layout || p.layout === onId || !boards.has(p.layout)) return null;
+  try {
+    return (await loadLayout(p.layout)).text;
+  } catch {
+    return null;
+  }
+}
+
 async function useBoard(id) {
-  const { layout, text } = await loadLayout(id);
-  state.layoutId = id;
-  hub.setLayout(layout, text);
-  if (player) {
-    player.setLayout(layout, text);
-    if (state.text) player.setPreset(state.text, startAt());
+  const tok = ++boardToken;
+  const showBoardError = (msg) => {
+    const box = $('#pr-board-error');
+    box.textContent = msg;
+    box.hidden = !msg;
+  };
+  try {
+    const [{ layout, text }, source] = await Promise.all([loadLayout(id), sourceText(byId(state.id), id)]);
+    if (tok !== boardToken) return;
+    state.layoutId = id;
+    showBoardError('');
+    hub.setLayout(layout, text);
+    if (player) {
+      player.setLayout(layout, text);
+      if (state.text) player.setPreset(state.text, startAt(), source);
+    }
+  } catch {
+    if (tok !== boardToken) return;
+    boardPicker.setValue(state.layoutId); // the grid is still on the board before
+    showBoardError('That board could not be loaded. The grid stays on the one before.');
   }
 }
 
 // ---- the detail dialog ------------------------------------------------------------------------------------------
-function setHash(id) {
+// `push`: a new history entry (Back closes the detail); else the entry is replaced.
+function setHash(id, push = false) {
   const h = id ? `#${id}` : '';
-  if (location.hash !== h) history.replaceState(null, '', `${location.pathname}${location.search}${h}`);
+  if (location.hash === h) return;
+  const url = `${location.pathname}${location.search}${h}`;
+  if (push) {
+    history.pushState(null, '', url);
+    pushed = true;
+  } else {
+    history.replaceState(null, '', url);
+  }
 }
 
 function showError(msg) {
@@ -161,12 +198,11 @@ async function openDetail(id, push, from) {
   const token = ++openToken;
   state.id = id;
   if (from) opener = from;
-  if (push) setHash(id);
-  showError('');
   const dlg = $('#pr-dialog');
+  if (push) setHash(id, !dlg.open);
+  showError('');
   if (!dlg.open) {
     dlg.showModal();
-    state.open = true;
     hub.suspend(true);
   }
   let text = '';
@@ -183,9 +219,11 @@ async function openDetail(id, push, from) {
   await ensurePlayer();
   if (token !== openToken || !dlg.open) return;
   ambient.focus($('.pr-stage'));
+  const source = error ? null : await sourceText(p, state.layoutId);
+  if (token !== openToken || !dlg.open) return;
   if (!error) {
     try {
-      player.setPreset(text, startAt());
+      player.setPreset(text, startAt(), source);
     } catch (e) {
       error = e.message;
     }
@@ -205,7 +243,6 @@ async function openDetail(id, push, from) {
 function closeCleanup() {
   if ($('#pr-dialog').open) return; // closed and opened again before this event ran: the new detail owns the state
   openToken++;
-  state.open = false;
   state.id = null;
   state.text = '';
   if (player) {
@@ -213,7 +250,12 @@ function closeCleanup() {
     player.setPreset('', 0); // gives the large preview back
   }
   document.title = 'Presets: lighting profiles and effects for led-setter';
-  setHash('');
+  if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+  downloadUrl = '';
+  const wasPushed = pushed;
+  pushed = false;
+  if (wasPushed && location.hash) history.back(); // the entry the open pushed: Back and close are the same step
+  else setHash('');
   hub.suspend(false);
   const back = opener && opener.isConnected ? opener : null;
   opener = null;
@@ -274,16 +316,17 @@ async function main() {
   [engine, index, layoutList] = await Promise.all([engineReady(), loadPresetIndex(), loadLayoutList()]);
   const first = await loadLayout(DEFAULT_LAYOUT);
   gridPaused = reducedMotion();
-  hub = createCardHub({ engine, base: index.base, layout: first.layout, layoutText: first.text, paused: gridPaused });
+  boards = new Set(layoutList.map((l) => l.id));
+  hub = createCardHub({ engine, base: index.base, layout: first.layout, layoutText: first.text, paused: gridPaused, source: (id) => sourceText(byId(id), state.layoutId) });
 
-  const lb = createListbox({
+  boardPicker = createListbox({
     root: $('#pr-lb'),
     label: 'Preview on',
     groups: groupLayouts(layoutList).map((g) => ({ key: g.key, title: g.title, items: g.layouts.map((l) => ({ id: l.id, label: l.name || l.id })) })),
     value: DEFAULT_LAYOUT,
-    onChange: (id) => useBoard(id).catch((e) => showError(e.message)),
+    onChange: useBoard,
   });
-  lb.button.id = 'pr-layout';
+  boardPicker.button.id = 'pr-layout';
 
   $('#pr-search').addEventListener('input', (e) => { state.q = e.target.value; renderGrid(); });
   for (const r of document.querySelectorAll('input[name="kind"]')) {

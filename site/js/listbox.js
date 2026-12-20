@@ -71,6 +71,7 @@ export function createListbox({ root, label, groups, value, onChange }) {
   let active = -1;
   let typed = '';
   let typedAt = 0;
+  const searching = () => typed !== '' && performance.now() - typedAt < 700; // Space extends the word while one is being typed
 
   function paint() {
     valueEl.textContent = labelOf(current);
@@ -139,7 +140,7 @@ export function createListbox({ root, label, groups, value, onChange }) {
     } else if (e.key === 'End') {
       e.preventDefault();
       activate(opts.length - 1);
-    } else if (e.key === 'Enter' || e.key === ' ') {
+    } else if (e.key === 'Enter' || (e.key === ' ' && !searching())) {
       e.preventDefault();
       choose(active);
     } else if (e.key === 'Escape') {
@@ -149,6 +150,7 @@ export function createListbox({ root, label, groups, value, onChange }) {
     } else if (e.key === 'Tab') {
       close(false);
     } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === ' ') e.preventDefault(); // a space in a word being typed: no scroll
       const t = performance.now();
       typed = t - typedAt > 700 ? e.key.toLowerCase() : typed + e.key.toLowerCase();
       typedAt = t;

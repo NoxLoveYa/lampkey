@@ -107,6 +107,7 @@
   #pr-layers b { font-weight: 500; }
   #pr-layers small { color: var(--muted); font-family: var(--font-mono); font-size: 12px; }
   .pr-actions { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: center; }
+  #pr-board-error { margin-top: var(--s-4); }
   .pr-error { padding: var(--s-4); border-radius: 12px; background: color-mix(in oklab, #fe7878 14%, transparent); border: 1px solid #fe7878; color: var(--ink); }
 
   @media (max-width: 1023px) { .pr-info { grid-template-columns: minmax(0, 1fr); gap: var(--s-6); } }
@@ -173,6 +174,7 @@
             <svg data-ic="play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2v11.6a.8.8 0 0 0 1.2.7l9-5.8a.8.8 0 0 0 0-1.4l-9-5.8A.8.8 0 0 0 4 2.2z"/></svg>
           </button>
         </div>
+        <p class="pr-error" id="pr-board-error" role="alert" hidden></p>
         <div class="pr-tags" id="tag-filter" role="group" aria-label="Filter by tag"></div>
         <p class="pr-count" id="pr-count" role="status"></p>
         <div id="pr-grid"></div>
