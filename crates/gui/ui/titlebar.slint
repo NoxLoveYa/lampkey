@@ -1,0 +1,215 @@
+import { Theme } from "theme.slint";
+
+// Stroke icon on the mockup's 24 x 24 grid (mockup/index.html, sprite `#i-*`), drawn at `size`.
+component Icon inherits Path {
+    in property <length> size: 16px;
+    in property <string> d;
+    in property <color> tint;
+    in property <length> weight: 1.5px;
+
+    width: root.size;
+    height: root.size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: root.d;
+    stroke: root.tint;
+    stroke-width: root.weight;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+// One of the three window buttons: 46 x 44 like Windows 11. `danger` is the close button.
+component CaptionButton inherits Rectangle {
+    in property <string> label;
+    in property <string> glyph;
+    in property <bool> danger;
+    callback clicked();
+
+    forward-focus: scope;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    width: 46px;
+    border-width: scope.has-focus ? 2px : 0px;
+    border-color: Theme.focus;
+    background: touch.pressed ? (root.danger ? Theme.close-press : Theme.ctl-press)
+        : touch.has-hover ? (root.danger ? Theme.close : Theme.ctl-hover)
+        : transparent;
+
+    animate background { duration: Theme.dur-fast; easing: Theme.ease-out; }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            clicked => { root.clicked(); }
+        }
+    }
+
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        size: 12px;
+        weight: 1.3px;
+        d: root.glyph;
+        tint: touch.has-hover ? (root.danger ? Theme.on-close : Theme.tx) : Theme.tx-2;
+        animate tint { duration: Theme.dur-fast; easing: Theme.ease-out; }
+    }
+}
+
+// The app mark: accent tile with four keycaps.
+component Logo inherits Rectangle {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: Theme.accent;
+
+    for cell[i] in 4: Rectangle {
+        x: 4px + mod(i, 2) * 6px;
+        y: 4px + floor(i / 2) * 6px;
+        width: 4px;
+        height: 4px;
+        border-radius: 1px;
+        background: Theme.on-accent;
+        opacity: 0.85;
+    }
+}
+
+// Keyboard picker. Placeholder until the device list exists (M1): shows "No keyboard", does nothing.
+component DeviceSwitcher inherits Rectangle {
+    accessible-role: button;
+    accessible-label: "Keyboard: No keyboard, not connected";
+    accessible-enabled: false;
+
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line-2;
+    background: Theme.layer;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 10px;
+        alignment: start;
+
+        Icon {
+            y: (parent.height - self.height) / 2;
+            d: "M4.5 6h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM6.5 10h1M10.5 10h1M14.5 10h1M8 14h8";
+            tint: Theme.tx-2;
+        }
+
+        Text {
+            text: "No keyboard";
+            color: Theme.tx;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        Icon {
+            y: (parent.height - self.height) / 2;
+            d: "M7 10l5 5 5-5";
+            tint: Theme.tx-2;
+        }
+    }
+}
+
+// Replaces the native title bar. Dragging the empty area moves the window, a double click maximizes or
+// restores it, a right click opens the system menu; the window does the work through the callbacks.
+export component TitleBar inherits Rectangle {
+    in property <bool> maximized;
+    // Pointer position inside the title bar, which sits at the window's top left corner.
+    callback menu-requested(length, length);
+    callback drag-requested();
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
+
+    height: 44px;
+
+    TouchArea {
+        // The OS move loop ends on the button release, so it starts only once the pointer really moves:
+        // a plain click or double click never enters it.
+        property <bool> drag-sent;
+        property <bool> left-pressed;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                self.drag-sent = false;
+                self.left-pressed = event.button == PointerEventButton.left;
+                if (event.button == PointerEventButton.right) {
+                    root.menu-requested(self.mouse-x, self.mouse-y);
+                }
+            }
+        }
+        moved => {
+            if (self.pressed && self.left-pressed && !self.drag-sent
+                && (abs(self.mouse-x - self.pressed-x) > 3px || abs(self.mouse-y - self.pressed-y) > 3px)) {
+                self.drag-sent = true;
+                root.drag-requested();
+            }
+        }
+        double-clicked => { root.toggle-maximize(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        spacing: 16px;
+
+        // Fixed 180 px column like the mockup, so the switcher lines up with the nav rail later.
+        HorizontalLayout {
+            width: 180px;
+            spacing: 10px;
+            alignment: start;
+
+            Logo {
+                y: (parent.height - self.height) / 2;
+            }
+
+            Text {
+                text: "led-setter";
+                color: Theme.tx-2;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+
+        DeviceSwitcher {
+            y: (parent.height - self.height) / 2;
+            width: self.preferred-width;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        CaptionButton {
+            label: "Minimize";
+            glyph: "M5 12h14";
+            clicked => { root.minimize(); }
+        }
+
+        CaptionButton {
+            label: root.maximized ? "Restore" : "Maximize";
+            glyph: root.maximized
+                ? "M5 9.5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8a1.5 1.5 0 0 1-1.5-1.5zM8.5 8V6.5A1.5 1.5 0 0 1 10 5h7.5A1.5 1.5 0 0 1 19 6.5V14a1.5 1.5 0 0 1-1.5 1.5H16"
+                : "M6.5 5h11A1.5 1.5 0 0 1 19 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 17.5v-11A1.5 1.5 0 0 1 6.5 5z";
+            clicked => { root.toggle-maximize(); }
+        }
+
+        CaptionButton {
+            label: "Close";
+            glyph: "M6 6l12 12M18 6L6 18";
+            danger: true;
+            clicked => { root.close-window(); }
+        }
+    }
+}

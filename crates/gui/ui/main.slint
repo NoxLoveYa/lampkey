@@ -1,5 +1,9 @@
 import { Theme } from "theme.slint";
 import { AboutView } from "about.slint";
+import { TitleBar } from "titlebar.slint";
+import { ResizeEdge, ResizeEdges } from "resize-edges.slint";
+
+export { ResizeEdge }
 
 export component MainWindow inherits Window {
     in property <string> version;
@@ -7,9 +11,19 @@ export component MainWindow inherits Window {
     in property <string> repo-url;
     // Non-empty text shows a banner above the view, e.g. "Restart led-setter".
     in property <string> notice;
+    // True when the app draws the title bar and border itself (no native frame). Set before the window shows.
+    in property <bool> custom-frame;
     callback open-repo();
+    // The frame callbacks are only emitted when `custom-frame` is true.
+    callback title-drag();
+    callback title-menu(length, length);
+    callback resize-edge-pressed(ResizeEdge);
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
 
     title: "led-setter";
+    no-frame: root.custom-frame;
     background: Theme.base;
     min-width: 520px;
     min-height: 480px;
@@ -17,6 +31,15 @@ export component MainWindow inherits Window {
     preferred-height: 560px;
 
     VerticalLayout {
+        if root.custom-frame: TitleBar {
+            maximized: root.maximized;
+            drag-requested => { root.title-drag(); }
+            menu-requested(x, y) => { root.title-menu(x, y); }
+            minimize => { root.minimize(); }
+            toggle-maximize => { root.toggle-maximize(); }
+            close-window => { root.close-window(); }
+        }
+
         if root.notice != "": Rectangle {
             background: Theme.err;
             height: 40px;
@@ -39,5 +62,16 @@ export component MainWindow inherits Window {
             repo-url: root.repo-url;
             open-repo => { root.open-repo(); }
         }
+    }
+
+    // Border like the mockup's window; the OS rounds the corners. Maximized, it would sit off the edge.
+    if root.custom-frame && !root.maximized: Rectangle {
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 8px;
+    }
+
+    if root.custom-frame && !root.maximized: ResizeEdges {
+        start(edge) => { root.resize-edge-pressed(edge); }
     }
 }

@@ -53,6 +53,15 @@ export global Theme {
     out property <color> accent-tint: #60b6fa29; // accent at 16 % over a surface
     out property <color> accent-plate: #60b6fa;
 
+    // Window close button, the Windows red in every theme.
+    out property <color> close: #c42b1c;
+    out property <color> close-press: #c42b1ce6;
+    out property <color> on-close: #ffffff;
+
+    // Motion: hover and press take 120 ms on one ease-out curve (mockup --dur-fast, --ease-out).
+    out property <duration> dur-fast: 120ms;
+    out property <easing> ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
     // Metrics.
     out property <length> radius: 8px;
     out property <length> gap: 12px;

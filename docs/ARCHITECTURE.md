@@ -75,7 +75,8 @@ Power: animation pauses while the session is locked or the display is off (setti
 
 ## 4. Slint setup
 
-- Features: `default-features = false`, `features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility"]`.
+- Features: `default-features = false`, `features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-winit-030"]`.
+- Window frame (Windows): the window is frameless (`no-frame`) and draws its own `TitleBar` (`crates/gui/ui/titlebar.slint`). `unstable-winit-030` gives access to the winit window: it is created with `undecorated_shadow` and round corners, and a drag on the title bar or on a 5 px border grip calls winit's `drag_window` / `drag_resize_window`, so the OS runs move, resize and Aero Snap. Other OSes keep the native frame (`crates/gui/src/frame.rs`).
 - Why software: the UI is flat controls plus a keyboard canvas of ~110 rounded rects. The software renderer needs no OpenGL or D3D context (a GPU context costs tens of MB of driver memory per process), it redraws only dirty regions, and it keeps the exe small (Skia adds ~10 MB).
 - Known limits that fit this UI: no rotation or `transform-scale`, no `inner-shadow`, text limited to western scripts. If CJK translations are added later, switching to `renderer-femtovg` is one Cargo feature change.
 - License: Slint is used under the Slint Royalty-free Desktop License 2.0. Condition: show the `AboutSlint` widget in the About screen.

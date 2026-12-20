@@ -8,6 +8,8 @@ use led_core::{
 };
 use platform::ipc;
 
+mod frame;
+
 slint::include_modules!();
 
 const REPO_URL: &str = "https://github.com/NoxLoveYa/led-setter";
@@ -19,7 +21,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         ipc::connect().map_err(|e| format!("cannot reach the led-setter daemon: {e}"))?;
     let daemon = handshake(&mut stream, APP_VERSION)?;
 
+    let custom_frame = frame::install_backend();
     let window = MainWindow::new()?;
+    if custom_frame {
+        frame::connect(&window);
+    }
     window.set_version(APP_VERSION.into());
     window.set_license(LICENSE.into());
     window.set_repo_url(REPO_URL.into());
