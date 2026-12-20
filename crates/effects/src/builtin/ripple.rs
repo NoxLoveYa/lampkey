@@ -5,6 +5,7 @@ use std::time::Duration;
 use led_core::Rgb;
 
 use super::{
+    gradient,
     key_light::{KeyLight, alpha},
     timing::next_frame,
 };
@@ -26,7 +27,7 @@ struct Ring {
 }
 
 pub(crate) struct Ripple {
-    color: Rgb,
+    colors: Vec<Rgb>,
     speed: f32,
     rings: Vec<Ring>,
     /// The pressed key itself: lit while held, fading after the release, as in `Fade`.
@@ -34,9 +35,9 @@ pub(crate) struct Ripple {
 }
 
 impl Ripple {
-    pub(crate) fn new(color: Rgb, speed: f32) -> Self {
+    pub(crate) fn new(colors: Vec<Rgb>, speed: f32) -> Self {
         Self {
-            color,
+            colors,
             speed,
             rings: Vec::with_capacity(MAX_RINGS),
             light: KeyLight::new(speed),
@@ -49,6 +50,10 @@ impl Effect for Ripple {
     /// circle on any board) from a ring of age `a` is covered by
     /// `max(0, 1 - |d - a * 9 * speed| / 1.4) * max(0, 1 - a * speed / 2.2)`. Rings overlap with
     /// `max`; the pressed key also stays lit while held and fades after, like [`Fade`](super::Fade).
+    ///
+    /// Color: the list as an open gradient over a ring's life (`a * speed / 2.2`), so a ring is the
+    /// first color at the key and the last at the edge of its reach. Where rings overlap, the
+    /// strongest one colors the key; the pressed key itself follows its fade, as in `Fade`.
     ///
     /// `Next`: `At` while a ring is in flight or a key is fading, else `OnInput`; a held key alone
     /// needs no timer.
@@ -72,16 +77,21 @@ impl Effect for Ripple {
         for (slot, (px, [x, y])) in out.iter_mut().zip(ctx.centers).enumerate() {
             let (kx, ky) = (x * w, y * h);
             let mut level = self.light.level(slot, ctx.t);
+            // Where in the color list the strongest light of this key sits.
+            let mut at = self.light.progress(slot, ctx.t);
             for ring in rings.iter() {
                 let age = ctx.t.saturating_sub(ring.started).as_secs_f32();
                 let d = (kx - ring.origin[0]).hypot(ky - ring.origin[1]);
                 let radius = age * RING_SPEED * self.speed;
                 let cover = (1.0 - (d - radius).abs() / HALF_WIDTH).max(0.0) * (1.0 - age / life);
-                level = level.max(cover);
+                if cover > level {
+                    level = cover;
+                    at = age / life;
+                }
             }
             let a = alpha(level);
             if a > 0 {
-                *px = Rgba::new(self.color, a);
+                *px = Rgba::new(gradient::open(&self.colors, at), a);
             }
         }
         if fading || !rings.is_empty() {
@@ -121,7 +131,7 @@ mod tests {
 
     #[test]
     fn idle_draws_nothing_and_sleeps_until_input() {
-        let mut e = Ripple::new(CYAN, 1.0);
+        let mut e = Ripple::new(vec![CYAN], 1.0);
         let (out, next) = render(&mut e, &row(), ms(50), &[]);
         assert!(out.iter().all(|px| *px == Rgba::CLEAR));
         assert_eq!(next, Next::OnInput);
@@ -131,7 +141,7 @@ mod tests {
     #[test]
     fn the_ring_is_at_distance_age_times_nine_and_keeps_its_width() {
         let g = row();
-        let mut e = Ripple::new(CYAN, 1.0);
+        let mut e = Ripple::new(vec![CYAN], 1.0);
         // Press and release at once; the key's own fade (1.1 s) is the only other light.
         render(&mut e, &g, ms(0), &[down(0, ms(0)), up(0, ms(0))]);
         // Age 1.0 s: radius 9; the brightest key is key 9 and keys beyond +-1.4 are dark.
@@ -148,10 +158,46 @@ mod tests {
     }
 
     #[test]
+    fn the_ring_takes_the_colors_in_order_from_the_key_to_the_edge() {
+        let (red, green, blue) = (
+            Rgb::new(255, 0, 0),
+            Rgb::new(0, 255, 0),
+            Rgb::new(0, 0, 255),
+        );
+        let list = vec![red, green, blue];
+        let g = row();
+        let mut e = Ripple::new(list.clone(), 1.0);
+        render(&mut e, &g, ms(0), &[down(0, ms(0)), up(0, ms(0))]);
+        // The ring's color depends on its age over its 2.2 s life, wherever it is read.
+        let at_age = |e: &mut Ripple, age: f32| {
+            let (out, _) = render(e, &g, secs(age), &[]);
+            let peak = peak(&out);
+            assert_eq!(peak, (age * RING_SPEED).round() as usize, "age {age}");
+            out[peak].rgb
+        };
+        assert_eq!(at_age(&mut e, 0.5), gradient::open(&list, 0.5 / 2.2));
+        assert_eq!(at_age(&mut e, 1.1), green, "halfway through its life");
+        assert_eq!(at_age(&mut e, 2.0), gradient::open(&list, 2.0 / 2.2));
+        // Near the end every lit key is nearly the last color.
+        let (out, _) = render(&mut e, &g, secs(2.15), &[]);
+        assert!(out.iter().all(|px| px.a == 0 || px.rgb.b > 200), "{out:?}");
+    }
+
+    #[test]
+    fn the_pressed_key_is_the_first_color_while_held() {
+        let g = row();
+        let (red, blue) = (Rgb::new(255, 0, 0), Rgb::new(0, 0, 255));
+        let mut e = Ripple::new(vec![red, blue], 1.0);
+        render(&mut e, &g, ms(0), &[down(3, ms(0))]);
+        let (out, _) = render(&mut e, &g, secs(5.0), &[]);
+        assert_eq!(out[3], Rgba::opaque(red));
+    }
+
+    #[test]
     fn the_ring_is_round_on_a_two_dimensional_board() {
         // 9 x 9: from the center key, keys 4 units left/right/up/down are at the same coverage.
         let g = grid(9, 9);
-        let mut e = Ripple::new(CYAN, 1.0);
+        let mut e = Ripple::new(vec![CYAN], 1.0);
         render(&mut e, &g, ms(0), &[down(40, ms(0)), up(40, ms(0))]);
         let (out, _) = render(&mut e, &g, secs(4.0 / RING_SPEED), &[]);
         let at = |row: usize, col: usize| out[row * 9 + col];
@@ -168,7 +214,7 @@ mod tests {
         // 3 x 15, press the middle of the left edge: the key 4 columns away and the key 1 row away
         // are at distances 4 and 1, not the same fraction of the layout.
         let g = grid(3, 15);
-        let mut e = Ripple::new(CYAN, 1.0);
+        let mut e = Ripple::new(vec![CYAN], 1.0);
         render(&mut e, &g, ms(0), &[down(15, ms(0)), up(15, ms(0))]);
         let (out, _) = render(&mut e, &g, secs(4.0 / RING_SPEED), &[]);
         assert!(out[15 + 4].a > out[15 + 3].a); // on the ring
@@ -179,7 +225,7 @@ mod tests {
     #[test]
     fn speed_scales_the_ring_and_its_life() {
         let g = row();
-        let mut fast = Ripple::new(CYAN, 2.0);
+        let mut fast = Ripple::new(vec![CYAN], 2.0);
         render(&mut fast, &g, ms(0), &[down(0, ms(0)), up(0, ms(0))]);
         // Twice as fast: radius 9 after half a second, gone after 1.1 s.
         let (out, _) = render(&mut fast, &g, ms(500), &[]);
@@ -192,7 +238,7 @@ mod tests {
     #[test]
     fn concurrent_rings_overlap_and_expire_on_their_own_clock() {
         let g = row();
-        let mut e = Ripple::new(CYAN, 1.0);
+        let mut e = Ripple::new(vec![CYAN], 1.0);
         let events = [
             down(0, ms(0)),
             up(0, ms(0)),
@@ -218,7 +264,7 @@ mod tests {
     #[test]
     fn a_held_key_stays_lit_after_its_ring_is_gone() {
         let g = row();
-        let mut e = Ripple::new(CYAN, 1.0);
+        let mut e = Ripple::new(vec![CYAN], 1.0);
         render(&mut e, &g, ms(0), &[down(3, ms(0))]);
         let (out, next) = render(&mut e, &g, secs(5.0), &[]);
         assert_eq!(lit(&out), vec![3]);
@@ -236,7 +282,7 @@ mod tests {
     #[test]
     fn many_presses_keep_at_most_max_rings() {
         let g = row();
-        let mut e = Ripple::new(CYAN, 1.0);
+        let mut e = Ripple::new(vec![CYAN], 1.0);
         let events: Vec<_> = (0..200).map(|i| down(i % 21, ms(0))).collect();
         render(&mut e, &g, ms(0), &events);
         assert_eq!(e.rings.len(), MAX_RINGS);
@@ -249,7 +295,7 @@ mod tests {
     fn bench_ripple_110_keys_8_rings() {
         let g = grid(5, 22);
         assert_eq!(g.len(), 110);
-        let mut e = Ripple::new(CYAN, 1.0);
+        let mut e = Ripple::new(vec![CYAN], 1.0);
         let events: Vec<_> = (0..8).map(|i| down(i * 13, ms(0))).collect();
         let mut out = vec![Rgba::CLEAR; g.len()];
         e.render(&g.ctx(ms(0), ms(0), &events), &mut out);

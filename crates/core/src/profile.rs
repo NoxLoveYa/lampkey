@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
     color::Rgb,
-    effect::{EffectKind, EffectSpec, Layer, LayerError, MAX_LAYERS, rainbow_palette, valid_text},
+    effect::{EffectKind, EffectSpec, Layer, LayerError, MAX_LAYERS, valid_text},
     settings::FPS_CHOICES,
 };
 
@@ -156,18 +156,15 @@ impl Profile {
         let mut out = Vec::new();
         for layer in self.layers.iter().filter(|l| l.enabled) {
             match &layer.effect {
-                EffectSpec::Static { color }
-                | EffectSpec::Breathing { color, .. }
-                | EffectSpec::Ripple { color, .. }
-                | EffectSpec::Fade { color, .. } => push(&mut out, *color),
                 // Two painted colors at most, so one paint layer does not fill the strip.
                 EffectSpec::Paint { keys } => {
                     keys.values().take(2).for_each(|c| push(&mut out, *c))
                 }
-                EffectSpec::Wave { palette, .. } => palette.iter().for_each(|c| push(&mut out, *c)),
-                EffectSpec::Spectrum { .. } => rainbow_palette()
-                    .into_iter()
-                    .for_each(|c| push(&mut out, c)),
+                spec => spec
+                    .colors()
+                    .unwrap_or_default()
+                    .iter()
+                    .for_each(|c| push(&mut out, *c)),
             }
         }
         out

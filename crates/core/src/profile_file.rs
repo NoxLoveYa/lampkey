@@ -13,7 +13,8 @@ use crate::{
     settings::{Settings, SettingsError},
 };
 
-pub const PROFILE_SCHEMA: u32 = 1;
+/// 2: effects take a colors list (1 had one color, and the Wave a palette).
+pub const PROFILE_SCHEMA: u32 = 2;
 pub const SETTINGS_SCHEMA: u32 = 1;
 
 #[derive(Debug, thiserror::Error)]
@@ -31,15 +32,16 @@ pub enum StoreError {
     InvalidSettings(#[from] SettingsError),
 }
 
+#[derive(Deserialize)]
+struct Head {
+    schema: u32,
+}
+
 /// Reads only `schema` first, then the whole file.
 fn parse_checked<T: for<'de> Deserialize<'de>>(
     json: &str,
     supported: u32,
 ) -> Result<T, StoreError> {
-    #[derive(Deserialize)]
-    struct Head {
-        schema: u32,
-    }
     let head: Head = serde_json::from_str(json)?;
     if head.schema != supported {
         return Err(StoreError::UnknownSchema {
@@ -48,6 +50,29 @@ fn parse_checked<T: for<'de> Deserialize<'de>>(
         });
     }
     Ok(serde_json::from_str(json)?)
+}
+
+/// Schema 1 to 2: an effect's `color` becomes `colors: [color]` and the Wave's `palette` becomes
+/// `colors`, so a stored profile looks as it did. Anything else is left for the parser to judge.
+fn migrate_v1(file: &mut serde_json::Value) {
+    use serde_json::Value;
+    let Some(layers) = file.get_mut("layers").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for effect in layers.iter_mut().filter_map(|l| l.get_mut("effect")) {
+        let Some(effect) = effect.as_object_mut() else {
+            continue;
+        };
+        if effect.contains_key("colors") {
+            continue;
+        }
+        if let Some(colors) = effect.remove("palette") {
+            effect.insert("colors".into(), colors);
+        } else if let Some(color) = effect.remove("color") {
+            effect.insert("colors".into(), Value::Array(vec![color]));
+        }
+    }
+    file["schema"] = PROFILE_SCHEMA.into();
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -87,6 +112,12 @@ impl ProfileFile {
     pub fn from_json(json: &str) -> Result<Self, StoreError> {
         if json.len() > PROFILE_JSON_LIMIT {
             return Err(StoreError::TooLarge(json.len()));
+        }
+        let head: Head = serde_json::from_str(json)?;
+        if head.schema == 1 {
+            let mut value: serde_json::Value = serde_json::from_str(json)?;
+            migrate_v1(&mut value);
+            return Ok(serde_json::from_value(value)?);
         }
         parse_checked(json, PROFILE_SCHEMA)
     }
@@ -140,7 +171,7 @@ mod tests {
     use super::*;
     use crate::{
         color::Rgb,
-        effect::{Direction, EffectSpec},
+        effect::{Direction, EffectKind, EffectSpec, spectrum_palette},
         key::KeyId,
         settings::{OnExit, Theme},
     };
@@ -158,7 +189,7 @@ mod tests {
                 opacity: 0.8,
                 mask: Some([KeyId::KeyW, KeyId::KeyA].into()),
                 ..Layer::new(EffectSpec::Ripple {
-                    color: Rgb::WHITE,
+                    colors: vec![Rgb::WHITE],
                     speed: 2.0,
                 })
             },
@@ -170,7 +201,7 @@ mod tests {
                 ..Layer::new(EffectSpec::Wave {
                     speed: 1.0,
                     direction: Direction::Left,
-                    palette: vec![Rgb::new(255, 0, 0), Rgb::new(0, 0, 255)],
+                    colors: vec![Rgb::new(255, 0, 0), Rgb::new(0, 0, 255)],
                 })
             },
         ];
@@ -182,7 +213,7 @@ mod tests {
         let p = gaming();
         let json = ProfileFile::from_profile(&p).to_json().unwrap();
         assert!(!json.contains("\"id\""), "the file name is the id");
-        assert!(json.contains("\"schema\": 1"));
+        assert!(json.contains("\"schema\": 2"));
         assert_eq!(ProfileFile::parse(id("p1"), &json).unwrap(), p);
         let other = ProfileFile::parse(id("copy"), &json).unwrap();
         assert_eq!(other.id, id("copy"));
@@ -207,12 +238,83 @@ mod tests {
     }
 
     #[test]
+    fn schema_1_files_load_with_the_same_look() {
+        let orange = Rgb::new(255, 138, 61);
+        let json = r##"{ "schema": 1, "name": "Old", "brightness": 1.0, "layers": [
+            { "effect": { "type": "static", "color": "#ff8a3d" } },
+            { "effect": { "type": "breathing", "color": "#ff8a3d", "speed": 2.0 } },
+            { "effect": { "type": "wave", "speed": 1.5, "direction": "up",
+                          "palette": ["#ff0000", "#0000ff"] } },
+            { "effect": { "type": "wave" } },
+            { "effect": { "type": "spectrum", "speed": 3.0 } },
+            { "effect": { "type": "ripple", "color": "#ff8a3d" } },
+            { "effect": { "type": "fade", "color": "#ff8a3d", "speed": 0.5 } },
+            { "effect": { "type": "paint", "keys": { "KeyW": "#00ff00" } } }
+          ] }"##;
+        let p = ProfileFile::parse(id("old"), json).unwrap();
+        let specs: Vec<_> = p.layers.iter().map(|l| l.effect.clone()).collect();
+        assert_eq!(
+            specs,
+            [
+                EffectSpec::Static {
+                    colors: vec![orange],
+                    direction: Direction::Right
+                },
+                EffectSpec::Breathing {
+                    colors: vec![orange],
+                    speed: 2.0
+                },
+                EffectSpec::Wave {
+                    speed: 1.5,
+                    direction: Direction::Up,
+                    colors: vec![Rgb::new(255, 0, 0), Rgb::new(0, 0, 255)]
+                },
+                EffectSpec::default_for(EffectKind::Wave),
+                EffectSpec::Spectrum {
+                    speed: 3.0,
+                    colors: spectrum_palette()
+                },
+                EffectSpec::Ripple {
+                    colors: vec![orange],
+                    speed: 1.0
+                },
+                EffectSpec::Fade {
+                    colors: vec![orange],
+                    speed: 0.5
+                },
+                EffectSpec::Paint {
+                    keys: [(KeyId::KeyW, Rgb::new(0, 255, 0))].into()
+                },
+            ]
+        );
+        // Saved again, it is a schema 2 file.
+        let saved = ProfileFile::from_profile(&p).to_json().unwrap();
+        assert!(saved.contains("\"schema\": 2") && !saved.contains("\"color\""));
+        assert_eq!(ProfileFile::parse(id("old"), &saved).unwrap(), p);
+    }
+
+    #[test]
+    fn schema_1_with_bad_shape_is_still_a_json_error_and_bad_counts_are_refused() {
+        let bad = r#"{"schema":1,"name":"x","brightness":1,"layers":[{"effect":"static"}]}"#;
+        assert!(matches!(
+            ProfileFile::from_json(bad),
+            Err(StoreError::Json(_))
+        ));
+        let empty = r#"{"schema":2,"name":"x","brightness":1,"layers":[
+            {"effect":{"type":"ripple","colors":[]}}]}"#;
+        assert!(matches!(
+            ProfileFile::parse(id("x"), empty),
+            Err(StoreError::InvalidProfile(ProfileError::Layer { .. }))
+        ));
+    }
+
+    #[test]
     fn newer_schema_is_not_a_parse_error() {
         assert!(matches!(
-            ProfileFile::from_json(r#"{"schema": 2, "name": "x"}"#),
+            ProfileFile::from_json(r#"{"schema": 3, "name": "x"}"#),
             Err(StoreError::UnknownSchema {
-                found: 2,
-                supported: 1
+                found: 3,
+                supported: 2
             })
         ));
         // A newer file may have changed shape: still a schema error, so the daemon keeps it.

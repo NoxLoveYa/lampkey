@@ -18,7 +18,8 @@ use crate::{
 
 /// Bump when a message changes shape. A mismatch makes the GUI ask for a restart.
 /// 3: profiles, settings, drafts, `Topic::{Preview, Profiles}`.
-pub const PROTOCOL: u32 = 3;
+/// 5: `EffectSpec` colors are a list (`colors`) on every effect but Paint (4 is the catalog branch's).
+pub const PROTOCOL: u32 = 5;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
@@ -630,9 +631,9 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_3() {
+    fn protocol_is_5() {
         // A GUI built for protocol 2 must be told to restart.
-        assert_eq!(PROTOCOL, 3);
+        assert_eq!(PROTOCOL, 5);
         let old = DaemonInfo {
             protocol: 2,
             app_version: "0.1.0".into(),

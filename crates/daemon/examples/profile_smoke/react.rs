@@ -129,14 +129,14 @@ pub fn run(s: &mut Session, device: &DeviceId) {
         (
             "fade",
             EffectSpec::Fade {
-                color: ORANGE,
+                colors: vec![ORANGE],
                 speed: 1.0,
             },
         ),
         (
             "ripple",
             EffectSpec::Ripple {
-                color: ORANGE,
+                colors: vec![ORANGE],
                 speed: 1.0,
             },
         ),

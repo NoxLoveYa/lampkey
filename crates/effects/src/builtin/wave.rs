@@ -1,11 +1,11 @@
-//! A palette sweeping across the board.
+//! The color list as a gradient sweeping across the board.
 
 use led_core::{Direction, Rgb};
 
-use super::timing::after_level_change;
+use super::{gradient, timing::after_level_change};
 use crate::{Effect, FrameCtx, Next, Rgba};
 
-/// Palette laps per second at speed 1.0 (about 3 s for the pattern to pass a point).
+/// Laps of the color list per second at speed 1.0 (about 3 s for the pattern to pass a point).
 const CYCLES_PER_S: f64 = 0.32;
 /// Vertical positions count this much of horizontal ones: a lap spans more than the board's height.
 const VERTICAL: f32 = 0.6;
@@ -13,36 +13,25 @@ const VERTICAL: f32 = 0.6;
 pub(crate) struct Wave {
     speed: f32,
     direction: Direction,
-    palette: Vec<Rgb>,
+    colors: Vec<Rgb>,
 }
 
 impl Wave {
-    pub(crate) fn new(speed: f32, direction: Direction, palette: Vec<Rgb>) -> Self {
+    pub(crate) fn new(speed: f32, direction: Direction, colors: Vec<Rgb>) -> Self {
         Self {
             speed,
             direction,
-            palette,
+            colors,
         }
-    }
-
-    /// The palette at `p` in `0.0..1.0`; the last stop blends back into the first.
-    fn sample(&self, p: f32) -> Rgb {
-        let n = self.palette.len();
-        let pos = p * n as f32;
-        let i = (pos as usize).min(n - 1);
-        let f = pos - i as f32;
-        let (a, b) = (self.palette[i], self.palette[(i + 1) % n]);
-        let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * f).round() as u8;
-        Rgb::new(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b))
     }
 }
 
 impl Effect for Wave {
-    /// Each key shows the palette at `position - phase`, so the pattern moves toward `direction`.
+    /// Each key shows the looped color list at `position - phase`, so the pattern moves toward `direction`.
     /// Positions are the normalized centers, so the lap time is the same on every board size.
-    /// Always animating: `At(t + step)`, one color level of the palette's fastest channel.
+    /// Always animating: `At(t + step)`, one color level of the fastest channel.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
-        if self.palette.is_empty() {
+        if self.colors.is_empty() {
             return Next::Static;
         }
         let laps = ctx.t.as_secs_f64() * f64::from(self.speed) * CYCLES_PER_S;
@@ -54,10 +43,13 @@ impl Effect for Wave {
                 Direction::Down => *y * VERTICAL,
                 Direction::Up => -*y * VERTICAL,
             };
-            *px = Rgba::opaque(self.sample((along - phase).rem_euclid(1.0)));
+            *px = Rgba::opaque(gradient::looped(
+                &self.colors,
+                (along - phase).rem_euclid(1.0),
+            ));
         }
-        // One lap crosses `palette.len()` segments, each up to 255 levels on one channel.
-        let levels_per_lap = 255.0 * self.palette.len() as f32;
+        // One lap crosses `colors.len()` segments, each up to 255 levels on one channel.
+        let levels_per_lap = 255.0 * self.colors.len() as f32;
         after_level_change(ctx.t, CYCLES_PER_S as f32 * self.speed * levels_per_lap)
     }
 }
@@ -143,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn speed_and_palette() {
+    fn speed_and_colors() {
         let g = grid(1, 4);
         let (fast, _) = render(
             &mut Wave::new(2.0, Direction::Right, vec![RED, BLUE]),
@@ -160,12 +152,30 @@ mod tests {
         fast.iter()
             .zip(&slow)
             .for_each(|(a, b)| assert_same(*a, *b));
-        // Two stops: red at 0, blue at 0.5, back to red at 1.
-        let w = Wave::new(1.0, Direction::Right, vec![RED, BLUE]);
-        assert_eq!(w.sample(0.0), RED);
-        assert_eq!(w.sample(0.5), BLUE);
-        assert_eq!(w.sample(0.25), Rgb::new(128, 0, 128));
-        assert_eq!(w.sample(0.999_999), Rgb::new(255, 0, 0));
+    }
+
+    #[test]
+    fn one_color_is_a_solid_band_and_two_loop_back() {
+        let g = grid(1, 4);
+        for t in [ms(0), ms(900), ms(4100)] {
+            let (out, _) = render(
+                &mut Wave::new(1.0, Direction::Right, vec![BLUE]),
+                &g,
+                t,
+                &[],
+            );
+            assert!(out.iter().all(|px| *px == Rgba::opaque(BLUE)), "{t:?}");
+        }
+        // Two stops, red at 0 and blue half a lap on, back to red a lap on.
+        let (out, _) = render(
+            &mut Wave::new(1.0, Direction::Right, vec![RED, BLUE]),
+            &g,
+            after(0.125),
+            &[],
+        );
+        // Key 0 (x = 0.125) is at lap position 0: red.
+        assert_same(out[0], Rgba::opaque(RED));
+        assert_same(out[2], Rgba::opaque(BLUE)); // x = 0.625, position 0.5
     }
 
     #[test]

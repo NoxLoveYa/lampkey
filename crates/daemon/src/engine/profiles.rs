@@ -148,7 +148,7 @@ impl Engine {
             }
             Request::SetStaticColor { device, color } => {
                 self.edit_draft(client, &device, |profile, _| {
-                    profile.layers = vec![Layer::new(EffectSpec::Static { color })];
+                    profile.layers = vec![Layer::new(EffectSpec::solid(color))];
                     Ok(())
                 })
             }

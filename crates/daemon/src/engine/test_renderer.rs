@@ -45,7 +45,9 @@ impl Renderer for TestRenderer {
         let mut next = Next::Static;
         for layer in self.layers.iter().rev() {
             match &layer.effect {
-                EffectSpec::Static { color } => frame = Frame::filled(ctx.keys.len(), *color),
+                EffectSpec::Static { colors, .. } => {
+                    frame = Frame::filled(ctx.keys.len(), colors[0])
+                }
                 EffectSpec::Paint { keys } => {
                     for (slot, key) in ctx.keys.iter().enumerate() {
                         if let Some(color) = keys.get(key) {

@@ -47,7 +47,7 @@ fn create(r: &Rig, name: &str) -> Profile {
 }
 
 fn solid(color: Rgb) -> Vec<Layer> {
-    vec![Layer::new(EffectSpec::Static { color })]
+    vec![Layer::new(EffectSpec::solid(color))]
 }
 
 /// Saves `color` as the whole of profile `id`.

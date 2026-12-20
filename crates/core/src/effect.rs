@@ -11,8 +11,9 @@ pub const MAX_LAYERS: usize = 16;
 /// Per layer. A full board has about 126 keys; the rest is room for generic grids.
 pub const MAX_PAINT_KEYS: usize = 256;
 pub const MAX_MASK_KEYS: usize = 256;
-pub const MIN_PALETTE: usize = 2;
-pub const MAX_PALETTE: usize = 16;
+/// Colors of one effect: at least one, at most this many.
+pub const MIN_COLORS: usize = 1;
+pub const MAX_COLORS: usize = 16;
 pub const MAX_NAME_CHARS: usize = 64;
 /// Speed is a multiplier: 1.0 is the effect's natural pace (the UI slider's middle).
 pub const MIN_SPEED: f32 = 0.1;
@@ -74,7 +75,11 @@ fn default_speed() -> f32 {
     1.0
 }
 
-/// Color stops of the Wave effect when a file gives none. The last stop blends back into the first.
+fn default_color() -> Vec<Rgb> {
+    vec![Rgb::new(0xff, 0x8a, 0x3d)]
+}
+
+/// The Wave's colors when a file gives none (and the "Rainbow" quick fill). The last blends back into the first.
 pub fn rainbow_palette() -> Vec<Rgb> {
     [
         "#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff",
@@ -83,48 +88,74 @@ pub fn rainbow_palette() -> Vec<Rgb> {
     .to_vec()
 }
 
+/// The Spectrum's colors when a file gives none: the rainbow at the 85 % saturation the effect always had.
+pub fn spectrum_palette() -> Vec<Rgb> {
+    [
+        "#ff2626", "#ffff26", "#26ff26", "#26ffff", "#2626ff", "#ff26ff",
+    ]
+    .map(|hex| hex.parse().expect("literal colors are valid"))
+    .to_vec()
+}
+
+fn is_right(direction: &Direction) -> bool {
+    *direction == Direction::Right
+}
+
 /// Effect type and parameters. JSON: `{ "type": "wave", "speed": 1.0, ... }`; omitted parameters take
 /// their default. Colors are `#rrggbb`. Keys are keyboard-independent ([`KeyId`]); a keyboard ignores keys it lacks.
+///
+/// Every effect but Paint takes `colors`, a list of [`MIN_COLORS`] to [`MAX_COLORS`] entries the user
+/// edits; the effect decides only how they move and blend.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EffectSpec {
-    /// Every key one color.
-    Static { color: Rgb },
+    /// One color: every key. Several: a still gradient from the first to the last across the
+    /// board, first color at the `direction`'s start (`Right`: the left edge).
+    Static {
+        colors: Vec<Rgb>,
+        #[serde(default, skip_serializing_if = "is_right")]
+        direction: Direction,
+    },
     /// Listed keys opaque, the others transparent, so lower layers show through.
     Paint {
         #[serde(default)]
         keys: BTreeMap<KeyId, Rgb>,
     },
-    /// `color` fades in and out. Speed 1.0 is about one breath per 2.6 s.
+    /// One breath per color, in list order, fading through dark in between. Speed 1.0 is about one breath per 2.6 s.
     Breathing {
-        color: Rgb,
+        colors: Vec<Rgb>,
         #[serde(default = "default_speed")]
         speed: f32,
     },
-    /// A band of `palette` sweeping across the board in `direction`. Positions are normalized to the
-    /// layout bounds, so a 60 % board and a full-size one show the same speed.
+    /// `colors` as a looping gradient (the last blends into the first) sweeping across the board in
+    /// `direction`. Positions are normalized to the layout bounds, so a 60 % board and a full-size
+    /// one show the same speed. One color is a solid band.
     Wave {
         #[serde(default = "default_speed")]
         speed: f32,
         #[serde(default)]
         direction: Direction,
         #[serde(default = "rainbow_palette")]
-        palette: Vec<Rgb>,
+        colors: Vec<Rgb>,
     },
-    /// Every key the same hue, cycling through the rainbow.
+    /// Every key the same color, blending through `colors` in order and looping.
     Spectrum {
         #[serde(default = "default_speed")]
         speed: f32,
+        #[serde(default = "spectrum_palette")]
+        colors: Vec<Rgb>,
     },
-    /// Reactive: a ring of `color` leaves each pressed key.
+    /// Reactive: a ring leaves each pressed key, taking `colors` in order from the key (first) to
+    /// the edge of its reach (last).
     Ripple {
-        color: Rgb,
+        colors: Vec<Rgb>,
         #[serde(default = "default_speed")]
         speed: f32,
     },
-    /// Reactive: a pressed key lights in `color`, stays lit while held, then fades.
+    /// Reactive: a pressed key lights in the first color, stays lit while held, then blends to the
+    /// last color while it fades.
     Fade {
-        color: Rgb,
+        colors: Vec<Rgb>,
         #[serde(default = "default_speed")]
         speed: f32,
     },
@@ -145,21 +176,60 @@ impl EffectSpec {
 
     /// The spec a new layer of `kind` starts with (the mockup's defaults).
     pub fn default_for(kind: EffectKind) -> Self {
-        let color = Rgb::new(0xff, 0x8a, 0x3d);
+        let colors = default_color();
         match kind {
-            EffectKind::Static => EffectSpec::Static { color },
+            EffectKind::Static => EffectSpec::Static {
+                colors,
+                direction: Direction::Right,
+            },
             EffectKind::Paint => EffectSpec::Paint {
                 keys: BTreeMap::new(),
             },
-            EffectKind::Breathing => EffectSpec::Breathing { color, speed: 1.0 },
+            EffectKind::Breathing => EffectSpec::Breathing { colors, speed: 1.0 },
             EffectKind::Wave => EffectSpec::Wave {
                 speed: 1.0,
                 direction: Direction::Right,
-                palette: rainbow_palette(),
+                colors: rainbow_palette(),
             },
-            EffectKind::Spectrum => EffectSpec::Spectrum { speed: 1.0 },
-            EffectKind::Ripple => EffectSpec::Ripple { color, speed: 1.0 },
-            EffectKind::Fade => EffectSpec::Fade { color, speed: 1.0 },
+            EffectKind::Spectrum => EffectSpec::Spectrum {
+                speed: 1.0,
+                colors: spectrum_palette(),
+            },
+            EffectKind::Ripple => EffectSpec::Ripple { colors, speed: 1.0 },
+            EffectKind::Fade => EffectSpec::Fade { colors, speed: 1.0 },
+        }
+    }
+
+    /// A Static effect of one color.
+    pub fn solid(color: Rgb) -> Self {
+        EffectSpec::Static {
+            colors: vec![color],
+            direction: Direction::Right,
+        }
+    }
+
+    /// The user's color list; `None` for Paint, which has one color per key instead.
+    pub fn colors(&self) -> Option<&[Rgb]> {
+        match self {
+            EffectSpec::Static { colors, .. }
+            | EffectSpec::Breathing { colors, .. }
+            | EffectSpec::Wave { colors, .. }
+            | EffectSpec::Spectrum { colors, .. }
+            | EffectSpec::Ripple { colors, .. }
+            | EffectSpec::Fade { colors, .. } => Some(colors),
+            EffectSpec::Paint { .. } => None,
+        }
+    }
+
+    pub fn colors_mut(&mut self) -> Option<&mut Vec<Rgb>> {
+        match self {
+            EffectSpec::Static { colors, .. }
+            | EffectSpec::Breathing { colors, .. }
+            | EffectSpec::Wave { colors, .. }
+            | EffectSpec::Spectrum { colors, .. }
+            | EffectSpec::Ripple { colors, .. }
+            | EffectSpec::Fade { colors, .. } => Some(colors),
+            EffectSpec::Paint { .. } => None,
         }
     }
 
@@ -171,7 +241,7 @@ impl EffectSpec {
         let speed = match self {
             EffectSpec::Breathing { speed, .. }
             | EffectSpec::Wave { speed, .. }
-            | EffectSpec::Spectrum { speed }
+            | EffectSpec::Spectrum { speed, .. }
             | EffectSpec::Ripple { speed, .. }
             | EffectSpec::Fade { speed, .. } => Some(*speed),
             EffectSpec::Static { .. } | EffectSpec::Paint { .. } => None,
@@ -181,14 +251,17 @@ impl EffectSpec {
         {
             return Err(LayerError::Speed(speed));
         }
+        if let Some(colors) = self.colors()
+            && !(MIN_COLORS..=MAX_COLORS).contains(&colors.len())
+        {
+            return Err(LayerError::Colors {
+                effect: self.kind().label(),
+                count: colors.len(),
+            });
+        }
         match self {
             EffectSpec::Paint { keys } if keys.len() > MAX_PAINT_KEYS => {
                 Err(LayerError::PaintKeys(keys.len()))
-            }
-            EffectSpec::Wave { palette, .. }
-                if !(MIN_PALETTE..=MAX_PALETTE).contains(&palette.len()) =>
-            {
-                Err(LayerError::Palette(palette.len()))
             }
             _ => Ok(()),
         }
@@ -280,8 +353,8 @@ pub enum LayerError {
     Unit { what: &'static str, value: f32 },
     #[error("speed {0} must be between {MIN_SPEED} and {MAX_SPEED}")]
     Speed(f32),
-    #[error("a wave palette has {MIN_PALETTE} to {MAX_PALETTE} colors, got {0}")]
-    Palette(usize),
+    #[error("{effect} takes {MIN_COLORS} to {MAX_COLORS} colors, got {count}")]
+    Colors { effect: &'static str, count: usize },
     #[error("a paint layer holds at most {MAX_PAINT_KEYS} keys, got {0}")]
     PaintKeys(usize),
     #[error("a mask holds at most {MAX_MASK_KEYS} keys, got {0}")]
@@ -296,9 +369,9 @@ mod tests {
     fn architecture_example_parses_with_defaults() {
         let json = r##"[
             { "effect": { "type": "wave", "speed": 1.0, "direction": "right",
-                          "palette": ["#ff0000", "#0000ff"] }, "opacity": 1.0 },
+                          "colors": ["#ff0000", "#0000ff"] }, "opacity": 1.0 },
             { "effect": { "type": "paint", "keys": { "KeyW": "#00ff00", "KeyA": "#00ff00" } } },
-            { "effect": { "type": "ripple", "color": "#ffffff", "speed": 2.0 }, "opacity": 0.8 }
+            { "effect": { "type": "ripple", "colors": ["#ffffff"], "speed": 2.0 }, "opacity": 0.8 }
         ]"##;
         let layers: Vec<Layer> = serde_json::from_str(json).unwrap();
         assert_eq!(layers.len(), 3);
@@ -353,11 +426,14 @@ mod tests {
 
     #[test]
     fn layer_json_is_short_when_default() {
-        let json =
-            serde_json::to_string(&Layer::new(EffectSpec::Static { color: Rgb::WHITE })).unwrap();
+        let json = serde_json::to_string(&Layer::new(EffectSpec::Static {
+            colors: vec![Rgb::WHITE],
+            direction: Direction::Right,
+        }))
+        .unwrap();
         assert_eq!(
             json,
-            r##"{"effect":{"type":"static","color":"#ffffff"},"opacity":1.0,"brightness":1.0,"enabled":true}"##
+            r##"{"effect":{"type":"static","colors":["#ffffff"]},"opacity":1.0,"brightness":1.0,"enabled":true}"##
         );
     }
 
@@ -394,21 +470,20 @@ mod tests {
             Err(LayerError::MaskKeys(257))
         );
         assert_eq!(
-            with(&|l| l.effect = EffectSpec::Spectrum { speed: 0.0 }),
+            with(&|l| l.effect = EffectSpec::Spectrum {
+                speed: 0.0,
+                colors: vec![Rgb::WHITE]
+            }),
             Err(LayerError::Speed(0.0))
         );
         assert_eq!(
-            with(&|l| l.effect = EffectSpec::Spectrum { speed: 4.5 }),
+            with(&|l| l.effect = EffectSpec::Spectrum {
+                speed: 4.5,
+                colors: vec![Rgb::WHITE]
+            }),
             Err(LayerError::Speed(4.5))
         );
-        assert_eq!(
-            with(&|l| l.effect = EffectSpec::Wave {
-                speed: 1.0,
-                direction: Direction::Up,
-                palette: vec![Rgb::WHITE]
-            }),
-            Err(LayerError::Palette(1))
-        );
+
         let big: BTreeMap<KeyId, Rgb> = (0..=255).map(|i| (KeyId::Grid(i), Rgb::WHITE)).collect();
         assert!(with(&|l| l.effect = EffectSpec::Paint { keys: big.clone() }).is_ok());
         let mut over = big;
@@ -417,5 +492,85 @@ mod tests {
             with(&|l| l.effect = EffectSpec::Paint { keys: over.clone() }),
             Err(LayerError::PaintKeys(257))
         );
+    }
+
+    #[test]
+    fn every_colored_kind_takes_one_to_sixteen_colors() {
+        for kind in EffectKind::ALL {
+            let spec = EffectSpec::default_for(kind);
+            assert_eq!(
+                spec.colors().is_some(),
+                kind != EffectKind::Paint,
+                "{kind:?}"
+            );
+            if kind == EffectKind::Paint {
+                continue;
+            }
+            let check = |n: usize| {
+                let mut spec = spec.clone();
+                *spec.colors_mut().unwrap() = vec![Rgb::new(1, 2, 3); n];
+                Layer::new(spec).validate()
+            };
+            assert!(check(1).is_ok(), "{kind:?}");
+            assert!(check(16).is_ok(), "{kind:?}");
+            let expect = |count| {
+                Err(LayerError::Colors {
+                    effect: kind.label(),
+                    count,
+                })
+            };
+            assert_eq!(check(0), expect(0), "{kind:?}");
+            assert_eq!(check(17), expect(17), "{kind:?}");
+        }
+        let err = LayerError::Colors {
+            effect: "Wave",
+            count: 17,
+        };
+        assert_eq!(err.to_string(), "Wave takes 1 to 16 colors, got 17");
+    }
+
+    #[test]
+    fn static_direction_is_written_only_when_not_the_default() {
+        let json = r##"{"type":"static","colors":["#ff0000","#0000ff"],"direction":"down"}"##;
+        let spec: EffectSpec = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&spec).unwrap(), json);
+        let plain: EffectSpec =
+            serde_json::from_str(r##"{"type":"static","colors":["#ff0000"]}"##).unwrap();
+        assert!(!serde_json::to_string(&plain).unwrap().contains("direction"));
+    }
+
+    #[test]
+    fn color_lists_cross_ipc_in_order() {
+        use crate::{
+            ipc::{Request, read_frame, write_frame},
+            profile::{Profile, ProfileId},
+        };
+        let mut p = Profile::new(ProfileId::new("p").unwrap(), "Colors");
+        p.layers = EffectKind::ALL
+            .into_iter()
+            .map(|kind| {
+                let mut spec = EffectSpec::default_for(kind);
+                if let Some(colors) = spec.colors_mut() {
+                    *colors = (0..16).map(|i| Rgb::new(i * 16, 255 - i, i)).collect();
+                }
+                Layer::new(spec)
+            })
+            .collect();
+        let mut wire = Vec::new();
+        write_frame(&mut wire, &Request::PreviewProfile(p.clone())).unwrap();
+        let Request::PreviewProfile(back) = read_frame(&mut wire.as_slice()).unwrap() else {
+            panic!("preview")
+        };
+        assert_eq!(back, p);
+    }
+
+    #[test]
+    fn spectrum_and_wave_default_their_colors() {
+        let spectrum: EffectSpec = serde_json::from_str(r#"{"type":"spectrum"}"#).unwrap();
+        assert_eq!(spectrum, EffectSpec::default_for(EffectKind::Spectrum));
+        assert_eq!(spectrum.colors().unwrap().len(), 6);
+        // Today's hue 0 and 120 degrees at 85 % saturation.
+        assert_eq!(spectrum.colors().unwrap()[0], Rgb::new(255, 38, 38));
+        assert_eq!(spectrum.colors().unwrap()[2], Rgb::new(38, 255, 38));
     }
 }

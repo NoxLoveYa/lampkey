@@ -73,9 +73,7 @@ impl ProfileStore {
 
     fn default_profile(&self) -> Profile {
         let mut profile = Profile::new(self.fresh_id(), "Default");
-        profile.layers = vec![Layer::new(EffectSpec::Static {
-            color: DEFAULT_COLOR,
-        })];
+        profile.layers = vec![Layer::new(EffectSpec::solid(DEFAULT_COLOR))];
         profile
     }
 
@@ -694,7 +692,7 @@ mod tests {
         let mut store = ProfileStore::load(None, None);
         for (json, why) in [
             ("not json", "JSON"),
-            (r#"{"schema":2,"name":"x"}"#, "schema"),
+            (r#"{"schema":3,"name":"x"}"#, "schema"),
             (
                 r#"{"schema":1,"name":"","brightness":1.0,"layers":[]}"#,
                 "name",

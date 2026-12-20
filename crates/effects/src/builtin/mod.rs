@@ -1,9 +1,9 @@
 //! One file per effect. `static_color` is the smallest reference implementation of the trait.
-//! `hsv`, `key_light` and `timing` are what several effects share.
+//! `gradient`, `key_light` and `timing` are what several effects share.
 
 mod breathing;
 mod fade;
-mod hsv;
+mod gradient;
 mod key_light;
 mod paint;
 mod ripple;
