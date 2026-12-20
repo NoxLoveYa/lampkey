@@ -26,7 +26,7 @@ Every change is marked **must** (ship in M2) or **optional** (ship when cheap, o
 
 ## 2. Lighting
 
-Proposed redesign, not built yet: [LIGHTING.md](LIGHTING.md). It replaces §2.1, §2.4 and §2.5 once it is built.
+Lighting v2 ([LIGHTING.md](LIGHTING.md)) is built: the side panel is one card, rows are 36 px, colors are edited in a popover, and the gallery and layer presets are specified there. Replaced text: [UX-history.md](UX-history.md).
 
 New layout (`ux-lighting-paint.png`, `ux-lighting-wave-dirty.png`): header, then two columns that fill the height. Left: banner (only when needed) and the stage card (info line, canvas, stage toolbar). Right: a 320 px side panel (280 px under 1000 px of content width) holding the Layers card above the inspector. Only the side panel's lists scroll; the screen itself never scrolls.
 
@@ -37,20 +37,9 @@ New layout (`ux-lighting-paint.png`, `ux-lighting-wave-dirty.png`): header, then
 
 What (`ux-add-layer.png`, `ux-add-layer-light.png`, `ux-add-layer-900x600.png`):
 1. Add layer (or Ctrl+L) swaps the side panel for "Add a layer". The layer list and the inspector slide out; the canvas stays visible and live.
-2. The gallery shows a Back button, the title, the count "3 of 16" and one line about placement.
-3. It has three groups: **Color** (Static color, Per-key paint), **Animated** (Breathing, Wave, Spectrum cycle) and **Reacts to typing** (Reactive ripple, Reactive key fade). The privacy note ("Listens to key presses system-wide. Nothing is stored or sent.") heads the reactive group.
-4. Each tile shows a keyboard thumbnail of the effect, its name and a one-line description:
-
-   | Effect | Description |
-   |---|---|
-   | Static color | One color on every key |
-   | Per-key paint | Paint keys one by one |
-   | Breathing | One color fades in and out |
-   | Wave | Colors roll across the keys |
-   | Spectrum cycle | Every key cycles through hues |
-   | Reactive ripple | Rings spread from each press |
-   | Reactive key fade | Pressed keys glow, then fade |
-
+2. The gallery shows a Back button, the title and the count "3 of 16 layers".
+3. Tiles, their one-line descriptions, the lock badge on the reactive effects, the "From a preset" tile and the Presets tab are specified in [LIGHTING.md](LIGHTING.md) §3.6.
+4. Each tile shows a keyboard thumbnail of the effect, its name and a one-line description.
 5. Clicking a tile adds the layer, closes the gallery, selects the new row and focuses it (`ux-layer-added.png`). Back or Esc closes the gallery with no change.
 6. At 16 layers, Add layer is disabled. If the gallery opens anyway, it explains the limit and disables its tiles.
 7. With zero layers, the gallery is the side panel's default state and has no Back button (see §7).
@@ -60,9 +49,9 @@ Why: the popup hid the canvas and gave no way to tell effects apart. Thumbnails,
 Slint:
 - Keep both panes instantiated in one slot and switch with a state on `Model.add-menu-open` (rename it to `gallery-open`). Animate `opacity` 0→1 and `x` 12px→0 over 280 ms, ease-out. Set `visible: opacity > 0` so the hidden pane takes no focus.
 - Use one `PopupWindow` fewer: remove `AddLayerMenu` from `menus.slint`.
-- Tile: 8 px padding, 6 px radius, 76 px thumbnail column with a 12 px gap. Name 13 px/600, description 12 px `tx-2`. Hover `card-2`, press `ctl-press`, focus ring 2 px `accent-fg`. The tile is about 48 px tall.
+- Tile sizes and states: [LIGHTING.md](LIGHTING.md) §2 and §3.6.
 - Extend `AddOption { kind, label, note }` with `desc: string`, `group: int` and `thumb: image`.
-- Thumbnails: Rust renders each one into a `SharedPixelBuffer` (about 70×27 px) using the canvas key geometry and the real effect code. It uses a fixed demo color and a still frame at t = 1.1 s: Breathing at its peak, a ripple mid-spread.
+- Thumbnails: Rust renders each one into a `SharedPixelBuffer` (the art band of the tile) using the canvas key geometry and the real effect code. It uses a fixed demo color and a still frame at t = 1.1 s: Breathing at its peak, a ripple mid-spread.
   - Still images are drawn once, so they cost no CPU while shown.
 - **Optional:** animate only the hovered or focused tile. Re-render one 82-key buffer at the preview frame rate while the gallery is visible and a tile has hover or focus.
   - CPU cost (estimate, not measured): 82 composes and one small image upload per frame, under 1% of one core at 30 FPS. It is zero when nothing is hovered.
@@ -92,11 +81,10 @@ Slint: `if Model.selected-kind == LayerKind.paint : PaintTools {}`, otherwise `P
 What:
 - **Header:** the layer thumbnail (32 px) and the editable layer name. The name looks like a heading and shows a border on hover and an accent border on focus. Enter or blur commits; Esc cancels; an empty name falls back to the effect name. A small effect-type line shows only when the name differs from the effect name.
 - **Paint layer:** "5 of 256 keys painted. Unpainted keys show the layers below." The color picker is labelled "Brush color", or "Color for N selected keys" when keys are selected.
-- **Other layers:** a **Colors** row holds 1 to 16 colors (header "Colors N of 16"). The effect only decides how they move and blend; there are no preset palettes. The row has:
+- **Other layers:** a **Colors** row holds 1 to 16 colors (header "Colors N of 16"). The effect only decides how they move and blend. Palettes come from the layer's Preset menu ([LIGHTING.md](LIGHTING.md) §3.5). The row has:
   - Swatches in list order and a "+" after them (gone at 16). A new swatch is the last color turned +40° of hue, and it becomes the selected one.
-  - Click selects a swatch. The picker below ("Color k of N") is the one color control and edits the selected swatch. The eyedropper there is a one-shot pick: Esc cancels it, and it never switches layers.
+  - Click selects a swatch and opens the color popover ("Color k of N"), the one color control, which edits the selected swatch ([LIGHTING.md](LIGHTING.md) §3.4). The eyedropper there is a one-shot pick: Esc cancels it, and it never switches layers.
   - Hover or focus shows a small × on a swatch (Delete also removes it); it is off at one color. Drag a swatch, or press Alt+Left/Right, to reorder; the selection follows its swatch.
-  - A "Rainbow" quick-fill button replaces the list with six hues. It is the only preset.
   - A gradient strip under the swatches for Wave, Spectrum (looped) and Static with two or more colors (open).
   - Static shows Direction only at two or more colors. Wave always shows it.
   - Meaning per effect: Static is a still gradient (one color is solid); Breathing uses the next color on each breath; Wave rolls a looped gradient; Spectrum blends the whole board through the list (one color is solid); Ripple colors a ring first to last over its life; Fade is the first color while held and blends to the last as it fades.
@@ -121,8 +109,8 @@ What (`ux-row-hover.png`):
 Why: actions only on the selected row forced an extra click, and "100%" on every row was noise (problem 7).
 
 Slint:
-- Rows stay 44 px. Grip 16 px, eye 28 px, thumbnail 22 px.
-- Actions are 3 × 28 px. They are visible `if selected || ta.has-hover || any-child-has-focus`; animate opacity over 120 ms.
+- Rows are 36 px (34 px in a window under 650 px high). Grip 14 px, eye 24 px, thumbnail 20 px ([LIGHTING.md](LIGHTING.md) §2).
+- Actions are 3 × 24 px. They are visible `if selected || ta.has-hover || any-child-has-focus`; animate opacity over 120 ms.
 - The fade is a 16 px `@linear-gradient(90deg, transparent, card-2)` rectangle plus a solid `card-2` rectangle under the buttons.
 - **Optional:** drag by the grip. Put a `TouchArea` on the grip and compute `target = round((mouse-y - grab) / 46px)`. Rust then calls `move-layer(from, to)`. Animate the other rows' `y` over 200 ms.
 

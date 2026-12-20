@@ -19,3 +19,13 @@ the owner found the built card "a bit cheap". Renders: `mockup/shots/presets-lib
   warn "N painted keys are not on your <keyboard>: <regions>. You choose where they go when
   you add it.", error "Not downloaded yet" when offline.
 - Slint: the detail is `VerticalLayout { ScrollView { … }; ActionRow }`.
+
+## Built-ins, gallery tab and Save entry point (before Lighting v2)
+
+Replaced by [LIGHTING.md](LIGHTING.md) on 2026-12-20.
+
+- §1 Built-ins: "6 presets embedded with `include_str!` in `core`, ≤ 8 KiB in total." CI check: built-ins ≤ 8 KiB.
+- §4.3 Gallery tab: "The Presets tab lists local effect presets only: Built in, Downloaded, Yours. Tile as
+  `UX.md` §2.1 (76 px thumbnail, name, "Reactive ripple · 3 colors"). Footer link "Browse all presets →"."
+- §4.4 Save as preset: opened from the Profiles detail and from the Lighting inspector (**Save layer as
+  preset…**), in the one 600 px dialog.

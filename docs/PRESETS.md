@@ -14,7 +14,7 @@ Prerequisite: the `effect-colors` branch (profile schema 2, `colors` lists) is m
 |---|---|
 | Kinds | **Profile preset**: a whole layer stack. **Effect preset**: one layer. |
 | Format | A preset is a profile file (schema 2) plus `kind`, `meta`, `layout`. One parser for both. |
-| Built-ins | 6 presets embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 8 KiB in total. |
+| Built-ins | 33 presets (31 effect presets, 2 profile presets) embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 16 KiB in total (`BUILTIN_LIMIT`). |
 | Online | Files in the repo's `presets/` folder. The app reads an index from raw GitHub, then only the files the user opens. |
 | Sharing | Export a file, then open a pull request. No upload, no login. |
 | Trust | Data only: no code, no URLs, no paths. Value validation plus size limits. No signatures. |
@@ -130,7 +130,7 @@ online list hides a built-in id.
 - **PR check** (`cargo xtask presets check`, a step in `ci.yml`): size; schema; `kind` matches
   the folder; slug matches the file name; `validate`; meta limits; layout id is known
   (`provider_wooting::load_layout` or a generic id); every key exists in that layout; names
-  are unique; built-ins ≤ 8 KiB. Errors name the file and the field.
+  are unique; built-ins ≤ 16 KiB. Errors name the file and the field.
   `check` also builds the index in memory and fails when it breaks a limit of §3 (the 1 MiB
   size, the entry cap). `ci.yml` fails a pull request that changes `presets/index.json`: only
   the bot writes it. The symlinks of `presets/` are refused.
@@ -305,16 +305,19 @@ screenshot with `presets-detail-v2-dark.png` and `-light.png`.
 
 ### 4.3 Gallery tab (`presets-gallery.png`)
 
-The add-layer gallery gets a segmented control **Effects | Presets** under its header. The
-Presets tab lists local effect presets only: Built in, Downloaded, Yours. Tile as `UX.md`
-§2.1 (76 px thumbnail, name, "Reactive ripple · 3 colors"). Footer link "Browse all presets
+The add-layer gallery has a segmented control **Effects | Presets** under its header. The
+Presets tab lists local effect presets only, grouped by effect ("WAVE  9"); inside a group
+Yours come first, then Downloaded, then Built in, each by name. A row is 40 px: board thumb,
+name, "3 colors · 1.2×" (layout in [LIGHTING.md](LIGHTING.md) §3.6). Footer link "All presets
 →" opens the Presets view filtered to Effects. No network from the gallery. A tab, not a
 fourth group, keeps the effect list one screen tall.
 
 ### 4.4 Save as preset (`presets-save.png`)
 
-Dialog 600 px, opened from the Profiles detail (**Save as preset…**, next to Export) and the
-Lighting inspector (**Save layer as preset…**).
+Dialog 600 px, opened from the Profiles detail (**Save as preset…**, next to Export). The
+Lighting inspector's bookmark button (tooltip "Save as preset…") opens it in `layer-only` mode:
+440 px, no "What to save" radios, name first and the author, description and tags under
+"Details for sharing" ([LIGHTING.md](LIGHTING.md) §3.7).
 
 - "What to save" radios side by side: Whole profile ("Gaming · 3 layers") / Selected layer
   ("Reactive ripple · 3 colors"). The opener preselects one.
@@ -446,7 +449,7 @@ check). Network in the gui with `catalog::{Transport, fetch_bytes, Http}` (featu
 | # | Brief | Needs | Check |
 |---|---|---|---|
 | 1 | core `preset.rs` + `preset_index.rs` + mapping, with tests for the 60 ANSI ↔ Two HE ISO, 80 ISO → JIS and split-space cases | effect-colors merged | `cargo test -p led-core preset` |
-| 2 | `xtask presets check/index`, CI steps, `presets/` with 6 built-ins, `presets/README.md` | 1 | CI fails on a bad file; index regenerates identically twice |
+| 2 | `xtask presets check/index`, CI steps, `presets/` with the built-ins, `presets/README.md` | 1 | CI fails on a bad file; index regenerates identically twice |
 | 3a | GUI Presets view, local only: built-in, Yours, Import, Export, Save dialog, gallery tab, Add | 1 | manual pass over §4 states; no network calls |
 | 3b | GUI online: index, cache, download, progress, offline and error states | 3a, m3-catalog merged | offline / damaged / too-large cases against a local HTTPS fixture |
 | 4 | Mapping window | 1 (3a for the entry points) | the two mockup cases give the same counts |
