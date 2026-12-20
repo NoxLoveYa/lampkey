@@ -238,9 +238,10 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
       board.resize();
       if (!playing) paintOnce();
     },
-    // a single still frame at tMs, drawn now
+    // a single still frame at tMs, drawn now, from a new preview: ripples of earlier presses are not in it
     showAt(tMs) {
       tPaused = tMs;
+      if (presetText) revive();
       paintOnce();
     },
     play() {
@@ -251,6 +252,9 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     },
     pause() {
       if (!playing) return;
+      // the loop that would let go of a key the page pressed by itself stops here: release it now, or the still frame shows it down
+      for (const [, i] of ghostRelease) press(i, false);
+      ghostRelease = [];
       tPaused = performance.now() - t0;
       playing = false;
       if (raf) cancelAnimationFrame(raf);

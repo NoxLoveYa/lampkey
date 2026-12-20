@@ -8,6 +8,7 @@
 // 48 presets (the real ones, copied under new ids, in memory) so that more cards than the live limit are on screen.
 // No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
 // Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. Gives up after 240 s.
+// SITE_CHECK_CPU_THROTTLE=<rate> runs every page <rate> times slower (a busy runner); 30 still passes in about 150 s.
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -75,10 +76,11 @@ function finish(code) {
   server.close();
   setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* the browser still holds a file: the OS temp folder is cleaned later */ } process.exit(code); }, 500);
 }
-const hard = setTimeout(() => { console.error('TIMEOUT after 240 s'); finish(2); }, 240000);
+const hard = setTimeout(() => { console.error(`TIMEOUT after 240 s${chromeLog.trim() ? `\nChrome said:\n${chromeLog.trim()}` : ''}`); finish(2); }, 240000);
+let chromeLog = ''; // what the browser says on its own (a GPU process that died, a tab that crashed), shown when a check fails
 const wsUrl = await new Promise((resolve) => {
   let buf = '';
-  chrome.stderr.on('data', (d) => { buf += d; const m = buf.match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
+  chrome.stderr.on('data', (d) => { chromeLog = (chromeLog + d).slice(-3000); buf += d; const m = buf.match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
   chrome.on('exit', () => resolve(null));
 });
 if (!wsUrl) { console.error('Chrome did not start'); finish(2); }
@@ -138,6 +140,9 @@ const INSTRUMENT = `(() => {
   };
 })();`;
 
+// SITE_CHECK_CPU_THROTTLE=<rate>: every page runs <rate> times slower, as on a busy CI runner (default off)
+const CPU_THROTTLE = Number(process.env.SITE_CHECK_CPU_THROTTLE) || 1;
+
 const VK = { Escape: 27, Enter: 13, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35 };
 
 async function openPage(url, { reduced = false, viewport = null } = {}) {
@@ -150,6 +155,7 @@ async function openPage(url, { reduced = false, viewport = null } = {}) {
     const p = m.params;
     if (m.method === 'Runtime.consoleAPICalled' && ['error', 'assert', 'warning'].includes(p.type)) problems.push(`console.${p.type}: ${p.args.map((a) => a.value ?? a.description).join(' ')}`);
     if (m.method === 'Runtime.exceptionThrown') problems.push(`exception: ${p.exceptionDetails.exception?.description || p.exceptionDetails.text}`);
+    if (m.method === 'Inspector.targetCrashed') problems.push('the page crashed');
     if (m.method === 'Log.entryAdded' && p.entry.level === 'error') problems.push(`log: ${p.entry.text} ${p.entry.url || ''}`);
     // The pages load web fonts from Google: answer them empty, so the check needs no network.
     if (m.method === 'Fetch.requestPaused') {
@@ -158,9 +164,12 @@ async function openPage(url, { reduced = false, viewport = null } = {}) {
       else S('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/css' }], body: '' });
     }
   });
-  await Promise.all(['Runtime.enable', 'Log.enable', 'Page.enable'].map((d) => S(d)));
+  await Promise.all(['Runtime.enable', 'Log.enable', 'Page.enable', 'Inspector.enable'].map((d) => S(d)));
+  // a tab made while another closes may be put behind it: a hidden tab runs no animation frame and no intersection callback
+  await S('Page.bringToFront');
   await S('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
   await S('Page.addScriptToEvaluateOnNewDocument', { source: INSTRUMENT });
+  if (CPU_THROTTLE > 1) await S('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE });
   if (reduced) await S('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   if (viewport) await S('Emulation.setDeviceMetricsOverride', { width: viewport[0], height: viewport[1], deviceScaleFactor: 1, mobile: false });
   await S('Page.navigate', { url });
@@ -200,7 +209,11 @@ async function openPage(url, { reduced = false, viewport = null } = {}) {
         let v;
         try { v = await ev(expr); } catch { v = false; }
         if (v) return v;
-        if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+        if (Date.now() > end) {
+          // what the page says is the clue to a stall: its errors and the state a user would see
+          const state = await ev(`JSON.stringify({ loading: document.querySelector('#pr-loading')?.textContent, tool: document.querySelector('#pr-tool')?.hidden, cards: document.querySelectorAll('.pcard').length, live: document.querySelectorAll('.pcard[data-live]').length, w: innerWidth, ready: document.readyState, visible: document.visibilityState })`).catch((e) => e.message);
+          throw new Error(`timed out waiting for ${what}: ${state}${problems.length ? ` (page: ${problems.join(' | ')})` : ''}`);
+        }
         await sleep(50);
       }
     },
@@ -311,10 +324,9 @@ await scenario('presets grid', async () => {
   await p.waitFor('every card live again', `${dataLive} === ${wantLive}`);
 
   // pause the grid: nothing moves, the clock never goes back; play again
-  await p.ev(`document.querySelector('#pr-grid-pause').click()`);
-  await sleep(300);
-  const r1 = (await p.stats()).render;
-  await sleep(500);
+  // the click draws each card's still frame at once: count from the end of that task, no frame may follow
+  const r1 = await p.ev(`(() => { document.querySelector('#pr-grid-pause').click(); return __site.render; })()`);
+  await sleep(800);
   check('presets: the grid pause stops every card', (await p.stats()).render === r1, `${(await p.stats()).render - r1} frames while paused`);
   await p.ev(`document.querySelector('#pr-grid-pause').click()`);
   await p.waitFor('the cards to play again', `__site.render > ${r1 + 10}`);
@@ -420,8 +432,8 @@ await scenario('presets deep link', async () => {
   await p.waitFor('the preset past its still frame', '__site.lastT > 2500');
   for (const [code, key] of [['KeyW', 'w'], ['KeyA', 'a'], ['KeyS', 's']]) await p.key(code, key);
   await p.waitFor('a ripple', '__site.lastLit > 0');
-  await p.ev(`document.querySelector('#pr-pause').click()`);
-  let s = await p.stats();
+  // read in the click's own task: no frame of another preview can come between the click and the read
+  const s = await p.ev(`(() => { document.querySelector('#pr-pause').click(); return { lastLit: __site.lastLit, backwards: __site.backwards, render: __site.render }; })()`);
   check('presets: pause shows a clean still frame', s.lastLit === 0 && s.backwards === 0, `lit ${s.lastLit}, clock went back ${s.backwards} times`);
   await p.ev(`document.querySelector('#pr-pause').click()`);
   await p.waitFor('playing again', `__site.render > ${s.render}`);
@@ -442,6 +454,27 @@ await scenario('presets deep link', async () => {
   check('presets: closing the detail clears the hash', (await p.ev('location.hash')) === '');
   await p.settled();
   check('presets: closing the detail gives its preview back', await p.liveIs(0), JSON.stringify(await p.stats()));
+  none(p);
+  await p.close();
+});
+
+// The page presses a key by itself now and then on a reactive preset (the ghost) and lets go 140 ms later: Pause in that
+// window must not leave the key down in the still frame. Read in the same task as the click, so no frame can come between.
+await scenario('presets pause on a ghost press', async () => {
+  const p = await openPage(`${base}presets.html#${REACTIVE}`);
+  p.name = 'presets (pause on a ghost press)';
+  await p.waitFor('the deep-linked preset', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
+  await p.settled();
+  const r = await p.ev(`new Promise((res, rej) => {
+    const end = performance.now() + 15000;
+    const look = () => {
+      if (__site.held > 0) { document.querySelector('#pr-pause').click(); res({ lit: __site.lastLit, held: __site.heldKeys.length }); }
+      else if (performance.now() > end) rej(new Error('the page never pressed a key by itself'));
+      else setTimeout(look, 0);
+    };
+    look();
+  })`);
+  check('presets: pause during a key the page pressed itself shows a clean still frame', r.lit === 0 && r.held === 0, `lit ${r.lit}, held ${r.held}`);
   none(p);
   await p.close();
 });
@@ -647,5 +680,6 @@ await scenario('home', async () => {
 check('home: index.html names no vendor (the vendor answer is filled in from the catalog)', !/wooting/i.test(fs.readFileSync(path.join(siteDir, 'index.html'), 'utf8')));
 
 clearTimeout(hard);
+if (failed && chromeLog.trim()) console.log(`\nChrome said:\n${chromeLog.trim()}`);
 console.log(failed ? `\n${failed} check(s) failed` : '\nsite check passed');
 finish(failed ? 1 : 0);
