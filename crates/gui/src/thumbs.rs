@@ -8,6 +8,8 @@ use effects::{Compositor, KeyGrid};
 use led_core::{EffectKind, EffectSpec, KeyEvent, KeyId, KeyState, Layer, Layout, Rgb};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
+use crate::geometry;
+
 /// The instant a still picture shows: Breathing near its peak, a ripple mid-spread.
 pub const STILL: Duration = Duration::from_millis(1100);
 /// A played picture loops after this long.
@@ -250,33 +252,57 @@ fn paint_keys(
             // `color.darker(0.6)` of Slint: the brightness divided by 1.6.
             (face, face.map(|c| (f32::from(c) / 1.6).round() as u8))
         };
+        // A side that joins a neighbour (the space bar's segments) is square and keeps half a pixel, as on the canvas.
+        let (join_left, join_right) = geometry::joins(key.id);
+        let (inset_l, inset_r) = (
+            if join_left { 0.5 } else { gap },
+            if join_right { 0.5 } else { gap },
+        );
+        let radii = [
+            if join_left { 0.0 } else { radius },
+            if join_right { 0.0 } else { radius },
+        ];
         // The skirt shows only as the strip under the cap and the corners the cap rounds off.
         let skirt_h = edge + radius;
-        let skirt = [x + gap, y + h - gap - skirt_h, w - 2.0 * gap, skirt_h];
-        let cap = [x + gap, y + gap, w - 2.0 * gap, h - 2.0 * gap - edge];
+        let skirt = [
+            x + inset_l,
+            y + h - gap - skirt_h,
+            w - inset_l - inset_r,
+            skirt_h,
+        ];
+        let cap = [
+            x + inset_l,
+            y + gap,
+            w - inset_l - inset_r,
+            h - 2.0 * gap - edge,
+        ];
         for (rect, rgb) in [(skirt, side), (cap, face)] {
-            fill_rounded(out, (width, height), rect, radius, rgb);
+            fill_rounded(out, (width, height), rect, radii, rgb);
         }
     }
 }
 
-/// Source-over of a rounded rectangle `[x, y, w, h]` of one color, edges smoothed by the distance to the outline.
+/// Source-over of a rectangle `[x, y, w, h]` of one color, rounded by `[left, right]` corner radii, edges smoothed
+/// by the distance to the outline.
 fn fill_rounded(
     out: &mut [u8],
     (width, height): (u32, u32),
     [x, y, w, h]: [f32; 4],
-    radius: f32,
+    radii: [f32; 2],
     rgb: [u8; 3],
 ) {
-    let radius = radius.min(w / 2.0).min(h / 2.0);
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-    let (hx, hy) = (w / 2.0 - radius, h / 2.0 - radius);
     let x0 = (x.floor().max(0.0) as u32).min(width);
     let y0 = (y.floor().max(0.0) as u32).min(height);
     let x1 = ((x + w).ceil().max(0.0) as u32).min(width);
     let y1 = ((y + h).ceil().max(0.0) as u32).min(height);
     for py in y0..y1 {
         for px in x0..x1 {
+            // The radius of the corner this pixel is nearest to.
+            let radius = radii[usize::from(px as f32 + 0.5 > cx)]
+                .min(w / 2.0)
+                .min(h / 2.0);
+            let (hx, hy) = (w / 2.0 - radius, h / 2.0 - radius);
             let qx = (px as f32 + 0.5 - cx).abs() - hx;
             let qy = (py as f32 + 0.5 - cy).abs() - hy;
             let outside = qx.max(0.0).hypot(qy.max(0.0));
@@ -312,9 +338,15 @@ fn paint(out: &mut [u8], layout: &Layout, colors: &[Rgb], width: u32, height: u3
     let gap = (unit * 0.08).max(1.0);
     for (key, color) in layout.keys.iter().zip(colors) {
         let [x, y, w, h] = key.rect;
-        let x0 = (ox + x * unit + gap / 2.0).round().max(0.0) as u32;
+        // A side that joins a neighbour (the space bar's segments) keeps half a pixel and has square corners.
+        let (join_left, join_right) = geometry::joins(key.id);
+        let (inset_l, inset_r) = (
+            if join_left { 0.5 } else { gap / 2.0 },
+            if join_right { 0.5 } else { gap / 2.0 },
+        );
+        let x0 = (ox + x * unit + inset_l).round().max(0.0) as u32;
         let y0 = (oy + y * unit + gap / 2.0).round().max(0.0) as u32;
-        let x1 = ((ox + (x + w) * unit - gap / 2.0).round().max(0.0) as u32).min(width);
+        let x1 = ((ox + (x + w) * unit - inset_r).round().max(0.0) as u32).min(width);
         let y1 = ((oy + (y + h) * unit - gap / 2.0).round().max(0.0) as u32).min(height);
         let rgb = if *color == Rgb::BLACK {
             KEY_OFF
@@ -325,7 +357,8 @@ fn paint(out: &mut [u8], layout: &Layout, colors: &[Rgb], width: u32, height: u3
         for py in y0..y1 {
             for px in x0..x1 {
                 // Rounded corners, one pixel deep.
-                let corner = (px == x0 || px + 1 == x1) && (py == y0 || py + 1 == y1);
+                let corner = ((px == x0 && !join_left) || (px + 1 == x1 && !join_right))
+                    && (py == y0 || py + 1 == y1);
                 if round && corner {
                     continue;
                 }
@@ -484,6 +517,49 @@ mod tests {
             assert_eq!(at(&bytes, mid, face_y), [face[0], face[1], face[2], 255]);
             assert_eq!(at(&bytes, mid, skirt_y), [side[0], side[1], side[2], 255]);
         }
+    }
+
+    #[test]
+    fn the_space_bar_segments_are_drawn_as_one_cap_with_thin_dividers() {
+        let layout = Layout::from_json(include_str!(
+            "../../provider-wooting/layouts/wooting/60he-plus-ansi.json"
+        ))
+        .unwrap();
+        let unit = 40.0;
+        let (w, h) = (
+            (layout.size[0] * unit) as u32,
+            (layout.size[1] * unit) as u32,
+        );
+        let red = vec![Rgb::new(200, 0, 0); layout.keys.len()];
+        let mut bytes = vec![0u8; (w * h * 4) as usize];
+        paint_keys(&mut bytes, &layout, &red, (w, h), UNLIT_DARK);
+        let alpha = |x: u32, y: u32| bytes[((y * w + x) * 4 + 3) as usize];
+        let rect = |n| {
+            layout
+                .key(KeyId::SpaceLed(n))
+                .unwrap()
+                .rect
+                .map(|v| v * unit)
+        };
+        let (first, third) = (rect(1), rect(3));
+        let top = first[1] as u32 + 2;
+        assert_eq!(
+            alpha(third[0] as u32 + 1, top),
+            255,
+            "the corner between two segments is square"
+        );
+        assert_eq!(
+            alpha(first[0] as u32 + 2, top),
+            0,
+            "the outer corner of the bar is rounded"
+        );
+        let mid = top + 20;
+        let divider = alpha(third[0] as u32 - 1, mid);
+        assert!(
+            (64..=192).contains(&divider),
+            "a thin divider, not a key gap: alpha {divider}"
+        );
+        assert_eq!(alpha(third[0] as u32 + 5, mid), 255);
     }
 
     #[test]

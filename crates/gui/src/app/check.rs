@@ -8,7 +8,7 @@ use super::{
     lighting::{CHECK_CAP, LIT, caps, to_color},
     sync_model,
 };
-use crate::{CheckPhase, keymap, legend};
+use crate::{CheckPhase, geometry, keymap, legend};
 
 pub struct Check {
     device: DeviceId,
@@ -69,9 +69,10 @@ impl App {
         let drawn = {
             let s = self.state.borrow();
             s.check.as_ref().and_then(|check| {
-                let layout = check.layout.as_ref()?;
+                // The check asks for physical keys: the space bar is one cap, lit as a whole.
+                let layout = geometry::whole_keys(check.layout.as_ref()?);
                 let lit = check.lit_key();
-                let mut rows = caps(layout, |_| CHECK_CAP);
+                let mut rows = caps(&layout, |_| CHECK_CAP);
                 for (row, key) in rows.iter_mut().zip(&layout.keys) {
                     if lit == Some(key.id) {
                         row.lit = true;

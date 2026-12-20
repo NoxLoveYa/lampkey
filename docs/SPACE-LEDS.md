@@ -2,7 +2,8 @@
 
 The reference for the 5 LEDs under the space bar of 60 / 80 % boards. Owner ask (2026-12-20): show them in the
 editor and in the effects, so a wave crosses the bar instead of stopping on one colour. Built in core,
-provider, effects, daemon and the preset tools (steps 1 to 5 and 7 of section 7); the GUI (step 6) follows.
+provider, effects, daemon, the preset tools and the GUI (section 7). Shots: `cargo test -p gui --test space_bar`
+writes `crates/gui/target-shots/space-bar-*.png`.
 Mockup: `mockup/space-leds.html`, render `mockup/shots/space-leds.png` (today vs proposed, editor row at 2x).
 
 ## 1. Decision
@@ -110,8 +111,8 @@ their centres.
 - **Layout check dialog** (`app/check.rs`) and **switch per-key dialog** (`app/switches.rs`) are about
   physical keys: they draw `geometry::whole_keys(&layout)` (segments merged back into one `Space` cap,
   union rect, label "Space"). The check rings the whole bar; a switch override lands on `Space`.
-- **Thumbnails** (`thumbs.rs`), presets list, mapping window, profiles: no change; they draw slots, so
-  the bar shows 5 small blocks with the wave.
+- **Thumbnails** (`thumbs.rs`: `draw`, `draw_keys`), presets list, mapping window, profiles: they draw slots
+  with the same joined sides as the canvas (`geometry::joins`), so the bar is one cap with the wave across it.
 - **Empty state** sample (`sample.rs`): unchanged, one Space cap.
 
 ## 6. Compatibility

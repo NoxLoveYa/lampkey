@@ -29,6 +29,10 @@ export struct KeyCap {
     focused: bool,
     // The physical key is held: the cap sinks and its face darkens (live preview).
     down: bool,
+    // The cap runs into its neighbour on that side (a segment of the space bar): square corners and a 1 px divider
+    // instead of the gap between keys.
+    join-left: bool,
+    join-right: bool,
 }
 
 // One keyboard in the Devices list and in the title bar menu.

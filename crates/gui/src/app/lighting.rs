@@ -28,6 +28,7 @@ pub const CHECK_CAP: Rgb = Rgb::new(38, 42, 50);
 pub const LIT: Rgb = Rgb::new(255, 210, 63);
 
 fn cap(key: &led_core::KeyDef, color: Rgb, ink: Rgb) -> KeyCap {
+    let (join_left, join_right) = geometry::joins(key.id);
     KeyCap {
         x: key.rect[0],
         y: key.rect[1],
@@ -40,6 +41,8 @@ fn cap(key: &led_core::KeyDef, color: Rgb, ink: Rgb) -> KeyCap {
         lit: false,
         focused: false,
         down: false,
+        join_left,
+        join_right,
     }
 }
 
@@ -123,7 +126,8 @@ impl App {
                     continue;
                 };
                 let color = color_of(i);
-                let down = s.down.contains(&key.id);
+                // `down` holds physical keys: a held Space sinks all its segments.
+                let down = s.down.contains(&key.id.base());
                 let (face, ink) = (
                     to_color(color),
                     // The legend is read against the darkened face of a held key.
@@ -402,10 +406,11 @@ impl App {
             let s = self.state.borrow();
             let (layout, frame) = (s.layout.as_ref()?, s.frame.as_ref()?);
             let def = layout.key(key)?;
-            let name = if def.label.is_empty() {
-                key.to_string()
-            } else {
-                def.label.clone()
+            let name = match key {
+                // Only one segment carries the legend; the others still say which one the pointer is on.
+                KeyId::SpaceLed(n) => format!("Space {n}"),
+                _ if def.label.is_empty() => key.to_string(),
+                _ => def.label.clone(),
             };
             let color = frame.get(layout, key)?;
             let painted = s.draft.as_ref().is_some_and(|d| d.paints(key));

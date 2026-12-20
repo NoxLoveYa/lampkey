@@ -603,6 +603,8 @@ impl App {
         let (Some(_), Some(entry)) = (wanted, self.entry(device)) else {
             return;
         };
+        // The dialog is about the switch under each physical key: the space bar is one key, stored as `Space`.
+        let layout = geometry::whole_keys(&layout);
         let [w, h] = layout.size;
         let draft = assign::draft_of(entry.switch.as_deref());
         self.with_ctl(|c| {

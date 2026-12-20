@@ -215,7 +215,7 @@ impl Draft {
     /// True when the paint layer the brush draws into holds `key`.
     pub fn paints(&self, key: KeyId) -> bool {
         match self.paint_target().map(|i| &self.profile.layers[i].effect) {
-            Some(EffectSpec::Paint { keys }) => keys.contains_key(&key),
+            Some(EffectSpec::Paint { keys }) => led_core::key::lookup(keys, key).is_some(),
             _ => false,
         }
     }
