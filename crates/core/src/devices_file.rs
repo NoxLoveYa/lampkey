@@ -278,7 +278,10 @@ mod tests {
         let other = DeviceKey::new(5121, None, 1);
         let mut f = DevicesFile::from_json(V1).unwrap();
         let mut with_keys = jade();
-        with_keys.keys.insert(crate::KeyId::KeyW, [0.5, 1.0, 1.0]);
+        with_keys.keys.insert(
+            crate::KeyId::KeyW,
+            crate::switches::KeySwitch::new("tikken/other", "Other", [0.5, 1.0, 1.0]),
+        );
         assert!(f.set_switch(&key, Some(jade())));
         // A board with a switch and no remembered layout.
         assert!(f.set_switch(&other, Some(with_keys.clone())));

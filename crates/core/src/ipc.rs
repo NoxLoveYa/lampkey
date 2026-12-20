@@ -744,7 +744,10 @@ mod tests {
     fn the_switch_messages_roundtrip() {
         let mut setting =
             SwitchSetting::new("gateron/magnetic-jade", "Magnetic Jade", [1.0, 0.78, 0.76]);
-        setting.keys.insert(KeyId::KeyW, [0.5, 1.0, 1.0]);
+        setting.keys.insert(
+            KeyId::KeyW,
+            crate::switches::KeySwitch::new("tikken/other", "Other", [0.5, 1.0, 1.0]),
+        );
         for r in [
             Request::SetSwitch {
                 device: dev(),
