@@ -21,6 +21,7 @@ mod picker;
 mod press;
 pub mod preview;
 pub mod sample;
+pub mod sdk;
 mod selection;
 mod stack;
 mod thumbs;
@@ -47,10 +48,6 @@ pub struct Launch {
 
 /// Runs until the window closes or the daemon goes away. Fails if no daemon answers.
 pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
-    if let Some(provider) = &launch.install {
-        // The consent dialog is built in the next step; until then the GUI opens as usual.
-        log::info!("asked to install the SDK of {provider}");
-    }
     let mut stream =
         ipc::connect().map_err(|e| format!("cannot reach the led-setter daemon: {e}"))?;
     let daemon = handshake(&mut stream, APP_VERSION)?;
@@ -94,7 +91,27 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
         Rc::new(host::Native),
     );
     hook_physical_keys(&window, &app);
-    APP.with(|slot| *slot.borrow_mut() = Some(app));
+    APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
+
+    // The GUI owns every download: the daemon has no network code. Workers report back to the UI thread.
+    match sdk::Backend::native() {
+        Some(backend) => {
+            let post: sdk::Post = std::sync::Arc::new(|msg| {
+                let _ = slint::invoke_from_event_loop(move || {
+                    APP.with(|app| {
+                        if let Some(app) = app.borrow().clone() {
+                            app.sdk_msg(msg);
+                        }
+                    });
+                });
+            });
+            app.enable_sdk(sdk::Env::native(backend, post));
+        }
+        None => log::warn!("no data folder: vendor SDKs can't be installed"),
+    }
+    if let Some(provider) = &launch.install {
+        app.open_install(provider);
+    }
 
     window.run()?;
     APP.with(|slot| slot.borrow_mut().take());

@@ -43,6 +43,7 @@ mod layers;
 mod lighting;
 mod preview;
 mod profiles;
+mod sdk;
 mod settings;
 
 /// Edits of the draft coalesce into one `PreviewProfile` per tick (about one display frame).
@@ -87,6 +88,8 @@ pub enum Tag {
     Delete(ProfileId),
     GetSettings,
     SetSettings,
+    /// A request of the vendor SDK flow (`sdk.rs`): its job and which step it was.
+    Sdk(crate::sdk::machine::JobId, crate::sdk::machine::Step),
 }
 
 impl Tag {
@@ -113,6 +116,7 @@ impl Tag {
             Tag::Delete(_) => "delete the profile",
             Tag::GetSettings => "read the settings",
             Tag::SetSettings => "save the settings",
+            Tag::Sdk(..) => "change the lighting SDK",
         }
     }
 
@@ -209,6 +213,8 @@ pub struct App {
     pub(crate) send: SendFn,
     pub(crate) host: Rc<dyn Host>,
     pub(crate) state: RefCell<State>,
+    /// The vendor SDK flow; `None` until `enable_sdk`.
+    pub(crate) sdk: RefCell<Option<sdk::SdkCtl>>,
     pub(crate) keys: Rc<VecModel<KeyCap>>,
     pub(crate) check_keys: Rc<VecModel<KeyCap>>,
     pub(crate) devices_model: Rc<VecModel<crate::DeviceRow>>,
@@ -292,6 +298,7 @@ impl App {
                 switch_after_save: None,
                 settings: Settings::default(),
             }),
+            sdk: RefCell::new(None),
             keys: Rc::new(VecModel::default()),
             check_keys: Rc::new(VecModel::default()),
             devices_model: Rc::new(VecModel::default()),
@@ -359,10 +366,12 @@ impl App {
                 self.send(Request::ListProfiles, Tag::ListProfiles)
             }
             Incoming::Event(Event::ActiveProfile(active)) => self.active_changed(active.id),
-            // The install flow's GUI half is not built yet.
             Incoming::Event(Event::ProviderChanged { provider }) => {
                 log::info!("vendor SDK {provider} changed");
+                self.sdk_provider_changed();
             }
+            // The tray's "install support" prompt, clicked while this window is open.
+            Incoming::Event(Event::OpenInstall { provider }) => self.open_install(&provider),
             Incoming::Closed(why) => {
                 log::info!("daemon closed the pipe ({why}), closing the window");
                 let _ = slint::quit_event_loop();
@@ -403,7 +412,11 @@ impl App {
             (Tag::Export(path), Response::ProfileJson(json)) => self.exported(&path, &json),
             (Tag::Rename(id, name), Response::Ok) => self.renamed(&id, &name),
             (Tag::Delete(id), Response::Ok) => self.deleted(&id),
-            (Tag::GetSettings, Response::Settings(settings)) => self.settings_loaded(settings),
+            (Tag::GetSettings, Response::Settings(settings)) => {
+                self.settings_loaded(settings);
+                self.sdk_check_due();
+            }
+            (Tag::Sdk(job, step), Response::Ok) => self.sdk_daemon_replied(job, step, Ok(())),
             (Tag::SetSettings, Response::Ok) => {}
             (tag, other) => log::warn!("unexpected reply to {tag:?}: {other:?}"),
         }
@@ -412,6 +425,11 @@ impl App {
     /// A request failed: say so calmly, and undo what the GUI assumed.
     fn on_error(&self, tag: Tag, message: &str) {
         log::warn!("daemon refused {tag:?}: {message}");
+        // The SDK dialog tells its own failures.
+        if let Tag::Sdk(job, step) = tag {
+            self.sdk_daemon_replied(job, step, Err(message.to_owned()));
+            return;
+        }
         // Cancelling a check the daemon already ended is not worth the user's attention.
         if tag != Tag::CheckCancel {
             self.show_error(&format!("Couldn't {}: {message}", tag.describe()));
