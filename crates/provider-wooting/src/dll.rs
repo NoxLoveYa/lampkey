@@ -26,6 +26,8 @@ pub(crate) fn library_from_env(env: Option<OsString>) -> Option<LibraryRef> {
     Some(LibraryRef { path, sha256 })
 }
 
+// A second copy of `catalog`'s hash helpers on purpose: this crate loads the library and must not depend on the
+// catalog's zip, JSON and signature code for ten lines of SHA-256.
 fn hash_file(path: &Path) -> io::Result<String> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();

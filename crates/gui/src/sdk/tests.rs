@@ -5,7 +5,8 @@ use std::{
     collections::{HashMap, VecDeque},
     io::{Cursor, Read, Write},
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex, mpsc},
+    time::Duration,
 };
 
 use catalog::{
@@ -89,7 +90,14 @@ enum Fresh {
     Down,
     Serves(Catalog),
     Unsigned,
+    /// A catalog of a newer schema than this build reads.
+    OtherSchema,
+    /// Reads [`SLOW_CATALOG`] through the transport it is given, then serves the current list.
+    Reads,
 }
+
+/// A route of [`FakeNet`] big enough for several chunks.
+const SLOW_CATALOG: &str = "https://catalog.example.test/catalog.json";
 
 struct FakeCatalogs {
     current: Catalog,
@@ -101,11 +109,17 @@ impl Catalogs for FakeCatalogs {
         self.current.clone()
     }
 
-    fn refresh(&self) -> Result<Catalog, CatalogError> {
+    fn refresh(&self, transport: &dyn Transport) -> Result<Catalog, CatalogError> {
         match &*self.fresh.lock().unwrap() {
             Fresh::Down => Err(FetchError::Network("offline".into()).into()),
             Fresh::Serves(c) => Ok(c.clone()),
             Fresh::Unsigned => Err(CatalogError::BadSignature("wrong key".into())),
+            Fresh::OtherSchema => Err(CatalogError::UnknownSchema(catalog::SCHEMA + 1)),
+            Fresh::Reads => {
+                std::io::copy(&mut transport.get(SLOW_CATALOG)?.body, &mut std::io::sink())
+                    .map_err(FetchError::Io)?;
+                Ok(self.current.clone())
+            }
         }
     }
 }
@@ -164,6 +178,8 @@ struct Rig {
     catalogs: Arc<FakeCatalogs>,
     env: Env,
     inbox: Arc<Mutex<VecDeque<Msg>>>,
+    /// Rung when a worker posts: the threaded tests wait on it instead of sleeping.
+    arrived: Arc<Condvar>,
     machine: Machine,
     library: Library,
     /// What the daemon is asked, in order.
@@ -177,6 +193,11 @@ struct Rig {
 impl Rig {
     /// `installed`: versions already on disk (through a real install); `listed`: the version the catalog offers.
     fn new(installed: Option<&str>, listed: &str) -> Self {
+        Self::with_spawn(installed, listed, Box::new(|work| work()))
+    }
+
+    /// [`Rig::new`] with the way jobs are started: on the spot (`new`) or on real threads.
+    fn with_spawn(installed: Option<&str>, listed: &str, spawn: super::work::Spawn) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("providers");
         let net = Arc::new(FakeNet::default());
@@ -196,11 +217,15 @@ impl Rig {
             stamp_dir: dir.path().join("catalog"),
         };
         let inbox: Arc<Mutex<VecDeque<Msg>>> = Arc::default();
-        let queue = inbox.clone();
+        let arrived: Arc<Condvar> = Arc::default();
+        let (queue, bell) = (inbox.clone(), arrived.clone());
         let env = Env::new(
             backend,
-            Arc::new(move |msg| queue.lock().unwrap().push_back(msg)),
-            Box::new(|work| work()),
+            Arc::new(move |msg| {
+                queue.lock().unwrap().push_back(msg);
+                bell.notify_all();
+            }),
+            spawn,
             Box::new(|| 1_000),
         );
         if let Some(version) = installed {
@@ -220,6 +245,7 @@ impl Rig {
             catalogs,
             env,
             inbox,
+            arrived,
             machine: Machine::default(),
             library,
             asked: Vec::new(),
@@ -260,21 +286,46 @@ impl Rig {
             let Some(msg) = self.inbox.lock().unwrap().pop_front() else {
                 break;
             };
-            match msg {
-                Msg::Progress { job, done, total } => {
-                    self.progress_seen.push((done, total));
-                    self.machine.progress(job, done, total);
-                }
-                Msg::Downloaded {
-                    job,
-                    provider,
-                    result,
-                } => todo.extend(self.machine.downloaded(job, &provider, result)),
-                Msg::Finalized { job, result } => todo.extend(self.machine.finalized(job, result)),
-                Msg::Checked { .. } => unreachable!("no update check in these tests"),
-            }
+            todo.extend(self.deliver(msg));
         }
         self.library.reread(&self.env.backend);
+    }
+
+    /// A worker's report goes to the machine, as the controller does it.
+    fn deliver(&mut self, msg: Msg) -> Vec<Action> {
+        match msg {
+            Msg::Progress { job, done, total } => {
+                self.progress_seen.push((done, total));
+                self.machine.progress(job, done, total);
+                Vec::new()
+            }
+            Msg::Downloaded {
+                job,
+                provider,
+                result,
+            } => self.machine.downloaded(job, &provider, result),
+            Msg::Finalized { job, result } => self.machine.finalized(job, result),
+            Msg::Checked { .. } => unreachable!("no update check in these tests"),
+        }
+    }
+
+    /// The next result of a job on a real thread. Waits on the worker's post, up to a limit that only a hang reaches.
+    fn next_result(&mut self) -> Vec<Action> {
+        loop {
+            let guard = self.inbox.lock().unwrap();
+            let (mut guard, timeout) = self
+                .arrived
+                .wait_timeout_while(guard, Duration::from_secs(60), |queue| queue.is_empty())
+                .unwrap();
+            assert!(!timeout.timed_out(), "no worker reported within 60 s");
+            let msg = guard.pop_front().unwrap();
+            drop(guard);
+            let result = matches!(msg, Msg::Downloaded { .. } | Msg::Finalized { .. });
+            let actions = self.deliver(msg);
+            if result {
+                return actions;
+            }
+        }
     }
 
     /// The primary button, and everything that follows until the flow waits for the user again.
@@ -603,6 +654,102 @@ fn the_cancel_button_ends_the_flow_at_once_and_undoes_a_late_install() {
 }
 
 #[test]
+fn a_cancelled_download_still_running_blocks_a_new_job_until_it_has_reported() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let mut rig = Rig::with_spawn(
+        None,
+        "1.0.0",
+        Box::new(|work| {
+            std::thread::spawn(work);
+        }),
+    );
+    // The first download parks at its second chunk until the test lets it go; later ones run through.
+    let (reached_tx, reached_rx) = mpsc::channel::<()>();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let (reached_tx, release_rx) = (Mutex::new(reached_tx), Mutex::new(release_rx));
+    let parked = AtomicBool::new(false);
+    *rig.net.on_chunk.lock().unwrap() = Some(Arc::new(move |n| {
+        if n == 2 && !parked.swap(true, Ordering::SeqCst) {
+            reached_tx.lock().unwrap().send(()).unwrap();
+            release_rx.lock().unwrap().recv().unwrap();
+        }
+    }));
+
+    rig.open();
+    let actions = rig.machine.confirm();
+    let [
+        Action::Download {
+            job: first, wanted, ..
+        },
+    ] = &actions[..]
+    else {
+        panic!()
+    };
+    // The worker never sees the cancel flag, as when the cancel comes after its last chunk: it ends with an install.
+    rig.env
+        .download(*first, wanted.clone(), Arc::new(AtomicBool::new(false)));
+    reached_rx
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the download started");
+
+    rig.machine.cancel();
+    assert!(rig.machine.is_idle());
+    assert_eq!(rig.open(), Opened::Stopping, "its files are not safe yet");
+    assert!(!rig.machine.open_remove(&rig.library, "vendor-rgb"));
+    assert!(rig.machine.confirm().is_empty());
+
+    release_tx.send(()).unwrap();
+    // The late install is undone, and that is a job of this provider too.
+    let actions = rig.next_result();
+    let [Action::Finalize { job, provider, op }] = actions.as_slice() else {
+        panic!("{actions:?}")
+    };
+    assert_eq!(
+        *op,
+        FinalOp::Undo {
+            had_previous: false
+        }
+    );
+    assert_eq!(rig.open(), Opened::Stopping);
+    rig.env.finalize(*job, provider.clone(), op.clone());
+    assert!(rig.next_result().is_empty());
+    rig.library.reread(&rig.env.backend);
+    assert_eq!(rig.installed(), None);
+
+    // Now the second job has the folder to itself and its install survives.
+    assert_eq!(rig.open(), Opened::Consent);
+    let actions = rig.machine.confirm();
+    let [
+        Action::Download {
+            job: second,
+            wanted,
+            cancel,
+        },
+    ] = &actions[..]
+    else {
+        panic!()
+    };
+    rig.env.download(*second, wanted.clone(), cancel.clone());
+    let actions = rig.next_result();
+    let [Action::Daemon { job, step, .. }] = &actions[..] else {
+        panic!("{actions:?}")
+    };
+    let actions = rig.machine.daemon_replied(*job, *step, Ok(()));
+    let [Action::Finalize { job, provider, op }] = actions.as_slice() else {
+        panic!("{actions:?}")
+    };
+    rig.env.finalize(*job, provider.clone(), op.clone());
+    let actions = rig.next_result();
+    assert!(matches!(&actions[..], [Action::Snack(_)]));
+    rig.library.reread(&rig.env.backend);
+    assert!(rig.machine.is_idle());
+    assert_eq!(rig.installed().as_deref(), Some("1.0.0"));
+    assert_eq!(rig.versions_on_disk(), ["1.0.0"]);
+    assert!(!rig.machine.stopping("vendor-rgb"));
+}
+
+#[test]
 fn offline_the_download_shows_the_network_error_and_retry_works_once_back() {
     let mut rig = Rig::new(None, "1.0.0");
     let url = rig.library.catalog.providers[0].artifacts[0].url.clone();
@@ -644,18 +791,57 @@ fn a_damaged_download_installs_nothing_and_says_so() {
 }
 
 #[test]
-fn a_catalog_that_does_not_verify_stops_the_install_before_any_download() {
+fn a_fresh_catalog_that_does_not_verify_or_parse_falls_back_to_the_trusted_list() {
+    // The cache and the embedded copy are untouched by a refresh that fails (tested in the catalog crate), so the
+    // list `current` returns is the one the install goes on with.
+    for fresh in [Fresh::Unsigned, Fresh::OtherSchema] {
+        let mut rig = Rig::new(None, "1.0.0");
+        *rig.catalogs.fresh.lock().unwrap() = fresh;
+        rig.open();
+        rig.confirm();
+        assert!(rig.machine.is_idle(), "{:?}", rig.machine.flow());
+        assert_eq!(rig.installed().as_deref(), Some("1.0.0"));
+        assert!(!rig.progress_seen.is_empty(), "the archive was downloaded");
+        assert_eq!(rig.snacks, ["Vendor RGB SDK 1.0.0 installed"]);
+    }
+}
+
+#[test]
+fn cancel_during_the_catalog_request_ends_the_job_before_any_download() {
     let mut rig = Rig::new(None, "1.0.0");
-    *rig.catalogs.fresh.lock().unwrap() = Fresh::Unsigned;
+    *rig.catalogs.fresh.lock().unwrap() = Fresh::Reads;
+    rig.net
+        .routes
+        .lock()
+        .unwrap()
+        .insert(SLOW_CATALOG.into(), vec![b'x'; 8 * 1024]);
     rig.open();
-    rig.confirm();
-    let message = failed_message(&rig);
-    assert!(
-        message.starts_with("The SDK list could not be checked"),
-        "{message}"
-    );
-    assert!(message.ends_with("nothing was installed."), "{message}");
-    assert!(rig.progress_seen.is_empty(), "nothing was downloaded");
+    let actions = rig.machine.confirm();
+    let [
+        Action::Download {
+            job,
+            wanted,
+            cancel,
+        },
+    ] = &actions[..]
+    else {
+        panic!()
+    };
+    // Cancel is pressed while the third chunk of the catalog is coming.
+    let flag = cancel.clone();
+    *rig.net.on_chunk.lock().unwrap() = Some(Arc::new(move |n| {
+        if n == 3 {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }));
+    rig.env.download(*job, wanted.clone(), cancel.clone());
+    let mut msgs: Vec<Msg> = rig.inbox.lock().unwrap().drain(..).collect();
+    let Some(Msg::Downloaded { result, .. }) = msgs.pop() else {
+        panic!()
+    };
+    assert_eq!(result.err(), Some(Failure::Cancelled));
+    assert!(msgs.is_empty(), "no archive progress: {msgs:?}");
+    assert_eq!(rig.installed(), None);
 }
 
 #[test]

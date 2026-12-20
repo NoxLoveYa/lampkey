@@ -93,7 +93,7 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
     hook_physical_keys(&window, &app);
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
-    // The GUI owns every download: the daemon has no network code. Workers report back to the UI thread.
+    // The GUI owns every download: the daemon code path never builds `Http`. Workers report back to the UI thread.
     match sdk::Backend::native() {
         Some(backend) => {
             let post: sdk::Post = std::sync::Arc::new(|msg| {

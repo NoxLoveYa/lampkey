@@ -1,8 +1,7 @@
 //! `devices.json`: the layout choices remembered per board. The daemon is the only writer.
 
 use std::{
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -88,23 +87,9 @@ fn write_atomic(path: &Path, file: &DevicesFile) -> io::Result<()> {
     write_text_atomic(path, &file.to_json().map_err(io::Error::other)?)
 }
 
-/// Temp file, then rename, so a crash never leaves half a file.
+/// Temp file, then rename, so a crash never leaves half a file (`catalog`'s, which the install state uses too).
 pub(super) fn write_text_atomic(path: &Path, text: &str) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let tmp = sibling(path, ".tmp");
-    let write = || {
-        let mut file = fs::File::create(&tmp)?;
-        file.write_all(text.as_bytes())?;
-        // The data is on disk before the rename makes it the file: a power cut leaves the old one or the new one.
-        file.sync_all()
-    };
-    write()
-        .and_then(|()| fs::rename(&tmp, path))
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&tmp);
-        })
+    catalog::write_atomic(path, text.as_bytes())
 }
 
 /// `path` with `.bad`, or `.bad.1`, `.bad.2` ... when that name is taken: an earlier quarantined file stays.
@@ -150,8 +135,9 @@ mod tests {
         store
             .remember(key(), "iso".into(), LayoutSource::Check)
             .unwrap();
-        assert!(
-            !sibling(&path, ".tmp").exists(),
+        assert_eq!(
+            fs::read_dir(path.parent().unwrap()).unwrap().count(),
+            1,
             "temp file is renamed away"
         );
 

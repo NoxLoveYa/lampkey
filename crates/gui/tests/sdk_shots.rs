@@ -225,7 +225,7 @@ impl Catalogs for FakeCatalogs {
         self.catalog.clone()
     }
 
-    fn refresh(&self) -> Result<Catalog, CatalogError> {
+    fn refresh(&self, _: &dyn Transport) -> Result<Catalog, CatalogError> {
         self.refreshes.fetch_add(1, Ordering::Relaxed);
         if *self.online.lock().unwrap() {
             Ok(self.catalog.clone())

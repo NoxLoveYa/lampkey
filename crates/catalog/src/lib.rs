@@ -2,7 +2,7 @@
 //! library, and the install state the daemon loads from (architecture "Provider catalog" and "Install flow").
 //!
 //! Everything but [`Http`] is offline code and the daemon uses it that way. The HTTP transport is behind the
-//! `download` feature, which only the GUI enables, so the daemon process never opens a socket.
+//! `download` feature, which only the GUI enables, so the daemon code path never builds `Http`.
 
 mod error;
 mod files;
@@ -14,8 +14,9 @@ mod state;
 mod transport;
 
 pub use error::{CatalogError, FetchError, InstallError, StateError};
+pub use files::write_atomic;
 pub use install::Installation;
-pub use model::{Artifact, Catalog, CatalogMatch, ProviderEntry, version_key};
+pub use model::{Artifact, Catalog, CatalogMatch, ProviderEntry, is_provider_id, version_key};
 pub use signature::{PUBLIC_KEY, verify as verify_signature};
 pub use source::{CATALOG_URL, embedded, load, load_with, refresh, refresh_with};
 pub use state::{
@@ -23,7 +24,7 @@ pub use state::{
 };
 #[cfg(feature = "download")]
 pub use transport::Http;
-pub use transport::{Response, Transport, fetch, fetch_bytes};
+pub use transport::{Response, Transport, fetch};
 
 /// `catalog.json` schema this build reads.
 pub const SCHEMA: u32 = 1;

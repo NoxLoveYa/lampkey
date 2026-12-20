@@ -22,7 +22,6 @@ fn the_real_wooting_artifact_downloads_verifies_and_installs_into_a_temp_folder(
     let backend = Backend {
         installs: Installs::new(dir.path().join("providers")),
         catalogs: Arc::new(Signed {
-            transport: transport.clone(),
             dir: dir.path().join("catalog"),
         }),
         transport,

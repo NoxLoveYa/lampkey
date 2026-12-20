@@ -216,8 +216,14 @@ pub struct FakeProvider {
 }
 
 impl Drop for FakeProvider {
+    // Like the real SDK wrapper: dropping lets go of the SDK, once, whether or not elease ran before.
     fn drop(&mut self) {
-        self.fake.state().dropped += 1;
+        let mut state = self.fake.state();
+        state.dropped += 1;
+        if !state.closed {
+            state.released += 1;
+            state.closed = true;
+        }
     }
 }
 

@@ -63,6 +63,8 @@ impl App {
         let Some(window) = self.window.upgrade() else {
             return;
         };
+        // Leftovers of an earlier run (a library that was in use, a crash) go before the first list is read.
+        env.backend.installs.sweep();
         let library = Library::read(&env.backend);
         let ctl = SdkCtl {
             env,
@@ -131,6 +133,9 @@ impl App {
                 self.show_snack(&format!("{name} is up to date"));
             }
             (Ok(Opened::Busy), _) => {}
+            (Ok(Opened::Stopping), _) => {
+                self.show_snack("Still stopping the last download. Try again in a moment.");
+            }
             (Err(failure), _) => self.show_error(&failure.message()),
         }
     }
@@ -164,9 +169,16 @@ impl App {
     }
 
     fn sdk_open_remove(&self, provider: &str) {
-        if let Some(ctl) = self.sdk.borrow_mut().as_mut() {
+        let stopping = self.sdk.borrow_mut().as_mut().is_some_and(|ctl| {
             ctl.library = Library::read(&ctl.env.backend);
-            ctl.machine.open_remove(&ctl.library, provider);
+            let stopping = ctl.machine.stopping(provider);
+            if !stopping {
+                ctl.machine.open_remove(&ctl.library, provider);
+            }
+            stopping
+        });
+        if stopping {
+            self.show_snack("Still stopping the last download. Try again in a moment.");
         }
         self.sdk_sync();
     }
@@ -238,7 +250,7 @@ impl App {
                     ctl.library = Library::read(&ctl.env.backend);
                     actions
                 }
-                Msg::Checked { result, .. } => {
+                Msg::Checked { result } => {
                     match result {
                         Ok(catalog) => {
                             ctl.library.catalog = catalog;
@@ -272,7 +284,7 @@ impl App {
         let Some(ctl) = guard.as_ref() else { return };
         if ctl.machine.is_idle() && ctl.env.check_due() {
             ctl.env.mark_checked();
-            ctl.env.check(false);
+            ctl.env.check();
         }
     }
 

@@ -731,6 +731,7 @@ name = "catalog"
 version = "0.1.0"
 dependencies = [
  "core",
+ "libloading 0.8.9",
  "log",
  "minisign",
  "minisign-verify",
@@ -2871,6 +2872,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 name = "led-setter"
 version = "0.1.0"
 dependencies = [
+ "catalog",
  "core",
  "daemon",
  "gui",

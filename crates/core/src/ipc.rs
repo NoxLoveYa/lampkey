@@ -174,8 +174,8 @@ pub enum Request {
     /// Validates, applies and stores. Reply: `Ok`, or `Error` for an invalid value.
     SetSettings(Settings),
 
-    /// Vendor SDK install flow (protocol 4). Order of the GUI, which owns the download (the daemon has no network
-    /// code): `UnloadProvider` (when updating or removing a loaded SDK), install or delete the files with the
+    /// Vendor SDK install flow (protocol 4). Order of the GUI, which owns the download (the daemon code path never
+    /// builds the HTTP client): `UnloadProvider` (when updating or removing a loaded SDK), install or delete the files with the
     /// `catalog` crate, then `ReloadProvider`. After a new version loads fine the GUI calls `Installs::commit`
     /// (deletes the old version), after a failed load `Installs::rollback` and `ReloadProvider` again.
     ///

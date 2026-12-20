@@ -20,9 +20,10 @@ A catalog with a `serial` below the one an install has seen is rejected, so `ser
 
 ## The signing key
 
-**The key now in `crates/catalog/src/signature.rs` is a development key.** Its secret half is unencrypted in a scratch
-folder on the machine that made it, and nowhere else. Releases must not ship with it: replace it as below before the first public build. The line to change carries
-`TODO(owner): replace with the production key`.
+**The key now in `crates/catalog/src/signature.rs` is a development key.** Its secret half is unencrypted at
+`%LOCALAPPDATA%\Temp\opencode\led-setter-dev-key` on the dev machine, and nowhere else. It must never sign a published
+catalog, and releases must not ship with it: replace it as below before the first public build. The line to change
+carries `TODO(owner): replace with the production key`; the `release` workflow fails while that marker is in the file.
 
 ### Key ceremony (owner, once)
 
@@ -47,7 +48,8 @@ Clients only trust the key compiled into the app, so a new key needs an app rele
 
 1. Generate the new key as above. Ship an app release whose `PUBLIC_KEY` is the new one.
 2. Wait until old builds are unlikely to matter (they keep working, but only with a catalog signed by the old key; they
-   reject the new one and fall back to their embedded copy).
+   reject the new one, log it and fall back to their cached or embedded copy, so an install still goes ahead with the
+   list they trust).
 3. Switch the `catalog-signing` secrets to the new key and sign the next catalog with it.
 
 Until step 3, keep signing with the old key. Never sign with a key no shipped build trusts: every client would reject

@@ -34,7 +34,6 @@ pub enum Msg {
         result: Result<(), Failure>,
     },
     Checked {
-        manual: bool,
         result: Result<Catalog, String>,
     },
 }
@@ -116,16 +115,16 @@ impl Env {
         }));
     }
 
-    /// The signed catalog from the network, for the update check. `manual` comes back with the answer.
-    pub fn check(&self, manual: bool) {
+    /// The signed catalog from the network, for the update check.
+    pub fn check(&self) {
         let (backend, post) = (self.backend.clone(), self.post.clone());
         (self.spawn)(Box::new(move || {
-            let result = catch_unwind(AssertUnwindSafe(|| backend.catalogs.refresh()))
-                .unwrap_or_else(|_| {
-                    Err(catalog::FetchError::Network("internal error".into()).into())
-                })
-                .map_err(|e| e.to_string());
-            post(Msg::Checked { manual, result });
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                backend.catalogs.refresh(backend.transport.as_ref())
+            }))
+            .unwrap_or_else(|_| Err(catalog::FetchError::Network("internal error".into()).into()))
+            .map_err(|e| e.to_string());
+            post(Msg::Checked { result });
         }));
     }
 

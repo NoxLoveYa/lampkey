@@ -17,8 +17,10 @@ pub enum CatalogError {
     /// Rollback protection: a catalog never goes back to a lower serial.
     #[error("catalog serial {got} is lower than the known serial {known}")]
     SerialTooLow { got: u64, known: u64 },
-    #[error("catalog is {0} bytes, over the {limit} byte limit", limit = crate::MAX_CATALOG_BYTES)]
-    TooLarge(u64),
+    /// A signed catalog may change only with a higher serial: the same serial with other content is a replay or a
+    /// signing mistake.
+    #[error("catalog serial {0} is already known with other content")]
+    SameSerialOtherContent(u64),
     #[error(transparent)]
     Fetch(#[from] FetchError),
     #[error("cannot store the catalog cache: {0}")]
@@ -51,11 +53,6 @@ pub enum StateError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum InstallError {
-    #[error("this catalog entry has no {os} {arch} download for this app version")]
-    NoArtifact {
-        os: &'static str,
-        arch: &'static str,
-    },
     #[error("catalog entry {0} is not valid: {1}")]
     BadEntry(String, String),
     #[error(transparent)]

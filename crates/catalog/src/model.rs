@@ -1,12 +1,17 @@
 //! The catalog file: types, parsing and the checks that every value passes before anything uses it.
 
 use led_core::provider::UsbMatch;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+#[cfg(test)]
+use serde::Serialize;
 
 use crate::{CatalogError, SCHEMA};
 
+// Nothing in the app writes a catalog (`xtask` edits the text), so only the tests serialize these types.
+
 /// `catalog.json`. `serial` only goes up.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 pub struct Catalog {
     pub schema: u32,
     pub serial: u64,
@@ -14,7 +19,8 @@ pub struct Catalog {
 }
 
 /// One vendor SDK, keyed by the id of the built-in provider factory that loads it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 pub struct ProviderEntry {
     pub id: String,
     pub name: String,
@@ -34,7 +40,8 @@ pub struct ProviderEntry {
 /// A downloadable (or, later, system-provided) build of the SDK for one OS and architecture.
 /// Unknown `kind`s and their missing fields parse, so a newer catalog does not break an older app: such entries
 /// are skipped when an artifact is picked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 pub struct Artifact {
     pub os: String,
     pub arch: String,
@@ -62,13 +69,17 @@ pub struct Artifact {
 }
 
 /// `{ "vid": "0x31E3", "pid": "0x1400", "pid_mask": "0xFFF0" }`; the mask defaults to `0xFFFF`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 pub struct CatalogMatch {
-    #[serde(with = "hex_u16")]
+    #[serde(deserialize_with = "hex_u16::deserialize")]
+    #[cfg_attr(test, serde(serialize_with = "hex_u16::serialize"))]
     pub vid: u16,
-    #[serde(with = "hex_u16")]
+    #[serde(deserialize_with = "hex_u16::deserialize")]
+    #[cfg_attr(test, serde(serialize_with = "hex_u16::serialize"))]
     pub pid: u16,
-    #[serde(with = "hex_u16", default = "full_mask")]
+    #[serde(deserialize_with = "hex_u16::deserialize", default = "full_mask")]
+    #[cfg_attr(test, serde(serialize_with = "hex_u16::serialize"))]
     pub pid_mask: u16,
 }
 
@@ -87,9 +98,10 @@ impl From<CatalogMatch> for UsbMatch {
 }
 
 mod hex_u16 {
-    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+    use serde::{Deserialize, Deserializer, de::Error};
 
-    pub fn serialize<S: Serializer>(v: &u16, s: S) -> Result<S::Ok, S::Error> {
+    #[cfg(test)]
+    pub fn serialize<S: serde::Serializer>(v: &u16, s: S) -> Result<S::Ok, S::Error> {
         s.serialize_str(&format!("0x{v:04X}"))
     }
 
@@ -121,6 +133,8 @@ impl Catalog {
         Ok(catalog)
     }
 
+    /// Pretty JSON as `catalog.json` is written, for building test catalogs.
+    #[cfg(test)]
     pub fn to_json(&self) -> Result<String, CatalogError> {
         Ok(serde_json::to_string_pretty(self)? + "\n")
     }
@@ -133,7 +147,7 @@ impl Catalog {
     pub fn validate(&self) -> Result<(), CatalogError> {
         let bad = |what: String| Err(CatalogError::Invalid(what));
         for (i, p) in self.providers.iter().enumerate() {
-            if !is_plain_name(&p.id, 64) || p.id.contains('.') {
+            if !is_provider_id(&p.id) {
                 return bad(format!("provider id {:?} is not 1-64 of a-z 0-9 - _", p.id));
             }
             if self.providers[..i].iter().any(|q| q.id == p.id) {
@@ -232,6 +246,11 @@ pub fn is_https(url: &str) -> bool {
 
 pub fn is_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// A provider id: 1-64 of `A-Za-z0-9_-`. It names a folder, a command-line argument and a catalog entry.
+pub fn is_provider_id(id: &str) -> bool {
+    is_plain_name(id, 64) && !id.contains('.')
 }
 
 /// 1 to `max` of `A-Za-z0-9._-`: safe as one path component (ids and versions become folder names).

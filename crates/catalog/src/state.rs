@@ -1,7 +1,11 @@
 //! `providers\installed.json`: which vendor libraries are installed, and the hash each must have when loaded.
-//! The daemon reads it on every load; the GUI's install flow writes it (atomic write, `.tmp` then rename).
+//! The daemon reads it on every load; the GUI's install flow writes it (atomic write: temp file, then rename).
 
-use std::{fs, io, path::Path};
+use std::{
+    fs, io,
+    path::Path,
+    sync::{Mutex, PoisonError},
+};
 
 use led_core::provider::LibraryRef;
 use serde::{Deserialize, Serialize};
@@ -118,9 +122,24 @@ impl Installs {
         }
     }
 
+    /// Runs `work` while no other thread of this process changes the install state or sweeps: a job's file moves and
+    /// its `installed.json` write form one step to the others.
+    pub(crate) fn locked<T>(&self, work: impl FnOnce() -> T) -> T {
+        static WRITER: Mutex<()> = Mutex::new(());
+        let _guard = WRITER.lock().unwrap_or_else(PoisonError::into_inner);
+        work()
+    }
+
     /// Reads, lets `change` edit and writes back. A newer schema stops here and the file stays as it is; a corrupt
     /// file is moved to `installed.json.bad` and replaced (the worst case is one SDK to install again).
     pub(crate) fn update<T>(
+        &self,
+        change: impl FnOnce(&mut InstalledFile) -> Result<T, crate::InstallError>,
+    ) -> Result<T, crate::InstallError> {
+        self.locked(|| self.update_unlocked(change))
+    }
+
+    fn update_unlocked<T>(
         &self,
         change: impl FnOnce(&mut InstalledFile) -> Result<T, crate::InstallError>,
     ) -> Result<T, crate::InstallError> {
@@ -156,8 +175,12 @@ impl Installs {
 
     /// [`library`](Self::library), after adopting an SDK installed before `installed.json` existed.
     pub fn resolve(&self, id: &str) -> Option<LibraryRef> {
+        self.resolve_with(id, crate::embedded())
+    }
+
+    pub(crate) fn resolve_with(&self, id: &str, catalog: &Catalog) -> Option<LibraryRef> {
         self.library(id).or_else(|| {
-            self.adopt_legacy(crate::embedded());
+            self.adopt_legacy(catalog);
             self.library(id)
         })
     }

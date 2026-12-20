@@ -24,7 +24,7 @@ Status: plan, not built. Facts checked 2026-12-19: Wooting RGB SDK v1.8.0, Slint
 - Windows first. Every OS call sits behind the `platform` crate for later Linux and macOS ports.
 - Not v1: per-app profiles, audio or screen reactive. Only their extension points exist.
 - Accessibility: keyboard-navigable, screen-reader readable (Slint `accessibility` feature). Status is never shown by color alone.
-- Security: no native code runs without user consent plus hash and signature checks. The daemon makes no network traffic.
+- Security: no native code runs without user consent plus hash and signature checks. The daemon code path never builds the HTTP client (`Http`); it is behind the `catalog` crate's `download` feature, which only the GUI turns on. CI compiles `cargo check -p daemon --all-targets` alone to keep that true. `led-setter.exe` holds both halves, so the claim is about the daemon's code, not the file.
 
 ## 3. Process model
 
@@ -43,7 +43,7 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 
 - `led-setter` (no argument, also the autostart command `led-setter --tray`): if a daemon runs, ask it to open the GUI and exit. Otherwise become the daemon. `--tray` skips opening the GUI.
 - `led-setter --gui [--install <provider-id>]`: spawned by the daemon (`std::env::current_exe()`). It connects to the daemon's pipe, and exits if it cannot connect. `--install <provider-id>` opens the GUI on that vendor SDK's consent dialog; the tray's "SDK missing" notification starts it that way (the id is a plain name, anything else is a usage error).
-- Single instance: per-session named mutex (`Local\led-setter`) on Windows. A Unix socket lock file later.
+- Single instance: per-session named mutex (`Local\led-setter`) on Windows. A Unix socket lock file later. `LED_SETTER_INSTANCE=<label>` (tests and measurements) gives a daemon its own mutex, pipe and window classes (`led-setter-system-events-<label>`, `-raw-input-<label>`, `-tray-control-<label>`) and turns its autostart off, so it never touches the owner's real `Run` value.
 
 ### Daemon threads (all block, none poll)
 
@@ -268,14 +268,14 @@ One signed file `catalog.json` plus `catalog.json.minisig`, hosted in this GitHu
 1. Detect: the daemon matches `nusb` VID/PID (at start and on hotplug) against the catalog (cached if valid, else embedded).
 2. No SDK installed: device state `SdkNeeded`, one tray notification per device: "Wooting keyboard found. Install support?" A click opens the install dialog.
 3. Consent: the dialog shows vendor, SDK, version, license, download host, size and hash. Nothing downloads before Install.
-4. Download, in the GUI process so the daemon has no network code: fresh catalog, verify signature, then the artifact. Non-`https://` URLs are rejected before any request. Size limit = `size` + 10 %.
+4. Download, in the GUI process so the daemon code path never builds `Http`: fresh catalog, verify signature, then the artifact. A fresh catalog that cannot be had (server down, signature or schema not accepted, serial too low) is logged and the cached or embedded list stands; the artifact is still checked against its hashes. The catalog request and the download both stop on Cancel and have timeouts (resolve 15 s, connect 15 s, first response byte 30 s, body 120 s, whole request 180 s). A catalog with the serial already known must have the same content, and the cache is one file holding catalog and signature. Non-`https://` URLs are rejected before any request. Size limit = `size` + 10 %.
 5. Verify: SHA-256 of archive and extracted entry. On Windows also `WinVerifyTrust` and the expected signer. Any mismatch deletes the files and shows the reason.
 6. Store in `%LOCALAPPDATA%\led-setter\providers\<id>\<version>\`, record in `providers\installed.json`.
 7. Load: the GUI sends `ReloadProvider{id}`. The daemon re-checks the entry hash on every load (the dir is user-writable), and loads by absolute path with `LOAD_LIBRARY_SEARCH_SYSTEM32`, holding the hashed file open (share-read only) until the load returns. At start it calls `SetDefaultDllDirectories` against DLL hijacking.
 
 Updates: the GUI checks the catalog at most daily while open (setting, default on). The user confirms. The new version installs beside the old one, which is deleted only after the new one loads. The daemon never checks.
 
-Uninstall: Devices → Lighting SDKs → Remove. The daemon calls `release()` and unloads (`UnloadProvider{id}`), then files and the `installed.json` entry are deleted.
+Uninstall: Devices → Lighting SDKs → Remove. The daemon calls `release()` and unloads (`UnloadProvider{id}`), then the files and the `installed.json` entry are deleted. Windows does not stop a folder rename while a DLL in it is loaded, so the order is: move the provider folder to a unique `.trash-<id>-<pid>-<n>` name, delete it, and only then drop the entry. When the delete fails (a file still in use) the folder is moved back, the entry stays and the user sees the error. Commit (delete the replaced version) clears `previous` only after its delete worked. `Installs::sweep` deletes what runs left behind (`.tmp-*`, `.trash-*` of other processes, version folders no entry lists, and an emptied provider folder); it runs when the GUI starts and before each install and uninstall, and leaves whatever it cannot delete for the next run. Scratch folders are unique per job (`.tmp-<id>-<pid>-<n>`). After Cancel the GUI treats the provider as busy ("Still stopping the last download") until the worker has reported, and undoes a late successful install before any new job starts. A same-version reinstall moves the old folder aside and puts it back if `installed.json` cannot be written.
 
 `installed.json` (schema 1, next to the SDK folders): `{ "schema": 1, "providers": [{ "id", "version", "path" (relative: `<id>/<version>/<entry>`), "sha256" (of the entry), "previous"?: { "version", "path", "sha256" } }] }`. The daemon loads the path in this entry and checks the file against this hash (no hash is compiled in). `previous` exists between an update and its `commit` (or `rollback`). A schema newer than the build is left untouched and counts as nothing installed. An SDK found at `<id>/<version>/<entry>` with the catalog's `entry_sha256` and no entry (an install from before `installed.json`) is adopted on first lookup.
 
@@ -305,7 +305,7 @@ The OpenRGB SDK server (TCP 6742, `openrgb2` crate) covers many keyboards. It fi
 ```
 
 - The file holds no id: the file name is the id (`ProfileId`: 1 to 64 of `A-Za-z0-9-_`). `settings.json` is `{ schema, active_profile, settings: {...} }`. Profile list order: by name, case-insensitive. Limits: 16 layers, 256 keys per paint layer or mask, 1 to 16 colors per effect (`MIN_COLORS`/`MAX_COLORS`; every effect but paint), file at most 256 KiB (`core::profile`, `core::effect`).
-- Writes are atomic: write `<file>.tmp`, then rename.
+- Writes are atomic: write `<file>.<pid>-<n>.tmp` (unique per write), then rename.
 - `schema` gates migrations. An unknown or newer schema is skipped with a log entry and a GUI warning, never overwritten. Profile schema 2 turned the single `color` and the wave `palette` into `colors`; schema-1 files migrate on load (`color` becomes `[color]`, `palette` becomes `colors`) and are written as schema 2 on the next save.
 - A corrupt file is renamed `<file>.bad`. The other profiles still load.
 - Files edited by hand take effect at the next start. No file watcher.
@@ -378,7 +378,7 @@ scripts/measure-idle.ps1
 - Installer (M3, `installer/led-setter.iss`, Inno Setup 6): per-user, no admin, into `%LOCALAPPDATA%\Programs\led-setter`.
   - Start menu shortcut; optional task "Start led-setter when I sign in" (off by default; silent: `/TASKS=autostart`). It writes the same Run value as the app's own toggle (`"<exe>" --tray`), so the two agree.
   - Install over a running daemon: Setup posts `WM_ENDSESSION` to the daemon's hidden window (the end-of-session path: `release()`, then exit) and waits for the `Local\led-setter` mutex to go. The GUI exits when the daemon's pipe closes; Restart Manager is the fallback. No force kill: if the daemon stays up, Setup stops with a message. If the daemon was running, Setup starts `led-setter.exe --tray` again as the original user when it is done, in silent and interactive installs alike (tray only, no window). When the finish page's "Launch led-setter" box is ticked, that plain launch (daemon plus window) replaces the `--tray` start, so one process starts. A fresh install starts nothing; uninstall never restarts.
-  - Uninstall: stops the daemon the same way, removes files, shortcut and the Run value (only when it points at this install's exe). It asks, default No, whether to delete settings, profiles, SDKs and logs (`%APPDATA%\led-setter`, `%LOCALAPPDATA%\led-setter`). Silent uninstall keeps them unless `/DELETEDATA`.
+  - Uninstall: stops the daemon the same way, removes files, shortcut and the Run value (only when it points at this install's exe). It asks, default No, whether to delete settings, profiles, SDKs and logs (`%APPDATA%\led-setter`, `%LOCALAPPDATA%\led-setter`). Silent uninstall keeps them unless `/DELETEDATA`. A daemon that is still running after the quit request leaves the data folders alone (logged, with a message unless silent), because it holds the loaded SDK and writes its settings.
 - The portable zip stays available. Autostart points at wherever the exe lives.
 - Third-party notices are generated with `cargo-about` into `THIRD-PARTY.md` and the About screen.
 
@@ -456,7 +456,7 @@ Catalog, catalog-signing workflow, embedded catalog, detection prompt, consent d
 - Fresh Windows user plus a Wooting board: tray prompt → Install → lighting works, no manual file steps.
 - Tests reject each of these: flipped byte in the archive, flipped byte in the installed DLL at load, bad catalog signature, lower catalog serial, `http://` URL, oversize download.
 - Offline: detection still works from the embedded catalog, install shows a network error.
-- Uninstall removes files and state. The daemon opens no sockets (checked in Resource Monitor during an idle hour).
+- Uninstall removes files and state. The daemon makes no network connections (checked in Resource Monitor during an idle hour); its code path never builds `Http`.
 
 ### M4: second vendor
 Provider #2 (vendor to be chosen, decided later, see owner decisions) with its layouts and catalog entry.

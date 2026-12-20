@@ -9,15 +9,6 @@ pub enum Mode {
     Gui { install: Option<String> },
 }
 
-/// What a provider id may hold: the same plain names the catalog accepts.
-fn is_provider_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-}
-
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Mode, String> {
     let args: Vec<String> = args.into_iter().collect();
     match args
@@ -29,7 +20,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Mode, String> {
         [] => Ok(Mode::Daemon { open_gui: true }),
         ["--tray"] => Ok(Mode::Daemon { open_gui: false }),
         ["--gui"] => Ok(Mode::Gui { install: None }),
-        ["--gui", "--install", id] if is_provider_id(id) => Ok(Mode::Gui {
+        ["--gui", "--install", id] if catalog::is_provider_id(id) => Ok(Mode::Gui {
             install: Some((*id).to_owned()),
         }),
         _ => Err(format!(

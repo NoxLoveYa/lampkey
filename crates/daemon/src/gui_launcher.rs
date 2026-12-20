@@ -39,16 +39,11 @@ impl GuiLauncher {
 }
 
 /// The GUI's command line (without the exe): `--gui`, plus `--install <provider>` to open on that SDK's consent
-/// dialog. `None` for a provider id the GUI would refuse (plain names only, as in `app`'s `cli`).
+/// dialog. `None` for a provider id the GUI would refuse ([`catalog::is_provider_id`], as in `app`'s `cli`).
 pub fn gui_args(install: Option<&str>) -> Option<Vec<String>> {
     let mut args = vec!["--gui".to_owned()];
     if let Some(provider) = install {
-        let plain = !provider.is_empty()
-            && provider.len() <= 64
-            && provider
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        if !plain {
+        if !catalog::is_provider_id(provider) {
             return None;
         }
         args.push("--install".to_owned());

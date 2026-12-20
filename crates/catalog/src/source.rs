@@ -1,13 +1,12 @@
 //! Which catalog is in force: the copy embedded in the exe, or a newer signed one fetched earlier.
 //!
 //! Trust: the embedded copy is part of the signed-by-us binary and needs no signature. A cached or fetched catalog
-//! must verify against the compiled-in key and have a serial at least as high as the embedded and the cached ones.
+//! must verify against the compiled-in key and have a serial at least as high as the embedded and the cached ones;
+//! with the same serial its content must be the same.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    sync::OnceLock,
-};
+use std::{fs, path::Path, sync::OnceLock};
+
+use serde::{Deserialize, Serialize};
 
 use crate::{
     Catalog, CatalogError, MAX_CATALOG_BYTES,
@@ -31,21 +30,26 @@ pub fn embedded() -> &'static Catalog {
     })
 }
 
-fn cache_files(dir: &Path) -> (PathBuf, PathBuf) {
-    (dir.join("catalog.json"), dir.join("catalog.json.minisig"))
+/// The one cache file: the catalog text and its signature together, so a crash or a second writer can never leave a
+/// catalog beside the signature of another.
+pub(crate) const CACHE_FILE: &str = "catalog.cache.json";
+
+#[derive(Serialize, Deserialize)]
+struct Cached {
+    catalog: String,
+    signature: String,
 }
 
 /// The cached catalog when its signature verifies and it parses. A bad or missing cache is `None`, with the reason
 /// logged: the embedded copy then stands.
 fn read_cache(dir: &Path, public_key: &str) -> Option<Catalog> {
-    let (json_path, sig_path) = cache_files(dir);
-    let json = fs::read(&json_path).ok()?;
-    let sig = fs::read_to_string(&sig_path).ok()?;
-    let checked = signature::verify(public_key, &json, &sig).and_then(|()| {
-        Catalog::parse(
-            std::str::from_utf8(&json).map_err(|e| CatalogError::Invalid(e.to_string()))?,
-        )
-    });
+    let text = fs::read_to_string(dir.join(CACHE_FILE)).ok()?;
+    let checked = serde_json::from_str::<Cached>(&text)
+        .map_err(CatalogError::from)
+        .and_then(|cached| {
+            signature::verify(public_key, cached.catalog.as_bytes(), &cached.signature)?;
+            Catalog::parse(&cached.catalog)
+        });
     checked
         .inspect_err(|e| log::warn!("ignoring the cached catalog: {e}"))
         .ok()
@@ -85,18 +89,26 @@ pub fn refresh_with(
     let sig = fetch_bytes(transport, &format!("{url}.minisig"), SIGNATURE_LIMIT)?;
     let sig = String::from_utf8(sig).map_err(|e| CatalogError::BadSignature(e.to_string()))?;
     signature::verify(public_key, &json, &sig)?;
-    let text = std::str::from_utf8(&json).map_err(|e| CatalogError::Invalid(e.to_string()))?;
-    let fetched = Catalog::parse(text)?;
-    let known = load_with(dir, public_key, embedded).serial;
-    if fetched.serial < known {
+    let text = String::from_utf8(json).map_err(|e| CatalogError::Invalid(e.to_string()))?;
+    let fetched = Catalog::parse(&text)?;
+    let known = load_with(dir, public_key, embedded);
+    if fetched.serial < known.serial {
         return Err(CatalogError::SerialTooLow {
             got: fetched.serial,
-            known,
+            known: known.serial,
         });
     }
-    let (json_path, sig_path) = cache_files(dir);
-    write_atomic(&json_path, &json)?;
-    write_atomic(&sig_path, sig.as_bytes())?;
+    if fetched.serial == known.serial && fetched != known {
+        return Err(CatalogError::SameSerialOtherContent(fetched.serial));
+    }
+    let cached = Cached {
+        catalog: text,
+        signature: sig,
+    };
+    write_atomic(
+        &dir.join(CACHE_FILE),
+        serde_json::to_string(&cached)?.as_bytes(),
+    )?;
     Ok(fetched)
 }
 

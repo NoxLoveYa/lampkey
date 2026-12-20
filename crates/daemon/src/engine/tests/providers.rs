@@ -144,7 +144,7 @@ fn unload_releases_the_boards_drops_the_library_and_lists_them_as_sdk_missing() 
     r.events();
     let released = r.fake.state().released;
     assert_eq!(r.fake.state().dropped, 0);
-    // A loaded library keeps its folder: the uninstall of the app would fail here (a rename of the folder).
+    // A loaded library keeps its folder: the uninstall of the app would fail here (the file cannot be deleted).
     #[cfg(windows)]
     assert!(
         catalog::Installs::new(providers(&r))
@@ -319,21 +319,7 @@ fn a_provider_loads_again_when_the_window_that_unloaded_it_closes() {
     assert_eq!(r.device("A").status, DeviceStatus::Ready);
 }
 
-// --- an install from before installed.json ---------------------------------------------------------------------
-
-#[test]
-fn an_sdk_from_an_earlier_build_is_adopted_when_the_daemon_starts() {
-    let r = rig(|p| {
-        put(p, "1.0.0", LIB_V1);
-    });
-    r.devices(); // handled after the start-up
-    let state = catalog::Installs::new(providers(&r)).read().unwrap();
-    assert_eq!(state.providers.len(), 1, "{state:?}");
-    assert_eq!(state.providers[0].id, "fake-rgb");
-    assert_eq!(state.providers[0].sha256, sha(LIB_V1));
-    r.plug("A");
-    assert_eq!(r.device("A").status, DeviceStatus::Ready);
-}
+// --- an install from before installed.json (adopted on the first resolve: tested in the catalog crate) ----------
 
 #[test]
 fn a_file_at_the_old_path_with_another_hash_is_not_adopted() {

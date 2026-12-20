@@ -1,5 +1,5 @@
 //! How bytes come from the network. A trait, so the install code is tested with a fake and the daemon, which links
-//! this crate without the `download` feature, contains no HTTP client at all.
+//! this crate without the `download` feature, never builds the HTTP client (`Http`).
 
 use std::io::{Read, Write};
 
@@ -51,7 +51,8 @@ pub fn fetch(
     }
 }
 
-pub fn fetch_bytes(
+/// [`fetch`] into memory, for the catalog and its signature.
+pub(crate) fn fetch_bytes(
     transport: &dyn Transport,
     url: &str,
     limit: u64,
@@ -80,8 +81,13 @@ mod http {
         pub fn new() -> Self {
             let agent: ureq::Agent = ureq::Agent::config_builder()
                 .https_only(true)
+                // A server that accepts the connection and then says nothing must not hold a job (or the Cancel
+                // button's cleanup) for ever: every phase has a limit, and the whole request has one too.
+                .timeout_resolve(Some(Duration::from_secs(15)))
                 .timeout_connect(Some(Duration::from_secs(15)))
+                .timeout_recv_response(Some(Duration::from_secs(30)))
                 .timeout_recv_body(Some(Duration::from_secs(120)))
+                .timeout_global(Some(Duration::from_secs(180)))
                 .user_agent(concat!("led-setter/", env!("CARGO_PKG_VERSION")))
                 .build()
                 .into();

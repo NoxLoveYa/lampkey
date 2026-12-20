@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use catalog::{CatalogError, FetchError, InstallError, Installation};
+use catalog::{FetchError, InstallError, Installation};
 use led_core::device::SdkOffer;
 
 use super::backend::{Backend, Cancel, Cancellable};
@@ -14,6 +14,7 @@ pub struct Wanted {
     pub provider: String,
     pub version: String,
     pub sha256: String,
+    pub download_host: String,
 }
 
 impl Wanted {
@@ -22,6 +23,7 @@ impl Wanted {
             provider: offer.provider.clone(),
             version: offer.version.clone(),
             sha256: offer.sha256.clone(),
+            download_host: offer.download_host.clone(),
         }
     }
 }
@@ -89,16 +91,16 @@ fn failure_of(error: InstallError, host: &str) -> Failure {
         InstallError::Fetch(FetchError::NotHttps(_)) | InstallError::BadEntry(..) => {
             Failure::Catalog(error.to_string())
         }
-        InstallError::NoArtifact { .. } => Failure::Unlisted,
         InstallError::State(e) => Failure::Disk(e.to_string()),
         InstallError::NotInstalled(id) => Failure::Disk(format!("{id} is not installed")),
     }
 }
 
 /// Fetches a fresh catalog, checks it still lists what the user agreed to, then downloads, verifies and installs it.
-/// `progress(done, expected)` runs after each chunk. An unreachable catalog server is not fatal: the cached or
-/// embedded list stands, and the download then shows the network error if the network is really down. A catalog
-/// that is reachable but does not verify stops everything.
+/// `progress(done, expected)` runs after each chunk. A fresh catalog that cannot be had (the server is down, the
+/// signature or schema does not fit this build, the serial is too low) is logged and the cached or embedded list
+/// stands: that list is one this build trusts, and what is installed is checked against its hashes. Cancel ends the
+/// catalog request too, as it ends the download.
 pub fn install(
     backend: &Backend,
     wanted: &Wanted,
@@ -109,10 +111,19 @@ pub fn install(
     if stopped() {
         return Err(Failure::Cancelled);
     }
-    let catalog = match backend.catalogs.refresh() {
+    // A folder an earlier uninstall could not delete must not be in this install's way.
+    backend.installs.sweep();
+    let transport = Cancellable {
+        inner: backend.transport.as_ref(),
+        cancel: cancel.clone(),
+    };
+    let catalog = match backend.catalogs.refresh(&transport) {
         Ok(fresh) => fresh,
-        Err(CatalogError::Fetch(_) | CatalogError::Io(_)) => backend.catalogs.current(),
-        Err(e) => return Err(Failure::Catalog(e.to_string())),
+        Err(_) if stopped() => return Err(Failure::Cancelled),
+        Err(e) => {
+            log::warn!("no fresh SDK list ({e}); using the one this build already trusts");
+            backend.catalogs.current()
+        }
     };
     let provider = catalog
         .provider(&wanted.provider)
@@ -124,14 +135,14 @@ pub fn install(
             led_core::APP_VERSION,
         )
         .ok_or(Failure::Unlisted)?;
-    if artifact.version != wanted.version || !artifact.sha256.eq_ignore_ascii_case(&wanted.sha256) {
+    // The consent dialog named the server too: a catalog that moves the file elsewhere asks again.
+    if artifact.version != wanted.version
+        || !artifact.sha256.eq_ignore_ascii_case(&wanted.sha256)
+        || artifact.host() != wanted.download_host
+    {
         let offer = catalog::offer(&catalog, &wanted.provider).ok_or(Failure::Unlisted)?;
         return Err(Failure::Changed(Box::new(offer)));
     }
-    let transport = Cancellable {
-        inner: backend.transport.as_ref(),
-        cancel: cancel.clone(),
-    };
     backend
         .installs
         .install(&transport, provider, artifact, progress)
@@ -158,6 +169,9 @@ pub enum FinalOp {
 
 pub fn finalize(backend: &Backend, provider: &str, op: &FinalOp) -> Result<(), Failure> {
     let installs = &backend.installs;
+    if *op == FinalOp::Uninstall {
+        installs.sweep();
+    }
     match op {
         FinalOp::Commit => installs.commit(provider),
         FinalOp::Undo { had_previous: true } => installs.rollback(provider),

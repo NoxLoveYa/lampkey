@@ -13,7 +13,7 @@ use std::{
 use minisign::{KeyAlgorithm, KeyPair};
 use sha2::{Digest, Sha256};
 
-use crate::*;
+use crate::{install::Scratch, source::CACHE_FILE, transport::fetch_bytes, *};
 
 const OS: &str = std::env::consts::OS;
 const ARCH: &str = std::env::consts::ARCH;
@@ -162,6 +162,12 @@ fn sign_with(pair: &KeyPair, json: &str) -> String {
         .into_string()
 }
 
+/// The cache file as `refresh_with` writes it.
+fn write_cache(dir: &Path, catalog: &str, signature: &str) {
+    let cached = serde_json::json!({ "catalog": catalog, "signature": signature });
+    std::fs::write(dir.join(CACHE_FILE), cached.to_string()).unwrap();
+}
+
 // ---- the committed catalog ---------------------------------------------------------------------------------
 
 #[test]
@@ -285,12 +291,7 @@ fn a_cache_with_a_bad_signature_is_ignored() {
     let (trusted, attacker) = (keypair(), keypair());
     let json = catalog_json(50, &provider);
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("catalog.json"), &json).unwrap();
-    std::fs::write(
-        dir.path().join("catalog.json.minisig"),
-        sign_with(&attacker, &json),
-    )
-    .unwrap();
+    write_cache(dir.path(), &json, &sign_with(&attacker, &json));
     let embedded_catalog = Catalog::parse(&catalog_json(1, &provider)).unwrap();
     assert_eq!(
         load_with(dir.path(), &trusted.pk.to_base64(), &embedded_catalog).serial,
@@ -347,17 +348,97 @@ fn a_cache_older_than_the_embedded_catalog_loses_to_it() {
     let pair = keypair();
     let json = catalog_json(2, &provider);
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("catalog.json"), &json).unwrap();
-    std::fs::write(
-        dir.path().join("catalog.json.minisig"),
-        sign_with(&pair, &json),
-    )
-    .unwrap();
+    write_cache(dir.path(), &json, &sign_with(&pair, &json));
     let embedded_catalog = Catalog::parse(&catalog_json(6, &provider)).unwrap();
     assert_eq!(
         load_with(dir.path(), &pair.pk.to_base64(), &embedded_catalog).serial,
         6
     );
+}
+
+#[test]
+fn the_cache_is_one_file_and_an_old_two_file_cache_is_ignored() {
+    let (provider, _, _) = sdk("1.0.0", b"dll");
+    let pair = keypair();
+    let key = pair.pk.to_base64();
+    let embedded_catalog = Catalog::parse(&catalog_json(1, &provider)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // What an earlier build wrote: a valid signed catalog in two files.
+    let old = catalog_json(40, &provider);
+    std::fs::write(dir.path().join("catalog.json"), &old).unwrap();
+    std::fs::write(
+        dir.path().join("catalog.json.minisig"),
+        sign_with(&pair, &old),
+    )
+    .unwrap();
+    assert_eq!(load_with(dir.path(), &key, &embedded_catalog).serial, 1);
+
+    let json = catalog_json(5, &provider);
+    let mut fake = Fake::default();
+    fake.routes.insert(
+        "https://example.test/c.json".into(),
+        json.clone().into_bytes(),
+    );
+    fake.routes.insert(
+        "https://example.test/c.json.minisig".into(),
+        sign_with(&pair, &json).into_bytes(),
+    );
+    refresh_with(
+        &fake,
+        "https://example.test/c.json",
+        dir.path(),
+        &key,
+        &embedded_catalog,
+    )
+    .unwrap();
+    assert!(dir.path().join(CACHE_FILE).exists());
+    assert_eq!(load_with(dir.path(), &key, &embedded_catalog).serial, 5);
+    // A catalog beside the signature of another one is not a cache any more: they are one file, one write.
+    let other = catalog_json(6, &provider);
+    write_cache(dir.path(), &other, &sign_with(&pair, &json));
+    assert_eq!(load_with(dir.path(), &key, &embedded_catalog).serial, 1);
+}
+
+#[test]
+fn the_same_serial_with_other_content_is_refused() {
+    let (provider, _, _) = sdk("1.0.0", b"dll");
+    let mut other = provider.clone();
+    other.name = "Another name".into();
+    let pair = keypair();
+    let key = pair.pk.to_base64();
+    let embedded_catalog = Catalog::parse(&catalog_json(5, &provider)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let fetch = |json: String| {
+        let mut fake = Fake::default();
+        fake.routes.insert(
+            "https://example.test/c.json".into(),
+            json.clone().into_bytes(),
+        );
+        fake.routes.insert(
+            "https://example.test/c.json.minisig".into(),
+            sign_with(&pair, &json).into_bytes(),
+        );
+        refresh_with(
+            &fake,
+            "https://example.test/c.json",
+            dir.path(),
+            &key,
+            &embedded_catalog,
+        )
+    };
+    // Same serial, same content: fine.
+    fetch(catalog_json(5, &provider)).unwrap();
+    let err = fetch(catalog_json(5, &other)).unwrap_err();
+    assert!(
+        matches!(err, CatalogError::SameSerialOtherContent(5)),
+        "{err}"
+    );
+    assert_eq!(
+        load_with(dir.path(), &key, &embedded_catalog).providers[0].name,
+        provider.name
+    );
+    // A higher serial may change anything.
+    fetch(catalog_json(6, &other)).unwrap();
 }
 
 #[test]
@@ -775,10 +856,19 @@ fn uninstall_removes_the_files_and_the_entry() {
     assert!(installs.uninstall("../x").is_err());
 }
 
+/// Replaces the installed DLL with a copy of a system DLL and loads it, as the daemon loads a provider's SDK.
+/// A mapped DLL cannot be deleted, while its folder can still be renamed (Windows 11): the case `uninstall` guards.
+#[cfg(windows)]
+fn load_installed_dll(installs: &Installs) -> libloading::Library {
+    let path = installs.library("vendor-rgb").unwrap().path;
+    std::fs::copy(r"C:\Windows\System32\version.dll", &path).unwrap();
+    // SAFETY: version.dll runs nothing of interest in its entry point.
+    unsafe { libloading::Library::new(&path) }.unwrap()
+}
+
 #[cfg(windows)]
 #[test]
 fn uninstall_of_a_loaded_library_fails_and_changes_nothing() {
-    // A handle open inside the folder (as a loaded DLL has) stops the rename: files and entry stay together.
     let (provider, a1, z1) = sdk("1.0.0", b"dll");
     let fake = Fake::with(&a1.url, z1);
     let dir = tempfile::tempdir().unwrap();
@@ -787,12 +877,146 @@ fn uninstall_of_a_loaded_library_fails_and_changes_nothing() {
         .install(&fake, &provider, &a1, &mut |_, _| {})
         .unwrap();
     let lib = installs.library("vendor-rgb").unwrap();
-    let held = std::fs::File::open(&lib.path).unwrap();
+    let loaded = load_installed_dll(&installs);
+
     assert!(installs.uninstall("vendor-rgb").is_err());
-    assert!(installs.library("vendor-rgb").is_some());
-    assert!(lib.path.exists());
-    drop(held);
+    assert!(installs.library("vendor-rgb").is_some(), "the entry stays");
+    assert!(
+        lib.path.exists(),
+        "and so does the file, where the entry says"
+    );
+    assert_eq!(
+        names(dir.path()),
+        ["installed.json", "vendor-rgb"],
+        "no trash left"
+    );
+
+    drop(loaded);
     installs.uninstall("vendor-rgb").unwrap();
+    assert_eq!(installs.library("vendor-rgb"), None);
+    assert_eq!(names(dir.path()), ["installed.json"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_commit_that_cannot_delete_the_old_version_keeps_it_recorded() {
+    let (provider, a1, z1) = sdk("1.0.0", b"old dll");
+    let (_, a2, z2) = sdk("1.1.0", b"new dll");
+    let mut fake = Fake::with(&a1.url, z1);
+    fake.routes.insert(a2.url.clone(), z2);
+    let dir = tempfile::tempdir().unwrap();
+    let installs = Installs::new(dir.path());
+    installs
+        .install(&fake, &provider, &a1, &mut |_, _| {})
+        .unwrap();
+    let loaded = load_installed_dll(&installs);
+    installs
+        .install(&fake, &provider, &a2, &mut |_, _| {})
+        .unwrap();
+
+    assert!(installs.commit("vendor-rgb").is_err());
+    let kept = installs.read().unwrap().providers[0].previous.clone();
+    assert_eq!(kept.map(|p| p.version).as_deref(), Some("1.0.0"));
+
+    drop(loaded);
+    installs.commit("vendor-rgb").unwrap();
+    assert_eq!(installs.read().unwrap().providers[0].previous, None);
+    assert_eq!(names(&dir.path().join("vendor-rgb")), ["1.1.0"]);
+}
+
+#[cfg(windows)]
+#[test]
+// Windows only, where this is the read-only attribute and nothing more.
+#[allow(clippy::permissions_set_readonly_false)]
+fn a_reinstall_that_cannot_record_itself_keeps_the_listed_copy() {
+    let (provider, a1, z1) = sdk("1.0.0", b"dll");
+    let fake = Fake::with(&a1.url, z1);
+    let dir = tempfile::tempdir().unwrap();
+    let installs = Installs::new(dir.path());
+    installs
+        .install(&fake, &provider, &a1, &mut |_, _| {})
+        .unwrap();
+    let file = installs.library("vendor-rgb").unwrap().path;
+    std::fs::write(&file, b"marker").unwrap();
+
+    // A read-only `installed.json` cannot be replaced: the write at the end of the install fails.
+    let record = dir.path().join("installed.json");
+    let mut perms = std::fs::metadata(&record).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&record, perms.clone()).unwrap();
+    let result = installs.install(&fake, &provider, &a1, &mut |_, _| {});
+    perms.set_readonly(false);
+    std::fs::set_permissions(&record, perms).unwrap();
+
+    assert!(result.is_err());
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        b"marker",
+        "the listed copy is still there"
+    );
+    assert_eq!(
+        names(dir.path()),
+        ["installed.json", "vendor-rgb"],
+        "and nothing is left over"
+    );
+}
+
+#[test]
+fn two_scratch_folders_for_one_id_are_distinct() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Scratch::new(dir.path(), "vendor-rgb").unwrap();
+    let b = Scratch::new(dir.path(), "vendor-rgb").unwrap();
+    assert_ne!(a.0, b.0);
+    assert!(a.0.is_dir() && b.0.is_dir());
+}
+
+#[test]
+fn sweep_deletes_leftovers_and_keeps_what_the_state_lists() {
+    let (provider, a1, z1) = sdk("1.0.0", b"old dll");
+    let (_, a2, z2) = sdk("1.1.0", b"new dll");
+    let mut fake = Fake::with(&a1.url, z1);
+    fake.routes.insert(a2.url.clone(), z2);
+    let dir = tempfile::tempdir().unwrap();
+    let installs = Installs::new(dir.path());
+    installs
+        .install(&fake, &provider, &a1, &mut |_, _| {})
+        .unwrap();
+    // 1.1.0 installed but not committed: both versions are listed and both stay.
+    installs
+        .install(&fake, &provider, &a2, &mut |_, _| {})
+        .unwrap();
+    let make = |rel: &str| {
+        let path = dir.path().join(rel);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("f"), b"x").unwrap();
+    };
+    // Other processes' scratch and trash (pid 1 is not this process), and a version no entry lists.
+    make(".tmp-vendor-rgb-1-0");
+    make(".trash-vendor-rgb-1-3");
+    make("vendor-rgb/0.9.0");
+    make("gone-rgb/1.0.0");
+    // This process's own scratch belongs to a job that may still run.
+    let own = Scratch::new(dir.path(), "vendor-rgb").unwrap();
+
+    installs.sweep();
+
+    let own_name = own.0.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(
+        names(dir.path()),
+        [own_name.as_str(), "installed.json", "vendor-rgb"]
+    );
+    assert_eq!(names(&dir.path().join("vendor-rgb")), ["1.0.0", "1.1.0"]);
+    assert!(installs.library("vendor-rgb").unwrap().path.exists());
+}
+
+#[test]
+fn sweep_leaves_everything_when_the_state_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("installed.json"), r#"{"schema":2}"#).unwrap();
+    let version = dir.path().join("vendor-rgb").join("1.0.0");
+    std::fs::create_dir_all(&version).unwrap();
+    Installs::new(dir.path()).sweep();
+    assert!(version.is_dir());
 }
 
 // ---- an install made before installed.json existed --------------------------------------------------------
@@ -815,6 +1039,23 @@ fn an_sdk_installed_by_an_earlier_build_is_adopted() {
     // Written to disk, and a second run changes nothing.
     assert!(dir.path().join("installed.json").exists());
     assert!(installs.adopt_legacy(&catalog).is_empty());
+}
+
+#[test]
+fn the_first_resolve_adopts_an_sdk_of_an_earlier_build() {
+    let dll = b"the old install";
+    let (provider, artifact, _) = sdk("1.0.0", dll);
+    let catalog = Catalog::parse(&catalog_json(1, &provider)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("vendor-rgb").join("1.0.0").join(DLL_NAME);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, dll).unwrap();
+    let installs = Installs::new(dir.path());
+    assert_eq!(installs.library("vendor-rgb"), None, "no entry before");
+
+    let lib = installs.resolve_with("vendor-rgb", &catalog).unwrap();
+    assert_eq!((lib.path, lib.sha256), (file, artifact.entry_sha256));
+    assert!(dir.path().join("installed.json").exists());
 }
 
 #[test]

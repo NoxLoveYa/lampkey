@@ -1,6 +1,6 @@
 //! The daemon half of the vendor SDK install flow: `UnloadProvider`, `ReloadProvider`, and telling the user that a
 //! keyboard needs its SDK. The download and the files are the GUI's (`catalog` crate); the daemon only loads what
-//! `installed.json` lists and never opens a socket.
+//! `installed.json` lists and never builds the HTTP client.
 
 use std::mem;
 
@@ -116,13 +116,13 @@ impl Engine {
             &mut self.slots[slot].state,
             SlotState::Unavailable(DeviceStatus::SdkMissing),
         );
-        let SlotState::Loaded(mut provider) = state else {
+        let SlotState::Loaded(provider) = state else {
             self.sync_placeholders(slot, Some(DeviceStatus::SdkMissing));
             return false;
         };
         let id = self.slots[slot].factory.id();
-        provider.release();
-        // The library is unmapped here, before anything answers: the caller may delete its files next.
+        // Dropping releases the SDK (the provider's `Drop`) and unmaps the library, before anything answers: the
+        // caller may delete its files next.
         drop(provider);
         log::info!("{id}: unloaded");
         let mut i = 0;

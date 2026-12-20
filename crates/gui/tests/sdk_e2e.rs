@@ -137,7 +137,7 @@ fn the_install_flow_on_a_real_board() {
             });
             let offer = board.sdk_offer.clone().unwrap();
             println!("offer after {}: {board:?}", ms(took));
-            match backend.catalogs.refresh() {
+            match backend.catalogs.refresh(backend.transport.as_ref()) {
                 Ok(catalog) => println!("fresh signed catalog: serial {}", catalog.serial),
                 Err(e) => println!("fresh catalog failed, the embedded copy stands: {e}"),
             }

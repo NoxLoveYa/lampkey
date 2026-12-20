@@ -7,15 +7,16 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use led_core::provider::LibraryRef;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    Artifact, InstallError, Installs, ProviderEntry,
+    Artifact, InstallError, Installs, ProviderEntry, StateError,
     files::{hex, sha256_file},
-    model::is_plain_name,
+    model::{is_plain_name, is_provider_id},
     state::{InstalledProvider, InstalledVersion},
     transport::{Transport, fetch},
 };
@@ -91,19 +92,26 @@ impl Installs {
             sha256: entry_sha256.clone(),
             previous: None,
         };
+        // A folder this version already has (a repair, or leftovers) is moved aside, not deleted, until the new
+        // entry is written: if that fails it comes back, and the listed copy is never lost.
+        let mut aside: Option<PathBuf> = None;
+        let mut placed = false;
         let replaced = self.update(|state| {
             let old = state.find(id).cloned();
-            // A directory this version already has (a repair, or leftovers) makes way. If the library is loaded the
-            // removal fails: the caller sends `UnloadProvider` first.
             let keeps = old.as_ref().and_then(|o| o.previous.as_ref());
             if target.exists() {
-                fs::remove_dir_all(&target)?;
+                let to = self.dir.join(unique_name(&format!(".trash-{id}")));
+                fs::rename(&target, &to)?;
+                aside = Some(to);
             }
-            if let Some(stale) = keeps.filter(|p| p.version != *version) {
-                remove_version_dir(&self.provider_dir(id), &stale.version);
+            if let Some(stale) = keeps.filter(|p| p.version != *version)
+                && let Err(e) = remove_version_dir(&self.provider_dir(id), &stale.version)
+            {
+                log::warn!("cannot delete the stale version {}: {e}", stale.version);
             }
             fs::create_dir_all(self.provider_dir(id))?;
             fs::rename(&staged, &target)?;
+            placed = true;
 
             let mut entry = new.clone();
             let replaced = match old {
@@ -121,8 +129,25 @@ impl Installs {
             state.providers.push(entry);
             Ok(replaced)
         });
-        let replaced =
-            replaced.inspect_err(|_| remove_version_dir(&self.provider_dir(id), version))?;
+        let replaced = match replaced {
+            Ok(replaced) => {
+                if let Some(old) = aside {
+                    delete_or_leave(&old);
+                }
+                replaced
+            }
+            Err(e) => {
+                if placed {
+                    delete_or_leave(&target);
+                }
+                if let Some(old) = aside
+                    && let Err(restore) = fs::rename(&old, &target)
+                {
+                    log::error!("cannot put {} back: {restore}", target.display());
+                }
+                return Err(e);
+            }
+        };
         Ok(Installation {
             library: LibraryRef {
                 path: self.dir.join(&rel),
@@ -132,7 +157,8 @@ impl Installs {
         })
     }
 
-    /// The new version loaded: delete the one it replaced.
+    /// The new version loaded: delete the one it replaced. `previous` stays recorded until the delete worked, so a
+    /// failure (an error here) leaves the entry and the files agreeing and a later commit tries again.
     pub fn commit(&self, id: &str) -> Result<(), InstallError> {
         self.update(|state| {
             let entry = state
@@ -140,14 +166,17 @@ impl Installs {
                 .iter_mut()
                 .find(|p| p.id == id)
                 .ok_or_else(|| InstallError::NotInstalled(id.to_owned()))?;
-            if let Some(old) = entry.previous.take() {
-                remove_version_dir(&self.provider_dir(id), &old.version);
+            if let Some(old) = &entry.previous {
+                remove_version_dir(&self.provider_dir(id), &old.version)?;
             }
+            entry.previous = None;
             Ok(())
         })
     }
 
-    /// The new version did not load: remove it and put the previous one back in force.
+    /// The new version did not load: put the previous one back in force and delete the new one. The old version is
+    /// in force whether or not the delete worked: a folder left behind is no entry's and the next [`sweep`](Self::sweep)
+    /// removes it.
     pub fn rollback(&self, id: &str) -> Result<(), InstallError> {
         self.update(|state| {
             let entry = state
@@ -158,48 +187,135 @@ impl Installs {
             let Some(old) = entry.previous.take() else {
                 return Ok(());
             };
-            remove_version_dir(&self.provider_dir(id), &entry.version);
-            entry.version = old.version;
+            let failed = std::mem::replace(&mut entry.version, old.version);
             entry.path = old.path;
             entry.sha256 = old.sha256;
+            if let Err(e) = remove_version_dir(&self.provider_dir(id), &failed) {
+                log::warn!("cannot delete the failed version {failed}: {e}");
+            }
             Ok(())
         })
     }
 
-    /// Removes every file of `id` and its entry. The daemon must have unloaded it. The folder is renamed first: while
-    /// a loaded DLL is inside, the rename fails and nothing changes.
+    /// Removes every file of `id`, then its entry. The daemon must have unloaded it.
+    ///
+    /// A loaded DLL does not stop a folder rename on Windows 11, so the rename proves nothing: the folder is moved to
+    /// a unique trash name (the loader keeps the file open but the path is free for a new install), deleted there,
+    /// and put back when the delete fails (a locked file), with the entry untouched and an error. The entry goes only
+    /// after the files are gone, so the two never disagree about a library that is still on disk.
     pub fn uninstall(&self, id: &str) -> Result<(), InstallError> {
-        if !is_plain_name(id, 64) {
+        if !is_provider_id(id) {
             return Err(InstallError::NotInstalled(id.to_owned()));
         }
+        // A file a newer build wrote must stay as it is: stop before any file is touched.
+        if let Err(e @ StateError::UnknownSchema(_)) = self.read() {
+            return Err(e.into());
+        }
         let dir = self.provider_dir(id);
-        let trash = self.dir.join(format!(".trash-{id}-{}", std::process::id()));
-        let moved = match fs::rename(&dir, &trash) {
-            Ok(()) => true,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        let trash = self.dir.join(unique_name(&format!(".trash-{id}")));
+        match fs::rename(&dir, &trash) {
+            Ok(()) => {
+                if let Err(e) = fs::remove_dir_all(&trash) {
+                    // What is left of it goes back, so the folder and the entry stay together.
+                    if let Err(back) = fs::rename(&trash, &dir) {
+                        log::error!("cannot put {} back: {back}", dir.display());
+                    }
+                    return Err(e.into());
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
-        };
-        let result = self.update(|state| {
+        }
+        self.update(|state| {
             state.providers.retain(|p| p.id != id);
             Ok(())
-        });
-        if moved {
-            if result.is_ok() {
-                if let Err(e) = fs::remove_dir_all(&trash) {
-                    log::warn!("cannot delete {}: {e}", trash.display());
-                }
-            } else {
-                // The entry is still there: put the files back so the two agree.
-                let _ = fs::rename(&trash, &dir);
-            }
-        }
-        result
+        })
     }
+
+    /// Deletes what an earlier run left behind: scratch and trash folders of other processes, and version folders no
+    /// entry lists (a failed delete, a crash). Whatever cannot be deleted (a loaded library) stays for the next
+    /// sweep. Nothing is deleted when `installed.json` cannot be read.
+    pub fn sweep(&self) {
+        // An SDK installed before `installed.json` existed has no entry yet: it is not a leftover.
+        self.adopt_legacy(crate::embedded());
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return;
+        };
+        self.locked(|| {
+            let Ok(state) = self.read() else { return };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                if name.starts_with(".tmp-") || name.starts_with(".trash-") {
+                    // This process's own scratch is somebody's running job.
+                    if owner_pid(&name) != Some(std::process::id()) {
+                        delete_or_leave(&path);
+                    }
+                } else if is_provider_id(&name) {
+                    let listed = state.find(&name);
+                    let keep: Vec<&str> = listed
+                        .into_iter()
+                        .flat_map(|p| {
+                            [
+                                Some(p.version.as_str()),
+                                p.previous.as_ref().map(|v| v.version.as_str()),
+                            ]
+                        })
+                        .flatten()
+                        .collect();
+                    sweep_versions(&path, &keep);
+                }
+            }
+        });
+    }
+}
+
+/// Deletes the version folders of `provider_dir` that are not in `keep`, and the folder itself once it is empty.
+fn sweep_versions(provider_dir: &Path, keep: &[&str]) {
+    let Ok(versions) = fs::read_dir(provider_dir) else {
+        return;
+    };
+    for version in versions.flatten() {
+        let name = version.file_name().to_string_lossy().into_owned();
+        if version.path().is_dir() && !keep.contains(&name.as_str()) {
+            delete_or_leave(&version.path());
+        }
+    }
+    // Fails while anything is left in it, which is the point.
+    let _ = fs::remove_dir(provider_dir);
+}
+
+fn delete_or_leave(dir: &Path) {
+    if let Err(e) = fs::remove_dir_all(dir)
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        log::warn!("cannot delete {}: {e}", dir.display());
+    }
+}
+
+/// A name no other call in any process shares: `<prefix>-<pid>-<counter>`.
+fn unique_name(prefix: &str) -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "{prefix}-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+/// The process id in a name made by [`unique_name`].
+fn owner_pid(name: &str) -> Option<u32> {
+    let mut parts = name.rsplitn(3, '-');
+    let _counter = parts.next()?;
+    parts.next()?.parse().ok()
 }
 
 fn check_entry(provider: &ProviderEntry, artifact: &Artifact) -> Result<(), InstallError> {
     let bad = |why: String| InstallError::BadEntry(provider.id.clone(), why);
-    if !is_plain_name(&provider.id, 64) || provider.id.contains('.') {
+    if !is_provider_id(&provider.id) {
         return Err(bad(format!("id {:?} is not a plain name", provider.id)));
     }
     artifact.validate().map_err(bad)
@@ -268,30 +384,34 @@ fn unpack_entry(archive: &Path, artifact: &Artifact, out_dir: &Path) -> Result<(
     Ok(())
 }
 
-/// `<providers>/<id>/<version>`, when `version` is a plain name (it comes from a user-writable file).
-fn remove_version_dir(provider_dir: &Path, version: &str) {
+/// Deletes `<providers>/<id>/<version>` when `version` is a plain name (it comes from a user-writable file). A
+/// folder that is not there is fine.
+fn remove_version_dir(provider_dir: &Path, version: &str) -> io::Result<()> {
     if !is_plain_name(version, 32) {
-        return;
+        return Ok(());
     }
-    let dir = provider_dir.join(version);
-    if let Err(e) = fs::remove_dir_all(&dir)
-        && e.kind() != io::ErrorKind::NotFound
-    {
-        log::warn!("cannot delete {}: {e}", dir.display());
+    match fs::remove_dir_all(provider_dir.join(version)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
     }
 }
 
-/// A scratch folder inside the providers dir (same volume, so the final move is a rename), deleted on drop.
-struct Scratch(PathBuf);
+/// A scratch folder inside the providers dir (same volume, so the final move is a rename), deleted on drop. Its
+/// name is unique per call: a cancelled job still running and the job that replaced it never share one.
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    fn new(providers_dir: &Path, id: &str) -> io::Result<Self> {
-        let dir = providers_dir.join(format!(".tmp-{id}-{}", std::process::id()));
-        if dir.exists() {
-            fs::remove_dir_all(&dir)?;
+    pub(crate) fn new(providers_dir: &Path, id: &str) -> io::Result<Self> {
+        fs::create_dir_all(providers_dir)?;
+        loop {
+            let dir = providers_dir.join(unique_name(&format!(".tmp-{id}")));
+            match fs::create_dir(&dir) {
+                Ok(()) => return Ok(Self(dir)),
+                // Left by an earlier process that had this id: take the next counter value.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            }
         }
-        fs::create_dir_all(&dir)?;
-        Ok(Self(dir))
     }
 
     fn path(&self) -> &Path {

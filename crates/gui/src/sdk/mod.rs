@@ -1,5 +1,5 @@
-//! Vendor SDK install, update and removal, the GUI's half (architecture "Install flow"). The daemon has no network
-//! code: the download, its checks and the file changes happen here, and the daemon is only asked to load and
+//! Vendor SDK install, update and removal, the GUI's half (architecture "Install flow"). The daemon code path never
+//! builds the HTTP client: the download, its checks and the file changes happen here, and the daemon is only asked to load and
 //! unload (`ReloadProvider`, `UnloadProvider`).
 //!
 //! - `machine`: the flow as a pure state machine; every input returns the actions to carry out.

@@ -20,13 +20,13 @@ pub type Cancel = Arc<AtomicBool>;
 pub trait Catalogs: Send + Sync {
     /// The catalog in force without the network: the verified cache, else the copy embedded in the exe.
     fn current(&self) -> Catalog;
-    /// A fresh signed catalog from the network, stored in the cache when it verifies.
-    fn refresh(&self) -> Result<Catalog, CatalogError>;
+    /// A fresh signed catalog fetched with `transport` (so the caller can make the request cancellable), stored in
+    /// the cache when it verifies.
+    fn refresh(&self, transport: &dyn Transport) -> Result<Catalog, CatalogError>;
 }
 
-/// The signed catalog of the project, fetched with `transport` into `dir`.
+/// The signed catalog of the project, cached in `dir`.
 pub struct Signed {
-    pub transport: Arc<dyn Transport + Send + Sync>,
     pub dir: PathBuf,
 }
 
@@ -35,8 +35,8 @@ impl Catalogs for Signed {
         load(&self.dir)
     }
 
-    fn refresh(&self) -> Result<Catalog, CatalogError> {
-        refresh(self.transport.as_ref(), &self.dir)
+    fn refresh(&self, transport: &dyn Transport) -> Result<Catalog, CatalogError> {
+        refresh(transport, &self.dir)
     }
 }
 
@@ -57,7 +57,6 @@ impl Backend {
         Some(Self {
             installs: Installs::new(paths.providers_dir()),
             catalogs: Arc::new(Signed {
-                transport: transport.clone(),
                 dir: paths.catalog_dir(),
             }),
             transport,

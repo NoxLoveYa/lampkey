@@ -399,10 +399,6 @@ impl Engine {
     /// earliest animated scene or a USB retry. A static profile arms no timer.
     fn run(mut self, rx: mpsc::Receiver<Command>) {
         self.host.settings(self.profiles.settings());
-        // An SDK an earlier build installed gets its `installed.json` entry before the first board asks for it.
-        if let Some(installs) = &self.installs {
-            installs.adopt_legacy(&self.catalog);
-        }
         self.reconcile();
         self.publish_changes();
         loop {

@@ -142,6 +142,9 @@ pub enum Opened {
     UpToDate,
     /// Another dialog or job is on: the request is dropped.
     Busy,
+    /// The user cancelled a download of this SDK and its worker has not reported yet: it may still be writing files
+    /// of this provider, so no new job starts until it has.
+    Stopping,
 }
 
 #[derive(Debug)]
@@ -150,6 +153,9 @@ pub struct Machine {
     next_job: JobId,
     /// The last failure per provider, for the "Error" state of its row; cleared when a new job starts.
     errors: BTreeMap<String, String>,
+    /// Worker jobs (a download or a file change) that have not reported yet, with the provider they touch. Cancel
+    /// returns the dialog to idle at once, but the worker is still running until its result arrives.
+    inflight: BTreeMap<JobId, String>,
 }
 
 impl Default for Machine {
@@ -158,11 +164,17 @@ impl Default for Machine {
             flow: Flow::Idle,
             next_job: 1,
             errors: BTreeMap::new(),
+            inflight: BTreeMap::new(),
         }
     }
 }
 
 impl Machine {
+    /// A worker job of `provider` is still running: see [`Opened::Stopping`].
+    pub fn stopping(&self, provider: &str) -> bool {
+        self.inflight.values().any(|p| p == provider)
+    }
+
     pub fn flow(&self) -> &Flow {
         &self.flow
     }
@@ -199,6 +211,9 @@ impl Machine {
         if !self.is_idle() {
             return Ok(Opened::Busy);
         }
+        if self.stopping(provider) {
+            return Ok(Opened::Stopping);
+        }
         let offer = library.offer(provider).ok_or(Failure::Unlisted)?;
         let from = library.installed.get(provider).cloned();
         if from.is_some() && library.update_for(provider).is_none() {
@@ -212,11 +227,16 @@ impl Machine {
         Ok(Opened::Consent)
     }
 
-    /// Opens the "Remove?" dialog. False when `provider` is not installed or something else is on.
+    /// Opens the "Remove?" dialog. False when `provider` is not installed, something else is on or a cancelled job
+    /// of it is still stopping.
     pub fn open_remove(&mut self, library: &Library, provider: &str) -> bool {
         let name = library.catalog.provider(provider).map(|p| p.name.clone());
         match name {
-            Some(name) if self.is_idle() && library.installed.contains_key(provider) => {
+            Some(name)
+                if self.is_idle()
+                    && !self.stopping(provider)
+                    && library.installed.contains_key(provider) =>
+            {
                 self.flow = Flow::ConfirmRemove {
                     provider: provider.to_owned(),
                     name,
@@ -229,6 +249,9 @@ impl Machine {
 
     /// The primary button: Install, Update, Remove or Retry.
     pub fn confirm(&mut self) -> Vec<Action> {
+        if self.provider().is_some_and(|p| self.stopping(p)) {
+            return Vec::new();
+        }
         match std::mem::replace(&mut self.flow, Flow::Idle) {
             Flow::Consent { offer, from, .. }
             | Flow::Failed {
@@ -266,6 +289,7 @@ impl Machine {
         let job = self.new_job(&offer.provider);
         let cancel: Cancel = Arc::new(AtomicBool::new(false));
         let wanted = Wanted::of(&offer);
+        self.inflight.insert(job, offer.provider.clone());
         self.flow = Flow::Downloading {
             job,
             total: offer.size,
@@ -297,6 +321,12 @@ impl Machine {
             step: Step::Unload,
             request,
         }]
+    }
+
+    /// A file change on a worker, which counts as running until its result arrives.
+    fn finalize_action(&mut self, job: JobId, provider: String, op: FinalOp) -> Action {
+        self.inflight.insert(job, provider.clone());
+        Action::Finalize { job, provider, op }
     }
 
     fn new_job(&mut self, provider: &str) -> JobId {
@@ -338,6 +368,7 @@ impl Machine {
         provider: &str,
         result: Result<Installation, Failure>,
     ) -> Vec<Action> {
+        self.inflight.remove(&job);
         let Flow::Downloading {
             job: current,
             offer,
@@ -345,10 +376,10 @@ impl Machine {
             ..
         } = &self.flow
         else {
-            return Self::undo_stale(job, provider, result);
+            return self.undo_stale(job, provider, result);
         };
         if *current != job {
-            return Self::undo_stale(job, provider, result);
+            return self.undo_stale(job, provider, result);
         }
         let (offer, from) = (offer.clone(), from.clone());
         match result {
@@ -396,19 +427,21 @@ impl Machine {
         }
     }
 
+    /// The result of a job nobody waits for (cancelled). It is undone while the provider still counts as busy, so a
+    /// newer job never meets its files.
     fn undo_stale(
+        &mut self,
         job: JobId,
         provider: &str,
         result: Result<Installation, Failure>,
     ) -> Vec<Action> {
         match result {
-            Ok(installation) => vec![Action::Finalize {
-                job,
-                provider: provider.to_owned(),
-                op: FinalOp::Undo {
+            Ok(installation) => {
+                let op = FinalOp::Undo {
                     had_previous: installation.replaced.is_some(),
-                },
-            }],
+                };
+                vec![self.finalize_action(job, provider.to_owned(), op)]
+            }
             Err(_) => Vec::new(),
         }
     }
@@ -445,7 +478,7 @@ impl Machine {
                     from,
                     outcome,
                 };
-                vec![Action::Finalize { job, provider, op }]
+                vec![self.finalize_action(job, provider, op)]
             }
             (
                 Flow::Removing {
@@ -464,11 +497,7 @@ impl Machine {
                         name: name.clone(),
                         stage: RemoveStage::Deleting,
                     };
-                    vec![Action::Finalize {
-                        job,
-                        provider,
-                        op: FinalOp::Uninstall,
-                    }]
+                    vec![self.finalize_action(job, provider, FinalOp::Uninstall)]
                 }
                 Err(why) => {
                     let (provider, name) = (provider.clone(), name.clone());
@@ -493,6 +522,7 @@ impl Machine {
 
     /// The worker's answer to [`Action::Finalize`].
     pub fn finalized(&mut self, job: JobId, result: Result<(), Failure>) -> Vec<Action> {
+        self.inflight.remove(&job);
         match &self.flow {
             Flow::Finishing {
                 job: current,
