@@ -15,7 +15,9 @@ import { DeviceMenu } from "device-menu.slint";
 import { ProfileMenu } from "menus.slint";
 import { ConfirmDialog, Snack } from "confirm.slint";
 import { LayoutCheckDialog, LayoutPickerDialog } from "layout-check.slint";
+import { MappingDialog, Mapping, MapMark, MapMarkKind, MapChip, MapChipState, MapLabel, MapStat } from "mapping.slint";
 
+export { Mapping, MapMark, MapMarkKind, MapChip, MapChipState, MapLabel, MapStat }
 export { ResizeEdge, Model, Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt }
 
 export component MainWindow inherits Window {
@@ -180,6 +182,11 @@ export component MainWindow inherits Window {
     }
 
     LayoutCheckDialog {
+        width: root.width;
+        height: root.height;
+    }
+
+    MappingDialog {
         width: root.width;
         height: root.height;
     }
