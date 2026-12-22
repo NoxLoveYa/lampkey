@@ -103,8 +103,8 @@ coloured; where it stands alone, the tooltip or the accessible name has the word
 **Pictures.** A card of the strip always shows the whole board. Large cards come close for Still, Breathing, Colour cycle and
 Key fade, cards of the picker for effects of single keys (`effect_list::card`). A layer that lies on a base has a dim ground
 under it in its picture. One that answers to typing shows keys being pressed, slowed down so that an answer is always in
-sight; the real keyboard is not read. A still picture of a pulsing effect uses the brightest of a few sampled moments, so no card
-is black. A picture is made when it scrolls into view; until then the card is `sheet`.
+sight; the real keyboard is not read. A still picture of a pulsing effect uses the brightest of a few sampled moments, so no
+card is black. A picture is made when it scrolls into view; until then the card is `sheet`.
 
 **Legends** on lit keys are pure black or white, whichever has more contrast on the cap (at least 4.5:1 on any colour).
 
@@ -162,11 +162,11 @@ Dock, sheet, three columns 164 / rest / 316, gap 36 (narrow 136 / rest / 268, ga
   after one use. Clear all can be undone from its toast.
 
 ### 5.4 Layers (`app-layers*`)
-Dock, sheet. Row: "Layers", "The first one lies on top", then for the chosen layer Strength, Mix, its keys, "..."
-(Rename, Duplicate, Save as a preset, Delete), and Add. The hint goes when long texts leave no room for all of it. Below: one card per
-layer, top first, 6 columns, 110 high (100): picture, name, role, eye. 7 and 8 stand in one row of 8; from 9 on two rows of 8,
-52 high (46), with the mark of the role alone in a corner of the picture: all 16 fit without scrolling. Chosen = `ink` fill.
-Hidden = picture at 30 %, crossed eye.
+Dock, sheet. Row: "Layers", "The first one lies on top", then for the chosen layer Strength, Mix, its keys, "..." (Rename,
+Duplicate, Save as a preset, Delete), and Add. The hint goes when long texts leave no room for all of it. Below: one card per
+layer, top first, 6 columns, 110 high (100): picture, name, role, eye. 7 and 8 stand in one row of 8; from 9 on two rows of
+8, 52 high (46), with the mark of the role alone in a corner of the picture: all 16 fit without scrolling. Chosen = `ink`
+fill. Hidden = picture at 30 %, crossed eye.
 
 - **The base is the ground**: a `tone` plate, 6 px larger than the pile, lies under all cards. The card of the base is one with
   it, those above are `lifted`. One layer alone has no plate.
@@ -196,31 +196,32 @@ Arrows, F keys, Modifiers (only sets the board has), Swap, None. Several lights 
 ### 5.6 Effect picker (`app-picker*`)
 Page. Head: back, "Choose an effect" or "Add a layer", "For Candy wave in Candy", segments Effects / Presets / Yours, search.
 Filter row: the four roles as chips with their marks, one open at a time, and "In my colours", which draws every card in the
-layer's colours; in the preset tabs "Take the colours only", which needs no roles. Under the row one line says what the role does.
+layer's colours; in the preset tabs "Take the colours only", which needs no roles. Under the row one line says what the role
+does.
 
-Cards in 5 columns, each effect once. Changing a layer opens on the role of its effect, with that one chosen; adding as in 5.4.
-Search looks at name, description and words like "fire", through all roles, with a heading per role. Presets offers built-in and
-downloaded presets of one layer, and the layers above the base out of larger ones; Yours the same of your own. Equal ones
-appear once. A role with nothing says "No painted presets yet" and offers "Show effects". Choosing returns to Customise, with a toast to undo it. Keys, strength, mix, brightness
-and visibility of the layer stay. The layer takes the name of the preset, or loses the name an effect gave it; a name the user typed
-stays.
+Cards in 5 columns, each effect once. Changing a layer opens on the role of its effect, with that one chosen; adding as in
+5.4. Search looks at name, description and words like "fire", through all roles, with a heading per role. Presets offers
+built-in and downloaded presets of one layer, and the layers above the base out of larger ones; Yours the same of your own.
+Equal ones appear once. A role with nothing says "No painted presets yet" and offers "Show effects". Choosing returns to
+Customise, with a toast to undo it. Keys, strength, mix, brightness and visibility of the layer stay. The layer takes the
+name of the preset, or loses the name an effect gave it; a name the user typed stays.
 
 ### 5.7 Presets (`app-presets*`)
-Page. Head: segments Built in / Yours / Online, search, filter menu (Mood: Any, Calm, Warm, Cool, Colourful; Only what fits my
-keyboard), import. Filter row: chips All, Still, Moves, Reacts to typing, and the count. Large cards: on the picture a pill with
-the roles, "Base + Reactive" (marks alone from four on; the cards of the strip have marks only), then name,
-one line, **Use**. The line says, first match: "Needs led-setter 0.4 or newer" (Use disabled), "On your keyboard" (button becomes
-Customise), "7 keys need a place", "No base. It lies on your look", description or author. Badge "In My looks" when saved. Online: nothing is loaded before "Show
-online presets" is pressed. Then loading cards with Stop, or the last list with a band "Can't reach GitHub. ..." and Try again.
-Consent, cache and download rules stay as in `PRESETS.md`.
+Page. Head: segments Built in / Yours / Online, search, filter menu (Mood: Any, Calm, Warm, Cool, Colourful; Only what fits
+my keyboard), import. Filter row: chips All, Still, Moves, Reacts to typing, and the count. Large cards: on the picture a
+pill with the roles, "Base + Reactive" (marks alone from four on; the cards of the strip have marks only), then name, one
+line, **Use**. The line says, first match: "Needs led-setter 0.4 or newer" (Use disabled), "On your keyboard" (button becomes
+Customise), "7 keys need a place", "No base. It lies on your look", description or author. Badge "In My looks" when saved.
+Online: nothing is loaded before "Show online presets" is pressed. Then loading cards with Stop, or the last list with a band
+"Can't reach GitHub. ..." and Try again. Consent, cache and download rules stay as in `PRESETS.md`.
 
 ### 5.8 One preset (`app-preset-*`) and Choose keys (`app-match*`)
 The stage shows the preset; **the real keyboard changes only with Use**. Head: back, name, description; "..." (Add as a layer,
 Choose keys, Export, and for own ones Rename, Delete), Save to My looks, **Use**. Dock, plain: four facts (the roles over
 the names of the layers, colours, your keyboard, made by), then tags that lead to the list, and previous / next.
 
-**A preset without a base** (only animated or reactive layers) says so. The stage shows it over the look in use, and Use lays its
-layers on that look, with Undo in the toast.
+**A preset without a base** (only animated or reactive layers) says so. The stage shows it over the look in use, and Use lays
+its layers on that look, with Undo in the toast.
 
 A preset with painted keys the keyboard lacks has **Choose keys** as its main button: the stage shows the result on your board;
 the dock a small picture "As it was made", the missing keys as chips with their colour and where they went. Choose opens with
