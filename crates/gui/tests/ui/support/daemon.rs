@@ -4,7 +4,7 @@
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use gui::{
-    MainWindow, Model, Screen,
+    MainWindow, Screen,
     app::{App, Tag},
     client::Incoming,
     sample,
@@ -18,7 +18,7 @@ use led_core::{
     profile_file::ProfileFile,
     provider::{Capabilities, LayoutChoice, Lighting},
 };
-use slint::{ComponentHandle, Model as _};
+use slint::ComponentHandle;
 
 use super::{Sent, StubHost, go, open_window, recorder, settle};
 
@@ -418,8 +418,10 @@ impl Ctx {
         self.host.dir.path().to_path_buf()
     }
 
-    pub fn model(&self) -> Model<'_> {
-        self.window.global::<Model>()
+    /// The pixels of the keyboard on the stage.
+    pub fn picture(&self) -> Vec<u8> {
+        let stage = self.window.global::<gui::Stage>();
+        stage.get_picture().to_rgb8().unwrap().as_bytes().to_vec()
     }
 
     /// Lets timers run, then answers everything the GUI asked until it asks no more. Returns what it asked.
@@ -461,10 +463,6 @@ impl Ctx {
         let event = self.fake.borrow().preview();
         self.app.handle(event);
     }
-}
-
-pub fn held_keys(model: &Model) -> usize {
-    model.get_keys().iter().filter(|k| k.down).count()
 }
 
 pub fn paint_keys(p: &Profile, layer: usize) -> usize {

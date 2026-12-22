@@ -150,8 +150,8 @@ fn a_new_layer_goes_where_it_can_be_seen() {
     // It is the chosen one: its colour is what the colour picker changes.
     let color = |p: &Profile| p.layers[0].effect.colors().unwrap()[0];
     let first = color(&c.draft());
-    c.model().set_hue(280.0);
-    c.model().invoke_color_edited();
+    let customise = c.window.global::<gui::CustomiseUi>();
+    customise.invoke_colour_edited(280.0, 1.0, 1.0);
     c.pump();
     assert_ne!(color(&c.draft()), first);
     // Undo of the last one only.

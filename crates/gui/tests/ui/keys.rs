@@ -13,7 +13,7 @@ use crate::{
     },
     support::{
         HEIGHT, WIDTH, click,
-        daemon::{Ctx, held_keys},
+        daemon::Ctx,
         drag, go, press_key, press_text, resize, settle, shell, shot,
     },
 };
@@ -144,16 +144,18 @@ fn sets_of_keys() {
     c.pump();
 }
 
-/// The rows of the keyboard know the keys that are down. The picture of the stage does not show them yet.
 #[test]
-fn held_keys_are_known() {
+fn held_keys_show_on_the_stage() {
     let c = keys_of_the_wave();
+    let up = c.picture();
     c.fake.borrow_mut().keys_down = vec![KeyId::KeyA, KeyId::KeyS, KeyId::KeyD];
     c.pushed_preview();
-    assert_eq!(held_keys(&c.model()), 3);
+    settle();
+    assert_ne!(c.picture(), up);
     c.fake.borrow_mut().keys_down.clear();
     c.pushed_preview();
-    assert_eq!(held_keys(&c.model()), 0);
+    settle();
+    assert_eq!(c.picture(), up);
 }
 
 #[test]

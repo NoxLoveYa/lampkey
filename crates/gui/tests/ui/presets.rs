@@ -8,7 +8,7 @@ use crate::support::{
     daemon::{Ctx, kinds},
     error, expire_error, move_to, press_key, press_text, resize, settle, shell, shot, shot_both,
 };
-use gui::{MenuRow, PresetCard, PresetsModel, PresetsShow, PresetsUi, Screen, app::LookState};
+use gui::{MenuRow, PresetCard, PresetsShow, PresetsUi, Screen, app::LookState};
 use led_core::{EffectKind, ipc::Request, preset::Preset, profile::PROFILE_JSON_LIMIT};
 use samples::{FUTURE, JUNK, LONG, STUDIO, card, card_line, go_to, on_board, open};
 use slint::{
@@ -151,7 +151,7 @@ fn using_a_preset_is_one_press_and_browsing_changes_nothing() {
         !names.contains(&"Ember ripple".to_owned()),
         "not in My looks: {names:?}"
     );
-    c.model().invoke_save_profile();
+    c.app.save_profile();
     c.pump();
     assert_eq!(app.look_head().state, LookState::Saved);
     let names = app.profile_names();
@@ -291,8 +291,11 @@ fn the_pictures_follow_the_theme_at_once() {
         picture.to_rgba8().unwrap().as_bytes().to_vec()
     };
     let before = pixels();
-    let dark = c.model().get_dark();
-    c.model().invoke_theme_picked(!dark);
+    let dark = c.window.global::<gui::Tokens>().get_dark();
+    // The themes of the setting are dark, light.
+    c.window
+        .global::<gui::SettingsUi>()
+        .invoke_theme_picked(i32::from(dark));
     settle();
     assert!(pixels() != before, "the picture kept the old theme");
 }
@@ -523,65 +526,4 @@ fn a_long_list_makes_only_the_cards_near_the_view() {
     ui.set_place(-5_000.0);
     settle();
     shot("presets-long-list-dark");
-}
-
-/// The Presets tab of the effect gallery and the Save dialog of the layers use the same presets.
-#[test]
-fn the_gallery_and_the_save_dialog_share_the_presets() {
-    let c = Ctx::on(Screen::Lighting);
-    let (window, model) = (&c.window, c.model());
-    model.invoke_pick_profile("work".into());
-    c.pump();
-    let pm = window.global::<PresetsModel>();
-    model.set_gallery_open(true);
-    pm.set_gallery_tab(1);
-    settle();
-    assert_eq!(
-        pm.get_gallery_rows().row_count(),
-        31,
-        "built-in effects only"
-    );
-    shot("presets-gallery-dark");
-    let gallery = pm.get_gallery_rows();
-    let ember = gallery.iter().find(|r| r.name == "Ember ripple").unwrap();
-    let before = c.draft();
-    pm.invoke_gallery_pick(ember.key);
-    c.pump();
-    let added = c.draft();
-    assert_eq!(added.layers.len(), before.layers.len() + 1);
-    let top = &added.layers[0].effect;
-    assert_eq!(top.kind(), EffectKind::Ripple, "what reacts goes on top");
-    assert_eq!(&added.layers[1..], &before.layers[..]);
-    assert!(!model.get_gallery_open() && model.get_unsaved());
-    pm.set_gallery_tab(0);
-
-    // Save the layer as a preset: it is in Yours, and its file is where the host keeps them.
-    pm.invoke_open_save(1);
-    assert!(pm.get_save_open());
-    assert_eq!(pm.get_save_what(), 1);
-    pm.set_save_name("Night ember".into());
-    pm.invoke_save_edited();
-    pm.invoke_save_tag_add("warm".into());
-    pm.invoke_save_tag_add("Warm".into());
-    assert_eq!(pm.get_save_tags().row_count(), 1, "a tag is added once");
-    pm.set_save_desc("Rings that cool as they spread.".into());
-    pm.invoke_save_edited();
-    pm.invoke_save_commit();
-    c.pump();
-    assert!(!pm.get_save_open());
-    let count = std::fs::read_dir(c.host.presets()).unwrap().count();
-    assert_eq!(count, 1, "one file in the presets folder");
-    go_to(&c, Screen::Presets);
-    window.global::<PresetsUi>().invoke_source_picked(YOURS);
-    assert_eq!(c.app.preset_card_names(), ["Night ember"]);
-    assert_eq!(
-        card_line(&c, "Night ember"),
-        "Rings that cool as they spread."
-    );
-
-    // What was saved is the layer.
-    let saved = c.app.preset_named("yours/night-ember.json");
-    let saved = saved.expect("the saved preset");
-    assert_eq!(saved.meta.tags, ["warm"]);
-    assert_eq!(saved.into_layer().unwrap().effect, added.layers[0].effect);
 }

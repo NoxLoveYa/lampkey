@@ -26,6 +26,28 @@ fn settle_all(rig: &mut Rig) {
 }
 
 #[test]
+fn a_refused_preview_is_told_unless_the_tray_chose_another_look() {
+    let mut rig = Rig::new(&["A", "B"]);
+    rig.daemon.refuse = Some(|r| matches!(r, Request::PreviewProfile(_)));
+    rig.dim(0.5);
+    rig.settle();
+    assert_eq!(
+        rig.notices,
+        [Notice::Failed(
+            "The keyboard doesn't show your change: refused".into()
+        )]
+    );
+
+    let mut rig = Rig::new(&["A", "B"]);
+    rig.dim(0.5);
+    let b = rig.daemon.id("B");
+    rig.daemon.activate(&b);
+    settle_all(&mut rig);
+    assert_eq!(rig.session.name(), Some("B"));
+    assert!(rig.notices.is_empty(), "{:?}", rig.notices);
+}
+
+#[test]
 fn switching_away_and_back_keeps_the_edits() {
     let mut rig = Rig::new(&["A", "B"]);
     rig.dim(0.5);

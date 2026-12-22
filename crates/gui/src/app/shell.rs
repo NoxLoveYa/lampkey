@@ -105,7 +105,6 @@ impl App {
         area::of(screen).opened(self, from);
         self.forget_covers_off(screen);
         self.refresh_stage();
-        self.update_anim();
     }
 
     /// The window was minimised or restored: a window nobody sees needs no frames, and no animation.
@@ -113,14 +112,12 @@ impl App {
         log::debug!("window visible: {visible}");
         self.state.borrow_mut().window_visible = visible;
         self.refresh_stage();
-        self.update_anim();
     }
 
     /// A dialog is open or closed: the pictures under its veil rest.
     fn set_veiled(&self, veiled: bool) {
         self.state.borrow_mut().shell.veiled = veiled;
         self.refresh_stage();
-        self.update_anim();
     }
 
     /// The OS setting for animations can change while the app runs: the window reads it again when it gets focus.
@@ -133,7 +130,6 @@ impl App {
         if before != reduced {
             self.refresh_stage();
             self.redraw_covers();
-            self.update_anim();
         }
     }
 

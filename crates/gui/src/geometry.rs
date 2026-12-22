@@ -1,7 +1,7 @@
 //! Hit tests on a layout. Points and rects are in key units, the unit of `KeyDef::rect`; the canvas converts
 //! pixels to key units, so none of this depends on the window size.
 
-use led_core::{KeyDef, KeyId, Layout, key::SPACE_LEDS};
+use led_core::{KeyDef, KeyId, Layout};
 
 /// Step of the sampling along a stroke, in key units: well under the smallest key, so a fast drag leaves no gap.
 const STROKE_STEP: f32 = 0.2;
@@ -49,15 +49,6 @@ pub fn keys_on_segment(layout: &Layout, from: (f32, f32), to: (f32, f32)) -> Vec
         }
     }
     out
-}
-
-/// Which sides of the cap of `key` run into a neighbour (left, right): the segments of a space bar with several
-/// LEDs are drawn as one cap, so `Space.2` joins both sides and the ends join one.
-pub fn joins(key: KeyId) -> (bool, bool) {
-    match key {
-        KeyId::SpaceLed(n) => (n > 1, n < SPACE_LEDS),
-        _ => (false, false),
-    }
 }
 
 /// `layout` as the physical keys: the segments `Space.1..5` merged back into one `Space` key (union rect, legend
@@ -221,23 +212,6 @@ mod tests {
             "../../provider-wooting/layouts/wooting/60he-plus-ansi.json"
         ))
         .unwrap()
-    }
-
-    #[test]
-    fn the_segments_of_the_space_bar_join_in_the_middle_only() {
-        let sides = |n| joins(KeyId::SpaceLed(n));
-        assert_eq!(
-            (1..=5).map(sides).collect::<Vec<_>>(),
-            [
-                (false, true),
-                (true, true),
-                (true, true),
-                (true, true),
-                (true, false)
-            ]
-        );
-        assert_eq!(joins(KeyId::Space), (false, false));
-        assert_eq!(joins(KeyId::KeyA), (false, false));
     }
 
     #[test]

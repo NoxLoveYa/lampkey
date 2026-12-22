@@ -6,7 +6,7 @@ use led_core::{
     effect::{MAX_COLORS, MIN_COLORS},
 };
 
-use crate::{layer_view::Strip, picker::Hsv};
+use crate::picker::Hsv;
 
 /// How far a new color sits around the hue circle from the one before it.
 const HUE_STEP: f32 = 40.0;
@@ -27,15 +27,6 @@ pub fn can_remove(colors: &[Rgb]) -> bool {
 /// Index of the color the editor shows: `selected`, or the last one when the list got shorter.
 pub fn clamp_selected(selected: usize, len: usize) -> usize {
     selected.min(len.saturating_sub(1))
-}
-
-/// Appends a color (the last one, turned around the hue circle) and returns its index; `None` at the limit.
-pub fn add(colors: &mut Vec<Rgb>) -> Option<usize> {
-    if !can_add(colors) {
-        return None;
-    }
-    colors.push(turned(colors.last().copied().unwrap_or(Rgb::WHITE)));
-    Some(colors.len() - 1)
 }
 
 /// Puts a color after color `at` (the last one when there is no `at`) and returns its index; `None` at the limit. It is
@@ -116,39 +107,12 @@ pub fn follow(selected: usize, from: usize, to: usize) -> usize {
     }
 }
 
-/// The pieces of the gradient strip: each is a blend from its first to its second color. An open strip has one
-/// piece between neighbours; a looped one adds the piece from the last color back to the first.
-pub fn strip_pairs(colors: &[Rgb], shape: Strip) -> Vec<(Rgb, Rgb)> {
-    let n = colors.len();
-    let pieces = match shape {
-        Strip::Open => n.saturating_sub(1),
-        Strip::Loop => n,
-    };
-    (0..pieces)
-        .map(|i| (colors[i], colors[(i + 1) % n]))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn list(n: u8) -> Vec<Rgb> {
         (0..n).map(|i| Rgb::new(i, 0, 0)).collect()
-    }
-
-    #[test]
-    fn add_stops_at_sixteen_and_the_new_color_differs() {
-        let mut colors = vec![Rgb::new(255, 0, 0)];
-        assert_eq!(add(&mut colors), Some(1));
-        assert_ne!(colors[1], colors[0]);
-        while colors.len() < MAX_COLORS {
-            assert!(can_add(&colors));
-            add(&mut colors).unwrap();
-        }
-        assert!(!can_add(&colors));
-        assert_eq!(add(&mut colors), None);
-        assert_eq!(colors.len(), 16);
     }
 
     #[test]
@@ -177,7 +141,7 @@ mod tests {
     fn a_grey_or_dark_list_still_gets_a_visible_color() {
         for start in [Rgb::WHITE, Rgb::BLACK, Rgb::new(10, 10, 10)] {
             let mut colors = vec![start];
-            add(&mut colors);
+            insert_after(&mut colors, 0);
             let c = colors[1];
             assert!(
                 c.r.max(c.g).max(c.b) >= 127 && c != start,
@@ -243,15 +207,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_strip_is_open_or_looped() {
-        let c = list(3);
-        let (a, b, d) = (c[0], c[1], c[2]);
-        assert_eq!(strip_pairs(&c, Strip::Open), vec![(a, b), (b, d)]);
-        assert_eq!(strip_pairs(&c, Strip::Loop), vec![(a, b), (b, d), (d, a)]);
-        assert_eq!(strip_pairs(&list(1), Strip::Open), vec![]);
-        assert_eq!(strip_pairs(&list(1), Strip::Loop), vec![(a, a)]);
     }
 }

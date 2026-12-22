@@ -28,6 +28,11 @@ jobs:
       # the daemon's `no_network` test only read the dependency graph; this compiles it.)
       - run: cargo check -p daemon --all-targets --locked
       - run: cargo build --release --locked
+      # rust-cache keeps the installed tool, so only the first run builds it.
+      - run: cargo install cargo-about --locked --version 0.9.3 --features cli
+      - name: THIRD-PARTY.md is up to date
+        shell: pwsh
+        run: ./scripts/third-party.ps1 -Check
       - name: Size check
         shell: pwsh
         run: |

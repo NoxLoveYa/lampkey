@@ -18,14 +18,6 @@ impl Outbox {
     pub fn take(&mut self) -> bool {
         std::mem::take(&mut self.pending)
     }
-
-    pub fn is_pending(&self) -> bool {
-        self.pending
-    }
-
-    pub fn drop_pending(&mut self) {
-        self.pending = false;
-    }
 }
 
 /// Counts the previews the daemon has not answered yet. The pipe keeps order, so every `Preview` event read
@@ -66,9 +58,6 @@ mod tests {
         assert!(o.take(), "one request for the burst");
         assert!(!o.take(), "nothing left");
         assert!(o.edit(), "armed again after a take");
-        assert!(o.is_pending());
-        o.drop_pending();
-        assert!(!o.take());
     }
 
     #[test]

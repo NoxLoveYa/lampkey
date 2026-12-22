@@ -1,14 +1,10 @@
 import { Dialog } from "../parts/dialog.slint";
 import { Field } from "../parts/field.slint";
 import { Ground } from "../parts/control.slint";
-import { SavePresetDialog } from "../save-preset.slint";
 import { LayersUi } from "state.slint";
 
 // The dialogs of the area, over every screen: Customise saves a layer as a preset with them too.
 export component LayersDialogs inherits Rectangle {
-    // The dialog from before v3, for the screens that still open it.
-    SavePresetDialog { }
-
     Dialog {
         open: LayersUi.rename-open;
         title: "Rename layer";

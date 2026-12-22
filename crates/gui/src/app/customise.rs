@@ -2,7 +2,6 @@
 //! in `paint`.
 
 mod blends;
-mod old_view;
 
 use std::rc::Rc;
 
@@ -47,8 +46,7 @@ pub(crate) struct CustomiseState {
 
 impl Area for Customise {
     fn wire(&self, app: &App, window: &MainWindow) {
-        old_view::wire(app, window);
-        let ui = window.global::<CustomiseUi<'_>>();
+                let ui = window.global::<CustomiseUi<'_>>();
         {
             let s = app.state.borrow();
             ui.set_colours(ModelRc::from(s.customise.colours.clone()));
@@ -79,8 +77,7 @@ impl Area for Customise {
         on!(app, ui, on_colour_edited, |a, h, s, v| {
             a.colour_edited(picker::Hsv { h, s, v });
         });
-        on!(app, ui, on_colour_released, |a| a.commit_recent());
-        on!(app, ui, on_code_edited, |a, text| a.code_edited(&text));
+                on!(app, ui, on_code_edited, |a, text| a.code_edited(&text));
         on!(app, ui, on_code_accepted, |a, text| a.code_accepted(&text));
         on!(app, ui, on_code_left, |a| a.code_left());
 
@@ -160,7 +157,6 @@ impl Area for Customise {
 
     fn draft_changed(&self, app: &App, sliders: bool) {
         app.follow_layer();
-        app.sync_draft_ui(sliders);
         app.sync_customise(sliders);
         if app.state.borrow().screen == Screen::Customise {
             app.refresh_stage();
@@ -590,6 +586,23 @@ impl App {
             && after != before
         {
             self.toast_undo_edit(text, move |a| a.undo_layer(&look, at, before, &after));
+        }
+    }
+
+    /// "Undo" of the toast: the layer gets back what it was, when the draft is still that of the look and the layer
+    /// is as the change left it.
+    fn undo_layer(&self, look: &ProfileId, index: usize, before: Layer, after: &Layer) {
+        let done = self
+            .with_draft(|d| {
+                d.profile().id == *look
+                    && d.profile().layers.get(index) == Some(after)
+                    && d.edit_layer(index, |l| *l = before)
+            })
+            .unwrap_or(false);
+        if done {
+            self.state.borrow_mut().paint.color_index = 0;
+            self.pull_picker_from_layer();
+            self.edited(true);
         }
     }
 

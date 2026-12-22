@@ -7,11 +7,10 @@ use led_core::{
     EffectKind, Layer, ProfileId, Rgb, device::DeviceStatus, effect::MAX_NAME_CHARS, ipc::Request,
     preset::Preset, profile::PROFILE_JSON_LIMIT, profile_file::ProfileFile,
 };
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{
     App, Tag,
-    anim::{ROW_SIZE, known_layers, with_layout},
     area::{Area, on},
     covers::{Art, CoverSpec},
     presets::on_keyboard,
@@ -19,14 +18,13 @@ use super::{
     sync_model,
 };
 use crate::{
-    CoverGroup, Icons, LookCard, LookDialog, LooksUi, MainWindow, MenuRow, Model, PresetsModel,
-    ProfileRow, Prompt, Screen,
+    CoverGroup, Icons, LookCard, LookDialog, LooksUi, MainWindow, MenuRow, Screen,
     draft::Draft,
     draw::{Crop, Framing},
     host::export_file_name,
     layer_view,
     look::{OnKeyboard, Session},
-    thumbs,
+    presets::{self, Subject},
 };
 
 /// The area `looks`: `ui/looks`.
@@ -36,7 +34,6 @@ pub(crate) struct Looks;
 #[derive(Default)]
 pub(crate) struct LooksState {
     /// The look "Save as a preset" is about, on the My looks screen.
-    pub selected: Option<ProfileId>,
     pub(super) seen: Seen,
     cards: Rc<VecModel<LookCard>>,
     /// The look the open dialog is about.
@@ -75,7 +72,8 @@ pub enum Trouble {
     NoKeyboard,
     /// The vendor SDK of the keyboard is not installed.
     NoDriver {
-        provider: String,
+        /// There is a download that fixes it.
+        offered: bool,
     },
     /// The keyboard failed, in the daemon's words.
     Device(String),
@@ -122,11 +120,6 @@ fn actions_of(state: &LookState) -> &'static [LookAction] {
 
 impl Area for Looks {
     fn wire(&self, app: &App, window: &MainWindow) {
-        let model = window.global::<Model<'_>>();
-        on!(app, model, on_prompt_primary_clicked, |a| a
-            .prompt_primary());
-        on!(app, model, on_prompt_cancelled, |a| a.prompt_cancelled());
-
         let ui = window.global::<LooksUi<'_>>();
         ui.set_cards(ModelRc::from(app.state.borrow().looks.cards.clone()));
         ui.set_covers(app.cover_pictures(CoverGroup::Looks));
@@ -153,12 +146,7 @@ impl Area for Looks {
     }
 
     fn profiles_changed(&self, app: &App) {
-        app.sync_profiles_ui();
         app.sync_cards();
-    }
-
-    fn layout_changed(&self, app: &App) {
-        app.sync_profiles_ui();
     }
 }
 
@@ -336,14 +324,7 @@ impl App {
             LookAction::Keep => {}
             LookAction::Rename => self.ask_rename_look(id),
             LookAction::Duplicate => self.duplicate_look(id),
-            LookAction::SaveAsPreset => {
-                // The dialog of the presets area reads it while it opens.
-                self.state.borrow_mut().looks.selected = Some(id.clone());
-                if let Some(window) = self.window.upgrade() {
-                    window.global::<PresetsModel<'_>>().invoke_open_save(0);
-                }
-                self.state.borrow_mut().looks.selected = None;
-            }
+            LookAction::SaveAsPreset => self.ask_save_preset(id),
             LookAction::Export => self.export_look(id),
             LookAction::Delete => self.ask_delete_look(id),
         }
@@ -359,6 +340,52 @@ impl App {
         if let Some(name) = self.name_of(id) {
             self.open_dialog(LookDialog::Rename, Some(id), "Rename look", "", &name);
         }
+    }
+
+    /// Asks for the name of the preset this look becomes; it starts as the look's.
+    fn ask_save_preset(&self, id: &ProfileId) {
+        if let Some(name) = self.name_of(id) {
+            self.open_dialog(
+                LookDialog::Preset,
+                Some(id),
+                "Save as a preset",
+                "Find it under Presets, Yours.",
+                &name,
+            );
+        }
+    }
+
+    /// The look as it is shown becomes a preset of Yours. The dialog stays open to say why it could not.
+    fn save_as_preset(&self, id: &ProfileId, name: &str) {
+        match self.write_look_preset(id, name) {
+            Ok(name) => {
+                self.close_dialog();
+                self.reload_yours();
+                self.sync_presets_ui();
+                self.toast(&format!("Saved {name} to Yours"));
+            }
+            Err(why) => {
+                self.with_looks(|ui| ui.set_name_error(why.as_str().into()));
+            }
+        }
+    }
+
+    /// Writes the preset's file and gives its name.
+    fn write_look_preset(&self, id: &ProfileId, name: &str) -> Result<String, String> {
+        let store = self.store().ok_or("Couldn't find the presets folder.")?;
+        let author = store.author();
+        let preset = {
+            let s = self.state.borrow();
+            let shown = s.draft.as_ref().map(Draft::profile).filter(|p| &p.id == id);
+            let look = shown
+                .or_else(|| s.session.look(id))
+                .ok_or("The look is still loading. Try again in a moment.")?;
+            presets::build(Subject::Profile(look), name, &author, s.layout.as_ref())?
+        };
+        store
+            .save(&preset)
+            .map_err(|e| format!("Couldn't save: {e}"))?;
+        Ok(preset.name)
     }
 
     /// Asks for a name; the look starts as one warm colour and Customise opens.
@@ -437,6 +464,9 @@ impl App {
             return;
         };
         let id = self.state.borrow().looks.asked.clone();
+        if let (LookDialog::Preset, Some(id)) = (dialog, &id) {
+            return self.save_as_preset(id, &name);
+        }
         self.close_dialog();
         match (dialog, id) {
             (LookDialog::Rename, Some(id)) => self.rename_look(&id, &name),
@@ -536,7 +566,7 @@ impl App {
         let trouble = match device.map(|d| (d, &d.status)) {
             None | Some((_, DeviceStatus::Disconnected)) => Some(Trouble::NoKeyboard),
             Some((d, DeviceStatus::SdkMissing)) => Some(Trouble::NoDriver {
-                provider: d.provider.clone(),
+                offered: crate::devices::install_offer(d).is_some(),
             }),
             Some((_, DeviceStatus::Error(why))) => Some(Trouble::Device(why.clone())),
             Some(_) => None,
@@ -548,16 +578,6 @@ impl App {
             first_run: s.session.first_run(),
             trouble,
         }
-    }
-
-    pub(crate) fn pick_profile(&self, id: &str) {
-        if let Ok(id) = ProfileId::new(id) {
-            self.use_look(&id);
-        }
-    }
-
-    pub(crate) fn manage_profiles(&self) {
-        self.go(Screen::Looks);
     }
 
     /// The daemon made the look of an import or a duplicate: the My looks screen brings it into view.
@@ -641,75 +661,6 @@ impl App {
         if let (Some(look), Some(action)) = (self.card(i), action) {
             self.look_action(*action, Some(&look.id));
         }
-    }
-
-    /// The name and the list in the menu of the screens from before v3.
-    pub(crate) fn sync_profiles_ui(&self) {
-        let (rows, name) = {
-            let s = self.state.borrow();
-            let rows: Vec<ProfileRow> = s
-                .profiles
-                .iter()
-                .map(|p| ProfileRow {
-                    id: p.id.as_str().into(),
-                    name: p.name.as_str().into(),
-                    thumb: with_layout(s.layout.as_ref(), |layout| {
-                        let colors = match known_layers(&s, &p.id) {
-                            Some(layers) => thumbs::still(layout, layers),
-                            None => thumbs::strip(layout, &p.colors),
-                        };
-                        thumbs::draw(layout, &colors, ROW_SIZE.0, ROW_SIZE.1)
-                    }),
-                    active: s.active.as_ref() == Some(&p.id),
-                    selected: false,
-                })
-                .collect();
-            (rows, s.session.name().map(str::to_owned))
-        };
-        sync_model(&self.profiles_model, rows);
-        if let Some(name) = name {
-            self.with_model(|m| m.set_profile_name(name.as_str().into()));
-        }
-    }
-
-    // ---- The confirm dialog ----
-
-    pub(crate) fn open_prompt(
-        &self,
-        prompt: Prompt,
-        title: &str,
-        body: &str,
-        primary: &str,
-        secondary: &str,
-        danger: bool,
-    ) {
-        self.with_model(|m| {
-            m.set_prompt_title(SharedString::from(title));
-            m.set_prompt_body(SharedString::from(body));
-            m.set_prompt_primary(SharedString::from(primary));
-            m.set_prompt_secondary(SharedString::from(secondary));
-            m.set_prompt_danger(danger);
-            m.set_prompt(prompt);
-        });
-    }
-
-    fn close_prompt(&self) -> Prompt {
-        self.with_model(|m| {
-            let was = m.get_prompt();
-            m.set_prompt(Prompt::None);
-            was
-        })
-        .unwrap_or(Prompt::None)
-    }
-
-    fn prompt_primary(&self) {
-        if self.close_prompt() == Prompt::DeletePreset {
-            self.delete_preset_confirmed();
-        }
-    }
-
-    fn prompt_cancelled(&self) {
-        self.close_prompt();
     }
 
     /// For tests: the looks the GUI shows, by name.

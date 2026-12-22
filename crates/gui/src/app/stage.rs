@@ -252,13 +252,12 @@ impl App {
 
     /// No keyboard to show: the layout and its colours go.
     pub(crate) fn show_no_keyboard(&self) {
-        self.show_placeholder_keys();
         {
             let mut s = self.state.borrow_mut();
+            s.has_keyboard = false;
             s.layout = None;
             s.frame = None;
             s.selection.clear();
-            s.cursor = None;
             s.paint.stroke = None;
         }
         self.layout_changed();
@@ -266,7 +265,6 @@ impl App {
 
     /// Everything drawn on the keyboard in use follows its layout.
     fn layout_changed(&self) {
-        self.state.borrow_mut().anim.reset();
         self.refresh_stage();
         self.redraw_covers();
         self.tell(|area| area.layout_changed(self));
@@ -274,7 +272,6 @@ impl App {
 
     /// Other colours on the keyboard in use, or another selection.
     pub(crate) fn frame_changed(&self) {
-        self.refresh_keys();
         self.draw_stage();
     }
 
@@ -287,16 +284,9 @@ impl App {
             // New layout, new key order: the old colors mean nothing.
             s.frame = Some(Frame::for_layout(&layout, Rgb::BLACK));
             s.selection.retain_in(&layout);
-            s.cursor = None;
             s.paint.stroke = None;
-            let [w, h] = layout.size;
             s.layout = Some(layout);
-            drop(s);
-            self.with_model(|m| {
-                m.set_layout_w(w);
-                m.set_layout_h(h);
-                m.set_has_keyboard(true);
-            });
+            s.has_keyboard = true;
         }
         self.layout_changed();
         self.frame_changed();

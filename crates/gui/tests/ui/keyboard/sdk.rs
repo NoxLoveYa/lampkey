@@ -4,7 +4,7 @@
 use std::{cell::RefCell, rc::Rc, sync::atomic::Ordering};
 
 use gui::{
-    KeyboardUi, MainWindow, Model, Screen, Sdk, SdkPhase,
+    KeyboardUi, LightingUi, MainWindow, Screen, Sdk, SdkPhase,
     app::{App, Tag},
     client::Incoming,
     sdk::Msg,
@@ -54,8 +54,8 @@ impl Rig {
         }
     }
 
-    fn model(&self) -> Model<'_> {
-        self.window.global::<Model>()
+    fn lighting(&self) -> LightingUi<'_> {
+        self.window.global::<LightingUi>()
     }
 
     fn ui(&self) -> KeyboardUi<'_> {
@@ -150,7 +150,7 @@ fn unload(id: &str) -> Request {
 #[test]
 fn the_sdk_flow_through_the_window() {
     let rig = Rig::new();
-    let model = rig.model();
+    let lighting = rig.lighting();
     let sdk = rig.sdk();
     rig.device("d1", DeviceStatus::SdkMissing, Some(wooting_offer()));
 
@@ -175,13 +175,13 @@ fn the_sdk_flow_through_the_window() {
     );
     shot_both("kb-driver-notice", &rig.window);
 
-    // ---- The strip over the stage offers the same install ----
+    // ---- Lighting offers the same install ----
     go(&rig.window, Screen::Lighting);
     settle();
-    assert_eq!(model.get_banner_action(), "Install driver");
+    assert_eq!(lighting.get_sub_action(), "Install driver");
     go(&rig.window, Screen::Keyboard);
 
-    // ---- Consent: from the setup, then "Not now", then from the strip of Lighting ----
+    // ---- Consent: from the setup, then "Not now", then from Lighting ----
     rig.ui().invoke_driver_clicked();
     assert_eq!(sdk.get_phase(), SdkPhase::Consent);
     assert_eq!(sdk.get_title(), "Install the Wooting driver?");
@@ -217,7 +217,7 @@ fn the_sdk_flow_through_the_window() {
         "Cancel starts nothing"
     );
     go(&rig.window, Screen::Lighting);
-    model.invoke_banner_clicked();
+    lighting.invoke_sub_action_clicked();
     assert_eq!(sdk.get_phase(), SdkPhase::Consent);
     go(&rig.window, Screen::Keyboard);
 

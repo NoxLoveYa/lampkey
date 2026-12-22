@@ -3,12 +3,11 @@
 use std::rc::Rc;
 
 use led_core::{EffectSpec, Layer, Layout, Rgb};
-use slint::{ComponentHandle, Image, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{
     super::{
         App, State,
-        anim::with_layout,
         area::on,
         stage::{Source as Shows, StageView, to_color},
     },
@@ -20,6 +19,7 @@ use crate::{
     online::Failure,
     preset_list::{Card, Mood},
     presets::{Entry, Fetch, Source},
+    sample::with_layout,
 };
 
 /// This many colours have a dot, and this many effects a name; the rest is a number.
@@ -479,33 +479,6 @@ impl App {
             _ => {}
         }
     }
-}
-
-// ---- Before v3 ----
-// shortcut: `anim.rs`, which another change owns, still asks for the moving picture of the old detail card. There is
-// none; remove these together with what asks.
-
-pub(crate) struct Stage {
-    pub(crate) layout: Layout,
-    pub(crate) layers: Vec<Layer>,
-}
-
-impl State {
-    pub(crate) fn playing_preset(&self, _playing: Option<&str>) -> Option<(String, Option<Stage>)> {
-        None
-    }
-}
-
-impl App {
-    pub(crate) fn preset_preview_size(&self) -> (u32, u32) {
-        (1, 1)
-    }
-
-    pub(crate) fn preset_preview_dark(&self) -> bool {
-        true
-    }
-
-    pub(crate) fn show_preset_preview(&self, _image: Image) {}
 }
 
 #[cfg(test)]

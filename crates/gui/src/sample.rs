@@ -148,6 +148,14 @@ pub fn ansi_60(iso: bool) -> Layout {
     }
 }
 
+/// Runs `f` on `layout`, or on the sample keyboard when there is none.
+pub fn with_layout<R>(layout: Option<&Layout>, f: impl FnOnce(&Layout) -> R) -> R {
+    match layout {
+        Some(layout) => f(layout),
+        None => f(&ansi_60(false)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

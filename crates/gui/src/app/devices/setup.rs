@@ -17,7 +17,7 @@ use crate::{
         sdk::Offered,
         stage::{Source, StageView},
     },
-    devices::{self, BannerAction},
+    devices::{self, StateAction},
     sample,
     sdk::view::{self, Row},
 };
@@ -129,9 +129,8 @@ impl App {
             return;
         };
         match devices::state(&entry).action {
-            Some(BannerAction::InstallSdk) => self.install_for_device(&entry.id),
-            Some(BannerAction::Retry) => self.retry_devices(),
-            Some(BannerAction::CheckLayout) => self.start_check(&entry.id),
+            Some(StateAction::InstallSdk) => self.install_for_device(&entry.id),
+            Some(StateAction::Retry) => self.retry_devices(),
             None => {}
         }
     }
@@ -183,7 +182,7 @@ impl App {
         ui.set_state_action(
             state
                 .and_then(|s| s.action)
-                .map_or("", BannerAction::label)
+                .map_or("", StateAction::label)
                 .into(),
         );
 

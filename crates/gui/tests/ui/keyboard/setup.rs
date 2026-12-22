@@ -7,7 +7,7 @@ use led_core::{
     ipc::Request,
     switches::{NEUTRAL, SwitchSetting},
 };
-use slint::{Model as _, platform::Key};
+use slint::{ComponentHandle as _, Model as _, platform::Key};
 
 use super::{
     desk::{
@@ -382,13 +382,13 @@ fn the_menu_in_the_bar_changes_the_keyboard() {
     assert_eq!(d.c.app.setup_shows(), Some(id("d1")));
 }
 
-/// Old cases of the strip over Lighting: a keyboard that went away or failed.
+/// The line under the name on Lighting: a keyboard that went away or failed.
 #[test]
-fn the_strip_of_lighting_tells_trouble() {
+fn lighting_tells_trouble() {
     use gui::{app::Tag, client::Incoming};
     use led_core::ipc::Response;
     let c = Ctx::on(Screen::Lighting);
-    let model = c.model();
+    let lighting = c.window.global::<gui::LightingUi>();
     // A daemon that refuses to go back to the saved look: a calm message, nothing crashes.
     c.app.handle(Incoming::Reply(
         Tag::Look(gui::look::Tag::Revert),
@@ -406,19 +406,21 @@ fn the_strip_of_lighting_tells_trouble() {
         c.pump();
     };
     list(|d| d.id.0 == "d4");
-    assert!(!model.get_has_keyboard());
-    assert_eq!(model.get_selected_name(), "Wooting UwU RGB");
-    assert!(
-        model.get_banner_action().is_empty(),
+    assert!(lighting.get_trouble());
+    let keyboard = c.window.global::<gui::KeyboardUi>();
+    assert_eq!(keyboard.get_name(), "Wooting UwU RGB");
+    assert_eq!(
+        lighting.get_sub_action(),
+        "",
         "without a driver to offer there is no button: {}",
-        model.get_banner_message()
+        lighting.get_sub()
     );
 
     // One that failed: "Try again" asks the daemon for the list.
     list(|d| matches!(d.status, DeviceStatus::Error(_)));
-    assert_eq!(model.get_banner_action(), "Try again");
+    assert_eq!(lighting.get_sub_action(), "Try again");
     c.take();
-    model.invoke_banner_clicked();
+    lighting.invoke_sub_action_clicked();
     assert!(c.take().iter().any(|(r, _)| *r == Request::ListDevices));
 }
 

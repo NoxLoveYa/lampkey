@@ -67,24 +67,3 @@ export component PageBody inherits ScrollArea {
         @children
     }
 }
-
-// A screen from before v3, under the bar, until its area is built.
-export component OldScreen inherits Rectangle {
-    init => {
-        Shell.docked = false;
-        rest.focus();
-    }
-
-    rest := FocusScope {
-        focus-on-click: false;
-        focus-on-tab-navigation: false;
-    }
-
-    Rectangle {
-        y: Tokens.bar;
-        height: parent.height - Tokens.bar;
-        clip: true;
-
-        @children
-    }
-}

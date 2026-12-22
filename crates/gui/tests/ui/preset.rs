@@ -2,7 +2,7 @@
 
 use crate::{
     presets::samples::{FUTURE, JUNK, LONG, STUDIO, go_to, on_board, open},
-    support::{HEIGHT, WIDTH, daemon::Ctx, press_key, resize, settle, shell, shot, shot_both},
+    support::{HEIGHT, WIDTH, daemon::{Ctx, pid}, press_key, resize, settle, shell, shot, shot_both},
 };
 use gui::{PresetUi, PresetsUi, Screen, app::LookState};
 use led_core::ipc::Request;
@@ -180,7 +180,7 @@ fn use_keep_and_customise() {
 #[test]
 fn an_effect_joins_the_look_on_the_keyboard_as_a_layer() {
     let c = on_board("60he-plus-ansi", &[]);
-    c.model().invoke_pick_profile("work".into());
+    c.app.use_look(&pid("work"));
     c.pump();
     let before = c.draft();
     open(&c, "effect/ember-ripple");

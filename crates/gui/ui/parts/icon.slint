@@ -1,7 +1,5 @@
 // Stroke icons on a 24 x 24 grid.
 
-import { LayerKind } from "../types.slint";
-
 // One icon, 18 px unless `size` says otherwise. `weight` is the line on the 24 grid.
 export component Icon inherits Path {
     in property <length> size: 18px;
@@ -78,14 +76,4 @@ export global Icons {
     out property <string> restore: "M4.5 8.5h11v11h-11zM8.5 8.5v-4h11v11h-4";
     out property <string> clock: "M12 7v5l3 2M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0";
 
-    // The icon of an effect, in the add-layer menu, the layer list and the inspector.
-    public pure function for-kind(kind: LayerKind) -> string {
-        return kind == LayerKind.static-color ? Icons.drop
-            : kind == LayerKind.paint ? Icons.brush
-            : kind == LayerKind.breathing ? Icons.pulse
-            : kind == LayerKind.wave ? Icons.wave
-            : kind == LayerKind.spectrum ? Icons.spectrum
-            : kind == LayerKind.ripple ? Icons.ripple
-            : Icons.spark;
-    }
 }

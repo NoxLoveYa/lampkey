@@ -8,7 +8,6 @@ use slint::{ComponentHandle, SharedString};
 use super::{
     App,
     area::{Area, on},
-    canvas,
     paint::lights,
     stage::{StageInput, StageView},
 };
@@ -33,7 +32,6 @@ struct Drag {
 
 impl Area for Keys {
     fn wire(&self, app: &App, window: &MainWindow) {
-        canvas::wire(app, window);
         let ui = window.global::<KeysUi<'_>>();
         on!(app, ui, on_set_clicked, |a, i| a.set_clicked(i as usize));
         on!(app, ui, on_swap, |a| a.edit_chosen(|chosen, all| {

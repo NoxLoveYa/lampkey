@@ -5,11 +5,11 @@ use std::collections::{HashMap, HashSet};
 
 use led_core::{
     EffectSpec, Layer, Rgb,
-    preset::{Kind, LayoutRef, Meta, Preset, PresetId, effect_kind_of_type},
+    preset::{LayoutRef, Meta, Preset, PresetId},
     preset_index::{Index, IndexEntry},
 };
 
-use crate::presets::{Entry, Fetch, Remote, Source, Unreadable, count};
+use crate::presets::{Entry, Fetch, Remote, Source, Unreadable};
 
 use super::job::Failure;
 
@@ -71,58 +71,5 @@ pub fn keyed(entry: &IndexEntry) -> Preset {
         fps: None,
         brightness: 1.0,
         layers: vec![Layer::new(EffectSpec::Paint { keys })],
-    }
-}
-
-/// The effect's name for the row: "Ripple", or the type as written for one this build lacks.
-fn effect_label(kind: &str) -> String {
-    match effect_kind_of_type(kind) {
-        Some(k) => k.label().to_owned(),
-        None => {
-            let mut chars = kind.chars();
-            chars.next().map_or_else(String::new, |c| {
-                c.to_uppercase()
-                    .chain(chars.map(|c| if c == '_' { ' ' } else { c }))
-                    .collect()
-            })
-        }
-    }
-}
-
-fn what(entry: &IndexEntry) -> String {
-    match (entry.kind, entry.layers, entry.effect.as_deref()) {
-        (Kind::Effect, _, Some(kind)) => {
-            let label = effect_label(kind);
-            match entry.colors.len() {
-                0 => label,
-                n => format!("{label} · {}", count(n, "color", "colors")),
-            }
-        }
-        (_, layers, _) => format!(
-            "Profile · {}",
-            count(layers.unwrap_or(1), "layer", "layers")
-        ),
-    }
-}
-
-/// The line under the name of a row: "Profile · 2 layers · by kiko".
-pub fn sub_line(entry: &IndexEntry) -> String {
-    match &entry.author {
-        Some(author) => format!("{} · by {author}", what(entry)),
-        None => what(entry),
-    }
-}
-
-/// The line under the name in the detail card: "Profile · by kiko", "Effect · by june".
-pub fn subline(entry: &IndexEntry) -> String {
-    crate::presets::subline(entry.kind, entry.author.as_deref())
-}
-
-/// The detail card's first fact as far as the index tells: "Layers" with their count (the names are in the file),
-/// or "Effect" with the type and its colors.
-pub fn detail_facts(entry: &IndexEntry) -> (&'static str, String) {
-    match (entry.kind, entry.layers, entry.effect.as_deref()) {
-        (Kind::Effect, _, Some(_)) => ("Effect", what(entry)),
-        (_, layers, _) => ("Layers", count(layers.unwrap_or(1), "layer", "layers")),
     }
 }

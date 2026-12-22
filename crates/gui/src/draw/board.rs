@@ -16,7 +16,10 @@ use super::{
     paint::{Canvas, blend, pixel},
     place::Place,
 };
-use crate::{geometry, press};
+use crate::geometry;
+
+/// Share of its light the top face of a pressed key loses (mockup README "Key presses").
+const PRESSED_DARKEN: f32 = 0.24;
 
 /// How a board looks.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -182,7 +185,7 @@ impl Board {
             let c = floats(self.colors.get(key).copied().unwrap_or(Rgb::BLACK));
             let dark = 1.0 - c[0].max(c[1]).max(c[2]) / 255.0;
             let held = self.marks.down.contains(&self.layout.keys[key].id.base());
-            let light = if held { 1.0 - press::DARKEN } else { 1.0 };
+            let light = if held { 1.0 - PRESSED_DARKEN } else { 1.0 };
             std::array::from_fn(|i| (off[i] * dark + c[i]).min(255.0) * light)
         };
         let mut canvas = Canvas { pixels, width };

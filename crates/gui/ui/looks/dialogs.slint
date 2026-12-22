@@ -1,4 +1,3 @@
-import { ConfirmDialog } from "../confirm.slint";
 import { Ground } from "../parts/control.slint";
 import { Dialog } from "../parts/dialog.slint";
 import { Field } from "../parts/field.slint";
@@ -6,14 +5,13 @@ import { LookDialog, LooksUi } from "state.slint";
 
 // The dialogs of the area, over every screen.
 export component LooksDialogs inherits Rectangle {
-    // Still asked by the presets screens from before v3.
-    ConfirmDialog { }
-
     Dialog {
-        open: LooksUi.dialog == LookDialog.rename || LooksUi.dialog == LookDialog.create;
+        open: LooksUi.dialog == LookDialog.rename || LooksUi.dialog == LookDialog.create
+            || LooksUi.dialog == LookDialog.preset;
         title: LooksUi.dialog-title;
         text: LooksUi.dialog-text;
-        main: LooksUi.dialog == LookDialog.rename ? "Rename" : "Create";
+        main: LooksUi.dialog == LookDialog.rename ? "Rename"
+            : LooksUi.dialog == LookDialog.create ? "Create" : "Save";
         main-enabled: LooksUi.name-fits;
         main-tip: LooksUi.name-error == "" ? "Type a name first" : LooksUi.name-error;
         own-focus: true;

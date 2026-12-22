@@ -17,7 +17,6 @@ pub use state::{Fitted, Target};
 
 use super::{
     App,
-    anim::with_layout,
     area::{Area, on},
     covers::{Art, CoverSpec},
     online::Intent,
@@ -26,6 +25,7 @@ use super::{
 };
 use crate::{
     ChipSpot, CoverGroup, KeyChip, MainWindow, MatchUi, Screen, Stage, draw::Framing, presets,
+    sample::with_layout,
 };
 
 /// The area `match`, Choose keys: `ui/match`.

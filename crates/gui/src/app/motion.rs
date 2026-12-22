@@ -25,9 +25,7 @@ impl App {
     }
 
     fn needs_ticks(&self) -> bool {
-        self.covers_wait()
-            || self.may_move()
-                && (self.stage_moves() || self.covers_move() || self.state.borrow().anim.plays())
+        self.covers_wait() || self.may_move() && (self.stage_moves() || self.covers_move())
     }
 
     /// Starts or stops the timer. Call it when something begins or ends to move.
@@ -56,10 +54,6 @@ impl App {
         if self.may_move() {
             self.clock.set(self.clock.get() + passed);
             self.tick_stage(passed);
-            // The screens from before v3 are made for half the frames.
-            if count.is_multiple_of(2) && self.state.borrow().anim.plays() {
-                self.anim_tick();
-            }
         }
         self.tick_covers();
         self.update_motion();

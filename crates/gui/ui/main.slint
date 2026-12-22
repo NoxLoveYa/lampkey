@@ -1,12 +1,7 @@
 import { Tokens } from "tokens.slint";
-import { Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt } from "types.slint";
-import { Model } from "model.slint";
-import { PresetsModel, PresetRow, LayerPresetRow } from "presets-model.slint";
-import { GalleryText } from "gallery.slint";
-import { Sdk, SdkPhase, SdkStatus, SdkFact, SdkRow } from "sdk.slint";
-import { Switches } from "switches.slint";
-import { SwitchBadge, PickKind, PickRow, SwitchLine, OverrideRow, CalPhase, CalCell, CellLabel } from "switch-types.slint";
-import { Mapping, MapMark, MapMarkKind, MapChip, MapChipState, MapLabel, MapStat } from "mapping.slint";
+import { Sdk, SdkPhase, SdkFact } from "keyboard/sdk.slint";
+import { Switches } from "keyboard/switches.slint";
+import { SwitchBadge, PickKind, PickRow, CalPhase, CalCell } from "keyboard/switch-types.slint";
 import { BoardKey } from "board.slint";
 import { Band } from "parts/band.slint";
 import { CoverGroup, Covers } from "parts/covers.slint";
@@ -58,13 +53,9 @@ import { KeyboardNotice } from "keyboard/notice.slint";
 export { LightingUi, LooksUi, SettingsUi, CustomiseUi, KeysUi, LayersUi, PickerUi, PresetsUi, PresetUi, MatchUi, KeyboardUi }
 export { Tokens, Icons, Shell, Screen, Stage, BoardKey, Covers, CoverGroup, FocusMode, MenuRow, ResizeEdge }
 
-// What the screens from before v3 use.
-export { Sdk, SdkPhase, SdkStatus, SdkFact, SdkRow }
-export { Switches, SwitchBadge, PickKind, PickRow, SwitchLine, OverrideRow, CalPhase, CalCell, CellLabel }
-export { Mapping, MapMark, MapMarkKind, MapChip, MapChipState, MapLabel, MapStat }
-export { PresetsModel, PresetRow, LayerPresetRow }
-export { GalleryText }
-export { Model, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt }
+// The keyboard setup's controllers.
+export { Sdk, SdkPhase, SdkFact }
+export { Switches, SwitchBadge, PickKind, PickRow, CalPhase, CalCell }
 
 export component MainWindow inherits Window {
     // Non-empty text shows a band above the screen, e.g. "Restart led-setter".

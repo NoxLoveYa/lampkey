@@ -1,0 +1,33 @@
+// Types of the switch colour correction screens (`switches.slint`).
+
+// How far a switch's correction can be trusted; `none` is "No correction".
+export enum SwitchBadge { none, unmeasured, unverified, verified }
+
+export enum PickKind { header, none, item, note }
+
+// One row of the switch picker. `y` and `h` place it inside the scroll area, so the controller can scroll to the
+// highlighted one.
+export struct PickRow {
+    kind: PickKind,
+    // Empty for "No correction".
+    id: string,
+    title: string,
+    detail: string,
+    badge: SwitchBadge,
+    current: bool,
+    y: float,
+    h: float,
+}
+
+// Where the calibration dialog stands: nine candidate blocks, the sliders, or a reason it can't run.
+export enum CalPhase { grid, fine, error }
+
+// One radio of the 3 x 3 grid.
+export struct CalCell {
+    letter: string,
+    // "warmer, greener"; "as it is" for E.
+    words: string,
+    picked: bool,
+    // The roving tab stop: the arrow keys are on this one.
+    focus: bool,
+}

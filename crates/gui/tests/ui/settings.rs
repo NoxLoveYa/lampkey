@@ -75,7 +75,7 @@ fn every_setting_goes_to_the_daemon() {
     );
     ui.invoke_theme_picked(1);
     c.pump();
-    assert!(!c.model().get_dark());
+    assert!(!c.window.global::<gui::Tokens>().get_dark());
     assert_eq!(ui.get_theme(), 1);
     assert_eq!(c.fake.borrow().settings.theme, Theme::Light);
     ui.invoke_open_data_folder();
@@ -93,7 +93,8 @@ fn every_setting_goes_to_the_daemon() {
     press_key(window, Key::Return);
     c.pump();
     assert_eq!(c.fake.borrow().settings, Settings::default());
-    assert!(c.model().get_dark(), "the default theme is dark");
+    let tokens = c.window.global::<gui::Tokens>();
+    assert!(tokens.get_dark(), "the default theme is dark");
     assert_eq!((ui.get_fps(), ui.get_theme()), (1, 0));
     assert_eq!(ui.get_brightness(), Settings::default().brightness);
     assert_eq!(
@@ -124,6 +125,9 @@ fn about_is_beside_settings() {
     ui(&c).set_dialog(SettingsDialog::Licences);
     settle();
     shot_both("about-licences", window);
+    ui(&c).invoke_open_licences();
+    let opened = c.host.opened.borrow();
+    assert_eq!(opened[0].file_name().unwrap(), "THIRD-PARTY.txt");
     press_key(window, Key::Escape);
     assert_eq!(ui(&c).get_dialog(), SettingsDialog::None);
     assert_eq!(shell(window).get_screen(), Screen::About);

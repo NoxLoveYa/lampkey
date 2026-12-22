@@ -218,10 +218,25 @@ impl App {
         }
     }
 
+    /// Undo of a delete: the preset is saved again (its file may get a `-2` suffix when the name was taken).
+    fn save_again(&self, preset: &Preset) {
+        let Some(store) = self.store() else {
+            return;
+        };
+        match store.save(preset) {
+            Ok(_) => {
+                self.reload_yours();
+                self.sync_presets_ui();
+                self.toast(&format!("Restored {}", preset.name));
+            }
+            Err(e) => self.show_error(&format!("Couldn't restore {}: {e}", preset.name)),
+        }
+    }
+
     /// Undo of a delete: the file under its old name, or as a new one when that is taken by now.
     fn bring_back(&self, entry: &Entry, file: &Path, bytes: &[u8]) {
         if let (true, Some(preset)) = (file.exists(), entry.preset()) {
-            return self.undo_delete_preset(preset);
+            return self.save_again(preset);
         }
         let written = if file.exists() {
             Err(std::io::ErrorKind::AlreadyExists.into())
@@ -235,12 +250,6 @@ impl App {
             }
             Err(e) => self.show_error(&format!("Couldn't restore {}: {e}", entry.title)),
         }
-    }
-
-    /// The old question of `looks.rs`, which no screen asks any more.
-    // shortcut: kept for the match over `Prompt` in `looks.rs`, which another change owns; remove both together.
-    pub(crate) fn delete_preset_confirmed(&self) {
-        self.delete_done();
     }
 
     pub(super) fn with_page<R>(&self, f: impl FnOnce(&PresetsUi<'_>) -> R) -> Option<R> {

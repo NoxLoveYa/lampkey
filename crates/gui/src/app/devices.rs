@@ -6,7 +6,7 @@ use led_core::{
     device::{DeviceEntry, DeviceStatus},
     ipc::Request,
 };
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{
     App, Tag,
@@ -14,8 +14,7 @@ use super::{
     stage::{StageInput, StageView},
 };
 use crate::{
-    Icons, KeyboardPage, KeyboardSpot, KeyboardUi, MainWindow, MenuRow, Model, Screen, StatusKind,
-    devices::{self, Kind},
+    Icons, KeyboardPage, KeyboardSpot, KeyboardUi, MainWindow, MenuRow, Screen, devices,
 };
 
 mod setup;
@@ -40,8 +39,6 @@ impl Area for Keyboard {
         app.wire_setup(&ui);
         app.wire_check(&ui);
         app.wire_switch_keys(&ui);
-        let model = window.global::<Model<'_>>();
-        on!(app, model, on_banner_clicked, |a| a.banner_clicked());
     }
 
     fn opened(&self, app: &App, _: Screen) {
@@ -88,15 +85,6 @@ impl Area for Keyboard {
     fn devices_changed(&self, app: &App) {
         app.sync_keyboard_button();
         app.sync_setup();
-    }
-}
-
-fn status_kind(kind: Kind) -> StatusKind {
-    match kind {
-        Kind::Ok => StatusKind::Ok,
-        Kind::Warn => StatusKind::Warn,
-        Kind::Neutral => StatusKind::Neutral,
-        Kind::Err => StatusKind::Err,
     }
 }
 
@@ -159,13 +147,11 @@ impl App {
 
     /// Lighting moves to `id`: what belonged to the old keyboard goes.
     fn switch_to(&self, id: Option<DeviceId>) {
-        self.commit_recent();
         let mut s = self.state.borrow_mut();
         s.selected = id;
         s.layout = None;
         s.frame = None;
         s.selection.clear();
-        s.cursor = None;
         s.paint.stroke = None;
     }
 
@@ -195,23 +181,14 @@ impl App {
                 }
             }
             _ => {
-                if held.is_some() || self.keys_are_live() {
+                if held.is_some() || self.state.borrow().has_keyboard {
                     self.show_no_keyboard();
                 }
             }
         }
     }
 
-    fn keys_are_live(&self) -> bool {
-        self.with_model(|m| m.get_has_keyboard()).unwrap_or(false)
-    }
-
     pub(crate) fn sync_device_rows(&self) {
-        self.sync_banner();
-        let name = self
-            .selected_entry()
-            .map_or_else(|| "No keyboard".to_owned(), |d| d.name);
-        self.with_model(|m| m.set_selected_name(name.into()));
         self.tell(|area| area.devices_changed(self));
     }
 
@@ -345,49 +322,6 @@ impl App {
         self.close_switch_picker();
         self.close_switch_keys();
         self.cal_close();
-    }
-
-    // ---- The strip over the Lighting stage ----
-
-    /// The device the banner over the stage talks about: the one Lighting draws, else the first one listed (so a
-    /// keyboard that can't be lit is still explained on the empty stage).
-    fn banner_entry(&self) -> Option<DeviceEntry> {
-        let s = self.state.borrow();
-        s.selected
-            .as_ref()
-            .and_then(|id| s.devices.iter().find(|d| &d.id == id))
-            .or_else(|| s.devices.first())
-            .cloned()
-    }
-
-    fn sync_banner(&self) {
-        let banner = self.banner_entry().as_ref().and_then(devices::banner);
-        self.with_model(|m| match banner {
-            Some(b) => {
-                m.set_banner_subject(b.name.as_str().into());
-                m.set_banner_message(b.message.as_str().into());
-                m.set_banner_kind(status_kind(b.kind));
-                m.set_banner_action(b.action.map_or("", devices::BannerAction::label).into());
-            }
-            None => {
-                m.set_banner_subject(SharedString::new());
-                m.set_banner_message(SharedString::new());
-                m.set_banner_action(SharedString::new());
-            }
-        });
-    }
-
-    /// The banner's one button: check the layout, or ask for the device list again.
-    pub(crate) fn banner_clicked(&self) {
-        let Some(entry) = self.banner_entry() else {
-            return;
-        };
-        match devices::banner(&entry).and_then(|b| b.action) {
-            Some(devices::BannerAction::CheckLayout) => self.start_check(&entry.id),
-            Some(devices::BannerAction::Retry) => self.retry_devices(),
-            Some(devices::BannerAction::InstallSdk) => self.install_for_device(&entry.id),
-            None => {}
-        }
     }
 
     /// The daemon has no rescan request: it watches the hardware itself, so "Try again" asks for the list it holds now.

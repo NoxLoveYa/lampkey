@@ -16,7 +16,6 @@ impl App {
             s.preview_paused = !s.preview_paused;
             (s.preview_paused, s.selected.clone())
         };
-        self.with_model(|m| m.set_preview_paused(paused));
         if let (false, Some(device)) = (paused, device) {
             self.request_frame(&device);
         }
@@ -49,7 +48,6 @@ impl App {
     /// Apply live: on sends the draft as it is now, off takes it back from the keyboard.
     pub(crate) fn set_apply_live(&self, on: bool) {
         self.state.borrow_mut().apply_live = on;
-        self.with_model(|m| m.set_apply_live(on));
         self.with_session(|s| s.set_live(on));
     }
 

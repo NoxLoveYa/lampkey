@@ -79,7 +79,6 @@ component ShadeField inherits Rectangle {
             else if (event.text == Key.Home) { root.set(0, CustomiseUi.val); }
             else if (event.text == Key.End) { root.set(1, CustomiseUi.val); }
             else { return reject; }
-            CustomiseUi.colour-released();
             return accept;
         }
 
@@ -94,7 +93,6 @@ component ShadeField inherits Rectangle {
                         scope.focus();
                         self.follow();
                     }
-                    if (event.kind == PointerEventKind.up) { CustomiseUi.colour-released(); }
                 }
             }
             moved => {
@@ -146,7 +144,6 @@ component HueSlider inherits Rectangle {
             else if (event.text == Key.Home) { root.set(0); }
             else if (event.text == Key.End) { root.set(360); }
             else { return reject; }
-            CustomiseUi.colour-released();
             return accept;
         }
 
@@ -162,7 +159,6 @@ component HueSlider inherits Rectangle {
                         scope.focus();
                         self.follow();
                     }
-                    if (event.kind == PointerEventKind.up) { CustomiseUi.colour-released(); }
                 }
             }
             moved => {

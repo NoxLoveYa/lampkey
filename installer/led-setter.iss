@@ -74,6 +74,8 @@ Source: "{#ExePath}"; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignorevers
 Source: "..\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\crates\gui\ui\fonts\OFL.txt"; DestDir: "{app}"; DestName: "LICENSE-HankenGrotesk-OFL.txt"; Flags: ignoreversion
+; A .txt opens without asking which program to use; About opens this file.
+Source: "..\THIRD-PARTY.md"; DestDir: "{app}"; DestName: "THIRD-PARTY.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -187,7 +189,7 @@ begin
   else if UninstallSilent then
     Result := False
   else
-    Result := MsgBox('Also delete your {#AppName} settings, profiles, downloaded lighting SDKs and logs?' + #13#10 +
+    Result := MsgBox('Also delete your {#AppName} settings, looks, downloaded lighting drivers and logs?' + #13#10 +
       'Choose No to keep them for a later install.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;
 
@@ -226,7 +228,7 @@ begin
         if DaemonRunning then
         begin
           Log('The daemon is still running: its settings and downloaded SDKs were not deleted.');
-          SuppressibleMsgBox('{#AppName} is still running, so your settings, profiles and downloaded lighting SDKs were kept. ' +
+          SuppressibleMsgBox('{#AppName} is still running, so your settings, looks and downloaded lighting drivers were kept. ' +
             'Quit it from its tray icon, then delete the folders by hand if you want them gone.', mbInformation, MB_OK, IDOK);
         end
         else if WantsDataDeleted then

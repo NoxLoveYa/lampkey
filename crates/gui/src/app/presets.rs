@@ -5,49 +5,33 @@
 mod card;
 mod detail;
 mod files;
-mod gallery;
 mod list;
-mod save;
 
 use std::rc::Rc;
 
-use led_core::{EffectKind, Layout, Profile, ipc::Request, preset::Preset};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use led_core::{Layout, Profile, ipc::Request, preset::Preset};
+use slint::VecModel;
 
 pub(super) use self::card::{board_name, use_key};
-use self::{
-    card::Shelf,
-    gallery::{RowArt, gallery_rows},
-    list::Page,
-    save::SaveCtx,
-};
+use self::{card::Shelf, list::Page};
 use super::{
     App, Tag,
-    anim::with_layout,
-    area::{Area, on},
-    layer_presets,
+    area::Area,
     looks::unique_name,
     online::{Intent, OnlineState},
     stage::StageView,
-    sync_model,
 };
 use crate::{
-    LayerPresetRow, MainWindow, PresetCard, PresetRow, PresetsModel, Screen,
+    MainWindow, PresetCard, Screen,
     look::Session,
     presets::{self, Entry, Store},
+    sample,
 };
 
 #[derive(Default)]
 pub(crate) struct Models {
     cards: Rc<VecModel<PresetCard>>,
-    gallery: Rc<VecModel<PresetRow>>,
-    save_tags: Rc<VecModel<SharedString>>,
-    /// The inspector's Preset menu (`layer_presets`).
-    pub(super) layer_presets: Rc<VecModel<LayerPresetRow>>,
-    pub(super) other_colors: Rc<VecModel<LayerPresetRow>>,
     pub(super) matching: super::mapping::Models,
-    /// How many rows of `layer_presets` each group has (Yours, Downloaded, Built in).
-    pub(super) group_counts: Rc<VecModel<i32>>,
 }
 
 #[derive(Default)]
@@ -63,33 +47,14 @@ pub(crate) struct PresetsState {
     /// The presets the dialogs ask about.
     renaming: Option<String>,
     deleting: Option<String>,
-    save: Option<SaveCtx>,
     /// The online presets: the list, and where each file is.
     pub(super) online: OnlineState,
-    art: RowArt,
-    /// What the inspector's Preset menu lists now, so a slider drag does not build or write the same rows again.
-    pub(super) layer_menu: layer_presets::Shown,
-    /// How many times Yours was read from its folder.
-    yours_reads: u64,
 }
 
 impl PresetsState {
     /// The presets on this computer: built in, Yours and downloaded.
     pub(super) fn local(&self) -> [&[Entry]; 3] {
         [&self.builtin, &self.yours, &self.online.entries]
-    }
-
-    /// Counts up whenever the files behind `local` are read or rebuilt again.
-    fn generation(&self) -> u64 {
-        self.yours_reads + self.online.generation()
-    }
-
-    /// The Preset menu's lists for an effect of `kind`: built again only for another kind or other files. Returns
-    /// which of the two lists changed.
-    pub(super) fn refresh_layer_menu(&mut self, kind: Option<EffectKind>) -> (bool, bool) {
-        let generation = self.generation();
-        let local = [&self.builtin[..], &self.yours, &self.online.entries];
-        self.layer_menu.refresh(local, kind, generation)
     }
 
     pub(super) fn entry(&self, key: &str) -> Option<&Entry> {
@@ -171,23 +136,18 @@ impl Area for PresetPage {
 
 /// `preset` with its keys placed on the keyboard shown (the sample keyboard when there is none).
 pub(super) fn on_keyboard(preset: &Preset, layout: Option<&Layout>) -> Preset {
-    with_layout(layout, |l| {
+    sample::with_layout(layout, |l| {
         presets::mapped(preset, l).unwrap_or_else(|_| preset.clone())
     })
 }
 
 impl App {
-    pub(super) fn with_presets<R>(&self, f: impl FnOnce(&PresetsModel<'_>) -> R) -> Option<R> {
-        let window = self.window.upgrade()?;
-        let model = window.global::<PresetsModel>();
-        Some(f(&model))
-    }
 
     pub(super) fn store(&self) -> Option<Store> {
         self.host.presets_dir().map(Store::new)
     }
 
-    /// The presets folder is read, and what the gallery and the Save dialog use of the presets is wired.
+    /// The presets are read.
     fn presets_init(&self) {
         {
             let mut s = self.state.borrow_mut();
@@ -195,23 +155,6 @@ impl App {
             s.presets.online = OnlineState::new(presets::builtin_ids());
         }
         self.reload_yours();
-        self.with_presets(|m| {
-            m.set_gallery_rows(ModelRc::from(self.preset_models.gallery.clone()));
-            m.set_save_tags(ModelRc::from(self.preset_models.save_tags.clone()));
-            on!(self, m, on_gallery_pick, |a, key| a.gallery_pick(&key));
-            on!(self, m, on_browse_effects, |a| a.browse_effects());
-            on!(self, m, on_open_save, |a, what| a.open_save(what));
-            on!(self, m, on_save_pick, |a, what| a.save_pick(what));
-            on!(self, m, on_save_edited, |a| a.save_edited());
-            on!(self, m, on_save_tag_edited, |a, text| a
-                .save_tag_edited(&text));
-            on!(self, m, on_save_tag_add, |a, text| a.save_tag_add(&text));
-            on!(self, m, on_save_tag_remove, |a, i| a.save_tag_remove(i));
-            on!(self, m, on_save_commit, |a| a.save_commit());
-            on!(self, m, on_save_export, |a| a.save_export());
-            on!(self, m, on_save_cancel, |a| a.close_save());
-            on!(self, m, on_save_share_help, |a| a.save_share_help());
-        });
         self.sync_presets_ui();
     }
 
@@ -219,8 +162,6 @@ impl App {
         let yours = self.store().map(|s| s.load()).unwrap_or_default();
         let mut s = self.state.borrow_mut();
         s.presets.yours = yours;
-        s.presets.yours_reads += 1;
-        s.presets.art.forget("yours/");
         s.presets.shelf.forget("yours/");
     }
 
@@ -247,21 +188,6 @@ impl App {
 
     /// Writes what every screen shows of the presets.
     pub(crate) fn sync_presets_ui(&self) {
-        let rows = {
-            let mut s = self.state.borrow_mut();
-            let s = &mut *s;
-            let p = &mut s.presets;
-            p.art.for_layout(s.layout.as_ref());
-            gallery_rows(
-                &p.builtin,
-                &p.yours,
-                &p.online.entries,
-                s.layout.as_ref(),
-                &mut p.art,
-            )
-        };
-        sync_model(&self.preset_models.gallery, rows);
-        self.sync_layer_presets();
         self.sync_presets_screen();
     }
 
@@ -385,25 +311,7 @@ impl App {
         self.state.borrow_mut().paint.color_index = 0;
         self.pull_picker_from_layer();
         self.edited(true);
-        self.with_model(|m| m.set_gallery_open(false));
         self.go(Screen::Customise);
         self.toast(&format!("{} added as a layer", preset.name));
-    }
-
-    /// A preset of the gallery's tab: one layer into the draft.
-    fn gallery_pick(&self, key: &str) {
-        if let Some(preset) = self.preset_named(key) {
-            self.add_as_layer(&preset);
-        }
-    }
-
-    /// Try is gone, so there is nothing to stop.
-    // shortcut: kept for the call in `layer_presets.rs`, which another change owns; remove both together.
-    pub(crate) fn stop_try(&self) {}
-
-    /// For tests: how many times the inspector's Preset menu built its lists.
-    #[doc(hidden)]
-    pub fn layer_menu_builds(&self) -> usize {
-        self.state.borrow().presets.layer_menu.builds
     }
 }

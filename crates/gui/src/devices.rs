@@ -6,46 +6,27 @@ use led_core::{
     device::{DeviceEntry, DeviceStatus, SdkOffer},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Ok,
-    Warn,
-    Neutral,
-    Err,
-}
-
 /// How a keyboard is, in one sentence, and the one thing to do about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
     pub text: String,
     /// It cannot be lit as it is.
     pub trouble: bool,
-    pub action: Option<BannerAction>,
-}
-
-/// What the strip over the Lighting stage says about the selected device: `{name} {message}`, and the one action.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Banner {
-    pub name: String,
-    pub message: String,
-    pub kind: Kind,
-    pub action: Option<BannerAction>,
+    pub action: Option<StateAction>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BannerAction {
-    CheckLayout,
+pub enum StateAction {
     Retry,
     /// Opens the consent dialog of the driver the keyboard needs.
     InstallSdk,
 }
 
-impl BannerAction {
+impl StateAction {
     pub fn label(self) -> &'static str {
         match self {
-            BannerAction::CheckLayout => "Check it",
-            BannerAction::Retry => "Try again",
-            BannerAction::InstallSdk => "Install driver",
+            StateAction::Retry => "Try again",
+            StateAction::InstallSdk => "Install driver",
         }
     }
 }
@@ -97,15 +78,6 @@ pub fn status_text(status: &DeviceStatus) -> &'static str {
     }
 }
 
-pub fn status_kind(status: &DeviceStatus) -> Kind {
-    match status {
-        DeviceStatus::Ready => Kind::Ok,
-        DeviceStatus::SdkMissing | DeviceStatus::LayoutGuessed => Kind::Warn,
-        DeviceStatus::UnknownModel | DeviceStatus::Disconnected => Kind::Neutral,
-        DeviceStatus::Error(_) => Kind::Err,
-    }
-}
-
 /// The line under the name of the keyboard in its setup. Doubt about the layout is told where the layout is.
 pub fn state(entry: &DeviceEntry) -> State {
     let trouble = |text: &str, action| State {
@@ -121,7 +93,7 @@ pub fn state(entry: &DeviceEntry) -> State {
         },
         DeviceStatus::SdkMissing if entry.sdk_offer.is_some() => trouble(
             "This keyboard needs a driver before led-setter can light it.",
-            Some(BannerAction::InstallSdk),
+            Some(StateAction::InstallSdk),
         ),
         DeviceStatus::SdkMissing => trouble(
             "There is no driver for this keyboard on this computer yet.",
@@ -135,11 +107,11 @@ pub fn state(entry: &DeviceEntry) -> State {
         },
         DeviceStatus::Disconnected => trouble(
             "Unplugged. Its light comes back when you plug it in.",
-            Some(BannerAction::Retry),
+            Some(StateAction::Retry),
         ),
         DeviceStatus::Error(why) => trouble(
             &format!("The keyboard stopped answering. {why}"),
-            Some(BannerAction::Retry),
+            Some(StateAction::Retry),
         ),
     }
 }
@@ -184,37 +156,6 @@ pub fn layout_line(entry: &DeviceEntry) -> LayoutLine {
         line,
         doubt,
     }
-}
-
-/// The banner over the stage for the device Lighting draws; `None` when the keyboard is fine. It stays as long as
-/// the problem does.
-pub fn banner(entry: &DeviceEntry) -> Option<Banner> {
-    let (message, action) = match &entry.status {
-        DeviceStatus::Ready => return None,
-        DeviceStatus::SdkMissing => (
-            "needs a driver before led-setter can light it.".to_owned(),
-            install_offer(entry).map(|_| BannerAction::InstallSdk),
-        ),
-        DeviceStatus::LayoutGuessed => (
-            "layout is a guess. Check it, so keys light in the right place.".to_owned(),
-            Some(BannerAction::CheckLayout),
-        ),
-        DeviceStatus::UnknownModel => ("is a model the driver does not know.".to_owned(), None),
-        DeviceStatus::Disconnected => (
-            "is unplugged. Its light comes back when you plug it in.".to_owned(),
-            Some(BannerAction::Retry),
-        ),
-        DeviceStatus::Error(why) => (
-            format!("stopped answering. {why}"),
-            Some(BannerAction::Retry),
-        ),
-    };
-    Some(Banner {
-        name: entry.name.clone(),
-        message,
-        kind: status_kind(&entry.status),
-        action,
-    })
 }
 
 /// How to tell a layout by its keys.
@@ -313,19 +254,15 @@ mod tests {
     #[test]
     fn every_status_has_its_words() {
         let cases = [
-            (DeviceStatus::Ready, "Connected", Kind::Ok),
-            (DeviceStatus::SdkMissing, "Needs a driver", Kind::Warn),
-            (
-                DeviceStatus::LayoutGuessed,
-                "Layout not checked yet",
-                Kind::Warn,
-            ),
-            (DeviceStatus::UnknownModel, "Model not known", Kind::Neutral),
-            (DeviceStatus::Disconnected, "Unplugged", Kind::Neutral),
-            (DeviceStatus::Error("x".into()), "Not working", Kind::Err),
+            (DeviceStatus::Ready, "Connected"),
+            (DeviceStatus::SdkMissing, "Needs a driver"),
+            (DeviceStatus::LayoutGuessed, "Layout not checked yet"),
+            (DeviceStatus::UnknownModel, "Model not known"),
+            (DeviceStatus::Disconnected, "Unplugged"),
+            (DeviceStatus::Error("x".into()), "Not working"),
         ];
-        for (status, text, kind) in cases {
-            assert_eq!((status_text(&status), status_kind(&status)), (text, kind));
+        for (status, text) in cases {
+            assert_eq!(status_text(&status), text);
         }
     }
 
@@ -380,15 +317,13 @@ mod tests {
         let mut e = entry("a", DeviceStatus::SdkMissing, LayoutStatus::Exact);
         // No build for this computer: the line explains and offers nothing.
         assert!(state(&e).trouble && state(&e).action.is_none());
-        assert_eq!(banner(&e).unwrap().action, None);
         e.sdk_offer = Some(Box::new(offer()));
-        assert_eq!(state(&e).action, Some(BannerAction::InstallSdk));
+        assert_eq!(state(&e).action, Some(StateAction::InstallSdk));
         assert_eq!(
             state(&e).text,
             "This keyboard needs a driver before led-setter can light it."
         );
-        assert_eq!(banner(&e).unwrap().action, Some(BannerAction::InstallSdk));
-        assert_eq!(BannerAction::InstallSdk.label(), "Install driver");
+        assert_eq!(StateAction::InstallSdk.label(), "Install driver");
         // A ready keyboard never offers it, even with a stale offer.
         e.status = DeviceStatus::Ready;
         assert_eq!(state(&e).action, None);
@@ -410,28 +345,11 @@ mod tests {
         assert!(!s(DeviceStatus::UnknownModel).trouble);
         assert_eq!(
             s(DeviceStatus::Disconnected).action,
-            Some(BannerAction::Retry)
+            Some(StateAction::Retry)
         );
         let failed = s(DeviceStatus::Error("Windows blocked access.".into()));
         assert!(failed.trouble && failed.text.ends_with("Windows blocked access."));
-        assert_eq!(failed.action, Some(BannerAction::Retry));
-    }
-
-    #[test]
-    fn the_banner_names_the_problem_and_offers_at_most_one_action() {
-        let b = |status: DeviceStatus| banner(&entry("a", status, LayoutStatus::Exact));
-        assert_eq!(b(DeviceStatus::Ready), None);
-        let sdk = b(DeviceStatus::SdkMissing).unwrap();
-        assert_eq!((sdk.kind, sdk.name.as_str()), (Kind::Warn, "Wooting a"));
-        let guessed = b(DeviceStatus::LayoutGuessed).unwrap();
-        assert_eq!(guessed.action, Some(BannerAction::CheckLayout));
-        assert_eq!(b(DeviceStatus::UnknownModel).unwrap().action, None);
-        let gone = b(DeviceStatus::Disconnected).unwrap();
-        assert_eq!(gone.action, Some(BannerAction::Retry));
-        let failed = b(DeviceStatus::Error("Windows blocked access.".into())).unwrap();
-        assert_eq!(failed.kind, Kind::Err);
-        assert!(failed.message.ends_with("Windows blocked access."));
-        assert_eq!(failed.action, Some(BannerAction::Retry));
+        assert_eq!(failed.action, Some(StateAction::Retry));
     }
 
     #[test]
