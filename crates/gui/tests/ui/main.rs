@@ -2,6 +2,7 @@
 
 mod bench;
 mod customise;
+mod dialogs;
 mod keyboard;
 mod keys;
 mod layers;

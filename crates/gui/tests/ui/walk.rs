@@ -31,9 +31,16 @@ impl<'a> Walk<'a> {
     fn press(&self, keys: &[Key], screen: Screen) -> Vec<Request> {
         let mut log = Vec::new();
         for (i, &k) in keys.iter().enumerate() {
+            let before = shell(&self.c.window).get_screen();
             press_key(&self.c.window, k);
             log.extend(self.c.pump());
             settle();
+            // A field that went with its screen must not leave `typing` behind: every check below would pass.
+            assert!(
+                before == shell(&self.c.window).get_screen()
+                    || !self.c.window.global::<FocusMode>().get_typing(),
+                "still typing after key {i} on the way to {screen:?}"
+            );
             assert!(
                 self.focus_shows(),
                 "no focus on {:?} after key {i} on the way to {screen:?}",
