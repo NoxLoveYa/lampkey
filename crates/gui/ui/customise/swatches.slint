@@ -75,7 +75,7 @@ export component Swatches inherits Rectangle {
     property <bool> two-rows: !root.open && root.count > 8;
     property <length> gap: root.open ? 4px : 6px;
     property <length> tall: root.open ? 32px : Tokens.low ? 46px : 52px;
-    property <length> cell-height: root.two-rows ? 27px : root.tall;
+    property <length> cell-height: root.two-rows ? (Tokens.low ? 25px : 27px) : root.tall;
     property <length> plus-side: root.open ? 40px : root.tall;
     property <length> shared: root.width - (CustomiseUi.can-add ? root.plus-side + root.gap : 0px) - (root.count - 1) * root.gap;
     property <length> cell-width: root.two-rows ? (root.width - 7 * root.gap) / 8

@@ -83,6 +83,13 @@ export component ColourColumn inherits Rectangle {
 
     property <bool> open: CustomiseUi.open >= 0;
     property <bool> any: CustomiseUi.colours.length > 0;
+    // The colour that was open: when its editor goes, also with Esc, it takes the focus.
+    property <int> edited;
+    property <int> shown: CustomiseUi.open;
+    changed shown => {
+        if (root.shown >= 0) { root.edited = root.shown; }
+        else if (root.any) { swatches.called = min(root.edited, CustomiseUi.colours.length - 1); }
+    }
 
     if !root.any: Soft {
         width: min(340px, parent.width);
@@ -124,10 +131,7 @@ export component ColourColumn inherits Rectangle {
         x: 0px;
         y: Tokens.low ? 46px : 48px;
         width: root.width;
-        closed => {
-            swatches.called = CustomiseUi.open;
-            CustomiseUi.close-colour();
-        }
+        closed => { CustomiseUi.close-colour(); }
         removed => {
             CustomiseUi.remove-colour(CustomiseUi.open);
             // The button has nothing more to do and lets go of the focus.

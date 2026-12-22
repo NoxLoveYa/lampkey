@@ -13,6 +13,9 @@ const HUE_STEP: f32 = 40.0;
 /// A new color is at least this saturated and bright, so adding to a white or dark list still shows.
 const NEW_MIN: f32 = 0.5;
 
+/// The mix of two colors less than this apart in every channel looks like both of them.
+const CLOSE: u8 = 96;
+
 pub fn can_add(colors: &[Rgb]) -> bool {
     colors.len() < MAX_COLORS
 }
@@ -36,7 +39,7 @@ pub fn add(colors: &mut Vec<Rgb>) -> Option<usize> {
 }
 
 /// Puts a color after color `at` (the last one when there is no `at`) and returns its index; `None` at the limit. It is
-/// the mix of its neighbours, the first follows the last, so a blend looks as before. Where they are alike, a color
+/// the mix of its neighbours, the first follows the last, so a blend looks as before. Where they are close, a color
 /// turned around the hue circle shows that there is a new one.
 pub fn insert_after(colors: &mut Vec<Rgb>, at: usize) -> Option<usize> {
     if !can_add(colors) {
@@ -44,7 +47,9 @@ pub fn insert_after(colors: &mut Vec<Rgb>, at: usize) -> Option<usize> {
     }
     let at = clamp_selected(at, colors.len());
     let (a, b) = (*colors.get(at)?, colors[(at + 1) % colors.len()]);
-    let new = if a == b {
+    let apart = |a: u8, b: u8| a.abs_diff(b);
+    let far = apart(a.r, b.r).max(apart(a.g, b.g)).max(apart(a.b, b.b));
+    let new = if far < CLOSE {
         turned(a)
     } else {
         Rgb::new(a.r.midpoint(b.r), a.g.midpoint(b.g), a.b.midpoint(b.b))

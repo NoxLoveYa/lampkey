@@ -113,18 +113,20 @@ fn erase(held: &mut BTreeMap<KeyId, Rgb>, key: KeyId, parts: &[KeyId]) {
 /// Writes what the tools of `layer` show.
 pub(in crate::app) fn sync_tools(s: &State, layer: &Layer, ui: &CustomiseUi<'_>) {
     let Some(keys) = painted(layer) else { return };
+    let selected = s.selection.keys().len();
     ui.set_can_paint(can_paint(s));
     ui.set_hint(
         if s.layout.is_none() {
             "Connect a keyboard to paint its keys."
         } else if !layer.enabled {
             "This layer is hidden. Show it in Layers to paint it."
+        } else if selected > 0 {
+            "Choose a colour for them."
         } else {
             hint(s.customise.tool)
         }
         .into(),
     );
-    let selected = s.selection.keys().len();
     ui.set_selected_keys(selected as i32);
     ui.set_painted_text(
         match selected {

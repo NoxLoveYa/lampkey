@@ -256,7 +256,8 @@ export component ColourEditor inherits Rectangle {
 
         if !CustomiseUi.paints: Button {
             x: parent.width + 6px;
-            y: 1px;
+            y: (parent.height - self.height) / 2;
+            width: self.height;
             kind: ButtonKind.quiet;
             small: true;
             on: Ground.sheet;

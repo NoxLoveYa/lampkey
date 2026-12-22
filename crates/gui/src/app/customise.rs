@@ -203,6 +203,19 @@ fn main_layer(layers: &[Layer]) -> usize {
         .unwrap_or(0)
 }
 
+/// The most colours a scene shows; the other effects take as many as a layer may have.
+const SCENE_COLOURS: usize = 6;
+
+fn can_add(effect: &EffectSpec) -> bool {
+    let most = match effect {
+        EffectSpec::Scene { .. } => SCENE_COLOURS,
+        _ => usize::MAX,
+    };
+    effect
+        .colors()
+        .is_some_and(|c| c.len() < most && color_list::can_add(c))
+}
+
 /// The name of the effect in v3; `EffectKind::label` has the words from before.
 fn effect_name(effect: &EffectSpec) -> &'static str {
     let kind = effect.kind();
@@ -358,7 +371,7 @@ impl App {
                     s.customise.open,
                 ),
             };
-            ui.set_can_add(!paints && !colours.is_empty() && color_list::can_add(&colours));
+            ui.set_can_add(can_add(effect));
             ui.set_can_remove(!paints && color_list::can_remove(&colours));
             let mut shown = layer.clone();
             shown.enabled = true;
@@ -520,6 +533,10 @@ impl App {
 
     /// "+": a colour between the open (or the last) one and the next, open to be edited.
     fn add_colour(&self) {
+        let room = self.with_draft(|d| d.selected_layer().is_some_and(|l| can_add(&l.effect)));
+        if room != Some(true) {
+            return;
+        }
         self.recolour(|colours, open| {
             let new = color_list::insert_after(colours, open.unwrap_or(usize::MAX));
             *open = new.or(*open);
