@@ -26,15 +26,15 @@ Both are built by the release workflow ([release.yml](.github/workflows/release.
 
 ## Privacy
 
-The app makes these network requests, and no others that this README knows of:
+The app goes online for these requests only:
 
 - **Switch list:** when you open the switch picker, the list is fetched at most once per run, and only if the saved copy is more than a day old.
 - **Online presets:** fetched only after you press "Show online presets". The app asks again in every run.
 - **SDK catalog:** the window checks it on GitHub at most once a day while it is open.
 - **SDK download:** from the vendor's download host, only after you press Install.
-- **Key presses:** reactive effects read key presses while they run. Nothing is stored or sent.
+All of them go to GitHub, except the SDK download when the vendor hosts it elsewhere.
 
-All online requests go to GitHub (`raw.githubusercontent.com`), except the SDK download above.
+Reactive effects read key presses while they run. Nothing you type is stored or sent.
 
 ## Build from source
 

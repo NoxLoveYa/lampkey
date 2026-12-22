@@ -95,7 +95,7 @@ their centres.
 
 - **Canvas:** a space bar is one cap with all its lights (`crates/gui/src/draw/caps.rs`).
 - **Hover, brush, select, marquee, arrows:** per slot: `geometry::key_at`, `keys_in_box`,
-  `keys_on_segment`, `neighbor` (`crates/gui/src/geometry.rs`). Selection and focus rings are per segment.
+  `keys_on_segment`, `neighbor` (`crates/gui/src/geometry.rs`). Selected or hovered, the bar has one ring; the brush and the key cursor ring the one light they act on.
   Fill all paints all 5.
 - **Painting over an old `Space` entry:** painting `Space.2` adds that key; the others keep reading
   `Space`. No per-key erase exists today; if one is added it must first replace `Space` by its 5
