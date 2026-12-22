@@ -8,7 +8,7 @@ use crate::preset::PresetId;
 /// All built-ins together, in bytes.
 pub const BUILTIN_LIMIT: usize = 16 * 1024;
 
-/// `(id, file)`, in the order the app lists them (the effect presets by effect, as `docs/LIGHTING.md` §4.4). To add
+/// `(id, file)`, in the order the app lists them (the effect presets by effect, as `docs/PRESETS.md` §1.1). To add
 /// one, add the file under `presets/` and a row here.
 const FILES: [(&str, &str); 33] = [
     (

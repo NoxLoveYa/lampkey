@@ -217,7 +217,7 @@ fn places(sizes: &[usize], columns: usize) -> Vec<PickerCard> {
 }
 
 /// `layer` with the effect of `offer`. Keys, strength, brightness and visibility stay; the name is the one of the
-/// preset, or none, unless the user gave it (`docs/LIGHTING.md` 4.2). With `colors_only` the name stays too.
+/// preset, or none, unless the user gave it (`docs/DESIGN.md` §5.6). With `colors_only` the name stays too.
 fn taken(layer: &Layer, offer: &Offer, from_preset: bool, colors_only: bool, auto: bool) -> Layer {
     let mut next = layer.clone();
     next.effect = offer.layer.effect.clone();

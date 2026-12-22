@@ -1,6 +1,6 @@
 # UX: superseded design
 
-Text replaced in [UX.md](UX.md) by [LIGHTING.md](LIGHTING.md) (Lighting v2). Kept for reference; the
+Text replaced by Lighting v2 (the old `UX.md` and `LIGHTING.md`, both in git history). Kept for reference; the
 current rules are in those two files.
 
 ## Add-layer gallery (§2.1, before Lighting v2)
