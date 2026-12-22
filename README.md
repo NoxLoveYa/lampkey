@@ -8,4 +8,4 @@ Status: planning. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## License
 
-Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option.
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option. The embedded font Hanken Grotesk is under the [SIL Open Font License 1.1](crates/gui/ui/fonts/OFL.txt).

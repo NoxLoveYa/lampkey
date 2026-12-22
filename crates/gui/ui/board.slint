@@ -1,0 +1,122 @@
+import { FocusMode } from "theme.slint";
+import { KeyScope } from "widgets.slint";
+
+// One key for assistive technology, in key units (`draw::board_keys`). What is seen of it is in the picture.
+export struct BoardKey {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    name: string,
+    selected: bool,
+}
+
+// The drawn keyboard with its light (`src/draw`): shows the picture pixel for pixel and takes the pointer and the
+// keys. Text and controls may lie over it: the light ends as the page at its edge.
+//
+// The owner makes a `draw::Board` with `Place::stage` for `px-width` x `px-height` when `resized` tells so, sets
+// `picture` to what it draws, and `board-x`, `board-y` and `board-unit` from its `Place`. Pointer positions leave in
+// key units.
+export component BoardView inherits Rectangle {
+    in property <image> picture;
+    // Where the first key begins and how large a key unit is, in pixels of the picture.
+    in property <int> board-x;
+    in property <int> board-y;
+    in property <int> board-unit: 1;
+    in property <[BoardKey]> keys;
+    in property <bool> interactive: true;
+    in property <string> name: "Keyboard";
+
+    // The size of the view in physical pixels, the most a picture can have.
+    out property <int> px-width: floor(root.width / 1phx);
+    out property <int> px-height: floor(root.height / 1phx);
+    // The board has the focus and got it from the keyboard: draw the cursor (`Marks.focused`).
+    out property <bool> ring: scope.ring;
+    callback resized(int, int);
+    callback ring-changed(bool);
+
+    // Press, move and release of the pointer. `pressed` tells a drag from a hover.
+    callback pointer-down(float, float, bool, bool);
+    callback pointer-move(float, float, bool);
+    callback pointer-up(float, float);
+    callback pointer-leave();
+    // Keyboard cursor: arrows move it (0 up, 1 down, 2 left, 3 right), Space or Enter acts on it.
+    callback arrow(int);
+    callback activate();
+    // Assistive technology acts on a key, by its place in `keys`.
+    callback key-activated(int);
+
+    // The picture is in the middle; the first key, from the corner of the view.
+    property <int> left: floor((root.px-width - root.picture.width) / 2);
+    property <int> top: floor((root.px-height - root.picture.height) / 2);
+    property <float> per-unit: max(1, root.board-unit);
+    pure function key-x(x: length) -> float { (x / 1phx - root.left - root.board-x) / root.per-unit }
+    pure function key-y(y: length) -> float { (y / 1phx - root.top - root.board-y) / root.per-unit }
+
+    forward-focus: scope;
+    accessible-role: groupbox;
+    accessible-label: root.name;
+
+    init => { root.resized(root.px-width, root.px-height); }
+    changed px-width => { root.resized(root.px-width, root.px-height); }
+    changed px-height => { root.resized(root.px-width, root.px-height); }
+    changed ring => { root.ring-changed(root.ring); }
+
+    Image {
+        x: root.left * 1phx;
+        y: root.top * 1phx;
+        // The picture as it is: while the window is resized the old one is not stretched.
+        width: root.picture.width * 1phx;
+        height: root.picture.height * 1phx;
+        source: root.picture;
+        image-rendering: pixelated;
+    }
+
+    scope := KeyScope {
+        enabled: root.interactive;
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) { root.arrow(0); return accept; }
+            if (event.text == Key.DownArrow) { root.arrow(1); return accept; }
+            if (event.text == Key.LeftArrow) { root.arrow(2); return accept; }
+            if (event.text == Key.RightArrow) { root.arrow(3); return accept; }
+            if (event.text == "\n" || event.text == " ") { root.activate(); return accept; }
+            return reject;
+        }
+
+        TouchArea {
+            enabled: root.interactive;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    scope.focus();
+                    // A click is not a key: no focus ring after it.
+                    FocusMode.keyboard = false;
+                    root.pointer-down(root.key-x(self.mouse-x), root.key-y(self.mouse-y),
+                        event.modifiers.shift, event.modifiers.control);
+                } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
+                    root.pointer-up(root.key-x(self.mouse-x), root.key-y(self.mouse-y));
+                } else if (event.kind == PointerEventKind.move) {
+                    root.pointer-move(root.key-x(self.mouse-x), root.key-y(self.mouse-y), self.pressed);
+                }
+            }
+            changed has-hover => {
+                if (!self.has-hover) { root.pointer-leave(); }
+            }
+        }
+    }
+
+    for key[i] in root.keys: Rectangle {
+        x: (root.left + root.board-x + key.x * root.per-unit) * 1phx;
+        y: (root.top + root.board-y + key.y * root.per-unit) * 1phx;
+        width: key.w * root.per-unit * 1phx;
+        height: key.h * root.per-unit * 1phx;
+        accessible-role: button;
+        accessible-label: key.name;
+        accessible-checkable: true;
+        accessible-checked: key.selected;
+        accessible-enabled: root.interactive;
+        accessible-action-default => { root.key-activated(i); }
+    }
+
+    // Overlays of the owner.
+    @children
+}

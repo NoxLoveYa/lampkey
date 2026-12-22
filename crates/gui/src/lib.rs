@@ -12,6 +12,7 @@ pub mod client;
 mod color_list;
 mod devices;
 pub mod draft;
+pub mod draw;
 mod frame;
 mod geometry;
 pub mod host;

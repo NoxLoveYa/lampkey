@@ -398,6 +398,7 @@ scripts/measure-idle.ps1
 - Our code: MIT OR Apache-2.0.
 - Wooting SDK, MPL-2.0 (file-level copyleft): not redistributed, the user downloads it from Wooting's GitHub release. FFI declarations derived from its headers live only in `crates/provider-wooting/src/ffi.rs` under an MPL-2.0 header; that crate's license is `(MIT OR Apache-2.0) AND MPL-2.0`. Bundling the DLL later is allowed with the MPL-2.0 text and a link to the source of that tag.
 - Slint: royalty-free license 2.0, which needs the `AboutSlint` widget in About.
+- Hanken Grotesk (the font in the exe): SIL OFL 1.1, `crates/gui/ui/fonts/OFL.txt`. The installer and the zip ship that text as `LICENSE-HankenGrotesk-OFL.txt`.
 
 ## 11. UI screens (input for the HTML mockup)
 

@@ -24,7 +24,11 @@ slint = { version = "1.19", default-features = false, features = [
     "renderer-software",
     "accessibility",
     "unstable-winit-030",
+    # The fonts of the system for legends the embedded font lacks (src/draw/glyphs.rs).
+    "unstable-fontique-012",
 ] }
+# Outlines of the key legends; the renderer of slint has it in the tree already.
+swash = { version = "0.2", default-features = false, features = ["std", "scale", "render"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [

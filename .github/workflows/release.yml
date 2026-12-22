@@ -54,6 +54,7 @@ jobs:
         run: |
           New-Item -ItemType Directory dist/led-setter | Out-Null
           Copy-Item target/release/led-setter.exe, LICENSE-MIT, LICENSE-APACHE, README.md dist/led-setter/
+          Copy-Item crates/gui/ui/fonts/OFL.txt dist/led-setter/LICENSE-HankenGrotesk-OFL.txt
           Compress-Archive -Path dist/led-setter -DestinationPath "dist/led-setter-$env:VERSION-windows-x64.zip"
           Remove-Item -Recurse dist/led-setter
           # `sha256sum -c` format: lowercase hash, two spaces, name.

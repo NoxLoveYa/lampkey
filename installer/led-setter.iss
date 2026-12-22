@@ -73,6 +73,7 @@ Name: "autostart"; Description: "Start {#AppName} when I sign in"; Flags: unchec
 Source: "{#ExePath}"; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignoreversion
 Source: "..\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\crates\gui\ui\fonts\OFL.txt"; DestDir: "{app}"; DestName: "LICENSE-HankenGrotesk-OFL.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
