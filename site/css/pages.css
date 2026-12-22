@@ -129,7 +129,7 @@ p.well { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items:
 .well b { color: var(--ink); font-weight: 620; }
 .agree label { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-weight: 560; cursor: pointer; }
 .agree p { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.steps h2 { margin-bottom: 8px; font: 620 clamp(18px, 1.15vw, 24px)/1.2 var(--sans); font-stretch: 108%; letter-spacing: -.015em; }
+.steps h2 { margin-bottom: 8px; font: 620 clamp(18px, 1.15vw, 24px)/1.2 var(--sans); font-stretch: 108%; letter-spacing: -.015em; text-wrap: wrap; }
 .steps p { color: var(--soft); }
 
 /* ---- questions: the list, the chosen answer beside it, the board under the answer ---------------------------------- */
