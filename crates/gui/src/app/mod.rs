@@ -450,9 +450,9 @@ impl App {
             self.show_error(&format!("Couldn't {}: {message}", tag.describe()));
         }
         match tag {
-            Tag::CheckStart(_) | Tag::CheckAnswer(_) | Tag::CheckLayout(..) => {
-                self.close_check(false)
-            }
+            Tag::CheckStart(_) | Tag::CheckAnswer(_) => self.close_check(false),
+            // Only the GUI's own request failed: the daemon's check still runs.
+            Tag::CheckLayout(..) => self.close_check(true),
             // The keyboard may not show what we drew, and the settings may not be what the screen says.
             Tag::SetSettings => self.send(Request::GetSettings, Tag::GetSettings),
             _ => {}

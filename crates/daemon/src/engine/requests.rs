@@ -296,6 +296,7 @@ fn present(slots: &mut [Slot], devices: &mut [Device], idx: usize, outcome: Outc
             };
             let frame = lit_key_frame(&layout, key);
             let Some(provider) = slots[live.slot].provider() else {
+                end_check(slots, devices, idx);
                 return Response::Error("the vendor SDK is not loaded".into());
             };
             match provider.write_frame(&dev.id, &layout, &frame) {
@@ -309,9 +310,7 @@ fn present(slots: &mut [Slot], devices: &mut [Device], idx: usize, outcome: Outc
                     if matches!(e, led_core::ProviderError::Disconnected) {
                         dev.status = DeviceStatus::Disconnected;
                     }
-                    if let Some(live) = dev.live.as_mut() {
-                        live.check = None;
-                    }
+                    end_check(slots, devices, idx);
                     Response::Error(format!("cannot light the key: {e}"))
                 }
             }
