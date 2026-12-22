@@ -1,27 +1,23 @@
-// What the Presets view, the gallery's Presets tab and the Save as preset dialog show and ask for. Rust
-// (`src/app/presets.rs`) fills the `in` properties and answers the callbacks, as for `Model`.
+// What the gallery's Presets tab, the preset menu of a layer and the Save as preset dialog show and ask for. The
+// Presets screen has its own (`presets/state.slint`). Rust (`src/app/presets.rs`) fills the `in` properties and answers the
+// callbacks, as for `Model`.
 
 import { LayerKind, StripStop } from "types.slint";
 
-// One preset in a list: the Presets view and the gallery tab.
+// One preset in the gallery tab.
 export struct PresetRow {
     // `builtin/ember-ripple`, `yours/night-shift.json`.
     key: string,
     name: string,
-    // "Profile · 2 layers", "Ripple · 3 colors"; with " · by kiko" when it has an author.
+    // "3 colors · 1.2×".
     sub: string,
-    // "44 keys to map"; empty for none.
-    warn: string,
     // At the right: "Needs a newer app" or "Can't read"; empty for none.
     state: string,
     thumb: image,
     // The group name and count on the first row of a group ("BUILT IN  2"); empty on the others.
     heading: string,
-    selected: bool,
     // Cannot be used: the row is dimmed.
     unusable: bool,
-    // The percent of a download under way (a bar at the right); -1 when none.
-    progress: int,
     // A preset of Yours (the gallery's Presets tab shows the "Yours" chip).
     yours: bool,
 }
@@ -38,117 +34,6 @@ export struct LayerPresetRow {
 }
 
 export global PresetsModel {
-    // ---- The Presets view: the toolbar ----
-    in-out property <string> search;
-    // 0 All, 1 Profiles, 2 Effects.
-    in-out property <int> kind;
-    // An index of `tag-options`; 0 is "Any tag".
-    in-out property <int> tag;
-    in-out property <bool> fit;
-    in property <[string]> tag-options: ["Any tag"];
-    in property <string> fit-label: "Only presets that fit my keyboard";
-    in property <bool> fit-enabled;
-    // The toolbar changed: the list is built again.
-    callback filters-changed();
-    callback import-file();
-
-    // ---- The list ----
-    in property <[PresetRow]> rows;
-    // Why the list is empty, with the filters in mind.
-    in property <string> empty;
-    // The empty list is the filters' doing: the button clears them.
-    in property <bool> filtered;
-    callback clear-filters();
-    // Keyboard moves between rows: `request-focus` names the row (its place and key) and bumps the tick. Only the
-    // rows in view exist, so the list scrolls to the place first, and the row takes the focus when it exists
-    // (`focus-pending` is cleared then, so a row made later by the wheel does not take it).
-    in-out property <string> focus-key;
-    in-out property <int> focus-row;
-    in-out property <bool> focus-pending;
-    in-out property <int> focus-tick;
-    public function request-focus(row: int, key: string) {
-        focus-row = row;
-        focus-key = key;
-        focus-pending = true;
-        focus-tick += 1;
-    }
-    // How many row items the list has made so far: a long list makes a screenful, not all of it (tests read it).
-    in-out property <int> rows-built;
-    callback select(string);
-
-    // ---- The Online group ----
-    // "Online list updated 5 min ago", or "Updating the online list…"; empty before the first list.
-    in property <string> online-age;
-    in property <bool> online-busy;
-    // The warn banner over the list ("Can't reach GitHub." and what it means); empty for none.
-    in property <string> online-banner-subject;
-    in property <string> online-banner-message;
-    // In place of the rows of an Online group that has none ("Online presets need a connection"), under
-    // `online-heading` ("ONLINE  0"); empty for none. `online-retry` adds the Retry button.
-    in property <string> online-heading;
-    in property <string> online-note;
-    in property <bool> online-retry;
-    // Refresh, Retry, F5: fetch the list now.
-    callback online-refresh();
-
-    // ---- The selected preset ----
-    in property <bool> has-detail;
-    // The file could not be read: only Delete applies, `note` says why.
-    in property <bool> broken;
-    in property <string> title;
-    // "Built in" or "Yours".
-    in property <string> chip;
-    // "Profile · by led-setter", "Effect · by kiko".
-    in property <string> subline;
-    // The first fact: "Layers" with "Per-key paint, Static color", or "Effect" with "Wave · 3 colors · speed 0.8×".
-    in property <string> facts-label;
-    in property <string> facts-text;
-    // The Keyboard fact: how the preset fits.
-    in property <string> note;
-    in property <bool> note-ok;
-    in property <bool> note-warn;
-    in property <string> desc;
-    in property <[string]> tags;
-    // A reactive layer: the Privacy fact shows.
-    in property <bool> reactive;
-    // The keys of the preset, drawn without a background at the size reported in `preview-w` x `preview-h`.
-    in property <image> preview;
-    // The caption pill over the stage: "On your" + "Wooting 60HE+", "As made on" + "Wooting Two HE (ISO)".
-    in property <string> caption-lead;
-    in property <string> caption-board;
-    // The shown layout's width over its height: the plate hugs the keys.
-    in property <float> preview-aspect: 3;
-    // The preset moves: the caption pill is the pause and play button.
-    in property <bool> moving;
-    // The size of the keys area of the stage, in physical pixels (see `Model.pd-thumb-w`).
-    in-out property <float> preview-w;
-    in-out property <float> preview-h;
-    // The keys area changed size, or the theme changed (unlit keys follow it): Rust draws the picture again.
-    callback preview-resized();
-    in-out property <bool> paused;
-    callback toggle-paused();
-    // "Add to profiles" or "Add to Gaming".
-    in property <string> add-label;
-    in property <bool> can-add;
-    in property <bool> can-try;
-    // The preset names keys: the mapping window can be opened for it, also when no key is missing.
-    in property <bool> can-review;
-    in property <bool> can-delete;
-    in property <bool> can-export;
-    callback add();
-    callback try-on();
-    callback review();
-    callback export-file();
-    callback delete-selected();
-    // A tag of the detail was clicked: the search shows that tag.
-    callback tag-clicked(string);
-
-    // ---- Try on keyboard ----
-    in property <bool> trying;
-    in property <string> trying-name;
-    callback try-keep();
-    callback try-stop();
-
     // ---- The add-layer gallery's Presets tab ----
     // 0 Effects, 1 Presets.
     in-out property <int> gallery-tab;
