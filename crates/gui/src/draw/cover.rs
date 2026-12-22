@@ -5,7 +5,7 @@ use std::time::Duration;
 use led_core::{Layer, Layout, Rgb};
 use slint::Image;
 
-use super::{Board, Crop, Place, Style};
+use super::{Board, Crop, Marks, Place, Style};
 use crate::thumbs::{self, Player, STILL};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +59,7 @@ impl Cover {
 
     pub fn still(&mut self) -> Image {
         // A player of its own: an animated cover goes on where it was.
+        self.press(STILL);
         let colors = self
             .still
             .get_or_insert_with(|| Player::new(&self.stage, &self.layers).colors_at(STILL));
@@ -72,7 +73,17 @@ impl Cover {
             return self.still();
         }
         let colors = self.player.colors_at(t);
+        self.press(t);
         self.board.draw(&colors)
+    }
+
+    /// Shows the keys down that the lighting answers to at `t`.
+    fn press(&mut self, t: Duration) {
+        let down = thumbs::pressed(&self.stage, &self.layers, t);
+        self.board.set_marks(Marks {
+            down,
+            ..Marks::default()
+        });
     }
 
     /// Colours instead of a lighting, one per key: a profile that is not loaded yet.

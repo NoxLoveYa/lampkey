@@ -12,6 +12,8 @@ pub const STILL: Duration = Duration::from_millis(1100);
 const CYCLE: Duration = Duration::from_secs(3);
 /// Where each pass after the first begins.
 const LOOP_FROM: Duration = Duration::from_millis(500);
+/// A key of the script is drawn pressed for this long: a real tap is over before anyone sees it.
+const HELD: Duration = Duration::from_millis(350);
 
 /// Colors of the demo layers: what the effect cards show.
 pub const DEMO_STATIC: Rgb = Rgb::new(0x35, 0xC4, 0xF0);
@@ -136,13 +138,7 @@ impl Player {
     /// The key colors at `t` (time since the start; the picture loops every few seconds). Times must not go back
     /// except by the loop.
     pub fn colors_at(&mut self, t: Duration) -> Vec<Rgb> {
-        // The loop goes back to just before the first press: from 0 every typing card would go dark at once.
-        let cycle = if t < CYCLE {
-            t
-        } else {
-            let past = (t - LOOP_FROM).as_nanos() % (CYCLE - LOOP_FROM).as_nanos();
-            LOOP_FROM + Duration::from_nanos(past as u64)
-        };
+        let cycle = cycle(t);
         let since = match self.last {
             Some(last) if last <= cycle => last,
             Some(_) => {
@@ -163,6 +159,29 @@ impl Player {
         self.last = Some(cycle);
         frame.iter().copied().collect()
     }
+}
+
+/// The keys that are drawn pressed at `t`: none when no layer answers to them.
+pub fn pressed(layout: &Layout, layers: &[Layer], t: Duration) -> Vec<KeyId> {
+    if !layers.iter().any(|l| l.enabled && l.needs_input()) {
+        return Vec::new();
+    }
+    let now = cycle(t);
+    script(layout)
+        .iter()
+        .filter(|e| e.state == KeyState::Down && (e.t..e.t + HELD).contains(&now))
+        .map(|e| e.key.base())
+        .collect()
+}
+
+/// Where `t` is in the loop of a picture. It goes back to just before the first press: from 0 every typing card would
+/// go dark at once.
+fn cycle(t: Duration) -> Duration {
+    if t < CYCLE {
+        return t;
+    }
+    let past = (t - LOOP_FROM).as_nanos() % (CYCLE - LOOP_FROM).as_nanos();
+    LOOP_FROM + Duration::from_nanos(past as u64)
 }
 
 /// True when a picture of `layers` changes over time: an enabled layer that is neither a plain color nor paint.
@@ -245,6 +264,29 @@ mod tests {
                 colors.len()
             );
         }
+    }
+
+    #[test]
+    fn a_key_is_pressed_where_a_layer_answers_to_it() {
+        let layout = layout();
+        let ripple = [
+            demo_layer(EffectKind::Ripple),
+            demo_layer(EffectKind::Static),
+        ];
+        assert_eq!(
+            pressed(&layout, &ripple, STILL).len(),
+            2,
+            "also in the still"
+        );
+        assert_eq!(
+            pressed(&layout, &ripple, STILL + CYCLE - LOOP_FROM).len(),
+            2
+        );
+        assert!(pressed(&layout, &ripple, Duration::from_secs(2)).is_empty());
+        assert!(pressed(&layout, &[demo_layer(EffectKind::Wave)], STILL).is_empty());
+        let mut off = ripple;
+        off[0].enabled = false;
+        assert!(pressed(&layout, &off, STILL).is_empty());
     }
 
     #[test]

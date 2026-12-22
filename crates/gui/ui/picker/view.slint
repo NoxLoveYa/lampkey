@@ -6,12 +6,33 @@ import { Empty } from "../parts/empty.slint";
 import { Search } from "../parts/field.slint";
 import { Segments } from "../parts/segments.slint";
 import { Switch } from "../parts/switch.slint";
-import { GroupTitle } from "../parts/text.slint";
+import { RoleMark } from "../parts/role.slint";
+import { GroupTitle, Soft } from "../parts/text.slint";
 import { Head } from "../shell/head.slint";
 import { FilterRow, PageBody, PageScreen } from "../shell/page.slint";
-import { PickerUi } from "state.slint";
+import { PickerGroup, PickerUi } from "state.slint";
 
-// The cards under the names of their groups.
+// What the cards of a group do in a look.
+component GroupHead inherits HorizontalLayout {
+    in property <PickerGroup> group;
+
+    height: 24px;
+    spacing: 8px;
+    alignment: start;
+
+    if root.group.named: RoleMark {
+        cross-axis-self-alignment: center;
+        size: 18px;
+        role: root.group.mark.role;
+        tint: Tokens.ink;
+    }
+
+    if root.group.named: GroupTitle { text: root.group.mark.word; }
+
+    Soft { text: root.group.sentence; }
+}
+
+// The cards, role by role.
 component Grid inherits Rectangle {
     callback arrived(length, length);
 
@@ -33,11 +54,10 @@ component Grid inherits Rectangle {
     accessible-role: radio-group;
     accessible-label: PickerUi.tab == 0 ? "Effects" : "Presets";
 
-    for group[i] in PickerUi.groups: GroupTitle {
+    for group[i] in PickerUi.groups: GroupHead {
         x: 0px;
         y: root.top(group.row, i);
-        height: 24px;
-        text: group.name;
+        group: group;
     }
 
     for card[i] in PickerUi.cards: Card {
@@ -50,7 +70,7 @@ component Grid inherits Rectangle {
         index: i;
         count: PickerUi.cards.length;
         text: card.name;
-        name: card.sentence != "" ? card.name + ". " + card.sentence : card.name;
+        name: card.name + ". " + card.role + (card.sentence != "" ? ". " + card.sentence : "");
         tip: card.sentence != "" ? card.sentence : card.name;
         chosen: card.chosen;
         called <=> PickerUi.called;
@@ -99,7 +119,7 @@ export component PickerScreen inherits PageScreen {
 
     FilterRow {
         Chips {
-            name: PickerUi.tab == 0 ? "Kind" : "Mood";
+            name: "What it does in the look";
             choices: PickerUi.chips;
             current: PickerUi.chip;
             picked(i) => { PickerUi.pick-chip(i); }
@@ -124,7 +144,7 @@ export component PickerScreen inherits PageScreen {
         if PickerUi.cards.length == 0: Empty {
             title: PickerUi.none-title;
             text: PickerUi.none-text;
-            main: PickerUi.filtered ? "Show all effects" : "";
+            main: PickerUi.none-main;
             main-clicked => {
                 PickerUi.show-all();
                 find.focus();

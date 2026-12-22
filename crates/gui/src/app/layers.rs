@@ -5,7 +5,7 @@ mod mix;
 
 use std::rc::Rc;
 
-use led_core::{BlendMode, Layer, ProfileId, effect::MAX_LAYERS, preset::Preset};
+use led_core::{BlendMode, EffectSpec, Layer, ProfileId, Rgb, effect::MAX_LAYERS, preset::Preset};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{
@@ -132,8 +132,13 @@ impl Area for Layers {
     }
 }
 
+/// What a layer that lies on a base has under it in its picture: light enough to be keys that are on, and no colour of
+/// its own.
+const GROUND: Rgb = Rgb::new(44, 44, 48);
+
 /// The picture of a layer: the layer alone, at full strength, also while it is hidden. `whole`: never from close up.
-pub(super) fn cover_of(layer: &Layer, whole: bool) -> CoverSpec {
+/// `over`: it lies on a base, which is there as a dim ground, so that it does not pass for all of the light.
+pub(super) fn cover_of(layer: &Layer, whole: bool, over: bool) -> CoverSpec {
     let mut shown = layer.clone();
     shown.enabled = true;
     shown.opacity = 1.0;
@@ -145,7 +150,11 @@ pub(super) fn cover_of(layer: &Layer, whole: bool) -> CoverSpec {
     }
     CoverSpec {
         layout: None,
-        art: Art::Layers(vec![shown]),
+        art: Art::Layers(
+            std::iter::once(shown)
+                .chain(over.then(|| Layer::new(EffectSpec::solid(GROUND))))
+                .collect(),
+        ),
         // Its own keys can be anywhere.
         framing: if card.close && !whole && layer.mask.is_none() {
             Framing::CloseUp(Crop::Letters)
@@ -154,6 +163,7 @@ pub(super) fn cover_of(layer: &Layer, whole: bool) -> CoverSpec {
         },
     }
 }
+
 fn cards(draft: &Draft) -> Vec<LayersCard> {
     let layers = &draft.profile().layers;
     let covered = stack::covered_by(layers);
@@ -300,7 +310,10 @@ impl App {
             let held = s.layers.drag.is_some();
             let cards = (!held).then(|| cards(draft));
             // Side by side they are one stack, so all show the same keyboard.
-            let specs = layers.iter().map(|l| cover_of(l, true)).collect::<Vec<_>>();
+            let specs = layers
+                .iter()
+                .map(|l| cover_of(l, true, false))
+                .collect::<Vec<_>>();
             (cards, (!held).then_some(specs), chosen, layers.len())
         };
         let window = self.window.upgrade();

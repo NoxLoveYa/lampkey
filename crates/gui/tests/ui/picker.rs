@@ -5,9 +5,9 @@ use crate::support::{
     daemon::{Ctx, devices, kinds},
     error, go, press_key, press_text, resize, settle, shell, shot, shot_both,
 };
-use gui::{LayersUi, PickerCard, PickerUi, Screen, effect_list};
+use gui::{LayersUi, PickerCard, PickerUi, Screen, effect_list, roles};
 use led_core::{
-    EffectKind, EffectSpec, KeyId, Layer, Profile, Rgb,
+    EffectKind, EffectSpec, KeyId, Layer, Profile, Rgb, Role,
     device::Topic,
     ipc::Request,
     preset::{Meta, Preset},
@@ -38,6 +38,32 @@ fn card(c: &Ctx, name: &str) -> i32 {
 fn choose(c: &Ctx, name: &str) {
     ui(c).invoke_choose(card(c, name));
     settle();
+}
+
+/// The page of `role`, by its chip.
+fn page(c: &Ctx, role: Role) {
+    let chip = roles::ALL.iter().position(|r| *r == role).unwrap();
+    ui(c).invoke_pick_chip(chip as i32);
+    settle();
+}
+
+/// The effect with this name, from the page it is on.
+fn choose_effect(c: &Ctx, name: &str) {
+    let effect = effect_list::all().into_iter().find(|e| e.name == name);
+    page(c, effect.unwrap().kind.role());
+    choose(c, name);
+}
+
+/// The word of the chip that is open.
+fn open_page(c: &Ctx) -> String {
+    let chip = usize::try_from(ui(c).get_chip()).ok();
+    let chip = chip.and_then(|i| ui(c).get_chips().row_data(i));
+    chip.map_or(String::new(), |c| c.text.to_string())
+}
+
+fn count(role: Role) -> usize {
+    let all = effect_list::all().into_iter();
+    all.filter(|e| e.kind.role() == role).count()
 }
 
 fn screen(c: &Ctx) -> Screen {
@@ -104,8 +130,8 @@ fn a_click_puts_the_effect_into_the_layer_and_undo_takes_it_back() {
         .map(|card| card.name.to_string())
         .collect();
     assert_eq!(now, ["Wave"]);
-    // The third card of the first row.
-    click(&c.window, (550.0, 285.0));
+    // The second card of the first row.
+    click(&c.window, (330.0, 285.0));
     assert_eq!(screen(&c), Screen::Customise);
     let draft = c.draft();
     assert_eq!(kinds(&draft), [Breathing, Static]);
@@ -137,20 +163,20 @@ fn a_new_layer_goes_where_it_can_be_seen() {
     press_key(&c.window, Key::Escape);
     assert_eq!(screen(&c), Screen::Layers, "back to where it was opened");
     add(&c);
-    choose(&c, "Breathing");
+    choose_effect(&c, "Breathing");
     assert_eq!(screen(&c), Screen::Customise);
     assert_eq!(toast(&c), "Layer added");
     assert_eq!(
         kinds(&c.draft()),
         [Paint, Breathing, Wave],
-        "over the highest layer with all keys"
+        "a base goes right over the base"
     );
     add(&c);
-    choose(&c, "Ripple");
-    assert_eq!(kinds(&c.draft()), [Ripple, Paint, Breathing, Wave]);
+    choose_effect(&c, "Ripple");
+    assert_eq!(kinds(&c.draft()), [Paint, Ripple, Breathing, Wave]);
     c.pump();
     // It is the chosen one: its colour is what the colour picker changes.
-    let color = |p: &Profile| p.layers[0].effect.colors().unwrap()[0];
+    let color = |p: &Profile| p.layers[1].effect.colors().unwrap()[0];
     let first = color(&c.draft());
     let customise = c.window.global::<gui::CustomiseUi>();
     customise.invoke_colour_edited(280.0, 1.0, 1.0);
@@ -158,9 +184,9 @@ fn a_new_layer_goes_where_it_can_be_seen() {
     assert_ne!(color(&c.draft()), first);
     // Undo of the last one only.
     add(&c);
-    choose(&c, "Key fade");
+    choose_effect(&c, "Key fade");
     undo(&c);
-    assert_eq!(kinds(&c.draft()), [Ripple, Paint, Breathing, Wave]);
+    assert_eq!(kinds(&c.draft()), [Paint, Ripple, Breathing, Wave]);
     // Opened from Customise it changes the layer again.
     go(&c.window, Screen::Picker);
     settle();
@@ -171,7 +197,7 @@ fn a_new_layer_goes_where_it_can_be_seen() {
 fn a_look_takes_sixteen_layers() {
     let c = look(vec![of(Wave); 15]);
     add(&c);
-    choose(&c, "Still");
+    choose_effect(&c, "Still");
     assert_eq!(c.draft().layers.len(), 16);
     add(&c);
     assert_eq!(screen(&c), Screen::Layers);
@@ -189,65 +215,108 @@ fn a_look_without_layers_gets_one() {
 }
 
 #[test]
-fn search_and_chips() {
+fn a_page_for_each_role_and_a_search_over_all_of_them() {
     let c = Ctx::on(Screen::Picker);
-    let all = cards(&c).len();
-    let typing = effect_list::all().iter().filter(|e| e.typing).count();
-    assert_eq!(all, effect_list::all().len() + typing);
-    // "Reacts to typing" is the last chip.
-    let chips = ui(&c).get_chips().row_count() as i32;
-    ui(&c).invoke_pick_chip(chips - 1);
-    settle();
-    assert_eq!(cards(&c).len(), typing);
-    shot_both("app-picker-typing", &c.window);
-    ui(&c).invoke_pick_chip(0);
-    settle();
+    let words: Vec<String> = (ui(&c).get_chips().iter())
+        .map(|chip| chip.text.to_string())
+        .collect();
+    assert_eq!(words, ["Base", "Animated", "Reactive", "Painted"]);
+    assert_eq!(open_page(&c), "Painted", "the layer is painted keys");
+    for role in roles::ALL {
+        page(&c, role);
+        let cards = cards(&c);
+        assert_eq!(cards.len(), count(role));
+        let word = roles::word(roles::of(role));
+        assert!(cards.iter().all(|card| card.role == word));
+        assert_eq!(ui(&c).get_groups().row_count(), 1);
+        shot_both(&format!("app-picker-{}", word.to_lowercase()), &c.window);
+    }
     // By hand: a click into the field, then letters.
     click(&c.window, (960.0, 83.0));
     for letter in ["w", "a", "t", "e", "r"] {
         press_text(&c.window, letter);
     }
-    assert!(!cards(&c).is_empty() && cards(&c).len() < all);
+    assert!(ui(&c).get_groups().row_count() > 1);
+    assert_eq!(ui(&c).get_chip(), -1, "it looks on every page");
     shot_both("app-picker-search", &c.window);
     press_text(&c.window, "zz");
     assert_eq!(ui(&c).get_none_title(), "Nothing called “waterzz”");
     shot_both("app-picker-none", &c.window);
     ui(&c).invoke_show_all();
     settle();
-    assert_eq!((cards(&c).len(), ui(&c).get_search()), (all, "".into()));
+    assert_eq!(ui(&c).get_search(), "");
+    assert_eq!(cards(&c).len(), count(Role::Painted), "the page it left");
+    // A chip ends the search.
+    ui(&c).set_search("fire".into());
+    ui(&c).invoke_searched();
+    page(&c, Role::Reactive);
+    assert_eq!(ui(&c).get_search(), "");
+    assert_eq!(cards(&c).len(), count(Role::Reactive));
     // Esc empties the field first, then leaves.
     click(&c.window, (960.0, 83.0));
     press_text(&c.window, "w");
     press_key(&c.window, Key::Escape);
     assert_eq!(screen(&c), Screen::Picker);
-    assert_eq!(cards(&c).len(), all);
+    assert_eq!(cards(&c).len(), count(Role::Reactive));
     press_key(&c.window, Key::Escape);
     assert_eq!(screen(&c), Screen::Customise);
 }
 
 #[test]
+fn it_opens_on_what_the_layer_is_or_the_look_lacks() {
+    let drift = EffectKind::Scene(led_core::Scene::Fireflies);
+    for (layers, word) in [
+        (&[Ripple, Static][..], "Reactive"),
+        (&[drift, Static], "Animated"),
+        (&[Wave], "Base"),
+    ] {
+        let c = look(layers.iter().map(|&k| of(k)).collect());
+        assert_eq!(open_page(&c), word);
+        let now = cards(&c).iter().position(|card| card.chosen).unwrap();
+        assert_eq!(ui(&c).get_stop(), now as i32, "the effect it has");
+    }
+    for (layers, word) in [
+        (&[][..], "Base"),
+        (&[Ripple], "Base"),
+        (&[Wave], "Animated"),
+        (&[drift, Wave], "Reactive"),
+    ] {
+        let c = look(layers.iter().map(|&k| of(k)).collect());
+        add(&c);
+        assert_eq!(open_page(&c), word, "{layers:?}");
+    }
+}
+
+#[test]
 fn arrows_walk_through_the_cards_and_enter_chooses() {
-    let c = Ctx::on(Screen::Picker);
-    // It starts on the effect of the layer: Painted keys, the second one.
+    let c = look(vec![of(Breathing), of(Wave)]);
+    // It starts on the effect of the layer, the second one.
     assert_eq!(ui(&c).get_stop(), 1);
     press_key(&c.window, Key::RightArrow);
     assert_eq!(ui(&c).get_stop(), 2);
-    // The second row has two cards, the next one is of another kind.
     press_key(&c.window, Key::DownArrow);
-    assert_eq!(ui(&c).get_stop(), 6);
-    press_key(&c.window, Key::DownArrow);
-    assert_eq!(ui(&c).get_stop(), 8);
+    assert_eq!(ui(&c).get_stop(), 7);
     press_key(&c.window, Key::UpArrow);
-    assert_eq!(ui(&c).get_stop(), 6);
+    assert_eq!(ui(&c).get_stop(), 2);
     // What has the focus is in view.
     press_key(&c.window, Key::End);
     assert_eq!(ui(&c).get_stop(), cards(&c).len() as i32 - 1);
-    assert!(ui(&c).get_place() < -100.0);
+    assert!(ui(&c).get_place() < -50.0);
     shot("app-picker-end");
     press_key(&c.window, Key::Home);
     assert_eq!(ui(&c).get_place(), 0.0);
+    // Back over "In my colours" to the chips, and to the next page: Tab comes down to its first card.
+    press_key(&c.window, Key::Backtab);
+    press_key(&c.window, Key::Backtab);
+    press_key(&c.window, Key::RightArrow);
+    press_text(&c.window, " ");
+    assert_eq!(open_page(&c), "Animated");
+    press_key(&c.window, Key::Tab);
+    press_key(&c.window, Key::Tab);
     press_key(&c.window, Key::Return);
-    assert_eq!(kinds(&c.draft()), [Static, Wave]);
+    let mut effects = effect_list::all().into_iter();
+    let first = effects.find(|e| e.kind.role() == Role::Animated);
+    assert_eq!(kinds(&c.draft()), [first.unwrap().kind, Wave]);
 }
 
 #[test]
@@ -280,14 +349,24 @@ fn presets_and_only_their_colours() {
     assert_eq!(toast(&c), "Colours of Candy");
     assert_eq!((after.effect.kind(), after.name.as_str()), (Wave, "Desk"));
     assert_ne!(after.effect.colors(), layer.effect.colors());
-    // A mood, and a search that finds nothing in it.
+    // A page without presets leads to the effects of that role.
     go(&c.window, Screen::Picker);
     settle();
     ui(&c).invoke_pick_tab(PRESETS);
-    let all = cards(&c).len();
-    ui(&c).invoke_pick_chip(1);
     settle();
-    assert!(!cards(&c).is_empty() && cards(&c).len() < all);
+    let roles_on = ui(&c).get_chips().row_count();
+    assert_eq!(roles_on, 4);
+    for role in roles::ALL {
+        page(&c, role);
+        if cards(&c).is_empty() {
+            shot_both("app-picker-presets-none", &c.window);
+            ui(&c).invoke_show_all();
+            settle();
+            assert_eq!(ui(&c).get_tab(), EFFECTS);
+            assert_eq!(cards(&c).len(), count(role));
+            ui(&c).invoke_pick_tab(PRESETS);
+        }
+    }
 }
 
 #[test]
@@ -300,7 +379,7 @@ fn in_my_colours() {
     ui(&c).invoke_toggle_switch();
     settle();
     shot_both("app-picker-mine", &c.window);
-    choose(&c, "Ripple");
+    choose_effect(&c, "Ripple");
     assert_eq!(c.draft().layers[0].effect.colors(), Some(&mine[..]));
     // Painted keys have no colours to give.
     let c = Ctx::on(Screen::Picker);
@@ -317,7 +396,7 @@ fn a_scene_is_a_layer_like_any_other() {
     // Added, saved and loaded again; at most 16 fit into a look.
     for scene in scenes.iter().take(6) {
         add(&c);
-        choose(&c, scene.name);
+        choose_effect(&c, scene.name);
         assert!(kinds(&c.draft()).contains(&scene.kind), "{}", scene.name);
     }
     c.pump();
@@ -356,7 +435,7 @@ fn a_scene_is_a_layer_like_any_other() {
     press_key(&c.window, Key::Return);
     add(&c);
     ui(&c).invoke_pick_tab(YOURS);
-    settle();
+    page(&c, scenes[0].kind.role());
     choose(&c, "Night drive");
     let draft = c.draft();
     assert_eq!(draft.layers.len(), 9);
@@ -390,8 +469,16 @@ fn yours() {
     settle();
     ui(&c).invoke_pick_tab(YOURS);
     settle();
-    assert_eq!(cards(&c).len(), 3, "a file that cannot be read is no card");
+    // Two of the three are a base; the file that cannot be read is no card.
+    let names = || -> Vec<String> { cards(&c).iter().map(|p| p.name.to_string()).collect() };
+    assert_eq!(names(), ["Movement keys", "Sky"]);
     shot_both("app-picker-yours", &c.window);
+    page(&c, Role::Reactive);
+    assert_eq!(names(), ["A very long name of a preset I made"]);
+    page(&c, Role::Animated);
+    assert_eq!(ui(&c).get_none_title(), "No animated presets of your own");
+    shot_both("app-picker-yours-none", &c.window);
+    page(&c, Role::Base);
     choose(&c, "Movement keys");
     let layer = c.draft().layers[0].clone();
     assert_eq!(layer.effect.kind(), Breathing);
@@ -400,10 +487,11 @@ fn yours() {
     // As a new layer it brings its keys.
     add(&c);
     ui(&c).invoke_pick_tab(YOURS);
-    settle();
+    page(&c, Role::Base);
     choose(&c, "Movement keys");
     assert_eq!(c.draft().layers[0].mask, keys.mask);
 }
+
 #[test]
 fn pictures() {
     let c = look(vec![of(Wave), of(Static)]);

@@ -1,4 +1,5 @@
-//! The effects as the screens name them (`docs/DESIGN.md` 5.6 and 6): one row per effect, grouped by kind.
+//! The effects as the screens name them (`docs/DESIGN.md` 5.6 and 6): one row per effect. The picker
+//! parts them by their role; the kind here gives the order inside a role and a word for the search.
 //!
 //! A scene is dropped by removing it from `scenes!` in `led-core`: its row here is then ignored. A new scene needs a
 //! row (the test says which). Scene names and sentences are the scene's own.
@@ -7,7 +8,7 @@ use std::sync::LazyLock;
 
 use led_core::{EffectKind, EffectSpec, Scene};
 
-/// The kinds of the picker, in its order.
+/// What an effect is a picture of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
     Basics,
@@ -18,14 +19,6 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [
-        Group::Basics,
-        Group::Sky,
-        Group::Fire,
-        Group::Water,
-        Group::Shapes,
-    ];
-
     pub fn label(self) -> &'static str {
         match self {
             Group::Basics => "Basics",
@@ -45,8 +38,6 @@ pub struct Effect {
     pub name: &'static str,
     pub sentence: &'static str,
     pub group: Group,
-    /// "Reacts to typing".
-    pub typing: bool,
 }
 
 const BASICS: [(EffectKind, &str, &str); 7] = [
@@ -227,6 +218,7 @@ pub fn card(spec: &EffectSpec) -> Card {
         },
     }
 }
+
 fn scene(id: &str) -> Option<Scene> {
     Scene::ALL
         .iter()
@@ -249,7 +241,6 @@ fn list() -> Vec<Effect> {
         name: kind.label(),
         sentence,
         group: Group::Basics,
-        typing: kind.needs_input(),
     });
     let scenes = SCENES.iter().flat_map(|&(group, ids)| {
         ids.iter().filter_map(move |&id| {
@@ -260,24 +251,10 @@ fn list() -> Vec<Effect> {
                 name: scene.label(),
                 sentence: scene.description(),
                 group,
-                typing: scene.needs_input(),
             })
         })
     });
     basics.chain(scenes).collect()
-}
-
-/// The headings and chips: a kind with no effect has neither.
-pub fn groups() -> Vec<(Group, Vec<Effect>)> {
-    let effects = all();
-    Group::ALL
-        .into_iter()
-        .map(|group| {
-            let of_group = effects.iter().filter(|e| e.group == group).copied();
-            (group, of_group.collect::<Vec<_>>())
-        })
-        .filter(|(_, effects)| !effects.is_empty())
-        .collect()
 }
 
 pub fn effect(kind: EffectKind) -> Option<Effect> {
@@ -320,8 +297,8 @@ mod tests {
             let EffectKind::Scene(scene) = effect.kind else {
                 continue;
             };
-            let words = (scene.label(), scene.description(), scene.needs_input());
-            assert_eq!((effect.name, effect.sentence, effect.typing), words);
+            let words = (scene.label(), scene.description());
+            assert_eq!((effect.name, effect.sentence), words);
             assert_ne!(effect.group, Group::Basics);
         }
     }

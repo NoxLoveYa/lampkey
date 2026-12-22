@@ -1,10 +1,13 @@
 import { Choice } from "../parts/choice.slint";
+import { RoleWord } from "../parts/role.slint";
 
 // The effect picker.
 
 // One effect or preset, at its place in the grid.
 export struct PickerCard {
     name: string,
+    // "Reactive": what it does in a look.
+    role: string,
     // What it looks like, in one sentence.
     sentence: string,
     chosen: bool,
@@ -17,9 +20,11 @@ export struct PickerCard {
     down: int,
 }
 
-// The name over a group of cards.
+// What stands over a group of cards: what its role does, in a search also which one it is.
 export struct PickerGroup {
-    name: string,
+    mark: RoleWord,
+    named: bool,
+    sentence: string,
     // Its first row.
     row: int,
 }
@@ -36,7 +41,7 @@ export global PickerUi {
     in property <int> tab;
     in-out property <string> search;
     in property <string> search-hint;
-    // Kinds of effects, or moods of presets.
+    // The roles a layer can have. None while a search goes through all of them (-1).
     in property <[Choice]> chips;
     in property <int> chip;
     // "In my colours" or "Take the colours only"; empty when there is no such choice.
@@ -50,7 +55,7 @@ export global PickerUi {
     // Nothing to choose from.
     in property <string> none-title;
     in property <string> none-text;
-    in property <bool> filtered;
+    in property <string> none-main;
 
     // The card to give the focus, or -1; the one Tab goes to; how far the page is scrolled.
     in-out property <int> called: -1;

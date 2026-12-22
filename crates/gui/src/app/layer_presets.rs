@@ -1,28 +1,41 @@
-//! What the effect picker reads from a preset of one layer.
+//! What the effect picker reads from the presets: a preset of one layer, and the layers that lie on the base of a larger
+//! one ("Ember ripple" over its glow).
 
-use led_core::{Layer, preset::Preset};
+use led_core::{Layer, Role, preset::Preset};
 
 use crate::presets::Entry;
 
-/// The layer of a preset of one layer, of any effect: what the effect picker offers.
-pub(super) fn layer_of(preset: &Preset) -> Option<&Layer> {
-    match preset.layers.as_slice() {
-        [layer] if preset.kind == led_core::preset::Kind::Effect => Some(layer),
-        _ => None,
-    }
+/// The layers of `preset` a look can take one by one, with their names. The base of several stays with them: alone it
+/// would be half a preset.
+pub(super) fn layers_of(preset: &Preset) -> Vec<(&str, &Layer)> {
+    let alone = preset.layers.len() == 1;
+    let layers = preset.layers.iter();
+    layers
+        .filter(|l| alone || l.effect.kind().role() != Role::Base)
+        .map(|l| {
+            let own = !alone && !l.name.is_empty();
+            (
+                if own {
+                    l.name.as_str()
+                } else {
+                    preset.name.as_str()
+                },
+                l,
+            )
+        })
+        .collect()
 }
 
 /// The name of `layer` came with its effect or with a preset of it, so the next choice may take it away. Also after
 /// the effect was tweaked, and when a name the user typed happens to be the same.
 pub(super) fn named_by_choice(local: [&[Entry]; 3], layer: &Layer) -> bool {
     let kind = layer.effect.kind();
-    let of_preset = |e: &Entry| {
-        e.title == layer.name
-            && e.preset()
-                .and_then(layer_of)
-                .is_some_and(|l| l.effect.kind() == kind)
-    };
-    layer.name == kind.label() || local.into_iter().flatten().any(of_preset)
+    let mut presets = local.into_iter().flatten().filter_map(Entry::preset);
+    layer.name == kind.label()
+        || presets.any(|preset| {
+            let mut layers = layers_of(preset).into_iter();
+            layers.any(|(name, l)| name == layer.name && l.effect.kind() == kind)
+        })
 }
 
 #[cfg(test)]
@@ -49,6 +62,23 @@ mod tests {
             item: Ok(preset),
             online: None,
         }
+    }
+
+    #[test]
+    fn a_stack_offers_what_lies_on_its_base() {
+        let mut ripple = fresh(EffectKind::Ripple);
+        ripple.name = "Ember ripple".into();
+        let mut preset =
+            Preset::from_layer(&fresh(EffectKind::Wave), "Embers", Meta::default(), None);
+        assert_eq!(
+            layers_of(&preset)[0].0,
+            "Embers",
+            "alone, a base is offered too"
+        );
+        preset.layers.insert(0, fresh(EffectKind::Fade));
+        preset.layers.insert(0, ripple);
+        let names: Vec<&str> = layers_of(&preset).iter().map(|l| l.0).collect();
+        assert_eq!(names, ["Ember ripple", "Embers"]);
     }
 
     #[test]

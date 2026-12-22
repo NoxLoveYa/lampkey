@@ -10,7 +10,7 @@ export struct RoleWord {
     word: string,
 }
 
-// The mark of a role: the ground is a solid slab, what lies on it is drawn in lines.
+// The mark of a role: the ground is a solid tile, what lies on it is drawn in lines.
 export component RoleMark inherits Rectangle {
     in property <LayerRole> role;
     in property <length> size: 16px;

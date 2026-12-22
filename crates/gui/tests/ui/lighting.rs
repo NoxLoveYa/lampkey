@@ -213,6 +213,9 @@ fn apply_live_save_and_switching() {
     layers(&c).invoke_add();
     settle();
     let picker = window.global::<PickerUi>();
+    // The page of the bases.
+    picker.invoke_pick_chip(0);
+    settle();
     let cycle = picker
         .get_cards()
         .iter()
@@ -225,7 +228,7 @@ fn apply_live_save_and_switching() {
     assert_eq!(
         kinds(&edited),
         [EffectKind::Paint, EffectKind::Spectrum, EffectKind::Wave],
-        "a full-key effect goes just above the Wave, under the Paint"
+        "a base goes just above the Wave, under the Paint"
     );
     assert_eq!(ui(&c).get_state(), LightingState::Edited);
     assert_eq!(ui(&c).get_looks().row_data(0).unwrap().note, "Not saved");

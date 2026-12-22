@@ -401,7 +401,7 @@ fn board(id: &str) -> Layout {
 fn pictures() {
     let galaxy = effect_list::all()
         .into_iter()
-        .find(|e| !e.typing && e.group == effect_list::Group::Sky)
+        .find(|e| !e.kind.needs_input() && e.group == effect_list::Group::Sky)
         .unwrap();
     let mut few = of(&[Ripple, galaxy.kind, Breathing, Spectrum]);
     few[0].name = "Typing ripple".into();
