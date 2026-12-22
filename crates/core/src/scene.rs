@@ -71,6 +71,11 @@ scenes! {
             direction: true,
             covers: true,
         },
+        // Ambient A: space and fire.
+
+        // Ambient B: water, goo and patterns.
+
+        // End of the ambient scenes.
     }
     reactive {
         WaterDrop {
@@ -80,6 +85,11 @@ scenes! {
             direction: false,
             covers: false,
         },
+        // Reactive A: liquid and slow.
+
+        // Reactive B: space and energy.
+
+        // End of the reactive scenes.
     }
 }
 

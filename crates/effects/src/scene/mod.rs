@@ -29,7 +29,16 @@ pub(crate) fn build(
     match scene {
         // Ambient.
         Scene::Nebula => Box::new(ambient::Nebula::new(colors, speed, direction)),
+        // Ambient A: space and fire.
+
+        // Ambient B: water, goo and patterns.
+
         // Reactive.
         Scene::WaterDrop => Box::new(reactive::WaterDrop::new(colors, speed, direction)),
+        // Reactive A: liquid and slow.
+
+        // Reactive B: space and energy.
+
+        // End of the reactive scenes.
     }
 }
