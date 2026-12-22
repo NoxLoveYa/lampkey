@@ -1,7 +1,7 @@
 {
   "schema": 4,
   "kind": "effect",
-  "name": "Warp",
+  "name": "Hyperspace",
   "meta": { "author": "led-setter", "description": "Icy lines of light rush off both ends of the board.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
