@@ -26,7 +26,7 @@ pub mod switches;
 pub mod text;
 
 pub use color::{Frame, Rgb};
-pub use effect::{Direction, EffectKind, EffectSpec, Layer};
+pub use effect::{BlendMode, Direction, EffectKind, EffectSpec, Layer};
 pub use input::{KeyEvent, KeyState};
 pub use key::KeyId;
 pub use layout::{KeyDef, Layout, LayoutVariant};

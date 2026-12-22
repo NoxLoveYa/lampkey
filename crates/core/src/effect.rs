@@ -301,8 +301,50 @@ fn yes() -> bool {
     true
 }
 
+/// How a layer meets the layers below it. What a layer draws is its light: its colour, times its brightness, times
+/// the transparency the effect gives the key. The lowest visible layer has nothing below, so there every mode is `Blend`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlendMode {
+    /// A dark key shows what is below, a dim one mixes with it, a fully lit one hides it.
+    #[default]
+    Blend,
+    /// Hides what is below, with its dark keys too.
+    Cover,
+    /// Adds its light to what is below.
+    Add,
+    /// The brighter of the two, channel by channel.
+    Brightest,
+    /// Gives what is below its colour. The light and the motion below stay.
+    Tint,
+    /// What is below shows only where this layer is lit.
+    Reveal,
+    /// What is below goes dark where this layer is lit.
+    CutOut,
+    /// The difference of the two: it stands out against any colour below.
+    Contrast,
+}
+
+impl BlendMode {
+    /// In the order of the menu.
+    pub const ALL: [Self; 8] = [
+        Self::Blend,
+        Self::Cover,
+        Self::Add,
+        Self::Brightest,
+        Self::Tint,
+        Self::Reveal,
+        Self::CutOut,
+        Self::Contrast,
+    ];
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// One entry of a profile: an effect, how it blends and where it shows.
-/// Blending is "over": the layer's own transparency, times `opacity`, decides how much of it covers the layers below.
+/// `blend` decides how it meets the layers below, `opacity` how much of that shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Layer {
     /// Shown in the layer list; empty means the UI shows the effect's label.
@@ -312,6 +354,8 @@ pub struct Layer {
     /// 0.0 to 1.0.
     #[serde(default = "one")]
     pub opacity: f32,
+    #[serde(default, skip_serializing_if = "BlendMode::is_default")]
+    pub blend: BlendMode,
     /// 0.0 to 1.0, scales the layer's colors before blending.
     #[serde(default = "one")]
     pub brightness: f32,
@@ -330,6 +374,7 @@ impl Layer {
             name: String::new(),
             effect,
             opacity: 1.0,
+            blend: BlendMode::default(),
             brightness: 1.0,
             enabled: true,
             mask: None,
