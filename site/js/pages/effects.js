@@ -1,8 +1,5 @@
-// The effects section: the seven effects of the engine as one big list. The picked one plays on the board with the picked
+// Effects: the seven effects of the engine as one big list. The picked one plays on the board with the picked
 // colours and speed; with Paint the visitor colours the keys by hand. Every change is a new one-layer profile.
-
-import { motion } from '../motion.js';
-import { createStage } from '../scene/stage.js';
 
 const $ = (s) => document.querySelector(s);
 const PAINT_START = { KeyW: 0, KeyA: 0, KeyS: 0, KeyD: 0, Escape: 1, ArrowUp: 2, ArrowDown: 2, ArrowLeft: 2, ArrowRight: 2 };
@@ -24,7 +21,7 @@ const SETS = [
   ['#ffffff', '#ff8fc7', '#ff2f8e'],
 ];
 
-export async function effects(engine) {
+export async function effects({ stage }) {
   const form = $('#effects-form');
   const text = $('#effects-text');
   const sets = $('#effects-sets');
@@ -43,8 +40,8 @@ export async function effects(engine) {
 
   const brushes = document.querySelectorAll('#effects-brush input');
   const brush = () => SETS[set][[...brushes].findIndex((b) => b.checked)] ?? SETS[set][0];
-  const stage = await createStage({
-    engine, canvas: $('#effects-board'), layoutId: innerWidth < 760 ? 'generic/ansi-60' : 'generic/ansi-75', ghost: true, travel: 12, sway: 3,
+  const scene = (await stage).scene({
+    slot: $('.effects__stage'), ghost: true,
     view: (narrow) => ({ yaw: 0, pitch: narrow ? 58 : 50, fov: 24, fit: 0.96, maxH: 0.96, anchor: [0, 0] }),
     onKey: (id, down) => {
       if (effect !== 'paint') return false;
@@ -56,10 +53,7 @@ export async function effects(engine) {
       return true;
     },
   });
-  const apply = () => {
-    stage.player.setPreset(JSON.stringify({ schema: 2, kind: 'profile', name: effect, brightness: 1, layers: layersOf() }), stage.player.time);
-    if (motion.paused) stage.follow(); // a still picture that shows the effect
-  };
+  const apply = () => scene.set(JSON.stringify({ schema: 2, kind: 'profile', name: effect, brightness: 1, layers: layersOf() }));
 
   function show() {
     const e = EFFECTS[effect];
@@ -81,5 +75,5 @@ export async function effects(engine) {
   speed.addEventListener('input', apply);
   sets.querySelectorAll('input').forEach((input, i) => input.style.setProperty('--c', `linear-gradient(90deg, ${SETS[i].join(', ')})`));
   show();
-  stage.follow();
+  return { enter: (how) => scene.show(how), prepare: scene.study };
 }

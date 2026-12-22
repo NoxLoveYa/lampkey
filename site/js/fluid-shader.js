@@ -5,7 +5,7 @@
 // the cloth of a warm room in the evening. The playing keyboard only tints what is near it.
 
 export const MAX_RIPPLES = 8;
-export const MAX_CALM = 6;
+export const MAX_CALM = 10; // the blocks of two pages while one gives way to the other
 
 export const VS = `#version 300 es
 void main() {
@@ -26,6 +26,8 @@ uniform vec4 u_focus;    // the board: centre (uv), half size (uv)
 uniform float u_near;    // how much of the board is on screen
 uniform vec4 u_ripple[${MAX_RIPPLES}];     // centre (p units), age in seconds (negative: none), strength
 uniform vec3 u_rippleCol[${MAX_RIPPLES}];  // linear
+uniform float u_travel;  // how far the changes of page have moved the cloth, screens' heights to the left
+uniform vec3 u_sweep;    // a change of page: where its crest stands (s units), the way it runs (-1, 1), strength (0: none)
 uniform vec4 u_calm[${MAX_CALM}];          // text blocks: centre (uv), half size (uv)
 uniform float u_calmCap[${MAX_CALM}];      // the brightest luminance allowed behind each; 0: unused
 out vec4 o;
@@ -124,6 +126,12 @@ void main() {
   }
   p -= push;
 
+  // a change of page: a crest runs across, lifts the cloth and draws it along
+  float behind = (u_sweep.x - (s.x + 0.32 * s.y)) * u_sweep.y; // how far it has passed this place
+  float crest = u_sweep.z * exp(-pow(behind / (behind < 0.0 ? 0.07 : 0.30), 2.0));
+  p.x += u_travel - u_sweep.y * 0.13 * crest;
+  p.y += 0.05 * crest;
+
   // the page travels over the cloth as it scrolls
   p += vec2(0.10 * u_scroll, -0.52 * u_scroll);
   p += u_mouse * vec2(0.035, 0.025);
@@ -148,6 +156,9 @@ void main() {
 
   // a ring lights the sheets it passes
   col += ring * (0.10 + 0.9 * body);
+  // and the crest of a change of page: the folds it lifts catch the light
+  col += mix(PEACH, CREAM, crest * crest) * crest * (0.10 + 1.05 * body);
+  col *= 1.0 + 1.1 * crest;
 
   // filmic shoulder: crests stay coloured instead of clipping to white
   col = col / (1.0 + 0.55 * max(col.r, max(col.g, col.b)));

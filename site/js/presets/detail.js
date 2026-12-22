@@ -3,10 +3,8 @@
 // through `textContent`, and a colour only as `#rrggbb`.
 
 import { HEX_COLOR, presetText } from '../data.js';
-import { createStage } from '../scene/stage.js';
 
 const $ = (s) => document.querySelector(s);
-const TITLE = document.title;
 const MOST_COLOURS = 12;
 
 const el = (tag, className, ...kids) => {
@@ -31,13 +29,14 @@ const swatch = (colour) => {
 };
 
 /**
- * boardId(): the layout the page previews on. source(preset, layoutId): the layout file the preset was made on, or null.
+ * stage(): the site's keyboard, on its way (scene/stage.js). board(): { layout, text } the page previews on.
+ * source(preset, layoutId): the layout file the preset was made on, or null. title: the page's own.
  * onOpen / onClose: the page behind stops and goes on.
  */
-export function createDetail({ engine, index, boardId, source, onOpen, onClose }) {
+export function createDetail({ engine, index, stage, board, source, title, onOpen, onClose }) {
   const dialog = $('#pr-dialog');
-  let stage = null;
-  let making = null; // the stage on its way: two opens must not make two on one canvas
+  let onStage = null; // the site's keyboard, once it is there
+  let scene = null; // its scene here
   let id = null; // the open preset
   let text = ''; // its file, '' when it was refused
   let token = 0; // the latest open: an older one that finishes later is dropped
@@ -58,24 +57,19 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
     $('#pr-error').hidden = !message;
   }
 
-  function play(file, from) {
-    stage.player.pause();
-    stage.player.setPreset(file, 0, from);
-    stage.player.showStill();
-    stage.follow();
+  function play(file, madeOn) {
+    scene.set(file, madeOn);
+    scene.restart();
   }
 
-  function makeStage() {
-    making ??= createStage({
-      engine, canvas: $('#pr-board'), layoutId: boardId(), ghost: true, release: false, sway: 4, travel: 0,
+  async function takeStage() {
+    onStage ??= await stage();
+    scene ??= onStage.scene({
+      slot: $('.detail__stage'), inside: dialog, ghost: true, sway: 4,
       view: (narrow) => (narrow
         ? { yaw: -10, pitch: 50, fov: 26, fit: 0.93, anchor: [0, 0] }
         : { yaw: -13, pitch: 48, fov: 26, fit: 0.84, maxH: 0.78, anchor: [0, 0] }),
-    }).then((s) => { stage = s; }).catch((e) => {
-      making = null; // the next open tries again
-      throw e;
     });
-    return making;
   }
 
   // `data`: the parsed file, or null while it is on its way or when it is refused: then the index alone speaks.
@@ -84,7 +78,7 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
     $('#pr-by').textContent = `${capital(p.kind)} by ${p.author || 'unknown'}`;
     $('#pr-desc').textContent = p.description;
     $('#pr-tags').replaceChildren(...p.tags.map((t) => el('li', '', t)));
-    $('#pr-hint').hidden = !(text && stage?.player.reactive);
+    $('#pr-hint').hidden = !(text && onStage?.player.reactive);
 
     const layers = data && Array.isArray(data.layers) ? data.layers.filter((l) => l && typeof l === 'object') : [];
     $('#pr-layers').replaceChildren(...layers.map((l, i) => {
@@ -112,7 +106,8 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
     document.title = `${p.name}: presets for led-setter`;
   }
 
-  async function open(next, push, from = null) {
+  // `from`: the button that opened it; `origin`: where the preset's board stands on the page.
+  async function open(next, push, from = null, origin = null) {
     const p = index.presets.find((e) => e.id === next);
     if (!p) return;
     const mine = ++token;
@@ -127,7 +122,7 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
     }
     // nothing of the preset before stays while this one's file is on its way
     text = '';
-    stage?.player.setPreset('', 0);
+    if (scene) scene.set('');
     fill(p, null);
     let file = '';
     let data = null;
@@ -141,14 +136,21 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
     }
     if (dropped()) return;
     let madeOn = null;
+    let on = null;
     try {
-      [, madeOn] = await Promise.all([makeStage(), error ? null : source(p, boardId())]);
+      on = await board();
+      [, madeOn] = await Promise.all([takeStage(), error ? null : source(p, on.layout.id)]);
     } catch (e) {
       console.warn(e);
       if (!dropped()) showError('The keyboard could not be shown. Reload the page to try again.');
       return;
     }
     if (dropped()) return;
+    if (!scene.shown) {
+      scene.useBoard(on);
+      if (origin) onStage.restAt(origin);
+      scene.show();
+    }
     if (!error) {
       try {
         play(file, madeOn);
@@ -160,7 +162,7 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
       // Nothing of a rejected file is shown: a blank board, the reason, and the index's own words.
       file = '';
       data = null;
-      stage.player.setPreset('', 0);
+      scene.set('');
       showError(error);
     }
     text = file;
@@ -169,20 +171,22 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
     onOpen();
   }
 
+  function clear() {
+    token++;
+    id = null;
+    text = '';
+    if (scene) scene.set('');
+    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+    downloadUrl = '';
+  }
+
   dialog.addEventListener('close', () => {
     // Open again: the new detail owns the state. No `id`: this close was handled already (the event comes a frame late, so two
     // closes can wait at once, and each would go Back).
     if (dialog.open || id === null) return;
-    token++;
-    id = null;
-    text = '';
-    if (stage) {
-      stage.player.pause();
-      stage.player.setPreset('', 0); // gives the large preview back
-    }
-    document.title = TITLE;
-    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
-    downloadUrl = '';
+    clear();
+    document.title = title;
+    if (scene?.shown) onStage.rest(); // gives the large preview back
     if (history.state?.detail && location.hash) history.back(); // the entry the open pushed: Back and close are the same step
     else setHash('');
     onClose();
@@ -196,10 +200,18 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
     get id() { return id; },
     open,
     close() { if (dialog.open) dialog.close(); },
-    setLayout(layout, layoutText, madeOn) {
-      if (!stage) return;
-      stage.player.setLayout(layout, layoutText);
-      if (text) play(text, madeOn);
+    /** The page is left: closed without a step in the history or a title, which are the next page's already. */
+    leave() {
+      opener = null;
+      if (id === null) return;
+      clear();
+      dialog.close();
+    },
+    /** `on`: another keyboard to preview on, { layout, text }. */
+    setLayout(on, madeOn) {
+      if (!scene) return;
+      scene.useBoard(on);
+      if (text && scene.shown) play(text, madeOn);
     },
   };
 }

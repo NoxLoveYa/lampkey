@@ -17,16 +17,21 @@ export const typing = (el) => !!el && (el.isContentEditable || /^(TEXTAREA|SELEC
 const STEERS = /^(Space|Enter|NumpadEnter|Arrow\w+|Home|End|PageUp|PageDown)$/;
 export const operates = (e) => STEERS.test(e.code) && !!e.target.closest?.('button, a[href], input, summary');
 
+const FPS = 40;
 const QUIET = 5000; // ms without a key of the visitor's before the page presses keys again
 const LOST_GIVE_UP = 3000; // a lost WebGL context that does not come back in this long: draw flat instead
 
 // makeGL(canvas, layout, options): the WebGL board to use, null when WebGL is refused.
-// ghost: a reactive preset has keys pressed for it while nobody types (showcase.js).
-// release: give the board's context and the preview back while the canvas is more than a fifth of a screen away.
+// draw(board, rgb, pressed): draws a frame on it.
 // onPress(key, down, byVisitor): after a press went to the engine.
 // intercept(key): a key of the visitor's keyboard going down; true keeps it from the engine.
-export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fps = 40, legends = true, margin = 8, lift = 0, gain = 1, ghost = false, onFrame = null, onPress = null, intercept = null, makeGL = createGLBoard, release = false }) {
+// The player starts asleep: it draws nothing, hears no key and holds no preview until `wake()`.
+export function createPlayer({ engine, canvas, layout, layoutText, onFrame = null, onPress = null, intercept = null, makeGL = createGLBoard, draw = (on, rgb, pressed) => on.draw(rgb, pressed) }) {
   let board = null;
+  let gl = true;
+  let awake = false;
+  let ghost = false; // a reactive preset has keys pressed for it while nobody types (showcase.js)
+  let fps = FPS;
   let preview = null;
   let presetText = '';
   let presetSource = null; // the layout file the preset was made on, to fit its painted keys
@@ -48,8 +53,6 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   let lostTimer = 0;
   let io;
   let ro;
-  let far = release; // released, or not made yet
-  let wantStill = false; // a still picture was asked for while the board was far
   const keyed = new Set(); // codes this board got the keydown of: their keyup is its own, wherever the board is by then
 
   // A canvas that has given out a WebGL context never gives a 2D one: put a fresh element in its place.
@@ -70,11 +73,11 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     clearTimeout(lostTimer);
     if (board && board.destroy) board.destroy();
     board = null;
-    if (gl) board = makeGL(canvas, layout, { margin, gain, lift, legends, onLost, onRestored });
+    if (gl) board = makeGL(canvas, layout, { onLost, onRestored });
     if (!board) {
       if (!canvas.getContext('2d')) freshCanvas();
       canvas.dataset.flat = ''; // the page may give a flat board another place
-      board = createBoard2D(canvas, layout, { legends, margin, lift });
+      board = createBoard2D(canvas, layout, { legends: true, margin: 8 });
     }
     board.resize();
   }
@@ -97,13 +100,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     if (preview) preview.free();
     preview = null;
     lastT = -1;
-    if (!presetText) return;
-    if (far) {
-      // no preview is made now, but a preset the engine refuses is refused here too
-      const error = engine.validate(presetText);
-      if (error) throw new Error(error);
-      return;
-    }
+    if (!presetText || !awake) return;
     preview = fresh();
     reactive = preview.needsInput;
   }
@@ -131,10 +128,10 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   }
 
   function frameAt(tMs, dt) {
-    if (far) return;
+    if (!awake) return;
     if (presetText && (!preview || preview.stale || tMs < lastT)) revive();
     if (!preview) {
-      board.draw(null, null);
+      draw(board, null, null);
       if (onFrame) onFrame(null, dt, tMs);
       return;
     }
@@ -146,16 +143,16 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
       const rate = goal ? dt / 60 : dt / 140;
       pressed[i] = goal ? Math.min(1, pressed[i] + rate) : Math.max(0, pressed[i] - rate);
     }
-    board.draw(rgb, pressed);
+    draw(board, rgb, pressed);
   }
 
   function now() {
     return playing ? performance.now() - t0 : tPaused;
   }
 
-  const active = () => playing && visible && !document.hidden;
+  const active = () => awake && playing && visible && !document.hidden;
 
-  // The loop only runs while the canvas is on screen, the tab is shown and the player plays.
+  // The loop only runs while the player is awake and plays, the canvas is on screen and the tab is shown.
   function schedule() {
     if (!active() || raf) return;
     last = 0;
@@ -202,7 +199,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     // The five caps of the space bar sink together.
     const caps = bar.includes(i) ? bar : [i];
     if (!preview) {
-      // released while far: or the next preview would get the key back held
+      // or the next preview would get the key back held
       if (!down) for (const s of caps) target[s] = 0;
       return;
     }
@@ -218,7 +215,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   }
 
   window.addEventListener('keydown', (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || operates(e) || !visible) return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || operates(e) || !visible || !awake) return;
     const i = index.get(e.code);
     if (i === undefined) return;
     lastUserPress = now();
@@ -233,10 +230,12 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     press(index.get(e.code), false, true);
   });
   // The keyup of a held key never arrives once the window loses focus.
-  window.addEventListener('blur', () => {
+  const letGo = () => {
     keyed.clear();
+    endGhosts();
     target.forEach((down, i) => { if (down) press(i, false); });
-  });
+  };
+  window.addEventListener('blur', letGo);
   document.addEventListener('visibilitychange', schedule);
 
   io = new IntersectionObserver((es) => {
@@ -245,14 +244,14 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   }, { threshold: 0.05 });
   io.observe(canvas);
   ro = new ResizeObserver(() => {
-    if (!board || far) return;
+    if (!board) return;
     board.resize();
-    if (!playing) paintOnce();
+    paintOnce(); // a canvas of a new size is empty
   });
   ro.observe(canvas);
 
   function paintOnce() {
-    try { frameAt(tPaused, 16); } catch { /* ignore */ }
+    try { frameAt(now(), 16); } catch { /* ignore */ }
   }
 
   const api = {
@@ -274,7 +273,6 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
         throw e;
       }
       if (!presetText) reactive = false;
-      wantStill = false;
       t0 = performance.now() - startAt;
       tPaused = startAt;
       lastUserPress = -1e9;
@@ -286,6 +284,31 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
       press(i, down, true);
     },
     get canvas() { return canvas; },
+    /** Lets go of every key that is down, the visitor's and the page's own. */
+    letGo,
+    /** Plays a reactive preset by itself while nobody types. */
+    set ghost(v) {
+      if (!v) endGhosts();
+      ghost = v;
+    },
+    /** Frames per second at most; 0: the usual number. */
+    set fps(v) { fps = v || FPS; },
+    /** Draws and hears keys from now on; the next `setPreset` makes the preview. */
+    wake() {
+      awake = true;
+      schedule();
+    },
+    /** Lets go of the keys, gives the preview back and stops. */
+    sleep() {
+      letGo();
+      awake = false;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      if (preview) preview.free();
+      preview = null;
+    },
+    /** Looks at a preset ahead of time, so that its first frame comes at once: the study of a reactive one takes a while. */
+    study(text) { studyPreset(() => engine.preview(text, layoutText, null), layout, text); },
     /** The engine time on the board, ms: what `setPreset` takes to swap a preset without a jump. */
     get time() { return now(); },
     /** Draws a still board again, for a change that is not the preset's (its camera). */
@@ -300,15 +323,13 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     },
     // a single still frame at tMs, drawn now, from a new preview: ripples of earlier presses are not in it
     showAt(tMs) {
-      wantStill = false;
       tPaused = tMs;
       if (presetText) revive();
       paintOnce();
     },
     /** The still picture that shows what the preset does: lit, with the presses a reactive one needs. */
     showStill() {
-      wantStill = far;
-      if (!presetText || far) { paintOnce(); return; }
+      if (!presetText || !awake) { paintOnce(); return; }
       if (preview) preview.free();
       preview = openAt(fresh, learn());
       reactive = preview.needsInput;
@@ -318,7 +339,6 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     },
     play() {
       if (playing) return;
-      wantStill = false;
       t0 = performance.now() - tPaused;
       playing = true;
       schedule();
@@ -334,29 +354,6 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     },
   };
 
-  if (!release) {
-    makeBoard();
-    return api;
-  }
-  new IntersectionObserver((es) => {
-    const near = es[es.length - 1].isIntersecting;
-    if (near !== far) return;
-    far = !near;
-    if (far) {
-      if (preview) preview.free();
-      preview = null;
-      if (board && board.kind === 'gl') {
-        clearTimeout(lostTimer);
-        board.destroy();
-        board = null;
-        freshCanvas();
-      }
-      return;
-    }
-    if (!board) makeBoard();
-    if (wantStill) api.showStill();
-    else if (!playing) paintOnce();
-    schedule();
-  }, { rootMargin: '20% 0px' }).observe(canvas.parentElement); // more, and a tall screen holds five contexts
+  makeBoard();
   return api;
 }

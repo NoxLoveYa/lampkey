@@ -1,7 +1,5 @@
-// The file section: a preset as the file it is. Its values are buttons; each press writes the next value into the file and
+// Share: a preset as the file it is. Its values are buttons; each press writes the next value into the file and
 // the keyboard beside it plays the new text. What the board shows is exactly what the panel says.
-
-import { createStage } from '../scene/stage.js';
 
 const $ = (s) => document.querySelector(s);
 const CHOICES = {
@@ -15,12 +13,12 @@ const CHOICES = {
 // what each value button is called to a screen reader, before its value
 const FIELDS = { name: 'Name', speed: 'Speed', direction: 'Direction', color0: 'First colour', color1: 'Second colour', color2: 'Third colour' };
 
-export async function file(engine) {
+export async function share({ stage }) {
   const panel = $('#file-text');
   const value = Object.fromEntries(Object.entries(CHOICES).map(([k, v]) => [k, v[0]]));
-  const stage = await createStage({
-    engine, canvas: $('#file-board'), layoutId: 'generic/ansi-75', travel: 10, sway: 4,
-    view: (narrow) => ({ yaw: narrow ? 24 : 33, pitch: narrow ? 40 : 38, fov: 32, fit: narrow ? 1.05 : 0.98, maxH: 1.0, anchor: [narrow ? 0 : 0.03, 0] }),
+  const scene = (await stage).scene({
+    slot: $('.file__stage'), sway: 4,
+    view: (narrow) => ({ yaw: narrow ? 24 : 33, pitch: narrow ? 40 : 38, fov: 32, fit: narrow ? 0.97 : 0.98, maxH: 1.0, anchor: [narrow ? 0 : 0.03, 0] }),
   });
   const text = () => JSON.stringify({
     schema: 2,
@@ -29,7 +27,7 @@ export async function file(engine) {
     brightness: 1,
     layers: [{ effect: { type: 'wave', speed: value.speed, direction: value.direction, colors: [value.color0, value.color1, value.color2] } }],
   });
-  const apply = () => stage.player.setPreset(text(), stage.player.time);
+  const apply = () => scene.set(text());
   for (const b of panel.querySelectorAll('button[data-value]')) {
     const key = b.dataset.value;
     const show = () => {
@@ -46,5 +44,5 @@ export async function file(engine) {
     show();
   }
   apply();
-  stage.follow();
+  return { enter: (how) => scene.show(how) };
 }

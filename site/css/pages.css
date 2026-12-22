@@ -1,0 +1,228 @@
+/* One layout per page. On a wide window each fits the window: the grid gives the keyboard's slot what the text leaves.
+   Tokens, type, the frame of a page and its slot: base.css. Controls: controls.css. Presets: presets.css. */
+
+/* ---- home: the title lies across the upper left, the board comes in from the lower right ------------------------- */
+.hero { display: grid; align-content: center; padding-block: var(--top) 56px; }
+.hero__stage { position: absolute; left: 34%; right: 0; top: 8%; bottom: 0; }
+@media (min-width: 760px) and (min-aspect-ratio: 1/1) {
+  html:has(#board [data-flat]) .hero__stage { left: 44%; right: calc(var(--edge) / 2); } /* a flat board fills its slot: clear of the text */
+}
+.hero__text { position: relative; width: fit-content; max-width: 62vw; display: grid; justify-items: start; gap: clamp(20px, min(2.1vw, 3.8vh), 48px); }
+.hero h1 { text-shadow: 0 2px 40px rgb(10 9 8 / .4); }
+.hero h1 span { display: block; }
+.hero .lead { max-width: 25em; }
+.hero__free { font-size: var(--t-small); }
+.hero__play { position: absolute; right: var(--edge); bottom: 34px; display: flex; align-items: center; gap: 16px; padding: 9px 9px 9px 18px; border-radius: 18px; }
+.hero__play p { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 520; }
+.hero__play p + p { padding-left: 16px; border-left: 1px solid var(--line); color: var(--soft); }
+#hero-now { min-width: 6.6em; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-first] :is(.hero__text > *, .hero h1 span) { animation: rise 900ms var(--ease) backwards; }
+  [data-first] .hero h1 { animation: none; }
+  [data-first] .hero h1 span:nth-child(2) { animation-delay: 70ms; }
+  [data-first] .hero h1 span:nth-child(3) { animation-delay: 140ms; }
+  [data-first] .hero__text > :nth-child(2) { animation-delay: 210ms; }
+  [data-first] .hero__text > :nth-child(3) { animation-delay: 270ms; }
+  [data-first] .hero__text > :nth-child(4) { animation-delay: 330ms; }
+}
+
+/* ---- layers: the stack pulled apart under the title, each sheet tied to its row ---------------------------------- */
+.layers { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(350px, 1fr); gap: 0 var(--gap); }
+.layers .title { position: relative; grid-area: 1 / 1; align-self: start; max-width: 8.6em; padding-top: clamp(10px, 3vh, 44px); }
+.layers__stage { grid-area: 1 / 1; margin: clamp(60px, 13vh, 160px) 0 0 calc(var(--edge) * -.7); }
+.layers__side { grid-area: 1 / 2; align-self: center; display: grid; gap: clamp(16px, 2.8vh, 34px); }
+.layers__text { display: grid; gap: 10px; }
+.rows { position: relative; z-index: 1; display: grid; gap: clamp(9px, 1.3vh, 16px); padding: 0; list-style: none; }
+.rows .sheet:not(.apart) { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: clamp(0px, .5vh, 6px) 18px; padding: clamp(11px, 1.7vh, 22px) 20px clamp(6px, 1.1vh, 14px); transition: background 200ms; }
+.rows .sheet:is(:hover, :focus-within) { background: var(--tone); }
+.rows li > span { display: grid; }
+.rows b { font: 620 18px/1.3 var(--sans); font-stretch: 106%; }
+.rows small { font-size: 14px; color: var(--soft); }
+.rows label.opacity { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr 4.2em; align-items: center; gap: 14px; font-size: 14px; color: var(--soft); }
+output { font: 500 13px/1 var(--mono); color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+.rows li[data-off] :is(b, small, .opacity) { opacity: .6; }
+.apart { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: clamp(9px, 1.4vh, 15px) 20px; font-weight: 560; cursor: pointer; }
+.tie { position: absolute; left: 0; top: 0; width: 100px; height: 2px; margin-top: -1px; transform-origin: 0 50%; opacity: 0; pointer-events: none; background: var(--ink); }
+
+/* a flat board has no stack to pull apart */
+html:has(#board [data-flat]) .apart-row { display: none; }
+
+/* ---- effects: the list is the headline, the board lies under it --------------------------------------------------- */
+.effects { display: grid; grid-template-rows: auto minmax(200px, 1fr) auto; }
+.effects__top { position: relative; display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(330px, 1fr); gap: var(--gap) clamp(32px, 4vw, 96px); align-items: center; padding-top: clamp(4px, 1.6vh, 26px); }
+.effects h1 { font-size: clamp(22px, min(1.9vw, 3.4vh), 44px); line-height: 1; letter-spacing: -.025em; margin-bottom: clamp(10px, 1.8vh, 30px); }
+.words { border: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 clamp(16px, 1.9vw, 48px); }
+.words label { position: relative; cursor: pointer; }
+.words input { position: absolute; inset: 8% -2%; width: 104%; height: 84%; margin: 0; appearance: none; border-radius: 16px; cursor: pointer; }
+.words span { position: relative; display: block; font: 700 clamp(44px, min(6.1vw, 11.4vh), 152px)/1.02 var(--sans); font-stretch: 116%; letter-spacing: -.05em; color: rgb(246 243 238 / .58); transition: color 200ms; pointer-events: none; }
+[data-ground="css"] .words span { color: rgb(246 243 238 / .68); } /* the still ground does not dim behind text */
+.words input:hover + span { color: rgb(246 243 238 / .82); }
+.words input:checked + span { color: var(--ink); }
+.tune { display: grid; gap: clamp(10px, 1.7vh, 20px); padding: clamp(16px, 2.3vh, 28px) 24px clamp(12px, 1.9vh, 24px); }
+.tune p { min-height: 4.7em; }
+.tune fieldset { border: 0; padding: 0; min-width: 0; }
+.tune legend, .tune__name { padding: 0; font-size: 14px; color: var(--soft); }
+.tune fieldset > div { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+#effects-sets > div { display: grid; grid-template-columns: repeat(4, minmax(0, 92px)); }
+#effects-sets .swatch { width: 100%; }
+.tune .speed { display: grid; grid-template-columns: auto 1fr 4.2em; align-items: center; gap: 14px; }
+.effects__stage { margin: clamp(0px, 1vh, 20px) calc(var(--edge) * -1) 0; }
+.effects__note { position: relative; justify-self: center; text-align: center; }
+
+/* ---- share: the board on the left, the file it plays on the right ----------------------------------------------- */
+.file { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 clamp(24px, 3vw, 72px); }
+.file__stage { margin: calc(var(--top) * -.4) -7% 0 calc(var(--edge) * -.95); }
+.file__text { position: relative; align-self: center; display: grid; gap: clamp(12px, 2.1vh, 30px); justify-items: start; }
+.file .title { font-size: clamp(36px, min(4.5vw, 7vh), 104px); }
+.code { width: 100%; padding: clamp(14px, 2.3vh, 30px) clamp(18px, 1.6vw, 34px); overflow-x: auto; font: 450 clamp(12px, min(1.02vw, 1.72vh), 22px)/1.68 var(--mono); color: var(--ink); white-space: pre; }
+.code i { font-style: normal; color: var(--soft); }
+.code button {
+  --rise: 2px; display: inline-flex; align-items: center; gap: .55em; height: 1.56em; padding: 0 .55em; border: 0; border-radius: 7px; vertical-align: baseline; color: var(--ink); font: inherit; line-height: 1; cursor: pointer;
+  background: var(--tone-2); box-shadow: 0 var(--rise) 0 var(--wall); transition: translate 90ms, background 160ms, color 160ms;
+}
+.code button:hover { background: var(--ink); color: var(--on-ink); }
+.code button:active { translate: 0 1px; }
+.code button[data-value^="color"]::before { content: ""; width: .95em; height: .95em; border-radius: 4px; background: var(--c); box-shadow: inset 0 0 0 1px rgb(128 120 110 / .3); }
+
+/* ---- tray: a desktop with its taskbar; the window comes and goes, the board stays lit ----------------------------- */
+.tray { --column: min(31vw, 660px); display: grid; grid-template-rows: auto minmax(380px, 1fr); gap: clamp(8px, 2vh, 30px); padding-bottom: 0; }
+.tray__top, .install__top { position: relative; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--gap) clamp(32px, 4vw, 96px); align-items: end; padding-top: clamp(10px, 3vh, 44px); }
+.scene { position: relative; margin-inline: calc(var(--edge) * -1); overflow: clip; overflow-clip-margin: 200px; }
+.tray__top { grid-template-columns: minmax(0, 1fr) var(--column); }
+.tray__stage { position: absolute; left: 0; right: 32%; top: -8%; bottom: 50px; }
+@media (min-width: 760px) {
+  html:has(#board [data-flat]) .tray__stage { left: calc(var(--edge) / 2); right: calc(var(--edge) + var(--column) + 32px); top: 0; }
+}
+.figure { position: absolute; right: var(--edge); top: 6%; width: var(--column); display: grid; gap: 14px; }
+.figure strong { font: 720 clamp(64px, min(9.6vw, 17vh), 232px)/.85 var(--sans); font-stretch: 100%; letter-spacing: -.06em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.window { position: absolute; right: calc(var(--edge) + 2vw); bottom: 104px; width: min(48vw, 62vh, 900px); min-width: 420px; padding: 0 0 18px; overflow: hidden; transform-origin: calc(100% - 90px) calc(100% + 60px); transition: transform 460ms cubic-bezier(.3, 0, .1, 1), opacity 260ms, visibility 460ms; background: var(--page); }
+.scene:not([data-open]) .window { transform: scale(.06); opacity: 0; visibility: hidden; }
+.window__bar { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 18px; font-size: 14px; font-weight: 560; }
+.window__bar svg { width: 18px; height: 18px; }
+.window__bar span:last-child { margin-left: auto; display: flex; gap: 14px; }
+.window__bar i { width: 11px; height: 11px; border-radius: 4px; background: var(--tone-2); }
+.window__body { display: grid; grid-template-columns: 1fr 150px; gap: 18px; padding: 18px 18px 0; }
+.window__keys { display: grid; grid-template-columns: repeat(15, 1fr); gap: 4px; align-content: center; padding: 18px; border-radius: 14px; background: #0f0e0d; box-shadow: inset 0 0 0 9px #34312d; } /* the app's dark keyboard: its plate in its case */
+.window__keys i { aspect-ratio: 1; border-radius: 4px; background: linear-gradient(90deg, #c2185b, #ff7043 50%, #ffca28) calc(var(--x) * 7.14%) 0 / 1500% 100%; }
+.window__list { display: grid; gap: 9px; align-content: center; }
+.window__list span { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 12px; border-radius: 10px; font-size: 13px; background: var(--tone); }
+.window__list i { width: 16px; height: 16px; border-radius: 5px; background: var(--c); }
+.taskbar { position: absolute; inset: auto 0 0; height: 74px; display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding-inline: var(--edge); background: var(--sheet); }
+.taskbar > p { margin-right: auto; font-size: var(--t-small); color: var(--soft); }
+.tray-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; background: var(--tone); }
+.tray-icon svg { width: 22px; height: 22px; }
+
+/* ---- install: the board waits behind three sheets, each lying on the one before ------------------------------------ */
+.install { display: grid; grid-template-rows: auto minmax(clamp(112px, 16vh, 150px), 1fr) auto; }
+.install__stage { margin: clamp(0px, 1vh, 20px) calc(var(--edge) * -.4) clamp(-60px, -4vh, -20px); }
+.steps { --rise: clamp(10px, 2.3vh, 34px); position: relative; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); counter-reset: step; }
+.steps li { position: relative; padding: clamp(18px, min(1.8vw, 2.7vh), 38px); display: grid; align-content: space-between; justify-items: start; gap: clamp(14px, 2.4vh, 28px); counter-increment: step; }
+.steps li > div:first-child { display: grid; grid-template-columns: auto 1fr; gap: 0 18px; align-self: start; }
+.steps li > div:first-child::before { content: counter(step); grid-row: span 2; font: 720 clamp(54px, min(4.3vw, 8vh), 96px)/.86 var(--sans); font-stretch: 100%; letter-spacing: -.05em; }
+.steps li:not(:last-child) { padding-right: calc(clamp(18px, min(1.8vw, 2.7vh), 38px) + var(--r-sheet)); } /* what the next sheet covers */
+.steps li:nth-child(1) { margin-bottom: calc(var(--rise) * 2); }
+.steps li:nth-child(2) { margin: var(--rise) 0 var(--rise) calc(var(--r-sheet) * -1); }
+.steps li:nth-child(3) { margin: calc(var(--rise) * 2) 0 0 calc(var(--r-sheet) * -1); }
+.well { width: 100%; padding: 14px 18px; border-radius: 16px; background: var(--tone); }
+p.well { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: center; }
+.well svg { width: 30px; height: 30px; color: var(--ink); }
+.well b { color: var(--ink); font-weight: 620; }
+.agree label { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-weight: 560; cursor: pointer; }
+.agree p { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.steps h3 { margin-bottom: 8px; }
+.steps p { color: var(--soft); }
+
+/* ---- questions: the list, the chosen answer beside it, the board under the answer ---------------------------------- */
+.faq { display: grid; grid-template: auto auto 1fr auto / minmax(0, 1fr) minmax(0, 1.25fr); gap: 0 clamp(32px, 5vw, 130px); }
+.faq__head { position: relative; grid-area: 1 / 1 / 2 / -1; display: flex; align-items: center; justify-content: space-between; gap: 22px; padding-block: clamp(10px, 3vh, 44px) clamp(20px, 4.4vh, 64px); }
+.faq__list { grid-area: 2 / 1; }
+.faq summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; font: 600 clamp(18px, min(1.3vw, 2.6vh), 29px)/1.2 var(--sans); font-stretch: 106%; letter-spacing: -.015em; list-style: none; cursor: pointer; transition: background 160ms, color 160ms; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq__stage { grid-area: 2 / 2 / 5 / 3; margin: clamp(120px, 21vh, 290px) calc(var(--edge) * -.8) 0 calc(var(--edge) * -.5); }
+.faq .foot { grid-area: 4 / 1; }
+@media (min-width: 1000px) {
+  .faq__list { display: grid; gap: clamp(8px, 1.2vh, 15px); }
+  .faq summary { padding: clamp(13px, 2.1vh, 26px) clamp(18px, 1.5vw, 32px); border-radius: var(--r-sheet); background: var(--sheet); box-shadow: var(--sheet-shadow); }
+  .faq summary:hover { background: var(--tone); }
+  .faq details[open] summary { background: var(--ink); color: var(--on-ink); cursor: default; }
+  .faq details > div { position: absolute; left: calc(var(--edge) + (100% - 2 * var(--edge) - clamp(32px, 5vw, 130px)) / 2.25 + clamp(32px, 5vw, 130px)); right: var(--edge); font-size: clamp(22px, min(2vw, 3.7vh), 46px); font-weight: 560; font-stretch: 108%; line-height: 1.24; letter-spacing: -.02em; translate: 0 calc((clamp(13px, 2.1vh, 26px) * 2 + clamp(18px, min(1.3vw, 2.6vh), 29px) * 1.2) * -1); }
+  .faq details > div p { max-width: 24em; }
+  .faq details > div p + p { margin-top: .7em; }
+}
+@media (max-width: 999px) {
+  .faq__list { border-radius: var(--r-sheet); overflow: hidden; background: var(--sheet); box-shadow: var(--sheet-shadow); }
+  .faq details + details { border-top: 1px solid var(--line); }
+  .faq summary { padding: 18px 20px; }
+  .faq summary:hover { background: var(--tone); }
+  .faq summary:focus-visible { outline-offset: -4px; }
+  .faq summary::after { content: ""; flex: none; width: 17px; height: 17px; background: var(--soft); clip-path: polygon(43% 0, 57% 0, 57% 43%, 100% 43%, 100% 57%, 57% 57%, 57% 100%, 43% 100%, 43% 57%, 0 57%, 0 43%, 43% 43%); transition: rotate 220ms var(--ease); }
+  .faq details[open] summary::after { rotate: 135deg; }
+  .faq details > div { padding: 0 56px 20px 20px; color: var(--soft); }
+}
+
+@media (min-width: 760px) and (max-width: 1199px) {
+  .hero .lead { max-width: 19em; } /* clear of the board */
+}
+
+/* ---- windows higher than wide: the board lies under the text, not beside it --------------------------------------------- */
+@media (min-width: 760px) and (max-aspect-ratio: 1/1) {
+  .hero { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; padding-block: calc(var(--top) + 4vh) 96px; }
+  .hero__text { grid-row: 1; max-width: none; }
+  .hero h1 { font-size: min(13vw, 7.4vh); }
+  .hero .lead { max-width: 25em; }
+  .hero__stage { grid-row: 2; position: relative; inset: auto; margin-inline: calc(var(--edge) * -.8); }
+  .faq { grid-template-rows: auto auto minmax(300px, 1fr) auto; }
+  .faq__stage { grid-area: 3 / 1 / 4 / -1; margin: 0 calc(var(--edge) * -.6); }
+}
+
+/* ---- narrow windows: a page may be higher than the window ------------------------------------------------------------ */
+@media (max-width: 1099px) {
+  .layers { grid-template-columns: minmax(0, 1.2fr) minmax(320px, 1fr); }
+  .effects__top, .tray__top, .install__top { grid-template-columns: 1fr; }
+  .window__body { grid-template-columns: 1fr; }
+  .window__list { display: none; }
+}
+@media (max-width: 999px) {
+  .steps { grid-template-columns: 1fr; gap: 12px; }
+  .steps li:is(:nth-child(1), :nth-child(2), :nth-child(3)) { margin: 0; padding-right: 24px; }
+  .faq { grid-template: auto auto auto minmax(300px, 1fr) auto / minmax(0, 1fr); }
+  .faq__head { display: contents; }
+  .faq__head .title { grid-area: 1 / 1; padding-block: 10px 24px; }
+  .faq__head .cap { grid-area: 3 / 1; justify-self: start; margin-top: 18px; }
+  .faq .foot { grid-area: 5 / 1; }
+  .faq__stage { grid-area: 4 / 1; margin: 0 calc(var(--edge) * -1); }
+}
+@media (max-width: 759px) {
+  .page { padding-top: 104px; }
+  .hero { align-content: start; padding: 80px var(--edge) 16px; }
+  .hero__text { max-width: none; gap: 20px; }
+  .hero h1 { font-size: clamp(42px, 13.4vw, 72px); }
+  .hero__stage { position: relative; inset: auto; height: 66vw; max-height: 420px; margin: 0 calc(var(--edge) * -1) 0; }
+  .hero__play { position: relative; right: auto; bottom: auto; justify-content: space-between; margin-top: 4px; }
+  .title { font-size: clamp(36px, 10.4vw, 60px) !important; }
+  .layers { display: flex; flex-direction: column; align-items: stretch; }
+  .layers .title { padding-top: 0; }
+  .layers__stage { height: 86vw; margin: 0 calc(var(--edge) * -1); }
+  .layers__side { align-self: stretch; }
+  .tie { display: none; }
+  .effects__stage { height: 62vw; }
+  .effects { grid-template-rows: auto auto auto; align-content: start; }
+  .words span { font-size: 13.6vw; }
+  .tune p { min-height: 0; }
+  .file { display: flex; flex-direction: column; align-items: stretch; }
+  .file__stage { align-self: stretch; order: 2; height: 80vw; margin: 0 calc(var(--edge) * -1); }
+  .file__text { display: contents; }
+  .file__text > * { align-self: flex-start; margin-bottom: 18px; }
+  .file__text .code { order: 3; margin-top: -30px; position: relative; }
+  .file__text .row { order: 4; }
+  .tray { grid-template-rows: auto minmax(600px, 1fr); }
+  .tray__top, .install__top { padding-top: 0; }
+  .tray__stage { left: 0; right: 0; top: 150px; bottom: 60px; }
+  .figure { left: var(--edge); right: var(--edge); top: 12px; width: auto; }
+  .figure strong { font-size: 25vw; }
+  .window { right: 16px; width: calc(100% - 32px); min-width: 0; }
+  .taskbar { height: 78px; }
+  .taskbar > p { display: none; }
+  .install { grid-template-rows: auto 62vw auto; align-content: start; }
+  .faq__head .title { padding-block: 0 20px; }
+}

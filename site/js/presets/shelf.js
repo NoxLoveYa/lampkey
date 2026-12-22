@@ -10,6 +10,7 @@ import { loadLayout, presetText } from '../data.js';
 import { createLive, keyIndex } from '../live.js';
 import { motion } from '../motion.js';
 import { operates, typing } from '../player.js';
+import { studyPreset } from '../showcase.js';
 
 const FEATURED = ['effect/candy', 'effect/ember-ripple', 'effect/pastel-cycle', 'effect/wildfire', 'effect/lagoon', 'profile/wasd-focus', 'effect/aurora', 'effect/afterglow', 'effect/dusk', 'effect/sunset'];
 const FPS = 30;
@@ -18,11 +19,14 @@ const GAP = 1.5; // key units between two boards
 const RISE = 0.9;
 const LOST_GIVE_UP = 3000; // ms
 const NARROW = 760;
-const view = () => (innerWidth < NARROW
+/** The camera of the line: the stage's board flies to the same place (pages/presets.js). */
+export const shelfView = (narrow) => (narrow
   ? { yaw: 17, pitch: 44, fov: 24, fit: 0.72, anchor: [0.1, -0.1] }
   : { yaw: 20, pitch: 42, fov: 24, fit: 0.47, anchor: [0.3, -0.1] });
 
-/** host: holds the canvas and the label. open(id): shows a preset. */
+const idle = (work) => new Promise((done) => (window.requestIdleCallback ?? setTimeout)(() => done(work())));
+
+/** host: holds the canvas and the label. open(id, from): shows a preset; `from`: where its board stands now (scene/stage.js restAt). */
 export async function createShelf({ engine, index, host, label, open }) {
   const flat = () => { host.dataset.flat = ''; };
   const canvas = host.querySelector('canvas');
@@ -35,7 +39,7 @@ export async function createShelf({ engine, index, host, label, open }) {
 
   let lostTimer = 0;
   const board = list.length ? createGLBoard(canvas, layout, {
-    view: view(),
+    view: shelfView(innerWidth < NARROW),
     onLost: () => {
       lostTimer = setTimeout(() => {
         flat();
@@ -63,11 +67,13 @@ export async function createShelf({ engine, index, host, label, open }) {
   let over = null; // the place under the pointer
   let pointer = null; // [clientX, clientY]
   let shown = true; // on screen
-  let suspended = false;
+  let suspended = true; // until the page is shown
+  let items = []; // the boards of the last frame
   let raf = 0;
   let last = 0;
 
   const at = (place) => place * step - travel;
+  const middle = () => Math.round(travel / step);
 
   // The places in the picture: from the middle out to both sides, as long as a board touches the canvas.
   function inView() {
@@ -76,7 +82,7 @@ export async function createShelf({ engine, index, host, label, open }) {
       const xs = [-W / 2 - 1, W / 2 + 1].flatMap((dx) => [-D / 2, D / 2].map((z) => board.pointOf(at(place) + dx, 0, z)[0]));
       return Math.max(...xs) > r.left && Math.min(...xs) < r.right;
     };
-    const mid = Math.round(travel / step);
+    const mid = middle();
     const places = [mid];
     for (const dir of [-1, 1]) for (let p = mid + dir; Math.abs(p - mid) < 6 && seen(p); p += dir) places.push(p);
     return places;
@@ -128,11 +134,11 @@ export async function createShelf({ engine, index, host, label, open }) {
     lean.y += ((dt ? lean.ty : 0) - lean.y) * k;
     board.mouse[0] = lean.x;
     board.mouse[1] = -lean.y;
-    const v = view();
+    const v = shelfView(innerWidth < NARROW);
     board.setView({ ...v, yaw: v.yaw + lean.x * 1.6, pitch: v.pitch - lean.y * 1.6 });
     keep(inView());
     point(placeUnder());
-    const items = [...slots].map(([place, s]) => {
+    items = [...slots].map(([place, s]) => {
       s.rise += ((place === over ? RISE : 0) - s.rise) * k;
       const rgb = s.live.frame(dt).slice();
       return { place, rgb, pressed: s.live.pressed, at: [at(place), 0], lift: s.rise };
@@ -192,7 +198,7 @@ export async function createShelf({ engine, index, host, label, open }) {
     pointer = [e.clientX, e.clientY];
     const place = placeUnder();
     pointer = null;
-    if (place !== null) open(slots.get(place).entry.id);
+    if (place !== null) open(slots.get(place).entry.id, { slot: canvas, view: shelfView, offset: () => at(place) });
   });
   const keyed = new Map(); // event.code -> [the board's preview, key]: its keyup goes where the press went
   const send = (live, key, down) => {
@@ -218,17 +224,29 @@ export async function createShelf({ engine, index, host, label, open }) {
     follow();
   }).observe(host);
   new ResizeObserver(() => {
+    if (suspended) return; // a page that leaves keeps its picture
     board.resize();
     if (!raf) frame(0);
   }).observe(canvas);
   document.addEventListener('visibilitychange', follow);
   motion.subscribe(follow);
   board.resize();
-  frame(0);
+  for (const { text } of list) await idle(() => studyPreset(() => engine.preview(text, layoutText, null), layout, text)); // so that the line shows at once
   return {
+    /** The page is covered or left: no preview is held. */
     suspend(v) {
+      if (suspended === v) return;
       suspended = v;
+      if (v) board.drawBoards(items.filter((i) => i.place !== middle())); // the middle one goes on as the stage's board
+      else {
+        shown = true; // the observer says otherwise when it is not
+        board.resize();
+      }
       follow();
+      if (!v && !motion.paused) frame(0); // no wait for the loop
     },
+    /** The key colours of the board in the middle, or null, and where it stands, in key units from the middle. */
+    lead: () => items.find((i) => i.place === middle())?.rgb ?? null,
+    offset: () => at(middle()),
   };
 }

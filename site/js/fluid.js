@@ -1,6 +1,6 @@
 // The page ground: one fixed canvas of folded, lit sheets (fluid-shader.js), drawn at two thirds of the screen's size at most,
 // 30 times a second, and smaller on a slow GPU. It drifts by itself, travels as the page scrolls, leans with the pointer
-// and carries a ring from every key pressed on a board (ambient.ring).
+// and carries a ring from every key pressed on a board (ambient.ring). A change of page sends a crest across it (`sweep`).
 // Text stays readable by itself: the ground reads the `data-calm` blocks of the page and dims behind them. The value is
 // the brightest luminance allowed there; without one, a page gets `data-cap` of the canvas everywhere (CAP if unset).
 // Stops while the tab is hidden and while motion is paused (motion.js); under reduced motion it paints still frames;
@@ -8,6 +8,7 @@
 
 import { ambient } from './ambient.js';
 import { motion } from './motion.js';
+import { CROSS } from './transition.js';
 import { paintTexture } from './texture.js';
 import { VS, FS, MAX_RIPPLES, MAX_CALM } from './fluid-shader.js';
 
@@ -19,6 +20,10 @@ const SCALES = [0.64, 0.5, 0.36, 0.26];
 const SLOW_MS = 48; // a mean frame gap over this, for SLOW_FRAMES frames, steps the scale down
 const SLOW_FRAMES = 40;
 const RING_LIFE = 3.2; // s
+const SWEEP = 440; // ms: the crest has crossed and its light has faded
+const SWEEP_FPS = 90;
+const DRAW = 0.42; // how far a change of page moves the cloth
+const CALM_IN = 55; // ms: how fast the ground dims behind a new text, and lights up where one has gone
 
 function compile(gl, type, src) {
   const s = gl.createShader(type);
@@ -36,22 +41,47 @@ function weave() {
   requestAnimationFrame(() => (window.requestIdleCallback ? requestIdleCallback(run, { timeout: 2000 }) : setTimeout(run, 200)));
 }
 
-/** The `data-calm` blocks in page pixels, measured again when the page's size changes or `forget` is called. An open dialog hides the page: only its own blocks count then. */
+/**
+ * The `data-calm` blocks in page pixels, measured again when the page's size changes or `forget` is called. An open dialog hides
+ * the page: only its own blocks count then. A block comes and goes softly: `k`, 0..1, is how much of it counts.
+ */
 function calmBlocks() {
-  let blocks = null;
-  const forget = () => { blocks = null; };
+  const blocks = new Map(); // element -> { x, y, w, h, cap, k, on }
+  let known = false;
+  const forget = () => { known = false; };
   new ResizeObserver(forget).observe(document.body);
   addEventListener('resize', forget);
   addEventListener('load', forget);
-  const read = () => {
-    const dialog = document.querySelector('dialog[open]');
-    blocks ??= [...(dialog ?? document).querySelectorAll('[data-calm]')].map((el) => {
+  function measure() {
+    known = true;
+    for (const b of blocks.values()) b.on = false;
+    for (const el of (document.querySelector('dialog[open]') ?? document).querySelectorAll('[data-calm]')) {
       const r = el.getBoundingClientRect();
-      return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height, cap: Number(el.dataset.calm) || CAP };
-    }).filter((b) => b.w && b.h);
-    return blocks;
+      if (!r.width || !r.height || el.closest('[data-leaving]')) continue;
+      // a part that is still on its way counts where it is going
+      const part = el.closest('[data-part]');
+      const off = part ? new DOMMatrixReadOnly(getComputedStyle(part).transform).m41 : 0;
+      blocks.set(el, { x: r.left + scrollX - off, y: r.top + scrollY, w: r.width, h: r.height, cap: Number(el.dataset.calm) || CAP, k: blocks.get(el)?.k ?? 0, on: true });
+    }
+  }
+  return {
+    forget,
+    /** The window scrolled back by `moved` for another page: the blocks of the old one stay where they are on the screen. */
+    shift(moved) {
+      for (const b of blocks.values()) b.y -= moved;
+      forget();
+    },
+    /** `dt`: ms since the last read. */
+    read(dt) {
+      if (!known) measure();
+      const step = 1 - Math.exp(-dt / CALM_IN);
+      for (const [el, b] of blocks) {
+        b.k += ((b.on ? 1 : 0) - b.k) * step;
+        if (!b.on && b.k < 0.03) blocks.delete(el);
+      }
+      return [...blocks.values()];
+    },
   };
-  return { read, forget };
 }
 
 export function startFluid(canvas) {
@@ -100,7 +130,10 @@ export function startFluid(canvas) {
   const calm = new Float32Array(MAX_CALM * 4);
   const calmCap = new Float32Array(MAX_CALM);
   const tint = new Float32Array(9);
+  let base = 0; // what the changes of page took from the scroll: the cloth does not jump with it
   let scroll = scrollY / innerHeight;
+  let sweep = null; // { at (ms), dir, from }: the change of page under way
+  let travel = 0;
   let raf = 0;
   let last = 0;
   let clock = START;
@@ -134,7 +167,7 @@ export function startFluid(canvas) {
     }
     const k = 1 - Math.exp(-dt / 0.25);
     for (const key of Object.keys(focus)) focus[key] += (to[key] - focus[key]) * k;
-    scroll += (scrollY / innerHeight - scroll) * (1 - Math.exp(-dt / 0.09));
+    scroll += (scrollY / innerHeight + base - scroll) * (1 - Math.exp(-dt / 0.09));
     const m = 1 - Math.exp(-dt / 0.6);
     mouse.x += (mouse.tx - mouse.x) * m;
     mouse.y += (mouse.ty - mouse.y) * m;
@@ -151,29 +184,45 @@ export function startFluid(canvas) {
   }
 
   // The blocks on the screen, the ones nearest its middle when there are more than the shader takes.
-  function setCalm() {
+  function setCalm(dt) {
     calmCap.fill(0);
     const middle = scrollY + innerHeight / 2;
-    blocks.read()
+    blocks.read(dt)
       .filter((b) => b.y + b.h > scrollY - 80 && b.y < scrollY + innerHeight + 80)
       .sort((a, b) => Math.abs(a.y + a.h / 2 - middle) - Math.abs(b.y + b.h / 2 - middle))
       .slice(0, MAX_CALM)
       .forEach((b, i) => {
         calm.set([(b.x + b.w / 2) / innerWidth, 1 - (b.y - scrollY + b.h / 2) / innerHeight, b.w / 2 / innerWidth, b.h / 2 / innerHeight], i * 4);
-        calmCap[i] = b.cap;
+        calmCap[i] = cap * (Math.min(1, b.cap / cap)) ** b.k;
       });
   }
 
-  function paint() {
+  // The crest of a change of page: it crosses at an even pace, and draws the cloth after it.
+  function setSweep() {
+    if (!sweep) return [0, 1, 0];
+    const age = performance.now() - sweep.at;
+    const t = Math.min(1, age / SWEEP);
+    travel = sweep.from + sweep.dir * DRAW * (1 - (1 - t) ** 3);
+    const { dir } = sweep;
+    if (t === 1) sweep = null;
+    const far = innerWidth / innerHeight / 2 + 0.24;
+    return [dir * far * (1 - (2 * age) / CROSS), dir, Math.min(1, age / 50) * (1 - t) ** 0.6];
+  }
+
+  // `dt`: ms since the last picture, Infinity: nothing is on its way.
+  function paint(dt = Infinity) {
     if (lost) return;
     setRings();
-    setCalm();
+    setCalm(dt);
+    const crest = setSweep();
     ambient.state.colors.forEach((c, i) => tint.set(c.map(linear), i * 3));
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(prog);
     gl.uniform2f(u.u_res, canvas.width, canvas.height);
     gl.uniform1f(u.u_t, clock);
     gl.uniform1f(u.u_scroll, scroll);
+    gl.uniform1f(u.u_travel, travel);
+    gl.uniform3f(u.u_sweep, ...crest);
     gl.uniform2f(u.u_mouse, mouse.x, mouse.y);
     gl.uniform1f(u.u_cap, cap);
     gl.uniform3fv(u['u_tint[0]'], tint);
@@ -204,7 +253,7 @@ export function startFluid(canvas) {
     if (!active()) return;
     raf = requestAnimationFrame(loop);
     const gap = ts - last;
-    if (gap < 1000 / FPS - 2) return;
+    if (gap < 1000 / (sweep ? SWEEP_FPS : FPS) - 2) return;
     last = ts;
     const dt = Math.min(gap, 100) / 1000;
     clock += dt;
@@ -220,7 +269,7 @@ export function startFluid(canvas) {
         gapCount = 0;
       }
     }
-    paint();
+    paint(dt * 1000);
   }
 
   // Still: one frame now, and one after a scroll or a `remeasure` (at most ten a second).
@@ -289,6 +338,17 @@ export function startFluid(canvas) {
   return {
     canvas,
     get frames() { return frames; },
+    /** Another page is shown: a crest runs over the ground, against the way the page moves. moved: how far the window scrolled back for it. */
+    sweep(dir, moved) {
+      base += moved / innerHeight;
+      blocks.shift(moved);
+      if (motion.paused) {
+        travel += dir * DRAW;
+        paintStill();
+        return;
+      }
+      sweep = { at: performance.now(), dir, from: travel };
+    },
     /** The text on the page moved without a change of the page's size (a dialog opened or scrolled). */
     remeasure() {
       blocks.forget();

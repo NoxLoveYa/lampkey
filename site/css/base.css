@@ -1,6 +1,6 @@
 /* Tokens, type and page frame. The colours are the app's dark theme, under the app's names (crates/gui/ui/tokens.slint,
    docs/DESIGN.md): warm neutrals, no accent colour, no borders; the keyboard and the cloth are the colour. Load order:
-   ground.css, base.css, controls.css, then the page's own file. Text on the bare ground is always --ink; --soft is for text
+   ground.css, base.css, controls.css, then pages.css and presets.css. Text on the bare ground is always --ink; --soft is for text
    on a surface. */
 
 @font-face { font-family: "Mona Sans"; src: url("../fonts/mona-sans-latin.woff2") format("woff2"); font-weight: 300 800; font-stretch: 75% 125%; font-display: swap; }
@@ -27,13 +27,15 @@
   /* type */
   --sans: "Mona Sans", system-ui, "Segoe UI", sans-serif;
   --mono: "Martian Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --t-hero: clamp(46px, 6.7vw, 150px);
-  --t-h2: clamp(36px, 4.5vw, 98px);
-  --t-lead: clamp(18px, 1.16vw, 25px);
+  /* a page fits the window, so the large sizes follow its height too */
+  --t-hero: clamp(46px, min(6.7vw, 12.6vh), 170px);
+  --t-h2: clamp(36px, min(4.5vw, 8vh), 112px);
+  --t-lead: clamp(17px, min(1.16vw, 2.2vh), 27px);
   --t-body: clamp(16px, .92vw, 19px);
   --t-small: clamp(14px, .78vw, 16px);
   /* space and shape */
-  --edge: clamp(20px, 5vw, 112px);
+  --edge: clamp(20px, 5vw, 124px);
+  --top: 92px; /* under the navigation */
   --gap: clamp(16px, 1.6vw, 34px);
   --r-sheet: clamp(18px, 1.3vw, 28px);
   --r-cap: 13px;
@@ -46,7 +48,10 @@ html { color-scheme: dark; scroll-behavior: smooth; scroll-padding-top: 88px; -w
 body { overflow-x: clip; color: var(--ink); font: 450 var(--t-body)/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
 h1, h2 { font-stretch: 118%; font-weight: 680; line-height: .98; letter-spacing: -.035em; text-wrap: balance; }
 h1 { font-size: var(--t-hero); line-height: .94; letter-spacing: -.045em; }
-h2 { font-size: var(--t-h2); }
+h2, .title { font-size: var(--t-h2); }
+.title { line-height: .98; letter-spacing: -.035em; }
+.title span { display: block; }
+h1:focus { outline: 0; } /* a new page puts the focus on its heading, for screen readers */
 h3 { font: 620 clamp(18px, 1.15vw, 24px)/1.2 var(--sans); font-stretch: 108%; letter-spacing: -.015em; }
 p { text-wrap: pretty; }
 a { color: inherit; }
@@ -66,11 +71,19 @@ a { color: inherit; }
 
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 16px; }
 
-/* holds the canvas of a 3D board; the canvas is larger than the board it shows, so its shadow has room */
-.stage { position: relative; touch-action: pan-y; }
-.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* ---- pages: one section each, one of them shown (js/router.js) ------------------------------------------------------- */
+/* 100vw: a page with a scroll bar must not change the width of the large canvases */
+.ground canvas { width: 100vw; }
+.board { position: absolute; left: 0; top: 0; width: 100vw; height: 100svh; pointer-events: none; }
+.board canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+main { position: relative; overflow: clip; }
+main:focus { outline: 0; }
+.page { position: relative; min-height: 100svh; padding: var(--top) var(--edge) clamp(20px, 3.4vh, 48px); }
+.page[data-leaving] { position: absolute; inset-inline: 0; top: 0; pointer-events: none; }
+/* where the keyboard stands on a page: empty, the board lies behind it (js/scene/stage.js) */
+.slot { touch-action: pan-y; }
 
-/* text comes up from below when a page opens */
+/* the text of the page a visit starts on comes up from below */
 @keyframes rise { from { opacity: 0; translate: 0 34px; } }
 
 /* without WebGL there is no shader to dim the ground behind text */
@@ -78,19 +91,23 @@ a { color: inherit; }
 
 /* ---- navigation: a floating bar, a sheet like the others ------------------------------------------------------------ */
 .nav {
-  position: fixed; z-index: 30; top: 14px; left: 50%; translate: -50% 0; width: min(1240px, 100% - 28px); height: 62px; padding: 0 9px 0 20px;
+  position: fixed; z-index: 30; top: 14px; left: 50vw; translate: -50% 0; width: min(1240px, 100vw - 28px); height: 62px; padding: 0 9px 0 20px;
   display: flex; align-items: center; gap: 10px; border-radius: 20px; background: var(--sheet);
-  box-shadow: var(--sheet-shadow);
+  box-shadow: 0 10px 24px -16px rgb(10 9 8 / .8); /* short: a title stands right under it */
 }
-.brand { display: inline-flex; align-items: center; gap: 11px; font-weight: 660; font-size: 17px; font-stretch: 112%; letter-spacing: -.02em; text-decoration: none; }
+.brand { display: inline-flex; align-items: center; gap: 11px; font-weight: 660; font-size: 17px; font-stretch: 112%; letter-spacing: -.02em; text-decoration: none; white-space: nowrap; }
 .brand svg { width: 24px; height: 24px; }
 .nav .cap--light { gap: .28em; }
-.nav__links { display: flex; gap: 2px; margin-inline: auto; }
-.nav__links a { padding: 10px 14px; border-radius: 11px; font-size: 15px; font-weight: 520; color: var(--soft); text-decoration: none; transition: background 160ms, color 160ms; }
-.nav__links a:hover { background: var(--tone); color: var(--ink); }
+.nav__links { position: relative; display: flex; gap: 2px; margin-inline: auto; }
+.nav__links a[aria-current] { color: var(--ink); background: var(--tone); }
+.nav__links[data-marked] a[aria-current] { background: none; }
+.nav__mark { position: absolute; border-radius: 11px; background: var(--tone); transform-origin: 0 0; opacity: 0; pointer-events: none; }
+.nav__links a { position: relative; padding: 10px 14px; border-radius: 11px; font-size: 15px; font-weight: 520; color: var(--soft); text-decoration: none; transition: background 160ms, color 160ms; }
+.nav__links a:not([aria-current]):hover { background: var(--tone); color: var(--ink); }
 .nav__end { display: flex; align-items: center; gap: 10px; }
 #menu-toggle { display: none; }
-@media (max-width: 899px) {
+@media (max-width: 1239px) { .nav__long { display: none; } .nav__links a { padding-inline: 11px; } }
+@media (max-width: 999px) {
   .nav { padding-left: 16px; }
   #menu-toggle { display: grid; }
   .nav__end { margin-left: auto; }
@@ -100,22 +117,21 @@ a { color: inherit; }
   }
   .nav[data-open] .nav__links { visibility: visible; opacity: 1; translate: 0 0; }
   .nav__links a { padding: 14px; font-size: 17px; color: var(--ink); }
-  .nav__links a:hover { background: var(--pop-tone); }
+  .nav__links a:not([aria-current]):hover, .nav__mark { background: var(--pop-tone); }
 }
-@media (max-width: 479px) { .nav .cap--light { padding-inline: 14px; } .nav__long { display: none; } }
-/* the narrowest phones: the brand is its mark, its name still read out */
-@media (max-width: 359px) {
-  .nav { gap: 6px; padding: 0 7px 0 12px; }
+@media (max-width: 479px) { .nav .cap--light { padding-inline: 14px; } }
+/* phones: the brand is its mark, its name still read out */
+@media (max-width: 439px) {
+  .nav { gap: 6px; padding: 0 8px 0 15px; }
   .nav__end { gap: 6px; }
   .nav .brand { gap: 0; font-size: 0; }
-  .nav .cap--light { padding-inline: 11px; }
 }
+@media (max-width: 339px) { .nav { padding: 0 7px 0 12px; } .nav .cap--light { padding-inline: 11px; } }
 
 /* ---- footer -------------------------------------------------------------------------------------------------------- */
-.foot { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; margin: 0 calc(var(--edge) * -1); padding: 24px var(--edge); font-size: 15px; background: var(--page); }
+.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 32px; font-size: 15px; }
 .foot ul { display: flex; flex-wrap: wrap; gap: 4px 26px; padding: 0; list-style: none; }
-.foot a:not(.brand) { display: inline-block; padding: 8px 0; color: var(--ink); text-decoration-color: var(--soft); text-underline-offset: 4px; }
-.foot > p { color: var(--soft); }
+.foot a { display: inline-block; padding: 8px 0; color: var(--ink); text-decoration-color: var(--soft); text-underline-offset: 4px; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

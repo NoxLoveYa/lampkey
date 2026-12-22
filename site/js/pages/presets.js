@@ -1,17 +1,15 @@
-// The presets page: an opening with a line of playing keyboards (presets/shelf.js), a filter bar that stays in reach
+// Presets: an opening with a line of playing keyboards (presets/shelf.js), a filter bar that stays in reach
 // (presets/filters.js) and a grid of live cards. A card plays its preset only while it is on screen (card-hub.js, one
 // WebGL context for all cards); opening one shows it on a large keyboard (presets/detail.js).
 // Deep link: presets.html#<kind>/<slug>.
 
-import { engineReady, loadPresetIndex, loadLayoutList, loadLayout, groupLayouts, DEFAULT_LAYOUT, PRESET_ID } from './data.js';
-import { createCardHub } from './card-hub.js';
-import { startFluid } from './fluid.js';
-import { createListbox } from './listbox.js';
-import { motion } from './motion.js';
-import { menu } from './nav.js';
-import { createDetail } from './presets/detail.js';
-import { createFilters } from './presets/filters.js';
-import { createShelf } from './presets/shelf.js';
+import { loadLayoutList, loadLayout, groupLayouts, DEFAULT_LAYOUT, PRESET_ID } from '../data.js';
+import { createCardHub, VIEW } from '../card-hub.js';
+import { createListbox } from '../listbox.js';
+import { motion } from '../motion.js';
+import { createDetail } from '../presets/detail.js';
+import { createFilters } from '../presets/filters.js';
+import { createShelf, shelfView } from '../presets/shelf.js';
 
 const $ = (s) => document.querySelector(s);
 const GROUPS = [['profile', 'Profiles'], ['effect', 'Effects']];
@@ -25,6 +23,7 @@ let boardId = DEFAULT_LAYOUT; // the board the grid and the detail are drawn on
 let boardToken = 0; // the latest board pick: an older one that finishes later is dropped
 let boards = new Set(); // ids of the boards on offer
 let boardPicker;
+let shown = false; // the page is the one shown
 const cards = new Map(); // preset id -> its list item
 const sections = new Map(); // kind -> { el, count }
 
@@ -46,7 +45,7 @@ function card(p) {
     canvas,
     el('span', { class: 'pcard__text' }, el('b', { text: p.name }), el('small', { text: p.description || `By ${p.author || 'unknown'}` })),
     el('span', { class: 'pcard__hint', 'aria-hidden': 'true' }, el('span', { class: 'key', text: 'A' }), 'Press keys'));
-  btn.addEventListener('click', () => detail.open(p.id, true, btn));
+  btn.addEventListener('click', () => detail.open(p.id, true, btn, { slot: canvas, view: () => VIEW }));
   const li = el('li', { class: 'pcard sheet', 'data-id': p.id }, btn);
   cards.set(p.id, li);
   hub.add(li, canvas, p.id);
@@ -69,7 +68,7 @@ function buildGrid() {
   }
   nodes.at(-1)?.lastElementChild.append(share);
   $('#pr-grid').replaceChildren(...nodes);
-  new ResizeObserver(fillRows).observe($('#pr-grid'));
+  new ResizeObserver(() => { if (shown) fillRows(); }).observe($('#pr-grid'));
 }
 
 // No card stands alone beside an empty space: an odd profile takes a whole row, and the invitation at the end of the
@@ -84,23 +83,23 @@ function fillRows() {
   if (profiles.length % 2) profiles[0].classList.add('pcard--wide');
   const list = share.parentElement;
   const columns = getComputedStyle(list).gridTemplateColumns.split(' ').length;
-  const shown = list.querySelectorAll('.pcard:not([hidden])').length;
-  share.style.setProperty('--span', String(columns - (shown % columns)));
+  const cardsIn = list.querySelectorAll('.pcard:not([hidden])').length;
+  share.style.setProperty('--span', String(columns - (cardsIn % columns)));
 }
 
 function renderGrid() {
-  const shown = { profile: 0, effect: 0 };
+  const count = { profile: 0, effect: 0 };
   for (const p of index.presets) {
     const show = filters.matches(p);
     cards.get(p.id).hidden = !show;
-    if (show) shown[p.kind]++;
+    if (show) count[p.kind]++;
   }
   for (const [kind, s] of sections) {
-    s.el.hidden = shown[kind] === 0;
-    s.count.textContent = String(shown[kind]);
+    s.el.hidden = count[kind] === 0;
+    s.count.textContent = String(count[kind]);
   }
   fillRows();
-  const total = shown.profile + shown.effect;
+  const total = count.profile + count.effect;
   $('#pr-empty').hidden = total > 0;
   $('#pr-count').textContent = total === index.presets.length ? `${total} presets` : `${total} of ${index.presets.length}`;
 }
@@ -132,12 +131,12 @@ function showBoardError(message) {
 async function useBoard(id) {
   const token = ++boardToken;
   try {
-    const [{ layout, text }, source] = await Promise.all([loadLayout(id), sourceText(byId(detail.id), id)]);
+    const [on, source] = await Promise.all([loadLayout(id), sourceText(byId(detail.id), id)]);
     if (token !== boardToken) return;
     boardId = id;
     showBoardError('');
-    hub.setLayout(layout, text);
-    detail.setLayout(layout, text, source);
+    hub.setLayout(on.layout, on.text);
+    detail.setLayout(on, source);
   } catch {
     if (token !== boardToken) return;
     boardPicker.setValue(boardId); // the grid is still on the board before
@@ -156,25 +155,31 @@ function fromHash() {
   return PRESET_ID.test(id) && byId(id) ? id : null;
 }
 
-// The steps main() has passed and what the grid says of itself: a stalled page (the check reads this) shows where.
+// The steps the page has passed and what the grid says of itself: a stalled page (the check reads this) shows where.
 const trail = [];
 window.__presets = { trail, hub: () => (hub ? hub.stats() : null) };
 const step = (name) => trail.push(name);
 
-async function main() {
+/** `site`: what the pages share (app.js). */
+export async function presets(site) {
   step('start');
-  const ground = startFluid($('#ground-canvas'));
-  step('fluid');
-  menu();
-  motion.bind($('#motion-toggle'));
+  try {
+    return await build(site);
+  } catch (e) {
+    step(`failed: ${e && e.message ? e.message : e}`);
+    $('#pr-loading').textContent = 'The presets could not be loaded. Reload the page to try again.';
+    throw e;
+  }
+}
+
+async function build(site) {
+  const { engine, ground, idle } = site;
   motion.bind($('#pr-grid-pause'));
   motion.bind($('#pr-pause'));
-  let engine;
   let layoutList;
-  [engine, index, layoutList] = await Promise.all([engineReady(), loadPresetIndex(), loadLayoutList()]);
+  let first;
+  [index, layoutList, first] = await Promise.all([site.library(), loadLayoutList(), loadLayout(DEFAULT_LAYOUT)]);
   step('data');
-  const first = await loadLayout(DEFAULT_LAYOUT);
-  step('layout');
   boards = new Set(layoutList.map((l) => l.id));
   hub = createCardHub({ engine, base: index.base, layout: first.layout, layoutText: first.text, paused: motion.paused, source: (id) => sourceText(byId(id), boardId) });
   motion.subscribe((paused) => hub.setPaused(paused));
@@ -188,42 +193,71 @@ async function main() {
   });
   boardPicker.button.id = 'pr-layout';
 
-  const cover = (covered) => {
-    hub.suspend(covered);
-    if (shelf) shelf.suspend(covered);
+  let stage = null;
+  let scene = null; // the way of the site's keyboard into the line
+  const rest = () => { if (shown && scene && shelf) stage.restAt(scene); };
+  // the page moves and holds previews while it is shown and not covered by the detail
+  const follow = () => {
+    const off = !shown || !!detail.id;
+    hub.suspend(off);
+    if (shelf) shelf.suspend(off);
     if (ground) ground.remeasure();
+    if (!off) rest();
   };
-  detail = createDetail({ engine, index, boardId: () => boardId, source: sourceText, onOpen: () => cover(true), onClose: () => cover(false) });
+  detail = createDetail({ engine, index, stage: () => site.stage, board: () => loadLayout(boardId), source: sourceText, title: $('#presets').dataset.title, onOpen: follow, onClose: follow });
   $('#pr-dialog').addEventListener('scroll', () => { if (ground) ground.remeasure(); }, { passive: true });
 
   filters = createFilters(index.presets, showResults);
   buildGrid();
   step('grid');
   renderGrid();
-  step('rendered');
   $('#pr-loading').hidden = true;
   $('#pr-tool').hidden = false;
   step('shown');
-  addEventListener('hashchange', () => {
-    const next = fromHash();
-    if (!next) detail.close();
-    else if (next !== detail.id) detail.open(next, false);
-  });
-  // not awaited: a slow or failed file must not hold up the rest of the page; the dialog says what went wrong
-  const id = fromHash();
-  if (id) detail.open(id, false, cards.get(id).querySelector('button'));
+
+  const followHash = () => {
+    if (!shown) return;
+    const id = fromHash();
+    if (!id) detail.close();
+    else if (id !== detail.id) detail.open(id, false, cards.get(id).querySelector('button'));
+  };
+  addEventListener('hashchange', followHash);
 
   // the opening comes last: the grid works without it
-  shelf = await createShelf({ engine, index, host: $('#shelf'), label: $('#shelf-label'), open: (preset) => detail.open(preset, true, cards.get(preset).querySelector('button')) }).catch((e) => {
-    console.warn(e);
-    return null;
-  });
-  if (shelf && detail.id) shelf.suspend(true);
-  step('shelf');
-}
+  const opening = async () => {
+    shelf = await createShelf({ engine, index, host: $('#shelf'), label: $('#shelf-label'), open: (id, from) => detail.open(id, true, cards.get(id).querySelector('button'), from) }).catch((e) => {
+      console.warn(e);
+      return null;
+    });
+    if (shelf && shown && !detail.id) shelf.suspend(false);
+    step('shelf');
+    await idle(); // the line is on the screen before the large keyboard is built
+    stage = await site.stage;
+    if (shelf) {
+      scene = stage.scene({ slot: $('#shelf canvas'), passes: true, sway: 1.6, view: shelfView, lead: shelf.lead, offset: shelf.offset });
+      if (!detail.id) rest();
+    }
+  };
+  const ready = opening();
 
-main().catch((e) => {
-  step(`failed: ${e && e.message ? e.message : e}`);
-  console.warn(e);
-  $('#pr-loading').textContent = 'The presets could not be loaded. Reload the page to try again.';
-});
+  return {
+    enter(how) {
+      shown = true;
+      renderGrid();
+      const id = fromHash();
+      if (scene && !id && how.moving) scene.show(how);
+      else if (stage && !id) stage.rest();
+      if (id) followHash(); // not awaited: a slow or failed file must not hold up the page; the dialog says what went wrong
+      follow();
+    },
+    leave() {
+      shown = false;
+      detail.leave();
+      follow();
+    },
+    async prepare() {
+      await ready;
+      await hub.prepare(idle);
+    },
+  };
+}

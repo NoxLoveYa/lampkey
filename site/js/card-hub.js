@@ -18,7 +18,8 @@ const FRAME_MS = 1000 / 30;
 const WIDTHS = [840, 520]; // pixels of a card's picture; the second where the first is too slow
 const SLOW_MS = 60; // a mean frame gap over this, over SLOW_FRAMES frames, takes it
 const SLOW_FRAMES = 20;
-const VIEW = { yaw: -9, pitch: 55, fov: 24, fit: 0.93, maxH: 0.86, anchor: [0, 0.01] };
+/** How a card's picture is seen: the detail's board starts from there. */
+export const VIEW = { yaw: -9, pitch: 55, fov: 24, fit: 0.93, maxH: 0.86, anchor: [0, 0.01] };
 const LEAN = { yaw: 9, pitch: 7, fit: 0.03 }; // what the pointer adds to VIEW
 const FLAT = { margin: 14, legends: false };
 
@@ -50,8 +51,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
   let raf = 0;
   let last = 0;
   let gaps = [];
-  let suspended = false;
-  let late = false; // paused or resumed while suspended: the cards follow when they are seen again
+  let suspended = true; // until the page is shown
   let hovered = null;
   let focused = null;
   let lead = null; // the card that lights the ground
@@ -239,7 +239,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
   let scrollTimer = 0;
   addEventListener('scroll', () => {
     clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(rebalance, 120);
+    if (!suspended) scrollTimer = setTimeout(rebalance, 120);
   }, { passive: true });
 
   // A smaller picture where the GPU cannot keep up: every card changes size with its next frame.
@@ -288,7 +288,6 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
 
   // Every live card goes on, or rests on its still picture.
   function follow() {
-    late = false;
     for (const c of live) {
       if (!c.live) continue;
       if (paused) {
@@ -410,18 +409,30 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     },
     setPaused(v) {
       paused = v;
-      if (suspended) late = true;
-      else follow();
+      if (!suspended) follow();
     },
-    // the detail covers the grid: nothing moves behind it
+    // the detail covers the grid, or the page is left: nothing moves and no preview is held; the cards keep their pictures
     suspend(v) {
       suspended = v;
       if (v) {
-        releaseAll();
+        for (const c of live) stop(c);
+        live.clear();
+        clearTimeout(scrollTimer);
+        hovered = null;
+        focused = null;
+        held = null;
+        if (cards.has(ambient.state.focusEl)) ambient.focus(null);
       } else {
         rebalance();
-        if (late) follow();
         wake();
+      }
+    },
+    /** Draws the still picture of the first cards one by one while nobody looks, so that none is blank when the page is shown. */
+    async prepare(idle) {
+      for (const c of [...cards.values()].slice(0, CAP)) {
+        await idle();
+        if (!suspended) return;
+        if (!c.drawn) await drawStill(c);
       }
     },
   };

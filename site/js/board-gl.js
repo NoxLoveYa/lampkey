@@ -8,7 +8,7 @@
 //   floorAt(clientX, clientY, el) that point on the plane of the key tops: [x, z] in key units from the board's middle, or null
 //   screenOf(key, el)        the middle of a key's top on the screen, in CSS pixels
 //   pointOf(x, y, z)         any point of the scene there; x and z count key units from the board's middle
-//   drawStack(rgb, pressed, sheets)   the board with layers floating over it
+//   drawStack({ rgb, pressed, at }, sheets)   one board with layers floating over it; no sheets: the board alone
 //   drawBoards(items)        several boards on one floor: { rgb, pressed, at: [x, z], lift }, the furthest first
 // createGLBoard returns null when WebGL2 is refused; the caller then falls back to the 2D board.
 
@@ -382,10 +382,10 @@ export function createGLBoard(canvas, layout, opts = {}) {
   const draw = (rgb, pressed) => drawBoards([{ rgb, pressed }]);
 
   // The board, and over it each sheet of `sheets` (lowest first): { rgb, y, alpha (0..1), hi (0..1) }.
-  function drawStack(rgb, pressed, sheets) {
+  function drawStack(item, sheets) {
     if (lost) return;
-    draw(rgb, pressed);
-    const cam = look();
+    drawBoards([item]);
+    const cam = item.at?.[0] ? look().from(item.at[0], 0, 0) : look();
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     for (const s of sheets) {
