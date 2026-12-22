@@ -12,6 +12,8 @@ pub const STILL: Duration = Duration::from_millis(1100);
 const CYCLE: Duration = Duration::from_secs(3);
 /// Where each pass after the first begins.
 const LOOP_FROM: Duration = Duration::from_millis(500);
+/// The same for a picture that answers to keys: two are down by then, so it is never without an answer.
+const TYPING_FROM: Duration = Duration::from_millis(900);
 /// A key of the script is drawn pressed for this long: a real tap is over before anyone sees it.
 const HELD: Duration = Duration::from_millis(350);
 
@@ -120,6 +122,8 @@ pub struct Player {
     grid: KeyGrid,
     script: Vec<KeyEvent>,
     comp: Compositor,
+    /// Where each pass after the first begins.
+    from: Duration,
     /// Cycle time of the last render.
     last: Option<Duration>,
 }
@@ -131,6 +135,7 @@ impl Player {
             grid: KeyGrid::from_layout(layout),
             script: script(layout),
             comp: Compositor::new(layers),
+            from: loop_from(layers),
             last: None,
         }
     }
@@ -138,7 +143,7 @@ impl Player {
     /// The key colors at `t` (time since the start; the picture loops every few seconds). Times must not go back
     /// except by the loop.
     pub fn colors_at(&mut self, t: Duration) -> Vec<Rgb> {
-        let cycle = cycle(t);
+        let cycle = cycle(t, self.from);
         let since = match self.last {
             Some(last) if last <= cycle => last,
             Some(_) => {
@@ -163,10 +168,10 @@ impl Player {
 
 /// The keys that are drawn pressed at `t`: none when no layer answers to them.
 pub fn pressed(layout: &Layout, layers: &[Layer], t: Duration) -> Vec<KeyId> {
-    if !layers.iter().any(|l| l.enabled && l.needs_input()) {
+    if !typing(layers) {
         return Vec::new();
     }
-    let now = cycle(t);
+    let now = cycle(t, TYPING_FROM);
     script(layout)
         .iter()
         .filter(|e| e.state == KeyState::Down && (e.t..e.t + HELD).contains(&now))
@@ -174,14 +179,25 @@ pub fn pressed(layout: &Layout, layers: &[Layer], t: Duration) -> Vec<KeyId> {
         .collect()
 }
 
-/// Where `t` is in the loop of a picture. It goes back to just before the first press: from 0 every typing card would
-/// go dark at once.
-fn cycle(t: Duration) -> Duration {
+fn typing(layers: &[Layer]) -> bool {
+    layers.iter().any(|l| l.enabled && l.needs_input())
+}
+
+fn loop_from(layers: &[Layer]) -> Duration {
+    if typing(layers) {
+        TYPING_FROM
+    } else {
+        LOOP_FROM
+    }
+}
+
+/// Where `t` is in the loop of a picture whose later passes begin at `from`.
+fn cycle(t: Duration, from: Duration) -> Duration {
     if t < CYCLE {
         return t;
     }
-    let past = (t - LOOP_FROM).as_nanos() % (CYCLE - LOOP_FROM).as_nanos();
-    LOOP_FROM + Duration::from_nanos(past as u64)
+    let past = (t - from).as_nanos() % (CYCLE - from).as_nanos();
+    from + Duration::from_nanos(past as u64)
 }
 
 /// True when a picture of `layers` changes over time: an enabled layer that is neither a plain color nor paint.
@@ -279,7 +295,7 @@ mod tests {
             "also in the still"
         );
         assert_eq!(
-            pressed(&layout, &ripple, STILL + CYCLE - LOOP_FROM).len(),
+            pressed(&layout, &ripple, STILL + CYCLE - TYPING_FROM).len(),
             2
         );
         assert!(pressed(&layout, &ripple, Duration::from_secs(2)).is_empty());
@@ -316,7 +332,7 @@ mod tests {
         let layers = [demo_layer(EffectKind::Ripple)];
         let direct = still(&layout, &layers);
         // Step a whole pass and a bit of the next at 33 ms, then land exactly one pass after STILL.
-        let again = CYCLE + STILL - LOOP_FROM;
+        let again = CYCLE + STILL - TYPING_FROM;
         let mut p = Player::new(&layout, &layers);
         let mut t = Duration::ZERO;
         while t + Duration::from_millis(33) < again {
@@ -325,10 +341,9 @@ mod tests {
         }
         assert_eq!(p.colors_at(again), direct, "every pass is the same");
         assert!(lit(&direct) > 0);
-        // A later pass does not start with the dark before the first press: 0.6 s into the loop it is lit, 0.1 s
-        // after its start.
+        // A later pass does not start with the dark before the first press.
         let mut p = Player::new(&layout, &layers);
-        for ms in [3_100, 5_600, 8_100] {
+        for ms in [3_000, 5_100, 7_200] {
             assert!(lit(&p.colors_at(Duration::from_millis(ms))) > 0, "{ms} ms");
         }
     }

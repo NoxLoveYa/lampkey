@@ -147,7 +147,7 @@ const SCENES: [(Group, &[&str]); 4] = [
     ),
 ];
 
-/// How an effect is shown on a card: its picture loops every 3 seconds, and it has one moment to say what it is.
+/// How an effect is shown on a card: its picture loops every 2 to 3 seconds, and it has one moment to say what it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Card {
     /// Instead of its own speed, for one that would be dark most of the loop.
@@ -161,7 +161,7 @@ const TYPING_SPEED: f32 = 0.25;
 /// One breath in a loop: it takes 2.6 seconds at speed 1.
 const BREATH: f32 = 2.6 / 3.0;
 /// The effects that need a speed of their own.
-const SPEEDS: [(&str, f32); 7] = [
+const SPEEDS: [(&str, f32); 9] = [
     ("ripple", 0.35),
     ("star_field", 1.5),
     ("comet", 0.35),
@@ -169,6 +169,8 @@ const SPEEDS: [(&str, f32); 7] = [
     ("fireflies", 0.35),
     ("snake", 3.0),
     ("vines", 1.5),
+    ("sparks", 0.2),
+    ("bubble_blower", 0.2),
 ];
 /// Shown from close up though they do not react to typing: single keys, or the same all over the board.
 const CLOSE: [&str; 13] = [
