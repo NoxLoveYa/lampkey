@@ -3,7 +3,7 @@
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    laps::lap,
+    lights::cycle,
     noise::{hash, noise},
     space::{positions, time},
     tone::{alpha, gradient, smoothstep},
@@ -46,7 +46,7 @@ impl Fireflies {
 
 /// How far apart the blinks are at `t`: 1 each on its own, 0 all together.
 fn apart(t: f64) -> f32 {
-    let (_, f) = lap(t, CHORUS, 0.2);
+    let (_, f) = cycle(t / f64::from(CHORUS) + 0.2);
     1.0 - smoothstep(0.35, 0.6, f) * (1.0 - smoothstep(0.82, 1.0, f))
 }
 
@@ -66,7 +66,7 @@ impl Effect for Fireflies {
             };
             // Spread out along the board, each around its own home.
             let home = (i as f32 + 0.5) / count as f32;
-            let (_, f) = lap(t, BLINK, (hash(id, 2, 0) - 0.5) * apart);
+            let (_, f) = cycle(t / f64::from(BLINK) + f64::from((hash(id, 2, 0) - 0.5) * apart));
             let light = smoothstep(0.0, 0.14, f) * (1.0 - smoothstep(0.14, 0.85, f)).powf(1.3);
             self.flies.push(Fly {
                 pos: [

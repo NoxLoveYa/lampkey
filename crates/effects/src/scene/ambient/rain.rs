@@ -3,7 +3,8 @@
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    laps::{lap, mix},
+    laps::mix,
+    lights::cycle,
     noise::hash,
     space::{heading, positions, time},
     tone::{alpha, gradient, smoothstep},
@@ -57,7 +58,8 @@ impl Rain {
 }
 
 impl Effect for Rain {
-    /// The drop is the first colour, its splash runs through the rest. Left and right are wind.
+    /// The drop is the first colour, its splash runs through the rest. Left and right are wind; up turns the
+    /// whole picture over, so the drops rise.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         let t = time(ctx, self.speed);
         let [w, h] = ctx.size;
@@ -69,7 +71,9 @@ impl Effect for Rain {
         for lane in 0..lanes {
             let period = mix(PERIOD, hash(lane, 1, 0)) * apart;
             // Spread out in time, so the rain never pauses.
-            let (n, f) = lap(t, period, lane as f32 * 0.382 + 0.2 * hash(lane, 2, 0));
+            let (n, f) = cycle(
+                t / f64::from(period) + f64::from(lane as f32 * 0.382 + 0.2 * hash(lane, 2, 0)),
+            );
             let pace = hash(lane, n, 3);
             let head = f * period * mix(FALL, pace) - 0.6;
             let since = (head - ground) / mix(FALL, pace);
@@ -82,6 +86,11 @@ impl Effect for Rain {
             });
         }
         for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
+            let y = if self.direction == Direction::Up {
+                h - y
+            } else {
+                y
+            };
             let (mut level, mut at) = (0.0, 0.0);
             for drop in &self.drops {
                 let dx = (x - (drop.x - wind * (ground - y))).abs();

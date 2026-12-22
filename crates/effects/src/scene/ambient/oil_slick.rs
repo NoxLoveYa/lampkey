@@ -51,7 +51,9 @@ impl Effect for OilSlick {
             let lap = film * BANDS + (x * hx + y * hy) * -TILT + slide;
             let dark = 0.5 + 0.5 * (lap * TAU).cos();
             let level = 1.0 - 0.97 * smoothstep(0.35, 1.0, dark);
-            *px = Rgba::opaque(dim(gradient::looped(&self.colors, lap), level));
+            // Half a colour on, so the dark band falls between two colours and hides none.
+            let at = lap + 0.5 / self.colors.len().max(1) as f32;
+            *px = Rgba::opaque(dim(gradient::looped(&self.colors, at), level));
         }
         Next::At(ctx.t + FRAME)
     }

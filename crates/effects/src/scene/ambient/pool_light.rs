@@ -48,7 +48,8 @@ impl Effect for PoolLight {
     /// Points wander over a grid; the net is where two of them are equally near. The first colour is the
     /// net, the last the water.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
-        let t = time(ctx, self.speed);
+        // A net as fast as the fastest speeds would blink, so past 2 the speed counts for a quarter.
+        let t = time(ctx, self.speed.min(2.0 + (self.speed - 2.0) * 0.25));
         let head = heading(self.direction);
         let shift = [0, 1].map(|i| -f64::from(head[i]) * DRIFT * t / f64::from(MESH[i]));
         let base = shift.map(|s| s.floor() as i64);

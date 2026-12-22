@@ -17,9 +17,10 @@ const MAX_STEPS: u32 = 24;
 const SIZE: f32 = 0.34;
 /// Key units per second squared.
 const GRAVITY: f32 = 11.0;
-/// The spring that pulls the body back into shape, and what calms it. Soft: it wobbles about 5 times.
-const SPRING: f32 = 190.0;
-const CALM: f32 = 3.6;
+/// The spring that pulls the body back into shape, and what calms it. Soft and slow: a tighter one blinks the
+/// keys at its edge.
+const SPRING: f32 = 110.0;
+const CALM: f32 = 5.0;
 /// Above this speed it leaps faster but sits and wobbles no faster, or its edge would flicker.
 const FASTEST: f32 = 0.85;
 /// Seconds it sits after landing, and the last part of that when it crouches for the leap.
@@ -169,7 +170,7 @@ impl Effect for Jelly {
             let u = (x - body.pos[0] + v * r * body.lean) / (r / body.tall);
             // A little square: a soft body, not a ball.
             let d = (u.abs().powf(2.4) + v.abs().powf(2.4)).powf(1.0 / 2.4);
-            let a = alpha(1.0 - smoothstep(0.85, 1.25, d));
+            let a = alpha(1.0 - smoothstep(0.7, 1.35, d));
             if a > 0 {
                 let shine = 1.0 - smoothstep(0.1, 1.0, (u + 0.4).hypot(v + 0.45));
                 let rim = smoothstep(0.5, 1.0, d);

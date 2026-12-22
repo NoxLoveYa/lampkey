@@ -3,7 +3,7 @@
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    laps::lap,
+    lights::cycle,
     noise::{hash, noise},
     space::{positions, time},
     tone::{alpha, gradient, smoothstep},
@@ -88,7 +88,7 @@ impl Effect for InkInWater {
         self.clouds.clear();
         for lane in 0..lanes {
             // 0.618: drops come one by one, and far from the last.
-            let (n, age) = lap(t, PERIOD, lane as f32 * 0.618);
+            let (n, age) = cycle(t / f64::from(PERIOD) + f64::from(lane as f32 * 0.618));
             let r = |salt| hash(lane, n, salt);
             self.clouds.push(Cloud {
                 pos: [

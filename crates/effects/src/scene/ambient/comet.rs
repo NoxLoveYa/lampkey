@@ -41,9 +41,7 @@ fn path(size: [f32; 2], t: f64) -> [f32; 2] {
 impl Effect for Comet {
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         let t = time(ctx, self.speed);
-        let points: Vec<_> = (0..=PIECES)
-            .map(|i| path(ctx.size, t - i as f64 * PIECE))
-            .collect();
+        let points: [_; PIECES + 1] = std::array::from_fn(|i| path(ctx.size, t - i as f64 * PIECE));
         for (px, pos) in out.iter_mut().zip(positions(ctx)) {
             let mut light = Light::DARK;
             for (i, ends) in points.windows(2).enumerate() {

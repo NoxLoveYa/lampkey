@@ -48,8 +48,9 @@ impl Effect for Pulsar {
             let beam = glow(beside, WIDTH + OPEN * r) * fall;
             light.brighten(beam, || gradient::open(&self.colors, 0.6 * (1.0 - beam)));
             let after = (1.0 - since / AFTERGLOW).max(0.0);
+            // The last colour is reached while the afterglow can still be seen.
             light.brighten(after * after * 0.6 * fall, || {
-                gradient::open(&self.colors, 1.0 - 0.6 * after)
+                gradient::open(&self.colors, 1.0 - 0.6 * ((after - 0.7) / 0.3).max(0.0))
             });
             let core = glow(r, 1.5 + 0.5 * beat);
             light.brighten(core, || gradient::open(&self.colors, 0.6 * (1.0 - core)));

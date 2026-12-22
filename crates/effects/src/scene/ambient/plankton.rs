@@ -13,8 +13,9 @@ use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 /// Keys per swimmer, and the most swimmers.
 const AREA: f32 = 30.0;
 const MAX_SWIMMERS: usize = 5;
-/// How often a second a swimmer picks a new place. It darts there, slows down and turns.
-const TURNS: f64 = 0.42;
+/// How often a second a swimmer picks a new place. It darts there, slows down and turns. Darting more often
+/// sweeps a key too many times a second.
+const TURNS: f64 = 0.33;
 /// The wake: how many points of the past way it has, and seconds between them.
 const POINTS: usize = 20;
 const GAP: f64 = 0.11;
