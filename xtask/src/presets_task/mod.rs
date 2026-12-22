@@ -52,10 +52,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
 /// Loads and checks the folder; every problem is printed, and any is an error.
 fn checked_files(dir: &Path) -> Result<Vec<Checked>, String> {
     let mut files = folder::load(dir, "presets")?;
-    // `lab/` holds candidates (`mockup/fx-lab`): not listed, not shipped. The `effects` tests check them.
-    files.retain(|f| !f.path.starts_with("lab/"));
+    // `lab/` holds candidates (`mockup/fx-lab`): not listed, not shipped. Only their base layer is checked here.
+    let lab: Vec<_> = files
+        .extract_if(.., |f| f.path.starts_with("lab/"))
+        .collect();
     let builtin = led_core::preset::builtin();
-    let (good, problems) = check::check(&files, &builtin);
+    let (good, mut problems) = check::check(&files, &builtin);
+    problems.extend(lab.iter().filter_map(|file| {
+        Some(check::Problem {
+            path: file.path.clone(),
+            reason: check::check_lab(file).err()?,
+        })
+    }));
     if problems.is_empty() {
         return Ok(good);
     }
@@ -203,8 +211,8 @@ mod tests {
         assert!(
             files
                 .iter()
-                .any(|c| c.preset.kind == Kind::Effect && c.preset.layout.is_some()),
-            "a built-in Paint effect preset with a layout"
+                .any(|c| c.preset.kind == Kind::Profile && c.preset.layout.is_some()),
+            "a built-in preset with painted keys and a layout"
         );
     }
 
@@ -213,8 +221,12 @@ mod tests {
         let tmp = copy_of_repo_dir();
         fs::write(tmp.path().join("effect/broken.json"), "{ not json").unwrap();
         fs::write(tmp.path().join("notes.json"), "{}").unwrap();
+        // A candidate without a base layer: the lab has the rule too.
+        let comet = r##"{ "schema": 4, "kind": "effect", "name": "Bare", "brightness": 1.0,
+            "layers": [ { "effect": { "type": "scene", "scene": "comet", "colors": ["#ffffff"] } } ] }"##;
+        fs::write(tmp.path().join("lab/bare.json"), comet).unwrap();
         let err = checked_files(tmp.path()).unwrap_err();
-        assert_eq!(err, "presets: 2 problem(s)");
+        assert_eq!(err, "presets: 3 problem(s)");
         let dir = tmp.path().to_str().unwrap();
         assert!(run(&args(&["check", "--dir", dir])).is_err());
     }
@@ -244,6 +256,8 @@ mod tests {
                     r##"{{"effect":{{"type":"static","colors":["#102030"]}},"mask":[{mask}]}}"##
                 )
             })
+            // The base layer, without a mask.
+            .chain([r##"{"effect":{"type":"static","colors":["#102030"]}}"##.to_owned()])
             .collect::<Vec<_>>()
             .join(",");
         for i in 0..count {

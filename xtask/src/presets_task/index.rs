@@ -54,8 +54,9 @@ mod tests {
 
     const WAVE: &str = r##"{ "schema": 2, "kind": "effect", "name": "Wave", "brightness": 1.0,
         "layers": [ { "effect": { "type": "wave", "colors": ["#ff0000", "#0000ff"] } } ] }"##;
-    const RIPPLE: &str = r##"{ "schema": 2, "kind": "effect", "name": "Ring", "brightness": 1.0,
-        "layers": [ { "effect": { "type": "ripple", "colors": ["#ffffff", "#0000ff"] } } ] }"##;
+    const RIPPLE: &str = r##"{ "schema": 2, "kind": "profile", "name": "Ring", "brightness": 1.0,
+        "layers": [ { "effect": { "type": "ripple", "colors": ["#ffffff", "#0000ff"] } },
+                    { "effect": { "type": "static", "colors": ["#000010"] } } ] }"##;
     const PAINT: &str = r##"{ "schema": 2, "kind": "profile", "name": "Home", "brightness": 1.0,
         "layout": { "id": "wooting/60he-ansi" },
         "layers": [ { "effect": { "type": "paint", "keys": { "KeyW": "#ff0000" } } },
@@ -87,12 +88,12 @@ mod tests {
         let files = [
             ("profile/home.json", PAINT),
             ("effect/wave.json", WAVE),
-            ("effect/ring.json", RIPPLE),
+            ("profile/ring.json", RIPPLE),
         ];
         let first = merge(entries(&files), None, stamp("1")).unwrap().unwrap();
         first.validate().unwrap();
         let ids: Vec<String> = first.presets.iter().map(|e| e.id.to_string()).collect();
-        assert_eq!(ids, ["effect/ring", "effect/wave", "profile/home"]);
+        assert_eq!(ids, ["effect/wave", "profile/home", "profile/ring"]);
 
         let reversed = [files[2], files[1], files[0]];
         let second = merge(entries(&reversed), None, stamp("1"))
@@ -120,25 +121,25 @@ mod tests {
 
     #[test]
     fn reactive_effects_show_one_press_and_still_effects_do_not() {
-        let list = entries(&[("effect/ring.json", RIPPLE), ("effect/wave.json", WAVE)]);
+        let list = entries(&[("profile/ring.json", RIPPLE), ("effect/wave.json", WAVE)]);
         let lit = |id: &str| {
             let e = list.iter().find(|e| e.id.to_string() == id).unwrap();
             e.frame_colors()
                 .iter()
-                .filter(|c| **c != led_core::Rgb::BLACK)
+                .filter(|c| **c != led_core::Rgb::new(0, 0, 0x10))
                 .count()
         };
         assert!(
-            lit("effect/ring") > 0,
+            lit("profile/ring") > 0,
             "the ripple of the press is in the frame"
         );
-        assert!(lit("effect/ring") < layouts::load(REFERENCE_LAYOUT).unwrap().keys.len());
+        assert!(lit("profile/ring") < layouts::load(REFERENCE_LAYOUT).unwrap().keys.len());
         assert!(lit("effect/wave") > 0);
     }
 
     #[test]
     fn a_run_that_changes_nothing_keeps_the_old_index() {
-        let files = [("effect/wave.json", WAVE), ("effect/ring.json", RIPPLE)];
+        let files = [("effect/wave.json", WAVE), ("profile/ring.json", RIPPLE)];
         let old = merge(entries(&files), None, stamp("1")).unwrap().unwrap();
         let again = merge(entries(&files), Some(&old), || panic!("stamp must not run")).unwrap();
         assert!(again.is_none(), "same presets, nothing to write");
@@ -162,7 +163,7 @@ mod tests {
         new.validate().unwrap();
 
         let more = merge(
-            entries(&[("effect/wave.json", WAVE), ("effect/ring.json", RIPPLE)]),
+            entries(&[("effect/wave.json", WAVE), ("profile/ring.json", RIPPLE)]),
             Some(&old),
             stamp("3"),
         )
