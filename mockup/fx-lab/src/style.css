@@ -1,0 +1,43 @@
+:root {
+  color-scheme: dark;
+  --page: #0b0b0c;
+  --panel: #121214;
+  --line: #2a2a2e;
+  --ink: #e7e7ea;
+  --dim: #9a9aa2;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+header { padding: 16px 20px 12px; border-bottom: 1px solid var(--line); }
+h1 { margin: 0 0 10px; font-size: 18px; }
+h2 { margin: 0; font-size: 15px; }
+h3 { margin: 0; font-size: 14px; }
+p { margin: 0; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.group { display: inline-flex; gap: 4px; }
+button, select, textarea { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+button, select { padding: 4px 12px; cursor: pointer; }
+button:hover { border-color: var(--dim); }
+button[aria-pressed="true"] { background: var(--ink); color: var(--page); border-color: var(--ink); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#counter { color: var(--dim); }
+#picks { margin-top: 10px; }
+#picks-text { display: block; width: 100%; margin-top: 4px; padding: 8px; font-family: ui-monospace, monospace; }
+main { padding: 0 20px 32px; }
+#empty { padding: 20px; color: var(--dim); }
+section > h2 { margin: 22px 0 10px; }
+section > h2 small { color: var(--dim); font-weight: normal; margin-left: 8px; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.card canvas, #large canvas { display: block; width: 100%; touch-action: manipulation; }
+.card h3 button { background: none; border: 0; padding: 0; font-weight: 600; text-align: left; }
+.card h3 button:hover { text-decoration: underline; }
+.meta { color: var(--dim); }
+.verdict { display: flex; gap: 4px; margin-top: auto; }
+.error { color: #ff8a80; }
+dialog { width: min(1200px, 96vw); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+dialog::backdrop { background: rgb(0 0 0 / 0.8); }
+dialog .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#large-description { color: var(--dim); margin: 4px 0 10px; }
+#large-board { margin-bottom: 10px; }
+.hint { color: var(--dim); margin-top: 8px; font-size: 12px; }
