@@ -1,0 +1,73 @@
+import { Tokens } from "../tokens.slint";
+import { FocusMode, KeyScope, FocusRing } from "focus.slint";
+import { TipCard } from "tip.slint";
+
+// What a control lies on. Its fill under the pointer is one step lighter than that.
+export enum Ground { page, sheet, pop }
+
+// What every control has in common: pointer, Enter and Space, focus with its ring, tooltip. The look goes in as
+// children. Controls inside it (the eye of a layer card) take their own clicks.
+export component Control inherits Rectangle {
+    in property <bool> enabled: true;
+    // Name for assistive technology; the owner sets the role.
+    in property <string> name;
+    // Shown after a moment under the pointer. Icons, cut names and disabled controls have one.
+    in property <string> tip;
+    // False for all but one item of a row of cards, chips or segments: Tab enters a row once.
+    in property <bool> tab-stop: true;
+    in property <length> ring-offset: Tokens.focus-offset;
+    in property <color> ring-tint: Tokens.ink;
+    out property <bool> hover: touch.has-hover && root.enabled;
+    out property <bool> pressed: touch.pressed;
+    out property <bool> has-focus: scope.has-focus;
+    out property <bool> ring: scope.ring;
+    out property <length> pointer-x: touch.mouse-x;
+    out property <length> pointer-y: touch.mouse-y;
+    callback clicked();
+    // A key that is not Enter or Space; accept it to keep it from the screen.
+    callback key(KeyEvent) -> EventResult;
+
+    accessible-label: root.name;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) { root.clicked(); }
+    }
+    forward-focus: scope;
+
+    scope := KeyScope {
+        enabled: root.enabled;
+        focus-on-tab-navigation: root.tab-stop;
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                if (!event.repeat) { root.clicked(); }
+                return accept;
+            }
+            return root.key(event);
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            // The scope around it does not see the press.
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    FocusMode.keyboard = false;
+                    scope.focus();
+                }
+            }
+            clicked => { root.clicked(); }
+        }
+    }
+
+    @children
+
+    if root.tip != "": Tooltip {
+        TipCard { text: root.tip; }
+    }
+
+    FocusRing {
+        shown: scope.ring;
+        radius: root.border-radius;
+        offset: root.ring-offset;
+        tint: root.ring-tint;
+    }
+}

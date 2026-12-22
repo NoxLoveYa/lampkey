@@ -1,5 +1,4 @@
-import { FocusMode } from "theme.slint";
-import { KeyScope } from "widgets.slint";
+import { FocusMode, KeyScope } from "parts/focus.slint";
 
 // One key for assistive technology, in key units (`draw::board_keys`). What is seen of it is in the picture.
 export struct BoardKey {
@@ -23,6 +22,8 @@ export component BoardView inherits Rectangle {
     in property <int> board-x;
     in property <int> board-y;
     in property <int> board-unit: 1;
+    // How far the middle of the picture is below the middle of the view.
+    in property <int> lower;
     in property <[BoardKey]> keys;
     in property <bool> interactive: true;
     in property <string> name: "Keyboard";
@@ -32,6 +33,10 @@ export component BoardView inherits Rectangle {
     out property <int> px-height: floor(root.height / 1phx);
     // The board has the focus and got it from the keyboard: draw the cursor (`Marks.focused`).
     out property <bool> ring: scope.ring;
+    // Where the first key begins in the view, and the size of a key unit: for overlays on the keys.
+    out property <length> origin-x: (root.left + root.board-x) * 1phx;
+    out property <length> origin-y: (root.top + root.board-y) * 1phx;
+    out property <length> unit: root.per-unit * 1phx;
     callback resized(int, int);
     callback ring-changed(bool);
 
@@ -48,7 +53,7 @@ export component BoardView inherits Rectangle {
 
     // The picture is in the middle; the first key, from the corner of the view.
     property <int> left: floor((root.px-width - root.picture.width) / 2);
-    property <int> top: floor((root.px-height - root.picture.height) / 2);
+    property <int> top: floor((root.px-height - root.picture.height) / 2) + root.lower;
     property <float> per-unit: max(1, root.board-unit);
     pure function key-x(x: length) -> float { (x / 1phx - root.left - root.board-x) / root.per-unit }
     pure function key-y(y: length) -> float { (y / 1phx - root.top - root.board-y) / root.per-unit }

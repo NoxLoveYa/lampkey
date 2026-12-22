@@ -70,15 +70,15 @@ slint::slint! {
             ring-changed(on) => { root.event("ring", on ? 1 : 0, 0); }
         }
         Words { x: 40px; y: 20px; text: "led-setter"; font-weight: 600; }
-        Words { x: 40px; y: 70px; text: "Candy"; font-size: Tokens.text-hero; font-weight: 600; letter-spacing: -1px; }
-        Words { x: 40px; y: 138px; text: "Pink, cream and sky blue."; font-size: Tokens.text-lead; color: Tokens.soft; }
+        Words { x: 40px; y: 70px; text: "Candy"; font-size: Tokens.text-h1; font-weight: 600; letter-spacing: -1px; }
+        Words { x: 40px; y: 138px; text: "Pink, cream and sky blue."; font-size: Tokens.text-sub; color: Tokens.soft; }
         for fact[i] in [["Effect", "Wave"], ["Speed", "0.8×"], ["Direction", "Right"], ["Layers", "3"]]: VerticalLayout {
             x: 40px + i * 260px;
             y: root.height - 90px;
             alignment: start;
             spacing: 4px;
             Words { text: fact[0]; font-size: Tokens.text-small; color: Tokens.soft; }
-            Words { text: fact[1]; font-size: Tokens.text-lead; font-weight: 600; }
+            Words { text: fact[1]; font-size: Tokens.text-sub; font-weight: 600; }
         }
     }
 
@@ -106,11 +106,11 @@ slint::slint! {
     export component Letters inherits Window {
         background: Tokens.page;
         for weight[i] in [400, 500, 600, 700]: Words {
-            x: 40px; y: 20px + i * 40px; font-size: Tokens.text-heading; font-weight: weight;
+            x: 40px; y: 20px + i * 40px; font-size: Tokens.text-h2; font-weight: weight;
             text: "Weight " + weight + ": Größe, łódź, čeština, İstanbul 0123";
         }
-        Words { x: 40px; y: 190px; font-size: Tokens.text-heading; text: "Привет, клавиатура"; }
-        Words { x: 40px; y: 230px; font-size: Tokens.text-heading; text: "キーボードの光 半角"; }
+        Words { x: 40px; y: 190px; font-size: Tokens.text-h2; text: "Привет, клавиатура"; }
+        Words { x: 40px; y: 230px; font-size: Tokens.text-h2; text: "キーボードの光 半角"; }
     }
 }
 
@@ -268,8 +268,11 @@ impl Hero {
         let screen = Screen::show(&stage, size, scale);
         let view = (stage.get_px_width() as u32, stage.get_px_height() as u32);
         // Room for the title and the facts, and no key unit over 58 px.
-        let margin = [40.0 * scale, 120.0 * scale];
-        let place = Place::stage(layout.size, view, margin, 58.0 * scale);
+        let [columns, rows] = layout.size;
+        let unit = (58.0 * scale)
+            .min((view.0 as f32 - 80.0 * scale) / (columns + 0.68))
+            .min((view.1 as f32 - 240.0 * scale) / (rows + 0.83));
+        let (place, _) = Place::stage(layout.size, view, view.1 as f32 / 2.0, unit);
         let board = Board::new(&layout, place, Style::stage(dark, scale));
         stage.set_board_x(place.x);
         stage.set_board_y(place.y);

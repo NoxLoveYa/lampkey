@@ -67,7 +67,7 @@ pub const LIGHT: Material = Material {
     page: rgb(0xf1_ee_e9),
     sheet: rgb(0xfa_f8_f5),
     ink: rgb(0x1d_1b_19),
-    soft: rgb(0x57_51_4a),
+    soft: rgb(0x53_4d_46),
 };
 
 impl Material {

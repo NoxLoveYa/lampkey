@@ -63,26 +63,26 @@ impl Place {
         )
     }
 
-    /// The whole keyboard for a `BoardView` of `view` pixels, with its light. The keyboard is as large as it fits
-    /// with `margin` pixels around the case, but no key unit larger than `max_unit` pixels. The picture ends where the light
-    /// does, so it can be smaller than the view, which shows it in its middle.
-    pub fn stage(board: [f32; 2], view: (u32, u32), margin: [f32; 2], max_unit: f32) -> Self {
-        let room = |side: u32, margin: f32| (side as f32 - 2.0 * margin).max(1.0);
-        let unit = (room(view.0, margin[0]) / (board[0] + AROUND[0]))
-            .min(room(view.1, margin[1]) / (board[1] + AROUND[1]))
-            .min(max_unit)
-            .floor()
-            .max(1.0);
-        let side = |view: u32, keys: f32, around: f32| {
-            let lit = ((keys + around + 2.0 * LIGHT) * unit).ceil() as u32;
-            // The same parity as the view, or its middle would lie between two pixels.
-            view.min(lit + (lit ^ view) % 2)
-        };
-        let size = (
-            side(view.0, board[0], AROUND[0]),
-            side(view.1, board[1], AROUND[1]),
+    /// The whole keyboard for a `BoardView` of `view` pixels, with its light: its middle is `middle` pixels under the
+    /// top of the view, and `unit` is the size of a key unit. The picture ends where the light does, so it can be
+    /// smaller than the view. Also tells how far its middle is below the middle of the view (`BoardView.lower`).
+    pub fn stage([bw, bh]: [f32; 2], view: (u32, u32), middle: f32, unit: f32) -> (Self, i32) {
+        let unit = unit.floor().max(1.0);
+        let wide = ((bw + AROUND[0] + 2.0 * LIGHT) * unit).ceil() as u32;
+        // The same parity as the view, or its middle would lie between two pixels.
+        let width = view.0.min(wide + (wide ^ view.0) % 2);
+        let half = ((bh + AROUND[1]) / 2.0 + LIGHT) * unit;
+        let bottom = (middle + half).ceil().clamp(1.0, view.1.max(1) as f32);
+        let top = (middle - half).floor().clamp(0.0, bottom - 1.0);
+        let height = (bottom - top) as u32;
+        let place = Self::at(
+            (width, height),
+            unit,
+            |u| (width as f32 - bw * u) / 2.0,
+            |u| middle - top - bh * u / 2.0 - u * 0.05,
         );
-        Self::fit(board, size, 0.0, unit)
+        let above = (view.1 as i32 - height as i32).div_euclid(2);
+        (place, top as i32 - above)
     }
 
     /// A part of the keyboard, larger than the picture.
@@ -146,16 +146,34 @@ mod tests {
 
     #[test]
     fn a_stage_is_no_larger_than_its_light() {
-        // A small window: all of it. A large one: the keyboard with its light, in the middle.
-        let small = Place::stage([15.0, 5.0], (1100, 638), [40.0, 100.0], 58.0);
+        // A small window: all of it. A large one: the keyboard with its light.
+        let (small, lower) = Place::stage([15.0, 5.0], (1100, 638), 319.0, 58.0);
         assert_eq!((small.width, small.height, small.unit), (1100, 638, 58));
-        let view = (2881, 1527);
-        let large = Place::stage([15.0, 5.0], view, [60.0, 150.0], 87.0);
-        assert_eq!(large.unit, 87);
+        assert_eq!(lower, 0);
+        let (large, lower) = Place::stage([15.0, 5.0], (2881, 1527), 763.5, 87.0);
+        assert_eq!((large.unit, lower), (87, 0));
         assert!(large.width < 1900 && large.height < 1040, "{large:?}");
         assert_eq!((large.width % 2, large.height % 2), (1, 1));
-        let tiny = Place::stage([15.0, 5.0], (3, 2), [40.0, 40.0], 58.0);
+        let (tiny, _) = Place::stage([15.0, 5.0], (3, 2), 1.0, 0.0);
         assert_eq!((tiny.width, tiny.height, tiny.unit), (3, 2, 1));
+    }
+
+    #[test]
+    fn a_stage_keeps_the_keyboard_where_it_was_asked_for() {
+        for (view, middle) in [
+            ((1100, 470), 276.0),
+            ((1650, 1301), 700.0),
+            ((901, 355), 190.0),
+        ] {
+            let (p, lower) = Place::stage([15.0, 5.0], view, middle, 49.0);
+            let top = (view.1 as i32 - p.height as i32).div_euclid(2) + lower;
+            assert!(top >= 0 && top + p.height as i32 <= view.1 as i32, "{p:?}");
+            let keys = (top + p.y) as f32 + 2.5 * p.unit as f32;
+            assert!(
+                (keys - middle).abs() <= 4.0,
+                "{view:?}: {keys} for {middle}"
+            );
+        }
     }
 
     #[test]

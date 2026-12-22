@@ -1,0 +1,47 @@
+import { Tokens } from "../tokens.slint";
+import { Button } from "button.slint";
+import { Icon } from "icon.slint";
+import { Words } from "text.slint";
+
+// A sentence about the page over its content, with one action: offline, loading, a file that could not be read.
+export component Band inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> action;
+    callback clicked();
+
+    vertical-stretch: 0;
+    border-radius: Tokens.radius-card;
+    background: Tokens.tone;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    accessible-live-region: AccessibleLiveness.polite;
+
+    HorizontalLayout {
+        padding: 8px;
+        padding-left: 16px;
+        spacing: 12px;
+
+        if root.icon != "": Icon {
+            cross-axis-self-alignment: center;
+            glyph: root.icon;
+            tint: Tokens.ink;
+        }
+
+        Words {
+            horizontal-stretch: 1;
+            text: root.text;
+            wrap: word-wrap;
+            min-height: 32px;
+            accessible-role: none;
+        }
+
+        if root.action != "": Button {
+            cross-axis-self-alignment: center;
+            text: root.action;
+            small: true;
+            lifted: true;
+            clicked => { root.clicked(); }
+        }
+    }
+}
