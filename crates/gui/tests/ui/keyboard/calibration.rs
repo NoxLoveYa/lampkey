@@ -368,6 +368,26 @@ fn calibration_through_the_window() {
         "an unplugged keyboard cannot show colours"
     );
 
+    // The driver goes: it has no layout then, which is not "the layout changed".
+    rig.set_device(rig::device(
+        D1,
+        "Wooting 60HE",
+        DeviceStatus::Ready,
+        Some(jade()),
+    ));
+    rig.take_all();
+    open(&rig);
+    let mut gone = rig::device(D1, "Wooting 60HE", DeviceStatus::SdkMissing, Some(jade()));
+    gone.layout = None;
+    rig.set_device(gone);
+    assert_eq!(sw.get_cal_phase(), CalPhase::Error);
+    assert_eq!(
+        sw.get_cal_error(),
+        "The keyboard's driver is gone. Install it again to calibrate."
+    );
+    ui.invoke_leave();
+    assert!(requests(&rig).is_empty());
+
     // A layout with no letter keys: the reason, and no pattern.
     rig.set_device(rig::device(
         D1,

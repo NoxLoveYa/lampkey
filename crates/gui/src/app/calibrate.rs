@@ -40,6 +40,7 @@ use crate::{
 const LIT: Rgb = Rgb::new(0x8f, 0x8b, 0x86);
 const LOST: &str = "Keyboard disconnected. Your lighting is unchanged.";
 const LAYOUT_CHANGED: &str = "The keyboard's layout changed. Your lighting is unchanged.";
+const NO_DRIVER: &str = "The keyboard's driver is gone. Install it again to calibrate.";
 /// What the daemon says when it refuses (`Response::Error`), shown as it is.
 const DAEMON_WORDS: [&str; 3] = [CAL_CHECK_RUNNING, CAL_OTHER_WINDOW, CAL_NO_LETTERS];
 
@@ -633,11 +634,14 @@ impl App {
 
     /// The keyboard went away or changed layout: the daemon has ended the override itself.
     pub(super) fn cal_device_changed(&self, entry: &DeviceEntry) {
-        if matches!(
-            entry.status,
-            DeviceStatus::Disconnected | DeviceStatus::Error(_)
-        ) {
-            self.cal_lost(&entry.id, LOST);
+        let lost = match entry.status {
+            DeviceStatus::Disconnected | DeviceStatus::Error(_) => Some(LOST),
+            // It has no layout then either, but the layout is not what changed.
+            DeviceStatus::SdkMissing => Some(NO_DRIVER),
+            _ => None,
+        };
+        if let Some(text) = lost {
+            self.cal_lost(&entry.id, text);
             return;
         }
         let layout_id = entry.layout.as_ref().map(|l| l.id.as_str());
