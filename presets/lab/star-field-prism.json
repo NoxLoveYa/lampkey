@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Prism stars",
-  "meta": { "author": "led-setter", "description": "Every star its own colour.",
+  "meta": { "author": "led-setter", "description": "Pairs of stars fly apart, each pair in its own colour.",
             "tags": ["ambient", "colorful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
