@@ -5,7 +5,7 @@ mod paint;
 mod preset_menu;
 pub mod shots;
 
-use gui::{CustomiseUi, LayersUi, Screen};
+use gui::{CustomiseUi, LayersUi, Screen, host::Host as _};
 use led_core::{
     Direction, EffectKind, EffectSpec, Layer, Rgb, Scene,
     effect::{MAX_COLORS, rainbow_palette},
@@ -331,6 +331,18 @@ fn esc_closes_one_step_at_a_time() {
     assert_eq!(screen(), Screen::Customise);
     press_key(window, Key::Escape);
     assert_eq!(screen(), Screen::Lighting);
+}
+
+/// What `run` does when the window goes or Windows ends the session.
+#[test]
+fn an_edit_of_a_moment_ago_is_on_disk_when_the_process_goes() {
+    let c = with_layers(vec![wave(&[RED, GREEN])], Screen::Customise);
+    let draft = c.host.data_dir().unwrap().join("drafts/gaming.json");
+    ui(&c).invoke_speed_edited(2.5);
+    assert!(!draft.exists(), "it waits for its tick");
+    c.app.keep_edits();
+    let written = std::fs::read_to_string(draft).unwrap();
+    assert!(written.contains("2.5"), "{written}");
 }
 
 /// The first and last column in which two pictures differ.

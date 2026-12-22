@@ -70,6 +70,12 @@ impl App {
         }
     }
 
+    /// Before the process ends: an edit that waits for its tick and drafts not yet written are written now.
+    pub fn keep_edits(&self) {
+        self.flush_edit();
+        self.flush_drafts();
+    }
+
     /// Hands a waiting edit to the session, which shows it on the keyboard and keeps it.
     pub(crate) fn flush_edit(&self) {
         let profile = {

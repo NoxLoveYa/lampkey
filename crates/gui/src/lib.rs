@@ -162,9 +162,18 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
         app.open_install(provider);
     }
 
+    // Logging off or shutting down, Windows may end the process without the event loop ever returning.
+    let weak = Rc::downgrade(&app);
+    let _end_session = platform::system_events::install_end_session(Box::new(move || {
+        if let Some(app) = weak.upgrade() {
+            app.keep_edits();
+        }
+    }))
+    .inspect_err(|e| log::warn!("the last edits may be lost at log off: {e}"));
+
     let ran = window.run();
     // The window is closed, or the daemon went away: what was typed last is written before the process ends.
-    app.flush_drafts();
+    app.keep_edits();
     APP.with(|slot| slot.borrow_mut().take());
     ran?;
     Ok(())
