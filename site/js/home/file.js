@@ -12,6 +12,8 @@ const CHOICES = {
   color1: ['#1e88e5', '#ff3d7f', '#27d17c', '#ff7a1f'],
   color2: ['#4dd0e1', '#ffc24d', '#d8ff5a', '#ffe08a'],
 };
+// what each value button is called to a screen reader, before its value
+const FIELDS = { name: 'Name', speed: 'Speed', direction: 'Direction', color0: 'First colour', color1: 'Second colour', color2: 'Third colour' };
 
 export async function file(engine) {
   const panel = $('#file-text');
@@ -32,6 +34,7 @@ export async function file(engine) {
     const key = b.dataset.value;
     const show = () => {
       b.querySelector('span').textContent = typeof value[key] === 'number' ? String(value[key]) : `"${value[key]}"`;
+      b.setAttribute('aria-label', `${FIELDS[key]}: ${value[key]}`);
       if (key.startsWith('color')) b.style.setProperty('--c', value[key]);
     };
     b.addEventListener('click', () => {
