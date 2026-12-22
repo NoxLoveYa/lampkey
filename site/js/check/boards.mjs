@@ -8,6 +8,15 @@ import { backgroundOk, ground } from './ground.mjs';
 
 // lit keys of the effects board: its layer is named after the effect, the layers section's sheets are capitalised
 const effectLit = (type) => `__site.litOf('"layers":[{"name":"${type}"').some((n) => n > 0)`;
+// longer than the page rests between two of the keys it types by itself: a page that still types is caught
+const REST = 2000;
+/** How many presses the engine gets while nobody touches the page. */
+async function untouched(p) {
+  await p.settled();
+  const from = (await p.stats()).press;
+  await sleep(REST);
+  return (await p.stats()).press - from;
+}
 const pressedPause = `document.querySelector('#motion-toggle').getAttribute('aria-pressed')`;
 
 export async function boardChecks() {
@@ -27,6 +36,8 @@ export async function boardChecks() {
     check('home (reduced motion): the effects board shows its effect on arrival', await h.reaches('the lit board', effectLit('ripple'), 5000));
     await h.ev(`document.querySelector('input[name="effect"][value="fade"]').click()`);
     check('home (reduced motion): an effect picked on a still board shows', await h.reaches('the lit board', effectLit('fade'), 5000));
+    const typed = await untouched(h);
+    check('effects (reduced motion): the page types no key by itself', typed === 0, `${typed} presses`);
     none(h);
     await h.close();
   });
@@ -102,6 +113,54 @@ export async function boardChecks() {
     const text = await p.ev(`(() => { const c = document.documentElement.cloneNode(true); c.querySelectorAll('#vendors, #pr-lb, #pr-grid').forEach((n) => n.remove()); c.querySelectorAll('script, style').forEach((n) => n.remove()); return c.textContent + [...c.querySelectorAll('[aria-label], [alt], meta[content]')].map((n) => n.getAttribute('aria-label') || n.getAttribute('alt') || n.getAttribute('content')).join(' '); })()`);
     check('pages: no vendor name outside the data-driven answer', !/wooting/i.test(text), (text.match(/.{0,30}wooting.{0,30}/i) || [''])[0]);
     check('questions: the vendor answer comes from the catalog', /wooting/i.test(await p.ev(`document.querySelector('#vendors').textContent`)) === /wooting/i.test(fs.readFileSync(path.join(siteDir, 'gen/catalog.json'), 'utf8')));
+    none(p);
+    await p.close();
+  });
+
+  await scenario('effects types by itself', async () => {
+    const p = await openPage(`${base}index.html`);
+    p.name = 'effects (types by itself)';
+    await p.ready(); // the other pages press keys too while they are prepared
+    await p.settled();
+    const pressesFrom = async () => (await p.stats()).press;
+    await p.go('effects');
+    let from = await pressesFrom();
+    check('effects: the board lights up by itself', await p.reaches('a lit board', `__site.press > ${from} && ${effectLit('ripple')}`), JSON.stringify(await p.stats()));
+    await p.ev(`document.querySelector('input[name="effect"][value="fade"]').click()`);
+    check('effects: the board lights up by itself after a change of effect', await p.reaches('a lit board', effectLit('fade')), JSON.stringify(await p.stats()));
+
+    // the visitor holds L, the first key the page types: the page waits, then types on around it
+    await p.key('KeyL', 'l', false);
+    const r = await p.ev(`new Promise((res) => {
+      const mine = __site.heldKeys[0];
+      const presses = __site.press;
+      const start = performance.now();
+      let rest = 0;
+      let lost = __site.heldKeys.length !== 1;
+      const look = () => {
+        const ms = performance.now() - start;
+        if (!__site.heldKeys.includes(mine)) lost = true;
+        if (!rest && __site.press > presses) rest = ms;
+        if (__site.press >= presses + 6 || ms > 40000) res({ lost, rest, typed: __site.press - presses });
+        else setTimeout(look, 0);
+      };
+      look();
+    })`);
+    check('effects: the page stops typing at a key of the visitor\'s, and goes on after about 8 s', r.rest > 7500 && r.typed >= 6, JSON.stringify(r));
+    check('effects: a key the visitor holds stays down while the page types', !r.lost, JSON.stringify(r));
+    await p.release('KeyL', 'l', 0);
+
+    // pausing puts the clock on the still picture: the visitor's key of before must not hold the page back after it
+    await p.ev(`document.querySelector('#motion-toggle').click()`);
+    const paused = await untouched(p);
+    check('effects: the page types nothing while it is paused', paused === 0 && (await p.stats()).held === 0, `${paused} presses, held ${(await p.stats()).held}`);
+    from = await pressesFrom();
+    await p.ev(`document.querySelector('#motion-toggle').click()`);
+    check('effects: the page types again after a pause', await p.reaches('a press', `__site.press > ${from}`, 6000));
+
+    await p.go('questions');
+    const left = await untouched(p);
+    check('effects: the page types nothing once it is left', left === 0 && (await p.stats()).held === 0, `${left} presses, held ${(await p.stats()).held}`);
     none(p);
     await p.close();
   });

@@ -10,12 +10,12 @@
 .opening canvas { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% + 130px); mask-image: linear-gradient(#000 80%, transparent); }
 .opening__text { position: relative; display: grid; gap: clamp(16px, 1.4vw, 28px); justify-items: start; pointer-events: none; }
 [data-first] :is(.opening__text > *, .opening h1 span) { animation: rise 900ms var(--ease) backwards; }
-.opening h1 { font-size: clamp(42px, 5.6vw, 124px); }
+.opening h1 { font-size: clamp(47px, 6.35vw, 140px); }
 .opening h1 span { display: block; }
 .opening h1 span + span, .opening .lead { animation-delay: 90ms; }
 .opening .lead { max-width: 31em; }
 .opening__label { position: absolute; left: 0; top: 0; z-index: 1; display: flex; align-items: center; gap: 18px; margin: -58px 0 0 -110px; padding: 9px 14px 11px 18px; border-radius: 14px; white-space: nowrap; pointer-events: none; }
-.opening__label b { font-weight: 620; }
+.opening__label b { font-weight: 600; }
 .opening__label > span { display: flex; align-items: center; gap: 9px; color: var(--soft); font-size: var(--t-small); }
 .opening[data-flat] { height: auto; min-height: 0; padding-block: 150px 44px; }
 .opening[data-flat] canvas { display: none; }
@@ -35,7 +35,7 @@
 /* ---- the grid -------------------------------------------------------------------------------------------------------- */
 #pr-results { display: flow-root; }
 .pr-sec { margin-top: clamp(34px, 3.4vw, 72px); }
-.pr-sec__h { display: inline-flex; align-items: baseline; gap: .4em; margin-bottom: clamp(16px, 1.3vw, 28px); font-size: clamp(28px, 2.5vw, 54px); }
+.pr-sec__h { display: inline-flex; align-items: baseline; gap: .4em; margin-bottom: clamp(16px, 1.3vw, 28px); font-size: clamp(31px, 2.85vw, 61px); }
 .pr-sec__h span { font: 500 .42em/1 var(--sans); letter-spacing: 0; }
 .pr-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); padding: 0; list-style: none; }
 .pr-cards[data-kind="profile"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -45,9 +45,9 @@
 .pcard__btn canvas { display: block; width: 100%; height: auto; }
 .pcard__fail { position: absolute; inset: 18% 16px auto; color: var(--soft); font-size: var(--t-small); text-align: center; }
 .pcard__text { display: grid; gap: 5px; padding: 0 clamp(18px, 1.4vw, 28px) clamp(20px, 1.4vw, 28px); }
-.pcard__text b { font: 640 clamp(20px, 1.3vw, 27px)/1.15 var(--sans); font-stretch: 112%; letter-spacing: -.02em; }
+.pcard__text b { font: 650 clamp(21.5px, 1.4vw, 29px)/1.1 var(--sans); letter-spacing: -.018em; }
 .pcard__text small { color: var(--soft); font-size: var(--t-small); line-height: 1.45; }
-.pcard__hint { position: absolute; right: 16px; top: 14px; display: none; align-items: center; gap: 9px; color: var(--soft); font-size: 14px; opacity: 0; transition: opacity 160ms; }
+.pcard__hint { position: absolute; right: 16px; top: 14px; display: none; align-items: center; gap: 9px; color: var(--soft); font-size: 14.5px; opacity: 0; transition: opacity 160ms; }
 .pcard[data-reactive] .pcard__hint { display: flex; }
 .pcard:is(:hover, :focus-within) .pcard__hint { opacity: 1; }
 /* a profile without a neighbour takes the whole row, its words beside the board */
@@ -55,13 +55,13 @@
   .pcard--wide { grid-column: 1 / -1; }
   .pcard--wide .pcard__btn { flex-direction: row; align-items: center; }
   .pcard--wide canvas { width: min(62%, 1000px); }
-  .pcard--wide b { font-size: clamp(28px, 2.5vw, 54px); }
+  .pcard--wide b { font-size: clamp(30px, 2.75vw, 59px); }
   .pcard--wide small { font-size: var(--t-lead); }
 }
 /* the last tile fills what the cards leave of the last row (presets.js sets the span) */
 .share { grid-column: span var(--span, 1); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; align-content: center; gap: 20px 32px; padding: clamp(22px, 2vw, 40px); }
 .share p { max-width: 34em; margin-top: 8px; color: var(--soft); }
-.share h3 { font-size: clamp(22px, 1.7vw, 36px); }
+.share h3 { font-size: clamp(23.5px, 1.82vw, 38px); }
 
 .notice { width: fit-content; max-width: 100%; margin-top: 18px; padding: 14px 20px; border-radius: 14px; }
 .notice--bad { box-shadow: 0 0 0 2px var(--ink), var(--sheet-shadow); }
@@ -108,7 +108,7 @@ html:has(#board [data-flat]) .detail__stage { margin-top: 80px; } /* a flat boar
 }
 @media (max-width: 759px) {
   .opening { flex-direction: column; justify-content: flex-start; align-items: stretch; height: 292px; min-height: 0; padding-block: 92px 0; }
-  .opening h1 { font-size: clamp(33px, 9.4vw, 60px); }
+  .opening h1 { font-size: clamp(37px, 10.6vw, 68px); }
   .opening .lead { display: none; }
   .opening canvas { top: auto; bottom: -30px; height: 190px; }
   .opening[data-flat] { padding-block: 100px 24px; }

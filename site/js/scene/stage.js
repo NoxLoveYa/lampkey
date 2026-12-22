@@ -14,6 +14,7 @@
 // Of a scene:
 // view(narrow): the resting camera (camera.js) for a wide or a narrow screen, as if the slot were the whole canvas.
 // sway: degrees the camera leans at most. ghost: a reactive preset presses keys by itself while nobody types.
+// types: with `ghost`, those are a few keys now and then, as somebody types; the first one as the board arrives.
 // inside: the element the board is moved into (a dialog, which covers the rest of the page).
 // passes: the board only goes there and hands over to a board of the page's own that stands at the same place; `lead()`: that
 //   one's key colours now, or null, and `offset()`: how far it stands from the middle, in key units. The next scene starts there.
@@ -297,13 +298,14 @@ export async function createStage({ engine, host }) {
     player.setLayout(layout, board.text);
   }
 
-  // Plays the preset of the scene. A reactive one that plays itself starts on its still picture, with its presses under way.
+  // Plays the preset of the scene. A reactive one that plays itself starts on its still picture, with its presses under way; one that types starts dark.
   function start() {
-    const { text, source, ghost } = scene;
+    const { text, source, ghost, types } = scene;
     player.ghost = ghost;
+    player.types = types;
     player.pause();
     player.setPreset(text, player.time, source);
-    if (ghost && player.reactive) player.showStill();
+    if (ghost && !types && player.reactive) player.showStill();
     follow();
   }
 
@@ -349,7 +351,7 @@ export async function createStage({ engine, host }) {
     own,
     scene(o) {
       const s = {
-        sway: 3, ghost: false, ...o, text: '', source: null,
+        sway: 3, ghost: false, types: false, ...o, text: '', source: null,
         /** The preset; `source`: the layout file it was made on, or null. */
         set(text, source = null) {
           s.text = text;

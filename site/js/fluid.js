@@ -204,7 +204,10 @@ export function startFluid(canvas) {
     const t = Math.min(1, age / SWEEP);
     travel = sweep.from + sweep.dir * DRAW * (1 - (1 - t) ** 3);
     const { dir } = sweep;
-    if (t === 1) sweep = null;
+    if (t === 1) {
+      sweep = null;
+      blocks.forget(); // a part on its way is what its absolute children are placed by: the answer of the questions page stood elsewhere
+    }
     const far = innerWidth / innerHeight / 2 + 0.24;
     return [dir * far * (1 - (2 * age) / CROSS), dir, Math.min(1, age / 50) * (1 - t) ** 0.6];
   }
@@ -292,6 +295,7 @@ export function startFluid(canvas) {
       if (sweep) {
         travel = sweep.from + sweep.dir * DRAW;
         sweep = null;
+        blocks.forget();
       }
       paintStill();
       return;
