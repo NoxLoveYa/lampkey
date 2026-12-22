@@ -103,6 +103,9 @@ export component LooksScreen inherits PageScreen {
             other-clicked => { LooksUi.new-look(); }
         }
 
+        // The ring of a chosen card is 5 px off it and the page leaves 4.
+        Rectangle { height: 1px; }
+
         grid := Rectangle {
             property <int> columns: max(3, floor((self.width + Tokens.gap-large) / 380px));
             property <length> card: (self.width - (self.columns - 1) * Tokens.gap-large) / self.columns;
