@@ -6,9 +6,9 @@ import { motion } from '../motion.js';
 import { createStage } from '../scene/stage.js';
 
 const $ = (s) => document.querySelector(s);
-const FEATURED = ['effect/synthwave', 'effect/aurora', 'effect/neon-cycle', 'effect/ocean-wave', 'effect/rainbow', 'effect/deep-sea'];
+const FEATURED = ['effect/candy', 'effect/sunset', 'effect/pastel-cycle', 'effect/wildfire', 'effect/lagoon', 'effect/aurora'];
 const EACH = 9000; // ms
-const RIPPLE = { name: 'Your keys', effect: { type: 'ripple', speed: 1.6, colors: ['#ffffff', '#8fe4ff', '#2f6bff'] } };
+const RIPPLE = { name: 'Your keys', effect: { type: 'ripple', speed: 1.6, colors: ['#ffffff', '#ffe08a', '#ff8a5c'] } };
 
 /** The preset with the ripple layer on top, or null when the engine does not take it. */
 function withRipple(engine, text) {

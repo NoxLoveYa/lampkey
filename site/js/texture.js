@@ -37,12 +37,12 @@ export function paintTexture(el) {
       const phase = ((x + y) % pitch) / pitch;
       const thread = Math.cos(phase * Math.PI * 2); // 1 on a thread, -1 in a gap
       const strength = 0.35 + 0.65 * (0.6 * broad(x / n, y / n) + 0.4 * fine(x / n, y / n));
-      const v = thread * strength + (Math.random() - 0.5) * 0.55;
+      const v = thread * strength + (Math.random() - 0.5) * 0.35;
       const light = v > 0;
-      img.data[i] = light ? 205 : 0;
-      img.data[i + 1] = light ? 222 : 1;
-      img.data[i + 2] = light ? 255 : 10;
-      img.data[i + 3] = Math.min(1, Math.abs(v)) * (light ? 20 : 74);
+      img.data[i] = light ? 255 : 10;
+      img.data[i + 1] = light ? 238 : 6;
+      img.data[i + 2] = light ? 214 : 3;
+      img.data[i + 3] = Math.min(1, Math.abs(v)) * (light ? 14 : 40);
     }
   }
   g.putImageData(img, 0, 0);

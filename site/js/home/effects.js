@@ -5,7 +5,7 @@ import { createStage } from '../scene/stage.js';
 
 const $ = (s) => document.querySelector(s);
 const PAINT_START = { KeyW: 0, KeyA: 0, KeyS: 0, KeyD: 0, Escape: 1, ArrowUp: 2, ArrowDown: 2, ArrowLeft: 2, ArrowRight: 2 };
-const PAINT_BASE = '#0c1f5c';
+const PAINT_BASE = '#6b2a4a';
 // `speed`: the effect has one. `colors`: how many colours of the set it uses.
 const EFFECTS = {
   paint: { text: 'Colour WASD, the arrows or any key you choose. Pick a colour, then click the keys.' },

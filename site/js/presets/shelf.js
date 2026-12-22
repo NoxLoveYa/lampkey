@@ -11,7 +11,7 @@ import { createLive, keyIndex } from '../live.js';
 import { motion } from '../motion.js';
 import { typing } from '../player.js';
 
-const FEATURED = ['effect/synthwave', 'effect/ember-ripple', 'effect/aurora', 'profile/wasd-focus', 'effect/neon-cycle', 'effect/wildfire', 'effect/rainbow', 'profile/aurora', 'effect/deep-sea', 'effect/candy'];
+const FEATURED = ['effect/candy', 'effect/ember-ripple', 'effect/pastel-cycle', 'effect/wildfire', 'effect/lagoon', 'profile/wasd-focus', 'effect/aurora', 'effect/afterglow', 'effect/dusk', 'effect/sunset'];
 const FPS = 30;
 const SPEED = 0.55; // key units per second
 const GAP = 1.5; // key units between two boards
@@ -36,7 +36,6 @@ export async function createShelf({ engine, index, host, label, open }) {
   let lostTimer = 0;
   const board = list.length ? createGLBoard(canvas, layout, {
     view: view(),
-    lamps: 0.42,
     onLost: () => { lostTimer = setTimeout(flat, LOST_GIVE_UP); },
     onRestored: () => {
       clearTimeout(lostTimer);

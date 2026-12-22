@@ -127,7 +127,7 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
     if (dropped()) return;
     const [, madeOn] = await Promise.all([
       stage ?? createStage({
-        engine, canvas: $('#pr-board'), layoutId: boardId(), ghost: true, release: false, lamps: 0.42, sway: 4, travel: 0,
+        engine, canvas: $('#pr-board'), layoutId: boardId(), ghost: true, release: false, sway: 4, travel: 0,
         view: (narrow) => (narrow
           ? { yaw: -10, pitch: 50, fov: 26, fit: 0.93, anchor: [0, 0] }
           : { yaw: -13, pitch: 48, fov: 26, fit: 0.84, maxH: 0.78, anchor: [0, 0] }),

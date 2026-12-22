@@ -1,7 +1,8 @@
 // The GLSL of the page ground (fluid.js runs it): folded silk made of light.
 // Two stacks of overlapping sheets, bent by a cheap domain warp (sines, no noise texture). A sheet is brightest at its
 // edge, fades across its width and lies in the shadow of the next one, so there is always a hard lit rim, a deep body
-// and a dark gap. The palette is fixed: ink, cobalt, ice, rose, apricot. The playing keyboard only tints what is near it.
+// and a dark gap. The palette is fixed: the app's charcoal with cream, peach, terracotta, honey, dusty rose and a little plum,
+// the cloth of a warm room in the evening. The playing keyboard only tints what is near it.
 
 export const MAX_RIPPLES = 8;
 export const MAX_CALM = 6;
@@ -29,14 +30,14 @@ uniform vec4 u_calm[${MAX_CALM}];          // text blocks: centre (uv), half siz
 uniform float u_calmCap[${MAX_CALM}];      // the brightest luminance allowed behind each; 0: unused
 out vec4 o;
 
-const vec3 INK     = vec3(0.0011, 0.0016, 0.0062);
-const vec3 COBALT  = vec3(0.0090, 0.0520, 0.7400);
-const vec3 AZURE   = vec3(0.0200, 0.3400, 1.0000);
-const vec3 ICE     = vec3(0.4600, 0.8800, 1.0000);
-const vec3 TEAL    = vec3(0.0040, 0.2600, 0.3600);
-const vec3 WINE    = vec3(0.2300, 0.0030, 0.0420);
-const vec3 ROSE    = vec3(1.0000, 0.0420, 0.1150);
-const vec3 APRICOT = vec3(1.0000, 0.4700, 0.1500);
+const vec3 PAGE       = vec3(0.0050, 0.0046, 0.0037); // #171614, the app's page
+const vec3 PLUM       = vec3(0.1450, 0.0189, 0.0478); // #6a2a40; the first two of three sheets: plum or terracotta where dim,
+const vec3 TERRACOTTA = vec3(0.4878, 0.0869, 0.0478); // #b85440
+const vec3 PEACH      = vec3(1.0000, 0.3489, 0.1768); // #ff9e74; peach where lit,
+const vec3 CREAM      = vec3(1.0000, 0.7969, 0.5860); // #ffe6c8; cream at the edge
+const vec3 WINE       = vec3(0.1011, 0.0104, 0.0356); // #5a2038; the third sheet: wine where dim,
+const vec3 ROSE       = vec3(0.6121, 0.1450, 0.1768); // #cc6a74; dusty rose where lit,
+const vec3 HONEY      = vec3(1.0000, 0.5860, 0.3112); // #ffc896; honey at the edge
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
@@ -62,7 +63,7 @@ vec4 sheet(float id, float f, float y, float t, float warm) {
   float w = 0.5 + 0.5 * sin(y * 2.10 + t * 0.13 + id * 2.3 + r2 * 1.4);
   float third = 1.0 - step(0.5, mod(id + warm, 3.0));
   float lit = mix(mix(0.10, 0.42, third), 1.0, smoothstep(0.08, 0.85, w));
-  // every third sheet is warm; it turns to cobalt where its light goes, so no dim red is left to look brown (warm: 0, 1 or 2, which third)
+  // every third sheet has the second set of colours, and only where it is lit (warm: 0, 1 or 2, which third)
   float hue = third * smoothstep(0.30, 0.56, lit);
   float reach = mix(5.2, 1.7, lit) * mix(0.8, 1.3, r2);
   float fall = exp(-f * reach);
@@ -74,10 +75,12 @@ vec4 sheet(float id, float f, float y, float t, float warm) {
   float rim = exp(-f * 95.0) * (0.12 + 1.10 * lit);
   // a sheen across the middle, where the sheet bulges toward the light
   float sheen = exp(-pow((f - 0.34 - 0.10 * sin(y * 1.7 + id)) * 5.0, 2.0)) * lit;
-  vec3 coolC = mix(mix(TEAL, COBALT, smoothstep(0.10, 0.60, r2)), AZURE, fall * fall * lit);
-  vec3 warmC = mix(WINE, ROSE, fall * (0.35 + 0.65 * lit));
-  vec3 c = mix(coolC, warmC, hue) * (fall * (0.09 + 0.91 * lit) + sheen * 0.16) * fib;
-  c += mix(ICE, APRICOT, hue) * (hot * 0.62 + rim * 1.1);
+  vec3 firstC = mix(mix(PLUM, TERRACOTTA, smoothstep(0.10, 0.60, r2)), PEACH, fall * fall * lit);
+  vec3 thirdC = mix(WINE, ROSE, fall * (0.35 + 0.65 * lit));
+  vec3 c = mix(firstC, thirdC, hue) * (fall * (0.09 + 0.91 * lit) + sheen * 0.16) * fib;
+  // the crest: cream where the light is strongest; where there is less, the colour of the cloth under it, never a dull beige
+  float crest = hot * 0.62 + rim * 1.1;
+  c += mix(mix(PEACH, ROSE, hue), mix(CREAM, HONEY, hue), smoothstep(0.30, 1.05, crest)) * crest;
   // the next sheet's shadow falls on the far side of this one
   c *= 1.0 - 0.92 * smoothstep(0.5, 1.0, f);
   return vec4(c, 1.0 - fall);
@@ -92,6 +95,8 @@ vec4 sheets(vec2 p, float t, float lie, float density, float warm) {
   vec4 below = sheet(id - 1.0, 1.0, q.y, t, warm);
   return mix(below, cur, smoothstep(0.0, aa, f));
 }
+
+vec3 deeper(vec3 c) { return c * c / max(max(c.r, max(c.g, c.b)), 1e-4); }
 
 void main() {
   vec2 uv = gl_FragCoord.xy / u_res;
@@ -127,7 +132,10 @@ void main() {
   // far sheets, broad and dim, then near ones that let them through where they are dark
   vec4 far = sheets(p * 0.8 + vec2(3.1, 1.7) + vec2(0.0, 0.12 * u_scroll), t * 0.7, -0.42, 1.7, 1.0);
   vec4 near = sheets(p + u_mouse * vec2(0.03, 0.02), t, -0.80, 2.10, 0.0);
-  vec3 col = INK + far.rgb * 0.30 * near.a * near.a + near.rgb * 1.45;
+  vec3 col = far.rgb * vec3(1.0, 0.70, 0.95) * 0.32 * near.a * near.a + near.rgb * 1.45; // the far ones in the dusk: a little plum
+  // cloth in less light has a deeper colour, not a greyer one: a dim peach is terracotta, never beige or brown
+  float top = max(col.r, max(col.g, col.b));
+  col = PAGE + mix(col, deeper(col), 0.42 * (1.0 - smoothstep(0.05, 0.75, top)));
 
   // the board: its light on the cloth near it
   vec2 fd = (uv - u_focus.xy) / max(u_focus.zw, vec2(0.05));
@@ -135,7 +143,8 @@ void main() {
   float side = clamp(fd.x * 0.5 + 0.5, 0.0, 1.0);
   vec3 tint = side < 0.5 ? mix(u_tint[0], u_tint[1], side * 2.0) : mix(u_tint[1], u_tint[2], side * 2.0 - 1.0);
   float body = dot(near.rgb, vec3(0.4)) + 0.25 * (1.0 - near.a);
-  col += tint * pool * (0.02 + 0.30 * body) * u_energy;
+  tint *= vec3(1.0, 0.80, 0.66); // warm cloth gives back less of a blue light
+  col += tint * pool * (0.012 + 0.22 * body) * u_energy;
 
   // a ring lights the sheets it passes
   col += ring * (0.10 + 0.9 * body);
@@ -143,16 +152,20 @@ void main() {
   // filmic shoulder: crests stay coloured instead of clipping to white
   col = col / (1.0 + 0.55 * max(col.r, max(col.g, col.b)));
 
-  // text blocks: luminance is held under what their text needs; the hue and the folds stay
+  // text blocks: luminance is held under what their text needs, and the colour deepens with it
   float cap = u_cap;
   for (int i = 0; i < ${MAX_CALM}; i++) {
     if (u_calmCap[i] <= 0.0) continue;
     vec2 d = max(abs(uv - u_calm[i].xy) - u_calm[i].zw, 0.0) * vec2(asp, 1.0);
-    cap = mix(u_calmCap[i], cap, smoothstep(0.0, 0.16, length(d)));
+    cap = min(cap, u_calmCap[i] * pow(max(cap / u_calmCap[i], 1.0), smoothstep(0.0, 0.24, length(d)))); // in even steps to the eye
   }
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   float knee = cap * 0.55;
-  if (lum > knee) col *= (knee + (cap - knee) * (1.0 - exp(-(lum - knee) / (cap - knee)))) / lum;
+  if (lum > knee) {
+    float held = knee + (cap - knee) * (1.0 - exp(-(lum - knee) / (cap - knee)));
+    col = mix(col, deeper(col) * vec3(1.0, 0.72, 1.05), 0.65 * (1.0 - held / lum)); // and leans to rose
+    col *= held / dot(col, vec3(0.2126, 0.7152, 0.0722));
+  }
 
   col = pow(col, vec3(1.0 / 2.2));
   col += (hash(gl_FragCoord.xy) - 0.5) / 200.0;

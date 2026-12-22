@@ -1,5 +1,5 @@
-// The keyboard of the site (WebGL2, transparent canvas): a thin body of pale metal with low matte caps, lit by the same
-// two lights as the ground. The key colour comes up through the gaps and the legends and tints the cap it is under.
+// The keyboard of the site (WebGL2, transparent canvas): the app's light keyboard, low porcelain caps on a plate in a white
+// case, in warm light. A lit key colours its cap, the plate around it and the case beside it.
 // Interface shared with board-2d.js: { kind, resize, draw(rgb, pressed), setLayout, destroy }, plus setSize(w, h) for a
 // board that draws into an off-screen canvas (card-hub.js), and for a board that is part of a scene (scene/stage.js):
 //   setView(view)            the camera (scene/camera.js), eased by the caller; `view.top`: the highest thing to keep in view
@@ -78,10 +78,10 @@ function legendAtlas(caps) {
 // around it, moved down by `lift` of the canvas height.
 const plainView = (o, w, h) => ({ yaw: 0, pitch: 66, fov: 16, fit: 1 - (2 * o.margin) / w, maxH: 1 - (2 * o.margin) / h, anchor: [0, -2 * o.lift] });
 
-// opts: view, margin (px) and lift (without a view), gain (strength of the key light), lamps (light of the room, 0..1), shadow, legends, `quality: 'card'`
+// opts: view, margin (px) and lift (without a view), gain (strength of the key light), shadow, legends, `quality: 'card'`
 // (many small boards), `preserve` (keep the drawing buffer: a canvas that is read by drawImage), onLost / onRestored.
 export function createGLBoard(canvas, layout, opts = {}) {
-  const o = { view: null, margin: 8, lift: 0, gain: 1, lamps: 1, shadow: 0.62, legends: true, quality: 'full', preserve: false, onLost: null, onRestored: null, ...opts };
+  const o = { view: null, margin: 8, lift: 0, gain: 1, shadow: 0.62, legends: true, quality: 'full', preserve: false, onLost: null, onRestored: null, ...opts };
   const card = o.quality === 'card';
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, powerPreference: 'low-power', preserveDrawingBuffer: o.preserve });
   if (!gl) return null;
@@ -287,7 +287,6 @@ export function createGLBoard(canvas, layout, opts = {}) {
     if (u.u_eye) gl.uniform3fv(u.u_eye, cam.eye);
     if (u.u_mouse) gl.uniform2f(u.u_mouse, mouse[0], mouse[1]);
     if (u.u_glow) gl.uniform1f(u.u_glow, o.gain);
-    if (u.u_lamps) gl.uniform1f(u.u_lamps, o.lamps);
     if (u.u_map) gl.uniform1i(u.u_map, 0);
     if (u.u_atlas) gl.uniform1i(u.u_atlas, 1);
     return u;
@@ -297,7 +296,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, map.target);
     gl.viewport(0, 0, map.w, map.h);
     gl.disable(gl.DEPTH_TEST);
-    gl.clearColor(0, 0, 0, 0); // alpha: how much the caps shade the metal
+    gl.clearColor(0, 0, 0, 0); // alpha: how much the caps shade the plate
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);

@@ -27,11 +27,11 @@ export async function tray(engine, index) {
       ? { yaw: 24, pitch: 34, fov: 32, fit: 1.06, anchor: [0, 0] }
       : { yaw: 24, pitch: 30, fov: 32, fit: 0.92, anchor: [-0.06, 0.02] }),
   });
-  stage.player.setPreset(await presetText(index.base, 'profile/aurora'));
+  stage.player.setPreset(await presetText(index.base, 'effect/sunset'));
   stage.follow();
 }
 
-const WORD = { KeyL: '#8fe4ff', KeyE: '#4aa8ff', KeyD: '#2f6bff', KeyS: '#a04dff', KeyT: '#ff3d7f', KeyR: '#ff7a4d', Enter: '#ffffff' };
+const WORD = { KeyL: '#ffd23f', KeyE: '#ffa53d', KeyD: '#ff7043', KeyS: '#ff5c7a', KeyT: '#ff6fb5', KeyR: '#d98cff', Enter: '#ff3d5e' };
 
 export async function closing(engine) {
   const stage = await createStage({
@@ -41,9 +41,9 @@ export async function closing(engine) {
   stage.player.setPreset(JSON.stringify({
     schema: 2, kind: 'profile', name: 'led-setter', brightness: 1,
     layers: [
-      { name: 'Your keys', effect: { type: 'ripple', speed: 1.4, colors: ['#ffffff', '#ff8fc7', '#ff2f5e'] } },
+      { name: 'Your keys', effect: { type: 'ripple', speed: 1.4, colors: ['#ffffff', '#ffd1a8', '#ff6f91'] } },
       { name: 'Letters', effect: { type: 'paint', keys: WORD } },
-      { name: 'Breath', opacity: 0.5, effect: { type: 'breathing', speed: 0.5, colors: ['#10309c', '#4a1296'] } },
+      { name: 'Breath', opacity: 0.5, effect: { type: 'breathing', speed: 0.5, colors: ['#5a2418', '#4a1a36'] } },
     ],
   }));
   stage.follow();

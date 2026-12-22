@@ -1,5 +1,5 @@
-// The keyboard of the site drawn flat, where WebGL is refused or lost: the same pale body, matte caps and lowercase legends
-// as board-gl.js, seen from straight above. Same interface.
+// The keyboard of the site drawn flat, where WebGL is refused or lost: the same white case, plate, porcelain caps and
+// lowercase legends as board-gl.js, seen from straight above. Same interface.
 
 import { drawLegend, isModifier } from './scene/legends.js';
 import { barJoins } from './space-bar.js';
@@ -7,9 +7,12 @@ import { barJoins } from './space-bar.js';
 /** How far the body reaches past the keys, in key units. */
 export const EDGE = 0.36;
 const GAP = 0.08;
-const CAP = [203, 201, 199];
-const CAP_MODIFIER = [168, 171, 178];
-const INK = '#4a4c54';
+// the app's light keyboard (crates/gui/src/draw/material.rs)
+const CASE = ['#ffffff', '#e8e4de'];
+const LIP = '#c6c0b6';
+const PLATE = '#8f8981';
+const CAP = [240, 237, 231];
+const CAP_MODIFIER = [230, 224, 214];
 
 export function fitBoard(layout, cw, ch, margin = 0, lift = 0) {
   const [W, H] = layout.size;
@@ -17,18 +20,19 @@ export function fitBoard(layout, cw, ch, margin = 0, lift = 0) {
   return { s, ox: (cw - W * s) / 2, oy: (ch - H * s) / 2 + lift * ch };
 }
 
-// Light or dark print, whichever stands out more from the cap.
+// Black or white print, whichever stands out more from the cap.
 const light = (c) => c.reduce((sum, v, i) => sum + (v / 255) ** 2.2 * [0.2126, 0.7152, 0.0722][i], 0);
-const legendOn = (cap) => (light(cap) < 0.185 ? '#ffffff' : light(cap) < 0.45 ? '#0c0d12' : INK);
+const legendOn = (cap) => (light(cap) < 0.179 ? '#ffffff' : '#000000');
 
 const css = (c) => `rgb(${c.map(Math.round).join(' ')})`;
 
-// A cap over a light of colour `c`: it takes the hue more than it gets brighter (as the shader's lamp shade does).
+// The colour of a cap over a light `c`: the light's own, and porcelain only where it is nearly out (capColour in shaders.js).
 function tinted(cap, c) {
-  const top = Math.max(...c);
+  const top = Math.max(...c) / 255;
   if (!top) return cap;
-  const k = (top / 255) ** 0.55 * 0.8;
-  return cap.map((v, i) => v + ((v * 0.35 + 150) * (c[i] / top) - v) * k);
+  const t = Math.min(1, top / 0.25);
+  const k = t * t * (3 - 2 * t);
+  return cap.map((v, i) => v + ((c[i] / top) * top ** 0.6 - v) * k);
 }
 
 export function createBoard2D(canvas, layout, opts = {}) {
@@ -49,19 +53,22 @@ export function createBoard2D(canvas, layout, opts = {}) {
   function body(f) {
     const [W, H] = layout.size;
     const e = EDGE * f.s;
-    const metal = ctx.createLinearGradient(f.ox, f.oy, f.ox + W * f.s, f.oy + H * f.s);
-    metal.addColorStop(0, '#b9c2d2');
-    metal.addColorStop(0.6, '#8f96a6');
-    metal.addColorStop(1, '#a08f95');
+    const porcelain = ctx.createLinearGradient(0, f.oy - e, 0, f.oy + H * f.s + e);
+    CASE.forEach((c, i) => porcelain.addColorStop(i, c));
+    const slab = (fill, grow, y, radius) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.roundRect(f.ox - grow, f.oy - grow + y, W * f.s + 2 * grow, H * f.s + 2 * grow, radius);
+      ctx.fill();
+    };
     ctx.save();
-    ctx.shadowColor = 'rgb(0 0 0 / .55)';
+    ctx.shadowColor = 'rgb(20 15 9 / .5)';
     ctx.shadowBlur = 0.6 * f.s * dpr;
     ctx.shadowOffsetY = 0.22 * f.s * dpr;
-    ctx.fillStyle = metal;
-    ctx.beginPath();
-    ctx.roundRect(f.ox - e, f.oy - e, W * f.s + 2 * e, H * f.s + 2 * e, 0.55 * f.s);
-    ctx.fill();
+    slab(LIP, e, 0.09 * f.s, 0.55 * f.s);
     ctx.restore();
+    slab(porcelain, e, 0, 0.55 * f.s);
+    slab(PLATE, 0.07 * f.s, 0, 0.24 * f.s);
   }
 
   function draw(rgb, pressed) {
@@ -86,7 +93,7 @@ export function createBoard2D(canvas, layout, opts = {}) {
       const lit = Math.max(...c) > 12;
       const sink = pressed ? pressed[i] * 0.05 * f.s : 0;
       // under the cap: its contact shadow, or the light in the gap
-      ctx.fillStyle = lit ? css(c) : 'rgb(38 42 56 / .55)';
+      ctx.fillStyle = lit ? css(c) : 'rgb(70 58 40 / .5)';
       ctx.beginPath();
       ctx.roundRect(x, y + 0.045 * f.s, w, h, radii);
       ctx.fill();

@@ -5,7 +5,7 @@
 
 const TAU = 1500; // ms: the smoothing time of the colours
 const HUES = 12;
-const FALLBACK = [[0.38, 0.71, 0.98], [0.11, 0.91, 0.71], [0.18, 0.42, 1.0]]; // calm blues and teal: nothing lit yet
+const FALLBACK = [[1.0, 0.88, 0.72], [1.0, 0.68, 0.5], [0.86, 0.5, 0.52]]; // cream, peach and rose: nothing lit yet
 
 /** The 2-3 dominant colours of the lit keys of one frame (rgb bytes, key order) and how much of the board is lit. */
 export function dominantColors(rgb, count = 3) {

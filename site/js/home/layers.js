@@ -8,9 +8,9 @@ import { createStage, NARROW } from '../scene/stage.js';
 const $ = (s, r = document) => r.querySelector(s);
 // top of the stack first, as the engine and the app order them
 const LAYERS = {
-  ripple: { name: 'Ripple', effect: { type: 'ripple', speed: 1.4, colors: ['#ffffff', '#ffd23f', '#ff4d6d'] } },
+  ripple: { name: 'Ripple', effect: { type: 'ripple', speed: 1.4, colors: ['#ffffff', '#ffe08a', '#ff5c4d'] } },
   keys: { name: 'WASD and Esc', effect: { type: 'paint', keys: { Escape: '#ff3b5c', KeyW: '#ffffff', KeyA: '#ffffff', KeyS: '#ffffff', KeyD: '#ffffff' } } },
-  wave: { name: 'Wave', effect: { type: 'wave', speed: 0.7, direction: 'right', colors: ['#12e0b0', '#1f6bff', '#8a3dff'] } },
+  wave: { name: 'Wave', effect: { type: 'wave', speed: 0.7, direction: 'right', colors: ['#ffb347', '#ff6f91', '#8e6bff'] } },
 };
 const ORDER = Object.keys(LAYERS);
 const FIRST = 1.5; // key units: the lowest sheet over the board, pulled apart

@@ -10,8 +10,8 @@ const $ = (s) => document.querySelector(s);
 const PLAYS = JSON.stringify({
   schema: 2, kind: 'profile', name: 'Installed', brightness: 1,
   layers: [
-    { name: 'Your keys', effect: { type: 'ripple', speed: 1.4, colors: ['#ffffff', '#ffc24d', '#ff4568'] } },
-    { name: 'Wave', effect: { type: 'wave', speed: 0.6, direction: 'right', colors: ['#19c8ff', '#2f6bff', '#a04dff', '#ff4568'] } },
+    { name: 'Your keys', effect: { type: 'ripple', speed: 1.4, colors: ['#ffffff', '#ffe08a', '#ff5c4d'] } },
+    { name: 'Wave', effect: { type: 'wave', speed: 0.6, direction: 'right', colors: ['#ffd23f', '#ff8a5c', '#ff6fb5', '#c58cff'] } },
   ],
 });
 

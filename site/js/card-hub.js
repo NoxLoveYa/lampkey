@@ -19,7 +19,6 @@ const SLOW_MS = 60; // a mean frame gap over this, over SLOW_FRAMES frames, take
 const SLOW_FRAMES = 20;
 const VIEW = { yaw: -9, pitch: 55, fov: 24, fit: 0.93, maxH: 0.86, anchor: [0, 0.01] };
 const LEAN = { yaw: 9, pitch: 7, fit: 0.03 }; // what the pointer adds to VIEW
-const LAMPS = 0.2; // a dim room: the effect is to be seen at a glance
 const FLAT = { margin: 14, legends: false };
 
 /** A picture as high as the board needs, seen from VIEW. */
@@ -40,7 +39,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
   const hub = document.createElement('canvas');
   let width = 0; // index in WIDTHS
   let size = sizeFor(layout, WIDTHS[width]);
-  const board = createGLBoard(hub, layout, { view: VIEW, legends: false, quality: 'card', lamps: LAMPS, onRestored: () => live.forEach((c) => draw(c, 0)) });
+  const board = createGLBoard(hub, layout, { view: VIEW, legends: false, quality: 'card', onRestored: () => live.forEach((c) => draw(c, 0)) });
   if (board) board.setSize(size.w, size.h);
 
   const cards = new Map(); // element -> card
