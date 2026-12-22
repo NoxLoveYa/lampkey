@@ -280,8 +280,8 @@ impl IndexEntry {
     /// preset's layout (of `wooting/two-he-iso` without one), in layout key order. The result passes
     /// [`IndexEntry::check`], or the first problem is returned.
     ///
-    /// `schema` is written as [`schema_for`] the preset's layers (2, 3 when a key is `Space.n`, 4 with a scene): CI refuses
-    /// files of any other schema.
+    /// `schema` is written as [`schema_for`] the preset's layers (2, 3 when a key is `Space.n`, 4 with a scene or a mix mode):
+    /// CI refuses files of any other schema.
     pub fn new(
         id: PresetId,
         preset: &Preset,

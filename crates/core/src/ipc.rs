@@ -25,7 +25,7 @@ use crate::{
 /// 6: 4 and 5 merged.
 /// 7: switch colour correction: `DeviceEntry::switch`, `Request::{SetSwitch, ShowCalibration, EndCalibration}`.
 /// 8: the space bar is five slots `Space.1..5` on 60 / 80 % boards: frames grow by 4 and messages carry `Space.n` key text.
-/// 9: `EffectSpec::Scene`.
+/// 9: `EffectSpec::Scene` and `Layer::blend`.
 pub const PROTOCOL: u32 = 9;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;

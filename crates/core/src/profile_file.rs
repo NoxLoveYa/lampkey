@@ -16,8 +16,9 @@ use crate::{
 };
 
 /// The newest profile schema this build reads. 2: effects take a colors list (1 had one color, and the
-/// Wave a palette). 3: a paint key or mask names a `Space.n`. 4: a layer is a scene. An older build cannot
-/// parse either, so the number makes it skip the file instead of quarantining it; see [`schema_for`].
+/// Wave a palette). 3: a paint key or mask names a `Space.n`. 4: a layer is a scene or names a mix mode. An older
+/// build cannot parse the first two and would drop the mode, so the number makes it skip the file instead of
+/// quarantining or rewriting it; see [`schema_for`].
 /// A scene added after a release that shipped scenes needs a new number, for the same reason.
 pub const PROFILE_SCHEMA: u32 = 4;
 /// Schema of a profile that names a `Space.n` and holds no scene.
@@ -41,12 +42,13 @@ pub enum StoreError {
     InvalidSettings(#[from] SettingsError),
 }
 
-/// The schema to write for `layers`, the lowest that can hold them: [`PROFILE_SCHEMA`] with a scene, else
+/// The schema to write for `layers`, the lowest that can hold them: [`PROFILE_SCHEMA`] with a scene or a
+/// layer whose mix mode is not the default, else
 /// [`PROFILE_SCHEMA_SPACE`] when a paint key or a mask names a `Space.n`, else [`PROFILE_SCHEMA_PLAIN`].
 pub fn schema_for(layers: &[Layer]) -> u32 {
     if layers
         .iter()
-        .any(|l| matches!(l.effect, EffectSpec::Scene { .. }))
+        .any(|l| matches!(l.effect, EffectSpec::Scene { .. }) || !l.blend.is_default())
     {
         PROFILE_SCHEMA
     } else if used_keys(layers).iter().any(|k| k.is_space_led()) {
@@ -194,7 +196,7 @@ mod tests {
     use super::*;
     use crate::{
         color::Rgb,
-        effect::{Direction, EffectKind, spectrum_palette},
+        effect::{BlendMode, Direction, EffectKind, spectrum_palette},
         key::KeyId,
         settings::{OnExit, Theme},
     };
@@ -386,6 +388,37 @@ mod tests {
         // It wins over the `Space.n` rule: 4 covers both.
         p.layers[0].mask = Some([KeyId::SpaceLed(2)].into());
         assert_eq!(schema_for(&p.layers), 4);
+    }
+
+    #[test]
+    fn a_mix_mode_is_written_only_when_it_is_not_the_default_and_makes_a_schema_4_file() {
+        let mut p = gaming();
+        let json = ProfileFile::from_profile(&p).to_json().unwrap();
+        assert!(json.contains("\"schema\": 2") && !json.contains("\"blend\""));
+        assert!(
+            ProfileFile::parse(id("p1"), &json)
+                .unwrap()
+                .layers
+                .iter()
+                .all(|l| l.blend == BlendMode::Blend)
+        );
+        for mode in BlendMode::ALL.into_iter().filter(|m| !m.is_default()) {
+            p.layers[0].blend = mode;
+            let file = ProfileFile::from_profile(&p);
+            assert_eq!(file.schema, 4, "{mode:?}");
+            let json = file.to_json().unwrap();
+            assert!(json.contains("\"blend\""), "{mode:?}");
+            assert_eq!(ProfileFile::parse(id("p1"), &json).unwrap(), p);
+        }
+        p.layers[0].blend = BlendMode::CutOut;
+        let json = ProfileFile::from_profile(&p).to_json().unwrap();
+        assert!(json.contains("\"cut_out\""));
+        // A mode this build does not know is a broken file, like an unknown effect.
+        let unknown = json.replace("\"cut_out\"", "\"melt\"");
+        assert!(matches!(
+            ProfileFile::from_json(&unknown),
+            Err(StoreError::Json(_))
+        ));
     }
 
     #[test]
