@@ -2,9 +2,7 @@
 
 The reference for the 5 LEDs under the space bar of 60 / 80 % boards. Owner ask (2026-12-20): show them in the
 editor and in the effects, so a wave crosses the bar instead of stopping on one colour. Built in core,
-provider, effects, daemon, the preset tools and the GUI (section 7). Shots: `cargo test -p gui --test space_bar`
-writes `crates/gui/target-shots/space-bar-*.png`.
-Mockup: `mockup/space-leds.html`, render `mockup/shots/space-leds.png` (today vs proposed, editor row at 2x).
+provider, effects, daemon, the preset tools and the GUI.
 
 ## 1. Decision
 
@@ -85,43 +83,33 @@ their centres.
 
 - Sampling (`KeyGrid::from_layout`) is unchanged: each slot has its own centre, so wave, spectrum and
   gradient give 5 colours across the bar.
-- `effects/builtin/paint.rs` and the compositor mask use `lookup` / `in_set`.
-- `key_light.rs` `KeyLight::apply`: an event lights **every** slot with `slot.base() == ev.key.base()`,
-  calling `on_down` for each. A Space press lights all 5 (fade), and ripple starts one ring per LED: the
-  rings merge (`max`) into one band leaving the bar. 5 of `MAX_RINGS = 64` per press.
+- Paint and the compositor mask read a slot with `key::lookup` and `key::in_set`.
+- A key-press effect lights every slot that shares the pressed key's base. A Space press lights all 5
+  (fade). Ripple starts one ring per LED: the rings merge into one band leaving the bar, 5 of
+  `MAX_RINGS = 64` per press (`crates/effects/src/builtin/ripple.rs`).
 - Raw Input stays `Space`. `Preview.keys_down` stays physical keys.
-- `switches/setting.rs` `Correction::new`: per slot, `lookup(&keys, slot)`. Overrides are stored on
-  `Space` (the switch is one key); `devices.json` does not change.
+- Switch correction reads each slot through `key::lookup`. Overrides are stored on `Space` (the switch is
+  one key); `devices.json` does not change.
 
 ## 5. Editor and other drawings
 
-- **Canvas** (`keyboard.slint`, `types.slint` `KeyCap`): two new fields `join-left`, `join-right`
-  (set in `lighting.rs` `cap()` for `Space.2..5` / `Space.1..4`). A joined side uses an inset of 0.5 px
-  instead of `cap-gap` and square corners (`border-top-left-radius` etc., Slint 1.19), on the face and
-  the skirt. Result: one cap with 1 px plate-coloured dividers.
-- **Press:** `refresh_keys` sets `down` when `s.down` holds `key.id.base()`: the 5 segments sink
-  together.
-- **Hover** (`describe_key`): `SpaceLed(n)` shows "Space n"; colour and hex of that segment; "painted"
-  through `lookup`.
-- **Brush, select, marquee, eyedropper, arrows:** per slot already (`geometry::key_at`,
-  `keys_on_segment`, `keys_in_box`, `neighbor`). Selection ring and focus ring are per segment. Fill all
-  paints all 5.
+- **Canvas:** a space bar is one cap with all its lights (`crates/gui/src/draw/caps.rs`).
+- **Hover, brush, select, marquee, arrows:** per slot: `geometry::key_at`, `keys_in_box`,
+  `keys_on_segment`, `neighbor` (`crates/gui/src/geometry.rs`). Selected or hovered, the bar has one ring; the brush and the key cursor ring the one light they act on.
+  Fill all paints all 5.
 - **Painting over an old `Space` entry:** painting `Space.2` adds that key; the others keep reading
   `Space`. No per-key erase exists today; if one is added it must first replace `Space` by its 5
   segments, or the erased segment falls back to `Space`.
-- **One form of the bar:** every paint write (`Draft::paint` in the GUI, `SetKeyColors` in the daemon) goes
-  through `key::merge_paint(held, new)`: writing `Space` drops the held `Space.1..5`; writing all five
-  `Space.n` drops the held `Space`. So a bar painted on a Two and then on a 60HE (or the reverse) shows the
-  last paint on both, and a layer counts the bar once (`Space`) or five times (`Space.1..5`), never six.
+- **One form of the bar:** every paint write goes through `key::merge_paint(held, new)`: writing `Space`
+  drops the held `Space.1..5`; writing all five `Space.n` drops the held `Space`. So a bar painted on a
+  Two and then on a 60HE (or the reverse) shows the last paint on both, and a layer counts the bar once
+  (`Space`) or five times (`Space.1..5`), never six.
 - **Painted:** the hover and the brush say "painted" by `color::lookup_color` (what the board shows), so
-  `Space.1` alone counts as painted on a one-LED bar. `key::lookup` (with `fallback`: `Space` reads
+  `Space.1` alone counts as painted on a one-LED bar. `key::lookup` (with `KeyId::fallback`: `Space` reads
   `Space.3`) is for maps written on `Space` only (switch overrides).
-- **Layout check dialog** (`app/check.rs`) and **switch per-key dialog** (`app/switches.rs`) are about
-  physical keys: they draw `geometry::whole_keys(&layout)` (segments merged back into one `Space` cap,
-  union rect, label "Space"). The check rings the whole bar; a switch override lands on `Space`.
-- **Thumbnails** (`thumbs.rs`: `draw`, `draw_keys`), presets list, mapping window, profiles: they draw slots
-  with the same joined sides as the canvas (`geometry::joins`), so the bar is one cap with the wave across it.
-- **Empty state** sample (`sample.rs`): unchanged, one Space cap.
+- **Check and switch dialogs** (`crates/gui/src/app/check.rs`, `crates/gui/src/app/switches.rs`) are about physical keys: they draw
+  `geometry::whole_keys(&layout)` (segments merged back into one `Space` cap, union rect, label "Space").
+  The check rings the whole bar; a switch override lands on `Space`.
 
 ## 6. Compatibility
 
@@ -129,33 +117,18 @@ their centres.
 |---|---|
 | Old profiles (`"Space": "#…"`, mask `["Space"]`) | Load as they are; all 5 slots read `Space`. No migration. |
 | Profile schema | `PROFILE_SCHEMA_SPACE = 3` (`PROFILE_SCHEMA` is 4 since scenes, `ARCHITECTURE.md`, "Scenes"). A file is written as **3 only when** a paint key or mask names a `Space.n`, else 2, so older builds keep reading it. Reading accepts 1 (migrated), 2, 3. An older build skips a schema-3 file (never renamed `.bad`), as the schema rule says; without the bump it would fail to parse `Space.1` and quarantine the file. |
-| Presets, same name (`preset_map.rs` §5.2 step 1) | A used key counts as present when `target.covers(key)`. `Space` onto a 60HE and `Space.1..5` onto a Two need no mapping window. The target slot that serves it (`Space` or `Space.3`) is marked taken. |
+| Presets, same name (`docs/PRESETS.md` §5) | A used key counts as present when `target.covers(key)`. `Space` onto a 60HE and `Space.1..5` onto a Two need no mapping window. The target slot that serves it (`Space` or `Space.3`) is marked taken. |
 | Presets, fill new keys (step 4) | A target key whose `fallback()` is a used source key is not new (`Space.1..5` from `Space`, `Space` from any `Space.n`). |
 | Presets onto a split bar | A target that has neither `Space` nor `Space.n` (60HE V2 split) sees the used `Space.1..5` as one `Space` (`resolve` folds them before the plan), so the existing path applies: no window, `SpaceLeft` / `SpaceRight` ← `Space`. `apply_map` reads a `Space` source through `lookup_color` / `in_set`: the halves take the average of the painted segments. |
 | Presets, split onto 5 slots | A `Space.n` slot under no used half (the middle one, over `Vendor1`) takes the nearest used `SpaceLeft` / `SpaceRight` by centre distance, the left one on a tie. No slot stays dark. |
-| Mapping window | The source picture of a 60 / 80 % board has no `Space` key: a missing `Space` is marked over the union rect of its segments (`geometry::whole_keys`), and a click on a segment selects the `Space` the preset uses (`Fit::select`: the base when the base is missing or used and the segment is not). |
+| Mapping window | The source picture of a 60 / 80 % board has no `Space` key: a missing `Space` is marked over the union rect of its segments (`geometry::whole_keys`), and a click on a segment selects the `Space` the preset uses (the base when the base is missing or used and the segment is not). |
 | `xtask presets check` | "Every key exists in the layout" uses `covers`. The built-in `wasd-focus` (80HE, `Space`) keeps passing. |
 | Preset index | `frame` follows the new key order; `index-bot` regenerates on the layout JSON change. Older builds show no thumbnail for 60 / 80 % entries (frame does not fit) and leave out entries whose `keys` name `Space.n` (current rule). |
 | Switch overrides | Stored on `Space`; apply to all 5 slots through `lookup`. |
-| IPC | `PROTOCOL = 8`: frames of 60 / 80 % boards grow by 4 and messages carry the new key text. A mismatched GUI is told to restart (existing handshake). |
-| Layout check (`engine/layout_check.rs`, `devices.rs`) | "Has key" is `slots(key).next().is_some()`; `lit_key_frame` lights all slots of `Space` through `Frame::set`. The `Space`-before-halves rule stays. |
+| IPC | protocol 8 when this landed (now 9, see [ARCHITECTURE.md](ARCHITECTURE.md)): frames of 60 / 80 % boards grow by 4 and messages carry the new key text. A mismatched GUI is told to restart (existing handshake). |
+| Layout check (`crates/daemon/src/engine/devices.rs`) | "Has key" is `slots(key).next().is_some()`; `lit_key_frame` lights all slots of `Space` through `Frame::set`. The `Space`-before-halves rule stays. |
 | Site and wasm (`effects-wasm`, `site/js`) | The site loads the same layout JSON: segments appear and waves cross the bar. `Preview::press` on a segment sends `Space.n`; `KeyLight` lights the whole bar. `player.js` maps the keyboard's `Space` to the first slot (`Space.1..5` only, no `Space` key) and sinks the five caps together; `board-2d.js` and `board-gl.js` draw the slots joined (no inner gap, square inner corners; `space-bar.js` is the shared rule). `site/js/site.check.mjs` presses Space on `wooting/60he-ansi`. |
 | Provider | `buffer.rs` writes one cell per key again. |
-
-## 7. Build plan
-
-Every step's checks start together, not one after another (separate worktrees where the queue runs one
-job per checkout). Step 1 first; then 2, 3 and 5 in parallel; 4 after 2; 6 after 1 to 3.
-
-| # | Brief | Files | Check |
-|---|---|---|---|
-| 1 | Core model | `core/src/key.rs` (`SpaceLed`, `base`, `fallback`, `lookup`, `in_set`), `layout.rs` (drop `extra_leds`; `slots`, `covers`, `WholeAndSegments`), `color.rs` (`Frame` set/get/paint), `profile_file.rs` (schema 3 rule), `ipc.rs` (protocol 8), `switches/setting.rs` (`Correction` by slot); remove `extra_leds: Vec::new()` from the 12 test and sample `KeyDef`s | `cargo test -p led-core`: `Space.n` text roundtrips and bad spellings fail; `lookup` both ways; an old file with `"Space"` paints 5 equal slots (`Frame::paint`); a profile with `Space.2` saves as schema 3, one without as 2; a schema-3 file reads; `Correction` with a `Space` override scales all 5 slots; `protocol_is_8` |
-| 2 | Layouts and provider | `layouts/generate.py` (5 slots instead of `extra`), regenerated `layouts/wooting/*.json`, `src/models.rs` test (slots and cells per table §3), `src/buffer.rs` (one cell per key), `examples/hw.rs` (`space-real` becomes `space-order`: `Space.1..5` red, orange, yellow, green, blue, held 5 s), `README.md` | `cargo test -p provider-wooting`; wave tests in `src/buffer.rs` (dev-dependency `effects`; `buffer` stays private): a wave on `wooting/60he-plus-ansi` gives 5 different colours at buffer cells (5,4)..(5,8), in hue order left to right; `python generate.py` twice gives no diff |
-| 3 | Effects and wasm | `effects/src/builtin/paint.rs`, `compositor.rs` (mask), `key_light.rs` (all slots of the base); `effects-wasm` test | `cargo test -p effects`: a `Space` press on a segmented grid lights 5 slots and starts 5 rings; a paint `{Space: red}` fills 5 slots; `cargo test -p effects-wasm`: press on slot `Space.4` lights all 5 |
-| 4 | Daemon | `engine/layout_check.rs` (presence by `slots`), `engine/devices.rs`, `examples/ipc_smoke.rs`, engine tests with a segmented fake layout | `cargo test -p daemon`: the check lights 5 cells for `Space` and still tells split from whole; an old profile renders 5 equal; a Raw Input `Space` press through the scene lights 5 slots |
-| 5 | Preset mapping and CI check | `core/src/preset_map.rs` (steps 1 and 4 by `covers` / `fallback`), `xtask/src/presets_task/check.rs` | `cargo test -p led-core preset`: `wasd-focus` (80HE, `Space`) onto 60HE+ has nothing unmapped; a 60HE preset with `Space.1..5` onto `two-he-iso` opens no window and `Space` shows the average of `Space.1..5`; `cargo xtask presets check` passes |
-| 6 | GUI | `ui/types.slint` (`KeyCap.join-left/right`), `ui/keyboard.slint` (joined caps), `src/app/lighting.rs` (`cap`, `refresh_keys` down by base, `describe_key`), `src/geometry.rs` (`whole_keys`), `src/app/check.rs`, `src/app/switches.rs`, shot tests | `cargo test -p gui`: hover over `Space.3` shows "Space 3"; brush across the bar paints 5 slots; eyedropper on `Space.5` picks its colour; held `Space` sets `down` on 5 caps; check dialog has one lit `Space` cap; switch override on the bar is stored as `Space`. Headless shots of Lighting with a wave on a 60HE: the bar shows 5 colours and one legend |
-| 7 | Docs | `ARCHITECTURE.md` §3 IPC (protocol 8), §5 key model (slots, `lookup`), §6 detection step 4, §7 profile schema 3 rule; `PRESETS.md` §5.2 (`covers`); `SWITCHES.md` §7 (overrides on `Space` apply to all slots); this file becomes the reference, "Design, not built yet" removed | review |
 
 ## 8. Risks and open questions
 
@@ -167,9 +140,7 @@ job per checkout). Step 1 first; then 2, 3 and 5 in parallel; 4 after 2; 6 after
   (owner decision, 2026-12-20).
 - **Split space bar** (60HE V2 split) likely has LEDs under both halves too; mapping unknown without a
   board, so it stays one cell per key.
-- **Split to whole bar (built):** a preset mapped from a 60HE V2 split layout onto a 5-slot bar suggests `SpaceLeft` to `Space.2` and `SpaceRight` to `Space.5` (the slot under each half's centre) and fills the free slots from the half whose rect covers them (the middle slot, under no half, takes the nearest half, the left one on a tie), so nothing is left unmapped or dark. Before this change it suggested one half onto `Space` and left the other to the user.
-- **Merge risk:** `types.slint` and `src/app/lighting.rs` are near the parallel Lighting panel rebuild;
-  this change touches only the `KeyCap` struct, `cap()`, `refresh_keys` and `describe_key`.
+- **Split to whole bar (built):** a preset mapped from a 60HE V2 split layout onto a 5-slot bar suggests `SpaceLeft` to `Space.2` and `SpaceRight` to `Space.5` (the slot under each half's centre) and fills the free slots from the half whose rect covers them (the middle slot, under no half, takes the nearest half, the left one on a tie), so nothing is left unmapped or dark.
 
 ## 9. Owner check on the board
 

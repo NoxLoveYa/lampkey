@@ -4,16 +4,13 @@ Some switch housings tint the LED light. Gateron magnetic switches with a turquo
 housing absorb red, so white comes out cyan. led-setter corrects this on the keyboard only.
 The preview, the editor and every colour in the GUI stay as authored.
 
-Mockup: `mockup/switches.html?state=devices|picker|cal-1|cal-3|manual|saved` plus `&theme=light`;
-shots in `mockup/shots/switches-*.png`.
-
 ## 1. Decisions
 
 | Topic | Decision |
 |---|---|
 | Model | Three per-channel gains (white balance), normalised so the largest gain is 1.0. |
 | Where | Daemon output stage, fused with brightness, before dither and the RGB565 write. |
-| Scope | Per board, in `devices.json` (schema 2). Per-key correction is optional (§7). |
+| Scope | Per board, in `devices.json` (schema 2). Per-key correction is in v1 (§7). |
 | Detection | Not possible (§2). The user picks a switch from a list, or calibrates by eye. |
 | Calibration | 3×3 grid of candidate whites on the keyboard, step halves each round, 3 rounds, then optional sliders. |
 | Data | `switches/<maker>/<slug>.json` hold calibrations; CI derives gains and status into `switches/index.json`; the GUI embeds the index and fetches a newer one. |
@@ -116,8 +113,8 @@ scenes round to nearest. Accepted: boosting channels above 1.0 instead would cli
 - **Online:** `https://raw.githubusercontent.com/NoxLoveYa/led-setter/main/switches/index.json`.
   One file holds every entry, so no per-entry download or commit pin. Limit 256 KiB; invalid
   entries are dropped and logged; used only if `generated` is newer than the embedded one.
-- **Cache:** `%LOCALAPPDATA%\led-setter\switches\index.json`, refreshed when the picker opens
-  and the cache is older than 24 h. No polling, no request at start.
+- **Cache:** `%LOCALAPPDATA%\led-setter\switches\index.json`, refreshed on the first picker open
+  of each run, when the cache is older than 24 h. No polling, no request at start.
 - **Yours:** `%APPDATA%\led-setter\switches\<slug>.json`, one calibration, id `yours/<slug>`,
   written atomically (temp file + rename).
 - **CI:** `cargo xtask switches check` on PRs (schema, limits, path = id, gains, unique ids,
@@ -189,46 +186,18 @@ that has another switch than the board (§7).
 
 ## 6. Screens
 
-**Devices row** (`switches-devices.png`, `switches-saved.png`): each keyboard row gets a
-second line in the same grid (36 / 1fr / 196 / 156): "Switches" and the gains in column 2, the
-picker in 3, "Calibrate…" in 4.
+The switch part of keyboard setup is in [DESIGN.md](DESIGN.md) §5.10: the Switches column shows the switch and its status, with Change and Make white look white. The status words are those the code shows:
 
-- No switch: picker "No correction", meta "Colours are sent as they are".
-- Unmeasured: warn note "No correction measured for this switch yet"; Calibrate is primary.
-- Unverified: neutral chip "Unverified" next to the gains. Yours: tag "Yours".
-- Disconnected: picker works (saved for later); Calibrate disabled, "Connect the keyboard to calibrate".
+- No switch: "Colours are sent as they are".
+- Unmeasured: "Not measured yet".
+- Unverified: "Measured by one person".
+- Verified: "Measured".
 
-**Picker** (`switches-picker.png`, `-light`): a popover, not a native select (it needs groups
-and chips), 340 px wide, ≤ 372 px tall, search on top. Groups: No correction; Yours (empty:
-"Switches you calibrate appear here."); one per maker. Item: name, housing, status chip
-(Verified ok / Unverified neutral / Not measured warn, icon + text). Footer: Import… and the
-list age, or "Online list unavailable. Showing the built-in list." No match: "No switch
-matches. Calibrate yours."
-
-**Calibration dialog** (`switches-cal-1.png`, `switches-cal-3.png`, `switches-manual.png`):
-720 px, layout-check pattern (header, pips for 3 rounds, body, footer).
-
-- Left: schematic of the user's layout, plate dark, cell keys neutral grey, lettered A–I,
-  the pick outlined. It never shows candidate colours: the screen cannot show the housing.
-- Right: "Look at the lit keys on your keyboard. Pick the block that looks most like plain
-  white." and a 3×3 radio grid A–I with direction words.
-- Footer: Adjust by hand, Back, Cancel, Next (disabled until a pick; "Use this" in round 3).
-  Result step footer: Reset, Back, Cancel, Export…, Save.
-- Errors: device lost → "Keyboard disconnected. Your lighting is unchanged." + Close; layout
-  check running → "Finish the layout check first."
-
-**Keyboard and focus:** picker opens on Enter / Space / Alt+↓ with focus in search; ↑ / ↓,
-Enter, Esc inside, focus returns to the button. Grid: arrows move the pick (roving tab stop),
-first focus E; names like "C, warmer, greener". Enter = Next, Alt+← = Back, Esc = Cancel and
-restore. Sliders: ← / → ±0.05, PgUp / PgDn ±0.2.
-
-**Motion:** popover and dialog 280 ms, pips 200 ms, ease `cubic-bezier(0.22,1,0.36,1)`;
-reduced motion zeroes GUI durations, not the board's cross-fade. Light theme: same structure,
-schematic plate stays dark.
+The switch picker lists Yours, then one group per maker. Its footer shows the age of the list in use, or "Online list not loaded. This is the app's own." when the online list could not be had.
 
 ## 7. IPC and daemon
 
-Protocol 6 → 7. `DeviceEntry` gains `switch: Option<SwitchSetting>`.
+Added in protocol 7; the current number is in [ARCHITECTURE.md](ARCHITECTURE.md). `DeviceEntry` gains `switch: Option<SwitchSetting>`.
 
 ```rust
 SetSwitch { device: DeviceId, switch: Option<SwitchSetting> }       // persists, applies next frame
@@ -247,31 +216,13 @@ enum CalibrationPattern { Grid { center: [f32; 2], step: f32 }, Uniform { uv: [f
   key (the key's `gains` replace the board's); `KeySwitch { id, name, gains }` is a snapshot like the
   board's, so the GUI shows which switch a key has without the list. A key's gains apply to every LED slot it owns:
   an override on `Space` scales all 5 slots `Space.1..5` of a 60 / 80 % board (the slot reads `Space`
-  through `key::lookup`; `KeyDef.extra_leds` is gone, `docs/SPACE-LEDS.md`). `SetSwitch` always carries the full setting, overrides included.
-
-## 8. Work split
-
-| # | Brief | Needs | Check |
-|---|---|---|---|
-| 1 | core `switches.rs` (gains, uv, `Correction::apply`, `grid_candidates`, `cal_blocks`, validate), `switch_index.rs`, `devices.json` schema 2, protocol 7, per-key `keys` map | main | `cargo test -p led-core` |
-| 2 | daemon: gains in `render.rs`, `SetSwitch`, `engine/calibration.rs` | 1 | unit: gains applied, preview raw; override ends on disconnect, unplug, timeout |
-| 3 | `switches/`, README, `xtask switches check/index`, CI, unmeasured entries | 1 | CI fails on a bad file; index regenerates identically twice |
-| 4 | GUI: Devices switch line, picker (embedded, Yours, Import) | 1 | manual pass over §6 row and picker states |
-| 5 | GUI: calibration dialog, result step, Save / Export | 1, 2 | owner calibrates the Gateron board end to end |
-| 6 | GUI: online list fetch and cache | 4, m3-catalog | offline and oversize cases against a local fixture |
-
-2, 3 and 4 run in parallel after 1; their test runs start together.
-
-**Must:** §3–§7, per-key gains and the online list (§9). **Optional:** matrix, Before/after toggle
-in the result step, "Update" on a changed median, reading Wootility's Selector.
+  through `key::lookup`; there is no `KeyDef.extra_leds` field, see [SPACE-LEDS.md](SPACE-LEDS.md)). `SetSwitch` always carries the full setting, overrides included.
 
 ## 9. Owner answers (2026-12-20)
 
 1. The owner's switch is the Gateron Magnetic Jade, on a Wooting 60HE+ (ANSI).
-2. Both the built-in list and the online list ship in v1 (step 6 is must).
+2. Both the built-in list and the online list ship in v1.
 3. Test white at a fixed 63 %.
-4. The owner doesn't mix switches, but per-key correction ships in v1 for others (must): the
+4. The owner doesn't mix switches, but per-key correction ships in v1 for others: the
    `SwitchSetting.keys` override of §7, with a GUI to pick keys and give them another switch.
 5. Unmeasured switches are listed, marked unmeasured.
-
-Protocol: main is at 6 after M3, so this change makes it 7.

@@ -2,7 +2,7 @@
 
 Rust desktop app that drives keyboard RGB lighting. It lives in the system tray, opens a Slint GUI on demand, and talks to keyboards through vendor SDKs that it installs at runtime.
 
-Status: plan, not built. Facts checked 2026-12-19: Wooting RGB SDK v1.8.0, Slint 1.19.1, tray-icon 0.28, auto-launch 0.6, nusb 0.2.9, libloading 0.9, ureq 3.6, minisign-verify 0.3.
+Status: built (the v3 window and daemon). Facts checked 2026-12-19: Wooting RGB SDK v1.8.0, Slint 1.19.1, tray-icon 0.28, auto-launch 0.6, nusb 0.2.9, libloading 0.9, ureq 3.6, minisign-verify 0.3.
 
 ## 1. Decisions at a glance
 
@@ -78,10 +78,23 @@ Power: animation pauses while the session is locked or the display is off (setti
 ## 4. Slint setup
 
 - Features: `default-features = false`, `features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-winit-030"]`.
-- Window frame (Windows): the window is frameless (`no-frame`) and draws its own `TitleBar` (`crates/gui/ui/titlebar.slint`). `unstable-winit-030` gives access to the winit window: it is created with `undecorated_shadow` and round corners, and a drag on the title bar or on a 5 px border grip calls winit's `drag_window` / `drag_resize_window`, so the OS runs move, resize and Aero Snap. Other OSes keep the native frame (`crates/gui/src/frame.rs`).
+- Window frame (Windows): the window is frameless (`no-frame`) and draws its own title bar. `unstable-winit-030` gives access to the winit window: it is created with `undecorated_shadow` and round corners, and a drag on the title bar or on a 5 px border grip calls winit's `drag_window` / `drag_resize_window`, so the OS runs move, resize and Aero Snap. Other OSes keep the native frame (`crates/gui/src/frame.rs`).
+
+### Drawing core
+
+`crates/gui/src/draw` draws the keyboard. A `Board` is one picture of a layout with its light on the page around it; a `Cover` is the small picture of a look. `ui/board.slint` shows a board and takes the pointer and the keys. What does not depend on the key colours is worked out once per size and theme.
+
+### Looks session
+
+`crates/gui/src/look` holds what the window shows of a look:
+
+- **Drafts:** unsaved edits, one file per look in `drafts/` of the data folder, written atomically. A file that cannot be read is renamed `<name>.bad`, never deleted.
+- **Saved look and preset in use:** a preset the user has not touched is a profile in `in-use.json`; it is left out of My looks until it is saved or edited.
+- **Timing:** an edit is written to its draft 500 ms after the last change. When the window closes, a draft waits and the keyboard shows the saved look; opening the window again shows the draft.
+- **Log off:** drafts are written at once when the session ends (`platform::system_events`, then `keep_edits()`).
 - Why software: the UI is flat controls plus a keyboard canvas of ~110 rounded rects. The software renderer needs no OpenGL or D3D context (a GPU context costs tens of MB of driver memory per process), it redraws only dirty regions, and it keeps the exe small (Skia adds ~10 MB).
 - Known limits that fit this UI: no rotation or `transform-scale`, no `inner-shadow`, text limited to western scripts. If CJK translations are added later, switching to `renderer-femtovg` is one Cargo feature change.
-- License: Slint is used under the Slint Royalty-free Desktop License 2.0. Condition: show the `AboutSlint` widget in the About screen.
+- License: Slint is used under the Slint Royalty-free Desktop License 2.0. Condition: show the `AboutSlint` widget on the About page.
 
 ## 5. Common key model and effects
 
@@ -107,7 +120,7 @@ pub struct Layout {
 }
 ```
 
-Built in M1 (`crates/core`): `key.rs` (`KeyId`, W3C `code` names plus `Grid<n>` for generic grids), `color.rs` (`Rgb`, `Frame`), `layout.rs` (`Layout::validate`, `generic_grid`), `provider.rs` (traits, `DeviceInfo`, `LayoutStatus`), `device.rs` (IPC device payloads, `DeviceStatus`), `devices_file.rs` (`devices.json`), `ipc.rs` (messages, protocol 2). The device state is `SdkMissing` in code (the text above says `SdkNeeded`).
+Built in M1 (`crates/core`): `key.rs` (`KeyId`, W3C `code` names plus `Grid<n>` for generic grids), `color.rs` (`Rgb`, `Frame`), `layout.rs` (`Layout::validate`, `generic_grid`), `provider.rs` (traits, `DeviceInfo`, `LayoutStatus`), `device.rs` (IPC device payloads, `DeviceStatus`), `devices_file.rs` (`devices.json`), `ipc.rs` (messages, protocol 2).
 
 - Layouts are JSON data files embedded with `include_str!`, one per model and physical layout (`layouts/wooting/80he-iso.json`). A provider returns the layout id for a device.
 - A frame is `Vec<Rgb>` in layout key order. The provider maps it to LEDs.
@@ -147,6 +160,7 @@ Versions, because an older build cannot parse a scene:
 - A profile or preset with a scene layer is **schema 4**. An older build skips the file as `UnknownSchema` (never renamed `.bad`) and lists such a preset as "Needs led-setter X". With schema 3 it would have failed to parse the file and quarantined it.
 - This build lists a file naming a scene it lacks as needing a newer app. A scene added **after a release that shipped scenes** needs a new schema number, or that release quarantines a saved profile that holds it.
 - **IPC protocol 9**: messages carry the new spec, so an older GUI is told to restart.
+- Code: `EffectSpec::Scene` in `crates/core/src/effect.rs`. How to add a scene: [crates/effects/src/scene/README.md](../crates/effects/src/scene/README.md).
 
 ### Compositor and scheduling
 
@@ -227,7 +241,7 @@ Verified against `src/wooting-rgb-sdk.h` and `src/wooting-usb.h`, tag v1.8.0:
 - `wooting_rgb_set_disconnected_cb` takes a bare function pointer (no user data) and fires only after a failed write: it sets a static flag. Arrival comes from `nusb`. The re-enumerate sequence (likely `wooting_rgb_close`, then `wooting_rgb_kbd_connected`) is confirmed in the M1 spike.
 - `max_fps`: measured in M1, assume 60 until then.
 - On quit and `WM_ENDSESSION`, `release()` calls `wooting_rgb_reset`, so the board returns to its own lighting (setting: restore, default, or keep last colors).
-- Wootility and other RGB apps fight over the same LEDs. The Devices screen says so. No detection in v1.
+- Wootility and other RGB apps fight over the same LEDs. No detection in v1.
 
 #### Model and layout coverage
 
@@ -246,8 +260,8 @@ v1 supports every Wooting model and physical layout the pinned SDK knows, not on
    - Known PID and known layout → exact layout file. Status "Ready".
    - Known PID, layout reported as unknown → the model's most common variant, status "Layout guessed".
    - Unknown PID (newer board than the pinned SDK) → a generic grid built from `max_rows × max_columns`, status "Unknown model". Per-key painting still works on the grid; effects sample grid positions.
-4. A guessed or unverified layout prompts once (Devices card + tray notification): "Check layout". The layout check lights a few telltale keys (ISO extra key left of Z, ISO Enter, JIS keys, split space bar) one at a time and asks the user to press the key that is lit. Raw Input reads that one keypress. The answers pick the variant. A key counts as present when the layout has a slot for it (`Layout::slots`), so a bar of 5 slots is a `Space`; the check asks about physical keys, lights every slot of one, and keeps asking for `Space` before a half, so a split bar is still told from a whole one (5 slots and one key are not told apart by a press, and need not be).
-5. The user can override the layout from the Devices card at any time.
+4. A guessed or unverified layout prompts once (keyboard setup and tray notification): "Check layout". The layout check lights a few telltale keys (ISO extra key left of Z, ISO Enter, JIS keys, split space bar) one at a time and asks the user to press the key that is lit. Raw Input reads that one keypress. The answers pick the variant. A key counts as present when the layout has a slot for it (`Layout::slots`), so a bar of 5 slots is a `Space`; the check asks about physical keys, lights every slot of one, and keeps asking for `Space` before a half, so a split bar is still told from a whole one (5 slots and one key are not told apart by a press, and need not be).
+5. The user can override the layout in keyboard setup at any time.
 6. The result is stored in `devices.json`, keyed by PID plus the SDK device serial when present (else PID plus enumeration index), so the check runs once per board.
 
 ### Provider catalog (registry)
@@ -277,7 +291,7 @@ One signed file `catalog.json` plus `catalog.json.minisig`, hosted in this GitHu
 ### Install flow
 
 1. Detect: the daemon matches `nusb` VID/PID (at start and on hotplug) against the catalog (cached if valid, else embedded).
-2. No SDK installed: device state `SdkNeeded`, one tray notification per device: "Wooting keyboard found. Install support?" A click opens the install dialog.
+2. No SDK installed: device state `SdkMissing`, one tray notification per device: "Wooting keyboard found. Install support?" A click opens the install dialog.
 3. Consent: the dialog shows vendor, SDK, version, license, download host, size and hash. Nothing downloads before Install.
 4. Download, in the GUI process so the daemon code path never builds `Http`: fresh catalog, verify signature, then the artifact. A fresh catalog that cannot be had (server down, signature or schema not accepted, serial too low) is logged and the cached or embedded list stands; the artifact is still checked against its hashes. The catalog request and the download both stop on Cancel and have timeouts (resolve 15 s, connect 15 s, first response byte 30 s, body 120 s, whole request 180 s). A catalog with the serial already known must have the same content, and the cache is one file holding catalog and signature. Non-`https://` URLs are rejected before any request. Size limit = `size` + 10 %.
 5. Verify: SHA-256 of archive and extracted entry. On Windows also `WinVerifyTrust` and the expected signer. Any mismatch deletes the files and shows the reason.
@@ -286,7 +300,7 @@ One signed file `catalog.json` plus `catalog.json.minisig`, hosted in this GitHu
 
 Updates: the GUI checks the catalog at most daily while open (setting, default on). The user confirms. The new version installs beside the old one, which is deleted only after the new one loads. The daemon never checks.
 
-Uninstall: Devices → Lighting SDKs → Remove. The daemon calls `release()` and unloads (`UnloadProvider{id}`), then the files and the `installed.json` entry are deleted. Windows does not stop a folder rename while a DLL in it is loaded, so the order is: move the provider folder to a unique `.trash-<id>-<pid>-<n>` name, delete it, and only then drop the entry. When the delete fails (a file still in use) the folder is moved back, the entry stays and the user sees the error. Commit (delete the replaced version) clears `previous` only after its delete worked. `Installs::sweep` deletes what runs left behind (`.tmp-*`, `.trash-*` of other processes, version folders no entry lists, and an emptied provider folder); it runs when the GUI starts and before each install and uninstall, and leaves whatever it cannot delete for the next run. Scratch folders are unique per job (`.tmp-<id>-<pid>-<n>`). After Cancel the GUI treats the provider as busy ("Still stopping the last download") until the worker has reported, and undoes a late successful install before any new job starts. A same-version reinstall moves the old folder aside and puts it back if `installed.json` cannot be written.
+Uninstall: keyboard setup → Driver → Remove. The daemon calls `release()` and unloads (`UnloadProvider{id}`), then the files and the `installed.json` entry are deleted. Windows does not stop a folder rename while a DLL in it is loaded, so the order is: move the provider folder to a unique `.trash-<id>-<pid>-<n>` name, delete it, and only then drop the entry. When the delete fails (a file still in use) the folder is moved back, the entry stays and the user sees the error. Commit (delete the replaced version) clears `previous` only after its delete worked. `Installs::sweep` deletes what runs left behind (`.tmp-*`, `.trash-*` of other processes, version folders no entry lists, and an emptied provider folder); it runs when the GUI starts and before each install and uninstall, and leaves whatever it cannot delete for the next run. Scratch folders are unique per job (`.tmp-<id>-<pid>-<n>`). After Cancel the GUI treats the provider as busy ("Still stopping the last download") until the worker has reported, and undoes a late successful install before any new job starts. A same-version reinstall moves the old folder aside and puts it back if `installed.json` cannot be written.
 
 `installed.json` (schema 1, next to the SDK folders): `{ "schema": 1, "providers": [{ "id", "version", "path" (relative: `<id>/<version>/<entry>`), "sha256" (of the entry), "previous"?: { "version", "path", "sha256" } }] }`. The daemon loads the path in this entry and checks the file against this hash (no hash is compiled in). `previous` exists between an update and its `commit` (or `rollback`). A schema newer than the build is left untouched and counts as nothing installed. An SDK found at `<id>/<version>/<entry>` with the catalog's `entry_sha256` and no entry (an install from before `installed.json`) is adopted on first lookup.
 
@@ -300,10 +314,12 @@ The OpenRGB SDK server (TCP 6742, `openrgb2` crate) covers many keyboards. It fi
 
 ### Locations (Windows; `dirs` gives the XDG and macOS equivalents)
 
-- `%APPDATA%\led-setter\`: `settings.json` (the Settings screen fields plus active profile), `profiles\<uuid>.json`.
+- `%APPDATA%\led-setter\`: `settings.json` (the Settings fields plus the active profile), `profiles\<uuid>.json`.
 - `%LOCALAPPDATA%\led-setter\`: `providers\` (SDKs, `installed.json`), `catalog\` (cache + `.minisig`), `logs\` (`daemon.log`, `gui.log`).
 
 ### Profile file
+
+The screens say *look*. Files, protocol and code still say *profile* for the same thing.
 
 ```json
 { "schema": 2, "name": "Gaming", "fps": 30, "brightness": 0.8,
@@ -328,8 +344,8 @@ The OpenRGB SDK server (TCP 6742, `openrgb2` crate) covers many keyboards. It fi
 ### Errors and hotplug
 
 - Libraries: `thiserror` enums (`ProviderError::{NotInstalled, LoadFailed, Disconnected, Io}`). Binary: `Box<dyn Error>` at the top level.
-- Device states: `SdkNeeded`, `Ready`, `Disconnected`, `Error(msg)`. Shown in the tray tooltip and the Devices screen.
-- SDK missing: the device stays `SdkNeeded`. The engine runs without output.
+- Device states: `SdkMissing`, `Ready`, `Disconnected`, `Error(msg)`. Shown in the tray tooltip and in keyboard setup.
+- SDK missing: the device stays `SdkMissing`. The engine runs without output.
 - Unplug: a `write_frame` error or a hotplug removal → `Disconnected`, writes stop. Replug: `rescan()`, then the current frame is sent again. Target ≤ 2 s, no restart.
 - Load failure (bad hash, missing export): provider `Error`, others keep working, the user can re-install.
 - A native crash inside a vendor library kills the daemon. Accepted for v1. The out-of-process host in section 6 is the fix if it happens.
@@ -391,7 +407,7 @@ scripts/measure-idle.ps1
   - Install over a running daemon: Setup posts `WM_ENDSESSION` to the daemon's hidden window (the end-of-session path: `release()`, then exit) and waits for the `Local\led-setter` mutex to go. The GUI exits when the daemon's pipe closes; Restart Manager is the fallback. No force kill: if the daemon stays up, Setup stops with a message. If the daemon was running, Setup starts `led-setter.exe --tray` again as the original user when it is done, in silent and interactive installs alike (tray only, no window). When the finish page's "Launch led-setter" box is ticked, that plain launch (daemon plus window) replaces the `--tray` start, so one process starts. A fresh install starts nothing; uninstall never restarts.
   - Uninstall: stops the daemon the same way, removes files, shortcut and the Run value (only when it points at this install's exe). It asks, default No, whether to delete settings, profiles, SDKs and logs (`%APPDATA%\led-setter`, `%LOCALAPPDATA%\led-setter`). Silent uninstall keeps them unless `/DELETEDATA`. A daemon that is still running after the quit request leaves the data folders alone (logged, with a message unless silent), because it holds the loaded SDK and writes its settings.
 - The portable zip stays available. Autostart points at wherever the exe lives.
-- Third-party notices are generated with `cargo-about` into `THIRD-PARTY.md` and the About screen.
+- Third-party notices: `scripts/third-party.ps1` writes `THIRD-PARTY.md` with `cargo-about`, and CI checks it. The installer ships it as `THIRD-PARTY.txt`; the app's Licences page shows it.
 
 ### Licensing
 
@@ -400,29 +416,11 @@ scripts/measure-idle.ps1
 - Slint: royalty-free license 2.0, which needs the `AboutSlint` widget in About.
 - Hanken Grotesk (the font in the exe): SIL OFL 1.1, `crates/gui/ui/fonts/OFL.txt`. The installer and the zip ship that text as `LICENSE-HankenGrotesk-OFL.txt`.
 
-## 11. UI screens (input for the HTML mockup)
+## 11. UI screens
 
-Visual style (owner decision 2026-12-19): the reference is `mockup/index.html`. Two themes: **Dark** (deep navy ink, the mockup's former "Dark B") as default and **Light**, accent **Azure**. Color tokens and contrast ratios live in `mockup/COLORS.md`, generated by `mockup/palette.mjs`; the Slint theme copies those tokens by name. All motion uses one ease-out curve (`cubic-bezier(0.22, 1, 0.36, 1)`), 120 ms hover/press, 200 ms state changes, 280 ms screen/dialog enter, key caps 60 ms down / 140 ms up; scale animations become width/height or fade + slide in Slint.
+The window is specified in [DESIGN.md](DESIGN.md): the screens in §5, the parts in §4, tokens and motion in §2, keys and focus in §7. Colour tokens for the mockup are in `mockup/COLORS.md`.
 
-One main window, about 1100 × 700, resizable. A left sidebar holds Lighting, Profiles, Devices, Settings and About. The top bar shows a device selector, the active profile name, and a connection status chip with icon and text.
-
-1. **Lighting (editor)**
-   - Keyboard canvas drawn from the layout, keys as rounded rects in live colors with an animated preview. Hover shows the key name.
-   - Tools: select (click or drag box), brush, fill all, eyedropper, clear.
-   - Color picker: saturation/value square, hue slider, hex field, 8 recent swatches.
-   - Layer list: add, remove, reorder, opacity, show/hide. The selected layer shows its effect type and parameters (speed, direction, colors, brightness).
-   - Buttons: Apply live (on by default), Save, Revert, and an "Unsaved changes" marker.
-   - Empty state: a generic ANSI layout and "Connect a keyboard".
-2. **Profiles**: list with name, small color strip, and active marker. Actions: New, Duplicate, Rename, Delete (confirm), Import/Export file, Set active.
-3. **Devices**: one card per detected keyboard: name, VID:PID, provider, layout (auto, overridable, "unverified" note), status (Ready, SDK needed, Layout guessed, Unknown model, Disconnected, Error with message), action (Install support, Check layout, Retry). A "Lighting SDKs" section lists installed SDKs: name, version, license, Update available, Update, Remove.
-4. **Install dialog** (modal): vendor, SDK name, version, license with link, download host, size, short SHA-256, the note "native code from <vendor> will run inside led-setter", Install and Cancel. States: downloading (progress), verifying, installed, failed (reason, Retry).
-5. **Settings**: start on login, FPS cap (15 / 30 / 60), global brightness, pause effects when locked or display off, on exit (restore keyboard lighting / keep colors), check for SDK updates, log level, open data folder, reset to defaults.
-6. **About**: version, links (repo, issues), license, third-party notices, `AboutSlint` widget.
-7. **Tray menu**: disabled status line ("Wooting 80HE · Gaming"), Open, Profiles ▸ (radio list), Quit. Left click opens the GUI. Tooltip shows the same status line.
-8. **Tray notification**: "New keyboard found. Install support?" Click opens the install dialog.
-9. **Layout check dialog** (modal): keyboard drawing with the one lit key highlighted, "Press the key that is lit on your keyboard", step counter (1 of 3), Skip, Cancel. End state: detected layout name, Confirm, Choose manually (list of variants).
-
-Every control is reachable by Tab and has an accessible name. Key colors in the canvas are always paired with the key label.
+Tray menu: a status line, Open, Profiles (a submenu with one check item per profile), an autostart item, Quit. Left click opens the window.
 
 ## 12. Roadmap
 

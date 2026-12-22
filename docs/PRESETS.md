@@ -4,9 +4,7 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 (`?state=library|offline|effect|gallery|save|map-down|map-up|detail-v2`, `&theme=light`;
 `detail-v2` takes `&sel=fits|mapping|effect|reactive`); renders in
 `mockup/shots/presets-*.png`. Builds on `ARCHITECTURE.md` (§5 keys and layouts, §6 catalog,
-§7 profile files) and `UX.md` (tokens, gallery, focus).
-
-Prerequisite: the `effect-colors` branch (profile schema 2, `colors` lists) is merged first.
+§7 profile files) and [DESIGN.md](DESIGN.md) (screens and tokens).
 
 ## 1. Decisions
 
@@ -22,6 +20,19 @@ Prerequisite: the `effect-colors` branch (profile schema 2, `colors` lists) is m
 | IPC | No new message. The GUI uses `ImportProfile`, `ExportProfile`, `GetProfile`, `PreviewProfile`, `SaveProfile`, `GetLayout`. |
 | Layouts | Effects are layout-independent. Only Paint keys and masks name keys, so only they need mapping. |
 
+### 1.1 Built-in presets
+
+The built-ins are these files in `presets/effect/`, author `led-setter`, listed by effect in this order.
+
+| Effect | id: name — colours — speed, direction |
+|---|---|
+| Wave (8) | `rainbow`: Rainbow — `rainbow_palette()` — 1.0, right · ★`ocean-wave`: Ocean wave — 0.8, right · `synthwave`: Synthwave — #ff2fb3 #7a2cff #00e5ff — 0.8, right · `aurora`: Aurora — #00ffa3 #00b3ff #7a5cff — 0.5, up · `wildfire`: Wildfire — #ff2a00 #ff7a00 #ffd000 — 1.6, up · `glacier`: Glacier — #ffffff #7fdbff #1e6bff — 0.6, left · `forest`: Forest — #0b6623 #3cb043 #b2ff59 — 0.7, right · `candy`: Candy — #ff6fb5 #ffd1f0 #8fd3ff — 1.2, right |
+| Static (6) | ★`sunset`: Sunset gradient · `warm-white`: Warm white — #ffd8a8 · `cool-white`: Cool white — #dfe9ff · `dusk`: Dusk — #1a1446 #5b2a86 #c2185b, right · `lagoon`: Lagoon — #00c9a7 #c4fcef, down · `cyber`: Cyber — #00e5ff #ff2fb3, right |
+| Breathing (4) | `calm-blue`: Calm blue — #2f6bff — 0.6 · `heartbeat`: Heartbeat — #ff1744 — 1.8 · `pastel-breath`: Pastel breath — #ffb3c7 #b3e5ff #c8f7c5 — 0.8 · `glowing-coal`: Glowing coal — #ff5a00 #ff9e00 — 0.5 |
+| Spectrum (4) | `spectrum`: Spectrum — `spectrum_palette()` — 1.0 · `pastel-cycle`: Pastel cycle — #ffb3ba #ffdfba #ffffba #baffc9 #bae1ff — 0.6 · `neon-cycle`: Neon cycle — #ff00ff #00ffff #ffff00 — 1.5 · `deep-sea`: Deep sea — #0b3d91 #1e88e5 #4dd0e1 #26a69a — 0.4 |
+| Ripple (4) | ★`ember-ripple`: Ember ripple · `ice-ripple`: Ice ripple — #ffffff #7fdbff #1e6bff — 1.0 · `toxic-ripple`: Toxic ripple — #ccff00 #00ff6a #003b1f — 1.4 · `plasma-ripple`: Plasma ripple — #ff2fb3 #7a2cff #00e5ff — 1.0 |
+| Fade (4) | `afterglow`: Afterglow — #ffffff #ff8a3d — 1.0 · `neon-trail`: Neon trail — #00e5ff #7a2cff — 0.8 · `embers`: Embers — #ffd23f #ff3b1f — 0.6 · `frost`: Frost — #ffffff #1e6bff — 1.2 |
+| Paint (1) | ★`movement-keys`, unchanged (gallery only) |
 ## 2. File format
 
 A preset file is a `ProfileFile` (`crates/core/src/profile_file.rs`) with three extra fields.
@@ -65,7 +76,7 @@ Old builds ignore unknown fields, so they import any preset as a plain profile. 
   index ≤ 1 MiB. Limits are checked before parsing.
 - **Newer files:** a `schema` above `PROFILE_SCHEMA`, an unknown effect `type` or scene, or a Paint or
   mask key name this build lacks marks the preset "Needs led-setter X" (X from `meta.app`). It
-  is listed, greyed, and cannot be added.
+  is listed, greyed, and cannot be used.
 
 ## 3. Hosting and the index
 
@@ -121,8 +132,9 @@ online list hides a built-in id.
   `validate`. Any failure shows "This preset is damaged. Try again later." and keeps nothing.
 - **Cache:** `%LOCALAPPDATA%\led-setter\presets\index.json` and `files\<sha256>.json`. Files
   not in the current index are deleted after a successful refresh.
-- **Refresh:** when the Presets view opens and the cached index is older than 1 h, and on the
-  Refresh button. No background polling, no request at app start.
+- **Refresh:** only after the user presses "Show online presets". The cached list shows at once;
+  the index is fetched when there is none or it is older than 1 h. Consent lasts for one run of
+  the app, so the next run asks again. No background polling, no request at app start.
 - **Yours:** the GUI writes user presets to `%APPDATA%\led-setter\presets\<slug>.json`,
   atomically (temp file + rename), as the daemon writes profiles.
 
@@ -154,218 +166,34 @@ online list hides a built-in id.
 
 ## 4. Screens
 
-All sizes in px at 100 % scale. Tokens and controls as `UX.md`. Motion: ease
-`cubic-bezier(0.22,1,0.36,1)`; 120 ms hover, 200 ms state, 280 ms dialogs; nothing scales,
-rotates or blurs (software renderer).
+The screens are in [DESIGN.md](DESIGN.md): the Presets page (§5.7), one preset with Choose keys (§5.8) and My looks (§5.9). The rules under them are here.
 
-### 4.1 Presets view (`presets-library.png`, `-light`, `presets-effect.png`)
+- **Use** puts the preset on the keyboard at once. It stays there, also after the window closes, until another card is used. It joins My looks when the user saves it or first edits it.
+- **Extra keys:** a key the keyboard lacks goes on a suggested key (§5.2) when one fits. **Choose keys** changes those places.
 
-New nav item **Presets** between Profiles and Devices: browsing is its own task, with its own
-network states, and does not belong in the editor.
+### 4.1 Import and export
 
-- **Header:** "Presets"; "Online list updated N min ago"; Refresh icon button; Import….
-- **Toolbar:** search (260 px; name, author, tag); segmented All / Profiles / Effects; tag
-  select (140 px); switch "Only presets that fit my <keyboard>" (hides presets with keys the
-  title-bar keyboard lacks).
-- **Body:** master-detail. List card 360 px (300 px under 880 px window width); detail `1fr`.
-- **List:** groups **Built in**, **Yours**, **Online**, each with a count. Row 60 px: 76 px
-  thumbnail (image rendered in Rust from `frame` or the composed layers, no legends), name
-  600, subline "Profile · by kiko" or the effect name, optional warn "N keys to map", and a
-  state at the right: none, ✓ Downloaded, a 44×4 progress bar with %, or "Needs 0.6"
-  (row at 50 % opacity). Selected row: `card-2` fill and the 3×16 accent bar.
-- **Selecting an online row** downloads it after 300 ms of dwell (arrowing through the list
-  does not download every row). Until then the detail shows the index still.
-- **Detail:** the selected preset, laid out as in [Detail card](#detail-card-v2) below.
-- **Actions:** profile preset: **Add to profiles** (primary), Try on keyboard, Export…, and
-  Delete for Yours. Effect preset: **Add to <current profile>** (primary), Export….
-- Slint: `HorizontalLayout { ListCard; DetailCard }`; the list is a `ListView` of `PresetRow`
-  with a model of `{id, name, sub, warn, state, progress, thumb: image}`.
+- **Import** (Presets, My looks): a preset or profile file goes into Yours. A profile file becomes a look. An effect preset stays a preset and is not a look.
+- **Export** writes the preset file as it is (built-in, yours or downloaded), for a PR.
+- Sharing fields, as §2: name 1–64 characters, author 1–64 characters (optional), description ≤ 280 characters, tags ≤ 8.
 
-#### Detail card (v2)
+### 4.2 Online failures
 
-Renders: `presets-detail-v2-dark.png`, `-light`, `-mapping-dark`, `-mapping-light`,
-`-effect-dark`, `-reactive-dark`; all states side by side in `presets-detail-v2-states.png`;
-before / after in `presets-detail-v2-compare.png`. Mockup: `?state=detail-v2&sel=…`. The
-v1 layout it replaces: [PRESETS-history.md](PRESETS-history.md#detail-card-v1).
-
-**Design:** one pinned stage edge to edge at the top, the keyboard on a plate that hugs its
-keys; below it, the name, a plain subline, the description and tags; then a hairline and a
-two-column facts list (Layers, Keyboard, Privacy) instead of the run-on meta line and the
-tinted compatibility box; one filled button, one outlined, the rest quiet at the right.
-Why: the v1 card nested three boxes around a small keyboard, ran all facts into one grey
-line, and gave a good state the weight of a banner.
-
-Sizes at 100 %. At the 1100×700 window the card is 601×513 px; at 900×600 it is about
-464×413. Spacing uses 2, 6, 8, 10, 12, 14, 16, 20 px only.
-
-**Card:** unchanged: `card` fill, 10 px radius, 1 px `line-2` border. Inside, top to bottom:
-stage (pinned), info (scrolls), 1 px `line-2` divider, action row (pinned).
-
-**Stage** (absent for an unreadable file):
-
-| Part | Rule |
-|---|---|
-| Box | Full card width (inset 1 px for the border), height `clamp(0.4 × card height, 160, 200)` px. Flat `stage` fill; top corners 9 px, bottom square; 1 px `line-2` line at its bottom. No gradient: the preview redraws 30 times a second and a gradient would be redrawn under it (the rule in `keyboard.slint`). |
-| Plate | `plate` fill (dark in both themes), 10 px radius, 1 px `#ffffff0d` hairline, 10 px padding. Sized to the keyboard: keys area `w = min(460, (stage h − 52 − 22) × aspect, card w − 70)`, `h = w / aspect`, where aspect is layout width / height. Centred horizontally, and vertically between y = 40 and stage h − 12. 60 % board at 200 px: keys 378×126, plate 400×148. |
-| Keys | Rust draws only the keys, on a transparent image the exact size of the keys area: the canvas geometry (`keyboard.slint`: gap `max(1, 0.04 u)`, radius `max(2, 0.12 u)`, skirt `max(1, 0.05 u)` in `color.darker(0.6)`), no legends. Unlit keys `key-off` / `key-off-side`. |
-| Caption pill | x 12, y 12, height 26, radius 13, `card` fill, 1 px `line-2` border, padding 8 left / 10 right, gap 6. Text 12 px `tx-2` with the board name 12 px / 600 `tx`: "On your **Wooting 60HE+**", "As made on **Wooting Two HE (ISO)**", "On a **sample keyboard**" (no keyboard). Icon 14 px. |
-| Play / pause | Only when the preset moves (`thumbs::moves`: any enabled layer that is not Static or Paint). Then the pill is the button: pause / play icon in `tx`, hover `ctl-hover`, 2 px `accent-fg` focus ring, name "Pause the preview" / "Play the preview". A still preset shows the keyboard icon in `tx-3` and the pill is plain text. |
-| What it shows | The preset on your keyboard, keys matched by name. When painted keys are missing, it starts on "As made" (the source layout). |
-| As made switch | Only when keys are missing: compact `Segmented` "Your keyboard / As made", 24 px, right 12, y 11, 12 px text. In the spec since v1, not built yet: optional in this change. |
-
-**Info** (`ThemedScroll`; padding 16 top and bottom, 20 left and right, so the 12 px bar
-sits in the right padding):
-
-| Part | Rule |
-|---|---|
-| Title row | Min height 28. Name 20 px / 600 `tx`, elided; 10 px gap; the existing neutral `Chip` (Built in / Yours / Online). |
-| Subline | 2 px below. 13 px `tx-2`: "Profile · by led-setter", "Effect · by kiko"; Yours without author: "Profile". |
-| Description | 12 px below. 14 px `tx`, word wrap. Hidden when empty. |
-| Tags | 12 px below, 6 px apart. Chip 24 px, radius 12, 1 px `line` border, no fill, 12 px `tx-2` "#gaming"; hover `ctl-hover` fill and `tx` text (120 ms); click searches the tag (unchanged). |
-| Divider | 14 px above, 12 px below, 1 px `line-2`. |
-| Facts | `GridLayout`: label column 76 px, 12 px column gap, 8 px row gap. Label 12 px `tx-3`, in a 20 px line. Value 13 px `tx`, 20 px lines, word wrap; a status icon (16 px, 8 px gap) leads the value when it has one. |
-
-Facts rows:
-
-| Row | When | Value |
-|---|---|---|
-| Layers | profile preset | Layer effect names: "Per-key paint, Static color". |
-| Effect | effect preset | "Wave · 3 colors · speed 0.8×". |
-| Keyboard | always | The compatibility text: `check-circle` in `ok` ("Fits your Wooting 60HE+.", "Works on any keyboard. No key is painted or masked."), `alert` in `warn` (missing keys, failed download, newer app, unreadable file), `info` in `tx-3` and text `tx-2` (downloading, no keyboard). Strings as Rust gives them today. Under it, when `can-review`: link "Review key mapping…". |
-| Privacy | a reactive layer | `lock` in `tx-3`, text `tx-2`: "Listens to key presses system-wide. Nothing is stored or sent." |
-
-Link "Review key mapping…": 24 px high, 6 px padding, x offset 18 px so its text lines up
-with the value text after the icon, radius 4, 13 px `accent-fg`, hover `ctl-hover` (120 ms),
-2 px `accent-fg` focus ring. Not underlined (Slint text has no underline).
-
-Removed: the file size (noise; still on the online index and in the mapping window, not
-here), "made on <board>" when the preset fits (the pill names the source board when it
-matters: "As made on …"), the tinted compatibility box, the PreviewCard frame and its
-"Preview on your …" line, the stray pause icon, the standalone Review button.
-
-**Action row:** padding 12 px top and bottom, 20 px left and right, 8 px between buttons.
-Add (primary) and Try on keyboard (outlined) at the left; a spacer; Export… and, for Yours,
-Delete as `subtle` buttons at the right (Delete `danger`). Effect presets have no Try.
-Unreadable file: Delete only.
-
-**States** (each as today, only the place changes):
-
-| State | Stage | Keyboard row | Actions |
-|---|---|---|---|
-| Fits | your board, still or playing | ok, link if `can-review` | all |
-| Works anywhere | your board | ok | all |
-| Needs mapping | as made + switch | warn, link | Add opens mapping (§5) |
-| Online, not downloaded / downloading | index still, "As made on …" | warn / info | Add per §4.6 |
-| Newer app | index still | warn | Add and Try disabled |
-| Unreadable file | none | warn with the reason | Delete for Yours |
-| No keyboard | sample board | info "Connect a keyboard to see how this fits." | all |
-| Nothing selected | none | none | none; "Select a preset to see it here." centred, 13 px `tx-3` |
-| Trying | unchanged | unchanged | Try disabled while it plays (TryBanner as §4.2) |
-
-**Motion:** hover and focus on the pill, link, tags and buttons 120 ms ease-out (existing
-tokens). No animation on selection change, so arrowing through the list does not flash.
-The preview frames are the only moving thing; play / pause swaps the icon at once. Reduced
-motion: unchanged rules (the preview stays as today). Nothing scales.
-
-**Accessibility:** focus order pill (if it is a button), As made switch, tags, Review link,
-Add, Try, Export, Delete. The stage has the name "Preview of <preset>"; the keys image is
-`none`. Each facts row reads as one text: "Keyboard: Fits your Wooting 60HE+.". Every pair
-is a token pair from `COLORS.md` (AA in both themes).
-
-**Slint changes** (Slint 1.19, software renderer):
-
-| File | Change |
-|---|---|
-| `ui/presets.slint` | Replace `PreviewCard` with `PreviewStage` (the box, plate `Rectangle`, keys `Image` with `image-fit: fill`, caption pill, optional `Segmented`); it keeps reporting its keys-area size through `preview-w` / `preview-h` / `preview-resized`. `DetailCard`: `VerticalLayout { if !broken: PreviewStage; ThemedScroll { info }; divider; actions }`, info padding 16/20. Replace `CompatNote` and the meta `Text` with a facts `GridLayout` and a `FactRow`-style pair per row. Restyle `TagChip` (24 px, border, no fill). Remove the standalone Review `Btn` and the privacy `Note` (both move into the facts). Export… becomes `subtle`. |
-| `ui/widgets.slint` | New `LinkBtn` (text, `accent-fg`, hover fill, focus ring, `KeyScope`, accessible button). |
-| `ui/presets-model.slint` | Add `subline`, `facts-label` ("Layers" / "Effect"), `facts-text`, `caption-lead`, `caption-board`, `preview-aspect: float`, `moving: bool`. Remove `meta` and `caption`. Optional: `as-made: bool` + `show-as-made: bool` for the switch. |
-| `src/app/presets.rs` | Fill the new fields in `detail_of` and `remote_detail`; `moving` from `thumbs::moves`; `preview-aspect` from the shown layout's `size`. Draw the preview with the keys-only renderer. |
-| `src/presets.rs`, `src/online/entries.rs` | Split `meta_line` into a subline and the layers / effect text; drop the size and "made on" parts from the detail (keep `size_text`, the mapping window and SDK views use theirs). Update the `meta_line` test. |
-| `src/thumbs.rs` | Add a keys-only `draw` variant: transparent background, no margin, canvas cap geometry with the skirt. List thumbnails keep the current `draw`. |
-
-Slint limits met by this design: no drop shadow (software-renderer support is new in 1.19,
-without spread or inner shadows; nothing here needs one), no rounded clip (the stage rounds its own top corners
-with `border-top-left-radius` / `border-top-right-radius` instead of relying on the card's
-`clip`), no text underline, no mixed font weights in one `Text` (the board name in the pill
-is a second `Text`), radial gradients avoided.
-
-Check: at 1100×700 the Fits, Effect and Reactive cards show without a scrollbar; the
-needs-mapping card scrolls by about 40 px (measured in the mockup); compare a build
-screenshot with `presets-detail-v2-dark.png` and `-light.png`.
-
-### 4.2 What Add does
-
-- **Add to profiles:** if mapping is needed (§5), the mapping window opens first. Then the GUI
-  builds a `ProfileFile` (name made unique: "Aurora 2"), sends `ImportProfile`, and shows a
-  toast "Added Aurora to profiles · Use now". Use now sends `SetActiveProfile`.
-- **Try on keyboard** (optional): `PreviewProfile` with the preset layers; a 44 px banner
-  "Trying Aurora · Keep / Stop" replaces it; leaving the view stops it.
-- **Add to <profile>:** inserts the layer by the D1 rule (`UX.md` §2.2) into the draft, as the
-  gallery does, then switches to Lighting with the new row selected. Undo is the normal
-  Revert.
-
-### 4.3 Gallery tab (`presets-gallery.png`)
-
-The add-layer gallery has a segmented control **Effects | Presets** under its header. The
-Presets tab lists local effect presets only, grouped by effect ("WAVE  9"); inside a group
-Yours come first, then Downloaded, then Built in, each by name. A row is 40 px: board thumb,
-name, "3 colors · 1.2×" (layout in [LIGHTING.md](LIGHTING.md) §3.6). Footer link "All presets
-→" opens the Presets view filtered to Effects. No network from the gallery. A tab, not a
-fourth group, keeps the effect list one screen tall.
-
-### 4.4 Save as preset (`presets-save.png`)
-
-Dialog 600 px, opened from the Profiles detail (**Save as preset…**, next to Export). The
-Lighting inspector's bookmark button (tooltip "Save as preset…") opens it in `layer-only` mode:
-440 px, no "What to save" radios, name first and the author, description and tags under
-"Details for sharing" ([LIGHTING.md](LIGHTING.md) §3.7).
-
-- "What to save" radios side by side: Whole profile ("Gaming · 3 layers") / Selected layer
-  ("Reactive ripple · 3 colors"). The opener preselects one.
-- Name (64), Author (64, optional, remembered in settings), Description (280, counter),
-  Tags (chip input, Enter adds, ≤ 8, lowercased and slugged as typed).
-- Preview strip: 120 px thumbnail plus "Works on any keyboard" or "Made for <layout>: paints
-  N keys".
-- Footer: "How to share ↗" (opens `presets/README.md`), Cancel, Export file…, **Save preset**.
-  Save writes to Yours and selects it in the Presets view if open. Export writes the file
-  only. Both validate first; errors sit under the field.
-
-### 4.5 Import and Export
-
-- **Presets → Import…:** any preset or profile file into Yours. An effect preset stays a
-  preset; nothing changes profiles yet.
-- **Profiles → Import:** unchanged for profile files; a profile preset becomes a profile
-  (mapping as §5); an effect preset goes to Yours with the toast "Saved as an effect preset.
-  Add it from the gallery."
-- **Export…** in the detail writes the preset file as it is (built-in, yours or downloaded),
-  for a PR.
-
-### 4.6 Offline and errors (`presets-offline.png`)
-
-- **No connection:** a 44 px warn banner over the list: "Can't reach GitHub. Online presets
-  are the list from 2 days ago. Downloaded ones still work." + Retry. Online rows that are not
-  downloaded keep their still; Add is disabled with the note "Not downloaded yet".
-- **Never fetched and offline:** the Online group shows "Online presets need a connection" +
-  Retry in place of rows.
-- **Index damaged or too large:** keep the cached index; banner "The online list could not be
-  read. Showing the last good one."
-- **Empty search:** "No presets match "neon"." + Clear filters.
-- **Empty Yours:** "Presets you save show up here." + Save current profile as preset.
-
+- **No connection:** the cached list stays, with its age. "Can't reach GitHub. Online presets are the list from 2 days ago. Downloaded ones still work."
+- **Never fetched and offline:** the Online list shows "Online presets need a connection" and Retry.
+- **Index damaged or too large:** the cached index stays. "The online list could not be read. Showing the last good one."
+- **Not downloaded:** an online preset can't be used until it is downloaded.
 ## 5. Key mapping
 
 ### 5.1 When
 
 - A preset with no `layout` never maps.
-- On Add, the GUI compares `used_keys` (Paint keys and mask keys of all layers) with the
+- When the preset is shown, the GUI compares `used_keys` (Paint keys and mask keys of all layers) with the
   target layout. Keys present by name need nothing.
-- The window opens **only** when `Resolution::unmapped()` is not empty (used keys missing on the
-  target that no fill covers, e.g. plain → split `Space` needs no window). Otherwise the add goes
-  straight through, and the detail offers "Review key mapping…" for the optional filling of
-  new keys (`presets-map-60-to-full.png`).
-- **Target keyboard:** the title-bar device. With several keyboards, the window has a
-  "Keyboard to fit" select. The profile still applies to every keyboard; keys match by name,
-  so keys kept for one board are harmless on another.
+- **Choose keys** is offered when `Resolution::unmapped()` is not empty: used keys missing on the
+  target that no fill covers (plain → split `Space` needs no place). Use does not wait for it.
+- **Target keyboard:** the keyboard on the stage. The preset still applies to every keyboard;
+  keys match by name, so keys kept for one board are harmless on another.
 - **Geometry:** target from the device's layout; source from `GetLayout { device, layout_id:
   Some(src) }` with a device of the same provider, else from the embedded
   `wooting/two-he-iso` reference (name match only works then, spatial suggestions are less
@@ -397,73 +225,23 @@ one source. Positions are key centres in key units; no scaling.
 `apply_map(layers, map, dropped)`: each layer keeps its own keys minus `dropped`, then each
 pair target ← source copies the source's colour (Paint) or membership (mask) to the target.
 After applying, `Layer::validate` runs; going over 256 paint keys shows "Too many painted keys.
-Drop some." and blocks Apply.
+Drop some." and blocks Use.
 
-### 5.3 Window (`presets-map-full-to-60.png`, `-light`, `presets-map-60-to-full.png`)
+### 5.3 Screen
 
-Dialog up to 1060 px wide, `VerticalLayout { body; footer }`.
+The screen is Choose keys in [DESIGN.md](DESIGN.md) §5.8. It shows the result on the keyboard in use, and the painted keys that have no place on it. The rules of §5.1 and §5.2 apply.
 
-- **Header:** "Fit "Synthwave grid" to your keyboard"; "Made on Wooting Two HE (ISO). Effects
-  fit any board; only painted keys need a place."; the keyboard select at the right.
-- **Boards:** side by side, each in a stage card: Preset (source, as made) and Your keyboard
-  (result, live). Source key states: unmatched = 2 px `warn` ring; suggested or mapped by the
-  user = accent ring + "→" badge; dropped = cap at 28 % + "×" badge; selected = pressed.
-  Target: keys receiving a colour = accent ring + "←" badge; new keys with nothing = dim cap.
-  Rings are a `Rectangle` border; no dashed lines (Slint cannot draw them).
-- **Hint line** (status): "Arrow Up selected. Click a key on your keyboard to give it this
-  colour, or press Delete to drop it. Esc cancels."
-- **List** "Not on your keyboard · 44", grouped Function row, Navigation, Arrows, Numpad,
-  Other keys. Chip 26 px: swatch, legend, state ("Not mapped" warn, "→ 1", "→ Esc · same
-  spot", "Dropped"). Per group: Drop / Undo drop. Header: Reset, Drop all not mapped. For
-  60 → full the list is "New keys on your keyboard" with the Fill switch and the copied pairs.
-- **Footer** 64 px: summary "4 same name · 2 same spot · 1 mapped by you · 17 dropped · 24
-  kept, unused here", Cancel, **Add profile** (or **Add layer**).
-- **Pick flow:** click a source key or chip → it is selected; click a target key → mapped
-  (replaces that target's previous source); click the same target again → unmapped.
-- Slint: reuse the canvas `Key` component with a `state` enum and one `badge` text; the
-  chip list is a `Flickable` with wrapped `HorizontalLayout`s per group.
 
 ## 6. Keyboard and focus
 
-| Keys | Where | Action |
-|---|---|---|
-| Ctrl+F | Presets | Focus search |
-| ↑ / ↓, Home / End | Preset list | Move selection (no download until 300 ms dwell) |
-| Enter | Preset list | Primary action of the selected preset |
-| F5 | Presets | Refresh the online list |
-| Arrows | Mapping boards | Move between keys (roving tab stop, as the canvas) |
-| Enter / Space | Mapping source / target key | Select / map to the selected source |
-| Delete | Mapping, selected key | Drop it |
-| Esc | Mapping | Clear the selection, then close (Cancel) |
+Keys for the Presets page and for Choose keys are in [DESIGN.md](DESIGN.md) §7.
 
-- Dialogs trap focus; first focus: Save → Name field; Mapping → the first "Not mapped" chip,
-  else Add.
-- Closing a dialog returns focus to its opener. After Add, focus goes to the toast action.
-- Every row and chip has an accessible name: "Synthwave grid, Profile by kiko, 44 keys to
-  map"; "F1: mapped to 1"; progress rows expose `progressbar` with the value.
-- Light theme: same structure; the keyboard plate stays dark, so plate-side rings use the Dark
-  accent and warn values.
-
-## 7. Code and work split
+## 7. Code
 
 New in core: `preset.rs` (Preset type over `ProfileFile`, `Kind`, `Meta`, `LayoutRef`,
 `validate`, `used_keys`, `resolve`, `apply_map`) and `preset_index.rs` (index types, entry
 check). Network in the gui with `catalog::{Transport, fetch_bytes, Http}` (feature
 `download`). The daemon and IPC do not change.
-
-| # | Brief | Needs | Check |
-|---|---|---|---|
-| 1 | core `preset.rs` + `preset_index.rs` + mapping, with tests for the 60 ANSI ↔ Two HE ISO, 80 ISO → JIS and split-space cases | effect-colors merged | `cargo test -p led-core preset` |
-| 2 | `xtask presets check/index`, CI steps, `presets/` with the built-ins, `presets/README.md` | 1 | CI fails on a bad file; index regenerates identically twice |
-| 3a | GUI Presets view, local only: built-in, Yours, Import, Export, Save dialog, gallery tab, Add | 1 | manual pass over §4 states; no network calls |
-| 3b | GUI online: index, cache, download, progress, offline and error states | 3a, m3-catalog merged | offline / damaged / too-large cases against a local HTTPS fixture |
-| 4 | Mapping window | 1 (3a for the entry points) | the two mockup cases give the same counts |
-
-2, 3a and 4 run in parallel after 1.
-
-**Must:** §2–§6 except the optional items, plus Try on keyboard (owner, 2026-12-20). **Optional:** animated result board
-in the mapping window; per-group Drop; animated thumbnails on hover; a shared tag vocabulary
-file; "Update available" for downloaded presets; ETag / If-None-Match on the index.
 
 ## 8. Owner answers (2026-12-20)
 
@@ -471,6 +249,4 @@ file; "Update available" for downloaded presets; ETag / If-None-Match on the ind
 2. Index publishing: bot commit of `index.json` to `main`.
 3. An online preset downloads once it stays selected for 300 ms.
 4. "Fill new keys" is on by default (copy the colour of the key in the same spot).
-5. Try on keyboard is a must.
-6. Presets is its own nav item, between Profiles and Devices.
-7. An effect preset may be a single Paint layer (it then carries a layout).
+5. An effect preset may be a single Paint layer (it then carries a layout).
