@@ -74,7 +74,10 @@ impl Effect for PlasmaStorm {
             level = (level + 0.14 * halo * halo).min(1.0) * hold;
             level *= smoothstep(0.0, 3.0, front - run);
             let mut light = Light::DARK;
-            light.brighten(level, || gradient::open(&self.colors, 1.0 - level * 1.1));
+            // The last colour is reached while the glow can still be seen.
+            light.brighten(level, || {
+                gradient::open(&self.colors, 1.0 - (level - 0.3).max(0.0) / 0.7)
+            });
             *px = light.pixel();
         }
         next_frame(ctx.t)

@@ -2,41 +2,21 @@
 
 use std::time::Duration;
 
-use led_core::KeyState;
+use led_core::{KeyId, KeyState};
 
-use super::{
-    noise::hash,
-    space::{key_pos, positions},
-};
+use super::{noise::hash, space::events};
 use crate::{FrameCtx, Next, builtin::next_frame};
 
 /// Presses closer together than this make each other smaller.
 const CROWD: Duration = Duration::from_millis(500);
 
-/// The key events of this frame, on the board in key units. The position is the LED nearest to the middle of
-/// the key, so a point of light drawn there always lands on one.
-pub(crate) fn events<'a>(
-    ctx: &'a FrameCtx<'a>,
-) -> impl Iterator<Item = ([f32; 2], KeyState, Duration)> + 'a {
-    ctx.input.iter().filter_map(|ev| {
-        let middle = key_pos(ctx, ev.key)?;
-        let pos = ctx
-            .keys
-            .iter()
-            .zip(positions(ctx))
-            .filter(|(k, _)| k.base() == ev.key.base())
-            .map(|(_, pos)| pos)
-            .min_by(|&a, &b| distance(a, middle).total_cmp(&distance(b, middle)))?;
-        Some((pos, ev.state, ev.t))
-    })
-}
-
-pub(crate) fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
-    (a[0] - b[0]).hypot(a[1] - b[1])
-}
-
-pub(crate) fn mix(a: [f32; 2], b: [f32; 2], f: f32) -> [f32; 2] {
-    [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
+/// Makes room for one more in a list that holds `cap`, oldest first: drops the oldest whose key is not held,
+/// the oldest of all when every one is.
+pub(crate) fn make_room<T>(list: &mut Vec<T>, cap: usize, held: impl Fn(&T) -> bool) {
+    if list.len() >= cap && !list.is_empty() {
+        let drop = list.iter().position(|p| !held(p)).unwrap_or(0);
+        list.remove(drop);
+    }
 }
 
 /// Seconds of scene time from `then` to `now`.
@@ -54,6 +34,7 @@ pub(crate) struct Touch {
     pub room: f32,
     /// Counts the presses: picks a colour or a side in turn.
     pub order: u32,
+    key: KeyId,
     at: Duration,
     released: Option<Duration>,
 }
@@ -92,7 +73,7 @@ pub(crate) struct Touches {
 }
 
 impl Touches {
-    /// At most `cap` presses (one at least); a new one beyond that drops the oldest.
+    /// At most `cap` presses (one at least); a new one beyond that drops the oldest released one.
     pub(crate) fn new(cap: usize) -> Self {
         Self {
             list: Vec::with_capacity(cap),
@@ -102,31 +83,29 @@ impl Touches {
     }
 
     pub(crate) fn take(&mut self, ctx: &FrameCtx) {
-        for (pos, state, t) in events(ctx) {
-            match state {
-                KeyState::Down => {
-                    let near = |p: &&Touch| t.saturating_sub(p.at) < CROWD;
-                    let crowd = self.list.iter().filter(near).count();
-                    let from = self.list.last().map(|p| p.pos);
-                    if self.list.len() >= self.cap {
-                        self.list.remove(0);
-                    }
-                    self.list.push(Touch {
-                        pos,
-                        from,
-                        room: 1.0 / (1.0 + 0.2 * crowd as f32),
-                        order: self.count,
-                        at: t,
-                        released: None,
-                    });
-                    self.count = self.count.wrapping_add(1);
+        for (ev, pos) in events(ctx) {
+            let (key, t) = (ev.key.base(), ev.t);
+            // A key is down once: a release ends its touch, and so does a second press without one.
+            for touch in &mut self.list {
+                if touch.key == key {
+                    touch.released.get_or_insert(t);
                 }
-                KeyState::Up => {
-                    let down = |p: &&mut Touch| p.pos == pos && p.released.is_none();
-                    if let Some(touch) = self.list.iter_mut().rev().find(down) {
-                        touch.released = Some(t);
-                    }
-                }
+            }
+            if ev.state == KeyState::Down {
+                let near = |p: &&Touch| t.saturating_sub(p.at) < CROWD;
+                let crowd = self.list.iter().filter(near).count();
+                let from = self.list.last().map(|p| p.pos);
+                make_room(&mut self.list, self.cap, |p| p.released.is_none());
+                self.list.push(Touch {
+                    pos,
+                    from,
+                    room: 1.0 / (1.0 + 0.2 * crowd as f32),
+                    order: self.count,
+                    key,
+                    at: t,
+                    released: None,
+                });
+                self.count = self.count.wrapping_add(1);
             }
         }
     }
@@ -156,7 +135,7 @@ impl Touches {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{bar_grid, down, grid, ms, named, up};
+    use crate::testing::{down, grid, ms, up};
 
     #[test]
     fn touches_keep_the_last_key_the_room_and_the_release() {
@@ -185,10 +164,27 @@ mod tests {
     }
 
     #[test]
-    fn an_event_lands_on_an_led_of_its_key() {
-        let g = bar_grid(true);
-        let input = [named(led_core::KeyId::Space, KeyState::Down, ms(0))];
-        let ctx = g.ctx(ms(0), ms(0), &input);
-        assert_eq!(events(&ctx).next().unwrap().0, [2.5, 1.5]);
+    fn a_full_list_drops_released_presses_before_held_ones() {
+        let g = grid(1, 4);
+        let mut touches = Touches::new(2);
+        let events = [
+            down(0, ms(0)),
+            down(1, ms(10)),
+            up(1, ms(20)),
+            down(2, ms(30)),
+        ];
+        touches.take(&g.ctx(ms(30), ms(0), &events));
+        let kept: Vec<_> = touches.iter().map(|p| p.pos[0]).collect();
+        assert_eq!(kept, [0.5, 2.5]);
+    }
+
+    #[test]
+    fn a_key_pressed_twice_without_a_release_is_one_press() {
+        let g = grid(1, 4);
+        let mut touches = Touches::new(4);
+        let events = [down(0, ms(0)), down(0, ms(10)), up(0, ms(20))];
+        touches.take(&g.ctx(ms(20), ms(0), &events));
+        touches.retain(ms(20), 1.0, |_| false);
+        assert_eq!(touches.iter().count(), 0);
     }
 }

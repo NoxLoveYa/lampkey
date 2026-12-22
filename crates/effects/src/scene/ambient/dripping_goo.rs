@@ -3,7 +3,8 @@
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    laps::{lap, mix},
+    laps::mix,
+    lights::cycle,
     noise::{hash, noise},
     space::{positions, time},
     tone::{alpha, dim, gradient, smoothstep},
@@ -129,7 +130,7 @@ impl Effect for DrippingGoo {
             let period = mix(PERIOD, hash(lane, 1, 7));
             // Neighbours are never in step.
             let offset = lane as f32 * 0.382 + 0.2 * hash(lane, 2, 7);
-            let (n, f) = lap(t, period, offset);
+            let (n, f) = cycle(t / f64::from(period) + f64::from(offset));
             let x = (lane as f32 + 0.25 + 0.5 * hash(lane, n, 3)) * w / lanes as f32;
             let radius = mix(DROP, hash(lane, n, 4));
             self.drips.push(drip(x, radius, f * period, h));

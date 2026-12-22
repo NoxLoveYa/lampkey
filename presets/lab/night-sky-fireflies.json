@@ -1,7 +1,7 @@
 {
   "schema": 4,
   "kind": "effect",
-  "name": "Fireflies",
+  "name": "Night glow",
   "meta": { "author": "led-setter", "description": "Green and gold lights come and go in the dark.",
             "tags": ["ambient", "calm"], "app": "0.1.0" },
   "brightness": 1.0,

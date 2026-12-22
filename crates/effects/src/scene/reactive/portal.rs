@@ -3,12 +3,7 @@
 
 use led_core::{Direction, Rgb};
 
-use super::super::{
-    canvas::Canvas,
-    space::heading,
-    tone::{gradient, smoothstep},
-    touches::Touches,
-};
+use super::super::{canvas::Canvas, space::heading, tone::smoothstep, touches::Touches};
 use crate::{Effect, FrameCtx, Next, Rgba};
 
 /// Seconds at speed 1.0: a pair stays open this long at least, then closes.
@@ -52,13 +47,14 @@ fn partner([x, y]: [f32; 2], [w, h]: [f32; 2]) -> [f32; 2] {
 }
 
 impl Effect for Portal {
-    /// The way in is the first colour, the way out the last; a bolt changes colour on its way through.
+    /// The way in is one colour, the way out the next of the list: the first pair of neighbours, then the next
+    /// press takes the next one. A bolt changes colour on its way through.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         self.pairs.take(ctx);
         self.pairs
             .retain(ctx.t, self.speed, |n| n.age < n.held.max(OPEN) + CLOSE);
         self.canvas.begin(ctx);
-        let ends = [0.0, 1.0].map(|p| gradient::open(&self.colors, p));
+        let steps = self.colors.len().saturating_sub(1).max(1);
         let mut pairs = self.pairs.iter().peekable();
         while let Some(pair) = pairs.next() {
             let n = pair.times(ctx.t, self.speed);
@@ -67,6 +63,11 @@ impl Effect for Portal {
                 .peek()
                 .map_or(f32::MIN, |p| p.times(ctx.t, self.speed).age);
             let gates = [pair.pos, partner(pair.pos, ctx.size)];
+            let from = pair.order as usize % steps;
+            let ends = [from, from + 1].map(|i| {
+                let i = i.min(self.colors.len().saturating_sub(1));
+                self.colors.get(i).copied().unwrap_or(Rgb::BLACK)
+            });
             let shut = match n.gone {
                 Some(gone) => {
                     let since = (n.age - n.held.max(OPEN)).max(next.min(gone));
@@ -78,7 +79,9 @@ impl Effect for Portal {
                 // The far end opens a moment later.
                 let open = smoothstep(0.0, 0.14, n.age - 0.06 * i as f32) * (1.0 - shut);
                 let radius = 1.2 * open;
-                let turn = if i == 0 { n.age } else { -n.age } * 8.0;
+                // It turns no faster above speed 1.
+                let age = n.age / self.speed.max(1.0);
+                let turn = if i == 0 { age } else { -age } * 8.0;
                 self.canvas.paint(|[x, y]| {
                     let (dx, dy) = (x - gate[0], y - gate[1]);
                     let r = dx.hypot(dy);
@@ -94,13 +97,15 @@ impl Effect for Portal {
             }
             let flare = (1.0 - n.age / 0.2).max(0.0);
             self.canvas.dot(pair.pos, 1.0, flare, ends[0]);
-            let last = ((n.held - FIRST) / EVERY).max(0.0) as i64;
-            let first = ((n.age - FIRST - (2.0 * WAY + LENGTH) / PACE) / EVERY)
+            // Real seconds: more often at a high speed would be a strobe on a held key.
+            let every = EVERY * self.speed.max(1.0);
+            let last = ((n.held - FIRST) / every).max(0.0) as i64;
+            let first = ((n.age - FIRST - (2.0 * WAY + LENGTH) / PACE) / every)
                 .ceil()
                 .max(0.0) as i64;
             for k in first..=last {
                 // From `-WAY` to 0 it flies at the first ring, from 0 to `WAY` away from the second.
-                let head = (n.age - FIRST - k as f32 * EVERY) * PACE - WAY;
+                let head = (n.age - FIRST - k as f32 * every) * PACE - WAY;
                 for (gate, color, from, to) in [
                     (gates[0], ends[0], -WAY, 0.0),
                     (gates[1], ends[1], 0.0, WAY),

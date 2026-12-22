@@ -7,11 +7,11 @@ use super::{
     super::{
         field::Field,
         noise::noise,
-        space::positions,
+        space::{events, positions},
         stepper::Stepper,
         tone::{alpha, gradient, smoothstep},
     },
-    glow::{events, seconds},
+    glow::seconds,
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 
@@ -160,9 +160,9 @@ impl Effect for InkBloom {
             self.steps.reset();
         }
         self.load = (self.load + seconds(ctx, self.speed) / REFILL * (1.0 - LEAST)).min(1.0);
-        for (pos, state) in events(ctx) {
+        for (ev, pos) in events(ctx) {
             self.held.retain(|&(held, _)| held != pos);
-            if state == KeyState::Down {
+            if ev.state == KeyState::Down {
                 // There and back again along the list, so it never jumps.
                 let hue = 1.0 - (1.0 - self.turn * 2.0).abs();
                 self.turn = (self.turn + NEXT_INK / 2.0) % 1.0;

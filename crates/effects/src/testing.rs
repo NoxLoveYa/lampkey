@@ -18,6 +18,19 @@ pub(crate) fn grid(rows: u8, cols: u8) -> KeyGrid {
     KeyGrid::from_layout(&Layout::generic_grid(rows, cols))
 }
 
+pub(crate) fn board_60() -> Layout {
+    Layout::from_json(include_str!(
+        "../../provider-wooting/layouts/wooting/60he-plus-ansi.json"
+    ))
+    .unwrap()
+}
+
+/// How bright a key looks over a black layer, `0.0..=1.0`: its luminance, weighted, not linearized.
+pub(crate) fn light(px: Rgba) -> f32 {
+    let [r, g, b] = [px.rgb.r, px.rgb.g, px.rgb.b].map(f32::from);
+    (0.2126 * r + 0.7152 * g + 0.0722 * b) * f32::from(px.a) / (255.0 * 255.0)
+}
+
 pub(crate) fn key(cell: u16) -> KeyId {
     KeyId::Grid(cell)
 }

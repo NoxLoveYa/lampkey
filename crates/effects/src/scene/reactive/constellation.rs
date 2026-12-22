@@ -5,8 +5,9 @@ use led_core::{Direction, KeyState, Rgb};
 
 use super::super::{
     canvas::Canvas,
+    space::{distance, events, mix},
     tone::gradient,
-    touches::{distance, events, mix},
+    touches::make_room,
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 
@@ -80,13 +81,12 @@ impl Constellation {
                 star.level -= dt * FADE;
             }
         }
-        for (pos, state, _) in events(ctx) {
+        for (ev, pos) in events(ctx) {
             self.idle = 0.0;
-            match state {
+            match ev.state {
                 KeyState::Down => self.add(pos),
                 KeyState::Up => {
-                    let down = |s: &&mut Star| s.pos == pos && s.held.is_some();
-                    if let Some(star) = self.stars.iter_mut().rev().find(down) {
+                    for star in self.stars.iter_mut().filter(|s| s.pos == pos) {
                         star.held = None;
                     }
                 }
@@ -96,12 +96,18 @@ impl Constellation {
         for (i, star) in self.stars.iter_mut().enumerate() {
             let newer = len - 1 - i;
             let turn = FIGURE.saturating_sub(newer + 1) as f32;
-            star.leaving |= newer >= FIGURE || self.idle > REST + turn * ONE_BY_ONE;
+            // A held star stays, however many come after it.
+            let done = newer >= FIGURE || self.idle > REST + turn * ONE_BY_ONE;
+            star.leaving |= star.held.is_none() && done;
         }
         self.stars.retain(|s| s.level > 0.0);
     }
 
     fn add(&mut self, pos: [f32; 2]) {
+        // A key is down once: a second press without a release lets go of the first.
+        for star in self.stars.iter_mut().filter(|s| s.pos == pos) {
+            star.held = None;
+        }
         // The same key again is the same star, lit anew.
         if let Some(last) = self.stars.last_mut().filter(|s| s.pos == pos && !s.leaving) {
             (last.age, last.held) = (0.0, Some(0.0));
@@ -112,9 +118,7 @@ impl Constellation {
         let own = self.colors.len().saturating_sub(1).max(1);
         let color = self.colors.get(self.count % own);
         self.count = (self.count + 1) % own;
-        if self.stars.len() >= MAX_STARS {
-            self.stars.remove(0);
-        }
+        make_room(&mut self.stars, MAX_STARS, |s| s.held.is_some());
         self.stars.push(Star {
             pos,
             age: 0.0,

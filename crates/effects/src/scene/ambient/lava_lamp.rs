@@ -22,11 +22,17 @@ const FRAME: Duration = Duration::from_millis(33);
 pub(crate) struct LavaLamp {
     colors: Vec<Rgb>,
     speed: f32,
+    /// This frame's.
+    blobs: Vec<Blob>,
 }
 
 impl LavaLamp {
     pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
-        Self { colors, speed }
+        Self {
+            colors,
+            speed,
+            blobs: Vec::new(),
+        }
     }
 }
 
@@ -39,36 +45,35 @@ struct Blob {
     cool: f32,
 }
 
-fn blobs(size: [f32; 2], t: f64) -> Vec<Blob> {
+fn blobs(size: [f32; 2], t: f64) -> impl Iterator<Item = Blob> {
     let [w, h] = size;
     let count = (w / SPACING).round().clamp(1.0, 10.0) as i64;
-    (0..count)
-        .map(|i| {
-            let trip = TRIP + LAZY * f64::from(hash(i, 0, 0));
-            let a = (t / trip + i as f64 * 0.381_966) * TAU;
-            let (sin, cos) = (a.sin() as f32, a.cos() as f32);
-            let wander = (t * 0.21 + f64::from(hash(i, 0, 1)) * TAU).sin() as f32;
-            Blob {
-                pos: [
-                    (i as f32 + 0.5) / count as f32 * w + wander * 1.1,
-                    // It rests at both ends and hurries through the middle.
-                    h / 2.0 + h * 0.44 * cos * (1.5 - 0.5 * cos * cos),
-                ],
-                radius: 1.35 + 0.6 * hash(i, 0, 2),
-                stretch: 1.0 + 0.35 * sin.abs(),
-                cool: smoothstep(-0.9, 0.9, -sin),
-            }
-        })
-        .collect()
+    (0..count).map(move |i| {
+        let trip = TRIP + LAZY * f64::from(hash(i, 0, 0));
+        let a = (t / trip + i as f64 * 0.381_966) * TAU;
+        let (sin, cos) = (a.sin() as f32, a.cos() as f32);
+        let wander = (t * 0.21 + f64::from(hash(i, 0, 1)) * TAU).sin() as f32;
+        Blob {
+            pos: [
+                (i as f32 + 0.5) / count as f32 * w + wander * 1.1,
+                // It rests at both ends and hurries through the middle.
+                h / 2.0 + h * 0.44 * cos * (1.5 - 0.5 * cos * cos),
+            ],
+            radius: 1.35 + 0.6 * hash(i, 0, 2),
+            stretch: 1.0 + 0.35 * sin.abs(),
+            cool: smoothstep(-0.9, 0.9, -sin),
+        }
+    })
 }
 
 impl Effect for LavaLamp {
     /// The blobs' pull adds up, and the wax is where it is strong: two close ones grow a bridge and merge.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
-        let blobs = blobs(ctx.size, time(ctx, self.speed));
+        self.blobs.clear();
+        self.blobs.extend(blobs(ctx.size, time(ctx, self.speed)));
         for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
             let (mut pull, mut cool) = (0.0, 0.0);
-            for blob in &blobs {
+            for blob in &self.blobs {
                 let dx = (x - blob.pos[0]) * blob.stretch;
                 let dy = (y - blob.pos[1]) / blob.stretch;
                 let one = blob.radius * blob.radius / (dx * dx + dy * dy).max(0.05);

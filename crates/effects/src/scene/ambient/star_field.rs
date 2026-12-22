@@ -26,11 +26,17 @@ const BLUR: f32 = 0.7;
 pub(crate) struct StarField {
     colors: Vec<Rgb>,
     speed: f32,
+    /// This frame's.
+    stars: Vec<Star>,
 }
 
 impl StarField {
     pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
-        Self { colors, speed }
+        Self {
+            colors,
+            speed,
+            stars: Vec::new(),
+        }
     }
 }
 
@@ -86,29 +92,28 @@ impl Effect for StarField {
         let blur = (BLUR * pace * self.speed).min(1.3);
         let pairs = (ctx.size[0] * 0.35).clamp(3.0, 6.0) as i64;
         let count = pairs * 2;
-        let stars: Vec<_> = (0..count)
-            .map(|i| {
-                // Two stars of one colour leave almost together to opposite sides: any frame shows where the middle is.
-                let start = (i % pairs) as f64 * 0.618_034 + (i / pairs) as f64 * 0.06;
-                let (n, age) = cycle(flown / life + start);
-                let turn = (i as f32 + 0.15 + 0.7 * hash(i, n, 0)) / count as f32 * TAU;
-                // The board is wide: lean the ways towards its sides.
-                let turn = turn - 0.38 * (2.0 * turn).sin();
-                let to = [mx * turn.cos(), my * turn.sin()];
-                let reach = to[0].abs().max(to[1].abs()).max(1e-3);
-                let far = END * ((age - 1.0) * life as f32).exp();
-                Star {
-                    way: [to[0] / reach, to[1] / reach],
-                    head: far * reach,
-                    length: (far * reach * (1.0 - (-blur).exp())).max(1.2),
-                    level: smoothstep(0.1, 0.25, far) * (0.2 + 0.85 * smoothstep(0.25, 0.7, far)),
-                    color: pick(&self.colors, hash(i % pairs, n, 2)),
-                }
-            })
-            .collect();
+        self.stars.clear();
+        self.stars.extend((0..count).map(|i| {
+            // Two stars of one colour leave almost together to opposite sides: any frame shows where the middle is.
+            let start = (i % pairs) as f64 * 0.618_034 + (i / pairs) as f64 * 0.06;
+            let (n, age) = cycle(flown / life + start);
+            let turn = (i as f32 + 0.15 + 0.7 * hash(i, n, 0)) / count as f32 * TAU;
+            // The board is wide: lean the ways towards its sides.
+            let turn = turn - 0.38 * (2.0 * turn).sin();
+            let to = [mx * turn.cos(), my * turn.sin()];
+            let reach = to[0].abs().max(to[1].abs()).max(1e-3);
+            let far = END * ((age - 1.0) * life as f32).exp();
+            Star {
+                way: [to[0] / reach, to[1] / reach],
+                head: far * reach,
+                length: (far * reach * (1.0 - (-blur).exp())).max(1.2),
+                level: smoothstep(0.1, 0.25, far) * (0.2 + 0.85 * smoothstep(0.25, 0.7, far)),
+                color: pick(&self.colors, hash(i % pairs, n, 2)),
+            }
+        }));
         for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
             let mut light = Light::DARK;
-            for star in &stars {
+            for star in &self.stars {
                 light.brighten(star.at([x - mx, y - my]), || star.color);
             }
             *px = light.pixel();

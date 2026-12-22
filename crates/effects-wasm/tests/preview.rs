@@ -159,6 +159,21 @@ fn a_press_is_handed_over_once() {
     assert_eq!(a.render(600.0), first.as_slice());
 }
 
+/// A page's clock can go back (a reload of its animation, a test harness); a press must not hang in the future.
+#[test]
+fn a_press_fades_although_the_clock_goes_back() {
+    let mut p = Preview::new(&preset_text("ember-ripple"), &layout_text(LAYOUT)).unwrap();
+    p.render(10_000.0);
+    p.press(0, true);
+    assert!(p.render(10_050.0).iter().any(|b| *b != 0));
+    p.press(0, false);
+    p.render(500.0);
+    assert!(
+        p.render(5_500.0).iter().all(|b| *b == 0),
+        "still lit 5 s on"
+    );
+}
+
 #[test]
 fn a_press_on_one_space_bar_segment_lights_all_five() {
     let layout_json = layout_text("60he-plus-ansi");

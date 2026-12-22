@@ -62,7 +62,8 @@ impl Effect for GravityWell {
             };
             self.canvas
                 .veil(|p| open * smoothstep(reach, reach * 0.45, place(p).0));
-            let turn = well.random(0) * 6.3 + SPIN * n.age;
+            // It turns no faster above speed 1.
+            let turn = well.random(0) * 6.3 + SPIN * n.age / self.speed.max(1.0);
             self.canvas.paint(|p| {
                 let (r, angle) = place(p);
                 if r >= reach {

@@ -40,8 +40,10 @@ pub struct Preview {
     grid: KeyGrid,
     keys: Vec<KeyId>,
     brightness: f32,
-    /// Time of the last render: presses are stamped with it and `dt` counts from it.
+    /// The page's time at the last render: `dt` counts from it.
     last_t: Duration,
+    /// The time the effects see, which never goes back: the sum of every `dt`. Presses are stamped with it.
+    clock: Duration,
     pending: Vec<KeyEvent>,
     /// `keys.len() * 3` bytes, rewritten by every render.
     rgb: Vec<u8>,
@@ -79,6 +81,7 @@ impl Preview {
             grid: KeyGrid::from_layout(&layout),
             brightness: profile.brightness,
             last_t: Duration::ZERO,
+            clock: Duration::ZERO,
             pending: Vec::new(),
             rgb: vec![0; keys.len() * 3],
             keys,
@@ -106,7 +109,7 @@ impl Preview {
         self.pending.push(KeyEvent {
             key,
             state: if down { KeyState::Down } else { KeyState::Up },
-            t: self.last_t,
+            t: self.clock,
         });
     }
 
@@ -121,7 +124,8 @@ impl Preview {
             Duration::ZERO
         };
         let dt = t.saturating_sub(self.last_t);
-        let ctx = self.grid.ctx(t, dt, &self.pending);
+        self.clock = (self.clock + dt).min(MAX_TIME);
+        let ctx = self.grid.ctx(self.clock, dt, &self.pending);
         let (mut frame, _next) = self.compositor.render(&ctx);
         self.pending.clear();
         self.last_t = t;

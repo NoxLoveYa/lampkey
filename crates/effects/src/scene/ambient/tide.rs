@@ -5,7 +5,8 @@ use std::f32::consts::{PI, TAU};
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    laps::{lap, turn},
+    laps::turn,
+    lights::cycle,
     noise::{hash, noise},
     space::{positions, time},
     tone::{alpha, dim, gradient, smoothstep},
@@ -39,7 +40,7 @@ impl Tide {
 
 /// How far the water has come at `t`, in key units, on a board `len` deep. `side` is the place along the shore.
 fn reach(t: f64, side: f32, len: f32) -> f32 {
-    let (n, f) = lap(t, SWELL, 0.0);
+    let (n, f) = cycle(t / f64::from(SWELL));
     // Comes in fast, runs out slowly.
     let f = if f < 0.4 {
         f / 0.8

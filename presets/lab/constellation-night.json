@@ -1,7 +1,7 @@
 {
   "schema": 4,
   "kind": "effect",
-  "name": "Night sky",
+  "name": "Midnight stars",
   "meta": { "author": "led-setter", "description": "White and gold stars joined by thin blue lines.",
             "tags": ["reactive", "calm"], "app": "0.1.0" },
   "brightness": 1.0,

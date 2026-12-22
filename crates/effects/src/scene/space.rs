@@ -1,6 +1,6 @@
 //! Where and when: keys in key units (1 = one plain key), the direction as a vector, the scene's own time.
 
-use led_core::{Direction, KeyId};
+use led_core::{Direction, KeyEvent, KeyId};
 
 use crate::FrameCtx;
 
@@ -31,6 +31,31 @@ pub(crate) fn key_pos(ctx: &FrameCtx, key: KeyId) -> Option<[f32; 2]> {
     (n > 0.0).then(|| [sum[0] / n, sum[1] / n])
 }
 
+/// This frame's key events, each with its key's place in key units: the LED nearest to the middle of the key,
+/// so a point of light drawn there always lands on one. Keys the layout lacks are left out.
+pub(crate) fn events<'a>(ctx: &'a FrameCtx) -> impl Iterator<Item = (&'a KeyEvent, [f32; 2])> + 'a {
+    ctx.input.iter().filter_map(|ev| {
+        let middle = key_pos(ctx, ev.key)?;
+        let pos = ctx
+            .keys
+            .iter()
+            .zip(positions(ctx))
+            .filter(|(k, _)| k.base() == ev.key.base())
+            .map(|(_, pos)| pos)
+            .min_by(|&a, &b| distance(a, middle).total_cmp(&distance(b, middle)))?;
+        Some((ev, pos))
+    })
+}
+
+pub(crate) fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// `f` of the way from `a` to `b`.
+pub(crate) fn mix(a: [f32; 2], b: [f32; 2], f: f32) -> [f32; 2] {
+    [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
+}
+
 /// The unit vector of `direction`, `y` down as in the layouts.
 pub(crate) fn heading(direction: Direction) -> [f32; 2] {
     match direction {
@@ -45,8 +70,18 @@ pub(crate) fn heading(direction: Direction) -> [f32; 2] {
 mod tests {
     use std::time::Duration;
 
+    use led_core::KeyState;
+
     use super::*;
-    use crate::testing::{bar_grid, grid};
+    use crate::testing::{bar_grid, grid, named};
+
+    #[test]
+    fn an_event_lands_on_an_led_of_its_key() {
+        let g = bar_grid(true);
+        let input = [named(KeyId::Space, KeyState::Down, Duration::ZERO)];
+        let ctx = g.ctx(Duration::ZERO, Duration::ZERO, &input);
+        assert_eq!(events(&ctx).next().unwrap().1, [2.5, 1.5]);
+    }
 
     #[test]
     fn positions_are_in_key_units() {

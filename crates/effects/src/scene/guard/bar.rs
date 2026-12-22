@@ -8,7 +8,7 @@ use led_core::{KeyId, KeyState};
 
 use super::{
     super::space::{key_pos, positions},
-    limiter::light,
+    value,
 };
 use crate::{FrameCtx, Rgba};
 
@@ -61,7 +61,7 @@ impl Bar {
         let mut copy = out[middle];
         copy.a = (f32::from(copy.a) * share).round() as u8;
         for (slot, _) in slots() {
-            if light(out[slot]) < light(copy) {
+            if value(out[slot]) < value(copy) {
                 out[slot] = copy;
             }
         }

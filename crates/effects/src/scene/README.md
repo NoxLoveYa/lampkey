@@ -10,40 +10,55 @@ units): big shapes, motion, real black between them.
    declared and re-exported in that folder's `mod.rs`.
 3. `mod.rs`: one arm in `build`, in the matching block.
 
-Then one or more `presets/lab/<slug>.json` (copy one; a test demands at least one per scene).
+Then one or more `presets/lab/<slug>.json` (copy one; a test demands at least one per scene). A preset is not
+named like another scene.
 `stack-<name>.json` is a `kind: "profile"` of up to 3 layers with a scene among them, the top one first. Names are
 unique across `presets/lab`, `effect` and `profile`.
 
-## Rules, checked by `tests.rs` over every scene
+## Rules, checked by `tests/` over every scene
 
 - A function of `ctx.t`, `dt`, input and state: no clock, no RNG crate. Randomness is `noise::hash`.
 - Right with 1, 2 and 16 colours, speed 0.1 and 4, `dt` 0 and days, an empty and a one-key board.
-- At most 3 flashes a second per key, at speed 4 and under fast typing too. A key's answer to its own
-  press does not count. White is the test's worst case.
+- Every default colour can be seen, and every offered direction looks different.
+- At most 3 flashes a second per key (the limiter's measure, below), with white, red, blue and the default
+  colours, at speeds 1 and 4, under typing and held keys. Lab presets too. The board does not jump from dark to
+  bright within 100 ms while one types; eight keys at once may light it.
 - `covers: true` means every key is opaque. Else leave untouched keys at `Rgba::CLEAR`.
-- Reactive: transparent and `Next::OnInput` at rest, within 30 s of scene time. Keep position and time only.
-- Reactive: a press lights its key in the same frame, and the space bar answers on all its LEDs.
-- Median under 60 µs for 126 keys (bench).
+- Reactive: transparent and `Next::OnInput` at rest, within 30 s of scene time. Keep position and time only. A
+  full list drops released entries before held ones (`touches::make_room`). A release without a press does
+  nothing.
+- Reactive: a press lights its key in the same frame, the space bar answers on all its LEDs, keys pressed all at
+  once all answer, and a held key keeps its light while others are typed.
+- Median under 50 µs for the 108 keys of the Two HE (bench).
 
-`guard/` wraps every reactive scene: `bar.rs` copies the middle LED of a held space bar to the others, then
-`limiter.rs` holds back a key that would flash a fourth time in a second. A scene does neither itself. The compositor
-runs the same limit over the final colour of a profile with a scene and more than one layer.
+## What is done for a scene
+
+`guard/` wraps every reactive scene, so none of them does this itself:
+
+- `bar.rs` copies the middle LED of a held space bar to the others.
+- `flash.rs` shows every press: a key the scene answers less brightly flashes in the first colour (150 ms of
+  scene time), and a key already lit above 0.7 dips to 0.7 of its light for 60 ms.
+
+`../limiter.rs` runs in the compositor, on the final colour of every profile with a scene. A flash is a rise of
+the brightest channel by 0.4 of full or more after a fall as large. A fourth rise in a second is held back, the
+third is kept for the key's own press, and a key with three spent does not fall that far. A scene whose own
+motion twinkles slows or softens it instead of leaning on the limiter: `Plankton`, `Jelly` and `PoolLight` hold
+3 a second of relative luminance steps of 0.1 (WCAG), with their own test.
 
 ## Helpers
 
 | File | What |
 |---|---|
-| `space.rs` | `positions(ctx)` and `key_pos` in key units, `time(ctx, speed)`, `heading(direction)` |
+| `space.rs` | `positions(ctx)` and `key_pos` in key units, `events`, `distance`, `mix`, `time`, `heading` |
 | `noise.rs` | `hash(x, y, z)`, `noise` (2D + time), `fbm` |
 | `tone.rs` | `gradient::looped` / `open` (palette), `smoothstep`, `dim`, `alpha` |
 | `stepper.rs` | `Stepper`: fixed time steps, capped per frame |
 | `field.rs` | `Field`: a grid over the board, `bump`, `sample` at a key |
-| `presses.rs` | `Presses`: bounded list of presses with position, press and release time |
 | `lights.rs` | `Light`, `glow`, `to_segment`, `cycle`, `pick`: moving lights and the brightest one at a key |
-| `laps.rs` | `lap`, `turn`, `mix`: loops that stay smooth after days |
+| `laps.rs` | `turn`, `mix`: loops that stay smooth after days |
 | `touches.rs` | `Touches`: the presses a reactive scene still draws, with hold time and crowding |
 | `canvas.rs` | `Canvas`: points, streaks and fields of light that add up per key |
-| `reactive/glow.rs` | `Glow`, `events`, `seconds`, soft shapes, for the slow reactive scenes |
+| `reactive/glow.rs` | `Glow`, `seconds`, soft shapes, for the slow reactive scenes |
 
 `crate::builtin::next_frame(ctx.t)` asks for the next frame. A slow scene asks `Next::At` later.
 

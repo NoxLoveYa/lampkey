@@ -27,6 +27,8 @@ pub(crate) struct Vortex {
     speed: f32,
     /// 1.0 or -1.0: which way it turns.
     way: f32,
+    /// 1.0 or -1.0: whether the colours run into the hole or out of it.
+    flow: f32,
 }
 
 impl Vortex {
@@ -35,12 +37,22 @@ impl Vortex {
             Direction::Right | Direction::Down => 1.0,
             Direction::Left | Direction::Up => -1.0,
         };
-        Self { colors, speed, way }
+        let flow = match direction {
+            Direction::Right | Direction::Left => 1.0,
+            Direction::Up | Direction::Down => -1.0,
+        };
+        Self {
+            colors,
+            speed,
+            way,
+            flow,
+        }
     }
 }
 
 impl Effect for Vortex {
-    /// The arms are lit, the water between them is dark. The colours run along the arms into the hole.
+    /// The arms are lit, the water between them is dark. The colours run along the arms into the hole, out of
+    /// it for `Up` and `Down`.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         let t = time(ctx, self.speed);
         let [w, h] = ctx.size;
@@ -59,7 +71,7 @@ impl Effect for Vortex {
             let level = smoothstep(0.25, 0.95, arm)
                 * smoothstep(HOLE * 0.35, HOLE * 1.5, r)
                 * (1.0 - 0.45 * smoothstep(4.0, 10.0, r));
-            let hue = depth * 0.33 + (t * 0.12).rem_euclid(1.0) as f32;
+            let hue = depth * 0.33 + self.flow * (t * 0.12).rem_euclid(1.0) as f32;
             *px = Rgba::opaque(dim(gradient::looped(&self.colors, hue), level));
         }
         next_frame(ctx.t)

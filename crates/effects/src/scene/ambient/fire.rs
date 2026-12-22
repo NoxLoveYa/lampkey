@@ -52,8 +52,9 @@ impl Effect for Fire {
                     - 0.95 * (height - 0.1);
             let mut light = Light::DARK;
             let level = smoothstep(0.04, 0.56, heat);
+            // The last colour is reached while the flame can still be seen.
             light.brighten(level * level, || {
-                gradient::open(&self.colors, 1.05 - heat * 1.15)
+                gradient::open(&self.colors, 1.0 - (heat - 0.35).max(0.0) * 1.5)
             });
             *px = light.pixel();
         }
