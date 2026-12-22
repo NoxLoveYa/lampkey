@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Fireflies",
+  "meta": { "author": "led-setter", "description": "Green and gold lights come and go in the dark.",
+            "tags": ["ambient", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "night_sky", "speed": 1.3, "direction": "right",
+                  "colors": ["#d8ff3a", "#7be000", "#ffc61a"] } }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Dying campfire",
+  "meta": { "author": "led-setter", "description": "Coals breathing in the dark, a few sparks rising.",
+            "tags": ["ambient", "calm", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "embers", "speed": 0.7, "direction": "right",
+                  "colors": ["#ffb040", "#ff4a00", "#a01000"] } }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Polar glow",
+  "meta": { "author": "led-setter", "description": "Soft green light rising from the bottom row.",
+            "tags": ["ambient", "calm", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "solar_wind", "speed": 0.45, "direction": "up",
+                  "colors": ["#b8ffe0", "#00f090", "#00a8c8", "#6a2ae0"] } }
+  ]
+}

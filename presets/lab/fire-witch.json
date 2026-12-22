@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Witchfire",
+  "meta": { "author": "led-setter", "description": "Slow green flames with violet tips.",
+            "tags": ["ambient", "neon"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "fire", "speed": 0.7, "direction": "right",
+                  "colors": ["#e4ff60", "#37ff4a", "#00a868", "#6a1ed8"] } }
+  ]
+}

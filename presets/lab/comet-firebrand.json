@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Firebrand",
+  "meta": { "author": "led-setter", "description": "A burning head that tears across and comes back.",
+            "tags": ["ambient", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "comet", "speed": 1.7, "direction": "right",
+                  "colors": ["#fff2c0", "#ff8a00", "#e01800", "#5a0030"] } }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Gas flame",
+  "meta": { "author": "led-setter", "description": "Quick blue flames with pale feet.",
+            "tags": ["ambient", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "fire", "speed": 1.5, "direction": "right",
+                  "colors": ["#d8f6ff", "#2fb0ff", "#1440ff", "#2a0a90"] } }
+  ]
+}

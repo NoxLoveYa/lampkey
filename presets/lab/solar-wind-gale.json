@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Solar gale",
+  "meta": { "author": "led-setter", "description": "Gusts from gold through pink to violet, off a sun on the left.",
+            "tags": ["ambient", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "solar_wind", "speed": 1, "direction": "right",
+                  "colors": ["#fff0a0", "#ff8a00", "#e0207a", "#5a1ec8"] } }
+  ]
+}

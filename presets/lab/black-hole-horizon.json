@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Event horizon",
+  "meta": { "author": "led-setter", "description": "Orange light spiralling into a white-hot ring.",
+            "tags": ["ambient", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "black_hole", "speed": 1, "direction": "right",
+                  "colors": ["#fff0c8", "#ff8a1f", "#b01800"] } }
+  ]
+}
