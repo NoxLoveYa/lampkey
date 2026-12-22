@@ -49,6 +49,8 @@ pub(crate) struct StageView {
     pub interactive: bool,
     /// The picture stands still.
     pub paused: bool,
+    /// The pointer and the cursor ring one light of a space bar: what they do there is to that light alone.
+    pub one_light: bool,
     /// For assistive technology; "Keyboard" when empty.
     pub name: String,
 }
@@ -391,11 +393,14 @@ impl App {
             return;
         };
         let state = self.state.borrow();
-        if !state.window_visible || state.shell.veiled {
-            return;
-        }
         let mut guard = self.stage.borrow_mut();
         let stage = &mut *guard;
+        // Under a dialog the picture rests, except to take the colours of another theme.
+        let dark = window.global::<crate::Tokens<'_>>().get_dark();
+        let rests = state.shell.veiled && stage.drawn.as_ref().is_none_or(|d| d.style.dark == dark);
+        if !state.window_visible || rests {
+            return;
+        }
         let Some(room) = stage
             .room
             .filter(|r| r.screen == state.screen && r.width > 0 && r.height > 0)
@@ -445,7 +450,7 @@ impl App {
 
         let scale = window.window().scale_factor();
         let global = window.global::<Stage<'_>>();
-        let style = Style::stage(window.global::<crate::Tokens<'_>>().get_dark(), scale);
+        let style = Style::stage(dark, scale);
         let fits = |d: &Drawn| d.room == room && d.style == style && d.layout == layout;
         if !stage.drawn.as_ref().is_some_and(fits) {
             let size = window.window().size().to_logical(scale);
@@ -486,6 +491,12 @@ impl App {
                 selected: stage.view.selected.clone(),
                 hovered: stage.hovered,
                 focused: stage.cursor.filter(|_| stage.ring),
+                // Only a picture of the keyboard itself shows what is held on it.
+                down: match stage.view.source {
+                    Source::Live => state.down.iter().copied().collect(),
+                    _ => Vec::new(),
+                },
+                one_light: stage.view.one_light,
             });
             global.set_picture(drawn.board.draw(&colors));
         }

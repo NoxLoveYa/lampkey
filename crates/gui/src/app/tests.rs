@@ -274,6 +274,56 @@ fn the_marks_and_the_pointer_of_the_stage() {
 }
 
 #[test]
+fn held_keys_look_pressed_on_the_picture_of_the_keyboard_itself() {
+    let (window, app, _) = open();
+    let stage = window.global::<Stage<'_>>();
+    let picture = || stage.get_picture().to_rgb8().unwrap().as_bytes().to_vec();
+    let hold = |keys: &[KeyId]| {
+        app.state.borrow_mut().down = keys.iter().copied().collect();
+        app.draw_stage();
+    };
+    let live = StageView {
+        source: Source::Live,
+        ..StageView::default()
+    };
+    show_stage(&window, &app, live);
+    let rest = picture();
+    hold(&[KeyId::KeyA]);
+    assert!(picture() != rest);
+    hold(&[]);
+    assert!(picture() == rest);
+    // A preview of other layers is not the keyboard.
+    show_stage(&window, &app, plays(EffectKind::Static));
+    let rest = picture();
+    hold(&[KeyId::KeyA]);
+    assert!(picture() == rest);
+}
+
+#[test]
+fn the_board_behind_a_dialog_takes_a_new_theme_and_nothing_else() {
+    let (window, app, _) = open();
+    let stage = window.global::<Stage<'_>>();
+    let picture = || stage.get_picture().to_rgb8().unwrap().as_bytes().to_vec();
+    show_stage(
+        &window,
+        &app,
+        StageView {
+            source: Source::Live,
+            ..StageView::default()
+        },
+    );
+    window.global::<Shell<'_>>().invoke_veiled(true);
+    let before = picture();
+    app.state.borrow_mut().down = [KeyId::KeyA].into();
+    app.draw_stage();
+    assert!(picture() == before, "it rests");
+    let tokens = window.global::<crate::Tokens<'_>>();
+    tokens.set_dark(!tokens.get_dark());
+    pass(50);
+    assert!(picture() != before, "the new theme");
+}
+
+#[test]
 fn a_message_keeps_its_button_until_it_is_too_late() {
     let (window, app, _) = open();
     let shell = window.global::<Shell<'_>>();

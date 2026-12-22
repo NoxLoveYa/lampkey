@@ -16,7 +16,7 @@ use super::{
     paint::{Canvas, blend, pixel},
     place::Place,
 };
-use crate::geometry;
+use crate::{geometry, press};
 
 /// How a board looks.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -181,7 +181,9 @@ impl Board {
         let cap_color = |key: usize| -> [f32; 3] {
             let c = floats(self.colors.get(key).copied().unwrap_or(Rgb::BLACK));
             let dark = 1.0 - c[0].max(c[1]).max(c[2]) / 255.0;
-            std::array::from_fn(|i| (off[i] * dark + c[i]).min(255.0))
+            let held = self.marks.down.contains(&self.layout.keys[key].id.base());
+            let light = if held { 1.0 - press::DARKEN } else { 1.0 };
+            std::array::from_fn(|i| (off[i] * dark + c[i]).min(255.0) * light)
         };
         let mut canvas = Canvas { pixels, width };
         for (cap, legend) in self.caps.iter().zip(&self.legends) {
@@ -306,6 +308,33 @@ mod tests {
         assert_ne!(pixels(&b.draw(&red)), kept);
         b.set_marks(Marks::default());
         assert_eq!(pixels(&b.draw(&red)), kept);
+    }
+
+    #[test]
+    fn a_held_key_is_darker_lit_or_not_and_comes_back() {
+        for (dark, color) in [(true, Rgb::new(200, 100, 40)), (false, Rgb::BLACK)] {
+            let mut b = board(Style::stage(dark, 1.0));
+            let colors = vec![color; b.layout.keys.len()];
+            let up = pixels(&b.draw(&colors));
+            let u = b.place.unit as f32;
+            // On the face of the bar, which has no legend.
+            let [x, y, w, _] = b.layout.key(KeyId::SpaceLed(3)).unwrap().rect;
+            let (x, y) = (
+                b.place.x as f32 + (x + w / 2.0) * u,
+                b.place.y as f32 + (y + 0.4) * u,
+            );
+            let at = y as usize * 700 + x as usize;
+            b.set_marks(Marks {
+                down: vec![KeyId::Space],
+                ..Marks::default()
+            });
+            let down = pixels(&b.draw(&colors));
+            let sum = |p: Rgb8Pixel| u32::from(p.r) + u32::from(p.g) + u32::from(p.b);
+            let (lit, held) = (sum(up[at]), sum(down[at]));
+            assert!(held * 10 < lit * 9, "{held} of {lit}");
+            b.set_marks(Marks::default());
+            assert!(pixels(&b.draw(&colors)) == up);
+        }
     }
 
     #[test]

@@ -398,6 +398,7 @@ fn stage_shots() {
             ],
             hovered: Some(KeyId::KeyG),
             focused: Some(KeyId::KeyK),
+            ..Marks::default()
         });
         hero.show(&bright);
         hero.screen.save(&format!("marks-{theme}"));

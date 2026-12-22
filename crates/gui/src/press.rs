@@ -4,7 +4,7 @@
 use led_core::Rgb;
 
 /// Share of its light a pressed key's top face loses.
-const DARKEN: f32 = 0.24;
+pub const DARKEN: f32 = 0.24;
 
 /// The face colour of a cap showing `color`, pressed or not.
 pub fn face(color: Rgb, down: bool) -> Rgb {

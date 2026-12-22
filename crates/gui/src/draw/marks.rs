@@ -19,6 +19,10 @@ pub struct Marks {
     pub hovered: Option<KeyId>,
     /// The keyboard cursor. Set it only while the board shows its focus (`BoardView.ring`).
     pub focused: Option<KeyId>,
+    /// Keys held on the real keyboard: their caps are drawn pressed. A held Space is all its lights.
+    pub down: Vec<KeyId>,
+    /// The tool acts on one light of a space bar: the pointer and the cursor ring that one, not the whole bar.
+    pub one_light: bool,
 }
 
 /// A line along the outline of a key: from `inner` to `outer` pixels off its cap (negative: on the cap).
@@ -64,20 +68,29 @@ pub fn rings(marks: &Marks, layout: &Layout, place: &Place, dark: bool, scale: f
         line(off + thick, off + thick + thin, other, 0.9),
     ];
 
+    let whole = crate::geometry::whole_keys(layout);
     let mut out = Vec::new();
-    let mut ring = |key: KeyId, lines: &[Line]| {
-        for index in layout.slots(key) {
-            draw(&key_shape(layout, index, place), lines, place, &mut out);
+    let mut ring = |key: KeyId, lines: &[Line], one_light: bool| {
+        let (of, key) = if one_light {
+            (layout, key)
+        } else {
+            (&whole, key.base())
+        };
+        for index in of.slots(key) {
+            draw(&key_shape(of, index, place), lines, place, &mut out);
         }
     };
-    if let Some(key) = marks.hovered.filter(|k| !marks.selected.contains(k)) {
-        ring(key, &hover);
+    let is_selected = |key: KeyId| marks.selected.iter().any(|s| s.base() == key.base());
+    if let Some(key) = marks.hovered.filter(|&k| !is_selected(k)) {
+        ring(key, &hover, marks.one_light);
     }
-    for key in &marks.selected {
-        ring(*key, &selected);
+    let mut selected_keys: Vec<KeyId> = marks.selected.iter().map(|k| k.base()).collect();
+    selected_keys.dedup();
+    for key in &selected_keys {
+        ring(*key, &selected, false);
     }
     if let Some(key) = marks.focused {
-        ring(key, &focused);
+        ring(key, &focused, marks.one_light);
     }
     out
 }
@@ -170,7 +183,7 @@ mod tests {
             let marks = Marks {
                 selected: selected.to_vec(),
                 hovered,
-                focused: None,
+                ..Marks::default()
             };
             rings(&marks, &layout, &place, true, 1.0)
         };
@@ -178,5 +191,43 @@ mod tests {
         assert_eq!(of(Some(key), &[key]), of(None, &[key]));
         assert!(!of(Some(key), &[]).is_empty());
         assert!(of(None, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_space_bar_has_one_ring_except_under_a_tool_for_one_light() {
+        let layout = test_layout("60he-plus-ansi");
+        let place = Place::fit(layout.size, (1100, 420), 0.0, 58.0);
+        let lights: Vec<KeyId> = (1..=5).map(KeyId::SpaceLed).collect();
+        // The columns of the pixels of the rings: their first and last.
+        let span = |marks: &Marks| {
+            let pixels = rings(marks, &layout, &place, true, 1.0);
+            let columns = pixels.iter().map(|p| p.0 % 1100);
+            (columns.clone().min().unwrap(), columns.max().unwrap())
+        };
+        let hovered = |one_light| Marks {
+            hovered: Some(lights[2]),
+            one_light,
+            ..Marks::default()
+        };
+        let selected = Marks {
+            selected: lights.clone(),
+            ..Marks::default()
+        };
+        let whole = span(&selected);
+        // The ring under the pointer is thinner than that of a selected key.
+        assert!(span(&hovered(false)).0.abs_diff(whole.0) <= 8);
+        let (from, to) = span(&hovered(true));
+        assert!(from > whole.0 + 58 && to + 58 < whole.1, "{from} {to}");
+        // No line between two lights: a column in the middle of the bar has only the top and the bottom edge.
+        let pixels = rings(&selected, &layout, &place, true, 1.0);
+        let joint = span(&hovered(true)).0 + 2;
+        let tall = pixels.iter().filter(|p| p.0 % 1100 == joint).count();
+        assert!(tall < 16, "{tall} pixels in column {joint}");
+        let cursor = Marks {
+            focused: Some(lights[2]),
+            one_light: true,
+            ..Marks::default()
+        };
+        assert!(span(&cursor).0 > whole.0 + 58);
     }
 }

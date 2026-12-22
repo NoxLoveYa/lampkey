@@ -150,6 +150,8 @@ impl Area for Customise {
                 .map(|l| paint::lights(l, s.selection.keys()))
                 .unwrap_or_default();
             view.name = format!("Keyboard. {}", paint::hint(s.customise.tool));
+            // The brush paints a single light of the space bar, so it says which.
+            view.one_light = s.customise.tool == CustomiseTool::Brush;
         }
         view
     }
