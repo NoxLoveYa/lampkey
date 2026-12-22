@@ -66,6 +66,17 @@ pub fn drop_index(from: usize, dy: f32, pitch: f32, len: usize) -> usize {
     target.clamp(0.0, (len - 1) as f32) as usize
 }
 
+/// The layer whose place a card held at `(x, y)` takes: `x` and `y` count cards from the first one, `columns` are side
+/// by side. Past an end of a row it is the last one there. `None`: it is held away from the pile.
+pub fn pile_index((x, y): (f32, f32), columns: usize, len: usize) -> Option<usize> {
+    let rows = len.div_ceil(columns.max(1));
+    if len == 0 || y < -1.0 || y > rows as f32 {
+        return None;
+    }
+    let near = |v: f32, n: usize| v.round().clamp(0.0, n.saturating_sub(1) as f32) as usize;
+    Some((near(y, rows) * columns + near(x, columns)).min(len - 1))
+}
+
 /// How far, in rows, row `row` shifts while row `from` is dragged over `target`: the rows between them make room.
 pub fn make_room(row: usize, from: usize, target: usize) -> i32 {
     if row == from {
@@ -179,6 +190,23 @@ mod tests {
         assert_eq!(drop_index(2, 36.0 * 0.51, 36.0, 5), 3);
         assert_eq!(drop_index(2, 36.0 * 0.49, 36.0, 5), 2);
         assert_eq!(drop_index(3, 10.0, 0.0, 5), 3, "no pitch, no move");
+    }
+
+    #[test]
+    fn a_held_card_takes_the_nearest_place_of_the_pile() {
+        assert_eq!(pile_index((1.0, 0.0), 6, 3), Some(1));
+        assert_eq!(pile_index((1.49, 0.3), 6, 3), Some(1));
+        assert_eq!(pile_index((0.51, -0.4), 6, 3), Some(1));
+        assert_eq!(pile_index((-4.0, 0.0), 6, 3), Some(0), "over the left edge");
+        assert_eq!(pile_index((9.0, 0.0), 6, 3), Some(2), "past the last card");
+        // Two rows of 8: the second one begins with layer 9.
+        assert_eq!(pile_index((0.2, 0.8), 8, 11), Some(8));
+        assert_eq!(pile_index((7.0, 1.0), 8, 11), Some(10));
+        assert_eq!(pile_index((9.0, 0.0), 8, 11), Some(7), "not the next row");
+        // Up over the keyboard, or below the window.
+        assert_eq!(pile_index((1.0, -1.1), 6, 3), None);
+        assert_eq!(pile_index((1.0, 1.1), 6, 3), None);
+        assert_eq!(pile_index((0.0, 0.0), 6, 0), None);
     }
 
     #[test]
