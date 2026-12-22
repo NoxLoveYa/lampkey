@@ -3,6 +3,7 @@
 
 import { createGLBoard } from './board-gl.js';
 import { createBoard2D } from './board-2d.js';
+import { createGhost, openAt, studyPreset } from './showcase.js';
 import { isSpaceSlot } from './space-bar.js';
 
 export function reducedMotion() {
@@ -13,9 +14,11 @@ export function reducedMotion() {
 const NO_TEXT = /^(radio|checkbox|button|submit|reset|range|color)$/;
 export const typing = (el) => !!el && (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName) || (el.tagName === 'INPUT' && !NO_TEXT.test(el.type)));
 
+const QUIET = 5000; // ms without a key of the visitor's before the page presses keys again
 const LOST_GIVE_UP = 3000; // a lost WebGL context that does not come back in this long: draw flat instead
 
 // makeGL(canvas, layout, options): the WebGL board to use, null when WebGL is refused.
+// ghost: a reactive preset has keys pressed for it while nobody types (showcase.js).
 // release: give the board's context and the preview back while the canvas is more than a screen away.
 // onPress(key, down, byVisitor): after a press went to the engine.
 export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fps = 40, legends = true, margin = 8, lift = 0, gain = 1, ghost = false, onFrame = null, onPress = null, makeGL = createGLBoard, release = false }) {
@@ -32,12 +35,12 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   let last = 0;
   let visible = true;
   let lastUserPress = -1e9;
-  let nextGhost = 0;
+  let study = null; // when the preset looks its best, and the presses it needs (with `ghost`)
+  let script = null; // those presses, running
   let index = new Map();
   let bar = []; // the key indices of the slots under the space bar
   let pressed = new Float32Array(0);
   let target = new Uint8Array(0);
-  let ghostRelease = [];
   let lostTimer = 0;
   let io;
   let ro;
@@ -94,9 +97,11 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
       if (error) throw new Error(error);
       return;
     }
-    preview = engine.preview(presetText, layoutText, presetSource);
+    preview = fresh();
     reactive = preview.needsInput;
   }
+
+  const fresh = () => engine.preview(presetText, layoutText, presetSource);
 
   // A new preview of the same preset: the engine cannot go back in time and the old one may belong to a
   // restarted engine. The keys held down stay held.
@@ -106,6 +111,8 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   }
 
   function build() {
+    study = null;
+    script = null;
     index = new Map(layout.keys.map((k, i) => [k.id, i]));
     // 60 / 80 % boards have the slots `Space.1..5` and no `Space`: the key (event.code `Space`) is the first
     // slot, and the engine lights the whole bar for a press on any of them.
@@ -156,20 +163,16 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     if (dt < 1000 / fps - 2) return;
     last = ts;
     const t = now();
-    if (ghost && reactive && t - lastUserPress > 5000 && t > nextGhost) {
-      const i = Math.floor(Math.random() * layout.keys.length);
-      if (!target[i]) { // a key the visitor holds is theirs to let go of
-        press(i, true);
-        ghostRelease.push([t + 140, i]);
+    if (ghost && reactive && t - lastUserPress > QUIET) {
+      if (!script) {
+        script = createGhost(learn().script, (i, down) => {
+          if (down && target[i]) return false; // a key the visitor holds is theirs to let go of
+          press(i, down);
+          return true;
+        });
+        script.begin(t);
       }
-      nextGhost = t + 700 + Math.random() * 600;
-    }
-    if (ghostRelease.length) {
-      ghostRelease = ghostRelease.filter(([at, i]) => {
-        if (t < at) return true;
-        press(i, false);
-        return false;
-      });
+      script.run(t);
     }
     try {
       frameAt(t, Math.min(dt, 80));
@@ -178,10 +181,12 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     }
   }
 
+  const learn = () => (study ??= studyPreset(fresh, layout, presetText));
+
   // Lets go of the keys the page pressed by itself.
   function endGhosts() {
-    for (const [, i] of ghostRelease) press(i, false);
-    ghostRelease = [];
+    if (script) script.letGo();
+    script = null;
   }
 
   function press(i, down, byVisitor = false) {
@@ -250,7 +255,6 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
       if (!presetText) reactive = false;
       t0 = performance.now() - startAt;
       tPaused = startAt;
-      nextGhost = startAt + 900;
       lastUserPress = -1e9;
       if (!playing) paintOnce();
     },
@@ -276,6 +280,15 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     showAt(tMs) {
       tPaused = tMs;
       if (presetText) revive();
+      paintOnce();
+    },
+    /** The still picture that shows what the preset does: lit, with the presses a reactive one needs. */
+    showStill() {
+      if (!presetText || far) { paintOnce(); return; }
+      if (preview) preview.free();
+      preview = openAt(fresh, learn());
+      tPaused = study.at;
+      lastT = -1;
       paintOnce();
     },
     play() {

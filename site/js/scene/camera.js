@@ -63,6 +63,8 @@ export function createCamera(view, box, aspect) {
   return {
     vp,
     eye,
+    /** The same camera for a board that stands at (x, y, z) instead of the middle. */
+    from: (x, y, z) => ({ vp: mul(vp, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1])), eye: [eye[0] - x, eye[1] - y, eye[2] - z] }),
     /** A world point in clip space. */
     project: (x, y, z) => toNdc(vp, x, y, z),
     /** The point of the plane at height `y` under a clip-space position: [x, z], or null. */

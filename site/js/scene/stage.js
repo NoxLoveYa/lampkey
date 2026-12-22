@@ -6,6 +6,8 @@
 //   stage.player.setPreset(text)
 //
 // view(narrow): the resting camera (camera.js) for a wide or a narrow screen.
+// lamps: the light of the room (board-gl.js).
+// release: false keeps the board's context while it is off screen (a dialog).
 // sway: degrees the camera leans at most. ghost: a reactive preset presses keys by itself while nobody types.
 // onKey(id, down): a key the visitor pressed; return true to keep the press from the engine (painting a key).
 // onPress(key, down): every press the engine got, the board's own ones too.
@@ -31,7 +33,7 @@ addEventListener('pointermove', (e) => {
 
 const mix = (a, b, k) => a + (b - a) * k;
 
-export async function createStage({ engine, canvas, layoutId, view, sway = 3, travel = 9, ghost = false, release = true, onKey = null, onPress = null, before = null, drawWith = null }) {
+export async function createStage({ engine, canvas, layoutId, view, sway = 3, travel = 9, ghost = false, release = true, lamps = 1, onKey = null, onPress = null, before = null, drawWith = null }) {
   const host = canvas.parentElement;
   const { layout, text } = await loadLayout(layoutId);
   const ids = layout.keys.map((k) => k.id);
@@ -59,7 +61,7 @@ export async function createStage({ engine, canvas, layoutId, view, sway = 3, tr
   const player = createPlayer({
     engine, canvas, layout, layoutText: text, ghost, release,
     makeGL: (el, l, opts) => {
-      const b = createGLBoard(el, l, { ...opts, view: view(innerWidth < NARROW) });
+      const b = createGLBoard(el, l, { ...opts, lamps, view: view(innerWidth < NARROW) });
       board = b;
       since = 0;
       return b && drawWith ? { ...b, draw: drawWith(b) } : b;
@@ -131,7 +133,8 @@ export async function createStage({ engine, canvas, layoutId, view, sway = 3, tr
   const follow = () => {
     if (motion.paused) {
       player.pause();
-      player.showAt(STILL_AT);
+      if (ghost) player.showStill();
+      else player.showAt(STILL_AT);
     } else {
       player.play();
     }

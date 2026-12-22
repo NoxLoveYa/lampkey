@@ -13,6 +13,7 @@ vec2 mapUv(vec2 xz) { return (xz + u_size * 0.5 + u_margin) / (u_size + 2.0 * u_
 
 const LIGHTS = `
 uniform vec3 u_eye; uniform vec2 u_mouse; uniform sampler2D u_map; uniform float u_glow;
+uniform float u_lamps; // how bright the room is, 0..1: in a dim one the keys' own light leads
 const vec3 COOL = vec3(0.80, 0.90, 1.0);
 const vec3 WARM = vec3(1.0, 0.56, 0.42);
 vec3 coolDir() { return normalize(vec3(-0.55 + u_mouse.x * 0.30, 0.66, -0.50 + u_mouse.y * 0.18)); }
@@ -24,15 +25,16 @@ vec3 falls(vec3 n, vec3 p) {
   l += COOL * 0.86 * mix(1.12, 0.62, x) * max(dot(n, coolDir()), 0.0);
   l += WARM * 0.80 * mix(0.10, 1.0, x * x) * max(dot(n, warmDir()), 0.0);
   l += vec3(0.30, 0.31, 0.40) * 0.42 * max(n.z, 0.0); // from the viewer's side
-  return l;
+  return l * u_lamps;
 }
 // what the metal sees in direction d: a dark room, two soft lamps and the glow of the ground
 vec3 room(vec3 d) {
   vec3 col = mix(vec3(0.020, 0.026, 0.070), vec3(0.200, 0.225, 0.310), smoothstep(-0.25, 0.95, d.y));
   col += COOL * 0.95 * smoothstep(0.70, 0.99, dot(d, coolDir()));
   col += WARM * 0.80 * smoothstep(0.76, 0.99, dot(d, warmDir()));
-  return col;
+  return col * u_lamps;
 }
+const float TURN = 0.27; // luminance of a cap up to which its legend is lit: white still stands out 3.3 to 1 there
 vec3 encode(vec3 c) { return pow(c / (1.0 + 0.30 * max(c.r, max(c.g, c.b))), vec3(1.0 / 2.2)); }
 float grain(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 `;
@@ -68,8 +70,9 @@ void main() {
 // ---- caps ----------------------------------------------------------------------------------------------------------------
 export const CAP_VS = HEAD + COMMON + SOLID_IN + `
 in vec4 a_key; in vec4 a_uv; in vec4 a_dyn; in float a_tone;
-out vec3 v_pos; out vec3 v_n; out vec2 v_p; out vec2 v_h; out vec3 v_col; out float v_press; out vec2 v_cell; out float v_part; out float v_tone; out float v_up;
+out vec3 v_pos; out vec3 v_n; out vec2 v_p; out vec2 v_h; out vec3 v_col; out float v_press; out vec2 v_cell; out float v_part; out float v_tone; out float v_up; flat out vec2 v_mid;
 void main() {
+  v_mid = a_key.xy;
   vec2 h = a_key.zw * 0.5 - 0.035;
   vec3 p = solid(a_key.xy, h, v_n);
   v_p = p.xz - a_key.xy; v_h = h;
@@ -82,8 +85,14 @@ void main() {
 }`;
 export const CAP_FS = HEAD + COMMON + LIGHTS + `
 uniform sampler2D u_atlas;
-in vec3 v_pos; in vec3 v_n; in vec2 v_p; in vec2 v_h; in vec3 v_col; in float v_press; in vec2 v_cell; in float v_part; in float v_tone; in float v_up;
+in vec3 v_pos; in vec3 v_n; in vec2 v_p; in vec2 v_h; in vec3 v_col; in float v_press; in vec2 v_cell; in float v_part; in float v_tone; in float v_up; flat in vec2 v_mid;
 out vec4 o;
+// The key's own light: the cap is a lamp shade over it. It takes the colour more than it gets brighter, strongest at
+// the rim and the foot, so a pale cap still shows a deep red or blue.
+vec3 soaked(vec3 c, vec3 hue, float lit, float rim) {
+  vec3 shade = c * mix(vec3(1.0), hue, 0.96) * 0.88 + hue * (0.155 + 0.085 * rim) * mix(2.6, 1.0, u_lamps) * (1.0 + 1.7 * v_press);
+  return mix(c, shade, lit * mix(0.76, 0.90, rim) * u_glow);
+}
 void main() {
   vec3 n = normalize(v_n);
   float top = step(0.5, v_part);
@@ -98,27 +107,28 @@ void main() {
   vec3 c = clay * falls(n, v_pos) * mix(0.26, 1.0, smoothstep(0.0, 0.92, up)) * (1.0 - 0.13 * v_press);
   c += room(reflect(-v, n)) * (0.020 + 0.20 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * up;
 
-  // the key's own light: the cap is a lamp shade over it. It takes the colour more than it gets brighter, strongest at
-  // the rim and the foot, so a pale cap still shows a deep red or blue.
   float mx = max(v_col.r, max(v_col.g, v_col.b));
   vec3 hue = v_col / max(mx, 0.004);
   float lit = pow(mx, 0.38);
   float rim = top > 0.5 ? smoothstep(0.30, 1.0, pow(dot(at * at * at * at, vec2(1.0)), 0.25)) : 1.0;
-  float soak = lit * mix(0.76, 0.90, rim);
-  vec3 shade = c * mix(vec3(1.0), hue, 0.96) * 0.88 + hue * (0.155 + 0.085 * rim) * (1.0 + 1.7 * v_press);
-  c = mix(c, shade, soak * u_glow);
+  c = soaked(c, hue, lit, rim);
   // and the light of the gap on the walls
   vec3 spill = texture(u_map, mapUv(v_pos.xz)).rgb * u_glow;
   c += spill * pow(1.0 - up, 1.4) * 1.1;
 
   if (top > 0.5) {
-    float ink = texture(u_atlas, v_cell).a;
-    vec3 shine = mix(hue, vec3(1.0), 0.66) * (0.75 + 0.65 * lit) * (1.0 + 0.4 * v_press);
+    float ink = min(1.0, texture(u_atlas, v_cell).a * 1.12);
     c += hue * lit * textureLod(u_atlas, v_cell, 3.0).a * 0.16 * u_glow;
-    // light through the legend, but dark print while the whole cap is bright (unlit, pale or white): judged once per cap
-    vec3 face = mix(clay * 0.9, clay * 0.8 * mix(vec3(1.0), hue, 0.96) + hue * 0.17, lit * 0.8);
-    float through = smoothstep(0.24, 0.25, lit) * (1.0 - smoothstep(0.300, 0.304, dot(face, vec3(0.2126, 0.7152, 0.0722))));
-    c = mix(c, mix(clay * mix(vec3(0.10), hue * 0.035, lit), shine, through), ink * 0.94);
+    // Light through the legend, or dark print where the cap itself is too bright for it, as the screen shows it. Judged once
+    // per cap, from its middle, and never a mix of the two: half way between them is the colour of the cap itself.
+    vec3 mid = soaked(clay * falls(vec3(0.0, 1.0, 0.0), vec3(v_mid.x, 0.21, v_mid.y)) * (1.0 - 0.13 * v_press), hue, lit, 0.0);
+    float face = dot(pow(encode(mid), vec3(2.2)), vec3(0.2126, 0.7152, 0.0722));
+    // the closer to the turn, the whiter the light
+    float near = smoothstep(0.04, 0.16, face);
+    vec3 shine = mix(hue, vec3(1.0), mix(0.66, 1.0, near)) * mix(0.75 + 0.65 * lit, 2.6, near) * (1.0 + 0.4 * v_press);
+    // light spreads past thin strokes, print does not: it takes the soft edge of the glyph too
+    vec3 print = clay * mix(vec3(0.02), hue * 0.01, lit);
+    c = face < TURN ? mix(c, shine, ink) : mix(c, print, smoothstep(0.04, 0.50, ink));
   }
   o = vec4(encode(c), 1.0);
 }`;
@@ -176,7 +186,15 @@ void main() {
   // the nearest lit keys, blurred more the further the light has travelled
   vec2 on = clamp(v_xz, -u_size * 0.5, u_size * 0.5);
   float away = length(v_xz - on);
-  vec3 light = textureLod(u_map, mapUv(mix(v_xz, on, 0.9)), 3.6).rgb * exp(-away * 0.75) * u_glow * 0.30;
+  vec2 from = mix(v_xz, on, 0.9);
+  vec3 light = vec3(0.0);
+  // a wide blur by hand: one texel of the small mip would show as a square
+  for (int i = 0; i < 12; i++) {
+    float turn = float(i) * 2.39996;
+    vec2 at = from + vec2(cos(turn), sin(turn)) * sqrt((float(i) + 0.5) / 12.0) * (1.1 + 0.7 * away);
+    light += textureLod(u_map, mapUv(clamp(at, -u_size * 0.5, u_size * 0.5)), 3.0).rgb;
+  }
+  light *= exp(-away * 1.15) * u_glow * 0.030;
   vec2 q = abs(v_xz) / (u_size * 0.5 + u_reach);
   // nothing reaches the end of the quad or the border of the canvas, where it would show as a straight cut
   vec2 b = min(gl_FragCoord.xy, u_px - gl_FragCoord.xy) / (u_px.y * 0.16);

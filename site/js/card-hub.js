@@ -1,36 +1,34 @@
 // The live previews of the presets grid, from ONE WebGL context: a shared off-screen board draws a card's frame
-// and the frame is copied onto the card's own 2D canvas. A card has an engine preview only while it is on screen
-// (and among the CAP cards nearest the middle of the screen); it gives the preview back when it leaves and keeps
+// and the frame is copied onto the card's own 2D canvas. A card has an engine preview (live.js) only while it is on
+// screen (and among the CAP cards nearest the middle of the screen); it gives the preview back when it leaves and keeps
 // its last picture. One loop at 30 fps draws every live card. Without WebGL2 each card draws its own flat board.
+// The card under the pointer leans toward it, and a reactive one is played by the pointer as it runs over the keys.
 // Keys the visitor types go to the card under the pointer or the focused card only.
 
 import { createGLBoard } from './board-gl.js';
-import { createBoard2D, EDGE } from './board-2d.js';
+import { createBoard2D } from './board-2d.js';
 import { presetText } from './data.js';
 import { ambient } from './ambient.js';
+import { createLive, keyIndex } from './live.js';
 import { typing } from './player.js';
-import { isSpaceSlot } from './space-bar.js';
 
-const STILL_AT = 1100;
 const CAP = 12; // cards that hold a preview (and move) at once; the other cards on screen get one still frame
 const FRAME_MS = 1000 / 30;
-const HUB_W = 560;
-const LOOK = { margin: 10, legends: false };
-const GHOST_AFTER = 5000;
+const WIDTHS = [840, 520]; // pixels of a card's picture; the second where the first is too slow
+const SLOW_MS = 60; // a mean frame gap over this, over SLOW_FRAMES frames, takes it
+const SLOW_FRAMES = 20;
+const VIEW = { yaw: -9, pitch: 55, fov: 24, fit: 0.93, maxH: 0.86, anchor: [0, 0.01] };
+const LEAN = { yaw: 9, pitch: 7, fit: 0.03 }; // what the pointer adds to VIEW
+const LAMPS = 0.2; // a dim room: the effect is to be seen at a glance
+const FLAT = { margin: 14, legends: false };
 
-// The key of each event.code. A 60 / 80 % board has the slots Space.1..5 and no Space: the Space key is the first slot,
-// and the engine lights the whole bar for a press on any of them.
-function keyIndex(layout) {
-  const m = new Map(layout.keys.map((k, i) => [k.id, i]));
-  const slot = layout.keys.findIndex((k) => isSpaceSlot(k.id));
-  if (slot >= 0 && !m.has('Space')) m.set('Space', slot);
-  return m;
-}
-
-function sizeFor(layout) {
-  const [W, H] = layout.size;
-  const s = (HUB_W - 2 * LOOK.margin) / (W + 2 * EDGE);
-  return { w: HUB_W, h: Math.ceil((H + 2 * EDGE) * s + 2 * LOOK.margin) };
+/** A picture as high as the board needs, seen from VIEW. */
+function sizeFor(layout, w) {
+  const [W, D] = layout.size.map((v) => v + 0.72);
+  const rad = Math.PI / 180;
+  const across = W * Math.cos(VIEW.yaw * rad) + D * Math.sin(-VIEW.yaw * rad);
+  const up = (D * Math.cos(VIEW.yaw * rad) + W * Math.sin(-VIEW.yaw * rad)) * Math.sin(VIEW.pitch * rad) + 0.6;
+  return { w, h: Math.ceil(w * ((up / across) * VIEW.fit + 0.075)) };
 }
 
 /**
@@ -40,10 +38,9 @@ function sizeFor(layout) {
  */
 export function createCardHub({ engine, base, layout, layoutText, paused, source = async () => null }) {
   const hub = document.createElement('canvas');
-  let size = sizeFor(layout);
-  hub.width = size.w;
-  hub.height = size.h;
-  const board = createGLBoard(hub, layout, { ...LOOK, quality: 'card', onRestored: () => live.forEach((c) => c.preview && frame(c, performance.now())) });
+  let width = 0; // index in WIDTHS
+  let size = sizeFor(layout, WIDTHS[width]);
+  const board = createGLBoard(hub, layout, { view: VIEW, legends: false, quality: 'card', lamps: LAMPS, onRestored: () => live.forEach((c) => draw(c, 0)) });
   if (board) board.setSize(size.w, size.h);
 
   const cards = new Map(); // element -> card
@@ -52,10 +49,12 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
   let index = keyIndex(layout);
   let raf = 0;
   let last = 0;
+  let gaps = [];
   let suspended = false;
+  let late = false; // paused or resumed while suspended: the cards follow when they are seen again
   let hovered = null;
   let focused = null;
-  let lead = null;
+  let lead = null; // the card that lights the ground
   let held = null; // the card the pressed keys belong to
 
   // What went wrong quietly (a failed file, a failed frame): the last few, for a stalled page to show.
@@ -82,78 +81,45 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     return Math.abs(r.top + r.height / 2 - innerHeight / 2);
   };
 
-  function paint(card, rgb) {
+  const viewOf = ({ lean: { x, y, k } }) => (k < 0.004 ? VIEW : { ...VIEW, yaw: VIEW.yaw + x * k * LEAN.yaw, pitch: VIEW.pitch - y * k * LEAN.pitch, fit: VIEW.fit + k * LEAN.fit });
+
+  function paint(card, rgb, pressed) {
     card.drawn = true;
     if (board && !board.lost) {
-      if (card.flat) {
+      if (card.flat || card.canvas.width !== size.w || card.canvas.height !== size.h) {
         // the flat board of a lost context left its own size and pixel ratio on the canvas
         card.flat = null;
         card.canvas.width = size.w;
         card.canvas.height = size.h;
-        card.ctx.setTransform(1, 0, 0, 1, 0, 0);
       }
-      board.draw(rgb, null);
+      const view = viewOf(card);
+      if (view !== VIEW) board.setView(view);
+      board.draw(rgb, pressed);
+      if (view !== VIEW) board.setView(VIEW);
+      card.ctx.setTransform(1, 0, 0, 1, 0, 0);
       card.ctx.clearRect(0, 0, size.w, size.h);
       card.ctx.drawImage(hub, 0, 0);
     } else {
-      if (!card.flat) card.flat = createBoard2D(card.canvas, layout, LOOK);
-      card.flat.draw(rgb, null);
+      if (!card.flat) card.flat = createBoard2D(card.canvas, layout, FLAT);
+      card.flat.draw(rgb, pressed);
     }
   }
 
-  function make(card, at) {
-    if (card.preview) card.preview.free();
-    card.preview = engine.preview(card.text, layoutText, card.src);
-    card.el.dataset.live = '1';
-    card.el.toggleAttribute('data-reactive', card.preview.needsInput);
-    card.t0 = performance.now() - at;
-    card.nextGhost = at + 900;
-    card.lastUser = -1e9;
-    card.release = [];
-    card.down = new Set();
-  }
-
-  // One frame of a card at the clock time of now (or its still time when paused); a failed frame keeps the picture.
-  function frame(card, now) {
+  // One frame of a card, `dt` ms after the last (0: a still one); a failed frame keeps the picture.
+  function draw(card, dt) {
+    if (!card.live) return;
     try {
-      if (!card.preview || card.preview.stale) make(card, card.at);
-      const t = paused ? STILL_AT : now - card.t0;
-      card.at = t;
-      if (!paused && card.preview.needsInput) ghost(card, t);
-      const rgb = card.preview.render(t);
-      if (card === lead) ambient.push(rgb, paused ? 400 : FRAME_MS);
-      paint(card, rgb);
+      const { lean } = card;
+      const k = 1 - Math.exp(-dt / 130);
+      lean.k += ((card === hovered && !paused ? 1 : 0) - lean.k) * k;
+      lean.x += (lean.tx - lean.x) * k;
+      lean.y += (lean.ty - lean.y) * k;
+      const rgb = card.live.frame(dt);
+      card.rgb = rgb;
+      if (card === lead && ambient.state.focusEl === card.el) ambient.push(rgb, dt || 400);
+      paint(card, rgb, card.live.pressed);
     } catch (e) {
-      note('frame', e); // the next frame tries again with a fresh preview
-    }
-  }
-
-  function ghost(card, t) {
-    if (t - card.lastUser > GHOST_AFTER && t > card.nextGhost) {
-      const i = Math.floor(Math.random() * layout.keys.length);
-      if (!card.down.has(i)) { // a key the visitor holds is theirs to let go of
-        press(card, i, true);
-        card.release.push([t + 140, i]);
-      }
-      card.nextGhost = t + 700 + Math.random() * 600;
-    }
-    if (card.release.length) {
-      card.release = card.release.filter(([at, i]) => {
-        if (t < at) return true;
-        press(card, i, false);
-        return false;
-      });
-    }
-  }
-
-  function press(card, i, down) {
-    if (!card.preview || (card.down.has(i) === down)) return;
-    try {
-      card.preview.press(i, down);
-      if (down) card.down.add(i);
-      else card.down.delete(i);
-    } catch {
-      /* a stale preview: the next frame makes a new one */
+      note('frame', e);
     }
   }
 
@@ -168,6 +134,12 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     }
   }
 
+  const createFor = (card) => {
+    const made = createLive({ engine, text: card.text, layout, layoutText, source: card.src });
+    card.el.toggleAttribute('data-reactive', made.reactive);
+    return made;
+  };
+
   async function start(card) {
     const gen = ++card.gen;
     try {
@@ -178,23 +150,20 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     }
     if (gen !== card.gen || !live.has(card)) return;
     try {
-      make(card, STILL_AT);
+      card.live = createFor(card);
+      card.el.dataset.live = '1';
     } catch (e) {
       note('make', e);
-      card.preview = null;
       return;
     }
-    frame(card, performance.now());
+    draw(card, 0);
     wake();
   }
 
   function stop(card) {
     card.gen++;
-    if (card.preview) {
-      try { card.preview.free(); } catch { /* the engine restarted: nothing to give back */ }
-    }
-    card.preview = null;
-    card.down = new Set();
+    if (card.live) card.live.free();
+    card.live = null;
     delete card.el.dataset.live;
   }
 
@@ -205,11 +174,11 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     try {
       await load(card, gen);
       if (gen !== card.gen || live.has(card)) return; // the board changed, or the card went live and draws itself
-      const pv = engine.preview(card.text, layoutText, card.src);
+      const still = createFor(card);
       try {
-        paint(card, pv.render(STILL_AT));
+        paint(card, still.frame(0), null);
       } finally {
-        pv.free();
+        still.free();
       }
     } catch (e) {
       note('still', e);
@@ -233,7 +202,13 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     }
     for (const c of order) if (!want.has(c) && !c.drawn) drawStill(c);
     lead = order.find((c) => c === hovered || c === focused) || order[0] || null;
-    ambient.focus(lead ? lead.el : null);
+    shine();
+  }
+
+  // The lead card lights the ground, unless another board of the page does and no card is pointed at.
+  function shine() {
+    const now = ambient.state.focusEl;
+    if (!now || cards.has(now) || (lead && lead === hovered)) ambient.focus(lead ? lead.el : null);
   }
 
   // The order is by the middle of the screen: after a scroll a still card that is nearer takes a slot.
@@ -243,15 +218,41 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     scrollTimer = setTimeout(rebalance, 120);
   }, { passive: true });
 
+  // A smaller picture where the GPU cannot keep up: every card changes size with its next frame.
+  function keepUp(gap) {
+    if (width === WIDTHS.length - 1 || gap > 1000) return;
+    gaps.push(gap);
+    if (gaps.length < SLOW_FRAMES) return;
+    const mean = gaps.reduce((a, b) => a + b) / gaps.length;
+    gaps = [];
+    if (mean > SLOW_MS) resize(++width);
+  }
+
+  function resize(step) {
+    size = sizeFor(layout, WIDTHS[step]);
+    if (board) board.setSize(size.w, size.h);
+    for (const c of cards.values()) {
+      if (live.has(c) || !c.drawn || c.flat) continue;
+      const old = createImageBitmap(c.canvas);
+      const { gen } = c;
+      old.then((picture) => {
+        if (live.has(c) || gen !== c.gen) return;
+        c.canvas.width = size.w;
+        c.canvas.height = size.h;
+        c.ctx.drawImage(picture, 0, 0, size.w, size.h);
+      }).catch(() => {});
+    }
+  }
+
   function tick(ts) {
     raf = 0;
     if (suspended || paused || document.hidden || !live.size) return;
     raf = requestAnimationFrame(tick);
-    if (ts - last < FRAME_MS - 2) return;
+    const gap = ts - last;
+    if (gap < FRAME_MS - 2) return;
+    if (last) keepUp(gap);
     last = ts;
-    const now = performance.now();
-    lead = [...live].find((c) => c === hovered || c === focused) || lead;
-    for (const c of live) if (c.preview) frame(c, now);
+    for (const c of live) draw(c, Math.min(gap, 80));
   }
 
   function wake() {
@@ -261,49 +262,93 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     }
   }
 
-  // ---- the visitor's keys ----------------------------------------------------------------------------------------
-  const target = () => hovered || focused;
-  function releaseAll(card) {
-    if (card) for (const i of [...card.down]) press(card, i, false);
+  // Every live card goes on, or rests on its still picture.
+  function follow() {
+    late = false;
+    for (const c of live) {
+      if (!c.live) continue;
+      if (paused) {
+        c.lean.k = 0;
+        c.live.rest();
+        draw(c, 0);
+      } else {
+        c.live.resume();
+      }
+    }
+    wake();
   }
+
+  // ---- the visitor's keys and pointer ------------------------------------------------------------------------------
+  const target = () => hovered || focused;
   function setHeld() {
     const t = target();
-    if (held && held !== t) releaseAll(held);
+    if (held && held !== t && held.live) held.live.release();
     held = t;
     if (t) lead = t;
+    shine();
   }
+
+  function press(card, key, down) {
+    if (!card.live) return;
+    card.live.press(key, down, paused);
+    if (paused) draw(card, 0); // a still grid shows the press
+    if (!down || !board || board.lost || paused) return;
+    board.setView(viewOf(card));
+    const [x, y] = board.screenOf(key, card.canvas);
+    board.setView(VIEW);
+    ambient.ring(x, y, [0.3, 0.62, 0.9]);
+  }
+
   const onKey = (down) => (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || e.target.closest?.('[role=listbox]') || suspended) return;
     const card = target();
-    const i = index.get(e.code);
-    if (!card || !card.preview || i === undefined) return;
-    card.lastUser = card.at || 0;
-    if (down) { // let go of the page's own presses: the release of one on the same key would end the visitor's
-      for (const [, k] of card.release) press(card, k, false);
-      card.release = [];
-    }
-    press(card, i, down);
-    if (paused) frame(card, performance.now()); // a still grid shows the press at its still time
+    const key = index.get(e.code);
+    if (card && key !== undefined) press(card, key, down);
   };
   addEventListener('keydown', onKey(true));
   addEventListener('keyup', onKey(false));
-  addEventListener('blur', () => live.forEach(releaseAll));
+  const releaseAll = () => live.forEach((c) => c.live && c.live.release());
+  addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) live.forEach(releaseAll);
+    if (document.hidden) releaseAll();
     else wake();
   });
 
+  // The pointer over a card: the board leans to it, and a reactive preset has the key under it pressed.
+  function point(card, e) {
+    if (e.pointerType === 'touch' || paused || !board || board.lost) return;
+    const r = card.canvas.getBoundingClientRect();
+    card.lean.tx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
+    card.lean.ty = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
+    if (!card.live || !card.live.reactive) return;
+    board.setView(viewOf(card));
+    const key = board.keyAt(e.clientX, e.clientY, card.canvas);
+    board.setView(VIEW);
+    if (key === card.under) return;
+    if (card.under >= 0) card.live.press(card.under, false, false);
+    card.under = key;
+    if (key >= 0) card.live.press(key, true, false);
+  }
+
+  function leave(card) {
+    if (hovered === card) hovered = null;
+    if (card.under >= 0 && card.live) card.live.press(card.under, false, false);
+    card.under = -1;
+    setHeld();
+  }
+
   return {
     /** What a stalled grid can say about itself: cards seen, cards holding a preview, the last quiet errors. */
-    stats: () => ({ cards: cards.size, observed, visible: visible.size, live: live.size, suspended, paused, gl: !!board && !board.lost, errors: [...errors] }),
+    stats: () => ({ cards: cards.size, observed, visible: visible.size, live: live.size, suspended, paused, width: size.w, gl: !!board && !board.lost, errors: [...errors] }),
     /** A card: its element (hover and focus are read from it), its canvas and the preset id. */
     add(el, canvas, id) {
       canvas.width = size.w;
       canvas.height = size.h;
-      const card = { el, canvas, ctx: canvas.getContext('2d'), id, text: null, src: null, preview: null, drawn: false, gen: 0, t0: 0, at: STILL_AT, release: [], down: new Set(), flat: null };
+      const card = { el, canvas, ctx: canvas.getContext('2d'), id, text: null, src: null, live: null, drawn: false, gen: 0, flat: null, under: -1, lean: { x: 0, y: 0, tx: 0, ty: 0, k: 0 } };
       cards.set(el, card);
       el.addEventListener('pointerenter', () => { hovered = card; setHeld(); });
-      el.addEventListener('pointerleave', () => { if (hovered === card) hovered = null; setHeld(); });
+      el.addEventListener('pointermove', (e) => point(card, e));
+      el.addEventListener('pointerleave', () => leave(card));
       el.addEventListener('focusin', () => { focused = card; setHeld(); });
       el.addEventListener('focusout', () => { if (focused === card) focused = null; setHeld(); });
       io.observe(el);
@@ -312,10 +357,8 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     setLayout(l, text) {
       layout = l;
       layoutText = text;
-      size = sizeFor(l);
+      size = sizeFor(l, WIDTHS[width]);
       index = keyIndex(l);
-      hub.width = size.w;
-      hub.height = size.h;
       if (board) {
         board.setLayout(l);
         board.setSize(size.w, size.h);
@@ -326,6 +369,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
         c.flat = null;
         c.src = null;
         c.drawn = false;
+        c.under = -1;
         c.gen++; // answers still on their way were for the old board
         if (live.has(c)) {
           stop(c);
@@ -336,25 +380,17 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     },
     setPaused(v) {
       paused = v;
-      if (v) {
-        for (const c of live) {
-          if (!c.preview) continue;
-          make(c, STILL_AT); // a clean still frame: a new preview, drawn at its still time
-          frame(c, performance.now());
-        }
-      } else {
-        const now = performance.now();
-        for (const c of live) c.t0 = now - (c.at || STILL_AT);
-        wake();
-      }
+      if (suspended) late = true;
+      else follow();
     },
-    // a dialog covers the grid: nothing moves behind it
+    // the detail covers the grid: nothing moves behind it
     suspend(v) {
       suspended = v;
       if (v) {
-        live.forEach(releaseAll);
+        releaseAll();
       } else {
         rebalance();
+        if (late) follow();
         wake();
       }
     },

@@ -11,7 +11,7 @@ import { motion } from './motion.js';
 import { paintTexture } from './texture.js';
 import { VS, FS, MAX_RIPPLES, MAX_CALM } from './fluid-shader.js';
 
-const CAP = 0.055; // the muted text of presets.html (#c0c8da) keeps 4.5:1 on it, texture included
+const CAP = 0.055; // small text keeps 4.5:1 on it, texture included
 const START = 18; // s: the picture a page opens on
 const FPS = 30;
 const MAX_PIXELS = 9e5;
@@ -30,20 +30,22 @@ function compile(gl, type, src) {
 
 const linear = (v) => v ** 2.2;
 
-/** The `data-calm` blocks in page pixels, measured again only when the page's size changes. */
+/** The `data-calm` blocks in page pixels, measured again when the page's size changes or `forget` is called. An open dialog hides the page: only its own blocks count then. */
 function calmBlocks() {
   let blocks = null;
   const forget = () => { blocks = null; };
   new ResizeObserver(forget).observe(document.body);
   addEventListener('resize', forget);
   addEventListener('load', forget);
-  return () => {
-    blocks ??= [...document.querySelectorAll('[data-calm]')].map((el) => {
+  const read = () => {
+    const dialog = document.querySelector('dialog[open]');
+    blocks ??= [...(dialog ?? document).querySelectorAll('[data-calm]')].map((el) => {
       const r = el.getBoundingClientRect();
       return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height, cap: Number(el.dataset.calm) || CAP };
     }).filter((b) => b.w && b.h);
     return blocks;
   };
+  return { read, forget };
 }
 
 export function startFluid(canvas) {
@@ -145,7 +147,7 @@ export function startFluid(canvas) {
   function setCalm() {
     calmCap.fill(0);
     const middle = scrollY + innerHeight / 2;
-    blocks()
+    blocks.read()
       .filter((b) => b.y + b.h > scrollY - 80 && b.y < scrollY + innerHeight + 80)
       .sort((a, b) => Math.abs(a.y + a.h / 2 - middle) - Math.abs(b.y + b.h / 2 - middle))
       .slice(0, MAX_CALM)
@@ -276,5 +278,13 @@ export function startFluid(canvas) {
       fallback();
     }
   });
-  return { canvas, get frames() { return frames; } };
+  return {
+    canvas,
+    get frames() { return frames; },
+    /** The text on the page moved without a change of the page's size (a dialog opened or scrolled). */
+    remeasure() {
+      blocks.forget();
+      if (motion.paused) paintStill();
+    },
+  };
 }

@@ -4,7 +4,8 @@
 // hash that does not open; a preset switch or a search that leaves previews behind; an engine clock that
 // goes back; a key still held after the window loses focus; keys ignored after a click on a radio button;
 // Back that leaves the page instead of closing the detail; the space bar of a 60 % board not pressed by the Space key;
-// cards that stay blank; a ground that is one flat colour; a board of the home page that draws nothing. A second view of the site holds
+// a key of the visitor's on a card or in the detail let go by a press the page makes itself; cards that stay blank; a ground
+// that is one flat colour, on either page; a board of the home page that draws nothing. A second view of the site holds
 // 48 presets (the real ones, copied under new ids, in memory) so that more cards than the live limit are on screen.
 // No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
 // Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. Gives up after 240 s.
@@ -102,9 +103,10 @@ const send = (method, params = {}, sessionId) => new Promise((resolve) => {
 
 // What the pages' engine does, counted at the wasm exports.
 const INSTRUMENT = `(() => {
-  const s = window.__site = { create: 0, destroy: 0, press: 0, render: 0, backwards: 0, lastLit: -1, held: 0, heldKeys: [] };
+  const s = window.__site = { create: 0, destroy: 0, press: 0, render: 0, backwards: 0, lastLit: -1, lastPicture: 0, held: 0, heldKeys: [] };
   const lastT = new Map();
   const held = new Map();
+  s.heldOn = () => []; // the keys held on the previews with that many keys: tells the boards of the grid from the opening's
   // the hero's preview is the one with a layer named 'Your keys'; lastLit alone may be of any board on the page
   const heroes = new Set();
   s.heroLit = -1;
@@ -122,6 +124,7 @@ const INSTRUMENT = `(() => {
     const r = await inst.apply(this, a);
     const x = r.instance.exports;
     const w = { ...x };
+    s.heldOn = (count) => [...held].flatMap(([h, k]) => (x.ls_key_count(h) === count ? [...k] : []));
     const created = (make) => (...v) => { const h = make(...v); if (h) { s.create++; lastT.delete(h); held.set(h, new Set()); if (new TextDecoder().decode(new Uint8Array(x.memory.buffer, v[0], v[1])).includes('"Your keys"')) heroes.add(h); else heroes.delete(h); } return h; };
     w.ls_create = created(x.ls_create);
     w.ls_create_fitted = created(x.ls_create_fitted);
@@ -135,6 +138,7 @@ const INSTRUMENT = `(() => {
       const p = x.ls_render(h, t);
       const rgb = new Uint8Array(x.memory.buffer, p, x.ls_key_count(h) * 3);
       let lit = 0;
+      s.lastPicture = rgb.reduce((n, v) => (n * 31 + v) % 4294967291, 7);
       for (let i = 0; i < rgb.length; i += 3) if (rgb[i] + rgb[i + 1] + rgb[i + 2] > 6) lit++;
       s.lastLit = lit;
       if (heroes.has(h)) s.heroLit = lit;
@@ -146,6 +150,9 @@ const INSTRUMENT = `(() => {
 
 // SITE_CHECK_CPU_THROTTLE=<rate>: every page runs <rate> times slower, as on a busy CI runner (default off)
 const CPU_THROTTLE = Number(process.env.SITE_CHECK_CPU_THROTTLE) || 1;
+
+// how many boards of the presets page's opening hold a preview (presets/shelf.js)
+const opening = `(+document.querySelector('#shelf')?.dataset.previews || 0)`;
 
 const VK = { Escape: 27, Enter: 13, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35 };
 
@@ -161,7 +168,7 @@ async function openPage(url, { reduced = false, viewport = null } = {}) {
     if (m.method === 'Runtime.exceptionThrown') problems.push(`exception: ${p.exceptionDetails.exception?.description || p.exceptionDetails.text}`);
     if (m.method === 'Inspector.targetCrashed') problems.push('the page crashed');
     if (m.method === 'Log.entryAdded' && p.entry.level === 'error') problems.push(`log: ${p.entry.text} ${p.entry.url || ''}`);
-    // The pages load web fonts from Google: answer them empty, so the check needs no network.
+    // Anything from another origin is answered empty, so the check needs no network.
     if (m.method === 'Fetch.requestPaused') {
       const own = p.request.url.startsWith(origin);
       if (own) S('Fetch.continueRequest', { requestId: p.requestId });
@@ -176,7 +183,18 @@ async function openPage(url, { reduced = false, viewport = null } = {}) {
   if (CPU_THROTTLE > 1) await S('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE });
   if (reduced) await S('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   if (viewport) await S('Emulation.setDeviceMetricsOverride', { width: viewport[0], height: viewport[1], deviceScaleFactor: 1, mobile: false });
-  await S('Page.navigate', { url });
+  // The tab's own about:blank can land after this navigation and cancel it: then the page is asked for again.
+  const arrived = async () => {
+    for (const end = Date.now() + 3000; Date.now() < end; await sleep(50)) {
+      const r = await S('Runtime.evaluate', { expression: 'location.href', returnByValue: true });
+      if (r.result?.result?.value !== 'about:blank') return true;
+    }
+    return false;
+  };
+  for (let tries = 0; tries < 5; tries++) {
+    await S('Page.navigate', { url });
+    if (await arrived()) break;
+  }
   const ev = async (expr) => {
     const r = (await S('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result;
     if (r.exceptionDetails) throw new Error(`evaluate failed: ${r.exceptionDetails.text} ${expr}`);
@@ -187,8 +205,8 @@ async function openPage(url, { reduced = false, viewport = null } = {}) {
     ev,
     send: S,
     stats: () => ev('({...window.__site, live: __site.create - __site.destroy, contexts: __site.contexts()})'),
-    // live engine previews equal the live cards on the grid (plus `extra`, the detail's own)
-    liveIs: (extra = 0) => page.reaches(`live previews = live cards + ${extra}`, `(__site.create - __site.destroy) === document.querySelectorAll('.pcard[data-live]').length + ${extra}`, 8000),
+    // live engine previews equal the live cards on the grid and the boards of the opening (plus `extra`, the detail's own)
+    liveIs: (extra = 0) => page.reaches(`live previews = live cards + the opening's + ${extra}`, `(__site.create - __site.destroy) === document.querySelectorAll('.pcard[data-live]').length + ${opening} + ${extra}`, 8000),
     // true when `expr` becomes truthy within `ms`, else false: what a check reports
     reaches: (what, expr, ms = 8000) => page.waitFor(what, expr, ms).then(() => true, () => false),
     async named(code) {
@@ -196,8 +214,8 @@ async function openPage(url, { reduced = false, viewport = null } = {}) {
       await S('Input.dispatchKeyEvent', { type: 'keyUp', code, key: code, windowsVirtualKeyCode: VK[code] });
     },
     async hover(sel) {
-      await ev(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' })`);
-      // the page scrolls smoothly: aim when the scroll position has stood still for three reads
+      await ev(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      // aim when the scroll position has stood still for three reads
       for (let still = 0, last = -1; still < 3; await sleep(60)) {
         const now = await ev('scrollY');
         still = now === last ? still + 1 : 0;
@@ -318,12 +336,10 @@ async function groundLook(p) {
   })()`);
 }
 
-const LEAST_HOME = 0.15;
-const LEAST_PRESETS = 0.09;
+const LEAST_SPAN = 0.15; // lightness the ground must span, on both pages
 
 // The one background canvas: it draws a rich picture, and the page keeps to 4 live WebGL contexts.
-// `least`: the lightness span the page's ground must have (a page of small text over it is dimmer).
-async function backgroundOk(p, label, least) {
+async function backgroundOk(p, label) {
   // the canvas writes its frame count every 30 frames (and once at the first)
   await p.waitFor('the ground to draw', `(document.querySelector('#ground-canvas').dataset.frames || 0) >= 30`, 25000);
   const a = await ground(p);
@@ -332,7 +348,7 @@ async function backgroundOk(p, label, least) {
   const s = await p.stats();
   check(`${label}: at most 4 live WebGL contexts`, s.contexts >= 1 && s.contexts <= 4, `${s.contexts}`);
   const look = await groundLook(p);
-  check(`${label}: the ground is not flat`, look.span >= least && look.hue >= 40 && look.calm >= least / 5, JSON.stringify(look));
+  check(`${label}: the ground is not flat`, look.span >= LEAST_SPAN && look.hue >= 40 && look.calm >= LEAST_SPAN / 5, JSON.stringify(look));
 }
 
 await scenario('presets grid', async () => {
@@ -340,7 +356,8 @@ await scenario('presets grid', async () => {
   p.name = 'presets';
   await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
   await p.settled();
-  await backgroundOk(p, 'presets', LEAST_PRESETS);
+  await backgroundOk(p, 'presets');
+  check('presets: the opening plays a line of keyboards', await p.reaches('the opening', `${opening} > 0`), await p.ev('JSON.stringify(__presets.trail)'));
   const total = await p.ev(`document.querySelectorAll('.pcard').length`);
   check('presets: one card per preset', total === ids.length, `${total} cards, ${ids.length} presets`);
   check('presets: the grid has a count in each section header', await p.ev(`[...document.querySelectorAll('.pr-sec__h span')].every((s) => /^\\d+$/.test(s.textContent))`));
@@ -355,10 +372,12 @@ await scenario('presets grid', async () => {
   await p.hover(`${CARD(REACTIVE)} .pcard__btn`);
   await p.waitFor('the reactive card hovered', `document.querySelector('${CARD(REACTIVE)}').matches(':hover')`);
   check('presets: a reactive card shows its hint', await p.ev(`getComputedStyle(document.querySelector('${CARD(REACTIVE)} .pcard__hint')).display !== 'none'`));
-  const s0 = await p.stats();
-  for (const [code, key] of [['KeyW', 'w'], ['KeyA', 'a'], ['KeyS', 's']]) await p.key(code, key);
-  await p.waitFor('the card to react', `__site.press >= ${s0.press + 6}`, 5000);
-  check('presets: a hovered reactive card takes the visitor\'s keys', (await p.stats()).press - s0.press >= 6);
+  // the page lets go of its own presses within 140 ms: a key still down 400 ms later is the visitor's
+  const board = await p.ev(`fetch('gen/layouts/generic/ansi-full.json').then((r) => r.json()).then((l) => ({ w: l.keys.findIndex((k) => k.id === 'KeyW'), count: l.keys.length }))`);
+  await p.key('KeyW', 'w', false);
+  await sleep(400);
+  check('presets: a hovered reactive card takes the visitor\'s keys', await p.ev(`__site.heldOn(${board.count}).includes(${board.w})`), await p.ev(`JSON.stringify(__site.heldOn(${board.count}))`));
+  await p.key('KeyW', 'w');
 
   // search and filters hide cards and give their previews back; no extra preview is left behind
   const type = (q) => p.ev(`(() => { const e = document.querySelector('#pr-search'); e.value = ${JSON.stringify(q)}; e.dispatchEvent(new Event('input')); })()`);
@@ -373,8 +392,7 @@ await scenario('presets grid', async () => {
   check(`presets: a search for "${needle}" shows its ${hits} match(es) and live previews follow`, hits > 0 && await p.reaches('the matches live', `${shown} === ${hits} && ${dataLive} === ${wantLive}`) && await p.liveIs(0), `${await p.ev(shown)} shown, ${await p.ev(dataLive)} live`);
   await type('');
   check('presets: clearing the search brings every card back, live equals the cards near the screen', await p.reaches('every card back', `${shown} === ${total} && ${dataLive} === ${wantLive}`) && await p.liveIs(0));
-  await p.ev('scrollTo(0, 0)');
-  await sleep(200);
+  await p.ev(`scrollTo({ top: 0, behavior: 'instant' })`);
   await p.clickAt('input[name="kind"][value="effect"]');
   await p.waitFor('the effects only', `document.querySelector('#pr-sec-profile').closest('section').hidden`);
   await p.waitFor('the profile previews given back', `${dataLive} === ${wantLive} && !${nearScreen}.some((c) => c.dataset.id.startsWith('profile/'))`);
@@ -399,14 +417,14 @@ await scenario('presets listbox', async () => {
   p.name = 'presets (listbox)';
   await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
   await p.settled();
-  const btn = '.pr-bar .lb__btn';
+  const btn = '#pr-lb .lb__btn';
   const first = await p.ev(`document.querySelector('${btn}').dataset.value`);
   check('presets: the board listbox starts on a generic board', /^generic\//.test(first), first);
   check('presets: the listbox is a button with the listbox popup', await p.ev(`(() => { const b = document.querySelector('${btn}'); return b.getAttribute('aria-haspopup') === 'listbox' && b.getAttribute('aria-expanded') === 'false'; })()`));
   await p.clickAt(btn);
-  await p.waitFor('the popover', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'true' && !document.querySelector('.pr-bar .lb__pop').hidden`);
-  check('presets: the popover has groups and options, generic boards first', await p.ev(`(() => { const g = [...document.querySelectorAll('.pr-bar [role=group]')]; return g.length >= 2 && /generic/i.test(g[0].textContent) && document.querySelectorAll('.pr-bar [role=option]').length > 4 && document.querySelectorAll('.pr-bar [role=option][aria-selected=true]').length === 1; })()`));
-  const act = () => p.ev(`document.querySelector('.pr-bar [role=listbox]').getAttribute('aria-activedescendant')`);
+  await p.waitFor('the popover', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'true' && !document.querySelector('#pr-lb .lb__pop').hidden`);
+  check('presets: the popover has groups and options, generic boards first', await p.ev(`(() => { const g = [...document.querySelectorAll('#pr-lb [role=group]')]; return g.length >= 2 && /generic/i.test(g[0].textContent) && document.querySelectorAll('#pr-lb [role=option]').length > 4 && document.querySelectorAll('#pr-lb [role=option][aria-selected=true]').length === 1; })()`));
+  const act = () => p.ev(`document.querySelector('#pr-lb [role=listbox]').getAttribute('aria-activedescendant')`);
   const a0 = await act();
   await p.named('ArrowDown');
   await p.named('ArrowDown');
@@ -416,7 +434,7 @@ await scenario('presets listbox', async () => {
   const aEnd = await act();
   await p.named('Home');
   const aHome = await act();
-  check('presets: Home and End jump to the ends', aEnd !== aHome && aHome === (await p.ev(`document.querySelector('.pr-bar [role=option]').id`)));
+  check('presets: Home and End jump to the ends', aEnd !== aHome && aHome === (await p.ev(`document.querySelector('#pr-lb [role=option]').id`)));
   await p.named('Escape');
   await p.waitFor('the popover closed', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'false'`);
   check('presets: Esc closes the listbox and returns the focus to its button', await p.ev(`document.activeElement === document.querySelector('${btn}')`));
@@ -433,7 +451,7 @@ await scenario('presets listbox', async () => {
   check('presets: a new board rebuilds the cards\' previews, no more', await p.liveIs(0), JSON.stringify(await p.stats()));
   await p.ev(`document.querySelector('${btn}').click()`);
   await p.waitFor('the popover', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'true'`);
-  await p.clickAt('#tool-h'); // outside click
+  await p.clickAt('#pr-dock .field'); // outside click
   check('presets: an outside click closes the listbox', await p.reaches('the popover closed by an outside click', `document.querySelector('${btn}').getAttribute('aria-expanded') === 'false'`));
 
   // type-ahead: a Space inside a word extends the search; it does not choose
@@ -460,7 +478,7 @@ await scenario('presets listbox', async () => {
   await p.ev(`document.querySelector('${CARD(ids[1])} .pcard__btn').click()`);
   await p.waitFor('the detail', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(ids[1]))}`);
   await p.settled();
-  check('presets: a board change with the detail open leaves one preview for it', await p.liveIs(1), JSON.stringify(await p.stats()) + ' ' + await p.ev(`JSON.stringify({ cards: document.querySelectorAll('.pcard[data-live]').length, open: document.querySelector('#pr-dialog').open, name: document.querySelector('#pr-name').textContent, layout: document.querySelector('.pr-bar .lb__btn').dataset.value })`));
+  check('presets: a board change with the detail open leaves one preview for it', await p.liveIs(1), JSON.stringify(await p.stats()) + ' ' + await p.ev(`JSON.stringify({ cards: document.querySelectorAll('.pcard[data-live]').length, open: document.querySelector('#pr-dialog').open, name: document.querySelector('#pr-name').textContent, layout: document.querySelector('#pr-lb .lb__btn').dataset.value })`));
   none(p);
   await p.close();
 });
@@ -488,12 +506,14 @@ await scenario('presets deep link', async () => {
   // pause on a reactive preset after presses: the engine clock must not go back, and nothing stays lit
   await p.ev(`document.querySelector('${CARD(REACTIVE)} .pcard__btn').click()`);
   await p.waitFor('the reactive preset', `document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
+  // paused before any key: the still picture of this preset, lit by the page's own presses
+  const clean = await p.ev(`(() => { document.querySelector('#pr-pause').click(); const s = { picture: __site.lastPicture, lit: __site.lastLit }; document.querySelector('#pr-pause').click(); return s; })()`);
   await p.waitFor('the preset past its still frame', '__site.lastT > 2500');
   for (const [code, key] of [['KeyW', 'w'], ['KeyA', 'a'], ['KeyS', 's']]) await p.key(code, key);
   await p.waitFor('a ripple', '__site.lastLit > 0');
   // read in the click's own task: no frame of another preview can come between the click and the read
-  const s = await p.ev(`(() => { document.querySelector('#pr-pause').click(); return { lastLit: __site.lastLit, backwards: __site.backwards, render: __site.render }; })()`);
-  check('presets: pause shows a clean still frame', s.lastLit === 0 && s.backwards === 0, `lit ${s.lastLit}, clock went back ${s.backwards} times`);
+  const s = await p.ev(`(() => { document.querySelector('#pr-pause').click(); return { lit: __site.lastLit, picture: __site.lastPicture, held: __site.held, backwards: __site.backwards, render: __site.render }; })()`);
+  check('presets: pause shows the preset lit and clean of the visitor\'s keys', clean.lit > 0 && s.picture === clean.picture && s.held === 0 && s.backwards === 0, JSON.stringify({ clean, s }));
   await p.ev(`document.querySelector('#pr-pause').click()`);
   await p.waitFor('playing again', `__site.render > ${s.render}`);
 
@@ -524,16 +544,17 @@ await scenario('presets pause on a ghost press', async () => {
   p.name = 'presets (pause on a ghost press)';
   await p.waitFor('the deep-linked preset', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
   await p.settled();
+  const clean = await p.ev(`(() => { document.querySelector('#pr-pause').click(); const s = __site.lastPicture; document.querySelector('#pr-pause').click(); return s; })()`);
   const r = await p.ev(`new Promise((res, rej) => {
     const end = performance.now() + 15000;
     const look = () => {
-      if (__site.held > 0) { document.querySelector('#pr-pause').click(); res({ lit: __site.lastLit, held: __site.heldKeys.length }); }
+      if (__site.held > 0) { document.querySelector('#pr-pause').click(); res({ picture: __site.lastPicture, held: __site.heldKeys.length }); }
       else if (performance.now() > end) rej(new Error('the page never pressed a key by itself'));
       else setTimeout(look, 0);
     };
     look();
   })`);
-  check('presets: pause during a key the page pressed itself shows a clean still frame', r.lit === 0 && r.held === 0, `lit ${r.lit}, held ${r.held}`);
+  check('presets: pause during a key the page pressed itself shows the clean still frame', r.picture === clean && r.held === 0, `picture ${r.picture}, clean ${clean}, held ${r.held}`);
   none(p);
   await p.close();
 });
@@ -543,7 +564,7 @@ await scenario('presets scrolled', async () => {
   p.name = 'presets (phone)';
   await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden`);
   // a phone shows a card without a scroll: cards only play on screen, and the toolbar must not fill the screen
-  const tops = await p.ev(`Object.fromEntries(['.tool__head', '.pr-bar', '#tag-filter', '#pr-count', '.pcard'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, [Math.round(r.top), Math.round(r.bottom)]]; }))`);
+  const tops = await p.ev(`Object.fromEntries(['#shelf', '#pr-dock', '#tag-filter', '.pcard'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, [Math.round(r.top), Math.round(r.bottom)]]; }))`);
   const firstTop = tops['.pcard'][0];
   check('presets: on a phone the first card starts within the screen', firstTop < 640 - 40, `the first card starts ${firstTop} px down a 640 px screen: ${JSON.stringify(tops)}`);
   await p.waitFor('the cards on screen', `${dataLive} > 0`);
@@ -556,6 +577,7 @@ await scenario('presets scrolled', async () => {
   await p.waitFor('the cards at the end', `[...document.querySelectorAll('.pcard[data-live]')].some((c) => c.dataset.id === ${JSON.stringify(lastId)})`);
   await p.waitFor('the cards left behind to give their previews back', `![...document.querySelectorAll('.pcard[data-live]')].some((c) => c.dataset.id === ${JSON.stringify(firstId)})`);
   check('presets: cards scrolled off give their previews back, live stays bounded', (await p.ev(`${dataLive}`)) < total && await p.liveIs(0), JSON.stringify(await p.stats()));
+  check('presets: the opening gives its previews back once it is off screen', await p.reaches('the opening', `${opening} === 0`));
   check('presets: the cards scrolled off keep their last picture', await p.ev(`(() => { const c = document.querySelector('${CARD(firstId)} canvas'); return c.width > 0 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 !== 3 && v > 8); })()`));
   none(p);
   await p.close();
@@ -641,7 +663,7 @@ await scenario('presets board errors', async () => {
   await p.settled();
   // a board whose file is gone: the listbox goes back to the board in use and the message shows beside it
   await p.ev(`(() => { const f = window.fetch; window.fetch = (u, ...a) => (String(u).includes('wooting/one-ansi') ? Promise.reject(new TypeError('offline')) : f(u, ...a)); })()`);
-  const btn = '.pr-bar .lb__btn';
+  const btn = '#pr-lb .lb__btn';
   const first = await p.ev(`document.querySelector('${btn}').dataset.value`);
   await p.ev(`document.querySelector('${btn}').click()`);
   await p.ev(`document.querySelector('.lb__opt[data-id="wooting/one-ansi"]').click()`);
@@ -657,11 +679,14 @@ await scenario('presets many', async () => {
   await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
   await p.settled();
   const total = await p.ev(`document.querySelectorAll('.pcard').length`);
+  // the effects are the small cards: enough of them fit on this screen
+  await p.ev(`document.querySelector('#pr-sec-effect').scrollIntoView({ block: 'start', behavior: 'instant' })`);
+  await p.settled();
   const near = await p.ev(`${nearScreen}.length`);
   check('presets (48): more cards are near the screen than the live limit', total === entries.length * COPIES && near > CAP, `${total} cards, ${near} near the screen`);
   check(`presets (48): ${CAP} cards are live, no more`, await p.reaches('the live cards', `${dataLive} === ${CAP}`) && await p.liveIs(0), `${await p.ev(dataLive)} live`);
   check('presets (48): every card near the screen shows a picture, the live ones too', await p.reaches('no blank card', `${blankNear} === 0`), `${await p.ev(blankNear)} of ${near} blank`);
-  const btn = '.pr-bar .lb__btn';
+  const btn = '#pr-lb .lb__btn';
   await p.ev(`document.querySelector('${btn}').click()`);
   await p.ev(`document.querySelector('.lb__opt[data-id="generic/ansi-60"]').click()`);
   await p.waitFor('the board', `document.querySelector('${btn}').dataset.value === 'generic/ansi-60'`);
@@ -677,7 +702,7 @@ await scenario('presets many', async () => {
 // SHOT_DIR=<folder> also saves a picture of the card and of the detail board.
 await scenario('space bar', async () => {
   const layoutId = 'wooting/60he-ansi';
-  const btn = '.pr-bar .lb__btn';
+  const btn = '#pr-lb .lb__btn';
   const p = await openPage(`${base}presets.html`);
   p.name = 'presets (space bar)';
   await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
@@ -688,7 +713,7 @@ await scenario('space bar', async () => {
   const slots = await p.ev(`fetch('gen/layouts/${layoutId}.json').then((r) => r.json()).then((l) => ({ bar: l.keys.flatMap((k, i) => (/^Space\\.\\d$/.test(k.id) ? [i] : [])), space: l.keys.some((k) => k.id === 'Space'), count: l.keys.length }))`);
   const first = slots.bar[0];
   check('space bar: the layout has five slots and no Space key', slots.bar.length === 5 && !slots.space);
-  // The page's own idle presses are released within 140 ms and pick any key: the first slot still held 400 ms later is the visitor's.
+  // The page's own presses are released within 140 ms: the first slot still held 400 ms later is the visitor's.
   const pressed = async () => {
     await p.key('Space', ' ', false);
     await p.waitFor('the press reaches the engine', `__site.heldKeys.includes(${first})`, 3000).catch(() => false);
@@ -708,25 +733,51 @@ await scenario('space bar', async () => {
   await shot(`${CARD(REACTIVE)} canvas`, 'space-bar-card.png');
   await p.key('Space', ' ');
 
+  // The visitor presses the key the page is pressing by itself on that card at that moment and holds it while the page's
+  // presses go on for a whole round: it stays down until the visitor lets go. The pointer rests on the card's name, on no key.
+  // It is the only card, so that every key held on this board is one of its own.
+  await p.ev(`(() => { const e = document.querySelector('#pr-search'); e.value = ${JSON.stringify(nameOf(REACTIVE))}; e.dispatchEvent(new Event('input')); })()`);
+  await p.waitFor('the one card live', `${dataLive} === 1`);
+  await p.hover(`${CARD(REACTIVE)} .pcard__text`);
+  await p.waitFor('no key held', `__site.heldOn(${slots.count}).length === 0`);
+  const cardKept = await p.ev(`new Promise((res, rej) => {
+    const key = (type) => document.body.dispatchEvent(new KeyboardEvent(type, { code: 'Space', key: ' ', bubbles: true }));
+    const down = () => __site.heldOn(${slots.count});
+    const end = performance.now() + 40000;
+    let held = false;
+    let others = 0; // presses of the page after its pause, while the visitor holds the bar
+    let was = 0;
+    const look = () => {
+      const now = down();
+      if (!held && now.includes(${first})) { held = true; key('keydown'); }
+      else if (held) {
+        if (!now.includes(${first})) return res({ others, kept: false });
+        if (now.length > was) others++;
+        was = now.length;
+        if (others > 8) { key('keyup'); return res({ others, kept: true, after: down().includes(${first}) }); }
+      }
+      if (performance.now() > end) return rej(new Error(held ? 'the page stopped pressing keys: ' + others : 'the page never pressed the bar by itself'));
+      setTimeout(look, 0);
+    };
+    look();
+  })`);
+  check('space bar: a key the visitor holds on a hovered card is not let go by the page\'s own presses', cardKept.kept && !cardKept.after, JSON.stringify(cardKept));
+
   await p.ev(`document.querySelector('${CARD(REACTIVE)} .pcard__btn').click()`);
   await p.waitFor('the detail', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
   await p.settled();
   await p.ev('document.activeElement.blur()');
   // the visitor presses the key the page is pressing by itself at that moment: it stays down until the visitor lets go
   const kept = await p.ev(`new Promise((res, rej) => {
-    const random = Math.random;
-    const n = ${slots.count};
-    Math.random = () => (${first} + 0.5) / n;
     const key = (type) => document.body.dispatchEvent(new KeyboardEvent(type, { code: 'Space', key: ' ', bubbles: true }));
     const end = performance.now() + 15000;
     const look = () => {
       if (__site.heldKeys.includes(${first})) {
-        Math.random = random;
         key('keydown');
         const from = __site.render;
         const after = () => { if (__site.render < from + 16) return setTimeout(after, 20); const held = __site.heldKeys.includes(${first}); key('keyup'); res(held); };
         after();
-      } else if (performance.now() > end) { Math.random = random; rej(new Error('the page never pressed the bar by itself')); }
+      } else if (performance.now() > end) rej(new Error('the page never pressed the bar by itself'));
       else setTimeout(look, 0);
     };
     look();
@@ -752,7 +803,7 @@ await scenario('home', async () => {
   p.name = 'home';
   await p.waitFor('the hero label', `document.querySelector('#hero-now').textContent !== ''`);
   await p.waitFor('frames', '__site.render > 30');
-  await backgroundOk(p, 'home', LEAST_HOME);
+  await backgroundOk(p, 'home');
   // one button stops everything that moves by itself: the boards and the ground
   const motionPressed = `document.querySelector('#motion-toggle').getAttribute('aria-pressed')`;
   check('home: the pause button starts unpressed', (await p.ev(motionPressed)) === 'false');
@@ -805,7 +856,7 @@ await scenario('home', async () => {
   await p.close();
 });
 
-check('home: index.html names no vendor (the vendor answer is filled in from the catalog)', !/wooting/i.test(fs.readFileSync(path.join(siteDir, 'index.html'), 'utf8')));
+for (const file of ['index.html', 'presets.html']) check(`${file} names no vendor (what is said of vendors comes from the catalog)`, !/wooting/i.test(fs.readFileSync(path.join(siteDir, file), 'utf8')));
 
 clearTimeout(hard);
 if (failed && chromeLog.trim()) console.log(`\nChrome said:\n${chromeLog.trim()}`);

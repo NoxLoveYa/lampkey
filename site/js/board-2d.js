@@ -17,6 +17,10 @@ export function fitBoard(layout, cw, ch, margin = 0, lift = 0) {
   return { s, ox: (cw - W * s) / 2, oy: (ch - H * s) / 2 + lift * ch };
 }
 
+// Light or dark print, whichever stands out more from the cap.
+const light = (c) => c.reduce((sum, v, i) => sum + (v / 255) ** 2.2 * [0.2126, 0.7152, 0.0722][i], 0);
+const legendOn = (cap) => (light(cap) < 0.185 ? '#ffffff' : light(cap) < 0.45 ? '#0c0d12' : INK);
+
 const css = (c) => `rgb(${c.map(Math.round).join(' ')})`;
 
 // A cap over a light of colour `c`: it takes the hue more than it gets brighter (as the shader's lamp shade does).
@@ -86,12 +90,13 @@ export function createBoard2D(canvas, layout, opts = {}) {
       ctx.beginPath();
       ctx.roundRect(x, y + 0.045 * f.s, w, h, radii);
       ctx.fill();
-      ctx.fillStyle = css(tinted(isModifier(k.id) ? CAP_MODIFIER : CAP, c));
+      const cap = tinted(isModifier(k.id) ? CAP_MODIFIER : CAP, c);
+      ctx.fillStyle = css(cap);
       ctx.beginPath();
       ctx.roundRect(x, y + sink, w, h - 0.04 * f.s, radii);
       ctx.fill();
       if (!o.legends || f.s <= 24) return;
-      ctx.fillStyle = lit ? '#ffffff' : INK;
+      ctx.fillStyle = legendOn(cap);
       ctx.strokeStyle = ctx.fillStyle;
       drawLegend(ctx, k.id.startsWith('Space') ? { id: 'Space' } : k, x + w / 2, y + sink + h / 2, 0.215 * f.s, w - 0.24 * f.s);
     });

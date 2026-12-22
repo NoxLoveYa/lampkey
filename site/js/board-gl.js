@@ -4,10 +4,12 @@
 // board that draws into an off-screen canvas (card-hub.js), and for a board that is part of a scene (scene/stage.js):
 //   setView(view)            the camera (scene/camera.js), eased by the caller; `view.top`: the highest thing to keep in view
 //   mouse                    [x, y] in -1..1: where the lights lean
-//   keyAt(clientX, clientY)  the key under a point of the page, or -1
-//   screenOf(key)            the middle of a key's top on the screen, in CSS pixels
+//   keyAt(clientX, clientY, el)  the key under a point of the page, or -1; `el`: the element the picture is shown in
+//   floorAt(clientX, clientY, el) that point on the plane of the key tops: [x, z] in key units from the board's middle, or null
+//   screenOf(key, el)        the middle of a key's top on the screen, in CSS pixels
 //   pointOf(x, y, z)         any point of the scene there; x and z count key units from the board's middle
 //   drawStack(rgb, pressed, sheets)   the board with layers floating over it
+//   drawBoards(items)        several boards on one floor: { rgb, pressed, at: [x, z], lift }, the furthest first
 // createGLBoard returns null when WebGL2 is refused; the caller then falls back to the 2D board.
 
 import { isSpaceSlot } from './space-bar.js';
@@ -76,10 +78,10 @@ function legendAtlas(caps) {
 // around it, moved down by `lift` of the canvas height.
 const plainView = (o, w, h) => ({ yaw: 0, pitch: 66, fov: 16, fit: 1 - (2 * o.margin) / w, maxH: 1 - (2 * o.margin) / h, anchor: [0, -2 * o.lift] });
 
-// opts: view, margin (px) and lift (without a view), gain (strength of the key light), shadow, legends, `quality: 'card'`
+// opts: view, margin (px) and lift (without a view), gain (strength of the key light), lamps (light of the room, 0..1), shadow, legends, `quality: 'card'`
 // (many small boards), `preserve` (keep the drawing buffer: a canvas that is read by drawImage), onLost / onRestored.
 export function createGLBoard(canvas, layout, opts = {}) {
-  const o = { view: null, margin: 8, lift: 0, gain: 1, shadow: 0.62, legends: true, quality: 'full', preserve: false, onLost: null, onRestored: null, ...opts };
+  const o = { view: null, margin: 8, lift: 0, gain: 1, lamps: 1, shadow: 0.62, legends: true, quality: 'full', preserve: false, onLost: null, onRestored: null, ...opts };
   const card = o.quality === 'card';
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, powerPreference: 'low-power', preserveDrawingBuffer: o.preserve });
   if (!gl) return null;
@@ -285,6 +287,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
     if (u.u_eye) gl.uniform3fv(u.u_eye, cam.eye);
     if (u.u_mouse) gl.uniform2f(u.u_mouse, mouse[0], mouse[1]);
     if (u.u_glow) gl.uniform1f(u.u_glow, o.gain);
+    if (u.u_lamps) gl.uniform1f(u.u_lamps, o.lamps);
     if (u.u_map) gl.uniform1i(u.u_map, 0);
     if (u.u_atlas) gl.uniform1i(u.u_atlas, 1);
     return u;
@@ -324,18 +327,17 @@ export function createGLBoard(canvas, layout, opts = {}) {
     }
   }
 
-  function draw(rgb, pressed) {
-    if (lost) return;
-    keepUp();
-    const cam = look();
+  /** The key colours and the light map of one board, with the screen's viewport back after it. */
+  function light({ rgb, pressed }, cam) {
     setKeys(rgb, pressed);
     lightMap(cam);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, atlas);
-
     gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  }
+
+  function drawFloor(cam) {
+    gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     const floor = use(progs.floor, cam);
     gl.uniform1f(floor.u_floor, CASE.y0 - 0.14);
@@ -344,7 +346,9 @@ export function createGLBoard(canvas, layout, opts = {}) {
     gl.uniform2f(floor.u_px, canvas.width, canvas.height);
     gl.bindVertexArray(vaos.floor);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
 
+  function drawSolids(cam) {
     gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
     const body = use(progs.body, cam);
@@ -357,6 +361,26 @@ export function createGLBoard(canvas, layout, opts = {}) {
     gl.bindVertexArray(null);
     gl.disable(gl.DEPTH_TEST);
   }
+
+  // All floors first: a board's shadow must not fall on the board beside it.
+  function drawBoards(items) {
+    if (lost) return;
+    keepUp();
+    const cam = look();
+    const place = ({ at: [x, z] = [0, 0], lift = 0 }) => (x || z || lift ? cam.from(x, lift, z) : cam);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    for (const item of items) {
+      light(item, cam);
+      drawFloor(place({ at: item.at }));
+    }
+    for (const item of items) {
+      if (items.length > 1) light(item, cam);
+      drawSolids(place(item));
+    }
+  }
+
+  const draw = (rgb, pressed) => drawBoards([{ rgb, pressed }]);
 
   // The board, and over it each sheet of `sheets` (lowest first): { rgb, y, alpha (0..1), hi (0..1) }.
   function drawStack(rgb, pressed, sheets) {
@@ -383,10 +407,14 @@ export function createGLBoard(canvas, layout, opts = {}) {
     gl.disable(gl.BLEND);
   }
 
-  function keyAt(clientX, clientY) {
-    const r = canvas.getBoundingClientRect();
-    if (!r.width || !r.height) return -1;
-    const at = look().pick(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2, CAP_TOP * 0.9);
+  function floorAt(clientX, clientY, el = canvas) {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    return look().pick(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2, CAP_TOP * 0.9);
+  }
+
+  function keyAt(clientX, clientY, el = canvas) {
+    const at = floorAt(clientX, clientY, el);
     if (!at) return -1;
     const x = at[0] + size[0] / 2;
     const y = at[1] + size[1] / 2;
@@ -394,17 +422,17 @@ export function createGLBoard(canvas, layout, opts = {}) {
     return cap ? cap.from[0] : -1;
   }
 
-  function pointOf(x, y, z) {
-    const r = canvas.getBoundingClientRect();
+  function pointOf(x, y, z, el = canvas) {
+    const r = el.getBoundingClientRect();
     const [nx, ny] = look().project(x, y, z);
     return [r.left + ((nx + 1) / 2) * r.width, r.top + ((1 - ny) / 2) * r.height];
   }
 
-  function screenOf(key) {
+  function screenOf(key, el = canvas) {
     const cap = caps.find((c) => c.from.includes(key));
-    if (!cap) return pointOf(0, CAP_TOP, 0);
+    if (!cap) return pointOf(0, CAP_TOP, 0, el);
     const [x, y, w, h] = cap.rect;
-    return pointOf(x + w / 2 - size[0] / 2, CAP_TOP, y + h / 2 - size[1] / 2);
+    return pointOf(x + w / 2 - size[0] / 2, CAP_TOP, y + h / 2 - size[1] / 2, el);
   }
 
   function destroy() {
@@ -443,7 +471,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
     }).catch(() => {}); // no font file: the fallback's legends stay
   }
   return {
-    kind: 'gl', mouse, resize, setSize, draw, drawStack, setLayout, keyAt, screenOf, pointOf, destroy,
+    kind: 'gl', mouse, resize, setSize, draw, drawBoards, drawStack, setLayout, keyAt, floorAt, screenOf, pointOf, destroy,
     get size() { return size; },
     setView(v) { view = v; camera = null; },
     get lost() { return lost; },

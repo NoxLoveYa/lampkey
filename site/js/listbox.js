@@ -1,4 +1,4 @@
-// A custom listbox for a short list of grouped choices ("Preview on"): a button that opens a glass popover.
+// A custom listbox for a short list of grouped choices ("Preview on"): a button that opens a list (CSS: controls.css).
 // ARIA: button[aria-haspopup=listbox][aria-expanded] + [role=listbox] > [role=group] > [role=option].
 // Keys: Up/Down, Home/End, PageUp/PageDown, type-ahead, Enter/Space choose, Esc closes and returns to the button, Tab leaves.
 // Outside click closes. On a phone the popover is a bottom sheet (CSS).
@@ -22,12 +22,12 @@ export function createListbox({ root, label, groups, value, onChange }) {
 
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'lb__btn';
+  button.className = 'lb__btn cap cap--small';
   button.id = `lb${n}-btn`;
   button.setAttribute('aria-haspopup', 'listbox');
   button.setAttribute('aria-expanded', 'false');
   button.setAttribute('aria-labelledby', `${lab.id} lb${n}-value`);
-  button.innerHTML = `<span class="lb__value" id="lb${n}-value"></span><svg class="lb__chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.2 8 10l4-3.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  button.innerHTML = `<span class="lb__value" id="lb${n}-value"></span><svg class="lb__chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.2 8 10l4-3.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const valueEl = button.firstElementChild;
 
   const pop = document.createElement('div');
@@ -56,7 +56,7 @@ export function createListbox({ root, label, groups, value, onChange }) {
       o.setAttribute('role', 'option');
       o.setAttribute('aria-selected', 'false');
       o.dataset.id = it.id;
-      o.innerHTML = '<span class="lb__text"></span><svg class="lb__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 3 3 6-6.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      o.innerHTML = '<span class="lb__text"></span><svg class="lb__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 3 3 6-6.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
       o.firstElementChild.textContent = it.label;
       o._label = it.label.toLowerCase();
       opts.push(o);
