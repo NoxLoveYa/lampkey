@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Winter window",
+  "meta": { "author": "led-setter", "description": "Snow falls past a dim blue evening.",
+            "tags": ["ambient", "cool", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "snowfall", "speed": 1, "direction": "right",
+                  "colors": ["#ffffff", "#bfe4ff"] } },
+    { "effect": { "type": "static", "direction": "right",
+                  "colors": ["#0a1c52", "#03071e"] } }
+  ]
+}

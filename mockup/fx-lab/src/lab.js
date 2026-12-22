@@ -1,11 +1,13 @@
 'use strict';
-// The page: cards grouped by scene, the large view, verdicts.
+// The page: cards grouped by scene, the stacks after them, the large view, verdicts.
 
 const DATA = JSON.parse(document.getElementById('data').textContent);
 const STORE = 'led-setter-fx-lab';
 const VERDICTS = [['keep', 'Keep'], ['maybe', 'Maybe'], ['remove', 'Remove']];
 /** After a press by hand a card stops typing by itself this long, and a paused card runs this long. */
 const HAND_MS = 4000;
+/** 30 frames a second at most, less a little for a screen whose refresh is not a multiple of it. */
+const FRAME_MS = 1000 / 30 - 0.5;
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -19,8 +21,8 @@ let boardData = DATA.boards[0];
 let layout = JSON.parse(boardData.text);
 let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let kind = 'all';
-let large = null; // the player of the large view, while it is open
-const cards = [];
+let large = null; // the large view while it is open: its card and player
+const cards = []; // in page order
 
 // ---- Verdicts ----
 
@@ -34,6 +36,10 @@ const verdictOf = (file) => (VERDICTS.some(([v]) => v === verdicts[file]) ? verd
 function setVerdict(file, verdict) {
   if (verdicts[file] === verdict) delete verdicts[file];
   else verdicts[file] = verdict;
+  saveVerdicts();
+}
+
+function saveVerdicts() {
   try {
     localStorage.setItem(STORE, JSON.stringify(verdicts));
   } catch { /* kept for this visit only */ }
@@ -61,9 +67,18 @@ function showVerdicts() {
   $('counter').textContent = [...VERDICTS, ['undecided', 'Undecided']].map(([v, label]) => `${label} ${count(v)}`).join(' · ');
 }
 
-const picks = () => [...VERDICTS, ['undecided', 'Undecided']]
-  .map(([v, label]) => `${label}: ${DATA.presets.filter((p) => verdictOf(p.file) === v).map((p) => p.file).join(', ')}`)
-  .join('\n');
+// A scene is kept or removed as a whole when every one of its own presets is; stacks do not count.
+const wholeScenes = (verdict) => DATA.scenes.filter((scene) => {
+  const own = cards.filter((c) => !c.stack && c.preset.scene === scene.id);
+  return own.length && own.every((c) => verdictOf(c.preset.file) === verdict);
+}).map((scene) => scene.id);
+
+const picks = () => [
+  ...[...VERDICTS, ['undecided', 'Undecided']]
+    .map(([v, label]) => `${label}: ${cards.filter((c) => verdictOf(c.preset.file) === v).map((c) => c.preset.file).join(', ')}`),
+  `Scenes kept: ${wholeScenes('keep').join(', ')}`,
+  `Scenes removed: ${wholeScenes('remove').join(', ')}`,
+].join('\n');
 
 async function copyPicks() {
   const text = picks();
@@ -194,21 +209,57 @@ const onScreen = new IntersectionObserver((entries) => {
   }
 }, { rootMargin: '80px' });
 
-function createCard(preset, reactive) {
+/** What the card says about a preset: its scene, or its layers from the top down, and whether it reads keys. */
+function about(preset) {
+  const file = JSON.parse(preset.text);
+  const scenes = file.layers.map(({ effect }) => DATA.scenes.find((s) => s.id === effect.scene));
+  const names = file.layers.map(({ effect }, i) => scenes[i]?.label ?? 'a colour');
+  return {
+    stack: file.kind === 'profile',
+    reactive: scenes.some((s) => s?.reactive),
+    title: names.join(' over '),
+  };
+}
+
+function createCard(preset) {
+  const { stack, reactive, title } = about(preset);
   const player = createPlayer(preset, false);
-  const open = el('button', { type: 'button', textContent: preset.name, onclick: () => openLarge(preset) });
+  const open = el('button', { type: 'button', textContent: preset.name, onclick: () => openLarge(card) });
   open.title = 'Open large';
   const node = el('article', { className: 'card' },
     player.board.canvas,
     el('h3', {}, open),
-    el('p', { className: 'meta' }, `${preset.sceneLabel}. ${preset.description ?? ''}`),
+    el('p', { className: 'meta' }, `${title}. ${preset.description ?? ''}`),
     verdictButtons(preset));
   node.dataset.file = preset.file;
+  const card = { preset, stack, reactive, title, node, player, visible: false, drawn: false };
   // Off a key the board opens large; on a key it presses (reactive) or opens (ambient).
   player.board.canvas.addEventListener('click', (event) => {
-    if (!reactive || player.board.hit(event) < 0) openLarge(preset);
+    if (!reactive || player.board.hit(event) < 0) openLarge(card);
   });
-  return { preset, reactive, node, player, visible: false, drawn: false };
+  return card;
+}
+
+/** A button that gives every preset of one scene the same verdict. */
+function all(label, verdict, scene, made) {
+  const button = el('button', {
+    type: 'button',
+    textContent: `${label} all`,
+    onclick: () => {
+      for (const card of made) verdicts[card.preset.file] = verdict;
+      saveVerdicts();
+    },
+  });
+  button.dataset.all = verdict;
+  button.setAttribute('aria-label', `${label} all ${scene}`);
+  return button;
+}
+
+function section(heading, made, ...buttons) {
+  cards.push(...made);
+  return el('section', {},
+    el('div', { className: 'group-head' }, heading, ...buttons),
+    el('div', { className: 'grid' }, ...made.map((c) => c.node)));
 }
 
 function build() {
@@ -216,14 +267,15 @@ function build() {
     onScreen.unobserve(card.node);
     card.player.free();
   }
+  const stacks = DATA.presets.filter((p) => about(p).stack);
   const sections = DATA.scenes.flatMap((scene) => {
-    const own = DATA.presets.filter((p) => p.scene === scene.id);
+    const own = DATA.presets.filter((p) => p.scene === scene.id && !stacks.includes(p));
     if (!own.length) return [];
-    const made = own.map((p) => createCard({ ...p, sceneLabel: scene.label }, scene.reactive));
-    cards.push(...made);
-    const title = el('h2', {}, scene.label, el('small', { textContent: scene.reactive ? 'reactive' : 'ambient' }));
-    return [el('section', {}, title, el('div', { className: 'grid' }, ...made.map((c) => c.node)))];
+    const made = own.map(createCard);
+    const heading = el('h2', {}, scene.label, el('small', { textContent: scene.reactive ? 'reactive' : 'ambient' }));
+    return [section(heading, made, all('Keep', 'keep', scene.label, made), all('Remove', 'remove', scene.label, made))];
   });
+  if (stacks.length) sections.push(section(el('h2', {}, 'Stacks'), stacks.map(createCard)));
   $('cards').replaceChildren(...sections);
   for (const card of cards) onScreen.observe(card.node);
   filter();
@@ -234,7 +286,8 @@ function build() {
 function filter() {
   const verdict = $('filter').value;
   for (const card of cards) {
-    const ofKind = kind === 'all' || (kind === 'reactive') === card.reactive;
+    const ofKind = kind === 'all'
+      || (kind === 'stacks' ? card.stack : !card.stack && (kind === 'reactive') === card.reactive);
     card.node.hidden = !(ofKind && (verdict === 'all' || verdictOf(card.preset.file) === verdict));
   }
   for (const section of $('cards').children) {
@@ -245,50 +298,65 @@ function filter() {
 
 // ---- The large view ----
 
-function openLarge(preset) {
-  closeLarge();
-  large = createPlayer(preset, true);
-  $('large-name').textContent = preset.name;
-  $('large-description').textContent = `${preset.sceneLabel}. ${preset.description ?? ''}`;
-  $('large-board').replaceChildren(large.board.canvas);
-  $('large-verdict').replaceChildren(verdictButtons(preset));
+/** The cards the view steps through: those the page shows, in its order. */
+const shownCards = () => cards.filter((c) => !c.node.hidden);
+
+function openLarge(card) {
+  large?.player.free();
+  large = { card, player: createPlayer(card.preset, true) };
+  const list = shownCards();
+  const at = list.indexOf(card);
+  $('large-name').textContent = card.preset.name;
+  $('large-place').textContent = `${at + 1} of ${list.length}`;
+  $('large-description').textContent = `${card.title}. ${card.preset.description ?? ''}`;
+  $('large-board').replaceChildren(large.player.board.canvas);
+  $('large-verdict').replaceChildren(verdictButtons(card.preset));
+  $('previous').disabled = at <= 0;
+  $('next').disabled = at >= list.length - 1;
   showVerdicts();
-  $('large').showModal();
+  if (!$('large').open) $('large').showModal();
   $('large-board').focus();
-  if (paused) large.still();
+  if (paused) large.player.still();
+}
+
+function step(by) {
+  const list = shownCards();
+  const card = list[list.indexOf(large?.card) + by];
+  if (large && card) openLarge(card);
 }
 
 function closeLarge() {
-  large?.free();
+  large?.player.free();
   large = null;
   if ($('large').open) $('large').close();
 }
 
 function typed(event, isDown) {
   if (!large || event.repeat) return;
-  // Tab and Esc stay the browser's: the way out of the board.
-  if (event.code === 'Tab' || event.code === 'Escape') return;
+  // Tab and Esc stay the browser's (the way out of the board), PageUp and PageDown the view's.
+  if (['Tab', 'Escape', 'PageUp', 'PageDown'].includes(event.code)) return;
   event.preventDefault();
   const code = event.code;
   const key = layout.keys.findIndex((k) => k.id === code || (code === 'Space' && k.id === 'Space.1'));
-  large.hand(key, isDown);
+  large.player.hand(key, isDown);
 }
 
 // ---- Start ----
 
 let before = performance.now();
 function tick(now) {
+  requestAnimationFrame(tick);
+  if (now - before < FRAME_MS) return;
   // A tab that was away does not jump.
-  const dt = Math.min(Math.max(now - before, 0), 50);
+  const dt = Math.min(now - before, 50);
   before = now;
   if (large) {
-    if (!paused || now < large.liveUntil) large.frame(dt);
+    if (!paused || now < large.player.liveUntil) large.player.frame(dt);
   } else {
     for (const card of cards) {
       if (card.visible && !card.node.hidden && (!paused || now < card.player.liveUntil)) card.player.frame(dt);
     }
   }
-  requestAnimationFrame(tick);
 }
 
 function showPause() {
@@ -320,13 +388,24 @@ async function start() {
   };
   $('copy').onclick = copyPicks;
   $('close').onclick = closeLarge;
+  for (const [id, by] of [['previous', -1], ['next', 1]]) $(id).onclick = () => step(by);
+  $('large').addEventListener('keydown', (event) => {
+    const by = { PageUp: -1, PageDown: 1 }[event.code];
+    if (!by) return;
+    event.preventDefault();
+    step(by);
+  });
+  // After a click the keys go to the board again: a space must not press the button once more.
+  $('large').addEventListener('click', (event) => {
+    if (event.detail && event.target.closest('button') && large) $('large-board').focus();
+  });
   $('large').addEventListener('close', () => {
     // `close` arrives later: a view opened since then stays.
     if (!$('large').open) closeLarge();
   });
   $('large-board').addEventListener('keydown', (e) => typed(e, true));
   $('large-board').addEventListener('keyup', (e) => typed(e, false));
-  $('large-board').addEventListener('blur', () => large?.release());
+  $('large-board').addEventListener('blur', () => large?.player.release());
   showPause();
   build();
   requestAnimationFrame(tick);

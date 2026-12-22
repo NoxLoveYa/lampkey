@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Poke the fire",
+  "meta": { "author": "led-setter", "description": "Every key throws bright sparks out of a low fire.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "sparks", "speed": 1, "direction": "right",
+                  "colors": ["#ffffff", "#fff0a0", "#ffd23f"] } },
+    { "effect": { "type": "scene", "scene": "fire", "speed": 0.8, "direction": "right",
+                  "colors": ["#ff3a00", "#8a0800"] }, "brightness": 0.45 }
+  ]
+}

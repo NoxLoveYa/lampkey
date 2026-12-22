@@ -9,11 +9,13 @@
 <body>
 <header>
   <h1>Scene lab</h1>
-  <div class="bar">
+</header>
+<div class="bar">
     <div class="group" id="tabs" role="group" aria-label="Kind">
       <button type="button" data-kind="all" aria-pressed="true">All</button>
       <button type="button" data-kind="ambient" aria-pressed="false">Ambient</button>
       <button type="button" data-kind="reactive" aria-pressed="false">Reactive</button>
+      <button type="button" data-kind="stacks" aria-pressed="false">Stacks</button>
     </div>
     <label>Verdict
       <select id="filter">
@@ -28,23 +30,27 @@
     <button type="button" id="pause">Pause</button>
     <span id="counter" role="status"></span>
     <button type="button" id="copy">Copy my picks</button>
-  </div>
+</div>
   <div id="picks" hidden>
     <span id="picks-state" role="status"></span>
-    <textarea id="picks-text" rows="5" readonly aria-label="My picks"></textarea>
-  </div>
-</header>
+    <textarea id="picks-text" rows="7" readonly aria-label="My picks"></textarea>
+</div>
 <main id="cards"></main>
 <p id="empty" hidden>No preset matches.</p>
 <dialog id="large" aria-labelledby="large-name">
   <div class="head">
     <h2 id="large-name"></h2>
-    <button type="button" id="close">Close</button>
+    <div class="group">
+      <button type="button" id="previous">Previous</button>
+      <span id="large-place" role="status"></span>
+      <button type="button" id="next">Next</button>
+      <button type="button" id="close">Close</button>
+    </div>
   </div>
   <p id="large-description"></p>
   <div id="large-board" tabindex="0" role="application" aria-label="Keyboard preview: typing presses its keys"></div>
   <div id="large-verdict"></div>
-  <p class="hint">With the board focused your keyboard types on it. Tab leaves it, Esc closes.</p>
+  <p class="hint">With the board focused your keyboard types on it. PageUp and PageDown go to the previous and next preset, Tab leaves the board, Esc closes.</p>
 </dialog>
 <script type="application/json" id="data">/*data*/</script>
 <script>/*script*/</script>

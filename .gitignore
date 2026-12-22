@@ -9,4 +9,4 @@ site/.taste-skill/*
 !site/.taste-skill/waivers.json
 site/shots/
 mockup/fx-lab/index.html
-mockup/fx-lab/shot.png
+mockup/fx-lab/shot*.png

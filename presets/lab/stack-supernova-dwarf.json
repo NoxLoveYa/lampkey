@@ -1,0 +1,13 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Dwarf over blue",
+  "meta": { "author": "led-setter", "description": "Quick blue-white bursts over a deep blue sky.",
+            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "supernova", "speed": 1.4, "direction": "right",
+                  "colors": ["#ffffff", "#7fd4ff", "#2f5bff", "#5a1fd0"] } },
+    { "effect": { "type": "static", "direction": "right", "colors": ["#02041a", "#080320"] } }
+  ]
+}
