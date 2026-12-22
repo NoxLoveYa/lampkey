@@ -75,6 +75,7 @@ component Block inherits Control {
 // A slider of the fine step. The page keys take the larger step of the method, not the ten steps of `Slider`.
 component Tuner inherits FocusScope {
     in property <int> axis;
+    in property <float> limit;
     in property <string> label;
     in property <string> said;
     in-out property <float> value;
@@ -98,8 +99,8 @@ component Tuner inherits FocusScope {
         label-width: 108px;
         text: root.said;
         value <=> root.value;
-        minimum: -Switches.cal-limit;
-        maximum: Switches.cal-limit;
+        minimum: -root.limit;
+        maximum: root.limit;
         step: Switches.cal-step;
         both: true;
         edited(v) => { Switches.cal-slide(root.axis, v); }
@@ -174,6 +175,7 @@ component Tune inherits HorizontalLayout {
 
         cool := Tuner {
             axis: 0;
+            limit: Switches.cal-u-limit;
             label: "Cool to warm";
             said: Switches.cal-u-text;
             value <=> Switches.cal-u;
@@ -181,6 +183,7 @@ component Tune inherits HorizontalLayout {
 
         Tuner {
             axis: 1;
+            limit: Switches.cal-v-limit;
             label: "Green to pink";
             said: Switches.cal-v-text;
             value <=> Switches.cal-v;

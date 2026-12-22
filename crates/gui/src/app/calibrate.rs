@@ -14,7 +14,7 @@ use led_core::{
     device::{DeviceEntry, DeviceStatus},
     ipc::{CAL_CHECK_RUNNING, CAL_NO_LETTERS, CAL_OTHER_WINDOW, Request},
     switches::{
-        CELLS, MAX_TEXT, SwitchFile, SwitchSetting, UV_LIMIT, cal_blocks, cal_blocks_usable,
+        CELLS, MAX_TEXT, SwitchFile, SwitchSetting, U_MAX, V_MAX, cal_blocks, cal_blocks_usable,
         slugify,
     },
 };
@@ -54,7 +54,8 @@ impl Models {
     pub(super) fn attach(&self, sw: &Switches<'_>) {
         sw.set_cal_cells(ModelRc::from(self.cells.clone()));
         // The sliders' range and steps are the flow's, not numbers of the .slint file.
-        sw.set_cal_limit(UV_LIMIT);
+        sw.set_cal_u_limit(U_MAX);
+        sw.set_cal_v_limit(V_MAX);
         sw.set_cal_step(SLIDER_STEP);
         sw.set_cal_page(SLIDER_PAGE);
     }
@@ -314,6 +315,7 @@ impl App {
                 Request::ShowCalibration {
                     device: device.clone(),
                     pattern,
+                    plain: Vec::new(),
                 },
                 Tag::CalShow(device),
             );
@@ -379,6 +381,7 @@ impl App {
                 Request::ShowCalibration {
                     device: device.clone(),
                     pattern,
+                    plain: Vec::new(),
                 },
                 Tag::CalShow(device),
             );

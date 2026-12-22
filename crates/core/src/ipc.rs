@@ -25,7 +25,7 @@ use crate::{
 /// 6: 4 and 5 merged.
 /// 7: switch colour correction: `DeviceEntry::switch`, `Request::{SetSwitch, ShowCalibration, EndCalibration}`.
 /// 8: the space bar is five slots `Space.1..5` on 60 / 80 % boards: frames grow by 4 and messages carry `Space.n` key text.
-/// 9: `EffectSpec::Scene`.
+/// 9: `EffectSpec::Scene`; `ShowCalibration::plain`, the keys left out of the correction (left out when empty).
 pub const PROTOCOL: u32 = 9;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
@@ -217,6 +217,10 @@ pub enum Request {
     ShowCalibration {
         device: DeviceId,
         pattern: CalibrationPattern,
+        /// Keys that show the test white without a correction, to compare with; `Space` is the whole bar. Keys the
+        /// layout lacks are ignored, more than [`crate::switches::MAX_OVERRIDE_KEYS`] are refused.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        plain: Vec<KeyId>,
     },
     /// Ends the calibration and restores the active profile with the stored correction. Reply: `Ok`, also when
     /// none runs.
@@ -762,10 +766,12 @@ mod tests {
                     center: [0.25, -0.5],
                     step: 0.4,
                 },
+                plain: vec![],
             },
             Request::ShowCalibration {
                 device: dev(),
                 pattern: CalibrationPattern::Uniform { uv: [0.3, 0.3] },
+                plain: vec![KeyId::Space, KeyId::SpaceLed(2)],
             },
             Request::EndCalibration { device: dev() },
         ] {
@@ -795,9 +801,19 @@ mod tests {
             serde_json::to_string(&Request::ShowCalibration {
                 device: dev(),
                 pattern: CalibrationPattern::Uniform { uv: [0.5, -0.5] },
+                plain: vec![],
             })
             .unwrap(),
             r#"{"ShowCalibration":{"device":"wooting:31e3:1400:0","pattern":{"Uniform":{"uv":[0.5,-0.5]}}}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Request::ShowCalibration {
+                device: dev(),
+                pattern: CalibrationPattern::Uniform { uv: [0.5, -0.5] },
+                plain: vec![KeyId::Space],
+            })
+            .unwrap(),
+            r#"{"ShowCalibration":{"device":"wooting:31e3:1400:0","pattern":{"Uniform":{"uv":[0.5,-0.5]}},"plain":["Space"]}}"#
         );
     }
 

@@ -1,6 +1,6 @@
 //! The calibration override (`docs/SWITCHES.md` §5.2, §7): while the GUI's calibration dialog is open the board
-//! shows a test pattern on the key blocks of `core::switches::cal_blocks` and nothing else, ignoring the user's
-//! brightness and the stored correction. Like the layout check it is an engine override: the scene keeps
+//! shows a test pattern (nine blocks, `core::switches::cal_blocks`, or one white on every key) and nothing else,
+//! ignoring the user's brightness and the stored correction. Like the layout check it is an engine override: the scene keeps
 //! rendering into `live.frame` (corrected as always) and nothing is written until the override ends, then the
 //! next frame is the active profile.
 //!
@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 use led_core::{
     DeviceId, Frame, KeyId, Layout, Rgb,
     ipc::{CAL_CHECK_RUNNING, CAL_NO_LETTERS, CAL_OTHER_WINDOW, Response},
-    switches::{CELLS, CalibrationPattern, cal_blocks, cal_blocks_usable},
+    switches::{
+        CELLS, CalibrationPattern, NEUTRAL, cal_blocks, cal_blocks_usable, check_plain, test_white,
+    },
 };
 
 use super::{
@@ -32,16 +34,26 @@ pub const IDLE: Duration = Duration::from_secs(10 * 60);
 /// Most frames a second that follow the sliders.
 const SLIDER_FPS: u32 = 30;
 
-/// The frame of `pattern` on `layout`: each block of `blocks` in its colour, every other key off.
+/// The frame of `pattern` on `layout`: each block of `blocks` in its colour and every other key off, or all keys in
+/// the one white of the result step. The `plain` keys show the uncorrected white to compare with; a block keeps its
+/// colour, or a candidate would be missing.
 fn pattern_frame(
     layout: &Layout,
     blocks: &[Vec<KeyId>; CELLS],
     pattern: &CalibrationPattern,
+    plain: &[KeyId],
 ) -> Vec<Rgb> {
-    let mut frame = Frame::for_layout(layout, Rgb::BLACK);
-    for (keys, color) in blocks.iter().zip(pattern.colors()) {
-        for &key in keys {
-            frame.set(layout, key, color);
+    let one_white = matches!(pattern, CalibrationPattern::Uniform { .. });
+    let colors = pattern.colors();
+    let mut frame = Frame::for_layout(layout, if one_white { colors[0] } else { Rgb::BLACK });
+    for &key in plain {
+        frame.set(layout, key, test_white(NEUTRAL));
+    }
+    if !one_white {
+        for (keys, color) in blocks.iter().zip(colors) {
+            for &key in keys {
+                frame.set(layout, key, color);
+            }
         }
     }
     frame.into_vec()
@@ -192,8 +204,9 @@ impl Engine {
         client: &Client,
         device: &DeviceId,
         pattern: CalibrationPattern,
+        plain: &[KeyId],
     ) -> Response {
-        if let Err(e) = pattern.validate() {
+        if let Err(e) = pattern.validate().and_then(|()| check_plain(plain)) {
             return Response::Error(e.to_string());
         }
         let idx = match self.live_index(device) {
@@ -220,7 +233,7 @@ impl Engine {
         if !cal_blocks_usable(&blocks) {
             return Response::Error(CAL_NO_LETTERS.into());
         }
-        let to = pattern_frame(&live.layout, &blocks, &pattern);
+        let to = pattern_frame(&live.layout, &blocks, &pattern, plain);
         let uniform = matches!(pattern, CalibrationPattern::Uniform { .. });
         match &mut live.calibration {
             Some(calibration) => calibration.show(to, uniform, now),
@@ -533,7 +546,7 @@ mod tests {
             step: 0.4,
         };
         let colors = pattern.colors();
-        let frame = pattern_frame(&layout, &blocks, &pattern);
+        let frame = pattern_frame(&layout, &blocks, &pattern, &[]);
         assert_eq!(frame.len(), layout.keys.len());
         for (cell, keys) in blocks.iter().enumerate() {
             for &key in keys {
@@ -544,14 +557,44 @@ mod tests {
         assert_eq!(lit, blocks.iter().map(Vec::len).sum::<usize>());
         assert_eq!(frame[layout.index_of(KeyId::Space).unwrap()], BLACK);
         assert_eq!(frame[layout.index_of(KeyId::Tab).unwrap()], BLACK);
+    }
 
-        let uniform = pattern_frame(
-            &layout,
-            &blocks,
-            &CalibrationPattern::Uniform { uv: [0.3, 0.3] },
-        );
-        let white = CalibrationPattern::Uniform { uv: [0.3, 0.3] }.colors()[0];
-        assert!(uniform.iter().all(|c| *c == BLACK || *c == white));
-        assert_eq!(uniform.iter().filter(|c| **c == white).count(), lit);
+    #[test]
+    fn keys_left_out_show_plain_white_beside_the_blocks_and_the_result() {
+        let layout = Layout::from_json(include_str!(
+            "../../../provider-wooting/layouts/wooting/60he-plus-ansi.json"
+        ))
+        .unwrap();
+        let blocks = cal_blocks(&layout);
+        let plain_white = Rgb::new(160, 160, 160);
+        // Keys this layout lacks are ignored.
+        let plain = [KeyId::Space, KeyId::Escape, KeyId::KeyQ, KeyId::Numpad5];
+        let is_bar = |key: KeyId| key == KeyId::Space || key.is_space_led();
+        assert_eq!(layout.keys.iter().filter(|k| is_bar(k.id)).count(), 5);
+
+        let result = CalibrationPattern::Uniform { uv: [0.3, 0.3] };
+        let corrected = result.colors()[0];
+        assert_ne!(corrected, plain_white);
+        let frame = pattern_frame(&layout, &blocks, &result, &plain);
+        for (key, color) in layout.keys.iter().zip(&frame) {
+            let left_out = is_bar(key.id) || plain.contains(&key.id);
+            let want = if left_out { plain_white } else { corrected };
+            assert_eq!(*color, want, "{}", key.id);
+        }
+
+        // In a round the space bar is there to compare with, and every candidate stays.
+        let round = CalibrationPattern::Grid {
+            center: [0.3, 0.3],
+            step: 0.4,
+        };
+        let frame = pattern_frame(&layout, &blocks, &round, &plain);
+        for (key, color) in layout.keys.iter().zip(&frame) {
+            let want = match blocks.iter().position(|b| b.contains(&key.id)) {
+                Some(cell) => round.colors()[cell],
+                None if is_bar(key.id) || key.id == KeyId::Escape => plain_white,
+                None => BLACK,
+            };
+            assert_eq!(*color, want, "{}", key.id);
+        }
     }
 }

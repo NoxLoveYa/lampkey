@@ -38,9 +38,10 @@ export global Switches {
     // The third round.
     in property <bool> cal-last;
     in property <bool> cal-can-widen;
-    // The sliders (u, v within ±cal-limit, in steps of cal-step, page keys cal-page: from `switches/calibrate.rs`) and
-    // what they read.
-    in property <float> cal-limit: 1.2;
+    // The sliders (u, v within ± their limits, in steps of cal-step, page keys cal-page: from `switches/calibrate.rs`)
+    // and what they read.
+    in property <float> cal-u-limit: 1;
+    in property <float> cal-v-limit: 2;
     in property <float> cal-step: 0.05;
     in property <float> cal-page: 0.2;
     in-out property <float> cal-u;

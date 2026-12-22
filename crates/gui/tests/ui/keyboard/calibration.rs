@@ -65,7 +65,9 @@ fn patterns(rig: &Rig) -> Vec<CalibrationPattern> {
     requests(rig)
         .into_iter()
         .map(|r| match r {
-            Request::ShowCalibration { device, pattern } => {
+            Request::ShowCalibration {
+                device, pattern, ..
+            } => {
                 assert_eq!(device, id());
                 pattern
             }

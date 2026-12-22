@@ -88,9 +88,11 @@ impl Engine {
             Request::ReloadProvider { id } => self.reload_provider(client, &id),
             Request::UnloadProvider { id } => self.unload_provider(client, &id),
             Request::SetSwitch { device, switch } => self.set_switch(&device, switch),
-            Request::ShowCalibration { device, pattern } => {
-                self.show_calibration(client, &device, pattern)
-            }
+            Request::ShowCalibration {
+                device,
+                pattern,
+                plain,
+            } => self.show_calibration(client, &device, pattern, &plain),
             Request::EndCalibration { device } => self.end_calibration_request(client, &device),
             // Answered by the IPC server before it reaches the engine.
             Request::Hello { .. } | Request::OpenGui => {
