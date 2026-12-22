@@ -109,6 +109,27 @@ scenes! {
             direction: false,
             covers: false,
         },
+        Warp {
+            label: "Warp",
+            description: "Typing is the throttle: stars stretch into streaks, then coast to a stop.",
+            colors: [0xffffff, 0x6fc3ff, 0x3a4dff],
+            direction: false,
+            covers: false,
+        },
+        MeteorStrike {
+            label: "Meteor strike",
+            description: "A meteor crosses the board, hits the key and leaves a molten crater.",
+            colors: [0xfff0c8, 0xff9a26, 0xe03010],
+            direction: true,
+            covers: false,
+        },
+        Fireworks {
+            label: "Fireworks",
+            description: "A shell climbs from the bottom row to the key and bursts into falling sparks.",
+            colors: [0xffc83d, 0xff3d6e, 0x3dd6ff, 0x9a5cff],
+            direction: false,
+            covers: false,
+        },
 
         // End of the reactive scenes.
     }

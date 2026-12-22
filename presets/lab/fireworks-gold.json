@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Gold rain",
+  "meta": { "author": "led-setter", "description": "Slow golden bursts that hang and sink.",
+            "tags": ["reactive", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "fireworks", "speed": 0.6, "direction": "right",
+                  "colors": ["#ffd27a", "#ff9a1f"] } }
+  ]
+}

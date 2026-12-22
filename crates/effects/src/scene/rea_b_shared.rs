@@ -368,7 +368,14 @@ mod tests {
     };
 
     /// The scenes of this group.
-    const SCENES: [Scene; 3] = [Scene::Supernova, Scene::GravityWell, Scene::Constellation];
+    const SCENES: [Scene; 6] = [
+        Scene::Supernova,
+        Scene::GravityWell,
+        Scene::Constellation,
+        Scene::Warp,
+        Scene::MeteorStrike,
+        Scene::Fireworks,
+    ];
 
     fn board_60() -> KeyGrid {
         KeyGrid::from_layout(

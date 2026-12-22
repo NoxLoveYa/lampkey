@@ -42,6 +42,9 @@ pub(crate) fn build(
         Scene::Supernova => Box::new(reactive::Supernova::new(colors, speed, direction)),
         Scene::GravityWell => Box::new(reactive::GravityWell::new(colors, speed, direction)),
         Scene::Constellation => Box::new(reactive::Constellation::new(colors, speed, direction)),
+        Scene::Warp => Box::new(reactive::Warp::new(colors, speed, direction)),
+        Scene::MeteorStrike => Box::new(reactive::MeteorStrike::new(colors, speed, direction)),
+        Scene::Fireworks => Box::new(reactive::Fireworks::new(colors, speed, direction)),
         // End of the reactive scenes.
     }
 }

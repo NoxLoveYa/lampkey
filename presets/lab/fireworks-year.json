@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "New year",
+  "meta": { "author": "led-setter", "description": "Every key a shell in another colour.",
+            "tags": ["reactive", "colorful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "fireworks", "speed": 1, "direction": "right",
+                  "colors": ["#ffc83d", "#ff3d6e", "#3dd6ff", "#9a5cff", "#4dff88"] } }
+  ]
+}
