@@ -12,7 +12,7 @@
 // motion; an app window without keys; preload lists that are not what the pages import; the space bar of a 60 % board not pressed by the Space key;
 // an effects board that does not type by itself, or types on after a visitor's key, on pause, under reduced motion or once left;
 // a key of the visitor's on a card, in the detail or on the effects board let go by a press the page makes itself; cards that stay blank; a ground
-// that is flat, of one hue or without clean colour, on home or presets; a page whose board draws nothing, or lies over its text once WebGL is lost. A second view of the site holds
+// that is flat, of one hue or without clean colour, on home or presets; a page whose board draws nothing, or lies over its text once WebGL is lost; an answer on the questions page that touches the board. A second view of the site holds
 // some 260 presets (the real ones, copied under new ids, in memory) so that more cards than the live limit are on screen.
 // No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
 // Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. A run takes about 140 s on a GPU and gives up after 540 s.

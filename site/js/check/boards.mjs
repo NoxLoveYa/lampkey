@@ -18,6 +18,27 @@ async function untouched(p) {
   return (await p.stats()).press - from;
 }
 const pressedPause = `document.querySelector('#motion-toggle').getAttribute('aria-pressed')`;
+const NO_WEBGL = `(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (type, ...rest) { return /webgl/.test(type) ? null : get.call(this, type, ...rest); }; })()`;
+
+/** How many pixels of the drawn keyboard lie in the box of `sel`: a picture of the board alone, on nothing. Its shadow does not count. */
+export async function boardIn(p, sel) {
+  await p.ev(`(() => { const s = document.createElement('style'); s.id = 'board-only'; s.textContent = 'html, body { background: none !important } body * { visibility: hidden !important } #board, #board * { visibility: visible !important }'; document.head.append(s); return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()`);
+  await p.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+  const { result: { data } } = await p.send('Page.captureScreenshot', { format: 'png' });
+  await p.send('Emulation.setDefaultBackgroundColorOverride');
+  await p.ev(`document.querySelector('#board-only').remove()`);
+  return p.ev(`(async () => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,${data}';
+    await img.decode();
+    const c = new OffscreenCanvas(img.width, img.height);
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const solid = (x, y, w, h) => { let n = 0; const px = g.getImageData(x, y, Math.max(1, w), Math.max(1, h)).data; for (let i = 3; i < px.length; i += 4) if (px[i] > 240) n++; return n; };
+    const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();
+    return { inside: solid(b.x, b.y, b.width, b.height), all: solid(0, 0, img.width, img.height) };
+  })()`);
+}
 
 export async function boardChecks() {
   await scenario('home reduced motion', async () => {
@@ -161,9 +182,47 @@ export async function boardChecks() {
     await p.go('questions');
     const left = await untouched(p);
     check('effects: the page types nothing once it is left', left === 0 && (await p.stats()).held === 0, `${left} presses, held ${(await p.stats()).held}`);
+
+    // a question chosen there types its word; leaving in the middle of it lets go of the keys
+    from = await pressesFrom();
+    await p.clickAt('.faq details:nth-of-type(2) summary');
+    check('questions: the board types the word of the chosen answer', await p.reaches('a press', `__site.press > ${from}`, 5000));
+    await p.go('install');
+    const after = await untouched(p);
+    check('questions: the page types nothing once it is left', after === 0 && (await p.stats()).held === 0, `${after} presses, held ${(await p.stats()).held}`);
     none(p);
     await p.close();
   });
+
+  for (const [board, before] of [['', ''], [', flat board', NO_WEBGL]]) {
+    await scenario(`questions${board}`, async () => {
+      const p = await openPage(`${base}questions.html`, { reduced: true, viewport: [1280, 720], before }); // reduced motion: the board stands where it belongs at once
+      p.name = `questions${board}`;
+      await p.ready();
+      for (const size of [[1280, 720], [2400, 1270]]) {
+        await p.resize(...size);
+        const wrong = [];
+        const count = await p.ev(`document.querySelectorAll('.faq details').length`);
+        for (let n = 1; n <= count; n++) {
+          const item = `.faq details:nth-of-type(${n})`;
+          if (!(await p.ev(`document.querySelector('${item}').open`))) await p.clickAt(`${item} summary`);
+          await p.waitFor('the answer', `document.querySelector('${item}').open`);
+          await p.settled();
+          const { inside, all } = await boardIn(p, `${item} > div`);
+          const scrolls = await p.ev(`document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth`);
+          if (inside || !all || scrolls) wrong.push(`question ${n}: ${inside} of the board's ${all} pixels in the answer${scrolls ? ', the page scrolls' : ''}`);
+        }
+        check(`questions${board}: no answer touches the board and nothing scrolls at ${size.join('x')}`, count > 0 && wrong.length === 0, wrong.join('; '));
+      }
+      if (!board) {
+        await p.ev(`document.querySelector('.faq details[open] summary').focus()`);
+        await p.named('ArrowDown');
+        check('questions: an arrow key goes on to the next question and opens it', await p.reaches('the first question', `document.querySelector('.faq details[open] summary') === document.activeElement && document.querySelector('.faq details').open`, 3000));
+      }
+      none(p);
+      await p.close();
+    });
+  }
 
   await scenario('lost for good', async () => {
     const before = `(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (type, ...rest) { const c = get.call(this, type, ...rest); if (/webgl/.test(type) && this.closest('#board')) window.__board = c; return c; }; })()`;
@@ -178,8 +237,7 @@ export async function boardChecks() {
   });
 
   await scenario('no WebGL', async () => {
-    const before = `(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (type, ...rest) { return /webgl/.test(type) ? null : get.call(this, type, ...rest); }; })()`;
-    const p = await openPage(`${base}index.html`, { before });
+    const p = await openPage(`${base}index.html`, { before: NO_WEBGL });
     p.name = 'pages (no WebGL)';
     // the other pages are not waited for: a page is made at the latest when it is asked for
     await p.waitFor('the hero label', `document.querySelector('#hero-now').textContent !== ''`);
