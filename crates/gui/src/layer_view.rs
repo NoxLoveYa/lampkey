@@ -6,6 +6,8 @@ use led_core::{
     effect::{MAX_SPEED, MIN_SPEED},
 };
 
+use crate::effect_list;
+
 /// Stripes in a layer thumbnail.
 const THUMB_MAX: usize = 6;
 /// The slider's middle is the effect's natural pace (`effect.rs`), so each half has its own scale.
@@ -18,6 +20,23 @@ pub fn title(layer: &Layer) -> String {
     } else {
         layer.name.clone()
     }
+}
+
+/// What the v3 screens call the layer: its name, else the one of its effect.
+pub fn name(layer: &Layer) -> String {
+    if layer.name.is_empty() {
+        effect_name(layer)
+    } else {
+        layer.name.clone()
+    }
+}
+
+/// The name of its effect, as the effect picker says it.
+pub fn effect_name(layer: &Layer) -> String {
+    let kind = layer.effect.kind();
+    effect_list::effect(kind)
+        .map_or(kind.label(), |e| e.name)
+        .to_owned()
 }
 
 /// "3 layers: Per-key paint, Wave, Static color" (top layer first).
@@ -201,6 +220,20 @@ mod tests {
         assert_eq!(title(&l), "Wave");
         l.name = "WASD and Esc".into();
         assert_eq!(title(&l), "WASD and Esc");
+    }
+
+    #[test]
+    fn a_layer_without_a_name_is_called_like_its_effect_in_the_picker() {
+        let mut l = layer(EffectKind::Spectrum);
+        assert_eq!(
+            (name(&l), effect_name(&l)),
+            ("Colour cycle".to_owned(), "Colour cycle".to_owned())
+        );
+        l.name = "Desk glow".into();
+        assert_eq!(
+            (name(&l), effect_name(&l)),
+            ("Desk glow".to_owned(), "Colour cycle".to_owned())
+        );
     }
 
     #[test]

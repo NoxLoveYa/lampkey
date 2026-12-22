@@ -3,7 +3,9 @@
 //! A scene is dropped by removing it from `scenes!` in `led-core`: its row here is then ignored. A new scene needs a
 //! row (the test says which). Scene names and sentences are the scene's own.
 
-use led_core::{EffectKind, Scene};
+use std::sync::LazyLock;
+
+use led_core::{EffectKind, EffectSpec, Scene};
 
 /// The kinds of the picker, in its order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,6 +171,77 @@ const SCENES: [(Group, &[&str]); 4] = [
     ),
 ];
 
+/// How an effect is shown on a card: its picture loops every 3 seconds, and it has one moment to say what it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Card {
+    /// Instead of its own speed, for one that would be dark most of the loop.
+    pub speed: Option<f32>,
+    /// Some keys from close up. Otherwise the whole keyboard, for all whose picture is as wide as the board.
+    pub close: bool,
+}
+
+/// An answer to a key is over long before the loop: slower, one follows the other.
+const TYPING_SPEED: f32 = 0.25;
+/// One breath in a loop: it takes 2.6 seconds at speed 1.
+const BREATH: f32 = 2.6 / 3.0;
+/// The effects that need a speed of their own.
+const SPEEDS: [(&str, f32); 7] = [
+    ("ripple", 0.35),
+    ("star_field", 1.5),
+    ("comet", 0.35),
+    ("tide", 1.5),
+    ("fireflies", 0.35),
+    ("snake", 3.0),
+    ("vines", 1.5),
+];
+/// Shown from close up though they do not react to typing: single keys, or the same all over the board.
+const CLOSE: [&str; 13] = [
+    "breathing",
+    "spectrum",
+    "night_sky",
+    "lava_lamp",
+    "embers",
+    "candles",
+    "pool_light",
+    "rain",
+    "snowfall",
+    "plankton",
+    "oil_slick",
+    "slime_cells",
+    "fireflies",
+];
+/// Shown whole though they react to typing: their answer to a key goes across the board.
+const WIDE: [&str; 9] = [
+    "ripple",
+    "supernova",
+    "gravity_well",
+    "warp",
+    "water_drop",
+    "tidal_pull",
+    "shockwave",
+    "portal",
+    "dominoes",
+];
+
+/// The card of an effect. One that no list here names has a rule: close up on the keys when it reacts to typing.
+pub fn card(spec: &EffectSpec) -> Card {
+    let kind = spec.kind();
+    let id = effect(kind).map_or("", |e| e.id);
+    let typing = kind.needs_input();
+    let own = SPEEDS.iter().find(|(of, _)| *of == id).map(|p| p.1);
+    Card {
+        speed: match spec {
+            // Two breaths have time to show two colours.
+            EffectSpec::Breathing { colors, .. } => Some(BREATH * colors.len().clamp(1, 2) as f32),
+            _ => own.or(typing.then_some(TYPING_SPEED)),
+        },
+        close: if typing {
+            !WIDE.contains(&id)
+        } else {
+            CLOSE.contains(&id)
+        },
+    }
+}
 fn scene(id: &str) -> Option<Scene> {
     Scene::ALL
         .iter()
@@ -178,6 +251,12 @@ fn scene(id: &str) -> Option<Scene> {
 
 /// Every effect, kind by kind.
 pub fn all() -> Vec<Effect> {
+    // Every card asks for its effect, and looking a scene up by its name in files is slow.
+    static ALL: LazyLock<Vec<Effect>> = LazyLock::new(list);
+    ALL.clone()
+}
+
+fn list() -> Vec<Effect> {
     let basics = BASICS.iter().map(|&(kind, id, name, sentence)| Effect {
         kind,
         id,
@@ -237,14 +316,27 @@ mod tests {
     }
 
     #[test]
+    fn the_lists_of_the_cards_name_rows() {
+        let ids: Vec<&str> = (BASICS.iter().map(|b| b.1))
+            .chain(SCENES.iter().flat_map(|s| s.1.iter().copied()))
+            .collect();
+        let named = (SPEEDS.iter().map(|p| p.0)).chain(CLOSE).chain(WIDE);
+        for id in named {
+            assert!(ids.contains(&id), "no effect is called {id}");
+        }
+    }
+
+    #[test]
     fn rows_carry_the_words_of_the_design() {
         let still = effect(EffectKind::Static).unwrap();
         assert_eq!((still.name, still.group), ("Still", Group::Basics));
-        let drop = effect(EffectKind::Scene(Scene::WaterDrop)).unwrap();
-        assert_eq!(
-            (drop.name, drop.group, drop.typing),
-            ("Water drop", Group::Water, true)
-        );
-        assert_eq!(groups().len(), Group::ALL.len());
+        for effect in all() {
+            let EffectKind::Scene(scene) = effect.kind else {
+                continue;
+            };
+            let words = (scene.label(), scene.description(), scene.needs_input());
+            assert_eq!((effect.name, effect.sentence, effect.typing), words);
+            assert_ne!(effect.group, Group::Basics);
+        }
     }
 }

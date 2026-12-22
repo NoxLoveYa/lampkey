@@ -1,0 +1,204 @@
+import { Tokens, Curve } from "../tokens.slint";
+import { GroupCard, Picture } from "../parts/card.slint";
+import { Control } from "../parts/control.slint";
+import { CoverGroup } from "../parts/covers.slint";
+import { Icon, Icons } from "../parts/icon.slint";
+import { Words } from "../parts/text.slint";
+import { LayersCard, LayersUi } from "state.slint";
+
+// The sizes of the pile. From 7 layers on the cards are low, 8 side by side, so that all 16 fit.
+export global Pile {
+    in property <int> count: LayersUi.cards.length;
+    out property <bool> many: self.count > 6;
+    out property <int> columns: self.many ? 8 : 6;
+    out property <length> gap: self.many ? 8px : 12px;
+    out property <length> height: self.many ? (Tokens.low ? 48px : 52px) : (Tokens.low ? 102px : 112px);
+    out property <length> pad: self.many ? 4px : 6px;
+    out property <length> picture: self.many ? (Tokens.low ? 20px : 24px) : (Tokens.low ? 56px : 64px);
+}
+
+// What a layer looks like: also the one that is held, which is only a picture of it (`index` -1).
+export component LayerFace inherits Rectangle {
+    in property <LayersCard> card;
+    in property <image> picture;
+    in property <int> index: -1;
+    in property <bool> hover;
+    // Room for the eye.
+    in property <length> right: Pile.many ? 26px : 36px;
+    out property <bool> cut: label.preferred-width > label.width + 0.5px;
+
+    property <color> fill: root.card.chosen ? Tokens.ink : root.hover ? Tokens.tone-2 : Tokens.tone;
+
+    border-radius: Tokens.radius-card;
+    background: root.fill;
+    animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+    Picture {
+        x: Pile.pad;
+        y: Pile.pad;
+        width: parent.width - 2 * Pile.pad;
+        height: Pile.picture;
+        picture: root.picture;
+        group: CoverGroup.layers;
+        index: root.index;
+    }
+
+    // A hidden layer has 30 % of its picture.
+    if root.card.hidden: Rectangle {
+        x: Pile.pad;
+        y: Pile.pad;
+        width: parent.width - 2 * Pile.pad;
+        height: Pile.picture;
+        background: root.fill.with-alpha(0.7);
+    }
+
+    // A cover has the page in its corners: they get the colour of the card.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        height: Pile.picture + 2 * Pile.pad;
+        border-width: Pile.pad;
+        border-color: root.fill;
+        border-radius: Pile.pad + Tokens.radius-card;
+    }
+
+    // The thin ring of a low card is so round that it misses the outermost pixel of each corner.
+    if Pile.many: Rectangle {
+        x: 0px;
+        y: 0px;
+        height: Pile.picture + 2 * Pile.pad;
+        border-width: Pile.pad;
+        border-color: root.fill;
+        border-radius: Tokens.radius-card;
+    }
+
+    label := Words {
+        x: Pile.many ? 8px : 10px;
+        y: Pile.pad + Pile.picture + (Pile.many ? 1px : 4px);
+        width: parent.width - self.x - root.right;
+        height: parent.height - self.y - (Pile.many ? 2px : 5px);
+        text: root.card.name;
+        color: root.card.chosen ? Tokens.on-ink : root.card.hidden ? Tokens.soft : Tokens.ink;
+        font-size: Pile.many ? Tokens.text-label : Tokens.text-small;
+        font-weight: root.card.chosen ? Tokens.weight-title : Tokens.weight-strong;
+        overflow: elide;
+        accessible-role: none;
+    }
+
+    // The eye of the held one is a picture too, at the place of the real one.
+    if root.index < 0: Icon {
+        x: parent.width - self.size - (Pile.many ? 6.5px : 10px);
+        y: parent.height - self.size - (Pile.many ? 4.5px : 11px);
+        size: Pile.many ? 15px : 18px;
+        glyph: root.card.hidden ? Icons.eye-off : Icons.eye;
+        tint: root.card.chosen ? Tokens.on-ink : Tokens.soft;
+    }
+}
+
+// Shows or hides a layer.
+component Eye inherits Control {
+    in property <LayersCard> card;
+
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: !root.card.hidden;
+    name: root.card.hidden ? "Show " + root.card.name : "Hide " + root.card.name;
+    tip: self.name;
+    width: Pile.many ? 22px : 30px;
+    height: Pile.many ? 20px : 30px;
+    border-radius: Pile.many ? 5px : Tokens.radius-control;
+    ring-offset: -2px;
+    ring-tint: root.card.chosen ? Tokens.on-ink : Tokens.ink;
+    background: !root.hover ? transparent : root.card.chosen ? Tokens.soft : Tokens.page;
+    animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+    Icon {
+        size: Pile.many ? 15px : 18px;
+        glyph: root.card.hidden ? Icons.eye-off : Icons.eye;
+        tint: root.card.chosen ? Tokens.on-ink : root.hover ? Tokens.ink : Tokens.soft;
+    }
+}
+
+// A layer of the pile. It keeps its place while it is dragged: what moves is its face, so the pointer stays on it.
+export component LayerCard inherits GroupCard {
+    in property <LayersCard> card;
+    in property <image> picture;
+    // How far the face stands aside to make room.
+    in property <length> aside-x;
+    in property <length> aside-y;
+    // The pointer took it this far.
+    callback dragged(length, length);
+
+    property <bool> held: LayersUi.lifted == root.index;
+    property <length> from-x;
+    property <length> from-y;
+    // The drag of this press is over: what the pointer still does means nothing.
+    property <bool> spent;
+    // The faces slide only during a drag; after the drop every card is at its own place at once.
+    property <bool> slides: LayersUi.lifted >= 0;
+
+    function follow() {
+        if (root.pressed && !root.spent) {
+            if (!root.held && root.count > 1
+                && (abs(root.pointer-x - root.from-x) > 5px || abs(root.pointer-y - root.from-y) > 5px)) {
+                LayersUi.lift(root.index);
+            }
+            if (root.held) { root.dragged(root.pointer-x - root.from-x, root.pointer-y - root.from-y); }
+        }
+    }
+
+    group: CoverGroup.layers;
+    accessible-role: radio-button;
+    accessible-checkable: true;
+    accessible-checked: root.card.chosen;
+    name: root.card.name + (root.card.hidden ? ", hidden" : "") + ", layer " + (root.index + 1)
+        + (root.card.under != "" ? ". " + root.card.under : "") + ". Alt and arrows move it";
+    tip: root.slides ? "" : face.cut && root.card.under != "" ? root.card.name + ". " + root.card.under
+        : root.card.under != "" ? root.card.under : face.cut ? root.card.name : "";
+    tab-stop: LayersUi.stop == root.index;
+    border-radius: Tokens.radius-card;
+    changed has-focus => {
+        if (self.has-focus) { LayersUi.stop = root.index; }
+    }
+    clicked => {
+        if (!root.spent && !root.held) { LayersUi.choose(root.index); }
+    }
+    changed pressed => {
+        if (root.pressed) {
+            root.spent = false;
+            root.from-x = root.pointer-x;
+            root.from-y = root.pointer-y;
+        } else {
+            if (root.held) { LayersUi.drop(); }
+            root.spent = false;
+        }
+    }
+    changed pointer-x => { root.follow(); }
+    changed pointer-y => { root.follow(); }
+    // Esc, or another look, ended it.
+    changed held => {
+        if (!root.held && root.pressed) { root.spent = true; }
+    }
+
+    face := LayerFace {
+        x: root.aside-x;
+        y: root.aside-y;
+        width: root.width;
+        height: root.height;
+        visible: !root.held;
+        card: root.card;
+        picture: root.picture;
+        index: root.index;
+        hover: root.hover && !root.slides;
+        animate x { duration: root.slides ? Tokens.dur : 0ms; easing: Curve.ease-out; }
+        animate y { duration: root.slides ? Tokens.dur : 0ms; easing: Curve.ease-out; }
+
+        Eye {
+            x: parent.width - self.width - (Pile.many ? 3px : 4px);
+            y: parent.height - self.height - (Pile.many ? 2px : 5px);
+            card: root.card;
+            tab-stop: LayersUi.stop == root.index;
+            clicked => { LayersUi.eye(root.index); }
+        }
+    }
+}

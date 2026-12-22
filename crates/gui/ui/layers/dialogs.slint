@@ -1,6 +1,67 @@
+import { Dialog } from "../parts/dialog.slint";
+import { Field } from "../parts/field.slint";
+import { Ground } from "../parts/control.slint";
 import { SavePresetDialog } from "../save-preset.slint";
+import { LayersUi } from "state.slint";
 
-// The dialogs of the area, over every screen.
+// The dialogs of the area, over every screen: Customise saves a layer as a preset with them too.
 export component LayersDialogs inherits Rectangle {
+    // The dialog from before v3, for the screens that still open it.
     SavePresetDialog { }
+
+    Dialog {
+        open: LayersUi.rename-open;
+        title: "Rename layer";
+        main: "Rename";
+        own-focus: true;
+        accepted => { LayersUi.rename(); }
+        cancelled => { LayersUi.rename-cancel(); }
+
+        VerticalLayout {
+            padding-top: 16px;
+
+            Field {
+                name: "Name";
+                hint: LayersUi.rename-hint;
+                text <=> LayersUi.rename-text;
+                tall: true;
+                first: true;
+                on: Ground.pop;
+            }
+        }
+    }
+
+    Dialog {
+        open: LayersUi.save-open;
+        title: "Save this layer as a preset";
+        text: "Find it under Presets, Yours.";
+        main: "Save";
+        own-focus: true;
+        accepted => { LayersUi.save(); }
+        cancelled => { LayersUi.save-cancel(); }
+
+        VerticalLayout {
+            padding-top: 16px;
+
+            Field {
+                name: "Name";
+                hint: "Name of the preset";
+                text <=> LayersUi.save-text;
+                error: LayersUi.save-error;
+                tall: true;
+                first: true;
+                on: Ground.pop;
+                edited => { LayersUi.save-error = ""; }
+            }
+        }
+    }
+
+    Dialog {
+        open: LayersUi.replace-open;
+        title: LayersUi.replace-title;
+        text: "You already have a preset with this name.";
+        main: "Replace";
+        accepted => { LayersUi.replace(); }
+        cancelled => { LayersUi.replace-cancel(); }
+    }
 }

@@ -1,5 +1,66 @@
+import { Choice } from "../parts/choice.slint";
+
 // The effect picker.
+
+// One effect or preset, at its place in the grid.
+export struct PickerCard {
+    name: string,
+    // What it looks like, in one sentence.
+    sentence: string,
+    chosen: bool,
+    // Rows count through all groups.
+    column: int,
+    row: int,
+    group: int,
+    // The cards over and under it; its own index at an end.
+    up: int,
+    down: int,
+}
+
+// The name over a group of cards.
+export struct PickerGroup {
+    name: string,
+    // Its first row.
+    row: int,
+}
 
 // What the area shows and asks for; `src/app/effects.rs` fills it. See `ui/README.md`.
 export global PickerUi {
+    // Cards side by side, on every window.
+    out property <int> columns: 5;
+
+    in property <string> title;
+    in property <string> sub;
+    in property <string> back-tip;
+    // Effects, Presets, Yours.
+    in property <int> tab;
+    in-out property <string> search;
+    in property <string> search-hint;
+    // Kinds of effects, or moods of presets.
+    in property <[Choice]> chips;
+    in property <int> chip;
+    // "In my colours" or "Take the colours only"; empty when there is no such choice.
+    in property <string> switch;
+    in property <bool> switched;
+
+    in property <[PickerCard]> cards;
+    in property <[image]> pictures;
+    in property <[PickerGroup]> groups;
+    in property <int> rows;
+    // Nothing to choose from.
+    in property <string> none-title;
+    in property <string> none-text;
+    in property <bool> filtered;
+
+    // The card to give the focus, or -1; the one Tab goes to; how far the page is scrolled.
+    in-out property <int> called: -1;
+    in-out property <int> stop;
+    in-out property <length> place;
+
+    callback pick-tab(int);
+    callback pick-chip(int);
+    callback searched();
+    callback toggle-switch();
+    callback show-all();
+    callback choose(int);
 }
