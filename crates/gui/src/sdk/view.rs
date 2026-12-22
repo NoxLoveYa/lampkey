@@ -312,6 +312,15 @@ pub fn rows(library: &Library, machine: &Machine) -> Vec<Row> {
                     Flow::Removing { .. } => (Status::Installing, "Removing".into()),
                     _ => (Status::Installing, "Installing".into()),
                 },
+                // A failed update leaves the old version working: the row stays as it was and says so.
+                (false, Some(_), Some(have), up) if machine.update_failed(&provider.id) => (
+                    if up.is_some() {
+                        Status::Update
+                    } else {
+                        Status::Installed
+                    },
+                    format!("Update failed, you have {have}"),
+                ),
                 (false, Some(_), _, _) => (Status::Error, "The last try failed".into()),
                 (false, None, Some(_), Some(up)) => (
                     Status::Update,

@@ -36,11 +36,12 @@ struct Rig {
 impl Rig {
     /// Wooting: nothing installed. Razer: installed and current. Corsair: 4.0.0 installed, 4.1.0 listed.
     fn new() -> Self {
+        Self::with(&[(RAZER, "3.1.0"), (CORSAIR, "4.0.0")])
+    }
+
+    fn with(installed: &[(&str, &str)]) -> Self {
         let window = open_window();
-        let (drivers, env) = Drivers::new(
-            &[WOOTING, RAZER, CORSAIR],
-            &[(RAZER, "3.1.0"), (CORSAIR, "4.0.0")],
-        );
+        let (drivers, env) = Drivers::new(&[WOOTING, RAZER, CORSAIR], installed);
         let sent: Sent = Rc::default();
         let app = App::new(&window, recorder(&sent), Rc::new(StubHost::default()));
         app.enable_sdk(env);
@@ -414,6 +415,31 @@ fn the_notice_of_an_update() {
     sdk.invoke_cancel_clicked();
     assert!(!sdk.get_update_text().is_empty());
     sdk.invoke_later();
+    assert_eq!(sdk.get_update_text(), "");
+}
+
+/// "Updates are ready for 2 drivers": one consent after the other, until none is left.
+#[test]
+fn the_notice_of_two_updates_asks_for_both() {
+    let rig = Rig::with(&[(RAZER, "3.0.0"), (CORSAIR, "4.0.0")]);
+    let sdk = rig.sdk();
+    settle();
+    assert_eq!(sdk.get_update_text(), "Updates are ready for 2 drivers.");
+    sdk.invoke_update_all();
+    let first = sdk.get_title();
+    sdk.invoke_primary_clicked();
+    rig.pump();
+    assert_eq!(sdk.get_phase(), SdkPhase::Consent, "the second one");
+    assert_ne!(sdk.get_title(), first);
+    // A request for another driver meanwhile says why nothing happens.
+    sdk.invoke_primary_clicked();
+    rig.app.open_install(WOOTING);
+    assert_eq!(
+        shell(&rig.window).get_toast_text(),
+        "Another driver is busy. Try again when it is done."
+    );
+    rig.pump();
+    assert_eq!(sdk.get_phase(), SdkPhase::None);
     assert_eq!(sdk.get_update_text(), "");
 }
 
