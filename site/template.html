@@ -328,18 +328,16 @@
   </section>
 
   <section class="page faq" id="questions" data-title="Questions about led-setter" data-description="Which keyboards work, what it costs, why Windows warns you, and what reactive lighting reads from your keys." aria-labelledby="faq-h" hidden>
-    <div class="faq__head">
-      <h1 class="title" id="faq-h" data-part data-calm="0.15">Questions</h1>
-      <a class="cap" data-part href="https://github.com/NoxLoveYa/led-setter/issues">Ask on GitHub</a>
-    </div>
+    <h1 class="faq__title" id="faq-h" data-part data-calm="0.1">Questions</h1>
     <div class="slot faq__stage" aria-hidden="true"></div>
     <div class="faq__list" data-part>
-      <details name="faq" open><summary>Which keyboards work?</summary><div data-calm="0.055"><p id="vendors">The vendors listed in the signed provider catalog.</p><p>More vendors arrive as providers in the signed catalog.</p></div></details>
-      <details name="faq"><summary>Does it cost anything?</summary><div data-calm="0.055"><p>No. It is open source under MIT or Apache-2.0.</p></div></details>
-      <details name="faq"><summary>Why does Windows warn me?</summary><div data-calm="0.055"><p>Releases are unsigned until SignPath signing is set up, so SmartScreen warns.</p></div></details>
-      <details name="faq"><summary>Does it run on Mac or Linux?</summary><div data-calm="0.055"><p>No. led-setter is a Windows app.</p></div></details>
-      <details name="faq"><summary>What does reactive lighting read from my keys?</summary><div data-calm="0.055"><p>Reactive effects listen to presses through Raw Input. Nothing is stored.</p></div></details>
-      <details name="faq"><summary>Can I share my own preset?</summary><div data-calm="0.055"><p>Yes. Send the JSON file as a pull request.</p></div></details>
+      <details name="faq" data-board="vendors" open><summary>Which keyboards work?</summary><div class="answer" data-calm="0.1"><p id="vendors">The vendors listed in the signed provider catalog.</p><p class="lead">More vendors arrive as providers in the signed catalog.</p></div></details>
+      <details name="faq" data-board="free"><summary>Does it cost anything?</summary><div class="answer" data-calm="0.1"><p>No. It is open source under MIT or Apache-2.0.</p><div class="row"><a class="cap" href="https://github.com/NoxLoveYa/led-setter/releases/latest">Get the latest release</a></div></div></details>
+      <details name="faq" data-board="warning"><summary>Why does Windows warn me?</summary><div class="answer" data-calm="0.1"><p>Releases are unsigned until SignPath signing is set up, so SmartScreen warns.</p></div></details>
+      <details name="faq" data-board="windows"><summary>Does it run on Mac or Linux?</summary><div class="answer" data-calm="0.1"><p>No. led-setter is a Windows app.</p></div></details>
+      <details name="faq" data-board="keys"><summary>What does reactive lighting read from my keys?</summary><div class="answer" data-calm="0.1"><p>Reactive effects listen to presses through Raw Input. Nothing is stored.</p></div></details>
+      <details name="faq" data-board="share"><summary>Can I share my own preset?</summary><div class="answer" data-calm="0.1"><p>Yes. Send the JSON file as a pull request.</p><div class="row"><a class="cap" href="https://github.com/NoxLoveYa/led-setter/blob/main/presets/README.md">Share a preset</a></div></div></details>
+      <a class="cap cap--small faq__ask" href="https://github.com/NoxLoveYa/led-setter/issues">Ask on GitHub</a>
     </div>
     <footer class="foot" data-part="fade" data-calm="0.055">
       <ul>

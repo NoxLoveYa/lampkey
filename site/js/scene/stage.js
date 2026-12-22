@@ -7,7 +7,7 @@
 //   const stage = await createStage({ engine, host });
 //   const scene = stage.scene({ slot, view, ... });
 //   scene.set(text);       // the preset, now or for the next time the scene is shown
-//   scene.show({ dir });   // the board goes there; the scene before it ends
+//   scene.show({ dir });   // the board goes there; the scene before it ends. `takes`: how long that is, ms
 //   scene.useBoard({ layout, text }); // another keyboard than the pages' own
 //   stage.rest();          // no board: nothing is drawn, no key is heard, no preview is held
 //
@@ -73,6 +73,7 @@ export async function createStage({ engine, host }) {
   let from = null; // the pose the way began at; null: the board comes in where it belongs
   let begun = 0; // when it did; 0: with the next frame
   let dir = 0;
+  let way = CHANGE; // ms the way takes
   let top = 0; // the canvas in the document, CSS pixels
   let laid = ''; // the kind of board the canvas was placed for
   let colours = null; // the key colours of the last frame
@@ -81,7 +82,7 @@ export async function createStage({ engine, host }) {
 
   // the GL board while it is the one that draws: a context lost for good leaves a flat board in its place
   const solid = () => (player.board?.kind === 'gl' ? board : null);
-  const share = () => (motion.paused ? 1 : begun ? Math.min(1, (performance.now() - begun) / (!from ? ENTER : scene.passes ? PASS : CHANGE)) : 0);
+  const share = () => (motion.paused ? 1 : begun ? Math.min(1, (performance.now() - begun) / (!from ? ENTER : scene.passes ? PASS : way)) : 0);
 
   // The camera of `s` for the whole canvas: the same picture its view gives on a canvas of the slot's size.
   function goal(s) {
@@ -310,7 +311,7 @@ export async function createStage({ engine, host }) {
   }
 
   // `moved`: how far the page has scrolled back for the new one, CSS pixels.
-  function show(next, { dir: way = 0, moved = 0 } = {}) {
+  function show(next, { dir: to = 0, moved = 0, takes = CHANGE } = {}) {
     if (next === scene) return;
     const was = scene;
     const oldTop = top - (was?.inside ? was.inside.scrollTop : scrollY + moved); // in the window
@@ -328,7 +329,8 @@ export async function createStage({ engine, host }) {
     if (next.on && next.on !== own) before = null; // another keyboard: its keys are not the same
     rested = null;
     begun = 0;
-    dir = way;
+    dir = to;
+    way = takes;
     if (!next.passes) ambient.focus(next.slot);
     player.fps = motion.paused ? 0 : 240;
     player.wake();
@@ -350,6 +352,7 @@ export async function createStage({ engine, host }) {
     /** The board of the pages: every scene but the detail's is drawn on it. */
     own,
     scene(o) {
+      watch.observe(o.slot); // a page may give the board another place while it is open
       const s = {
         sway: 3, ghost: false, types: false, ...o, text: '', source: null,
         /** The preset; `source`: the layout file it was made on, or null. */

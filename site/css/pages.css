@@ -67,6 +67,7 @@ html:has(#board [data-flat]) .apart-row { display: none; }
 #effects-sets .swatch { width: 100%; }
 .tune .speed { display: grid; grid-template-columns: auto 1fr 4.2em; align-items: center; gap: 14px; }
 .effects__stage { margin: clamp(0px, 1vh, 20px) calc(var(--edge) * -1) 0; }
+html:has(#board [data-flat]) .effects__stage { margin-top: clamp(14px, 3vh, 40px); } /* a flat board fills its slot: clear of the words' tails */
 .effects__note { position: relative; justify-self: center; text-align: center; }
 
 /* ---- share: the board on the left, the file it plays on the right ----------------------------------------------- */
@@ -132,32 +133,42 @@ p.well { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items:
 .steps h2 { margin-bottom: 8px; font: 600 clamp(19px, 1.22vw, 25.5px)/1.15 var(--sans); letter-spacing: -.015em; word-spacing: 0; text-wrap: wrap; }
 .steps p { color: var(--soft); }
 
-/* ---- questions: the list, the chosen answer beside it, the board under the answer ---------------------------------- */
-.faq { --t-ask: clamp(19px, min(1.39vw, 2.75vh), 31px); display: grid; grid-template: auto auto 1fr auto / minmax(0, 1fr) minmax(0, 1.25fr); gap: 0 clamp(32px, 5vw, 130px); }
-.faq__head { position: relative; grid-area: 1 / 1 / 2 / -1; display: flex; align-items: center; justify-content: space-between; gap: 22px; padding-block: clamp(10px, 3vh, 44px) clamp(20px, 4.4vh, 64px); }
-.faq__list { grid-area: 2 / 1; }
-.faq summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; font: 600 var(--t-ask)/1.15 var(--sans); letter-spacing: -.015em; list-style: none; cursor: pointer; transition: background 160ms, color 160ms; }
+/* ---- questions: the answer is the headline, the board answers under it, the questions are one strip along the foot --------- */
+/* --answer: the height of the open answer (questions.js). The board's slot starts under it, so no answer reaches the board. */
+.faq { --t-answer: clamp(40px, min(4.4vw, 8.3vh), 112px); --answer: calc(var(--t-answer) * 2); --strip: clamp(88px, 9.6vh, 126px); display: grid; grid-template-rows: auto var(--answer) minmax(120px, 1fr) var(--strip) auto; }
+.faq__title { position: relative; font-size: clamp(24px, min(2.1vw, 3.75vh), 49px); line-height: .95; letter-spacing: -.02em; padding-block: clamp(4px, 1.6vh, 26px) clamp(10px, 1.8vh, 30px); }
+.faq__list { grid-area: 2 / 1 / 5 / 2; position: relative; display: grid; align-content: end; }
+.faq summary { list-style: none; cursor: pointer; transition: background 160ms, color 160ms; }
 .faq summary::-webkit-details-marker { display: none; }
-.faq__stage { grid-area: 2 / 2 / 5 / 3; margin: clamp(120px, 21vh, 290px) calc(var(--edge) * -.8) 0 calc(var(--edge) * -.5); }
-.faq .foot { grid-area: 4 / 1; }
+.faq details[open] .answer { animation: answer 200ms var(--ease); } /* a closed answer would play it unseen */
+@keyframes answer { from { opacity: 0; translate: 0 26px; } }
+.faq__stage { grid-area: 3 / 1; margin: clamp(6px, 1.4vh, 20px) calc(var(--edge) * -1) clamp(10px, 1.6vh, 22px); }
+.faq .foot { grid-area: 5 / 1; padding-top: clamp(4px, 1.2vh, 18px); }
 @media (min-width: 1000px) {
-  .faq__list { display: grid; gap: clamp(8px, 1.2vh, 15px); }
-  .faq summary { padding: clamp(13px, 2.1vh, 26px) clamp(18px, 1.5vw, 32px); border-radius: var(--r-sheet); background: var(--sheet); box-shadow: var(--sheet-shadow); }
-  .faq summary:hover { background: var(--tone); }
+  .faq { padding-bottom: clamp(8px, 1.6vh, 24px); }
+  .faq__list { grid-template-columns: 1fr .94fr 1.1fr 1.04fr 1.44fr 1.04fr auto; gap: 4px; margin: 0 8px 8px; }
+  .faq__list::before { content: ""; position: absolute; inset: -8px; grid-area: 1 / 1 / -1 / -1; border-radius: var(--r-sheet); background: var(--sheet); box-shadow: var(--sheet-shadow); }
+  .faq summary { position: relative; height: 100%; display: flex; align-items: center; min-height: calc(var(--strip) - 16px); padding: 8px clamp(10px, 1.05vw, 26px); border-radius: calc(var(--r-sheet) - 7px); color: var(--soft); font: 550 clamp(15px, .98vw, 22px)/1.22 var(--sans); letter-spacing: -.01em; text-wrap: balance; }
+  .faq summary:hover { background: var(--tone); color: var(--ink); }
   .faq details[open] summary { background: var(--ink); color: var(--on-ink); cursor: default; }
-  .faq details > div { position: absolute; left: calc(var(--edge) + (100% - 2 * var(--edge) - clamp(32px, 5vw, 130px)) / 2.25 + clamp(32px, 5vw, 130px)); right: var(--edge); font-size: clamp(24px, min(2.17vw, 4vh), 50px); font-weight: 550; line-height: 1.18; letter-spacing: -.02em; translate: 0 calc((clamp(13px, 2.1vh, 26px) * 2 + var(--t-ask) * 1.15) * -1); }
-  .faq details > div p { max-width: 22em; }
-  .faq details > div p + p { margin-top: .7em; }
+  .faq__ask { position: relative; align-self: center; margin-inline: clamp(6px, .7vw, 16px); }
+  .answer { position: absolute; left: -8px; right: -8px; top: 0; }
+  .answer > p:first-child { font: 700 var(--t-answer)/.98 var(--sans); letter-spacing: -.037em; word-spacing: -.04em; text-wrap: balance; }
+  .answer > * + * { margin-top: clamp(12px, 2vh, 28px); }
 }
 @media (max-width: 999px) {
   .faq__list { border-radius: var(--r-sheet); overflow: hidden; background: var(--sheet); box-shadow: var(--sheet-shadow); }
-  .faq details + details { border-top: 1px solid var(--line); }
-  .faq summary { padding: 18px 20px; }
+  .faq details { border-bottom: 1px solid var(--line); }
+  .faq summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 17px 20px; color: var(--soft); font: 600 19px/1.2 var(--sans); letter-spacing: -.015em; }
   .faq summary:hover { background: var(--tone); }
   .faq summary:focus-visible { outline-offset: -4px; }
-  .faq summary::after { content: ""; flex: none; width: 17px; height: 17px; background: var(--soft); clip-path: polygon(43% 0, 57% 0, 57% 43%, 100% 43%, 100% 57%, 57% 57%, 57% 100%, 43% 100%, 43% 57%, 0 57%, 0 43%, 43% 43%); transition: rotate 220ms var(--ease); }
-  .faq details[open] summary::after { rotate: 135deg; }
-  .faq details > div { padding: 0 56px 20px 20px; color: var(--soft); }
+  .faq summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-right: 4px; border: solid; border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -2px; transition: rotate 200ms var(--ease), translate 200ms var(--ease); }
+  .faq details[open] summary::after { rotate: 225deg; translate: 0 3px; }
+  .faq details[open] summary { padding-bottom: 8px; color: var(--ink); background: none; }
+  .answer { display: grid; justify-items: start; gap: 14px; padding: 0 20px 22px; }
+  .answer > p:first-child { font: 700 clamp(27px, 7.4vw, 38px)/1.04 var(--sans); letter-spacing: -.03em; }
+  .answer .lead { color: var(--soft); }
+  .faq__ask { justify-self: start; margin: 16px 20px 20px; }
 }
 
 @media (min-width: 760px) and (max-width: 1199px) {
@@ -176,8 +187,14 @@ p.well { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items:
   .hero h1 { font-size: min(14.7vw, 8.3vh); }
   .hero .lead { max-width: 25em; }
   .hero__stage { grid-row: 2; position: relative; inset: auto; margin-inline: calc(var(--edge) * -.8); }
-  .faq { grid-template-rows: auto auto minmax(300px, 1fr) auto; }
-  .faq__stage { grid-area: 3 / 1 / 4 / -1; margin: 0 calc(var(--edge) * -.6); }
+  .faq { --t-answer: min(7.6vw, 4.6vh); }
+}
+
+@media (min-width: 1000px) and (max-aspect-ratio: 1/1) {
+  .faq { --strip: 176px; }
+  .faq__list { grid-template: 78px 78px / repeat(3, 1fr) auto; }
+  .faq summary { min-height: 78px; }
+  .faq__ask { grid-area: 1 / 4 / 3 / 5; }
 }
 
 /* ---- narrow windows: a page may be higher than the window ------------------------------------------------------------ */
@@ -190,12 +207,10 @@ p.well { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items:
 @media (max-width: 999px) {
   .steps { grid-template-columns: 1fr; gap: 12px; }
   .steps li:is(:nth-child(1), :nth-child(2), :nth-child(3)) { margin: 0; padding-right: 24px; }
-  .faq { grid-template: auto auto auto minmax(300px, 1fr) auto / minmax(0, 1fr); }
-  .faq__head { display: contents; }
-  .faq__head .title { grid-area: 1 / 1; padding-block: 10px 24px; }
-  .faq__head .cap { grid-area: 3 / 1; justify-self: start; margin-top: 18px; }
-  .faq .foot { grid-area: 5 / 1; }
-  .faq__stage { grid-area: 4 / 1; margin: 0 calc(var(--edge) * -1); }
+  .faq { grid-template-rows: auto auto minmax(300px, 1fr) auto; }
+  .faq__list { grid-area: 2 / 1; }
+  .faq__stage { grid-area: 3 / 1; margin-block: 0; }
+  .faq .foot { grid-area: 4 / 1; }
 }
 @media (max-width: 759px) {
   .page { padding-top: 104px; }
@@ -229,5 +244,5 @@ p.well { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items:
   .taskbar { height: 78px; }
   .taskbar > p { display: none; }
   .install { grid-template-rows: auto 62vw auto; align-content: start; }
-  .faq__head .title { padding-block: 0 20px; }
+  .faq__title { font-size: 40px; padding-block: 0 18px; }
 }
