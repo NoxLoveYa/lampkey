@@ -1,7 +1,7 @@
 {
   "schema": 4,
   "kind": "effect",
-  "name": "Green slime",
+  "name": "Stretchy slime",
   "meta": { "author": "led-setter", "description": "Slime that stretches from key to key and snaps.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
