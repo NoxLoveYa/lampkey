@@ -1,9 +1,11 @@
 //! Layers: the pile of layers of the look, one card each, the top one first. A drag edits the draft at every place it
 //! passes, so the keyboard shows the new order while the card is still held.
 
+mod mix;
+
 use std::rc::Rc;
 
-use led_core::{Layer, ProfileId, effect::MAX_LAYERS, preset::Preset};
+use led_core::{BlendMode, Layer, ProfileId, effect::MAX_LAYERS, preset::Preset};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{
@@ -14,11 +16,12 @@ use super::{
     sync_model,
 };
 use crate::{
-    CoverGroup, Icons, LayersCard, LayersUi, MainWindow, MenuRow, Screen,
+    CoverGroup, Icons, LayersCard, LayersUi, MainWindow, MenuRow, Screen, Tokens,
     draft::Draft,
     draw::{Crop, Framing},
     effect_list, layer_view,
     presets::{self, Subject},
+    sample::with_layout,
     stack, thumbs,
 };
 
@@ -32,6 +35,10 @@ pub(crate) struct LayersState {
     rows: Rc<VecModel<MenuRow>>,
     look_rows: Rc<VecModel<MenuRow>>,
     title_rows: Rc<VecModel<MenuRow>>,
+    mix_rows: Rc<VecModel<MenuRow>>,
+    /// The mode the stage tries on the chosen layer, while its row in the menu is pointed at. The draft knows nothing
+    /// of it, so it can't stay behind.
+    tried: Option<BlendMode>,
     drag: Option<Drag>,
     paused: bool,
     /// The look and the layer the rename dialog asks about.
@@ -73,7 +80,9 @@ impl Area for Layers {
 
     fn closed(&self, app: &App, _: Screen) {
         app.end_layer_drag(false);
-        app.state.borrow_mut().layers.paused = false;
+        let mut s = app.state.borrow_mut();
+        s.layers.paused = false;
+        s.layers.tried = None;
     }
 
     fn escape(&self, app: &App) -> bool {
@@ -91,14 +100,20 @@ impl Area for Layers {
             ..StageView::live()
         };
         match (&s.draft, &s.layout) {
-            // The keyboard keeps the saved look; this picture shows the edits.
-            (Some(draft), Some(layout)) if !s.apply_live => StageView {
-                source: Source::Layers {
-                    layout: Rc::new(layout.clone()),
-                    layers: draft.profile().layers.clone(),
-                },
-                ..view
-            },
+            // The keyboard keeps the saved look, or the look without what is tried; this picture shows it.
+            (Some(draft), Some(layout)) if !s.apply_live || s.layers.tried.is_some() => {
+                let mut layers = draft.profile().layers.clone();
+                if let (Some(mode), Some(i)) = (s.layers.tried, draft.selected()) {
+                    layers[i].blend = mode;
+                }
+                StageView {
+                    source: Source::Layers {
+                        layout: Rc::new(layout.clone()),
+                        layers,
+                    },
+                    ..view
+                }
+            }
             _ => view,
         }
     }
@@ -122,6 +137,7 @@ pub(super) fn cover_of(layer: &Layer, whole: bool) -> CoverSpec {
     let mut shown = layer.clone();
     shown.enabled = true;
     shown.opacity = 1.0;
+    shown.blend = BlendMode::default();
     shown.name.clear();
     let card = effect_list::card(&layer.effect);
     if let Some(speed) = card.speed {
@@ -153,6 +169,12 @@ fn cards(draft: &Draft) -> Vec<LayersCard> {
                 .map(|by| format!("Hidden under {}", layer_view::title(&layers[by])))
                 .unwrap_or_default()
                 .into(),
+            mix: if by.is_none() && !layer.blend.is_default() && mix::can(layers, i) {
+                mix::name(layer.blend)
+            } else {
+                ""
+            }
+            .into(),
         })
         .collect()
 }
@@ -194,6 +216,7 @@ impl App {
             ui.set_rows(ModelRc::from(s.layers.rows.clone()));
             ui.set_look_rows(ModelRc::from(s.layers.look_rows.clone()));
             ui.set_title_rows(ModelRc::from(s.layers.title_rows.clone()));
+            ui.set_mix_rows(ModelRc::from(s.layers.mix_rows.clone()));
         }
         ui.set_pictures(self.cover_pictures(CoverGroup::Layers));
         ui.on_aside(|i, from, to| {
@@ -205,6 +228,10 @@ impl App {
         on!(self, ui, on_strength_edited, |a, v| a
             .edit_selected(false, |l| l.opacity = v.clamp(0.0, 1.0)));
         on!(self, ui, on_strength_released, |a| a.sync_layers(true));
+        on!(self, ui, on_mix_opening, |a, w, h| a
+            .list_mixes((w.max(1) as u32, h.max(1) as u32)));
+        on!(self, ui, on_mix_pointed, |a, row| a.try_mix(row));
+        on!(self, ui, on_mix_picked, |a, row| a.mix_picked(row));
         on!(self, ui, on_picked, |a, row| a.layer_menu_picked(row));
         on!(self, ui, on_look_picked, |a, row| a.head_menu_picked(row));
         on!(self, ui, on_title_picked, |a, row| a.look_menu_picked(row));
@@ -267,6 +294,7 @@ impl App {
                     l.opacity,
                     layer_view::keys_text(l, s.layout.as_ref(), true),
                     layer_view::title(l),
+                    (l.blend, mix::can(layers, at)),
                 )
             });
             let held = s.layers.drag.is_some();
@@ -285,8 +313,19 @@ impl App {
             ui.set_moves(moves);
             ui.set_can_add(n < MAX_LAYERS);
             ui.set_add_tip(if n < MAX_LAYERS { "" } else { FULL }.into());
-            let (sub, strength, keys, name) = chosen
-                .unwrap_or_else(|| ("No layers yet".into(), 0.0, String::new(), String::new()));
+            let (sub, strength, keys, name, (mode, can_mix)) = chosen.unwrap_or_else(|| {
+                let none = String::new;
+                (
+                    "No layers yet".into(),
+                    0.0,
+                    none(),
+                    none(),
+                    (BlendMode::default(), false),
+                )
+            });
+            ui.set_mix(mix::name(mode).into());
+            ui.set_mix_at(mix::row_of(mode));
+            ui.set_can_mix(can_mix);
             ui.set_sub(sub.into());
             ui.set_strength_text(layer_view::percent(strength).into());
             if write_sliders {
@@ -304,6 +343,39 @@ impl App {
         }
         if let Some(specs) = specs {
             self.set_covers(CoverGroup::Layers, specs);
+        }
+    }
+
+    // ---- Mix ----
+
+    /// Fills the menu "Mix", with pictures of `size` physical pixels: the chosen layer over those below it.
+    fn list_mixes(&self, size: (u32, u32)) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let dark = window.global::<Tokens<'_>>().get_dark();
+        let scale = window.window().scale_factor();
+        let s = self.state.borrow();
+        let Some((draft, i)) = s.draft.as_ref().and_then(|d| Some((d, d.selected()?))) else {
+            return;
+        };
+        let rows = with_layout(s.layout.as_ref(), |layout| {
+            mix::rows(layout, &draft.profile().layers[i..], size, dark, scale)
+        });
+        sync_model(&s.layers.mix_rows, rows);
+    }
+
+    /// The stage shows the look with the mode of `row`; -1: as it is.
+    fn try_mix(&self, row: i32) {
+        let mode = mix::at(row);
+        if std::mem::replace(&mut self.state.borrow_mut().layers.tried, mode) != mode {
+            self.refresh_stage();
+        }
+    }
+
+    fn mix_picked(&self, row: i32) {
+        if let Some(mode) = mix::at(row) {
+            self.edit_selected(true, |l| l.blend = mode);
         }
     }
 

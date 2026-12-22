@@ -213,7 +213,7 @@ fn places(sizes: &[usize], columns: usize) -> Vec<PickerCard> {
     cards
 }
 
-/// `layer` with the effect of `offer`. Keys, strength, brightness and visibility stay; the name is the one of the
+/// `layer` with the effect of `offer`. Keys, strength, mix, brightness and visibility stay; the name is the one of the
 /// preset, or none, unless the user gave it (`docs/DESIGN.md` §5.6). With `colors_only` the name stays too.
 fn taken(layer: &Layer, offer: &Offer, from_preset: bool, colors_only: bool, auto: bool) -> Layer {
     let mut next = layer.clone();
@@ -528,7 +528,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use led_core::{
-        EffectSpec, KeyId,
+        BlendMode, EffectSpec, KeyId,
         preset::{Meta, Preset},
     };
 
@@ -674,6 +674,7 @@ mod tests {
     fn a_choice_keeps_what_is_not_the_effect() {
         let mut layer = thumbs::demo_layer(EffectKind::Wave);
         layer.mask = Some([KeyId::KeyW].into());
+        layer.blend = BlendMode::Tint;
         (layer.enabled, layer.opacity, layer.brightness) = (false, 0.4, 0.7);
         layer.name = "Candy".into();
         let mut offered = thumbs::demo_layer(EffectKind::Fade);
@@ -687,7 +688,10 @@ mod tests {
         };
         let next = taken(&layer, &offer, true, false, true);
         assert_eq!(next.effect, offer.layer.effect);
-        assert_eq!(next.mask, layer.mask);
+        assert_eq!(
+            (next.mask, next.blend),
+            (layer.mask.clone(), BlendMode::Tint)
+        );
         assert_eq!(
             (next.enabled, next.opacity, next.brightness),
             (false, 0.4, 0.7)

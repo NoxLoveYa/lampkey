@@ -1,4 +1,6 @@
-//! Layers: the order of the layers of a look.
+//! Layers: the order of the layers of a look. How they mix is in `mix`.
+
+mod mix;
 
 use crate::support::{
     click,

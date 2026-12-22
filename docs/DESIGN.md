@@ -86,7 +86,7 @@ opacity on single items, and the reason is in the tooltip.
 | Search | 200 wide (narrow 150) | filters while typing; Esc empties it |
 | Small card | strip 164x84 (narrow 144, low 74); picker 5 columns, 92 high (78); name row 26 | hover: 7 % `ink` over the picture and name in `ink`. **Chosen: 2 px `ink` ring, 3 px off, check icon, name 600** |
 | Large card | 3 columns, 172 high (142), r 18; name 17, line 13, one button | the picture opens it, the button uses it |
-| Menu | 224 to 330 wide, rows 38, r 14, pad 6 | icon, text, optional second line 13; check on the chosen row; 6 px gap instead of a line |
+| Menu | 224 to 330 wide (464 with large pictures), rows 38, r 14, pad 6 | icon or picture, text, optional second line 13; check on the chosen row; 6 px gap instead of a line |
 | Dialog | 400 or 500 wide, pad 24, r 18, on `veil` | h2, text, content, buttons right: Cancel then main. Enter = main, Esc = cancel, focus returns to the opener |
 | Toast | 42 high, r 14, `ink` fill, 10 above the dock (24 from the bottom on pages) | one at a time; 5 s, 8 s with a button. An error about lost or unwritten work stays, behind newer messages, until **Close**. Clicks pass through except on its button |
 | Band | 48 high, r 12, `tone`, above page content | icon, sentence, one action. For offline, loading, a file that could not be read |
@@ -152,8 +152,8 @@ Dock, sheet, three columns 164 / rest / 316, gap 36 (narrow 136 / rest / 268, ga
   after one use. Clear all can be undone from its toast.
 
 ### 5.4 Layers (`app-layers*`)
-Dock, sheet. Row: "Layers", "The first one lies on top", then for the chosen layer Strength, its keys, "..." (Rename, Duplicate,
-Save as a preset, Delete), and Add. Below: one card per layer, 6 columns, 112 high (102), picture, name, eye. From 7 layers on,
+Dock, sheet. Row: "Layers", "The first one lies on top", then for the chosen layer Strength, Mix, its keys, "..."
+(Rename, Duplicate, Save as a preset, Delete), and Add. The hint goes when long texts leave no room for all of it. Below: one card per layer, 6 columns, 112 high (102), picture, name, eye. From 7 layers on,
 two rows of 8, 52 high (48): all 16 fit without scrolling. Chosen = `ink` fill. Hidden = picture at 30 %, crossed eye.
 
 - Click chooses; a click on the chosen one, or "Edit layer", opens it in Customise.
@@ -163,6 +163,15 @@ two rows of 8, 52 high (48): all 16 fit without scrolling. Chosen = `ink` fill. 
   effect just above the topmost layer that lights every key, or at the bottom when there is none. At 16 layers Add is disabled with the reason. The last layer can't be deleted.
 - A layer hidden under a full one keeps today's hint (`stack::covered_by`), as its tooltip and accessible name: "Hidden under
   Candy wave".
+
+- **Mix** says how the layer meets the ones below it: a menu of eight modes, each with a picture (80x30), its name and one line of
+  help. The pictures are the user's own layers from the chosen one down, drawn by the real compositor when the menu opens, with the
+  chosen layer at full strength. The names and lines are in `app/layers/mix.rs`.
+- While a row is pointed at, or has the focus of the keyboard, the stage shows it. The draft and the keyboard change only on a
+  choice, so closing the menu leaves nothing behind.
+- With no visible layer below, Mix is disabled: "Nothing below to mix with". With one layer it is not there, like Strength.
+- A card whose mode is not Blend says it in a corner of its picture; a low card has the sign of Mix there and the name in its
+  tooltip. Not on the lowest visible layer, where a mode does nothing, and not under "Hidden under ...".
 
 ### 5.5 Keys of a layer (`app-keys*`)
 With all keys there is no ring. With a choice, chosen keys have a ring and the others dim. Click or drag on the stage; the first
@@ -175,8 +184,8 @@ Filter row: chips by kind (All, Basics, Sky, Fire, Water, Shapes, Reacts to typi
 the layer's colours; in the preset tabs, moods and "Take the colours only".
 
 Cards in 5 columns under a heading per kind; an effect that reacts to typing appears in its kind and in the last group. Search
-looks at name, description and kind. Choosing returns to Customise, with a toast to undo it. Keys, strength, brightness and
-visibility of the layer stay. The layer takes the name of the preset, or loses the name an effect gave it; a name the user typed
+looks at name, description and kind. Choosing returns to Customise, with a toast to undo it. Keys, strength, mix, brightness
+and visibility of the layer stay. The layer takes the name of the preset, or loses the name an effect gave it; a name the user typed
 stays. It holds 20 or 60 effects without a change: kinds with no effects have no chip and no heading.
 
 ### 5.7 Presets (`app-presets*`)
@@ -240,6 +249,7 @@ typeface, source code, licences of others.
 | Keep edits / drop them | **Save** / **Undo changes** | apply / revert, discard |
 | Change a look | **Customise** | edit, configure |
 | Opacity of a layer | **Strength** | opacity |
+| How a layer meets the ones below | **Mix** | blend mode, compositing |
 | SDK | **driver** ("Wooting RGB SDK" as its name) | support, provider |
 | Mask | **keys** of a layer | mask |
 

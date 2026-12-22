@@ -9,6 +9,8 @@ export struct LayersCard {
     chosen: bool,
     // "Hidden under Candy wave": a full layer above it.
     under: string,
+    // How it meets the layers below, when that is not Blend.
+    mix: string,
 }
 
 // What the area shows and asks for; `src/app/layers.rs` fills it. See `ui/README.md`.
@@ -27,6 +29,12 @@ export global LayersUi {
     // Of the chosen layer.
     in-out property <float> strength: 1;
     in property <string> strength-text;
+    // How it meets the layers below: the mode by name, and its place in the menu.
+    in property <string> mix;
+    in property <int> mix-at;
+    in property <[MenuRow]> mix-rows;
+    // A visible layer is below it.
+    in property <bool> can-mix;
     in property <string> keys;
     in property <[MenuRow]> rows;
     in property <string> more-tip;
@@ -45,6 +53,11 @@ export global LayersUi {
     callback eye(int);
     callback strength-edited(float);
     callback strength-released();
+    // The time to draw the pictures of `mix-rows`, this large in physical pixels.
+    callback mix-opening(int, int);
+    // The stage shows this row while it is pointed at; -1: it is over.
+    callback mix-pointed(int);
+    callback mix-picked(int);
     callback picked(int);
     callback look-picked(int);
     callback title-picked(int);
