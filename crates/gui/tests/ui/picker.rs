@@ -8,6 +8,8 @@ use crate::support::{
 use gui::{LayersUi, PickerCard, PickerUi, Screen, effect_list};
 use led_core::{
     EffectKind, EffectSpec, KeyId, Layer, Profile, Rgb,
+    device::Topic,
+    ipc::Request,
     preset::{Meta, Preset},
     profile_file::ProfileFile,
 };
@@ -415,4 +417,15 @@ fn pictures() {
     shot_both("app-picker-add", &c.window);
     resize(1100, 2500);
     shot("app-picker-sheet");
+}
+
+#[test]
+fn the_picker_shows_no_keyboard_and_needs_no_frames() {
+    let c = Ctx::on(Screen::Layers);
+    go(&c.window, Screen::Picker);
+    let log = c.pump();
+    assert!(
+        log.contains(&Request::Unsubscribe(Topic::Preview)),
+        "{log:?}"
+    );
 }

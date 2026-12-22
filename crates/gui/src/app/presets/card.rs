@@ -1,7 +1,7 @@
 //! One preset as a large card: its words, its button and its picture.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     rc::Rc,
 };
 
@@ -36,9 +36,10 @@ pub(crate) fn use_key(entry_key: &str) -> &str {
 
 /// What a card must know of the looks.
 pub(super) struct Looks {
-    names: HashSet<String>,
-    /// The key of the preset on the keyboard.
-    preset: Option<String>,
+    /// The layers of each saved look in My looks.
+    saved: Vec<Vec<Layer>>,
+    /// The key and name of the preset on the keyboard.
+    preset: Option<(String, String)>,
     /// The name and layers of the look on the keyboard, unless it was changed since it was saved.
     look: Option<(String, Vec<Layer>)>,
 }
@@ -50,27 +51,34 @@ impl Looks {
             .as_ref()
             .map_or_else(|| s.session.edited(), crate::draft::Draft::is_dirty);
         let (preset, look) = match s.session.on_keyboard() {
-            OnKeyboard::Preset { key, .. } => (Some(key.to_owned()), None),
+            OnKeyboard::Preset { key, name, .. } => (Some((key.to_owned(), name.to_owned())), None),
             OnKeyboard::Look(id) if !edited => {
                 let look = s.session.look(id);
                 (None, look.map(|p| (p.name.clone(), p.layers.clone())))
             }
             _ => (None, None),
         };
+        let saved = s.session.looks();
+        let saved = saved.iter().filter_map(|l| s.session.saved(&l.id));
         Self {
-            names: s.session.looks().iter().map(|l| l.name.clone()).collect(),
+            saved: saved.map(|p| p.layers.clone()).collect(),
             preset,
             look,
         }
     }
 
-    pub(super) fn has(&self, name: &str) -> bool {
-        self.names.contains(name)
+    /// A look in My looks lights as this preset does on this keyboard. An online preset without its file has no
+    /// layers to compare yet.
+    pub(super) fn has(&self, entry: &Entry, placed: &[Layer]) -> bool {
+        entry.preset().is_some() && self.saved.iter().any(|layers| layers == placed)
     }
 
-    /// It is on the keyboard as a preset, not kept in My looks.
+    /// It is on the keyboard as a preset, not kept in My looks. The name too: another preset can take a file name
+    /// over.
     pub(super) fn uses(&self, entry: &Entry) -> bool {
-        self.preset.as_deref() == Some(use_key(&entry.key))
+        self.preset
+            .as_ref()
+            .is_some_and(|(key, name)| key == use_key(&entry.key) && *name == entry.title)
     }
 
     /// It is on the keyboard: used as a preset, or kept in My looks and not changed since.
@@ -290,7 +298,7 @@ pub(super) fn card(
     };
     card.on_keyboard = looks.wears(entry, &placed.layers);
     card.action = if card.on_keyboard { "Customise" } else { "Use" }.into();
-    if looks.has(&facts.name) {
+    if looks.has(entry, &placed.layers) {
         card.badge = "In My looks".into();
     }
     let line = card_line(facts, card.on_keyboard, placed.homeless);
@@ -380,7 +388,7 @@ mod tests {
 
     fn looks() -> Looks {
         Looks {
-            names: HashSet::new(),
+            saved: Vec::new(),
             preset: None,
             look: None,
         }
@@ -461,8 +469,11 @@ mod tests {
         let layers = mine.preset().unwrap().layers.clone();
         let mut looks = looks();
         assert!(!looks.wears(&mine, &layers));
-        looks.preset = Some("yours/night-drive.json".into());
+        looks.preset = Some(("yours/night-drive.json".into(), "Night drive".into()));
         assert!(looks.wears(&mine, &layers));
+        // Another preset under that file name.
+        looks.preset = Some(("yours/night-drive.json".into(), "Candy".into()));
+        assert!(!looks.uses(&mine));
         looks.preset = None;
         looks.look = Some(("Night drive".into(), layers.clone()));
         assert!(looks.wears(&mine, &layers));

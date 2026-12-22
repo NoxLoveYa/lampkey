@@ -198,7 +198,7 @@ fn detail(s: &mut State) -> Option<Detail> {
         });
     let usable = card.needs.is_none() && reach;
     let on_keyboard = looks.wears(&entry, &placed.layers);
-    let saved = looks.has(&card.name);
+    let saved = looks.has(&entry, &placed.layers);
     let (main, main_tip) = if on_keyboard {
         ("Customise", String::new())
     } else {

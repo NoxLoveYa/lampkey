@@ -9,9 +9,7 @@ use super::{
     App,
     area::{Area, on},
     layer_presets::{layer_of, named_by_choice},
-    layers,
-    stage::StageView,
-    sync_model,
+    layers, sync_model,
 };
 use crate::{
     Choice, CoverGroup, MainWindow, PickerCard, PickerGroup, PickerUi, Screen,
@@ -252,10 +250,6 @@ impl Area for Picker {
         } else {
             Screen::Customise
         })
-    }
-
-    fn stage(&self, _: &App, _: Screen) -> StageView {
-        StageView::live()
     }
 
     fn draft_changed(&self, app: &App, sliders: bool) {

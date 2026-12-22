@@ -380,3 +380,43 @@ fn a_click_uses_the_look_under_the_pointer() {
     c.pump();
     assert_eq!(c.app.look_head().name, "Night");
 }
+
+#[test]
+fn a_dialog_of_a_look_acts_on_its_look_after_the_tray_chose_another() {
+    let c = Ctx::on(Screen::Looks);
+    let ui = ui(&c);
+    ui.invoke_picked(at(&c, "Gaming"), RENAME);
+    settle();
+    c.tray("night");
+    type_name(&c, "Bed");
+    press_key(&c.window, Key::Return);
+    let log = c.pump();
+    let renamed = Request::RenameProfile {
+        id: pid("gaming"),
+        name: "Bed".into(),
+    };
+    assert!(log.contains(&renamed), "{log:?}");
+    ui.invoke_picked(at(&c, "Bed"), DELETE);
+    settle();
+    c.tray("gaming");
+    press_key(&c.window, Key::Return);
+    let log = c.pump();
+    let deleted = Request::DeleteProfile { id: pid("gaming") };
+    assert!(log.contains(&deleted), "{log:?}");
+}
+
+/// Written next to the old file and renamed over it: a write that fails half way leaves the old one whole. A hard
+/// link to the old file shows that nothing was written into it.
+#[test]
+fn an_export_replaces_the_file_and_never_writes_into_it() {
+    let c = Ctx::on(Screen::Looks);
+    let out = c.host.dir.path().join("look.json");
+    let old = c.host.dir.path().join("linked.json");
+    std::fs::write(&out, "the older export").unwrap();
+    std::fs::hard_link(&out, &old).unwrap();
+    *c.host.save_to.borrow_mut() = Some(out.clone());
+    ui(&c).invoke_picked(at(&c, "Gaming"), EXPORT);
+    c.pump();
+    assert!(ProfileFile::from_json(&std::fs::read_to_string(&out).unwrap()).is_ok());
+    assert_eq!(std::fs::read_to_string(&old).unwrap(), "the older export");
+}

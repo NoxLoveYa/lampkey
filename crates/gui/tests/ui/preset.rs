@@ -9,7 +9,7 @@ use crate::{
     },
 };
 use gui::{PresetUi, PresetsUi, Screen, app::LookState};
-use led_core::ipc::Request;
+use led_core::{ipc::Request, preset::Preset};
 use slint::{ComponentHandle, Model as _, platform::Key};
 
 fn menu(c: &Ctx) -> Vec<(String, bool)> {
@@ -282,4 +282,37 @@ fn every_board_shows_a_preset() {
         go_to(&c, Screen::Presets);
         shot_both(&format!("presets-{board}"), &c.window);
     }
+}
+
+fn built_in(id: &str) -> &'static str {
+    let mut all = led_core::preset_builtin::builtin().into_iter();
+    all.find(|(i, _)| i.to_string() == id).expect("built in").1
+}
+
+#[test]
+fn another_preset_under_the_same_file_name_is_not_in_use() {
+    let c = Ctx::on(Screen::Lighting);
+    let file = c.host.presets().join("a.json");
+    std::fs::create_dir_all(c.host.presets()).unwrap();
+    std::fs::write(&file, built_in("effect/candy")).unwrap();
+    let candy = Preset::parse(built_in("effect/candy"), 1 << 20).unwrap();
+    c.app.use_preset("yours/a.json", &candy);
+    c.pump();
+    std::fs::write(&file, built_in("effect/wildfire")).unwrap();
+    crate::support::go(&c.window, Screen::Presets);
+    c.pump();
+    assert!(c.app.open_preset("yours/a.json"));
+    c.pump();
+    let ui = c.window.global::<PresetUi>();
+    assert_eq!((ui.get_title().as_str(), ui.get_main().as_str()), ("Wildfire", "Use"));
+}
+
+#[test]
+fn a_look_of_the_same_name_is_not_the_preset() {
+    let c = Ctx::new();
+    c.fake.borrow_mut().saved[1].name = "Candy".into();
+    c.pump();
+    assert!(c.app.open_preset("effect/candy"));
+    c.pump();
+    assert!(c.window.global::<PresetUi>().get_save_shown());
 }

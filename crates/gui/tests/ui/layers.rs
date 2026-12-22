@@ -439,3 +439,20 @@ fn pictures() {
         shot(&format!("app-layers-{name}-900-light"));
     }
 }
+
+#[test]
+fn a_rename_dialog_does_not_follow_the_tray_to_another_look() {
+    let c = Ctx::on(Screen::Layers);
+    ui(&c).invoke_picked(RENAME);
+    settle();
+    assert!(ui(&c).get_rename_open());
+    c.tray("night");
+    if ui(&c).get_rename_open() {
+        ui(&c).set_rename_text("Desk glow".into());
+        press_key(&c.window, Key::Return);
+        c.pump();
+    }
+    let draft = c.draft();
+    assert_eq!(draft.id.as_str(), "night");
+    assert!(draft.layers.iter().all(|l| l.name.is_empty()));
+}

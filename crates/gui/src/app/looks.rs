@@ -530,7 +530,8 @@ impl App {
         let written = ProfileFile::from_profile(&look)
             .to_json()
             .map_err(io::Error::other)
-            .and_then(|json| std::fs::write(&path, json));
+            // Atomic: a write that fails leaves the older export as it was.
+            .and_then(|json| catalog::write_atomic(&path, json.as_bytes()));
         match written {
             Ok(()) => self.toast(&format!("Exported to {}", file_name(&path))),
             Err(e) => self.show_error(&format!("Couldn't write {}: {e}", file_name(&path))),
