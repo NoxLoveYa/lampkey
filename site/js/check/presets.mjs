@@ -348,7 +348,7 @@ export async function presetsMoreChecks() {
     await p.ev(`location.hash = ${JSON.stringify(ids[1])}`);
     await p.waitFor('the other preset', `document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(ids[1]))}`);
     await p.clickAt('#pr-close');
-    check('presets: "All presets" after a changed hash shows the grid', await p.reaches('the grid', `!document.querySelector('#pr-dialog').open && location.hash === ''`, 3000), await p.ev('location.hash'));
+    check('presets: "All presets" after a changed hash shows the grid', await p.reaches('the grid', `!document.querySelector('#pr-dialog').open && location.hash === ''`, 3000), await p.ev(`JSON.stringify({ open: document.querySelector('#pr-dialog').open, hash: location.hash, state: history.state })`));
     await open(ids[0]);
     await p.ev(`location.hash = 'effect/no-such-preset'`);
     check('presets: a hash that is no preset closes the detail', await p.reaches('the grid', `!document.querySelector('#pr-dialog').open`, 3000));

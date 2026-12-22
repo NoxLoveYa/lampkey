@@ -240,7 +240,14 @@ export async function openPage(url, { reduced = false, viewport = null, hold = n
       await S('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0), modifiers });
     },
     async clickAt(sel) {
-      const [x, y] = await ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
+      // aim once it stands: an entrance (the detail's bar slides up) would carry it from under the pointer
+      const [x, y] = await ev(`(async () => {
+        const el = document.querySelector(${JSON.stringify(sel)});
+        const moving = document.getAnimations().filter((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime < Infinity && a.effect.target?.contains(el));
+        await Promise.all(moving.map((a) => a.finished.catch(() => {})));
+        const b = el.getBoundingClientRect();
+        return [b.x + b.width / 2, b.y + b.height / 2];
+      })()`);
       for (const type of ['mousePressed', 'mouseReleased']) await S('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
     },
     close: () => send('Target.closeTarget', { targetId }),
