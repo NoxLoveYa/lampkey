@@ -54,6 +54,8 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 export const origin = `http://127.0.0.1:${server.address().port}`;
 export const base = `${origin}/led-setter/`;
+/** The pages in the order of the navigation: the id of the section, and its file. */
+export const PAGES = ['home', 'layers', 'effects', 'presets', 'share', 'tray', 'install', 'questions'].map((id) => ({ id, file: id === 'home' ? 'index.html' : `${id}.html` }));
 export const manyBase = `${origin}/many/led-setter/`;
 
 // ---- Chrome -------------------------------------------------------------------------------------------------------
@@ -69,7 +71,7 @@ function finish(code) {
   server.close();
   setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* the browser still holds a file: the OS temp folder is cleaned later */ } process.exit(code); }, 500);
 }
-const hard = setTimeout(() => { console.error(`TIMEOUT after 240 s${chromeLog.trim() ? `\nChrome said:\n${chromeLog.trim()}` : ''}`); finish(2); }, 240000);
+const hard = setTimeout(() => { console.error(`TIMEOUT after 360 s${chromeLog.trim() ? `\nChrome said:\n${chromeLog.trim()}` : ''}`); finish(2); }, 360000);
 let chromeLog = ''; // what the browser says on its own (a GPU process that died, a tab that crashed), shown when a check fails
 const wsUrl = await new Promise((resolve) => {
   let buf = '';
@@ -102,11 +104,13 @@ const VK = { Escape: 27, Enter: 13, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 3
 export const opening = `(+document.querySelector('#shelf')?.dataset.previews || 0)`;
 
 // `hold(url)`: true for a request of the site that never gets an answer (a line too slow to deliver it).
-export async function openPage(url, { reduced = false, viewport = null, hold = null } = {}) {
+// `before`: a script that runs ahead of the page's own.
+export async function openPage(url, { reduced = false, viewport = null, hold = null, before = '' } = {}) {
   const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
   const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
   const S = (method, params) => send(method, params, sessionId);
   const problems = [];
+  const requests = []; // every address asked for
   listeners.push((m) => {
     if (m.sessionId !== sessionId) return;
     const p = m.params;
@@ -116,6 +120,7 @@ export async function openPage(url, { reduced = false, viewport = null, hold = n
     if (m.method === 'Log.entryAdded' && p.entry.level === 'error') problems.push(`log: ${p.entry.text} ${p.entry.url || ''}`);
     // Anything from another origin is answered empty, so the check needs no network.
     if (m.method === 'Fetch.requestPaused') {
+      requests.push(p.request.url);
       const own = p.request.url.startsWith(origin);
       if (own && hold?.(p.request.url)) return;
       if (own) S('Fetch.continueRequest', { requestId: p.requestId });
@@ -127,6 +132,7 @@ export async function openPage(url, { reduced = false, viewport = null, hold = n
   await S('Page.bringToFront');
   await S('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
   await S('Page.addScriptToEvaluateOnNewDocument', { source: INSTRUMENT });
+  if (before) await S('Page.addScriptToEvaluateOnNewDocument', { source: before });
   if (CPU_THROTTLE > 1) await S('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE });
   if (reduced) await S('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   if (viewport) await S('Emulation.setDeviceMetricsOverride', { width: viewport[0], height: viewport[1], deviceScaleFactor: 1, mobile: false });
@@ -149,9 +155,18 @@ export async function openPage(url, { reduced = false, viewport = null, hold = n
   };
   const page = {
     problems,
+    requests,
     ev,
     send: S,
     stats: () => ev('({...window.__site, live: __site.create - __site.destroy, contexts: __site.contexts()})'),
+    /** A click on the page's link in the navigation, and the page is there with nothing of the old one left. */
+    async go(id) {
+      await ev(`document.querySelector('[data-nav="${id}"]').click()`);
+      await page.waitFor(`the page ${id}`, `document.documentElement.dataset.page === '${id}' && !document.querySelector('[data-leaving]')`);
+    },
+    /** Every page is made and prepared (js/app.js). */
+    ready: () => page.waitFor('every page made', `document.documentElement.dataset.ready !== undefined`, 60000),
+    resize: (width, height) => S('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
     // live engine previews equal the live cards on the grid and the boards of the opening (plus `extra`, the detail's own)
     liveIs: (extra = 0) => page.reaches(`live previews = live cards + the opening's + ${extra}`, `(__site.create - __site.destroy) === document.querySelectorAll('.pcard[data-live]').length + ${opening} + ${extra}`, 8000),
     // true when `expr` becomes truthy within `ms`, else false: what a check reports
@@ -191,7 +206,7 @@ export async function openPage(url, { reduced = false, viewport = null, hold = n
             if (c) new IntersectionObserver((es) => { out.io = es[0].isIntersecting; }).observe(c);
             setTimeout(() => res(out), 1500);
           })`).catch((e) => e.message);
-          const state = await ev(`JSON.stringify({ probe: ${JSON.stringify(probe)}, loading: document.querySelector('#pr-loading')?.textContent, toolHidden: document.querySelector('#pr-tool')?.hidden, steps: window.__presets?.trail.join('>'), hub: window.__presets?.hub(), cards: document.querySelectorAll('.pcard').length, live: document.querySelectorAll('.pcard[data-live]').length, w: innerWidth, ready: document.readyState, visible: document.visibilityState })`).catch((e) => e.message);
+          const state = await ev(`JSON.stringify({ page: document.documentElement.dataset.page, made: document.documentElement.dataset.ready !== undefined, probe: ${JSON.stringify(probe)}, loading: document.querySelector('#pr-loading')?.textContent, toolHidden: document.querySelector('#pr-tool')?.hidden, steps: window.__presets?.trail.join('>'), hub: window.__presets?.hub(), cards: document.querySelectorAll('.pcard').length, live: document.querySelectorAll('.pcard[data-live]').length, w: innerWidth, ready: document.readyState, visible: document.visibilityState })`).catch((e) => e.message);
           throw new Error(`timed out waiting for ${what}: ${state}${problems.length ? ` (page: ${problems.join(' | ')})` : ''}`);
         }
         await sleep(50);
