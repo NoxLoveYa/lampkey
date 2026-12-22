@@ -78,10 +78,15 @@ export component Toast inherits Rectangle {
             accessible-role: none;
         }
 
-        if root.action != "" && root.open: ToastButton {
+        // It stays while the message fades, so the message keeps its width; it takes nothing then.
+        if root.action != "": ToastButton {
             cross-axis-self-alignment: center;
             text: root.action;
+            enabled: root.open;
             clicked => { root.clicked(); }
+            changed enabled => {
+                if (!self.enabled) { self.clear-focus(); }
+            }
         }
     }
 }

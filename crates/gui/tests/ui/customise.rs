@@ -14,7 +14,7 @@ use led_core::{
 use slint::{ComponentHandle, Model as _, platform::Key};
 
 use crate::support::{
-    HEIGHT, WIDTH, click, ctrl,
+    HEIGHT, WIDTH, advance, click, ctrl,
     daemon::{Ctx, pid, profile},
     drag, go, press_alt, press_key, press_text, render, resize, settle, shell,
 };
@@ -325,6 +325,39 @@ fn esc_closes_one_step_at_a_time() {
     assert_eq!(screen(), Screen::Customise);
     press_key(window, Key::Escape);
     assert_eq!(screen(), Screen::Lighting);
+}
+
+/// The first and last column in which two pictures differ.
+fn columns_apart(a: &[u8], b: &[u8]) -> (usize, usize) {
+    let width = WIDTH as usize;
+    let differ = a.chunks(3).zip(b.chunks(3)).enumerate();
+    let columns = differ.filter(|(_, (a, b))| a != b).map(|(i, _)| i % width);
+    columns.fold((width, 0), |(from, to), x| (from.min(x), to.max(x)))
+}
+
+#[test]
+fn a_fading_toast_keeps_its_width() {
+    let c = with_layers(vec![wave(&[RED, GREEN])], Screen::Customise);
+    ui(&c).invoke_blend_clicked(3);
+    settle();
+    let open = render();
+    assert_eq!(shell(&c.window).get_toast_action(), "Undo");
+    advance(20_000);
+    slint::platform::update_timers_and_animations();
+    assert!(!shell(&c.window).get_toast_open());
+    render();
+    advance(100);
+    slint::platform::update_timers_and_animations();
+    let fading = render();
+    settle();
+    let gone = render();
+    let whole = columns_apart(open.as_bytes(), gone.as_bytes());
+    let half = columns_apart(fading.as_bytes(), gone.as_bytes());
+    assert!(whole.1 > whole.0 + 100, "{whole:?}");
+    assert!(
+        half.0.abs_diff(whole.0) <= 2 && half.1.abs_diff(whole.1) <= 2,
+        "{half:?} while fading, {whole:?} before"
+    );
 }
 
 /// A blend changes the colours and nothing else, and Undo in the toast brings back the ones from before.

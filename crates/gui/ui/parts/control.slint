@@ -38,7 +38,7 @@ export component Control inherits Rectangle {
         enabled: root.enabled;
         focus-on-tab-navigation: root.tab-stop;
         key-pressed(event) => {
-            if (event.text == "\n" || event.text == " ") {
+            if (root.enabled && (event.text == "\n" || event.text == " ")) {
                 if (!event.repeat) { root.clicked(); }
                 return accept;
             }
