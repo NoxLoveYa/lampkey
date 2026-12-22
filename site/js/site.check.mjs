@@ -4,11 +4,11 @@
 // hash that does not open; a preset switch or a search that leaves previews behind; an engine clock that
 // goes back; a key still held after the window loses focus; keys ignored after a click on a radio button;
 // Back that leaves the page instead of closing the detail; the space bar of a 60 % board not pressed by the Space key;
-// cards that stay blank. A second view of the site holds
+// cards that stay blank; a ground that is one flat colour; a board of the home page that draws nothing. A second view of the site holds
 // 48 presets (the real ones, copied under new ids, in memory) so that more cards than the live limit are on screen.
 // No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
 // Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. Gives up after 240 s.
-// SITE_CHECK_CPU_THROTTLE=<rate> runs every page <rate> times slower (a busy runner); 30 still passes in about 150 s.
+// SITE_CHECK_CPU_THROTTLE=<rate> runs every page <rate> times slower (a busy runner); 6 passes in about 110 s.
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -105,6 +105,9 @@ const INSTRUMENT = `(() => {
   const s = window.__site = { create: 0, destroy: 0, press: 0, render: 0, backwards: 0, lastLit: -1, held: 0, heldKeys: [] };
   const lastT = new Map();
   const held = new Map();
+  // the hero's preview is the one with a layer named 'Your keys'; lastLit alone may be of any board on the page
+  const heroes = new Set();
+  s.heroLit = -1;
   // every WebGL context the page makes: a page may hold at most 4 live ones
   const gl = new Set();
   const getContext = HTMLCanvasElement.prototype.getContext;
@@ -119,7 +122,7 @@ const INSTRUMENT = `(() => {
     const r = await inst.apply(this, a);
     const x = r.instance.exports;
     const w = { ...x };
-    const created = (make) => (...v) => { const h = make(...v); if (h) { s.create++; lastT.delete(h); held.set(h, new Set()); } return h; };
+    const created = (make) => (...v) => { const h = make(...v); if (h) { s.create++; lastT.delete(h); held.set(h, new Set()); if (new TextDecoder().decode(new Uint8Array(x.memory.buffer, v[0], v[1])).includes('"Your keys"')) heroes.add(h); else heroes.delete(h); } return h; };
     w.ls_create = created(x.ls_create);
     w.ls_create_fitted = created(x.ls_create_fitted);
     w.ls_destroy = (h) => { s.destroy++; lastT.delete(h); held.delete(h); s.held = [...held.values()].reduce((n, k) => n + k.size, 0); return x.ls_destroy(h); };
@@ -134,6 +137,7 @@ const INSTRUMENT = `(() => {
       let lit = 0;
       for (let i = 0; i < rgb.length; i += 3) if (rgb[i] + rgb[i + 1] + rgb[i + 2] > 6) lit++;
       s.lastLit = lit;
+      if (heroes.has(h)) s.heroLit = lit;
       return p;
     };
     return { module: r.module, instance: { exports: w } };
@@ -276,8 +280,50 @@ const wantLive = `Math.min(${CAP}, ${nearScreen}.length)`;
 const blankNear = `${nearScreen}.filter((c) => { const cv = c.querySelector('canvas'); const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return false; return true; }).length`;
 const ground = (p) => p.ev(`(() => { const d = document.querySelector('#ground-canvas').dataset; return { state: d.state, frames: +d.frames, sample: (d.sample || '').split(',').reduce((n, v) => n + (+v || 0), 0) }; })()`);
 
-// The one background canvas: it draws, and the page keeps to 4 live WebGL contexts.
-async function backgroundOk(p, label) {
+// The ground as the screen shows it, with the page's content hidden: a grid of 8x5 block averages in Oklab.
+// span: lightest minus darkest block; hue: the widest angle between two coloured blocks; calm: the smallest span of
+// any full-height window three blocks wide or any band two blocks high (a flat third).
+async function groundLook(p) {
+  await p.ev(`(() => { const s = document.createElement('style'); s.id = 'ground-only'; s.textContent = 'body > :not(.ground, .grain) { visibility: hidden !important } body > :not(.ground, .grain) * { visibility: hidden !important }'; document.head.append(s); return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()`);
+  const { result: { data } } = await p.send('Page.captureScreenshot', { format: 'png' });
+  await p.ev(`document.querySelector('#ground-only').remove()`);
+  return p.ev(`(async () => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,${data}';
+    await img.decode();
+    const c = new OffscreenCanvas(400, 250);
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, 400, 250);
+    const px = g.getImageData(0, 0, 400, 250).data;
+    const lin = (v) => ((v / 255 + 0.055) / 1.055) ** 2.4;
+    const blocks = [];
+    for (let row = 0; row < 5; row++) for (let col = 0; col < 8; col++) {
+      const sum = [0, 0, 0];
+      for (let y = row * 50; y < row * 50 + 50; y++) for (let x = col * 50; x < col * 50 + 50; x++) for (let k = 0; k < 3; k++) sum[k] += px[(y * 400 + x) * 4 + k];
+      const [r, gr, b] = sum.map((v) => lin(v / 2500));
+      const l = Math.cbrt(0.4122 * r + 0.5363 * gr + 0.0514 * b);
+      const m = Math.cbrt(0.2119 * r + 0.6807 * gr + 0.1074 * b);
+      const s = Math.cbrt(0.0883 * r + 0.2817 * gr + 0.6300 * b);
+      const A = 1.978 * l - 2.4286 * m + 0.4506 * s;
+      const B = 0.0259 * l + 0.7828 * m - 0.8087 * s;
+      blocks.push({ row, col, L: 0.2105 * l + 0.7936 * m - 0.0041 * s, C: Math.hypot(A, B), h: (Math.atan2(B, A) * 180) / Math.PI });
+    }
+    const spanOf = (list) => Math.max(...list.map((q) => q.L)) - Math.min(...list.map((q) => q.L));
+    const coloured = blocks.filter((q) => q.C > 0.03);
+    const hue = Math.max(0, ...coloured.flatMap((a) => coloured.map((q) => { const d = Math.abs(a.h - q.h); return Math.min(d, 360 - d); })));
+    const windows = [0, 1, 2, 3, 4, 5].map((i) => blocks.filter((q) => q.col >= i && q.col < i + 3)).concat([0, 1, 2, 3].map((i) => blocks.filter((q) => q.row === i || q.row === i + 1)));
+    const round = (v) => Math.round(v * 1000) / 1000;
+    return { span: round(spanOf(blocks)), hue: Math.round(hue), calm: round(Math.min(...windows.map(spanOf))) };
+  })()`);
+}
+
+const LEAST_HOME = 0.15;
+const LEAST_PRESETS = 0.09;
+
+// The one background canvas: it draws a rich picture, and the page keeps to 4 live WebGL contexts.
+// `least`: the lightness span the page's ground must have (a page of small text over it is dimmer).
+async function backgroundOk(p, label, least) {
   // the canvas writes its frame count every 30 frames (and once at the first)
   await p.waitFor('the ground to draw', `(document.querySelector('#ground-canvas').dataset.frames || 0) >= 30`, 25000);
   const a = await ground(p);
@@ -285,6 +331,8 @@ async function backgroundOk(p, label) {
   check(`${label}: the background canvas draws (WebGL, not the CSS fallback)`, a.state === 'live' && a.sample > 0, JSON.stringify(a));
   const s = await p.stats();
   check(`${label}: at most 4 live WebGL contexts`, s.contexts >= 1 && s.contexts <= 4, `${s.contexts}`);
+  const look = await groundLook(p);
+  check(`${label}: the ground is not flat`, look.span >= least && look.hue >= 40 && look.calm >= least / 5, JSON.stringify(look));
 }
 
 await scenario('presets grid', async () => {
@@ -292,7 +340,7 @@ await scenario('presets grid', async () => {
   p.name = 'presets';
   await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
   await p.settled();
-  await backgroundOk(p, 'presets');
+  await backgroundOk(p, 'presets', LEAST_PRESETS);
   const total = await p.ev(`document.querySelectorAll('.pcard').length`);
   check('presets: one card per preset', total === ids.length, `${total} cards, ${ids.length} presets`);
   check('presets: the grid has a count in each section header', await p.ev(`[...document.querySelectorAll('.pr-sec__h span')].every((s) => /^\\d+$/.test(s.textContent))`));
@@ -553,6 +601,17 @@ await scenario('reduced motion', async () => {
   check('presets (reduced motion): a press on a paused board is drawn', s2.press > s1.press && s2.render > s1.render, `${s2.press - s1.press} presses, ${s2.render - s1.render} renders`);
   none(q);
   await q.close();
+
+  const h = await openPage(`${base}index.html`, { reduced: true });
+  h.name = 'home (reduced motion)';
+  await h.waitFor('the hero label', `document.querySelector('#hero-now').textContent !== ''`);
+  await h.settled();
+  check('home (reduced motion): the pause button starts pressed', await h.ev(`document.querySelector('#motion-toggle').getAttribute('aria-pressed') === 'true'`));
+  const [h0, hg0] = [await h.stats(), await ground(h)];
+  await sleep(600);
+  check('home (reduced motion): the ground and the boards are still pictures', hg0.state === 'live' && (await ground(h)).frames === hg0.frames && (await h.stats()).render === h0.render && h0.heroLit > 0, JSON.stringify({ ...hg0, lit: h0.heroLit }));
+  none(h);
+  await h.close();
 });
 
 await scenario('presets history', async () => {
@@ -626,7 +685,7 @@ await scenario('space bar', async () => {
   await p.ev(`document.querySelector('.lb__opt[data-id="${layoutId}"]').click()`);
   await p.waitFor('the 60 % layout', `document.querySelector('${btn}').dataset.value === ${JSON.stringify(layoutId)}`);
   await p.settled();
-  const slots = await p.ev(`fetch('gen/layouts/${layoutId}.json').then((r) => r.json()).then((l) => ({ bar: l.keys.flatMap((k, i) => (/^Space\\.\\d$/.test(k.id) ? [i] : [])), space: l.keys.some((k) => k.id === 'Space') }))`);
+  const slots = await p.ev(`fetch('gen/layouts/${layoutId}.json').then((r) => r.json()).then((l) => ({ bar: l.keys.flatMap((k, i) => (/^Space\\.\\d$/.test(k.id) ? [i] : [])), space: l.keys.some((k) => k.id === 'Space'), count: l.keys.length }))`);
   const first = slots.bar[0];
   check('space bar: the layout has five slots and no Space key', slots.bar.length === 5 && !slots.space);
   // The page's own idle presses are released within 140 ms and pick any key: the first slot still held 400 ms later is the visitor's.
@@ -653,6 +712,26 @@ await scenario('space bar', async () => {
   await p.waitFor('the detail', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
   await p.settled();
   await p.ev('document.activeElement.blur()');
+  // the visitor presses the key the page is pressing by itself at that moment: it stays down until the visitor lets go
+  const kept = await p.ev(`new Promise((res, rej) => {
+    const random = Math.random;
+    const n = ${slots.count};
+    Math.random = () => (${first} + 0.5) / n;
+    const key = (type) => document.body.dispatchEvent(new KeyboardEvent(type, { code: 'Space', key: ' ', bubbles: true }));
+    const end = performance.now() + 15000;
+    const look = () => {
+      if (__site.heldKeys.includes(${first})) {
+        Math.random = random;
+        key('keydown');
+        const from = __site.render;
+        const after = () => { if (__site.render < from + 16) return setTimeout(after, 20); const held = __site.heldKeys.includes(${first}); key('keyup'); res(held); };
+        after();
+      } else if (performance.now() > end) { Math.random = random; rej(new Error('the page never pressed the bar by itself')); }
+      else setTimeout(look, 0);
+    };
+    look();
+  })`);
+  check('space bar: a press during the page\'s own press of the same key stays down', kept);
   check('space bar: the Space key presses the detail preview', await pressed(), `held keys ${JSON.stringify((await p.stats()).heldKeys)}`);
   await shot('#pr-board', 'space-bar.png');
   await p.key('Space', ' ');
@@ -673,16 +752,49 @@ await scenario('home', async () => {
   p.name = 'home';
   await p.waitFor('the hero label', `document.querySelector('#hero-now').textContent !== ''`);
   await p.waitFor('frames', '__site.render > 30');
-  await backgroundOk(p, 'home');
-  check('home: the hero pause button starts unpressed', (await p.ev(`document.querySelector('#hero-pause').getAttribute('aria-pressed')`)) !== null);
-  if (await p.ev(`!document.querySelector('#hero-pause').hidden`)) {
-    await p.ev(`document.querySelector('#hero-pause').click()`);
-    check('home: pausing the hero shows a still frame', (await p.stats()).backwards === 0, `clock went back ${(await p.stats()).backwards} times`);
-    await p.ev(`document.querySelector('#hero-pause').click()`);
-    const r = (await p.stats()).render;
-    await p.waitFor('frames after play', `__site.render > ${r + 10}`);
-    check('home: resuming the hero keeps the clock forward', (await p.stats()).backwards === 0);
+  await backgroundOk(p, 'home', LEAST_HOME);
+  // one button stops everything that moves by itself: the boards and the ground
+  const motionPressed = `document.querySelector('#motion-toggle').getAttribute('aria-pressed')`;
+  check('home: the pause button starts unpressed', (await p.ev(motionPressed)) === 'false');
+  await p.ev(`document.querySelector('#motion-toggle').click()`);
+  await p.settled();
+  const still = await p.stats();
+  const groundStill = await ground(p);
+  await sleep(700);
+  check('home: pause stops the boards and the ground', (await p.ev(motionPressed)) === 'true' && (await p.stats()).render === still.render && (await ground(p)).frames === groundStill.frames, `${(await p.stats()).render - still.render} renders`);
+  check('home: pausing shows a still frame', still.backwards === 0 && still.heroLit > 0, `clock went back ${still.backwards} times, ${still.heroLit} keys lit`);
+  await p.key('KeyG', 'g');
+  check('home: a key press on a still board reaches the engine and is drawn', await p.reaches('the press', `__site.press >= ${still.press + 2} && __site.render > ${still.render}`, 5000), JSON.stringify(await p.stats()));
+  await p.ev(`document.querySelector('#motion-toggle').click()`);
+  const r = (await p.stats()).render;
+  await p.waitFor('frames after play', `__site.render > ${r + 10}`);
+  check('home: resuming keeps the clock forward', (await p.stats()).backwards === 0);
+  const s0 = await p.stats();
+  await p.key('KeyF', 'f');
+  check('home: a real key plays the hero board', await p.reaches('the press', `__site.press >= ${s0.press + 2}`, 5000));
+
+  // every section's board draws while it is on screen, and boards left behind give their context and preview back
+  const silent = [];
+  let most = 0;
+  let mostLive = 0;
+  for (const sel of ['#layers-board', '#effects-board', '#file-board', '#tray-board', '#install-board', '#close-board']) {
+    await p.ev(`document.querySelector('${sel}').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+    // the boards of the last section stop first: what is rendered after that is this one's
+    await sleep(300);
+    if (sel === '#install-board') {
+      // this one has no preset until the visitor agrees to the download
+      await p.ev(`document.querySelector('#install-agree').click()`);
+      check('home: agreeing to the download lights the keyboard of the last step', await p.reaches('the lit board', `__site.lastLit > 0 && /fetched/i.test(document.querySelector('#install-status').textContent)`));
+    }
+    const from = await p.ev(`__site.render`);
+    if (!(await p.reaches(sel, `__site.render > ${from + 3}`, 12000))) silent.push(sel);
+    const now = await p.stats();
+    most = Math.max(most, now.contexts);
+    mostLive = Math.max(mostLive, now.live);
   }
+  check('home: the board of every section draws', silent.length === 0, silent.join(', '));
+  check('home: at most 4 live WebGL contexts at every section', most <= 4, `${most}`);
+  check('home: previews stay few at every section', mostLive <= 8, `live ${mostLive}`);
   check('home: previews of the hero, the window and the cards are all that is live', (await p.stats()).live <= 8, `live ${(await p.stats()).live}`);
   // the page names no vendor but in the answer built from the provider catalog
   await p.waitFor('the vendors', `document.querySelector('#vendors').textContent.length > 0`);

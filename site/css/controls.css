@@ -1,0 +1,58 @@
+/* Every control of the site is a keycap or sits in a slot. Tokens: base.css.
+   .cap            button or link shaped like a cap: it stands on its side wall and sinks when pressed
+   .cap--light     the main action; .cap--small, .cap--icon: sizes; .key: a cap that is only a picture
+   .switch         <input type="checkbox" role="switch">: a cap sliding in a slot
+   .slider         <input type="range">: --v is the filled part (0%..100%), set by the page's script
+   .swatch         <input type="radio"> filled with --c (a colour or a gradient) */
+
+.cap {
+  --face: linear-gradient(180deg, #2b3768, #1a2246); --wall: #0a0f26; --rise: 5px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 11px; height: 54px; padding: 0 24px; border: 0; border-radius: var(--r-cap);
+  color: var(--ink); background: var(--face); font: 620 17px/1 var(--sans); font-stretch: 106%; letter-spacing: -.01em; text-decoration: none; white-space: nowrap; cursor: pointer;
+  box-shadow: inset 0 1px 0 rgb(214 228 255 / .38), inset 0 0 0 1px rgb(170 196 255 / .13), 0 var(--rise) 0 var(--wall), 0 calc(var(--rise) + 12px) 26px -6px rgb(0 0 0 / .65);
+  transition: translate 110ms var(--ease), box-shadow 110ms var(--ease), filter 160ms;
+  -webkit-tap-highlight-color: transparent; user-select: none;
+}
+.cap:hover { filter: brightness(1.14); }
+.cap:active { translate: 0 calc(var(--rise) - 1px); box-shadow: inset 0 1px 0 rgb(214 228 255 / .3), inset 0 0 0 1px rgb(170 196 255 / .13), 0 1px 0 var(--wall), 0 4px 10px -4px rgb(0 0 0 / .7); }
+.cap svg { width: 20px; height: 20px; flex: none; }
+.cap--light { --face: linear-gradient(180deg, #ffffff, #d3defc); --wall: #6f83c4; color: #0a1030; }
+.cap--light:hover { filter: brightness(1.05); }
+.cap--small { --rise: 3px; height: 42px; padding: 0 17px; border-radius: 11px; font-size: 15px; }
+.cap--icon { --rise: 3px; width: 42px; height: 42px; padding: 0; border-radius: 11px; }
+.cap--icon svg { width: 18px; height: 18px; }
+.cap [data-ic="play"], .cap[data-state="paused"] [data-ic="pause"] { display: none; }
+.cap[data-state="paused"] [data-ic="play"] { display: block; }
+
+.key {
+  display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 9px; border-radius: 8px; font: 600 13px/1 var(--sans); color: var(--ink);
+  background: linear-gradient(180deg, #33407a, #1b2348); box-shadow: inset 0 1px 0 rgb(214 228 255 / .4), 0 3px 0 #0a0f26;
+}
+
+.switch {
+  appearance: none; flex: none; position: relative; width: 58px; height: 34px; margin: 0; border-radius: 11px; background: var(--slot); border: 1px solid var(--slot-line);
+  box-shadow: inset 0 3px 6px rgb(0 0 0 / .6); cursor: pointer; transition: background 200ms, border-color 200ms;
+}
+.switch::before {
+  content: ""; position: absolute; left: 3px; top: 2px; width: 26px; height: 25px; border-radius: 8px; background: linear-gradient(180deg, #55639c, #2e3a6c);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 3px 0 #0a0f26; transition: translate 220ms var(--ease), background 200ms;
+}
+.switch:checked { background: linear-gradient(90deg, #1746c9, #2f8bff); border-color: rgb(143 228 255 / .5); }
+.switch:checked::before { translate: 24px 0; background: linear-gradient(180deg, #fff, #cfdcff); box-shadow: inset 0 1px 0 #fff, 0 3px 0 #5f76c0; }
+.switch:hover { border-color: rgb(143 228 255 / .6); }
+
+.slider { appearance: none; width: 100%; height: 34px; margin: 0; background: transparent; cursor: pointer; }
+.slider::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; border: 1px solid var(--slot-line); background: linear-gradient(90deg, #1746c9, #5cc4ff) 0 0 / var(--v, 50%) 100% no-repeat, var(--slot); }
+.slider::-moz-range-track { height: 10px; border-radius: 5px; border: 1px solid var(--slot-line); background: linear-gradient(90deg, #1746c9, #5cc4ff) 0 0 / var(--v, 50%) 100% no-repeat, var(--slot); }
+.slider::-webkit-slider-thumb { appearance: none; width: 26px; height: 25px; margin-top: -9.5px; border: 0; border-radius: 8px; background: linear-gradient(180deg, #fff, #cfdcff); box-shadow: inset 0 1px 0 #fff, 0 3px 0 #5f76c0, 0 6px 12px rgb(0 0 0 / .5); }
+.slider::-moz-range-thumb { width: 26px; height: 25px; border: 0; border-radius: 8px; background: linear-gradient(180deg, #fff, #cfdcff); box-shadow: 0 3px 0 #5f76c0, 0 6px 12px rgb(0 0 0 / .5); }
+.slider:disabled { opacity: .35; cursor: default; }
+
+.swatch {
+  appearance: none; flex: none; width: 46px; height: 42px; margin: 0; border-radius: 11px; background: var(--c, #888); cursor: pointer;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .5), inset 0 -3px 0 rgb(0 0 0 / .25), 0 3px 0 rgb(0 0 0 / .55); transition: translate 140ms var(--ease), box-shadow 140ms;
+}
+.swatch--wide { width: 92px; }
+.swatch:hover { translate: 0 -2px; }
+.swatch:checked { translate: 0 2px; box-shadow: inset 0 1px 0 rgb(255 255 255 / .5), 0 0 0 3px #090d1d, 0 0 0 5px var(--ink); }
+:is(.switch, .slider, .swatch):focus-visible { outline-offset: 6px; border-radius: 11px; }

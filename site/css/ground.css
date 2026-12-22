@@ -1,0 +1,20 @@
+/* The ground of every page: folded sheets of light. fluid.js draws them on the canvas; without WebGL the gradients below
+   are the same picture, still. texture.js paints the weave of `.grain` over both.
+   Markup: <aside class="ground" aria-hidden="true"><canvas id="ground-canvas"></canvas></aside>
+           <aside class="grain" aria-hidden="true"></aside> */
+
+html { background: #05070f; }
+.ground {
+  position: fixed; inset: 0; z-index: -2; pointer-events: none;
+  /* each line is one sheet: a lit rim, its body, its fall into the dark. No rim is brighter than body text can stand. */
+  background:
+    linear-gradient(116deg, transparent 0 78%, #7f3d2a 78.1%, #7a1735 79.2%, #3a0c26 88%, transparent 97%),
+    linear-gradient(114deg, transparent 0 60%, #2f5f8c 60.1%, #174a86 61.4%, #0b2350 69%, transparent 77%),
+    linear-gradient(118deg, transparent 0 43%, #80402c 43.1%, #7d1838 44.4%, #430e2c 52%, transparent 61%),
+    linear-gradient(121deg, transparent 0 25%, #2d5a92 25.1%, #1c3f9a 26.6%, #101f5c 35%, transparent 43%),
+    linear-gradient(117deg, transparent 0 9%, #2a6483 9.1%, #14507a 10.4%, #0a2847 18%, transparent 25%),
+    linear-gradient(120deg, #101a4a, #070a18 9%, #060814);
+}
+.ground canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.ground canvas[data-state="css"] { display: none; }
+.grain { position: fixed; inset: 0; z-index: -1; pointer-events: none; }

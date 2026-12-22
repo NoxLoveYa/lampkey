@@ -1,5 +1,4 @@
-/* Shared by index.html and presets.html, loaded after the kit's CSS: the one dark ground, the grain over it,
-   glass panels and the controls (round button, search field, segmented control, chips, listbox, scrollbars).
+/* The presets page, loaded after the kit's CSS and ground.css: glass panels and the controls (round button, search field, segmented control, chips, listbox, scrollbars).
    Tokens come from each page's :root (--p-*); nothing here sets a colour of its own except the glass and the ground. */
 
 :root {
@@ -15,22 +14,10 @@
   --ctl-line: rgb(255 255 255 / .11);
 }
 
-/* ---- the ground: one fixed canvas (fluid.js), a CSS gradient when WebGL is refused, grain on top ---------------- */
-html { background: #070d1b; scrollbar-width: thin; scrollbar-color: rgb(154 165 187 / .34) transparent; }
+/* ---- the page over the ground (ground.css) --------------------------------------------------------------------- */
+html { scrollbar-width: thin; scrollbar-color: rgb(154 165 187 / .34) transparent; }
 body { background: transparent; }
 * { scrollbar-width: thin; scrollbar-color: rgb(154 165 187 / .34) transparent; }
-.ground {
-  position: fixed; inset: 0; z-index: -2; pointer-events: none;
-  background:
-    radial-gradient(42% 30% at 50% 74%, rgb(60 96 190 / .16), transparent 72%),
-    radial-gradient(90% 80% at 50% 58%, #070d1b 40%, #03050b);
-}
-.ground canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.ground canvas[data-state="css"] { display: none; }
-.grain {
-  position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .2; mix-blend-mode: overlay;
-  background-size: 128px 128px; /* the tile is painted by fluid.js, at the screen's pixel size */
-}
 
 /* sections flow over the ground: no band of their own */
 main > :is(section, .section), footer.closing { background: transparent; }

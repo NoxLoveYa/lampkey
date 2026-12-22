@@ -5,7 +5,7 @@
 // Keys the visitor types go to the card under the pointer or the focused card only.
 
 import { createGLBoard } from './board-gl.js';
-import { createBoard2D } from './board-2d.js';
+import { createBoard2D, EDGE } from './board-2d.js';
 import { presetText } from './data.js';
 import { ambient } from './ambient.js';
 import { typing } from './player.js';
@@ -15,7 +15,7 @@ const STILL_AT = 1100;
 const CAP = 12; // cards that hold a preview (and move) at once; the other cards on screen get one still frame
 const FRAME_MS = 1000 / 30;
 const HUB_W = 560;
-const LOOK = { margin: 6, pad: 0.4, lift: 0, legends: false };
+const LOOK = { margin: 10, legends: false };
 const GHOST_AFTER = 5000;
 
 // The key of each event.code. A 60 / 80 % board has the slots Space.1..5 and no Space: the Space key is the first slot,
@@ -29,8 +29,8 @@ function keyIndex(layout) {
 
 function sizeFor(layout) {
   const [W, H] = layout.size;
-  const s = (HUB_W - 2 * LOOK.margin) / (W + 2 * LOOK.pad);
-  return { w: HUB_W, h: Math.ceil((H + 2 * LOOK.pad) * s + 2 * LOOK.margin) };
+  const s = (HUB_W - 2 * LOOK.margin) / (W + 2 * EDGE);
+  return { w: HUB_W, h: Math.ceil((H + 2 * EDGE) * s + 2 * LOOK.margin) };
 }
 
 /**
@@ -96,7 +96,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
       card.ctx.clearRect(0, 0, size.w, size.h);
       card.ctx.drawImage(hub, 0, 0);
     } else {
-      if (!card.flat) card.flat = createBoard2D(card.canvas, layout, { ...LOOK, background: null });
+      if (!card.flat) card.flat = createBoard2D(card.canvas, layout, LOOK);
       card.flat.draw(rgb, null);
     }
   }
@@ -131,8 +131,10 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
   function ghost(card, t) {
     if (t - card.lastUser > GHOST_AFTER && t > card.nextGhost) {
       const i = Math.floor(Math.random() * layout.keys.length);
-      press(card, i, true);
-      card.release.push([t + 140, i]);
+      if (!card.down.has(i)) { // a key the visitor holds is theirs to let go of
+        press(card, i, true);
+        card.release.push([t + 140, i]);
+      }
       card.nextGhost = t + 700 + Math.random() * 600;
     }
     if (card.release.length) {
@@ -276,6 +278,10 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     const i = index.get(e.code);
     if (!card || !card.preview || i === undefined) return;
     card.lastUser = card.at || 0;
+    if (down) { // let go of the page's own presses: the release of one on the same key would end the visitor's
+      for (const [, k] of card.release) press(card, k, false);
+      card.release = [];
+    }
     press(card, i, down);
     if (paused) frame(card, performance.now()); // a still grid shows the press at its still time
   };

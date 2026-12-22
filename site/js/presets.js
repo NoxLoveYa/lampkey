@@ -185,7 +185,7 @@ async function ensurePlayer() {
   const { layout, text } = await loadLayout(state.layoutId);
   const canvas = $('#pr-board');
   player = createPlayer({
-    engine, canvas, layout, layoutText: text, ghost: true, margin: 44, pad: 0.55,
+    engine, canvas, layout, layoutText: text, ghost: true, margin: canvas.clientWidth < 600 ? 14 : 44,
     onFrame: (rgb, dt) => ambient.push(rgb, player.playing ? dt : 400),
   });
   detailPaused = reducedMotion() || player.board.kind !== 'gl';

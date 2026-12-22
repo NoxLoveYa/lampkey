@@ -1,65 +1,24 @@
-// The page ground: one fixed canvas, drawn at about 40 % of the screen's size and upscaled, at 30 fps at most.
-// Deep navy (the app's base, hue 264), darker toward the edges. The colours of the playing keyboard (ambient.js)
-// only light a soft pool under and behind the element the keyboard is in; the pool's rim turns to a cool navy
-// light, so a dim warm colour never washes the page brown.
-// Stops while the tab is hidden; under reduced motion it paints still frames (when the colours change);
-// when WebGL is refused it leaves the CSS gradient of `.ground` in place and says so in `data-state`.
+// The page ground: one fixed canvas of folded, lit sheets (fluid-shader.js), drawn at two thirds of the screen's size at most,
+// 30 times a second, and smaller on a slow GPU. It drifts by itself, travels as the page scrolls, leans with the pointer
+// and carries a ring from every key pressed on a board (ambient.ring).
+// Text stays readable by itself: the ground reads the `data-calm` blocks of the page and dims behind them. The value is
+// the brightest luminance allowed there; without one, a page gets `data-cap` of the canvas everywhere (CAP if unset).
+// Stops while the tab is hidden and while motion is paused (motion.js); under reduced motion it paints still frames;
+// when WebGL is refused it leaves the CSS sheets of `.ground` in place and says so in `data-state`.
 
 import { ambient } from './ambient.js';
-import { reducedMotion } from './player.js';
+import { motion } from './motion.js';
+import { paintTexture } from './texture.js';
+import { VS, FS, MAX_RIPPLES, MAX_CALM } from './fluid-shader.js';
 
-// how bright the pool's core is: the one dial for the whole light
-const GAIN = 1;
-// the pool's strength below which the ground is idle, and how seldom it is repainted then
-const IDLE_BELOW = 0.004;
-const IDLE_MS = 500;
-
-const VS = `#version 300 es
-void main() {
-  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}`;
-
-// The light is added in linear light and the sum encoded to sRGB, so the pool's core reads as light, not paint.
-// Text sits on the dark part of the ground: the pool peaks under the focus element, where no text is.
-const FS = `#version 300 es
-precision highp float;
-uniform vec2 u_res; uniform float u_t; uniform vec3 u_c0; uniform vec3 u_c1; uniform vec3 u_c2;
-uniform float u_energy; uniform vec4 u_focus; uniform vec2 u_box;
-out vec4 o;
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
-// one soft lobe of the pool: a wide ellipse, its size the focus element's
-float lobe(vec2 uv, vec2 c, vec2 r) { vec2 d = (uv - c) / r; return exp(-dot(d, d) * 1.6); }
-// a hue at full strength, with a little of its saturation taken off (a pure LED colour is too loud as a ground)
-vec3 tame(vec3 c) { c /= max(max(c.r, max(c.g, c.b)), 1e-3); float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); return mix(vec3(l), c, 0.9); }
-void main() {
-  vec2 uv = gl_FragCoord.xy / u_res;
-  float t = u_t;
-  // the ground: the app's navy (#070d1b) in the middle, near black at the edges
-  vec3 base = lin(vec3(0.0275, 0.051, 0.106));
-  vec3 deep = lin(vec3(0.012, 0.020, 0.043));
-  float v = length((uv - vec2(0.5, 0.58)) * vec2(0.9, 1.15));
-  vec3 col = mix(base, deep, smoothstep(0.2, 0.85, v));
-
-  // the pool: three lobes, one per board colour, spread along the element and drifting slowly
-  vec2 f = u_focus.xy; vec2 b = max(u_box, vec2(0.08, 0.06));
-  float s = u_focus.z * (0.55 + 0.45 * u_energy);
-  vec2 r = b * vec2(0.5, 0.62);
-  float l0 = lobe(uv, f + vec2(-0.38 * b.x + 0.05 * b.x * sin(t * 0.21), -0.10 * b.y), r);
-  float l1 = lobe(uv, f + vec2(0.04 * b.x * sin(t * 0.17 + 2.0), -0.18 * b.y + 0.04 * b.y * sin(t * 0.13)), r * vec2(1.1, 0.9));
-  float l2 = lobe(uv, f + vec2(0.38 * b.x + 0.05 * b.x * sin(t * 0.19 + 4.0), -0.10 * b.y), r);
-  vec3 light = lin(tame(u_c0)) * l0 * 0.42 + lin(tame(u_c1)) * l1 * 0.3 + lin(tame(u_c2)) * l2 * 0.42;
-  // the rim of the pool: a cool navy light a size wider, so its edge fades to blue, never to brown
-  float halo = lobe(uv, f + vec2(0.0, -0.05 * b.y), b * vec2(1.35, 1.25));
-  vec3 cool = lin(vec3(0.20, 0.30, 0.62));
-  col += (light * u_focus.w + cool * halo * 0.07) * s;
-
-  col = pow(col, vec3(1.0 / 2.2));
-  // a fixed dither: the ground is the same picture frame after frame while nothing moves
-  col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
-  o = vec4(col, 1.0);
-}`;
+const CAP = 0.055; // the muted text of presets.html (#c0c8da) keeps 4.5:1 on it, texture included
+const START = 18; // s: the picture a page opens on
+const FPS = 30;
+const MAX_PIXELS = 9e5;
+const SCALES = [0.64, 0.5, 0.36, 0.26];
+const SLOW_MS = 48; // a mean frame gap over this, for SLOW_FRAMES frames, steps the scale down
+const SLOW_FRAMES = 40;
+const RING_LIFE = 3.2; // s
 
 function compile(gl, type, src) {
   const s = gl.createShader(type);
@@ -69,32 +28,33 @@ function compile(gl, type, src) {
   return s;
 }
 
-// The film grain over the ground: a small tile of grey noise, painted once at the screen's pixel size (one grain
-// per device pixel: fine, not sandy) and tiled by CSS (.grain in site.css).
-function paintGrain() {
-  const el = document.querySelector('.grain');
-  if (!el) return;
-  const dpr = Math.min(Math.max(1, Math.round(window.devicePixelRatio || 1)), 3);
-  const N = 128 * dpr;
-  const c = document.createElement('canvas');
-  c.width = c.height = N;
-  const g = c.getContext('2d');
-  const img = g.createImageData(N, N);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const v = 128 + (Math.random() + Math.random() - 1) * 64;
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
-    img.data[i + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  el.style.backgroundImage = `url(${c.toDataURL('image/png')})`;
-  el.style.backgroundSize = `${N / dpr}px ${N / dpr}px`;
+const linear = (v) => v ** 2.2;
+
+/** The `data-calm` blocks in page pixels, measured again only when the page's size changes. */
+function calmBlocks() {
+  let blocks = null;
+  const forget = () => { blocks = null; };
+  new ResizeObserver(forget).observe(document.body);
+  addEventListener('resize', forget);
+  addEventListener('load', forget);
+  return () => {
+    blocks ??= [...document.querySelectorAll('[data-calm]')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height, cap: Number(el.dataset.calm) || CAP };
+    }).filter((b) => b.w && b.h);
+    return blocks;
+  };
 }
 
 export function startFluid(canvas) {
-  paintGrain();
+  paintTexture(document.querySelector('.grain'));
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power', preserveDrawingBuffer: false });
-  if (!gl) {
+  const fallback = () => {
     canvas.dataset.state = 'css';
+    document.documentElement.dataset.ground = 'css';
+  };
+  if (!gl) {
+    fallback();
     return null;
   }
   let prog;
@@ -117,67 +77,104 @@ export function startFluid(canvas) {
   try {
     setup();
   } catch {
-    canvas.dataset.state = 'css';
+    fallback();
     return null;
   }
 
-  const still = reducedMotion();
-  const focus = { x: 0.5, y: 0.6, z: 0, w: 0.3, h: 0.2 };
+  const cap = Number(canvas.dataset.cap) || CAP;
+  const blocks = calmBlocks();
+  const focus = { x: 0.5, y: 0.4, w: 0.3, h: 0.2, near: 0 };
+  const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
+  const rings = [];
+  const ripple = new Float32Array(MAX_RIPPLES * 4);
+  const rippleCol = new Float32Array(MAX_RIPPLES * 3);
+  const calm = new Float32Array(MAX_CALM * 4);
+  const calmCap = new Float32Array(MAX_CALM);
+  const tint = new Float32Array(9);
+  let scroll = scrollY / innerHeight;
   let raf = 0;
   let last = 0;
-  let lastPaint = -Infinity;
-  let clock = 0;
+  let clock = START;
   let frames = 0;
   let lost = false;
+  let step = 0; // index in SCALES
+  let gaps = 0;
+  let gapCount = 0;
 
   function size() {
-    const w = Math.max(1, Math.round(innerWidth * 0.4));
-    const h = Math.max(1, Math.round(innerHeight * 0.4));
+    const scale = Math.min(SCALES[step], Math.sqrt(MAX_PIXELS / (innerWidth * innerHeight)));
+    const w = Math.max(1, Math.round(innerWidth * scale));
+    const h = Math.max(1, Math.round(innerHeight * scale));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
     }
   }
 
-  // Where the light stands: under the middle of the element and as wide as it, fading as it leaves the screen.
+  // Where the board's light stands on the ground, fading as the board leaves the screen.
   function aim(dt) {
     const el = ambient.state.focusEl;
-    let x = focus.x;
-    let y = focus.y;
-    let z = 0;
-    let w = focus.w;
-    let h = focus.h;
+    const to = { ...focus, near: 0 };
     if (el && el.isConnected) {
       const r = el.getBoundingClientRect();
-      const vis = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) / Math.max(1, Math.min(r.height, innerHeight));
-      x = (r.left + r.width / 2) / innerWidth;
-      y = 1 - (r.top + r.height * 0.55) / innerHeight;
-      w = r.width / 2 / innerWidth;
-      h = r.height / 2 / innerHeight;
-      z = Math.min(1, vis);
+      to.near = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) / Math.max(1, Math.min(r.height, innerHeight));
+      to.x = (r.left + r.width / 2) / innerWidth;
+      to.y = 1 - (r.top + r.height * 0.55) / innerHeight;
+      to.w = r.width / 2 / innerWidth;
+      to.h = r.height / 2 / innerHeight;
     }
-    const k = 1 - Math.exp(-dt / 250);
-    focus.x += (x - focus.x) * k;
-    focus.y += (y - focus.y) * k;
-    focus.z += (z - focus.z) * k;
-    focus.w += (w - focus.w) * k;
-    focus.h += (h - focus.h) * k;
+    const k = 1 - Math.exp(-dt / 0.25);
+    for (const key of Object.keys(focus)) focus[key] += (to[key] - focus[key]) * k;
+    scroll += (scrollY / innerHeight - scroll) * (1 - Math.exp(-dt / 0.09));
+    const m = 1 - Math.exp(-dt / 0.6);
+    mouse.x += (mouse.tx - mouse.x) * m;
+    mouse.y += (mouse.ty - mouse.y) * m;
+  }
+
+  function setRings() {
+    while (rings.length && clock - rings[0].at > RING_LIFE) rings.shift();
+    ripple.fill(-1);
+    const aspect = innerWidth / innerHeight;
+    rings.forEach((r, i) => {
+      ripple.set([(r.x / innerWidth - 0.5) * aspect, 0.5 - r.y / innerHeight, clock - r.at, 1], i * 4);
+      rippleCol.set(r.color, i * 3);
+    });
+  }
+
+  // The blocks on the screen, the ones nearest its middle when there are more than the shader takes.
+  function setCalm() {
+    calmCap.fill(0);
+    const middle = scrollY + innerHeight / 2;
+    blocks()
+      .filter((b) => b.y + b.h > scrollY - 80 && b.y < scrollY + innerHeight + 80)
+      .sort((a, b) => Math.abs(a.y + a.h / 2 - middle) - Math.abs(b.y + b.h / 2 - middle))
+      .slice(0, MAX_CALM)
+      .forEach((b, i) => {
+        calm.set([(b.x + b.w / 2) / innerWidth, 1 - (b.y - scrollY + b.h / 2) / innerHeight, b.w / 2 / innerWidth, b.h / 2 / innerHeight], i * 4);
+        calmCap[i] = b.cap;
+      });
   }
 
   function paint() {
     if (lost) return;
-    const c = ambient.state.colors;
+    setRings();
+    setCalm();
+    ambient.state.colors.forEach((c, i) => tint.set(c.map(linear), i * 3));
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(prog);
     gl.uniform2f(u.u_res, canvas.width, canvas.height);
-    gl.uniform1f(u.u_t, clock / 1000);
-    gl.uniform3f(u.u_c0, c[0][0], c[0][1], c[0][2]);
-    gl.uniform3f(u.u_c1, c[1][0], c[1][1], c[1][2]);
-    gl.uniform3f(u.u_c2, c[2][0], c[2][1], c[2][2]);
+    gl.uniform1f(u.u_t, clock);
+    gl.uniform1f(u.u_scroll, scroll);
+    gl.uniform2f(u.u_mouse, mouse.x, mouse.y);
+    gl.uniform1f(u.u_cap, cap);
+    gl.uniform3fv(u['u_tint[0]'], tint);
     gl.uniform1f(u.u_energy, ambient.state.energy);
-    // a small element (a preset card) gets a weaker pool than the hero's board
-    gl.uniform4f(u.u_focus, focus.x, focus.y, focus.z, Math.min(1, 0.35 + focus.w * 1.4) * GAIN);
-    gl.uniform2f(u.u_box, focus.w, focus.h);
+    gl.uniform4f(u.u_focus, focus.x, focus.y, focus.w, focus.h);
+    gl.uniform1f(u.u_near, focus.near);
+    gl.uniform4fv(u['u_ripple[0]'], ripple);
+    gl.uniform3fv(u['u_rippleCol[0]'], rippleCol);
+    gl.uniform4fv(u['u_calm[0]'], calm);
+    gl.uniform1fv(u['u_calmCap[0]'], calmCap);
     gl.bindVertexArray(vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     frames++;
@@ -191,45 +188,73 @@ export function startFluid(canvas) {
     canvas.dataset.state = 'live';
   }
 
+  const active = () => !document.hidden && !lost && !motion.paused;
+
   function loop(ts) {
     raf = 0;
-    if (document.hidden || lost) return;
+    if (!active()) return;
     raf = requestAnimationFrame(loop);
-    const dt = ts - last;
-    if (dt < 1000 / 30 - 2) return;
+    const gap = ts - last;
+    if (gap < 1000 / FPS - 2) return;
     last = ts;
-    clock += Math.min(dt, 100);
-    aim(Math.min(dt, 100));
-    // With the focus faded out the pool shows nothing, whatever its colours: the ground is the same picture, so it
-    // is repainted rarely (every glass panel over it re-blurs on each repaint).
-    if (focus.z < IDLE_BELOW && ts - lastPaint < IDLE_MS) return;
-    lastPaint = ts;
+    const dt = Math.min(gap, 100) / 1000;
+    clock += dt;
+    aim(dt);
+    if (gap < 1000 && step < SCALES.length - 1) {
+      gaps += gap;
+      if (++gapCount === SLOW_FRAMES) {
+        if (gaps / gapCount > SLOW_MS) {
+          step++;
+          size();
+        }
+        gaps = 0;
+        gapCount = 0;
+      }
+    }
     paint();
   }
 
-  function begin() {
-    if (still) {
-      size();
-      aim(1e6);
+  // Still: one frame now, and one after a scroll or a change of colours (at most ten a second).
+  let stillTimer = 0;
+  function paintStill() {
+    if (stillTimer) return;
+    stillTimer = setTimeout(() => {
+      stillTimer = 0;
+      if (!motion.paused) return;
+      aim(1e3);
       paint();
+    }, 100);
+  }
+
+  function begin() {
+    if (motion.paused) {
+      rings.length = 0;
+      paintStill();
       return;
     }
-    if (!raf && !document.hidden) {
+    if (!raf && active()) {
       last = 0;
       raf = requestAnimationFrame(loop);
     }
   }
 
-  // Still: repaint when the colours moved, at most once a second.
-  let stillTimer = 0;
-  if (still) {
-    clock = 18000;
-    ambient.subscribe(() => {
-      if (stillTimer) return;
-      stillTimer = setTimeout(() => { stillTimer = 0; aim(1e6); paint(); }, 1000);
-    });
-  }
+  size();
+  aim(1e3);
+  paint();
+  begin();
 
+  motion.subscribe(begin);
+  ambient.onRing((x, y, color) => {
+    if (motion.paused) return;
+    if (rings.length === MAX_RIPPLES) rings.shift();
+    rings.push({ x, y, color, at: clock });
+  });
+  addEventListener('scroll', () => { if (motion.paused) paintStill(); }, { passive: true });
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    mouse.tx = (e.clientX / innerWidth) * 2 - 1;
+    mouse.ty = 1 - (e.clientY / innerHeight) * 2;
+  }, { passive: true });
   addEventListener('resize', () => { size(); paint(); }); // a resized canvas is cleared: no wait for the next frame
   document.addEventListener('visibilitychange', begin);
   canvas.addEventListener('webglcontextlost', (e) => {
@@ -237,19 +262,19 @@ export function startFluid(canvas) {
     lost = true;
     cancelAnimationFrame(raf);
     raf = 0;
-    canvas.dataset.state = 'css';
+    fallback();
   });
   canvas.addEventListener('webglcontextrestored', () => {
     try {
       setup();
       lost = false;
+      delete document.documentElement.dataset.ground;
       size();
+      paint();
       begin();
     } catch {
-      canvas.dataset.state = 'css';
+      fallback();
     }
   });
-  size();
-  begin();
   return { canvas, get frames() { return frames; } };
 }

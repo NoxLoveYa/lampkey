@@ -1,6 +1,7 @@
 // The page light: the keyboard that is playing hands its dominant colours to the fluid ground (fluid.js).
 // A player calls `ambient.push(rgb, dtMs)` with its frame; the colours are smoothed over about 1.5 s.
 // `ambient.focus(el)` names the element the light comes from, so the ground's glow sits behind it.
+// `ambient.ring(x, y, color)` sends a ring over the ground from a pressed key.
 
 const TAU = 1500; // ms: the smoothing time of the colours
 const HUES = 12;
@@ -43,6 +44,7 @@ export function dominantColors(rgb, count = 3) {
 
 const lerp = (a, b, k) => a + (b - a) * k;
 const listeners = new Set();
+const ringListeners = new Set();
 const state = { colors: FALLBACK.map((c) => c.slice()), energy: 0.3, focusEl: null };
 let target = { colors: FALLBACK, energy: 0.3 };
 let sinceExtract = 1e9;
@@ -72,6 +74,13 @@ export const ambient = {
   /** The element the page light comes from; null for none. */
   focus(el) {
     state.focusEl = el;
+  },
+  /** A key went down at a point of the screen (CSS pixels); `color`: linear rgb, 0..1. */
+  ring(x, y, color) {
+    for (const l of ringListeners) l(x, y, color);
+  },
+  onRing(fn) {
+    ringListeners.add(fn);
   },
   /** Runs `fn(state)` after every push. Returns the way to stop. */
   subscribe(fn) {

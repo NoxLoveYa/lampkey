@@ -15,7 +15,10 @@ export const typing = (el) => !!el && (el.isContentEditable || /^(TEXTAREA|SELEC
 
 const LOST_GIVE_UP = 3000; // a lost WebGL context that does not come back in this long: draw flat instead
 
-export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fps = 40, legends = true, margin = 8, pad = 0.55, lift = 0, gain = 1, ghost = false, look = 'flat', onFrame = null }) {
+// makeGL(canvas, layout, options): the WebGL board to use, null when WebGL is refused.
+// release: give the board's context and the preview back while the canvas is more than a screen away.
+// onPress(key, down, byVisitor): after a press went to the engine.
+export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fps = 40, legends = true, margin = 8, lift = 0, gain = 1, ghost = false, onFrame = null, onPress = null, makeGL = createGLBoard, release = false }) {
   let board = null;
   let preview = null;
   let presetText = '';
@@ -38,6 +41,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   let lostTimer = 0;
   let io;
   let ro;
+  let far = release; // released, or not made yet
 
   // A canvas that has given out a WebGL context never gives a 2D one: put a fresh element in its place.
   function freshCanvas() {
@@ -56,10 +60,11 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     clearTimeout(lostTimer);
     if (board && board.destroy) board.destroy();
     board = null;
-    if (gl) board = createGLBoard(canvas, layout, { margin, pad, gain, lift, legends, onLost, onRestored });
+    if (gl) board = makeGL(canvas, layout, { margin, gain, lift, legends, onLost, onRestored });
     if (!board) {
       if (!canvas.getContext('2d')) freshCanvas();
-      board = createBoard2D(canvas, layout, { legends, margin, pad, lift, look, background: null });
+      canvas.dataset.flat = ''; // the page may give a flat board another place
+      board = createBoard2D(canvas, layout, { legends, margin, lift });
     }
     board.resize();
   }
@@ -82,7 +87,15 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     if (preview) preview.free();
     preview = null;
     lastT = -1;
-    if (presetText) preview = engine.preview(presetText, layoutText, presetSource);
+    if (!presetText) return;
+    if (far) {
+      // no preview is made now, but a preset the engine refuses is refused here too
+      const error = engine.validate(presetText);
+      if (error) throw new Error(error);
+      return;
+    }
+    preview = engine.preview(presetText, layoutText, presetSource);
+    reactive = preview.needsInput;
   }
 
   // A new preview of the same preset: the engine cannot go back in time and the old one may belong to a
@@ -104,15 +117,16 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   }
 
   function frameAt(tMs, dt) {
+    if (far) return;
     if (presetText && (!preview || preview.stale || tMs < lastT)) revive();
     if (!preview) {
       board.draw(null, null);
-      if (onFrame) onFrame(null, dt);
+      if (onFrame) onFrame(null, dt, tMs);
       return;
     }
     const rgb = preview.render(tMs);
     lastT = tMs;
-    if (onFrame) onFrame(rgb, dt); // before the next engine call: `rgb` is a view into wasm memory
+    if (onFrame) onFrame(rgb, dt, tMs); // before the next engine call: `rgb` is a view into wasm memory
     for (let i = 0; i < pressed.length; i++) {
       const goal = target[i];
       const rate = goal ? dt / 60 : dt / 140;
@@ -144,8 +158,10 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     const t = now();
     if (ghost && reactive && t - lastUserPress > 5000 && t > nextGhost) {
       const i = Math.floor(Math.random() * layout.keys.length);
-      press(i, true);
-      ghostRelease.push([t + 140, i]);
+      if (!target[i]) { // a key the visitor holds is theirs to let go of
+        press(i, true);
+        ghostRelease.push([t + 140, i]);
+      }
       nextGhost = t + 700 + Math.random() * 600;
     }
     if (ghostRelease.length) {
@@ -162,7 +178,14 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     }
   }
 
-  function press(i, down) {
+  // Lets go of the keys the page pressed by itself.
+  function endGhosts() {
+    for (const [, i] of ghostRelease) press(i, false);
+    ghostRelease = [];
+  }
+
+  function press(i, down, byVisitor = false) {
+    if (byVisitor && down) endGhosts(); // or the release of a ghost on the same key would end the visitor's press
     if (!preview || i == null || i < 0 || i >= target.length) return;
     if (!!target[i] === down) return;
     try {
@@ -170,6 +193,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
       // The five caps of the space bar sink together.
       for (const s of bar.includes(i) ? bar : [i]) target[s] = down ? 1 : 0;
       preview.press(i, down);
+      if (onPress) onPress(i, down, byVisitor);
     } catch {
       /* a lost press: the next frame makes a new preview if the engine restarted */
     }
@@ -181,7 +205,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     const i = index.get(e.code);
     if (i === undefined) return;
     lastUserPress = now();
-    press(i, down);
+    press(i, down, true);
   };
   window.addEventListener('keydown', onKey(true));
   window.addEventListener('keyup', onKey(false));
@@ -195,7 +219,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   }, { threshold: 0.05 });
   io.observe(canvas);
   ro = new ResizeObserver(() => {
-    if (!board) return;
+    if (!board || far) return;
     board.resize();
     if (!playing) paintOnce();
   });
@@ -223,13 +247,23 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
         try { build(); } catch { /* old preset no longer builds: leave empty */ }
         throw e;
       }
-      reactive = !!(preview && preview.needsInput);
+      if (!presetText) reactive = false;
       t0 = performance.now() - startAt;
       tPaused = startAt;
       nextGhost = startAt + 900;
       lastUserPress = -1e9;
       if (!playing) paintOnce();
     },
+    /** A press by pointer or by a script; `i` is a key index. */
+    press(i, down) {
+      lastUserPress = now();
+      press(i, down, true);
+    },
+    get canvas() { return canvas; },
+    /** The engine time on the board, ms: what `setPreset` takes to swap a preset without a jump. */
+    get time() { return now(); },
+    /** Draws a still board again, for a change that is not the preset's (its camera). */
+    repaint() { if (!playing) paintOnce(); },
     setLayout(l, text) {
       layout = l;
       layoutText = text;
@@ -253,8 +287,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     pause() {
       if (!playing) return;
       // the loop that would let go of a key the page pressed by itself stops here: release it now, or the still frame shows it down
-      for (const [, i] of ghostRelease) press(i, false);
-      ghostRelease = [];
+      endGhosts();
       tPaused = performance.now() - t0;
       playing = false;
       if (raf) cancelAnimationFrame(raf);
@@ -262,6 +295,28 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     },
   };
 
-  makeBoard();
+  if (!release) {
+    makeBoard();
+    return api;
+  }
+  new IntersectionObserver((es) => {
+    const near = es[es.length - 1].isIntersecting;
+    if (near !== far) return;
+    far = !near;
+    if (far) {
+      if (preview) preview.free();
+      preview = null;
+      if (board && board.kind === 'gl') {
+        clearTimeout(lostTimer);
+        board.destroy();
+        board = null;
+        freshCanvas();
+      }
+      return;
+    }
+    if (!board) makeBoard();
+    if (!playing) paintOnce();
+    schedule();
+  }, { rootMargin: '60% 0px' }).observe(canvas.parentElement);
   return api;
 }
