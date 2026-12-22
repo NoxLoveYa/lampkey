@@ -158,6 +158,14 @@ impl App {
         self.send(Request::SetSettings(settings), Tag::SetSettings);
     }
 
+    /// The brightness that still waits for its slider to rest is sent now.
+    pub(super) fn flush_settings(&self) {
+        if self.settings_timer.running() {
+            self.settings_timer.stop();
+            self.send_settings();
+        }
+    }
+
     /// Applies `edit` to the settings, shows them and sends them: a control shows only what it is told.
     fn change_setting(&self, edit: impl FnOnce(&mut Settings)) {
         edit(&mut self.state.borrow_mut().settings);
