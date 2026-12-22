@@ -88,6 +88,7 @@ async function main() {
       })).then((page) => ready.set(id, page)).catch((e) => {
         console.warn(e);
         making.delete(id);
+        if (router.current === id) router.stands(); // what says so is at its top
         if (id === 'presets') $('#pr-loading').textContent = 'The presets could not be loaded. Reload the page to try again.';
       }));
     }
@@ -96,16 +97,16 @@ async function main() {
 
   const enter = (id, how) => {
     shown = ready.get(id) ?? null;
-    if (shown) shown.enter(how);
+    if (!shown) return;
+    shown.enter(how);
+    router.stands();
   };
 
-  // Enters the page on the screen once it is made. A page not made yet is lower than it was: `scroll`, the place it was
-  // left at, is taken once it stands, unless the visitor has moved from where the window was put (`landed`).
-  const arrive = async (id, scroll, landed) => {
+  // Enters the page on the screen once it is made.
+  const arrive = async (id) => {
     await make(id);
     if (router.current !== id || shown || !ready.has(id)) return;
     enter(id, STILL);
-    if (scroll && scrollY === landed) scrollTo({ top: scroll, behavior: 'instant' });
   };
 
   const router = createRouter(({ id, from, to, dir, scroll }) => {
@@ -118,16 +119,16 @@ async function main() {
       enter(id, { moving: true, dir, moved });
       return;
     }
-    arrive(id, scroll, scrollY);
+    arrive(id);
     // the page before is left, and this one cannot take the board over yet: it is put to rest
     stage().then((s) => { if (router.current === id && !shown) s.rest(); }).catch((e) => console.warn(e));
   });
 
-  await arrive(router.current, router.scroll, scrollY);
+  await arrive(router.current);
   await new Promise((done) => { document.readyState === 'complete' ? done() : addEventListener('load', done, { once: true }); });
   for (const id of Object.keys(MAKE)) {
     await idle();
-    await arrive(id, 0, 0); // a page that failed for the visitor on it is entered when this try makes it
+    await arrive(id); // a page that failed for the visitor on it is entered when this try makes it
     await idle();
     await ready.get(id)?.prepare?.();
   }

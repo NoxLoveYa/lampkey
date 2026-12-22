@@ -4,6 +4,14 @@
 
 const sections = new Map([...document.querySelectorAll('.page')].map((s) => [s.id, s]));
 const ids = [...sections.keys()]; // the order of the navigation
+const main = document.querySelector('main');
+
+// A page not made yet is lower than it was left. The room down to its place is held open, so the window goes there at once
+// and stays the visitor's to move.
+function hold(scroll) {
+  main.style.minHeight = scroll ? `${scroll + innerHeight}px` : '';
+  main.style.overflowAnchor = scroll ? 'none' : ''; // or else the browser follows what the page grows above
+}
 
 /** The page an address of this site names, or null. */
 function pageOf(url) {
@@ -44,6 +52,12 @@ export function createRouter(change) {
     timer = setTimeout(remember, 150);
   }, { passive: true });
   addEventListener('pagehide', remember);
+  // a reload: back to where this entry was left, unless the visitor has scrolled already
+  const left = placeOf(history.state);
+  if (left && !scrollY) {
+    hold(left);
+    scrollTo({ top: left, behavior: 'instant' });
+  }
 
   function show(id, scroll) {
     clearTimeout(timer);
@@ -56,6 +70,7 @@ export function createRouter(change) {
       if (link.dataset.nav === id) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
+    hold(scroll);
     change({ id, from: sections.get(from), to, dir: Math.sign(ids.indexOf(id) - ids.indexOf(from)), scroll });
     // a screen reader reads the heading out: the new page has been opened
     const heading = to.querySelector('h1');
@@ -87,7 +102,7 @@ export function createRouter(change) {
 
   return {
     get current() { return current; },
-    /** Where the window stood when this entry of the history was left (a reload). */
-    get scroll() { return placeOf(history.state); },
+    /** The page shown stands, or never will: the room held for it is given up. */
+    stands: () => hold(0),
   };
 }
