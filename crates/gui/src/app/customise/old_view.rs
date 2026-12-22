@@ -96,7 +96,7 @@ fn draft_ui(draft: &Draft, selected_keys: usize, color_index: usize) -> DraftUi 
         .enumerate()
         .map(|(i, layer)| {
             let title = layer_view::title(layer);
-            let label = layer.effect.kind().label();
+            let label = layer_view::effect_name(layer);
             let hidden_by = covered[i].map(cover_name);
             LayerRow {
                 kind: layer_kind(layer.effect.kind()),
@@ -127,7 +127,7 @@ fn draft_ui(draft: &Draft, selected_keys: usize, color_index: usize) -> DraftUi 
         let colors = spec.colors().map(<[Rgb]>::to_vec);
         let swatch = color_list::clamp_selected(color_index, colors.as_ref().map_or(0, Vec::len));
         let title = layer_view::title(layer);
-        let label = spec.kind().label();
+        let label = layer_view::effect_name(layer);
         Inspector {
             sub: if title == label {
                 String::new()

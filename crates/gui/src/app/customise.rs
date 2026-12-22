@@ -23,7 +23,6 @@ use crate::{
     color_list,
     draft::Draft,
     draw::Framing,
-    effect_list,
     layer_view::{self, DIRECTIONS},
     picker,
 };
@@ -65,7 +64,6 @@ impl Area for Customise {
         on!(app, ui, on_save, |a| a.save_profile());
         on!(app, ui, on_save_as_preset, |a| a.save_layer_as_preset());
         on!(app, ui, on_rename, |a| a.ask_layer_name());
-        on!(app, ui, on_renamed, |a, name| a.layer_named(&name));
 
         on!(app, ui, on_colour_clicked, |a, i| a
             .colour_clicked(i as usize));
@@ -215,21 +213,6 @@ fn can_add(effect: &EffectSpec) -> bool {
         .is_some_and(|c| c.len() < most && color_list::can_add(c))
 }
 
-/// The name of the effect in v3; `EffectKind::label` has the words from before.
-fn effect_name(effect: &EffectSpec) -> &'static str {
-    let kind = effect.kind();
-    effect_list::effect(kind).map_or(kind.label(), |e| e.name)
-}
-
-/// What the screens call a layer: its own name, else that of its effect.
-pub(super) fn layer_name(layer: &Layer) -> &str {
-    if layer.name.is_empty() {
-        effect_name(&layer.effect)
-    } else {
-        &layer.name
-    }
-}
-
 impl App {
     /// The keyboard behind the settings of a layer. It is the one in use, unless that does not show the edits: then the
     /// window plays them itself.
@@ -314,6 +297,7 @@ impl App {
                 ui.set_can_add_layer(false);
                 ui.set_look(SharedString::new());
                 ui.set_sub(SharedString::new());
+                ui.set_sub_rest(SharedString::new());
                 ui.set_missing("One moment...".into());
                 return;
             };
@@ -326,6 +310,7 @@ impl App {
                 ui.set_paints(false);
                 ui.set_can_add_layer(true);
                 ui.set_sub("No layers yet".into());
+                ui.set_sub_rest(SharedString::new());
                 ui.set_missing("This look has no layers yet. An effect is a good start.".into());
                 return;
             };
@@ -335,10 +320,10 @@ impl App {
             } else {
                 ""
             };
-            let name = layer_name(layer);
-            ui.set_sub(format!("{name}, layer {} of {}{unsaved}", i + 1, layers.len()).into());
+            ui.set_sub(layer_view::title(layer).into());
+            ui.set_sub_rest(format!(", layer {} of {}{unsaved}", i + 1, layers.len()).into());
             let effect = &layer.effect;
-            ui.set_effect(effect_name(effect).into());
+            ui.set_effect(layer_view::effect_name(layer).into());
 
             // Motion.
             let speed = layer_view::speed(effect);
@@ -428,25 +413,15 @@ impl App {
 
     /// Asks the name of a preset made of the selected layer.
     pub(crate) fn save_layer_as_preset(&self) {
-        self.with_presets(|m| m.invoke_open_save(1));
+        if let Some(i) = self.with_draft(|d| d.selected()).flatten() {
+            self.ask_save_layer_preset(i);
+        }
     }
 
     /// Opens "Rename layer".
     fn ask_layer_name(&self) {
-        let name = self
-            .with_draft(|d| d.selected_layer().map(|l| l.name.clone()))
-            .flatten();
-        let (Some(name), Some(window)) = (name, self.window.upgrade()) else {
-            return;
-        };
-        let ui = window.global::<CustomiseUi<'_>>();
-        ui.set_new_name(name.into());
-        ui.set_renaming(true);
-    }
-
-    fn layer_named(&self, name: &str) {
         if let Some(i) = self.with_draft(|d| d.selected()).flatten() {
-            self.rename_layer(i, name);
+            self.ask_rename_layer(i);
         }
     }
 
@@ -671,13 +646,5 @@ mod tests {
         assert_eq!(at(&[(Wave, false), (Paint, true)]), 1);
         assert_eq!(at(&[(Wave, false)]), 0);
         assert_eq!(at(&[]), 0);
-    }
-
-    #[test]
-    fn a_layer_has_its_own_name_or_that_of_its_effect() {
-        let mut paint = layer(EffectKind::Paint, true);
-        assert_eq!(layer_name(&paint), "Painted keys");
-        paint.name = "WASD".into();
-        assert_eq!(layer_name(&paint), "WASD");
     }
 }

@@ -55,17 +55,23 @@ component TitleButton inherits Control {
 // The sub-line when it leads somewhere ("Candy wave, layer 2 of 3").
 component SubButton inherits Control {
     in property <string> text;
+    // The end of the line: never cut, `text` before it is.
+    in property <string> rest;
+
+    property <length> tail-width: root.rest == "" ? 0px : tail.preferred-width;
 
     accessible-role: button;
-    name: root.text;
+    name: root.text + root.rest;
+    tip: words.preferred-width > words.width + 0.5px ? root.name : "";
     border-radius: 6px;
     ring-offset: 1px;
-    preferred-width: words.preferred-width + 20px;
+    preferred-width: words.preferred-width + root.tail-width + 20px;
+    min-width: root.tail-width + 40px;
     horizontal-stretch: 0;
 
     words := Soft {
         x: 0px;
-        width: min(root.width - 20px, self.preferred-width);
+        width: min(root.width - root.tail-width - 20px, self.preferred-width);
         height: 100%;
         text: root.text;
         color: root.hover ? Tokens.ink : Tokens.soft;
@@ -75,8 +81,18 @@ component SubButton inherits Control {
         animate color { duration: Tokens.dur-fast; easing: Curve.ease-out; }
     }
 
+    tail := Soft {
+        x: words.width;
+        width: root.tail-width;
+        height: 100%;
+        text: root.rest;
+        color: words.color;
+        font-size: Tokens.text-sub;
+        accessible-role: none;
+    }
+
     Icon {
-        x: words.width + 5px;
+        x: words.width + root.tail-width + 5px;
         y: (parent.height - self.height) / 2;
         size: 15px;
         glyph: Icons.chevron-right;
@@ -97,6 +113,8 @@ export component Head inherits Rectangle {
     in property <string> sub-icon;
     // Trouble is in `ink`.
     in property <bool> sub-strong;
+    // The end of a line that leads somewhere, kept whole when the line is cut.
+    in property <string> sub-rest;
     // The line leads somewhere: `sub-clicked`.
     in property <bool> sub-leads;
     // One action after the line: "Try again".
@@ -175,6 +193,7 @@ export component Head inherits Rectangle {
 
                 if root.sub-leads: SubButton {
                     text: root.sub;
+                    rest: root.sub-rest;
                     clicked => { root.sub-clicked(); }
                 }
 

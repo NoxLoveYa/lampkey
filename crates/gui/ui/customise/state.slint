@@ -16,6 +16,8 @@ export global CustomiseUi {
     // The head, also of the Keys screen.
     in property <string> look;
     in property <string> sub;
+    // ", layer 2 of 3. Not saved yet": stays whole when a long name in sub is cut.
+    in property <string> sub-rest;
     in property <bool> edited;
     in property <bool> paused;
     // Changes go to the keyboard as they are made.
@@ -73,17 +75,12 @@ export global CustomiseUi {
     in property <float> box-width;
     in property <float> box-height;
 
-    // The dialog "Rename layer".
-    in-out property <bool> renaming;
-    in-out property <string> new-name;
-
     callback pause();
     callback set-live(bool);
     callback undo-changes();
     callback save();
     callback save-as-preset();
     callback rename();
-    callback renamed(string);
 
     callback colour-clicked(int);
     callback close-colour();

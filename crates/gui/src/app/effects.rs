@@ -500,7 +500,7 @@ impl App {
             let sub = format!("A new layer for {look}");
             ("Add a layer", sub, "Back to Layers")
         } else {
-            let name = layer.map(layer_view::name).unwrap_or_default();
+            let name = layer.map(layer_view::title).unwrap_or_default();
             let sub = format!("For {name} in {look}");
             ("Choose an effect", sub, "Back to Customise")
         };

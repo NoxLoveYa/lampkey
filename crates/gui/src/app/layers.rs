@@ -187,11 +187,11 @@ fn cards(draft: &Draft) -> Vec<LayersCard> {
         .zip(covered)
         .enumerate()
         .map(|(i, (layer, by))| LayersCard {
-            name: layer_view::name(layer).into(),
+            name: layer_view::title(layer).into(),
             hidden: !layer.enabled,
             chosen: draft.selected() == Some(i),
             under: by
-                .map(|by| format!("Hidden under {}", layer_view::name(&layers[by])))
+                .map(|by| format!("Hidden under {}", layer_view::title(&layers[by])))
                 .unwrap_or_default()
                 .into(),
         })
@@ -310,13 +310,13 @@ impl App {
                 (
                     format!(
                         "{}, layer {} of {}",
-                        layer_view::name(l),
+                        layer_view::title(l),
                         at + 1,
                         layers.len()
                     ),
                     l.opacity,
                     keys_text(l, s.layout.as_ref()),
-                    layer_view::name(l),
+                    layer_view::title(l),
                 )
             });
             let held = s.layers.drag.is_some();
@@ -557,7 +557,7 @@ impl App {
             self.toast(LAST);
             return;
         }
-        let name = layer_view::name(layer);
+        let name = layer_view::title(layer);
         self.with_draft(|d| d.remove_layer(i));
         self.layers_edited();
         self.call_layer(Some(i.min(before.layers.len() - 2)));
@@ -650,7 +650,7 @@ impl App {
         let asked = self
             .with_draft(|d| {
                 let layer = d.profile().layers.get(i)?;
-                Some((layer_view::name(layer), layer_view::effect_name(layer)))
+                Some((layer_view::title(layer), layer_view::effect_name(layer)))
             })
             .flatten();
         if let Some((name, effect)) = asked {
@@ -692,7 +692,7 @@ impl App {
             .with_draft(|d| d.profile().layers.get(i).cloned())
             .flatten();
         if let Some(layer) = layer {
-            let name = layer_view::name(&layer);
+            let name = layer_view::title(&layer);
             self.state.borrow_mut().layers.saving = Some((layer, None));
             self.with_layers(|ui| {
                 ui.set_save_text(name.into());

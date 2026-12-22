@@ -4,6 +4,7 @@ import { Ground } from "../parts/control.slint";
 import { FocusMode, FocusRing, KeyScope } from "../parts/focus.slint";
 import { Icon, Icons } from "../parts/icon.slint";
 import { Label } from "../parts/text.slint";
+import { TipCard } from "../parts/tip.slint";
 import { CustomiseUi } from "state.slint";
 
 // The handle of the field and the slider: the colour itself in a white ring with a dark line around it, so it shows on
@@ -197,7 +198,7 @@ component CodeField inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
         accessible-role: text-input;
-        accessible-label: CustomiseUi.code-wrong ? "Colour code. Not a code, use one like #FF8A3D" : "Colour code";
+        accessible-label: CustomiseUi.code-wrong ? "Colour code. Not a code, use one like #FF8800" : "Colour code";
         edited => { CustomiseUi.code-edited(self.text); }
         accepted => {
             CustomiseUi.code-accepted(self.text);
@@ -215,6 +216,15 @@ component CodeField inherits Rectangle {
         size: 15px;
         glyph: Icons.alert;
         tint: Tokens.ink;
+    }
+
+    // Over the shades, beside the field: nothing moves for it.
+    if CustomiseUi.code-wrong: TipCard {
+        x: -self.width - 8px;
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        text: "Use a code like #FF8800";
     }
 
     FocusRing {
