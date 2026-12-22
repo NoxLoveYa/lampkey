@@ -12,7 +12,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use gui::{MainWindow, Screen, Shell, Tokens, app::Tag, host::Host};
@@ -21,7 +21,7 @@ use slint::{
     ComponentHandle, LogicalPosition, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, SharedString,
     platform::{
         Key, Platform, PlatformError, PointerEventButton, WindowAdapter, WindowEvent,
-        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+        software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType},
     },
 };
 
@@ -134,6 +134,16 @@ pub fn render() -> SharedPixelBuffer<Rgb8Pixel> {
     });
     assert!(drew, "nothing was drawn");
     buffer
+}
+
+/// Draws only what changed, into a buffer kept from frame to frame, as the real window does. False when nothing did.
+/// The first call draws all of it.
+pub fn redraw_into(pixels: &mut [PremultipliedRgbaColor]) -> bool {
+    let width = adapter().size().width as usize;
+    adapter().draw_if_needed(|renderer| {
+        renderer.set_repaint_buffer_type(RepaintBufferType::ReusedBuffer);
+        renderer.render(pixels, width);
+    })
 }
 
 /// Writes the window to `target-shots/<name>.png`.
@@ -286,6 +296,8 @@ pub struct StubHost {
     /// The file names the save dialog was asked to suggest.
     pub suggested: RefCell<Vec<String>>,
     pub reduced_motion: Cell<bool>,
+    /// Set by the timing of `bench`: the clock then also counts the real time since then.
+    pub tick_began: Cell<Option<Instant>>,
     pub autostart: Cell<bool>,
     pub opened: RefCell<Vec<PathBuf>>,
     pub links: RefCell<Vec<String>>,
@@ -300,6 +312,7 @@ impl Default for StubHost {
             save_to: RefCell::default(),
             suggested: RefCell::default(),
             reduced_motion: Cell::default(),
+            tick_began: Cell::default(),
             autostart: Cell::default(),
             opened: RefCell::default(),
             links: RefCell::default(),
@@ -350,6 +363,10 @@ impl Host for StubHost {
         self.reduced_motion.get()
     }
     fn monotonic_ms(&self) -> u64 {
-        now_ms()
+        let spent = self
+            .tick_began
+            .get()
+            .map(|t| t.elapsed().as_millis() as u64);
+        now_ms() + spent.unwrap_or(0)
     }
 }
