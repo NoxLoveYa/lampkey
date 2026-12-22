@@ -3,7 +3,12 @@
 //! `Covers` global how large they are, which ones are in view and which one is under the pointer. Only those in view
 //! are drawn, and a tick of the timer spends no more than [`BUDGET`] on them.
 
-use std::{collections::BTreeSet, rc::Rc, time::Duration};
+use std::{
+    collections::BTreeSet,
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    rc::Rc,
+    time::Duration,
+};
 
 use led_core::{Layer, Layout, Rgb};
 use slint::{ComponentHandle, Image, Model as _, ModelRc, VecModel};
@@ -31,9 +36,14 @@ const BUDGET: Duration = Duration::from_millis(4);
 /// 12 frames a second for a cover in view, unless there are too many; then fewer, but never less than 5.
 const PACE: Duration = Duration::from_millis(83);
 const SLOWEST: Duration = Duration::from_millis(200);
-/// How far card `i` of a page is ahead of the first, so the cards do not all do the same thing at once.
-fn phase(i: usize) -> Duration {
-    Duration::from_millis(700) * i as u32
+/// How far card `i` of a page is ahead of the first, so the cards do not all do the same thing at once. A card that
+/// plays only under the pointer is not: it goes on from its still picture.
+fn phase(group: CoverGroup, i: usize) -> Duration {
+    if plays_alone(group) {
+        Duration::from_millis(700) * i as u32
+    } else {
+        Duration::ZERO
+    }
 }
 
 /// The screen the cards of a group are on.
@@ -80,6 +90,8 @@ pub(crate) struct CoverSpec {
 
 struct Card {
     spec: CoverSpec,
+    /// [`fingerprint`] of `spec`.
+    print: u64,
     moves: bool,
     /// Made when it is first drawn, gone when the card leaves the view or is destroyed.
     cover: Option<Cover>,
@@ -92,8 +104,9 @@ struct Card {
 }
 
 impl Card {
-    fn new(spec: CoverSpec) -> Self {
+    fn new(spec: CoverSpec, print: u64) -> Self {
         Self {
+            print,
             moves: matches!(&spec.art, Art::Layers(layers) if thumbs::moves(layers)),
             spec,
             cover: None,
@@ -108,6 +121,19 @@ impl Card {
         self.cover = None;
         self.stale = true;
     }
+}
+
+/// What a card shows, in short: a sorted or filtered list looks for every card among all the old ones, and comparing
+/// this first spares comparing their layers.
+fn fingerprint(spec: &CoverSpec) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    match &spec.art {
+        Art::Layers(layers) => serde_json::to_vec(layers)
+            .unwrap_or_default()
+            .hash(&mut hasher),
+        Art::Strip(colors) => colors.hash(&mut hasher),
+    }
+    hasher.finish()
 }
 
 #[derive(Default)]
@@ -192,7 +218,10 @@ impl App {
             }
         });
         on!(self, covers, on_kept, |a, group, from, to| {
-            a.covers_kept(group, from.max(0) as usize..to.max(-1).saturating_add(1) as usize);
+            a.covers_kept(
+                group,
+                from.max(0) as usize..to.max(-1).saturating_add(1) as usize,
+            );
         });
         on!(self, covers, on_hovered, |a, group, i, on| {
             if let Ok(i) = usize::try_from(i) {
@@ -214,15 +243,17 @@ impl App {
                 .collect();
             let mut pictures = Vec::with_capacity(specs.len());
             for (i, spec) in specs.into_iter().enumerate() {
-                let is = |o: &Option<(Card, _)>| o.as_ref().is_some_and(|(c, _)| c.spec == spec);
-                // The same card at its place, or moved to it.
-                let at = if old.get(i).is_some_and(is) {
-                    Some(i)
-                } else {
-                    old.iter().position(is)
-                };
-                let kept = at.and_then(|at| old[at].take());
-                let (card, picture) = kept.unwrap_or_else(|| (Card::new(spec), None));
+                // The same card at its place, or moved to it, or a new one.
+                let stayed = old
+                    .get_mut(i)
+                    .and_then(|o| o.take_if(|(c, _)| c.spec == spec));
+                let (card, picture) = stayed.unwrap_or_else(|| {
+                    let print = fingerprint(&spec);
+                    let moved = old
+                        .iter_mut()
+                        .find_map(|o| o.take_if(|(c, _)| c.print == print && c.spec == spec));
+                    moved.unwrap_or_else(|| (Card::new(spec, print), None))
+                });
                 pictures.push(picture.unwrap_or_default());
                 group.cards.push(card);
             }
@@ -419,7 +450,9 @@ impl App {
             match &spec.art {
                 Art::Strip(colors) => cover.colors(&thumbs::strip(layout, colors)),
                 Art::Layers(_) if still => cover.still(),
-                Art::Layers(_) => cover.frame(clock.saturating_sub(card.start) + phase(i)),
+                Art::Layers(_) => {
+                    cover.frame(clock.saturating_sub(card.start) + phase(GROUPS[g], i))
+                }
             }
         });
         if still {
@@ -470,6 +503,12 @@ mod tests {
     }
 
     #[test]
+    fn a_card_of_the_strip_goes_on_from_its_still_picture() {
+        assert_eq!(phase(CoverGroup::StripLooks, 3), Duration::ZERO);
+        assert!(phase(CoverGroup::Picker, 3) > Duration::ZERO);
+    }
+
+    #[test]
     fn a_page_is_spread_over_the_ticks_and_every_card_gets_its_turn() {
         // As many as a page shows, all due, as right after it opened.
         let mut waited = [99; 14];
@@ -490,7 +529,9 @@ mod tests {
     #[test]
     fn the_cards_of_a_page_are_each_at_another_place_of_the_loop() {
         // The loop of a picture is 2.5 s long.
-        let places: BTreeSet<u128> = (0..12).map(|i| phase(i).as_millis() % 2500).collect();
+        let places: BTreeSet<u128> = (0..12)
+            .map(|i| phase(CoverGroup::Picker, i).as_millis() % 2500)
+            .collect();
         assert_eq!(places.len(), 12);
     }
 

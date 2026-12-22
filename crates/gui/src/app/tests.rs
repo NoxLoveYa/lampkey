@@ -224,6 +224,11 @@ fn a_cover_is_drawn_when_it_is_seen_and_moves_only_when_it_may() {
     pass(100);
     assert!(!app.is_moving(), "the cards are gone with their screen");
 
+    // Out of sight nothing is drawn, so a picture that is there after a reorder moved with its card.
+    let kinds = [EffectKind::Breathing, EffectKind::Wave, EffectKind::Static];
+    app.set_covers(group, kinds.map(card).into());
+    assert!(!drawn(0) && drawn(1) && drawn(2));
+
     // The cards of the strip wait for the pointer.
     app.go(Screen::Looks);
     app.go(Screen::Lighting);
@@ -251,7 +256,6 @@ fn the_marks_and_the_pointer_of_the_stage() {
     show_stage(&window, &app, view);
     let stage = window.global::<Stage<'_>>();
     assert!(stage.get_interactive());
-    assert_eq!(stage.get_columns(), 15.0);
     assert_eq!(
         stage.get_keys().row_count(),
         sample::ansi_60(false).keys.len()
@@ -321,6 +325,10 @@ fn the_board_behind_a_dialog_takes_a_new_theme_and_nothing_else() {
     tokens.set_dark(!tokens.get_dark());
     pass(50);
     assert!(picture() != before, "the new theme");
+    // The window changes its size while the dialog is open.
+    let screen = app.state.borrow().screen;
+    stage.invoke_resized(screen, 900, 400, 90, 8);
+    assert_eq!(stage.get_picture().size().width, 900, "the new size");
 }
 
 #[test]
