@@ -23,6 +23,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -34,10 +35,12 @@ jobs:
       - run: cargo xtask site
       # The built module renders what the native tests saved, byte for byte.
       - run: node site/js/engine.check.mjs
-      # Every page in the runner's Chrome with the real engine: no console error, every address and link opens, no leaks.
-      - run: node site/js/site.check.mjs
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
+      # The site as built, for the check jobs: they look at these files and build nothing.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: site
+          path: site/
+          retention-days: 1
       # Publish a copy without the design-check notes, the screenshots, the layout sources (gen/layouts has them),
       # the source of the pages and the checks.
       - run: rsync -a --exclude '/.taste-skill/' --exclude '/shots/' --exclude '/layouts/' --exclude '/template.html' --exclude '/js/check/' --exclude '*.check.mjs' site/ "$RUNNER_TEMP/site-dist/"
@@ -45,9 +48,29 @@ jobs:
         with:
           path: ${{ runner.temp }}/site-dist
 
-  deploy:
+  # Every page in the runner's Chrome with the real engine: no console error, every address and link opens, no leaks.
+  # One job per group of site/js/site.check.mjs, at once.
+  check:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [pages, presets, presets-more]
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: site
+          path: site
+      - run: node site/js/site.check.mjs ${{ matrix.group }}
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+
+  deploy:
+    needs: [build, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write
