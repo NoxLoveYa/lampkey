@@ -236,7 +236,7 @@ export function check(name, ok, detail = '') {
 export const none = (page) => check(`${page.name}: no console error, exception or failed request`, page.problems.length === 0, page.problems.join(' | '));
 
 export async function scenario(name, fn) {
-  const t0 = Date.now(); try { await fn(); } catch (e) { check(name, false, e.message); } console.log('TIME', name, (Date.now() - t0) / 1000);
+  try { await fn(); } catch (e) { check(name, false, e.message); }
 }
 
 export function done() {

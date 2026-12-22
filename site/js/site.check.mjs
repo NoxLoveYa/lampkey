@@ -11,7 +11,7 @@
 // some 260 presets (the real ones, copied under new ids, in memory) so that more cards than the live limit are on screen.
 // No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
 // Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. Gives up after 240 s.
-// SITE_CHECK_CPU_THROTTLE=<rate> runs every page <rate> times slower (a busy runner); 6 passes in about NNN s.
+// SITE_CHECK_CPU_THROTTLE=<rate> runs every page <rate> times slower (a busy runner); 6 passes in about 150 s.
 // The checks are in check/: harness.mjs (server, browser), presets.mjs, home.mjs, ground.mjs and preloads.mjs.
 
 import fs from 'node:fs';
