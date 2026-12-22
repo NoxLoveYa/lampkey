@@ -20,11 +20,6 @@ const PLACEHOLDER_CAP: Rgb = Rgb::new(30, 33, 40);
 
 const PLACEHOLDER_INK: Rgb = Rgb::new(104, 108, 120);
 
-/// Cap of a key in the layout-check drawing that isn't asked for.
-pub const CHECK_CAP: Rgb = Rgb::new(38, 42, 50);
-
-pub const LIT: Rgb = Rgb::new(255, 210, 63);
-
 fn cap(key: &led_core::KeyDef, color: Rgb, ink: Rgb) -> KeyCap {
     let (join_left, join_right) = geometry::joins(key.id);
     KeyCap {

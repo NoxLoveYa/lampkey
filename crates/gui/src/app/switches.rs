@@ -1,12 +1,12 @@
-//! Switch colour correction on the UI thread (`docs/SWITCHES.md` §6): the picker popover, the user's own switches,
-//! import, and the dialog that gives some keys another switch. The rules (lists, files, settings) are in
+//! Switch colour correction on the UI thread (`docs/SWITCHES.md` §6): the list of switches, the user's own ones and
+//! import. Single keys with other switches are in `switches/keys.rs`. The rules (lists, files, settings) are in
 //! `crate::switches`; this file puts them on screen and sends `Request::SetSwitch`. The preview and every colour the
 //! GUI draws stay uncorrected: only the keyboard gets the correction, in the daemon.
 
 use std::{collections::BTreeSet, path::PathBuf, rc::Rc, time::SystemTime};
 
 use led_core::{
-    DeviceId, KeyId, Layout, Rgb,
+    DeviceId, KeyId,
     device::DeviceEntry,
     ipc::Request,
     switch_index::Index,
@@ -17,12 +17,10 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use super::{
     App, Tag,
     calibrate::{Cal, Models as CalModels},
-    canvas, stage, sync_model,
+    sync_model,
 };
 use crate::{
-    KeyCap, OverrideRow, PickKind, PickRow as SlintRow, SwitchBadge, SwitchLine, Switches,
-    geometry::{self, Dir},
-    selection::Selection,
+    PickKind, PickRow as SlintRow, SwitchBadge, Switches,
     switches::{
         assign,
         line::{self, Line},
@@ -31,28 +29,21 @@ use crate::{
         yours::{Signature, Store},
     },
 };
+use keys::Keys;
 
-/// Colours that tell the switches of the per-key dialog apart on the keyboard drawing (not LED colours). None is
-/// the blue of a selected key.
-const PALETTE: [Rgb; 5] = [
-    Rgb::new(220, 160, 60),
-    Rgb::new(110, 190, 120),
-    Rgb::new(200, 120, 180),
-    Rgb::new(150, 130, 220),
-    Rgb::new(200, 110, 90),
-];
+mod keys;
 
-/// Row heights of the picker, in logical pixels.
-const HEADER_H: f32 = 34.0;
-const ITEM_H: f32 = 52.0;
-const NOTE_H: f32 = 36.0;
+/// Row heights of the list, in logical pixels.
+const HEADER_H: f32 = 32.0;
+const ITEM_H: f32 = 40.0;
+const NOTE_H: f32 = 30.0;
 
 /// What a pick in the picker is for.
 #[derive(Debug, Clone)]
 enum Target {
     /// The whole board of this device.
     Board(DeviceId),
-    /// The keys selected in the dialog.
+    /// The keys chosen on the page "Keys with other switches".
     Keys,
 }
 
@@ -62,16 +53,6 @@ struct Picker {
     highlight: Option<usize>,
     /// What the footer says instead of the list's age (an import that failed or worked), and whether it is a warning.
     notice: Option<(String, bool)>,
-}
-
-/// The per-key dialog: a copy of the setting that Apply sends.
-struct Dialog {
-    device: DeviceId,
-    layout: Layout,
-    draft: SwitchSetting,
-    selection: Selection,
-    cursor: Option<KeyId>,
-    pointer: (f32, f32),
 }
 
 pub(crate) struct SwitchCtl {
@@ -86,13 +67,11 @@ pub(crate) struct SwitchCtl {
     /// The online list is asked for once per run, the first time the picker opens.
     fetch_started: bool,
     rows: Rc<VecModel<SlintRow>>,
-    caps: Rc<VecModel<KeyCap>>,
-    overrides: Rc<VecModel<OverrideRow>>,
     picker: Option<Picker>,
-    dialog: Option<Dialog>,
-    /// The device whose layout the dialog waits for.
-    waiting: Option<DeviceId>,
-    /// The calibration dialog (`calibrate.rs`) and the device whose layout it waits for.
+    /// The page of the single keys, and the device whose layout it waits for.
+    keys: Option<Keys>,
+    keys_waiting: Option<DeviceId>,
+    /// The calibration (`calibrate.rs`) and the device whose layout it waits for.
     pub(super) cal: Option<Cal>,
     pub(super) cal_waiting: Option<DeviceId>,
     pub(super) cal_models: CalModels,
@@ -122,24 +101,9 @@ fn badge(status: Option<Status>) -> SwitchBadge {
     }
 }
 
-fn slint_line(l: Line) -> SwitchLine {
-    SwitchLine {
-        shown: l.shown,
-        name: l.name.into(),
-        badge: badge(l.status),
-        yours: l.yours,
-        gains: l.gains.into(),
-        note: l.note.into(),
-        note_warn: l.note_warn,
-        keys_link: l.keys_link.into(),
-        can_calibrate: l.can_calibrate,
-        calibrate_primary: l.calibrate_primary,
-    }
-}
-
 /// The picker rows with their place in the scroll area, and the height of all of them.
 fn slint_rows(rows: &[lists::PickRow]) -> (Vec<SlintRow>, f32) {
-    let mut y = 4.0;
+    let mut y = 0.0;
     let out = rows
         .iter()
         .map(|r| {
@@ -163,10 +127,10 @@ fn slint_rows(rows: &[lists::PickRow]) -> (Vec<SlintRow>, f32) {
             row
         })
         .collect();
-    (out, y + 4.0)
+    (out, y)
 }
 
-/// The id the picker marks as in use for the selected keys of the dialog: the switch they share, the board's when
+/// The id the picker marks as in use for the chosen keys: the switch they share, the board's when
 /// none has another one, nothing when they differ.
 fn keys_current(draft: &SwitchSetting, keys: &BTreeSet<KeyId>) -> String {
     let mut ids = keys.iter().map(|k| {
@@ -216,22 +180,17 @@ impl App {
             fetcher: setup.online,
             fetch_started: false,
             rows: Rc::new(VecModel::default()),
-            caps: Rc::new(VecModel::default()),
-            overrides: Rc::new(VecModel::default()),
             picker: None,
-            dialog: None,
-            waiting: None,
+            keys: None,
+            keys_waiting: None,
             cal: None,
             cal_waiting: None,
             cal_models: CalModels::default(),
         };
         let sw = window.global::<Switches>();
-        sw.set_available(true);
         ctl.cal_models.attach(&sw);
         self.wire_calibration(&sw);
         sw.set_rows(ModelRc::from(ctl.rows.clone()));
-        sw.set_keys(ModelRc::from(ctl.caps.clone()));
-        sw.set_overrides(ModelRc::from(ctl.overrides.clone()));
         let weak = self.me.clone();
         macro_rules! on {
             ($register:ident, |$a:ident $(, $arg:ident)*| $body:expr) => {{
@@ -243,28 +202,13 @@ impl App {
                 });
             }};
         }
-        on!(on_open_picker, |a, id| a
-            .open_switch_picker(&DeviceId(id.to_string())));
         on!(on_close_picker, |a| a.close_switch_picker());
         on!(on_query_edited, |a, _text| a.switch_query_edited());
         on!(on_pick, |a, id| a.switch_picked(&id));
         on!(on_move_highlight, |a, dir| a.switch_highlight_moved(dir));
         on!(on_pick_highlighted, |a| a.switch_pick_highlighted());
         on!(on_import_switch, |a| a.switch_import());
-        on!(on_open_keys, |a, id| a
-            .open_switch_keys(&DeviceId(id.to_string())));
-        on!(on_keys_down, |a, x, y, shift, ctrl| a
-            .keys_down((x, y), shift || ctrl));
-        on!(on_keys_move, |a, x, y, pressed| a
-            .keys_move((x, y), pressed));
-        on!(on_keys_up, |a, x, y| a.keys_up((x, y)));
-        on!(on_keys_arrow, |a, dir| a.keys_arrow(dir));
-        on!(on_keys_activate, |a| a.keys_activate());
-        on!(on_choose_for_selected, |a| a.choose_for_selected());
-        on!(on_use_boards_switch, |a| a.use_boards_switch());
-        on!(on_remove_override, |a, id| a.remove_override(&id));
-        on!(on_keys_apply, |a| a.keys_apply());
-        on!(on_keys_cancel, |a| a.keys_cancel());
+        on!(on_some_differ, |a| a.some_keys_differ());
         *self.switches.borrow_mut() = Some(ctl);
         self.sync_device_rows();
     }
@@ -279,15 +223,9 @@ impl App {
         Some(f(&sw))
     }
 
-    /// The switch line of each keyboard of `devices`, in order.
-    pub(crate) fn switch_lines(&self, devices: &[DeviceEntry]) -> Vec<SwitchLine> {
-        let guard = self.switches.borrow();
-        let none = Lists::default();
-        let lists = guard.as_ref().map_or(&none, |c| &c.lists);
-        devices
-            .iter()
-            .map(|d| slint_line(line::line(d, lists)))
-            .collect()
+    /// What the setup says about the switches of `entry`; `None` while the switch screens are off.
+    pub(super) fn switch_line(&self, entry: &DeviceEntry) -> Option<Line> {
+        self.with_ctl(|c| line::line(entry, &c.lists))
     }
 
     // ---- the picker ----
@@ -298,7 +236,8 @@ impl App {
         };
         self.show_picker(
             Target::Board(device.clone()),
-            format!("Switches of {}", entry.name),
+            "Which switches are inside?".into(),
+            entry.layout.is_some(),
         );
     }
 
@@ -338,7 +277,7 @@ impl App {
         self.sync_device_rows();
     }
 
-    fn show_picker(&self, target: Target, title: String) {
+    fn show_picker(&self, target: Target, title: String, keys_can_differ: bool) {
         self.start_list_fetch();
         let opened = self.with_ctl(|c| {
             c.refresh_yours();
@@ -355,6 +294,7 @@ impl App {
         self.with_switches(|s| {
             s.set_query(SharedString::new());
             s.set_picker_title(title.into());
+            s.set_keys_can_differ(keys_can_differ);
         });
         self.sync_switch_rows(Highlight::Current);
         self.with_switches(|s| s.set_picker_open(true));
@@ -377,9 +317,9 @@ impl App {
                 .and_then(|e| e.switch.as_ref().map(|s| s.id.clone()))
                 .unwrap_or_default(),
             Some(Target::Keys) => ctl
-                .dialog
+                .keys
                 .as_ref()
-                .map(|d| keys_current(&d.draft, d.selection.keys()))
+                .map(|k| keys_current(&k.draft, k.selection.keys()))
                 .unwrap_or_default(),
             None => String::new(),
         }
@@ -421,7 +361,7 @@ impl App {
             let (text, warn) = picker
                 .notice
                 .clone()
-                .unwrap_or_else(|| (lists.age_text(), false));
+                .unwrap_or_else(|| (lists.age_text(), lists.unavailable));
             (rows.clone(), out, list_h, picker.highlight, text, warn)
         };
         let (model, rows, list_h, highlight, footer, warn) = built;
@@ -487,39 +427,49 @@ impl App {
         };
         self.close_switch_picker();
         match target {
-            Target::Board(device) => self.set_board_switch(&device, entry.as_ref()),
-            Target::Keys => {
-                self.with_ctl(|c| {
-                    if let Some(d) = c.dialog.as_mut() {
-                        assign::assign(&mut d.draft, d.selection.keys(), entry.as_ref());
-                    }
-                });
-                self.refresh_dialog();
+            Target::Board(device) => {
+                let measured = entry
+                    .as_ref()
+                    .is_none_or(|e| e.status != Status::Unmeasured);
+                // An unmeasured switch has its own message.
+                if self.set_board_switch(&device, entry.as_ref()) && measured {
+                    self.toast(&match &entry {
+                        Some(e) => format!("Corrected for {}", e.name),
+                        None => assign::NONE_NAME.to_owned(),
+                    });
+                }
             }
+            Target::Keys => self.keys_switch_picked(entry.as_ref()),
         }
     }
 
-    pub(super) fn set_board_switch(&self, device: &DeviceId, pick: Option<&lists::Entry>) {
+    /// Says whether the switch of the board changed.
+    pub(super) fn set_board_switch(&self, device: &DeviceId, pick: Option<&lists::Entry>) -> bool {
         let Some(entry) = self.entry(device) else {
-            return;
+            return false;
         };
         let setting = assign::with_base(entry.switch.as_deref(), pick);
         if setting.as_ref() == entry.switch.as_deref() {
-            return;
+            return false;
         }
-        self.send(
-            Request::SetSwitch {
-                device: device.clone(),
-                switch: setting,
-            },
-            Tag::SetSwitch(device.clone()),
-        );
+        self.send_switch(device.clone(), setting);
         if let Some(e) = pick.filter(|e| e.status == Status::Unmeasured) {
             self.toast(&format!(
                 "{} has no measured correction yet: colours are sent as they are until you calibrate it.",
                 e.name
             ));
         }
+        true
+    }
+
+    pub(super) fn send_switch(&self, device: DeviceId, switch: Option<SwitchSetting>) {
+        self.send(
+            Request::SetSwitch {
+                device: device.clone(),
+                switch,
+            },
+            Tag::SetSwitch(device),
+        );
     }
 
     /// Copies a switch file into Yours and lists it.
@@ -576,237 +526,8 @@ impl App {
         } else {
             format!("Couldn't change the switch correction: {message}")
         };
+        self.keys_refused();
         self.show_error(&text);
-    }
-
-    // ---- the per-key dialog ----
-
-    /// Asks for the layout in use, then opens the dialog on it.
-    pub(crate) fn open_switch_keys(&self, device: &DeviceId) {
-        let asked = self.with_ctl(|c| c.waiting = Some(device.clone()));
-        if asked.is_none() {
-            return;
-        }
-        self.send(
-            Request::GetLayout {
-                device: device.clone(),
-                layout_id: None,
-            },
-            Tag::SwitchLayout(device.clone()),
-        );
-    }
-
-    pub(crate) fn switch_layout_arrived(&self, device: &DeviceId, layout: Layout) {
-        let wanted = self
-            .with_ctl(|c| c.waiting.take_if(|w| w == device))
-            .flatten();
-        let (Some(_), Some(entry)) = (wanted, self.entry(device)) else {
-            return;
-        };
-        // The dialog is about the switch under each physical key: the space bar is one key, stored as `Space`.
-        let layout = geometry::whole_keys(&layout);
-        let [w, h] = layout.size;
-        let draft = assign::draft_of(entry.switch.as_deref());
-        self.with_ctl(|c| {
-            c.dialog = Some(Dialog {
-                device: device.clone(),
-                layout,
-                draft,
-                selection: Selection::default(),
-                cursor: None,
-                pointer: (0.0, 0.0),
-            });
-        });
-        self.with_switches(|s| {
-            s.set_keys_title(format!("Switches of {}", entry.name).into());
-            s.set_keys_w(w);
-            s.set_keys_h(h);
-            s.set_keys_open(true);
-        });
-        self.refresh_dialog();
-    }
-
-    /// Redraws the dialog from its draft, selection and cursor.
-    fn refresh_dialog(&self) {
-        let built = {
-            let guard = self.switches.borrow();
-            let Some(d) = guard.as_ref().and_then(|c| c.dialog.as_ref()) else {
-                return;
-            };
-            let groups = assign::groups(&d.draft);
-            let colour = |id: &str| {
-                let at = groups.iter().position(|g| g.id == id).unwrap_or(0);
-                PALETTE[at % PALETTE.len()]
-            };
-            let mut caps = canvas::caps(&d.layout, |i| {
-                d.draft
-                    .keys
-                    .get(&d.layout.keys[i].id)
-                    .map_or(canvas::CHECK_CAP, |ks| colour(&ks.id))
-            });
-            for (cap, key) in caps.iter_mut().zip(&d.layout.keys) {
-                cap.selected = d.selection.contains(key.id);
-                cap.focused = d.cursor == Some(key.id);
-            }
-            let overrides: Vec<OverrideRow> = groups
-                .iter()
-                .map(|g| OverrideRow {
-                    id: g.id.as_str().into(),
-                    name: g.name.as_str().into(),
-                    count: count_text(g.keys.len()).into(),
-                    swatch: stage::to_color(colour(&g.id)),
-                })
-                .collect();
-            let board = if d.draft.id == assign::NONE_ID {
-                "No correction"
-            } else {
-                d.draft.name.as_str()
-            };
-            let hint = format!(
-                "Select the keys, then choose the switch they have. The other keys use {board}."
-            );
-            let corners = d.selection.box_corners(d.pointer);
-            (
-                caps,
-                overrides,
-                hint,
-                d.selection.keys().len(),
-                d.selection.is_boxing(),
-                corners,
-            )
-        };
-        let (caps, overrides, hint, count, boxing, corners) = built;
-        let models = self
-            .with_ctl(|c| (c.caps.clone(), c.overrides.clone()))
-            .expect("the dialog exists only while the switch screens are on");
-        sync_model(&models.0, caps);
-        sync_model(&models.1, overrides);
-        self.with_switches(|s| {
-            s.set_keys_hint(hint.into());
-            s.set_selected_count(count as i32);
-            s.set_boxing(boxing);
-            if let Some((x1, y1, x2, y2)) = corners {
-                s.set_box_x1(x1);
-                s.set_box_y1(y1);
-                s.set_box_x2(x2);
-                s.set_box_y2(y2);
-            }
-        });
-    }
-
-    /// Runs `f` on the dialog; redraws it when `f` says something changed.
-    fn on_dialog(&self, f: impl FnOnce(&mut Dialog) -> bool) {
-        if self.with_ctl(|c| c.dialog.as_mut().map(f)).flatten() == Some(true) {
-            self.refresh_dialog();
-        }
-    }
-
-    pub(crate) fn keys_down(&self, at: (f32, f32), additive: bool) {
-        self.on_dialog(|d| {
-            d.pointer = at;
-            d.selection.press(at, additive);
-            false
-        });
-    }
-
-    pub(crate) fn keys_move(&self, at: (f32, f32), pressed: bool) {
-        self.on_dialog(|d| {
-            d.pointer = at;
-            pressed && d.selection.drag_to(&d.layout, at) || d.selection.is_boxing()
-        });
-    }
-
-    pub(crate) fn keys_up(&self, at: (f32, f32)) {
-        self.on_dialog(|d| {
-            d.pointer = at;
-            d.selection.release(&d.layout);
-            true
-        });
-    }
-
-    pub(crate) fn keys_arrow(&self, dir: i32) {
-        let dir = match dir {
-            0 => Dir::Up,
-            1 => Dir::Down,
-            2 => Dir::Left,
-            _ => Dir::Right,
-        };
-        self.on_dialog(|d| match geometry::neighbor(&d.layout, d.cursor, dir) {
-            Some(key) => {
-                d.cursor = Some(key);
-                true
-            }
-            None => false,
-        });
-    }
-
-    /// Space or Enter on the cursor key picks or drops it.
-    pub(crate) fn keys_activate(&self) {
-        self.on_dialog(|d| match d.cursor {
-            Some(key) => {
-                d.selection.toggle(key);
-                true
-            }
-            None => false,
-        });
-    }
-
-    /// "Choose a switch…": the picker, for the selected keys.
-    pub(crate) fn choose_for_selected(&self) {
-        let count = self
-            .with_ctl(|c| c.dialog.as_ref().map(|d| d.selection.keys().len()))
-            .flatten()
-            .unwrap_or(0);
-        if count > 0 {
-            self.show_picker(Target::Keys, format!("Switch for {}", count_text(count)));
-        }
-    }
-
-    pub(crate) fn use_boards_switch(&self) {
-        self.on_dialog(|d| {
-            assign::clear(&mut d.draft, d.selection.keys());
-            true
-        });
-    }
-
-    pub(crate) fn remove_override(&self, id: &str) {
-        self.on_dialog(|d| {
-            d.draft.keys.retain(|_, ks| ks.id != id);
-            true
-        });
-    }
-
-    /// Apply: one `SetSwitch` with the whole setting.
-    pub(crate) fn keys_apply(&self) {
-        let dialog = self.with_ctl(|c| c.dialog.take()).flatten();
-        self.close_keys_dialog();
-        let Some(d) = dialog else {
-            return;
-        };
-        let Some(entry) = self.entry(&d.device) else {
-            return;
-        };
-        let setting = assign::simplify(d.draft);
-        if setting.as_ref() == entry.switch.as_deref() {
-            return;
-        }
-        self.send(
-            Request::SetSwitch {
-                device: d.device.clone(),
-                switch: setting,
-            },
-            Tag::SetSwitch(d.device),
-        );
-    }
-
-    pub(crate) fn keys_cancel(&self) {
-        self.with_ctl(|c| c.dialog = None);
-        self.close_keys_dialog();
-    }
-
-    fn close_keys_dialog(&self) {
-        self.close_switch_picker();
-        self.with_switches(|s| s.set_keys_open(false));
     }
 }
 

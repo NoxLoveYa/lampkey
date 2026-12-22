@@ -1,0 +1,135 @@
+import { Tokens } from "../tokens.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Control, Ground } from "../parts/control.slint";
+import { Label, Words } from "../parts/text.slint";
+import { Dock } from "../shell/dock.slint";
+import { StageScreen } from "../shell/stage.slint";
+import { KeyboardGroup, KeyboardUi } from "state.slint";
+import { TaskHead, TaskTop } from "task.slint";
+
+// Keys that share one other switch; it chooses them on the keyboard.
+component GroupChip inherits Control {
+    in property <KeyboardGroup> group;
+
+    accessible-role: button;
+    name: root.group.keys + ": " + root.group.switch;
+    tip: "Choose these keys";
+    height: 32px;
+    border-radius: Tokens.radius-control;
+    background: root.hover ? Tokens.tone-2 : Tokens.tone;
+
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: 8px;
+
+        Words {
+            text: root.group.keys;
+            font-size: Tokens.text-small;
+            font-weight: Tokens.weight-strong;
+            accessible-role: none;
+        }
+
+        Label {
+            text: root.group.switch;
+            accessible-role: none;
+        }
+    }
+}
+
+// Some keys have other switches than the rest: choose them on the keyboard, then their switch. Each choice is on the
+// keyboard at once.
+export component KeysView inherits StageScreen {
+    entered => { root.focus-stage(); }
+
+    // The box being dragged over the keys.
+    if KeyboardUi.boxing: Rectangle {
+        x: root.at-x(KeyboardUi.box-x);
+        y: root.at-y(KeyboardUi.box-y);
+        width: KeyboardUi.box-w * root.unit;
+        height: KeyboardUi.box-h * root.unit;
+        border-radius: 6px;
+        border-width: 1.5px;
+        border-color: #f6f3ee;
+        background: #f6f3ee24;
+    }
+
+    VerticalLayout {
+        alignment: start;
+
+        TaskHead {
+            title: "Keys with other switches";
+            sub: "Click the keys, then choose their switch.";
+
+            Button {
+                text: "Done";
+                kind: ButtonKind.main;
+                clicked => { KeyboardUi.leave(); }
+            }
+        }
+    }
+
+    Dock {
+        sheet: true;
+
+        VerticalLayout {
+            alignment: start;
+
+            TaskTop {
+                title: KeyboardUi.keys-title;
+
+                Rectangle { horizontal-stretch: 1; }
+
+                if KeyboardUi.keys-differ: Button {
+                    text: "Same as the others";
+                    kind: ButtonKind.quiet;
+                    on: Ground.sheet;
+                    clicked => { KeyboardUi.keys-same(); }
+                }
+
+                Button {
+                    text: "Select none";
+                    kind: ButtonKind.quiet;
+                    on: Ground.sheet;
+                    enabled: KeyboardUi.keys-chosen > 0;
+                    clicked => { KeyboardUi.keys-none(); }
+                }
+
+                Button {
+                    text: "Choose a switch";
+                    small: true;
+                    kind: ButtonKind.main;
+                    enabled: KeyboardUi.keys-chosen > 0;
+                    tip: self.enabled ? "" : "Choose keys on the picture first";
+                    clicked => { KeyboardUi.keys-choose-switch(); }
+                }
+            }
+
+            Words {
+                height: Tokens.low ? 32px : 36px;
+                text: KeyboardUi.keys-line;
+                color: Tokens.soft;
+                overflow: elide;
+                accessible-role: AccessibleRole.text;
+            }
+
+            if KeyboardUi.keys-groups.length > 0: HorizontalLayout {
+                padding-top: Tokens.low ? 10px : 18px;
+                spacing: Tokens.gap;
+                alignment: start;
+
+                Label {
+                    text: "Already different";
+                    width: self.preferred-width + 6px;
+                }
+
+                for group[i] in KeyboardUi.keys-groups: GroupChip {
+                    group: group;
+                    clicked => { KeyboardUi.group-clicked(i); }
+                }
+
+                if KeyboardUi.keys-more != "": Label { text: KeyboardUi.keys-more; }
+            }
+        }
+    }
+}

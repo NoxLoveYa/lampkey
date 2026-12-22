@@ -11,14 +11,14 @@ use std::{rc::Rc, time::Duration};
 use led_core::DeviceId;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
-use super::{App, Tag, sync_model};
+use super::{App, Tag};
 use crate::{
-    Sdk, SdkFact, SdkPhase, SdkRow, SdkStatus, devices,
+    MenuRow, Sdk, SdkFact, SdkPhase, devices,
     sdk::{
         Env, Msg,
         library::Library,
         machine::{Action, JobId, Machine, Opened, Step},
-        view::{self, Phase, Status},
+        view::{self, Phase, Row},
     },
 };
 
@@ -31,7 +31,6 @@ pub(crate) struct SdkCtl {
     library: Library,
     /// "Later" on the update banner: hidden until the window is opened again.
     later: bool,
-    rows: Rc<VecModel<SdkRow>>,
     facts: Rc<VecModel<SdkFact>>,
     timer: Timer,
 }
@@ -46,19 +45,31 @@ fn phase(phase: Phase) -> SdkPhase {
     }
 }
 
-fn status(status: Status) -> SdkStatus {
-    match status {
-        Status::NotInstalled => SdkStatus::NotInstalled,
-        Status::Installed => SdkStatus::Installed,
-        Status::Update => SdkStatus::Update,
-        Status::Installing => SdkStatus::Installing,
-        Status::Error => SdkStatus::Error,
+/// What the menu of the other drivers offers.
+pub(crate) enum Offered {
+    Install(Row),
+    Update(Row),
+    Remove(Row),
+}
+
+impl Offered {
+    pub(super) fn row(&self) -> MenuRow {
+        let (verb, row) = match self {
+            Offered::Install(row) => ("Install", row),
+            Offered::Update(row) => ("Update", row),
+            Offered::Remove(row) => ("Remove", row),
+        };
+        MenuRow {
+            text: format!("{verb} {}", row.name).into(),
+            sub: row.line.as_str().into(),
+            ..MenuRow::default()
+        }
     }
 }
 
 impl App {
-    /// Turns the SDK section and dialog on. Without it (no data folder) the section is empty and every request
-    /// to install says so.
+    /// Turns the driver flow on. Without it (no data folder) the setup knows no driver and every request to install
+    /// says so.
     pub fn enable_sdk(&self, env: Env) {
         let Some(window) = self.window.upgrade() else {
             return;
@@ -71,12 +82,10 @@ impl App {
             machine: Machine::default(),
             library,
             later: false,
-            rows: Rc::new(VecModel::default()),
             facts: Rc::new(VecModel::default()),
             timer: Timer::default(),
         };
         let sdk = window.global::<Sdk>();
-        sdk.set_rows(ModelRc::from(ctl.rows.clone()));
         sdk.set_facts(ModelRc::from(ctl.facts.clone()));
         let weak = self.me.clone();
         ctl.timer.start(TimerMode::Repeated, CHECK_EVERY, {
@@ -99,11 +108,6 @@ impl App {
         }
         on!(on_primary_clicked, |a| a.sdk_primary());
         on!(on_cancel_clicked, |a| a.sdk_cancel());
-        on!(on_install, |a, id| a.open_install(&id));
-        on!(on_update, |a, id| a.open_install(&id));
-        on!(on_install_device, |a, id| a
-            .install_for_device(&DeviceId(id.to_string())));
-        on!(on_remove, |a, id| a.sdk_open_remove(&id));
         on!(on_open_url, |a, url| a.sdk_open_url(&url));
         on!(on_update_all, |a| a.sdk_update_all());
         on!(on_later, |a| a.sdk_later());
@@ -118,7 +122,7 @@ impl App {
             let Some(ctl) = guard.as_mut() else {
                 drop(guard);
                 self.show_error(
-                    "Can't install SDKs: led-setter could not find its data folder on this computer.",
+                    "Can't install a driver: led-setter could not find its data folder on this computer.",
                 );
                 return;
             };
@@ -140,7 +144,7 @@ impl App {
         }
     }
 
-    /// The Install button of a keyboard (row or banner): the SDK its offer names.
+    /// "Install driver" of a keyboard: the one its offer names.
     pub(crate) fn install_for_device(&self, device: &DeviceId) {
         let provider = self
             .entry(device)
@@ -168,7 +172,7 @@ impl App {
         self.sdk_sync();
     }
 
-    fn sdk_open_remove(&self, provider: &str) {
+    pub(super) fn sdk_open_remove(&self, provider: &str) {
         let stopping = self.sdk.borrow_mut().as_mut().is_some_and(|ctl| {
             ctl.library = Library::read(&ctl.env.backend);
             let stopping = ctl.machine.stopping(provider);
@@ -181,6 +185,43 @@ impl App {
             self.toast("Still stopping the last download. Try again in a moment.");
         }
         self.sdk_sync();
+    }
+
+    /// The drivers this computer can have, as the setup shows them.
+    pub(super) fn driver_rows(&self) -> Vec<Row> {
+        let guard = self.sdk.borrow();
+        guard
+            .as_ref()
+            .map(|ctl| view::rows(&ctl.library, &ctl.machine))
+            .unwrap_or_default()
+    }
+
+    /// What can be done with the drivers besides `own`.
+    pub(super) fn other_drivers(&self, own: Option<&str>) -> Vec<Offered> {
+        let mut out = Vec::new();
+        for row in self.driver_rows() {
+            if own == Some(row.id.as_str()) {
+                continue;
+            }
+            if row.can_install {
+                out.push(Offered::Install(row));
+                continue;
+            }
+            if row.can_update {
+                out.push(Offered::Update(row.clone()));
+            }
+            if row.can_remove {
+                out.push(Offered::Remove(row));
+            }
+        }
+        out
+    }
+
+    pub(super) fn sdk_offered(&self, offered: &Offered) {
+        match offered {
+            Offered::Install(row) | Offered::Update(row) => self.open_install(&row.id),
+            Offered::Remove(row) => self.sdk_open_remove(&row.id),
+        }
     }
 
     /// Links of the dialog open in the browser; only the web, whatever the catalog says.
@@ -313,7 +354,8 @@ impl App {
         }
     }
 
-    /// Copies what the flow shows into the `Sdk` global. The dialog keeps its last words while it fades out.
+    /// Copies what the flow shows into the `Sdk` global and the setup. The dialog keeps its last words while it fades
+    /// out.
     fn sdk_sync(&self) {
         let Some(window) = self.window.upgrade() else {
             return;
@@ -328,7 +370,6 @@ impl App {
             sdk.set_note(dialog.note.into());
             sdk.set_primary(dialog.primary.into());
             sdk.set_cancel_text(dialog.cancel_text.into());
-            sdk.set_danger(dialog.danger);
             sdk.set_can_cancel(dialog.can_cancel);
             sdk.set_progress(dialog.progress);
             sdk.set_stage(dialog.stage.into());
@@ -348,29 +389,13 @@ impl App {
             );
         }
         sdk.set_phase(phase(dialog.phase));
-        sync_model(
-            &ctl.rows,
-            view::rows(&ctl.library, &ctl.machine)
-                .into_iter()
-                .map(|r| SdkRow {
-                    id: r.id.into(),
-                    name: r.name.into(),
-                    meta: r.meta.into(),
-                    status: status(r.status),
-                    chip: r.chip.into(),
-                    note: r.note.into(),
-                    progress: r.progress,
-                    can_install: r.can_install,
-                    can_update: r.can_update,
-                    can_remove: r.can_remove,
-                })
-                .collect(),
-        );
         let banner = if ctl.later {
             String::new()
         } else {
             view::update_banner(&ctl.library, &ctl.machine)
         };
         sdk.set_update_text(banner.into());
+        drop(guard);
+        self.sync_setup();
     }
 }

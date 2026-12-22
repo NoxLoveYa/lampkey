@@ -1,0 +1,124 @@
+import { Tokens } from "../tokens.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Ground } from "../parts/control.slint";
+import { MenuButton } from "../parts/menu.slint";
+import { Words } from "../parts/text.slint";
+import { Dock } from "../shell/dock.slint";
+import { StageScreen } from "../shell/stage.slint";
+import { KeyboardCheck, KeyboardUi } from "state.slint";
+import { TaskHead, TaskTop } from "task.slint";
+
+// The layout check: one key is lit on the keyboard and on the stage, and the user presses it. The answer comes from
+// the window's own key events: the winit hook reports the physical key, and `check-key` is the text fallback
+// (`src/keymap.rs`).
+export component CheckView inherits StageScreen {
+    property <bool> asking: KeyboardUi.check-phase == KeyboardCheck.starting || KeyboardUi.check-phase == KeyboardCheck.step;
+    changed asking => {
+        if (root.asking) { answers.focus(); } else { result.focus(); }
+    }
+
+    entered => {
+        answers.focus();
+        // The focus it begins with is no change of `has-focus`.
+        KeyboardUi.check-listens = true;
+    }
+
+    answers := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        changed has-focus => { KeyboardUi.check-listens = self.has-focus; }
+        key-pressed(event) => {
+            // Tab leads to the buttons, Esc out, unless Esc is the lit key.
+            if (!root.asking || event.text == Key.Tab || event.text == Key.Backtab
+                || (event.text == Key.Escape && !KeyboardUi.check-asks-esc)) {
+                return reject;
+            }
+            if (!event.repeat) { KeyboardUi.check-key(event.text); }
+            return accept;
+        }
+
+        // A click beside the buttons must not take the keys away from the check.
+        TouchArea {
+            clicked => { if (root.asking) { answers.focus(); } }
+        }
+
+        VerticalLayout {
+            alignment: start;
+
+            TaskHead {
+                title: root.asking ? "Press the lit key"
+                    : KeyboardUi.check-phase == KeyboardCheck.done ? KeyboardUi.check-result + " it is"
+                    : "No layout fits";
+                sub: root.asking ? "One key on your keyboard is lit. Press it, so led-setter knows which keys you have."
+                    : KeyboardUi.check-phase == KeyboardCheck.done ? "Your answers fit this layout."
+                    : "Your answers belong to no layout we know. Try again, or choose one yourself.";
+            }
+        }
+
+        Dock {
+            sheet: true;
+
+            VerticalLayout {
+                alignment: start;
+
+                TaskTop {
+                    title: KeyboardUi.check-phase == KeyboardCheck.starting ? "Lighting the first key"
+                        : KeyboardUi.check-phase == KeyboardCheck.step ? "Key " + KeyboardUi.check-step + " of " + KeyboardUi.check-of
+                        : KeyboardUi.check-phase == KeyboardCheck.done ? "Layout: " + KeyboardUi.check-result
+                        : "Not sure";
+                    steps: KeyboardUi.check-of;
+                    done: KeyboardUi.check-phase == KeyboardCheck.starting ? 0
+                        : KeyboardUi.check-phase == KeyboardCheck.step ? KeyboardUi.check-step
+                        : KeyboardUi.check-of;
+                }
+
+                Words {
+                    height: Tokens.low ? 32px : 36px;
+                    text: root.asking ? "No key lit? Your keyboard has no such key: skip it."
+                        : KeyboardUi.check-phase == KeyboardCheck.done ? "Use it, and the keys on the picture match your keyboard."
+                        : "Nothing was changed.";
+                    color: Tokens.soft;
+                    overflow: elide;
+                    accessible-role: AccessibleRole.text;
+                }
+
+                HorizontalLayout {
+                    padding-top: Tokens.low ? 10px : 18px;
+                    spacing: Tokens.gap;
+                    alignment: start;
+
+                    result := Button {
+                        text: root.asking ? "Skip this key"
+                            : KeyboardUi.check-phase == KeyboardCheck.done ? "Use this layout"
+                            : "Try again";
+                        kind: root.asking ? ButtonKind.plain : ButtonKind.main;
+                        on: Ground.sheet;
+                        enabled: KeyboardUi.check-phase != KeyboardCheck.starting;
+                        clicked => {
+                            if (KeyboardUi.check-phase == KeyboardCheck.step) {
+                                KeyboardUi.check-skip();
+                                // The next key press is an answer again, not a press of this button.
+                                answers.focus();
+                            } else if (KeyboardUi.check-phase == KeyboardCheck.done) {
+                                KeyboardUi.check-use();
+                            } else {
+                                KeyboardUi.check();
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+
+                        MenuButton {
+                            text: "Choose myself";
+                            on: Ground.sheet;
+                            rows: KeyboardUi.layout-rows;
+                            picked(i) => { KeyboardUi.check-layout-picked(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

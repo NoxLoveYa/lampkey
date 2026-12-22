@@ -53,7 +53,7 @@ impl Failure {
     pub fn message(&self) -> String {
         match self {
             Failure::Cancelled => String::new(),
-            Failure::Changed(_) => "The SDK list changed while this window was open.".into(),
+            Failure::Changed(_) => "The list of drivers changed while this window was open.".into(),
             Failure::Network { host } => {
                 format!("Couldn't reach {host}. Check your internet connection and try again.")
             }
@@ -63,12 +63,12 @@ impl Failure {
             Failure::Disk(why) => format!(
                 "Couldn't save the files: {why}. Free some space or check the folder's permissions, then try again."
             ),
-            Failure::Unlisted => "No download is listed for this computer.".into(),
+            Failure::Unlisted => "There is no driver for this computer yet.".into(),
             Failure::Catalog(why) => {
-                format!("The SDK list could not be checked ({why}); nothing was installed.")
+                format!("The list of drivers could not be checked ({why}); nothing was installed.")
             }
             Failure::Load(why) => format!(
-                "The SDK was downloaded, but led-setter could not load it: {why}. It was put back as it was."
+                "The driver was downloaded, but led-setter could not start it: {why}. Everything was put back as it was."
             ),
             Failure::Daemon(why) => format!("The led-setter background app refused: {why}"),
         }

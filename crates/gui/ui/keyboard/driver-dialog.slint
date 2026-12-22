@@ -1,0 +1,122 @@
+import { Tokens, Curve } from "../tokens.slint";
+import { Link } from "../parts/button.slint";
+import { Dialog } from "../parts/dialog.slint";
+import { Label, Soft, Words } from "../parts/text.slint";
+import { Sdk, SdkFact, SdkPhase } from "../sdk.slint";
+
+component FactRow inherits HorizontalLayout {
+    in property <SdkFact> fact;
+
+    spacing: 12px;
+
+    VerticalLayout {
+        width: 104px;
+        alignment: start;
+
+        Soft {
+            height: 21px;
+            text: root.fact.label;
+            accessible-role: AccessibleRole.text;
+        }
+    }
+
+    HorizontalLayout {
+        horizontal-stretch: 1;
+        spacing: 12px;
+
+        if root.fact.value != "": Words {
+            min-height: 21px;
+            horizontal-stretch: root.fact.link-text != "" ? 0 : 1;
+            text: root.fact.value;
+            font-weight: Tokens.weight-strong;
+            // A path has no spaces to break at.
+            wrap: root.fact.mono ? char-wrap : word-wrap;
+            accessible-role: AccessibleRole.text;
+        }
+
+        if root.fact.link-text != "": Link {
+            height: 21px;
+            text: root.fact.link-text;
+            name: root.fact.label + ": " + root.fact.link-text;
+            clicked => { Sdk.open-url(root.fact.link-url); }
+        }
+
+        if root.fact.link-text != "": Rectangle { horizontal-stretch: 1; }
+    }
+}
+
+// The driver of a keyboard: what is downloaded and from where, how far it is, why it failed, and "Remove?".
+// Nothing is downloaded before Install.
+export component DriverDialog inherits Rectangle {
+    width: 0px;
+    height: 0px;
+
+    Dialog {
+        open: Sdk.phase != SdkPhase.none;
+        wide: Sdk.phase == SdkPhase.consent;
+        title: Sdk.title;
+        text: Sdk.phase == SdkPhase.failed ? Sdk.error : Sdk.body;
+        main: Sdk.phase == SdkPhase.working ? "" : Sdk.primary;
+        cancel: Sdk.can-cancel ? Sdk.cancel-text : "";
+        accepted => { Sdk.primary-clicked(); }
+        cancelled => { if (Sdk.can-cancel) { Sdk.cancel-clicked(); } }
+
+        VerticalLayout {
+            // The button that had the focus goes with its step; Esc must still reach the dialog.
+            FocusScope {
+                property <SdkPhase> phase: Sdk.phase;
+
+                height: 0px;
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                changed phase => { if (self.phase != SdkPhase.none) { self.focus(); } }
+            }
+
+            if Sdk.phase == SdkPhase.consent: VerticalLayout {
+                padding-top: 18px;
+                spacing: 9px;
+
+                for fact in Sdk.facts: FactRow { fact: fact; }
+
+                VerticalLayout {
+                    padding-top: 7px;
+
+                    Soft {
+                        text: Sdk.note;
+                        wrap: word-wrap;
+                        accessible-role: AccessibleRole.text;
+                    }
+                }
+            }
+
+            if Sdk.phase == SdkPhase.working: VerticalLayout {
+                padding-top: 18px;
+                spacing: 10px;
+
+                if Sdk.progress >= 0: Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Tokens.pop-tone;
+                    accessible-role: progress-indicator;
+                    accessible-label: Sdk.title;
+                    accessible-value: round(Sdk.progress * 100) + " %";
+
+                    Rectangle {
+                        x: 0px;
+                        width: max(6px, parent.width * Sdk.progress);
+                        height: 100%;
+                        border-radius: 3px;
+                        background: Tokens.ink;
+                        animate width { duration: Tokens.dur; easing: Curve.ease-out; }
+                    }
+                }
+
+                Label {
+                    text: Sdk.stage;
+                    accessible-role: AccessibleRole.text;
+                    accessible-live-region: AccessibleLiveness.polite;
+                }
+            }
+        }
+    }
+}

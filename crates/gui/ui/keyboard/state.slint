@@ -1,6 +1,29 @@
 import { MenuRow } from "../parts/menu.slint";
 
-// Keyboard setup, layout check, switches, calibration and driver.
+// Keyboard setup, layout check, switches, calibration and driver. Calibration and the list of switches are in
+// `Switches`, the install dialog in `Sdk`.
+
+// What the screen shows: its setup, or one of the three tasks that start there and lead back to it.
+export enum KeyboardPage { setup, check, keys, calibrate }
+
+// The control of the setup that opened a task: it takes the focus back.
+export enum KeyboardSpot { check, layout, switches, calibrate }
+
+// One column of the setup: what the keyboard has and how sure that is.
+export struct KeyboardFact {
+    name: string,
+    icon: string,
+    line: string,
+}
+
+// Where the layout check stands.
+export enum KeyboardCheck { starting, step, done, unsure }
+
+// The keys that have one other switch.
+export struct KeyboardGroup {
+    keys: string,
+    switch: string,
+}
 
 // What the area shows and asks for; `src/app/devices.rs` fills it. See `ui/README.md`.
 export global KeyboardUi {
@@ -9,4 +32,80 @@ export global KeyboardUi {
     in property <bool> trouble;
     in property <[MenuRow]> button-rows;
     callback button-picked(int);
+
+    in property <KeyboardPage> page;
+    in property <KeyboardSpot> spot;
+    // A task is left for the setup.
+    callback leave();
+
+    // ---- Setup ----
+    in property <string> name: "No keyboard";
+    // The other keyboards; empty with only one.
+    in property <[MenuRow]> name-rows;
+    callback name-picked(int);
+    // How it is, and the one thing to do about trouble.
+    in property <string> state;
+    in property <bool> state-trouble;
+    in property <string> state-action;
+    callback state-clicked();
+
+    in property <KeyboardFact> layout;
+    in property <bool> can-check;
+    // The layout is not certain: "Check it" is the thing to do.
+    in property <bool> should-check;
+    in property <[MenuRow]> layout-rows;
+    callback check();
+    callback layout-picked(int);
+
+    in property <KeyboardFact> switches;
+    in property <bool> can-switch;
+    in property <bool> can-calibrate;
+    in property <string> calibrate-tip;
+    callback choose-switch();
+    callback calibrate();
+
+    in property <KeyboardFact> driver;
+    // "Install driver", "Update", or empty.
+    in property <string> driver-action;
+    in property <bool> can-remove;
+    in property <[MenuRow]> other-drivers;
+    callback driver-clicked();
+    callback driver-remove();
+    callback other-driver-picked(int);
+
+    // ---- Layout check ----
+    in property <KeyboardCheck> check-phase;
+    in property <int> check-step: 1;
+    in property <int> check-of: 3;
+    // The layout the answers fit.
+    in property <string> check-result;
+    // Esc itself is the lit key: it is an answer, not the way out.
+    in property <bool> check-asks-esc;
+    // The next key press is an answer: no button has the focus.
+    in-out property <bool> check-listens;
+    callback check-key(string);
+    callback check-skip();
+    callback check-use();
+    // "Choose myself", by its place in `layout-rows`.
+    callback check-layout-picked(int);
+
+    // ---- Keys with other switches ----
+    in property <string> keys-title;
+    in property <string> keys-line;
+    in property <int> keys-chosen;
+    // One of the chosen keys has another switch.
+    in property <bool> keys-differ;
+    in property <[KeyboardGroup]> keys-groups;
+    // "and 2 more" groups; empty when all are shown.
+    in property <string> keys-more;
+    // The box being dragged, in key units.
+    in property <bool> boxing;
+    in property <float> box-x;
+    in property <float> box-y;
+    in property <float> box-w;
+    in property <float> box-h;
+    callback keys-none();
+    callback keys-choose-switch();
+    callback keys-same();
+    callback group-clicked(int);
 }
