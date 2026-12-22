@@ -18,6 +18,8 @@ use crate::{
 /// Largest profile JSON (an imported file, a stored file) the daemon reads. The worst valid
 /// profile pretty-printed is about 150 KB.
 pub const PROFILE_JSON_LIMIT: usize = 256 * 1024;
+/// The colour of the profile the daemon makes on first start (the accent blue); the GUI knows that profile by it.
+pub const FIRST_COLOR: Rgb = Rgb::new(0x60, 0xb6, 0xfa);
 /// Colors in [`ProfileSummary::colors`].
 pub const STRIP_LEN: usize = 6;
 
@@ -194,6 +196,12 @@ pub struct ActiveProfile {
 pub struct ProfileList {
     pub profiles: Vec<ProfileSummary>,
     pub active: ActiveProfile,
+    /// Profiles whose file is there and was not loaded (locked at the start, or from a newer version): not deleted.
+    #[serde(default)]
+    pub skipped: Vec<ProfileId>,
+    /// The profiles folder itself could not be read: a profile that is not listed may still be there.
+    #[serde(default)]
+    pub unread: bool,
 }
 
 #[cfg(test)]

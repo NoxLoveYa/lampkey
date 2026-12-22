@@ -239,6 +239,8 @@ impl Fake {
                 id: self.active.clone(),
                 unsaved: self.draft.is_some(),
             },
+            skipped: Vec::new(),
+            unread: false,
         }
     }
 
@@ -312,7 +314,10 @@ impl Fake {
                 }
                 (Response::Ok, vec![changed()])
             }
-            Request::DeleteProfile { id } => {
+            Request::DeleteUnused { id } if *id == self.active => {
+                (Response::Error("on the keyboard".into()), vec![])
+            }
+            Request::DeleteProfile { id } | Request::DeleteUnused { id } => {
                 if self.saved.len() == 1 {
                     let why = "the last look cannot be deleted";
                     return (Response::Error(why.into()), vec![]);
@@ -453,6 +458,16 @@ impl Ctx {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The tray chooses another look.
+    pub fn tray(&self, id: &str) {
+        let request = Request::SetActiveProfile { id: pid(id) };
+        let (_, events) = self.fake.borrow_mut().answer(&request);
+        for event in events {
+            self.app.handle(event);
+        }
+        self.pump();
     }
 
     pub fn draft(&self) -> Profile {

@@ -1,6 +1,7 @@
 //! Section 5.2 of the design, against the daemon of `daemon.rs`.
 
 mod daemon;
+mod failures;
 
 use led_core::ipc::Request;
 
@@ -419,7 +420,7 @@ fn a_broken_draft_file_is_said_and_set_aside() {
     assert_eq!(
         rig.notices,
         [Notice::DraftUnreadable {
-            file: "p1.json".into()
+            files: vec!["p1.json".into()]
         }]
     );
     assert!(!rig.session.edited());
@@ -535,34 +536,17 @@ fn what_the_daemon_refuses_is_put_back_and_said() {
     assert_eq!(refused.count(), 3, "{:?}", rig.notices);
 }
 
+/// The GUI ends with the pipe: what was not written yet is there at the next start.
 #[test]
-fn the_daemon_goes_away_and_comes_back() {
+fn the_window_closes_with_the_daemon_and_comes_back() {
     let mut rig = Rig::new(&["A", "B"]);
     rig.dim(0.5);
     rig.settle();
-    rig.disconnect();
     rig.dim(0.4);
-    let b = rig.daemon.id("B");
-    rig.do_(|s| s.delete(&b));
-    rig.do_(|s| s.save());
-    assert_eq!(rig.notices, [Notice::NotConnected, Notice::NotConnected]);
-    rig.wait();
-    rig.connect();
+    rig.restart();
     assert_eq!(rig.daemon.keyboard().brightness, 0.4);
     assert_eq!(rig.looks(), ["A", "B"]);
-
-    rig.disconnect();
-    rig.use_look("B");
-    rig.connect();
-    assert_eq!(rig.daemon.keyboard().name, "B");
     assert!(rig.session.not_saved(&rig.daemon.id("A")));
-
-    // Gone while a preset is on its way.
-    rig.use_preset(CANDY);
-    rig.disconnect();
-    rig.connect();
-    assert_eq!(rig.daemon.keyboard().name, "Candy");
-    assert_eq!(rig.daemon.names(), ["A", "B", "Candy"]);
 }
 
 #[test]
@@ -632,9 +616,12 @@ fn deleting_a_preset_in_use_goes_to_a_look() {
     rig.settle();
     assert_eq!(rig.daemon.names(), ["A", "B"]);
     assert_eq!(rig.session.name(), Some("A"));
+    // It comes back as the preset in use it was, not as a look.
     rig.do_(|s| s.undo_delete());
     rig.settle();
-    assert_eq!(rig.looks(), ["A", "B", "Candy"]);
+    assert_eq!(rig.looks(), ["A", "B"]);
+    assert_eq!(preset_on(&rig), Some("Candy"));
+    assert_eq!(rig.daemon.names(), ["A", "B", "Candy"]);
 }
 
 #[test]
@@ -723,34 +710,12 @@ fn saves_of_a_stale_look_make_one_new_look() {
 }
 
 #[test]
-fn a_save_whose_reply_was_lost_is_not_a_change_from_elsewhere() {
-    let mut rig = Rig::new(&["A"]);
-    rig.dim(0.5);
-    rig.do_(|s| s.save());
-    while !matches!(rig.daemon.queue.front(), Some((Request::SaveProfile(_), _))) {
-        assert!(rig.step());
-    }
-    rig.dim(0.4);
-    rig.lose_replies();
-    rig.disconnect();
-    rig.connect();
-    rig.do_(|s| s.save());
-    rig.settle();
-    assert_eq!(rig.daemon.names(), ["A"]);
-    assert_eq!(rig.daemon.get("A").brightness, 0.4);
-    assert!(rig.notices.is_empty(), "{:?}", rig.notices);
-}
-
-#[test]
-fn the_last_look_stays_deleted_over_a_reconnect() {
+fn the_last_look_stays_deleted_over_a_restart() {
     let mut rig = Rig::new(&["Mine"]);
     let mine = rig.daemon.id("Mine");
     rig.do_(|s| s.delete(&mine));
-    rig.disconnect();
-    let out = rig.session.connected();
-    rig.run(out);
-    while rig.step() {
-        assert!(rig.looks().is_empty(), "{:?}", rig.looks());
-    }
+    rig.settle();
+    rig.restart();
+    assert!(rig.looks().is_empty(), "{:?}", rig.looks());
     assert_eq!(rig.daemon.names(), ["Warm white"]);
 }

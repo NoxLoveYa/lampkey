@@ -10,6 +10,7 @@ use led_core::{
     color::lookup_color,
     effect::{MAX_LAYERS, MAX_NAME_CHARS, MAX_PAINT_KEYS},
     key::merge_paint,
+    text::is_invisible,
 };
 
 use crate::stack;
@@ -121,13 +122,13 @@ impl Draft {
         true
     }
 
-    /// Names layer `i`. The text is trimmed, stripped of control characters and cut to the name limit; an empty
+    /// Names layer `i`. The text is trimmed, stripped of control and invisible characters and cut to the name limit; an empty
     /// name falls back to the effect's own (`layer_view::title`). False when there is no such layer.
     pub fn rename_layer(&mut self, i: usize, name: &str) -> bool {
         let name: String = name
             .trim()
             .chars()
-            .filter(|c| !c.is_control())
+            .filter(|c| !c.is_control() && !is_invisible(*c))
             .take(MAX_NAME_CHARS)
             .collect();
         self.edit_layer(i, |l| l.name = name.trim().to_owned())

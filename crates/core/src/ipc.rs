@@ -156,6 +156,11 @@ pub enum Request {
     DeleteProfile {
         id: ProfileId,
     },
+    /// `DeleteProfile` for a profile nothing uses: `Error` when it is the active one, which the tray may have made it
+    /// meanwhile. Reply: `Ok`.
+    DeleteUnused {
+        id: ProfileId,
+    },
     /// Drops any draft. Reply: `Ok`; `ActiveProfile` follows.
     SetActiveProfile {
         id: ProfileId,
@@ -625,6 +630,7 @@ mod tests {
                 json: r#"{"schema":1}"#.into(),
             },
             Request::ExportProfile { id: pid("p1") },
+            Request::DeleteUnused { id: pid("p1") },
             Request::SaveProfile(p.clone()),
             Request::PreviewProfile(p),
             Request::RevertProfile,
@@ -642,6 +648,8 @@ mod tests {
         let p = sample_profile();
         let responses = [
             Response::Profiles(ProfileList {
+                skipped: vec![pid("p3")],
+                unread: true,
                 profiles: vec![p.summary()],
                 active: ActiveProfile {
                     id: pid("p1"),

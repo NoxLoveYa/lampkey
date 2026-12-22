@@ -63,16 +63,21 @@ pub struct Session {
     /// A list arrived on this connection.
     listed: bool,
     list: Vec<ProfileSummary>,
+    /// The daemon could not read every look: one missing from its list may still be there.
+    partial: bool,
+    /// The look the daemon last said it shows.
+    active_seen: Option<ProfileId>,
     /// The saved profiles, as last read.
     saved: HashMap<ProfileId, Profile>,
     drafts: BTreeMap<ProfileId, Unsaved>,
     current: Current,
-    chosen_offline: bool,
     epoch: u64,
+    /// The epoch of the last switch the daemon answered.
+    answered: u64,
     seq: u64,
     making: Vec<Making>,
-    /// Asked to be deleted: gone from the list already.
-    deleting: HashSet<ProfileId>,
+    /// Asked to be deleted: gone from the list already. `None`: a left-over preset.
+    deleting: HashMap<ProfileId, Option<Box<Deleted>>>,
     /// Left-over presets being read before they are deleted.
     checking: HashSet<ProfileId>,
     previews: u32,
@@ -82,12 +87,24 @@ pub struct Session {
     unwritten: HashSet<ProfileId>,
     saving: HashSet<ProfileId>,
     save_again: HashSet<ProfileId>,
-    /// The last profile sent to be saved: a list may show it before the reply does.
+    /// The last profile sent to be saved, until it is answered.
     sent: HashMap<ProfileId, Profile>,
+    /// Names asked for and not answered: a save must not bring the old one back.
+    renaming: HashMap<ProfileId, String>,
     told_changed: HashSet<ProfileId>,
+    /// To be kept in My looks while `in-use.json` could not be written: never swept.
+    keeping: HashSet<ProfileId>,
+    /// A switch was answered with an error: sweep once the list shows that it holds all the same.
+    sweep_listed: bool,
+    /// The error of the last switch, so it is said once.
+    told_use: Option<String>,
+    /// The name to say once the daemon has it on the keyboard.
+    announce: Option<String>,
     undone: Option<Unsaved>,
+    /// The edits "Undo changes" took from a profile still being made, by its number.
+    undone_making: Option<(u64, Profile)>,
     kept: Option<Made>,
-    deleted: Option<Deleted>,
+    deleted: Option<Box<Deleted>>,
     out: Vec<Out>,
     changed: bool,
 }
@@ -95,12 +112,12 @@ pub struct Session {
 impl Session {
     /// `data_dir`: where `drafts/` and `in-use.json` live (the folder of `settings.json`).
     pub fn new(data_dir: &Path) -> Self {
-        let store = Drafts::new(data_dir);
+        let mut store = Drafts::new(data_dir);
         let (drafts, broken) = store.load();
-        let out = broken
-            .into_iter()
-            .map(|file| Out::Notice(Notice::DraftUnreadable { file }))
-            .collect();
+        let mut out = Vec::new();
+        if !broken.is_empty() {
+            out.push(Out::Notice(Notice::DraftUnreadable { files: broken }));
+        }
         Self {
             store,
             in_use: InUse::load(data_dir),
@@ -108,14 +125,16 @@ impl Session {
             live: true,
             listed: false,
             list: Vec::new(),
+            partial: false,
+            active_seen: None,
             saved: HashMap::new(),
             drafts: drafts.into_iter().map(|d| (d.base.id.clone(), d)).collect(),
             current: Current::Unknown,
-            chosen_offline: false,
             epoch: 0,
+            answered: 0,
             seq: 0,
             making: Vec::new(),
-            deleting: HashSet::new(),
+            deleting: HashMap::new(),
             checking: HashSet::new(),
             previews: 0,
             preview_again: false,
@@ -124,8 +143,14 @@ impl Session {
             saving: HashSet::new(),
             save_again: HashSet::new(),
             sent: HashMap::new(),
+            renaming: HashMap::new(),
             told_changed: HashSet::new(),
+            keeping: HashSet::new(),
+            sweep_listed: false,
+            told_use: None,
+            announce: None,
             undone: None,
+            undone_making: None,
             kept: None,
             deleted: None,
             out,
@@ -139,30 +164,7 @@ impl Session {
         self.online = true;
         self.listed = false;
         self.send(Request::Subscribe(Topic::Profiles), Tag::Subscribe);
-        // What was chosen while the daemon was away.
-        if std::mem::take(&mut self.chosen_offline)
-            && let Current::Look(id) = self.current.clone()
-        {
-            self.activate(id);
-        }
-        self.send_making();
         self.ask_list(true);
-        self.done()
-    }
-
-    /// Requests without a reply are forgotten; drafts and choices stay.
-    pub fn disconnected(&mut self) -> Vec<Out> {
-        self.online = false;
-        self.previews = 0;
-        self.preview_again = false;
-        self.saving.clear();
-        self.save_again.clear();
-        self.checking.clear();
-        self.drop_unwanted_making();
-        // The last look is still to be deleted once the next one is there: it stays hidden.
-        let making = &self.making;
-        self.deleting
-            .retain(|id| making.iter().any(|m| m.then_delete.as_ref() == Some(id)));
         self.done()
     }
 
@@ -328,8 +330,9 @@ impl Session {
 
     fn listed_now(&mut self, list: ProfileList, epoch: u64, refresh: bool) {
         let first = !std::mem::replace(&mut self.listed, true);
+        self.partial = list.unread || !list.skipped.is_empty();
         let mut profiles = list.profiles;
-        profiles.retain(|p| !self.deleting.contains(&p.id));
+        profiles.retain(|p| !self.deleting.contains_key(&p.id));
         self.changed |= first || profiles != self.list;
         self.list = profiles;
         let ids: HashSet<ProfileId> = self.list.iter().map(|p| p.id.clone()).collect();
@@ -339,42 +342,55 @@ impl Session {
                 self.get(id.clone(), Tag::Get(id.clone()));
             }
         }
+        // One the daemon could not read, or one on its way out, is not gone.
+        let there = |id: &ProfileId| {
+            ids.contains(id)
+                || self.deleting.contains_key(id)
+                || list.skipped.contains(id)
+                || list.unread
+        };
         let gone: Vec<ProfileId> = self
             .in_use
             .all()
             .iter()
             .map(|m| m.profile.id.clone())
-            .filter(|id| !ids.contains(id) && !self.deleting.contains(id))
+            .filter(|id| !there(id))
             .collect();
+        let lost: Vec<ProfileId> = self.drafts.keys().filter(|id| !there(id)).cloned().collect();
         for id in gone {
-            self.in_use.forget(&id);
+            // A failed write is logged, and the next list tries again.
+            let _ = self.in_use.forget(&id);
         }
-        let lost: Vec<ProfileId> = self
-            .drafts
-            .keys()
-            .filter(|id| !ids.contains(id) && !self.deleting.contains(id))
-            .cloned()
-            .collect();
         for id in lost {
             self.keep_lost_draft(id);
         }
         // Another window or the tray chose: follow, unless a choice made here is newer than this list.
-        if epoch == self.epoch && !matches!(self.current, Current::Making(_)) {
+        if epoch == self.epoch {
+            let seen = self.active_seen.replace(list.active.id.clone());
+            let elsewhere = seen.is_some_and(|seen| seen != list.active.id);
+            // One the daemon refused to make stays on screen until something else is chosen.
+            let follow = match self.current {
+                Current::Making(seq) => elsewhere && self.making_of(seq).is_some_and(|m| m.refused),
+                _ => true,
+            };
             let active = Current::Look(list.active.id);
-            let moved = self.current != active;
+            let moved = follow && self.current != active;
             if moved {
-                self.current = active;
+                self.current = active.clone();
                 self.changed = true;
             }
             if moved || first {
                 self.preview();
+            }
+            if self.current == active && std::mem::take(&mut self.sweep_listed) {
+                self.sweep();
             }
         }
     }
 
     /// A saved profile was read: see what happened to it elsewhere.
     fn got(&mut self, id: &ProfileId, profile: Profile) {
-        if self.deleting.contains(id) {
+        if self.deleting.contains_key(id) {
             return;
         }
         self.changed |= self.saved.get(id) != Some(&profile);
@@ -382,19 +398,11 @@ impl Session {
             *summary = profile.summary();
         }
         if self.in_use.get(id).is_some_and(|m| m.profile != profile) {
-            self.in_use.forget(id);
+            // A failed write is logged; a profile that differs from what was made is never swept.
+            let _ = self.in_use.forget(id);
         }
         self.saved.insert(id.clone(), profile.clone());
-        // A save whose reply was lost: the first read after it says whether it arrived.
-        let landed = !self.saving.contains(id)
-            && self
-                .sent
-                .remove(id)
-                .is_some_and(|s| same_light(&s, &profile));
         if let Some(draft) = self.drafts.get_mut(id) {
-            if landed {
-                draft.base = profile.clone();
-            }
             let renamed = draft.base.name != profile.name;
             if renamed {
                 draft.base.name.clone_from(&profile.name);
@@ -404,7 +412,7 @@ impl Session {
                 self.drop_draft(id);
             } else {
                 let stale = !same_light(&draft.base, &profile);
-                if renamed || landed {
+                if renamed {
                     self.write_draft(id);
                 }
                 if stale && self.told_changed.insert(id.clone()) {

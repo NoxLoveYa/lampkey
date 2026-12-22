@@ -1,6 +1,7 @@
 //! `profiles\<id>.json` and `settings.json` (architecture section 7). The daemon is the only writer; every write is
-//! atomic. A corrupt profile is renamed `.bad` and the others still load; a file with a newer schema is skipped and
-//! never overwritten. There is always at least one profile.
+//! atomic. A corrupt profile is renamed `.bad` and the others still load. A file with a newer schema, or one that
+//! cannot be read now, is skipped and never overwritten, and a choice that names it is kept for the next start. There
+//! is always at least one profile.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -9,34 +10,47 @@ use std::{
 };
 
 use led_core::{
-    EffectSpec, Layer, Profile, ProfileId, Rgb, Settings,
+    EffectSpec, Layer, Profile, ProfileId, Settings,
     effect::MAX_NAME_CHARS,
-    profile::{PROFILE_JSON_LIMIT, ProfileSummary},
+    profile::{FIRST_COLOR, PROFILE_JSON_LIMIT, ProfileSummary},
     profile_file::{ProfileFile, SETTINGS_SCHEMA, SettingsFile, StoreError},
 };
 
 use super::store::{quarantine, write_text_atomic};
-
-/// The color of the profile made on first start: the accent blue.
-const DEFAULT_COLOR: Rgb = Rgb::new(0x60, 0xb6, 0xfa);
 
 pub struct ProfileStore {
     /// `None`: nothing is read or written (no config dir).
     dir: Option<PathBuf>,
     settings_path: Option<PathBuf>,
     profiles: BTreeMap<ProfileId, Profile>,
-    /// Ids whose file has a newer schema: not loaded, never overwritten, their ids never reused.
-    locked: BTreeSet<ProfileId>,
+    /// Ids whose file is there and was not loaded: never overwritten, never reused.
+    skipped: BTreeSet<ProfileId>,
+    /// The folder itself could not be listed.
+    unread: bool,
     active: ProfileId,
+    /// The active choice in the file while `active` only stands in for it: what is written back.
+    remembered: Option<ProfileId>,
+    /// A look was chosen in this run.
+    chosen: bool,
     settings: Settings,
-    /// False after a `settings.json` from a newer version: kept as it is.
-    settings_writable: bool,
+    settings_file: FileState,
+}
+
+/// Whether `settings.json` may be written.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum FileState {
+    #[default]
+    Writable,
+    /// From a newer version: kept as it is.
+    Newer,
+    /// Could not be read at the start: nothing is written over it before it has been read.
+    Unread,
 }
 
 impl ProfileStore {
     pub fn load(dir: Option<PathBuf>, settings_path: Option<PathBuf>) -> Self {
-        let (mut profiles, locked) = dir.as_deref().map(read_profiles).unwrap_or_default();
-        let (file, settings_writable) = settings_path
+        let found = dir.as_deref().map(read_profiles).unwrap_or_default();
+        let (file, settings_file) = settings_path
             .as_deref()
             .map(read_settings)
             .unwrap_or_default();
@@ -44,36 +58,81 @@ impl ProfileStore {
             dir,
             settings_path,
             active: ProfileId::new("none").expect("a valid id"),
-            profiles: BTreeMap::new(),
-            locked,
+            remembered: None,
+            chosen: false,
+            profiles: found.profiles,
+            skipped: found.skipped,
+            unread: found.unread,
             settings: file.settings,
-            settings_writable,
+            settings_file,
         };
-        if profiles.is_empty() {
+        // With files that could not be read, the stand-in stays in memory: this may not be a first start.
+        let partial = store.unread || !store.skipped.is_empty();
+        if store.profiles.is_empty() {
             let default = store.default_profile();
-            match store.write_profile(&default) {
-                Ok(()) => log::info!("first start: made the profile {:?}", default.name),
-                Err(e) => log::warn!("cannot save the default profile: {e}"),
+            if !partial {
+                match store.write_profile(&default) {
+                    Ok(()) => log::info!("first start: made the profile {:?}", default.name),
+                    Err(e) => log::warn!("cannot save the default profile: {e}"),
+                }
             }
-            profiles.insert(default.id.clone(), default);
+            store.profiles.insert(default.id.clone(), default);
         }
-        store.profiles = profiles;
-        let wanted = file
-            .active_profile
-            .filter(|id| store.profiles.contains_key(id));
-        store.active = match &wanted {
-            Some(id) => id.clone(),
-            None => store.first_id(),
-        };
-        if wanted.as_ref() != Some(&store.active) {
-            let _ = store.save_settings().inspect_err(|e| log::warn!("{e}"));
+        let wanted = file.active_profile;
+        match wanted.as_ref().filter(|id| store.profiles.contains_key(id)) {
+            Some(id) => store.active = id.clone(),
+            None => {
+                store.active = store.first_id();
+                if wanted
+                    .as_ref()
+                    .is_some_and(|id| store.unread || store.skipped.contains(id))
+                {
+                    store.remembered = wanted;
+                } else if !store.unread && store.settings_file == FileState::Writable {
+                    let _ = store.save_settings().inspect_err(|e| log::warn!("{e}"));
+                }
+            }
         }
         store
     }
 
+    pub fn skipped(&self) -> Vec<ProfileId> {
+        self.skipped.iter().cloned().collect()
+    }
+
+    pub fn unread(&self) -> bool {
+        self.unread
+    }
+
+    /// Reads a `settings.json` that could not be read before. True when the settings changed with it.
+    pub fn reread_settings(&mut self) -> bool {
+        if self.settings_file != FileState::Unread {
+            return false;
+        }
+        let Some(path) = &self.settings_path else {
+            return false;
+        };
+        let (file, state) = read_settings(path);
+        if state == FileState::Unread {
+            return false;
+        }
+        self.settings_file = state;
+        // The keyboard keeps the look it shows; the file keeps its choice until one is made here.
+        if !self.chosen {
+            self.remembered = file.active_profile;
+        }
+        // What was changed meanwhile stays on top of the file.
+        let merged = self
+            .settings
+            .changed_since(&Settings::default(), &file.settings);
+        let changed = self.settings != merged;
+        self.settings = merged;
+        changed
+    }
+
     fn default_profile(&self) -> Profile {
         let mut profile = Profile::new(self.fresh_id(), "Default");
-        profile.layers = vec![Layer::new(EffectSpec::solid(DEFAULT_COLOR))];
+        profile.layers = vec![Layer::new(EffectSpec::solid(FIRST_COLOR))];
         profile
     }
 
@@ -115,7 +174,7 @@ impl ProfileStore {
     fn fresh_id(&self) -> ProfileId {
         loop {
             let id = new_id();
-            if !self.profiles.contains_key(&id) && !self.locked.contains(&id) {
+            if !self.profiles.contains_key(&id) && !self.skipped.contains(&id) {
                 return id;
             }
         }
@@ -135,16 +194,23 @@ impl ProfileStore {
         write_text_atomic(&path, &json).map_err(|e| format!("cannot save {}: {e}", path.display()))
     }
 
-    fn save_settings(&self) -> Result<(), String> {
+    fn save_settings(&mut self) -> Result<(), String> {
+        self.reread_settings();
         let Some(path) = &self.settings_path else {
             return Ok(());
         };
-        if !self.settings_writable {
-            return Err("settings.json comes from a newer version and is left alone".into());
+        match self.settings_file {
+            FileState::Writable => {}
+            FileState::Newer => {
+                return Err("settings.json comes from a newer version and is left alone".into());
+            }
+            FileState::Unread => {
+                return Err(format!("cannot read {}, so it is left alone", path.display()));
+            }
         }
         let file = SettingsFile {
             schema: SETTINGS_SCHEMA,
-            active_profile: Some(self.active.clone()),
+            active_profile: Some(self.remembered.as_ref().unwrap_or(&self.active).clone()),
             settings: self.settings.clone(),
         };
         let json = file.to_json().map_err(|e| e.to_string())?;
@@ -213,9 +279,10 @@ impl ProfileStore {
             }
         }
         self.profiles.remove(id);
+        // It is gone either way: a choice that cannot be written now is written at the next switch.
         if self.active == *id {
             self.active = self.first_id();
-            return self.save_settings();
+            let _ = self.save_settings().inspect_err(|e| log::warn!("{e}"));
         }
         Ok(())
     }
@@ -223,9 +290,11 @@ impl ProfileStore {
     /// The change holds for this run even when the file cannot be written; the error says so.
     pub fn set_active(&mut self, id: &ProfileId) -> Result<(), String> {
         self.existing(id)?;
-        if self.active == *id {
+        self.chosen = true;
+        if self.active == *id && self.remembered.take().is_none() {
             return Ok(());
         }
+        self.remembered = None;
         self.active = id.clone();
         self.save_settings()
     }
@@ -233,6 +302,13 @@ impl ProfileStore {
     /// Validates, applies and saves. The change holds for this run even when the file cannot be written.
     pub fn set_settings(&mut self, settings: Settings) -> Result<(), String> {
         settings.validate().map_err(|e| e.to_string())?;
+        let before = self.settings.clone();
+        // Asked for on top of the defaults: only what differs from them goes on top of the file.
+        let settings = if self.reread_settings() {
+            settings.changed_since(&before, &self.settings)
+        } else {
+            settings
+        };
         if settings == self.settings {
             return Ok(());
         }
@@ -307,19 +383,30 @@ enum Unreadable {
     Io(String),
 }
 
-fn read_profiles(dir: &Path) -> (BTreeMap<ProfileId, Profile>, BTreeSet<ProfileId>) {
-    let mut profiles = BTreeMap::new();
-    let mut locked = BTreeSet::new();
+#[derive(Default)]
+struct Found {
+    profiles: BTreeMap<ProfileId, Profile>,
+    skipped: BTreeSet<ProfileId>,
+    unread: bool,
+}
+
+fn read_profiles(dir: &Path) -> Found {
+    let mut found = Found::default();
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) => {
             if e.kind() != io::ErrorKind::NotFound {
                 log::warn!("cannot read {}: {e}", dir.display());
+                found.unread = true;
             }
-            return (profiles, locked);
+            return found;
         }
     };
-    for entry in entries.flatten() {
+    for entry in entries {
+        let Ok(entry) = entry else {
+            found.unread = true;
+            continue;
+        };
         let path = entry.path();
         if path.extension().is_none_or(|e| e != "json") {
             continue; // `.bad`, `.tmp` and strangers
@@ -334,23 +421,26 @@ fn read_profiles(dir: &Path) -> (BTreeMap<ProfileId, Profile>, BTreeSet<ProfileI
         };
         match read_profile(&path, &id) {
             Ok(profile) => {
-                profiles.insert(id, profile);
+                found.profiles.insert(id, profile);
             }
             Err(Unreadable::Newer(schema)) => {
                 log::warn!(
                     "{} has schema {schema}: skipped and left alone",
                     path.display()
                 );
-                locked.insert(id);
+                found.skipped.insert(id);
             }
             Err(Unreadable::Corrupt(why)) => {
                 log::warn!("{}: {why}", path.display());
                 quarantine(&path);
             }
-            Err(Unreadable::Io(why)) => log::warn!("cannot read {}: {why}", path.display()),
+            Err(Unreadable::Io(why)) => {
+                log::warn!("cannot read {}: {why}", path.display());
+                found.skipped.insert(id);
+            }
         }
     }
-    (profiles, locked)
+    found
 }
 
 fn read_profile(path: &Path, id: &ProfileId) -> Result<Profile, Unreadable> {
@@ -370,32 +460,33 @@ fn read_profile(path: &Path, id: &ProfileId) -> Result<Profile, Unreadable> {
 }
 
 /// The file, and whether it may be written back. Missing: defaults. Corrupt: moved aside, defaults.
-fn read_settings(path: &Path) -> (SettingsFile, bool) {
+fn read_settings(path: &Path) -> (SettingsFile, FileState) {
+    let defaults = |state| (SettingsFile::default(), state);
     match fs::read_to_string(path) {
         Ok(json) => match SettingsFile::from_json(&json) {
-            Ok(file) => (file, true),
+            Ok(file) => (file, FileState::Writable),
             Err(StoreError::UnknownSchema { found, .. }) => {
                 log::warn!(
                     "{} has schema {found}: ignored and left alone",
                     path.display()
                 );
-                (SettingsFile::default(), false)
+                defaults(FileState::Newer)
             }
             Err(e) => {
                 log::warn!("{}: {e}", path.display());
                 quarantine(path);
-                (SettingsFile::default(), true)
+                defaults(FileState::Writable)
             }
         },
-        Err(e) if e.kind() == io::ErrorKind::NotFound => (SettingsFile::default(), true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => defaults(FileState::Writable),
         Err(e) if e.kind() == io::ErrorKind::InvalidData => {
             log::warn!("{}: {e}", path.display());
             quarantine(path);
-            (SettingsFile::default(), true)
+            defaults(FileState::Writable)
         }
         Err(e) => {
             log::warn!("cannot read {}: {e}", path.display());
-            (SettingsFile::default(), false)
+            defaults(FileState::Unread)
         }
     }
 }
@@ -403,7 +494,7 @@ fn read_settings(path: &Path) -> (SettingsFile, bool) {
 #[cfg(test)]
 mod tests {
     use led_core::{
-        KeyId,
+        KeyId, Rgb,
         settings::{OnExit, Theme},
     };
 
@@ -778,6 +869,101 @@ mod tests {
             matches!(&t[19..20], "8" | "9" | "a" | "b"),
             "variant nibble"
         );
+    }
+
+    /// Files another program holds (a backup, a virus scanner) at the start or during a write.
+    #[cfg(windows)]
+    mod held_files {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        use super::*;
+
+        fn held(path: &Path) -> fs::File {
+            let mut options = fs::OpenOptions::new();
+            options.read(true).share_mode(0).open(path).unwrap()
+        }
+
+        /// A store with a second look, "Gaming", on the keyboard.
+        fn gaming() -> (Dirs, ProfileStore, ProfileId) {
+            let d = dirs();
+            let mut store = open(&d);
+            let made = store.create("Gaming").unwrap();
+            store.set_active(&made.id).unwrap();
+            (d, store, made.id)
+        }
+
+        #[test]
+        fn deleting_the_active_look_is_no_error_once_it_is_gone() {
+            let (d, mut store, made) = gaming();
+            let _held = held(&d.settings);
+            let answer = store.delete(&made);
+            assert!(store.get(&made).is_none(), "it is gone");
+            assert_eq!(answer, Ok(()));
+        }
+
+        #[test]
+        fn settings_locked_at_the_start_are_read_before_they_are_written() {
+            let (d, mut store, made) = gaming();
+            let mut settings = store.settings().clone();
+            settings.fps_cap = 15;
+            store.set_settings(settings).unwrap();
+            let file = held(&d.settings);
+            let mut store = open(&d);
+            // Still held: refused, and the file stays.
+            let mut light = store.settings().clone();
+            light.theme = Theme::Light;
+            assert!(store.set_settings(light.clone()).is_err());
+            drop(file);
+            light.brightness = 0.5;
+            assert_eq!(store.set_settings(light), Ok(()));
+            let again = open(&d);
+            // What was changed here, on top of what the file had.
+            let found = again.settings();
+            assert_eq!(
+                (found.theme, found.brightness, found.fps_cap),
+                (Theme::Light, 0.5, 15)
+            );
+            assert_eq!(again.active_id(), &made);
+        }
+
+        #[test]
+        fn the_active_choice_outlives_a_locked_profile() {
+            let (d, store, made) = gaming();
+            let path = store.profile_path(&made).unwrap();
+            let file = held(&path);
+            let mut partial = open(&d);
+            assert_eq!(partial.skipped(), std::slice::from_ref(&made));
+            // Another setting is written meanwhile: the choice is not.
+            let mut light = partial.settings().clone();
+            light.theme = Theme::Light;
+            partial.set_settings(light).unwrap();
+            drop(file);
+            assert_eq!(open(&d).active_id(), &made);
+        }
+
+        #[test]
+        fn a_lone_locked_profile_gets_a_stand_in_that_is_not_saved() {
+            let d = dirs();
+            let store = open(&d);
+            let path = store.profile_path(store.active_id()).unwrap();
+            let _held = held(&path);
+            let partial = open(&d);
+            assert_eq!(partial.summaries().len(), 1);
+            assert_eq!(fs::read_dir(&d.profiles).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_not_a_first_start() {
+        let d = dirs();
+        fs::create_dir_all(d.profiles.parent().unwrap()).unwrap();
+        fs::write(&d.profiles, "in the way").unwrap();
+        let chosen = r#"{"schema":1,"active_profile":"mine","settings":{}}"#;
+        fs::write(&d.settings, chosen).unwrap();
+        let store = open(&d);
+        assert!(store.unread());
+        assert_eq!(store.summaries().len(), 1);
+        assert_eq!(fs::read_to_string(&d.settings).unwrap(), chosen);
     }
 
     #[test]

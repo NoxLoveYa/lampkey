@@ -51,6 +51,8 @@ impl Engine {
             Request::ListProfiles => Response::Profiles(ProfileList {
                 profiles: self.profiles.summaries(),
                 active: self.active_state(),
+                skipped: self.profiles.skipped(),
+                unread: self.profiles.unread(),
             }),
             Request::GetProfile { id } => match self.profiles.get(&id) {
                 Some(profile) => Response::Profile(profile.clone()),
@@ -82,19 +84,11 @@ impl Engine {
                 }
                 Err(e) => Response::Error(e),
             },
-            Request::DeleteProfile { id } => {
-                let result = self.profiles.delete(&id);
-                // The profile can be gone while the error is about `settings.json` (the new active profile could
-                // not be saved): the change holds for this run, so the draft of it ends and the GUI hears of it.
-                if self.profiles.get(&id).is_none() {
-                    self.end_draft_of(&id);
-                    self.profiles_dirty = true;
-                }
-                match result {
-                    Ok(()) => Response::Ok,
-                    Err(e) => Response::Error(e),
-                }
+            Request::DeleteProfile { id } => self.delete(&id),
+            Request::DeleteUnused { id } if id == *self.profiles.active_id() => {
+                Response::Error("that look is on the keyboard".into())
             }
+            Request::DeleteUnused { id } => self.delete(&id),
             Request::SetActiveProfile { id } => {
                 let result = self.profiles.set_active(&id);
                 // The change holds for this run even when the file could not be written.
@@ -137,7 +131,12 @@ impl Engine {
                 self.draft = None;
                 Response::Profile(self.profiles.active().clone())
             }
-            Request::GetSettings => Response::Settings(self.profiles.settings().clone()),
+            Request::GetSettings => {
+                if self.profiles.reread_settings() {
+                    self.host.settings(self.profiles.settings());
+                }
+                Response::Settings(self.profiles.settings().clone())
+            }
             Request::SetSettings(settings) => {
                 let result = self.profiles.set_settings(settings);
                 // An invalid value changed nothing; a file that could not be written still applies for this run.
@@ -162,6 +161,17 @@ impl Engine {
                 })
             }
             other => unreachable!("not a profile request: {other:?}"),
+        }
+    }
+
+    fn delete(&mut self, id: &ProfileId) -> Response {
+        match self.profiles.delete(id) {
+            Ok(()) => {
+                self.end_draft_of(id);
+                self.profiles_dirty = true;
+                Response::Ok
+            }
+            Err(e) => Response::Error(e),
         }
     }
 

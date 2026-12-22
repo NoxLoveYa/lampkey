@@ -26,6 +26,8 @@ pub struct Daemon {
     /// Sent and not handled yet.
     pub queue: VecDeque<(Request, Tag)>,
     pub events: Vec<Event>,
+    /// Files it could not read at its start.
+    pub skipped: Vec<ProfileId>,
     next: u32,
 }
 
@@ -39,6 +41,7 @@ impl Daemon {
             refuse: None,
             queue: VecDeque::new(),
             events: Vec::new(),
+            skipped: Vec::new(),
             next: 0,
         };
         for (i, name) in names.iter().enumerate() {
@@ -129,6 +132,8 @@ impl Daemon {
                     id: self.active.clone(),
                     unsaved: self.preview.is_some(),
                 },
+                skipped: self.skipped.clone(),
+                unread: false,
             }),
             Request::GetProfile { id } => match self.profiles.get(&id) {
                 Some(p) => Response::Profile(p.clone()),
@@ -178,7 +183,8 @@ impl Daemon {
                 self.save(p);
                 Response::Ok
             }
-            Request::DeleteProfile { id } => {
+            Request::DeleteUnused { id } if id == self.active => missing(),
+            Request::DeleteProfile { id } | Request::DeleteUnused { id } => {
                 if !self.profiles.contains_key(&id) || self.profiles.len() == 1 {
                     return missing();
                 }
@@ -282,15 +288,6 @@ impl Rig {
         let out = self.session.connected();
         self.run(out);
         self.settle();
-    }
-
-    /// The pipe breaks: requests on the way are lost and the daemon drops the draft of the connection.
-    pub fn disconnect(&mut self) {
-        let out = self.session.disconnected();
-        self.run(out);
-        self.daemon.queue.clear();
-        self.daemon.events.clear();
-        self.daemon.preview = None;
     }
 
     /// The daemon handles what was sent, but no reply reaches the session.

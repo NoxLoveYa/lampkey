@@ -79,6 +79,7 @@ impl Engine {
             | Request::DuplicateProfile { .. }
             | Request::RenameProfile { .. }
             | Request::DeleteProfile { .. }
+            | Request::DeleteUnused { .. }
             | Request::SetActiveProfile { .. }
             | Request::ImportProfile { .. }
             | Request::ExportProfile { .. }

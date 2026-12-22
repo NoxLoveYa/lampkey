@@ -6,7 +6,7 @@ use std::time::Instant;
 use led_core::{Profile, ProfileId, profile::ProfileSummary};
 use slint::TimerMode;
 
-use super::{App, Tag};
+use super::{App, Tag, shell::Lasting};
 use crate::{
     draft::Draft,
     look::{self, Notice, OnKeyboard, Out, Session, same_light},
@@ -176,12 +176,20 @@ impl App {
             Notice::SavedAsNew { name } => {
                 self.toast(&format!("Saved as {name}. The newer look stays as it is."))
             }
-            Notice::DraftNotWritten { name, why } => self.show_error(&format!(
-                "Couldn't keep the changes to {name} on disk: {why}. Save them before you close."
-            )),
-            Notice::DraftUnreadable { file } => self.show_error(&format!(
-                "Couldn't read the unsaved changes in {file}. The file is kept as {file}.bad."
-            )),
+            Notice::Recovered { name } => {
+                self.toast(&format!("Your changes to a preset are now the look {name}."))
+            }
+            Notice::OnKeyboard { name } => self.toast(&format!("{name} is on your keyboard")),
+            Notice::DraftNotWritten { name, why } => self.show_lasting(
+                Lasting::DraftsNotWritten,
+                &format!(
+                    "Couldn't keep the changes to {name} on disk: {why}. Save them before you close."
+                ),
+            ),
+            Notice::DraftsWritten => self.end_lasting(Lasting::DraftsNotWritten),
+            Notice::DraftUnreadable { files } => {
+                self.show_lasting(Lasting::DraftsUnreadable, &unreadable(&files))
+            }
             Notice::NotConnected => {
                 self.show_error("led-setter is not running. Start it, then try again.")
             }
@@ -191,6 +199,20 @@ impl App {
             }
         }
     }
+}
+
+fn unreadable(files: &[String]) -> String {
+    let (names, rest) = files.split_at(files.len().min(3));
+    let mut names = names.join(", ");
+    if !rest.is_empty() {
+        names = format!("{names} and {} more", rest.len());
+    }
+    let kept = if files.len() == 1 {
+        "The file is kept, renamed to .bad."
+    } else {
+        "The files are kept, renamed to .bad."
+    };
+    format!("Couldn't read the unsaved changes in {names}. {kept}")
 }
 
 /// The reply to these says when the daemon's frames are up to date again (`FrameGate`).

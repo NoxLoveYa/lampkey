@@ -13,6 +13,13 @@ const TOAST_LONG: Duration = Duration::from_secs(8);
 
 type Action = Box<dyn FnOnce(&App)>;
 
+/// What a message that stays is about; a newer one of the same replaces it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lasting {
+    DraftsNotWritten,
+    DraftsUnreadable,
+}
+
 pub(crate) struct Toast {
     text: String,
     /// The button and what it does.
@@ -30,6 +37,8 @@ pub(crate) struct ShellState {
     toast: Option<Toast>,
     /// Shown when `toast` ends.
     waiting: Option<Toast>,
+    /// Errors about lost or unwritten work: on screen whenever no other message is, until closed or ended.
+    lasting: Vec<(Lasting, String)>,
 }
 
 impl App {
@@ -155,6 +164,28 @@ impl App {
         self.show_toast(text, None, true, false);
     }
 
+    /// An error that stays until its "Close" button, or [`App::end_lasting`].
+    pub(crate) fn show_lasting(&self, about: Lasting, text: &str) {
+        {
+            let mut shell = self.shell();
+            shell.lasting.retain(|(a, _)| *a != about);
+            shell.lasting.push((about, text.to_owned()));
+        }
+        self.sync_lasting();
+    }
+
+    pub(crate) fn end_lasting(&self, about: Lasting) {
+        self.shell().lasting.retain(|(a, _)| *a != about);
+        self.sync_lasting();
+    }
+
+    /// Without touching the time of another message that is on screen.
+    fn sync_lasting(&self) {
+        if self.shell().toast.is_none() {
+            self.sync_toast();
+        }
+    }
+
     /// The newest message is shown; only an error on screen keeps its time, and one message waits behind it.
     fn show_toast(
         &self,
@@ -201,22 +232,28 @@ impl App {
         };
         let global = window.global::<Shell<'_>>();
         let shell = self.shell();
-        let Some(toast) = &shell.toast else {
-            // Its text stays while it fades.
-            global.set_toast_open(false);
+        let (text, label, error, time) = match (&shell.toast, shell.lasting.first()) {
+            (Some(toast), _) => {
+                let label = toast.action.as_ref().map_or("", |(label, _)| label);
+                let long = toast.error || toast.action.is_some();
+                let time = if long { TOAST_LONG } else { TOAST_TIME };
+                (&toast.text, label, toast.error, Some(time))
+            }
+            (None, Some((_, text))) => (text, "Close", true, None),
+            (None, None) => {
+                // Its text stays while it fades.
+                global.set_toast_open(false);
+                self.toast_timer.stop();
+                return;
+            }
+        };
+        global.set_toast_text(text.as_str().into());
+        global.set_toast_action(SharedString::from(label));
+        global.set_toast_error(error);
+        global.set_toast_open(true);
+        let Some(time) = time else {
             self.toast_timer.stop();
             return;
-        };
-        global.set_toast_text(toast.text.as_str().into());
-        global.set_toast_action(SharedString::from(
-            toast.action.as_ref().map_or("", |(label, _)| label),
-        ));
-        global.set_toast_error(toast.error);
-        global.set_toast_open(true);
-        let time = if toast.error || toast.action.is_some() {
-            TOAST_LONG
-        } else {
-            TOAST_TIME
         };
         let weak = self.me.clone();
         self.toast_timer
@@ -239,6 +276,16 @@ impl App {
     }
 
     fn toast_clicked(&self) {
+        // "Close" of a message that stays.
+        if self.shell().toast.is_none() {
+            let mut shell = self.shell();
+            if !shell.lasting.is_empty() {
+                shell.lasting.remove(0);
+            }
+            drop(shell);
+            self.sync_toast();
+            return;
+        }
         if self
             .shell()
             .toast

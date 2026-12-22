@@ -285,7 +285,7 @@ impl App {
             name: Some(layout.name),
         });
         self.use_preset(use_key(&entry.key), &preset);
-        self.toast(&format!("{} is on your keyboard", preset.name));
+        self.with_session(|s| s.say_when_on_keyboard(&preset.name));
         self.go(Screen::Lighting);
     }
 

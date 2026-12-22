@@ -57,10 +57,16 @@ pub enum Notice {
     DeletedElsewhere { name: String },
     /// Save made the new look `name` and left the newer saved one alone.
     SavedAsNew { name: String },
-    /// The changes are only in memory.
+    /// Changes to a preset that was still being made at the last close are the look `name` now.
+    Recovered { name: String },
+    /// What was asked for with `say_when_on_keyboard` is on the keyboard.
+    OnKeyboard { name: String },
+    /// The changes are only in memory. Stays until the next good write.
     DraftNotWritten { name: String, why: String },
-    /// A draft file was damaged and set aside.
-    DraftUnreadable { file: String },
+    /// Every draft is on disk again.
+    DraftsWritten,
+    /// Draft files that were damaged.
+    DraftUnreadable { files: Vec<String> },
     /// Nothing was done: the daemon is not there.
     NotConnected,
     /// The daemon refused, or a name is not usable.
