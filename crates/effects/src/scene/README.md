@@ -12,8 +12,11 @@ units): big shapes, motion, real black between them.
 
 Then one or more `presets/lab/<slug>.json` (copy one; a test demands at least one per scene). A preset is not
 named like another scene.
-`stack-<name>.json` is a `kind: "profile"` of up to 3 layers with a scene among them, the top one first. Names are
-unique across `presets/lab`, `effect` and `profile`.
+A scene with the role Base may stand alone (`kind: "effect"`). Any other needs a base below it: a
+`kind: "profile"` of 2 or 3 layers, the top one first, the base last (`cargo xtask presets check`). Many Base
+scenes leave half the keys dark: put a dim Still or slow Wave below unless the dark is the point.
+`stack-<name>.json` mixes scenes and does not count as the preset of one. Names are unique across `presets/lab`,
+`effect` and `profile`.
 
 ## Rules, checked by `tests/` over every scene
 
@@ -21,8 +24,9 @@ unique across `presets/lab`, `effect` and `profile`.
 - Right with 1, 2 and 16 colours, speed 0.1 and 4, `dt` 0 and days, an empty and a one-key board.
 - Every default colour can be seen, and every offered direction looks different.
 - At most 3 flashes a second per key (the limiter's measure, below), with white, red, blue and the default
-  colours, at speeds 1 and 4, under typing and held keys. Lab presets too. The board does not jump from dark to
-  bright within 100 ms while one types; eight keys at once may light it.
+  colours, at speeds 1 and 4, under typing and held keys. Lab presets and the shipped
+  stacks too. The board does not jump from dark to bright within 100 ms while one types; eight keys at once may
+  light it.
 - `covers: true` means every key is opaque. Else leave untouched keys at `Rgba::CLEAR`. In a stack, an opaque
   dark key still shows what is below unless the layer's `blend` is `cover` (`../compositor.rs`).
 - Reactive: transparent and `Next::OnInput` at rest, within 30 s of scene time. Keep position and time only. A
