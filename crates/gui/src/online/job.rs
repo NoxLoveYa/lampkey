@@ -42,7 +42,7 @@ impl Failure {
             Failure::Offline => "Not downloaded",
             Failure::Damaged => "Damaged",
             Failure::TooLarge => "Too large",
-            Failure::Newer(_) => "Needs a newer app",
+            Failure::Newer(_) => "Needs a newer led-setter",
         }
     }
 }

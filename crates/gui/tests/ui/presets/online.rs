@@ -531,7 +531,7 @@ fn a_preset_for_a_newer_app_says_which_and_cannot_be_used() {
     assert!(!page.get_main_enabled() && !page.get_save_enabled());
     assert_eq!(
         (page.get_main_tip().as_str(), page.get_fit().as_str()),
-        (needs, "Needs a newer app")
+        (needs, "Needs a newer led-setter")
     );
     settle();
     shot_both("preset-online-newer", &on.c.window);

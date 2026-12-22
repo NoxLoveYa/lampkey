@@ -198,11 +198,11 @@ export component LayersScreen inherits StageScreen {
             height: parent.height - self.y;
         }
 
-        if LayersUi.ready && LayersUi.cards.length == 0: Soft {
+        if LayersUi.cards.length == 0: Soft {
             y: Tokens.low ? 40px : 44px;
             height: 40px;
             x: 0px;
-            text: "This look has no layers, so the keyboard is dark. Add one to light it.";
+            text: LayersUi.ready ? "This look has no layers, so the keyboard is dark. Add one to light it." : "One moment...";
         }
     }
 }

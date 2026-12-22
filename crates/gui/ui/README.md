@@ -39,7 +39,10 @@ it has filters, and a `PageBody`. Children of both begin under the bar.
 - **`Dock`:** `sheet: true` for settings, `bare: true` for the strip from edge to edge.
 - **`PageBody`:** `most` limits the width; `content-y <=> <Area>Ui.<place>` keeps the place; `reveal(y, height)` on `arrived`.
 - **Dialogs:** `Dialog { open: XUi.asking; ... accepted => { XUi.asking = false; ... } cancelled => { XUi.asking = false; } }`.
-  The owner closes it. The stage and the covers rest meanwhile. `own-focus: true` with a `Field { first: true; }` inside.
+  The owner closes it. The stage and the covers rest meanwhile. The focus goes to the main button, or to Cancel when that one
+  is missing or disabled; a dialog with steps calls `focus-button()` at each. `own-focus: true` with a
+  `Field { first: true; }` inside. `far` is a third, quiet button at the left.
+- **Message:** `Shell` shows it (`app.toast`). Its button is the next Tab stop after the screen, before the bar.
 
 ## Widgets (`ui/parts/`)
 
@@ -47,11 +50,12 @@ Owners keep `current`, `checked`, `on-now` and `value` bound to their state and 
 
 | Widget | Notes |
 |---|---|
-| `Button` | `kind`: `plain`, `main` (one per screen), `quiet`; `small`, `icon`; an icon alone needs a `tip` |
+| `Button` | `kind`: `plain`, `main` (one per screen), `quiet`; `small`, `icon`; an icon alone needs a `tip`. A `quiet` one at the edge of a column stands 10 px further out, so that its text is on the edge |
 | `MenuButton`, `Menu` | `rows: [MenuRow]`, `picked(i)`, `opening()` to fill the rows |
 | `Segments`, `Chips`, `ToggleChips` | one of a few; one filter; sets that can be on together |
 | `Switch`, `Slider`, `SliderRow`, `Field`, `Search` | |
 | `Card`, `LargeCard` | pictures of lighting, see Covers; `called <=> root.called` for the arrows, `LargeCard` also `stop <=> root.stop` |
+| `Picture` | the picture alone; `corners` is the colour it lies on when that is not the page |
 | `Band`, `Empty`, `ScrollArea`, `Icon` | |
 | `Words`, `Soft`, `Label`, `H1`, `H2`, `GroupTitle`, `H3` | text; no other sizes |
 
@@ -83,6 +87,9 @@ are dimmed), `interactive`, `paused`, `name`. Call `app.refresh_stage()` when th
 `ui.set_covers(app.cover_pictures(CoverGroup::X))`; whenever the list changes:
 `app.set_covers(CoverGroup::X, vec![CoverSpec { layout, art, framing }])`, in the order of the cards. Only cards in view are
 drawn, within the budget of section 8 of the design.
+
+**Rows.** Fill a model that a list shows with `sync_model(&model, rows)`: it keeps the rows that stay, so the card with the
+focus keeps it. A new model builds every card again and the focus is lost.
 
 **Timer.** `motion.rs` has the only timer that repeats, for stage and covers. Do not start another; it stops when nothing moves.
 
