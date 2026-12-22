@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="css/controls.css">
 <link rel="stylesheet" href="css/presets.css">
 <link rel="modulepreload" href="js/presets.js">
+<noscript><style>#pr-loading { display: none; }</style></noscript>
 </head>
 <body>
 <!-- `data-calm`: the ground (fluid.js) stays under this luminance behind the block, so its text is readable. -->
@@ -57,11 +58,12 @@
     <p class="opening__label sheet" id="shelf-label" aria-hidden="true" hidden><b></b><span><span class="key">A</span>Press keys</span></p>
     <div class="opening__text">
       <h1 id="opening-h" data-calm="0.15"><span>Pick a preset. </span><span>Watch it play.</span></h1>
-      <p class="lead" data-calm="0.055">Every profile and effect in the library, running on the app's own effects code. Point at a keyboard and press keys.</p>
+      <p class="lead" data-calm="0.05">Every profile and effect in the library, running on the app's own effects code. Point at a keyboard and press keys.</p>
     </div>
   </section>
 
   <p class="notice sheet" id="pr-loading" role="status">Loading the presets</p>
+  <noscript><p class="notice sheet">The previews need JavaScript. Every preset is a file in the <a class="link" href="https://github.com/NoxLoveYa/led-setter/tree/main/presets">presets folder on GitHub</a>.</p></noscript>
   <div class="library" id="pr-tool" hidden>
     <div class="dock sheet" id="pr-dock" role="search" aria-label="Presets">
       <div class="field">

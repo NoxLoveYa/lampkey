@@ -7,6 +7,7 @@ main > section { position: relative; padding-inline: var(--edge); }
 @media (min-width: 760px) {
   .hero__stage canvas[data-flat] { left: 9%; width: 87%; }
   .tray__stage canvas[data-flat] { width: 90%; }
+  .file__stage canvas[data-flat] { left: calc(var(--edge) * 1.9); width: calc(94% - var(--edge) * 1.9); }
 }
 
 /* ---- hero: the title lies across the upper left, the board comes in from the lower right ------------------------- */

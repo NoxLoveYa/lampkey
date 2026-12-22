@@ -188,7 +188,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     }
   }
 
-  const learn = () => (study ??= studyPreset(fresh, layout, presetText));
+  const learn = () => (study ??= studyPreset(fresh, layout, presetText, presetSource));
 
   // Lets go of the keys the page pressed by itself.
   function endGhosts() {

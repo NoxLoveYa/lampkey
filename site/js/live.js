@@ -24,7 +24,7 @@ export function keyIndex(layout) {
 /** `text`: the preset file; `source`: the layout file it was made on, or null. Throws when the engine refuses the preset. */
 export function createLive({ engine, text, layout, layoutText, source = null }) {
   const fresh = () => engine.preview(text, layoutText, source);
-  const study = studyPreset(fresh, layout, text);
+  const study = studyPreset(fresh, layout, text, source);
   const bar = layout.keys.flatMap((k, i) => (isSpaceSlot(k.id) ? [i] : []));
   const capsOf = (key) => (bar.includes(key) ? bar : [key]); // the five slots of a space bar sink together
   const down = new Set(); // the keys the visitor holds

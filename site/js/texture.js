@@ -1,5 +1,5 @@
 // The weave over the ground: a tile of fine twill (light threads, dark gaps) that comes and goes in soft patches, with a
-// little grain in it. Painted once, semi-transparent, at the screen's own pixel size, and tiled by CSS (.grain).
+// little grain in it. Painted once, semi-transparent, at the screen's own pixel size (2 at most), and tiled by CSS (.grain).
 
 const TILE = 256; // CSS pixels
 const PITCH = 4; // CSS pixels from thread to thread: divides TILE, so the tile has no seam
@@ -22,7 +22,7 @@ function patches(cells) {
 
 export function paintTexture(el) {
   if (!el) return;
-  const dpr = Math.min(Math.max(1, Math.round(window.devicePixelRatio || 1)), 3);
+  const dpr = Math.min(Math.max(1, Math.round(window.devicePixelRatio || 1)), 2);
   const n = TILE * dpr;
   const pitch = PITCH * dpr;
   const c = document.createElement('canvas');

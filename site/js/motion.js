@@ -28,3 +28,6 @@ export const motion = {
     show();
   },
 };
+
+// the system setting may change while the page is open
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => motion.set(e.matches));

@@ -97,6 +97,13 @@ a { color: inherit; }
   .nav__links a { padding: 14px; font-size: 17px; }
 }
 @media (max-width: 479px) { .nav .cap--light { padding-inline: 14px; } .nav__long { display: none; } }
+/* the narrowest phones: the brand is its mark, its name still read out */
+@media (max-width: 359px) {
+  .nav { gap: 6px; padding: 0 7px 0 12px; }
+  .nav__end { gap: 6px; }
+  .nav .brand { gap: 0; font-size: 0; }
+  .nav .cap--light { padding-inline: 11px; }
+}
 
 /* ---- footer -------------------------------------------------------------------------------------------------------- */
 .foot { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; margin: 0 calc(var(--edge) * -1); padding: 24px var(--edge); font-size: 15px; background: rgb(5 7 15 / .86); border-top: 1px solid var(--sheet-line); }

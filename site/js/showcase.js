@@ -6,7 +6,7 @@
 //   const ghost = createGhost(study.script, press); // goes on pressing from there; null script: nothing to press
 //
 // A preset gets the same script each time on the same layout, so its still picture is always the same picture; which place
-// of the board it starts at follows from its file, so that cards side by side do not play in step.
+// of the board it starts at follows from its file, so that cards side by side do not play in step. So it is studied once.
 
 import { isSpaceSlot } from './space-bar.js';
 
@@ -142,8 +142,21 @@ function run(preview, script, to, see) {
   if (ghost) ghost.letGo();
 }
 
-/** { at, script, best }: the clock time of the preset's still picture, the presses it needs (null: none), its brightest light. */
-export function studyPreset(make, layout, text) {
+const studies = new WeakMap(); // layout -> Map of preset file + source layout -> its study
+
+/**
+ * { at, script, best }: the clock time of the preset's still picture, the presses it needs (null: none), its brightest
+ * light. `source`: the layout file `make` fits the painted keys from, or null.
+ */
+export function studyPreset(make, layout, text, source = null) {
+  const known = studies.get(layout) ?? new Map();
+  studies.set(layout, known);
+  const key = `${text.length}:${text}${source ?? ''}`;
+  if (!known.has(key)) known.set(key, study(make, layout, text));
+  return known.get(key);
+}
+
+function study(make, layout, text) {
   let turn = 0;
   for (let i = 0; i < text.length; i++) turn = (turn * 31 + text.charCodeAt(i)) % 9973;
   const first = make();

@@ -43,7 +43,6 @@ export function dominantColors(rgb, count = 3) {
 }
 
 const lerp = (a, b, k) => a + (b - a) * k;
-const listeners = new Set();
 const ringListeners = new Set();
 const state = { colors: FALLBACK.map((c) => c.slice()), energy: 0.3, focusEl: null };
 let target = { colors: FALLBACK, energy: 0.3 };
@@ -69,7 +68,6 @@ export const ambient = {
     const k = 1 - Math.exp(-dt / TAU);
     for (let i = 0; i < 3; i++) for (let c = 0; c < 3; c++) state.colors[i][c] = lerp(state.colors[i][c], target.colors[i][c], k);
     state.energy = lerp(state.energy, target.energy, k);
-    for (const l of listeners) l(state);
   },
   /** The element the page light comes from; null for none. */
   focus(el) {
@@ -81,10 +79,5 @@ export const ambient = {
   },
   onRing(fn) {
     ringListeners.add(fn);
-  },
-  /** Runs `fn(state)` after every push. Returns the way to stop. */
-  subscribe(fn) {
-    listeners.add(fn);
-    return () => listeners.delete(fn);
   },
 };
