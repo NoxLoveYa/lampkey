@@ -205,10 +205,12 @@ impl Lists {
 
         let mut shown: Vec<&Entry> = self.builtin.iter().filter(|e| e.matches(&terms)).collect();
         shown.sort_by_key(|e| (e.maker.to_lowercase(), e.name.to_lowercase(), e.id.clone()));
-        let mut maker: Option<&str> = None;
+        // Grouped as they are sorted: a maker written two ways has one heading.
+        let mut maker: Option<String> = None;
         for e in &shown {
-            if maker != Some(e.maker.as_str()) {
-                maker = Some(e.maker.as_str());
+            let of = e.maker.to_lowercase();
+            if maker.as_ref() != Some(&of) {
+                maker = Some(of);
                 rows.push(PickRow::header(&e.maker));
             }
             rows.push(item(e));
@@ -312,6 +314,16 @@ mod tests {
         assert!(jade.current);
         assert_eq!(jade.status, Some(Status::Unverified));
         assert_eq!(rows.iter().filter(|r| r.current).count(), 1);
+    }
+
+    #[test]
+    fn a_maker_written_two_ways_has_one_heading() {
+        let mut lists = lists();
+        let loud = e("gateron/x", "A", "GATERON", "nylon", Status::Verified);
+        lists.builtin.push(loud);
+        let rows = lists.rows("", "");
+        let headers = rows.iter().filter(|r| r.title.to_lowercase() == "gateron");
+        assert_eq!(headers.count(), 1);
     }
 
     #[test]

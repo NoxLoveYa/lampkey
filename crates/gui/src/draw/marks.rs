@@ -85,6 +85,8 @@ pub fn rings(marks: &Marks, layout: &Layout, place: &Place, dark: bool, scale: f
         ring(key, &hover, marks.one_light);
     }
     let mut selected_keys: Vec<KeyId> = marks.selected.iter().map(|k| k.base()).collect();
+    // The lights of a space bar need not be neighbours in the selection.
+    selected_keys.sort_unstable();
     selected_keys.dedup();
     for key in &selected_keys {
         ring(*key, &selected, false);
@@ -191,6 +193,21 @@ mod tests {
         assert_eq!(of(Some(key), &[key]), of(None, &[key]));
         assert!(!of(Some(key), &[]).is_empty());
         assert!(of(None, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_key_chosen_twice_gets_one_ring() {
+        let layout = test_layout("60he-plus-ansi");
+        let place = Place::fit(layout.size, (1100, 420), 0.0, 58.0);
+        let drawn = |selected: &[KeyId]| {
+            let marks = Marks {
+                selected: selected.to_vec(),
+                ..Marks::default()
+            };
+            rings(&marks, &layout, &place, true, 1.0).len()
+        };
+        let (two, four) = (KeyId::SpaceLed(2), KeyId::SpaceLed(4));
+        assert_eq!(drawn(&[two, KeyId::KeyA, four]), drawn(&[two, KeyId::KeyA]));
     }
 
     #[test]
