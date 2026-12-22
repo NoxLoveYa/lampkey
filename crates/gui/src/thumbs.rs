@@ -14,6 +14,8 @@ use crate::geometry;
 pub const STILL: Duration = Duration::from_millis(1100);
 /// A played picture loops after this long.
 const CYCLE: Duration = Duration::from_secs(3);
+/// Where each pass after the first begins.
+const LOOP_FROM: Duration = Duration::from_millis(500);
 /// The plate behind the keys and the face of a key that is off.
 const PLATE: [u8; 3] = [10, 12, 18];
 const KEY_OFF: [u8; 3] = [24, 27, 35];
@@ -141,7 +143,13 @@ impl Player {
     /// The key colors at `t` (time since the start; the picture loops every few seconds). Times must not go back
     /// except by the loop.
     pub fn colors_at(&mut self, t: Duration) -> Vec<Rgb> {
-        let cycle = Duration::from_nanos((t.as_nanos() % CYCLE.as_nanos()) as u64);
+        // The loop goes back to just before the first press: from 0 every typing card would go dark at once.
+        let cycle = if t < CYCLE {
+            t
+        } else {
+            let past = (t - LOOP_FROM).as_nanos() % (CYCLE - LOOP_FROM).as_nanos();
+            LOOP_FROM + Duration::from_nanos(past as u64)
+        };
         let since = match self.last {
             Some(last) if last <= cycle => last,
             Some(_) => {
@@ -448,15 +456,22 @@ mod tests {
         let layout = layout();
         let layers = [demo_layer(EffectKind::Ripple)];
         let direct = still(&layout, &layers);
-        // Step a whole pass and a bit of the next at 33 ms, then land exactly one cycle after STILL.
+        // Step a whole pass and a bit of the next at 33 ms, then land exactly one pass after STILL.
+        let again = CYCLE + STILL - LOOP_FROM;
         let mut p = Player::new(&layout, &layers);
         let mut t = Duration::ZERO;
-        while t + Duration::from_millis(33) < CYCLE + STILL {
+        while t + Duration::from_millis(33) < again {
             t += Duration::from_millis(33);
             p.colors_at(t);
         }
-        assert_eq!(p.colors_at(CYCLE + STILL), direct, "every pass is the same");
+        assert_eq!(p.colors_at(again), direct, "every pass is the same");
         assert!(lit(&direct) > 0);
+        // A later pass does not start with the dark before the first press: 0.6 s into the loop it is lit, 0.1 s
+        // after its start.
+        let mut p = Player::new(&layout, &layers);
+        for ms in [3_100, 5_600, 8_100] {
+            assert!(lit(&p.colors_at(Duration::from_millis(ms))) > 0, "{ms} ms");
+        }
     }
 
     #[test]
