@@ -2,7 +2,9 @@
 //! layers an upper one hides, and where a dragged card lands.
 //! `layers[0]` is the top layer, as in the profile.
 
-use led_core::{BlendMode, EffectKind, EffectSpec, Layer, Rgb};
+use led_core::{BlendMode, EffectKind, EffectSpec, Layer, Rgb, Role};
+
+use crate::roles;
 
 /// The effects that draw on every key: Static, Breathing, Wave, Spectrum and the scenes that cover. Paint draws
 /// only its keys and the reactive effects only what is pressed.
@@ -16,16 +18,16 @@ pub fn fills_every_key(kind: EffectKind) -> bool {
     }
 }
 
-/// Where a new layer of `kind` goes. Paint and the reactive effects go on top. A full-key effect goes just
-/// above the highest full-key layer (or at the bottom when there is none), so it never covers what the user
-/// painted or what reacts to typing.
+/// Where a new layer of `kind` goes: under every layer whose role lies further up, so nothing it lights covers what
+/// moves over the base, reacts to typing or was painted. The first base goes to the bottom.
 pub fn insert_index(layers: &[Layer], kind: EffectKind) -> usize {
-    if !fills_every_key(kind) {
-        return 0;
+    let role = kind.role();
+    if role == Role::Base && !roles::has_base(layers) {
+        return layers.len();
     }
     layers
         .iter()
-        .position(|l| fills_every_key(l.effect.kind()))
+        .position(|l| l.effect.kind().role() <= role)
         .unwrap_or(layers.len())
 }
 
@@ -99,7 +101,7 @@ pub fn make_room(row: usize, from: usize, target: usize) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use led_core::EffectSpec;
+    use led_core::{EffectSpec, Scene};
 
     use super::*;
 
@@ -111,34 +113,32 @@ mod tests {
         kinds.iter().map(|&k| layer(k)).collect()
     }
 
-    #[test]
-    fn full_key_effects_go_above_the_highest_full_key_layer() {
-        use EffectKind::*;
-        let layers = stack(&[Paint, Ripple, Wave, Static]);
-        assert_eq!(insert_index(&layers, Breathing), 2, "just above the Wave");
-        assert_eq!(insert_index(&layers, Static), 2);
-        assert_eq!(insert_index(&layers, Spectrum), 2);
-        assert_eq!(insert_index(&layers, Wave), 2);
-    }
+    const DRIFT: EffectKind = EffectKind::Scene(Scene::Fireflies);
+    const PRESS: EffectKind = EffectKind::Ripple;
 
     #[test]
-    fn a_full_key_effect_with_none_below_goes_to_the_bottom() {
+    fn a_new_layer_goes_over_its_own_role_and_under_the_ones_further_up() {
         use EffectKind::*;
-        assert_eq!(insert_index(&[], Static), 0);
-        let layers = stack(&[Paint, Fade]);
-        assert_eq!(insert_index(&layers, Wave), 2, "under paint and reactive");
-    }
-
-    #[test]
-    fn paint_and_reactive_effects_always_go_on_top() {
-        use EffectKind::*;
-        let layers = stack(&[Static, Wave]);
-        for kind in [Paint, Ripple, Fade] {
-            assert_eq!(insert_index(&layers, kind), 0, "{kind:?}");
+        let layers = stack(&[Paint, PRESS, DRIFT, Static]);
+        assert_eq!(insert_index(&layers, Wave), 3, "directly above the base");
+        assert_eq!(insert_index(&layers, DRIFT), 2);
+        assert_eq!(insert_index(&layers, Fade), 1);
+        assert_eq!(insert_index(&layers, Paint), 0);
+        // The newest of two bases is the one that shows.
+        assert_eq!(insert_index(&stack(&[PRESS, Wave, Static]), Breathing), 1);
+        for kind in [Static, DRIFT, PRESS, Paint] {
+            assert_eq!(insert_index(&[], kind), 0, "{kind:?}");
         }
-        assert_eq!(insert_index(&[], Paint), 0);
     }
 
+    #[test]
+    fn the_first_base_goes_to_the_bottom() {
+        use EffectKind::*;
+        assert_eq!(insert_index(&stack(&[Paint, DRIFT]), Wave), 2);
+        // A base that was dragged over a reactive layer is not what the look stands on.
+        assert_eq!(insert_index(&stack(&[Static, PRESS]), Wave), 2);
+        assert_eq!(insert_index(&stack(&[PRESS]), DRIFT), 1);
+    }
     fn cover(kind: EffectKind) -> Layer {
         Layer {
             blend: BlendMode::Cover,
