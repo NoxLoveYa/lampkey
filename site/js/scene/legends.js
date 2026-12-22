@@ -1,7 +1,7 @@
 // What is printed on the caps: lowercase, one size, one light weight, and a few line icons. Both boards draw from here.
 
-const FAMILY = '"Mona Sans", Geist, system-ui, sans-serif';
-const WEIGHT = 420;
+const FAMILY = '"Hanken Grotesk", system-ui, sans-serif';
+const WEIGHT = 450;
 export const LEGEND_FONT = `${WEIGHT} 28px ${FAMILY}`;
 
 const WORDS = {
