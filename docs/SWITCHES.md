@@ -215,7 +215,7 @@ enum CalibrationPattern { Grid { center: [f32; 2], step: f32 }, Uniform { uv: [f
 - **Per-key (v1, owner 2026-12-20):** `SwitchSetting.keys: BTreeMap<KeyId, KeySwitch>`, applied per
   key (the key's `gains` replace the board's); `KeySwitch { id, name, gains }` is a snapshot like the
   board's, so the GUI shows which switch a key has without the list. A key's gains apply to every LED slot it owns:
-  an override on `Space` scales all 5 slots `Space.1..5` of a 60 / 80 % board (the slot reads `Space`
+  an override on `Space` scales every slot `Space.n` of a 60 / 80 % board (the slot reads `Space`
   through `key::lookup`; there is no `KeyDef.extra_leds` field, see [SPACE-LEDS.md](SPACE-LEDS.md)). `SetSwitch` always carries the full setting, overrides included.
 
 ## 9. Owner answers (2026-12-20)

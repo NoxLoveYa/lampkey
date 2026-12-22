@@ -400,11 +400,11 @@ mod tests {
 
     #[test]
     fn a_part_of_the_bar_is_erased_alone() {
-        let parts: Vec<KeyId> = (1..=5).map(KeyId::SpaceLed).collect();
+        let parts = [1, 2, 4, 5].map(KeyId::SpaceLed);
         let mut held = BTreeMap::from([(KeyId::Space, RED), (KeyId::KeyA, BLUE)]);
         erase(&mut held, KeyId::SpaceLed(2), &parts);
         assert_eq!(lookup_color(&held, KeyId::SpaceLed(2)), None);
-        for n in [1, 3, 4, 5] {
+        for n in [1, 4, 5] {
             assert_eq!(lookup_color(&held, KeyId::SpaceLed(n)), Some(RED));
         }
         assert_eq!(held.get(&KeyId::KeyA), Some(&BLUE));
@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn a_bar_counts_as_one_painted_key() {
-        let mut keys: BTreeMap<KeyId, Rgb> = (1..=5).map(|n| (KeyId::SpaceLed(n), RED)).collect();
+        let mut keys: BTreeMap<KeyId, Rgb> = [1, 2, 4, 5].map(|n| (KeyId::SpaceLed(n), RED)).into();
         assert_eq!(painted_text(&keys), "1 painted key");
         keys.insert(KeyId::KeyA, RED);
         assert_eq!(painted_text(&keys), "2 painted keys");

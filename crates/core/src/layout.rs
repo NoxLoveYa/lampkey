@@ -121,7 +121,7 @@ pub enum LayoutError {
     },
     #[error("keys {0} and {1} overlap")]
     Overlap(KeyId, KeyId),
-    /// The layout has `Space` and a `Space.n`: the bar is one key or five slots, not both.
+    /// The layout has `Space` and a `Space.n`: the bar is one key or one slot per light, not both.
     #[error("layout has both the whole space bar {0} and its segments")]
     WholeAndSegments(KeyId),
 }
@@ -146,7 +146,7 @@ impl Layout {
     }
 
     /// The slots (frame indexes) that show `key`: its own, or for the physical key `Space` every
-    /// `Space.n` (5 on a 60HE). Empty when the layout has none.
+    /// `Space.n` (4 on a 60HE). Empty when the layout has none.
     pub fn slots(&self, key: KeyId) -> impl Iterator<Item = usize> + '_ {
         self.keys
             .iter()
@@ -155,8 +155,16 @@ impl Layout {
             .map(|(i, _)| i)
     }
 
+    /// The board's `Space.n`, left to right: empty when its bar is one key or split.
+    pub fn space_lights(&self) -> impl Iterator<Item = KeyId> + '_ {
+        self.keys
+            .iter()
+            .map(|k| k.id)
+            .filter(|id| id.is_space_led())
+    }
+
     /// True when this board shows `key`: it has a slot for it, or for `key.fallback()` (`Space.2` on a
-    /// board with one space LED, `Space` on one with five).
+    /// board with one space LED).
     pub fn covers(&self, key: KeyId) -> bool {
         self.slots(key).next().is_some()
             || key

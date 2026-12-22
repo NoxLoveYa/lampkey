@@ -52,12 +52,12 @@ fn a_space_press_answers_on_the_whole_bar() {
         .filter(|(_, k)| k.id.base() == KeyId::Space)
         .map(|(slot, _)| slot)
         .collect();
-    assert_eq!(bar.len(), 5);
+    assert_eq!(bar.len(), 4);
     let mut failed = Vec::new();
     for s in reactive() {
         let mut run = Run::new(scene_with(s, vec![Rgb::WHITE], 1.0), board_60());
         run.idle(FRAME);
-        let (out, _) = run.frame(FRAME, &[bar[2]], KeyState::Down);
+        let (out, _) = run.frame(FRAME, &[bar[1]], KeyState::Down);
         let levels: Vec<f32> = bar.iter().map(|&i| light(out[i])).collect();
         if !levels.iter().all(|&l| l > 0.4) {
             failed.push(format!("{s:?}: {levels:.2?}"));

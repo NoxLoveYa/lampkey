@@ -3,8 +3,8 @@
 //! then restores the board's own lighting. The DLL comes from `LED_SETTER_WOOTING_DLL` or the
 //! per-user providers dir. Changes the board's LEDs only; sends no input.
 //!
-//! `-- space-order` writes `Space.1..5` red, orange, yellow, green, blue on a board whose layout has them (red must be
-//! leftmost), everything else black, and holds it for 5 s.
+//! `-- space-order` writes the layout's `Space.n` (1 red, 2 orange, 3 yellow, 4 green, 5 blue) and everything else
+//! black, and holds it for 5 s: the colours must show from left to right in that order. A 60HE has no `Space.3`.
 
 use std::{
     process::ExitCode,
@@ -52,8 +52,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     result
 }
 
-/// `space-order`: `Space.1..5` red, orange, yellow, green, blue and the rest black, held for 5 s; prints the cell
-/// of each. Red leftmost means the cell order in the layout files is right.
+/// `space-order`: each `Space.n` of the layout in its own colour and the rest black, held for 5 s; prints the cell
+/// of each, then what the bar must show.
 fn space_order(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Error>> {
     const COLORS: [(&str, Rgb); 5] = [
         ("red", Rgb::new(255, 0, 0)),
@@ -67,16 +67,22 @@ fn space_order(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Er
     let layout = provider
         .layout(&info.layout)
         .ok_or_else(|| format!("no layout {}", info.layout))?;
-    if layout.slots(KeyId::Space).count() != COLORS.len() {
+    let lights: Vec<KeyId> = layout.space_lights().collect();
+    if lights.is_empty() {
         return Err(format!(
-            "layout {} has no 5 space bar slots (only 60% and 80% boards do)",
+            "layout {} has no space bar slots (only 60% and 80% boards do)",
             layout.id
         )
         .into());
     }
     let mut frame = Frame::for_layout(&layout, Rgb::BLACK);
-    for (n, (name, color)) in (1..).zip(COLORS) {
-        let key = KeyId::SpaceLed(n);
+    let mut shown = Vec::new();
+    for key in lights {
+        let KeyId::SpaceLed(n) = key else {
+            continue;
+        };
+        let (name, color) = COLORS[usize::from(n - 1)];
+        shown.push(name);
         let cell = layout
             .key(key)
             .ok_or_else(|| format!("layout has no {key}"))?
@@ -88,7 +94,10 @@ fn space_order(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Er
         frame.set(&layout, key, color);
     }
     provider.write_frame(&info.id, &layout, &frame)?;
-    println!("wrote the frame: red must be the leftmost LED under the space bar; holding 5 s");
+    println!(
+        "wrote the frame; under the space bar, left to right: {}; holding 5 s",
+        shown.join(", ")
+    );
     sleep(Duration::from_secs(5));
     Ok(())
 }

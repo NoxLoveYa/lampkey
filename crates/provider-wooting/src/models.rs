@@ -429,7 +429,7 @@ mod tests {
             let name = &layout.id;
             match m.device_type {
                 DEVICE_KEYBOARD_60 => {
-                    // 65..=66 keys with the space bar as 5 slots (61..=62 before), 63..=64 on the split variants.
+                    // 64..=66 keys with the space bar as 4 or 5 slots, 63..=64 on the split variants.
                     assert!((63..=66).contains(&n), "{name}: {n} keys");
                     assert!(!f_row && !numpad, "{name}: 60% board with F-row or numpad");
                     assert!(
@@ -439,7 +439,7 @@ mod tests {
                     assert!(has(KeyId::Escape) && has(KeyId::ShiftRight), "{name}");
                 }
                 DEVICE_KEYBOARD_80 => {
-                    assert!((88..=92).contains(&n), "{name}: {n} keys");
+                    assert!((87..=92).contains(&n), "{name}: {n} keys");
                     assert!(f_row && !numpad && has(KeyId::ArrowUp), "{name}");
                 }
                 DEVICE_KEYBOARD_TKL => {
@@ -482,7 +482,7 @@ mod tests {
             // `Backslash` exists on every variant: the ANSI `\` or the ISO/JIS key next to Enter.
             assert!(ids.contains(&KeyId::Backslash), "{name}");
             let split = matches!(v, AnsiSplit | IsoSplit);
-            let bar = ids.contains(&KeyId::Space) || ids.contains(&KeyId::SpaceLed(3));
+            let bar = ids.contains(&KeyId::Space) || ids.iter().any(|id| id.is_space_led());
             assert_eq!(bar, !split, "{name}: space bar");
             assert_eq!(ids.contains(&KeyId::SpaceLeft), split, "{name}: SpaceLeft");
             assert_eq!(
@@ -494,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn the_space_bar_is_five_slots_on_60_and_80_percent_boards_only() {
+    fn the_space_bar_is_one_slot_per_light_on_60_and_80_percent_boards_only() {
         for (m, v) in all_pairs() {
             let layout = load_layout(&layout_id(m, v)).unwrap();
             let name = &layout.id;
@@ -506,19 +506,33 @@ mod tests {
                         layout.key(KeyId::Space).is_none(),
                         "{name}: Space and slots"
                     );
-                    // Left to right: Space.1..5, cells (5, 4)..(5, 8), a fifth of the bar each, one legend.
+                    // The lights of each board, as `SPACE_BAR_LEDS` in generate.py lists them.
+                    let lights: &[u8] = if m.slug == "60he-v2" || v == Jis {
+                        &[1, 2, 3, 4, 5]
+                    } else {
+                        &[1, 2, 4, 5]
+                    };
+                    // Left to right: Space.n at cell (5, 3 + n), an equal part of the bar each, one legend.
                     let ids: Vec<_> = slots.iter().map(|k| k.id).collect();
                     assert_eq!(
                         ids,
-                        (1..=5).map(KeyId::SpaceLed).collect::<Vec<_>>(),
+                        lights
+                            .iter()
+                            .map(|&n| KeyId::SpaceLed(n))
+                            .collect::<Vec<_>>(),
                         "{name}"
                     );
                     let cells: Vec<_> = slots.iter().map(|k| k.matrix).collect();
-                    assert_eq!(cells, (4..=8).map(|c| (5, c)).collect::<Vec<_>>(), "{name}");
+                    assert_eq!(
+                        cells,
+                        lights.iter().map(|&n| (5, 3 + n)).collect::<Vec<_>>(),
+                        "{name}"
+                    );
                     let [x, y, w, h] = slots[0].rect;
                     let bar_w = if v == Jis { 4.75 } else { 6.25 };
+                    let part = bar_w / lights.len() as f32;
                     for (n, k) in slots.iter().enumerate() {
-                        let want = [x + n as f32 * bar_w / 5.0, y, bar_w / 5.0, h];
+                        let want = [x + n as f32 * part, y, part, h];
                         assert!(
                             k.rect.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3),
                             "{name}: {} rect {:?} want {want:?}",
@@ -526,9 +540,12 @@ mod tests {
                             k.rect
                         );
                     }
-                    assert!((w - bar_w / 5.0).abs() < 1e-3, "{name}");
+                    assert!((w - part).abs() < 1e-3, "{name}");
                     let legends: Vec<_> = slots.iter().map(|k| k.label.as_str()).collect();
-                    assert_eq!(legends, ["", "", "Space", "", ""], "{name}");
+                    let want: Vec<&str> = (0..lights.len())
+                        .map(|i| if i == lights.len() / 2 { "Space" } else { "" })
+                        .collect();
+                    assert_eq!(legends, want, "{name}");
                     // The row order of the whole layout keeps the bar where `Space` was: after the left
                     // modifiers, before the right ones.
                     let at = layout.index_of(KeyId::SpaceLed(1)).unwrap();

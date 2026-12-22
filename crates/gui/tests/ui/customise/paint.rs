@@ -180,7 +180,7 @@ fn select_then_choose_a_colour() {
     assert_eq!(ui.get_selected_keys(), 0);
     assert_eq!(shell(window).get_screen(), Screen::Customise);
 
-    // By keys, the space bar with its five lights is one key.
+    // By keys, the space bar with all its lights is one key.
     cursor_on(&c, KeyId::KeyV);
     let stage = window.global::<gui::Stage>();
     stage.invoke_activate();

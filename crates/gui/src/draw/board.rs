@@ -333,7 +333,7 @@ mod tests {
             let up = pixels(&b.draw(&colors));
             let u = b.place.unit as f32;
             // On the face of the bar, which has no legend.
-            let [x, y, w, _] = b.layout.key(KeyId::SpaceLed(3)).unwrap().rect;
+            let [x, y, w, _] = b.layout.key(KeyId::SpaceLed(2)).unwrap().rect;
             let (x, y) = (
                 b.place.x as f32 + (x + w / 2.0) * u,
                 b.place.y as f32 + (y + 0.4) * u,

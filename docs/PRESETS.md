@@ -206,10 +206,10 @@ The map is target ← source: one source key can feed several targets, each targ
 one source. Positions are key centres in key units; no scaling.
 
 1. **Same name:** every used key the target shows maps to itself. Shows = `Layout::covers(key)`: the
-   key has a slot, or its `KeyId::fallback()` has one (`Space` on a 60 % bar of 5 slots `Space.1..5`,
+   key has a slot, or its `KeyId::fallback()` has one (`Space` on a 60 % bar of slots `Space.n`,
    `Space.n` on a board with one `Space`). No window opens for them, and the target slot that serves
    a used key is taken, so no suggestion lands on it. On a one-LED board `Space` shows the average of
-   the painted `Space.1..5` (`docs/SPACE-LEDS.md`).
+   the painted `Space.n` (`docs/SPACE-LEDS.md`).
 2. **Offset:** dx, dy = median of (target centre − source centre) over keys present on both.
    With fewer than 3 common keys, align the layout bounds' top-left instead.
 3. **Suggestions:** for each used key missing on the target, project its centre by (dx, dy);
@@ -217,7 +217,7 @@ one source. Positions are key centres in key units; no scaling.
    not already painted. Where several sources compete for a target, or a source fits several
    targets, the nearest centre wins; an exact tie goes to the lower `KeyId`. Suggestions are
    applied and labelled "same spot".
-4. **Fill new keys** (switch, on): each target key the source layout does not cover (`covers`; `Space.1..5` from a plain `Space` are not new) takes the
+4. **Fill new keys** (switch, on): each target key the source layout does not cover (`covers`; `Space.n` from a plain `Space` are not new, but a light the source bar lacks, `Space.3` from a bar of four, is) takes the
    used source key whose rect contains its back-projected centre. Examples: IntlBackslash ←
    ShiftLeft, SpaceLeft and SpaceRight ← Space, Backquote ← Escape on 60 % → full.
 5. **The rest** stay unmapped and are **kept**: harmless on this board and useful on another.

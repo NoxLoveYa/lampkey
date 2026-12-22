@@ -48,10 +48,21 @@ MODELS = [
     ("uwu-rgb", "Wooting UwU RGB", "uwu", [ANSI]),
 ]
 
-# The five LEDs under the space bar, left to right (col 4 leftmost; the order is not yet confirmed on a
-# board: `cargo run -p provider-wooting --example hw -- space-order`). 60/80% boards only. Each is a
-# slot `Space.1..5` of one fifth of the bar; `Space` stays the physical key (docs/SPACE-LEDS.md).
-SPACE_BAR_LEDS = [(5, 4), (5, 5), (5, 6), (5, 7), (5, 8)]
+# The lights under the space bar, per board: the numbers n of the slots `Space.n`, left to right, each at
+# matrix cell (5, 3 + n). Cell (5, 6) is the switch's own. Each light gets an equal part of the bar; `Space`
+# stays the physical key (docs/SPACE-LEDS.md). Boards not listed have one `Space` key.
+# Four: two each side of the switch, none at (5, 6). Confirmed on a 60HE+ ANSI (owner, 2026-12-22); for the
+# other boards from wooting.io/wooting-80he's FAQ ("similar to the 60HE") and OpenRGB's LED map.
+FOUR = (1, 2, 4, 5)
+FIVE = (1, 2, 3, 4, 5)  # unconfirmed
+SPACE_BAR_LEDS = {
+    "60he": FOUR,
+    "60he-arm": FOUR,
+    "60he-plus": FOUR,  # ANSI checked on the board; ISO not
+    "60he-v2": FIVE,  # no source states a count
+    "80he": FOUR,
+    "80he-jis": FIVE,  # Wooting states two lights, but not their cells
+}
 
 LETTERS = "QWERTYUIOP"
 HOME = "ASDFGHJKL"
@@ -72,18 +83,18 @@ class Board:
         self.keys.append((key, label, x, y, w, h, cell))
 
     def add_space_bar(self, x, y, w, bar):
-        """The space bar: one `Space` key, or with `bar` LEDs one slot `Space.n` per LED, each a fifth of
-        the bar. The middle slot carries the legend."""
+        """The space bar: one `Space` key, or with `bar` lights one slot `Space.n` per light, sharing the bar
+        equally. The slot at the middle (or right of it) carries the legend."""
         if not bar:
             self.add("Space", "Space", x, y, w, 1, (5, 6))
             return
         sw = w / len(bar)
-        for n, cell in enumerate(bar):
-            label = "Space" if n == len(bar) // 2 else ""
-            self.add(f"Space.{n + 1}", label, round(x + n * sw, 4), y, round(sw, 4), 1, cell)
+        for i, n in enumerate(bar):
+            label = "Space" if i == len(bar) // 2 else ""
+            self.add(f"Space.{n}", label, round(x + i * sw, 4), y, round(sw, 4), 1, (5, 3 + n))
 
 
-def main_block(b, fam, var, y0):
+def main_block(b, fam, var, y0, bar):
     """Rows 1..5 of the alpha block (x in key units, y0 = y of the number row). Cells per family."""
     split = var in (ANSI_SPLIT, ISO_SPLIT)
     iso = var in (ISO, ISO_SPLIT, JIS)
@@ -151,11 +162,9 @@ def main_block(b, fam, var, y0):
     else:
         b.add("ShiftRight", "Shift", 12.25, y, 2.75, 1, (4, ec))
 
-    # Row 5: bottom row. Cells 4..8 on 60/80% boards are the 5 LEDs under the space bar: one slot each
-    # (`Space.1..5`). The full-size/TKL SDK picture has no LEDs there (cells 3, 4, 5, 7, 8, 9 are blank),
-    # so those boards keep one `Space` key.
-    # Split-space layouts: which of the 5 LEDs belong to which half is undocumented, so no slots.
-    bar = SPACE_BAR_LEDS if fam in ("60", "80") else ()
+    # Row 5: bottom row. Cells 4..8 on 60/80% boards are under the space bar (SPACE_BAR_LEDS). The
+    # full-size/TKL SDK picture has no LEDs there (cells 3, 4, 5, 7, 8, 9 are blank), so those boards keep one
+    # `Space` key. Split-space layouts: which lights belong to which half is undocumented, so no slots.
     y = y0 + 4
     b.add("ControlLeft", "Ctrl", 0, y, 1.25, 1, (5, 0))
     b.add("MetaLeft", "Win", 1.25, y, 1.25, 1, (5, 1))
@@ -170,7 +179,7 @@ def main_block(b, fam, var, y0):
     else:
         if split:
             # Three keys, 2.75u + 1.25u + 2.25u. guess: cells (5,5), (5,6), (5,7); the middle key's id
-            # and which of the 5 under-space LEDs belong to which half are not documented.
+            # and which of the under-space lights belong to which half are not documented.
             b.add("SpaceLeft", "Space", 3.75, y, 2.75, 1, (5, 5))
             b.add("Vendor1", "Mid", 6.5, y, 1.25, 1, (5, 6))
             b.add("SpaceRight", "Space", 7.75, y, 2.25, 1, (5, 7))
@@ -214,7 +223,7 @@ def build_full(var, numpad):
     b.add("PrintScreen", "Prt", 15.25, 0, 1, 1, (0, 14))
     b.add("Pause", "Pau", 17.25, 0, 1, 1, (0, 15))
     b.add("ScrollLock", "Scr", 16.25, 0, 1, 1, (0, 16))
-    main_block(b, "full", var, 1.5)
+    main_block(b, "full", var, 1.5, ())
     nav_cluster(b, 1.5)
     width = 18.25
     if numpad:
@@ -236,13 +245,13 @@ def build_full(var, numpad):
     return b, [width, 6.5]
 
 
-def build_60(var):
+def build_60(var, bar):
     b = Board()
-    main_block(b, "60", var, 0)
+    main_block(b, "60", var, 0, bar)
     return b, [15, 5]
 
 
-def build_80(var):
+def build_80(var, bar):
     b = Board()
     # Matrix cols are the physical columns on this 17-column board: F1..F8 at cols 1..8, gap at 9.
     b.add("Escape", "Esc", 0, 0, 1, 1, (0, 0))
@@ -252,7 +261,7 @@ def build_80(var):
     b.add("Vendor1", "Mode", 14, 0, 1, 1, (0, 14))
     b.add("PrintScreen", "Prt", 15, 0, 1, 1, (0, 15))
     b.add("Pause", "Pau", 16, 0, 1, 1, (0, 16))
-    main_block(b, "80", var, 1.5)
+    main_block(b, "80", var, 1.5, bar)
     for i, (kid, lab) in enumerate([("Insert", "Ins"), ("Home", "Home")]):
         b.add(kid, lab, 15 + i, 1.5, 1, 1, (1, 15 + i))
     for i, (kid, lab) in enumerate([("Delete", "Del"), ("End", "End")]):
@@ -277,14 +286,15 @@ def build_uwu():
 
 
 def write(slug, name, fam, var):
+    bar = SPACE_BAR_LEDS.get(f"{slug}-jis" if var == JIS else slug, ())
     if fam == "tkl":
         b, size = build_full(var, numpad=False)
     elif fam == "full":
         b, size = build_full(var, numpad=True)
     elif fam == "60":
-        b, size = build_60(var)
+        b, size = build_60(var, bar)
     elif fam == "80":
-        b, size = build_80(var)
+        b, size = build_80(var, bar)
     else:
         b, size = build_uwu()
     lid = f"wooting/{slug}-{SLUG[var]}"

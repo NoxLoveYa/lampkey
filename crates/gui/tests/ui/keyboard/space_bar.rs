@@ -1,4 +1,4 @@
-//! The 5-LED space bar of a 60HE: the editor draws it as one cap of 5 segments (`Space.1..5`); the layout check and
+//! The space bar of a 60HE with its 4 lights: the editor draws it as one cap of 4 segments (`Space.n`); the layout check and
 //! the page of the single keys, which are about the physical key, draw one `Space` cap.
 
 use std::time::Duration;
@@ -11,7 +11,6 @@ use led_core::{
     DeviceId, EffectKind, EffectSpec, Frame, KeyId, Layer, Layout, Profile, ProfileId, Rgb,
     device::{DeviceStatus, Event, LayoutCheckState},
     ipc::{Request, Response},
-    key::SPACE_LEDS,
     profile::{ActiveProfile, ProfileList},
     switches::{NEUTRAL, SwitchSetting},
 };
@@ -33,6 +32,9 @@ fn layout() -> Layout {
 fn slot(n: u8) -> KeyId {
     KeyId::SpaceLed(n)
 }
+
+/// The lights of a 60HE+, left to right: none at the switch in the middle.
+const LIGHTS: [u8; 4] = [1, 2, 4, 5];
 
 /// The centre of `key` in key units, where the stage takes its points.
 fn centre(layout: &Layout, key: KeyId) -> (f32, f32) {
@@ -82,7 +84,7 @@ fn pump(rig: &Rig, layout: &Layout, profile: &Profile, frame: &Frame) {
 }
 
 #[test]
-fn the_space_bar_is_five_segments_to_paint_and_one_key_on_the_keyboard_screen() {
+fn the_space_bar_is_four_segments_to_paint_and_one_key_on_the_keyboard_screen() {
     let layout = layout();
     let d1 = DeviceId("d1".into());
     let layers = vec![
@@ -110,19 +112,19 @@ fn the_space_bar_is_five_segments_to_paint_and_one_key_on_the_keyboard_screen() 
         })));
     go(&rig.window, Screen::Lighting);
     pump(&rig, &layout, &profile, &frame);
-    // Every segment is a key of the stage, and a wave gives the bar 5 colours.
+    // Every segment is a key of the stage, and a wave gives the bar 4 colours.
     let stage = rig.window.global::<Stage>();
     let at = |key: KeyId| layout.index_of(key).unwrap();
     assert_eq!(stage.get_keys().row_count(), layout.keys.len());
-    for n in 1..=SPACE_LEDS {
+    for (i, n) in LIGHTS.into_iter().enumerate() {
         let key = stage.get_keys().row_data(at(slot(n))).unwrap();
-        assert_eq!(key.name, format!("Space bar, part {n} of {SPACE_LEDS}"));
+        assert_eq!(key.name, format!("Space bar, part {} of 4", i + 1));
     }
     let wave = colors_of(&rig);
-    let bar: Vec<Rgb> = (1..=SPACE_LEDS).map(|n| wave[&slot(n)]).collect();
+    let bar: Vec<Rgb> = LIGHTS.map(|n| wave[&slot(n)]).to_vec();
     assert!(
         bar.windows(2).all(|w| w[0] != w[1]),
-        "a wave gives the bar 5 colours: {bar:?}"
+        "a wave gives the bar 4 colours: {bar:?}"
     );
     shot_both("space-bar-wave", &rig.window);
 
@@ -144,7 +146,7 @@ fn the_space_bar_is_five_segments_to_paint_and_one_key_on_the_keyboard_screen() 
     assert_ne!(want, wave[&slot(1)]);
     assert_eq!(customise.get_tool(), CustomiseTool::Brush);
 
-    // A brush across the bar paints its 5 slots and nothing else.
+    // A brush across the bar paints its 4 slots and nothing else.
     customise.invoke_colour_edited(210.0, 0.9, 1.0);
     let paint = customise.get_picked();
     let (from, to) = (centre(&layout, slot(1)), centre(&layout, slot(5)));
@@ -157,11 +159,11 @@ fn the_space_bar_is_five_segments_to_paint_and_one_key_on_the_keyboard_screen() 
     };
     assert_eq!(
         keys.keys().copied().collect::<Vec<_>>(),
-        (1..=SPACE_LEDS).map(slot).collect::<Vec<_>>(),
-        "5 slots, no `Space`"
+        LIGHTS.map(slot),
+        "4 slots, no `Space`"
     );
     let painted = colors_of(&rig);
-    for n in 1..=SPACE_LEDS {
+    for n in LIGHTS {
         let c = painted[&slot(n)];
         assert_eq!(slint::Color::from_rgb_u8(c.r, c.g, c.b), paint, "Space.{n}");
     }
@@ -200,8 +202,8 @@ fn the_space_bar_is_five_segments_to_paint_and_one_key_on_the_keyboard_screen() 
     let check = on_stage();
     assert_eq!(
         check.len(),
-        layout.keys.len() - 4,
-        "the 5 segments are one cap"
+        layout.keys.len() - 3,
+        "the 4 segments are one cap"
     );
     let lit: Vec<_> = check.iter().filter(|c| c.selected).collect();
     assert_eq!(lit.len(), 1, "one lit cap");
@@ -223,7 +225,7 @@ fn the_space_bar_is_five_segments_to_paint_and_one_key_on_the_keyboard_screen() 
     settle();
     assert_eq!(ui.get_page(), KeyboardPage::Keys);
     let caps = on_stage();
-    assert_eq!(caps.len(), layout.keys.len() - 4);
+    assert_eq!(caps.len(), layout.keys.len() - 3);
     assert_eq!(caps.iter().filter(|c| c.name == "Space").count(), 1);
     click(&rig.window, key_at(&rig.window, &layout, slot(4)));
     assert_eq!(

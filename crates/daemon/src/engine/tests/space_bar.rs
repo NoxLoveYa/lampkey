@@ -1,10 +1,14 @@
-//! A space bar of 5 slots `Space.1..5` (60 / 80 % boards) in the engine, with the real compositor: an old profile
+//! A space bar of 4 slots `Space.n` (60 / 80 % boards) in the engine, with the real compositor: an old profile
 //! that paints `Space`, a Raw Input `Space` press, the layout check, and a board with one space LED
 //! (`docs/SPACE-LEDS.md`).
 
 use std::collections::BTreeMap;
 
-use led_core::{EffectSpec, KeyState, Layer, LayoutVariant};
+use effects::{Compositor, KeyGrid};
+use led_core::{
+    EffectSpec, KeyState, Layer, LayoutVariant,
+    switches::{Correction, KeySwitch, NEUTRAL, SwitchSetting},
+};
 
 use super::{
     scheduler::{ripple, show},
@@ -12,15 +16,14 @@ use super::{
 };
 use crate::engine::scene::compositor;
 
-const BAR: [KeyId; 5] = [
+const BAR: [KeyId; 4] = [
     KeyId::SpaceLed(1),
     KeyId::SpaceLed(2),
-    KeyId::SpaceLed(3),
     KeyId::SpaceLed(4),
     KeyId::SpaceLed(5),
 ];
 
-/// `KeyA` and the 5 slots, in layout order.
+/// `KeyA` and the 4 slots, in layout order.
 fn bar_layout() -> led_core::Layout {
     let mut keys = vec![KeyId::KeyA];
     keys.extend(BAR);
@@ -50,17 +53,51 @@ fn paint(keys: &[(KeyId, Rgb)]) -> Vec<Layer> {
 }
 
 #[test]
-fn an_old_profile_painting_space_fills_all_five_slots() {
+fn an_old_profile_painting_space_fills_all_four_slots() {
     let r = rig();
     show(&r, paint(&[(KeyId::Space, RED)]), None);
-    assert_eq!(r.colors("A"), [Rgb::BLACK, RED, RED, RED, RED, RED]);
+    assert_eq!(r.colors("A"), [Rgb::BLACK, RED, RED, RED, RED]);
     // Segments beat `Space` on their own slot.
     show(
         &r,
         paint(&[(KeyId::Space, RED), (KeyId::SpaceLed(2), BLUE)]),
         None,
     );
-    assert_eq!(r.colors("A"), [Rgb::BLACK, RED, BLUE, RED, RED, RED]);
+    assert_eq!(r.colors("A"), [Rgb::BLACK, RED, BLUE, RED, RED]);
+}
+
+#[test]
+fn a_mask_and_a_switch_on_space_reach_the_four_lights_of_a_60he_plus() {
+    let layout = led_core::Layout::from_json(include_str!(
+        "../../../../provider-wooting/layouts/wooting/60he-plus-ansi.json"
+    ))
+    .unwrap();
+    let grey = Rgb::new(100, 100, 100);
+    let mut layers = paint(&[(KeyId::Space, grey), (KeyId::KeyV, grey)]);
+    layers[0].mask = Some([KeyId::Space].into());
+    let at = Duration::ZERO;
+    let grid = KeyGrid::from_layout(&layout);
+    let (mut frame, _) = Compositor::new(&layers).render(&grid.ctx(at, at, &[]));
+    let lights: Vec<usize> = layout.slots(KeyId::Space).collect();
+    assert_eq!(lights.len(), 4);
+    for (i, color) in frame.iter().enumerate() {
+        let want = if lights.contains(&i) {
+            grey
+        } else {
+            Rgb::BLACK
+        };
+        assert_eq!(*color, want, "{}", layout.keys[i].id);
+    }
+
+    // "No correction" on the space bar, under a switch that halves the red of the board.
+    let mut setting = SwitchSetting::new("gateron/magnetic-jade", "Magnetic Jade", [0.5, 1.0, 1.0]);
+    let none = KeySwitch::new("tikken/other", "Other", NEUTRAL);
+    setting.keys.insert(KeyId::Space, none);
+    let v = layout.index_of(KeyId::KeyV).unwrap();
+    frame.as_mut_slice()[v] = grey;
+    Correction::new(Some(&setting), &layout).apply(frame.as_mut_slice(), 1.0);
+    assert!(lights.iter().all(|&i| frame[i] == grey));
+    assert_eq!(frame[v], Rgb::new(50, 100, 100));
 }
 
 #[test]
@@ -86,14 +123,14 @@ fn one_space_led_shows_the_average_of_the_segments() {
     r.plug("A");
     show(
         &r,
-        paint(&[(BAR[0], Rgb::new(100, 0, 0)), (BAR[4], Rgb::new(0, 100, 0))]),
+        paint(&[(BAR[0], Rgb::new(100, 0, 0)), (BAR[3], Rgb::new(0, 100, 0))]),
         None,
     );
     assert_eq!(r.colors("A"), [Rgb::BLACK, Rgb::new(50, 50, 0)]);
 }
 
 #[test]
-fn the_check_lights_all_five_slots_for_space_and_tells_split_from_whole() {
+fn the_check_lights_all_four_slots_for_space_and_tells_split_from_whole() {
     let r = rig();
     let first = start_check(&r);
     assert_eq!(
@@ -105,16 +142,9 @@ fn the_check_lights_all_five_slots_for_space_and_tells_split_from_whole() {
     assert_eq!(lit.layout, "bar");
     assert_eq!(
         lit.colors,
-        [
-            DIM,
-            Rgb::WHITE,
-            Rgb::WHITE,
-            Rgb::WHITE,
-            Rgb::WHITE,
-            Rgb::WHITE
-        ]
+        [DIM, Rgb::WHITE, Rgb::WHITE, Rgb::WHITE, Rgb::WHITE]
     );
-    // "Space" pressed: the split layout is out; 5 slots and one key are told apart by no key press.
+    // "Space" pressed: the split layout is out; 4 slots and one key are told apart by no key press.
     assert_eq!(
         answer(&r, Some(KeyId::Space)),
         Response::LayoutCheck(LayoutCheckState::Inconclusive)
