@@ -10,7 +10,7 @@ import { createBoard2D } from './board-2d.js';
 import { presetText } from './data.js';
 import { ambient } from './ambient.js';
 import { createLive, keyIndex } from './live.js';
-import { typing } from './player.js';
+import { operates, typing } from './player.js';
 
 const CAP = 12; // cards that hold a preview (and move) at once; the other cards on screen get one still frame
 const FRAME_MS = 1000 / 30;
@@ -299,14 +299,19 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     ambient.ring(x, y, [0.3, 0.62, 0.9]);
   }
 
-  const onKey = (down) => (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || e.target.closest?.('[role=listbox]') || suspended) return;
+  const keyed = new Map(); // event.code -> [card, key]: its keyup goes where the press went
+  addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || operates(e) || e.target.closest?.('[role=listbox]') || suspended) return;
     const card = target();
     const key = index.get(e.code);
-    if (card && key !== undefined) press(card, key, down);
-  };
-  addEventListener('keydown', onKey(true));
-  addEventListener('keyup', onKey(false));
+    if (!card || key === undefined) return;
+    keyed.set(e.code, [card, key]);
+    press(card, key, true);
+  });
+  addEventListener('keyup', (e) => {
+    const was = keyed.get(e.code);
+    if (keyed.delete(e.code)) press(...was, false);
+  });
   const releaseAll = () => live.forEach((c) => c.live && c.live.release());
   addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => {

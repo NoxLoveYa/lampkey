@@ -34,13 +34,21 @@ export async function layers(engine) {
   // each sheet shows its layer at full strength: the sheet itself fades with the opacity
   const alone = (id) => JSON.stringify({ schema: 2, kind: 'profile', name: id, brightness: 1, layers: [LAYERS[id]] });
 
-  const free = () => ORDER.forEach((id) => {
-    if (state[id].preview) state[id].preview.free();
+  const drop = (id) => {
+    try {
+      state[id].preview?.free();
+    } catch {
+      /* the engine restarted: nothing to give back */
+    }
     state[id].preview = null;
-  });
+  };
+  const free = () => ORDER.forEach(drop);
   const sheetRgb = (id) => {
     const s = state[id];
-    if (!s.preview || s.preview.stale || time < s.at) s.preview = engine.preview(alone(id), stage.layoutText, null);
+    if (!s.preview || s.preview.stale || time < s.at) {
+      drop(id); // the clock of a preview only goes forward: a new one takes its place
+      s.preview = engine.preview(alone(id), stage.layoutText, null);
+    }
     s.at = time;
     return s.preview.render(time);
   };
@@ -91,7 +99,10 @@ export async function layers(engine) {
     });
   }
 
-  const apply = () => stage.player.setPreset(profile(ORDER.filter((id) => state[id].on)), stage.player.time);
+  const apply = () => {
+    stage.player.setPreset(profile(ORDER.filter((id) => state[id].on)), stage.player.time);
+    if (motion.paused) stage.follow(); // a still picture that shows the stack
+  };
   for (const id of ORDER) {
     const sw = $('input[role="switch"]', rows[id]);
     const range = $('input[type="range"]', rows[id]);

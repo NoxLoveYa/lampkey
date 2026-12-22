@@ -9,7 +9,7 @@
 // lamps: the light of the room (board-gl.js).
 // release: false keeps the board's context while it is off screen (a dialog).
 // sway: degrees the camera leans at most. ghost: a reactive preset presses keys by itself while nobody types.
-// onKey(id, down): a key the visitor pressed; return true to keep the press from the engine (painting a key).
+// onKey(id, down): a key the visitor pressed (pointer or keyboard); return true to keep the press from the engine (painting a key).
 // onPress(key, down): every press the engine got, the board's own ones too.
 // before(board, rgb, dt, t): runs ahead of every draw. drawWith(board): the draw function to use instead of its own.
 
@@ -58,8 +58,19 @@ export async function createStage({ engine, canvas, layoutId, view, sway = 3, tr
     board.setView({ ...v, yaw: v.yaw + eased.x * sway + off * travel * 0.5 + enter * 9, pitch: v.pitch - eased.y * sway * 0.7 - off * travel + enter * 12, fit: v.fit * (1 - enter * 0.08) });
   }
 
+  // true when `onKey` took the key that goes down or up
+  function taken(key, down) {
+    if (!onKey || !onKey(ids[key], down)) return false;
+    if (down && player.board?.kind === 'gl') {
+      const [x, y] = board.screenOf(key);
+      ambient.ring(x, y, ringColor(key));
+    }
+    return true;
+  }
+
   const player = createPlayer({
     engine, canvas, layout, layoutText: text, ghost, release,
+    intercept: (key) => ids[key] !== 'Tab' && taken(key, true), // Tab moves the focus: it paints nothing
     makeGL: (el, l, opts) => {
       const b = createGLBoard(el, l, { ...opts, lamps, view: view(innerWidth < NARROW) });
       board = b;
@@ -89,15 +100,7 @@ export async function createStage({ engine, canvas, layoutId, view, sway = 3, tr
 
   const keyUnder = (e) => (board && player.board && player.board.kind === 'gl' ? board.keyAt(e.clientX, e.clientY) : -1);
   const press = (key, down) => {
-    if (key < 0) return;
-    if (onKey && onKey(ids[key], down)) {
-      if (down) {
-        const [x, y] = board.screenOf(key);
-        ambient.ring(x, y, ringColor(key));
-      }
-      return;
-    }
-    player.press(key, down);
+    if (key >= 0 && !taken(key, down)) player.press(key, down);
   };
   host.addEventListener('pointerdown', (e) => {
     if (e.button || e.target.closest('button, a, input, label')) return;

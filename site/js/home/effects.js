@@ -1,6 +1,7 @@
 // The effects section: the seven effects of the engine as one big list. The picked one plays on the board with the picked
 // colours and speed; with Paint the visitor colours the keys by hand. Every change is a new one-layer profile.
 
+import { motion } from '../motion.js';
 import { createStage } from '../scene/stage.js';
 
 const $ = (s) => document.querySelector(s);
@@ -8,7 +9,7 @@ const PAINT_START = { KeyW: 0, KeyA: 0, KeyS: 0, KeyD: 0, Escape: 1, ArrowUp: 2,
 const PAINT_BASE = '#0c1f5c';
 // `speed`: the effect has one. `colors`: how many colours of the set it uses.
 const EFFECTS = {
-  paint: { text: 'Colour WASD, the arrows or any key you choose. Pick a colour, then click the keys.' },
+  paint: { text: 'Colour WASD, the arrows or any key you choose. Pick a colour, then click or type the keys.' },
   ripple: { text: 'Every press sends a ring across the board, through your colours in order.', speed: 1.4, colors: 3 },
   fade: { text: 'A pressed key lights up, stays lit while you hold it and fades when you let go.', speed: 0.8, colors: 3 },
   wave: { text: 'Your colours sweep across the board as one looping gradient.', speed: 0.8, colors: 3 },
@@ -55,7 +56,10 @@ export async function effects(engine) {
       return true;
     },
   });
-  const apply = () => stage.player.setPreset(JSON.stringify({ schema: 2, kind: 'profile', name: effect, brightness: 1, layers: layersOf() }), stage.player.time);
+  const apply = () => {
+    stage.player.setPreset(JSON.stringify({ schema: 2, kind: 'profile', name: effect, brightness: 1, layers: layersOf() }), stage.player.time);
+    if (motion.paused) stage.follow(); // a still picture that shows the effect
+  };
 
   function show() {
     const e = EFFECTS[effect];
