@@ -11,6 +11,7 @@ mod catalog_task;
 mod folder;
 mod index_bot;
 mod presets_task;
+mod site_pages;
 mod site_task;
 mod switches_task;
 

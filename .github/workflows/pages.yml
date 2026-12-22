@@ -1,7 +1,8 @@
 name: pages
 
 # Publishes `site/` to https://noxloveya.github.io/led-setter/. The effects run in the page as the
-# same Rust code the app uses, compiled to WebAssembly by `cargo xtask site` into `site/gen/`.
+# same Rust code the app uses, compiled to WebAssembly by `cargo xtask site` into `site/gen/`. The same command writes
+# the pages (index.html, layers.html and so on) from `site/template.html`, one file per address.
 on:
   push:
     branches: [main]
@@ -33,12 +34,13 @@ jobs:
       - run: cargo xtask site
       # The built module renders what the native tests saved, byte for byte.
       - run: node site/js/engine.check.mjs
-      # Both pages in the runner's Chrome with the real engine: no console error, deep links open, no leaks.
+      # Every page in the runner's Chrome with the real engine: no console error, every address and link opens, no leaks.
       - run: node site/js/site.check.mjs
         env:
           CHROME_PATH: /usr/bin/google-chrome
-      # Publish a copy without the design-check notes, the screenshots, the layout sources (gen/layouts has them) and the checks.
-      - run: rsync -a --exclude '/.taste-skill/' --exclude '/shots/' --exclude '/layouts/' --exclude '/js/check/' --exclude '*.check.mjs' site/ "$RUNNER_TEMP/site-dist/"
+      # Publish a copy without the design-check notes, the screenshots, the layout sources (gen/layouts has them),
+      # the source of the pages and the checks.
+      - run: rsync -a --exclude '/.taste-skill/' --exclude '/shots/' --exclude '/layouts/' --exclude '/template.html' --exclude '/js/check/' --exclude '*.check.mjs' site/ "$RUNNER_TEMP/site-dist/"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: ${{ runner.temp }}/site-dist
