@@ -158,26 +158,21 @@ fn there_is_nothing_to_mix_with_below_the_lowest_visible_layer() {
 }
 
 #[test]
-fn a_card_says_its_mode_unless_it_is_blend_or_hidden_under_another() {
+fn a_card_says_its_mode_unless_it_is_blend() {
     let mut layers = of(&[Ripple, Static, Wave, Wave]);
     for layer in &mut layers {
         layer.blend = Add;
     }
     layers[1].blend = Cover;
     let c = look(layers);
-    let said = |c: &Ctx| -> Vec<(String, String)> {
-        let of = |card: LayersCard| (card.mix.to_string(), card.under.to_string());
-        cards(c).into_iter().map(of).collect()
+    let said = |c: &Ctx| -> Vec<String> {
+        let cards = cards(c).into_iter();
+        cards.map(|card| card.mix.to_string()).collect()
     };
-    let is = |mix: &str, under: &str| (mix.to_owned(), under.to_owned());
-    let under = is("", "Hidden under Still");
-    assert_eq!(
-        said(&c),
-        [is("Add", ""), is("Cover", ""), under.clone(), under]
-    );
+    assert_eq!(said(&c), ["Add", "Cover", "Add", ""]);
     ui(&c).invoke_mix_picked(0);
     settle();
-    assert_eq!(said(&c)[0], is("", ""));
+    assert_eq!(said(&c)[0], "");
 }
 
 #[test]

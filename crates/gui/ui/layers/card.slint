@@ -3,21 +3,34 @@ import { GroupCard, Picture } from "../parts/card.slint";
 import { Control } from "../parts/control.slint";
 import { CoverGroup } from "../parts/covers.slint";
 import { Icon, Icons } from "../parts/icon.slint";
+import { LayerRole, RoleMark } from "../parts/role.slint";
 import { Words } from "../parts/text.slint";
 import { LayersCard, LayersUi } from "state.slint";
 
-// The sizes of the pile. From 7 layers on the cards are narrow, 8 side by side, and from 9 on low, in two rows, so
+// The sizes of the pile. From 7 places on the cards are narrow, 8 side by side, and from 9 on low, in two rows, so
 // that all 16 fit.
 export global Pile {
-    in property <int> count: LayersUi.cards.length;
+    // The place where a base is missing counts too.
+    out property <bool> gap-for-base: LayersUi.no-base && LayersUi.can-add;
+    in property <int> count: LayersUi.cards.length + (self.gap-for-base ? 1 : 0);
     out property <bool> many: self.count > 6;
     out property <bool> flat: self.count > 8;
     out property <int> columns: self.many ? 8 : 6;
     out property <length> gap: self.many ? 8px : 12px;
-    out property <length> height: self.flat ? (Tokens.low ? 48px : 52px)
-        : self.many ? (Tokens.low ? 86px : 94px) : (Tokens.low ? 102px : 112px);
+    out property <length> height: self.flat ? (Tokens.low ? 46px : 52px) : (Tokens.low ? 100px : 110px);
+    // The base is the ground of the pile: a plate under all cards, this much larger than they are.
+    in property <int> last: LayersUi.cards.length - 1;
+    out property <bool> based: self.last > 0 && LayersUi.cards[self.last].role.role == LayerRole.base;
+    out property <length> rim: 6px;
     out property <length> pad: self.many ? 4px : 6px;
-    out property <length> picture: self.flat ? (Tokens.low ? 20px : 24px) : (Tokens.low ? 56px : 64px);
+    out property <length> picture: self.flat ? (Tokens.low ? 20px : 24px) : (Tokens.low ? 50px : 56px);
+    // Below the picture: the name, and under it the role.
+    out property <length> name-y: self.pad + self.picture + (self.flat ? 1px : Tokens.low ? 3px : 4px);
+    out property <length> name-height: self.flat ? self.height - self.name-y - 2px : 19px;
+    out property <length> role-y: self.name-y + self.name-height;
+    out property <length> eye: self.many ? 15px : 18px;
+    // The middle of the eye: beside both lines, on a narrow card beside the name.
+    out property <length> eye-y: self.many ? self.name-y + self.name-height / 2 : self.role-y;
     // How far the picture of a low card goes on behind its edges: a strip out of the keyboard says more than a whole
     // one 24 px high.
     out property <length> hidden-x: self.flat ? 10px : 0px;
@@ -34,7 +47,12 @@ export component LayerFace inherits Rectangle {
     in property <length> right: Pile.many ? 26px : 36px;
     out property <bool> cut: label.preferred-width > label.width + 0.5px;
 
-    property <color> fill: root.card.chosen ? Tokens.ink : root.hover ? Tokens.tone-2 : Tokens.tone;
+    property <color> text: root.card.chosen ? Tokens.on-ink : Tokens.soft;
+    // It lies on the base, so it is lighter than the plate. The base itself is one with it, until it is held.
+    property <bool> raised: Pile.based && (root.card.role.role != LayerRole.base || root.index < 0);
+    property <color> fill: root.card.chosen ? Tokens.ink
+        : root.raised ? (root.hover ? Tokens.lifted-2 : Tokens.lifted)
+        : root.hover ? Tokens.tone-2 : Tokens.tone;
 
     border-radius: Tokens.radius-card;
     background: root.fill;
@@ -121,11 +139,48 @@ export component LayerFace inherits Rectangle {
         }
     }
 
+    // What it is in the look. On a low card the mark alone, in the other corner.
+    if Pile.flat: Rectangle {
+        x: Pile.pad;
+        y: Pile.pad;
+        width: 22px;
+        height: Pile.picture;
+        background: root.fill;
+
+        RoleMark {
+            x: 3px;
+            role: root.card.role.role;
+            size: 15px;
+            tint: root.text;
+        }
+    }
+
+    if !Pile.flat: HorizontalLayout {
+        x: Pile.many ? 8px : 10px;
+        y: Pile.role-y;
+        height: 17px;
+        spacing: 5px;
+
+        RoleMark {
+            cross-axis-self-alignment: center;
+            role: root.card.role.role;
+            size: 14px;
+            tint: root.text;
+        }
+
+        Words {
+            text: root.card.role.word;
+            color: root.text;
+            font-size: Pile.many ? Tokens.text-tiny : Tokens.text-label;
+            accessible-role: none;
+        }
+    }
+
     label := Words {
         x: Pile.many ? 8px : 10px;
-        y: Pile.pad + Pile.picture + (Pile.many ? 1px : 4px);
+        y: Pile.name-y;
         width: parent.width - self.x - root.right;
-        height: parent.height - self.y - (Pile.many ? 2px : 5px);
+        height: Pile.name-height;
         text: root.card.name;
         color: root.card.chosen ? Tokens.on-ink : root.card.hidden ? Tokens.soft : Tokens.ink;
         font-size: Pile.many ? Tokens.text-label : Tokens.text-small;
@@ -137,8 +192,8 @@ export component LayerFace inherits Rectangle {
     // The eye of the held one is a picture too, at the place of the real one.
     if root.index < 0: Icon {
         x: parent.width - self.size - (Pile.many ? 6.5px : 10px);
-        y: parent.height - self.size - (Pile.many ? 4.5px : 11px);
-        size: Pile.many ? 15px : 18px;
+        y: Pile.eye-y - self.size / 2;
+        size: Pile.eye;
         glyph: root.card.hidden ? Icons.eye-off : Icons.eye;
         tint: root.card.chosen ? Tokens.on-ink : Tokens.soft;
     }
@@ -162,7 +217,7 @@ component Eye inherits Control {
     animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
 
     Icon {
-        size: Pile.many ? 15px : 18px;
+        size: Pile.eye;
         glyph: root.card.hidden ? Icons.eye-off : Icons.eye;
         tint: root.card.chosen ? Tokens.on-ink : root.hover ? Tokens.ink : Tokens.soft;
     }
@@ -178,9 +233,9 @@ export component LayerCard inherits GroupCard {
     // The pointer took it this far.
     callback dragged(length, length);
 
-    // What the card does not say, or not in words.
-    property <string> note: root.card.under != "" ? root.card.under
-        : Pile.flat && root.card.mix != "" ? "Mix: " + root.card.mix : "";
+    // What a low card says only with marks.
+    property <string> note: !Pile.flat ? ""
+        : root.card.role.word + (root.card.mix != "" ? ", mix: " + root.card.mix : "");
     property <bool> held: LayersUi.lifted == root.index;
     property <length> from-x;
     property <length> from-y;
@@ -203,9 +258,8 @@ export component LayerCard inherits GroupCard {
     accessible-role: radio-button;
     accessible-checkable: true;
     accessible-checked: root.card.chosen;
-    name: root.card.name + (root.card.hidden ? ", hidden" : "") + ", layer " + (root.index + 1)
-        + (root.card.mix != "" ? ", mix " + root.card.mix : "")
-        + (root.card.under != "" ? ". " + root.card.under : "") + ". Alt and arrows move it";
+    name: root.card.name + ", " + root.card.role.word + (root.card.hidden ? ", hidden" : "") + ", layer "
+        + (root.index + 1) + (root.card.mix != "" ? ", mix " + root.card.mix : "") + ". Alt and arrows move it";
     tip: root.slides ? "" : face.cut && root.note != "" ? root.card.name + ". " + root.note
         : root.note != "" ? root.note : face.cut ? root.card.name : "";
     tab-stop: LayersUi.stop == root.index;
@@ -248,10 +302,54 @@ export component LayerCard inherits GroupCard {
 
         Eye {
             x: parent.width - self.width - (Pile.many ? 3px : 4px);
-            y: parent.height - self.height - (Pile.many ? 2px : 5px);
+            y: Pile.eye-y - self.height / 2;
             card: root.card;
             tab-stop: LayersUi.stop == root.index;
             clicked => { LayersUi.eye(root.index); }
+        }
+    }
+}
+
+// The place of the base in a look that has none.
+export component NoBase inherits Control {
+    accessible-role: button;
+    name: "This look has no base, so some keys stay dark. Add a base";
+    tip: Pile.many ? "This look has no base, so some keys stay dark" : "";
+    border-radius: Tokens.radius-card;
+    border-width: 2px;
+    border-color: Tokens.tone-2;
+    background: root.hover ? Tokens.tone : transparent;
+    animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+    VerticalLayout {
+        padding: Pile.many ? 6px : 10px;
+        alignment: center;
+        spacing: Pile.flat ? 0px : 3px;
+
+        if !Pile.flat: HorizontalLayout {
+            alignment: center;
+            padding-bottom: 3px;
+
+            RoleMark {
+                role: LayerRole.base;
+                size: 20px;
+            }
+        }
+
+        if !Pile.flat: Words {
+            horizontal-alignment: center;
+            text: "No base yet";
+            color: Tokens.soft;
+            font-size: Pile.many ? Tokens.text-tiny : Tokens.text-label;
+            accessible-role: none;
+        }
+
+        Words {
+            horizontal-alignment: center;
+            text: "Add a base";
+            font-size: Pile.many ? Tokens.text-label : Tokens.text-small;
+            font-weight: Tokens.weight-title;
+            accessible-role: none;
         }
     }
 }

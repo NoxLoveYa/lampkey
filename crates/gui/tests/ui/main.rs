@@ -13,6 +13,7 @@ mod picker;
 mod preset;
 mod presets;
 mod real_daemon;
+mod roles;
 mod settings;
 mod sheet;
 mod shell;

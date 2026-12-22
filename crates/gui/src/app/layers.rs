@@ -5,7 +5,9 @@ mod mix;
 
 use std::rc::Rc;
 
-use led_core::{BlendMode, EffectSpec, Layer, ProfileId, Rgb, effect::MAX_LAYERS, preset::Preset};
+use led_core::{
+    BlendMode, EffectSpec, Layer, ProfileId, Rgb, Role, effect::MAX_LAYERS, preset::Preset,
+};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{
@@ -21,6 +23,7 @@ use crate::{
     draw::{Crop, Framing},
     effect_list, layer_view,
     presets::{self, Subject},
+    roles,
     sample::with_layout,
     stack, thumbs,
 };
@@ -166,20 +169,16 @@ pub(super) fn cover_of(layer: &Layer, whole: bool, over: bool) -> CoverSpec {
 
 fn cards(draft: &Draft) -> Vec<LayersCard> {
     let layers = &draft.profile().layers;
-    let covered = stack::covered_by(layers);
     layers
         .iter()
-        .zip(covered)
+        .zip(roles::in_place(layers))
         .enumerate()
-        .map(|(i, (layer, by))| LayersCard {
+        .map(|(i, (layer, role))| LayersCard {
             name: layer_view::title(layer).into(),
             hidden: !layer.enabled,
             chosen: draft.selected() == Some(i),
-            under: by
-                .map(|by| format!("Hidden under {}", layer_view::title(&layers[by])))
-                .unwrap_or_default()
-                .into(),
-            mix: if by.is_none() && !layer.blend.is_default() && mix::can(layers, i) {
+            role: roles::marked(role),
+            mix: if !layer.blend.is_default() && mix::can(layers, i) {
                 mix::name(layer.blend)
             } else {
                 ""
@@ -282,6 +281,7 @@ impl App {
                 ui.set_title(self.look_name().into());
                 ui.set_sub(SharedString::new());
                 ui.set_moves(false);
+                ui.set_no_base(false);
             });
             sync_model(&self.state.borrow().layers.cards, Vec::new());
             sync_model(&self.state.borrow().layers.look_rows, Vec::new());
@@ -312,8 +312,10 @@ impl App {
             // Side by side they are one stack, so all show the same keyboard.
             let specs = layers
                 .iter()
-                .map(|l| cover_of(l, true, false))
+                .map(|l| cover_of(l, true, l.effect.kind().role() != Role::Base))
                 .collect::<Vec<_>>();
+            let no_base = !layers.is_empty() && !roles::has_base(layers);
+            let cards = cards.map(|cards| (cards, no_base));
             (cards, (!held).then_some(specs), chosen, layers.len())
         };
         let window = self.window.upgrade();
@@ -350,7 +352,8 @@ impl App {
                 ui.set_stop(0);
             }
         });
-        if let Some(cards) = cards {
+        if let Some((cards, no_base)) = cards {
+            self.with_layers(|ui| ui.set_no_base(no_base));
             let model = self.state.borrow().layers.cards.clone();
             sync_model(&model, cards);
         }

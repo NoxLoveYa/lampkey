@@ -8,7 +8,7 @@ import { H3, Label, Soft } from "../parts/text.slint";
 import { Dock } from "../shell/dock.slint";
 import { Head } from "../shell/head.slint";
 import { StageScreen } from "../shell/stage.slint";
-import { LayerCard, LayerFace, Pile } from "card.slint";
+import { LayerCard, LayerFace, NoBase, Pile } from "card.slint";
 import { LayersUi } from "state.slint";
 
 // The cards, and the one that is held over them.
@@ -25,6 +25,16 @@ component LayerPile inherits Rectangle {
 
     accessible-role: radio-group;
     accessible-label: "Layers, top first";
+
+    // The base goes on under the layers that lie on it.
+    if Pile.based: Rectangle {
+        x: -Pile.rim;
+        y: -Pile.rim;
+        width: root.left(min(Pile.last, Pile.columns - 1)) + root.card + 2 * Pile.rim;
+        height: root.top(Pile.last) + Pile.height + 2 * Pile.rim;
+        border-radius: Tokens.radius-card + Pile.rim;
+        background: Tokens.tone;
+    }
 
     // The place it would take.
     if LayersUi.lifted >= 0: Rectangle {
@@ -67,6 +77,14 @@ component LayerPile inherits Rectangle {
             if (event.text == Key.Delete && !event.repeat) { LayersUi.delete(i); return accept; }
             return reject;
         }
+    }
+
+    if Pile.gap-for-base: NoBase {
+        x: root.left(LayersUi.cards.length);
+        y: root.top(LayersUi.cards.length);
+        width: root.card;
+        height: Pile.height;
+        clicked => { LayersUi.add(); }
     }
 
     if LayersUi.lifted >= 0: LayerFace {
@@ -143,7 +161,8 @@ export component LayersScreen inherits StageScreen {
                     min-width: 0px;
                     // Beside long texts in a narrow window it goes: half a hint is none.
                     visible: self.width >= self.preferred-width;
-                    text: LayersUi.cards.length > 1 ? "The first one lies on top" : "";
+                    text: LayersUi.no-base && !LayersUi.can-add ? "This look has no base"
+                        : LayersUi.cards.length > 1 ? "The first one lies on top" : "";
                     overflow: elide;
                 }
             }
@@ -212,7 +231,7 @@ export component LayersScreen inherits StageScreen {
 
         LayerPile {
             x: 0px;
-            y: Tokens.low ? 40px : 44px;
+            y: Tokens.low ? 42px : 44px;
             height: parent.height - self.y;
         }
 

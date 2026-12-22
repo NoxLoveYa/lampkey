@@ -235,14 +235,13 @@ fn keys_alone_do_it() {
 #[test]
 fn a_click_chooses_and_the_eye_hides() {
     let c = look(of(&[Fade, Static, Wave]));
-    assert_eq!(cards(&c)[2].under, "Hidden under Still");
     click(&c.window, at(2));
     assert_eq!(chosen(&c), 2);
     assert_eq!(ui(&c).get_sub(), "Wave, layer 3 of 3");
-    // The eye of the second one: it hides, and what was under it is seen again.
+    // The eye of the second one.
     click(&c.window, (181.0 + 172.0, 660.0));
     assert!(!c.draft().layers[1].enabled);
-    assert!(cards(&c)[1].hidden && cards(&c)[2].under.is_empty());
+    assert!(cards(&c)[1].hidden);
     assert_eq!(chosen(&c), 2, "the eye does not choose");
     // A hidden layer moves with its flag.
     drag(&c.window, at(1), at(0));
@@ -380,6 +379,50 @@ fn no_look_and_no_layers() {
     ui(&c).invoke_add();
     settle();
     assert_eq!(shell(&c.window).get_screen(), Screen::Picker);
+}
+
+/// "Reactive, Animated, Base".
+fn said(c: &Ctx) -> String {
+    let words: Vec<_> = cards(c).iter().map(|k| k.role.word.to_string()).collect();
+    words.join(", ")
+}
+
+#[test]
+fn each_card_says_what_the_layer_is_at_its_place() {
+    let c = look(of(&[Ripple, Wave, Static, Breathing]));
+    assert_eq!(said(&c), "Reactive, Animated, Colour, Base");
+    assert!(!ui(&c).get_no_base());
+    // The role follows the place.
+    ui(&c).invoke_shift(3, -2);
+    settle();
+    assert_eq!(kinds(&c.draft()), [Ripple, Breathing, Wave, Static]);
+    assert_eq!(said(&c), "Reactive, Animated, Animated, Base");
+}
+
+#[test]
+fn a_look_without_a_base_says_so_and_gets_one_at_the_bottom() {
+    let c = look(of(&[Ripple, Fade]));
+    assert!(ui(&c).get_no_base());
+    assert_eq!(said(&c), "Reactive, Reactive");
+    // The card after the last one.
+    click(&c.window, at(2));
+    assert_eq!(shell(&c.window).get_screen(), Screen::Picker);
+    let picker = c.window.global::<gui::PickerUi>();
+    let wave = picker.get_cards().iter().position(|k| k.name == "Wave");
+    picker.invoke_choose(wave.expect("it opens on the bases") as i32);
+    settle();
+    assert_eq!(kinds(&c.draft()), [Ripple, Fade, Wave]);
+    go(&c.window, Screen::Layers);
+    settle();
+    assert_eq!(said(&c), "Reactive, Reactive, Base");
+    assert!(!ui(&c).get_no_base());
+    // A base dragged up leaves the look without one.
+    drag(&c.window, at(2), at(0));
+    settle();
+    assert_eq!(said(&c), "Animated, Reactive, Reactive");
+    assert!(ui(&c).get_no_base());
+    // Nothing is there to stand on a base.
+    assert!(!ui(&look(Vec::new())).get_no_base());
 }
 
 /// The stage shows what the effects draw: the stand-in for the daemon knows only some.
