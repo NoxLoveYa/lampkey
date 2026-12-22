@@ -5,6 +5,7 @@ use led_core::{
     EffectSpec, Layer, Profile, ProfileId, Settings,
     device::Event,
     profile::{ActiveProfile, ProfileList},
+    profile_file::ProfileFile,
     settings::OnExit,
 };
 
@@ -39,8 +40,11 @@ fn saved(r: &Rig) -> Profile {
     get(r, &active(r).id)
 }
 
+/// A new saved look with one Static layer.
 fn create(r: &Rig, name: &str) -> Profile {
-    match r.req(Request::CreateProfile { name: name.into() }) {
+    let new = Profile::new(ProfileId::new("new").unwrap(), name);
+    let json = ProfileFile::from_profile(&new).to_json().unwrap();
+    match r.req(Request::ImportProfile { json }) {
         Response::Profile(p) => p,
         other => panic!("expected Profile, got {other:?}"),
     }
@@ -118,7 +122,7 @@ fn first_run_makes_a_default_profile_on_disk_and_shows_it() {
 }
 
 #[test]
-fn create_duplicate_rename_export_import_and_delete_round_trip() {
+fn create_rename_import_and_delete_round_trip() {
     let r = one_board();
     let made = create(&r, "Work");
     assert_eq!(made.name, "Work");
@@ -131,14 +135,7 @@ fn create_duplicate_rename_export_import_and_delete_round_trip() {
     );
     assert_ne!(active(&r).id, made.id);
 
-    let copy = match r.req(Request::DuplicateProfile {
-        id: made.id.clone(),
-    }) {
-        Response::Profile(p) => p,
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(copy.name, "Work copy");
-    assert_ne!(copy.id, made.id);
+    let copy = create(&r, "Work copy");
 
     assert_eq!(
         r.req(Request::RenameProfile {
@@ -153,11 +150,9 @@ fn create_duplicate_rename_export_import_and_delete_round_trip() {
         name: String::new()
     })));
 
-    let Response::ProfileJson(json) = r.req(Request::ExportProfile {
-        id: copy.id.clone(),
-    }) else {
-        panic!("expected ProfileJson")
-    };
+    let json = ProfileFile::from_profile(&get(&r, &copy.id))
+        .to_json()
+        .unwrap();
     let Response::Profile(imported) = r.req(Request::ImportProfile { json }) else {
         panic!("expected the import to work")
     };

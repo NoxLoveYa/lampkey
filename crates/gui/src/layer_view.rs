@@ -1,11 +1,11 @@
 //! What a layer is called, and typed access to the parameters the effects share (speed, direction).
 
+use std::collections::BTreeSet;
+
 use led_core::{
-    Direction, EffectSpec, Layer,
+    Direction, EffectSpec, KeyId, Layer, Layout,
     effect::{MAX_SPEED, MIN_SPEED},
 };
-
-use crate::effect_list;
 
 /// What a layer is called, on every screen: the name the user gave it, else the one of its effect.
 pub fn title(layer: &Layer) -> String {
@@ -18,10 +18,25 @@ pub fn title(layer: &Layer) -> String {
 
 /// The name of its effect, as the effect picker says it.
 pub fn effect_name(layer: &Layer) -> String {
-    let kind = layer.effect.kind();
-    effect_list::effect(kind)
-        .map_or(kind.label(), |e| e.name)
-        .to_owned()
+    layer.effect.kind().label().to_owned()
+}
+
+/// "All keys", "12 keys", or with `of_all` "12 of 61 keys". The lights under one space bar are one key.
+pub fn keys_text(layer: &Layer, layout: Option<&Layout>, of_all: bool) -> String {
+    let Some(mask) = &layer.mask else {
+        return "All keys".to_owned();
+    };
+    let mut chosen: BTreeSet<KeyId> = mask.iter().map(|k| k.base()).collect();
+    let all: Option<BTreeSet<KeyId>> = layout.map(|l| l.keys.iter().map(|k| k.id.base()).collect());
+    if let Some(all) = &all {
+        chosen.retain(|k| all.contains(k));
+    }
+    match (all, chosen.len()) {
+        (Some(all), n) if of_all => format!("{n} of {} keys", all.len()),
+        (_, 0) => "No keys".to_owned(),
+        (_, 1) => "1 key".to_owned(),
+        (_, n) => format!("{n} keys"),
+    }
 }
 
 pub fn speed(spec: &EffectSpec) -> Option<f32> {

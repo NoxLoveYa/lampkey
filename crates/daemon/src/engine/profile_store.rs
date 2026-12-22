@@ -11,8 +11,7 @@ use std::{
 
 use led_core::{
     EffectSpec, Layer, Profile, ProfileId, Settings,
-    effect::MAX_NAME_CHARS,
-    profile::{FIRST_COLOR, PROFILE_JSON_LIMIT, ProfileSummary},
+    profile::{FIRST_COLOR, PROFILE_JSON_LIMIT, ProfileSummary, fit_name},
     profile_file::{ProfileFile, SETTINGS_SCHEMA, SettingsFile, StoreError},
 };
 
@@ -220,21 +219,6 @@ impl ProfileStore {
         write_text_atomic(path, &json).map_err(|e| format!("cannot save {}: {e}", path.display()))
     }
 
-    /// A saved profile with one Static layer. Not activated.
-    pub fn create(&mut self, name: &str) -> Result<Profile, String> {
-        let profile = Profile::new(self.fresh_id(), name);
-        profile.validate().map_err(|e| e.to_string())?;
-        self.insert(profile)
-    }
-
-    /// A copy named "<name> copy" (cut to fit), new id.
-    pub fn duplicate(&mut self, id: &ProfileId) -> Result<Profile, String> {
-        let mut copy = self.existing(id)?.clone();
-        copy.id = self.fresh_id();
-        copy.name = fit_name(&copy.name, " copy");
-        self.insert(copy)
-    }
-
     /// Validates `json` as a profile file and saves it as a new profile. A name that is taken gets " 2", " 3", ...
     pub fn import(&mut self, json: &str) -> Result<Profile, String> {
         let mut profile = ProfileFile::from_json(json)
@@ -242,12 +226,6 @@ impl ProfileStore {
             .map_err(|e| e.to_string())?;
         profile.name = self.unique_name(&profile.name);
         self.insert(profile)
-    }
-
-    pub fn export(&self, id: &ProfileId) -> Result<String, String> {
-        ProfileFile::from_profile(self.existing(id)?)
-            .to_json()
-            .map_err(|e| e.to_string())
     }
 
     pub fn rename(&mut self, id: &ProfileId, name: &str) -> Result<(), String> {
@@ -346,12 +324,6 @@ impl ProfileStore {
             .find(|candidate| !taken(candidate))
             .expect("some number is free")
     }
-}
-
-/// `base` + `suffix`, with `base` cut so the result fits a profile name.
-fn fit_name(base: &str, suffix: &str) -> String {
-    let room = MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
-    format!("{}{suffix}", base.chars().take(room).collect::<String>())
 }
 
 /// A random UUID (v4) as text. Random enough without a dependency: `RandomState` is seeded by the OS.
@@ -501,6 +473,8 @@ mod tests {
         settings::{OnExit, Theme},
     };
 
+    use led_core::effect::MAX_NAME_CHARS;
+
     use super::*;
     use crate::engine::store::sibling;
 
@@ -531,6 +505,13 @@ mod tests {
         ProfileFile::from_profile(&Profile::new(id("x"), name))
             .to_json()
             .unwrap()
+    }
+
+    /// A new saved look with one Static layer.
+    fn create(store: &mut ProfileStore, name: &str) -> Result<Profile, String> {
+        let profile = Profile::new(store.fresh_id(), name);
+        profile.validate().map_err(|e| e.to_string())?;
+        store.insert(profile)
     }
 
     fn names(store: &ProfileStore) -> Vec<String> {
@@ -566,7 +547,7 @@ mod tests {
     fn profiles_and_the_active_choice_survive_a_restart() {
         let d = dirs();
         let mut store = open(&d);
-        let made = store.create("Gaming").unwrap();
+        let made = create(&mut store, "Gaming").unwrap();
         let mut edited = made.clone();
         edited.brightness = 0.5;
         edited.fps = Some(60);
@@ -591,7 +572,7 @@ mod tests {
     fn the_list_is_sorted_by_name_ignoring_case() {
         let mut store = ProfileStore::load(None, None);
         for n in ["zeta", "Alpha", "beta"] {
-            store.create(n).unwrap();
+            create(&mut store, n).unwrap();
         }
         assert_eq!(names(&store), ["Alpha", "beta", "Default", "zeta"]);
         let summaries = store.summaries();
@@ -646,7 +627,7 @@ mod tests {
         let mut store = open(&d);
         assert_eq!(names(&store), ["Now"]);
         // Nothing the store does touches the file, not even a new profile or a restart.
-        store.create("More").unwrap();
+        create(&mut store, "More").unwrap();
         drop(store);
         let again = open(&d);
         assert_eq!(names(&again), ["More", "Now"]);
@@ -737,10 +718,10 @@ mod tests {
     }
 
     #[test]
-    fn create_duplicate_rename_and_export_import() {
+    fn create_rename_and_import() {
         let d = dirs();
         let mut store = open(&d);
-        let made = store.create("Work").unwrap();
+        let made = create(&mut store, "Work").unwrap();
         assert!(matches!(made.layers[..], [Layer { .. }]));
         assert_eq!(store.active().name, "Default", "creating does not activate");
 
@@ -749,17 +730,13 @@ mod tests {
             keys: [(KeyId::KeyW, Rgb::WHITE)].into(),
         });
         store.save(paint.clone()).unwrap();
-        let copy = store.duplicate(&made.id).unwrap();
-        assert_eq!(copy.name, "Work copy");
-        assert_ne!(copy.id, made.id);
-        assert_eq!(copy.layers, paint.layers);
+        let other = create(&mut store, "Other").unwrap();
+        store.rename(&other.id, "Renamed").unwrap();
+        assert_eq!(store.get(&other.id).unwrap().name, "Renamed");
+        assert!(store.rename(&other.id, "").is_err());
+        assert_eq!(store.get(&other.id).unwrap().name, "Renamed");
 
-        store.rename(&copy.id, "Renamed").unwrap();
-        assert_eq!(store.get(&copy.id).unwrap().name, "Renamed");
-        assert!(store.rename(&copy.id, "").is_err());
-        assert_eq!(store.get(&copy.id).unwrap().name, "Renamed");
-
-        let json = store.export(&made.id).unwrap();
+        let json = ProfileFile::from_profile(&paint).to_json().unwrap();
         assert!(!json.contains(made.id.as_str()), "the file carries no id");
         let imported = store.import(&json).unwrap();
         assert_eq!(imported.name, "Work 2", "a taken name gets a suffix");
@@ -772,11 +749,9 @@ mod tests {
     fn long_names_are_cut_to_fit_the_suffix() {
         let mut store = ProfileStore::load(None, None);
         let long = "x".repeat(MAX_NAME_CHARS);
-        let p = store.create(&long).unwrap();
-        let copy = store.duplicate(&p.id).unwrap();
-        assert_eq!(copy.name.chars().count(), MAX_NAME_CHARS);
-        assert!(copy.name.ends_with(" copy"));
-        let again = store.import(&store.export(&p.id).unwrap()).unwrap();
+        let p = create(&mut store, &long).unwrap();
+        let json = ProfileFile::from_profile(&p).to_json().unwrap();
+        let again = store.import(&json).unwrap();
         assert_eq!(again.name.chars().count(), MAX_NAME_CHARS);
         assert!(again.name.ends_with(" 2"));
     }
@@ -826,8 +801,8 @@ mod tests {
         let d = dirs();
         let mut store = open(&d);
         let default = store.active_id().clone();
-        let zed = store.create("Zed").unwrap();
-        let abe = store.create("Abe").unwrap();
+        let zed = create(&mut store, "Zed").unwrap();
+        let abe = create(&mut store, "Abe").unwrap();
         store.set_active(&zed.id).unwrap();
 
         store.delete(&zed.id).unwrap();
@@ -855,7 +830,7 @@ mod tests {
         // A file where the folder should be: every profile write fails.
         fs::remove_dir_all(&d.profiles).unwrap();
         fs::write(&d.profiles, "in the way").unwrap();
-        assert!(store.create("Nope").is_err());
+        assert!(create(&mut store, "Nope").is_err());
         assert!(store.rename(&store.active_id().clone(), "Nope").is_err());
         assert_eq!(names(&store), before);
     }
@@ -890,7 +865,7 @@ mod tests {
         fn gaming() -> (Dirs, ProfileStore, ProfileId) {
             let d = dirs();
             let mut store = open(&d);
-            let made = store.create("Gaming").unwrap();
+            let made = create(&mut store, "Gaming").unwrap();
             store.set_active(&made.id).unwrap();
             (d, store, made.id)
         }

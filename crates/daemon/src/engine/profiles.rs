@@ -58,22 +58,10 @@ impl Engine {
                 Some(profile) => Response::Profile(profile.clone()),
                 None => Response::Error(format!("no such look: {id}")),
             },
-            Request::CreateProfile { name } => {
-                let made = self.profiles.create(&name);
-                self.changed(made)
-            }
-            Request::DuplicateProfile { id } => {
-                let made = self.profiles.duplicate(&id);
-                self.changed(made)
-            }
             Request::ImportProfile { json } => {
                 let made = self.profiles.import(&json);
                 self.changed(made)
             }
-            Request::ExportProfile { id } => match self.profiles.export(&id) {
-                Ok(json) => Response::ProfileJson(json),
-                Err(e) => Response::Error(e),
-            },
             Request::RenameProfile { id, name } => match self.profiles.rename(&id, &name) {
                 Ok(()) => {
                     if let Some(draft) = self.draft.as_mut().filter(|d| d.profile.id == id) {

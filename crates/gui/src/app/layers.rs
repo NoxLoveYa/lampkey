@@ -1,9 +1,9 @@
 //! Layers: the pile of layers of the look, one card each, the top one first. A drag edits the draft at every place it
 //! passes, so the keyboard shows the new order while the card is still held.
 
-use std::{collections::BTreeSet, rc::Rc};
+use std::rc::Rc;
 
-use led_core::{KeyId, Layer, Layout, ProfileId, effect::MAX_LAYERS, preset::Preset};
+use led_core::{Layer, ProfileId, effect::MAX_LAYERS, preset::Preset};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{
@@ -114,22 +114,6 @@ impl Area for Layers {
 
     fn layout_changed(&self, app: &App) {
         app.sync_layers(true);
-    }
-}
-
-/// "All keys", or "12 of 61 keys". The lights under one space bar are one key.
-fn keys_text(layer: &Layer, layout: Option<&Layout>) -> String {
-    let count = |keys: &mut dyn Iterator<Item = KeyId>| {
-        keys.map(KeyId::base).collect::<BTreeSet<_>>().len()
-    };
-    match (&layer.mask, layout) {
-        (None, _) => "All keys".to_owned(),
-        (Some(mask), None) => presets::count(count(&mut mask.iter().copied()), "key", "keys"),
-        (Some(mask), Some(layout)) => {
-            let all: BTreeSet<KeyId> = layout.keys.iter().map(|k| k.id.base()).collect();
-            let on = mask.iter().map(|k| k.base()).filter(|k| all.contains(k));
-            format!("{} of {} keys", count(&mut on.into_iter()), all.len())
-        }
     }
 }
 
@@ -281,7 +265,7 @@ impl App {
                         layers.len()
                     ),
                     l.opacity,
-                    keys_text(l, s.layout.as_ref()),
+                    layer_view::keys_text(l, s.layout.as_ref(), true),
                     layer_view::title(l),
                 )
             });

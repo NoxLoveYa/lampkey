@@ -27,7 +27,6 @@ pub(crate) struct Picker;
 /// What only this area needs to remember.
 #[derive(Default)]
 pub(crate) struct PickerState {
-    /// The add-layer tile under the pointer or the keyboard.
     /// It was opened to add a layer, not to change the chosen one.
     adds: bool,
     filter: Filter,

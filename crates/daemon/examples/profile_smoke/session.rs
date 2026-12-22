@@ -4,6 +4,7 @@ use led_core::{
     DeviceId, Frame, Layer, Layout, Profile, ProfileId, Settings,
     device::Event,
     ipc::{Request, Response, handshake, read_frame, write_frame},
+    profile_file::ProfileFile,
 };
 use platform::ipc;
 
@@ -125,13 +126,14 @@ impl Session {
         layers: Vec<Layer>,
         fps: Option<u8>,
     ) -> Result<Profile, String> {
-        let mut profile = self.profile(Request::CreateProfile {
-            name: format!("{PREFIX}{name}"),
-        })?;
+        let id = ProfileId::new("new").map_err(|e| e.to_string())?;
+        let mut profile = Profile::new(id, format!("{PREFIX}{name}"));
         profile.layers = layers;
         profile.fps = fps;
-        self.ok(Request::SaveProfile(profile.clone()))?;
-        Ok(profile)
+        let json = ProfileFile::from_profile(&profile)
+            .to_json()
+            .map_err(|e| e.to_string())?;
+        self.profile(Request::ImportProfile { json })
     }
 
     pub fn activate(&mut self, profile: &Profile) -> Result<(), String> {

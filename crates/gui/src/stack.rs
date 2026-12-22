@@ -1,4 +1,4 @@
-//! Rules of the layer stack that the Lighting screen shows, as plain functions: where a new layer goes, which
+//! Rules of the layer stack that the Layers screen shows, as plain functions: where a new layer goes, which
 //! layers an upper one hides, and where a dragged card lands.
 //! `layers[0]` is the top layer, as in the profile.
 

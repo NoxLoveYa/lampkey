@@ -10,6 +10,7 @@ use led_core::{
     ipc::Request,
     preset::Preset,
     profile::PROFILE_JSON_LIMIT,
+    profile::fit_name,
     profile_file::{ProfileFile, StoreError},
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -38,7 +39,7 @@ pub(crate) struct Looks;
 /// What only this area needs to remember.
 #[derive(Default)]
 pub(crate) struct LooksState {
-    /// The look "Save as a preset" is about, on the My looks screen.
+    /// What the areas were last told of the looks.
     pub(super) seen: Seen,
     cards: Rc<VecModel<LookCard>>,
     /// The look the open dialog is about.
@@ -215,13 +216,6 @@ pub(super) fn unique_name(existing: &[&str], base: &str) -> String {
         .expect("an unbounded range ends at a free name")
 }
 
-/// "<name> copy", cut so the daemon takes it.
-fn copy_name(name: &str) -> String {
-    const COPY: &str = " copy";
-    let kept: String = name.chars().take(MAX_NAME_CHARS - COPY.len()).collect();
-    format!("{}{COPY}", kept.trim_end())
-}
-
 /// What the screens do with looks. Each call takes effect at once; the areas hear of it in `draft_changed` and
 /// `profiles_changed`.
 impl App {
@@ -267,7 +261,7 @@ impl App {
             return;
         };
         let mut file = ProfileFile::from_profile(&look);
-        file.name = copy_name(&look.name);
+        file.name = fit_name(&look.name, " copy");
         match file.to_json() {
             Ok(json) => self.send(Request::ImportProfile { json }, Tag::Duplicate),
             Err(e) => self.show_error(&format!("Couldn't duplicate {}: {e}", look.name)),
@@ -750,14 +744,6 @@ mod tests {
             unique_name(&["New look", "New look 2"], "New look"),
             "New look 3"
         );
-    }
-
-    #[test]
-    fn a_copy_name_fits_the_daemons_limit() {
-        assert_eq!(copy_name("Desk"), "Desk copy");
-        let long = copy_name(&"é".repeat(MAX_NAME_CHARS));
-        assert_eq!(long.chars().count(), MAX_NAME_CHARS);
-        assert!(long.ends_with(" copy"));
     }
 
     #[test]

@@ -17,7 +17,7 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 | Sharing | Export a file, then open a pull request. No upload, no login. |
 | Trust | Data only: no code, no URLs, no paths. Value validation plus size limits. No signatures. |
 | Network | GUI only, through the `catalog` crate transport. The daemon stays socket-free. |
-| IPC | No new message. The GUI uses `ImportProfile`, `ExportProfile`, `GetProfile`, `PreviewProfile`, `SaveProfile`, `GetLayout`. |
+| IPC | No new message. The GUI uses `ImportProfile`, `GetProfile`, `PreviewProfile`, `SaveProfile`, `GetLayout`. |
 | Layouts | Effects are layout-independent. Only Paint keys and masks name keys, so only they need mapping. |
 
 ### 1.1 Built-in presets

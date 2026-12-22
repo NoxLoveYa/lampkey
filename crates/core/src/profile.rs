@@ -15,6 +15,13 @@ use crate::{
     text::valid_text,
 };
 
+/// `base` + `suffix`, with `base` cut so the result fits a profile name.
+pub fn fit_name(base: &str, suffix: &str) -> String {
+    let room = MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
+    let kept: String = base.chars().take(room).collect();
+    format!("{}{suffix}", kept.trim_end())
+}
+
 /// Largest profile JSON (an imported file, a stored file) the daemon reads. The worst valid
 /// profile pretty-printed is about 150 KB.
 pub const PROFILE_JSON_LIMIT: usize = 256 * 1024;
@@ -206,6 +213,14 @@ pub struct ProfileList {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_name_is_cut_to_fit_its_suffix() {
+        assert_eq!(super::fit_name("Desk", " copy"), "Desk copy");
+        let long = super::fit_name(&"é".repeat(super::MAX_NAME_CHARS), " 2");
+        assert_eq!(long.chars().count(), super::MAX_NAME_CHARS);
+        assert!(long.ends_with(" 2"));
+    }
+
     use std::collections::BTreeMap;
 
     use super::*;

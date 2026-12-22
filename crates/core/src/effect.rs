@@ -29,8 +29,7 @@ pub enum Direction {
     Down,
 }
 
-/// Which effect, without parameters. The order of [`EffectKind::ALL`] is the order of the add-layer picker.
-/// Scenes are not in `ALL`: the picker does not offer them yet.
+/// Which effect, without parameters. [`EffectKind::ALL`] holds every kind but the scenes, which [`Scene::ALL`] lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EffectKind {
     Static,
@@ -54,16 +53,16 @@ impl EffectKind {
         EffectKind::Fade,
     ];
 
-    /// Picker label.
+    /// The name the screens show.
     pub fn label(self) -> &'static str {
         match self {
-            EffectKind::Static => "Static color",
-            EffectKind::Paint => "Per-key paint",
+            EffectKind::Static => "Still",
+            EffectKind::Paint => "Painted keys",
             EffectKind::Breathing => "Breathing",
             EffectKind::Wave => "Wave",
-            EffectKind::Spectrum => "Spectrum cycle",
-            EffectKind::Ripple => "Reactive ripple",
-            EffectKind::Fade => "Reactive key fade",
+            EffectKind::Spectrum => "Colour cycle",
+            EffectKind::Ripple => "Ripple",
+            EffectKind::Fade => "Key fade",
             EffectKind::Scene(scene) => scene.label(),
         }
     }
@@ -281,10 +280,7 @@ impl EffectSpec {
             && !(MIN_COLORS..=MAX_COLORS).contains(&colors.len())
         {
             return Err(LayerError::Colors {
-                effect: match self.kind() {
-                    EffectKind::Static => "Still",
-                    kind => kind.label(),
-                },
+                effect: self.kind().label(),
                 count: colors.len(),
             });
         }

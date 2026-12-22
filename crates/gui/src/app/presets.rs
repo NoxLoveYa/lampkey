@@ -242,17 +242,12 @@ impl App {
     /// The looks or the draft changed: what is on the keyboard and what is in My looks follows.
     fn presets_changed(&self) {
         if self.state.borrow().screen.shows_presets() {
-            self.sync_presets_screen();
+            self.sync_presets_ui();
         }
     }
 
     /// Writes what every screen shows of the presets.
     pub(crate) fn sync_presets_ui(&self) {
-        self.sync_presets_screen();
-    }
-
-    /// The part of the area that is on screen.
-    fn sync_presets_screen(&self) {
         let screen = self.state.borrow().screen;
         match screen {
             Screen::Presets => self.sync_page(),
@@ -260,8 +255,7 @@ impl App {
                 self.sync_detail();
                 self.refresh_stage();
             }
-            // Choose keys holds the preset it began with.
-            Screen::Match => {}
+            // Choose keys holds the preset it began with: nothing to write there either.
             _ => {}
         }
     }

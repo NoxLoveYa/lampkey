@@ -296,18 +296,6 @@ impl Fake {
                 self.draft = None;
                 (Response::Ok, vec![self.active_event(), self.preview()])
             }
-            Request::CreateProfile { name } => {
-                let p = Profile::new(self.new_id(), name.clone());
-                self.saved.push(p.clone());
-                (Response::Profile(p), vec![changed()])
-            }
-            Request::DuplicateProfile { id } => {
-                let mut p = self.saved(id).unwrap().clone();
-                p.id = self.new_id();
-                p.name = format!("{} copy", p.name);
-                self.saved.push(p.clone());
-                (Response::Profile(p), vec![changed()])
-            }
             Request::RenameProfile { id, name } => {
                 for p in self.saved.iter_mut().filter(|p| &p.id == id) {
                     p.name = name.clone();
@@ -352,13 +340,6 @@ impl Fake {
                 self.saved.push(p.clone());
                 (Response::Profile(p), vec![changed()])
             }
-            Request::ExportProfile { id } => match self.saved(id) {
-                Some(p) => (
-                    Response::ProfileJson(ProfileFile::from_profile(p).to_json().unwrap()),
-                    vec![],
-                ),
-                None => (Response::Error("no such look".into()), vec![]),
-            },
             Request::GetSettings => (Response::Settings(self.settings.clone()), vec![]),
             Request::SetSettings(s) => {
                 self.settings = s.clone();
