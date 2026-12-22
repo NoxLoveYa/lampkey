@@ -1,5 +1,7 @@
 //! Settings and About.
 
+use std::time::Instant;
+
 use crate::support::{
     click, daemon::Ctx, go, press_key, render, resize, settle, shell, shot, shot_both,
 };
@@ -137,6 +139,27 @@ fn the_licences_are_a_page_of_about() {
     shot_both("licences", window);
     press_key(window, Key::Escape);
     assert_eq!(shell(window).get_screen(), Screen::About);
+}
+
+#[test]
+fn the_page_shows_the_notices_of_this_build() {
+    let c = Ctx::on(Screen::About);
+    settle();
+    let opening = Instant::now();
+    go(&c.window, Screen::Licences);
+    render();
+    // For a person, with `--release -- --nocapture`: nothing hangs on the time.
+    eprintln!("the licences opened in {:?}", opening.elapsed());
+    let lines: Vec<_> = ui(&c).get_licence_lines().iter().collect();
+    for name in ["Slint", "Hanken Grotesk"] {
+        assert!(lines.iter().any(|l| l.heading && l.text == name), "{name}");
+    }
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.text.starts_with("- serde ") && l.text.contains("(https://crates.io/")),
+        "a library"
+    );
 }
 
 /// The text comes from one callback, and the keys read it to its end.
