@@ -1,11 +1,10 @@
 # Design of the desktop app (v3)
 
-The binding design of led-setter's window: what it looks like, how it behaves, and how to build it. The reference is
-`mockup/v3/app.html` (open it in a browser, everything works; `?screen=`, `?state=`, `?theme=`, `?board=` jump to a place) and its
-shots `mockup/v3/shots/app-*.png`. Where this file and the mockup differ, this file wins.
+The binding design of led-setter's window: what it looks like, how it behaves, and how to build it. Where any other file
+differs from this one, this file wins.
 
-Sizes are logical px. The smallest window becomes 900x600 (today 860x600). "Narrow" is a window up to 1000 wide, "low" one up to
-640 high; both apply at 900x600. Renderer limits: `V3-SLINT-BUDGET.md` (branch of the spike). The drawn keyboard, its light and
+Sizes are logical px. The smallest window is 900x600. "Narrow" is a window up to 1000 wide, "low" one up to
+640 high; both apply at 900x600. Renderer limits: [ARCHITECTURE.md](ARCHITECTURE.md) §4. The drawn keyboard, its light and
 the pictures of cards are `crates/gui/src/draw/` and `ui/board.slint`; they are used here, not specified.
 
 ## 1. Principles
@@ -160,8 +159,8 @@ two rows of 8, 52 high (48): all 16 fit without scrolling. Chosen = `ink` fill. 
 - Click chooses; a click on the chosen one, or "Edit layer", opens it in Customise.
 - Drag: after 5 px the card follows the pointer, the others make room, the empty place shows a 2 px outline. The keyboard shows
   the new order while dragging.
-- Add opens the picker. The new layer goes where `stack::insert_index` says: painted keys and typing effects on top, others on the
-  first layer that lights every key. At 16 layers Add is disabled with the reason. The last layer can't be deleted.
+- Add opens the picker. The new layer goes where `stack::insert_index` says: painted keys and typing effects on top; a full-key
+  effect just above the topmost layer that lights every key, or at the bottom when there is none. At 16 layers Add is disabled with the reason. The last layer can't be deleted.
 - A layer hidden under a full one keeps today's hint (`stack::covered_by`), as its tooltip and accessible name: "Hidden under
   Candy wave".
 
@@ -178,7 +177,7 @@ the layer's colours; in the preset tabs, moods and "Take the colours only".
 Cards in 5 columns under a heading per kind; an effect that reacts to typing appears in its kind and in the last group. Search
 looks at name, description and kind. Choosing returns to Customise, with a toast to undo it. Keys, strength, brightness and
 visibility of the layer stay. The layer takes the name of the preset, or loses the name an effect gave it; a name the user typed
-stays (as `LIGHTING.md` 4.2). It holds 20 or 60 effects without a change: kinds with no effects have no chip and no heading.
+stays. It holds 20 or 60 effects without a change: kinds with no effects have no chip and no heading.
 
 ### 5.7 Presets (`app-presets*`)
 Page. Head: segments Built in / Yours / Online, search, filter menu (Everything, Whole looks, Single effects; Only what fits my
@@ -194,9 +193,10 @@ Choose keys, Export, and for own ones Rename, Delete), Save to My looks, **Use**
 colours, your keyboard, made by), then tags that lead to the list, and previous / next.
 
 A preset with painted keys the keyboard lacks has **Choose keys** as its main button: the stage shows the result on your board;
-the dock a small picture "As it was made", the missing keys as chips with their colour and where they went. Choose a chip, click a
-key. "Place them for me", "Leave out F6", "Leave out the rest", "Start over". Use is always possible; keys without a place are
-left out. Rules and limits of the mapping stay as in `PRESETS.md`.
+the dock a small picture "As it was made", the missing keys as chips with their colour and where they went. Choose opens with
+the suggested places already filled in. Choose a chip, click a key. "Place them for me", "Leave out F6", "Leave out the rest",
+"Start over". "Leave out the rest" drops every key still without a place in one step. Use is always possible; keys without a
+place stay in the preset and do not light on this keyboard. Rules and limits of the mapping stay as in `PRESETS.md`.
 
 ### 5.9 My looks (`app-looks*`)
 Page of large cards. Line: "On your keyboard", "Changes not saved", or the number of layers. Button Use or Customise, "..." as in
@@ -215,7 +215,7 @@ Opened from the keyboard name in the bar, whose menu also switches between keybo
 - **Layout check**: stage dark, one key lit; "Press the lit key", steps 1 to 3, Skip this key, Choose myself. Ends with the result
   and "Use this layout", or "No layout fits".
 - **Switches**: a dialog with search and groups (Yours, then by maker). "Some keys differ" goes to the stage: choose keys, then
-  their switch.
+  their switch. A switch chosen for keys applies at once; the toast's Undo reverts it.
 - **Calibration**: "Which block is plain white?", three rounds with nine blocks on the keyboard, the stage and as buttons 74 high
   in the dock; None look white, Back a round, Adjust by hand. Fine-tune: Cool to warm, Green to pink, name, author, Export, Save.
   Method and numbers stay as in `SWITCHES.md`.
@@ -285,64 +285,13 @@ One 33 ms timer for everything, off when nothing moves, the window is hidden or 
 is paused. Light map 100x64 at half size, dithered. No Slint gradient on dark surfaces, no shadow over moving pictures, no opacity
 on groups. A dialog over the stage pauses it. Exe limit 26,214,400 bytes.
 
-## 9. What this replaces
+## 9. Removed from the old UI
 
-- `UX.md`: 2.1 and 2.3 to 2.8, 3, 4 (looks of it), 5, 6, 7 and 8. **2.2 stays** (where a new layer goes, D1).
-- `LIGHTING.md`: 2, 3, 5 to 9. **4 stays** (layer presets), without the menu in the inspector: those presets are in the picker's
-  tabs. "Only effects of the same kind" no longer applies there.
-- Out: nav rail, Devices screen, side panel, inspector, stage toolbar, gallery dialog, the "unsaved changes" prompt, profile
-  switcher, Apply live as a visible switch, azure accent, 1 px borders, Ctrl+L.
+The old lighting and UX docs are gone. Their text is in git history, and older UX text is in [UX-history.md](UX-history.md).
 
-## 10. Build plan
+Out: nav rail, Devices screen, side panel, inspector, stage toolbar, gallery dialog, the "unsaved changes" prompt, profile switcher, Apply live as a visible switch, azure accent, 1 px borders, Ctrl+L.
 
-Order: **F1 and F2 at the same time, then A to E at the same time** (with three or four sessions: B, D, E and A first, C as soon
-as one is free), then Z. Each part works on its own branch and worktree from the merged foundation. `draw/` and `ui/board.slint`
-belong to the drawing session (branch `v3`), which merges before F1 starts; the chosen effects (branch `fx`) merge before C.
-
-**Why parts do not collide.** F1 gives every part a folder in `ui/`, a global of its own instead of rows in `Model`, a file in
-`src/app/`, a sub-struct in `State`, and a module in one test program, each already declared and wired. Until a part is built its
-`view.slint` shows the old screen, so the app works after every merge. A part never edits `main.slint`, `app/mod.rs`, `ui/shell/`,
-`ui/parts/` or another part's folder; if it needs a change there it says so in its report.
-
-### F1. Shell, tokens, shared widgets
-| | |
-|---|---|
-| UI | `ui/tokens.slint` (values of section 2); `ui/parts/` (button, segments, chip, switch, slider, field, card, menu, dialog, toast, band, empty, icon: one file each); `ui/shell/` (bar, head, dock, stage, page, dialog slot); `ui/main.slint` rewritten; stubs `ui/<area>/{view,dialogs,state}.slint` for lighting, looks, settings, customise, keys, layers, picker, presets, preset, match, keyboard |
-| Rust | `app/mod.rs` (State split, `Tag` complete, screens and Esc order); new `app/shell.rs`, `app/stage.rs` (one `draw::Board`; per screen which layers, marks and who gets the pointer), `app/covers.rs` (one timer, visible cards, budget of section 8), `app/edit.rs` (`with_draft`, `edited`). Moves without a change of behaviour: `layers.rs` to `customise.rs` + `layers.rs`, `lighting.rs` to `stage.rs` + `paint.rs`, `profiles.rs` to `looks.rs` |
-| Tests | `tests/ui/main.rs` + `support.rs` + one module per part; the tests of `shots.rs`, `calibrate_shots.rs`, `sdk_shots.rs`, `switch_shots.rs` move into the module of their part |
-| Look | sections 2, 3, 4 |
-| Logic | navigation, focus, toast queue, stage size, timer; last step, after F2 is merged: `app/looks.rs` uses `look::Session` |
-| Check | a sheet of all widgets in all states, both themes, against the mockup; unit px of section 3 for three boards and two sizes; timer off when nothing moves; old tests pass, except those of the old frame |
-
-### F2. Looks, drafts, lists (no UI)
-| | |
-|---|---|
-| Files | new `src/look/`: `session.rs`, `drafts.rs`, `in_use.rs`; new `src/effect_list.rs` (id, name, sentence, kind, typing); new `src/preset_list.rs` (the 12 of the strip, search, moods, fits) |
-| Logic | **All of 5.2.** Drafts: one file per look in `drafts/` of the data folder, written atomically, restored with `SetActiveProfile` then `PreviewProfile`, removed with Save, Undo or the look. **Preset in use**: a normal profile made from the preset and activated; the GUI remembers its id in `in-use.json`, leaves it out of My looks, and deletes it when another card is used. If that file is lost it simply shows up as a look, so nothing is lost. First run: the daemon's untouched "Default" counts as in use |
-| Not changed | the protocol, the daemon, the profile format |
-| Check | tests with a fake daemon: switch away and back with edits; preset, then another, leaves no profile behind; first edit keeps it; a draft whose look was deleted; a broken draft file; a failed write keeps the draft in memory and says so; the reply order of quick clicks; every effect has a row in the list |
-
-### Screen parts
-| Part | UI folders | Rust (`src/app/`) | Look | Logic | Check (besides shots) |
-|---|---|---|---|---|---|
-| **A** Lighting, My looks, Settings | `lighting`, `looks`, `settings` | `lighting.rs`, `looks.rs`, `settings.rs` | 5.1, 5.9, 5.11 | strip rows, sub-line, head states, first run, trouble; rename, copy, delete with undo, import, export | table of head states; 1, 4 and 100 looks; a click in the strip with edits |
-| **B** Customise, Keys | `customise`, `keys` | `customise.rs`, `paint.rs`, `keys.rs` (new), `color_list.rs`, `picker.rs` in `src/` | 5.3, 5.5 | colour editor, ready-made colours, sliders, tools, key sets | 1, 2, 8, 9 and 16 colours fit at 900x600 on three boards; space bar is one key; each tool |
-| **C** Layers, effect picker | `layers`, `picker` | `layers.rs`, `effects.rs` (new), `layer_presets.rs` | 5.4, 5.6 | drag, move, eye, strength, add; search, kinds, "In my colours", colours only, save as a preset (its dialog; B opens it) | 1, 6, 7 and 16 layers; 20 and 60 effects; what a chosen effect keeps |
-| **D** Presets | `presets`, `preset`, `match` | `presets.rs` (split: `presets/list.rs`, `presets/detail.rs`), `online.rs`, `mapping.rs` + `mapping/` | 5.7, 5.8 | sources, moods, filter, online states, use, keep, Choose keys | 60 and 160 presets; each online state; no request before consent; mapping tests |
-| **E** Keyboard setup | `keyboard` | `devices.rs`, `check.rs`, `switches.rs`, `calibrate.rs`, `sdk.rs` | 5.10 | keyboard menu, layout check, switch list, some keys, calibration rounds, driver flow | the old check, switch, calibration and SDK tests in the new screens |
-
-Each part: `cargo test -p gui --test ui <part>` while working; at the end once the checks of `ci.yml` (format, clippy, all tests).
-Shots of its screens at 1100x700 and 900x600, dark and light, are looked at beside the mockup's. Independent runs start together,
-each in its own worktree.
-
-### Z. Finish
-Delete the old files (`theme.slint`, `widgets.slint`, `nav.slint`, `stage.slint`, `inspector.slint`, `gallery.slint`,
-`preset-menu.slint`, `profiles.slint`, `devices.slint`, `thumbs.rs`, `anim.rs` and what nothing uses); update `UX.md`,
-`LIGHTING.md`, `PRESETS.md`, `SWITCHES.md`, `ARCHITECTURE.md`, `README.md` and the site's pictures; words in the tray and
-installer. Check: walk through every screen by keys only; contrast over the light with all presets; the budget of section 8 with
-`v3_budget`; exe size; one look at the real window with the owner.
-
-## 11. Confirmed by the owner (2026-12-22)
+## 10. Confirmed by the owner (2026-12-22)
 
 1. A click on a preset puts it on the keyboard and leaves it there; it joins My looks with "Save to My looks" or the first edit.
 2. Unsaved edits stay with their look and nothing asks; while the window is closed the keyboard shows the saved look.
