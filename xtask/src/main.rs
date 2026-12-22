@@ -13,6 +13,7 @@ mod folder;
 mod fx_lab_task;
 mod index_bot;
 mod presets_task;
+mod site_pages;
 mod site_task;
 mod switches_task;
 
