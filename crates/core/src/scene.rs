@@ -130,6 +130,27 @@ scenes! {
             direction: false,
             covers: false,
         },
+        Sparks {
+            label: "Sparks",
+            description: "Hot sparks spray off the key to one side, fall and bounce.",
+            colors: [0xfff6d8, 0xffb52e, 0xff4a0a, 0x8a1200],
+            direction: true,
+            covers: false,
+        },
+        Lightning {
+            label: "Lightning",
+            description: "A forked arc jumps from the last key to this one and leaves a faint path.",
+            colors: [0xf2f0ff, 0x7f8cff, 0x4a22d0],
+            direction: false,
+            covers: false,
+        },
+        Shockwave {
+            label: "Shockwave",
+            description: "The column of the key breaks in two and races off to both sides, bent like arrowheads.",
+            colors: [0xffffff, 0x2fe6ff, 0x1450ff],
+            direction: false,
+            covers: false,
+        },
 
         // End of the reactive scenes.
     }

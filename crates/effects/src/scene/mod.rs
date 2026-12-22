@@ -45,6 +45,9 @@ pub(crate) fn build(
         Scene::Warp => Box::new(reactive::Warp::new(colors, speed, direction)),
         Scene::MeteorStrike => Box::new(reactive::MeteorStrike::new(colors, speed, direction)),
         Scene::Fireworks => Box::new(reactive::Fireworks::new(colors, speed, direction)),
+        Scene::Sparks => Box::new(reactive::Sparks::new(colors, speed, direction)),
+        Scene::Lightning => Box::new(reactive::Lightning::new(colors, speed, direction)),
+        Scene::Shockwave => Box::new(reactive::Shockwave::new(colors, speed, direction)),
         // End of the reactive scenes.
     }
 }

@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Hot wire",
+  "meta": { "author": "led-setter", "description": "Pink arcs that die fast and leave a red trace.",
+            "tags": ["reactive", "neon"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "lightning", "speed": 1.4, "direction": "right",
+                  "colors": ["#ffd6f4", "#ff3dbb", "#a0104a"] } }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Cold front",
+  "meta": { "author": "led-setter", "description": "White arrowheads race to both edges, blue behind them.",
+            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "shockwave", "speed": 1, "direction": "right",
+                  "colors": ["#ffffff", "#2fe6ff", "#1450ff"] } }
+  ]
+}
