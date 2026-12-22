@@ -289,7 +289,7 @@ The cards' painting stops at 2 ms a tick, half of the budget, because Slint's co
 cards left over wait, never more than 200 ms. `gui` and `i-slint-core` are built at `opt-level = 3`: at `"s"` the large window is
 over budget.
 
-Measured 2026-12-22, median / p95 ms a tick, the middle of 5 runs on 16 logical cores with 30 to 57 % other load
+Measured 2026-12-22, median / p95 ms a tick, the middle of 5 runs on 16 logical cores with 28 to 57 % other load
 (`cargo test -p gui --release --test ui bench -- --ignored --nocapture`). On a fully loaded machine the p95 goes over the budget.
 
 | Screen | 1100x700 | 1920x1080 at 1.5 |
