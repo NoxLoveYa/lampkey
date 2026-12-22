@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Red lacquer",
+  "meta": { "author": "led-setter", "description": "One heavy red that drips and dries slowly.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "paint_splat", "speed": 0.5, "direction": "right",
+                  "colors": ["#ff1430"] } }
+  ]
+}

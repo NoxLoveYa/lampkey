@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Blue ink",
+  "meta": { "author": "led-setter", "description": "One blue ink that creeps through wet paper and thins out.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "ink_bloom", "speed": 0.85, "direction": "right",
+                  "colors": ["#2f55ff"] } }
+  ]
+}

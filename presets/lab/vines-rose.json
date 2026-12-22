@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Rose vine",
+  "meta": { "author": "led-setter", "description": "A green vine with a pink flower on every key.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "vines", "speed": 1.0, "direction": "right",
+                  "colors": ["#1fbf3a", "#a8e02a", "#ff4fa8"] } }
+  ]
+}

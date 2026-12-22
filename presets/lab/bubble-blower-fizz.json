@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Golden fizz",
+  "meta": { "author": "led-setter", "description": "Small golden bubbles that rise and pop fast.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "bubble_blower", "speed": 2.4, "direction": "right",
+                  "colors": ["#fff0a0", "#ffb81f"] } }
+  ]
+}

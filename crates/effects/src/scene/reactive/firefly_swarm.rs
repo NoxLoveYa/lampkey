@@ -1,0 +1,250 @@
+//! Reactive: a handful of fireflies. A press scares them apart and they gather again nearby; a held key is a
+//! lamp they circle. When typing stops they fly off.
+
+use led_core::{Direction, KeyState, Rgb};
+
+use super::{
+    super::{
+        noise::{hash, noise},
+        space::positions,
+        stepper::Stepper,
+        tone::{gradient, smoothstep},
+    },
+    rea_a_shared::{distance, events},
+};
+use crate::{
+    Effect, FrameCtx, Next, Rgba,
+    builtin::{alpha, next_frame},
+};
+
+const FLIES: usize = 7;
+/// Seconds per simulation step, and the most steps one frame takes.
+const STEP: f32 = 1.0 / 60.0;
+const MAX_STEPS: u32 = 12;
+/// How far from its middle the resting swarm reaches, key units.
+const REST: [f32; 2] = [4.2, 2.0];
+/// The pull to a fly's place and the drag, per second.
+const PULL: f32 = 7.0;
+const DRAG: f32 = 3.4;
+/// The scare: key units a second right at the key, and the reach over which it fades.
+const SCARE: f32 = 16.0;
+/// Seconds after a scare until they can be scared as much again, so fast typing does not chase them off.
+const SHAKEN: f32 = 0.45;
+const SCARE_REACH: f32 = 3.0;
+/// The ring around a held key: radius, turns a second, and seconds until a held key is a lamp.
+const RING: f32 = 1.75;
+const RING_RATE: f32 = 0.5;
+const LAMP_AFTER: f32 = 0.3;
+/// Seconds without a key until they leave, and that they take.
+const STAY: f32 = 3.0;
+const LEAVE: f32 = 1.6;
+/// The key nearest to a fly has its full light; one this much further away, key units, has none.
+const LIGHT: f32 = 0.3;
+/// A fly this far from the nearest key is off the board.
+const OFF: [f32; 2] = [0.6, 1.4];
+/// How fast a key follows the light on it, per second whatever the speed: a fly leaves a short glow.
+const GLOW_UP: f32 = 30.0;
+const GLOW_DOWN: f32 = 16.0;
+/// The light of a held key, after the flash of the press, and how fast that flash goes, per second.
+const LAMP: f32 = 0.5;
+const FLASH: f32 = 9.0;
+
+#[derive(Clone, Copy, Default)]
+struct Fly {
+    pos: [f32; 2],
+    speed: [f32; 2],
+}
+
+pub(crate) struct FireflySwarm {
+    colors: Vec<Rgb>,
+    speed: f32,
+    steps: Stepper,
+    flies: [Fly; FLIES],
+    /// Seconds since the swarm came; `None` while it is away.
+    age: Option<f32>,
+    /// The last key, and seconds since it was pressed.
+    key: [f32; 2],
+    since: f32,
+    /// The middle of the swarm: follows the keys.
+    home: [f32; 2],
+    held: bool,
+    /// The light of the pressed key.
+    flare: f32,
+    /// Per key: its light and place in the colour list.
+    glow: Vec<(f32, f32)>,
+}
+
+impl FireflySwarm {
+    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+        Self {
+            colors,
+            speed,
+            steps: Stepper::new(STEP, MAX_STEPS),
+            flies: [Fly::default(); FLIES],
+            age: None,
+            key: [0.0; 2],
+            since: 0.0,
+            home: [0.0; 2],
+            held: false,
+            flare: 0.0,
+            glow: Vec::new(),
+        }
+    }
+
+    fn press(&mut self, key: [f32; 2]) {
+        let fresh = self.age.is_none();
+        let calm = if fresh {
+            1.0
+        } else {
+            (self.since / SHAKEN).clamp(0.15, 1.0)
+        };
+        if fresh {
+            self.age = Some(0.0);
+            self.home = key;
+        }
+        (self.key, self.since, self.held, self.flare) = (key, 0.0, true, 1.0);
+        for (i, fly) in self.flies.iter_mut().enumerate() {
+            let turn = (i as f32 + hash(i as i64, 1, 1)) / FLIES as f32 * std::f32::consts::TAU;
+            if fresh {
+                // They were asleep under the key.
+                *fly = Fly {
+                    pos: [key[0] + turn.cos() * 0.3, key[1] + turn.sin() * 0.3],
+                    speed: [0.0; 2],
+                };
+            }
+            let d = distance(fly.pos, key);
+            let away = if d > 0.05 {
+                [(fly.pos[0] - key[0]) / d, (fly.pos[1] - key[1]) / d]
+            } else {
+                [turn.cos(), turn.sin()]
+            };
+            let wild = 0.6 + 0.6 * hash(i as i64, 2, 1);
+            let scare = SCARE * (-d / SCARE_REACH).exp() * wild * calm;
+            fly.speed[0] += away[0] * scare;
+            // The board is low: less up and down, so they stay on it.
+            fly.speed[1] += away[1] * scare * 0.6;
+        }
+    }
+
+    fn step(&mut self, size: [f32; 2]) {
+        let Some(age) = &mut self.age else { return };
+        *age += STEP;
+        let age = *age;
+        if !self.held || self.since < LAMP_AFTER {
+            self.since += STEP;
+        }
+        let lamp = self.held && self.since >= LAMP_AFTER;
+        let flare = if self.held { LAMP } else { 0.0 };
+        self.flare += (flare - self.flare) * FLASH * STEP;
+        let leaving = self.since > STAY;
+        for (home, key) in self.home.iter_mut().zip(self.key) {
+            *home += (key - *home) * 2.0 * STEP;
+        }
+        for (i, fly) in self.flies.iter_mut().enumerate() {
+            let n = i as i64;
+            let place = if lamp {
+                let turn = i as f32 / FLIES as f32 + (age * RING_RATE).fract();
+                let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+                [self.key[0] + cos * RING * 1.15, self.key[1] + sin * RING]
+            } else if leaving {
+                // Off over the nearer side, each its own way.
+                let side = if self.home[0] < size[0] / 2.0 {
+                    -1.0
+                } else {
+                    1.0
+                };
+                [
+                    self.home[0] + side * (6.0 + 5.0 * hash(n, 4, 1)),
+                    self.home[1] - 4.0 + 5.0 * hash(n, 5, 1),
+                ]
+            } else {
+                // Each has its place in the swarm and drifts about it.
+                let drift = |salt: f64| {
+                    2.0 * noise(f64::from(age) * 0.55, i as f64 * 3.7 + 0.5, salt + 0.5) - 1.0
+                };
+                let turn = (i as f32 * 0.618).fract() * std::f32::consts::TAU;
+                let out = ((i as f32 + 0.5) / FLIES as f32).sqrt();
+                let middle = self.home[1].clamp(1.2, (size[1] - 1.2).max(1.2));
+                [
+                    self.home[0] + (turn.cos() * out + drift(1.0) * 0.4) * REST[0],
+                    middle + (turn.sin() * out + drift(5.0) * 0.4) * REST[1],
+                ]
+            };
+            let pull = if leaving { PULL * 0.35 } else { PULL };
+            for (axis, goal) in place.into_iter().enumerate() {
+                let to = (goal - fly.pos[axis]).clamp(-4.0, 4.0);
+                fly.speed[axis] += (to * pull - fly.speed[axis] * DRAG) * STEP;
+                fly.pos[axis] += fly.speed[axis] * STEP;
+            }
+        }
+        if self.since > STAY + LEAVE {
+            self.age = None;
+            self.glow.clear();
+        }
+    }
+}
+
+impl Effect for FireflySwarm {
+    /// Every fly has its own place in the colour list and its own slow pulse. `Next`: `At` while they are
+    /// there, then `OnInput`.
+    fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
+        if self.age.is_some() {
+            for _ in 0..self.steps.steps(ctx.dt, self.speed) {
+                self.step(ctx.size);
+            }
+        } else {
+            self.steps.reset();
+        }
+        for (pos, state) in events(ctx) {
+            match state {
+                KeyState::Down => self.press(pos),
+                KeyState::Up => self.held &= self.key != pos,
+            }
+        }
+        let Some(age) = self.age else {
+            return Next::OnInput;
+        };
+        let fade = 1.0 - smoothstep(STAY + LEAVE * 0.3, STAY + LEAVE, self.since);
+        let near: [f32; FLIES] = std::array::from_fn(|i| {
+            positions(ctx)
+                .map(|pos| distance(pos, self.flies[i].pos))
+                .fold(f32::MAX, f32::min)
+        });
+        let shine: [f32; FLIES] = std::array::from_fn(|i| {
+            let phase = age * 0.45 + hash(i as i64, 7, 1);
+            let pulse = 0.78 + 0.22 * (phase * std::f32::consts::TAU).sin();
+            pulse * fade * (1.0 - smoothstep(OFF[0], OFF[1], near[i]))
+        });
+        let dt = ctx.dt.as_secs_f32();
+        let (up, down) = (1.0 - (-GLOW_UP * dt).exp(), 1.0 - (-GLOW_DOWN * dt).exp());
+        self.glow.resize(out.len(), (0.0, 0.0));
+        for ((px, pos), glow) in out.iter_mut().zip(positions(ctx)).zip(&mut self.glow) {
+            let mut best = (0.0, glow.1);
+            for (i, fly) in self.flies.iter().enumerate() {
+                let further = distance(pos, fly.pos) - near[i];
+                let level = shine[i] * (1.0 - further / LIGHT).max(0.0);
+                if level > best.0 {
+                    best = (level, i as f32 / (FLIES - 1) as f32);
+                }
+            }
+            if best.0 > glow.0 {
+                *glow = (glow.0 + (best.0 - glow.0) * up, best.1);
+            } else {
+                glow.0 += (best.0 - glow.0) * down;
+            }
+            let (mut level, mut at) = (glow.0 * fade.min(1.0), glow.1);
+            if distance(pos, self.key) < 0.7 && self.flare > level {
+                (level, at) = (self.flare, 0.0);
+            }
+            let a = alpha(level);
+            if a > 0 {
+                *px = Rgba::new(gradient::open(&self.colors, at), a);
+            }
+        }
+        next_frame(ctx.t)
+    }
+
+    fn needs_input(&self) -> bool {
+        true
+    }
+}

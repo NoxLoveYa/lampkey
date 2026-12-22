@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Soap bubbles",
+  "meta": { "author": "led-setter", "description": "Hold a key to blow one, let go and it floats off.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "bubble_blower", "speed": 1.0, "direction": "right",
+                  "colors": ["#2fe0ff", "#ff4fc3", "#7a55ff"] } }
+  ]
+}

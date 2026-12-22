@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Paint fight",
+  "meta": { "author": "led-setter", "description": "Loud paint thrown in every direction.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "paint_splat", "speed": 1.3, "direction": "right",
+                  "colors": ["#ff2e63", "#ffc400", "#00c2ff", "#7dff3a", "#ff7a00", "#b04cff"] } }
+  ]
+}
