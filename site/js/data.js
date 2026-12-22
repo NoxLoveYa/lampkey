@@ -60,6 +60,10 @@ function cleanEntry(e) {
   };
 }
 
+/** The entry `id` names. An effect preset that gained a base layer is a profile now: its old id still finds it. */
+export const findPreset = (presets, id) => presets.find((p) => p.id === id)
+  ?? presets.find((p) => p.id === id.replace(/^effect\//, 'profile/'));
+
 // A Preset index: the built one (gen/presets), else the samples shipped with the site.
 export async function loadPresetIndex() {
   for (const base of ['gen/presets', 'samples']) {

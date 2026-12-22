@@ -136,15 +136,25 @@ export function createGhost(script, press) {
 }
 
 /** True when a press lights more than its own key: rings need room, a fade needs many keys. */
-function spreads(preview, layout) {
+function spreads(make, layout) {
   const key = keyNear(layout, 0.5, 0.5);
-  const rest = preview.render(0).slice();
-  preview.press(key, true);
-  preview.render(20);
-  preview.press(key, false);
-  const after = preview.render(320);
+  // the frame 320 ms in, with or without a press: against the frame before, a moving layer under it would read as a ring
+  const after = (press) => {
+    const preview = make();
+    try {
+      preview.render(0);
+      if (press) preview.press(key, true);
+      preview.render(20);
+      if (press) preview.press(key, false);
+      return preview.render(320).slice();
+    } finally {
+      preview.free();
+    }
+  };
+  const still = after(false);
+  const pressed = after(true);
   let changed = 0;
-  for (let i = 0; i < after.length; i += 3) if (after[i] !== rest[i] || after[i + 1] !== rest[i + 1] || after[i + 2] !== rest[i + 2]) changed++;
+  for (let i = 0; i < still.length; i += 3) if (pressed[i] !== still[i] || pressed[i + 1] !== still[i + 1] || pressed[i + 2] !== still[i + 2]) changed++;
   return changed > 2;
 }
 
@@ -184,12 +194,9 @@ function study(make, layout, text) {
   let turn = 0;
   for (let i = 0; i < text.length; i++) turn = (turn * 31 + text.charCodeAt(i)) % 9973;
   const first = make();
-  let script = null;
-  try {
-    if (first.needsInput) script = scriptFor(layout, spreads(first, layout), turn);
-  } finally {
-    first.free();
-  }
+  const needsInput = first.needsInput;
+  first.free();
+  const script = needsInput ? scriptFor(layout, spreads(make, layout), turn) : null;
   const scout = make();
   const seen = [];
   try {
