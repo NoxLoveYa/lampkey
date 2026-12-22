@@ -8,9 +8,9 @@
   "brightness": 1.0,
   "layers": [
     { "name": "Keys", "effect": { "type": "paint", "keys": {
-        "Escape": "#ff3b3b",
-        "KeyW": "#ffffff", "KeyA": "#ffffff", "KeyS": "#ffffff", "KeyD": "#ffffff",
-        "ShiftLeft": "#35c4f0", "Space": "#35c4f0", "ControlLeft": "#35c4f0" } } },
-    { "name": "Board", "effect": { "type": "static", "colors": ["#0b1a3a"] } }
+        "Escape": "#ff3b3b", "KeyW": "#ffffff", "KeyA": "#ffffff", "KeyS": "#ffffff",
+        "KeyD": "#ffffff", "ShiftLeft": "#35c4f0", "Space": "#35c4f0", "ControlLeft": "#35c4f0" } } },
+    { "name": "Board", "effect": { "type": "static",
+                  "colors": ["#0000ff", "#0063df"] }, "brightness": 0.38 }
   ]
 }

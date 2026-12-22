@@ -649,7 +649,11 @@ mod tests {
                 chip: i + 1,
                 ..Filter::default()
             });
-            assert!(n > 0 && n < all, "{mood:?}: {n} of {all}");
+            // What reacts to typing needs a base below it: those built-ins are whole looks, not one layer.
+            assert!(
+                n < all && (n > 0) == (mood != Mood::Typing),
+                "{mood:?}: {n} of {all}"
+            );
         }
         assert_eq!(count(&searching("ocean wave")), 1);
         assert_eq!(count(&searching("xyzzy")), 0);

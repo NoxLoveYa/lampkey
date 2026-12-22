@@ -2,13 +2,15 @@
   "schema": 4,
   "kind": "profile",
   "name": "Comet in cloud",
-  "meta": { "author": "led-setter", "description": "A white comet crossing a nebula, each keeping its own light.",
+  "meta": { "author": "led-setter", "description": "A white comet crosses violet clouds, each keeping its own light, over a deep blue sky.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "comet", "speed": 0.9, "direction": "right",
                   "colors": ["#ffffff", "#8fe6ff", "#3a70ff"] }, "blend": "brightest" },
     { "effect": { "type": "scene", "scene": "nebula", "speed": 0.6, "direction": "right",
-                  "colors": ["#5b2bd8", "#a0246a", "#1f6feb"] }, "brightness": 0.45 }
+                  "colors": ["#7b3bf8", "#c02c80", "#1f6feb"] }, "brightness": 0.55 },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0000ff", "#0039f5"] }, "brightness": 0.38 }
   ]
 }

@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Tracks in snow",
-  "meta": { "author": "led-setter", "description": "Slow blue steps in the dark.",
+  "meta": { "author": "led-setter", "description": "Slow blue steps across moonlit snow.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "footprints", "speed": 0.6, "direction": "right",
-                  "colors": ["#eef8ff", "#7fc0ff", "#2f5cff"] } }
+                  "colors": ["#eef8ff", "#7fc0ff", "#2f5cff"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#7a9cff", "#c0d4ff"] }, "brightness": 0.42 }
   ]
 }

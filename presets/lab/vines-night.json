@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Night garden",
-  "meta": { "author": "led-setter", "description": "Teal tendrils and pale flowers in the dark, slow to wither.",
+  "meta": { "author": "led-setter", "description": "Teal tendrils and pale flowers in a purple night, slow to wither.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "vines", "speed": 0.6, "direction": "right",
-                  "colors": ["#0c9c84", "#2f7bff", "#e4dcff"] } }
+                  "colors": ["#0c9c84", "#2f7bff", "#e4dcff"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0e0eff", "#c216e5"] }, "brightness": 0.38 }
   ]
 }

@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "White dwarf",
-  "meta": { "author": "led-setter", "description": "Quick blue-white bursts that leave violet dust.",
+  "meta": { "author": "led-setter", "description": "Quick blue-white bursts among the red dust of older stars.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "supernova", "speed": 1.4, "direction": "right",
-                  "colors": ["#ffffff", "#7fd4ff", "#2f5bff", "#5a1fd0"] } }
+                  "colors": ["#ffffff", "#7fd4ff", "#2f5bff", "#5a1fd0"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#ff0030", "#8d0eb0"] }, "brightness": 0.38 }
   ]
 }

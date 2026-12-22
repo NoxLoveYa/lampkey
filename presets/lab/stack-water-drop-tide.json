@@ -9,6 +9,8 @@
     { "effect": { "type": "scene", "scene": "water_drop", "speed": 1.6, "direction": "right",
                   "colors": ["#c8f4ff"] }, "blend": "add" },
     { "effect": { "type": "scene", "scene": "tide", "speed": 0.6, "direction": "right",
-                  "colors": ["#12b5e8", "#1234c8"] }, "brightness": 0.45 }
+                  "colors": ["#40d0f8", "#12a5d8", "#1234c8"] }, "brightness": 0.5 },
+    { "effect": { "type": "static",
+                  "colors": ["#000eff", "#006ec8"] }, "brightness": 0.36 }
   ]
 }

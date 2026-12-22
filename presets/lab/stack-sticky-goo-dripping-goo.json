@@ -2,13 +2,15 @@
   "schema": 4,
   "kind": "profile",
   "name": "Slime lab",
-  "meta": { "author": "led-setter", "description": "Pink goo stretches from key to key while green goo drips behind.",
+  "meta": { "author": "led-setter", "description": "Pink goo stretches from key to key while green goo drips down a blue wall.",
             "tags": ["reactive", "colorful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "sticky_goo", "speed": 1, "direction": "right",
                   "colors": ["#ffc2e2", "#ff4fa8", "#e0186c"] } },
     { "effect": { "type": "scene", "scene": "dripping_goo", "speed": 0.7, "direction": "right",
-                  "colors": ["#4be01e", "#0a9638"] }, "brightness": 0.45 }
+                  "colors": ["#4be01e", "#0a9638"] }, "brightness": 0.6 },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#002cff", "#0d0df5"] }, "brightness": 0.38 }
   ]
 }

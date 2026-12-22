@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Stretchy slime",
-  "meta": { "author": "led-setter", "description": "Slime that stretches from key to key and snaps.",
+  "meta": { "author": "led-setter", "description": "Slime that stretches from key to key over hot pink dusk.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
-    { "effect": { "type": "scene", "scene": "sticky_goo", "speed": 1.0, "direction": "right",
-                  "colors": ["#b6ff2e", "#35e04a", "#00a878"] } }
+    { "effect": { "type": "scene", "scene": "sticky_goo", "speed": 1, "direction": "right",
+                  "colors": ["#b6ff2e", "#35e04a", "#00a878"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#ff007b", "#8c00c8"] }, "brightness": 0.38 }
   ]
 }

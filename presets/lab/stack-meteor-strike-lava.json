@@ -2,12 +2,13 @@
   "schema": 4,
   "kind": "profile",
   "name": "Scorched ground",
-  "meta": { "author": "led-setter", "description": "Molten rock drops on a ground that still glows.",
+  "meta": { "author": "led-setter", "description": "Molten rock drops on a crust that still flows and glows.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "meteor_strike", "speed": 0.8, "direction": "down",
                   "colors": ["#ffe6a0", "#ff7a1a", "#d01f08"] } },
-    { "effect": { "type": "static", "direction": "right", "colors": ["#1c0400", "#100108"] } }
+    { "effect": { "type": "wave", "speed": 0.15, "direction": "right",
+                  "colors": ["#ff0b00", "#a90003", "#dc3600"] }, "brightness": 0.36 }
   ]
 }

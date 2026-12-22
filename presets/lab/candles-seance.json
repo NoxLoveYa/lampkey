@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Seance",
-  "meta": { "author": "led-setter", "description": "Restless, ghostly green flames.",
+  "meta": { "author": "led-setter", "description": "Restless, ghostly green flames in a violet room.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "candles", "speed": 1.4, "direction": "right",
-                  "colors": ["#d8ffe0", "#30f0a0", "#0a8a78"] } }
+                  "colors": ["#d8ffe0", "#30f0a0", "#0a8a78"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#1100d1", "#9900ff"] }, "brightness": 0.38 }
   ]
 }

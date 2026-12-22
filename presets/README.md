@@ -16,6 +16,10 @@ A preset is data only: no code, no links, no file paths. Effects work on every k
 **Paint** keys and layer masks name keys, so a preset that uses them also names the keyboard layout
 it was made on, and the app helps the user fit it to theirs.
 
+Every preset here stands on a **base layer**: the lowest layer covers the whole board and colours the
+keys that the layers above leave dark.
+A preset is that base alone, or the base with one or two layers on it that move, react to typing or are painted.
+
 ## 2. Make one
 
 1. Build the lighting in led-setter.
@@ -54,6 +58,9 @@ cargo xtask presets check
   led-setter version that wrote the file.
 - **Layers.** At most 16 layers; 1 to 16 colors per effect; speed 0.1 to 4.0; at most 256 painted
   keys per layer. An effect preset has exactly one layer.
+- **Base layer.** The last layer in the file is the lowest. It must be one that lights the whole board: Still,
+  Wave, Breathing, Colour cycle or a scene such as Nebula. It must be visible, with no mask. A still or slow
+  base at a low brightness lets the layers above stand out.
 - **Mixing.** The first layer lies on top. By default what is below shows wherever a layer's keys are
   dark or dim. `"blend": "cover"` on a layer hides it completely. The other values are `add`,
   `brightest`, `tint`, `reveal`, `cut_out` and `contrast`.
@@ -77,6 +84,7 @@ CI prints one line per problem: `presets/<folder>/<file>: <what is wrong>`.
 | `` `kind` is missing `` / `` `schema` must be 2 `` | Export again from a current led-setter. |
 | `the file is N bytes, over the 65536 byte limit` | Remove layers, or paint fewer keys. |
 | `not a valid preset file: …` | The JSON is broken or a value is wrong: a color is not `#rrggbb`, a key name is unknown, a number is missing. The message gives the line and column. |
+| `the lowest layer (…) …: a preset stands on a base layer that lights the whole board` | Add a base as the last layer, such as Still in dim colours. An effect preset that needs one becomes a profile preset. |
 | `an effect preset has exactly one layer, got N` | Make it a profile preset (`profile/`, `"kind": "profile"`), or keep one layer. |
 | `this preset paints or masks keys, so it must name the layout it was made on` | Add `"layout": { "id": "wooting/60he-ansi" }` with the layout you made it on. |
 | `this preset paints and masks no keys, so it must not name a layout` | Remove `layout`. |

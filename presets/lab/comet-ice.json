@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Ice comet",
-  "meta": { "author": "led-setter", "description": "A pale head with a long blue tail, wandering through the dark.",
+  "meta": { "author": "led-setter", "description": "A pale head with a long blue tail, wandering through a rose evening.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "comet", "speed": 0.9, "direction": "right",
-                  "colors": ["#eaffff", "#38d8ff", "#1c40ff"] } }
+                  "colors": ["#eaffff", "#38d8ff", "#1c40ff"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#4600e8", "#ff0c7b"] }, "brightness": 0.38 }
   ]
 }

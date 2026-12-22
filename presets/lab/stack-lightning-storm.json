@@ -2,13 +2,15 @@
   "schema": 4,
   "kind": "profile",
   "name": "Storm clouds",
-  "meta": { "author": "led-setter", "description": "White arcs from key to key over dark moving clouds.",
+  "meta": { "author": "led-setter", "description": "White arcs from key to key over moving clouds and a dark green sky.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "lightning", "speed": 1, "direction": "right",
                   "colors": ["#f2f0ff", "#8f9cff", "#4a22d0"] } },
     { "effect": { "type": "scene", "scene": "nebula", "speed": 0.5, "direction": "right",
-                  "colors": ["#141c4a", "#0a0c24"] } }
+                  "colors": ["#5a6ae0", "#7a50c0"] }, "brightness": 0.45 },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0051ff", "#00deb2"] }, "brightness": 0.32 }
   ]
 }

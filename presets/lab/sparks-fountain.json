@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Cold fountain",
-  "meta": { "author": "led-setter", "description": "Blue-white sparks jump up and rain back.",
+  "meta": { "author": "led-setter", "description": "Blue-white sparks jump up and rain back into a green garden.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "sparks", "speed": 0.75, "direction": "up",
-                  "colors": ["#eefcff", "#5fd4ff", "#3a4dff"] } }
+                  "colors": ["#eefcff", "#5fd4ff", "#3a4dff"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0087de", "#08ff51"] }, "brightness": 0.3 }
   ]
 }

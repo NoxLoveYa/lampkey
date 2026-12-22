@@ -2,13 +2,15 @@
   "schema": 4,
   "kind": "profile",
   "name": "Jelly plate",
-  "meta": { "author": "led-setter", "description": "Press a yellow jelly into a wobbling berry one.",
+  "meta": { "author": "led-setter", "description": "Press a yellow jelly into a wobbling berry one, on a blue-violet plate.",
             "tags": ["reactive", "warm", "colorful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "jelly_poke", "speed": 1, "direction": "right",
                   "colors": ["#fff6a0", "#ffd21a", "#ff9a1a"] } },
     { "effect": { "type": "scene", "scene": "jelly", "speed": 0.7, "direction": "right",
-                  "colors": ["#ff3fa4", "#a01cff"] }, "brightness": 0.35 }
+                  "colors": ["#ff3fa4", "#a01cff"] }, "brightness": 0.6 },
+    { "effect": { "type": "static",
+                  "colors": ["#0303ff", "#4600e8"] }, "brightness": 0.4 }
   ]
 }

@@ -8,6 +8,7 @@
   "layers": [
     { "effect": { "type": "scene", "scene": "gravity_well", "speed": 1, "direction": "right",
                   "colors": ["#ffd08a", "#ff5a1a", "#c01f8a"] }, "blend": "cover" },
-    { "effect": { "type": "static", "direction": "right", "colors": ["#1c0c3c", "#0c1440"] } }
+    { "effect": { "type": "static",
+                  "colors": ["#3900ff", "#000fed"] }, "brightness": 0.38 }
   ]
 }

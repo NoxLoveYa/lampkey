@@ -11,8 +11,9 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 | Topic | Rule |
 |---|---|
 | Kinds | **Profile preset**: a whole layer stack. **Effect preset**: one layer. |
+| Base layer | Every file of `presets/` stands on a base: its lowest layer has the role Base (`EffectKind::role()`), is visible and has no mask. It gives the keys their colour where the layers above are dark. On it lie none, one or two layers that move, react or are painted. `cargo xtask presets check` enforces the base, `lab/` included. What users save is free: `Preset::validate` does not ask for one. |
 | Format | A preset is a profile file (schema 2) plus `kind`, `meta`, `layout`. One parser for both. |
-| Built-ins | 33 presets (31 effect presets, 2 profile presets) embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 16 KiB in total (`BUILTIN_LIMIT`). |
+| Built-ins | 33 presets (22 effect presets, 11 profile presets) embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 16 KiB in total (`BUILTIN_LIMIT`). |
 | Online | Files in the repo's `presets/` folder. The app reads an index from raw GitHub, then only the files the user opens. |
 | Sharing | Export a file, then open a pull request. No upload, no login. |
 | Trust | Data only: no code, no URLs, no paths. Value validation plus size limits. No signatures. |
@@ -22,7 +23,9 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 
 ### 1.1 Built-in presets
 
-The built-ins are these files in `presets/effect/`, author `led-setter`, listed by effect in this order.
+Author `led-setter`, in the order of `preset_builtin.rs`. The profile presets come first there.
+
+One layer, in `presets/effect/`:
 
 | Effect | id: name — colours — speed, direction |
 |---|---|
@@ -30,9 +33,25 @@ The built-ins are these files in `presets/effect/`, author `led-setter`, listed 
 | Static (6) | ★`sunset`: Sunset gradient · `warm-white`: Warm white — #ffd8a8 · `cool-white`: Cool white — #dfe9ff · `dusk`: Dusk — #1a1446 #5b2a86 #c2185b, right · `lagoon`: Lagoon — #00c9a7 #c4fcef, down · `cyber`: Cyber — #00e5ff #ff2fb3, right |
 | Breathing (4) | `calm-blue`: Calm blue — #2f6bff — 0.6 · `heartbeat`: Heartbeat — #ff1744 — 1.8 · `pastel-breath`: Pastel breath — #ffb3c7 #b3e5ff #c8f7c5 — 0.8 · `glowing-coal`: Glowing coal — #ff5a00 #ff9e00 — 0.5 |
 | Spectrum (4) | `spectrum`: Spectrum — `spectrum_palette()` — 1.0 · `pastel-cycle`: Pastel cycle — #ffb3ba #ffdfba #ffffba #baffc9 #bae1ff — 0.6 · `neon-cycle`: Neon cycle — #ff00ff #00ffff #ffff00 — 1.5 · `deep-sea`: Deep sea — #0b3d91 #1e88e5 #4dd0e1 #26a69a — 0.4 |
-| Ripple (4) | ★`ember-ripple`: Ember ripple · `ice-ripple`: Ice ripple — #ffffff #7fdbff #1e6bff — 1.0 · `toxic-ripple`: Toxic ripple — #ccff00 #00ff6a #003b1f — 1.4 · `plasma-ripple`: Plasma ripple — #ff2fb3 #7a2cff #00e5ff — 1.0 |
-| Fade (4) | `afterglow`: Afterglow — #ffffff #ff8a3d — 1.0 · `neon-trail`: Neon trail — #00e5ff #7a2cff — 0.8 · `embers`: Embers — #ffd23f #ff3b1f — 0.6 · `frost`: Frost — #ffffff #1e6bff — 1.2 |
-| Paint (1) | ★`movement-keys`, unchanged (gallery only) |
+
+Whole looks, in `presets/profile/`. The ground is dim (brightness 0.34 to 0.38) and still or slow, so what lies on it stands out:
+
+| id: name | On top | Base |
+|---|---|---|
+| `aurora`: Aurora | none | Wave #1de9b6 #2f6bff #9b5cff |
+| `wasd-focus`: WASD focus | Painted keys, 8 | Still #0000ff #0063df |
+| `movement-keys`: Movement keys | Painted keys, 8 | Still #00c2c2 #004dff |
+| `ember-ripple`: Ember ripple | Ripple #ffd23f #ff8a3d #ff3b1f, 0.7 | Wave #5b00e5 #ff0030 |
+| `ice-ripple`: Ice ripple | Ripple #ffffff #7fdbff #1e6bff, 1.0 | Wave #0003ff #00a3df |
+| `toxic-ripple`: Toxic ripple | Ripple #ccff00 #00ff6a #003b1f, 0.7 | Still #5300ff #0085ca |
+| `plasma-ripple`: Plasma ripple | Ripple #ff2fb3 #7a2cff #00e5ff, 1.0 | Still #0000ff #0048df |
+| `afterglow`: Afterglow | Key fade #ffffff #ff8a3d, 1.0 | Still #1e02ea #ff334f |
+| `neon-trail`: Neon trail | Key fade #00e5ff #7a2cff, 0.8 | Still #ff00b0 #7100f5 |
+| `embers`: Embers | Key fade #ffd23f #ff3b1f, 0.6 | Wave #ff0000 #a90024 #ff3800 |
+| `frost`: Frost | Key fade #ffffff #1e6bff, 1.2 | Still #003eff #33bdff |
+
+The two ripples at 0.7 are slower on purpose: faster rings over a lit base flash a key more than 3 times a second.
+
 ## 2. File format
 
 A preset file is a `ProfileFile` (`crates/core/src/profile_file.rs`) with three extra fields.
@@ -142,7 +161,7 @@ online list hides a built-in id.
 ### CI
 
 - **PR check** (`cargo xtask presets check`, a step in `ci.yml`): size; schema; `kind` matches
-  the folder; slug matches the file name; `validate`; meta limits; layout id is known
+  the folder; slug matches the file name; `validate`; the base layer (§1); meta limits; layout id is known
   (`provider_wooting::load_layout` or a generic id); every key exists in that layout; names
   are unique; built-ins ≤ 16 KiB. Errors name the file and the field.
   `check` also builds the index in memory and fails when it breaks a limit of §3 (the 1 MiB

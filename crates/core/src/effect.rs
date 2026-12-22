@@ -29,6 +29,19 @@ pub enum Direction {
     Down,
 }
 
+/// What an effect is for in a look. A look, and every preset, stands on one base layer; the others lie on top of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Role {
+    /// Lights the board on its own: the lowest layer.
+    Base,
+    /// Moves by itself and leaves keys clear: over a base.
+    Animated,
+    /// Answers to key presses and is dark without them: over a base.
+    Reactive,
+    /// Keys coloured by hand: over a base.
+    Painted,
+}
+
 /// Which effect, without parameters. [`EffectKind::ALL`] holds every kind but the scenes, which [`Scene::ALL`] lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EffectKind {
@@ -72,6 +85,18 @@ impl EffectKind {
         match self {
             EffectKind::Scene(scene) => scene.needs_input(),
             kind => matches!(kind, EffectKind::Ripple | EffectKind::Fade),
+        }
+    }
+
+    pub fn role(self) -> Role {
+        match self {
+            EffectKind::Static
+            | EffectKind::Breathing
+            | EffectKind::Wave
+            | EffectKind::Spectrum => Role::Base,
+            EffectKind::Ripple | EffectKind::Fade => Role::Reactive,
+            EffectKind::Paint => Role::Painted,
+            EffectKind::Scene(scene) => scene.role(),
         }
     }
 }

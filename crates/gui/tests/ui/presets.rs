@@ -21,6 +21,15 @@ use slint::{
 const BUILT_IN: [&str; 33] = [
     "Aurora",
     "WASD focus",
+    "Movement keys",
+    "Ember ripple",
+    "Ice ripple",
+    "Toxic ripple",
+    "Plasma ripple",
+    "Afterglow",
+    "Neon trail",
+    "Embers",
+    "Frost",
     "Rainbow",
     "Ocean wave",
     "Synthwave",
@@ -43,15 +52,6 @@ const BUILT_IN: [&str; 33] = [
     "Pastel cycle",
     "Neon cycle",
     "Deep sea",
-    "Ember ripple",
-    "Ice ripple",
-    "Toxic ripple",
-    "Plasma ripple",
-    "Afterglow",
-    "Neon trail",
-    "Embers",
-    "Frost",
-    "Movement keys",
 ];
 
 const YOURS: i32 = 1;
@@ -144,8 +144,8 @@ fn using_a_preset_is_one_press_and_browsing_changes_nothing() {
     // Another one takes its place, and only that one is kept.
     ui.invoke_use(card(&c, "Ember ripple"));
     c.pump();
-    assert_eq!(app.look_head().state, on("effect/ember-ripple"));
-    assert_eq!(kinds(&c.draft()), [EffectKind::Ripple]);
+    assert_eq!(app.look_head().state, on("profile/ember-ripple"));
+    assert_eq!(kinds(&c.draft()), [EffectKind::Ripple, EffectKind::Wave]);
     assert!(!card_of(&c, "Aurora").on_keyboard);
     let names = app.profile_names();
     assert!(
@@ -213,7 +213,7 @@ fn search_moods_and_the_filter_narrow_the_page_together() {
     ];
     assert_eq!(rows(&ui.get_filters()), wanted);
     ui.invoke_filter_picked(3);
-    assert_eq!(shown().len(), 31);
+    assert_eq!(shown().len(), 22);
     assert!(ui.get_filtered());
     ui.invoke_filter_picked(1);
     assert!(!ui.get_filtered());
@@ -315,7 +315,7 @@ fn the_keyboard_alone_browses_opens_and_comes_back_to_the_card() {
     press_key(&c.window, Key::Return);
     c.pump();
     assert_eq!(shell(&c.window).get_screen(), Screen::Preset);
-    assert_eq!(title(), "Synthwave");
+    assert_eq!(title(), BUILT_IN[4]);
     press_key(&c.window, Key::Escape);
     c.pump();
     assert_eq!(shell(&c.window).get_screen(), Screen::Presets);
@@ -330,7 +330,7 @@ fn the_keyboard_alone_browses_opens_and_comes_back_to_the_card() {
     settle();
     press_key(&c.window, Key::Return);
     c.pump();
-    assert_eq!(title(), "Movement keys");
+    assert_eq!(title(), BUILT_IN[32]);
 }
 
 #[test]

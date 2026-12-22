@@ -1,5 +1,5 @@
-// Checks the built lab page in headless Chromium and writes shot.png, shot-stacks.png and shot-large.png next to
-// this file.
+// Checks the built lab page in headless Chromium and writes shot.png, shot-group.png, shot-large.png and
+// shot-narrow.png next to this file.
 //
 //   cargo xtask fx-lab && node mockup/fx-lab/check.mjs
 //
@@ -74,10 +74,14 @@ try {
   const total = await page.$$eval('.card', (c) => c.length);
   assert.equal(total, await page.evaluate(() => DATA.presets.length));
 
-  // The groups come in the order of the scenes, the stacks last.
-  const groups = await page.$$eval('section h2', (h) => h.map((x) => x.firstChild.textContent));
-  const scenes = await page.evaluate(() => DATA.scenes.map((s) => s.label));
-  assert.deepEqual(groups, [...scenes, 'Stacks']);
+  // The groups say what a look is made of, and every card lists its layers with the base as the ground.
+  const groups = await page.$$eval('section h2', (h) => h.map((x) => x.textContent));
+  assert.deepEqual(groups, ['Base only', 'Base + animated', 'Base + reactive', 'Base + both', 'Base + painted']);
+  const wrong = await page.evaluate(() => cards.filter(({ node, preset }) => {
+    const rows = [...node.querySelectorAll('.layer')];
+    return rows.length !== preset.layers.length || rows.findIndex((r) => r.matches('.ground')) !== rows.length - 1;
+  }).map((c) => c.preset.file));
+  assert.deepEqual(wrong, []);
 
   // Only the cards on screen move, at 30 frames a second at most.
   const drawn = () => page.$$eval('.card canvas', (c) => [c[0].draws?.length ?? 0, c.at(-1).draws?.length ?? 0]);
@@ -130,39 +134,80 @@ try {
     'Scenes removed: ',
   ]);
 
-  // Keep all and Remove all give every preset of a scene one verdict, and picks name the whole scene.
-  const group = (n) => page.$$eval(`section:nth-child(${n}) .card`, (c) => c.map((x) => x.dataset.file));
-  const [second, third] = [await group(2), await group(3)];
-  const [second_id, third_id] = await page.evaluate(() => [DATA.scenes[1].id, DATA.scenes[2].id]);
-  await page.click('section:nth-child(2) [data-all="keep"]');
-  await page.click('section:nth-child(3) [data-all="remove"]');
-  await page.click('section:nth-child(3) [data-all="remove"]'); // sets, does not take back
-  for (const file of second) assert.deepEqual(await pressed(file), ['keep']);
-  for (const file of third) assert.deepEqual(await pressed(file), ['remove']);
-  const whole = (await copied()).slice(4);
-  assert.ok(whole[0].startsWith('Scenes kept: ') && whole[0].includes(second_id), whole[0]);
-  assert.ok(whole[1].startsWith('Scenes removed: ') && whole[1].includes(third_id), whole[1]);
-  // One preset taken back: the scene is no longer removed as a whole.
-  await mark(third[0], 'remove');
-  assert.ok(!(await copied())[5].includes(third_id));
+  // Picks name a scene whose own presets all have one verdict; one taken back and it is no longer whole.
+  const [scene, own] = await page.evaluate(() => {
+    const { id } = DATA.scenes[1];
+    return [id, DATA.presets.filter((p) => p.scene === id && !p.shipped && !p.file.startsWith('stack-')).map((p) => p.file)];
+  });
+  for (const file of own) if (!(await pressed(file)).includes('remove')) await mark(file, 'remove');
+  assert.equal((await copied())[5], `Scenes removed: ${scene}`);
+  await mark(own[0], 'remove');
+  assert.equal((await copied())[5], 'Scenes removed: ');
+  await page.evaluate(() => { localStorage.clear(); });
+  await page.reload();
+  await page.waitForSelector('.card');
+  await mark(files[1], 'maybe');
 
   const shown = () => page.$$eval('.card:not([hidden])', (c) => c.map((x) => x.dataset.file));
   await page.selectOption('#filter', 'maybe');
   assert.deepEqual(await shown(), [files[1]]);
   await page.selectOption('#filter', 'all');
   const of = {};
-  for (const kind of ['ambient', 'reactive', 'stacks']) {
+  for (const kind of ['base', 'animated', 'reactive', 'both', 'painted']) {
     await page.click(`[data-kind="${kind}"]`);
     of[kind] = await shown();
     assert.ok(of[kind].length > 0, kind);
   }
-  assert.equal(of.ambient.length + of.reactive.length + of.stacks.length, total);
-  assert.ok(of.stacks.every((f) => f.startsWith('stack-')) && of.stacks.length >= 17);
+  assert.equal(Object.values(of).flat().length, total);
+  await page.click('[data-kind="both"]');
   await allLit(page);
   await page.evaluate(() => scrollTo(0, 0));
   await frames(page, 90);
-  await page.screenshot({ path: here('shot-stacks.png') });
+  await page.screenshot({ path: here('shot-group.png') });
+
+  // A layer shows alone while pointed at, and stays when clicked; the whole look comes back after.
+  await page.click('[data-kind="reactive"]');
+  const card = `.card[data-file="${of.reactive[0]}"]`;
+  const alone = (n) => page.waitForFunction(([s, i]) => {
+    const rows = [...document.querySelectorAll(`${s} .layer`)];
+    return rows.findIndex((r) => r.matches('.shown')) === i;
+  }, [card, n]);
+  await page.hover(`${card} .ground`);
+  await alone(1);
+  await page.hover('h1');
+  await alone(-1);
+  await page.click(`${card} .ground`);
+  await page.hover('h1');
+  await frames(page, 20); // longer than the pointer's rest
+  await alone(1);
+  await lit(page, await page.$(`${card} canvas`));
+  await page.click(`${card} .ground`);
+  await alone(-1);
   await page.click('[data-kind="all"]');
+
+  // By keyboard: arrows go from card to card, a letter gives the verdict and goes on, again takes it back.
+  const at = () => page.evaluate(() => document.activeElement.closest('.card')?.dataset.file);
+  await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); });
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await at(), files[0]);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await at(), files[1]);
+  await page.keyboard.press('k');
+  assert.deepEqual(await pressed(files[1]), ['keep']);
+  assert.equal(await at(), files[2]);
+  await page.keyboard.press('r');
+  assert.deepEqual(await pressed(files[2]), ['remove']);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('r');
+  assert.deepEqual(await pressed(files[2]), []);
+  assert.equal(await at(), files[2]);
+  await page.keyboard.press('ArrowDown');
+  const below = await at();
+  assert.ok(files.indexOf(below) > 2);
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await at(), files[2]);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('k'); // taken back, for what follows
 
   // The large view: opened from the keyboard, typed on, stepped through.
   await page.focus(`.card[data-file="${files[0]}"] h3 button`);
@@ -199,6 +244,7 @@ try {
   await page.screenshot({ path: here('shot-large.png') });
   await page.keyboard.press('Escape');
   await page.waitForSelector('#large[open]', { state: 'detached' });
+  await page.waitForFunction((file) => document.activeElement.dataset.file === file, files.at(-1));
 
   // Under a filter the view steps through what the page shows.
   await page.click('[data-kind="reactive"]');
@@ -224,6 +270,15 @@ try {
   await page.screenshot({ path: shot, fullPage: true });
   assert.deepEqual(problems, []);
   await context.close();
+
+  // A narrow window has nothing beyond its edge.
+  const narrow = await open(browser, { viewport: { width: 390, height: 844 } });
+  assert.ok(await narrow.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await narrow.page.click('[data-kind="both"]');
+  await lit(narrow.page, await narrow.page.$('.card:not([hidden]) canvas'));
+  await narrow.page.screenshot({ path: here('shot-narrow.png') });
+  assert.deepEqual(narrow.problems, []);
+  await narrow.context.close();
 
   // Reduced motion starts paused: stills that are lit and do not move until a key is pressed.
   const calm = await open(browser, { reducedMotion: 'reduce' });

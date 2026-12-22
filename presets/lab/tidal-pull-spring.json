@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Spring tide",
-  "meta": { "author": "led-setter", "description": "The sea climbs to your key and rolls back.",
+  "meta": { "author": "led-setter", "description": "The sea climbs over a pink beach to your key and rolls back.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
-    { "effect": { "type": "scene", "scene": "tidal_pull", "speed": 1.0, "direction": "right",
-                  "colors": ["#dffcff", "#17b8e8", "#1a3fd6"] } }
+    { "effect": { "type": "scene", "scene": "tidal_pull", "speed": 1, "direction": "right",
+                  "colors": ["#dffcff", "#17b8e8", "#1a3fd6"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#ff5a9a", "#ff7a80"] }, "brightness": 0.4 }
   ]
 }

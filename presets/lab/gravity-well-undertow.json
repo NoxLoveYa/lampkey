@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Undertow",
-  "meta": { "author": "led-setter", "description": "Slow green arms drag the light down.",
+  "meta": { "author": "led-setter", "description": "Slow green arms drag the light down past a coral reef.",
             "tags": ["reactive", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "gravity_well", "speed": 0.6, "direction": "right",
-                  "colors": ["#d8ffe0", "#00e0a0", "#0a4fb0"] } }
+                  "colors": ["#d8ffe0", "#00e0a0", "#0a4fb0"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#ff1800", "#d50077"] }, "brightness": 0.36 }
   ]
 }

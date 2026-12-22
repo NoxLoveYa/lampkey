@@ -9,6 +9,8 @@
     { "effect": { "type": "scene", "scene": "sparks", "speed": 1, "direction": "right",
                   "colors": ["#ffffff", "#fff0a0", "#ffd23f"] } },
     { "effect": { "type": "scene", "scene": "fire", "speed": 0.8, "direction": "right",
-                  "colors": ["#ff3a00", "#8a0800"] }, "brightness": 0.45 }
+                  "colors": ["#ff5a00", "#c01800"] }, "brightness": 0.6 },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#8f004d", "#ff0000"] }, "brightness": 0.38 }
   ]
 }

@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Ivory tiles",
-  "meta": { "author": "led-setter", "description": "Warm white tiles tip over and lie in amber.",
+  "meta": { "author": "led-setter", "description": "Warm white tiles tip over on green felt.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "dominoes", "speed": 0.8, "direction": "right",
-                  "colors": ["#fff4e0", "#ffa64d", "#7a2f08"] } }
+                  "colors": ["#fff4e0", "#ffa64d", "#7a2f08"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#00ff3f", "#00c451"] }, "brightness": 0.3 }
   ]
 }

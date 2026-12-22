@@ -1,0 +1,14 @@
+{
+  "schema": 2,
+  "kind": "profile",
+  "name": "Ice ripple",
+  "meta": { "author": "led-setter", "description": "Rings that chill from white to blue over a slow polar sea.",
+            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "ripple", "speed": 1,
+                  "colors": ["#ffffff", "#7fdbff", "#1e6bff"] } },
+    { "effect": { "type": "wave", "speed": 0.25, "direction": "right",
+                  "colors": ["#0003ff", "#00a3df"] }, "brightness": 0.36 }
+  ]
+}

@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Beacon",
-  "meta": { "author": "led-setter", "description": "White, cyan and indigo beams turning around a beating core.",
+  "meta": { "author": "led-setter", "description": "White and cyan beams turning over a plum night.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "pulsar", "speed": 1.2, "direction": "right",
-                  "colors": ["#d8fff6", "#00c8ff", "#3a1fd0"] } }
+                  "colors": ["#d8fff6", "#00c8ff", "#3a1fd0"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#6500ff", "#e10795"] }, "brightness": 0.38 }
   ]
 }

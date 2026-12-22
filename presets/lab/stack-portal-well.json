@@ -2,12 +2,13 @@
   "schema": 4,
   "kind": "profile",
   "name": "Trapdoor floor",
-  "meta": { "author": "led-setter", "description": "Light drops into a blue ring and falls out of an amber one.",
+  "meta": { "author": "led-setter", "description": "Light drops into a blue ring and falls out of an amber one, on a floor split the same way.",
             "tags": ["reactive", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "portal", "speed": 0.7, "direction": "down",
                   "colors": ["#1fa2ff", "#ff8a1f"] } },
-    { "effect": { "type": "static", "direction": "right", "colors": ["#02061a", "#140700"] } }
+    { "effect": { "type": "static",
+                  "colors": ["#ff6600", "#a94376", "#0043ff"] }, "brightness": 0.34 }
   ]
 }

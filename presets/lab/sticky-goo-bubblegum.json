@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Bubblegum",
-  "meta": { "author": "led-setter", "description": "Quick pink threads that snap back in no time.",
+  "meta": { "author": "led-setter", "description": "Quick pink threads on baby blue that snap back in no time.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "sticky_goo", "speed": 1.7, "direction": "right",
-                  "colors": ["#ffc2e2", "#ff4fa8", "#e0186c"] } }
+                  "colors": ["#ffc2e2", "#ff4fa8", "#e0186c"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#40a4ff", "#50d8f0"] }, "brightness": 0.4 }
   ]
 }

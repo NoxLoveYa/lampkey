@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "August meteors",
-  "meta": { "author": "led-setter", "description": "Golden heads with red tails, falling to the right.",
+  "meta": { "author": "led-setter", "description": "Golden heads with red tails fall into a clear blue horizon.",
             "tags": ["ambient", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "meteor_shower", "speed": 1, "direction": "right",
-                  "colors": ["#ffe9b8", "#ff6a2a", "#a0186a"] } }
+                  "colors": ["#ffe9b8", "#ff6a2a", "#a0186a"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#000eff", "#00aac8"] }, "brightness": 0.36 }
   ]
 }

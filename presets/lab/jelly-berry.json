@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Berry jelly",
-  "meta": { "author": "led-setter", "description": "A pink jelly leaps from side to side and wobbles.",
+  "meta": { "author": "led-setter", "description": "A pink jelly leaps and wobbles on a blue-green plate.",
             "tags": ["ambient"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "jelly", "speed": 1, "direction": "right",
-                  "colors": ["#ffd0ec", "#ff3fa4", "#a01cff"] } }
+                  "colors": ["#ffd0ec", "#ff3fa4", "#a01cff"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#00b7b7", "#0033ff"] }, "brightness": 0.34 }
   ]
 }

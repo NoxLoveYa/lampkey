@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Red ink",
-  "meta": { "author": "led-setter", "description": "One red ink, drop by drop, in black water.",
+  "meta": { "author": "led-setter", "description": "One red ink, drop by drop, in clear pale water.",
             "tags": ["ambient", "calm", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "ink_in_water", "speed": 0.6, "direction": "right",
-                  "colors": ["#ff1f2e"] } }
+                  "colors": ["#ff1f2e"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#60ccff", "#a8e8ff"] }, "brightness": 0.4 }
   ]
 }
