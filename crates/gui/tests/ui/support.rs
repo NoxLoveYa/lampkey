@@ -239,7 +239,7 @@ pub fn press_key(window: &impl ComponentHandle, k: Key) {
     press_text(window, &key(k));
 }
 
-fn press_with(window: &MainWindow, modifier: Key, text: &str) {
+pub fn press_with(window: &MainWindow, modifier: Key, text: &str) {
     let w = window.window();
     let modifier = key(modifier);
     w.dispatch_event(WindowEvent::KeyPressed {

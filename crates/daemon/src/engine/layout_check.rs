@@ -5,7 +5,7 @@
 //! disagree. Each step picks the key that splits the remaining candidates most evenly. This module is pure: the
 //! engine lights the keys and talks to the GUI.
 //!
-//! A key is present when the layout has a slot for it: a space bar of 5 slots Space.1..5 has Space. The check
+//! A key is present when the layout has a slot for it: a space bar of slots Space.n has Space. The check
 //! asks about physical keys (KeyId::base) and lights every slot of one.
 //!
 //! shortcut: only key presence is used. Layouts that differ only in a key's shape (ISO vs ANSI Enter) are not told

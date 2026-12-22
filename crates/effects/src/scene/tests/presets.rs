@@ -12,8 +12,9 @@ use led_core::{
 use super::{FRAME, Run, scene};
 use crate::testing::board_60;
 
-/// `presets/lab/`: one scene each (`effect`), or a stack of up to 3 layers with a scene among them
-/// (`profile`). A name is taken once, the shipped presets' included, and it is not the label of another scene.
+/// `presets/lab/`: one scene that lights the board (`effect`), or a stack of up to 3 layers with a scene among them
+/// (`profile`); `cargo xtask presets check` looks for the base layer. A name is taken once, the shipped presets'
+/// included, and it is not the label of another scene.
 #[test]
 fn lab_presets_are_valid_scene_presets() {
     let presets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets");
@@ -43,7 +44,7 @@ fn lab_presets_are_valid_scene_presets() {
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
         let (kind, layers) = match value["kind"].as_str() {
             Some("effect") => (led_core::preset::Kind::Effect, 1..=1),
-            Some("profile") => (led_core::preset::Kind::Profile, 1..=3),
+            Some("profile") => (led_core::preset::Kind::Profile, 2..=3),
             other => panic!("{file}: kind {other:?}"),
         };
         let slug = file
@@ -74,8 +75,8 @@ fn lab_presets_are_valid_scene_presets() {
             .iter()
             .find(|s| !scenes.contains(s) && s.label().eq_ignore_ascii_case(&preset.name));
         assert_eq!(other, None, "{file}: named like another scene");
-        // A stack does not stand in for a scene's own preset.
-        if value["kind"] == "effect" {
+        // A `stack-` file mixes scenes: it does not stand in for a scene's own preset.
+        if !file.starts_with("stack-") {
             seen.push(first);
         }
     }

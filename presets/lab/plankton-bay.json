@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Glowing bay",
-  "meta": { "author": "led-setter", "description": "Quick blue wakes in black water.",
+  "meta": { "author": "led-setter", "description": "Quick bright wakes in a bay that swells from navy to violet.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "plankton", "speed": 1, "direction": "right",
-                  "colors": ["#b8fff0", "#00c8ff", "#1430ff"] } }
+                  "colors": ["#b8fff0", "#00c8ff", "#1430ff"] } },
+    { "effect": { "type": "wave", "speed": 0.25, "direction": "right",
+                  "colors": ["#0003ff", "#0067df", "#2800e8"] }, "brightness": 0.38 }
   ]
 }

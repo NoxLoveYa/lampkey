@@ -97,7 +97,7 @@ impl Frame {
         self.0.get(layout.slots(key).next()?).copied()
     }
 
-    /// Sets every slot of `key` (one, or the five of `Space` on a segmented bar). Returns false when the
+    /// Sets every slot of `key` (one, or every light of `Space` on a segmented bar). Returns false when the
     /// layout has none (or the frame is too short).
     pub fn set(&mut self, layout: &Layout, key: KeyId, color: Rgb) -> bool {
         let mut any = false;
@@ -111,7 +111,7 @@ impl Frame {
     }
 
     /// Applies a sparse map. Each slot reads its colour through [`lookup_color`], so an old `Space`
-    /// entry paints all 5 segments and a one-LED bar shows the average of painted segments. Keys the
+    /// entry paints every light of the bar and a one-LED bar shows the average of painted segments. Keys the
     /// layout lacks are ignored (profiles are keyboard-independent). Returns how many slots were set.
     pub fn paint(&mut self, layout: &Layout, keys: &BTreeMap<KeyId, Rgb>) -> usize {
         let mut set = 0;
@@ -126,7 +126,7 @@ impl Frame {
 }
 
 /// The colour a slot takes from a sparse map of painted keys: its own entry, else the physical key's
-/// (`Space.n` reads `Space`); for a `Space` slot, `Space`, else the average of the `Space.1..5` entries
+/// (`Space.n` reads `Space`); for a `Space` slot, `Space`, else the average of the `Space.n` entries
 /// that exist (per channel, rounded). Owner decision: a one-LED bar shows what the segments average to.
 pub fn lookup_color(map: &BTreeMap<KeyId, Rgb>, slot: KeyId) -> Option<Rgb> {
     if let Some(&color) = map.get(&slot) {

@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Falling ice",
-  "meta": { "author": "led-setter", "description": "Pale blue streaks from the right, cold craters.",
+  "meta": { "author": "led-setter", "description": "Pale blue streaks from the right, cold craters in a violet plain.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "meteor_strike", "speed": 1.3, "direction": "left",
-                  "colors": ["#f0fbff", "#5fd4ff", "#2a48ff"] } }
+                  "colors": ["#f0fbff", "#5fd4ff", "#2a48ff"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#b000ff", "#5700dc"] }, "brightness": 0.38 }
   ]
 }

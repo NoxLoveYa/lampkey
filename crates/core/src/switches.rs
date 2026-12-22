@@ -21,7 +21,7 @@ pub mod setting;
 pub use builtin::builtin_index;
 pub use calibration::{
     CELLS, CalibrationPattern, ROUNDS, Round, STEP_MAX, STEP_MIN, STEP_START, STEP_WIDE,
-    cal_blocks, cal_blocks_usable, grid_candidates,
+    cal_blocks, cal_blocks_usable, check_plain, grid_candidates,
 };
 pub use file::{
     AGREE, Calibration, How, MAX_CALIBRATIONS, MAX_TEXT, RESERVED_MAKERS, SWITCH_FILE_LIMIT,
@@ -29,8 +29,8 @@ pub use file::{
     valid_switch_id,
 };
 pub use gains::{
-    GAIN_MIN, GAIN_TOLERANCE, Gains, NEUTRAL, TEST_LEVEL, UV_LIMIT, check_gains, factors, from_uv,
-    median, normalise, test_white, to_uv,
+    GAIN_MIN, GAIN_TOLERANCE, Gains, NEUTRAL, TEST_LEVEL, U_MAX, UV_LIMIT, V_MAX, check_gains,
+    factors, from_uv, median, normalise, test_white, to_uv,
 };
 pub use setting::{Correction, KeySwitch, MAX_OVERRIDE_KEYS, SwitchSetting};
 
@@ -53,7 +53,7 @@ pub enum SwitchError {
     Instrument,
     #[error("more than {MAX_OVERRIDE_KEYS} per-key corrections")]
     TooManyKeys,
-    #[error("the colour axes must be finite and within +-1.2")]
+    #[error("the colour axes must be finite and in range")]
     Uv,
     #[error("`step` must be 0.05 to 0.8")]
     Step,

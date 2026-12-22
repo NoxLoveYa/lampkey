@@ -40,7 +40,8 @@ macro_rules! named_keys {
     };
 }
 
-/// LEDs under a space bar that has several (every Wooting board with them has 5).
+/// The highest `n` of a `Space.n`. A board has some of `1..=SPACE_LEDS`, not all of them: a 60HE has four,
+/// without `Space.3`. Ask [`crate::Layout::space_lights`] which.
 pub const SPACE_LEDS: u8 = 5;
 
 named_keys! {
@@ -120,12 +121,11 @@ impl KeyId {
         }
     }
 
-    /// Where a slot reads a per-key map that has no entry for it: `SpaceLed(_)` -> `Space`,
-    /// `Space` -> `SpaceLed(3)` (the centre; shortcut: assumes [`SPACE_LEDS`] = 5), else `None`.
+    /// Where a slot reads a per-key map that has no entry for it: `SpaceLed(_)` -> `Space`, else `None`. No
+    /// light stands for `Space`: not every bar has one in the middle.
     pub fn fallback(self) -> Option<KeyId> {
         match self {
             KeyId::SpaceLed(_) => Some(KeyId::Space),
-            KeyId::Space => Some(KeyId::SpaceLed(SPACE_LEDS.div_ceil(2))),
             _ => None,
         }
     }
@@ -137,9 +137,9 @@ impl KeyId {
 }
 
 /// `map[slot]`, else `map[slot.fallback()]`: a per-key map read for a slot. An old entry for `Space`
-/// serves all of `Space.1..5`. For `Space` itself the fallback is only the centre slot `Space.3`, so use
-/// this for maps that are written on `Space` (switch overrides). Paint colours go through
-/// [`crate::color::lookup_color`], which averages the segments of a bar painted per segment.
+/// serves every `Space.n`. `Space` itself reads only `Space`, so use this for maps that are written on
+/// `Space` (switch overrides). Paint colours go through [`crate::color::lookup_color`], which averages the
+/// segments of a bar painted per segment.
 pub fn lookup<V>(map: &BTreeMap<KeyId, V>, slot: KeyId) -> Option<&V> {
     map.get(&slot)
         .or_else(|| slot.fallback().and_then(|key| map.get(&key)))
@@ -159,15 +159,23 @@ pub fn in_set(set: &BTreeSet<KeyId>, slot: KeyId) -> bool {
         }
 }
 
-/// Writes `new` into a per-key paint map `held`, so the bar has one form afterwards: writing `Space`
-/// drops the held `Space.1..5`, writing all five `Space.n` drops the held `Space`. Writing some of the
-/// segments keeps `Space` (the other segments still read it, see [`lookup`]).
-pub fn merge_paint<V: Copy>(held: &mut BTreeMap<KeyId, V>, new: &BTreeMap<KeyId, V>) {
+/// Writes `new` into a per-key paint map `held`, so the bar has one form afterwards. Writing `Space` drops
+/// the held `Space.n`. Writing every light of the bar (`lights`: [`crate::Layout::space_lights`] of the board
+/// painted on, or all five) drops the held `Space` and any other `Space.n`. Writing some of the lights keeps
+/// `Space` (the others still read it, see [`lookup`]).
+pub fn merge_paint<V: Copy>(
+    held: &mut BTreeMap<KeyId, V>,
+    new: &BTreeMap<KeyId, V>,
+    lights: &[KeyId],
+) {
     let segments = KeyId::SpaceLed(1)..=KeyId::SpaceLed(SPACE_LEDS);
-    if new.contains_key(&KeyId::Space) {
+    let whole = new.range(segments.clone()).count() == usize::from(SPACE_LEDS)
+        || (!lights.is_empty() && lights.iter().all(|light| new.contains_key(light)));
+    if whole || new.contains_key(&KeyId::Space) {
+        // A light this board lacks must not keep an older colour: other boards would show it.
         held.retain(|key, _| !segments.contains(key));
     }
-    if new.range(segments).count() == usize::from(SPACE_LEDS) {
+    if whole {
         held.remove(&KeyId::Space);
     }
     held.extend(new.iter().map(|(&key, &value)| (key, value)));
@@ -291,7 +299,7 @@ mod tests {
         assert_eq!(KeyId::Space.base(), KeyId::Space);
         assert_eq!(KeyId::KeyA.base(), KeyId::KeyA);
         assert_eq!(KeyId::SpaceLed(1).fallback(), Some(KeyId::Space));
-        assert_eq!(KeyId::Space.fallback(), Some(KeyId::SpaceLed(3)));
+        assert_eq!(KeyId::Space.fallback(), None);
         assert_eq!(KeyId::SpaceLeft.fallback(), None);
         assert_eq!(KeyId::Grid(3).fallback(), None);
     }
@@ -334,15 +342,15 @@ mod tests {
         // `Space` replaces the segments.
         let mut held = segments(1);
         held.insert(KeyId::KeyA, 9);
-        merge_paint(&mut held, &BTreeMap::from([(KeyId::Space, 2)]));
+        merge_paint(&mut held, &BTreeMap::from([(KeyId::Space, 2)]), &[]);
         assert_eq!(held, BTreeMap::from([(KeyId::Space, 2), (KeyId::KeyA, 9)]));
         // All five segments replace `Space`.
         let mut held = BTreeMap::from([(KeyId::Space, 1)]);
-        merge_paint(&mut held, &segments(2));
+        merge_paint(&mut held, &segments(2), &[]);
         assert_eq!(held, segments(2));
         // Some segments keep `Space`: the rest still read it.
         let mut held = BTreeMap::from([(KeyId::Space, 1)]);
-        merge_paint(&mut held, &BTreeMap::from([(KeyId::SpaceLed(2), 2)]));
+        merge_paint(&mut held, &BTreeMap::from([(KeyId::SpaceLed(2), 2)]), &[]);
         assert_eq!(held.len(), 2);
         assert_eq!(lookup(&held, KeyId::SpaceLed(4)), Some(&1));
         assert_eq!(lookup(&held, KeyId::SpaceLed(2)), Some(&2));
@@ -351,8 +359,32 @@ mod tests {
         merge_paint(
             &mut held,
             &BTreeMap::from([(KeyId::KeyA, 2), (KeyId::KeyB, 3)]),
+            &[],
         );
         assert_eq!(held, BTreeMap::from([(KeyId::KeyA, 2), (KeyId::KeyB, 3)]));
+    }
+
+    #[test]
+    fn merge_paint_takes_every_light_of_the_board_as_the_whole_bar() {
+        let lights = [1, 2, 4, 5].map(KeyId::SpaceLed);
+        let four: BTreeMap<KeyId, i32> = lights.iter().map(|&k| (k, 2)).collect();
+        // Space, and a light this board lacks, go with the bar.
+        let mut held = BTreeMap::from([(KeyId::Space, 1), (KeyId::SpaceLed(3), 1)]);
+        merge_paint(&mut held, &four, &lights);
+        assert_eq!(held, four);
+        // And back.
+        merge_paint(&mut held, &BTreeMap::from([(KeyId::Space, 3)]), &lights);
+        assert_eq!(held, BTreeMap::from([(KeyId::Space, 3)]));
+        // Three of the four are a part of the bar.
+        let mut three = four.clone();
+        three.remove(&KeyId::SpaceLed(5));
+        merge_paint(&mut held, &three, &lights);
+        assert_eq!(held.get(&KeyId::Space), Some(&3));
+        // The same four on a bar of five are a part too: the middle still reads Space.
+        let five: Vec<KeyId> = (1..=SPACE_LEDS).map(KeyId::SpaceLed).collect();
+        let mut held = BTreeMap::from([(KeyId::Space, 1)]);
+        merge_paint(&mut held, &four, &five);
+        assert_eq!(lookup(&held, KeyId::SpaceLed(3)), Some(&1));
     }
 
     #[test]

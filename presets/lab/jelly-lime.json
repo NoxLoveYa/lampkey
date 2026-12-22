@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Lime jelly",
-  "meta": { "author": "led-setter", "description": "A lazy lime jelly that takes slow, heavy leaps.",
+  "meta": { "author": "led-setter", "description": "A lazy lime jelly that takes slow, heavy leaps over blueberry.",
             "tags": ["ambient", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "jelly", "speed": 0.6, "direction": "right",
-                  "colors": ["#f4ffb0", "#8cff1a", "#00a050"] } }
+                  "colors": ["#f4ffb0", "#8cff1a", "#00a050"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#0900ff", "#7300db"] }, "brightness": 0.38 }
   ]
 }

@@ -12,7 +12,8 @@ use crate::{color::Rgb, key::KeyId, layout::Layout};
 
 use super::{
     SwitchError,
-    gains::{Gains, UV_LIMIT, from_uv, test_white},
+    gains::{Gains, U_MAX, UV_LIMIT, V_MAX, from_uv, test_white},
+    setting::MAX_OVERRIDE_KEYS,
 };
 
 /// Candidates per round.
@@ -117,24 +118,26 @@ impl Round {
 pub enum CalibrationPattern {
     /// The nine candidates of [`grid_candidates`]; cell A to I on the blocks of [`cal_blocks`].
     Grid { center: [f32; 2], step: f32 },
-    /// Every block one white: the sliders of the result step.
+    /// Every key one white: the result step.
     Uniform { uv: [f32; 2] },
 }
 
 impl CalibrationPattern {
-    /// `u`, `v` finite and within ±1.2; `step` from 0.05 to 0.8.
+    /// `u`, `v` finite and within ±1.2 for the blocks, ±[`U_MAX`] and ±[`V_MAX`] for one white; `step` from 0.05
+    /// to 0.8.
     pub fn validate(&self) -> Result<(), SwitchError> {
-        let uv_ok = |uv: &[f32; 2]| uv.iter().all(|x| x.is_finite() && x.abs() <= UV_LIMIT);
+        // Not a number is not within any limit.
+        let within = |uv: &[f32; 2], u: f32, v: f32| uv[0].abs() <= u && uv[1].abs() <= v;
         match self {
             Self::Grid { center, step } => {
-                if !uv_ok(center) {
+                if !within(center, UV_LIMIT, UV_LIMIT) {
                     return Err(SwitchError::Uv);
                 }
                 if !(STEP_MIN..=STEP_MAX).contains(step) {
                     return Err(SwitchError::Step);
                 }
             }
-            Self::Uniform { uv } if !uv_ok(uv) => return Err(SwitchError::Uv),
+            Self::Uniform { uv } if !within(uv, U_MAX, V_MAX) => return Err(SwitchError::Uv),
             Self::Uniform { .. } => {}
         }
         Ok(())
@@ -149,6 +152,14 @@ impl CalibrationPattern {
             Self::Uniform { uv } => [test_white(from_uv(*uv)); CELLS],
         }
     }
+}
+
+/// Checks the keys `Request::ShowCalibration` lights in plain white: no more than a setting can hold. Keys the layout
+/// lacks are ignored later.
+pub fn check_plain(keys: &[KeyId]) -> Result<(), SwitchError> {
+    (keys.len() <= MAX_OVERRIDE_KEYS)
+        .then_some(())
+        .ok_or(SwitchError::TooManyKeys)
 }
 
 /// Keys count as 1u within this (key units); `RECT_TOLERANCE` is for layout overlaps, a hand-made rect is looser.
@@ -475,8 +486,8 @@ mod tests {
             );
         }
         for uv in [
-            [1.21, 0.0],
-            [0.0, -1.21],
+            [1.01, 0.0],
+            [0.0, -2.01],
             [f32::NAN, 0.0],
             [0.0, f32::INFINITY],
         ] {
@@ -484,6 +495,13 @@ mod tests {
                 CalibrationPattern::Uniform { uv }.validate(),
                 Err(SwitchError::Uv)
             );
+        }
+        for uv in [
+            [1.21, 0.0],
+            [0.0, -1.21],
+            [f32::NAN, 0.0],
+            [0.0, f32::INFINITY],
+        ] {
             assert_eq!(
                 CalibrationPattern::Grid {
                     center: uv,
@@ -493,9 +511,14 @@ mod tests {
                 Err(SwitchError::Uv)
             );
         }
-        CalibrationPattern::Uniform { uv: [1.2, -1.2] }
-            .validate()
-            .unwrap();
+        for uv in [[1.0, -1.0], [0.0, 2.0], [0.0, -2.0]] {
+            CalibrationPattern::Uniform { uv }.validate().unwrap();
+        }
+        check_plain(&[KeyId::Space; MAX_OVERRIDE_KEYS]).unwrap();
+        assert_eq!(
+            check_plain(&[KeyId::Space; MAX_OVERRIDE_KEYS + 1]),
+            Err(SwitchError::TooManyKeys)
+        );
 
         let grid = CalibrationPattern::Grid {
             center: [0.0, 0.0],

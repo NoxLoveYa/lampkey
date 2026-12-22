@@ -148,12 +148,13 @@ fn no_scene_flashes_more_than_three_times_a_second() {
     assert!(failed.is_empty(), "strobes: {failed:#?}");
 }
 
-/// The limit holds for a stack with its layers' light put together.
+/// The limit holds for a stack with its layers' light put together, in the lab and in the shipped looks.
 #[test]
-fn no_lab_preset_flashes() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets/lab");
-    let paths: Vec<_> = fs::read_dir(folder)
-        .unwrap()
+fn no_preset_flashes() {
+    let presets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets");
+    let paths: Vec<_> = ["lab", "profile"]
+        .into_iter()
+        .flat_map(|folder| fs::read_dir(presets.join(folder)).unwrap())
         .map(|e| e.unwrap().path())
         .collect();
     let failed = in_parallel(&paths, |path| {

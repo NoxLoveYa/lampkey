@@ -1,13 +1,14 @@
 // The page light: the keyboard that is playing hands its dominant colours to the fluid ground (fluid.js).
 // A player calls `ambient.push(rgb, dtMs)` with its frame; the colours are smoothed over about 1.5 s.
 // `ambient.focus(el)` names the element the light comes from, so the ground's glow sits behind it.
+// `ambient.ring(x, y, color)` sends a ring over the ground from a pressed key.
 
 const TAU = 1500; // ms: the smoothing time of the colours
 const HUES = 12;
-const FALLBACK = [[0.38, 0.71, 0.98], [0.11, 0.91, 0.71], [0.18, 0.42, 1.0]]; // calm blues and teal: nothing lit yet
+const FALLBACK = [[1.0, 0.88, 0.72], [1.0, 0.68, 0.5], [0.86, 0.5, 0.52]]; // cream, peach and rose: nothing lit yet
 
 /** The 2-3 dominant colours of the lit keys of one frame (rgb bytes, key order) and how much of the board is lit. */
-export function dominantColors(rgb, count = 3) {
+function dominantColors(rgb, count = 3) {
   const bins = Array.from({ length: HUES + 1 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
   const keys = rgb.length / 3;
   let lit = 0;
@@ -42,7 +43,7 @@ export function dominantColors(rgb, count = 3) {
 }
 
 const lerp = (a, b, k) => a + (b - a) * k;
-const listeners = new Set();
+const ringListeners = new Set();
 const state = { colors: FALLBACK.map((c) => c.slice()), energy: 0.3, focusEl: null };
 let target = { colors: FALLBACK, energy: 0.3 };
 let sinceExtract = 1e9;
@@ -67,15 +68,16 @@ export const ambient = {
     const k = 1 - Math.exp(-dt / TAU);
     for (let i = 0; i < 3; i++) for (let c = 0; c < 3; c++) state.colors[i][c] = lerp(state.colors[i][c], target.colors[i][c], k);
     state.energy = lerp(state.energy, target.energy, k);
-    for (const l of listeners) l(state);
   },
   /** The element the page light comes from; null for none. */
   focus(el) {
     state.focusEl = el;
   },
-  /** Runs `fn(state)` after every push. Returns the way to stop. */
-  subscribe(fn) {
-    listeners.add(fn);
-    return () => listeners.delete(fn);
+  /** A key went down at a point of the screen (CSS pixels); `color`: linear rgb, 0..1. */
+  ring(x, y, color) {
+    for (const l of ringListeners) l(x, y, color);
+  },
+  onRing(fn) {
+    ringListeners.add(fn);
   },
 };

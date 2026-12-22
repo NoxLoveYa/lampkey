@@ -176,8 +176,13 @@ impl Draft {
         }
     }
 
-    /// Merges `keys` into the paint layer, adding one on top when there is none, and selects it.
-    pub fn paint(&mut self, keys: &BTreeMap<KeyId, Rgb>) -> Result<(), PaintError> {
+    /// Merges `keys` into the paint layer, adding one on top when there is none, and selects it. `lights` are the
+    /// space bar lights of the board painted on (`Layout::space_lights`).
+    pub fn paint(
+        &mut self,
+        keys: &BTreeMap<KeyId, Rgb>,
+        lights: &[KeyId],
+    ) -> Result<(), PaintError> {
         if keys.is_empty() {
             return Ok(());
         }
@@ -197,7 +202,7 @@ impl Draft {
             unreachable!("paint_target returns paint layers")
         };
         let mut merged = held.clone();
-        merge_paint(&mut merged, keys);
+        merge_paint(&mut merged, keys, lights);
         if merged.len() > MAX_PAINT_KEYS {
             if created {
                 self.profile.layers.remove(target);
@@ -282,7 +287,7 @@ mod tests {
     fn paints_tells_whether_the_brush_layer_holds_a_key() {
         let mut d = Draft::new(profile(&[EffectKind::Static]));
         assert!(!d.paints(KeyId::KeyW));
-        d.paint(&keys(&[(KeyId::KeyW, Rgb::WHITE)])).unwrap();
+        d.paint(&keys(&[(KeyId::KeyW, Rgb::WHITE)]), &[]).unwrap();
         assert!(d.paints(KeyId::KeyW));
         assert!(!d.paints(KeyId::KeyA));
     }
@@ -291,7 +296,8 @@ mod tests {
     fn paints_follows_the_colour_the_board_shows_for_the_bar() {
         // A one-LED bar shows the average of the painted segments, so it is painted.
         let mut d = Draft::new(profile(&[EffectKind::Static]));
-        d.paint(&keys(&[(KeyId::SpaceLed(1), Rgb::WHITE)])).unwrap();
+        d.paint(&keys(&[(KeyId::SpaceLed(1), Rgb::WHITE)]), &[])
+            .unwrap();
         assert!(d.paints(KeyId::Space));
         assert!(d.paints(KeyId::SpaceLed(1)));
         assert!(!d.paints(KeyId::SpaceLed(2)));
@@ -300,18 +306,19 @@ mod tests {
     #[test]
     fn the_bar_is_painted_in_one_form_and_counts_once() {
         let (red, blue) = (Rgb::new(255, 0, 0), Rgb::new(0, 0, 255));
-        let segments: BTreeMap<KeyId, Rgb> = (1..=5).map(|n| (KeyId::SpaceLed(n), blue)).collect();
+        let lights = [1, 2, 4, 5].map(KeyId::SpaceLed);
+        let segments: BTreeMap<KeyId, Rgb> = lights.iter().map(|&k| (k, blue)).collect();
         let held = |d: &Draft| match &d.profile().layers[0].effect {
             EffectSpec::Paint { keys } => keys.clone(),
             other => panic!("expected Paint, got {other:?}"),
         };
         // An old `Space` brushed per segment on a 60HE: the segments replace it.
         let mut d = Draft::new(profile(&[EffectKind::Static]));
-        d.paint(&keys(&[(KeyId::Space, red)])).unwrap();
-        d.paint(&segments).unwrap();
+        d.paint(&keys(&[(KeyId::Space, red)]), &lights).unwrap();
+        d.paint(&segments, &lights).unwrap();
         assert_eq!(held(&d), segments);
         // Then `Space` brushed on a Two: it replaces the segments.
-        d.paint(&keys(&[(KeyId::Space, red)])).unwrap();
+        d.paint(&keys(&[(KeyId::Space, red)]), &[]).unwrap();
         assert_eq!(held(&d), keys(&[(KeyId::Space, red)]));
     }
 
@@ -324,12 +331,12 @@ mod tests {
             .collect();
         assert_eq!(all.len(), MAX_PAINT_KEYS + 1);
         // One over: refused.
-        assert_eq!(d.paint(&all), Err(PaintError::TooManyKeys));
+        assert_eq!(d.paint(&all, &[]), Err(PaintError::TooManyKeys));
         let mut all = all;
         all.remove(&KeyId::Grid(0));
-        d.paint(&all).unwrap();
+        d.paint(&all, &[]).unwrap();
         // `Space` replaces five entries with one: it fits.
-        d.paint(&keys(&[(KeyId::Space, Rgb::BLACK)])).unwrap();
+        d.paint(&keys(&[(KeyId::Space, Rgb::BLACK)]), &[]).unwrap();
     }
 
     #[test]
@@ -421,14 +428,14 @@ mod tests {
         let mut d = Draft::new(profile(&kinds));
         let red = Rgb::new(255, 0, 0);
         d.select(1);
-        d.paint(&keys(&[(KeyId::KeyW, red)])).unwrap();
+        d.paint(&keys(&[(KeyId::KeyW, red)]), &[]).unwrap();
         assert_eq!(
             d.selected(),
             Some(0),
             "the top paint layer, and it is selected"
         );
         d.select(2);
-        d.paint(&keys(&[(KeyId::KeyA, red)])).unwrap();
+        d.paint(&keys(&[(KeyId::KeyA, red)]), &[]).unwrap();
         let held = |d: &Draft, i: usize| match &d.profile().layers[i].effect {
             EffectSpec::Paint { keys } => keys.len(),
             _ => panic!("paint"),
@@ -437,21 +444,21 @@ mod tests {
         // A hidden paint layer is skipped.
         d.edit_layer(0, |l| l.enabled = false);
         d.select(1);
-        d.paint(&keys(&[(KeyId::KeyD, red)])).unwrap();
+        d.paint(&keys(&[(KeyId::KeyD, red)]), &[]).unwrap();
         assert_eq!((held(&d, 0), held(&d, 2)), (1, 2));
     }
 
     #[test]
     fn brush_adds_a_paint_layer_on_top_when_there_is_none() {
         let mut d = Draft::new(profile(&[EffectKind::Static]));
-        d.paint(&keys(&[(KeyId::KeyW, Rgb::WHITE)])).unwrap();
+        d.paint(&keys(&[(KeyId::KeyW, Rgb::WHITE)]), &[]).unwrap();
         assert_eq!(d.profile().layers.len(), 2);
         assert_eq!(d.profile().layers[0].effect.kind(), EffectKind::Paint);
         assert_eq!(d.selected(), Some(0));
         assert_eq!(d.profile().validate(), Ok(()));
         // Nothing to paint: nothing changes.
         let before = d.profile().clone();
-        d.paint(&BTreeMap::new()).unwrap();
+        d.paint(&BTreeMap::new(), &[]).unwrap();
         assert_eq!(d.profile(), &before);
     }
 
@@ -460,7 +467,7 @@ mod tests {
         let mut d = Draft::new(profile(&[EffectKind::Static; MAX_LAYERS]));
         let before = d.profile().clone();
         assert_eq!(
-            d.paint(&keys(&[(KeyId::KeyW, Rgb::WHITE)])),
+            d.paint(&keys(&[(KeyId::KeyW, Rgb::WHITE)]), &[]),
             Err(PaintError::NoLayerLeft)
         );
         assert_eq!(d.profile(), &before);
@@ -470,12 +477,13 @@ mod tests {
     fn a_paint_layer_stops_at_its_key_limit() {
         let mut d = Draft::new(profile(&[EffectKind::Paint]));
         let all: BTreeMap<KeyId, Rgb> = (0..=255).map(|i| (KeyId::Grid(i), Rgb::WHITE)).collect();
-        d.paint(&all).unwrap();
+        d.paint(&all, &[]).unwrap();
         // Repainting held keys is fine, a 257th key is not.
-        d.paint(&keys(&[(KeyId::Grid(3), Rgb::BLACK)])).unwrap();
+        d.paint(&keys(&[(KeyId::Grid(3), Rgb::BLACK)]), &[])
+            .unwrap();
         let before = d.profile().clone();
         assert_eq!(
-            d.paint(&keys(&[(KeyId::KeyA, Rgb::WHITE)])),
+            d.paint(&keys(&[(KeyId::KeyA, Rgb::WHITE)]), &[]),
             Err(PaintError::TooManyKeys)
         );
         assert_eq!(d.profile(), &before);

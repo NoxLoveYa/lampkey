@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Falling petals",
-  "meta": { "author": "led-setter", "description": "Pink petals drift down, gather and fade.",
+  "meta": { "author": "led-setter", "description": "Pink petals drift down a pale spring sky and gather.",
             "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "snowfall", "speed": 0.7, "direction": "right",
-                  "colors": ["#ffd0e4", "#ff5f9e", "#c01c5a"] } }
+                  "colors": ["#ffd0e4", "#ff5f9e", "#c01c5a"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#3a9cff", "#90b4ff"] }, "brightness": 0.4 }
   ]
 }

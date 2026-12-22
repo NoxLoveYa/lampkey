@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Summer meadow",
-  "meta": { "author": "led-setter", "description": "Yellow and green lights that now and then blink as one.",
+  "meta": { "author": "led-setter", "description": "Yellow lights that now and then blink as one, between green grass and blue dusk.",
             "tags": ["ambient", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "fireflies", "speed": 0.8, "direction": "right",
-                  "colors": ["#ffe14a", "#b6ff3a"] } }
+                  "colors": ["#ffe14a", "#b6ff3a"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0020ff", "#00a24f"] }, "brightness": 0.36 }
   ]
 }

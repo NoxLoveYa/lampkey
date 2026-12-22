@@ -701,7 +701,7 @@ mod tests {
             };
         }
         let split = wooting!("60he-v2-ansi-split");
-        // `wasd-focus`: painted as `Space` on an 80HE whose picture has only `Space.1..5`.
+        // `wasd-focus`: painted as `Space` on an 80HE whose picture has only `Space.n`.
         let src = wooting!("80he-ansi");
         let layers = vec![paint([
             (KeyId::Space, Rgb::WHITE),

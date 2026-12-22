@@ -2,12 +2,13 @@
   "schema": 4,
   "kind": "profile",
   "name": "Bass floor",
-  "meta": { "author": "led-setter", "description": "Slow, heavy waves in magenta over a violet floor.",
+  "meta": { "author": "led-setter", "description": "Slow, heavy waves in pink over a floor that breathes from violet to magenta.",
             "tags": ["reactive", "neon"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "shockwave", "speed": 0.6, "direction": "right",
                   "colors": ["#ff8ae0", "#ff1f9a", "#5a1fff"] } },
-    { "effect": { "type": "static", "direction": "right", "colors": ["#0e0226", "#1a0220"] } }
+    { "effect": { "type": "wave", "speed": 0.2, "direction": "right",
+                  "colors": ["#3900ff", "#b600b6"] }, "brightness": 0.38 }
   ]
 }

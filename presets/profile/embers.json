@@ -1,0 +1,14 @@
+{
+  "schema": 2,
+  "kind": "profile",
+  "name": "Embers",
+  "meta": { "author": "led-setter", "description": "Yellow keys cooling to red on slow, dark coals.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "fade", "speed": 0.6,
+                  "colors": ["#ffd23f", "#ff3b1f"] } },
+    { "effect": { "type": "wave", "speed": 0.25, "direction": "up",
+                  "colors": ["#ff0000", "#a90024", "#ff3800"] }, "brightness": 0.36 }
+  ]
+}

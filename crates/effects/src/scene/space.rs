@@ -15,7 +15,7 @@ pub(crate) fn positions<'a>(ctx: &FrameCtx<'a>) -> impl Iterator<Item = [f32; 2]
     ctx.centers.iter().map(move |&[x, y]| [x * w, y * h])
 }
 
-/// Where a physical key is, in key units: the middle of its LEDs (a space bar may have 5). `None` when the
+/// Where a physical key is, in key units: the middle of its LEDs (a space bar may have several). `None` when the
 /// layout lacks it.
 pub(crate) fn key_pos(ctx: &FrameCtx, key: KeyId) -> Option<[f32; 2]> {
     let (mut sum, mut n) = ([0.0, 0.0], 0.0);

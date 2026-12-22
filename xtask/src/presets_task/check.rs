@@ -4,6 +4,8 @@
 use std::collections::BTreeMap;
 
 use led_core::{
+    Layer,
+    effect::Role,
     key::KeyId,
     preset::{BUILTIN_LIMIT, ONLINE_PRESET_LIMIT, Preset, PresetId},
     profile_file::schema_for,
@@ -139,6 +141,7 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
         ));
     }
     preset.validate_for_sharing().map_err(|e| e.to_string())?;
+    stands_on_a_base(&preset.layers)?;
 
     if let Some(layout_ref) = &preset.layout {
         let layout = layouts::load(&layout_ref.id).ok_or_else(|| {
@@ -178,6 +181,32 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
     })
 }
 
+/// A candidate of `lab/`: only the base layer. The tests of `effects` check the rest.
+pub fn check_lab(file: &SourceFile) -> Result<(), String> {
+    let text = std::str::from_utf8(&file.bytes).map_err(|_| "the file is not UTF-8 text")?;
+    let preset = Preset::parse(text, ONLINE_PRESET_LIMIT).map_err(|e| e.to_string())?;
+    stands_on_a_base(&preset.layers)
+}
+
+/// The lowest layer (the last of the file) lights the whole board. A rule for the files of this folder, not for
+/// what users save, so it is not in `Preset::validate`.
+fn stands_on_a_base(layers: &[Layer]) -> Result<(), String> {
+    let base = layers.last().ok_or("a preset needs a base layer")?;
+    let label = base.effect.kind().label();
+    let why = match base.effect.kind().role() {
+        Role::Reactive => "only lights when a key is pressed",
+        Role::Animated => "leaves most keys dark",
+        Role::Painted => "only lights the painted keys",
+        Role::Base if !base.is_active() || base.brightness <= 0.0 => "is hidden",
+        Role::Base if base.mask.is_some() => "only covers some keys",
+        Role::Base => return Ok(()),
+    };
+    Err(format!(
+        "the lowest layer ({label}) {why}: a preset stands on a base layer that lights the whole board. Add one \
+         as the last layer (Still, Wave, Breathing, Colour cycle or a scene like Nebula), in a `profile` preset"
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,9 +215,10 @@ mod tests {
         "meta": { "author": "me", "tags": ["calm"] },
         "layers": [ { "effect": { "type": "static", "colors": ["#102030", "#405060"] } } ] }"##;
 
-    const PAINT: &str = r##"{ "schema": 2, "kind": "effect", "name": "Paint", "brightness": 1.0,
+    const PAINT: &str = r##"{ "schema": 2, "kind": "profile", "name": "Paint", "brightness": 1.0,
         "layout": { "id": "wooting/60he-ansi" },
-        "layers": [ { "effect": { "type": "paint", "keys": { "KeyW": "#ffffff" } } } ] }"##;
+        "layers": [ { "effect": { "type": "paint", "keys": { "KeyW": "#ffffff" } } },
+                    { "effect": { "type": "static", "colors": ["#102030"] } } ] }"##;
 
     fn file(path: &str, json: &str) -> SourceFile {
         SourceFile {
@@ -211,7 +241,7 @@ mod tests {
     fn valid_files_pass() {
         let files = [
             file("effect/calm.json", GOOD),
-            file("effect/paint.json", PAINT),
+            file("profile/paint.json", PAINT),
         ];
         let (good, problems) = check(&files, &[]);
         assert!(problems.is_empty(), "{problems:?}");
@@ -262,9 +292,9 @@ mod tests {
         let three = GOOD.replace("\"schema\": 2", "\"schema\": 3");
         assert!(reason("effect/calm.json", &three).contains("`schema` must be 2"));
         let slot = PAINT.replace("KeyW", "Space.2");
-        assert!(reason("effect/paint.json", &slot).contains("`schema` must be 3"));
+        assert!(reason("profile/paint.json", &slot).contains("`schema` must be 3"));
         let slot = slot.replace("\"schema\": 2", "\"schema\": 3");
-        let (good, problems) = check(&[file("effect/paint.json", &slot)], &[]);
+        let (good, problems) = check(&[file("profile/paint.json", &slot)], &[]);
         assert!(problems.is_empty() && good.len() == 1, "{problems:?}");
     }
 
@@ -281,16 +311,16 @@ mod tests {
     #[test]
     fn paint_without_a_layout_fails() {
         let no_layout = PAINT.replace("\"layout\": { \"id\": \"wooting/60he-ansi\" },", "");
-        let why = reason("effect/paint.json", &no_layout);
+        let why = reason("profile/paint.json", &no_layout);
         assert!(why.contains("must name the layout"), "{why}");
     }
 
     #[test]
     fn layout_must_be_known_and_have_the_keys() {
         let unknown = PAINT.replace("wooting/60he-ansi", "wooting/nope");
-        assert!(reason("effect/paint.json", &unknown).contains("not a known layout"));
+        assert!(reason("profile/paint.json", &unknown).contains("not a known layout"));
         let numpad = PAINT.replace("KeyW", "Numpad7");
-        let why = reason("effect/paint.json", &numpad);
+        let why = reason("profile/paint.json", &numpad);
         assert!(
             why.contains("keys not in the layout wooting/60he-ansi: Numpad7"),
             "{why}"
@@ -298,7 +328,7 @@ mod tests {
         let grid = PAINT
             .replace("wooting/60he-ansi", "generic-6x21")
             .replace("KeyW", "Grid5");
-        let (good, problems) = check(&[file("effect/paint.json", &grid)], &[]);
+        let (good, problems) = check(&[file("profile/paint.json", &grid)], &[]);
         assert!(problems.is_empty() && good.len() == 1, "{problems:?}");
     }
 
@@ -317,7 +347,7 @@ mod tests {
                 .replace("KeyW", key)
                 .replace("wooting/60he-ansi", layout)
                 .replace("\"schema\": 2", &format!("\"schema\": {schema}"));
-            let (good, problems) = check(&[file("effect/paint.json", &text)], &[]);
+            let (good, problems) = check(&[file("profile/paint.json", &text)], &[]);
             assert!(
                 problems.is_empty() && good.len() == 1,
                 "{key} on {layout}: {problems:?}"
@@ -327,7 +357,7 @@ mod tests {
         let split = PAINT
             .replace("KeyW", "Space")
             .replace("wooting/60he-ansi", "wooting/60he-v2-ansi-split");
-        assert!(reason("effect/paint.json", &split).contains("keys not in the layout"));
+        assert!(reason("profile/paint.json", &split).contains("keys not in the layout"));
     }
 
     #[test]
@@ -338,6 +368,69 @@ mod tests {
         );
         let why = reason("effect/calm.json", &with_layout);
         assert!(why.contains("must not name a layout"), "{why}");
+    }
+
+    #[test]
+    fn a_preset_stands_on_a_base_layer() {
+        let base = r##"{ "effect": { "type": "wave", "colors": ["#102030", "#405060"] } }"##;
+        let ripple = r##"{ "effect": { "type": "ripple", "colors": ["#ffffff"] } }"##;
+        let comet =
+            r##"{ "effect": { "type": "scene", "scene": "comet", "colors": ["#ffffff"] } }"##;
+        let nebula =
+            r##"{ "effect": { "type": "scene", "scene": "nebula", "colors": ["#ffffff"] } }"##;
+        let hidden = base.replacen('{', "{ \"enabled\": false,", 1);
+        let clear = base.replacen('{', "{ \"opacity\": 0.0,", 1);
+        let unlit = base.replacen('{', "{ \"brightness\": 0.0,", 1);
+        let masked = base.replacen('{', "{ \"mask\": [\"KeyW\"],", 1);
+        let preset = |layers: &[&str]| {
+            let layers = layers.join(",");
+            let schema = if layers.contains("scene") { 4 } else { 2 };
+            let layout = if layers.contains("mask") {
+                r#""layout": { "id": "wooting/60he-ansi" },"#
+            } else {
+                ""
+            };
+            format!(
+                r#"{{ "schema": {schema}, "kind": "profile", "name": "Stack", "brightness": 1.0, {layout}
+                "layers": [{layers}] }}"#
+            )
+        };
+        for (layers, why) in [
+            (vec![ripple], "(Ripple) only lights when a key is pressed"),
+            (
+                vec![base, ripple],
+                "(Ripple) only lights when a key is pressed",
+            ),
+            (vec![comet], "(Comet) leaves most keys dark"),
+            (vec![comet, &hidden], "(Wave) is hidden"),
+            (vec![comet, &clear], "(Wave) is hidden"),
+            (vec![comet, &unlit], "(Wave) is hidden"),
+            (vec![comet, &masked], "(Wave) only covers some keys"),
+        ] {
+            let text = preset(&layers);
+            let said = reason("profile/stack.json", &text);
+            assert!(said.contains(why), "{layers:?}: {said}");
+            assert_eq!(check_lab(&file("lab/stack.json", &text)), Err(said));
+        }
+        // A base may lie higher too, and a base alone is a preset.
+        for layers in [
+            vec![base],
+            vec![nebula],
+            vec![ripple, comet, base],
+            vec![nebula, base],
+        ] {
+            let text = preset(&layers);
+            let (_, problems) = check(&[file("profile/stack.json", &text)], &[]);
+            assert!(problems.is_empty(), "{layers:?}: {problems:?}");
+            assert_eq!(check_lab(&file("lab/stack.json", &text)), Ok(()));
+        }
+        // One painted layer passes everything else, and still needs its base.
+        let paint = PAINT.replace(
+            r##",
+                    { "effect": { "type": "static", "colors": ["#102030"] } }"##,
+            "",
+        );
+        assert!(reason("profile/paint.json", &paint).contains("only lights the painted keys"));
     }
 
     #[test]

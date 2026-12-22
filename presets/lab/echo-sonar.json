@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Deep call",
-  "meta": { "author": "led-setter", "description": "Quick sea-green echoes that sink into blue.",
+  "meta": { "author": "led-setter", "description": "Quick sea-green echoes that sink into violet water.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "echo", "speed": 1.3, "direction": "right",
-                  "colors": ["#d6fff6", "#1fe0c8", "#1a48d0"] } }
+                  "colors": ["#d6fff6", "#1fe0c8", "#1a48d0"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0003ff", "#4800df"] }, "brightness": 0.4 }
   ]
 }

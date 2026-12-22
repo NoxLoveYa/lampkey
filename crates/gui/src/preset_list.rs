@@ -23,7 +23,7 @@ pub const STRIP: [&str; 12] = [
     "effect/rainbow",
     "effect/sunset",
     "effect/deep-sea",
-    "effect/ember-ripple",
+    "profile/ember-ripple",
     WARM_WHITE,
 ];
 
@@ -222,7 +222,7 @@ mod tests {
         }
         assert_eq!(strip(Some(WARM_WHITE)).len(), 12);
         assert_eq!(strip(Some("")).len(), 12);
-        assert_eq!(strip(Some("effect/frost"))[0], "effect/frost");
+        assert_eq!(strip(Some("profile/frost"))[0], "profile/frost");
     }
 
     #[test]
@@ -233,7 +233,7 @@ mod tests {
         assert!(candy.found("pastel") && candy.found("wave"), "tag, effect");
         assert!(Mood::Colourful.has(&candy) && Mood::Colourful.has(&card("effect/rainbow")));
         assert!(!Mood::Colourful.has(&card(WARM_WHITE)) && Mood::Warm.has(&card(WARM_WHITE)));
-        assert!(card("effect/frost").typing && !candy.typing);
+        assert!(card("profile/frost").typing && !candy.typing);
     }
 
     #[test]

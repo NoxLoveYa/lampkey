@@ -27,6 +27,14 @@ export component Steps inherits HorizontalLayout {
     }
 }
 
+// The box being dragged over the keys of the stage; the screen places it.
+export component DragBox inherits Rectangle {
+    border-radius: 6px;
+    border-width: 1.5px;
+    border-color: #f6f3ee;
+    background: #f6f3ee24;
+}
+
 // The first line of the dock of a task: its title, the steps, and quiet actions (its children) at the right.
 export component TaskTop inherits HorizontalLayout {
     in property <string> title;

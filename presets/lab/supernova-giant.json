@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Red giant",
-  "meta": { "author": "led-setter", "description": "Old stars that swell, burst slowly and leave dark red dust.",
+  "meta": { "author": "led-setter", "description": "Old stars that swell and burst slowly in a cold blue sky.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "supernova", "speed": 0.65, "direction": "right",
-                  "colors": ["#ffd9a0", "#ff5a1f", "#c2141f", "#4a0f3a"] } }
+                  "colors": ["#ffd9a0", "#ff5a1f", "#c2141f", "#4a0f3a"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#0019ff", "#00a0e5"] }, "brightness": 0.36 }
   ]
 }

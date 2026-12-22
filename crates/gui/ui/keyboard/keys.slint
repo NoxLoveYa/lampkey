@@ -5,7 +5,7 @@ import { Label, Words } from "../parts/text.slint";
 import { Dock } from "../shell/dock.slint";
 import { StageScreen } from "../shell/stage.slint";
 import { KeyboardGroup, KeyboardUi } from "state.slint";
-import { TaskHead, TaskTop } from "task.slint";
+import { DragBox, TaskHead, TaskTop } from "task.slint";
 
 // Keys that share one other switch; it chooses them on the keyboard.
 component GroupChip inherits Control {
@@ -42,16 +42,11 @@ component GroupChip inherits Control {
 export component KeysView inherits StageScreen {
     entered => { root.focus-stage(); }
 
-    // The box being dragged over the keys.
-    if KeyboardUi.boxing: Rectangle {
+    if KeyboardUi.boxing: DragBox {
         x: root.at-x(KeyboardUi.box-x);
         y: root.at-y(KeyboardUi.box-y);
         width: KeyboardUi.box-w * root.unit;
         height: KeyboardUi.box-h * root.unit;
-        border-radius: 6px;
-        border-width: 1.5px;
-        border-color: #f6f3ee;
-        background: #f6f3ee24;
     }
 
     VerticalLayout {

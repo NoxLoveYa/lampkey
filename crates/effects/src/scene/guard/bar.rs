@@ -1,4 +1,4 @@
-//! A space bar with several LEDs is one key: a press answers on all of it, not on the LED in its middle alone.
+//! A space bar with several LEDs is one key: a press answers on all of it, not on the LEDs at its middle alone.
 //! The scenes draw at the middle of a key; this copies what they draw there to the rest of the bar while the
 //! key is down, and lets go of it shortly after.
 
@@ -22,7 +22,7 @@ pub(super) struct Bar {
 }
 
 impl Bar {
-    /// Lays the middle LED's light over the rest of the bar, where that is brighter than what is there. True
+    /// Lays the light at the middle over the rest of the bar, where that is brighter than what is there. True
     /// while the answer fades: it needs another frame.
     pub(super) fn answer(&mut self, ctx: &FrameCtx, speed: f32, out: &mut [Rgba]) -> bool {
         for ev in ctx.input {
@@ -55,10 +55,15 @@ impl Bar {
                 .enumerate()
                 .filter(move |(_, (k, _))| k.base() == key)
         };
-        let Some((middle, _)) = slots().min_by(|a, b| off(a.1.1).total_cmp(&off(b.1.1))) else {
+        // A bar of four has no middle LED: the two beside the middle are equally near, take the brighter.
+        let nearest = slots().map(|(_, (_, p))| off(p)).fold(f32::MAX, f32::min);
+        let Some(mut copy) = slots()
+            .filter(|(_, (_, p))| off(*p) <= nearest + 1e-3)
+            .map(|(slot, _)| out[slot])
+            .max_by(|a, b| value(*a).total_cmp(&value(*b)))
+        else {
             return false;
         };
-        let mut copy = out[middle];
         copy.a = (f32::from(copy.a) * share).round() as u8;
         for (slot, _) in slots() {
             if value(out[slot]) < value(copy) {
@@ -74,7 +79,23 @@ mod tests {
     use led_core::Rgb;
 
     use super::*;
-    use crate::testing::{bar_grid, ms, named};
+    use crate::testing::{bar_grid, board_60, ms, named};
+
+    #[test]
+    fn a_bar_of_four_copies_the_brighter_light_beside_its_middle() {
+        let layout = board_60();
+        let g = crate::KeyGrid::from_layout(&layout);
+        let bar: Vec<usize> = layout.slots(KeyId::Space).collect();
+        assert_eq!(bar.len(), 4);
+        let white = Rgba::opaque(Rgb::WHITE);
+        for lit in [bar[1], bar[2]] {
+            let mut out = vec![Rgba::CLEAR; g.len()];
+            out[lit] = white;
+            let down = named(KeyId::Space, KeyState::Down, ms(0));
+            Bar::default().answer(&g.ctx(ms(0), ms(0), &[down]), 1.0, &mut out);
+            assert!(bar.iter().all(|&slot| out[slot] == white), "lit {lit}");
+        }
+    }
 
     #[test]
     fn the_whole_bar_shows_its_middle_until_shortly_after_the_release() {

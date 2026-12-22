@@ -1,10 +1,12 @@
 // Run `cargo xtask site` first, then `node site/js/engine.check.mjs`.
 // Loads the real site/gen/effects.wasm through engine.js and checks that it renders the frames
-// the native tests of crates/effects-wasm saved (golden files), byte for byte.
+// the native tests of crates/effects-wasm saved (golden files), byte for byte; and that no preset of the library is ever
+// an unlit board on its card.
 
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { loadEngine } from './engine.js';
+import { createLive } from './live.js';
 
 const root = new URL('../../', import.meta.url);
 const fixtures = new URL('crates/effects-wasm/tests/fixtures/', root);
@@ -90,6 +92,28 @@ for (let i = 0; i < 50; i++) engine.preview(aurora, layout).free();
   fitted.free();
   assert.throws(() => engine.preview(paint, target, '{}'), Error);
   console.log('fitted: split Space and Fn light the keys in their spot');
+}
+
+// Every preset of the library as a card plays it, for 12 s at 30 frames a second: some keys are lit in every frame.
+{
+  const layoutText = await read(new URL('site/gen/layouts/generic/ansi-full.json', root));
+  const { presets } = JSON.parse(await read(new URL('site/gen/presets/index.json', root)));
+  const realNow = performance.now;
+  let now = 0;
+  performance.now = () => now;
+  for (const { id } of presets) {
+    const text = await read(new URL(`site/gen/presets/${id}.json`, root));
+    const live = createLive({ engine, text, layout: JSON.parse(layoutText), layoutText });
+    for (const end = now + 12000; now < end; now += 33) {
+      const rgb = live.frame(33);
+      let lit = 0;
+      for (let i = 0; i < rgb.length; i += 3) if (Math.max(rgb[i], rgb[i + 1], rgb[i + 2]) > 20) lit++;
+      assert.ok(lit >= 3, `${id}: ${lit} keys lit ${Math.round(now)} ms into the check`);
+    }
+    live.free();
+  }
+  performance.now = realNow;
+  console.log(`cards: ${presets.length} presets are never dark`);
 }
 
 console.log('OK');

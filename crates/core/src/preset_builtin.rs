@@ -20,6 +20,42 @@ const FILES: [(&str, &str); 33] = [
         include_str!("../../../presets/profile/wasd-focus.json"),
     ),
     (
+        "profile/movement-keys",
+        include_str!("../../../presets/profile/movement-keys.json"),
+    ),
+    (
+        "profile/ember-ripple",
+        include_str!("../../../presets/profile/ember-ripple.json"),
+    ),
+    (
+        "profile/ice-ripple",
+        include_str!("../../../presets/profile/ice-ripple.json"),
+    ),
+    (
+        "profile/toxic-ripple",
+        include_str!("../../../presets/profile/toxic-ripple.json"),
+    ),
+    (
+        "profile/plasma-ripple",
+        include_str!("../../../presets/profile/plasma-ripple.json"),
+    ),
+    (
+        "profile/afterglow",
+        include_str!("../../../presets/profile/afterglow.json"),
+    ),
+    (
+        "profile/neon-trail",
+        include_str!("../../../presets/profile/neon-trail.json"),
+    ),
+    (
+        "profile/embers",
+        include_str!("../../../presets/profile/embers.json"),
+    ),
+    (
+        "profile/frost",
+        include_str!("../../../presets/profile/frost.json"),
+    ),
+    (
         "effect/rainbow",
         include_str!("../../../presets/effect/rainbow.json"),
     ),
@@ -107,42 +143,6 @@ const FILES: [(&str, &str); 33] = [
         "effect/deep-sea",
         include_str!("../../../presets/effect/deep-sea.json"),
     ),
-    (
-        "effect/ember-ripple",
-        include_str!("../../../presets/effect/ember-ripple.json"),
-    ),
-    (
-        "effect/ice-ripple",
-        include_str!("../../../presets/effect/ice-ripple.json"),
-    ),
-    (
-        "effect/toxic-ripple",
-        include_str!("../../../presets/effect/toxic-ripple.json"),
-    ),
-    (
-        "effect/plasma-ripple",
-        include_str!("../../../presets/effect/plasma-ripple.json"),
-    ),
-    (
-        "effect/afterglow",
-        include_str!("../../../presets/effect/afterglow.json"),
-    ),
-    (
-        "effect/neon-trail",
-        include_str!("../../../presets/effect/neon-trail.json"),
-    ),
-    (
-        "effect/embers",
-        include_str!("../../../presets/effect/embers.json"),
-    ),
-    (
-        "effect/frost",
-        include_str!("../../../presets/effect/frost.json"),
-    ),
-    (
-        "effect/movement-keys",
-        include_str!("../../../presets/effect/movement-keys.json"),
-    ),
 ];
 /// The built-in presets: their ids and file text, ready for `Preset::parse`.
 pub fn builtin() -> Vec<(PresetId, &'static str)> {
@@ -198,9 +198,10 @@ mod tests {
             (EffectKind::Static, 6),
             (EffectKind::Breathing, 4),
             (EffectKind::Spectrum, 4),
-            (EffectKind::Ripple, 4),
-            (EffectKind::Fade, 4),
-            (EffectKind::Paint, 1),
+            // These need a base below them, so their presets are whole looks.
+            (EffectKind::Ripple, 0),
+            (EffectKind::Fade, 0),
+            (EffectKind::Paint, 0),
         ] {
             assert_eq!(count(kind), n, "{kind:?}");
         }

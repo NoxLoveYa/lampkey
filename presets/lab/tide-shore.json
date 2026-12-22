@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Shoreline",
-  "meta": { "author": "led-setter", "description": "Waves run in from the left and leave foam on the sand.",
+  "meta": { "author": "led-setter", "description": "Waves run in from the left over a sunset beach and leave their foam.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "tide", "speed": 1, "direction": "right",
-                  "colors": ["#e8fffb", "#12b5e8", "#1234c8"] } }
+                  "colors": ["#e8fffb", "#12b5e8", "#1234c8"] }, "blend": "cover" },
+    { "effect": { "type": "static",
+                  "colors": ["#ff5a4a", "#ff7a40"] }, "brightness": 0.4 }
   ]
 }

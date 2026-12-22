@@ -21,6 +21,15 @@ use slint::{
 const BUILT_IN: [&str; 33] = [
     "Aurora",
     "WASD focus",
+    "Movement keys",
+    "Ember ripple",
+    "Ice ripple",
+    "Toxic ripple",
+    "Plasma ripple",
+    "Afterglow",
+    "Neon trail",
+    "Embers",
+    "Frost",
     "Rainbow",
     "Ocean wave",
     "Synthwave",
@@ -43,15 +52,6 @@ const BUILT_IN: [&str; 33] = [
     "Pastel cycle",
     "Neon cycle",
     "Deep sea",
-    "Ember ripple",
-    "Ice ripple",
-    "Toxic ripple",
-    "Plasma ripple",
-    "Afterglow",
-    "Neon trail",
-    "Embers",
-    "Frost",
-    "Movement keys",
 ];
 
 const YOURS: i32 = 1;
@@ -410,7 +410,7 @@ fn the_keyboard_alone_browses_opens_and_comes_back_to_the_card() {
     press_key(&c.window, Key::Return);
     c.pump();
     assert_eq!(shell(&c.window).get_screen(), Screen::Preset);
-    assert_eq!(title(), "Synthwave");
+    assert_eq!(title(), BUILT_IN[4]);
     press_key(&c.window, Key::Escape);
     c.pump();
     assert_eq!(shell(&c.window).get_screen(), Screen::Presets);
@@ -425,7 +425,7 @@ fn the_keyboard_alone_browses_opens_and_comes_back_to_the_card() {
     settle();
     press_key(&c.window, Key::Return);
     c.pump();
-    assert_eq!(title(), "Movement keys");
+    assert_eq!(title(), BUILT_IN[32]);
 }
 
 #[test]

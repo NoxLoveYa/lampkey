@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Mint wax",
-  "meta": { "author": "led-setter", "description": "Slow mint blobs that cool to blue.",
+  "meta": { "author": "led-setter", "description": "Slow mint blobs that cool to blue in plum liquid.",
             "tags": ["ambient", "calm", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "lava_lamp", "speed": 0.6, "direction": "right",
-                  "colors": ["#3affc0", "#00a0ff", "#2a3cff"] } }
+                  "colors": ["#3affc0", "#00a0ff", "#2a3cff"] } },
+    { "effect": { "type": "static", "direction": "up",
+                  "colors": ["#e500e5", "#5300ff"] }, "brightness": 0.38 }
   ]
 }

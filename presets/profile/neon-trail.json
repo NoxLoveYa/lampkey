@@ -1,0 +1,14 @@
+{
+  "schema": 2,
+  "kind": "profile",
+  "name": "Neon trail",
+  "meta": { "author": "led-setter", "description": "Cyan keys that fade to violet over a dark pink glow.",
+            "tags": ["reactive", "neon"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "fade", "speed": 0.8,
+                  "colors": ["#00e5ff", "#7a2cff"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#ff00b0", "#7100f5"] }, "brightness": 0.38 }
+  ]
+}

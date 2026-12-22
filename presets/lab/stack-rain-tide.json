@@ -2,13 +2,15 @@
   "schema": 4,
   "kind": "profile",
   "name": "Rainy shore",
-  "meta": { "author": "led-setter", "description": "White rain over a slow blue tide.",
+  "meta": { "author": "led-setter", "description": "White rain over a slow tide and a blue-green sea.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "rain", "speed": 1, "direction": "right",
                   "colors": ["#ffffff", "#9ad4ff"] } },
     { "effect": { "type": "scene", "scene": "tide", "speed": 0.6, "direction": "right",
-                  "colors": ["#0a5ad6", "#062a80"] }, "brightness": 0.35 }
+                  "colors": ["#4ab0ff", "#0a5ad6", "#062ab0"] }, "brightness": 0.5 },
+    { "effect": { "type": "static",
+                  "colors": ["#0030ff", "#00caca"] }, "brightness": 0.34 }
   ]
 }

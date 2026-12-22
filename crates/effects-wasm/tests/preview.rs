@@ -175,20 +175,43 @@ fn a_press_fades_although_the_clock_goes_back() {
 }
 
 #[test]
-fn a_press_on_one_space_bar_segment_lights_all_five() {
+fn a_press_on_one_space_bar_segment_lights_all_four() {
     let layout_json = layout_text("60he-plus-ansi");
     let layout = Layout::from_json(&layout_json).unwrap();
-    let slots: Vec<usize> = (1..=5)
+    let slots: Vec<usize> = [1, 2, 4, 5]
         .map(|n| layout.index_of(KeyId::SpaceLed(n)).unwrap())
-        .collect();
+        .to_vec();
     let mut p = Preview::new(&preset_text("ember-ripple"), &layout_json).unwrap();
     p.render(500.0);
-    p.press(slots[3], true); // Space.4
+    p.press(slots[2], true); // Space.4
     let frame = p.render(520.0).to_vec();
     let px = |i: usize| &frame[i * 3..i * 3 + 3];
     assert!(px(slots[0]).iter().any(|b| *b != 0), "Space.1 is lit");
-    assert!(slots.iter().all(|&i| px(i) == px(slots[0])), "all 5 alike");
+    assert!(slots.iter().all(|&i| px(i) == px(slots[0])), "all 4 alike");
 }
+/// Looks saved when the bar had five slots, on a 60HE+ with four.
+#[test]
+fn a_look_from_a_bar_of_five_loads_on_a_bar_of_four() {
+    let layout_json = layout_text("60he-plus-ansi");
+    let layout = Layout::from_json(&layout_json).unwrap();
+    let bar = |keys: &str| {
+        let look = format!(
+            r##"{{"schema":2,"kind":"profile","name":"x","brightness":1,
+                "layers":[{{"effect":{{"type":"paint","keys":{{{keys}}}}}}}]}}"##
+        );
+        let mut p = Preview::new(&look, &layout_json).unwrap();
+        let frame = p.render(500.0).to_vec();
+        [1, 2, 4, 5].map(|n| color_of(&frame, &layout, KeyId::SpaceLed(n)).unwrap())
+    };
+    let (red, green, black) = ([255, 0, 0], [0, 255, 0], [0, 0, 0]);
+    assert_eq!(bar(r##""Space":"#ff0000""##), [red; 4]);
+    let five = r##""Space.1":"#ff0000","Space.2":"#ff0000","Space.3":"#0000ff",
+                  "Space.4":"#00ff00","Space.5":"#00ff00""##;
+    assert_eq!(bar(five), [red, red, green, green]);
+    // The light this board lacks: nothing lights and nothing fails.
+    assert_eq!(bar(r##""Space.3":"#ff0000""##), [black; 4]);
+}
+
 #[test]
 fn bad_input_is_an_error_or_ignored_never_a_panic() {
     let layout = layout_text(LAYOUT);
@@ -281,24 +304,24 @@ fn a_split_space_and_fn_light_the_keys_in_their_spot_on_a_generic_board() {
     assert_eq!(fn_spot, [0, 0, 255], "the Fn key's spot");
 }
 
-/// A preset made on a split space bar, shown on a board whose bar is five slots (`Space.1..5`): every slot
+/// A preset made on a split space bar, shown on a board whose bar is several slots (`Space.n`): every slot
 /// takes the colour of the nearest half, so the whole bar lights (`docs/SPACE-LEDS.md`).
 #[test]
-fn a_split_space_lights_all_five_slots_of_a_60_percent_board() {
+fn a_split_space_lights_all_four_slots_of_a_60_percent_board() {
     let source = layout_text("60he-v2-ansi-split");
     let target_text = layout_text("60he-ansi");
     let target = Layout::from_json(&target_text).unwrap();
     let mut fitted = Preview::new_fitted(SPLIT_PAINT, &target_text, Some(&source)).unwrap();
     let frame = fitted.render(FRAME_MS as f64).to_vec();
-    let slots: Vec<[u8; 3]> = (1..=5)
+    let slots: Vec<[u8; 3]> = [1, 2, 4, 5]
         .map(|n| color_of(&frame, &target, KeyId::SpaceLed(n)).unwrap())
-        .collect();
+        .to_vec();
     assert!(
         slots.iter().all(|c| *c != [0, 0, 0]),
         "every slot lights: {slots:?}"
     );
     assert_eq!(slots[0], [255, 0, 0], "the left end takes the left half");
-    assert_eq!(slots[4], [0, 255, 0], "the right end takes the right half");
+    assert_eq!(slots[3], [0, 255, 0], "the right end takes the right half");
 }
 
 #[test]

@@ -33,7 +33,7 @@ impl KeyLight {
 
     /// Takes the frame's key events. `on_down` is called with the slot and time of each press.
     ///
-    /// An event lights every slot of its physical key (`KeyId::base`): a `Space` press lights all 5 slots
+    /// An event lights every slot of its physical key (`KeyId::base`): a `Space` press lights every slot
     /// under a segmented space bar, and calls `on_down` for each, so a ripple starts one ring per LED.
     pub(crate) fn apply(&mut self, ctx: &FrameCtx, mut on_down: impl FnMut(usize, Duration)) {
         if self.states.len() != ctx.keys.len() {
@@ -121,6 +121,28 @@ mod tests {
         let mut downs = Vec::new();
         light.apply(&grid.ctx(ms(0), ms(0), events), |slot, _| downs.push(slot));
         downs
+    }
+
+    #[test]
+    fn a_space_press_lights_the_four_lights_of_a_60he_plus_in_the_first_frame() {
+        let layout = crate::testing::board_60();
+        let grid = crate::KeyGrid::from_layout(&layout);
+        let bar: Vec<usize> = layout.slots(KeyId::Space).collect();
+        assert_eq!(bar.len(), 4);
+        let down = [named(KeyId::Space, KeyState::Down, ms(0))];
+        assert_eq!(press(&mut KeyLight::new(1.0), &grid, &down), bar);
+        let fade: Box<dyn crate::Effect> = Box::new(crate::builtin::fade::Fade::new(
+            vec![led_core::Rgb::WHITE],
+            1.0,
+        ));
+        let ripple: Box<dyn crate::Effect> = Box::new(crate::builtin::ripple::Ripple::new(
+            vec![led_core::Rgb::WHITE],
+            1.0,
+        ));
+        for mut effect in [fade, ripple] {
+            let (out, _) = crate::testing::render(effect.as_mut(), &grid, ms(0), &down);
+            assert!(bar.iter().all(|&slot| out[slot].a == 255), "{out:?}");
+        }
     }
 
     #[test]

@@ -51,7 +51,7 @@ pub fn keys_on_segment(layout: &Layout, from: (f32, f32), to: (f32, f32)) -> Vec
     out
 }
 
-/// `layout` as the physical keys: the segments `Space.1..5` merged back into one `Space` key (union rect, legend
+/// `layout` as the physical keys: the segments `Space.n` merged back into one `Space` key (union rect, legend
 /// "Space", the cell of the first segment), at the place of the first. For the dialogs that ask about the key
 /// (layout check, per-key switch), not about its LEDs.
 pub fn whole_keys(layout: &Layout) -> Layout {
@@ -215,15 +215,15 @@ mod tests {
     }
 
     #[test]
-    fn a_brush_across_the_bar_meets_five_segments_and_whole_keys_one_space() {
+    fn a_brush_across_the_bar_meets_four_segments_and_whole_keys_one_space() {
         let l = space_bar_60();
         let bar = l.key(KeyId::SpaceLed(1)).unwrap().rect;
         let y = bar[1] + 0.5;
         let keys = keys_on_segment(&l, (bar[0] + 0.1, y), (bar[0] + 6.1, y));
-        assert_eq!(keys, (1..=5).map(KeyId::SpaceLed).collect::<Vec<_>>());
+        assert_eq!(keys, [1, 2, 4, 5].map(KeyId::SpaceLed));
 
         let whole = whole_keys(&l);
-        assert_eq!(whole.keys.len(), l.keys.len() - 4);
+        assert_eq!(whole.keys.len(), l.keys.len() - 3);
         let space = whole.key(KeyId::Space).expect("one Space key");
         assert_eq!(space.label, "Space");
         let last = l.key(KeyId::SpaceLed(5)).unwrap().rect;

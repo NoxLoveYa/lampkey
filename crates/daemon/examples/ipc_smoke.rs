@@ -266,7 +266,7 @@ fn board(s: &mut Session) -> Result<(), String> {
     let lit: Vec<usize> = (0..frame.len())
         .filter(|&i| frame[i] != Rgb::BLACK)
         .collect();
-    // `Space` is 5 slots on a 60 / 80 % board.
+    // `Space` is one slot per light on a 60 / 80 % board.
     let mut want: Vec<usize> = keys.iter().flat_map(|&k| layout.slots(k)).collect();
     want.sort_unstable();
     let slots: usize = keys.iter().map(|&k| layout.slots(k).count()).sum();
