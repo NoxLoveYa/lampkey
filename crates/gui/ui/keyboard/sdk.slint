@@ -1,9 +1,6 @@
 // Where the install dialog stands: the question, the download, the failure, the "Remove?" question.
 export enum SdkPhase { none, consent, working, failed, confirm-remove }
 
-// Not used any more; `main.slint` still exports it.
-export enum SdkStatus { not-installed, installed }
-
 // One line of the consent dialog; `link-text` adds a link after the value.
 export struct SdkFact {
     label: string,
@@ -12,9 +9,6 @@ export struct SdkFact {
     link-url: string,
     mono: bool,
 }
-
-// Not used any more; `main.slint` still exports it.
-export struct SdkRow { id: string }
 
 // The driver dialog and the notice of an update: what they say, and what the buttons do. The controller (`app/sdk.rs`)
 // fills it from the install state machine.

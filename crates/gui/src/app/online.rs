@@ -130,11 +130,6 @@ impl OnlineState {
         self.entries.is_empty() && self.index.as_ref().is_some_and(|i| !i.presets.is_empty())
     }
 
-    /// Counts up whenever `entries` is rebuilt.
-    pub(super) fn generation(&self) -> u64 {
-        self.rebuilds
-    }
-
     fn rebuild(&mut self) {
         self.rebuilds += 1;
         self.entries = match &self.index {

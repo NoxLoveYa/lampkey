@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use led_core::{
     Profile, ProfileId,
     ipc::{Request, Response},
+    profile::ProfileList,
 };
 
 use super::{Current, Notice, Out, Session, Tag, cards::Note};
@@ -152,17 +153,26 @@ impl Session {
         }
         let edited = draft.edited.clone();
         self.previews += 1;
-        self.send(Request::PreviewProfile(edited), Tag::Preview);
+        let tag = Tag::Preview(edited.id.clone());
+        self.send(Request::PreviewProfile(edited), tag);
     }
 
-    pub(super) fn previewed(&mut self, response: Response) {
-        // Refused when the tray chose another look meanwhile; the list that follows says so.
+    pub(super) fn previewed(&mut self, id: ProfileId, response: Response) {
         if let Response::Error(why) = response {
             log::debug!("preview refused: {why}");
+            self.send(Request::ListProfiles, Tag::Refused { id, why });
         }
         self.previews = self.previews.saturating_sub(1);
         if self.previews == 0 && std::mem::take(&mut self.preview_again) {
             self.preview();
+        }
+    }
+
+    /// A refusal is expected when the tray chose another look meanwhile. Else the keyboard is behind the screen.
+    pub(super) fn refusal_checked(&mut self, id: &ProfileId, why: String, list: &ProfileList) {
+        if list.active.id == *id && self.current == Current::Look(id.clone()) {
+            let text = format!("The keyboard doesn't show your change: {why}");
+            self.say(Notice::Failed(text));
         }
     }
 

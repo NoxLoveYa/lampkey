@@ -126,7 +126,7 @@ fn saved_file(rig: &Rig, slug: &str) -> SwitchFile {
 #[test]
 fn calibration_through_the_window() {
     let rig = Rig::new(None);
-    let model = rig.model();
+    let tokens = rig.window.global::<gui::Tokens>();
     let (sw, ui) = (rig.sw(), rig.ui());
     rig.set_device(rig::device(
         D1,
@@ -137,14 +137,14 @@ fn calibration_through_the_window() {
     go(&rig.window, Screen::Keyboard);
     settle();
     rig.take_all();
-    assert!(!model.get_reduced_motion());
+    assert!(!tokens.get_reduced_motion());
     // The OS setting changes while the app runs: the next focus of the window picks it up.
     rig.host.reduced_motion.set(true);
     rig.app.refresh_reduced_motion();
-    assert!(model.get_reduced_motion());
+    assert!(tokens.get_reduced_motion());
     rig.host.reduced_motion.set(false);
     rig.app.refresh_reduced_motion();
-    assert!(!model.get_reduced_motion());
+    assert!(!tokens.get_reduced_motion());
 
     // Round 1: nine candidates around the switch the board has; nothing to go back to, nothing to go on with yet.
     let shown = open(&rig);

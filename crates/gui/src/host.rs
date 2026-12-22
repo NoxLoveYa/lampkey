@@ -54,7 +54,7 @@ pub fn export_file_name(profile_name: &str) -> String {
         })
         .collect();
     let stem = if stem.trim_matches(['_', ' ']).is_empty() {
-        "profile"
+        "look"
     } else {
         stem.trim()
     };
@@ -151,7 +151,7 @@ mod win {
     /// Open dialog (`save_as: None`) or save dialog (`Some(suggested name)`) for `.json` files.
     pub fn file_dialog(save_as: Option<&str>) -> Option<PathBuf> {
         // "name\0pattern\0" pairs, ended by a second NUL.
-        let filter: Vec<u16> = "Profile files (*.json)\0*.json\0All files (*.*)\0*.*\0\0"
+        let filter: Vec<u16> = "Look files (*.json)\0*.json\0All files (*.*)\0*.*\0\0"
             .encode_utf16()
             .collect();
         let ext = wide("json");
@@ -247,8 +247,8 @@ mod tests {
     fn export_names_are_safe_file_names() {
         assert_eq!(export_file_name("Gaming"), "Gaming.json");
         assert_eq!(export_file_name("Night / Work: 2"), "Night _ Work_ 2.json");
-        assert_eq!(export_file_name("  "), "profile.json");
-        assert_eq!(export_file_name("???"), "profile.json");
+        assert_eq!(export_file_name("  "), "look.json");
+        assert_eq!(export_file_name("???"), "look.json");
         assert_eq!(export_file_name("Ünï-cødé"), "Ünï-cødé.json");
         assert_eq!(export_file_name("a\\b\"c"), "a_b_c.json");
     }

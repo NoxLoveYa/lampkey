@@ -71,44 +71,6 @@ pub fn parse_hex(text: &str) -> Option<Rgb> {
     text.parse().ok()
 }
 
-pub const RECENT_COUNT: usize = 8;
-
-/// The recent colours, newest first. Starts with the mockup's preset row.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Recents(Vec<Rgb>);
-
-impl Default for Recents {
-    fn default() -> Self {
-        Recents(vec![
-            Rgb::new(255, 255, 255),
-            Rgb::new(255, 59, 59),
-            Rgb::new(255, 140, 46),
-            Rgb::new(245, 208, 58),
-            Rgb::new(47, 213, 161),
-            Rgb::new(34, 196, 240),
-            Rgb::new(59, 123, 255),
-            Rgb::new(255, 92, 122),
-        ])
-    }
-}
-
-impl Recents {
-    /// Moves `color` to the front; the oldest drops out past [`RECENT_COUNT`].
-    pub fn push(&mut self, color: Rgb) {
-        self.0.retain(|&c| c != color);
-        self.0.insert(0, color);
-        self.0.truncate(RECENT_COUNT);
-    }
-
-    pub fn get(&self, i: usize) -> Option<Rgb> {
-        self.0.get(i).copied()
-    }
-
-    pub fn as_slice(&self) -> &[Rgb] {
-        &self.0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,21 +177,5 @@ mod tests {
         for bad in ["", "#", "#ff80", "#ff80000", "#gg0000", "red"] {
             assert_eq!(parse_hex(bad), None, "{bad:?}");
         }
-    }
-
-    #[test]
-    fn recents_are_newest_first_unique_and_capped() {
-        let mut r = Recents::default();
-        assert_eq!(r.as_slice().len(), RECENT_COUNT);
-        let c = Rgb::new(1, 2, 3);
-        r.push(c);
-        assert_eq!(r.get(0), Some(c));
-        assert_eq!(r.as_slice().len(), RECENT_COUNT);
-        r.push(Rgb::WHITE);
-        r.push(c);
-        assert_eq!(r.get(0), Some(c));
-        assert_eq!(r.as_slice().iter().filter(|&&x| x == c).count(), 1);
-        assert_eq!(r.as_slice().iter().filter(|&&x| x == Rgb::WHITE).count(), 1);
-        assert_eq!(r.get(RECENT_COUNT), None);
     }
 }

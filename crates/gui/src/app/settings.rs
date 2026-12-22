@@ -11,14 +11,10 @@ use super::{
     App, SETTINGS_TICK, Tag,
     area::{Area, on},
 };
-use crate::{MainWindow, MenuRow, Screen, SettingsUi, layer_view};
+use crate::{MainWindow, MenuRow, Screen, SettingsUi, Tokens, layer_view};
 
 /// The area `settings`: `ui/settings`, with About.
 pub(crate) struct SettingsArea;
-
-/// What only this area needs to remember.
-#[derive(Default)]
-pub(crate) struct SettingsState {}
 
 impl Area for SettingsArea {
     fn wire(&self, app: &App, window: &MainWindow) {
@@ -32,6 +28,7 @@ impl Area for SettingsArea {
         on!(app, ui, on_updates_toggled, |a, on| a.updates_toggled(on));
         on!(app, ui, on_log_picked, |a, i| a.log_picked(i as usize));
         on!(app, ui, on_open_data_folder, |a| a.open_data_folder());
+        on!(app, ui, on_open_licences, |a| a.open_licences());
         on!(app, ui, on_reset, |a| a.reset_settings());
     }
 
@@ -97,7 +94,11 @@ impl App {
             ui.set_logs(ModelRc::new(VecModel::from(log_rows(log as usize))));
             ui.set_data_folder(folder.as_str().into());
         });
-        self.with_model(|m| m.set_dark(settings.theme == Theme::Dark));
+        if let Some(window) = self.window.upgrade() {
+            window
+                .global::<Tokens<'_>>()
+                .set_dark(settings.theme == Theme::Dark);
+        }
     }
 
     fn with_settings(&self, f: impl FnOnce(&SettingsUi<'_>)) {
@@ -197,6 +198,14 @@ impl App {
         };
         if let Err(e) = self.host.open_folder(&dir) {
             self.show_error(&format!("Couldn't open the folder: {e}"));
+        }
+    }
+
+    /// The installer and the zip put the file beside the exe; a build from source has none there.
+    fn open_licences(&self) {
+        let file = std::env::current_exe().map(|exe| exe.with_file_name("THIRD-PARTY.txt"));
+        if let Err(e) = file.and_then(|file| self.host.open_folder(&file)) {
+            self.show_error(&format!("Couldn't open the licences: {e}"));
         }
     }
 

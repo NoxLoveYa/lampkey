@@ -8,10 +8,11 @@ use std::{collections::BTreeSet, rc::Rc, time::Duration};
 use led_core::{Layer, Layout, Rgb};
 use slint::{ComponentHandle, Image, Model as _, ModelRc, VecModel};
 
-use super::{App, anim::with_layout, area::on};
+use super::{App, area::on};
 use crate::{
     CoverGroup, Covers, MainWindow, Screen,
     draw::{Cover, Framing, Style},
+    sample::with_layout,
     thumbs,
 };
 

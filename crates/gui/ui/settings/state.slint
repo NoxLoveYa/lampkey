@@ -40,6 +40,8 @@ export global SettingsUi {
     in property <string> licence;
     in property <string> repo-url;
     callback open-repo();
+    // The notices file that ships beside the exe, with every library and its licence text.
+    callback open-licences();
 
     in-out property <SettingsDialog> dialog;
 }

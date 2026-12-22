@@ -5,11 +5,11 @@ use gui::{CustomiseTool, Screen};
 use led_core::{
     Direction, EffectKind, EffectSpec, KeyId, Layer, Layout, Rgb, Scene, color::lookup_color,
 };
-use slint::Model as _;
+use slint::{ComponentHandle as _, Model as _};
 
 use super::{
     board::{ColourPart, key_at},
-    ui,
+    ui, with_layers,
 };
 use crate::support::{
     HEIGHT, WIDTH, click,
@@ -177,7 +177,7 @@ fn everything_fits_in_the_smallest_window() {
         c.pump();
     }
     let c = on_board(&boards()[0].1, "WASD focus", wasd(), Screen::Customise);
-    c.model().invoke_select_layer(0);
+    c.window.global::<gui::LayersUi>().invoke_choose(0);
     resize(SMALL.0, SMALL.1);
     c.pump();
     assert_fits("a painted layer");
@@ -225,7 +225,7 @@ fn customise_with_few_and_many_colours() {
 fn customise_painting() {
     let (_, layout) = &boards()[0];
     let c = on_board(layout, "WASD focus", wasd(), Screen::Customise);
-    c.model().invoke_select_layer(0);
+    c.window.global::<gui::LayersUi>().invoke_choose(0);
     c.pump();
     let ui = ui(&c);
     shots(&c, "customise-paint");
@@ -293,11 +293,8 @@ fn customise_states() {
     shot_both("customise-wrong-code", window);
     ui.invoke_close_colour();
     // No layers.
-    while c.model().get_layers().row_count() > 0 {
-        c.model().invoke_delete_layer(0);
-    }
-    c.pump();
-    shot_both("customise-empty", window);
+    let empty = with_layers(vec![], Screen::Customise);
+    shot_both("customise-empty", &empty.window);
 }
 
 #[test]

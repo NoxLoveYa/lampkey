@@ -555,7 +555,7 @@ mod imp {
 
     pub fn run(config: TrayConfig, shared: Arc<Shared>, on_command: OnCommand) -> io::Result<()> {
         let status = MenuItem::new(config.tooltip, false, None);
-        let profiles = Submenu::new("Profiles", false);
+        let profiles = Submenu::new("Looks", false);
         let open = MenuItem::new("Open", true, None);
         let autostart = CheckMenuItem::new(
             "Start with Windows",

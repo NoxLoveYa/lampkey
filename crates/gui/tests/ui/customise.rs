@@ -454,19 +454,15 @@ fn a_paused_picture_shows_edits() {
     ui.invoke_pause();
     c.pump();
     assert!(ui.get_paused());
-    let picture = |c: &Ctx| {
-        let stage = c.window.global::<gui::Stage>();
-        stage.get_picture().to_rgb8().unwrap().as_bytes().to_vec()
-    };
-    let still = picture(&c);
+    let still = c.picture();
     settle();
-    assert_eq!(picture(&c), still);
+    assert_eq!(c.picture(), still);
     ui.invoke_blend_clicked(4);
     c.pump();
-    let edited = picture(&c);
+    let edited = c.picture();
     assert_ne!(edited, still);
     settle();
-    assert_eq!(picture(&c), edited, "and stands still again");
+    assert_eq!(c.picture(), edited, "and stands still again");
     ui.invoke_pause();
     c.pump();
     assert!(!ui.get_paused());
@@ -478,7 +474,7 @@ fn the_board_never_moves() {
         let c = Ctx::on(Screen::Customise);
         resize(size.0, size.1);
         settle();
-        let (ui, model) = (ui(&c), c.model());
+        let (ui, layers) = (ui(&c), c.window.global::<LayersUi>());
         let place = board_place(&c);
         let stays = |what: &str| {
             c.pump();
@@ -497,7 +493,7 @@ fn the_board_never_moves() {
         ui.invoke_pause();
         stays("paused");
         ui.invoke_pause();
-        model.invoke_select_layer(0);
+        layers.invoke_choose(0);
         stays("a painted layer");
         ui.invoke_tool_picked(gui::CustomiseTool::Select);
         stays("Select");
@@ -506,11 +502,12 @@ fn the_board_never_moves() {
         go(&c.window, Screen::Customise);
         ui.invoke_rename();
         stays("a dialog");
-        c.window.global::<LayersUi>().invoke_rename_cancel();
-        while model.get_layers().row_count() > 0 {
-            model.invoke_delete_layer(0);
-        }
-        stays("no layers");
+        layers.invoke_rename_cancel();
+        // The last layer can't be deleted here; a look may come without any.
+        let empty = with_layers(vec![], Screen::Customise);
+        resize(size.0, size.1);
+        settle();
+        assert_eq!(board_place(&empty), place, "no layers at {size:?}");
     }
 }
 
@@ -549,8 +546,8 @@ fn a_layer_is_renamed_and_kept_as_a_preset() {
 #[test]
 fn the_layer_stays_on_the_way_back() {
     let c = Ctx::on(Screen::Customise);
-    let (window, model) = (&c.window, c.model());
-    model.invoke_select_layer(0);
+    let window = &c.window;
+    window.global::<LayersUi>().invoke_choose(0);
     for screen in [Screen::Keys, Screen::Layers, Screen::Picker] {
         go(window, screen);
         c.pump();

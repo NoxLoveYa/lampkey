@@ -30,10 +30,6 @@ impl Selection {
         &self.keys
     }
 
-    pub fn contains(&self, key: KeyId) -> bool {
-        self.keys.contains(&key)
-    }
-
     pub fn clear(&mut self) {
         self.keys.clear();
         self.drag = None;

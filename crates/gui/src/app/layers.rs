@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, rc::Rc};
 
-use led_core::{EffectKind, KeyId, Layer, Layout, ProfileId, effect::MAX_LAYERS, preset::Preset};
+use led_core::{KeyId, Layer, Layout, ProfileId, effect::MAX_LAYERS, preset::Preset};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{
@@ -14,11 +14,11 @@ use super::{
     sync_model,
 };
 use crate::{
-    CoverGroup, Icons, LayerKind, LayersCard, LayersUi, MainWindow, MenuRow, Model, Screen,
+    CoverGroup, Icons, LayersCard, LayersUi, MainWindow, MenuRow, Screen,
     draft::Draft,
     draw::{Crop, Framing},
     effect_list, layer_view,
-    presets::{self, Form, Subject},
+    presets::{self, Subject},
     stack, thumbs,
 };
 
@@ -60,30 +60,6 @@ const LAST: &str = "A look needs one layer";
 
 impl Area for Layers {
     fn wire(&self, app: &App, window: &MainWindow) {
-        let model = window.global::<Model<'_>>();
-        on!(app, model, on_select_layer, |a, i| a
-            .select_layer(i as usize));
-        on!(app, model, on_toggle_layer, |a, i| a
-            .toggle_layer(i as usize));
-        on!(app, model, on_move_layer, |a, i, up| a
-            .move_layer(i as usize, up));
-        on!(app, model, on_delete_layer, |a, i| a
-            .delete_layer(i as usize));
-        on!(app, model, on_move_layer_to, |a, from, to| a
-            .move_layer_to(from as usize, to as usize));
-        on!(app, model, on_rename_layer, |a, i, name| a
-            .rename_layer(i as usize, &name));
-        model.on_drop_index(|from, dy, pitch, len| {
-            stack::drop_index(from.max(0) as usize, dy, pitch, len.max(0) as usize) as i32
-        });
-        model.on_row_shift(|row, from, target| {
-            stack::make_room(
-                row.max(0) as usize,
-                from.max(0) as usize,
-                target.max(0) as usize,
-            )
-        });
-        app.layer_presets_init();
         app.wire_layers(window);
     }
 
@@ -219,19 +195,6 @@ pub(super) struct Before {
     look: ProfileId,
     layers: Vec<Layer>,
     pub(super) selected: Option<usize>,
-}
-
-pub fn layer_kind(kind: EffectKind) -> LayerKind {
-    match kind {
-        EffectKind::Static => LayerKind::StaticColor,
-        EffectKind::Paint => LayerKind::Paint,
-        EffectKind::Breathing => LayerKind::Breathing,
-        EffectKind::Wave => LayerKind::Wave,
-        EffectKind::Spectrum => LayerKind::Spectrum,
-        EffectKind::Ripple => LayerKind::Ripple,
-        EffectKind::Fade => LayerKind::Fade,
-        EffectKind::Scene(_) => LayerKind::Scene,
-    }
 }
 
 impl App {
@@ -714,19 +677,16 @@ impl App {
         let (Some(name), Some(layer)) = (name, layer) else {
             return;
         };
-        let form = Form {
-            name: name.trim().to_owned(),
-            author: self.store().map(|s| s.author()).unwrap_or_default(),
-            ..Form::default()
-        };
+        let name = name.trim();
+        let author = self.store().map(|s| s.author()).unwrap_or_default();
         let built = {
             let s = self.state.borrow();
-            presets::build(Subject::Layer(&layer), &form, s.layout.as_ref())
+            presets::build(Subject::Layer(&layer), name, &author, s.layout.as_ref())
         };
         let preset = match built {
             Ok(preset) => preset,
-            Err((_, why)) => {
-                let why = if form.name.is_empty() {
+            Err(why) => {
+                let why = if name.is_empty() {
                     "Give it a name."
                 } else {
                     &why
@@ -812,16 +772,6 @@ impl App {
         self.with_layers(|ui| ui.set_save_open(false));
     }
 
-    // ---- The screens from before v3 ----
-
-    /// Moves the keyboard focus to row `i` of the layer list, once the list holds it.
-    pub(crate) fn focus_layer_row(&self, i: usize) {
-        self.with_model(|m| {
-            m.set_focus_row(i as i32);
-            m.set_focus_row_tick(m.get_focus_row_tick() + 1);
-        });
-    }
-
     pub(crate) fn select_layer(&self, i: usize) {
         let Some(before) = self.with_draft(|d| {
             let before = d.selected();
@@ -846,38 +796,12 @@ impl App {
         }
     }
 
-    pub(crate) fn move_layer(&self, i: usize, up: bool) {
-        if self.with_draft(|d| d.move_layer(i, up)).unwrap_or(false) {
-            self.edited(true);
-        }
-    }
-
-    /// Drag and drop: layer `from` goes to row `to`.
-    pub(crate) fn move_layer_to(&self, from: usize, to: usize) {
-        if self.with_draft(|d| d.move_to(from, to)).unwrap_or(false) {
-            self.edited(true);
-        }
-    }
-
     pub(crate) fn rename_layer(&self, i: usize, name: &str) {
         if self
             .with_draft(|d| d.rename_layer(i, name))
             .unwrap_or(false)
         {
             self.edited(true);
-        }
-    }
-
-    /// Removes layer `i` (down to none: the gallery is then the side panel). The focus goes to the row that took
-    /// its place.
-    pub(crate) fn delete_layer(&self, i: usize) {
-        if self.with_draft(|d| d.remove_layer(i)).unwrap_or(false) {
-            self.state.borrow_mut().paint.color_index = 0;
-            self.pull_picker_from_layer();
-            self.edited(true);
-            if let Some(next) = self.with_draft(|d| d.selected()).flatten() {
-                self.focus_layer_row(next);
-            }
         }
     }
 }

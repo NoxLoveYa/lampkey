@@ -182,7 +182,10 @@ impl Session {
             }
             (Tag::Get(id), Response::Profile(profile)) => self.got(&id, profile),
             (Tag::Use { epoch }, response) => self.used(epoch, response),
-            (Tag::Preview, response) => self.previewed(response),
+            (Tag::Preview(id), response) => self.previewed(id, response),
+            (Tag::Refused { id, why }, Response::Profiles(list)) => {
+                self.refusal_checked(&id, why, &list)
+            }
             (Tag::Make(seq), response) => self.made(seq, response),
             (Tag::SaveCheck(id), response) => self.save_checked(id, response),
             (Tag::Save(sent), response) => self.save_answered(*sent, response),
@@ -192,6 +195,7 @@ impl Session {
             (Tag::Rename(id, name), response) => self.rename_answered(id, name, response),
             // A profile that is gone by now: the list that follows says so.
             (Tag::Get(_), Response::Error(why)) => log::debug!("{why}"),
+            (Tag::Refused { .. }, Response::Error(why)) => log::debug!("{why}"),
             (_, Response::Error(why)) => self.say(Notice::Failed(why)),
             _ => {}
         }

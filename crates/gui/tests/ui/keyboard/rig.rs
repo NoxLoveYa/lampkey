@@ -8,7 +8,7 @@ use std::{
 
 use catalog::Transport;
 use gui::{
-    Fetched, Fetcher, KeyboardUi, MainWindow, Model, PickRow, SwitchSetup, Switches,
+    Fetched, Fetcher, KeyboardUi, MainWindow, PickRow, SwitchSetup, Switches,
     app::{App, Tag},
     client::Incoming,
 };
@@ -156,10 +156,6 @@ impl Rig {
         }
         settle();
         n
-    }
-
-    pub fn model(&self) -> Model<'_> {
-        self.window.global::<Model>()
     }
 
     pub fn sw(&self) -> Switches<'_> {

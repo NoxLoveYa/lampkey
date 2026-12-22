@@ -9,7 +9,7 @@ use std::{
 
 use crate::support::{Sent, StubHost, open_window, recorder, settle, shell};
 use gui::{
-    LooksUi, MainWindow, Model,
+    LayersUi, LooksUi, MainWindow,
     app::{App, LookState, Tag},
     client::Incoming,
     preset_list,
@@ -81,8 +81,11 @@ impl Gui {
         }
     }
 
-    fn model(&self) -> Model<'_> {
-        self.window.global::<Model<'_>>()
+    /// The strength slider of the selected layer.
+    fn strength(&self, value: f32) {
+        self.window
+            .global::<LayersUi<'_>>()
+            .invoke_strength_edited(value);
     }
 
     /// Sends the oldest waiting request and hands the app its reply.
@@ -181,7 +184,7 @@ fn looks_against_the_real_daemon() {
     let (desk, couch) = (id_of(&gui.app, "Desk"), id_of(&gui.app, "Couch"));
 
     // Edit, switch away and back: the changes stay with their look and reach the daemon again.
-    gui.model().invoke_set_layer_opacity(0.5);
+    gui.strength(0.5);
     gui.until("the edit", head_is("Couch", LookState::Edited));
     assert!(tray.list().active.unsaved, "the keyboard shows the edit");
     gui.app.use_look(&desk);
@@ -207,7 +210,7 @@ fn looks_against_the_real_daemon() {
     assert!(tray.list().active.unsaved);
 
     // Close and reopen, with an edit still waiting for its tick.
-    gui.model().invoke_set_layer_opacity(0.25);
+    gui.strength(0.25);
     gui.close();
     let mut gui = Gui::open(&label, &host);
     gui.until("the changes", head_is("Couch", LookState::Edited));
@@ -240,7 +243,7 @@ fn looks_against_the_real_daemon() {
         head_is("WASD focus", in_use("builtin/profile/wasd-focus")),
     );
     assert_eq!(tray.list().profiles.len(), 3, "Aurora's profile is gone");
-    gui.model().invoke_set_layer_opacity(0.75);
+    gui.strength(0.75);
     gui.until("the edit", head_is("WASD focus", LookState::Edited));
     assert_eq!(names(&gui.app), ["Couch", "Desk", "WASD focus"]);
     assert_eq!(

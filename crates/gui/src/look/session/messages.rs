@@ -15,7 +15,10 @@ pub enum Tag {
     Use {
         epoch: u64,
     },
-    Preview,
+    /// A preview of this look.
+    Preview(ProfileId),
+    /// The list asked for after the preview of `id` was refused, to tell whether that is news.
+    Refused { id: ProfileId, why: String },
     Revert,
     /// A profile being made, by its number.
     Make(u64),

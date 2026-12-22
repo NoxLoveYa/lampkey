@@ -197,6 +197,6 @@ impl App {
 pub(super) fn changes_the_light(tag: &look::Tag) -> bool {
     matches!(
         tag,
-        look::Tag::Use { .. } | look::Tag::Preview | look::Tag::Revert
+        look::Tag::Use { .. } | look::Tag::Preview(_) | look::Tag::Revert
     )
 }

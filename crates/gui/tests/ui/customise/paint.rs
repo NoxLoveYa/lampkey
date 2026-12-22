@@ -33,7 +33,7 @@ fn paint_on(keys: &[(KeyId, Rgb)]) -> Ctx {
         vec![painted(keys), Layer::new(EffectSpec::solid(BLUE))],
         Screen::Customise,
     );
-    c.model().invoke_select_layer(0);
+    c.window.global::<gui::LayersUi>().invoke_choose(0);
     c.pump();
     c
 }

@@ -55,11 +55,11 @@ fn imported(log: &[Request]) -> ProfileFile {
 #[test]
 fn the_list_of_looks() {
     let c = Ctx::on(Screen::Lighting);
-    let (window, model) = (&c.window, c.model());
+    let window = &c.window;
     let app = &c.app;
     let files = c.files();
     let ui = ui(&c);
-    model.invoke_manage_profiles();
+    go(window, Screen::Looks);
     assert_eq!(shell(window).get_screen(), Screen::Looks);
     c.pump();
     assert_eq!(app.profile_names(), ["Gaming", "Night", "Work"]);
@@ -199,7 +199,7 @@ fn the_list_of_looks() {
     assert_eq!(cards(&c)[at(&c, "Work") as usize].1, "On your keyboard");
     ui.invoke_used(at(&c, "Work"));
     assert_eq!(shell(window).get_screen(), Screen::Customise);
-    assert_eq!(model.get_profile_name(), "Work");
+    assert_eq!(app.look_head().name, "Work");
     go(window, Screen::Looks);
     c.pump();
     ui.invoke_opened(at(&c, "Work"));
@@ -299,16 +299,26 @@ fn save_as_a_preset_takes_the_look_of_the_card() {
     let c = Ctx::on(Screen::Looks);
     ui(&c).invoke_picked(at(&c, "Work"), SAVE_AS_PRESET);
     settle();
-    let presets: gui::PresetsModel<'_> = c.window.global();
-    assert!(presets.get_save_open());
+    assert_eq!(ui(&c).get_dialog(), LookDialog::Preset);
+    assert_eq!(ui(&c).get_name(), "Work");
     shot("looks-save-preset-dark");
+    press_key(&c.window, Key::Return);
+    assert_eq!(ui(&c).get_dialog(), LookDialog::None);
+    assert_eq!(shell(&c.window).get_toast_text(), "Saved Work to Yours");
+    let saved = c.app.preset_named("yours/work.json").expect("the preset");
+    let look = c.fake.borrow().saved(&pid("work")).unwrap().clone();
+    assert_eq!(saved.name, "Work");
+    assert_eq!(saved.layers.len(), look.layers.len());
+    assert_eq!(saved.layers[0].effect, look.layers[0].effect);
 }
 
 /// An edited look says so on its card, and shows its changes.
 #[test]
 fn unsaved_changes_are_told_on_the_card() {
     let c = Ctx::on(Screen::Looks);
-    c.model().invoke_set_layer_opacity(0.3);
+    c.window
+        .global::<gui::LayersUi>()
+        .invoke_strength_edited(0.3);
     c.pump();
     assert_eq!(cards(&c)[0].1, "On your keyboard, not saved");
     ui(&c).invoke_used(at(&c, "Work"));

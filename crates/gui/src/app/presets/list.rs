@@ -452,14 +452,6 @@ impl App {
         self.go(Screen::Presets);
     }
 
-    /// "Browse all presets" of the gallery: the page, on single effects.
-    pub(super) fn browse_effects(&self) {
-        self.show_all();
-        self.state.borrow_mut().presets.page.filter.kind = Some(Kind::Effect);
-        self.sync_page();
-        self.go(Screen::Presets);
-    }
-
     /// The button of a card: "Use", or "Customise" when it is on the keyboard.
     fn card_used(&self, i: i32) {
         use slint::Model as _;

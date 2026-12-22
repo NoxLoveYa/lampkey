@@ -11,16 +11,16 @@ use std::{
 };
 
 use led_core::{
-    APP_VERSION, Direction, EffectSpec, Layer, Layout, Profile,
+    APP_VERSION, Layer, Layout, Profile,
     preset::{
-        Kind, LayoutRef, MAX_TAG_CHARS, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId,
+        LayoutRef, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId,
     },
     preset_index::IndexEntry,
     preset_map::{MapError, Resolution, ResolveOptions, apply_map, resolve},
     profile::PROFILE_JSON_LIMIT,
 };
 
-use crate::{layer_view, online::Failure};
+use crate::online::Failure;
 
 /// More files than this in the folder are not read (a folder of thousands would stall the screen).
 const MAX_FILES: usize = 500;
@@ -200,11 +200,6 @@ impl Store {
     pub fn author(&self) -> String {
         crate::author::read(&self.dir)
     }
-
-    /// Remembers the author for the next Save. A failure only means it is asked again.
-    pub fn set_author(&self, author: &str) {
-        crate::author::write(&self.dir, author);
-    }
 }
 
 fn read_entry(file: PathBuf) -> Entry {
@@ -261,15 +256,6 @@ fn file_stem(name: &str) -> String {
     }
 }
 
-/// A tag as it is typed: lowercase, anything but a-z, 0-9 and `-` becomes `-`.
-pub fn tag_typing(text: &str) -> String {
-    text.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .take(MAX_TAG_CHARS)
-        .collect()
-}
-
 /// The built-in presets: the files compiled into `led_core`. One that does not parse is skipped (the build checks
 /// them with `cargo xtask presets check`, so this is only a guard).
 pub fn builtin() -> Vec<Entry> {
@@ -304,78 +290,6 @@ pub fn builtin_ids() -> Vec<PresetId> {
 
 pub fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
-}
-
-/// "Ripple · 3 colors": the line under the name of an effect preset.
-pub fn effect_line(layer: &Layer) -> String {
-    let label = layer.effect.kind().label();
-    match layer.effect.colors() {
-        Some(colors) => format!("{label} · {}", count(colors.len(), "color", "colors")),
-        None => label.to_owned(),
-    }
-}
-
-/// The facts under a name in a pick list: "3 colors · 1.2×", "8 keys" for a paint layer.
-pub fn row_facts(layer: &Layer) -> String {
-    match (&layer.effect, layer.effect.colors()) {
-        (EffectSpec::Paint { keys }, _) => count(keys.len(), "key", "keys"),
-        (spec, Some(colors)) => {
-            let colors = count(colors.len(), "color", "colors");
-            match layer_view::speed(spec) {
-                Some(speed) => format!("{colors} · {speed:.1}×"),
-                None => colors,
-            }
-        }
-        _ => String::new(),
-    }
-}
-
-/// The note of the Save dialog opened from the inspector (`docs/LIGHTING.md` §3.7): what the preset keeps, and where
-/// it works. `keyboard` is the model name of the keyboard shown, if any.
-pub fn layer_save_note(layer: &Layer, keyboard: Option<&str>) -> String {
-    let keys = led_core::preset::used_keys(std::slice::from_ref(layer)).len();
-    if keys > 0 {
-        return match keyboard {
-            Some(model) => format!("Made for {model}: {}", count(keys, "key", "keys")),
-            None => "Connect a keyboard to save the keys it paints.".to_owned(),
-        };
-    }
-    let word = |d: Direction| match d {
-        Direction::Left => "left",
-        Direction::Right => "right",
-        Direction::Up => "up",
-        Direction::Down => "down",
-    };
-    let mut facts = Vec::new();
-    if let Some(speed) = layer_view::speed(&layer.effect) {
-        facts.push(format!("Speed {speed:.1}×"));
-    }
-    if let Some(direction) = layer_view::direction(&layer.effect) {
-        let verb = if matches!(layer.effect, EffectSpec::Wave { .. }) {
-            "rolls"
-        } else {
-            "runs"
-        };
-        facts.push(format!("{verb} {}", word(direction)));
-    }
-    if facts.is_empty() {
-        "Works on any keyboard.".to_owned()
-    } else {
-        format!("{}. Works on any keyboard.", facts.join(" · "))
-    }
-}
-
-/// The line under the name in the detail card: "Profile · by led-setter", "Effect · by kiko", "Profile".
-pub fn subline(kind: Kind, author: Option<&str>) -> String {
-    let what = if kind == Kind::Effect {
-        "Effect"
-    } else {
-        "Profile"
-    };
-    match author {
-        Some(author) => format!("{what} · by {author}"),
-        None => what.to_owned(),
-    }
 }
 
 /// The layout a preset was made on, the way the mapping window finds it: the target itself when the ids match, else
@@ -426,61 +340,33 @@ pub fn mapped(preset: &Preset, target: &Layout) -> Result<Preset, MapError> {
     })
 }
 
-/// Which field of the Save dialog an error belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Field {
-    Name,
-    Author,
-    Description,
-    Tags,
-    Other,
-}
-
-/// What the Save dialog collects.
-#[derive(Debug, Clone, Default)]
-pub struct Form {
-    pub name: String,
-    pub author: String,
-    pub description: String,
-    pub tags: Vec<String>,
-}
-
 pub enum Subject<'a> {
     Profile(&'a Profile),
     Layer(&'a Layer),
 }
 
-/// The preset the Save dialog makes, ready to share (`validate_for_sharing`), or the field to blame and why.
+/// A preset of `subject` under `name`, ready to share (`validate_for_sharing`), or why it cannot be saved.
 pub fn build(
     subject: Subject<'_>,
-    form: &Form,
+    name: &str,
+    author: &str,
     layout: Option<&Layout>,
-) -> Result<Preset, (Field, String)> {
-    let name = form.name.trim();
+) -> Result<Preset, String> {
+    let name = name.trim();
     if !(1..=MAX_NAME_CHARS).contains(&name.chars().count()) || name.chars().any(char::is_control) {
-        return Err((Field::Name, "1 to 64 characters.".to_owned()));
+        return Err("1 to 64 characters.".to_owned());
     }
     let mut meta = Meta {
-        author: Some(form.author.trim().to_owned()).filter(|a| !a.is_empty()),
-        description: Some(form.description.trim().to_owned()).filter(|d| !d.is_empty()),
-        tags: form.tags.clone(),
+        author: Some(author.trim().to_owned()).filter(|a| !a.is_empty()),
+        description: None,
+        tags: Vec::new(),
         app: Some(format!("led-setter-{APP_VERSION}")),
     };
-    if let Err(e) = meta.validate() {
-        let field = match e {
-            PresetError::Author => Field::Author,
-            PresetError::Description => Field::Description,
-            PresetError::Tag(_) | PresetError::TooManyTags(_) => Field::Tags,
-            // A build number the file format does not accept: the file then says nothing about its maker.
-            PresetError::App => {
-                meta.app = None;
-                Field::Other
-            }
-            _ => Field::Other,
-        };
-        if field != Field::Other {
-            return Err((field, e.to_string()));
-        }
+    match meta.validate() {
+        Ok(()) => {}
+        // A build number the file format does not accept: the file then says nothing about its maker.
+        Err(PresetError::App) => meta.app = None,
+        Err(e) => return Err(e.to_string()),
     }
     let layout_ref = layout.map(|l| LayoutRef {
         id: l.id.clone(),
@@ -499,14 +385,11 @@ pub fn build(
         }
     };
     if !preset.used_keys().is_empty() && layout.is_none() {
-        return Err((
-            Field::Other,
-            "Connect a keyboard to save a preset that paints keys.".to_owned(),
-        ));
+        return Err("Connect a keyboard to save a preset that paints keys.".to_owned());
     }
     preset
         .validate_for_sharing()
-        .map_err(|e| (Field::Other, e.to_string()))?;
+        .map_err(|e| e.to_string())?;
     Ok(preset)
 }
 
@@ -806,20 +689,18 @@ mod tests {
         let dir = temp("author");
         let store = Store::new(dir.clone());
         assert_eq!(store.author(), "");
-        store.set_author("  kiko ");
+        crate::author::write(&dir, "  kiko ");
         assert_eq!(store.author(), "kiko");
         assert!(store.load().is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn slugs_and_tags_follow_the_file_rules() {
+    fn a_file_name_follows_the_slug_rules() {
         assert_eq!(file_stem("Night shift!"), "night-shift");
         assert_eq!(file_stem("  --A  B-- "), "a-b");
         assert_eq!(file_stem("???"), "preset");
         assert_eq!(file_stem(&"a".repeat(60)).len(), 48);
-        assert_eq!(tag_typing("Warm Glow"), "warm-glow");
-        assert_eq!(tag_typing(&"x".repeat(40)).len(), MAX_TAG_CHARS);
     }
 
     #[test]
@@ -840,58 +721,23 @@ mod tests {
     }
 
     #[test]
-    fn the_save_dialog_blames_the_field_and_keeps_the_layout_only_for_keys() {
+    fn a_saved_preset_needs_a_name_and_keeps_the_layout_only_for_keys() {
         let layout = sample::ansi_60(false);
         let layer = Layer::new(EffectSpec::solid(Rgb::new(9, 9, 9)));
-        let form = |name: &str| Form {
-            name: name.into(),
-            ..Form::default()
-        };
+        assert!(build(Subject::Layer(&layer), "  ", "", Some(&layout)).is_err());
+        assert!(build(Subject::Layer(&layer), &"x".repeat(65), "", None).is_err());
+        let ok = build(Subject::Layer(&layer), " Plain ", "kiko", Some(&layout)).unwrap();
         assert_eq!(
-            build(Subject::Layer(&layer), &form("  "), Some(&layout))
-                .unwrap_err()
-                .0,
-            Field::Name
+            (ok.name.as_str(), ok.meta.author.as_deref()),
+            ("Plain", Some("kiko"))
         );
-        let long = Form {
-            description: "x".repeat(281),
-            ..form("Ok")
-        };
-        assert_eq!(
-            build(Subject::Layer(&layer), &long, Some(&layout))
-                .unwrap_err()
-                .0,
-            Field::Description
-        );
-        let many = Form {
-            tags: (0..9).map(|i| format!("t{i}")).collect(),
-            ..form("Ok")
-        };
-        assert_eq!(
-            build(Subject::Layer(&layer), &many, None).unwrap_err().0,
-            Field::Tags
-        );
-        let ok = build(Subject::Layer(&layer), &form(" Plain "), Some(&layout)).unwrap();
-        assert_eq!(ok.name, "Plain");
         assert!(ok.layout.is_none(), "no painted key, no layout");
         let paint = Layer::new(EffectSpec::Paint {
             keys: [(KeyId::KeyA, Rgb::WHITE)].into(),
         });
-        let keyed = build(Subject::Layer(&paint), &form("Keys"), Some(&layout)).unwrap();
+        let keyed = build(Subject::Layer(&paint), "Keys", "", Some(&layout)).unwrap();
         assert_eq!(keyed.layout.unwrap().id, layout.id);
-        assert_eq!(
-            build(Subject::Layer(&paint), &form("Keys"), None)
-                .unwrap_err()
-                .0,
-            Field::Other
-        );
-    }
-
-    #[test]
-    fn the_line_under_a_name_says_what_it_is_and_who_made_it() {
-        assert_eq!(subline(Kind::Profile, Some("kiko")), "Profile · by kiko");
-        assert_eq!(subline(Kind::Effect, Some("kiko")), "Effect · by kiko");
-        assert_eq!(subline(Kind::Profile, None), "Profile");
+        assert!(build(Subject::Layer(&paint), "Keys", "", None).is_err());
     }
 
     #[test]
@@ -904,7 +750,7 @@ mod tests {
         for e in &entries {
             let p = e.preset().unwrap();
             p.validate_for_sharing().unwrap();
-            assert!(subline(p.kind, p.meta.author.as_deref()).ends_with("by led-setter"));
+            assert_eq!(p.meta.author.as_deref(), Some("led-setter"));
         }
     }
 }

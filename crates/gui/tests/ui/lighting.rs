@@ -2,11 +2,11 @@
 
 use crate::support::{
     click, ctrl,
-    daemon::{Ctx, devices, entry, held_keys, kinds, pid, profile},
-    move_to, press_key, resize, settle, shell, shot, shot_both,
+    daemon::{Ctx, devices, entry, kinds, pid, profile},
+    go, move_to, press_key, resize, settle, shell, shot, shot_both,
 };
 use gui::{
-    LayerKind, LightingCard, LightingState, LightingUi, Prompt, Screen,
+    CustomiseUi, KeyboardUi, LayersUi, LightingCard, LightingState, LightingUi, PickerUi, Screen,
     app::{LookState, Tag},
     client::Incoming,
     host::Host as _,
@@ -23,6 +23,14 @@ use slint::{
 
 fn ui(c: &Ctx) -> LightingUi<'_> {
     c.window.global()
+}
+
+fn layers(c: &Ctx) -> LayersUi<'_> {
+    c.window.global()
+}
+
+fn unsaved(c: &Ctx) -> bool {
+    c.app.look_head().state == LookState::Edited
 }
 
 fn names(cards: slint::ModelRc<LightingCard>) -> Vec<String> {
@@ -78,7 +86,7 @@ fn with_keyboard(status: DeviceStatus) -> Ctx {
 #[test]
 fn starts_empty_then_shows_the_keyboard() {
     let c = Ctx::new();
-    let (window, model) = (&c.window, c.model());
+    let window = &c.window;
     let app = &c.app;
     let d1 = DeviceId("d1".into());
     // ---- Startup: subscribe, ask for everything, show the unlit keyboard ----
@@ -100,8 +108,7 @@ fn starts_empty_then_shows_the_keyboard() {
         !log.contains(&Request::Subscribe(Topic::Preview)),
         "an unlit keyboard needs no frames"
     );
-    assert!(!model.get_has_keyboard());
-    assert_eq!(model.get_profile_name(), "Gaming");
+    assert_eq!(app.look_head().name, "Gaming");
     assert_eq!(ui(&c).get_title(), "Gaming");
     assert!(ui(&c).get_trouble());
     shot_both("lighting-no-keyboard", window);
@@ -119,41 +126,37 @@ fn starts_empty_then_shows_the_keyboard() {
     }));
     assert!(log.contains(&Request::GetFrame { device: d1.clone() }));
     assert!(log.contains(&Request::Subscribe(Topic::Preview)));
-    assert!(model.get_has_keyboard());
-    assert_eq!(model.get_selected_name(), "Wooting 60HE");
-    assert!(!model.get_unsaved());
+    let keyboard = window.global::<KeyboardUi>();
+    assert_eq!(keyboard.get_name(), "Wooting 60HE");
+    assert!(!unsaved(&c));
     assert!(!ui(&c).get_trouble());
 
     // ---- The layers of the look: Paint over Wave ----
-    assert_eq!(model.get_layers().row_count(), 2);
-    assert_eq!(
-        model.get_layers().row_data(0).unwrap().kind,
-        LayerKind::Paint
-    );
-    assert_eq!(
-        model.get_layers().row_data(1).unwrap().kind,
-        LayerKind::Wave
-    );
+    assert_eq!(kinds(&c.draft()), [EffectKind::Paint, EffectKind::Wave]);
+    go(window, Screen::Layers);
     assert!(
-        model.get_layers().row_data(0).unwrap().selected,
+        layers(&c).get_cards().row_data(0).unwrap().chosen,
         "the top layer starts selected"
     );
+    go(window, Screen::Lighting);
     assert_eq!(ui(&c).get_sub(), "Painted keys, Wave");
 }
 
 #[test]
 fn a_paused_canvas_keeps_its_last_frame() {
     let c = Ctx::on(Screen::Lighting);
-    let model = c.model();
     ui(&c).invoke_pause_toggled();
-    assert!(model.get_preview_paused() && ui(&c).get_paused());
+    assert!(ui(&c).get_paused());
+    settle();
+    let still = c.picture();
     c.fake.borrow_mut().keys_down = vec![KeyId::KeyA];
     c.pushed_preview();
-    assert_eq!(held_keys(&model), 0, "a paused canvas ignores frames");
+    settle();
+    assert_eq!(c.picture(), still, "a paused stage ignores frames");
     shot_both("lighting-paused", &c.window);
     c.fake.borrow_mut().keys_down.clear();
     ui(&c).invoke_pause_toggled();
-    assert!(!model.get_preview_paused() && !ui(&c).get_paused());
+    assert!(!ui(&c).get_paused());
     c.pump();
 }
 
@@ -161,20 +164,20 @@ fn a_paused_canvas_keeps_its_last_frame() {
 #[test]
 fn apply_live_save_and_switching() {
     let c = Ctx::on(Screen::Lighting);
-    let (window, model) = (&c.window, c.model());
+    let window = &c.window;
     let app = &c.app;
+    let customise = window.global::<CustomiseUi>();
     // ---- Apply live off: edits stay on the screen ----
-    model.invoke_set_apply_live(false);
-    model.invoke_select_layer(1);
-    model.invoke_set_layer_opacity(0.5);
+    customise.invoke_set_live(false);
+    layers(&c).invoke_choose(1);
+    layers(&c).invoke_strength_edited(0.5);
     let log = c.pump();
     assert!(
         Ctx::previews(&log).is_empty(),
         "nothing is sent with Apply live off: {log:?}"
     );
-    assert!(model.get_unsaved());
     assert_eq!(app.look_head().state, LookState::Edited);
-    model.invoke_set_apply_live(true);
+    customise.invoke_set_live(true);
     let log = c.pump();
     assert_eq!(
         Ctx::previews(&log).len(),
@@ -184,7 +187,7 @@ fn apply_live_save_and_switching() {
 
     // ---- Save ----
     let draft = c.draft();
-    model.invoke_save_profile();
+    app.save_profile();
     let log = c.pump();
     assert_eq!(
         log.iter()
@@ -192,7 +195,7 @@ fn apply_live_save_and_switching() {
             .count(),
         1
     );
-    assert!(!model.get_unsaved());
+    assert!(!unsaved(&c));
     assert!(
         Ctx::previews(&log).is_empty(),
         "a preview after Save would start a new draft"
@@ -201,12 +204,19 @@ fn apply_live_save_and_switching() {
         c.fake.borrow().saved(&pid("gaming")).unwrap().layers[1].opacity,
         0.5
     );
-    model.invoke_save_profile();
+    app.save_profile();
     assert!(c.pump().is_empty(), "there is nothing to save");
 
     // ---- Another look takes over at once; the changes wait for their look ----
-    model.invoke_add_layer(LayerKind::Spectrum);
+    go(window, Screen::Layers);
+    layers(&c).invoke_add();
+    settle();
+    let picker = window.global::<PickerUi>();
+    let cycle = picker.get_cards().iter().position(|k| k.name == "Colour cycle");
+    picker.invoke_choose(cycle.expect("the card") as i32);
     c.pump();
+    go(window, Screen::Lighting);
+    settle();
     let edited = c.draft();
     assert_eq!(
         kinds(&edited),
@@ -219,7 +229,6 @@ fn apply_live_save_and_switching() {
 
     // "Work" is the third card.
     click(window, card(2, 3));
-    assert_eq!(model.get_prompt(), Prompt::None);
     // Before the daemon answers: the name, the card and the actions are the new look's, and the keyboard is not empty.
     assert_eq!(ui(&c).get_title(), "Work");
     assert_eq!(ui(&c).get_chosen_look(), 2);
@@ -229,8 +238,8 @@ fn apply_live_save_and_switching() {
     assert!(log.contains(&Request::SetActiveProfile { id: pid("work") }));
     assert!(log.iter().all(|r| !matches!(r, Request::SaveProfile(_))));
     assert_eq!(app.frame_colors()[&KeyId::KeyA], Rgb::new(70, 120, 255));
-    assert_eq!(model.get_profile_name(), "Work");
-    assert!(!model.get_unsaved());
+    assert_eq!(app.look_head().name, "Work");
+    assert!(!unsaved(&c));
     let gaming = app.my_looks().remove(0);
     assert!(gaming.not_saved && !gaming.on_keyboard);
     assert_eq!(gaming.layers, edited.layers);
@@ -240,7 +249,7 @@ fn apply_live_save_and_switching() {
     let log = c.pump();
     assert!(log.contains(&Request::SetActiveProfile { id: pid("gaming") }));
     assert_eq!(Ctx::previews(&log), [&edited]);
-    assert!(model.get_unsaved());
+    assert!(unsaved(&c));
     assert_eq!(c.draft(), edited);
     assert_eq!(ui(&c).get_state(), LightingState::Edited);
     // A click on the look that is on the keyboard changes nothing.
@@ -251,7 +260,7 @@ fn apply_live_save_and_switching() {
     ui(&c).invoke_undo_changes();
     let log = c.pump();
     assert!(log.contains(&Request::RevertProfile));
-    assert!(!model.get_unsaved());
+    assert!(!unsaved(&c));
     assert_eq!(c.draft().layers, draft.layers);
     assert_eq!(
         shell(window).get_toast_text(),
@@ -259,7 +268,7 @@ fn apply_live_save_and_switching() {
     );
     shell(window).invoke_toast_clicked();
     c.pump();
-    assert!(model.get_unsaved());
+    assert!(unsaved(&c));
     assert_eq!(c.draft(), edited);
 
     // ---- Ctrl+S, then the main button opens Customise ----
@@ -278,15 +287,14 @@ fn apply_live_save_and_switching() {
 #[test]
 fn unsaved_changes_outlive_the_window() {
     let c = Ctx::on(Screen::Lighting);
-    let model = c.model();
-    model.invoke_set_layer_opacity(0.25);
+    layers(&c).invoke_strength_edited(0.25);
     c.app.flush_drafts();
     let edited = c.draft();
     let again = Ctx::with_host(c.host.clone());
     again.fake.borrow_mut().devices = devices();
     again.pump();
     assert_eq!(again.draft(), edited);
-    assert!(again.model().get_unsaved());
+    assert!(unsaved(&again));
     assert_eq!(ui(&again).get_state(), LightingState::Edited);
 }
 
@@ -434,13 +442,13 @@ fn trouble_is_told_with_one_way_out() {
     assert!(c.pump().contains(&Request::ListDevices));
     assert!(!ui(&c).get_trouble(), "{}", ui(&c).get_sub());
 
-    // No driver.
+    // No driver, and none to download: no button that would do nothing.
     let c = with_keyboard(DeviceStatus::SdkMissing);
     assert_eq!(
         ui(&c).get_sub(),
-        "This keyboard needs a driver before led-setter can light it."
+        "There is no driver for this keyboard on this computer yet."
     );
-    assert_eq!(ui(&c).get_sub_action(), "Install driver");
+    assert_eq!(ui(&c).get_sub_action(), "");
     shot_both("lighting-driver", &c.window);
 }
 

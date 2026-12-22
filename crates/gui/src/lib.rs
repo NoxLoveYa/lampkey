@@ -25,7 +25,6 @@ pub mod online;
 mod picker;
 pub mod preset_list;
 mod presets;
-mod press;
 pub mod preview;
 mod reference_layout;
 pub mod sample;

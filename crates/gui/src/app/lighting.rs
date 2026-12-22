@@ -15,7 +15,7 @@ use super::{
     sync_model,
 };
 use crate::{
-    CoverGroup, LightingCard, LightingState as HeadState, LightingUi, MainWindow, MenuRow, Model,
+    CoverGroup, LightingCard, LightingState as HeadState, LightingUi, MainWindow, MenuRow,
     Screen, draw::Framing, layer_view, preset_list, sample,
 };
 
@@ -38,15 +38,6 @@ pub(crate) struct LightingState {
 
 impl Area for Lighting {
     fn wire(&self, app: &App, window: &MainWindow) {
-        // What the screens from before v3 still call.
-        let model = window.global::<Model<'_>>();
-        on!(app, model, on_set_apply_live, |a, on| a.set_apply_live(on));
-        on!(app, model, on_save_profile, |a| a.save_profile());
-        on!(app, model, on_revert_profile, |a| a.revert_profile());
-        on!(app, model, on_pick_profile, |a, id| a.pick_profile(&id));
-        on!(app, model, on_manage_profiles, |a| a.manage_profiles());
-        on!(app, model, on_toggle_preview, |a| a.toggle_preview());
-
         let ui = window.global::<LightingUi<'_>>();
         {
             let s = app.state.borrow();
@@ -117,9 +108,13 @@ fn sub_line(head: &Head, layers: &[Layer], description: Option<&str>) -> (String
                 "No keyboard connected. Plug one in and this look lights it.".to_owned(),
                 "Keyboard setup",
             ),
-            Trouble::NoDriver { .. } => (
+            Trouble::NoDriver { offered: true } => (
                 "This keyboard needs a driver before led-setter can light it.".to_owned(),
                 "Install driver",
+            ),
+            Trouble::NoDriver { offered: false } => (
+                "There is no driver for this keyboard on this computer yet.".to_owned(),
+                "",
             ),
             Trouble::Device(why) => (sentence(why), "Try again"),
         };
@@ -170,7 +165,8 @@ impl App {
             let shown = s.session.shown();
             shown.map(|p| p.layers.clone()).unwrap_or_default()
         };
-        let (sub, action) = if head.name.is_empty() {
+        // Trouble with the keyboard is said even before the look has loaded.
+        let (sub, action) = if head.name.is_empty() && head.trouble.is_none() {
             (String::new(), "")
         } else {
             sub_line(&head, &layers, self.description(&layers).as_deref())
@@ -402,13 +398,12 @@ mod tests {
             line(LookState::Saved, Some(Trouble::NoKeyboard), None).1,
             "Keyboard setup"
         );
-        let driver = Trouble::NoDriver {
-            provider: "p".into(),
-        };
+        let driver = |offered| Some(Trouble::NoDriver { offered });
         assert_eq!(
-            line(LookState::Saved, Some(driver), None).1,
+            line(LookState::Saved, driver(true), None).1,
             "Install driver"
         );
+        assert_eq!(line(LookState::Saved, driver(false), None).1, "");
         assert_eq!(
             line(preset(), None, Some("Pink.")).0,
             "Preset. Not in My looks yet."

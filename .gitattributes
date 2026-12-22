@@ -1,3 +1,5 @@
 # The signature covers these exact bytes: never convert line endings.
 catalog/catalog.json text eol=lf
 catalog/catalog.json.minisig text eol=lf
+# Written by scripts/third-party.ps1.
+THIRD-PARTY.md text eol=lf

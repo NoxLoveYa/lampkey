@@ -9,7 +9,7 @@ use led_core::{
 use slint::{ComponentHandle, Model as _, platform::Key};
 
 use super::desk::{Desk, chosen_on_stage, he60_plus, he60_plus_iso, id, keyboard};
-use crate::support::{click, daemon::Ctx, error, go, press_key, press_text, shell};
+use crate::support::{click, daemon::Ctx, error, go, press_key, press_text};
 
 /// What was asked of the daemon besides the colours the keyboard shows.
 fn taken(c: &Ctx) -> Vec<(Request, Tag)> {
@@ -252,19 +252,18 @@ fn no_layout_fits_and_choosing_one() {
     assert!(d.asked().is_empty(), "nothing started, nothing to end");
 }
 
-/// "Check it" on the strip over Lighting opens the check at once.
 #[test]
-fn the_check_starts_from_lighting() {
+fn only_the_real_key_answers_the_check() {
     let d = Desk::new(Some("1.8.0"));
     let mut board = keyboard("d1", "Wooting 60HE+", &[he60_plus(), he60_plus_iso()]);
     board.status = led_core::device::DeviceStatus::LayoutGuessed;
     board.layout.as_mut().unwrap().status = led_core::LayoutStatus::Guessed;
     d.plug(he60_plus(), vec![board]);
     let window = &d.c.window;
-    assert_eq!(d.c.model().get_banner_action(), "Check it");
+    go(window, Screen::Keyboard);
+    d.c.pump();
     d.asked();
-    d.c.model().invoke_banner_clicked();
-    assert_eq!(shell(window).get_screen(), Screen::Keyboard);
+    d.ui().invoke_check();
     assert_eq!(d.ui().get_page(), KeyboardPage::Check);
     assert_eq!(d.asked(), [Request::StartLayoutCheck { device: id("d1") }]);
     d.check_step("d1", 1, KeyId::KeyG, &he60_plus());

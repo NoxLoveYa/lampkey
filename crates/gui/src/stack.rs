@@ -1,10 +1,9 @@
 //! Rules of the layer stack that the Lighting screen shows, as plain functions: where a new layer goes, which
-//! layers an upper one hides, where a dragged row lands, and when the add-layer gallery is the side panel.
+//! layers an upper one hides, and where a dragged card lands.
 //! `layers[0]` is the top layer, as in the profile.
 
 use led_core::{
     EffectKind, Layer,
-    effect::{MAX_LAYERS, MAX_PAINT_KEYS},
 };
 
 /// The effects that draw on every key: Static, Breathing, Wave, Spectrum and the scenes that cover. Paint draws
@@ -56,16 +55,6 @@ pub fn covered_by(layers: &[Layer]) -> Vec<Option<usize>> {
         .collect()
 }
 
-/// The row a dragged row lands on: `from` moved by `dy` pixels (rows are `pitch` pixels apart), rounded to a whole
-/// row, kept inside the list.
-pub fn drop_index(from: usize, dy: f32, pitch: f32, len: usize) -> usize {
-    if len == 0 || pitch <= 0.0 {
-        return from.min(len.saturating_sub(1));
-    }
-    let target = from as f32 + (dy / pitch).round();
-    target.clamp(0.0, (len - 1) as f32) as usize
-}
-
 /// The layer whose place a card held at `(x, y)` takes: `x` and `y` count cards from the first one, `columns` are side
 /// by side. Past an end of a row it is the last one there. `None`: it is held away from the pile.
 pub fn pile_index((x, y): (f32, f32), columns: usize, len: usize) -> Option<usize> {
@@ -88,28 +77,6 @@ pub fn make_room(row: usize, from: usize, target: usize) -> i32 {
     } else {
         0
     }
-}
-
-/// The side panel shows the gallery when asked to, and always when the profile has no layers.
-pub fn gallery_shown(open: bool, layers: usize) -> bool {
-    open || layers == 0
-}
-
-/// "3 of 16".
-pub fn layer_count(layers: usize) -> String {
-    format!("{layers} of {MAX_LAYERS}")
-}
-
-/// "5 of 256 keys painted".
-pub fn painted_text(painted: usize) -> String {
-    format!("{painted} of {MAX_PAINT_KEYS} keys painted")
-}
-
-/// The effect's name as a hint of what it hides, for the note of a covered layer.
-pub fn covered_note(cover_name: &str) -> String {
-    format!(
-        "{cover_name} hides this layer. It covers every key at 100% opacity. Lower its opacity, or move this layer above it."
-    )
 }
 
 #[cfg(test)]
@@ -176,23 +143,6 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_lands_on_the_nearest_row_inside_the_list() {
-        // The regular window's rows: 36 px and a 2 px gap (34 px in the compact window).
-        let p = 38.0;
-        assert_eq!(drop_index(2, 0.0, p, 5), 2);
-        assert_eq!(drop_index(2, p * 0.49, p, 5), 2);
-        assert_eq!(drop_index(2, p * 0.51, p, 5), 3);
-        assert_eq!(drop_index(2, -p * 1.6, p, 5), 0);
-        assert_eq!(drop_index(0, -500.0, p, 5), 0, "not above the first row");
-        assert_eq!(drop_index(4, 500.0, p, 5), 4, "not below the last row");
-        assert_eq!(drop_index(0, 10.0, p, 0), 0);
-        // Rows of another pitch (the compact window): the same drag in rows lands the same.
-        assert_eq!(drop_index(2, 36.0 * 0.51, 36.0, 5), 3);
-        assert_eq!(drop_index(2, 36.0 * 0.49, 36.0, 5), 2);
-        assert_eq!(drop_index(3, 10.0, 0.0, 5), 3, "no pitch, no move");
-    }
-
-    #[test]
     fn a_held_card_takes_the_nearest_place_of_the_pile() {
         assert_eq!(pile_index((1.0, 0.0), 6, 3), Some(1));
         assert_eq!(pile_index((1.49, 0.3), 6, 3), Some(1));
@@ -218,19 +168,5 @@ mod tests {
         let shifts: Vec<i32> = (0..5).map(|r| make_room(r, 3, 1)).collect();
         assert_eq!(shifts, [0, 1, 1, 0, 0]);
         assert_eq!((0..4).map(|r| make_room(r, 2, 2)).sum::<i32>(), 0);
-    }
-
-    #[test]
-    fn an_empty_profile_is_the_gallery_with_nothing_to_go_back_to() {
-        assert!(gallery_shown(false, 0));
-        assert!(gallery_shown(true, 0));
-        assert!(gallery_shown(true, 3));
-        assert!(!gallery_shown(false, 3));
-    }
-
-    #[test]
-    fn counts_read_as_of_the_limit() {
-        assert_eq!(layer_count(3), "3 of 16");
-        assert_eq!(painted_text(5), "5 of 256 keys painted");
     }
 }

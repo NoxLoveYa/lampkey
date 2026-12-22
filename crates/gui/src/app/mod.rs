@@ -22,10 +22,10 @@ use led_core::{
     ipc::{Request, Response},
     profile::ProfileSummary,
 };
-use slint::{ComponentHandle, Model as _, ModelRc, Timer, VecModel};
+use slint::{ComponentHandle, Model as _, Timer, VecModel};
 
 use crate::{
-    KeyCap, MainWindow, Model, Screen,
+    MainWindow, Screen,
     client::Incoming,
     draft::Draft,
     host::Host,
@@ -34,10 +34,8 @@ use crate::{
     selection::Selection,
 };
 
-mod anim;
 mod area;
 mod calibrate;
-mod canvas;
 mod check;
 mod covers;
 mod customise;
@@ -122,7 +120,7 @@ impl Tag {
             }
             Tag::CalShow(_) | Tag::CalEnd(_) => "calibrate the switch colour",
             Tag::SetSwitch(_) => "change the switch correction",
-            Tag::Frame(..) => "read the key colors",
+            Tag::Frame(..) => "read the key colours",
             Tag::SetOverride(_) => "change the layout",
             Tag::CheckStart(_) | Tag::CheckAnswer(_) | Tag::CheckCancel => "run the layout check",
             Tag::Look(_) => "change the look",
@@ -131,7 +129,7 @@ impl Tag {
             Tag::AddPreset => "add the preset",
             Tag::GetSettings => "read the settings",
             Tag::SetSettings => "save the settings",
-            Tag::Sdk(..) => "change the lighting SDK",
+            Tag::Sdk(..) => "change the lighting driver",
             Tag::Ask(..) => "do that",
         }
     }
@@ -142,7 +140,7 @@ impl Tag {
             self,
             Tag::Look(
                 look::Tag::Use { .. }
-                    | look::Tag::Preview
+                    | look::Tag::Preview(_)
                     | look::Tag::Revert
                     | look::Tag::Make(_)
                     | look::Tag::Save(_)
@@ -168,13 +166,12 @@ pub(crate) struct State {
     /// while Lighting is open, corrected at once by the brush.
     pub layout: Option<Layout>,
     pub frame: Option<Frame>,
+    /// The window draws from a layout; false once it was told there is no keyboard.
+    pub has_keyboard: bool,
     /// Bumped by every local edit; a `GetFrame` answer from before it is stale and dropped.
     pub paint_gen: u64,
     pub selection: Selection,
     pub pointer: (f32, f32),
-    pub hover: Option<KeyId>,
-    /// The keyboard cursor of the canvas.
-    pub cursor: Option<KeyId>,
     pub check: Option<check::Check>,
     /// The key mapping window while it is open.
     pub mapping: Option<mapping::Session>,
@@ -200,20 +197,13 @@ pub(crate) struct State {
     pub preview_on: bool,
     /// The canvas is frozen: the daemon's preview frames are ignored (the keyboard keeps its lighting).
     pub preview_paused: bool,
-    pub anim: anim::Anim,
     pub shell: shell::ShellState,
 
     // What one area alone remembers.
-    #[allow(dead_code, reason = "for the screen part")]
     pub lighting: lighting::LightingState,
-    #[allow(dead_code, reason = "for the screen part")]
     pub customise: customise::CustomiseState,
-    #[allow(dead_code, reason = "for the screen part")]
     pub keys: keys::KeysState,
-    #[allow(dead_code, reason = "for the screen part")]
     pub layers: layers::LayersState,
-    #[allow(dead_code, reason = "for the screen part")]
-    pub settings_area: settings::SettingsState,
     pub paint: paint::PaintState,
     pub effects: effects::PickerState,
     pub looks: looks::LooksState,
@@ -237,16 +227,6 @@ pub struct App {
     pub(crate) switches: RefCell<Option<switches::SwitchCtl>>,
     /// The online presets' workers; `None` until `enable_online`.
     pub(crate) online: RefCell<Option<online::Ctl>>,
-    pub(crate) keys: Rc<VecModel<KeyCap>>,
-    pub(crate) check_keys: Rc<VecModel<KeyCap>>,
-    pub(crate) devices_model: Rc<VecModel<crate::DeviceRow>>,
-    pub(crate) picker_model: Rc<VecModel<crate::LayoutOption>>,
-    pub(crate) recents_model: Rc<VecModel<slint::Color>>,
-    pub(crate) layers_model: Rc<VecModel<crate::LayerRow>>,
-    pub(crate) insp_colors_model: Rc<VecModel<slint::Color>>,
-    pub(crate) swatches_model: Rc<VecModel<slint::Color>>,
-    pub(crate) strip_model: Rc<VecModel<crate::StripStop>>,
-    pub(crate) profiles_model: Rc<VecModel<crate::ProfileRow>>,
     pub(crate) preset_models: presets::Models,
     pub(crate) preview_timer: Timer,
     pub(crate) draft_timer: Timer,
@@ -275,11 +255,6 @@ pub(crate) fn sync_model<T: Clone + PartialEq + 'static>(model: &VecModel<T>, ne
 }
 
 impl Screen {
-    /// The screens from before v3 show several of the new ones in one: these are Lighting.
-    pub(crate) fn shows_lighting(self) -> bool {
-        use Screen::*;
-        matches!(self, Lighting | Customise | Keys | Layers | Picker)
-    }
 
     /// And these are Presets.
     pub(crate) fn shows_presets(self) -> bool {
@@ -305,11 +280,10 @@ impl App {
                 selected: None,
                 layout: None,
                 frame: None,
+                has_keyboard: false,
                 paint_gen: 0,
                 selection: Selection::default(),
                 pointer: (0.0, 0.0),
-                hover: None,
-                cursor: None,
                 check: None,
                 mapping: None,
                 physical_keys: false,
@@ -325,14 +299,12 @@ impl App {
                 window_visible: true,
                 preview_on: false,
                 preview_paused: false,
-                anim: anim::Anim::default(),
                 shell: shell::ShellState::default(),
                 lighting: lighting::LightingState::default(),
                 customise: customise::CustomiseState::default(),
                 keys: keys::KeysState::default(),
                 layers: layers::LayersState::default(),
-                settings_area: settings::SettingsState::default(),
-                paint: paint::PaintState::default(),
+                        paint: paint::PaintState::default(),
                 effects: effects::PickerState::default(),
                 looks: looks::LooksState::default(),
                 presets: presets::PresetsState::default(),
@@ -342,16 +314,6 @@ impl App {
             sdk: RefCell::new(None),
             switches: RefCell::new(None),
             online: RefCell::new(None),
-            keys: Rc::new(VecModel::default()),
-            check_keys: Rc::new(VecModel::default()),
-            devices_model: Rc::new(VecModel::default()),
-            picker_model: Rc::new(VecModel::default()),
-            recents_model: Rc::new(VecModel::default()),
-            layers_model: Rc::new(VecModel::default()),
-            insp_colors_model: Rc::new(VecModel::default()),
-            swatches_model: Rc::new(VecModel::default()),
-            strip_model: Rc::new(VecModel::default()),
-            profiles_model: Rc::new(VecModel::default()),
             preset_models: presets::Models::default(),
             preview_timer: Timer::default(),
             draft_timer: Timer::default(),
@@ -364,18 +326,6 @@ impl App {
             last_tick: Cell::default(),
             ticks: Cell::default(),
         });
-        let model = window.global::<Model>();
-        model.set_keys(ModelRc::from(app.keys.clone()));
-        model.set_check_keys(ModelRc::from(app.check_keys.clone()));
-        model.set_devices(ModelRc::from(app.devices_model.clone()));
-        model.set_picker_options(ModelRc::from(app.picker_model.clone()));
-        model.set_recents(ModelRc::from(app.recents_model.clone()));
-        model.set_layers(ModelRc::from(app.layers_model.clone()));
-        model.set_insp_colors(ModelRc::from(app.insp_colors_model.clone()));
-        model.set_insp_swatches(ModelRc::from(app.swatches_model.clone()));
-        model.set_insp_strip(ModelRc::from(app.strip_model.clone()));
-        model.set_profiles(ModelRc::from(app.profiles_model.clone()));
-        model.set_apply_live(true);
         app.refresh_reduced_motion();
         app.wire_shell(window);
         // The layer list's menu shows presets: they are read first.
@@ -393,13 +343,6 @@ impl App {
 
     pub(crate) fn send(&self, request: Request, tag: Tag) {
         (self.send)(request, tag);
-    }
-
-    /// Runs `f` with the `Model` global while the window lives.
-    pub(crate) fn with_model<R>(&self, f: impl FnOnce(&Model<'_>) -> R) -> Option<R> {
-        let window = self.window.upgrade()?;
-        let model = window.global::<Model>();
-        Some(f(&model))
     }
 
     /// One message from the daemon, on the UI thread.
@@ -515,20 +458,8 @@ impl App {
         }
     }
 
-    /// Keeps `Model.tool` readable from tests and from the key handlers.
-    pub(crate) fn tool(&self) -> crate::Tool {
-        self.with_model(|m| m.get_tool())
-            .unwrap_or(crate::Tool::Brush)
-    }
-
     /// The window reports physical keys (winit): the text fallback of the layout check goes quiet.
     pub fn use_physical_keys(&self) {
         self.state.borrow_mut().physical_keys = true;
-    }
-
-    /// For tests: how many rows the device list shows.
-    #[doc(hidden)]
-    pub fn device_row_count(&self) -> usize {
-        self.devices_model.row_count()
     }
 }

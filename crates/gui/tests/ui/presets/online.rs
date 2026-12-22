@@ -10,7 +10,7 @@ use std::{
 
 use effects::{Compositor, KeyGrid};
 use gui::{
-    MatchUi, PresetUi, PresetsModel, PresetsShow, PresetsUi, Screen,
+    MatchUi, PickerUi, PresetUi, PresetsShow, PresetsUi, Screen,
     app::LookState,
     online::{Backend, Env, Msg},
 };
@@ -32,7 +32,7 @@ use crate::support::{
         file_url,
     },
     daemon::{Ctx, paint_keys},
-    press_key, render, settle, shell, shot, shot_both,
+    go, press_key, render, settle, shell, shot, shot_both,
 };
 
 type Jobs = Rc<RefCell<VecDeque<Box<dyn FnOnce() + Send>>>>;
@@ -280,14 +280,18 @@ fn a_preset_that_stays_open_is_downloaded_and_one_passed_over_is_not() {
     assert!(ui.get_main_enabled());
     assert_eq!(ui.get_by(), "kiko");
 
-    // The gallery's Presets tab lists what was downloaded, not what the list only names.
-    let pm = on.c.window.global::<PresetsModel>();
-    let gallery: Vec<String> = pm
-        .get_gallery_rows()
+    // The Presets tab of the picker lists what was downloaded, not what the list only names.
+    go(&on.c.window, Screen::Picker);
+    settle();
+    let picker = on.c.window.global::<PickerUi>();
+    picker.invoke_pick_tab(1);
+    settle();
+    let offered: Vec<String> = picker
+        .get_cards()
         .iter()
-        .map(|r| r.name.to_string())
+        .map(|c| c.name.to_string())
         .collect();
-    assert!(gallery.contains(&name) && !gallery.contains(&"Tide".to_owned()));
+    assert!(offered.contains(&name) && !offered.contains(&"Tide".to_owned()));
 
     // It is downloaded once, also when the app starts again.
     on.enable();
