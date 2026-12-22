@@ -51,7 +51,11 @@ export component DriverDialog inherits Rectangle {
     width: 0px;
     height: 0px;
 
-    Dialog {
+    // The button that had the focus goes with its step.
+    property <SdkPhase> phase: Sdk.phase;
+    changed phase => { dialog.focus-button(); }
+
+    dialog := Dialog {
         open: Sdk.phase != SdkPhase.none;
         wide: Sdk.phase == SdkPhase.consent;
         title: Sdk.title;
@@ -62,16 +66,6 @@ export component DriverDialog inherits Rectangle {
         cancelled => { if (Sdk.can-cancel) { Sdk.cancel-clicked(); } }
 
         VerticalLayout {
-            // The button that had the focus goes with its step; Esc must still reach the dialog.
-            FocusScope {
-                property <SdkPhase> phase: Sdk.phase;
-
-                height: 0px;
-                focus-on-click: false;
-                focus-on-tab-navigation: false;
-                changed phase => { if (self.phase != SdkPhase.none) { self.focus(); } }
-            }
-
             if Sdk.phase == SdkPhase.consent: VerticalLayout {
                 padding-top: 18px;
                 spacing: 9px;
