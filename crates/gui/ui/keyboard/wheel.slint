@@ -1,0 +1,148 @@
+import { Tokens, Curve } from "../tokens.slint";
+import { FocusMode, FocusRing, KeyScope } from "../parts/focus.slint";
+import { Switches } from "switches.slint";
+
+// The colour the keys are corrected with: white in the middle, the hue around it, the strength outwards. The handle
+// shows what is sent to the keyboard. Rust (`src/switches/wheel.rs`) draws the wheel and knows what a place on it is.
+export component Wheel inherits Rectangle {
+    // The picture is not smoothed: it is drawn in the pixels of the screen.
+    property <int> pixels: round(root.width / 1phx);
+    property <length> radius: root.width / 2;
+    property <length> hand-x: root.radius * (1 + Switches.cal-wheel-x);
+    property <length> hand-y: root.radius * (1 + Switches.cal-wheel-y);
+
+    accessible-role: slider;
+    accessible-label: "Colour wheel";
+    accessible-value: Switches.cal-colour-words + (Switches.cal-colour-share == "" ? "" : ", " + Switches.cal-colour-share);
+    accessible-action-increment => { Switches.cal-turn-by(Switches.cal-wheel-step, 0); }
+    accessible-action-decrement => { Switches.cal-turn-by(-Switches.cal-wheel-step, 0); }
+    forward-focus: scope;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: self.width / 2;
+
+    Image {
+        width: root.pixels * 1phx;
+        height: self.width;
+        source: Switches.cal-wheel-picture(root.pixels);
+        accessible-role: none;
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Tokens.edge;
+    }
+
+    // White, and where "Reset" leads to.
+    Rectangle {
+        width: 4px;
+        height: 4px;
+        border-radius: 2px;
+        background: #00000059;
+    }
+
+    Rectangle {
+        x: root.radius * (1 + Switches.cal-start-x) - self.width / 2;
+        y: root.radius * (1 + Switches.cal-start-y) - self.height / 2;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        border-width: 1.5px;
+        border-color: #00000059;
+    }
+
+    scope := KeyScope {
+        property <float> by;
+
+        key-pressed(event) => {
+            self.by = event.modifiers.shift ? Switches.cal-wheel-page : Switches.cal-wheel-step;
+            if (event.text == Key.LeftArrow) { Switches.cal-turn-by(-self.by, 0); }
+            else if (event.text == Key.RightArrow) { Switches.cal-turn-by(self.by, 0); }
+            else if (event.text == Key.UpArrow) { Switches.cal-turn-by(0, -self.by); }
+            else if (event.text == Key.DownArrow) { Switches.cal-turn-by(0, self.by); }
+            else if (event.text == Key.PageUp) { Switches.cal-turn-by(0, -Switches.cal-wheel-page); }
+            else if (event.text == Key.PageDown) { Switches.cal-turn-by(0, Switches.cal-wheel-page); }
+            else if (event.text == Key.Home) { Switches.cal-turn(0, 0); }
+            else { return reject; }
+            return accept;
+        }
+
+        touch := TouchArea {
+            // The handle is held: not after a press in a corner beside the wheel.
+            property <bool> held;
+            // From the middle of the handle to the pointer, so that it does not jump when it is taken at its side.
+            property <length> off-x;
+            property <length> off-y;
+
+            pure function far(x: length, y: length) -> length {
+                return sqrt((x / 1px) * (x / 1px) + (y / 1px) * (y / 1px)) * 1px;
+            }
+            function follow() {
+                Switches.cal-turn(
+                    (self.mouse-x - self.off-x) / root.radius - 1,
+                    (self.mouse-y - self.off-y) / root.radius - 1);
+            }
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left) {
+                    if (event.kind == PointerEventKind.down) {
+                        FocusMode.keyboard = false;
+                        scope.focus();
+                        self.off-x = self.mouse-x - root.hand-x;
+                        self.off-y = self.mouse-y - root.hand-y;
+                        self.held = true;
+                        if (self.far(self.off-x, self.off-y) > hand.width / 2) {
+                            self.off-x = 0px;
+                            self.off-y = 0px;
+                            self.held = self.far(self.mouse-x - root.radius, self.mouse-y - root.radius) < root.radius + 4px;
+                            if (self.held) { self.follow(); }
+                        }
+                    } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                        self.held = false;
+                    }
+                }
+            }
+            moved => {
+                if (self.held) { self.follow(); }
+            }
+            double-clicked => { Switches.cal-reset(); }
+        }
+    }
+
+    // A white ring with a dark line on both sides, so it shows on white too. It grows a little in the hand.
+    hand := Rectangle {
+        x: root.hand-x - self.width / 2;
+        y: root.hand-y - self.height / 2;
+        width: touch.held ? 28px : 24px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: #00000073;
+        animate width { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+        Rectangle {
+            width: parent.width - 2px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: white;
+        }
+
+        Rectangle {
+            width: parent.width - 8px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: #0000004d;
+        }
+
+        Rectangle {
+            width: parent.width - 10px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Switches.cal-colour;
+        }
+    }
+
+    FocusRing {
+        shown: scope.ring;
+        radius: root.border-radius;
+    }
+}

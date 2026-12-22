@@ -48,6 +48,28 @@ export global Switches {
     in-out property <float> cal-v;
     in property <string> cal-u-text;
     in property <string> cal-v-text;
+    // The wheel shows the same colour: the place of its handle and of the start, from the middle, 1 at the edge, down
+    // is positive. Steps of an arrow key, and with Shift or of a page key.
+    in property <float> cal-wheel-x;
+    in property <float> cal-wheel-y;
+    in property <float> cal-start-x;
+    in property <float> cal-start-y;
+    in property <float> cal-wheel-step: 0.04;
+    in property <float> cal-wheel-page: 0.16;
+    // The colour itself, "A little red" and "24%".
+    in property <color> cal-colour: white;
+    in property <string> cal-colour-words;
+    in property <string> cal-colour-share;
+    // The wheel, that many pixels of the screen wide.
+    pure callback cal-wheel-picture(int) -> image;
+    // The keys left out of the correction: "Space bar, Esc", empty for none. `cal-choosing`: the stage chooses them.
+    in property <bool> cal-choosing;
+    in property <string> cal-out;
+    in property <bool> cal-bar;
+    in property <bool> cal-bar-out;
+    // The title of the result step, and what to look at, under the title of every step.
+    in property <string> cal-fine-title;
+    in property <string> cal-sub;
     in-out property <string> cal-name;
     in-out property <string> cal-author;
     in property <string> cal-error;
@@ -61,7 +83,15 @@ export global Switches {
     // Pointer on a slider (axis 0 or 1, the new value) and a key on it (axis, change).
     callback cal-slide(int, float);
     callback cal-nudge(int, float);
+    // The handle goes to a place, or by a step.
+    callback cal-turn(float, float);
+    callback cal-turn-by(float, float);
     callback cal-reset();
+    callback cal-choose-keys();
+    callback cal-keys-done();
+    // The space bar in or out, and all keys in again.
+    callback cal-keys-space();
+    callback cal-keys-none();
     callback cal-name-edited(string);
     callback cal-author-edited(string);
     callback cal-export();
