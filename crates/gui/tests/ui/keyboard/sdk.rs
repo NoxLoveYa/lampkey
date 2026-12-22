@@ -1,253 +1,46 @@
 //! The driver of a keyboard maker, from consent to removal: real install jobs with a fake network, a fake daemon and a
-//! temp folder for the SDKs.
+//! temp folder for the drivers.
 
-use std::{
-    cell::{Cell, RefCell},
-    collections::{HashMap, VecDeque},
-    io::{Cursor, Read, Write},
-    path::PathBuf,
-    rc::Rc,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
-};
+use std::{cell::RefCell, rc::Rc, sync::atomic::Ordering};
 
-use catalog::{
-    Artifact, Catalog, CatalogError, FetchError, Installs, ProviderEntry, Response as NetResponse,
-    Transport,
-};
 use gui::{
-    MainWindow, Model, Screen, Sdk, SdkPhase, SdkStatus,
+    KeyboardUi, MainWindow, Model, Screen, Sdk, SdkPhase,
     app::{App, Tag},
     client::Incoming,
-    sdk::{Backend, Env, Msg, backend::Catalogs},
+    sdk::Msg,
 };
 use led_core::{
     DeviceId, Settings,
     device::{DeviceEntry, DeviceStatus, Event, SdkOffer},
     ipc::{Request, Response},
 };
-use sha2::{Digest, Sha256};
-use slint::{ComponentHandle, Model as _};
+use slint::{ComponentHandle, Model as _, platform::Key};
 
+use super::drivers::{CORSAIR, Drivers, RAZER, WOOTING, url_of, wooting_offer};
 use crate::support::{
-    Sent, StubHost, advance, go, open_window, recorder, settle, shell, shot_both,
+    Sent, StubHost, advance, go, open_window, press_key, press_text, recorder, set_dark, settle,
+    shell, shot, shot_both,
 };
-
-const OS: &str = std::env::consts::OS;
-const ARCH: &str = std::env::consts::ARCH;
-
-// ---- The fake world: a catalog with three SDKs, archives to download, a network that can be cut ----
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn dll(id: &str, version: &str) -> Vec<u8> {
-    format!("pretend {id} library {version}").into_bytes()
-}
-
-fn zip_of(dll: &[u8]) -> Vec<u8> {
-    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let opts =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    w.start_file("vendor.dll", opts).unwrap();
-    w.write_all(dll).unwrap();
-    w.start_file("padding.bin", opts).unwrap();
-    w.write_all(&vec![7u8; 180_000]).unwrap();
-    w.finish().unwrap().into_inner()
-}
-
-fn url_of(id: &str, version: &str) -> String {
-    format!("https://dl.example.test/{id}-{version}.zip")
-}
-
-/// A catalog entry and the archive its download serves.
-fn provider(
-    id: &str,
-    name: &str,
-    vendor: &str,
-    license: &str,
-    version: &str,
-) -> (ProviderEntry, Vec<u8>) {
-    let library = dll(id, version);
-    let zip = zip_of(&library);
-    let entry = ProviderEntry {
-        id: id.into(),
-        name: name.into(),
-        vendor: vendor.into(),
-        license: license.into(),
-        license_url: format!("https://example.test/{id}/license"),
-        source_url: format!("https://example.test/{id}/source"),
-        usb: vec![],
-        requires: None,
-        artifacts: vec![Artifact {
-            os: OS.into(),
-            arch: ARCH.into(),
-            version: version.into(),
-            kind: "download".into(),
-            url: url_of(id, version),
-            sha256: hex(&Sha256::digest(&zip)),
-            size: zip.len() as u64,
-            entry: "vendor.dll".into(),
-            entry_sha256: hex(&Sha256::digest(&library)),
-            authenticode_subject: None,
-            min_app_version: None,
-        }],
-    };
-    (entry, zip)
-}
-
-#[derive(Default)]
-struct FakeNet {
-    routes: Mutex<HashMap<String, Vec<u8>>>,
-}
-
-impl Transport for FakeNet {
-    fn get(&self, url: &str) -> Result<NetResponse, FetchError> {
-        let body = self
-            .routes
-            .lock()
-            .unwrap()
-            .get(url)
-            .cloned()
-            .ok_or_else(|| FetchError::Network(format!("no route to {url}")))?;
-        Ok(NetResponse {
-            content_length: Some(body.len() as u64),
-            body: Box::new(Cursor::new(body)) as Box<dyn Read + Send>,
-        })
-    }
-}
-
-/// The signed list: `current` is the cache; `refresh` counts the requests (the 24 h throttle is checked with it)
-/// and answers with the same list, or as if offline.
-struct FakeCatalogs {
-    catalog: Catalog,
-    refreshes: Arc<AtomicUsize>,
-    online: Mutex<bool>,
-}
-
-impl Catalogs for FakeCatalogs {
-    fn current(&self) -> Catalog {
-        self.catalog.clone()
-    }
-
-    fn refresh(&self, _: &dyn Transport) -> Result<Catalog, CatalogError> {
-        self.refreshes.fetch_add(1, Ordering::Relaxed);
-        if *self.online.lock().unwrap() {
-            Ok(self.catalog.clone())
-        } else {
-            Err(FetchError::Network("offline".into()).into())
-        }
-    }
-}
-
-type Jobs = Rc<RefCell<VecDeque<Box<dyn FnOnce() + Send>>>>;
 
 struct Rig {
     window: MainWindow,
     app: Rc<App>,
     sent: Sent,
-    jobs: Jobs,
-    inbox: Arc<Mutex<VecDeque<Msg>>>,
-    net: Arc<FakeNet>,
-    refreshes: Arc<AtomicUsize>,
-    now: Rc<Cell<u64>>,
-    root: PathBuf,
-    /// What the daemon is asked on the SDK's behalf, in order.
+    drivers: Drivers,
+    /// What the daemon is asked for the driver, in order.
     asked: RefCell<Vec<Request>>,
     /// The daemon's reply to `ReloadProvider`: `Ok` unless set.
     refuse_reload: RefCell<Option<String>>,
-    _dir: tempfile::TempDir,
 }
 
 impl Rig {
+    /// Wooting: nothing installed. Razer: installed and current. Corsair: 4.0.0 installed, 4.1.0 listed.
     fn new() -> Self {
         let window = open_window();
-
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("providers");
-        let net = Arc::new(FakeNet::default());
-        // Wooting: nothing installed. Razer: installed and current. Corsair: 4.0.0 installed, 4.1.0 listed.
-        let listed = [
-            provider(
-                "wooting-rgb",
-                "Wooting RGB SDK",
-                "Wooting",
-                "MPL-2.0",
-                "1.8.0",
-            ),
-            provider(
-                "razer-chroma",
-                "Razer Chroma SDK",
-                "Razer",
-                "Proprietary",
-                "3.1.0",
-            ),
-            provider(
-                "corsair-icue",
-                "Corsair iCUE SDK",
-                "Corsair",
-                "Proprietary",
-                "4.1.0",
-            ),
-        ];
-        let old_corsair = provider(
-            "corsair-icue",
-            "Corsair iCUE SDK",
-            "Corsair",
-            "Proprietary",
-            "4.0.0",
+        let (drivers, env) = Drivers::new(
+            &[WOOTING, RAZER, CORSAIR],
+            &[(RAZER, "3.1.0"), (CORSAIR, "4.0.0")],
         );
-        let installs = Installs::new(&root);
-        for (entry, zip) in [&listed[1], &old_corsair] {
-            let artifact = &entry.artifacts[0];
-            net.routes
-                .lock()
-                .unwrap()
-                .insert(artifact.url.clone(), zip.clone());
-            installs
-                .install(&*net, entry, artifact, &mut |_, _| {})
-                .unwrap();
-        }
-        let mut catalog = Catalog {
-            schema: catalog::SCHEMA,
-            serial: 1,
-            providers: vec![],
-        };
-        for (entry, zip) in listed {
-            net.routes
-                .lock()
-                .unwrap()
-                .insert(entry.artifacts[0].url.clone(), zip);
-            catalog.providers.push(entry);
-        }
-        let refreshes = Arc::new(AtomicUsize::new(0));
-        let backend = Backend {
-            installs,
-            catalogs: Arc::new(FakeCatalogs {
-                catalog,
-                refreshes: refreshes.clone(),
-                online: Mutex::new(true),
-            }),
-            transport: net.clone(),
-            stamp_dir: dir.path().join("catalog"),
-        };
-        let inbox: Arc<Mutex<VecDeque<Msg>>> = Arc::default();
-        let queue = inbox.clone();
-        let jobs: Jobs = Rc::default();
-        let deferred = jobs.clone();
-        let now = Rc::new(Cell::new(1_000_000u64));
-        let clock = now.clone();
-        let env = Env::new(
-            backend,
-            Arc::new(move |msg| queue.lock().unwrap().push_back(msg)),
-            // Jobs wait here until the test lets them run, so a shot can show the dialog mid-download.
-            Box::new(move |job| deferred.borrow_mut().push_back(job)),
-            Box::new(move || clock.get()),
-        );
-
         let sent: Sent = Rc::default();
         let app = App::new(&window, recorder(&sent), Rc::new(StubHost::default()));
         app.enable_sdk(env);
@@ -255,20 +48,39 @@ impl Rig {
             window,
             app,
             sent,
-            jobs,
-            inbox,
-            net,
-            refreshes,
-            now,
-            root,
+            drivers,
             asked: RefCell::default(),
             refuse_reload: RefCell::default(),
-            _dir: dir,
         }
     }
 
     fn model(&self) -> Model<'_> {
         self.window.global::<Model>()
+    }
+
+    fn ui(&self) -> KeyboardUi<'_> {
+        self.window.global::<KeyboardUi>()
+    }
+
+    /// Picks `text` in the menu of the other drivers.
+    fn pick(&self, text: &str) {
+        let rows = self.ui().get_other_drivers();
+        let row = rows
+            .iter()
+            .position(|r| r.text == text)
+            .unwrap_or_else(|| panic!("no {text}: {:?}", self.others()));
+        self.ui().invoke_other_driver_picked(row as i32);
+    }
+
+    /// The menu of the other drivers: what each row does, and how that driver is.
+    fn others(&self) -> Vec<(String, String)> {
+        let rows = self.ui().get_other_drivers();
+        rows.iter().map(|r| (r.text.into(), r.sub.into())).collect()
+    }
+
+    /// The driver of the keyboard: how it is.
+    fn line(&self) -> String {
+        self.ui().get_driver().line.into()
     }
 
     fn sdk(&self) -> Sdk<'_> {
@@ -281,13 +93,13 @@ impl Rig {
             settle();
             let mut moved = false;
             loop {
-                let job = self.jobs.borrow_mut().pop_front();
+                let job = self.drivers.jobs.borrow_mut().pop_front();
                 let Some(job) = job else { break };
                 job();
                 moved = true;
             }
             loop {
-                let msg = self.inbox.lock().unwrap().pop_front();
+                let msg = self.drivers.inbox.lock().unwrap().pop_front();
                 let Some(msg) = msg else { break };
                 self.app.sdk_msg(msg);
                 moved = true;
@@ -310,25 +122,6 @@ impl Rig {
         }
     }
 
-    fn rows(&self) -> Vec<(String, SdkStatus, String)> {
-        self.sdk()
-            .get_rows()
-            .iter()
-            .map(|r| (r.id.to_string(), r.status, r.chip.to_string()))
-            .collect()
-    }
-
-    fn versions(&self, id: &str) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(self.root.join(id))
-            .map(|rd| {
-                rd.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        names.sort();
-        names
-    }
-
     fn device(&self, id: &str, status: DeviceStatus, offer: Option<SdkOffer>) {
         let entry = DeviceEntry {
             id: DeviceId(id.into()),
@@ -346,10 +139,6 @@ impl Rig {
     }
 }
 
-fn status_of(rig: &Rig, id: &str) -> SdkStatus {
-    rig.rows().into_iter().find(|r| r.0 == id).unwrap().1
-}
-
 fn reload(id: &str) -> Request {
     Request::ReloadProvider { id: id.into() }
 }
@@ -363,53 +152,39 @@ fn the_sdk_flow_through_the_window() {
     let rig = Rig::new();
     let model = rig.model();
     let sdk = rig.sdk();
-    let wooting = led_core::device::SdkOffer {
-        provider: "wooting-rgb".into(),
-        name: "Wooting RGB SDK".into(),
-        vendor: "Wooting".into(),
-        version: "1.8.0".into(),
-        license: "MPL-2.0".into(),
-        license_url: "https://example.test/wooting-rgb/license".into(),
-        download_host: "dl.example.test".into(),
-        size: 180_000,
-        sha256: "00".into(),
-        requires: None,
-    };
-    rig.device("d1", DeviceStatus::SdkMissing, Some(wooting));
+    rig.device("d1", DeviceStatus::SdkMissing, Some(wooting_offer()));
 
-    // ---- The Devices screen: a keyboard that needs its SDK, and the three states of the list ----
+    // ---- The setup of a keyboard that needs its driver, and the drivers of other makers ----
     go(&rig.window, Screen::Keyboard);
     settle();
-    let row = |id: &str, status, chip: &str| (id.to_owned(), status, chip.to_owned());
+    let row = |text: &str, sub: &str| (text.to_owned(), sub.to_owned());
+    assert_eq!(rig.line(), "Not installed");
     assert_eq!(
-        rig.rows(),
+        rig.others(),
         [
-            row("wooting-rgb", SdkStatus::NotInstalled, "Not installed"),
-            row("razer-chroma", SdkStatus::Installed, "Installed v3.1.0"),
-            row("corsair-icue", SdkStatus::Update, "Update available v4.1.0"),
+            row("Remove Razer Chroma SDK", "3.1.0, up to date"),
+            row("Update Corsair iCUE SDK", "4.1.0 is ready, you have 4.0.0"),
+            row("Remove Corsair iCUE SDK", "4.1.0 is ready, you have 4.0.0"),
         ]
     );
-    assert_eq!(
-        model.get_devices().row_data(0).unwrap().install_label,
-        "Install Wooting support"
-    );
+    assert_eq!(rig.ui().get_state_action(), "Install driver");
+    assert_eq!(rig.ui().get_driver_action(), "Install driver");
     assert_eq!(
         sdk.get_update_text(),
-        "Corsair iCUE SDK 4.1.0 is available. You have 4.0.0."
+        "Corsair iCUE SDK 4.1.0 is ready. You have 4.0.0."
     );
-    shot_both("sdk-devices", &rig.window);
+    shot_both("kb-driver-notice", &rig.window);
 
     // ---- The strip over the stage offers the same install ----
     go(&rig.window, Screen::Lighting);
     settle();
-    assert_eq!(model.get_banner_action(), "Install support");
-    shot_both("sdk-banner", &rig.window);
+    assert_eq!(model.get_banner_action(), "Install driver");
     go(&rig.window, Screen::Keyboard);
 
-    // ---- Consent: from the row's button, then Cancel, then from the banner ----
-    sdk.invoke_install_device("d1".into());
+    // ---- Consent: from the setup, then "Not now", then from the strip of Lighting ----
+    rig.ui().invoke_driver_clicked();
     assert_eq!(sdk.get_phase(), SdkPhase::Consent);
-    assert_eq!(sdk.get_title(), "Install Wooting support?");
+    assert_eq!(sdk.get_title(), "Install the Wooting driver?");
     let facts: Vec<(String, String)> = sdk
         .get_facts()
         .iter()
@@ -424,15 +199,21 @@ fn the_sdk_flow_through_the_window() {
     assert!(
         facts
             .iter()
-            .any(|f| f.0 == "Installs to" && f.1.contains("wooting-rgb")),
+            .any(|f| f.0 == "Goes to" && f.1.contains("wooting-rgb")),
         "{facts:?}"
     );
-    shot_both("sdk-consent", &rig.window);
+    for wanted in ["Driver", "Licence", "Source code"] {
+        assert!(facts.iter().any(|f| f.0 == wanted), "{wanted}: {facts:?}");
+    }
+    shot("kb-install-dark");
+    crate::support::resize(900, 600);
+    shot("kb-install-dark-900x600");
+    crate::support::resize(crate::support::WIDTH, crate::support::HEIGHT);
     sdk.invoke_cancel_clicked();
     settle();
     assert_eq!(sdk.get_phase(), SdkPhase::None);
     assert!(
-        rig.jobs.borrow().is_empty() && rig.asked.borrow().is_empty(),
+        rig.drivers.jobs.borrow().is_empty() && rig.asked.borrow().is_empty(),
         "Cancel starts nothing"
     );
     go(&rig.window, Screen::Lighting);
@@ -443,7 +224,11 @@ fn the_sdk_flow_through_the_window() {
     // ---- Download: the bar fills while the worker runs ----
     sdk.invoke_primary_clicked();
     assert_eq!(sdk.get_phase(), SdkPhase::Working);
-    assert_eq!(rig.jobs.borrow().len(), 1, "one worker, started at once");
+    assert_eq!(
+        rig.drivers.jobs.borrow().len(),
+        1,
+        "one worker, started at once"
+    );
     let total: u64 = 180_000 + 22 + 100;
     rig.app.sdk_msg(Msg::Progress {
         job: 1,
@@ -456,31 +241,35 @@ fn the_sdk_flow_through_the_window() {
         sdk.get_progress()
     );
     assert!(
-        sdk.get_stage().starts_with("Downloading… "),
+        sdk.get_stage().starts_with("Downloading, "),
         "{}",
         sdk.get_stage()
     );
-    assert_eq!(rig.rows()[0].2, "Installing 45 %");
-    shot_both("sdk-progress", &rig.window);
+    assert_eq!(rig.line(), "Installing, 45 %");
+    assert!(
+        rig.others().is_empty() && rig.ui().get_driver_action().is_empty(),
+        "one driver at a time"
+    );
+    shot("kb-progress-dark");
 
-    // ---- The network is down: plain words and Retry ----
+    // ---- The network is down: plain words and "Try again" ----
     let url = url_of("wooting-rgb", "1.8.0");
-    let zip = rig.net.routes.lock().unwrap().remove(&url).unwrap();
+    let zip = rig.drivers.net.routes.lock().unwrap().remove(&url).unwrap();
     rig.pump();
     assert_eq!(sdk.get_phase(), SdkPhase::Failed);
     assert_eq!(
         sdk.get_error(),
         "Couldn't reach dl.example.test. Check your internet connection and try again."
     );
-    assert_eq!(status_of(&rig, "wooting-rgb"), SdkStatus::Error);
+    assert_eq!(rig.line(), "The last try failed");
     assert!(
         rig.asked.borrow().is_empty(),
         "the daemon is not asked about a download that failed"
     );
-    shot_both("sdk-error-network", &rig.window);
+    shot("kb-install-error-dark");
 
-    // ---- Retry with the network back: installed, loaded, confirmed ----
-    rig.net.routes.lock().unwrap().insert(url, zip);
+    // ---- Again with the network back: installed, loaded, confirmed ----
+    rig.drivers.net.routes.lock().unwrap().insert(url, zip);
     sdk.invoke_primary_clicked();
     rig.pump();
     assert_eq!(sdk.get_phase(), SdkPhase::None);
@@ -489,27 +278,30 @@ fn the_sdk_flow_through_the_window() {
         shell(&rig.window).get_toast_text(),
         "Wooting RGB SDK 1.8.0 installed"
     );
-    assert_eq!(status_of(&rig, "wooting-rgb"), SdkStatus::Installed);
-    assert_eq!(rig.versions("wooting-rgb"), ["1.8.0"]);
+    assert_eq!(rig.line(), "1.8.0, up to date");
+    assert_eq!(rig.drivers.versions("wooting-rgb"), ["1.8.0"]);
     rig.asked.borrow_mut().clear();
 
     // ---- Update: installed beside the old one, loaded, and only then the old one is deleted ----
-    sdk.invoke_update("corsair-icue".into());
-    assert_eq!(sdk.get_title(), "Update Corsair iCUE SDK?");
-    shot_both("sdk-update-consent", &rig.window);
+    rig.pick("Update Corsair iCUE SDK");
+    assert_eq!(sdk.get_title(), "Update the Corsair driver?");
+    shot("kb-update-ask-dark");
     sdk.invoke_primary_clicked();
     rig.pump();
     assert_eq!(*rig.asked.borrow(), [reload("corsair-icue")]);
-    assert_eq!(rig.versions("corsair-icue"), ["4.1.0"]);
-    assert_eq!(status_of(&rig, "corsair-icue"), SdkStatus::Installed);
+    assert_eq!(rig.drivers.versions("corsair-icue"), ["4.1.0"]);
+    assert!(
+        rig.others()
+            .contains(&row("Remove Corsair iCUE SDK", "4.1.0, up to date"))
+    );
     assert_eq!(sdk.get_update_text(), "", "nothing left to update");
     rig.asked.borrow_mut().clear();
 
     // ---- A load that fails puts things back: Razer is removed, then installed with a daemon that refuses ----
-    sdk.invoke_remove("razer-chroma".into());
+    rig.pick("Remove Razer Chroma SDK");
     assert_eq!(sdk.get_phase(), SdkPhase::ConfirmRemove);
-    assert_eq!(sdk.get_title(), "Remove Razer Chroma SDK?");
-    shot_both("sdk-remove", &rig.window);
+    assert_eq!(sdk.get_title(), "Remove the Razer driver?");
+    shot("kb-remove-dark");
     sdk.invoke_primary_clicked();
     rig.pump();
     assert_eq!(sdk.get_phase(), SdkPhase::None);
@@ -517,12 +309,15 @@ fn the_sdk_flow_through_the_window() {
         *rig.asked.borrow(),
         [unload("razer-chroma"), reload("razer-chroma")]
     );
-    assert_eq!(status_of(&rig, "razer-chroma"), SdkStatus::NotInstalled);
-    assert!(rig.versions("razer-chroma").is_empty());
+    assert!(
+        rig.others()
+            .contains(&row("Install Razer Chroma SDK", "Not installed"))
+    );
+    assert!(rig.drivers.versions("razer-chroma").is_empty());
     rig.asked.borrow_mut().clear();
 
     *rig.refuse_reload.borrow_mut() = Some("Windows blocked the library".into());
-    sdk.invoke_install("razer-chroma".into());
+    rig.pick("Install Razer Chroma SDK");
     sdk.invoke_primary_clicked();
     rig.pump();
     assert_eq!(sdk.get_phase(), SdkPhase::Failed);
@@ -531,25 +326,27 @@ fn the_sdk_flow_through_the_window() {
         "{}",
         sdk.get_error()
     );
-    assert_eq!(status_of(&rig, "razer-chroma"), SdkStatus::Error);
     assert!(
-        rig.versions("razer-chroma").is_empty(),
+        rig.drivers.versions("razer-chroma").is_empty(),
         "a failed first install leaves nothing behind"
     );
-    shot_both("sdk-error-load", &rig.window);
     sdk.invoke_cancel_clicked();
+    assert!(
+        rig.others()
+            .contains(&row("Install Razer Chroma SDK", "The last try failed"))
+    );
     *rig.refuse_reload.borrow_mut() = None;
     rig.asked.borrow_mut().clear();
 
     // ---- Cancel during the download: no daemon request, no files ----
-    sdk.invoke_install("razer-chroma".into());
+    rig.pick("Install Razer Chroma SDK");
     sdk.invoke_primary_clicked();
     assert_eq!(sdk.get_phase(), SdkPhase::Working);
     sdk.invoke_cancel_clicked();
     assert_eq!(sdk.get_phase(), SdkPhase::None);
     rig.pump();
     assert!(rig.asked.borrow().is_empty());
-    assert!(rig.versions("razer-chroma").is_empty());
+    assert!(rig.drivers.versions("razer-chroma").is_empty());
 
     // ---- `--install <id>` of what is installed and current: a snack, no dialog ----
     rig.app.open_install("wooting-rgb");
@@ -559,16 +356,16 @@ fn the_sdk_flow_through_the_window() {
         "Wooting RGB SDK is up to date"
     );
 
-    // ---- The tray's "install support" prompt reaches an open window as an event ----
+    // ---- The tray's "install driver" prompt reaches an open window as an event ----
     rig.app.handle(Incoming::Event(Event::OpenInstall {
         provider: "razer-chroma".into(),
     }));
     assert_eq!(sdk.get_phase(), SdkPhase::Consent);
-    assert_eq!(sdk.get_title(), "Install Razer support?");
+    assert_eq!(sdk.get_title(), "Install the Razer driver?");
     sdk.invoke_cancel_clicked();
 
     // ---- The daily check: once per 24 h, only while the setting is on ----
-    rig.refreshes.store(0, Ordering::Relaxed);
+    rig.drivers.refreshes.store(0, Ordering::Relaxed);
     let settings = |on: bool| Settings {
         check_sdk_updates: on,
         ..Settings::default()
@@ -579,23 +376,76 @@ fn the_sdk_flow_through_the_window() {
             Response::Settings(settings(on)),
         ));
         rig.pump();
-        rig.refreshes.load(Ordering::Relaxed)
+        rig.drivers.refreshes.load(Ordering::Relaxed)
     };
     assert_eq!(load(false), 0, "the setting is off");
     assert_eq!(load(true), 1, "first check");
     assert_eq!(load(true), 1, "the same day: no second request");
-    rig.now.set(rig.now.get() + 86_400 - 1);
+    rig.drivers.now.set(rig.drivers.now.get() + 86_400 - 1);
     assert_eq!(load(true), 1, "one second short of a day");
-    rig.now.set(rig.now.get() + 1);
+    rig.drivers.now.set(rig.drivers.now.get() + 1);
     assert_eq!(load(true), 2, "a day later");
     // The open window asks again on its own: the hourly tick runs the same throttle.
-    rig.now.set(rig.now.get() + 86_400);
+    rig.drivers.now.set(rig.drivers.now.get() + 86_400);
     advance(3_600_000);
     slint::platform::update_timers_and_animations();
     rig.pump();
     assert_eq!(
-        rig.refreshes.load(Ordering::Relaxed),
+        rig.drivers.refreshes.load(Ordering::Relaxed),
         3,
         "the hourly tick found it due"
     );
+}
+
+/// The notice of an update: "Update" asks first, "Later" puts it away.
+#[test]
+fn the_notice_of_an_update() {
+    let rig = Rig::new();
+    let sdk = rig.sdk();
+    settle();
+    assert!(!sdk.get_update_text().is_empty());
+    sdk.invoke_update_all();
+    assert_eq!(sdk.get_phase(), SdkPhase::Consent);
+    assert!(
+        rig.drivers.jobs.borrow().is_empty(),
+        "nothing is downloaded before Update is pressed"
+    );
+    assert_eq!(sdk.get_update_text(), "", "the dialog says it now");
+    sdk.invoke_cancel_clicked();
+    assert!(!sdk.get_update_text().is_empty());
+    sdk.invoke_later();
+    assert_eq!(sdk.get_update_text(), "");
+}
+
+/// The dialog with the keys alone: Enter does what the main button says, Esc is always the safe way.
+#[test]
+fn the_dialog_without_a_mouse() {
+    let rig = Rig::new();
+    let (sdk, w) = (rig.sdk(), &rig.window);
+    rig.device("d1", DeviceStatus::SdkMissing, Some(wooting_offer()));
+    go(w, Screen::Keyboard);
+    set_dark(w, false);
+    settle();
+    rig.ui().invoke_driver_clicked();
+    shot("kb-install-light");
+    press_key(w, Key::Escape);
+    assert_eq!(sdk.get_phase(), SdkPhase::None);
+    assert!(rig.drivers.jobs.borrow().is_empty());
+    rig.ui().invoke_driver_clicked();
+    settle();
+    assert!(
+        rig.drivers.jobs.borrow().is_empty(),
+        "it waits for the user"
+    );
+    // The licence, the source, "Not now", "Install".
+    for _ in 0..4 {
+        press_key(w, Key::Tab);
+    }
+    press_text(w, "\n");
+    assert_eq!(sdk.get_phase(), SdkPhase::Working);
+    // Esc stops the download.
+    press_key(w, Key::Escape);
+    assert_eq!(sdk.get_phase(), SdkPhase::None);
+    rig.pump();
+    assert!(rig.drivers.versions(WOOTING).is_empty());
 }
