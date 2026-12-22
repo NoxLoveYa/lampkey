@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    amb_a_shared::{Light, cycle, pick},
+    lights::{Light, cycle, pick},
     noise::hash,
     space::{positions, time},
     tone::smoothstep,

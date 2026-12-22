@@ -17,9 +17,6 @@ mod tests;
 mod tone;
 mod touches;
 
-// shortcut: `ambient/star_field.rs` still names this module so; drop the alias once it imports `lights`.
-use lights as amb_a_shared;
-
 use led_core::{Direction, Rgb, Scene};
 
 use self::guard::Guard;
