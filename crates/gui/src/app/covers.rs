@@ -30,6 +30,10 @@ const BUDGET: Duration = Duration::from_millis(4);
 /// 12 frames a second for a cover in view, unless there are too many; then fewer, but never less than 5.
 const PACE: Duration = Duration::from_millis(83);
 const SLOWEST: Duration = Duration::from_millis(200);
+/// How far card `i` of a page is ahead of the first, so the cards do not all do the same thing at once.
+fn phase(i: usize) -> Duration {
+    Duration::from_millis(700) * i as u32
+}
 
 /// The screen the cards of a group are on.
 fn screen_of(group: CoverGroup) -> Screen {
@@ -366,7 +370,7 @@ impl App {
             match &spec.art {
                 Art::Strip(colors) => cover.colors(&thumbs::strip(layout, colors)),
                 Art::Layers(_) if still => cover.still(),
-                Art::Layers(_) => cover.frame(clock.saturating_sub(card.start)),
+                Art::Layers(_) => cover.frame(clock.saturating_sub(card.start) + phase(i)),
             }
         });
         if still {
@@ -406,6 +410,13 @@ mod tests {
         ]);
         let order: Vec<usize> = order.iter().map(|t| t.card).collect();
         assert_eq!(order, [2, 3, 0], "a card that had its turn waits");
+    }
+
+    #[test]
+    fn the_cards_of_a_page_are_each_at_another_place_of_the_loop() {
+        // The loop of a picture is 2.5 s long.
+        let places: BTreeSet<u128> = (0..12).map(|i| phase(i).as_millis() % 2500).collect();
+        assert_eq!(places.len(), 12);
     }
 
     #[test]

@@ -9,11 +9,10 @@ use super::{
     App,
     area::{Area, on},
     canvas,
-    customise::layer_name,
     paint::lights,
     stage::{StageInput, StageView},
 };
-use crate::{Choice, KeysUi, MainWindow, Screen, draft::Draft, geometry};
+use crate::{Choice, KeysUi, MainWindow, Screen, draft::Draft, geometry, layer_view};
 
 /// The area `keys`: `ui/keys`.
 pub(crate) struct Keys;
@@ -63,7 +62,7 @@ impl Area for Keys {
         let layer = s.draft.as_ref().and_then(Draft::selected_layer);
         if let (Some(layout), Some(layer)) = (&s.layout, layer) {
             view.interactive = true;
-            view.name = format!("Keys of {}", layer_name(layer));
+            view.name = format!("Keys of {}", layer_view::title(layer));
             if layer.mask.is_some() {
                 view.selected = lights(layout, &chosen(layer, &whole(layout)));
                 view.bright = Some(view.selected.clone());
@@ -272,7 +271,7 @@ impl App {
         let s = self.state.borrow();
         let layer = s.draft.as_ref().and_then(Draft::selected_layer);
         ui.set_title(match layer {
-            Some(layer) => format!("Keys of {}", layer_name(layer)).into(),
+            Some(layer) => format!("Keys of {}", layer_view::title(layer)).into(),
             None => SharedString::from("Keys"),
         });
         let (Some(layer), Some(layout)) = (layer, &s.layout) else {

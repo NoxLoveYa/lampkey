@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     CoverGroup, LightingCard, LightingState as HeadState, LightingUi, MainWindow, MenuRow, Model,
-    Screen, draw::Framing, effect_list, preset_list, sample,
+    Screen, draw::Framing, layer_view, preset_list, sample,
 };
 
 /// The area `lighting`: `ui/lighting`.
@@ -149,18 +149,9 @@ fn sentence(words: &str) -> String {
     }
 }
 
-/// The name the user gave the layer, else the effect's.
-pub(super) fn layer_name(layer: &Layer) -> String {
-    if !layer.name.is_empty() {
-        return layer.name.clone();
-    }
-    let kind = layer.effect.kind();
-    effect_list::effect(kind).map_or_else(|| kind.label().to_owned(), |e| e.name.to_owned())
-}
-
 /// "Painted keys, Wave, Breathing", from the top; of more than three the first three.
 fn layer_names(layers: &[Layer]) -> String {
-    let names: Vec<String> = layers.iter().take(3).map(layer_name).collect();
+    let names: Vec<String> = layers.iter().take(3).map(layer_view::title).collect();
     match layers.len() {
         0..=3 => names.join(", "),
         n => format!("{} and {} more", names.join(", "), n - 3),
@@ -437,7 +428,7 @@ mod tests {
     fn a_look_without_a_sentence_names_its_layers() {
         let mut layers = vec![Layer::new(EffectSpec::default_for(EffectKind::Wave)); 5];
         layers[0].name = "Desk glow".into();
-        let wave = layer_name(&layers[1]);
+        let wave = layer_view::title(&layers[1]);
         assert_eq!(layer_names(&layers[..1]), "Desk glow");
         assert_eq!(
             layer_names(&layers),

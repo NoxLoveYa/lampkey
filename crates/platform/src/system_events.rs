@@ -74,6 +74,20 @@ pub fn install(_handlers: Handlers) -> io::Result<SystemEvents> {
     crate::unsupported()
 }
 
+/// Only the end of the session, for a process that watches nothing else: the GUI. Otherwise as [`install`], in a
+/// window class of its own: the installer finds the daemon by the daemon's.
+#[cfg(windows)]
+pub fn install_end_session(on_end_session: Box<dyn Fn()>) -> io::Result<SystemEvents> {
+    Ok(SystemEvents {
+        _window: imp::Window::end_session(on_end_session)?,
+    })
+}
+
+#[cfg(not(windows))]
+pub fn install_end_session(_on_end_session: Box<dyn Fn()>) -> io::Result<SystemEvents> {
+    crate::unsupported()
+}
+
 /// USB devices plugged in right now.
 #[cfg(windows)]
 pub fn present_usb() -> io::Result<Vec<UsbId>> {
@@ -162,6 +176,7 @@ mod imp {
     const DISPLAY_STATE: GUID = GUID::from_u128(0x6FE69556_704A_47A0_8F24_C28D936FDA47);
     /// The installer finds the real daemon by this class (unlabelled name); a labelled test daemon gets a suffix.
     const CLASS_NAME: &str = "led-setter-system-events";
+    const GUI_CLASS_NAME: &str = "led-setter-gui-end-session";
 
     thread_local! {
         // The window procedure is a bare function, so the handlers live where it can find them. They run on
@@ -179,11 +194,12 @@ mod imp {
     }
 
     impl Window {
-        pub fn new(handlers: Handlers) -> io::Result<Self> {
+        /// The window alone, with no notification registered: it gets what Windows sends every top-level window.
+        fn hidden(name: &str, handlers: Handlers) -> io::Result<Self> {
             if HANDLERS.with(|h| h.borrow().is_some()) {
                 return Err(io::Error::other("system events are already installed"));
             }
-            let class = U16CString::from_str(crate::instance::scoped(CLASS_NAME))
+            let class = U16CString::from_str(crate::instance::scoped(name))
                 .expect("no NUL in the class name");
             // SAFETY: a null module name gives this exe's handle.
             let instance = unsafe { GetModuleHandleW(ptr::null()) };
@@ -225,6 +241,29 @@ mod imp {
             if hwnd.is_null() {
                 return Err(io::Error::last_os_error());
             }
+            HANDLERS.with(|h| *h.borrow_mut() = Some(handlers));
+            Ok(Self {
+                hwnd,
+                notification: ptr::null_mut(),
+                session: false,
+                power: None,
+            })
+        }
+
+        pub fn end_session(on_end_session: Box<dyn Fn()>) -> io::Result<Self> {
+            Self::hidden(
+                GUI_CLASS_NAME,
+                Handlers {
+                    on_usb: Box::new(|_| {}),
+                    on_power: Box::new(|_| {}),
+                    on_end_session,
+                },
+            )
+        }
+
+        pub fn new(handlers: Handlers) -> io::Result<Self> {
+            let mut window = Self::hidden(CLASS_NAME, handlers)?;
+            let hwnd = window.hwnd;
             let filter = DEV_BROADCAST_DEVICEINTERFACE_W {
                 dbcc_size: mem::size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32,
                 dbcc_devicetype: DBT_DEVTYP_DEVICEINTERFACE,
@@ -241,12 +280,8 @@ mod imp {
                 )
             };
             if notification.is_null() {
-                let error = io::Error::last_os_error();
-                // SAFETY: the window was created above on this thread.
-                unsafe { DestroyWindow(hwnd) };
-                return Err(error);
+                return Err(io::Error::last_os_error());
             }
-            HANDLERS.with(|h| *h.borrow_mut() = Some(handlers));
             // SAFETY: `hwnd` is our window. Both calls may fail (a remote session, an old system): not fatal.
             let session =
                 unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) } != 0;
@@ -267,12 +302,10 @@ mod imp {
                     io::Error::last_os_error()
                 );
             }
-            Ok(Self {
-                hwnd,
-                notification,
-                session,
-                power,
-            })
+            window.notification = notification;
+            window.session = session;
+            window.power = power;
+            Ok(window)
         }
     }
 
@@ -286,7 +319,9 @@ mod imp {
                 if self.session {
                     WTSUnRegisterSessionNotification(self.hwnd);
                 }
-                UnregisterDeviceNotification(self.notification);
+                if !self.notification.is_null() {
+                    UnregisterDeviceNotification(self.notification);
+                }
                 DestroyWindow(self.hwnd);
             }
             HANDLERS.with(|h| *h.borrow_mut() = None);
@@ -492,6 +527,25 @@ mod imp {
             send(WM_ENDSESSION, 0);
             assert_eq!(ended.get(), 0);
             send(WM_ENDSESSION, 1);
+            assert_eq!(ended.get(), 1);
+        }
+
+        #[test]
+        fn the_window_of_the_end_of_the_session_alone_is_not_taken_for_the_daemon() {
+            use std::{cell::Cell, rc::Rc};
+            use windows_sys::Win32::UI::WindowsAndMessaging::{GetClassNameW, SendMessageW};
+
+            let ended = Rc::new(Cell::new(0));
+            let counter = Rc::clone(&ended);
+            let window =
+                Window::end_session(Box::new(move || counter.set(counter.get() + 1))).unwrap();
+            let mut name = [0u16; 128];
+            // SAFETY: a window of this thread and a buffer of the length passed.
+            let len = unsafe { GetClassNameW(window.hwnd, name.as_mut_ptr(), name.len() as i32) };
+            let name = String::from_utf16_lossy(&name[..len as usize]);
+            assert!(name.starts_with(GUI_CLASS_NAME) && !name.starts_with(CLASS_NAME));
+            // SAFETY: a window of this thread.
+            unsafe { SendMessageW(window.hwnd, WM_ENDSESSION, 1, 0) };
             assert_eq!(ended.get(), 1);
         }
 

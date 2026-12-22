@@ -14,7 +14,6 @@ use super::{
     anim::{ROW_SIZE, known_layers, with_layout},
     area::{Area, on},
     covers::{Art, CoverSpec},
-    lighting::layer_name,
     presets::on_keyboard,
     session::Seen,
     sync_model,
@@ -25,6 +24,7 @@ use crate::{
     draft::Draft,
     draw::{Crop, Framing},
     host::export_file_name,
+    layer_view,
     look::{OnKeyboard, Session},
     thumbs,
 };
@@ -200,7 +200,7 @@ fn card_line(look: &LookRow) -> String {
         (true, false, _) => "On your keyboard".to_owned(),
         (false, true, _) => "Changes not saved".to_owned(),
         (false, false, []) => String::new(),
-        (false, false, [layer]) => layer_name(layer),
+        (false, false, [layer]) => layer_view::title(layer),
         (false, false, layers) => format!("{} layers", layers.len()),
     }
 }
@@ -815,7 +815,7 @@ mod tests {
         assert_eq!(line(&[Wave], false, true), "Changes not saved");
         assert_eq!(line(&[Paint, Wave], false, false), "2 layers");
         let one = look(&[Wave], false, false);
-        assert_eq!(card_line(&one), layer_name(&one.layers[0]));
+        assert_eq!(card_line(&one), layer_view::title(&one.layers[0]));
         assert_eq!(line(&[], false, false), "", "still being read");
     }
 

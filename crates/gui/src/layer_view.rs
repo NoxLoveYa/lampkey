@@ -13,17 +13,8 @@ const THUMB_MAX: usize = 6;
 /// The slider's middle is the effect's natural pace (`effect.rs`), so each half has its own scale.
 const SPEED_MID: f32 = 1.0;
 
-/// The name the user gave the layer, else the effect's label.
+/// What a layer is called, on every screen: the name the user gave it, else the one of its effect.
 pub fn title(layer: &Layer) -> String {
-    if layer.name.is_empty() {
-        layer.effect.kind().label().to_owned()
-    } else {
-        layer.name.clone()
-    }
-}
-
-/// What the v3 screens call the layer: its name, else the one of its effect.
-pub fn name(layer: &Layer) -> String {
     if layer.name.is_empty() {
         effect_name(layer)
     } else {
@@ -197,23 +188,15 @@ mod tests {
     }
 
     #[test]
-    fn title_is_the_name_or_the_effect_label() {
-        let mut l = layer(EffectKind::Wave);
-        assert_eq!(title(&l), "Wave");
-        l.name = "WASD and Esc".into();
-        assert_eq!(title(&l), "WASD and Esc");
-    }
-
-    #[test]
     fn a_layer_without_a_name_is_called_like_its_effect_in_the_picker() {
         let mut l = layer(EffectKind::Spectrum);
         assert_eq!(
-            (name(&l), effect_name(&l)),
+            (title(&l), effect_name(&l)),
             ("Colour cycle".to_owned(), "Colour cycle".to_owned())
         );
         l.name = "Desk glow".into();
         assert_eq!(
-            (name(&l), effect_name(&l)),
+            (title(&l), effect_name(&l)),
             ("Desk glow".to_owned(), "Colour cycle".to_owned())
         );
     }

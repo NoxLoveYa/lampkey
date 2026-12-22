@@ -280,7 +280,7 @@ fn customise_states() {
         settle();
         ui.invoke_rename();
         shot(&format!("customise-rename-{theme}"));
-        ui.set_renaming(false);
+        press_key(window, slint::platform::Key::Escape);
         settle();
     }
     // A wrong code.

@@ -4,7 +4,7 @@ pub mod board;
 mod paint;
 pub mod shots;
 
-use gui::{CustomiseUi, PresetsModel, Screen};
+use gui::{CustomiseUi, LayersUi, Screen, host::Host as _};
 use led_core::{
     Direction, EffectKind, EffectSpec, Layer, Rgb, Scene,
     effect::{MAX_COLORS, rainbow_palette},
@@ -13,7 +13,7 @@ use led_core::{
 use slint::{ComponentHandle, Model as _, platform::Key};
 
 use crate::support::{
-    HEIGHT, WIDTH, click, ctrl,
+    HEIGHT, WIDTH, advance, click, ctrl,
     daemon::{Ctx, pid, profile},
     drag, go, press_alt, press_key, press_text, render, resize, settle, shell,
 };
@@ -21,6 +21,11 @@ use board::{ColourPart, board_place};
 
 pub fn ui(c: &Ctx) -> CustomiseUi<'_> {
     c.window.global()
+}
+
+/// The whole line under the name of the look.
+fn sub(ui: &CustomiseUi) -> String {
+    format!("{}{}", ui.get_sub(), ui.get_sub_rest())
 }
 
 /// The keyboard is connected and the look has `layers`; `screen` is on show.
@@ -59,13 +64,13 @@ fn a_burst_of_edits_is_one_preview() {
     let c = Ctx::on(Screen::Customise);
     let ui = ui(&c);
     assert_eq!(ui.get_look(), "Gaming");
-    assert_eq!(ui.get_sub(), "Wave, layer 2 of 2", "not the painted layer");
+    assert_eq!(sub(&ui), "Wave, layer 2 of 2", "not the painted layer");
     assert!(!ui.get_edited());
     ui.invoke_add_colour();
     ui.invoke_direction_picked(0);
     ui.invoke_speed_edited(2.5);
     assert!(ui.get_edited());
-    assert_eq!(ui.get_sub(), "Wave, layer 2 of 2. Not saved yet");
+    assert_eq!(sub(&ui), "Wave, layer 2 of 2. Not saved yet");
     let log = c.pump();
     let previews = Ctx::previews(&log);
     assert_eq!(previews.len(), 1, "{log:?}");
@@ -316,14 +321,60 @@ fn esc_closes_one_step_at_a_time() {
     click(window, ColourPart::Code.at(window, true));
     press_key(window, Key::Escape);
     assert_eq!((ui.get_open(), screen()), (-1, Screen::Customise));
+    let dialog = window.global::<LayersUi>();
     ui.invoke_rename();
     settle();
-    assert!(ui.get_renaming());
+    assert!(dialog.get_rename_open());
     press_key(window, Key::Escape);
-    assert!(!ui.get_renaming());
+    assert!(!dialog.get_rename_open());
     assert_eq!(screen(), Screen::Customise);
     press_key(window, Key::Escape);
     assert_eq!(screen(), Screen::Lighting);
+}
+
+/// What `run` does when the window goes or Windows ends the session.
+#[test]
+fn an_edit_of_a_moment_ago_is_on_disk_when_the_process_goes() {
+    let c = with_layers(vec![wave(&[RED, GREEN])], Screen::Customise);
+    let draft = c.host.data_dir().unwrap().join("drafts/gaming.json");
+    ui(&c).invoke_speed_edited(2.5);
+    assert!(!draft.exists(), "it waits for its tick");
+    c.app.keep_edits();
+    let written = std::fs::read_to_string(draft).unwrap();
+    assert!(written.contains("2.5"), "{written}");
+}
+
+/// The first and last column in which two pictures differ.
+fn columns_apart(a: &[u8], b: &[u8]) -> (usize, usize) {
+    let width = WIDTH as usize;
+    let differ = a.chunks(3).zip(b.chunks(3)).enumerate();
+    let columns = differ.filter(|(_, (a, b))| a != b).map(|(i, _)| i % width);
+    columns.fold((width, 0), |(from, to), x| (from.min(x), to.max(x)))
+}
+
+#[test]
+fn a_fading_toast_keeps_its_width() {
+    let c = with_layers(vec![wave(&[RED, GREEN])], Screen::Customise);
+    ui(&c).invoke_blend_clicked(3);
+    settle();
+    let open = render();
+    assert_eq!(shell(&c.window).get_toast_action(), "Undo");
+    advance(20_000);
+    slint::platform::update_timers_and_animations();
+    assert!(!shell(&c.window).get_toast_open());
+    render();
+    advance(100);
+    slint::platform::update_timers_and_animations();
+    let fading = render();
+    settle();
+    let gone = render();
+    let whole = columns_apart(open.as_bytes(), gone.as_bytes());
+    let half = columns_apart(fading.as_bytes(), gone.as_bytes());
+    assert!(whole.1 > whole.0 + 100, "{whole:?}");
+    assert!(
+        half.0.abs_diff(whole.0) <= 2 && half.1.abs_diff(whole.1) <= 2,
+        "{half:?} while fading, {whole:?} before"
+    );
 }
 
 /// A blend changes the colours and nothing else, and Undo in the toast brings back the ones from before.
@@ -455,7 +506,7 @@ fn the_board_never_moves() {
         go(&c.window, Screen::Customise);
         ui.invoke_rename();
         stays("a dialog");
-        ui.set_renaming(false);
+        c.window.global::<LayersUi>().invoke_rename_cancel();
         while model.get_layers().row_count() > 0 {
             model.invoke_delete_layer(0);
         }
@@ -468,23 +519,30 @@ fn the_board_never_moves() {
 fn a_layer_is_renamed_and_kept_as_a_preset() {
     let c = with_layers(vec![wave(&[RED, GREEN])], Screen::Customise);
     let (window, ui) = (&c.window, ui(&c));
+    let dialog = window.global::<LayersUi>();
     ui.invoke_rename();
     settle();
+    // The name the layer has now is in the field, selected.
+    assert_eq!(dialog.get_rename_text(), "Wave");
     for ch in ["C", "a", "n", "d", "y"] {
         press_text(window, ch);
     }
     press_text(window, "\n");
     c.pump();
-    assert!(!ui.get_renaming());
+    assert!(!dialog.get_rename_open());
     assert_eq!(c.draft().layers[0].name, "Candy");
-    assert_eq!(ui.get_sub(), "Candy, layer 1 of 1. Not saved yet");
+    assert_eq!(sub(&ui), "Candy, layer 1 of 1. Not saved yet");
     // An empty name is the one of the effect again.
-    ui.invoke_renamed("".into());
-    assert_eq!(ui.get_sub(), "Wave, layer 1 of 1");
+    ui.invoke_rename();
+    dialog.set_rename_text("".into());
+    dialog.invoke_rename();
+    c.pump();
+    assert_eq!(sub(&ui), "Wave, layer 1 of 1");
 
     ui.invoke_save_as_preset();
     settle();
-    assert!(window.global::<PresetsModel>().get_save_open());
+    assert!(dialog.get_save_open());
+    assert_eq!(dialog.get_save_text(), "Wave");
 }
 
 /// The selected layer stays when one comes back from its keys; from elsewhere the look opens on its main layer.
@@ -512,12 +570,12 @@ fn a_look_without_layers_leads_to_the_effects() {
     let c = with_layers(vec![], Screen::Customise);
     let ui = ui(&c);
     assert!(!ui.get_ready() && ui.get_can_add_layer());
-    assert_eq!(ui.get_sub(), "No layers yet");
+    assert_eq!(sub(&ui), "No layers yet");
     // Nothing to edit, nothing breaks.
     ui.invoke_add_colour();
     ui.invoke_blend_clicked(0);
     ui.invoke_rename();
     ui.invoke_speed_edited(2.0);
-    assert!(!ui.get_renaming() && !ui.get_edited());
+    assert!(!c.window.global::<LayersUi>().get_rename_open() && !ui.get_edited());
     c.pump();
 }
