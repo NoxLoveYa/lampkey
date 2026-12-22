@@ -73,6 +73,7 @@ export async function layers(engine) {
         s.alpha += ((s.on ? 0.25 + 0.75 * s.opacity : 0) - s.alpha) * k;
       }
       if (board && wide()) tie(board);
+      else for (const id of ORDER) lines[id].style.opacity = '0'; // no sheets to tie to
     },
     drawWith: (board) => (rgb, pressed) => {
       const sheets = ORDER.toReversed().map((id, i) => ({

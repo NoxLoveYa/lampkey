@@ -58,10 +58,13 @@ export async function createStage({ engine, canvas, layoutId, view, sway = 3, tr
     board.setView({ ...v, yaw: v.yaw + eased.x * sway + off * travel * 0.5 + enter * 9, pitch: v.pitch - eased.y * sway * 0.7 - off * travel + enter * 12, fit: v.fit * (1 - enter * 0.08) });
   }
 
+  // the GL board while it is the one that draws: a context lost for good leaves a flat board in its place
+  const solid = () => (player.board?.kind === 'gl' ? board : null);
+
   // true when `onKey` took the key that goes down or up
   function taken(key, down) {
     if (!onKey || !onKey(ids[key], down)) return false;
-    if (down && player.board?.kind === 'gl') {
+    if (down && solid()) {
       const [x, y] = board.screenOf(key);
       ambient.ring(x, y, ringColor(key));
     }
@@ -80,12 +83,12 @@ export async function createStage({ engine, canvas, layoutId, view, sway = 3, tr
     onFrame: (rgb, dt, t) => {
       last = rgb ? rgb.slice() : null;
       if (ambient.state.focusEl === host) ambient.push(rgb, player.playing ? dt : 400);
-      if (board) aim(dt);
-      if (before) before(board, rgb, dt, t);
+      if (solid()) aim(dt);
+      if (before) before(solid(), rgb, dt, t);
     },
     onPress: (key, down, byVisitor) => {
       if (onPress) onPress(key, down);
-      if (!down || !board || !byVisitor) return;
+      if (!down || !solid() || !byVisitor) return;
       const [x, y] = board.screenOf(key);
       ambient.ring(x, y, ringColor(key));
     },
@@ -98,7 +101,7 @@ export async function createStage({ engine, canvas, layoutId, view, sway = 3, tr
     return top < 0.05 ? [0.3 * RING, 0.7 * RING, RING] : c.map((v) => (v / top) * RING);
   }
 
-  const keyUnder = (e) => (board && player.board && player.board.kind === 'gl' ? board.keyAt(e.clientX, e.clientY) : -1);
+  const keyUnder = (e) => solid()?.keyAt(e.clientX, e.clientY) ?? -1;
   const press = (key, down) => {
     if (key >= 0 && !taken(key, down)) player.press(key, down);
   };
@@ -148,6 +151,6 @@ export async function createStage({ engine, canvas, layoutId, view, sway = 3, tr
     layout,
     layoutText: text,
     follow,
-    get board() { return player.board && player.board.kind === 'gl' ? board : null; },
+    get board() { return solid(); },
   };
 }

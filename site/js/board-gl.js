@@ -451,7 +451,9 @@ export function createGLBoard(canvas, layout, opts = {}) {
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     lost = true;
-    if (o.onLost && !gone) o.onLost();
+    if (gone) return;
+    canvas.style.visibility = 'hidden'; // a lost context shows as a white rectangle
+    if (o.onLost) o.onLost();
   });
   canvas.addEventListener('webglcontextrestored', () => {
     try {
@@ -460,6 +462,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
       return; // still unusable: the owner's `onLost` timer gives up
     }
     lost = false;
+    canvas.style.visibility = '';
     if (o.onRestored) o.onRestored();
   });
   // the page's font may arrive after the first legends were drawn

@@ -37,7 +37,12 @@ export async function createShelf({ engine, index, host, label, open }) {
   const board = list.length ? createGLBoard(canvas, layout, {
     view: view(),
     lamps: 0.42,
-    onLost: () => { lostTimer = setTimeout(flat, LOST_GIVE_UP); },
+    onLost: () => {
+      lostTimer = setTimeout(() => {
+        flat();
+        clear(); // no line to play them on
+      }, LOST_GIVE_UP);
+    },
     onRestored: () => {
       clearTimeout(lostTimer);
       delete host.dataset.flat;

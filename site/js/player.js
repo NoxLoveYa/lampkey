@@ -22,7 +22,7 @@ const LOST_GIVE_UP = 3000; // a lost WebGL context that does not come back in th
 
 // makeGL(canvas, layout, options): the WebGL board to use, null when WebGL is refused.
 // ghost: a reactive preset has keys pressed for it while nobody types (showcase.js).
-// release: give the board's context and the preview back while the canvas is more than a screen away.
+// release: give the board's context and the preview back while the canvas is more than a fifth of a screen away.
 // onPress(key, down, byVisitor): after a press went to the engine.
 // intercept(key): a key of the visitor's keyboard going down; true keeps it from the engine.
 export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fps = 40, legends = true, margin = 8, lift = 0, gain = 1, ghost = false, onFrame = null, onPress = null, intercept = null, makeGL = createGLBoard, release = false }) {
@@ -56,6 +56,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   function freshCanvas() {
     const old = canvas;
     canvas = old.cloneNode(false);
+    canvas.style.visibility = ''; // hidden by the board of a lost context
     old.replaceWith(canvas);
     if (io) {
       io.unobserve(old);
@@ -356,6 +357,6 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     if (wantStill) api.showStill();
     else if (!playing) paintOnce();
     schedule();
-  }, { rootMargin: '60% 0px' }).observe(canvas.parentElement);
+  }, { rootMargin: '20% 0px' }).observe(canvas.parentElement); // more, and a tall screen holds five contexts
   return api;
 }
