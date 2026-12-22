@@ -209,7 +209,7 @@ Opened from the keyboard name in the bar, whose menu also switches between keybo
 | Column | Shows | Actions |
 |---|---|---|
 | Layout | ANSI / ISO / split; "Reported by the keyboard" or "Checked by you" | Check it, Change |
-| Switches | name; "Measured", "Measured by one person", "Not measured yet", or "Colours are sent as they are" | Change, Make white look white |
+| Switches | name; "Measured", "Measured by one person", "Not measured yet", or "Colours are sent as they are"; then "space bar left out", "1 key differs" | Change, Make white look white |
 | Driver | version and state | Install, Update or Remove |
 
 - **Layout check**: stage dark, one key lit; "Press the lit key", steps 1 to 3, Skip this key, Choose myself. Ends with the result
@@ -217,8 +217,13 @@ Opened from the keyboard name in the bar, whose menu also switches between keybo
 - **Switches**: a dialog with search and groups (Yours, then by maker). "Some keys differ" goes to the stage: choose keys, then
   their switch. A switch chosen for keys applies at once; the toast's Undo reverts it.
 - **Calibration**: "Which block is plain white?", three rounds with nine blocks on the keyboard, the stage and as buttons 74 high
-  in the dock; None look white, Back a round, Adjust by hand. Fine-tune: Cool to warm, Green to pink, name, author, Export, Save.
-  Method and numbers stay as in `SWITCHES.md`.
+  in the dock; None look white, Back a round, Adjust by hand. Method and numbers are in `SWITCHES.md`.
+- **Fine-tune**: the colour wheel fills the height of the dock at the left (156, or 144 in a low window): white in the middle, a
+  small ring at the start, a handle of 24 (28 in the hand) in the colour that is sent. Beside it two equal columns of three rows
+  of 40: the colour in words with Reset, Cool to warm, Green to pink; and Leave out, Name, Author. Head: Back a round, Export, Save.
+- **Leave keys out**: the same screen; the stage chooses keys, the dock keeps the wheel and shows the keys left out, a "Space
+  bar" chip and None. Done, Esc or the arrow lead back to the colour. On the stage they are white, the others grey. The title of
+  Fine-tune is then "Match the space bar" or "Match the plain white keys".
 - **Driver**: the install dialog shows name, version, size, host, licence, source link and folder, and "Nothing is downloaded
   until you choose Install." Progress has Stop. An update keeps the old version until the new one works.
 
@@ -253,6 +258,8 @@ keep `Profile`, `opacity`, `mask`: only the words on screen change.
 |---|---|---|
 | Tab | everywhere | bar, head, dock: the order of the picture. A row of cards, chips or segments is one stop |
 | Arrows | cards, layers, segments, menus | move; in the shade field and hue slider they change the colour |
+| Arrows; Shift + arrows, Page Up/Down | colour wheel | a small step; a large one. One Tab stop |
+| Home | colour wheel | white, no correction |
 | Enter, Space | card, button | use it |
 | Ctrl+S | everywhere | Save, or keep the preset in use |
 | Esc | everywhere | one step back: menu, dialog, open colour, then the screen's parent |
