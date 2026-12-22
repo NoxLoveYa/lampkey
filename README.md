@@ -1,11 +1,53 @@
 # led-setter
 
-Lightweight RGB lighting control for keyboards, written in Rust. Native UI (no webview), tray resident, starts with the system, minimal RAM/CPU.
+led-setter sets the colour of each key on your RGB keyboard. It runs in the system tray, opens its window when you ask, and can start with Windows.
 
-First backend: Wooting RGB SDK. Other vendors plug in through SDK providers that the app detects and installs on demand.
+## What it does
 
-Status: planning. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Paints keys by hand, or runs effects that move colour across the keyboard.
+- Saves looks. Unsaved edits are kept as a draft until you save or discard them.
+- Offers presets: ready-made looks you can use as they are or change.
+- Corrects the colour for switch housings that tint the light (see [SWITCHES.md](docs/SWITCHES.md)).
 
-## License
+## Keyboards
 
-Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option. The embedded font Hanken Grotesk is under the [SIL Open Font License 1.1](crates/gui/ui/fonts/OFL.txt).
+Wooting keyboards, through the Wooting RGB SDK. Other brands are not supported yet.
+
+The app does not include the Wooting SDK. When it finds a Wooting keyboard without the SDK, it asks you to install it. Nothing is downloaded until you confirm.
+
+## Install
+
+Windows only.
+
+- **Installer:** per user, no administrator rights, installed to `%LOCALAPPDATA%\Programs\led-setter`. Not code signed yet.
+- **Portable zip:** `led-setter-<version>-windows-x64.zip`, with the program, the licence files and this README.
+
+Both are built by the release workflow ([release.yml](.github/workflows/release.yml)).
+
+## Privacy
+
+The app makes these network requests, and no others that this README knows of:
+
+- **Switch list:** when you open the switch picker, the list is fetched at most once per run, and only if the saved copy is more than a day old.
+- **Online presets:** fetched only after you press "Show online presets". The app asks again in every run.
+- **SDK catalog:** the window checks it on GitHub at most once a day while it is open.
+- **SDK download:** from the vendor's download host, only after you press Install.
+- **Key presses:** reactive effects read key presses while they run. Nothing is stored or sent.
+
+All online requests go to GitHub (`raw.githubusercontent.com`), except the SDK download above.
+
+## Build from source
+
+You need Windows, and Rust 1.88 or newer.
+
+```
+cargo build --release -p led-setter
+```
+
+The program is `target\release\led-setter.exe`. The installer also needs Inno Setup 6 (`installer/build.ps1`).
+
+The design and the code layout are in [docs/DESIGN.md](docs/DESIGN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Licence
+
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option. Third-party licences are listed in [THIRD-PARTY.md](THIRD-PARTY.md), and the app shows them on its Licences page. The embedded font Hanken Grotesk is under the [SIL Open Font License 1.1](crates/gui/ui/fonts/OFL.txt).
