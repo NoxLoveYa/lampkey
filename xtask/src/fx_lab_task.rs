@@ -1,11 +1,13 @@
 //! `cargo xtask fx-lab`: writes `mockup/fx-lab/index.html`, the page on which the candidate presets of
-//! `presets/lab/` are watched and judged. One file with everything inside (the effects as WebAssembly, the
-//! boards, the presets), so it opens from disk and asks the network for nothing. Never committed.
+//! `presets/lab/` are watched and judged, with the layered ones the app ships beside them. One file with
+//! everything inside (the effects as WebAssembly, the boards, the presets), so it opens from disk and asks the
+//! network for nothing. Never committed.
 
-use std::{error::Error, fs, path::Path};
+use std::{collections::HashSet, error::Error, fs, path::Path};
 
 use led_core::{
-    EffectSpec, Scene,
+    EffectKind, EffectSpec, Layer, Scene,
+    effect::Role,
     preset::{ONLINE_PRESET_LIMIT, Preset},
 };
 use serde_json::{Value, json};
@@ -17,7 +19,7 @@ type Res<T> = Result<T, Box<dyn Error>>;
 /// The boards of the page's switch, the default first.
 const BOARDS: [&str; 3] = ["60he-plus-ansi", "80he-ansi", "two-he-ansi"];
 /// In the order they are put in the page: each uses the ones before it.
-const SCRIPTS: [&str; 4] = ["engine.js", "board.js", "typist.js", "lab.js"];
+const SCRIPTS: [&str; 5] = ["engine.js", "board.js", "typist.js", "layers.js", "lab.js"];
 
 pub fn run() -> Res<()> {
     let root = root();
@@ -27,7 +29,7 @@ pub fn run() -> Res<()> {
         "wasm": base64(&wasm),
         "boards": boards(&root)?,
         "scenes": scenes(),
-        "presets": presets(&root.join("presets").join("lab"))?,
+        "presets": all_presets(&root)?,
     });
     let dir = root.join("mockup").join("fx-lab");
     let source = |name: &str| {
@@ -92,12 +94,22 @@ fn boards(root: &Path) -> Res<Vec<Value>> {
 fn scenes() -> Vec<Value> {
     Scene::ALL
         .iter()
-        .map(|&s| json!({ "id": s, "label": s.label(), "reactive": s.needs_input() }))
+        .map(|&s| json!({ "id": s, "label": s.label() }))
         .collect()
 }
 
+/// The shipped looks of more than one layer, then the candidates. A shipped one is `profile/<slug>`, so its
+/// verdict never meets that of a candidate of the same name.
+fn all_presets(root: &Path) -> Res<Vec<Value>> {
+    let dir = root.join("presets");
+    let mut all = presets(&dir.join("profile"), true)?;
+    all.retain(|p| p["layers"].as_array().is_some_and(|l| l.len() > 1));
+    all.extend(presets(&dir.join("lab"), false)?);
+    Ok(all)
+}
+
 /// Every `.json` of `dir`, sorted by file name, checked with the app's own parser.
-fn presets(dir: &Path) -> Res<Vec<Value>> {
+fn presets(dir: &Path, shipped: bool) -> Res<Vec<Value>> {
     let mut files = fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .map(|entry| entry.map(|e| e.path()))
@@ -110,22 +122,58 @@ fn presets(dir: &Path) -> Res<Vec<Value>> {
             let at = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
             let text = fs::read_to_string(path).map_err(|e| at(&e))?;
             let preset = Preset::parse(&text, ONLINE_PRESET_LIMIT).map_err(|e| at(&e))?;
-            let scene = preset
-                .layers
-                .iter()
-                .find_map(|l| match l.effect {
-                    EffectSpec::Scene { scene, .. } => Some(scene),
-                    _ => None,
-                })
-                .ok_or_else(|| at(&"no scene layer"))?;
-            let file = path.file_stem().map(|s| s.to_string_lossy().into_owned());
+            let scene = preset.layers.iter().find_map(|l| match l.effect {
+                EffectSpec::Scene { scene, .. } => Some(scene),
+                _ => None,
+            });
+            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+            let file = if shipped {
+                format!("profile/{stem}")
+            } else {
+                stem.into_owned()
+            };
             Ok(json!({
                 "file": file,
                 "name": preset.name,
                 "description": preset.meta.description,
                 "scene": scene,
+                "shipped": shipped,
+                "layers": layers(&preset.layers),
                 "text": text,
             }))
+        })
+        .collect()
+}
+
+/// What the page says about each layer, the top one first as in the file. Only the lowest is the base: an
+/// effect of that role lying higher adds its movement, or its colour when it is still, as the app words it.
+fn layers(layers: &[Layer]) -> Vec<Value> {
+    let lowest = layers.len().saturating_sub(1);
+    layers
+        .iter()
+        .enumerate()
+        .map(|(i, layer)| {
+            let kind = layer.effect.kind();
+            let role = match kind.role() {
+                Role::Base if i == lowest => "base",
+                Role::Base if kind == EffectKind::Static => "colour",
+                Role::Base | Role::Animated => "animated",
+                Role::Reactive => "reactive",
+                Role::Painted => "painted",
+            };
+            let mut colors = match &layer.effect {
+                EffectSpec::Paint { keys } => keys.values().copied().collect(),
+                effect => effect.colors().unwrap_or_default().to_vec(),
+            };
+            let mut seen = HashSet::new();
+            colors.retain(|c| seen.insert(*c));
+            json!({
+                "label": kind.label(),
+                "role": role,
+                "colors": colors,
+                "brightness": layer.brightness,
+                "mix": layer.blend,
+            })
         })
         .collect()
 }
@@ -186,10 +234,47 @@ mod tests {
     }
 
     #[test]
-    fn the_lab_presets_and_boards_load() {
+    fn the_presets_and_boards_load() {
         let root = root();
         assert_eq!(boards(&root).unwrap().len(), BOARDS.len());
-        let presets = presets(&root.join("presets").join("lab")).unwrap();
-        assert!(!presets.is_empty());
+        let presets = all_presets(&root).unwrap();
+        for shipped in [true, false] {
+            assert!(presets.iter().any(|p| p["shipped"] == shipped));
+        }
+        for preset in &presets {
+            let layers = preset["layers"].as_array().unwrap();
+            let bases = layers.iter().filter(|l| l["role"] == "base").count();
+            assert_eq!(bases, 1, "{}", preset["file"]);
+            assert_eq!(layers.last().unwrap()["role"], "base", "{}", preset["file"]);
+        }
+    }
+
+    #[test]
+    fn only_the_lowest_layer_is_the_base() {
+        let of = |kinds: &[EffectKind]| {
+            let pile: Vec<_> = kinds
+                .iter()
+                .map(|&k| Layer::new(EffectSpec::default_for(k)))
+                .collect();
+            layers(&pile)
+                .iter()
+                .map(|l| l["role"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        use EffectKind::*;
+        assert_eq!(
+            of(&[
+                Paint,
+                Ripple,
+                Scene(led_core::Scene::Fireflies),
+                Wave,
+                Static,
+                Static
+            ]),
+            [
+                "painted", "reactive", "animated", "animated", "colour", "base"
+            ]
+        );
+        assert_eq!(of(&[Wave]), ["base"]);
     }
 }

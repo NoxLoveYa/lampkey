@@ -23,16 +23,17 @@ async function loadEngine(base64) {
   }
 
   return {
-    preview(presetText, layoutText) {
+    /** `madeOn`: the layout text of the board whose keys the preset paints, when it paints some. */
+    preview(presetText, layoutText, madeOn) {
       const instance = current;
       const handle = call(instance, (x) => {
-        const texts = [presetText, layoutText].map((text) => {
+        const texts = [presetText, layoutText, ...(madeOn ? [madeOn] : [])].map((text) => {
           const bytes = encoder.encode(text);
           const ptr = x.ls_alloc(bytes.length);
           memory(x).set(bytes, ptr);
           return [ptr, bytes.length];
         });
-        const made = x.ls_create(...texts.flat());
+        const made = (madeOn ? x.ls_create_fitted : x.ls_create)(...texts.flat());
         const message = made ? '' : decoder.decode(memory(x).slice(x.ls_error_ptr(), x.ls_error_ptr() + x.ls_error_len()));
         for (const [ptr] of texts) x.ls_free(ptr);
         if (!made) throw new Error(message);
