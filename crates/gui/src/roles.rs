@@ -1,4 +1,4 @@
-//! What each layer of a look is, as the screens say it: the base, or what lies on it (`docs/DESIGN.md` 5.3). The role of
+//! What each layer of a look is, as the screens say it: the base, or what lies on it (`docs/DESIGN.md` 4). The role of
 //! an effect is `led_core::Role`; here its place in the pile counts too.
 //! `layers[0]` is the top layer, as in the profile.
 

@@ -19,6 +19,7 @@ use super::{
 use crate::{
     Icons, PresetCard,
     draw::{Crop, Framing},
+    effect_list, layer_view,
     look::OnKeyboard,
     online::{Failure, entries},
     preset_list::{self, Card, CardLine, card_line},
@@ -191,7 +192,7 @@ impl Shelf {
                     cover: CoverSpec {
                         layout: None,
                         framing: framing(&layers),
-                        art: Art::Layers(on_ground(&layers)),
+                        art: Art::Layers(on_card(&layers)),
                     },
                     layers: Rc::new(layers),
                     homeless: layout.map_or(0, |l| presets::to_map(preset, l)),
@@ -246,9 +247,16 @@ impl Shelf {
 }
 
 /// What a card shows of `layers`: those without a base lie on a dim one, so that they do not pass for a dark look.
-fn on_ground(layers: &[Layer]) -> Vec<Layer> {
+/// What answers to typing has the speed of the effect cards: at its own the answer is over long before the loop.
+fn on_card(layers: &[Layer]) -> Vec<Layer> {
     let ground = roles::lies_over(layers).then(ground);
-    layers.iter().cloned().chain(ground).collect()
+    let mut shown: Vec<Layer> = layers.iter().cloned().chain(ground).collect();
+    for layer in shown.iter_mut().filter(|l| l.needs_input()) {
+        if let Some(speed) = effect_list::card(&layer.effect).speed {
+            layer_view::set_speed(&mut layer.effect, speed);
+        }
+    }
+    shown
 }
 
 /// How close a card comes. Where every key does the same, a few large keys say more than a small keyboard; where the
@@ -380,13 +388,15 @@ pub(super) fn listed(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use led_core::KeyId;
 
     use super::*;
     use crate::{
         app::presets::list::{Filter, Motion},
         preset_list::Mood,
-        sample,
+        sample, thumbs,
     };
 
     fn entry(layer: &Layer, layout: Option<&str>) -> Entry {
@@ -539,5 +549,41 @@ mod tests {
         let mut masked = Layer::new(EffectSpec::solid(Rgb::WHITE));
         masked.mask = Some([KeyId::KeyW].into());
         assert_eq!(framing(&[masked]), Framing::Full);
+    }
+
+    #[test]
+    fn a_reactive_layer_shows_on_its_card_all_the_time() {
+        let layout = sample::ansi_60(false);
+        let mut hidden = Vec::new();
+        for id in [
+            "ember-ripple",
+            "ice-ripple",
+            "toxic-ripple",
+            "plasma-ripple",
+            "afterglow",
+            "neon-trail",
+            "embers",
+            "frost",
+        ] {
+            let preset = preset_list::built_in(&format!("profile/{id}")).unwrap();
+            let all = on_card(&preset.layers);
+            let mut rest = all.clone();
+            rest.retain(|l| !l.needs_input());
+            assert!(rest.len() < all.len(), "{id} has a reactive layer");
+            let [mut all, mut rest] = [all, rest].map(|l| thumbs::Player::new(&layout, &l));
+            for ms in (1100..7000).step_by(50) {
+                let t = Duration::from_millis(ms);
+                let answers = (all.colors_at(t).iter().zip(rest.colors_at(t)))
+                    .filter(|(a, b)| {
+                        let apart = [a.r.abs_diff(b.r), a.g.abs_diff(b.g), a.b.abs_diff(b.b)];
+                        apart.into_iter().max() > Some(30)
+                    })
+                    .count();
+                if answers < 2 {
+                    hidden.push(format!("{id} at {ms} ms: {answers} keys"));
+                }
+            }
+        }
+        assert!(hidden.is_empty(), "{hidden:#?}");
     }
 }
