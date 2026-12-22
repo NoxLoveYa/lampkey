@@ -3,10 +3,10 @@
 mod online;
 
 use crate::support::{
-    daemon::{Ctx, pid},
+    daemon::{Ctx, kinds},
     error, expire_error, go, settle, shell, shot, shot_both,
 };
-use gui::{LayerKind, PresetsModel, Prompt, Screen};
+use gui::{PresetsModel, Prompt, Screen, app::LookState};
 use led_core::{EffectKind, ipc::Request, preset::Preset};
 use slint::{ComponentHandle, Model as _};
 
@@ -78,168 +78,37 @@ fn browse_try_add_save_export_and_import() {
     pm.invoke_select(key_of("Ember ripple").into());
     c.pump();
 
-    // Try on keyboard shows the preset unsaved; Stop gives the saved profile back.
+    // The button that was "Try on keyboard" uses the preset: it stays, and is not in My looks until kept.
     pm.invoke_try_on();
-    let log = c.pump();
-    let tried = Ctx::previews(&log).last().map(|p| (*p).clone()).unwrap();
-    assert_eq!(tried.layers.len(), before.layers.len() + 1);
-    assert_eq!(tried.layers[0].effect.kind(), EffectKind::Ripple);
-    assert!(pm.get_trying());
-    assert_eq!(pm.get_trying_name(), "Ember ripple");
-    assert_eq!(c.draft(), before, "Try never touches the draft");
-    shot("presets-try-dark");
-    pm.invoke_try_stop();
-    let log = c.pump();
-    assert!(log.contains(&Request::RevertProfile), "{log:?}");
-    assert!(!pm.get_trying());
-    assert_eq!(c.draft(), before);
-    assert!(!model.get_unsaved());
-
-    // With edits in the draft, every way out of Try sends the draft back: another row, Esc-like Stop, leaving.
-    model.invoke_add_layer(LayerKind::Breathing);
-    c.pump();
-    let edited = c.draft();
-    assert_ne!(edited, before);
-    pm.invoke_try_on();
-    c.pump();
-    pm.invoke_select(key_of("Aurora").into());
-    let log = c.pump();
-    assert_eq!(
-        Ctx::previews(&log).last().map(|p| (*p).clone()),
-        Some(edited.clone()),
-        "another row restores the draft with its edits"
-    );
-    assert!(!pm.get_trying());
-    pm.invoke_try_on();
-    let log = c.pump();
-    assert_eq!(Ctx::previews(&log).last().unwrap().layers.len(), 1);
-    go(window, Screen::Lighting);
-    let log = c.pump();
-    assert_eq!(
-        Ctx::previews(&log).last().map(|p| (*p).clone()),
-        Some(edited.clone()),
-        "leaving the view restores the draft with its edits"
-    );
-    assert!(!pm.get_trying());
-    assert_eq!(c.draft(), edited);
-    model.invoke_revert_profile();
-    c.pump();
-    assert_eq!(c.draft(), before);
-
-    // Apply live off: the keyboard never showed the edits, so ending Try gives back the saved profile, and the
-    // draft keeps its edits.
-    model.invoke_set_apply_live(false);
-    model.invoke_add_layer(LayerKind::Breathing);
-    c.pump();
-    let edited = c.draft();
-    assert_ne!(edited, before);
-    pm.invoke_select(key_of("Ember ripple").into());
-    pm.invoke_try_on();
-    c.pump();
-    pm.invoke_try_stop();
-    let log = c.pump();
-    assert_eq!(
-        Ctx::previews(&log).last().map(|p| (*p).clone()),
-        Some(before.clone()),
-        "the saved profile comes back, not the edits the keyboard never showed"
-    );
-    assert_eq!(c.draft(), edited, "the edits stay in the draft");
-    model.invoke_set_apply_live(true);
-    model.invoke_revert_profile();
-    c.pump();
-    assert_eq!(c.draft(), before);
-
-    // Apply live on, an edit, Apply live off, then Try and Stop: the keyboard showed the edit, so it gets it back.
-    model.invoke_add_layer(LayerKind::Breathing);
-    c.pump();
-    let edited = c.draft();
-    model.invoke_set_apply_live(false);
-    pm.invoke_select(key_of("Ember ripple").into());
-    pm.invoke_try_on();
-    let log = c.pump();
-    assert_eq!(
-        Ctx::previews(&log).last().unwrap().layers.len(),
-        edited.layers.len() + 1,
-        "the trial is built on what the keyboard shows"
-    );
-    pm.invoke_try_stop();
-    let log = c.pump();
-    assert_eq!(
-        Ctx::previews(&log).last().map(|p| (*p).clone()),
-        Some(edited.clone()),
-        "the edits the keyboard showed come back, not the saved profile"
-    );
-    assert_eq!(c.draft(), edited);
-    model.invoke_set_apply_live(true);
-    model.invoke_revert_profile();
-    c.pump();
-    assert_eq!(c.draft(), before);
-
-    // Selecting another preset ends Try, so Keep cannot add a preset that is not on the keyboard.
-    pm.invoke_select(key_of("Ember ripple").into());
-    pm.invoke_try_on();
-    c.pump();
-    assert!(pm.get_trying());
-    pm.set_search("aur".into());
-    pm.invoke_filters_changed();
     let log = c.pump();
     assert!(
-        !pm.get_trying(),
-        "a filter that moves the selection ends Try"
-    );
-    assert!(log.contains(&Request::RevertProfile), "{log:?}");
-    pm.invoke_try_keep();
-    let log = c.pump();
-    assert!(
-        !log.iter()
-            .any(|r| matches!(r, Request::ImportProfile { .. })),
+        log.iter()
+            .any(|r| matches!(r, Request::SetActiveProfile { .. })),
         "{log:?}"
     );
-    assert_eq!(c.draft(), before, "Keep without a Try adds nothing");
-    pm.set_search("".into());
-    pm.invoke_filters_changed();
-    c.pump();
-    // Keep on the preset that is tried adds that one.
-    pm.invoke_select(key_of("Ember ripple").into());
-    pm.invoke_try_on();
-    c.pump();
-    assert!(pm.get_trying(), "{}", pm.get_title());
-    pm.invoke_try_keep();
-    let log = c.pump();
-    let kept = c.draft();
-    assert_eq!(
-        kept.layers.len(),
-        before.layers.len() + 1,
-        "{log:?} {}",
-        error(window)
-    );
-    assert_eq!(kept.layers[0].effect.kind(), EffectKind::Ripple);
-    assert_eq!(
-        Ctx::previews(&log).last().map(|p| (*p).clone()),
-        Some(kept),
-        "the keyboard ends on the draft with the layer"
-    );
-    assert!(!pm.get_trying());
-    model.invoke_revert_profile();
-    c.pump();
-    go(window, Screen::Presets);
-    c.pump();
+    let key = key_of("Ember ripple");
+    assert_eq!(app.look_head().state, LookState::Preset { key });
+    assert_eq!(kinds(&c.draft()), [EffectKind::Ripple]);
+    assert!(!app.profile_names().contains(&"Ember ripple".to_string()));
+    shot("presets-used-dark");
 
-    // The daemon switches the active profile while Try is up: Try ends, and nothing is sent to restore the old one.
-    pm.invoke_select(key_of("Ember ripple").into());
-    pm.invoke_try_on();
-    c.pump();
-    assert!(pm.get_trying());
-    {
-        let mut fake = c.fake.borrow_mut();
-        fake.active = pid("gaming");
-        fake.draft = None;
-    }
-    let event = c.fake.borrow().active_event();
-    c.app.handle(event);
+    // Opening another preset changes nothing on the keyboard.
+    pm.invoke_select(key_of("Aurora").into());
     let log = c.pump();
-    assert!(!pm.get_trying());
-    assert!(!log.contains(&Request::RevertProfile), "{log:?}");
+    assert!(
+        !log.iter().any(|r| matches!(
+            r,
+            Request::PreviewProfile(_)
+                | Request::SetActiveProfile { .. }
+                | Request::ImportProfile { .. }
+        )),
+        "{log:?}"
+    );
+    // Keeping it adds it to My looks.
+    model.invoke_save_profile();
+    c.pump();
+    assert!(app.profile_names().contains(&"Ember ripple".to_string()));
+    assert_eq!(app.look_head().state, LookState::Saved);
     model.invoke_pick_profile("work".into());
     c.pump();
     assert_eq!(model.get_profile_name(), "Work");
@@ -289,14 +158,16 @@ fn browse_try_add_save_export_and_import() {
         })
         .expect("the preset goes to the daemon as a profile file");
     assert!(json.contains("Aurora"), "{json}");
-    assert_eq!(shell(window).get_toast_text(), "Added Imported to profiles");
+    assert_eq!(shell(window).get_toast_text(), "Added Aurora to profiles");
     assert_eq!(shell(window).get_toast_action(), "Use now");
     shot("presets-added-dark");
     shell(window).invoke_toast_clicked();
     let log = c.pump();
-    assert!(log.contains(&Request::SetActiveProfile {
-        id: pid("imported")
-    }));
+    assert!(
+        log.iter()
+            .any(|r| matches!(r, Request::SetActiveProfile { .. }))
+    );
+    assert_eq!(model.get_profile_name(), "Aurora");
     model.invoke_pick_profile("work".into());
     c.pump();
     assert_eq!(model.get_profile_name(), "Work");

@@ -60,11 +60,7 @@ pub(crate) fn known_layers<'a>(s: &'a State, id: &ProfileId) -> Option<&'a [Laye
     if s.active.as_ref() == Some(id) {
         return s.draft.as_ref().map(|d| d.saved().layers.as_slice());
     }
-    s.looks
-        .detail
-        .as_ref()
-        .filter(|d| &d.id == id)
-        .map(|d| d.layers.as_slice())
+    s.session.look(id).map(|p| p.layers.as_slice())
 }
 
 impl App {

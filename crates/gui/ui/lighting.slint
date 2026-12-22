@@ -179,7 +179,7 @@ export component LightingView inherits Rectangle {
     shortcuts := KeyScope {
         key-pressed(event) => {
             if (event.modifiers.control && (event.text == "s" || event.text == "S" || event.text == "\u{13}")) {
-                if (Model.unsaved) { Model.save-profile(); }
+                Model.save-profile();
                 return accept;
             }
             if (event.modifiers.control && (event.text == "l" || event.text == "L" || event.text == "\u{c}")) {

@@ -193,6 +193,10 @@ impl App {
                     shell.waiting = Some(new);
                     return;
                 }
+                // The Undo of an edit goes first; what the edit itself said waits behind it.
+                Some(old) if new.undoes_edit && !old.error && old.action.is_none() => {
+                    shell.waiting = Some(old);
+                }
                 // An error must not take an Undo away.
                 Some(old) if new.error && old.action.is_some() => shell.waiting = Some(old),
                 _ => {}

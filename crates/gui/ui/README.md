@@ -86,6 +86,25 @@ drawn, within the budget of section 8 of the design.
 
 **Timer.** `motion.rs` has the only timer that repeats, for stage and covers. Do not start another; it stops when nothing moves.
 
+## Looks (`src/app/looks.rs`)
+
+`look::Session` owns looks, unsaved changes and the preset in use. A screen calls `App`; never send a profile request
+itself. Each call takes effect at once, says its own toasts and errors, and the areas hear of it in `draft_changed` and
+`profiles_changed`.
+
+| To | Call |
+|---|---|
+| use a look, a preset | `use_look(&id)`, `use_preset(key, &preset)` (keys are placed on the keyboard shown) |
+| keep the preset in use | `keep_preset()` |
+| Ctrl+S, Undo changes | `save_profile()`, `revert_profile()` |
+| new, rename, duplicate | `new_look(name)`, `rename_look(&id, name)`, `duplicate_look(&id)` |
+| delete | `ask_delete_look(&id)`: asks first, the toast undoes |
+| files | `import_look()`, `export_look(&id)`: the host asks for the path |
+| the cards of My looks | `my_looks()`: `LookRow { id, name, layers, on_keyboard, not_saved }`, in the daemon's order |
+| the head of Lighting | `look_head()`: `Head { id, name, state, first_run, trouble }` |
+
+`LookState`: `Saved`, `Edited`, `Preset { key }`. `Trouble`: `NoKeyboard`, `NoDriver { provider }`, `Device(words)`.
+
 ## Tests
 
 `cargo test -p gui --test ui <area>`. Everything is off-screen and the clock is the test's own, so nothing waits.
@@ -98,5 +117,7 @@ advance(5_000);                         // time passes
 resize(900, 600);
 shot_both("keys-some-900x600", &c.window); // target-shots/<name>-{dark,light}.png
 ```
+
+`tests/ui/real_daemon.rs` drives the window against the daemon's engine and server, headless, on its own pipe.
 
 Hooks that are private to the crate are tested in `src/app/tests.rs`.

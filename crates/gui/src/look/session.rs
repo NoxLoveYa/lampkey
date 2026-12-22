@@ -252,6 +252,20 @@ impl Session {
         }
     }
 
+    /// The saved form of what is on the keyboard, and the same with its unsaved changes: what an editor starts from.
+    pub fn editing(&self) -> Option<(&Profile, &Profile)> {
+        match &self.current {
+            Current::Unknown => None,
+            Current::Look(id) => Some((self.saved.get(id)?, self.look(id)?)),
+            Current::Making(seq) => self.making_of(*seq).map(|m| (&m.content, m.shown())),
+        }
+    }
+
+    /// The saved form of a profile, once it was read.
+    pub fn saved(&self, id: &ProfileId) -> Option<&Profile> {
+        self.saved.get(id)
+    }
+
     /// A look with its unsaved changes, for its card.
     pub fn look(&self, id: &ProfileId) -> Option<&Profile> {
         match self.drafts.get(id) {

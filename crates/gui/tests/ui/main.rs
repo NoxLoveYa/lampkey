@@ -9,6 +9,7 @@ mod looks;
 mod match_keys;
 mod picker;
 mod presets;
+mod real_daemon;
 mod settings;
 mod sheet;
 mod shell;

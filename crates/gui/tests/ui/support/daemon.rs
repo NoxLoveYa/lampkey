@@ -15,6 +15,7 @@ use led_core::{
     device::{DeviceEntry, DeviceLayout, DeviceStatus, Event},
     ipc::{Request, Response},
     profile::{ActiveProfile, ProfileList},
+    profile_file::ProfileFile,
     provider::{Capabilities, LayoutChoice, Lighting},
 };
 use slint::{ComponentHandle, Model as _};
@@ -269,6 +270,9 @@ impl Fake {
                 (Response::Ok, vec![self.active_event(), self.preview()])
             }
             Request::SaveProfile(p) => {
+                if self.saved(&p.id).is_none() {
+                    return (Response::Error("no such profile".into()), vec![]);
+                }
                 self.saved.retain(|s| s.id != p.id);
                 self.saved.push(p.clone());
                 self.draft = None;
@@ -309,6 +313,10 @@ impl Fake {
                 (Response::Ok, vec![changed()])
             }
             Request::DeleteProfile { id } => {
+                if self.saved.len() == 1 {
+                    let why = "the last profile cannot be deleted";
+                    return (Response::Error(why.into()), vec![]);
+                }
                 self.saved.retain(|p| &p.id != id);
                 let mut events = vec![changed()];
                 if &self.active == id {
@@ -318,19 +326,34 @@ impl Fake {
                 }
                 (Response::Ok, events)
             }
-            Request::ImportProfile { .. } => {
-                let p = profile(
-                    "imported",
-                    "Imported",
-                    vec![Layer::new(EffectSpec::solid(Rgb::new(255, 0, 128)))],
-                );
+            Request::ImportProfile { json } => {
+                let id = self.new_id();
+                let mut p = match ProfileFile::parse(id, json) {
+                    Ok(p) => p,
+                    Err(e) => return (Response::Error(e.to_string()), vec![]),
+                };
+                // A taken name gets " 2", " 3", ... as in the daemon.
+                let base = p.name.clone();
+                for n in 2.. {
+                    if !self
+                        .saved
+                        .iter()
+                        .any(|s| s.name.eq_ignore_ascii_case(&p.name))
+                    {
+                        break;
+                    }
+                    p.name = format!("{base} {n}");
+                }
                 self.saved.push(p.clone());
                 (Response::Profile(p), vec![changed()])
             }
-            Request::ExportProfile { id } => (
-                Response::ProfileJson(format!("{{\"profile\":\"{}\"}}", id.as_str())),
-                vec![],
-            ),
+            Request::ExportProfile { id } => match self.saved(id) {
+                Some(p) => (
+                    Response::ProfileJson(ProfileFile::from_profile(p).to_json().unwrap()),
+                    vec![],
+                ),
+                None => (Response::Error("no such profile".into()), vec![]),
+            },
             Request::GetSettings => (Response::Settings(self.settings.clone()), vec![]),
             Request::SetSettings(s) => {
                 self.settings = s.clone();
@@ -353,13 +376,17 @@ pub struct Ctx {
 impl Ctx {
     /// A new window; the daemon was not answered yet and there is no keyboard.
     pub fn new() -> Self {
+        Self::with_host(Rc::new(StubHost::default()))
+    }
+
+    /// A new window on the machine of `host`: what an earlier one left in its data folder is there.
+    pub fn with_host(host: Rc<StubHost>) -> Self {
         let window = open_window();
         let about = window.global::<gui::SettingsUi>();
         about.set_version("0.1.0".into());
         about.set_licence("MIT OR Apache-2.0".into());
         about.set_repo_url("https://example.invalid/repo".into());
         let fake = Rc::new(RefCell::new(Fake::new(sample::ansi_60(false))));
-        let host = Rc::new(StubHost::default());
         let sent: Sent = Rc::default();
         let app = App::new(&window, recorder(&sent), host.clone());
         Self {

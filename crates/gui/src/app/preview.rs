@@ -1,7 +1,7 @@
 //! The live preview: the draft goes to the daemon while Apply live is on, and the daemon's frames and held keys
 //! come back to the canvas while Lighting is on screen.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Instant};
 
 use led_core::{DeviceId, Frame, KeyId, device::Topic, ipc::Request};
 
@@ -46,57 +46,43 @@ impl App {
         }
     }
 
-    /// Apply live: on sends the draft as it is now, off leaves the keyboard on what it shows.
+    /// Apply live: on sends the draft as it is now, off takes it back from the keyboard.
     pub(crate) fn set_apply_live(&self, on: bool) {
         self.state.borrow_mut().apply_live = on;
         self.with_model(|m| m.set_apply_live(on));
-        if on {
-            self.schedule_preview();
-        }
+        self.with_session(|s| s.set_live(on));
     }
 
-    /// The draft changed: send it on the next tick (one request for a whole slider drag).
-    pub(crate) fn schedule_preview(&self) {
+    /// The draft changed: the session gets it on the next tick (one preview for a whole burst of edits).
+    pub(crate) fn schedule_edit(&self) {
         let arm = {
             let mut s = self.state.borrow_mut();
-            s.apply_live && s.draft.is_some() && s.outbox.edit()
+            s.draft.is_some() && s.outbox.edit()
         };
         if arm {
             let weak = self.me.clone();
             self.preview_timer
                 .start(slint::TimerMode::SingleShot, PREVIEW_TICK, move || {
                     if let Some(app) = weak.upgrade() {
-                        app.flush_preview();
+                        app.flush_edit();
                     }
                 });
         }
     }
 
-    /// Sends the draft as the daemon's preview.
-    #[doc(hidden)]
-    pub fn flush_preview(&self) {
+    /// Hands a waiting edit to the session, which shows it on the keyboard and keeps it.
+    pub(crate) fn flush_edit(&self) {
         let profile = {
             let mut s = self.state.borrow_mut();
-            if !s.outbox.take() || !s.apply_live {
+            if !s.outbox.take() {
                 return;
             }
-            let Some(draft) = &s.draft else { return };
-            let profile = draft.profile().clone();
-            s.gate.sent();
-            // What the keyboard shows from now on: Try on keyboard gives exactly this back.
-            s.presets.shown = Some(profile.clone());
-            profile
+            s.draft.as_ref().map(|d| d.profile().clone())
         };
-        self.send(Request::PreviewProfile(profile), Tag::Preview);
-    }
-
-    /// Edits not yet sent are forgotten: the draft they belong to ended (saved, reverted, switched away). The
-    /// daemon's preview ends with it, so the keyboard shows the saved profile again.
-    pub(crate) fn drop_pending_preview(&self) {
         self.preview_timer.stop();
-        let mut s = self.state.borrow_mut();
-        s.outbox.drop_pending();
-        s.presets.shown = None;
+        if let Some(profile) = profile {
+            self.run_session(|s| s.edit(profile, Instant::now()));
+        }
     }
 
     /// A `Topic::Preview` event: the keys held, and the frame the profile renders when it may replace the canvas.

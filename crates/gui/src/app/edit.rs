@@ -2,21 +2,29 @@
 //! shows it.
 
 use super::App;
-use crate::draft::Draft;
+use crate::{draft::Draft, look::OnKeyboard};
 
 impl App {
-    /// Runs `f` on the draft; `None` while the active profile is not loaded yet.
+    /// Runs `f` on the draft; `None` until the daemon has said what is on the keyboard.
     pub(crate) fn with_draft<R>(&self, f: impl FnOnce(&mut Draft) -> R) -> Option<R> {
         self.state.borrow_mut().draft.as_mut().map(f)
     }
 
-    /// The draft changed: redraw the layer list and inspector, and send it to the daemon when Apply live is on.
+    /// The draft changed: redraw the layer list and inspector, and give it to the session, which keeps it and shows
+    /// it on the keyboard when Apply live is on.
     /// `write_sliders` is false while a slider of the inspector is being dragged, so it isn't moved under the pointer.
     pub(crate) fn edited(&self, write_sliders: bool) {
         self.drop_edit_undo();
         self.state.borrow_mut().paint_gen += 1;
         self.draft_changed(write_sliders);
-        self.schedule_preview();
+        self.schedule_edit();
+        // The first edit of a preset keeps it: at once, so the toast of that comes before the "Undo" of this edit.
+        if matches!(
+            self.state.borrow().session.on_keyboard(),
+            OnKeyboard::Preset { .. }
+        ) {
+            self.flush_edit();
+        }
     }
 
     /// Tells the areas that the draft, or the selected layer, is another one. An edit calls [`App::edited`] instead.

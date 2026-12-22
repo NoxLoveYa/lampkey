@@ -162,8 +162,11 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
         app.open_install(provider);
     }
 
-    window.run()?;
+    let ran = window.run();
+    // The window is closed, or the daemon went away: what was typed last is written before the process ends.
+    app.flush_drafts();
     APP.with(|slot| slot.borrow_mut().take());
+    ran?;
     Ok(())
 }
 

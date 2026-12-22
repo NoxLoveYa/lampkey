@@ -8,7 +8,7 @@ use crate::support::{
     drag, go, move_to, press_key, press_text, resize, set_dark, settle, shell, shot, shot_both,
     ux_both, ux_small,
 };
-use gui::{LayerKind, MainWindow, Model, PresetsModel, Prompt, Screen, app::App};
+use gui::{LayerKind, MainWindow, Model, PresetsModel, Screen, app::App};
 use led_core::{EffectSpec, KeyId, Rgb, ipc::Request};
 use slint::{
     ComponentHandle, LogicalPosition, Model as _,
@@ -377,6 +377,11 @@ fn layer_menu_real(c: &Ctx, app: &App, model: &Model<'_>, pm: &PresetsModel<'_>)
         );
         end();
         c.pump();
+        // "Undo changes" has an Undo of its own, which does bring the draft back.
+        let text = shell(window).get_toast_text();
+        if text.starts_with("Undid the changes") {
+            return;
+        }
         ck.that(
             !(shell(window).get_toast_open() && shell(window).get_toast_action() == "Undo"),
             || {
@@ -404,9 +409,6 @@ fn layer_menu_real(c: &Ctx, app: &App, model: &Model<'_>, pm: &PresetsModel<'_>)
             "work"
         };
         model.invoke_pick_profile(other.into());
-        if model.get_prompt() == Prompt::SwitchProfile {
-            model.invoke_prompt_secondary_clicked();
-        }
     });
     model.invoke_pick_profile(active.as_str().into());
     c.pump();

@@ -3,6 +3,7 @@
 mod client;
 mod engine;
 mod gui_launcher;
+mod headless;
 mod remote;
 mod server;
 mod system_host;
@@ -29,6 +30,7 @@ use engine::{EngineConfig, EngineHandle, Retry};
 use gui_launcher::{GuiLauncher, OpenGui};
 use system_host::SystemHost;
 
+pub use headless::serve_headless;
 pub use remote::open_gui_in_running_daemon;
 
 /// Result of looking for another daemon in this session.

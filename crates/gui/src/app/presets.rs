@@ -6,7 +6,7 @@
 use std::{collections::HashMap, rc::Rc};
 
 use led_core::{
-    DeviceId, EffectKind, Layer, Layout, Profile, ProfileId,
+    DeviceId, EffectKind, Layer, Layout, Profile,
     ipc::Request,
     preset::{self, Kind, MAX_DESCRIPTION_CHARS, MAX_TAGS, Preset},
 };
@@ -50,17 +50,6 @@ pub(crate) struct Models {
     pub(super) other_colors: Rc<VecModel<LayerPresetRow>>,
     /// How many rows of `layer_presets` each group has (Yours, Downloaded, Built in).
     pub(super) group_counts: Rc<VecModel<i32>>,
-}
-
-/// A preset the keyboard shows for a moment (Try on keyboard).
-struct Trying {
-    key: String,
-    name: String,
-    /// The profile that was active: when another one is by the time Try ends, there is nothing to restore.
-    active: ProfileId,
-    /// What the keyboard showed before Try (`PresetsState::shown`, or the draft when its edits were about to go
-    /// out); `None` when it showed the saved profile.
-    restore: Option<Profile>,
 }
 
 /// What a row draws that costs something (its picture, and the "N keys to map" line), kept per row so a keystroke
@@ -171,16 +160,11 @@ pub(crate) struct PresetsState {
     /// "Any tag" first, then every tag of the presets.
     tag_options: Vec<String>,
     pub(crate) paused: bool,
-    trying: Option<Trying>,
     /// The entry of Yours the delete prompt asks about.
     deleting: Option<String>,
     save: Option<SaveCtx>,
     /// The Online group: the list, and where each file is.
     pub(super) online: OnlineState,
-    /// The profile the daemon was last told to show as a preview, while it is still what the keyboard shows (the
-    /// preview of the draft, or a Try that was stopped). `None`: the keyboard shows the saved profile. Set when a
-    /// preview goes out, cleared whenever the daemon's draft ends (`drop_pending_preview`).
-    pub(crate) shown: Option<Profile>,
     art: RowArt,
     /// What the inspector's Preset menu lists now, so a slider drag does not build or write the same rows again.
     pub(super) layer_menu: layer_presets::Shown,
@@ -288,7 +272,7 @@ impl Area for PresetPage {
 }
 
 /// `preset` with its keys placed on the keyboard shown (the sample keyboard when there is none).
-fn on_keyboard(preset: &Preset, layout: Option<&Layout>) -> Preset {
+pub(super) fn on_keyboard(preset: &Preset, layout: Option<&Layout>) -> Preset {
     with_layout(layout, |l| {
         presets::mapped(preset, l).unwrap_or_else(|_| preset.clone())
     })
@@ -536,15 +520,14 @@ struct Detail {
 /// What the Add and Try buttons say and whether they are on, for a preset of `kind` (here or only in the index).
 /// `usable` is false when something else rules both out (the preset needs a newer app, or is not here and no network
 /// is known).
-fn actions(s: &State, entry: &Entry, kind: Kind, usable: bool) -> (String, bool, bool) {
+fn actions(s: &State, kind: Kind, usable: bool) -> (String, bool, bool) {
     let draft = s.draft.as_ref();
     let room = usable && draft.is_some_and(|d| kind == Kind::Profile || d.can_add());
     let label = match (kind, draft) {
         (Kind::Effect, Some(d)) => format!("Add to {}", d.profile().name),
         _ => "Add to profiles".to_owned(),
     };
-    let tried = s.presets.trying.as_ref().map(|t| &t.key) == Some(&entry.key);
-    (label, room, room && !tried)
+    (label, room, usable)
 }
 
 /// An online preset that is not downloaded: what the index tells, and how its download stands.
@@ -573,7 +556,7 @@ fn remote_detail(
         _ => (compat.text, compat.ok, compat.warn),
     };
     let reachable = !(s.presets.online.offline() && !matches!(remote.fetch, Fetch::Downloading(_)));
-    let (add_label, can_add, can_try) = actions(s, entry, index.kind, reachable && !newer);
+    let (add_label, can_add, can_try) = actions(s, index.kind, reachable && !newer);
     let (facts_label, facts_text) = online_entries::detail_facts(index);
     // The index's still: the keys as made, always on the layout the frame is on.
     let frame = frame_of(index);
@@ -658,7 +641,7 @@ fn detail_of(s: &State, entry: &Entry, preview: PreviewSpec) -> Detail {
     let stage = stage_of(preset, layout);
     let colors = thumbs::still(&stage.layout, &stage.layers);
     let (caption_lead, caption_board) = caption_of(preset, &stage, layout);
-    let (add_label, can_add, can_try) = actions(s, entry, preset.kind, true);
+    let (add_label, can_add, can_try) = actions(s, preset.kind, true);
     let (facts_label, facts_text) = presets::detail_facts(preset);
     Detail {
         broken: false,
@@ -699,12 +682,9 @@ struct View {
     empty: String,
     filtered: bool,
     detail: Option<Detail>,
-    trying: Option<String>,
     online: online::OnlineView,
     /// "ONLINE  0" over the note of an Online group that has no rows.
     online_heading: String,
-    /// The selection had to move to a row that is shown (a filter hid the selected one).
-    selection_moved: bool,
 }
 
 fn build_view(s: &mut State, preview: PreviewSpec, now: Option<u64>) -> View {
@@ -748,7 +728,6 @@ fn build_view(s: &mut State, preview: PreviewSpec, now: Option<u64>) -> View {
     }
     let online_rows = shown.iter().any(|e| e.source == Source::Online);
     drop(shown);
-    let selection_moved = selected.is_some() && selected != effective;
     p.selected = effective.clone();
     p.tag_options = tag_options.clone();
 
@@ -796,10 +775,8 @@ fn build_view(s: &mut State, preview: PreviewSpec, now: Option<u64>) -> View {
         empty,
         filtered: narrowed,
         detail,
-        trying: s.presets.trying.as_ref().map(|t| t.name.clone()),
         online,
         online_heading,
-        selection_moved,
     }
 }
 
@@ -869,10 +846,6 @@ impl App {
             let mut s = self.state.borrow_mut();
             build_view(&mut s, preview, now)
         };
-        // The detail the keyboard shows moved on to another preset: Try ends, and the view is built again for it.
-        if view.selection_moved && self.state.borrow().presets.trying.is_some() {
-            return self.stop_try();
-        }
         super::sync_model(&self.preset_models.rows, view.rows);
         super::sync_model(&self.preset_models.gallery, view.gallery);
         super::sync_model(
@@ -912,8 +885,6 @@ impl App {
             m.set_online_note(note.into());
             m.set_online_retry(view.online.retry && !view.online_heading.is_empty());
             m.set_online_heading(view.online_heading.as_str().into());
-            m.set_trying(view.trying.is_some());
-            m.set_trying_name(view.trying.unwrap_or_default().as_str().into());
             m.set_has_detail(detail.is_some());
             if let Some(d) = detail {
                 m.set_broken(d.broken);
@@ -954,26 +925,13 @@ impl App {
         self.online_opened();
     }
 
-    /// Try ends when they are left.
     fn presets_left(&self) {
-        self.stop_try();
         self.online_left();
     }
 
-    /// The profiles or the draft changed (the active profile, a rename, an edit): what Add says follows.
+    /// The looks or the draft changed (another look, a rename, an edit): what Add says follows.
     pub(crate) fn profile_state_changed(&self) {
-        let stale = {
-            let s = self.state.borrow();
-            s.presets
-                .trying
-                .as_ref()
-                .is_some_and(|t| s.active.as_ref() != Some(&t.active))
-        };
-        if stale {
-            // The profile Try was on is gone: the daemon dropped its draft with it.
-            self.state.borrow_mut().presets.trying = None;
-        }
-        if stale || self.state.borrow().screen.shows_presets() {
+        if self.state.borrow().screen.shows_presets() {
             self.sync_presets_ui();
         }
     }
@@ -1228,11 +1186,10 @@ impl App {
     /// The daemon made the profile of a preset: it is selected in Profiles, and the toast offers to use it.
     pub(crate) fn preset_added(&self, profile: Profile) {
         let (id, name) = (profile.id.clone(), profile.name.clone());
-        self.profile_added(profile, false);
         self.toast_with(
             &format!("Added {name} to profiles"),
             "Use now",
-            move |app| app.pick_profile_id(id),
+            move |app| app.use_look(&id),
         );
     }
 
@@ -1255,8 +1212,6 @@ impl App {
         }
         self.state.borrow_mut().paint.color_index = 0;
         self.pull_picker_from_layer();
-        // Before the view changes: leaving it ends Try, and that must see the layer as an edit that goes out
-        // (reverting would replace the draft with the saved profile and lose it).
         self.edited(true);
         self.with_model(|m| m.set_gallery_open(false));
         self.go(Screen::Lighting);
@@ -1266,114 +1221,21 @@ impl App {
         self.toast(&format!("Added {name} to {profile}"));
     }
 
-    // ---- Try on keyboard ----
+    // ---- Use ----
 
+    /// The button that was "Try on keyboard": the preset is used and stays on the keyboard.
     pub(super) fn try_selected(&self) {
         if self.online_gate(Intent::Try) {
             return;
         }
-        let Some((entry, preset)) = self.selected_preset() else {
-            return;
-        };
-        // One try at a time; another preset first gives the keyboard back.
-        self.stop_try();
-        let trial = {
-            let s = self.state.borrow();
-            match (s.draft.as_ref(), s.active.clone()) {
-                (Some(draft), Some(active)) => {
-                    // What the keyboard shows now, which the trial is built on and Stop gives back. Edits that
-                    // were about to go out (Apply live) are what it would show a moment later.
-                    let restore = if s.outbox.is_pending() {
-                        Some(draft.profile().clone())
-                    } else {
-                        s.presets.shown.clone()
-                    };
-                    let base = restore.as_ref().unwrap_or_else(|| draft.saved());
-                    let on_board = on_keyboard(&preset, s.layout.as_ref());
-                    Some(
-                        presets::trial_profile(base, &on_board)
-                            .map(|profile| (profile, active, restore)),
-                    )
-                }
-                _ => None,
-            }
-        };
-        let (profile, active, restore) = match trial {
-            None => {
-                self.show_error("The profile is still loading. Try again in a moment.");
-                return;
-            }
-            Some(None) => {
-                self.show_error("A profile has at most 16 layers. Remove one to try another.");
-                return;
-            }
-            Some(Some(trial)) => trial,
-        };
-        self.drop_pending_preview();
-        self.state.borrow_mut().gate.sent();
-        self.send(Request::PreviewProfile(profile), Tag::Preview);
-        self.state.borrow_mut().presets.trying = Some(Trying {
-            key: entry.key,
-            name: entry.title,
-            active,
-            restore,
-        });
-        self.sync_presets_ui();
-    }
-
-    /// Gives the keyboard back what it showed before Try: the profile it was showing as a preview, else the saved
-    /// profile. The GUI's draft was never touched by Try, and `revert_profile` would replace it, so while the draft
-    /// has edits the saved profile goes out as a preview too, and the edits stay.
-    pub(crate) fn stop_try(&self) {
-        let Some(trying) = self.state.borrow_mut().presets.trying.take() else {
-            return;
-        };
-        let (same, pending, saved_if_dirty) = {
-            let s = self.state.borrow();
-            (
-                s.active.as_ref() == Some(&trying.active),
-                // Edits made while Try was up (Keep adds a layer) that are about to go out: they win.
-                s.draft
-                    .as_ref()
-                    .filter(|_| s.outbox.is_pending())
-                    .map(|d| d.profile().clone()),
-                s.draft
-                    .as_ref()
-                    .filter(|d| d.is_dirty())
-                    .map(|d| d.saved().clone()),
-            )
-        };
-        if same {
-            match (pending.or(trying.restore), saved_if_dirty) {
-                (Some(shown), _) | (None, Some(shown)) => self.preview_on_keyboard(shown),
-                (None, None) => self.revert_profile(),
-            }
-        }
-        self.sync_presets_ui();
-    }
-
-    /// Sends `profile` as the daemon's preview and remembers that the keyboard shows it.
-    fn preview_on_keyboard(&self, profile: Profile) {
-        self.drop_pending_preview();
-        self.state.borrow_mut().gate.sent();
-        self.send(Request::PreviewProfile(profile.clone()), Tag::Preview);
-        self.state.borrow_mut().presets.shown = Some(profile);
-    }
-
-    /// "Keep" of the banner: adds the preset on the keyboard. Selecting another preset ends Try, so it is the one.
-    fn try_keep(&self) {
-        let tried = {
-            let s = self.state.borrow();
-            s.presets.trying.as_ref().map(|t| t.key.clone())
-        };
-        match tried {
-            Some(key) if self.state.borrow().presets.selected.as_ref() == Some(&key) => {
-                self.add_selected();
-            }
-            Some(_) => self.stop_try(),
-            None => {}
+        if let Some((entry, preset)) = self.selected_preset() {
+            self.use_preset(&entry.key, &preset);
         }
     }
+
+    /// Try is gone, so there is nothing to stop.
+    // shortcut: kept for the call in `layer_presets.rs`, which another change owns; remove both together.
+    pub(crate) fn stop_try(&self) {}
 
     // ---- Export, import, delete ----
 
@@ -1421,7 +1283,6 @@ impl App {
             });
         match parsed {
             Ok(preset) => {
-                self.stop_try();
                 self.add_preset(preset);
             }
             Err(e) => self.show_error(&format!("Couldn't read {}: {e}", file_name(&path))),
@@ -1462,7 +1323,6 @@ impl App {
         };
         match store.delete(&entry) {
             Ok(()) => {
-                self.stop_try();
                 self.reload_yours();
                 self.sync_presets_ui();
                 self.toast(&format!("Deleted {}", entry.title));
@@ -1484,7 +1344,7 @@ impl App {
             let whole = if id == s.active.as_ref() {
                 s.draft.as_ref().map(|d| d.profile().clone())
             } else {
-                s.looks.detail.clone().filter(|d| Some(&d.id) == id)
+                id.and_then(|id| s.session.look(id)).cloned()
             };
             let layer = s.draft.as_ref().and_then(Draft::selected_layer).cloned();
             (whole, layer)
@@ -1850,8 +1710,6 @@ impl App {
         on!(on_delete_selected, |a| a.delete_selected());
         on!(on_tag_clicked, |a, tag| a.tag_clicked(&tag));
         on!(on_review, |a| a.review_selected());
-        on!(on_try_keep, |a| a.try_keep());
-        on!(on_try_stop, |a| a.stop_try());
         on!(on_gallery_pick, |a, key| a.gallery_pick(&key));
         on!(on_browse_effects, |a| a.browse_effects());
         on!(on_open_save, |a, what| a.open_save(what));

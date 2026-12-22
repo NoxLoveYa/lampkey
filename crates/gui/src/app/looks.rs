@@ -1,12 +1,16 @@
-//! Looks (profiles): the switcher of the Lighting header, the Profiles screen, the draft's life (load, save, revert,
-//! switch) and the question the GUI asks before it throws edits away.
+//! Looks (`docs/DESIGN.md` 5.1, 5.2, 5.9): what a screen can do with them and read about them (`ui/README.md`,
+//! "Looks"), the My looks screen and the confirm dialog.
 
-use std::path::Path;
+use std::{io, path::Path};
 
 use led_core::{
-    Profile, ProfileId,
+    Layer, ProfileId,
+    device::DeviceStatus,
+    effect::MAX_NAME_CHARS,
     ipc::Request,
-    profile::{PROFILE_JSON_LIMIT, ProfileList, ProfileSummary},
+    preset::Preset,
+    profile::{PROFILE_JSON_LIMIT, ProfileSummary},
+    profile_file::ProfileFile,
 };
 use slint::{ComponentHandle, Image, SharedString};
 
@@ -14,11 +18,17 @@ use super::{
     App, Tag,
     anim::{ROW_SIZE, known_layers, with_layout},
     area::{Area, on},
+    presets::on_keyboard,
+    session::Seen,
     sync_model,
 };
 use crate::{
-    MainWindow, Model, ProfileRow, Prompt, Screen, draft::Draft, host::export_file_name,
-    layer_view, thumbs,
+    MainWindow, Model, ProfileRow, Prompt, Screen,
+    draft::Draft,
+    host::export_file_name,
+    layer_view,
+    look::{OnKeyboard, Session},
+    thumbs,
 };
 
 /// The area `looks`: `ui/looks`.
@@ -29,14 +39,55 @@ pub(crate) struct Looks;
 pub(crate) struct LooksState {
     /// The look chosen in the list.
     pub selected: Option<ProfileId>,
-    /// The saved profile of `selected` when it is not the active one.
-    pub detail: Option<Profile>,
-    /// A profile to switch to once the unsaved-changes prompt is answered, or to delete once confirmed.
-    pub pending: Option<ProfileId>,
-    /// "Edit lighting" on another profile: go to Lighting once it is active.
-    pub edit_after_switch: bool,
-    /// The profile to activate once Save (of the unsaved-changes prompt) is answered.
-    pub switch_after_save: Option<ProfileId>,
+    /// The look to delete once confirmed.
+    pending: Option<ProfileId>,
+    pub(super) seen: Seen,
+}
+
+/// A card of "My looks".
+#[derive(Debug, Clone, PartialEq)]
+pub struct LookRow {
+    pub id: ProfileId,
+    pub name: String,
+    /// With the unsaved changes; empty while the look is being read.
+    pub layers: Vec<Layer>,
+    pub on_keyboard: bool,
+    pub not_saved: bool,
+}
+
+/// What is on the keyboard, as the head of Lighting tells it apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LookState {
+    Saved,
+    Edited,
+    /// A preset that is not in My looks. `key` as given to [`App::use_preset`]; empty for the daemon's first look.
+    Preset {
+        key: String,
+    },
+}
+
+/// What keeps the lighting off the keyboard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trouble {
+    NoKeyboard,
+    /// The vendor SDK of the keyboard is not installed.
+    NoDriver {
+        provider: String,
+    },
+    /// The keyboard failed, in the daemon's words.
+    Device(String),
+}
+
+/// The head of Lighting (5.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Head {
+    /// For Rename, Duplicate, Export and Delete; `None` until the daemon has answered, or made a preset's look.
+    pub id: Option<ProfileId>,
+    pub name: String,
+    pub state: LookState,
+    /// "Pick a look": nothing was chosen yet.
+    pub first_run: bool,
+    pub trouble: Option<Trouble>,
 }
 
 impl Area for Looks {
@@ -44,22 +95,25 @@ impl Area for Looks {
         let model = window.global::<Model<'_>>();
         on!(app, model, on_prompt_primary_clicked, |a| a
             .prompt_primary());
-        on!(app, model, on_prompt_secondary_clicked, |a| a
-            .prompt_secondary());
         on!(app, model, on_prompt_cancelled, |a| a.prompt_cancelled());
         on!(app, model, on_pd_thumb_resized, |a| a.sync_profiles_ui());
         on!(app, model, on_select_profile, |a, id| a.select_profile(&id));
         on!(app, model, on_new_profile, |a| a.new_profile());
-        on!(app, model, on_duplicate_profile, |a| a.duplicate_profile());
+        on!(app, model, on_duplicate_profile, |a| a
+            .on_selected(App::duplicate_look));
         on!(app, model, on_start_rename, |a| a.start_rename());
         on!(app, model, on_commit_rename, |a, text| a
             .commit_rename(&text));
         on!(app, model, on_cancel_rename, |a| a.cancel_rename());
-        on!(app, model, on_delete_profile, |a| a.ask_delete_profile());
-        on!(app, model, on_import_profile, |a| a.import_profile());
-        on!(app, model, on_export_profile, |a| a.export_profile());
-        on!(app, model, on_activate_profile, |a| a.activate_selected());
-        on!(app, model, on_edit_lighting, |a| a.edit_lighting());
+        on!(app, model, on_delete_profile, |a| a
+            .on_selected(App::ask_delete_look));
+        on!(app, model, on_import_profile, |a| a.import_look());
+        on!(app, model, on_export_profile, |a| a
+            .on_selected(App::export_look));
+        on!(app, model, on_activate_profile, |a| a
+            .on_selected(App::use_look));
+        on!(app, model, on_edit_lighting, |a| a
+            .on_selected(App::customise_look));
     }
 
     fn profiles_changed(&self, app: &App) {
@@ -70,8 +124,6 @@ impl Area for Looks {
         app.sync_profiles_ui();
     }
 }
-
-const NAME_MAX: usize = 64;
 
 /// `base`, or `base 2`, `base 3` ... when a profile of that name exists (compared without case).
 pub(super) fn unique_name(existing: &[&str], base: &str) -> String {
@@ -85,152 +137,174 @@ pub(super) fn unique_name(existing: &[&str], base: &str) -> String {
         .expect("an unbounded range ends at a free name")
 }
 
-/// A profile name as the daemon takes it: 1 to 64 characters, none a control character.
-fn valid_name(name: &str) -> bool {
-    (1..=NAME_MAX).contains(&name.chars().count()) && !name.chars().any(char::is_control)
+/// "<name> copy", cut so the daemon takes it.
+fn copy_name(name: &str) -> String {
+    const COPY: &str = " copy";
+    let kept: String = name.chars().take(MAX_NAME_CHARS - COPY.len()).collect();
+    format!("{}{COPY}", kept.trim_end())
 }
 
+/// What the screens do with looks. Each call takes effect at once; the areas hear of it in `draft_changed` and
+/// `profiles_changed`.
 impl App {
-    fn profile_name_of(&self, id: &ProfileId) -> Option<String> {
-        let s = self.state.borrow();
-        s.profiles
-            .iter()
-            .find(|p| &p.id == id)
-            .map(|p| p.name.clone())
+    /// Puts a look on the keyboard, with its unsaved changes.
+    pub fn use_look(&self, id: &ProfileId) {
+        self.with_session(|s| s.use_look(id));
     }
 
-    // ---- The list and the draft ----
-
-    pub(crate) fn profiles_listed(&self, list: ProfileList) {
-        let active = list.active.id.clone();
-        let load = {
-            let mut s = self.state.borrow_mut();
-            let s = &mut *s;
-            s.profiles = list.profiles;
-            s.active = Some(active.clone());
-            let known = s
-                .looks
-                .selected
-                .as_ref()
-                .is_some_and(|id| s.profiles.iter().any(|p| &p.id == id));
-            if !known {
-                s.looks.selected = Some(active.clone());
-                s.looks.detail = None;
-            }
-            let have = s.draft.as_ref().is_some_and(|d| d.profile().id == active)
-                || s.draft_loading.as_ref() == Some(&active);
-            !have
-        };
-        if load {
-            self.load_draft(active);
-        }
-        self.profiles_changed();
-        self.load_detail();
+    /// Puts a preset on the keyboard, its keys placed on the keyboard shown. `key` names it in its list.
+    pub fn use_preset(&self, key: &str, preset: &Preset) {
+        let placed = on_keyboard(preset, self.state.borrow().layout.as_ref());
+        self.with_session(|s| s.use_preset(key, &placed));
     }
 
-    /// Starts a draft from the saved profile `id`.
-    fn load_draft(&self, id: ProfileId) {
-        self.drop_edit_undo();
-        {
-            let mut s = self.state.borrow_mut();
-            s.draft = None;
-            s.draft_loading = Some(id.clone());
-        }
-        self.draft_changed(true);
-        self.send(Request::GetProfile { id: id.clone() }, Tag::Draft(id));
+    /// "Save to My looks".
+    pub fn keep_preset(&self) {
+        self.with_session(Session::keep);
     }
 
-    pub(crate) fn draft_loaded(&self, id: &ProfileId, profile: Profile) {
-        let device = {
-            let mut s = self.state.borrow_mut();
-            if s.draft_loading.as_ref() != Some(id) || s.active.as_ref() != Some(id) {
-                return;
-            }
-            s.draft_loading = None;
-            s.draft = Some(Draft::new(profile));
-            s.selected.clone()
-        };
-        self.drop_pending_preview();
-        self.pull_picker_from_layer();
-        self.draft_changed(true);
-        self.profiles_changed();
-        if let Some(device) = device {
-            self.request_frame(&device);
-        }
-        if std::mem::take(&mut self.state.borrow_mut().looks.edit_after_switch) {
-            self.go(Screen::Lighting);
-        }
+    /// Ctrl+S: saves the look, or keeps the preset in use.
+    pub fn save_profile(&self) {
+        self.with_session(Session::save);
     }
 
-    /// `Event::ActiveProfile`: another profile is on the keyboards (a switch here, the tray, a delete).
-    pub(crate) fn active_changed(&self, id: ProfileId) {
-        let changed = {
-            let mut s = self.state.borrow_mut();
-            let changed = s.active.as_ref() != Some(&id);
-            if changed {
-                s.active = Some(id.clone());
-            }
-            changed
-        };
-        if !changed {
+    /// "Undo changes"; its toast brings them back.
+    pub fn revert_profile(&self) {
+        self.with_session(Session::undo_changes);
+    }
+
+    /// A new look of one warm colour, on the keyboard.
+    pub fn new_look(&self, name: &str) {
+        self.with_session(|s| s.new_look(name));
+    }
+
+    pub fn rename_look(&self, id: &ProfileId, name: &str) {
+        self.with_session(|s| s.rename(id, name));
+    }
+
+    /// A copy of the look as it is shown, unsaved changes included. It does not go on the keyboard.
+    pub fn duplicate_look(&self, id: &ProfileId) {
+        self.flush_edit();
+        let Some(look) = self.state.borrow().session.look(id).cloned() else {
             return;
-        }
-        self.drop_pending_preview();
-        self.load_draft(id.clone());
-        self.profiles_changed();
-        if let Some(name) = self.profile_name_of(&id) {
-            self.toast(&format!("“{name}” is active"));
-        }
-    }
-
-    // ---- Switching ----
-
-    /// Asks the daemon to activate `id`; it drops the draft of the profile left.
-    fn activate_profile_id(&self, id: ProfileId) {
-        self.drop_pending_preview();
-        self.state.borrow_mut().gate.sent();
-        self.send(
-            Request::SetActiveProfile { id: id.clone() },
-            Tag::SetActive(id),
-        );
-    }
-
-    /// The switcher or the Profiles screen asks for `id`: edits not saved are asked about first.
-    pub(crate) fn pick_profile_id(&self, id: ProfileId) {
-        let (active, dirty) = {
-            let s = self.state.borrow();
-            (
-                s.active.clone(),
-                s.draft.as_ref().is_some_and(Draft::is_dirty),
-            )
         };
-        if active.as_ref() == Some(&id) {
-            return;
+        let mut file = ProfileFile::from_profile(&look);
+        file.name = copy_name(&look.name);
+        match file.to_json() {
+            Ok(json) => self.send(Request::ImportProfile { json }, Tag::Duplicate),
+            Err(e) => self.show_error(&format!("Couldn't duplicate {}: {e}", look.name)),
         }
-        if !dirty {
-            self.activate_profile_id(id);
+    }
+
+    /// Asks first; the toast after it undoes.
+    pub fn ask_delete_look(&self, id: &ProfileId) {
+        let Some(name) = self.state.borrow().session.look(id).map(|p| p.name.clone()) else {
             return;
-        }
-        let from = active
-            .and_then(|a| self.profile_name_of(&a))
-            .unwrap_or_default();
-        let to = self.profile_name_of(&id).unwrap_or_default();
-        self.state.borrow_mut().looks.pending = Some(id);
+        };
+        self.state.borrow_mut().looks.pending = Some(id.clone());
         self.open_prompt(
-            Prompt::SwitchProfile,
-            &format!("Save changes to “{from}”?"),
-            &format!(
-                "You have unsaved changes. Save them before switching to “{to}”, or discard them."
-            ),
-            "Save",
-            "Discard",
-            false,
+            Prompt::DeleteProfile,
+            &format!("Delete \u{201c}{name}\u{201d}?"),
+            "The look and its layers are removed. Your other looks stay as they are.",
+            "Delete",
+            "",
+            true,
         );
+    }
+
+    /// Asks for a file and adds it to My looks.
+    pub fn import_look(&self) {
+        let Some(path) = self.host.pick_open() else {
+            return;
+        };
+        match read_profile_json(&path) {
+            Ok(json) => self.send(Request::ImportProfile { json }, Tag::Import),
+            Err(e) => self.show_error(&format!("Couldn't read {}: {e}", file_name(&path))),
+        }
+    }
+
+    /// Asks where to, and writes the look as it is shown, unsaved changes included.
+    pub fn export_look(&self, id: &ProfileId) {
+        self.flush_edit();
+        let Some(look) = self.state.borrow().session.look(id).cloned() else {
+            return;
+        };
+        let Some(path) = self.host.pick_save(&export_file_name(&look.name)) else {
+            return;
+        };
+        let written = ProfileFile::from_profile(&look)
+            .to_json()
+            .map_err(io::Error::other)
+            .and_then(|json| std::fs::write(&path, json));
+        match written {
+            Ok(()) => self.toast(&format!("Exported to {}", file_name(&path))),
+            Err(e) => self.show_error(&format!("Couldn't write {}: {e}", file_name(&path))),
+        }
+    }
+
+    /// The cards of "My looks", in the daemon's order (by name).
+    pub fn my_looks(&self) -> Vec<LookRow> {
+        let s = self.state.borrow();
+        s.session
+            .looks()
+            .into_iter()
+            .map(|p| {
+                let on_keyboard = s.active.as_ref() == Some(&p.id);
+                // The draft is ahead of the session while an edit waits for its tick.
+                let draft = s.draft.as_ref().filter(|_| on_keyboard);
+                let shown = draft.map(Draft::profile).or_else(|| s.session.look(&p.id));
+                LookRow {
+                    id: p.id.clone(),
+                    name: p.name.clone(),
+                    layers: shown.map(|p| p.layers.clone()).unwrap_or_default(),
+                    on_keyboard,
+                    not_saved: draft.map_or_else(|| s.session.not_saved(&p.id), Draft::is_dirty),
+                }
+            })
+            .collect()
+    }
+
+    pub fn look_head(&self) -> Head {
+        let s = self.state.borrow();
+        let edited = s
+            .draft
+            .as_ref()
+            .map_or_else(|| s.session.edited(), Draft::is_dirty);
+        let (id, state) = match s.session.on_keyboard() {
+            OnKeyboard::Preset { key, id, .. } => (
+                id,
+                LookState::Preset {
+                    key: key.to_owned(),
+                },
+            ),
+            OnKeyboard::Look(id) if edited => (Some(id), LookState::Edited),
+            OnKeyboard::Look(id) => (Some(id), LookState::Saved),
+            OnKeyboard::Nothing => (None, LookState::Saved),
+        };
+        let device = s
+            .selected
+            .as_ref()
+            .and_then(|id| s.devices.iter().find(|d| &d.id == id));
+        let trouble = match device.map(|d| (d, &d.status)) {
+            None | Some((_, DeviceStatus::Disconnected)) => Some(Trouble::NoKeyboard),
+            Some((d, DeviceStatus::SdkMissing)) => Some(Trouble::NoDriver {
+                provider: d.provider.clone(),
+            }),
+            Some((_, DeviceStatus::Error(why))) => Some(Trouble::Device(why.clone())),
+            Some(_) => None,
+        };
+        Head {
+            id: id.cloned(),
+            name: s.session.name().unwrap_or_default().to_owned(),
+            state,
+            first_run: s.session.first_run(),
+            trouble,
+        }
     }
 
     pub(crate) fn pick_profile(&self, id: &str) {
         if let Ok(id) = ProfileId::new(id) {
-            self.pick_profile_id(id);
+            self.use_look(&id);
         }
     }
 
@@ -238,83 +312,14 @@ impl App {
         self.go(Screen::Looks);
     }
 
-    // ---- Save and revert ----
-
-    pub(crate) fn save_profile(&self) {
-        let sent = {
-            let s = self.state.borrow();
-            s.draft
-                .as_ref()
-                .filter(|d| d.is_dirty())
-                .map(|d| d.profile().clone())
-        };
-        let Some(profile) = sent else {
-            // Nothing to write; the switch that waited for the save can go on.
-            let next = self.state.borrow_mut().looks.switch_after_save.take();
-            if let Some(id) = next {
-                self.activate_profile_id(id);
-            }
-            return;
-        };
-        // The save ends the daemon's draft; a preview sent after it would start another.
-        self.drop_pending_preview();
-        self.state.borrow_mut().saving.push_back(profile.clone());
-        self.send(Request::SaveProfile(profile), Tag::Save);
+    /// The daemon made the look of an import or a duplicate: the My looks screen chooses it.
+    pub(crate) fn look_added(&self, id: ProfileId, name: &str) {
+        self.state.borrow_mut().looks.selected = Some(id);
+        self.sync_profiles_ui();
+        self.toast(&format!("Added {name} to My looks"));
     }
 
-    pub(crate) fn saved(&self) {
-        self.drop_edit_undo();
-        let sent = self.state.borrow_mut().saving.pop_front();
-        if let Some(sent) = sent
-            && let Some(draft) = self.state.borrow_mut().draft.as_mut()
-            && draft.profile().id == sent.id
-        {
-            draft.mark_saved_as(sent);
-        }
-        self.draft_changed(false);
-        self.profiles_changed();
-        let next = self.state.borrow_mut().looks.switch_after_save.take();
-        if let Some(id) = next {
-            self.activate_profile_id(id);
-        }
-    }
-
-    pub(crate) fn revert_profile(&self) {
-        if self.state.borrow().draft.is_none() {
-            return;
-        }
-        self.drop_pending_preview();
-        self.state.borrow_mut().gate.sent();
-        self.send(Request::RevertProfile, Tag::Revert);
-    }
-
-    pub(crate) fn reverted(&self, profile: Profile) {
-        self.drop_edit_undo();
-        let device = {
-            let mut s = self.state.borrow_mut();
-            s.gate.answered();
-            let selected = s.draft.as_ref().and_then(Draft::selected);
-            let mut draft = Draft::new(profile);
-            if let Some(i) = selected {
-                draft.select(i);
-            }
-            s.draft = Some(draft);
-            s.selected.clone()
-        };
-        self.pull_picker_from_layer();
-        self.draft_changed(true);
-        self.profiles_changed();
-        if let Some(device) = device {
-            self.request_frame(&device);
-        }
-    }
-
-    /// Tells the areas that the list of looks, or the one in use, is another one.
-    fn profiles_changed(&self) {
-        self.tell(|area| area.profiles_changed(self));
-    }
-
-    // ---- The Profiles screen ----
+    // ---- The My looks screen ----
 
     pub(crate) fn sync_profiles_ui(&self) {
         struct Detail {
@@ -323,13 +328,12 @@ impl App {
             status: String,
             layers: String,
             thumb: Image,
-            can_delete: bool,
         }
         let detail_size = self.detail_size();
         let (rows, active_name, detail) = {
             let s = self.state.borrow();
             let active = s.active.as_ref();
-            // The mini keyboard of a profile: its layers when the GUI holds them, else its color strip.
+            // The mini keyboard of a look: its layers when they are read, else its color strip.
             let picture = |p: &ProfileSummary, (w, h): (u32, u32)| {
                 with_layout(s.layout.as_ref(), |layout| {
                     let colors = match known_layers(&s, &p.id) {
@@ -350,28 +354,13 @@ impl App {
                     selected: s.looks.selected.as_ref() == Some(&p.id),
                 })
                 .collect();
-            let active_name = s
-                .draft
-                .as_ref()
-                .map(|d| d.profile().name.clone())
-                .or_else(|| {
-                    s.profiles
-                        .iter()
-                        .find(|p| Some(&p.id) == active)
-                        .map(|p| p.name.clone())
-                });
             let detail = s
                 .looks
                 .selected
                 .as_ref()
                 .and_then(|id| s.profiles.iter().find(|p| &p.id == id))
-                .map(|p: &ProfileSummary| {
+                .map(|p| {
                     let is_active = active == Some(&p.id);
-                    let saved: Option<&Profile> = if is_active {
-                        s.draft.as_ref().map(Draft::saved)
-                    } else {
-                        s.looks.detail.as_ref().filter(|d| d.id == p.id)
-                    };
                     let device = s
                         .selected
                         .as_ref()
@@ -385,12 +374,15 @@ impl App {
                             (true, None) => "Active".to_owned(),
                             (false, _) => "Not active".to_owned(),
                         },
-                        layers: saved.map(layer_view::summary).unwrap_or_default(),
+                        layers: s
+                            .session
+                            .look(&p.id)
+                            .map(layer_view::summary)
+                            .unwrap_or_default(),
                         thumb: picture(p, detail_size),
-                        can_delete: s.profiles.len() > 1,
                     }
                 });
-            (rows, active_name, detail)
+            (rows, s.session.name().map(str::to_owned), detail)
         };
         sync_model(&self.profiles_model, rows);
         self.with_model(|m| {
@@ -403,7 +395,8 @@ impl App {
                 m.set_pd_active(d.active);
                 m.set_pd_status(d.status.as_str().into());
                 m.set_pd_layers(d.layers.as_str().into());
-                m.set_pd_can_delete(d.can_delete);
+                // The last look can go too: the preset "Warm white" takes over.
+                m.set_pd_can_delete(true);
                 m.set_pd_thumb(d.thumb.clone());
             }
         });
@@ -412,212 +405,51 @@ impl App {
         self.update_anim();
     }
 
-    /// The selected profile is not the active one: its layers are asked for.
-    fn load_detail(&self) {
-        let id = {
-            let s = self.state.borrow();
-            let id = s.looks.selected.clone();
-            let held = s.looks.detail.as_ref().map(|d| &d.id) == id.as_ref();
-            let is_active = s.active == id;
-            match id {
-                Some(id) if !held && !is_active => id,
-                _ => return,
-            }
-        };
-        self.send(Request::GetProfile { id: id.clone() }, Tag::Detail(id));
-    }
-
-    pub(crate) fn detail_loaded(&self, id: &ProfileId, profile: Profile) {
-        {
-            let mut s = self.state.borrow_mut();
-            if s.looks.selected.as_ref() != Some(id) {
-                return;
-            }
-            s.looks.detail = Some(profile);
+    fn on_selected(&self, act: impl FnOnce(&App, &ProfileId)) {
+        let selected = self.state.borrow().looks.selected.clone();
+        if let Some(id) = selected {
+            act(self, &id);
         }
-        self.profiles_changed();
     }
 
-    pub(crate) fn select_profile(&self, id: &str) {
+    fn select_profile(&self, id: &str) {
         let Ok(id) = ProfileId::new(id) else { return };
-        {
-            let mut s = self.state.borrow_mut();
-            s.looks.selected = Some(id);
-            s.looks.detail = None;
-        }
+        self.state.borrow_mut().looks.selected = Some(id);
         self.cancel_rename();
-        self.profiles_changed();
-        self.load_detail();
+        self.sync_profiles_ui();
     }
 
-    fn selected_profile_id(&self) -> Option<ProfileId> {
-        self.state.borrow().looks.selected.clone()
-    }
-
-    pub(crate) fn new_profile(&self) {
+    fn new_profile(&self) {
         let name = {
             let s = self.state.borrow();
             let names: Vec<&str> = s.profiles.iter().map(|p| p.name.as_str()).collect();
-            unique_name(&names, "New profile")
+            unique_name(&names, "New look")
         };
-        self.send(Request::CreateProfile { name }, Tag::Create);
+        // The new one is chosen once it is there.
+        self.state.borrow_mut().looks.selected = None;
+        self.new_look(&name);
     }
 
-    pub(crate) fn duplicate_profile(&self) {
-        if let Some(id) = self.selected_profile_id() {
-            self.send(Request::DuplicateProfile { id }, Tag::Duplicate);
-        }
-    }
-
-    /// A profile the daemon made: it is selected; a new one asks for its name at once.
-    pub(crate) fn profile_added(&self, profile: Profile, rename: bool) {
-        let name = profile.name.clone();
-        {
-            let mut s = self.state.borrow_mut();
-            if !s.profiles.iter().any(|p| p.id == profile.id) {
-                s.profiles.push(profile.summary());
-            }
-            s.looks.selected = Some(profile.id.clone());
-            s.looks.detail = Some(profile);
-        }
-        self.profiles_changed();
-        if rename {
-            self.with_model(|m| {
-                m.set_rename_text(name.as_str().into());
-                m.set_renaming(true);
-            });
-        } else {
-            self.cancel_rename();
-        }
-    }
-
-    pub(crate) fn start_rename(&self) {
+    fn start_rename(&self) {
         self.with_model(|m| {
             m.set_rename_text(m.get_pd_name());
             m.set_renaming(true);
         });
     }
 
-    pub(crate) fn cancel_rename(&self) {
+    fn cancel_rename(&self) {
         self.with_model(|m| m.set_renaming(false));
     }
 
-    pub(crate) fn commit_rename(&self, text: &str) {
-        let name = text.trim();
-        let Some(id) = self.selected_profile_id() else {
-            return;
-        };
-        if !valid_name(name) {
-            self.show_error("A profile name has 1 to 64 characters.");
-            return;
-        }
+    fn commit_rename(&self, text: &str) {
         self.cancel_rename();
-        if self.profile_name_of(&id).as_deref() == Some(name) {
-            return;
-        }
-        self.send(
-            Request::RenameProfile {
-                id: id.clone(),
-                name: name.to_owned(),
-            },
-            Tag::Rename(id, name.to_owned()),
-        );
+        self.on_selected(|a, id| a.rename_look(id, text));
     }
 
-    pub(crate) fn renamed(&self, id: &ProfileId, name: &str) {
-        {
-            let mut s = self.state.borrow_mut();
-            if let Some(p) = s.profiles.iter_mut().find(|p| &p.id == id) {
-                p.name = name.to_owned();
-            }
-            if let Some(d) = s.draft.as_mut()
-                && &d.profile().id == id
-            {
-                d.rename(name);
-            }
-            if let Some(d) = s.looks.detail.as_mut()
-                && &d.id == id
-            {
-                d.name = name.to_owned();
-            }
-        }
-        self.profiles_changed();
-    }
-
-    pub(crate) fn activate_selected(&self) {
-        if let Some(id) = self.selected_profile_id() {
-            self.pick_profile_id(id);
-        }
-    }
-
-    /// "Edit lighting": the profile is made active when it is not, then Lighting opens.
-    pub(crate) fn edit_lighting(&self) {
-        let Some(id) = self.selected_profile_id() else {
-            return;
-        };
-        if self.state.borrow().active.as_ref() == Some(&id) {
-            self.go(Screen::Lighting);
-        } else {
-            self.state.borrow_mut().looks.edit_after_switch = true;
-            self.pick_profile_id(id);
-        }
-    }
-
-    pub(crate) fn ask_delete_profile(&self) {
-        let Some(id) = self.selected_profile_id() else {
-            return;
-        };
-        let name = self.profile_name_of(&id).unwrap_or_default();
-        self.state.borrow_mut().looks.pending = Some(id);
-        self.open_prompt(
-            Prompt::DeleteProfile,
-            &format!("Delete “{name}”?"),
-            "The profile and its layers are removed for good. Your other profiles stay as they are.",
-            "Delete",
-            "",
-            true,
-        );
-    }
-
-    pub(crate) fn deleted(&self, id: &ProfileId) {
-        {
-            let mut s = self.state.borrow_mut();
-            s.profiles.retain(|p| &p.id != id);
-            if s.looks.selected.as_ref() == Some(id) {
-                s.looks.selected = s.active.clone();
-                s.looks.detail = None;
-            }
-        }
-        self.profiles_changed();
-        self.load_detail();
-    }
-
-    pub(crate) fn import_profile(&self) {
-        let Some(path) = self.host.pick_open() else {
-            return;
-        };
-        match read_profile_json(&path) {
-            Ok(json) => self.send(Request::ImportProfile { json }, Tag::Import),
-            Err(e) => self.show_error(&format!("Couldn't read {}: {e}", file_name(&path))),
-        }
-    }
-
-    pub(crate) fn export_profile(&self) {
-        let Some(id) = self.selected_profile_id() else {
-            return;
-        };
-        let name = self.profile_name_of(&id).unwrap_or_default();
-        let Some(path) = self.host.pick_save(&export_file_name(&name)) else {
-            return;
-        };
-        self.send(Request::ExportProfile { id }, Tag::Export(path));
-    }
-
-    pub(crate) fn exported(&self, path: &Path, json: &str) {
-        match std::fs::write(path, json) {
-            Ok(()) => self.toast(&format!("Exported to {}", file_name(path))),
-            Err(e) => self.show_error(&format!("Couldn't write {}: {e}", file_name(path))),
-        }
+    /// "Customise" on a card: the look goes on the keyboard, then Lighting opens.
+    fn customise_look(&self, id: &ProfileId) {
+        self.use_look(id);
+        self.go(Screen::Lighting);
     }
 
     // ---- The confirm dialog ----
@@ -650,18 +482,13 @@ impl App {
         .unwrap_or(Prompt::None)
     }
 
-    pub(crate) fn prompt_primary(&self) {
+    fn prompt_primary(&self) {
         match self.close_prompt() {
             Prompt::DeleteProfile => {
                 let id = self.state.borrow_mut().looks.pending.take();
                 if let Some(id) = id {
-                    self.send(Request::DeleteProfile { id: id.clone() }, Tag::Delete(id));
+                    self.with_session(|s| s.delete(&id));
                 }
-            }
-            Prompt::SwitchProfile => {
-                let id = self.state.borrow_mut().looks.pending.take();
-                self.state.borrow_mut().looks.switch_after_save = id;
-                self.save_profile();
             }
             Prompt::ResetSettings => self.reset_settings(),
             Prompt::DeletePreset => self.delete_preset_confirmed(),
@@ -669,24 +496,12 @@ impl App {
         }
     }
 
-    /// The second button: "Discard" of the unsaved-changes prompt.
-    pub(crate) fn prompt_secondary(&self) {
-        if self.close_prompt() == Prompt::SwitchProfile {
-            let id = self.state.borrow_mut().looks.pending.take();
-            if let Some(id) = id {
-                self.activate_profile_id(id);
-            }
-        }
-    }
-
-    pub(crate) fn prompt_cancelled(&self) {
+    fn prompt_cancelled(&self) {
         self.close_prompt();
-        let mut s = self.state.borrow_mut();
-        s.looks.pending = None;
-        s.looks.edit_after_switch = false;
+        self.state.borrow_mut().looks.pending = None;
     }
 
-    /// For tests: the profile list the GUI shows, by name.
+    /// For tests: the looks the GUI shows, by name.
     #[doc(hidden)]
     pub fn profile_names(&self) -> Vec<String> {
         self.state
@@ -728,16 +543,21 @@ mod tests {
 
     #[test]
     fn a_new_name_skips_the_taken_ones() {
-        assert_eq!(unique_name(&[], "New profile"), "New profile");
-        assert_eq!(unique_name(&["Gaming"], "New profile"), "New profile");
+        assert_eq!(unique_name(&[], "New look"), "New look");
+        assert_eq!(unique_name(&["Gaming"], "New look"), "New look");
+        assert_eq!(unique_name(&["new look"], "New look"), "New look 2");
         assert_eq!(
-            unique_name(&["new profile"], "New profile"),
-            "New profile 2"
+            unique_name(&["New look", "New look 2"], "New look"),
+            "New look 3"
         );
-        assert_eq!(
-            unique_name(&["New profile", "New profile 2"], "New profile"),
-            "New profile 3"
-        );
+    }
+
+    #[test]
+    fn a_copy_name_fits_the_daemons_limit() {
+        assert_eq!(copy_name("Desk"), "Desk copy");
+        let long = copy_name(&"é".repeat(MAX_NAME_CHARS));
+        assert_eq!(long.chars().count(), MAX_NAME_CHARS);
+        assert!(long.ends_with(" copy"));
     }
 
     #[test]
@@ -752,14 +572,5 @@ mod tests {
         let err = read_profile_json(&big).unwrap_err();
         assert_eq!(err.to_string(), "File is too large to be a profile");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn names_follow_the_daemons_rule() {
-        assert!(valid_name("Gaming"));
-        assert!(valid_name(&"é".repeat(64)));
-        assert!(!valid_name(""));
-        assert!(!valid_name(&"a".repeat(65)));
-        assert!(!valid_name("a\tb"));
     }
 }

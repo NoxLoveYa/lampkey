@@ -346,7 +346,8 @@ impl Host for StubHost {
         Ok(())
     }
     fn data_dir(&self) -> Option<PathBuf> {
-        Some(PathBuf::from(r"C:\Users\you\AppData\Roaming\led-setter"))
+        // The drafts and the preset in use are real files: each test has its own.
+        Some(self.dir.path().join("data"))
     }
     fn presets_dir(&self) -> Option<PathBuf> {
         Some(self.presets())

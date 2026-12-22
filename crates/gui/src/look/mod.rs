@@ -11,6 +11,6 @@ pub use session::{Notice, OnKeyboard, Out, Session, Tag};
 use led_core::Profile;
 
 /// Whether two profiles light the same: everything but the id and the name.
-fn same_light(a: &Profile, b: &Profile) -> bool {
+pub(crate) fn same_light(a: &Profile, b: &Profile) -> bool {
     a.layers == b.layers && a.fps == b.fps && a.brightness == b.brightness
 }

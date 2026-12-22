@@ -20,7 +20,7 @@ use led_core::{
     profile::PROFILE_JSON_LIMIT,
 };
 
-use crate::{draft::Draft, layer_view, online::Failure};
+use crate::{layer_view, online::Failure};
 
 /// More files than this in the folder are not read (a folder of thousands would stall the screen).
 const MAX_FILES: usize = 500;
@@ -599,27 +599,6 @@ pub fn mapped(preset: &Preset, target: &Layout) -> Result<Preset, MapError> {
     })
 }
 
-/// What Try on keyboard sends: the preset's profile as the active profile, or the draft with the effect's layer
-/// added. `None` when the effect has no room in the draft.
-pub fn trial_profile(draft: &Profile, preset: &Preset) -> Option<Profile> {
-    match preset.kind {
-        Kind::Profile => Some(Profile {
-            id: draft.id.clone(),
-            name: draft.name.clone(),
-            layers: preset.layers.clone(),
-            fps: preset.fps,
-            brightness: preset.brightness,
-        }),
-        Kind::Effect => {
-            let mut trial = Draft::new(draft.clone());
-            let layer = preset.layers.first()?.clone();
-            trial
-                .add_preset_layer(layer)
-                .then(|| trial.profile().clone())
-        }
-    }
-}
-
 /// Which field of the Save dialog an error belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
@@ -711,7 +690,7 @@ pub fn is_reactive(preset: &Preset) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use led_core::{EffectKind, EffectSpec, ProfileId, Rgb, preset::LayoutRef};
+    use led_core::{EffectSpec, Rgb, preset::LayoutRef};
 
     use super::*;
     use crate::sample;
@@ -1103,33 +1082,6 @@ mod tests {
                 .all(|k| placed.used_keys().contains(k))
         );
         assert_eq!(mapped(&effect("E"), &layout).unwrap(), effect("E"));
-    }
-
-    #[test]
-    fn trying_a_preset_builds_what_the_keyboard_shows() {
-        let mut draft = Profile::new(ProfileId::new("work").unwrap(), "Work");
-        draft.layers = vec![Layer::new(EffectSpec::default_for(EffectKind::Wave))];
-        let ripple = built_in("builtin/effect/ember-ripple");
-        let trial = trial_profile(&draft, &ripple).unwrap();
-        assert_eq!(trial.id, draft.id);
-        assert_eq!(trial.layers.len(), 2);
-        assert_eq!(
-            trial.layers[0].effect.kind(),
-            EffectKind::Ripple,
-            "a typing effect goes on top"
-        );
-        let aurora = built_in("builtin/profile/aurora");
-        let trial = trial_profile(&draft, &aurora).unwrap();
-        assert_eq!(
-            (trial.id, trial.name),
-            (draft.id.clone(), draft.name.clone())
-        );
-        assert_eq!(trial.layers, aurora.layers);
-        draft.layers = vec![Layer::new(EffectSpec::solid(Rgb::BLACK)); 16];
-        assert!(
-            trial_profile(&draft, &ripple).is_none(),
-            "no room for a 17th layer"
-        );
     }
 
     #[test]

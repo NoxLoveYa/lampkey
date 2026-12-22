@@ -5,7 +5,11 @@ use crate::support::{
     daemon::{Ctx, devices, held_keys, kinds, pid},
     move_to, shell, shot, shot_both, ux_both, ux_small,
 };
-use gui::{LayerKind, Prompt, Screen, app::Tag, client::Incoming};
+use gui::{
+    LayerKind, Prompt, Screen,
+    app::{LookState, Tag},
+    client::Incoming,
+};
 use led_core::{
     DeviceId, EffectKind, KeyId,
     device::Topic,
@@ -95,11 +99,12 @@ fn a_paused_canvas_keeps_its_last_frame() {
     c.pump();
 }
 
-/// Apply live, Save, and the question before another look when there are unsaved changes.
+/// Apply live, Save, another look with unsaved changes, and Undo changes.
 #[test]
 fn apply_live_save_and_switching() {
     let c = Ctx::on(Screen::Lighting);
     let (window, model) = (&c.window, c.model());
+    let app = &c.app;
     // ---- Apply live off: edits stay on the screen ----
     model.invoke_set_apply_live(false);
     model.invoke_select_layer(1);
@@ -110,6 +115,7 @@ fn apply_live_save_and_switching() {
         "nothing is sent with Apply live off: {log:?}"
     );
     assert!(model.get_unsaved());
+    assert_eq!(app.look_head().state, LookState::Edited);
     model.invoke_set_apply_live(true);
     let log = c.pump();
     assert_eq!(
@@ -137,10 +143,18 @@ fn apply_live_save_and_switching() {
         c.fake.borrow().saved(&pid("gaming")).unwrap().layers[1].opacity,
         0.5
     );
+    model.invoke_save_profile();
+    assert!(c.pump().is_empty(), "there is nothing to save");
 
-    // ---- Switching with unsaved changes asks first ----
+    // ---- Another look takes over at once; the changes wait for their look ----
     model.invoke_add_layer(LayerKind::Spectrum);
     c.pump();
+    let edited = c.draft();
+    assert_eq!(
+        kinds(&edited),
+        [EffectKind::Paint, EffectKind::Spectrum, EffectKind::Wave],
+        "a full-key effect goes just above the Wave, under the Paint"
+    );
     click(window, (90.0, 86.0));
     assert!(
         model.get_profile_menu_open(),
@@ -149,55 +163,50 @@ fn apply_live_save_and_switching() {
     shot_both("menu-profile", window);
     model.set_profile_menu_open(false);
     model.invoke_pick_profile("work".into());
-    assert_eq!(model.get_prompt(), Prompt::SwitchProfile);
-    assert!(
-        c.pump()
-            .iter()
-            .all(|r| !matches!(r, Request::SetActiveProfile { .. }))
-    );
-    shot_both("prompt-switch", window);
-    model.invoke_prompt_cancelled();
     assert_eq!(model.get_prompt(), Prompt::None);
-    assert!(c.pump().is_empty(), "Cancel changes nothing");
-    assert!(model.get_unsaved());
-
-    // Save, then switch: the switch waits for the daemon to confirm the save.
-    model.invoke_pick_profile("work".into());
-    model.invoke_prompt_primary_clicked();
-    let queued = c.take();
-    assert!(
-        matches!(queued.as_slice(), [(Request::SaveProfile(_), _)]),
-        "only the save goes out first: {queued:?}"
-    );
-    c.sent.borrow_mut().extend(queued);
     let log = c.pump();
-    let at = |f: &dyn Fn(&Request) -> bool| log.iter().position(f).unwrap();
-    assert!(
-        at(&|r| matches!(r, Request::SaveProfile(_)))
-            < at(&|r| matches!(r, Request::SetActiveProfile { .. }))
-    );
+    assert!(log.contains(&Request::SetActiveProfile { id: pid("work") }));
+    assert!(log.iter().all(|r| !matches!(r, Request::SaveProfile(_))));
     assert_eq!(model.get_profile_name(), "Work");
     assert!(!model.get_unsaved());
-    assert_eq!(shell(window).get_toast_text(), "“Work” is active");
-    assert_eq!(
-        kinds(&c.fake.borrow().saved(&pid("gaming")).unwrap().clone()),
-        [EffectKind::Paint, EffectKind::Spectrum, EffectKind::Wave],
-        "a full-key effect goes just above the Wave, under the Paint"
-    );
+    let gaming = app.my_looks().remove(0);
+    assert!(gaming.not_saved && !gaming.on_keyboard);
+    assert_eq!(gaming.layers, edited.layers);
 
-    // Discard: the edits go and the switch happens at once.
-    model.invoke_add_layer(LayerKind::Breathing);
-    c.pump();
     model.invoke_pick_profile("gaming".into());
-    model.invoke_prompt_secondary_clicked();
     let log = c.pump();
     assert!(log.contains(&Request::SetActiveProfile { id: pid("gaming") }));
-    assert!(log.iter().all(|r| !matches!(r, Request::SaveProfile(_))));
-    assert_eq!(model.get_profile_name(), "Gaming");
+    assert_eq!(Ctx::previews(&log), [&edited]);
+    assert!(model.get_unsaved());
+    assert_eq!(c.draft(), edited);
+
+    // ---- Undo changes, and its toast ----
+    model.invoke_revert_profile();
+    let log = c.pump();
+    assert!(log.contains(&Request::RevertProfile));
     assert!(!model.get_unsaved());
+    assert_eq!(c.draft().layers, draft.layers);
     assert_eq!(
-        c.draft().layers.len(),
-        3,
-        "Gaming as saved, with its Spectrum layer"
+        shell(window).get_toast_text(),
+        "Undid the changes to Gaming"
     );
+    shell(window).invoke_toast_clicked();
+    c.pump();
+    assert!(model.get_unsaved());
+    assert_eq!(c.draft(), edited);
+}
+
+/// The last keystroke is on disk when the window goes, and the next window starts from it.
+#[test]
+fn unsaved_changes_outlive_the_window() {
+    let c = Ctx::on(Screen::Lighting);
+    let model = c.model();
+    model.invoke_set_layer_opacity(0.25);
+    c.app.flush_drafts();
+    let edited = c.draft();
+    let again = Ctx::with_host(c.host.clone());
+    again.fake.borrow_mut().devices = devices();
+    again.pump();
+    assert_eq!(again.draft(), edited);
+    assert!(again.model().get_unsaved());
 }

@@ -11,14 +11,13 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeSet, VecDeque},
-    path::PathBuf,
+    collections::BTreeSet,
     rc::Rc,
     time::Duration,
 };
 
 use led_core::{
-    DeviceId, Frame, KeyId, Layout, Profile, ProfileId, Settings,
+    DeviceId, Frame, KeyId, Layout, ProfileId, Settings,
     device::{DeviceEntry, Event, Topic},
     ipc::{Request, Response},
     profile::ProfileSummary,
@@ -30,6 +29,7 @@ use crate::{
     client::Incoming,
     draft::Draft,
     host::Host,
+    look::{self, Session},
     preview::{FrameGate, Outbox},
     selection::Selection,
 };
@@ -49,6 +49,7 @@ mod layer_presets;
 mod layers;
 mod lighting;
 mod looks;
+pub use looks::{Head, LookRow, LookState, Trouble};
 mod mapping;
 pub use mapping::{Fitted, MapRequest, Target as MapTarget};
 mod motion;
@@ -57,6 +58,7 @@ mod paint;
 mod presets;
 mod preview;
 mod sdk;
+mod session;
 mod settings;
 mod shell;
 mod stage;
@@ -84,23 +86,13 @@ pub enum Tag {
     /// A layout the check draws: `(device, layout id)`.
     CheckLayout(DeviceId, String),
     CheckCancel,
-    ListProfiles,
-    /// The saved active profile, to start a draft from.
-    Draft(ProfileId),
-    /// A profile the Profiles screen shows.
-    Detail(ProfileId),
-    Preview,
-    Save,
-    Revert,
-    SetActive(ProfileId),
-    Create,
+    /// A request of `look::Session`: looks, drafts and the preset in use.
+    Look(look::Tag),
+    /// A copy of a look being made.
     Duplicate,
     Import,
     /// The plain profile of a profile preset.
     AddPreset,
-    Export(PathBuf),
-    Rename(ProfileId, String),
-    Delete(ProfileId),
     GetSettings,
     SetSettings,
     /// A request of the vendor SDK flow (`sdk.rs`): its job and which step it was.
@@ -133,19 +125,10 @@ impl Tag {
             Tag::Frame(..) => "read the key colors",
             Tag::SetOverride(_) => "change the layout",
             Tag::CheckStart(_) | Tag::CheckAnswer(_) | Tag::CheckCancel => "run the layout check",
-            Tag::ListProfiles => "list the profiles",
-            Tag::Draft(_) | Tag::Detail(_) => "load the profile",
-            Tag::Preview => "apply the change",
-            Tag::Save => "save the profile",
-            Tag::Revert => "revert the profile",
-            Tag::SetActive(_) => "switch profile",
-            Tag::Create => "create the profile",
-            Tag::Duplicate => "duplicate the profile",
-            Tag::Import => "import the profile",
+            Tag::Look(_) => "change the look",
+            Tag::Duplicate => "duplicate the look",
+            Tag::Import => "import the look",
             Tag::AddPreset => "add the preset",
-            Tag::Export(_) => "export the profile",
-            Tag::Rename(..) => "rename the profile",
-            Tag::Delete(_) => "delete the profile",
             Tag::GetSettings => "read the settings",
             Tag::SetSettings => "save the settings",
             Tag::Sdk(..) => "change the lighting SDK",
@@ -157,17 +140,17 @@ impl Tag {
     fn is_user_action(&self) -> bool {
         matches!(
             self,
-            Tag::Preview
-                | Tag::Save
-                | Tag::Revert
-                | Tag::SetActive(_)
-                | Tag::Create
-                | Tag::Duplicate
+            Tag::Look(
+                look::Tag::Use { .. }
+                    | look::Tag::Preview
+                    | look::Tag::Revert
+                    | look::Tag::Make(_)
+                    | look::Tag::Save(_)
+                    | look::Tag::Delete(_)
+                    | look::Tag::Rename(..)
+            ) | Tag::Duplicate
                 | Tag::Import
                 | Tag::AddPreset
-                | Tag::Export(_)
-                | Tag::Rename(..)
-                | Tag::Delete(_)
                 | Tag::SetSettings
                 | Tag::SetOverride(_)
                 | Tag::SetSwitch(_)
@@ -198,16 +181,16 @@ pub(crate) struct State {
     /// True once the winit hook reports physical keys; the text fallback then stays quiet.
     pub physical_keys: bool,
 
-    // Profiles and the draft.
+    // Looks and the draft.
+    pub session: Session,
+    /// My looks, as the session lists them (`session.rs`).
     pub profiles: Vec<ProfileSummary>,
+    /// The profile on the keyboard: a look, or a preset in use.
     pub active: Option<ProfileId>,
-    /// The editable copy of the active profile; `None` until it is loaded.
+    /// The editable copy of what is on the keyboard; `None` until the daemon answered.
     pub draft: Option<Draft>,
-    /// The profile whose `GetProfile` for the draft is in flight.
-    pub draft_loading: Option<ProfileId>,
     pub apply_live: bool,
-    /// Copies of the profiles sent with `SaveProfile`, oldest first: a reply `Ok` saved the first.
-    pub saving: VecDeque<Profile>,
+    /// An edit waiting for its tick.
     pub outbox: Outbox,
     pub gate: FrameGate,
     /// Keys physically down (from `Event::Preview`).
@@ -266,6 +249,7 @@ pub struct App {
     pub(crate) profiles_model: Rc<VecModel<crate::ProfileRow>>,
     pub(crate) preset_models: presets::Models,
     pub(crate) preview_timer: Timer,
+    pub(crate) draft_timer: Timer,
     pub(crate) settings_timer: Timer,
     pub(crate) toast_timer: Timer,
     pub(crate) stage: RefCell<stage::StageState>,
@@ -307,6 +291,10 @@ impl App {
     /// Builds the controller for `window`, lets every area wire its callbacks and asks the daemon for
     /// the keyboards, the profiles and the settings.
     pub fn new(window: &MainWindow, send: SendFn, host: Rc<dyn Host>) -> Rc<App> {
+        // Every desktop has a data folder; without one the drafts must still not land in the working folder.
+        let data = host
+            .data_dir()
+            .unwrap_or_else(|| std::env::temp_dir().join("led-setter"));
         let app = Rc::new_cyclic(|me| App {
             me: me.clone(),
             window: window.as_weak(),
@@ -325,12 +313,11 @@ impl App {
                 check: None,
                 mapping: None,
                 physical_keys: false,
+                session: Session::new(&data),
                 profiles: Vec::new(),
                 active: None,
                 draft: None,
-                draft_loading: None,
                 apply_live: true,
-                saving: VecDeque::new(),
                 outbox: Outbox::default(),
                 gate: FrameGate::default(),
                 down: BTreeSet::new(),
@@ -367,6 +354,7 @@ impl App {
             profiles_model: Rc::new(VecModel::default()),
             preset_models: presets::Models::default(),
             preview_timer: Timer::default(),
+            draft_timer: Timer::default(),
             settings_timer: Timer::default(),
             toast_timer: Timer::default(),
             stage: RefCell::default(),
@@ -396,10 +384,9 @@ impl App {
         app.sync_picker_color();
         app.settings_changed();
         app.send(Request::Subscribe(Topic::Devices), Tag::Subscribe);
-        app.send(Request::Subscribe(Topic::Profiles), Tag::Subscribe);
         app.send(Request::ListDevices, Tag::ListDevices);
-        app.send(Request::ListProfiles, Tag::ListProfiles);
         app.send(Request::GetSettings, Tag::GetSettings);
+        app.run_session(Session::connected);
         app.refresh_stage();
         app
     }
@@ -426,10 +413,9 @@ impl App {
                 frame,
                 keys_down,
             }) => self.preview_arrived(&device, frame, keys_down),
-            Incoming::Event(Event::ProfilesChanged) => {
-                self.send(Request::ListProfiles, Tag::ListProfiles)
+            Incoming::Event(event @ (Event::ProfilesChanged | Event::ActiveProfile(_))) => {
+                self.with_session(|s| s.event(&event))
             }
-            Incoming::Event(Event::ActiveProfile(active)) => self.active_changed(active.id),
             Incoming::Event(Event::ProviderChanged { provider }) => {
                 log::info!("vendor SDK {provider} changed");
                 self.sdk_provider_changed();
@@ -438,6 +424,7 @@ impl App {
             Incoming::Event(Event::OpenInstall { provider }) => self.open_install(&provider),
             Incoming::Closed(why) => {
                 log::info!("daemon closed the pipe ({why}), closing the window");
+                self.flush_drafts();
                 let _ = slint::quit_event_loop();
             }
         }
@@ -454,6 +441,13 @@ impl App {
                     response => Ok(response),
                 };
                 area::of(screen).replied(self, id, answer);
+            }
+            // The session tells its own failures.
+            (Tag::Look(tag), response) => {
+                if session::changes_the_light(&tag) {
+                    self.state.borrow_mut().gate.answered();
+                }
+                self.with_session(|s| s.reply(tag, response));
             }
             (tag, Response::Error(message)) => self.on_error(tag, &message),
             (Tag::Subscribe | Tag::Unsubscribe | Tag::CheckCancel, Response::Ok) => {}
@@ -474,21 +468,10 @@ impl App {
             (Tag::CheckLayout(d, id), Response::Layout(layout)) => {
                 self.check_layout(&d, &id, layout)
             }
-            (Tag::ListProfiles, Response::Profiles(list)) => self.profiles_listed(list),
-            (Tag::Draft(id), Response::Profile(profile)) => self.draft_loaded(&id, profile),
-            (Tag::Detail(id), Response::Profile(profile)) => self.detail_loaded(&id, profile),
-            (Tag::Preview, Response::Ok) => self.state.borrow_mut().gate.answered(),
-            (Tag::Save, Response::Ok) => self.saved(),
-            (Tag::Revert, Response::Profile(profile)) => self.reverted(profile),
-            (Tag::SetActive(_), Response::Ok) => self.state.borrow_mut().gate.answered(),
-            (Tag::Create, Response::Profile(profile)) => self.profile_added(profile, true),
             (Tag::Duplicate | Tag::Import, Response::Profile(profile)) => {
-                self.profile_added(profile, false)
+                self.look_added(profile.id, &profile.name)
             }
             (Tag::AddPreset, Response::Profile(profile)) => self.preset_added(profile),
-            (Tag::Export(path), Response::ProfileJson(json)) => self.exported(&path, &json),
-            (Tag::Rename(id, name), Response::Ok) => self.renamed(&id, &name),
-            (Tag::Delete(id), Response::Ok) => self.deleted(&id),
             (Tag::GetSettings, Response::Settings(settings)) => {
                 self.settings_loaded(settings);
                 self.sdk_check_due();
@@ -526,22 +509,8 @@ impl App {
             Tag::CheckStart(_) | Tag::CheckAnswer(_) | Tag::CheckLayout(..) => {
                 self.close_check(false)
             }
-            Tag::Preview => self.state.borrow_mut().gate.answered(),
-            Tag::Save => {
-                let mut s = self.state.borrow_mut();
-                s.saving.pop_front();
-                s.looks.switch_after_save = None;
-            }
-            Tag::Revert | Tag::SetActive(_) => self.state.borrow_mut().gate.answered(),
             // The keyboard may not show what we drew, and the settings may not be what the screen says.
             Tag::SetSettings => self.send(Request::GetSettings, Tag::GetSettings),
-            Tag::Draft(id) => {
-                let mut s = self.state.borrow_mut();
-                if s.draft_loading.as_ref() == Some(&id) {
-                    s.draft_loading = None;
-                }
-            }
-            Tag::Delete(_) | Tag::Rename(..) => self.send(Request::ListProfiles, Tag::ListProfiles),
             _ => {}
         }
     }

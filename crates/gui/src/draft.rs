@@ -49,6 +49,19 @@ impl Draft {
         }
     }
 
+    /// `saved` with the changes that make it `profile`, and layer `selected` (or the top one) selected.
+    pub fn with_changes(saved: Profile, profile: Profile, selected: Option<usize>) -> Self {
+        let mut draft = Self {
+            selected: (!profile.layers.is_empty()).then_some(0),
+            saved,
+            profile,
+        };
+        if let Some(i) = selected {
+            draft.select(i);
+        }
+        draft
+    }
+
     pub fn profile(&self) -> &Profile {
         &self.profile
     }
@@ -59,22 +72,6 @@ impl Draft {
 
     pub fn is_dirty(&self) -> bool {
         self.profile != self.saved
-    }
-
-    /// The daemon wrote the draft: it is now the saved profile.
-    pub fn mark_saved(&mut self) {
-        self.saved = self.profile.clone();
-    }
-
-    /// The daemon wrote sent, a copy of the draft from when Save was pressed. Edits made since stay unsaved.
-    pub fn mark_saved_as(&mut self, sent: Profile) {
-        self.saved = sent;
-    }
-
-    /// A rename is saved at once and keeps the edits (the daemon does the same with its draft).
-    pub fn rename(&mut self, name: &str) {
-        self.saved.name = name.to_owned();
-        self.profile.name = name.to_owned();
     }
 
     pub fn selected(&self) -> Option<usize> {
@@ -317,31 +314,10 @@ mod tests {
         assert!(!d.is_dirty());
         d.add_layer(EffectKind::Static);
         assert!(d.is_dirty());
-        d.mark_saved();
-        assert!(!d.is_dirty());
-        assert_eq!(d.saved(), d.profile());
-    }
-
-    #[test]
-    fn an_edit_made_while_saving_stays_unsaved() {
-        let mut d = Draft::new(profile(&[EffectKind::Wave]));
-        d.edit_layer(0, |l| l.opacity = 0.5);
-        let sent = d.profile().clone();
-        d.edit_layer(0, |l| l.opacity = 0.7);
-        d.mark_saved_as(sent);
-        assert!(d.is_dirty());
-        assert_eq!(d.saved().layers[0].opacity, 0.5);
-    }
-
-    #[test]
-    fn rename_keeps_edits_and_is_not_an_edit() {
-        let mut d = Draft::new(profile(&[EffectKind::Wave]));
-        d.edit_layer(0, |l| l.enabled = false);
-        d.rename("Work");
-        assert_eq!(d.profile().name, "Work");
-        assert_eq!(d.saved().name, "Work");
-        assert!(d.is_dirty(), "the layer edit is still unsaved");
-        assert!(!d.profile().layers[0].enabled);
+        let again = Draft::with_changes(d.saved().clone(), d.profile().clone(), Some(1));
+        assert!(again.is_dirty());
+        assert_eq!(again.selected(), Some(1));
+        assert_eq!(again.profile(), d.profile());
     }
 
     #[test]

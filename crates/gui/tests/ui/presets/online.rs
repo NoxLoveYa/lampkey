@@ -270,14 +270,17 @@ fn the_online_group() {
     assert_eq!(net.count(INDEX_URL), 2, "an hour old: asked once");
     assert_eq!(pm.get_online_age(), "Online list updated just now");
 
-    // ---- Try of a row that is not here downloads it, then shows it on the keyboard ----
+    // ---- Using a row that is not here downloads it, then puts it on the keyboard ----
     select(&pm, "Tide");
     pm.invoke_try_on();
     let log = on.run();
-    assert!(Ctx::previews(&log).last().is_some(), "{log:?}");
-    assert!(pm.get_trying());
-    assert_eq!(pm.get_trying_name(), "Tide");
-    pm.invoke_try_stop();
+    assert!(
+        log.iter()
+            .any(|r| matches!(r, Request::SetActiveProfile { .. })),
+        "{log:?}"
+    );
+    assert_eq!(model.get_profile_name(), "Tide");
+    model.invoke_pick_profile("work".into());
     on.run();
 
     // ---- Offline: the cached list stays, downloaded rows work, the rest wait ----

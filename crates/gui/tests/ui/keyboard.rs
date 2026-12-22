@@ -145,9 +145,9 @@ fn layouts_the_check_and_a_keyboard_that_fails() {
     );
     assert!(!model.get_check_open());
 
-    // A daemon that refuses a preview: a calm inline error, nothing crashes.
+    // A daemon that refuses a request: a calm inline error, nothing crashes.
     app.handle(Incoming::Reply(
-        Tag::Preview,
+        Tag::Look(gui::look::Tag::Revert),
         Response::Error("not supported yet".into()),
     ));
     assert!(error(window).contains("not supported yet"));
