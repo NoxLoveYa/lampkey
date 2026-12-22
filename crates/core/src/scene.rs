@@ -283,7 +283,7 @@ scenes! {
         },
         // Reactive A: liquid and slow.
         JellyPoke {
-            label: "Jelly",
+            label: "Jelly press",
             description: "A jelly under each key: pushed flat while you hold it, wobbling when you let go.",
             colors: [0xffd0b8, 0xff3f7a, 0xd4146e],
             direction: false,
