@@ -10,14 +10,16 @@ Wooting RGB SDK v1.8.0 (`wooting-rgb-sdk64.dll`, MPL-2.0, not redistributed) loa
 - Catalog entry (`catalog/catalog.json`): zip `0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2`, DLL
   `d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9` (Authenticode valid).
 - Hardware check: `cargo run -p provider-wooting --example hw` (writes red, a gradient, times writes, tests `rescan`, then resets).
-- Space bar order check: `cargo run -p provider-wooting --example hw -- space-order` writes `Space.1..5` red, orange,
-  yellow, green, blue (everything else black) and holds it 5 s. Red must be leftmost; see `docs/SPACE-LEDS.md` §9.
-- Space bar LEDs: 60% and 80% boards have 5 LEDs under the space bar (cells `[5, 4]`..`[5, 8]`, the switch is `[5, 6]`).
-  The layout files give each its own key `Space.1`..`Space.5`, left to right, one fifth of the bar each (`Space` stays the
-  physical key in the GUI and Raw Input; `docs/SPACE-LEDS.md`). Full-size and TKL boards have no LED there (SDK matrix
-  picture) and keep one `Space` key; split-space layouts stay one cell per key (split undocumented).
-  All 5 lit as one bar on 60HE+ ANSI (owner, 2026-12-20); the left-to-right order is assumed from the cell numbers.
-  ISO, JIS and 80HE assumed from the same PCB.
+- Space bar check: `cargo run -p provider-wooting --example hw -- space-order` writes each `Space.n` of the layout in its
+  own colour (everything else black) and holds it 5 s. On a 60HE: red, orange, green, blue from left to right; see
+  `docs/SPACE-LEDS.md` section 8.
+- Space bar LEDs: a 60HE has four lights under the space bar, two each side of the switch: cells `[5, 4]`, `[5, 5]`,
+  `[5, 7]`, `[5, 8]` from left to right, none at the switch's `[5, 6]`. Confirmed on a 60HE+ ANSI (owner, 2026-12-22).
+  The layout files give each light its own key (`Space.1`, `Space.2`, `Space.4`, `Space.5`), an equal part of the bar
+  each; `Space` stays the physical key in the GUI and Raw Input. The 80HE ANSI and ISO have the same four (not checked
+  on a board); the 60HE V2 and 80HE JIS keep five until checked. Full-size and TKL boards have no LED there (SDK matrix
+  picture) and keep one `Space` key; split-space layouts stay one cell per key (split undocumented). Sources and the
+  whole list: `docs/SPACE-LEDS.md` section 3.
 
 ## SDK facts (from the v1.8.0 source, confirmed on hardware)
 
