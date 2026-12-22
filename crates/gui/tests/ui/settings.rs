@@ -26,7 +26,9 @@ fn a_brightness_moved_just_before_the_window_closes_is_sent() {
     c.app.keep_edits();
     let sent = c.take();
     assert!(
-        sent.iter().any(|(r, _)| matches!(r, Request::SetSettings(s) if (s.brightness - 0.4).abs() < 0.01)),
+        sent.iter().any(
+            |(r, _)| matches!(r, Request::SetSettings(s) if (s.brightness - 0.4).abs() < 0.01)
+        ),
         "lost: {sent:?}"
     );
 }

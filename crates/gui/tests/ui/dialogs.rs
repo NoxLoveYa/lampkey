@@ -63,7 +63,10 @@ fn enter_on_cancel(name: &str, own_focus: bool, tabs: usize, open: impl Fn(&Ctx,
         press_key(&c.window, Key::Tab);
     }
     press_key(&c.window, Key::Return);
-    assert!(!taken.main.get(), "{name}: Enter on Cancel did the main thing");
+    assert!(
+        !taken.main.get(),
+        "{name}: Enter on Cancel did the main thing"
+    );
     assert!(taken.cancel.get(), "{name}: Enter on Cancel did not cancel");
     assert_eq!(typing_when_open, own_focus, "{name}: a field has the focus");
 }
