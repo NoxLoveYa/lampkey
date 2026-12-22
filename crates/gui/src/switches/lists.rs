@@ -151,7 +151,7 @@ impl Lists {
     /// The footer of the picker: the age of the list in use, or that the online list could not be had.
     pub fn age_text(&self) -> String {
         if self.unavailable {
-            return "Online list unavailable. Showing the built-in list.".into();
+            return "Online list not loaded. This is the app's own.".into();
         }
         let kind = if self.online { "Online" } else { "Built-in" };
         match self.generated.get(..10) {
@@ -215,7 +215,7 @@ impl Lists {
         }
 
         if !terms.is_empty() && rows.iter().all(|r| !r.selectable()) {
-            rows.push(PickRow::note("No switch matches. Calibrate yours."));
+            rows.push(PickRow::note("No switch with that name."));
         }
         rows
     }
@@ -327,10 +327,7 @@ mod tests {
         assert_eq!(titles(&l.rows("NYLON", "")), ["Gateron", "Jade"]);
         // The "No correction" row answers its own words.
         assert_eq!(titles(&l.rows("no corr", ""))[0], "No correction");
-        assert_eq!(
-            titles(&l.rows("zzz", "")),
-            ["No switch matches. Calibrate yours."]
-        );
+        assert_eq!(titles(&l.rows("zzz", "")), ["No switch with that name."]);
         let mut with_wootility = lists();
         with_wootility.builtin[2].wootility = Some("Gateron Jade (Wootility)".into());
         assert_eq!(
@@ -397,7 +394,7 @@ mod tests {
         l.unavailable = true;
         assert_eq!(
             l.age_text(),
-            "Online list unavailable. Showing the built-in list."
+            "Online list not loaded. This is the app's own."
         );
     }
 }

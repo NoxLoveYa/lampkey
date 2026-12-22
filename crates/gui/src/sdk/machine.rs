@@ -34,7 +34,7 @@ pub enum Step {
     Restore,
     /// `UnloadProvider` before the files go.
     Unload,
-    /// `ReloadProvider` after a removal, so the keyboards show "SDK needed". Nobody waits for it.
+    /// `ReloadProvider` after a removal, so the keyboards show that they need a driver. Nobody waits for it.
     Refresh,
 }
 
@@ -60,6 +60,14 @@ pub enum Action {
     },
     /// A short confirmation at the bottom of the window.
     Snack(String),
+}
+
+/// The title of a failed install, or of a failed update.
+fn not_installed(from: Option<&String>) -> String {
+    match from {
+        Some(_) => "The update didn't install".into(),
+        None => "The driver didn't install".into(),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -408,14 +416,14 @@ impl Machine {
                     offer: *fresh,
                     from,
                     note: Some(
-                        "The SDK list changed while you were looking. Check the new version, then choose Install."
+                        "The list of drivers changed while you were looking. Check the new version, then choose Install."
                             .into(),
                     ),
                 };
                 Vec::new()
             }
             Err(failure) => {
-                let title = format!("Couldn't install {}", offer.name);
+                let title = not_installed(from.as_ref());
                 self.fail(
                     &offer.provider.clone(),
                     title,
@@ -503,7 +511,7 @@ impl Machine {
                     let (provider, name) = (provider.clone(), name.clone());
                     self.fail(
                         &provider.clone(),
-                        format!("Couldn't remove {name}"),
+                        "The driver is still installed".into(),
                         Failure::Daemon(why).message(),
                         Retry::Remove { provider, name },
                     );
@@ -551,7 +559,7 @@ impl Machine {
                         let request = Request::ReloadProvider {
                             id: offer.provider.clone(),
                         };
-                        let title = format!("Couldn't install {}", offer.name);
+                        let title = not_installed(from.as_ref());
                         let message = Failure::Load(why).message();
                         let provider = offer.provider.clone();
                         self.fail(&provider, title, message, Retry::Install { offer, from });
@@ -592,7 +600,7 @@ impl Machine {
                     Err(failure) => {
                         self.fail(
                             &provider.clone(),
-                            format!("Couldn't remove {name}"),
+                            "The driver is still installed".into(),
                             failure.message(),
                             Retry::Remove { provider, name },
                         );

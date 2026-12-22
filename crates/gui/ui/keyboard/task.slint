@@ -1,0 +1,105 @@
+import { Tokens } from "../tokens.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Icons } from "../parts/icon.slint";
+import { H3 } from "../parts/text.slint";
+import { Head } from "../shell/head.slint";
+import { KeyboardUi } from "state.slint";
+
+// The head of a task of the setup. The back button of `Head` leads to the parent of the whole screen; this one leads
+// to the setup.
+export component TaskHead inherits Rectangle {
+    in property <string> title;
+    in property <string> sub;
+    in property <string> sub-icon;
+
+    height: Tokens.head;
+
+    HorizontalLayout {
+        padding-left: Tokens.gutter;
+
+        VerticalLayout {
+            width: 30px;
+            alignment: start;
+            padding-top: 10px;
+
+            Rectangle {
+                height: 40px;
+
+                Button {
+                    x: -10px;
+                    width: 40px;
+                    kind: ButtonKind.quiet;
+                    icon: Icons.left;
+                    tip: "Back to keyboard setup";
+                    clicked => { KeyboardUi.leave(); }
+                }
+            }
+        }
+
+        // `Head` begins with the gutter, the title 12 px after the button.
+        Rectangle {
+            horizontal-stretch: 1;
+
+            Head {
+                x: 12px - Tokens.gutter;
+                width: parent.width - self.x;
+                title: root.title;
+                sub: root.sub;
+                sub-icon: root.sub-icon;
+                sub-strong: root.sub-icon != "";
+
+                @children
+            }
+        }
+    }
+}
+
+// How far a task with a few steps is.
+export component Steps inherits HorizontalLayout {
+    in property <int> count: 3;
+    in property <int> done;
+
+    width: root.count * 31px - 5px;
+    spacing: 5px;
+    alignment: start;
+
+    for i in root.count: Rectangle {
+        cross-axis-self-alignment: center;
+        width: 26px;
+        height: 4px;
+        border-radius: 2px;
+        background: i < root.done ? Tokens.ink : Tokens.tone-2;
+    }
+}
+
+// The first line of the dock of a task: its title, the steps, and quiet actions (its children) at the right.
+export component TaskTop inherits HorizontalLayout {
+    in property <string> title;
+    // 0 leaves the steps out.
+    in property <int> steps;
+    in property <int> done;
+
+    height: 32px;
+    spacing: 18px;
+
+    H3 {
+        text: root.title;
+        accessible-role: AccessibleRole.text;
+        accessible-live-region: AccessibleLiveness.polite;
+        overflow: elide;
+        // Its own width, so the steps stay beside it.
+        width: min(420px, self.preferred-width);
+    }
+
+    if root.steps > 0: Steps {
+        count: root.steps;
+        done: root.done;
+    }
+
+    HorizontalLayout {
+        horizontal-stretch: 1;
+        spacing: Tokens.gap;
+
+        @children
+    }
+}

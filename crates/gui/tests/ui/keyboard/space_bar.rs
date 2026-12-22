@@ -1,10 +1,10 @@
 //! The 5-LED space bar of a 60HE: the editor draws it as one cap of 5 segments (`Space.1..5`); the layout check and
-//! the per-key switch dialog, which are about the physical key, draw one `Space` cap.
+//! the page of the single keys, which are about the physical key, draw one `Space` cap.
 
 use std::time::Duration;
 
 use effects::{Compositor, KeyGrid};
-use gui::{Screen, Tool, app::Tag, client::Incoming};
+use gui::{KeyboardPage, Screen, Stage, Tool, app::Tag, client::Incoming};
 use led_core::{
     DeviceId, EffectKind, EffectSpec, Frame, KeyId, Layer, Layout, Profile, ProfileId, Rgb,
     device::{DeviceStatus, Event, LayoutCheckState},
@@ -13,10 +13,13 @@ use led_core::{
     profile::{ActiveProfile, ProfileList},
     switches::{NEUTRAL, SwitchSetting},
 };
-use slint::Model as _;
+use slint::{ComponentHandle, Model as _};
 
-use super::rig::{Rig, device};
-use crate::support::{go, settle, shot_both};
+use super::{
+    desk::{chosen_on_stage, key_at},
+    rig::{Rig, device},
+};
+use crate::support::{click, go, settle, shot_both};
 
 fn layout() -> Layout {
     Layout::from_json(include_str!(
@@ -75,7 +78,7 @@ fn pump(rig: &Rig, layout: &Layout, profile: &Profile, frame: &Frame) {
 }
 
 #[test]
-fn the_space_bar_is_five_segments_in_the_editor_and_one_key_in_the_dialogs() {
+fn the_space_bar_is_five_segments_in_the_editor_and_one_key_on_the_keyboard_screen() {
     let layout = layout();
     let d1 = DeviceId("d1".into());
     let layers = vec![
@@ -238,7 +241,9 @@ fn the_space_bar_is_five_segments_in_the_editor_and_one_key_in_the_dialogs() {
     }));
 
     // The layout check asks for the physical key: one lit `Space` cap.
-    model.invoke_start_check("d1".into());
+    let ui = rig.ui();
+    let on_stage = || -> Vec<_> { rig.window.global::<Stage>().get_keys().iter().collect() };
+    ui.invoke_check();
     let asked = std::mem::take(&mut *rig.sent.borrow_mut());
     assert!(
         asked
@@ -260,51 +265,50 @@ fn the_space_bar_is_five_segments_in_the_editor_and_one_key_in_the_dialogs() {
         Response::Layout(layout.clone()),
     ));
     assert_eq!(rig.app.check_lit(), Some(KeyId::Space));
-    let check: Vec<_> = model.get_check_keys().iter().collect();
+    settle();
+    let check = on_stage();
     assert_eq!(
         check.len(),
         layout.keys.len() - 4,
         "the 5 segments are one cap"
     );
-    let lit: Vec<_> = check.iter().filter(|c| c.lit).collect();
+    let lit: Vec<_> = check.iter().filter(|c| c.selected).collect();
     assert_eq!(lit.len(), 1, "one lit cap");
-    assert_eq!(lit[0].label, "Space");
+    assert_eq!(lit[0].name, "Space");
     assert_eq!(lit[0].w, 6.25, "the whole bar");
-    assert!(check.iter().all(|c| !c.join_left && !c.join_right));
     shot_both("space-bar-check", &rig.window);
-    model.invoke_check_cancel();
+    ui.invoke_leave();
     std::mem::take(&mut *rig.sent.borrow_mut());
 
-    // The per-key switch dialog: one `Space` cap, and an override on it is stored as `Space`.
+    // The page of the single keys: one `Space` cap, and another switch on it is stored as `Space`.
     let sw = rig.sw();
-    sw.invoke_open_keys("d1".into());
+    ui.invoke_choose_switch();
+    sw.invoke_some_differ();
     let (request, tag) = rig.take().remove(0);
     assert_eq!(tag, Tag::SwitchLayout(d1.clone()));
     assert!(matches!(request, Request::GetLayout { .. }));
     rig.app
         .handle(Incoming::Reply(tag, Response::Layout(layout.clone())));
-    assert!(sw.get_keys_open());
-    let caps: Vec<_> = sw.get_keys().iter().collect();
+    settle();
+    assert_eq!(ui.get_page(), KeyboardPage::Keys);
+    let caps = on_stage();
     assert_eq!(caps.len(), layout.keys.len() - 4);
-    assert_eq!(caps.iter().filter(|c| c.label == "Space").count(), 1);
-    let (x, y) = centre(&layout, slot(4));
-    sw.invoke_keys_down(x, y, false, false);
-    sw.invoke_keys_up(x, y);
+    assert_eq!(caps.iter().filter(|c| c.name == "Space").count(), 1);
+    click(&rig.window, key_at(&rig.window, &layout, slot(4)));
     assert_eq!(
-        sw.get_selected_count(),
-        1,
+        chosen_on_stage(&rig.window),
+        ["Space"],
         "a click on a segment picks the key"
     );
-    sw.invoke_choose_for_selected();
+    ui.invoke_keys_choose_switch();
     sw.invoke_pick("wooting/lekker-l60".into());
-    assert_eq!(sw.get_overrides().row_count(), 1);
+    assert_eq!(ui.get_keys_groups().row_count(), 1);
     shot_both("space-bar-switches", &rig.window);
-    sw.invoke_keys_apply();
     let sent = rig.sent_switch("d1").expect("a setting");
     assert_eq!(
         sent.keys.keys().copied().collect::<Vec<_>>(),
         [KeyId::Space],
-        "the override is on the physical key"
+        "the switch is on the physical key"
     );
     assert_eq!(sent.keys[&KeyId::Space].id, "wooting/lekker-l60");
 }

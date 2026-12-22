@@ -1,8 +1,8 @@
-//! The calibration dialog on the UI thread (`docs/SWITCHES.md` §5, §6): it asks for the layout, finds the nine blocks
-//! of keys on it, shows each step on the keyboard (`ShowCalibration`), paces the sliders, and on Save writes the
-//! user's switch file and sets it on the board. The steps themselves are `crate::switches::calibrate::Flow`; this
-//! file puts them on screen and talks to the daemon. The screen never shows a candidate colour: the schematic is
-//! grey, the keyboard is the instrument.
+//! The calibration on the UI thread, "Make white look white" (`docs/SWITCHES.md` §5, §6): it asks for the layout, finds
+//! the nine blocks of keys on it, shows each step on the keyboard (`ShowCalibration`), paces the sliders, and on Save
+//! writes the user's switch file and sets it on the board. The steps themselves are
+//! `crate::switches::calibrate::Flow`; this file puts them on screen and talks to the daemon. The screen never shows a
+//! candidate colour: the blocks on the stage are grey, the keyboard is the instrument.
 
 use std::{
     rc::Rc,
@@ -18,43 +18,39 @@ use led_core::{
         slugify,
     },
 };
-use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ModelRc, Timer, TimerMode, VecModel};
 
 use super::{
     App, Tag,
-    canvas::{CHECK_CAP, caps},
+    stage::{Source, StageInput, StageView},
     sync_model,
 };
 use crate::{
-    CalCell, CalPhase, CellLabel, KeyCap, Switches,
+    CalCell, CalPhase, KeyboardPage, Switches, sample,
     switches::{
         assign::NONE_ID,
         calibrate::{
             Flow, Pacer, Phase, SLIDER_PAGE, SLIDER_STEP, Save, cell_letter, cell_words, date_text,
-            default_name, gains_text, signed,
+            default_name, signed,
         },
     },
 };
 
-/// The cap of a key that is lit on the keyboard, drawn neutral grey: the screen cannot show what the housing does.
-const CELL_CAP: Rgb = Rgb::new(0x5a, 0x60, 0x6b);
+/// A key that is lit on the keyboard, drawn neutral grey: the screen cannot show what the housing does.
+const LIT: Rgb = Rgb::new(0x8f, 0x8b, 0x86);
 const LOST: &str = "Keyboard disconnected. Your lighting is unchanged.";
 const LAYOUT_CHANGED: &str = "The keyboard's layout changed. Your lighting is unchanged.";
 /// What the daemon says when it refuses (`Response::Error`), shown as it is.
 const DAEMON_WORDS: [&str; 3] = [CAL_CHECK_RUNNING, CAL_OTHER_WINDOW, CAL_NO_LETTERS];
 
-/// The models of the dialog, kept for its whole life.
+/// The models of the screen, kept for its whole life.
 #[derive(Clone, Default)]
 pub(super) struct Models {
-    keys: Rc<VecModel<KeyCap>>,
-    labels: Rc<VecModel<CellLabel>>,
     cells: Rc<VecModel<CalCell>>,
 }
 
 impl Models {
     pub(super) fn attach(&self, sw: &Switches<'_>) {
-        sw.set_cal_keys(ModelRc::from(self.keys.clone()));
-        sw.set_cal_labels(ModelRc::from(self.labels.clone()));
         sw.set_cal_cells(ModelRc::from(self.cells.clone()));
         // The sliders' range and steps are the flow's, not numbers of the .slint file.
         sw.set_cal_limit(UV_LIMIT);
@@ -63,14 +59,17 @@ impl Models {
     }
 }
 
-/// The dialog while it is open.
+/// The calibration while it is on show.
 pub(super) struct Cal {
     device: DeviceId,
-    device_name: String,
-    layout: Layout,
+    layout_id: String,
+    /// The keyboard as the stage draws it: no legends but the letter of each block.
+    lettered: Rc<Layout>,
+    /// The same without the letters, for the fine step.
+    plain: Rc<Layout>,
     blocks: [Vec<KeyId>; CELLS],
     flow: Flow,
-    /// What the board had when the dialog opened: Undo goes back to it.
+    /// What the board had at the start: Undo goes back to it.
     before: Option<SwitchSetting>,
     /// `ShowCalibration` has been accepted: the daemon holds an override that `EndCalibration` ends. Never set while
     /// another window holds it, so this window cannot end that one's.
@@ -83,25 +82,46 @@ pub(super) struct Cal {
     timer: Timer,
 }
 
-/// What the dialog shows now.
+/// What the screen shows now.
 struct View {
     phase: CalPhase,
-    title: &'static str,
-    subtitle: String,
     round: i32,
     progress: String,
-    keys: Vec<KeyCap>,
-    labels: Vec<CellLabel>,
+    pace: &'static str,
     cells: Vec<CalCell>,
     can_back: bool,
     can_next: bool,
     last: bool,
     can_widen: bool,
-    hint: &'static str,
     uv: [f32; 2],
-    gains: String,
-    started: String,
     error: String,
+}
+
+/// `layout` with no legends, and with the letters A to I on the middle key of each block.
+fn stage_layouts(layout: &Layout, blocks: &[Vec<KeyId>; CELLS]) -> (Rc<Layout>, Rc<Layout>) {
+    let mut plain = layout.clone();
+    for key in &mut plain.keys {
+        key.label = String::new();
+    }
+    let mut lettered = plain.clone();
+    for (i, block) in blocks.iter().enumerate() {
+        let middle = |r: [f32; 4]| (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        let spots: Vec<_> = lettered
+            .keys
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| block.contains(&k.id))
+            .map(|(at, k)| (at, middle(k.rect)))
+            .collect();
+        let n = spots.len() as f32;
+        let x = spots.iter().map(|(_, m)| m.0).sum::<f32>() / n;
+        let y = spots.iter().map(|(_, m)| m.1).sum::<f32>() / n;
+        let far = |m: (f32, f32)| (m.0 - x).hypot(m.1 - y);
+        if let Some((at, _)) = spots.iter().min_by(|a, b| far(a.1).total_cmp(&far(b.1))) {
+            lettered.keys[*at].label = cell_letter(i).to_string();
+        }
+    }
+    (Rc::new(lettered), Rc::new(plain))
 }
 
 impl Cal {
@@ -114,43 +134,10 @@ impl Cal {
 
     fn view(&self) -> View {
         let fine = self.flow.phase() == Phase::Fine;
-        let picked: &[KeyId] = match (fine, self.flow.pick()) {
-            (false, Some(i)) => &self.blocks[i],
-            _ => &[],
-        };
-        let mut keys = caps(&self.layout, |i| {
-            let id = self.layout.keys[i].id;
-            if self.blocks.iter().any(|b| b.contains(&id)) {
-                CELL_CAP
-            } else {
-                CHECK_CAP
-            }
-        });
-        for (cap, key) in keys.iter_mut().zip(&self.layout.keys) {
-            cap.label = SharedString::new();
-            cap.focused = picked.contains(&key.id);
-        }
-        let labels = (0..CELLS)
-            .filter_map(|i| {
-                let rects: Vec<[f32; 4]> = self.blocks[i]
-                    .iter()
-                    .filter_map(|id| self.layout.key(*id))
-                    .map(|k| k.rect)
-                    .collect();
-                let n = rects.len() as f32;
-                (n > 0.0).then(|| CellLabel {
-                    x: rects.iter().map(|r| r[0] + r[2] / 2.0).sum::<f32>() / n,
-                    y: rects.iter().map(|r| r[1] + r[3] / 2.0).sum::<f32>() / n,
-                    letter: cell_letter(i).to_string().into(),
-                    picked: self.flow.pick() == Some(i),
-                })
-            })
-            .collect();
         let cells = (0..CELLS)
             .map(|i| CalCell {
                 letter: cell_letter(i).to_string().into(),
                 words: cell_words(i).into(),
-                short: cell_words(i).replace("more magenta", "magenta").into(),
                 picked: self.flow.pick() == Some(i),
                 focus: self.flow.focus() == i,
             })
@@ -164,36 +151,15 @@ impl Cal {
             } else {
                 CalPhase::Grid
             },
-            title: if fine && !failed {
-                "Fine-tune and save"
-            } else {
-                "Calibrate switch colour"
-            },
-            subtitle: format!(
-                "{} · {}",
-                self.device_name,
-                self.switch_name().unwrap_or("No correction")
-            ),
             round: i32::from(self.flow.round_number()),
             progress: self.flow.progress_text(),
-            keys,
-            labels,
+            pace: self.flow.pace_text(),
             cells,
             can_back: self.flow.can_back(),
             can_next: self.flow.can_next(),
             last: self.flow.picks_last(),
             can_widen: self.flow.can_widen(),
-            hint: if !fine && self.flow.round_number() > 1 {
-                "Top row greener, bottom row more magenta."
-            } else {
-                ""
-            },
             uv: self.flow.uv().unwrap_or([0.0, 0.0]),
-            gains: self.flow.gains().map(gains_text).unwrap_or_default(),
-            started: match self.switch_name() {
-                Some(name) => format!("Started at {name}"),
-                None => "Started at no correction".into(),
-            },
             error: self.error.clone().unwrap_or_default(),
         }
     }
@@ -225,15 +191,12 @@ impl App {
                 });
             }};
         }
-        on!(on_calibrate, |a, id| a
-            .start_calibration(&DeviceId(id.to_string())));
         on!(on_cal_choose, |a, i| a.cal_choose(i as usize));
         on!(on_cal_move, |a, dx, dy| a.cal_move(dx, dy));
         on!(on_cal_next, |a| a.cal_next());
         on!(on_cal_back, |a| a.cal_back());
         on!(on_cal_widen, |a| a.cal_widen());
         on!(on_cal_by_hand, |a| a.cal_by_hand());
-        on!(on_cal_cancel, |a| a.cal_cancel());
         on!(on_cal_slide, |a, axis, v| a.cal_slide(axis as usize, v));
         on!(on_cal_nudge, |a, axis, by| a.cal_nudge(axis as usize, by));
         on!(on_cal_reset, |a| a.cal_reset());
@@ -246,7 +209,7 @@ impl App {
 
     // ---- opening ----
 
-    /// "Calibrate…": the layout first, then the dialog opens on it.
+    /// "Make white look white": the layout first, then the screen opens on it.
     pub(crate) fn start_calibration(&self, device: &DeviceId) {
         let Some(entry) = self.entry(device) else {
             return;
@@ -287,11 +250,12 @@ impl App {
                 .map(|s| s.name.as_str()),
         );
         let author = self.with_ctl(|c| c.store.author()).unwrap_or_default();
-        let [w, h] = layout.size;
+        let (lettered, plain) = stage_layouts(&layout, &blocks);
         let cal = Cal {
             device: device.clone(),
-            device_name: entry.name.clone(),
-            layout,
+            layout_id: layout.id,
+            lettered,
+            plain,
             blocks,
             flow: Flow::new(Flow::start_of(before.as_ref())),
             before,
@@ -303,23 +267,22 @@ impl App {
         };
         self.with_ctl(|c| c.cal = Some(cal));
         self.with_switches(|s| {
-            s.set_cal_w(w);
-            s.set_cal_h(h);
             s.set_cal_name(name.into());
             s.set_cal_author(author.into());
-            s.set_cal_open(true);
         });
         self.cal_refresh();
+        self.open_task(KeyboardPage::Calibrate, device);
         self.cal_show();
     }
 
-    /// The dialog with nothing to calibrate: the reason and Close.
+    /// The screen with nothing to calibrate: the reason and the way back.
     fn cal_error_only(&self, entry: &DeviceEntry, text: &str) {
+        let dark = Rc::new(sample::ansi_60(false));
         let cal = Cal {
             device: entry.id.clone(),
-            device_name: entry.name.clone(),
-            // Not drawn: the error phase shows the reason only.
-            layout: crate::sample::ansi_60(false),
+            layout_id: dark.id.clone(),
+            lettered: dark.clone(),
+            plain: dark,
             blocks: Default::default(),
             flow: Flow::new([0.0, 0.0]),
             before: entry.switch.as_deref().cloned(),
@@ -330,8 +293,8 @@ impl App {
             timer: Timer::default(),
         };
         self.with_ctl(|c| c.cal = Some(cal));
-        self.with_switches(|s| s.set_cal_open(true));
         self.cal_refresh();
+        self.open_task(KeyboardPage::Calibrate, &entry.id);
     }
 
     // ---- what is on the keyboard ----
@@ -430,28 +393,70 @@ impl App {
         else {
             return;
         };
-        sync_model(&models.keys, view.keys);
-        sync_model(&models.labels, view.labels);
         sync_model(&models.cells, view.cells);
         self.with_switches(|s| {
             s.set_cal_phase(view.phase);
-            s.set_cal_title(view.title.into());
-            s.set_cal_subtitle(view.subtitle.into());
             s.set_cal_round(view.round);
             s.set_cal_progress(view.progress.into());
+            s.set_cal_pace(view.pace.into());
             s.set_cal_can_back(view.can_back);
             s.set_cal_can_next(view.can_next);
             s.set_cal_last(view.last);
             s.set_cal_can_widen(view.can_widen);
-            s.set_cal_round_hint(view.hint.into());
             s.set_cal_u(view.uv[0]);
             s.set_cal_v(view.uv[1]);
             s.set_cal_u_text(signed(view.uv[0]).into());
             s.set_cal_v_text(signed(view.uv[1]).into());
-            s.set_cal_gains(view.gains.into());
-            s.set_cal_started(view.started.into());
             s.set_cal_error(view.error.into());
         });
+        self.refresh_stage();
+    }
+
+    /// The blocks in grey with their letters, or the whole keyboard in the fine step.
+    pub(super) fn cal_stage(&self) -> StageView {
+        let guard = self.switches.borrow();
+        let Some(cal) = guard.as_ref().and_then(|c| c.cal.as_ref()) else {
+            return StageView::default();
+        };
+        let failed = cal.error.is_some();
+        let fine = cal.flow.phase() == Phase::Fine;
+        let layout = if fine || failed {
+            cal.plain.clone()
+        } else {
+            cal.lettered.clone()
+        };
+        let lit = |id| !failed && (fine || cal.blocks.iter().any(|b| b.contains(&id)));
+        let colors = layout
+            .keys
+            .iter()
+            .map(|k| if lit(k.id) { LIT } else { Rgb::BLACK })
+            .collect();
+        let picked = cal.flow.pick().filter(|_| !fine && !failed);
+        StageView {
+            source: Source::Colors { layout, colors },
+            selected: picked.map_or_else(Vec::new, |i| cal.blocks[i].clone()),
+            interactive: !fine && !failed,
+            name: match (failed, fine) {
+                (true, _) => "Keyboard, not lit by the calibration".into(),
+                (_, true) => "Keyboard, every key shows the result".into(),
+                _ => "Keyboard with the blocks A to I".into(),
+            },
+            ..StageView::default()
+        }
+    }
+
+    /// A click on a block picks it.
+    pub(super) fn cal_input(&self, input: StageInput) {
+        let key = match input {
+            StageInput::Down { key: Some(key), .. } | StageInput::Act(key) => key,
+            _ => return,
+        };
+        let block = self
+            .with_ctl(|c| c.cal.as_ref()?.blocks.iter().position(|b| b.contains(&key)))
+            .flatten();
+        if let Some(block) = block {
+            self.cal_choose(block);
+        }
     }
 
     /// Runs `f` on the flow; a pattern it returns goes to the keyboard. The screen follows.
@@ -495,6 +500,7 @@ impl App {
 
     pub(crate) fn cal_widen(&self) {
         if self.cal_step(|f| f.widen().is_some()) {
+            self.toast("Nine other blocks are lit now");
             self.cal_show();
         }
     }
@@ -514,7 +520,7 @@ impl App {
         }
     }
 
-    /// A slider event: only the sliders and the gains line follow (not the keyboard drawing or the cells), and a
+    /// A slider event: only the sliders follow (not the stage or the blocks), and a
     /// frame goes out only when the point changed.
     fn cal_slider_step(&self, f: impl FnOnce(&mut Flow) -> bool) {
         let moved = self
@@ -522,11 +528,11 @@ impl App {
                 c.cal
                     .as_mut()
                     .filter(|cal| cal.error.is_none())
-                    .and_then(|cal| f(&mut cal.flow).then(|| cal.flow.uv().zip(cal.flow.gains())))
+                    .and_then(|cal| f(&mut cal.flow).then(|| cal.flow.uv()))
                     .flatten()
             })
             .flatten();
-        let Some((uv, gains)) = moved else {
+        let Some(uv) = moved else {
             return;
         };
         self.with_switches(|s| {
@@ -534,7 +540,6 @@ impl App {
             s.set_cal_v(uv[1]);
             s.set_cal_u_text(signed(uv[0]).into());
             s.set_cal_v_text(signed(uv[1]).into());
-            s.set_cal_gains(gains_text(gains).into());
         });
         self.cal_paced();
     }
@@ -563,12 +568,8 @@ impl App {
 
     // ---- leaving ----
 
-    /// Cancel, Close, Esc and a click outside: the keyboard goes back to its profile and nothing is saved.
-    pub(crate) fn cal_cancel(&self) {
-        self.cal_close();
-    }
-
-    fn cal_close(&self) {
+    /// Ends the calibration, saved or not: the keyboard goes back to its lighting.
+    pub(super) fn cal_close(&self) {
         let cal = self.with_ctl(|c| {
             c.cal_waiting = None;
             c.cal.take()
@@ -584,10 +585,12 @@ impl App {
                 Tag::CalEnd(cal.device),
             );
         }
-        self.with_switches(|s| s.set_cal_open(false));
+        if self.page() == KeyboardPage::Calibrate {
+            self.set_page(KeyboardPage::Setup);
+        }
     }
 
-    /// The daemon's words as the dialog says them: its own refusals as they are, anything else with a lead-in.
+    /// The daemon's words as the screen says them: its own refusals as they are, anything else with a lead-in.
     fn refusal_text(message: &str) -> String {
         if DAEMON_WORDS.contains(&message) {
             message.to_owned()
@@ -596,8 +599,8 @@ impl App {
         }
     }
 
-    /// The daemon refused the layout the dialog waited for: the dialog opens with the reason, but only while this
-    /// window still waits for that device (a reply after Cancel, or for another device, opens nothing).
+    /// The daemon refused the layout the screen waited for: it opens with the reason, but only while this
+    /// window still waits for that device (a reply after leaving, or for another device, opens nothing).
     pub(crate) fn cal_layout_refused(&self, device: &DeviceId, message: &str) {
         let waited = self
             .with_ctl(|c| c.cal_waiting.take_if(|w| w == device))
@@ -607,8 +610,8 @@ impl App {
         }
     }
 
-    /// The daemon refused a pattern of the open dialog: its words become the dialog's error and the override is not
-    /// ours. A refusal that arrives after the dialog closed (or for another device) changes nothing.
+    /// The daemon refused a pattern: its words become the error on screen and the override is not
+    /// ours. A refusal that arrives after the end (or for another device) changes nothing.
     pub(crate) fn cal_show_refused(&self, device: &DeviceId, message: &str) {
         let text = Self::refusal_text(message);
         let hit = self
@@ -628,7 +631,7 @@ impl App {
         }
     }
 
-    /// The keyboard of the open dialog went away or changed layout: the daemon has ended the override itself.
+    /// The keyboard went away or changed layout: the daemon has ended the override itself.
     pub(super) fn cal_device_changed(&self, entry: &DeviceEntry) {
         if matches!(
             entry.status,
@@ -643,7 +646,7 @@ impl App {
                 c.cal
                     .as_ref()
                     .filter(|cal| cal.device == entry.id && cal.error.is_none())
-                    .is_some_and(|cal| layout_id != Some(cal.layout.id.as_str()))
+                    .is_some_and(|cal| layout_id != Some(cal.layout_id.as_str()))
             })
             .unwrap_or(false);
         if changed {
@@ -695,7 +698,7 @@ impl App {
             author: author.trim(),
             maker: known.map_or("Yours", |e| e.maker.as_str()),
             housing: known.map_or("", |e| e.housing.as_str()),
-            board: &cal.layout.id,
+            board: &cal.layout_id,
             date: &date,
         })?;
         Some((file, author.trim().to_owned()))
@@ -743,7 +746,7 @@ impl App {
         );
     }
 
-    /// Export…: the same file, anywhere. The dialog stays open.
+    /// Export: the same file, anywhere. The screen stays.
     pub(crate) fn cal_export(&self) {
         let Some((mut file, _)) = self.cal_file() else {
             return;
@@ -770,13 +773,7 @@ impl App {
 
     /// "Undo" on the toast: the board's setting from before the save is back; the file stays.
     pub(super) fn undo_switch(&self, device: DeviceId, switch: Option<SwitchSetting>) {
-        self.send(
-            Request::SetSwitch {
-                device: device.clone(),
-                switch,
-            },
-            Tag::SetSwitch(device),
-        );
+        self.send_switch(device, switch);
         self.toast("Undone. The previous setting is back.");
     }
 }

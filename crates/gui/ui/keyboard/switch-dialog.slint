@@ -1,0 +1,230 @@
+import { Tokens } from "../tokens.slint";
+import { Link } from "../parts/button.slint";
+import { Control, Ground } from "../parts/control.slint";
+import { Dialog } from "../parts/dialog.slint";
+import { Search } from "../parts/field.slint";
+import { OnOpened } from "../parts/focus.slint";
+import { Icon, Icons } from "../parts/icon.slint";
+import { ScrollArea } from "../parts/scroll.slint";
+import { Label, Words } from "../parts/text.slint";
+import { PickKind, PickRow, SwitchBadge } from "../switch-types.slint";
+import { Switches } from "../switches.slint";
+
+// How far the correction of a switch can be trusted, in words and with its icon.
+component Trust inherits HorizontalLayout {
+    in property <SwitchBadge> badge;
+
+    spacing: 6px;
+
+    Icon {
+        cross-axis-self-alignment: center;
+        size: 14px;
+        glyph: root.badge == SwitchBadge.verified ? Icons.check-circle
+            : root.badge == SwitchBadge.unverified ? Icons.help
+            : Icons.alert;
+        tint: Tokens.soft;
+    }
+
+    Label {
+        text: root.badge == SwitchBadge.verified ? "Measured"
+            : root.badge == SwitchBadge.unverified ? "Measured by one person"
+            : "Not measured yet";
+        width: self.preferred-width;
+        accessible-role: none;
+    }
+}
+
+// One switch of the list. The focus stays in the search field; the arrows move `lit` over the rows.
+component SwitchItem inherits Control {
+    in property <PickRow> entry;
+    in property <bool> lit;
+
+    accessible-role: list-item;
+    accessible-checkable: true;
+    accessible-checked: root.entry.current;
+    accessible-item-selected: root.lit;
+    name: root.entry.title + (root.entry.badge == SwitchBadge.verified ? ", measured"
+        : root.entry.badge == SwitchBadge.unverified ? ", measured by one person"
+        : root.entry.badge == SwitchBadge.unmeasured ? ", not measured yet" : "");
+    tip: title.preferred-width > title.width + 0.5px ? root.entry.title : "";
+    tab-stop: false;
+    border-radius: 9px;
+    background: root.hover || root.lit ? Tokens.pop-tone : transparent;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        title := Words {
+            min-width: 60px;
+            horizontal-stretch: 0;
+            text: root.entry.title;
+            font-weight: Tokens.weight-strong;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        Label {
+            min-width: 0px;
+            horizontal-stretch: 1;
+            horizontal-alignment: root.entry.kind == PickKind.none ? right : left;
+            text: root.entry.detail;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        if root.entry.badge != SwitchBadge.none: Trust {
+            cross-axis-self-alignment: center;
+            horizontal-stretch: 0;
+            badge: root.entry.badge;
+        }
+
+        if root.entry.current: Icon {
+            cross-axis-self-alignment: center;
+            size: 18px;
+            glyph: Icons.check;
+            tint: Tokens.ink;
+        }
+    }
+}
+
+// "Which switches are inside?": the list, searched and grouped by maker. A click chooses; with the keys the arrows
+// move over the rows and Enter chooses.
+export component SwitchDialog inherits Rectangle {
+    property <bool> moved: Switches.highlight >= 0 && !Switches.rows[Switches.highlight].current;
+
+    // The arrows move over the rows.
+    function step(event: KeyEvent) -> EventResult {
+        if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+            Switches.move-highlight(event.text == Key.DownArrow ? 1 : -1);
+            return EventResult.accept;
+        }
+        return EventResult.reject;
+    }
+
+    width: 0px;
+    height: 0px;
+
+    Dialog {
+        open: Switches.picker-open;
+        wide: true;
+        own-focus: true;
+        title: Switches.picker-title;
+        text: "Coloured housings tint the light. led-setter corrects it for the switch you choose.";
+        far: Switches.keys-can-differ ? "Some keys differ" : "";
+        cancel: "Close";
+        main: root.moved ? "Choose" : "";
+        accepted => { Switches.pick-highlighted(); }
+        cancelled => { Switches.close-picker(); }
+        far-clicked => { Switches.some-differ(); }
+        key(event) => { return root.step(event); }
+
+        VerticalLayout {
+            padding-top: 16px;
+
+            HorizontalLayout {
+                // A text field keeps the arrows up and down for itself, so the list gets them first.
+                FocusScope {
+                    width: 452px;
+                    height: 40px;
+                    focus-on-click: false;
+                    focus-on-tab-navigation: false;
+                    capture-key-pressed(event) => { return root.step(event); }
+
+                    search := Search {
+                        width: 100%;
+                        hint: "Search switches";
+                        on: Ground.pop;
+                        text <=> Switches.query;
+                        edited(text) => { Switches.query-edited(text); }
+                    }
+                }
+
+                OnOpened {
+                    opened => { search.focus(); }
+                }
+            }
+
+            Rectangle {
+                height: Tokens.low ? 230px : 276px;
+
+                // The rows reach 10 px over the edges of the text, so their names stand on them.
+                list := ScrollArea {
+                    property <int> lit: Switches.highlight;
+                    property <PickRow> at: Switches.rows[self.lit];
+                    property <bool> shown: Switches.picker-open;
+
+                    function follow() {
+                        if (self.lit >= 0) { self.reveal(self.at.y * 1px, self.at.h * 1px); }
+                    }
+
+                    x: -10px;
+                    y: 10px;
+                    width: parent.width + 20px;
+                    height: parent.height - 10px;
+                    tint: Tokens.pop-tone;
+                    content-height: Switches.list-h * 1px;
+                    accessible-role: AccessibleRole.list;
+                    accessible-label: "Switches";
+                    changed lit => { self.follow(); }
+                    changed shown => {
+                        self.content-y = 0px;
+                        self.follow();
+                    }
+
+                    for entry[i] in Switches.rows: Rectangle {
+                        x: 0px;
+                        y: entry.y * 1px;
+                        width: list.width;
+                        height: entry.h * 1px;
+
+                        if entry.kind == PickKind.header || entry.kind == PickKind.note: Label {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            y: entry.kind == PickKind.header ? 6px : 0px;
+                            height: parent.height - self.y;
+                            text: entry.title;
+                            overflow: elide;
+                            accessible-role: AccessibleRole.text;
+                        }
+
+                        if entry.kind == PickKind.none || entry.kind == PickKind.item: SwitchItem {
+                            entry: entry;
+                            lit: Switches.highlight == i;
+                            clicked => { Switches.pick(entry.id); }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                height: 34px;
+                padding-top: 10px;
+                spacing: 8px;
+
+                if Switches.footer-warn: Icon {
+                    cross-axis-self-alignment: center;
+                    size: 15px;
+                    glyph: Icons.alert;
+                    tint: Tokens.ink;
+                }
+
+                Label {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: Switches.footer;
+                    color: Switches.footer-warn ? Tokens.ink : Tokens.soft;
+                    overflow: elide;
+                    accessible-role: AccessibleRole.text;
+                    accessible-live-region: AccessibleLiveness.polite;
+                }
+
+                Link {
+                    text: "Add a switch file";
+                    clicked => { Switches.import-switch(); }
+                }
+            }
+        }
+    }
+}

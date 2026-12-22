@@ -1,9 +1,9 @@
-//! The calibration dialog's flow (`docs/SWITCHES.md` §5, §6), without a window: the rounds of the 3 x 3 search with
+//! The flow of the calibration (`docs/SWITCHES.md` §5, §6), without a window: the rounds of the 3 x 3 search with
 //! Back and "None look white", the sliders of the result step, the pacing of the frames they send, and the switch
 //! file a save writes. `app/calibrate.rs` puts it on screen and sends the patterns to the daemon.
 
 use led_core::switches::{
-    CELLS, Calibration, CalibrationPattern, Gains, How, MAX_TEXT, ROUNDS, Round, SWITCH_SCHEMA,
+    CELLS, Calibration, CalibrationPattern, How, MAX_TEXT, ROUNDS, Round, SWITCH_SCHEMA,
     SwitchFile, SwitchSetting, UV_LIMIT, from_uv, to_uv,
 };
 
@@ -93,16 +93,18 @@ impl Flow {
         }
     }
 
-    /// "Round 2 of 3 · smaller steps", "Result after 3 rounds", "Adjusting by hand".
+    /// "Round 2 of 3", "Result after 3 rounds", "Adjusting by hand".
     pub fn progress_text(&self) -> String {
         match (&self.fine, self.round_number()) {
             (Some(f), _) if f.how == How::EyeManual => "Adjusting by hand".into(),
             (Some(_), n) => format!("Result after {n} rounds"),
-            (None, n) => {
-                let size = ["big steps", "smaller steps", "fine steps"][usize::from(n) - 1];
-                format!("Round {n} of {ROUNDS} · {size}")
-            }
+            (None, n) => format!("Round {n} of {ROUNDS}"),
         }
+    }
+
+    /// How far apart the blocks of this round are.
+    pub fn pace_text(&self) -> &'static str {
+        ["Big steps", "Smaller steps", "Fine steps"][usize::from(self.round_number()) - 1]
     }
 
     /// What the board shows now: the round's nine candidates, or one white.
@@ -147,7 +149,7 @@ impl Flow {
         }
     }
 
-    /// The third pick ends the search: the button says "Use this".
+    /// The third pick ends the search: the button says "Next: fine-tune".
     pub fn picks_last(&self) -> bool {
         self.fine.is_none() && self.step().round.pick(0).is_some_and(|next| next.is_done())
     }
@@ -165,7 +167,7 @@ impl Flow {
         self.fine.is_none() && self.steps.len() == 1 && self.step().round.wider().is_some()
     }
 
-    /// Next / Use this. The pattern to show, `None` when there is no pick.
+    /// Next. The pattern to show, `None` when there is no pick.
     pub fn next(&mut self) -> Option<CalibrationPattern> {
         let step = *self.step();
         let next = step.round.pick(step.pick?)?;
@@ -263,10 +265,6 @@ impl Flow {
         self.set_uv(origin)
     }
 
-    pub fn gains(&self) -> Option<Gains> {
-        self.fine.map(|f| from_uv(f.uv))
-    }
-
     #[cfg(test)]
     pub fn how(&self) -> Option<How> {
         self.fine.map(|f| f.how)
@@ -315,13 +313,13 @@ pub fn default_name(switch: Option<&str>) -> String {
     format!("{base}{suffix}")
 }
 
-/// What the cells say besides their letter: "cooler, greener", "centre", "warmer, more magenta".
+/// What the blocks say besides their letter: "cooler, greener", "as it is", "warmer, pinker".
 pub fn cell_words(cell: usize) -> String {
     let col = ["cooler", "", "warmer"][cell % 3];
-    let row = ["greener", "", "more magenta"][cell / 3];
+    let row = ["greener", "", "pinker"][cell / 3];
     let words: Vec<&str> = [col, row].into_iter().filter(|w| !w.is_empty()).collect();
     if words.is_empty() {
-        "centre".into()
+        "as it is".into()
     } else {
         words.join(", ")
     }
@@ -336,11 +334,6 @@ pub fn cell_letter(cell: usize) -> char {
 pub fn signed(x: f32) -> String {
     let sign = if x < -0.0005 { '−' } else { '+' };
     format!("{sign}{:.2}", x.abs())
-}
-
-/// `R 0.89 · G 0.95 · B 1.00`
-pub fn gains_text(g: Gains) -> String {
-    format!("R {:.2} · G {:.2} · B {:.2}", g[0], g[1], g[2])
 }
 
 /// `2026-12-21` for `secs` since the Unix epoch, in UTC.
@@ -426,7 +419,10 @@ mod tests {
     fn the_rounds_halve_the_step_and_end_in_the_result() {
         let mut flow = Flow::new([0.0, 0.0]);
         assert_eq!(grid(&flow), ([0.0, 0.0], 0.4));
-        assert_eq!(flow.progress_text(), "Round 1 of 3 · big steps");
+        assert_eq!(
+            (flow.progress_text().as_str(), flow.pace_text()),
+            ("Round 1 of 3", "Big steps")
+        );
         assert!(!flow.can_next() && !flow.can_back() && flow.can_widen());
 
         assert!(flow.choose(5)); // F: warmer
@@ -434,15 +430,21 @@ mod tests {
         flow.next().unwrap();
         let (c, s) = grid(&flow);
         assert!(near(c, [0.4, 0.0]) && (s - 0.2).abs() < 1e-6);
-        assert_eq!(flow.progress_text(), "Round 2 of 3 · smaller steps");
+        assert_eq!(
+            (flow.progress_text().as_str(), flow.pace_text()),
+            ("Round 2 of 3", "Smaller steps")
+        );
         assert_eq!(flow.pick(), None, "a new round starts without a pick");
         assert_eq!(flow.focus(), 4, "and the focus on E");
         assert!(!flow.picks_last());
 
         flow.choose(0);
         flow.next().unwrap();
-        assert_eq!(flow.progress_text(), "Round 3 of 3 · fine steps");
-        assert!(flow.picks_last(), "the third pick says Use this");
+        assert_eq!(
+            (flow.progress_text().as_str(), flow.pace_text()),
+            ("Round 3 of 3", "Fine steps")
+        );
+        assert!(flow.picks_last(), "the third pick leads to the sliders");
 
         flow.choose(4);
         let pattern = flow.next().unwrap();
@@ -498,7 +500,10 @@ mod tests {
         assert_eq!(flow.phase(), Phase::Fine);
         flow.back().unwrap();
         assert_eq!((flow.phase(), flow.pick()), (Phase::Grid, Some(3)));
-        assert_eq!(flow.progress_text(), "Round 3 of 3 · fine steps");
+        assert_eq!(
+            (flow.progress_text().as_str(), flow.pace_text()),
+            ("Round 3 of 3", "Fine steps")
+        );
     }
 
     #[test]
@@ -506,7 +511,10 @@ mod tests {
         let mut flow = Flow::new([0.2, 0.1]);
         let wide = flow.widen().unwrap();
         assert!(matches!(wide, CalibrationPattern::Grid { step, .. } if step == STEP_WIDE));
-        assert_eq!(flow.progress_text(), "Round 1 of 3 · big steps");
+        assert_eq!(
+            (flow.progress_text().as_str(), flow.pace_text()),
+            ("Round 1 of 3", "Big steps")
+        );
         assert!(!flow.can_widen() && flow.can_back());
         assert!(flow.widen().is_none());
         // Four picks reach the same resolution from the wide round.
@@ -571,7 +579,10 @@ mod tests {
         // Back from the sliders goes to the round the user left, not round 1.
         flow.back().unwrap();
         assert_eq!(flow.phase(), Phase::Grid);
-        assert_eq!(flow.progress_text(), "Round 2 of 3 · smaller steps");
+        assert_eq!(
+            (flow.progress_text().as_str(), flow.pace_text()),
+            ("Round 2 of 3", "Smaller steps")
+        );
         assert_eq!(Flow::start_of(None), [0.0, 0.0]);
     }
 
@@ -606,7 +617,7 @@ mod tests {
         assert_eq!(flow.uv().unwrap()[1], UV_LIMIT);
         flow.nudge(1, -10.0).unwrap();
         assert_eq!(flow.uv().unwrap()[1], -UV_LIMIT);
-        let g = flow.gains().unwrap();
+        let g = from_uv(flow.fine.unwrap().uv);
         assert!(g.iter().cloned().fold(0.0, f32::max) == 1.0);
     }
 
@@ -688,14 +699,13 @@ mod tests {
         let words: Vec<String> = (0..9).map(cell_words).collect();
         assert_eq!(words[0], "cooler, greener");
         assert_eq!(words[2], "warmer, greener");
-        assert_eq!(words[4], "centre");
-        assert_eq!(words[7], "more magenta");
-        assert_eq!(words[8], "warmer, more magenta");
+        assert_eq!(words[4], "as it is");
+        assert_eq!(words[7], "pinker");
+        assert_eq!(words[8], "warmer, pinker");
         assert_eq!((cell_letter(0), cell_letter(8)), ('A', 'I'));
         assert_eq!(signed(0.2), "+0.20");
         assert_eq!(signed(-0.15), "−0.15");
         assert_eq!(signed(0.0), "+0.00");
-        assert_eq!(gains_text([0.9, 0.95, 1.0]), "R 0.90 · G 0.95 · B 1.00");
     }
 
     #[test]

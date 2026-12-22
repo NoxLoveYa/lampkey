@@ -1,0 +1,335 @@
+import { Tokens, Curve } from "../tokens.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Control, Ground } from "../parts/control.slint";
+import { Field } from "../parts/field.slint";
+import { Icons } from "../parts/icon.slint";
+import { SliderRow } from "../parts/slider.slint";
+import { Label, Words } from "../parts/text.slint";
+import { Dock } from "../shell/dock.slint";
+import { StageScreen } from "../shell/stage.slint";
+import { CalCell, CalPhase } from "../switch-types.slint";
+import { Switches } from "../switches.slint";
+import { KeyboardUi } from "state.slint";
+import { TaskHead, TaskTop } from "task.slint";
+
+// One of the nine blocks: its letter as on the stage, and how its white differs from the last pick.
+component Block inherits Control {
+    in property <CalCell> cell;
+    in property <int> index;
+    // Counts up when the block that has its turn takes the focus again.
+    in property <int> recall;
+    property <bool> called: root.cell.focus;
+
+    accessible-role: radio-button;
+    accessible-checkable: true;
+    accessible-checked: root.cell.picked;
+    name: "Block " + root.cell.letter + ", " + root.cell.words;
+    tab-stop: root.cell.focus;
+    height: 74px;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    border-radius: Tokens.radius-card;
+    background: root.cell.picked ? Tokens.ink : root.hover ? Tokens.tone-2 : Tokens.tone;
+    animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+    init => { if (self.called) { self.focus(); } }
+    // The arrows move the pick, and the focus goes with it: left and right along the row, up and down as the blocks
+    // lie on the keyboard.
+    changed called => { if (self.called) { self.focus(); } }
+    changed recall => { if (self.called) { self.focus(); } }
+    clicked => { Switches.cal-choose(root.index); }
+    key(event) => {
+        if (event.text == Key.LeftArrow) { if (root.index > 0) { Switches.cal-choose(root.index - 1); } return accept; }
+        if (event.text == Key.RightArrow) { if (root.index < 8) { Switches.cal-choose(root.index + 1); } return accept; }
+        if (event.text == Key.UpArrow) { Switches.cal-move(0, -1); return accept; }
+        if (event.text == Key.DownArrow) { Switches.cal-move(0, 1); return accept; }
+        return reject;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        padding-left: 4px;
+        padding-right: 4px;
+
+        Words {
+            text: root.cell.letter;
+            font-size: 19px;
+            font-weight: Tokens.weight-title;
+            horizontal-alignment: center;
+            color: root.cell.picked ? Tokens.on-ink : Tokens.ink;
+            accessible-role: none;
+        }
+
+        Label {
+            text: root.cell.words;
+            font-size: Tokens.text-tiny;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            color: root.cell.picked ? Tokens.on-ink : Tokens.soft;
+            accessible-role: none;
+        }
+    }
+}
+
+// A slider of the fine step. The page keys take the larger step of the method, not the ten steps of `Slider`.
+component Tuner inherits FocusScope {
+    in property <int> axis;
+    in property <string> label;
+    in property <string> said;
+    in-out property <float> value;
+
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    forward-focus: row;
+    height: 40px;
+    capture-key-pressed(event) => {
+        if (event.text == Key.PageUp || event.text == Key.PageDown) {
+            Switches.cal-nudge(root.axis, event.text == Key.PageUp ? Switches.cal-page : -Switches.cal-page);
+            return accept;
+        }
+        return reject;
+    }
+
+    row := SliderRow {
+        y: 2px;
+        width: 100%;
+        label: root.label;
+        label-width: 108px;
+        text: root.said;
+        value <=> root.value;
+        minimum: -Switches.cal-limit;
+        maximum: Switches.cal-limit;
+        step: Switches.cal-step;
+        both: true;
+        edited(v) => { Switches.cal-slide(root.axis, v); }
+    }
+}
+
+component Blocks inherits FocusScope {
+    in property <int> recall;
+
+    height: 74px;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    accessible-role: radio-group;
+    accessible-label: "Blocks";
+    capture-key-pressed(event) => {
+        // Enter on the block that is picked goes on. On another one it picks.
+        if (event.text == "\n" && Switches.cal-can-next) {
+            if (!event.repeat) { Switches.cal-next(); }
+            return accept;
+        }
+        return reject;
+    }
+
+    HorizontalLayout {
+        spacing: Tokens.gap;
+
+        for cell[i] in Switches.cal-cells: Block {
+            cell: cell;
+            index: i;
+            recall: root.recall;
+        }
+    }
+}
+
+component Named inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in-out property <string> text;
+    callback edited(string);
+
+    height: 40px;
+    spacing: 14px;
+
+    Words {
+        width: 60px;
+        text: root.label;
+        font-weight: Tokens.weight-strong;
+        accessible-role: none;
+    }
+
+    Field {
+        horizontal-stretch: 1;
+        name: root.label;
+        hint: root.hint;
+        text <=> root.text;
+        on: Ground.sheet;
+        edited(t) => { root.edited(t); }
+    }
+}
+
+// The fine step: the two sliders, and what the switch is saved as.
+component Tune inherits HorizontalLayout {
+    init => { cool.focus(); }
+
+    spacing: Tokens.narrow ? 32px : 48px;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+        alignment: start;
+        spacing: 6px;
+
+        cool := Tuner {
+            axis: 0;
+            label: "Cool to warm";
+            said: Switches.cal-u-text;
+            value <=> Switches.cal-u;
+        }
+
+        Tuner {
+            axis: 1;
+            label: "Green to pink";
+            said: Switches.cal-v-text;
+            value <=> Switches.cal-v;
+        }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+        alignment: start;
+        spacing: 6px;
+
+        Named {
+            label: "Name";
+            text <=> Switches.cal-name;
+            edited(t) => { Switches.cal-name-edited(t); }
+        }
+
+        Named {
+            label: "Author";
+            hint: "Optional";
+            text <=> Switches.cal-author;
+            edited(t) => { Switches.cal-author-edited(t); }
+        }
+    }
+}
+
+// "Make white look white": three rounds of nine blocks lit on the keyboard, then two sliders and a name. The stage
+// shows where the blocks are, never their colour: a screen cannot show what the housing of a switch does.
+export component CalibrateView inherits StageScreen {
+    property <bool> rounds: Switches.cal-phase == CalPhase.grid;
+    property <bool> fine: Switches.cal-phase == CalPhase.fine;
+
+    // The blocks and the sliders take the focus when they come, and the blocks after a round.
+    property <int> recall;
+
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if (event.modifiers.alt && event.text == Key.LeftArrow && Switches.cal-can-back) {
+                if (!event.repeat) { Switches.cal-back(); }
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            alignment: start;
+
+            TaskHead {
+                title: root.rounds ? "Which block is plain white?" : root.fine ? "Fine-tune" : "Calibration stopped";
+                sub: root.rounds ? "Look at your keyboard, not the screen."
+                    : root.fine ? "Every key shows the result. Watch your keyboard, not the screen."
+                    : Switches.cal-error;
+                sub-icon: root.rounds || root.fine ? "" : Icons.alert;
+
+                if root.rounds: Button {
+                    text: "Adjust by hand";
+                    clicked => { Switches.cal-by-hand(); }
+                }
+
+                if root.rounds: Button {
+                    text: Switches.cal-last ? "Next: fine-tune" : "Next round";
+                    kind: ButtonKind.main;
+                    enabled: Switches.cal-can-next;
+                    tip: self.enabled ? "" : "Choose the whitest block first";
+                    clicked => {
+                        Switches.cal-next();
+                        root.recall += 1;
+                    }
+                }
+
+                if root.fine: Button {
+                    text: "Export";
+                    tip: "Save it as a file to share";
+                    clicked => { Switches.cal-export(); }
+                }
+
+                if root.fine: Button {
+                    text: "Save";
+                    kind: ButtonKind.main;
+                    clicked => { Switches.cal-save(); }
+                }
+
+                if !root.rounds && !root.fine: Button {
+                    // What had the focus is gone.
+                    init => { self.focus(); }
+                    text: "Back to keyboard setup";
+                    kind: ButtonKind.main;
+                    clicked => { KeyboardUi.leave(); }
+                }
+            }
+        }
+
+        Dock {
+            sheet: true;
+
+            VerticalLayout {
+                alignment: start;
+                spacing: Tokens.low ? 8px : 12px;
+
+                TaskTop {
+                    title: root.rounds || root.fine ? Switches.cal-progress : "Nothing was changed";
+                    steps: root.rounds || root.fine ? 3 : 0;
+                    done: Switches.cal-round;
+
+                    Label {
+                        text: Switches.cal-pace;
+                        width: self.preferred-width;
+                        visible: root.rounds;
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    if Switches.cal-can-back && (root.rounds || root.fine): Button {
+                        text: "Back a round";
+                        kind: ButtonKind.quiet;
+                        on: Ground.sheet;
+                        clicked => { Switches.cal-back(); }
+                    }
+
+                    if Switches.cal-can-widen: Button {
+                        text: "None look white";
+                        kind: ButtonKind.quiet;
+                        on: Ground.sheet;
+                        clicked => {
+                            Switches.cal-widen();
+                            root.recall += 1;
+                        }
+                    }
+
+                    if root.fine: Button {
+                        text: "Reset";
+                        kind: ButtonKind.quiet;
+                        on: Ground.sheet;
+                        clicked => { Switches.cal-reset(); }
+                    }
+                }
+
+                if !root.rounds && !root.fine: Words {
+                    text: "Start again from keyboard setup when the keyboard is ready.";
+                    accessible-role: AccessibleRole.text;
+                }
+
+                if root.rounds: Blocks { recall: root.recall; }
+
+                if root.fine: Tune { }
+            }
+        }
+    }
+}

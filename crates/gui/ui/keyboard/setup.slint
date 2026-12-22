@@ -1,0 +1,185 @@
+import { Tokens } from "../tokens.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Ground } from "../parts/control.slint";
+import { Icon, Icons } from "../parts/icon.slint";
+import { MenuButton } from "../parts/menu.slint";
+import { H3, Label, Soft } from "../parts/text.slint";
+import { Dock } from "../shell/dock.slint";
+import { Head } from "../shell/head.slint";
+import { StageScreen } from "../shell/stage.slint";
+import { Shell } from "../shell/state.slint";
+import { Sdk, SdkPhase } from "../sdk.slint";
+import { KeyboardFact, KeyboardSpot, KeyboardUi } from "state.slint";
+
+// One thing the keyboard has: its name, how sure that is, and what to do about it (the children).
+component Column inherits VerticalLayout {
+    in property <string> label;
+    in property <KeyboardFact> fact;
+
+    alignment: start;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+
+    Label { text: root.label; }
+
+    H3 {
+        // 3 px below the label, with the height of its line.
+        height: 27px;
+        text: root.fact.name;
+        font-size: 18px;
+        overflow: elide;
+        accessible-role: AccessibleRole.text;
+    }
+
+    HorizontalLayout {
+        height: 22px;
+        spacing: 6px;
+
+        if root.fact.icon != "": Icon {
+            cross-axis-self-alignment: center;
+            size: 15px;
+            glyph: root.fact.icon;
+            tint: Tokens.soft;
+        }
+
+        Soft {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: root.fact.line;
+            font-size: Tokens.text-small;
+            overflow: elide;
+            accessible-role: AccessibleRole.text;
+            accessible-live-region: AccessibleLiveness.polite;
+        }
+    }
+
+    HorizontalLayout {
+        padding-top: Tokens.low ? 14px : 18px;
+        spacing: Tokens.gap;
+        alignment: start;
+
+        @children
+    }
+}
+
+// The keyboard with what led-setter knows of it: layout, switches, driver.
+export component SetupView inherits StageScreen {
+    entered => {
+        if (KeyboardUi.spot == KeyboardSpot.layout) { change.focus(); }
+        else if (KeyboardUi.spot == KeyboardSpot.switches) { switches.focus(); }
+        else if (KeyboardUi.spot == KeyboardSpot.calibrate) { white.focus(); }
+        else if (KeyboardUi.can-check) { check.focus(); }
+        else { done.focus(); }
+    }
+
+    // After a driver was installed or removed, the button that had the focus may be gone.
+    property <bool> asked: Sdk.phase != SdkPhase.none;
+    property <string> offered: KeyboardUi.driver-action + (KeyboardUi.can-remove ? "|" : "") + KeyboardUi.state-action;
+    property <string> offered-before;
+    changed asked => {
+        if (root.asked) { root.offered-before = root.offered; }
+        else if (root.offered != root.offered-before) { done.focus(); }
+    }
+
+    VerticalLayout {
+        alignment: start;
+
+        Head {
+            title: KeyboardUi.name;
+            rows: KeyboardUi.name-rows;
+            picked(i) => { KeyboardUi.name-picked(i); }
+            sub: KeyboardUi.state;
+            sub-icon: KeyboardUi.state-trouble ? Icons.alert : "";
+            sub-strong: KeyboardUi.state-trouble;
+            sub-action: KeyboardUi.state-action;
+            sub-action-clicked => { KeyboardUi.state-clicked(); }
+
+            done := Button {
+                text: "Done";
+                kind: ButtonKind.main;
+                clicked => { Shell.back(); }
+            }
+        }
+    }
+
+    Dock {
+        sheet: true;
+
+        HorizontalLayout {
+            spacing: Tokens.narrow ? 28px : 36px;
+
+            Column {
+                label: "Layout";
+                fact: KeyboardUi.layout;
+
+                check := Button {
+                    text: "Check it";
+                    small: true;
+                    kind: KeyboardUi.should-check ? ButtonKind.main : ButtonKind.plain;
+                    on: Ground.sheet;
+                    enabled: KeyboardUi.can-check;
+                    clicked => { KeyboardUi.check(); }
+                }
+
+                change := MenuButton {
+                    text: "Change";
+                    on: Ground.sheet;
+                    enabled: KeyboardUi.layout-rows.length > 0;
+                    rows: KeyboardUi.layout-rows;
+                    picked(i) => { KeyboardUi.layout-picked(i); }
+                }
+            }
+
+            Column {
+                label: "Switches";
+                fact: KeyboardUi.switches;
+
+                switches := Button {
+                    text: "Change";
+                    small: true;
+                    on: Ground.sheet;
+                    enabled: KeyboardUi.can-switch;
+                    clicked => { KeyboardUi.choose-switch(); }
+                }
+
+                white := Button {
+                    text: "Make white look white";
+                    kind: ButtonKind.quiet;
+                    on: Ground.sheet;
+                    enabled: KeyboardUi.can-calibrate;
+                    tip: self.enabled ? "" : KeyboardUi.calibrate-tip;
+                    clicked => { KeyboardUi.calibrate(); }
+                }
+            }
+
+            Column {
+                label: "Driver";
+                fact: KeyboardUi.driver;
+
+                if KeyboardUi.driver-action != "": Button {
+                    text: KeyboardUi.driver-action;
+                    small: true;
+                    kind: ButtonKind.main;
+                    on: Ground.sheet;
+                    clicked => { KeyboardUi.driver-clicked(); }
+                }
+
+                if KeyboardUi.can-remove: Button {
+                    text: "Remove";
+                    small: true;
+                    kind: KeyboardUi.driver-action != "" ? ButtonKind.quiet : ButtonKind.plain;
+                    on: Ground.sheet;
+                    clicked => { KeyboardUi.driver-remove(); }
+                }
+
+                if KeyboardUi.other-drivers.length > 0: MenuButton {
+                    text: "Others";
+                    on: Ground.sheet;
+                    rows: KeyboardUi.other-drivers;
+                    picked(i) => { KeyboardUi.other-driver-picked(i); }
+                }
+            }
+        }
+    }
+}

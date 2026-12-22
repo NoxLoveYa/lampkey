@@ -1,5 +1,6 @@
-//! What the SDK dialog and the SDK list of the Devices screen say, as plain data the controller copies into Slint.
-//! Copy follows `docs/UX.md`: titles are questions, one plain sentence of consequence, buttons name the action.
+//! What the driver dialog and the driver line of the keyboard setup say, as plain data the controller copies into
+//! Slint. Titles are questions, one plain sentence of consequence, buttons name the action. On screen the vendor's SDK
+//! is "the driver".
 
 use std::path::Path;
 
@@ -39,8 +40,6 @@ pub struct Dialog {
     pub note: String,
     pub facts: Vec<Fact>,
     pub primary: String,
-    /// The primary button is red (Remove).
-    pub danger: bool,
     /// 0..1 while a bar shows, negative for none.
     pub progress: f32,
     pub stage: String,
@@ -79,17 +78,14 @@ fn consent(
 ) -> Dialog {
     let (title, body, primary) = match from {
         Some(have) => (
-            format!("Update {}?", offer.name),
-            format!(
-                "Version {have} is installed. {} is the newest. The old version stays until the new one works.",
-                offer.version
-            ),
+            format!("Update the {} driver?", offer.vendor),
+            format!("You have {have}. The old version stays until the new one works."),
             "Update",
         ),
         None => (
-            format!("Install {} support?", offer.vendor),
+            format!("Install the {} driver?", offer.vendor),
             format!(
-                "led-setter needs {}'s lighting SDK to control your keyboard. It isn't part of the app, so it is downloaded once.",
+                "led-setter needs {}'s own lighting driver to reach your keyboard. It is not part of the app, so it is downloaded once.",
                 offer.vendor
             ),
             "Install",
@@ -102,7 +98,7 @@ fn consent(
         .unwrap_or_default();
     let mut facts = vec![
         Fact {
-            label: "SDK".into(),
+            label: "Driver".into(),
             value: format!("{} {}", offer.name, offer.version),
             ..Fact::default()
         },
@@ -114,13 +110,13 @@ fn consent(
         Fact {
             label: "Licence".into(),
             value: offer.license.clone(),
-            link_text: "Read licence".into(),
+            link_text: "Read it".into(),
             link_url: offer.license_url.clone(),
             ..Fact::default()
         },
-        link("Source code", "View source", &source),
+        link("Source code", "View it", &source),
         Fact {
-            label: "Installs to".into(),
+            label: "Goes to".into(),
             value: providers_dir
                 .join(&offer.provider)
                 .join(&offer.version)
@@ -144,28 +140,43 @@ fn consent(
         phase: Phase::Consent,
         title,
         body,
-        note: note
-            .unwrap_or("Nothing is downloaded until you choose the button.")
-            .into(),
+        note: note.map_or_else(
+            || format!("Nothing is downloaded until you choose {primary}."),
+            str::to_owned,
+        ),
         facts,
         primary: primary.into(),
         progress: -1.0,
         can_cancel: true,
-        cancel_text: "Cancel".into(),
+        cancel_text: "Not now".into(),
         ..Dialog::default()
     }
 }
 
-fn working(title: String, stage: String, progress: f32, can_cancel: bool) -> Dialog {
+fn installing(from: Option<&String>) -> &'static str {
+    match from {
+        Some(_) => "Updating the driver",
+        None => "Installing the driver",
+    }
+}
+
+fn working(title: &str, stage: String, progress: f32, can_cancel: bool) -> Dialog {
     Dialog {
         phase: Phase::Working,
-        title,
+        title: title.into(),
         stage,
         progress,
         can_cancel,
-        cancel_text: "Cancel".into(),
+        cancel_text: "Stop".into(),
         ..Dialog::default()
     }
+}
+
+fn vendor(library: &Library, provider: &str) -> String {
+    library
+        .catalog
+        .provider(provider)
+        .map_or_else(|| provider.to_owned(), |p| p.vendor.clone())
 }
 
 /// The dialog for the machine's flow; `Phase::None` hides it.
@@ -180,7 +191,7 @@ pub fn dialog(machine: &Machine, library: &Library, providers_dir: &Path) -> Dia
             providers_dir,
         ),
         Flow::Downloading {
-            offer, done, total, ..
+            from, done, total, ..
         } => {
             let fraction = if *total == 0 {
                 0.0
@@ -188,59 +199,49 @@ pub fn dialog(machine: &Machine, library: &Library, providers_dir: &Path) -> Dia
                 (*done as f64 / *total as f64).min(1.0) as f32
             };
             let stage = if done < total {
-                format!(
-                    "Downloading… {} of {}",
-                    size_text(*done),
-                    size_text(*total)
-                )
+                format!("Downloading, {} of {}", size_text(*done), size_text(*total))
             } else {
-                "Checking the download…".into()
+                "Checking the download".into()
             };
-            working(
-                format!("Installing {}", offer.name),
-                stage,
-                fraction,
-                true,
-            )
+            working(installing(from.as_ref()), stage, fraction, true)
         }
-        Flow::Loading { offer, .. } => working(
-            format!("Installing {}", offer.name),
-            "Loading the SDK…".into(),
+        Flow::Loading { from, .. } => working(
+            installing(from.as_ref()),
+            "Starting the driver".into(),
             1.0,
             false,
         ),
-        Flow::Finishing { offer, .. } => working(
-            format!("Installing {}", offer.name),
-            "Finishing up…".into(),
-            1.0,
-            false,
-        ),
+        Flow::Finishing { from, .. } => {
+            working(installing(from.as_ref()), "Finishing up".into(), 1.0, false)
+        }
         Flow::Failed { title, message, .. } => Dialog {
             phase: Phase::Failed,
             title: title.clone(),
             error: message.clone(),
-            primary: "Retry".into(),
+            primary: "Try again".into(),
             progress: -1.0,
             can_cancel: true,
             cancel_text: "Close".into(),
             ..Dialog::default()
         },
-        Flow::ConfirmRemove { name, .. } => Dialog {
+        Flow::ConfirmRemove { provider, .. } => Dialog {
             phase: Phase::ConfirmRemove,
-            title: format!("Remove {name}?"),
-            body: "The keyboards that need it stop being lit by led-setter until you install it again. Their colors stay saved.".into(),
-            primary: "Remove SDK".into(),
-            danger: true,
+            title: format!("Remove the {} driver?", vendor(library, provider)),
+            body: format!(
+                "led-setter cannot light your {} keyboards until you install it again. Your looks stay.",
+                vendor(library, provider)
+            ),
+            primary: "Remove".into(),
             progress: -1.0,
             can_cancel: true,
             cancel_text: "Cancel".into(),
             ..Dialog::default()
         },
-        Flow::Removing { name, stage, .. } => working(
-            format!("Removing {name}"),
+        Flow::Removing { stage, .. } => working(
+            "Removing the driver",
             match stage {
-                RemoveStage::Unloading => "Turning the SDK off…".into(),
-                RemoveStage::Deleting => "Deleting its files…".into(),
+                RemoveStage::Unloading => "Turning the driver off".into(),
+                RemoveStage::Deleting => "Deleting its files".into(),
             },
             -1.0,
             false,
@@ -255,11 +256,8 @@ pub fn update_banner(library: &Library, machine: &Machine) -> String {
     }
     match library.updates().as_slice() {
         [] => String::new(),
-        [one] => format!(
-            "{} {} is available. You have {}.",
-            one.name, one.to, one.from
-        ),
-        many => format!("Updates are available for {} lighting SDKs.", many.len()),
+        [one] => format!("{} {} is ready. You have {}.", one.name, one.to, one.from),
+        many => format!("Updates are ready for {} drivers.", many.len()),
     }
 }
 
@@ -272,42 +270,36 @@ pub enum Status {
     Error,
 }
 
-/// One provider of the "Lighting SDKs" list.
+/// The driver of one vendor, as the setup of a keyboard shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub id: String,
     pub name: String,
-    /// "Wooting · MPL-2.0 · 176 KB"
-    pub meta: String,
     pub status: Status,
-    /// The chip: "Not installed", "Installing 45 %", "Installed v1.8.0", "Update available v1.9.0", "Error".
-    pub chip: String,
-    /// A line under the meta: the error, or what an update brings.
-    pub note: String,
-    /// 0..1 while installing, else negative.
-    pub progress: f32,
+    /// "Not installed", "Installing, 45 %", "1.8.0, up to date", "1.9.0 is ready, you have 1.8.0".
+    pub line: String,
     pub can_install: bool,
     pub can_update: bool,
     pub can_remove: bool,
 }
 
 pub fn rows(library: &Library, machine: &Machine) -> Vec<Row> {
-    let busy = !machine.is_idle();
+    // Only a job takes the buttons away, not a question: the focus goes back to the button that asked it.
+    let busy = matches!(
+        machine.flow(),
+        Flow::Downloading { .. }
+            | Flow::Loading { .. }
+            | Flow::Finishing { .. }
+            | Flow::Removing { .. }
+    );
     library
         .listed()
-        .map(|(provider, offer)| {
+        .map(|(provider, _)| {
             let installed = library.installed.get(&provider.id);
             let update = library.update_for(&provider.id);
-            let working = machine.provider() == Some(provider.id.as_str())
-                && matches!(
-                    machine.flow(),
-                    Flow::Downloading { .. }
-                        | Flow::Loading { .. }
-                        | Flow::Finishing { .. }
-                        | Flow::Removing { .. }
-                );
+            let working = busy && machine.provider() == Some(provider.id.as_str());
             let error = machine.error_of(&provider.id);
-            let (status, chip, progress) = match (working, error, installed, &update) {
+            let (status, line) = match (working, error, installed, &update) {
                 (true, _, _, _) => match machine.flow() {
                     Flow::Downloading { done, total, .. } => {
                         let pct = if *total == 0 {
@@ -315,46 +307,29 @@ pub fn rows(library: &Library, machine: &Machine) -> Vec<Row> {
                         } else {
                             (done * 100 / total).min(100)
                         };
-                        (
-                            Status::Installing,
-                            format!("Installing {pct} %"),
-                            pct as f32 / 100.0,
-                        )
+                        (Status::Installing, format!("Installing, {pct} %"))
                     }
-                    Flow::Removing { .. } => (Status::Installing, "Removing".into(), -1.0),
-                    _ => (Status::Installing, "Installing".into(), 1.0),
+                    Flow::Removing { .. } => (Status::Installing, "Removing".into()),
+                    _ => (Status::Installing, "Installing".into()),
                 },
-                (false, Some(_), _, _) => (Status::Error, "Error".into(), -1.0),
-                (false, None, Some(_), Some(up)) => {
-                    (Status::Update, format!("Update available v{}", up.to), -1.0)
-                }
+                (false, Some(_), _, _) => (Status::Error, "The last try failed".into()),
+                (false, None, Some(_), Some(up)) => (
+                    Status::Update,
+                    format!("{} is ready, you have {}", up.to, up.from),
+                ),
                 (false, None, Some(have), None) => {
-                    (Status::Installed, format!("Installed v{have}"), -1.0)
+                    (Status::Installed, format!("{have}, up to date"))
                 }
-                (false, None, None, _) => (Status::NotInstalled, "Not installed".into(), -1.0),
+                (false, None, None, _) => (Status::NotInstalled, "Not installed".into()),
             };
-            let note = match (error, &update) {
-                (Some(why), _) => why.to_owned(),
-                (None, Some(up)) => format!("Version {} is installed.", up.from),
-                (None, None) => String::new(),
-            };
-            let free = !busy;
             Row {
                 id: provider.id.clone(),
                 name: provider.name.clone(),
-                meta: format!(
-                    "{} · {} · {}",
-                    provider.vendor,
-                    provider.license,
-                    size_text(offer.size)
-                ),
                 status,
-                chip,
-                note,
-                progress,
-                can_install: free && installed.is_none(),
-                can_update: free && update.is_some(),
-                can_remove: free && installed.is_some(),
+                line,
+                can_install: !busy && installed.is_none(),
+                can_update: !busy && update.is_some(),
+                can_remove: !busy && installed.is_some(),
             }
         })
         .collect()

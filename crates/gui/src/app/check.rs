@@ -1,19 +1,19 @@
-//! The layout check: the dialog that lights one key at a time and reads which key the user pressed.
+//! The layout check: lights one key at a time and reads which key the user pressed.
 
-use led_core::{DeviceId, KeyId, Layout, device::LayoutCheckState, ipc::Request};
-use slint::SharedString;
+use std::rc::Rc;
+
+use led_core::{DeviceId, KeyId, Layout, Rgb, device::LayoutCheckState, ipc::Request};
 
 use super::{
     App, Tag,
-    canvas::{CHECK_CAP, LIT, caps},
-    stage::to_color,
-    sync_model,
+    area::on,
+    stage::{Source, StageView},
 };
-use crate::{CheckPhase, geometry, keymap, legend};
+use crate::{KeyboardCheck, KeyboardPage, KeyboardUi, devices, geometry, keymap, sample};
 
 pub struct Check {
     device: DeviceId,
-    /// The layout drawn in the dialog: the one the daemon names for the current step.
+    /// The layout on the stage: the one the daemon names for the current step.
     layout: Option<Layout>,
     state: Option<LayoutCheckState>,
     /// A request is on its way: key presses wait for its reply.
@@ -30,18 +30,25 @@ impl Check {
 }
 
 impl App {
+    pub(super) fn wire_check(&self, ui: &KeyboardUi<'_>) {
+        on!(self, ui, on_check_key, |a, text| a.check_key_text(&text));
+        on!(self, ui, on_check_skip, |a| a.check_skip());
+        on!(self, ui, on_check_use, |a| a.check_confirm());
+        on!(self, ui, on_check_layout_picked, |a, i| a
+            .check_layout_picked(i));
+    }
+
+    /// Starts the check of `device` and shows it, from any screen.
     pub(crate) fn start_check(&self, device: &DeviceId) {
-        let Some(entry) = self.entry(device) else {
+        if self.entry(device).is_none() {
             return;
-        };
-        // Until the first step names a layout, draw the one in use.
+        }
+        // Until the first step names a layout, the stage shows the one in use.
         let layout = {
             let s = self.state.borrow();
-            if s.selected.as_ref() == Some(device) {
-                s.layout.clone()
-            } else {
-                None
-            }
+            s.layout
+                .clone()
+                .filter(|_| s.selected.as_ref() == Some(device))
         };
         self.state.borrow_mut().check = Some(Check {
             device: device.clone(),
@@ -49,14 +56,9 @@ impl App {
             state: None,
             awaiting: true,
         });
-        self.with_model(|m| {
-            m.set_check_title(format!("Check the layout of {}", entry.name).into());
-            m.set_check_phase(CheckPhase::Starting);
-            m.set_check_step(1);
-            m.set_check_result(SharedString::new());
-            m.set_check_open(true);
-        });
-        self.draw_check();
+        self.sync_check();
+        self.open_task(KeyboardPage::Check, device);
+        self.refresh_stage();
         self.send(
             Request::StartLayoutCheck {
                 device: device.clone(),
@@ -65,35 +67,77 @@ impl App {
         );
     }
 
-    /// Redraws the dialog's keyboard: neutral caps, the asked key lit.
-    fn draw_check(&self) {
-        let drawn = {
-            let s = self.state.borrow();
-            s.check.as_ref().and_then(|check| {
-                // The check asks for physical keys: the space bar is one cap, lit as a whole.
-                let layout = geometry::whole_keys(check.layout.as_ref()?);
-                let lit = check.lit_key();
-                let mut rows = caps(&layout, |_| CHECK_CAP);
-                for (row, key) in rows.iter_mut().zip(&layout.keys) {
-                    if lit == Some(key.id) {
-                        row.lit = true;
-                        row.color = to_color(LIT);
-                        row.ink = to_color(legend::ink_for(LIT));
-                    }
-                }
-                Some((rows, layout.size))
-            })
+    /// A dark keyboard with the asked key lit, like the real one.
+    pub(super) fn check_stage(&self) -> StageView {
+        let s = self.state.borrow();
+        let check = s.check.as_ref();
+        let lit = check.and_then(Check::lit_key);
+        // The check asks for physical keys: the space bar is one key, lit as a whole.
+        let layout = match check.and_then(|c| c.layout.as_ref()) {
+            Some(layout) => geometry::whole_keys(layout),
+            None => sample::ansi_60(false),
         };
-        match drawn {
-            Some((rows, size)) => {
-                sync_model(&self.check_keys, rows);
-                self.with_model(|m| {
-                    m.set_check_w(size[0]);
-                    m.set_check_h(size[1]);
-                });
-            }
-            None => self.check_keys.set_vec(Vec::new()),
+        let colors = layout
+            .keys
+            .iter()
+            .map(|k| {
+                if lit == Some(k.id) {
+                    Rgb::WHITE
+                } else {
+                    Rgb::BLACK
+                }
+            })
+            .collect();
+        StageView {
+            source: Source::Colors {
+                layout: Rc::new(layout),
+                colors,
+            },
+            selected: lit.into_iter().collect(),
+            name: "Keyboard with the lit key".into(),
+            ..StageView::default()
         }
+    }
+
+    /// The words of the check.
+    fn sync_check(&self) {
+        let (device, state) = {
+            let s = self.state.borrow();
+            let Some(check) = &s.check else { return };
+            (check.device.clone(), check.state.clone())
+        };
+        let entry = self.entry(&device);
+        self.with_keyboard_ui(|ui| {
+            ui.set_check_asks_esc(matches!(
+                &state,
+                Some(LayoutCheckState::Step {
+                    key: KeyId::Escape,
+                    ..
+                })
+            ));
+            match &state {
+                None => {
+                    ui.set_check_step(1);
+                    ui.set_check_phase(KeyboardCheck::Starting);
+                }
+                Some(LayoutCheckState::Step { step, of, .. }) => {
+                    ui.set_check_step(i32::from(*step));
+                    ui.set_check_of(i32::from(*of));
+                    ui.set_check_phase(KeyboardCheck::Step);
+                }
+                Some(LayoutCheckState::Done {
+                    layout_id, name, ..
+                }) => {
+                    let short = entry.as_ref().map_or_else(
+                        || name.clone(),
+                        |e| devices::layout_name(e, layout_id, name),
+                    );
+                    ui.set_check_result(short.into());
+                    ui.set_check_phase(KeyboardCheck::Done);
+                }
+                Some(LayoutCheckState::Inconclusive) => ui.set_check_phase(KeyboardCheck::Unsure),
+            }
+        });
     }
 
     pub(crate) fn check_state(&self, device: &DeviceId, state: LayoutCheckState) {
@@ -111,25 +155,11 @@ impl App {
                 }
                 _ => None,
             };
-            check.state = Some(state.clone());
+            check.state = Some(state);
             fetch
         };
-        self.with_model(|m| match &state {
-            LayoutCheckState::Step { step, of, .. } => {
-                m.set_check_step(i32::from(*step));
-                m.set_check_of(i32::from(*of));
-                m.set_check_phase(CheckPhase::Step);
-            }
-            LayoutCheckState::Done { name, .. } => {
-                m.set_check_result(SharedString::from(name.as_str()));
-                m.set_check_phase(CheckPhase::Done);
-            }
-            LayoutCheckState::Inconclusive => {
-                m.set_check_result("No layout fits your answers. Pick yours from the list.".into());
-                m.set_check_phase(CheckPhase::Inconclusive);
-            }
-        });
-        self.draw_check();
+        self.sync_check();
+        self.refresh_stage();
         if let Some(id) = fetch {
             self.send(
                 Request::GetLayout {
@@ -154,42 +184,39 @@ impl App {
             }
             check.layout = Some(layout);
         }
-        self.draw_check();
+        self.refresh_stage();
     }
 
-    /// An answer: the key the user pressed.
+    /// An answer: the key the user pressed. Esc and Tab lead out of the check and to its buttons, unless they are the
+    /// lit key.
     fn check_answer(&self, key: KeyId) {
         let device = {
             let mut s = self.state.borrow_mut();
-            let Some(check) = s.check.as_mut() else {
+            let Some(check) = s.check.as_mut().filter(|c| !c.awaiting) else {
                 return;
             };
-            if check.awaiting || check.lit_key().is_none() {
+            let Some(lit) = check.lit_key() else { return };
+            if matches!(key, KeyId::Escape | KeyId::Tab) && key != lit {
                 return;
             }
-            if key == KeyId::Escape && check.lit_key() != Some(KeyId::Escape) {
-                None
-            } else {
-                check.awaiting = true;
-                Some(check.device.clone())
-            }
+            check.awaiting = true;
+            check.device.clone()
         };
-        match device {
-            Some(device) => self.send(
-                Request::LayoutCheckAnswer {
-                    device: device.clone(),
-                    pressed: Some(key),
-                },
-                Tag::CheckAnswer(device),
-            ),
-            None => self.check_cancel(),
-        }
+        self.send(
+            Request::LayoutCheckAnswer {
+                device: device.clone(),
+                pressed: Some(key),
+            },
+            Tag::CheckAnswer(device),
+        );
     }
 
     /// A key press the window reported with its physical position (see `keymap::from_physical`). A key we
-    /// have no id for (`None`) is not an answer.
+    /// have no id for (`None`) is not an answer, and neither is Enter on a button of the check.
     pub fn check_physical_key(&self, key: Option<KeyId>) {
-        if let Some(key) = key {
+        let mut listens = false;
+        self.with_keyboard_ui(|ui| listens = ui.get_check_listens());
+        if let Some(key) = key.filter(|_| listens) {
             self.check_answer(key);
         }
     }
@@ -225,16 +252,14 @@ impl App {
         );
     }
 
-    pub(crate) fn check_cancel(&self) {
-        self.close_check(true);
-    }
-
-    /// Closes the dialog. `tell_daemon` stops the check so the keyboard gets its colors back; it is false when
-    /// the daemon refused the check, so there is nothing to stop. Cancelling a check the daemon already ended
-    /// (Done, Inconclusive) is harmless: an error on that reply is only logged.
+    /// Ends the check; its page gives way to the setup. `tell_daemon` stops the check so the keyboard gets its colours
+    /// back; it is false when the daemon refused the check, so there is nothing to stop. Cancelling a check the daemon
+    /// already ended (Done, Inconclusive) is harmless: an error on that reply is only logged.
     pub(crate) fn close_check(&self, tell_daemon: bool) {
         let check = self.state.borrow_mut().check.take();
-        self.with_model(|m| m.set_check_open(false));
+        if self.page() == KeyboardPage::Check {
+            self.set_page(KeyboardPage::Setup);
+        }
         if let (Some(check), true) = (check, tell_daemon) {
             self.send(
                 Request::CancelLayoutCheck {
@@ -242,6 +267,20 @@ impl App {
                 },
                 Tag::CheckCancel,
             );
+        }
+    }
+
+    /// The keyboard of the check went away.
+    pub(super) fn check_device_gone(&self, id: &DeviceId) {
+        let checked = self
+            .state
+            .borrow()
+            .check
+            .as_ref()
+            .is_some_and(|c| &c.device == id);
+        if checked {
+            self.close_check(true);
+            self.show_error("The keyboard was disconnected, so the layout check stopped.");
         }
     }
 
@@ -259,25 +298,19 @@ impl App {
             return;
         };
         self.close_check(true);
-        self.send(
-            Request::SetLayoutOverride {
-                device: device.clone(),
-                layout_id: Some(layout_id),
-            },
-            Tag::SetOverride(device),
-        );
+        self.set_layout(device, Some(layout_id));
     }
 
-    /// The user wants to pick the layout: the list opens in place of the check.
-    pub(crate) fn check_choose_manually(&self) {
+    /// "Choose myself": the check ends and the layout is the one picked.
+    fn check_layout_picked(&self, row: i32) {
         let device = self.state.borrow().check.as_ref().map(|c| c.device.clone());
         self.close_check(true);
-        if let Some(device) = device {
-            self.open_layout_picker(&device);
+        if let Some(entry) = device.and_then(|d| self.entry(&d)) {
+            self.layout_picked(&entry, row);
         }
     }
 
-    /// For tests: the key the dialog asks for.
+    /// For tests: the key the check asks for.
     #[doc(hidden)]
     pub fn check_lit(&self) -> Option<KeyId> {
         self.state.borrow().check.as_ref().and_then(Check::lit_key)

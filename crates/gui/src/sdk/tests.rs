@@ -468,7 +468,7 @@ fn an_update_installs_beside_the_old_version_and_deletes_it_after_the_load() {
     let d = view::dialog(&rig.machine, &rig.library, rig.env.backend.installs.dir());
     assert_eq!(
         (d.title.as_str(), d.primary.as_str()),
-        ("Update Vendor RGB SDK?", "Update")
+        ("Update the Vendor driver?", "Update")
     );
 
     // At the moment the daemon is asked to load, both versions are on disk.
@@ -764,7 +764,7 @@ fn offline_the_download_shows_the_network_error_and_retry_works_once_back() {
     let d = view::dialog(&rig.machine, &rig.library, Path::new("x"));
     assert_eq!(
         (d.phase, d.primary.as_str(), d.cancel_text.as_str()),
-        (Phase::Failed, "Retry", "Close")
+        (Phase::Failed, "Try again", "Close")
     );
     assert_eq!(rig.installed(), None);
     assert!(rig.asked.is_empty(), "the daemon was never asked");
@@ -890,8 +890,8 @@ fn remove_unloads_deletes_and_asks_the_daemon_to_show_sdk_missing() {
     assert!(rig.machine.open_remove(&rig.library, "vendor-rgb"));
     let d = view::dialog(&rig.machine, &rig.library, Path::new("x"));
     assert_eq!(
-        (d.phase, d.primary.as_str(), d.danger),
-        (Phase::ConfirmRemove, "Remove SDK", true)
+        (d.phase, d.primary.as_str()),
+        (Phase::ConfirmRemove, "Remove")
     );
     rig.confirm();
 
@@ -987,7 +987,7 @@ fn the_sdk_list_shows_each_state() {
         assert_eq!(rows.len(), 1);
         (
             rows[0].status,
-            rows[0].chip.clone(),
+            rows[0].line.clone(),
             rows[0].can_install,
             rows[0].can_update,
             rows[0].can_remove,
@@ -1016,21 +1016,21 @@ fn the_sdk_list_shows_each_state() {
         status(&rig),
         (
             Status::Installing,
-            "Installing 25 %".into(),
+            "Installing, 25 %".into(),
             false,
             false,
             false
         )
     );
-    let row = &view::rows(&rig.library, &rig.machine)[0];
-    assert_eq!(row.progress, 0.25);
+    let dialog = view::dialog(&rig.machine, &rig.library, Path::new(""));
+    assert_eq!(dialog.progress, 0.25);
     // Installed.
     let rig = Rig::new(Some("1.0.0"), "1.0.0");
     assert_eq!(
         status(&rig),
         (
             Status::Installed,
-            "Installed v1.0.0".into(),
+            "1.0.0, up to date".into(),
             false,
             false,
             true
@@ -1042,7 +1042,7 @@ fn the_sdk_list_shows_each_state() {
         status(&rig),
         (
             Status::Update,
-            "Update available v1.1.0".into(),
+            "1.1.0 is ready, you have 1.0.0".into(),
             false,
             true,
             true
@@ -1057,8 +1057,9 @@ fn the_sdk_list_shows_each_state() {
     rig.machine.cancel();
     assert_eq!(status(&rig).0, Status::Error);
     assert!(
-        view::rows(&rig.library, &rig.machine)[0]
-            .note
+        rig.machine
+            .error_of("vendor-rgb")
+            .unwrap()
             .contains("blocked")
     );
 }
@@ -1068,7 +1069,7 @@ fn the_update_banner_names_one_sdk_and_goes_quiet_while_a_dialog_is_on() {
     let mut rig = Rig::new(Some("1.0.0"), "1.1.0");
     assert_eq!(
         view::update_banner(&rig.library, &rig.machine),
-        "Vendor RGB SDK 1.1.0 is available. You have 1.0.0."
+        "Vendor RGB SDK 1.1.0 is ready. You have 1.0.0."
     );
     rig.open();
     assert_eq!(view::update_banner(&rig.library, &rig.machine), "");
@@ -1096,10 +1097,10 @@ fn the_consent_shows_what_the_user_decides_on() {
     let dir = Path::new(r"C:\sdk\providers");
     let d = view::dialog(&rig.machine, &rig.library, dir);
     assert_eq!(d.phase, Phase::Consent);
-    assert_eq!(d.title, "Install Vendor support?");
+    assert_eq!(d.title, "Install the Vendor driver?");
     assert_eq!(d.primary, "Install");
     let fact = |label: &str| d.facts.iter().find(|f| f.label == label).unwrap().clone();
-    assert_eq!(fact("SDK").value, "Vendor RGB SDK 1.0.0");
+    assert_eq!(fact("Driver").value, "Vendor RGB SDK 1.0.0");
     assert!(
         fact("Download").value.ends_with("KB from dl.example.test"),
         "{}",
@@ -1109,7 +1110,7 @@ fn the_consent_shows_what_the_user_decides_on() {
     assert_eq!(fact("Licence").link_url, "https://example.test/license");
     assert_eq!(fact("Source code").link_url, "https://example.test/source");
     assert_eq!(
-        fact("Installs to").value,
+        fact("Goes to").value,
         Path::new(r"C:\sdk\providers")
             .join("vendor-rgb")
             .join("1.0.0")

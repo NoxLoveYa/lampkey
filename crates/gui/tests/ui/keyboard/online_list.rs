@@ -19,8 +19,17 @@ use led_core::{
 };
 use slint::Model as _;
 
-use super::rig::{LIST_URL, Rig, SELECT_AT, builtin_index, device};
-use crate::support::{click, go, key, press_text, settle};
+use super::rig::{CHANGE_AT, LIST_URL, Rig, builtin_index, device};
+use crate::support::{click, go, key, press_text, settle, shot};
+
+/// A computer without a network.
+struct Offline;
+
+impl Transport for Offline {
+    fn get(&self, _: &str) -> Result<Response, FetchError> {
+        Err(FetchError::Network("no route".into()))
+    }
+}
 
 struct Served {
     asked: AtomicUsize,
@@ -79,7 +88,7 @@ fn the_online_list_is_asked_once_on_the_first_picker_open() {
     settle();
     assert_eq!(served.asked.load(Ordering::SeqCst), 0, "nothing at start");
 
-    click(&rig.window, SELECT_AT);
+    click(&rig.window, CHANGE_AT);
     assert!(rig.sw().get_picker_open());
     assert_eq!(
         served.asked.load(Ordering::SeqCst),
@@ -123,8 +132,29 @@ fn the_online_list_is_asked_once_on_the_first_picker_open() {
     // Closing and opening again does not ask again.
     press_text(&rig.window, &key(slint::platform::Key::Escape));
     assert!(!rig.sw().get_picker_open());
-    click(&rig.window, SELECT_AT);
+    click(&rig.window, CHANGE_AT);
     assert!(rig.sw().get_picker_open());
     assert_eq!(served.asked.load(Ordering::SeqCst), 1);
     assert_eq!(rig.deliver(), 0);
+}
+
+#[test]
+fn without_a_network_the_list_of_the_app_is_offered() {
+    let rig = Rig::new(Some(Arc::new(Offline)));
+    rig.set_device(device("d1", "Wooting 60HE", DeviceStatus::Ready, None));
+    go(&rig.window, Screen::Keyboard);
+    settle();
+    click(&rig.window, CHANGE_AT);
+    assert_eq!(rig.deliver(), 1);
+    assert_eq!(
+        rig.sw().get_footer(),
+        "Online list not loaded. This is the app's own."
+    );
+    assert!(rig.sw().get_footer_warn());
+    assert_eq!(
+        rig.row_of("gateron/magnetic-jade").badge,
+        SwitchBadge::Unmeasured,
+        "the switches are still there to choose"
+    );
+    shot("kb-switches-offline-dark");
 }

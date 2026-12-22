@@ -1,4 +1,4 @@
-// Types of the switch colour correction screens (`switches.slint`, the switch line of `devices.slint`). Standalone,
+// Types of the switch colour correction screens (`switches.slint`, the area `keyboard/`). Standalone,
 // so `types.slint` can hold a `SwitchLine` in a `DeviceRow`.
 
 // How far a switch's correction can be trusted; `none` is "No correction".
@@ -53,10 +53,8 @@ export struct CellLabel {
 // One radio of the 3 x 3 grid.
 export struct CalCell {
     letter: string,
-    // "warmer, greener"; "centre" for E.
+    // "warmer, greener"; "as it is" for E.
     words: string,
-    // The words under the letter: shorter ("magenta").
-    short: string,
     picked: bool,
     // The roving tab stop: the arrow keys are on this one.
     focus: bool,

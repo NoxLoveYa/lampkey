@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Shell } from "shell/state.slint";
-import { Screen, Tool, StatusKind, KeyCap, DeviceRow, LayoutOption, CheckPhase, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt } from "types.slint";
+import { Screen, Tool, StatusKind, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt } from "types.slint";
 
 // What the screens show and what they ask for. Rust (`src/app`) fills the `in` properties and answers the
 // callbacks; the screens hold no daemon knowledge.
@@ -14,13 +14,8 @@ export global Model {
 
     // Devices.
     in property <[DeviceRow]> devices;
-    // The device Lighting draws; empty when none.
-    in property <string> selected-device;
+    // The device Lighting draws.
     in property <string> selected-name: "No keyboard";
-    // Keyboards that need the user (SDK needed, layout guessed, error): the badge on the Devices nav item.
-    in property <int> devices-attention;
-    in property <string> selected-status;
-    in property <StatusKind> selected-kind;
 
     // Lighting.
     in property <[KeyCap]> keys;
@@ -68,21 +63,8 @@ export global Model {
     in property <float> box-x2;
     in property <float> box-y2;
 
-    // Layout list ("choose manually", the Devices select).
-    in-out property <bool> picker-open;
-    in property <string> picker-title;
     in property <[LayoutOption]> picker-options;
-
-    // Layout check.
-    in-out property <bool> check-open;
-    in property <CheckPhase> check-phase: CheckPhase.starting;
-    in property <string> check-title;
-    in property <int> check-step: 1;
-    in property <int> check-of: 3;
-    in property <string> check-result;
     in property <[KeyCap]> check-keys;
-    in property <float> check-w: 15;
-    in property <float> check-h: 5;
 
     callback canvas-down(float, float, bool, bool);
     callback canvas-move(float, float, bool);
@@ -96,16 +78,6 @@ export global Model {
     callback swatch-clicked(int);
     callback fill-all();
     callback clear-paint();
-    callback select-device(string);
-    callback open-layout-picker(string);
-    callback layout-picked(string);
-    callback start-check(string);
-    callback retry-device(string);
-    callback check-skip();
-    callback check-cancel();
-    callback check-confirm();
-    callback check-choose-manually();
-    callback check-key-text(string);
     // ---- Profile switcher and draft (Lighting header) ----
     in property <string> profile-name;
     // The draft differs from the saved profile.

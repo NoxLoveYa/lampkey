@@ -8,7 +8,7 @@ use std::{
 
 use catalog::Transport;
 use gui::{
-    Fetched, Fetcher, MainWindow, Model, PickRow, SwitchSetup, Switches,
+    Fetched, Fetcher, KeyboardUi, MainWindow, Model, PickRow, SwitchSetup, Switches,
     app::{App, Tag},
     client::Incoming,
 };
@@ -80,8 +80,6 @@ pub struct Rig {
     pub dir: tempfile::TempDir,
     /// What the fetch worker posted; [`Rig::deliver`] hands it to the app like the UI thread would.
     pub posted: Arc<Mutex<Vec<Fetched>>>,
-    /// `Switches.available` of the window before `enable_switches` ran.
-    pub available_before: bool,
 }
 
 pub fn device(
@@ -124,7 +122,6 @@ impl Rig {
         let app = App::new(&window, recorder(&sent), host.clone());
         let posted: Arc<Mutex<Vec<Fetched>>> = Arc::default();
         let queue = posted.clone();
-        let available_before = window.global::<Switches>().get_available();
         app.enable_switches(SwitchSetup {
             yours: yours.clone(),
             cache: cache.clone(),
@@ -147,7 +144,6 @@ impl Rig {
             cache,
             dir,
             posted,
-            available_before,
         }
     }
 
@@ -168,6 +164,10 @@ impl Rig {
 
     pub fn sw(&self) -> Switches<'_> {
         self.window.global::<Switches>()
+    }
+
+    pub fn ui(&self) -> KeyboardUi<'_> {
+        self.window.global::<KeyboardUi>()
     }
 
     pub fn set_device(&self, entry: DeviceEntry) {
@@ -234,5 +234,5 @@ impl Rig {
     }
 }
 
-/// Where the switch select of the first keyboard is in the 1100 x 700 window (custom frame, Devices screen).
-pub const SELECT_AT: (f32, f32) = (792.0, 270.0);
+/// Where "Change" of the switches is in the setup of a 1100 x 700 window.
+pub const CHANGE_AT: (f32, f32) = (430.0, 630.0);
