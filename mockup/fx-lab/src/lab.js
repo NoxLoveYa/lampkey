@@ -213,7 +213,8 @@ const onScreen = new IntersectionObserver((entries) => {
 function about(preset) {
   const file = JSON.parse(preset.text);
   const scenes = file.layers.map(({ effect }) => DATA.scenes.find((s) => s.id === effect.scene));
-  const names = file.layers.map(({ effect }, i) => scenes[i]?.label ?? 'a colour');
+  const names = file.layers.map(({ effect }, i) => scenes[i]?.label
+    ?? (effect.type === 'static' ? 'a colour' : `a ${effect.type}`));
   return {
     stack: file.kind === 'profile',
     reactive: scenes.some((s) => s?.reactive),

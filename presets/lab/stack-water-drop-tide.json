@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Splash zone",
+  "meta": { "author": "led-setter", "description": "Every key splashes white light on top of a slow tide.",
+            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "water_drop", "speed": 1.6, "direction": "right",
+                  "colors": ["#c8f4ff"] }, "blend": "add" },
+    { "effect": { "type": "scene", "scene": "tide", "speed": 0.6, "direction": "right",
+                  "colors": ["#12b5e8", "#1234c8"] }, "brightness": 0.45 }
+  ]
+}

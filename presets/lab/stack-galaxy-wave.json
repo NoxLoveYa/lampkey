@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Galaxy tide",
+  "meta": { "author": "led-setter", "description": "A slow galaxy with a teal and violet wave in the dark between its arms.",
+            "tags": ["ambient", "cool", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "galaxy", "speed": 0.6, "direction": "right",
+                  "colors": ["#ffe0a0", "#c04dff", "#1f4dff"] } },
+    { "effect": { "type": "wave", "speed": 0.5, "direction": "right",
+                  "colors": ["#004d40", "#0a1c70", "#38006a"] }, "brightness": 0.8 }
+  ]
+}
