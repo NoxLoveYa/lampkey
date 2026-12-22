@@ -1,6 +1,6 @@
 //! The keys of a board for assistive technology: where they are and what they are called.
 
-use led_core::{KeyId, Layout, key::SPACE_LEDS};
+use led_core::{KeyId, Layout};
 
 use crate::BoardKey;
 
@@ -17,17 +17,23 @@ pub fn board_keys(layout: &Layout, selected: &[KeyId]) -> Vec<BoardKey> {
                 y,
                 w,
                 h,
-                name: name(key.id).into(),
+                name: name(layout, key.id).into(),
                 selected: selected.contains(&key.id),
             }
         })
         .collect()
 }
 
-/// `KeyA` is "A", `ShiftLeft` "Shift Left", `Numpad7` "Numpad 7".
-fn name(key: KeyId) -> String {
-    if let KeyId::SpaceLed(n) = key {
-        return format!("Space bar, part {n} of {SPACE_LEDS}");
+/// `KeyA` is "A", `ShiftLeft` "Shift Left", `Numpad7` "Numpad 7". The lights of a space bar are counted
+/// among those the board has.
+fn name(layout: &Layout, key: KeyId) -> String {
+    if key.is_space_led() {
+        let count = layout.space_lights().count();
+        let before = layout
+            .space_lights()
+            .take_while(|&light| light != key)
+            .count();
+        return format!("Space bar, part {} of {count}", before + 1);
     }
     let id = key.to_string();
     if let Some(rest) = id.strip_prefix("Key").or_else(|| id.strip_prefix("Digit")) {
@@ -53,16 +59,20 @@ mod tests {
 
     #[test]
     fn names_are_words() {
+        let layout = test_layout("60he-plus-ansi");
         for (key, want) in [
             (KeyId::KeyA, "A"),
             (KeyId::Digit7, "7"),
             (KeyId::F11, "F11"),
             (KeyId::ShiftLeft, "Shift Left"),
             (KeyId::Numpad7, "Numpad 7"),
-            (KeyId::SpaceLed(2), "Space bar, part 2 of 5"),
+            (KeyId::SpaceLed(2), "Space bar, part 2 of 4"),
+            (KeyId::SpaceLed(4), "Space bar, part 3 of 4"),
         ] {
-            assert_eq!(name(key), want);
+            assert_eq!(name(&layout, key), want);
         }
+        let five = test_layout("60he-v2-ansi");
+        assert_eq!(name(&five, KeyId::SpaceLed(3)), "Space bar, part 3 of 5");
     }
 
     #[test]

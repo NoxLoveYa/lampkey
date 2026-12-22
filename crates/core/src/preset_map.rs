@@ -104,7 +104,7 @@ impl Resolution {
 /// 3. Each missing used key is projected by the offset; the free target key whose rect contains
 ///    the point (with [`SPOT_TOLERANCE`]) becomes its suggestion. Free: not a same-name target
 ///    and not another suggestion's target. Where several sources compete, the nearest centre wins.
-/// 4. With `fill_new_keys`, each target key the source layout lacks (and no suggestion took) takes the
+/// 4. With `fill_new_keys`, each target key the source layout lacks (and no suggestion took; a light that a bar of slots lacks counts) takes the
 ///    used source key whose rect contains its back-projected centre: `IntlBackslash` ← `ShiftLeft`,
 ///    `SpaceLeft` and `SpaceRight` ← `Space`, `Backquote` ← `Escape` on 60 % → full-size. A `Space.n`
 ///    slot under no used source key takes the nearest used `SpaceLeft` / `SpaceRight` (tie: left).
@@ -127,7 +127,7 @@ pub fn resolve(
     }
     let tgt: HashMap<KeyId, &KeyDef> = target.keys.iter().map(|k| (k.id, k)).collect();
 
-    // A target with no space bar LED of that kind (a split bar) sees `Space.1..5` as the one key `Space`
+    // A target with no space bar LED of that kind (a split bar) sees `Space.n` as the one key `Space`
     // (`apply_map` reads it as the average of the segments), so the whole bar maps once.
     let folded: BTreeSet<KeyId>;
     let used = if target.covers(KeyId::Space) {
@@ -137,20 +137,19 @@ pub fn resolve(
         &folded
     };
 
-    // `covers`: `Space` onto a bar of 5 slots, and `Space.n` onto a one-LED bar, need no mapping.
+    // `covers`: `Space` onto a bar of slots, and `Space.n` onto a one-LED bar, need no mapping.
     let (same_name, missing): (BTreeSet<KeyId>, BTreeSet<KeyId>) =
         used.iter().partition(|key| target.covers(**key));
     let offset = offset(source, target, &tgt);
 
     // Suggestions: nearest pairs first, so the result does not depend on the order of the keys.
-    // A covered key takes the target slot that serves it (`Space` or `Space.3`).
+    // A covered key takes the target slots that show it: `Space` takes every light of a segmented bar, and
+    // `Space.n` takes the one `Space` key.
     let mut taken: HashSet<KeyId> = same_name
         .iter()
-        .filter_map(|&key| {
-            [Some(key), key.fallback()]
-                .into_iter()
-                .flatten()
-                .find(|k| tgt.contains_key(k))
+        .flat_map(|&key| {
+            let one = (key.base() == KeyId::Space).then_some(KeyId::Space);
+            target.slots(key).map(|i| target.keys[i].id).chain(one)
         })
         .collect();
     let mut candidates = Vec::new();
@@ -175,11 +174,16 @@ pub fn resolve(
         }
     }
 
+    // A light the source bar lacks (`Space.3` on a bar of four) is new as well, else it stays dark under a bar
+    // painted light by light.
+    let segmented = source.space_lights().next().is_some();
     let new_keys: Vec<KeyId> = target
         .keys
         .iter()
         .map(|k| k.id)
-        .filter(|&id| !source.covers(id))
+        .filter(|&id| {
+            !source.covers(id) || (segmented && id.is_space_led() && source.key(id).is_none())
+        })
         .collect();
 
     let mut fills = KeyMap::new();
@@ -266,7 +270,7 @@ pub fn apply_map(
         {
             to.retain(|key, _| !dropped.contains(key));
             for (&target, source) in pairs() {
-                // `Space` also reads the average of `Space.1..5` (a bar painted per segment onto a split bar).
+                // `Space` also reads the average of the `Space.n` (a bar painted per segment onto a split bar).
                 if let Some(color) = lookup_color(from, *source) {
                     to.insert(target, color);
                 }
@@ -574,8 +578,8 @@ mod tests {
             "2 copied to new keys"
         );
         assert_eq!(r.new_keys.len(), 48, "New keys on your keyboard · 48");
-        // The 60 % space bar is 5 slots, and the full-size one key: the 4 extra slots are not new keys.
-        assert_eq!(dst.keys.len() + 4 - src.keys.len(), 48);
+        // The 60 % space bar is 4 slots, and the full-size one key: the 3 extra slots are not new keys.
+        assert_eq!(dst.keys.len() + 3 - src.keys.len(), 48);
 
         // Fill off: nothing is copied.
         let off = resolve(
@@ -649,14 +653,15 @@ mod tests {
             r.suggestions,
             BTreeMap::from([(KeyId::IntlBackslash, KeyId::ShiftLeft)])
         );
-        // JIS has 4 keys ISO lacks.
+        // JIS has 4 keys ISO lacks, and a fifth light under its space bar.
         assert_eq!(
             r.new_keys.iter().copied().collect::<BTreeSet<_>>(),
             set(&[
                 KeyId::IntlYen,
                 KeyId::IntlRo,
                 KeyId::NonConvert,
-                KeyId::Convert
+                KeyId::Convert,
+                KeyId::SpaceLed(3)
             ])
         );
         assert!(
@@ -983,7 +988,7 @@ mod tests {
 
     #[test]
     fn space_onto_a_segmented_bar_and_back_needs_no_mapping() {
-        // `wasd-focus` (80HE, one `Space`) onto a 60HE+ with 5 slots: nothing is missing or unmapped.
+        // `wasd-focus` (80HE, one `Space`) onto a 60HE+ with 4 slots: nothing is missing or unmapped.
         let (src, dst) = (layout!("80he-ansi"), layout!("60he-plus-ansi"));
         let used = set(&[
             KeyId::KeyW,
@@ -996,7 +1001,7 @@ mod tests {
         assert!(r.missing.is_empty() && r.unmapped().count() == 0);
         assert_eq!(r.same_name, used);
         assert!(r.fills.is_empty() && !r.new_keys.iter().any(|k| k.is_space_led()));
-        // The serving slot is taken, so no other key is suggested onto it.
+        // The slots that show `Space` are taken, so no other key is suggested onto one.
         let used = set(&[KeyId::Space, KeyId::SpaceLeft]);
         let r = resolve(
             &layout!("60he-v2-ansi-split"),
@@ -1004,10 +1009,10 @@ mod tests {
             &used,
             ResolveOptions::default(),
         );
-        assert!(!r.suggestions.values().any(|t| *t == KeyId::SpaceLed(3)));
+        assert!(!r.suggestions.values().any(|t| t.is_space_led()));
 
-        // A 60HE preset painted per segment onto a Wooting Two: one `Space` key, no window.
-        let (src, dst) = (layout!("60he-ansi"), layout!("two-he-iso"));
+        // A preset painted per segment on a bar of five, onto a Wooting Two: one `Space` key, no window.
+        let (src, dst) = (layout!("60he-v2-ansi"), layout!("two-he-iso"));
         let segments = [
             (KeyId::SpaceLed(1), Rgb::new(255, 0, 0)),
             (KeyId::SpaceLed(2), Rgb::new(0, 255, 0)),
@@ -1025,12 +1030,52 @@ mod tests {
         let mut frame = crate::Frame::for_layout(&dst, Rgb::BLACK);
         frame.paint(&dst, painted(&out[0]));
         assert_eq!(frame.get(&dst, KeyId::Space), Some(Rgb::new(102, 153, 102)));
-        // And on a 60HE it paints the 5 segments as they are.
+        // And on a 60HE+ its four lights take their own colours; the middle one it lacks is left out.
         let own = layout!("60he-plus-ansi");
+        let r = resolve(&src, &own, &used, ResolveOptions::default());
+        assert!(r.missing.is_empty() && r.fills.is_empty());
         let mut frame = crate::Frame::for_layout(&own, Rgb::BLACK);
         frame.paint(&own, painted(&out[0]));
         for (key, color) in segments {
-            assert_eq!(frame.get(&own, key), Some(color));
+            let shown = (key != KeyId::SpaceLed(3)).then_some(color);
+            assert_eq!(frame.get(&own, key), shown, "{key}");
         }
+    }
+
+    /// The bar of `layout` after `layers` went from `source` onto it, light by light.
+    fn mapped_bar(source: &Layout, target: &Layout, layers: &[Layer]) -> Vec<Rgb> {
+        let r = resolve(source, target, &used_of(layers), ResolveOptions::default());
+        assert_eq!(r.unmapped().count(), 0, "no window");
+        let out = apply_map(layers, &r.initial_map(), &BTreeSet::new()).unwrap();
+        let mut frame = crate::Frame::for_layout(target, Rgb::BLACK);
+        frame.paint(target, painted(&out[0]));
+        target
+            .space_lights()
+            .map(|light| frame.get(target, light).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_split_bar_colours_two_lights_each_on_a_bar_of_four() {
+        let (red, blue) = (Rgb::new(255, 0, 0), Rgb::new(0, 0, 255));
+        let layers = [paint([(KeyId::SpaceLeft, red), (KeyId::SpaceRight, blue)])];
+        let split = layout!("60he-v2-ansi-split");
+        assert_eq!(
+            mapped_bar(&split, &layout!("60he-plus-ansi"), &layers),
+            [red, red, blue, blue]
+        );
+    }
+
+    #[test]
+    fn a_bar_of_four_painted_light_by_light_leaves_no_light_dark_on_a_bar_of_five() {
+        let colors = [1, 2, 3, 4].map(|n| Rgb::new(n * 50, 0, 0));
+        let four = layout!("60he-plus-ansi");
+        let layers = [paint(four.space_lights().zip(colors))];
+        let [a, b, c, d] = colors;
+        // The middle light lies between the second and the third: a tie takes the left one.
+        assert_eq!(
+            mapped_bar(&four, &layout!("60he-v2-ansi"), &layers),
+            [a, b, b, c, d]
+        );
     }
 }

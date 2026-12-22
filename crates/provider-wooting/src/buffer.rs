@@ -10,7 +10,7 @@ pub const BUF_LEN: usize = ROWS * COLS * 3;
 pub type Buffer = [u8; BUF_LEN];
 
 /// Puts each key's color in its cell (row-major, 3 bytes per cell). Cells no key uses stay black. A space bar
-/// of 5 slots `Space.1..5` is 5 keys, so it writes 5 cells. Cells outside the device's `max_rows x max_cols` matrix
+/// of slots `Space.n` is that many keys, so it writes a cell for each. Cells outside the device's `max_rows x max_cols` matrix
 /// are skipped, so a layout picked for the wrong model cannot write outside the buffer or past the
 /// SDK's real LEDs. `frame` must have one color per key.
 pub fn build(layout: &Layout, frame: &[Rgb], max_rows: u8, max_cols: u8) -> Buffer {
@@ -74,8 +74,8 @@ mod tests {
         );
     }
 
-    // A wave crosses the space bar: on 60 / 80 % boards each LED under it is its own slot, so the SDK buffer
-    // holds 5 different colours there (`docs/SPACE-LEDS.md`). Layout file -> effects -> buffer, no hardware.
+    // A wave crosses the space bar: on 60 / 80 % boards each light under it is its own slot, so the SDK buffer
+    // holds as many different colours there (`docs/SPACE-LEDS.md`). Layout file -> effects -> buffer, no hardware.
 
     fn buffer_cell(buf: &[u8], row: usize, col: usize) -> Rgb {
         let at = (row * COLS + col) * 3;
@@ -97,7 +97,7 @@ mod tests {
         (h * 60.0).rem_euclid(360.0)
     }
 
-    /// Renders the default wave of `layout_id` at `t` and returns the 5 buffer cells `(5, 4)..(5, 8)`.
+    /// Renders the default wave of `layout_id` at `t` and returns the buffer cells `(5, 4)..(5, 8)`.
     fn bar_cells(layout_id: &str, rows: u8, cols: u8, t: Duration) -> Vec<Rgb> {
         let layout = crate::models::load_layout(layout_id).unwrap();
         let grid = KeyGrid::from_layout(&layout);
@@ -108,9 +108,11 @@ mod tests {
     }
 
     #[test]
-    fn a_wave_on_the_60he_plus_puts_five_different_colours_under_the_space_bar() {
+    fn a_wave_on_the_60he_plus_puts_four_different_colours_under_the_space_bar() {
         for ms in [0, 700, 2500] {
-            let cells = bar_cells("wooting/60he-plus-ansi", 6, 14, Duration::from_millis(ms));
+            let mut cells = bar_cells("wooting/60he-plus-ansi", 6, 14, Duration::from_millis(ms));
+            // Cell (5, 6) is the switch's own: no light of the bar.
+            assert_eq!(cells.remove(2), Rgb::BLACK);
             for (i, a) in cells.iter().enumerate() {
                 for b in &cells[i + 1..] {
                     assert_ne!(a, b, "t = {ms} ms: {cells:?}");
@@ -129,18 +131,19 @@ mod tests {
     }
 
     #[test]
-    fn every_60_and_80_percent_layout_with_a_segmented_bar_shows_five_colours() {
-        for (id, rows, cols) in [
-            ("wooting/60he-ansi", 6, 14),
-            ("wooting/60he-v2-iso", 6, 14),
-            ("wooting/80he-ansi", 6, 17),
-            ("wooting/80he-jis", 6, 17),
+    fn every_60_and_80_percent_layout_with_a_segmented_bar_shows_a_colour_per_light() {
+        for (id, rows, cols, lights) in [
+            ("wooting/60he-ansi", 6, 14, 4),
+            ("wooting/60he-v2-iso", 6, 14, 5),
+            ("wooting/80he-ansi", 6, 17, 4),
+            ("wooting/80he-jis", 6, 17, 5),
         ] {
             let cells = bar_cells(id, rows, cols, Duration::from_millis(900));
             let mut unique = cells.clone();
+            unique.retain(|c| *c != Rgb::BLACK);
             unique.sort_by_key(|c| (c.r, c.g, c.b));
             unique.dedup();
-            assert_eq!(unique.len(), 5, "{id}: {cells:?}");
+            assert_eq!(unique.len(), lights, "{id}: {cells:?}");
         }
     }
 

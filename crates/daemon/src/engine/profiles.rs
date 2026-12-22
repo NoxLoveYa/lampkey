@@ -141,7 +141,9 @@ impl Engine {
                 })
             }
             Request::SetKeyColors { device, keys } => {
-                self.edit_draft(client, &device, |profile, _| paint_keys(profile, &keys))
+                self.edit_draft(client, &device, |profile, layout| {
+                    paint_keys(profile, layout, &keys)
+                })
             }
             Request::SetFrame { device, frame } => {
                 self.edit_draft(client, &device, |profile, layout| {
@@ -268,7 +270,11 @@ impl Engine {
 }
 
 /// `SetKeyColors`: merges into the top-most enabled Paint layer, or adds one on top.
-fn paint_keys(profile: &mut Profile, keys: &BTreeMap<led_core::KeyId, Rgb>) -> Result<(), String> {
+fn paint_keys(
+    profile: &mut Profile,
+    layout: &Layout,
+    keys: &BTreeMap<led_core::KeyId, Rgb>,
+) -> Result<(), String> {
     let top = profile
         .layers
         .iter()
@@ -285,7 +291,7 @@ fn paint_keys(profile: &mut Profile, keys: &BTreeMap<led_core::KeyId, Rgb>) -> R
     let EffectSpec::Paint { keys: painted } = &mut profile.layers[index].effect else {
         unreachable!("the layer at `index` is a Paint layer");
     };
-    merge_paint(painted, keys);
+    merge_paint(painted, keys, &layout.space_lights().collect::<Vec<_>>());
     if painted.len() > MAX_PAINT_KEYS {
         return Err(format!(
             "a paint layer holds at most {MAX_PAINT_KEYS} keys, got {}",
@@ -328,15 +334,16 @@ mod tests {
             EffectSpec::Paint { keys } => keys.clone(),
             other => panic!("expected Paint, got {other:?}"),
         };
-        let segments: BTreeMap<_, _> = (1..=5).map(|n| (KeyId::SpaceLed(n), blue)).collect();
-        paint_keys(&mut profile, &BTreeMap::from([(KeyId::Space, red)])).unwrap();
-        paint_keys(&mut profile, &segments).unwrap();
-        assert_eq!(
-            held(&profile),
-            segments,
-            "the five segments replace `Space`"
-        );
-        paint_keys(&mut profile, &BTreeMap::from([(KeyId::Space, red)])).unwrap();
-        assert_eq!(held(&profile), BTreeMap::from([(KeyId::Space, red)]));
+        let segments: BTreeMap<_, _> = [1, 2, 4, 5].map(|n| (KeyId::SpaceLed(n), blue)).into();
+        let layout = Layout::from_json(include_str!(
+            "../../../provider-wooting/layouts/wooting/60he-plus-ansi.json"
+        ))
+        .unwrap();
+        let whole = BTreeMap::from([(KeyId::Space, red)]);
+        paint_keys(&mut profile, &layout, &whole).unwrap();
+        paint_keys(&mut profile, &layout, &segments).unwrap();
+        assert_eq!(held(&profile), segments, "the four lights replace `Space`");
+        paint_keys(&mut profile, &layout, &whole).unwrap();
+        assert_eq!(held(&profile), whole);
     }
 }

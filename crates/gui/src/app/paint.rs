@@ -4,7 +4,7 @@ mod tools;
 
 use std::collections::BTreeMap;
 
-use led_core::{EffectSpec, KeyId, Rgb};
+use led_core::{EffectSpec, KeyId, Layout, Rgb};
 use slint::ComponentHandle;
 
 pub(super) use tools::{brush_of_layer, can_paint, hint, lights, painted_colours, sync_tools};
@@ -54,7 +54,11 @@ impl App {
             return;
         }
         let painted: BTreeMap<KeyId, Rgb> = keys.iter().map(|&k| (k, color)).collect();
-        match self.with_draft(|d| d.paint(&painted)) {
+        let lights: Vec<KeyId> = {
+            let s = self.state.borrow();
+            s.layout.iter().flat_map(Layout::space_lights).collect()
+        };
+        match self.with_draft(|d| d.paint(&painted, &lights)) {
             None => return,
             Some(Err(e)) => {
                 self.show_error(e.text());

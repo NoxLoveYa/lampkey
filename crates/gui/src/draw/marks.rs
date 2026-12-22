@@ -214,7 +214,7 @@ mod tests {
     fn a_space_bar_has_one_ring_except_under_a_tool_for_one_light() {
         let layout = test_layout("60he-plus-ansi");
         let place = Place::fit(layout.size, (1100, 420), 0.0, 58.0);
-        let lights: Vec<KeyId> = (1..=5).map(KeyId::SpaceLed).collect();
+        let lights = [1, 2, 4, 5].map(KeyId::SpaceLed).to_vec();
         // The columns of the pixels of the rings: their first and last.
         let span = |marks: &Marks| {
             let pixels = rings(marks, &layout, &place, true, 1.0);

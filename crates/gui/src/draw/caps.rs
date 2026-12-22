@@ -380,8 +380,8 @@ mod tests {
         let layout = wooting("60he-plus-ansi");
         let place = place(&layout, 58.0);
         let caps = caps(&layout, &place);
-        assert_eq!(caps.len(), layout.keys.len() - 4);
-        let bar = caps.iter().find(|c| c.parts.len() == 5).expect("the bar");
+        assert_eq!(caps.len(), layout.keys.len() - 3);
+        let bar = caps.iter().find(|c| c.parts.len() == 4).expect("the bar");
         assert!(bar.label.is_empty());
         assert!(
             bar.parts.windows(2).all(|p| p[0].1 < p[1].1),
@@ -389,11 +389,11 @@ mod tests {
         );
         // The marks of its segments tile the bar.
         let first = bar.parts[0].0;
-        let marks: Vec<Shape> = (0..5)
+        let marks: Vec<Shape> = (0..4)
             .map(|i| key_shape(&layout, first + i, &place))
             .collect();
         assert_eq!(marks[0].areas[0].x0, bar.shape.areas[0].x0);
-        assert_eq!(marks[4].areas[0].x1, bar.shape.areas[0].x1);
+        assert_eq!(marks[3].areas[0].x1, bar.shape.areas[0].x1);
         assert!(
             marks
                 .windows(2)
@@ -401,7 +401,7 @@ mod tests {
         );
         assert_eq!(marks[0].joined, [false, true]);
         assert_eq!(marks[2].joined, [true, true]);
-        assert_eq!(marks[4].joined, [true, false]);
+        assert_eq!(marks[3].joined, [true, false]);
     }
 
     #[test]
