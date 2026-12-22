@@ -1,7 +1,98 @@
-import { LightingView } from "../lighting.slint";
-import { OldScreen } from "../shell/page.slint";
+import { Tokens } from "../tokens.slint";
+import { Button } from "../parts/button.slint";
+import { Soft } from "../parts/text.slint";
+import { Dock } from "../shell/dock.slint";
+import { StageScreen } from "../shell/stage.slint";
+import { Screen, Shell } from "../shell/state.slint";
+import { ColourColumn } from "colours.slint";
+import { EffectColumn } from "effect.slint";
+import { CustomiseHead } from "head.slint";
+import { MotionColumn, PaintColumn } from "motion.slint";
+import { CustomiseUi } from "state.slint";
 
-// Customise: the effect, colours and motion of a layer. Until it is built, the screen from before v3.
-export component CustomiseScreen inherits OldScreen {
-    LightingView { }
+// Customise: the effect, colours and motion of a layer.
+export component CustomiseScreen inherits StageScreen {
+    entered => {
+        if (CustomiseUi.paints) { root.focus-stage(); }
+        else if (CustomiseUi.ready) { colours.focus-colours(); }
+    }
+
+    VerticalLayout {
+        alignment: start;
+
+        CustomiseHead {
+            done => { Shell.go(Screen.lighting); }
+        }
+    }
+
+    // The box of Select.
+    if CustomiseUi.boxing: Rectangle {
+        x: root.at-x(CustomiseUi.box-x);
+        y: root.at-y(CustomiseUi.box-y);
+        width: CustomiseUi.box-width * root.unit;
+        height: CustomiseUi.box-height * root.unit;
+        border-radius: 4px;
+        border-width: 2px;
+        border-color: Tokens.ink;
+        background: Tokens.ink.with-alpha(0.14);
+    }
+
+    Dock {
+        sheet: true;
+        accessible-role: groupbox;
+        accessible-label: "Settings of the layer";
+
+        Rectangle {
+            property <length> first: Tokens.narrow ? 136px : 164px;
+            property <length> third: Tokens.narrow ? 268px : 316px;
+            property <length> gap: Tokens.narrow ? 20px : 36px;
+
+            visible: CustomiseUi.ready;
+
+            EffectColumn {
+                x: 0px;
+                width: parent.first;
+                height: 100%;
+            }
+
+            colours := ColourColumn {
+                x: parent.first + parent.gap;
+                width: parent.width - parent.first - parent.third - 2 * parent.gap;
+                height: 100%;
+            }
+
+            if !CustomiseUi.paints: MotionColumn {
+                x: parent.width - self.width;
+                width: parent.third;
+                height: 100%;
+            }
+
+            if CustomiseUi.paints: PaintColumn {
+                x: parent.width - self.width;
+                width: parent.third;
+                height: 100%;
+            }
+        }
+
+        if !CustomiseUi.ready: VerticalLayout {
+            alignment: center;
+            spacing: 14px;
+
+            Soft {
+                horizontal-alignment: center;
+                text: CustomiseUi.missing;
+                font-size: Tokens.text-sub;
+                accessible-live-region: AccessibleLiveness.polite;
+            }
+
+            if CustomiseUi.can-add-layer: HorizontalLayout {
+                alignment: center;
+
+                Button {
+                    text: "Choose an effect";
+                    clicked => { Shell.go(Screen.picker); }
+                }
+            }
+        }
+    }
 }

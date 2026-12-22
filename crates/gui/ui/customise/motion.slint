@@ -1,0 +1,224 @@
+import { Tokens, Curve } from "../tokens.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Control, Ground } from "../parts/control.slint";
+import { Icon, Icons } from "../parts/icon.slint";
+import { Segments } from "../parts/segments.slint";
+import { SliderRow } from "../parts/slider.slint";
+import { Soft, Words } from "../parts/text.slint";
+import { Screen, Shell } from "../shell/state.slint";
+import { CustomiseTool, CustomiseUi } from "state.slint";
+
+component Brightness inherits SliderRow {
+    label: "Brightness";
+    text: CustomiseUi.brightness-text;
+    label-width: Tokens.narrow ? 74px : 80px;
+    value <=> CustomiseUi.brightness;
+    edited(v) => { CustomiseUi.brightness-edited(v); }
+}
+
+// A row of the same shape with another control.
+component Row inherits HorizontalLayout {
+    in property <string> label;
+
+    height: 36px;
+    spacing: 14px;
+    alignment: start;
+
+    Words {
+        width: Tokens.narrow ? 74px : 80px;
+        text: root.label;
+        font-weight: Tokens.weight-strong;
+        accessible-role: none;
+    }
+
+    VerticalLayout {
+        alignment: center;
+
+        @children
+    }
+}
+
+// The third column: only the rows the effect has.
+export component MotionColumn inherits Rectangle {
+    VerticalLayout {
+        alignment: start;
+        spacing: Tokens.low ? 0px : 4px;
+
+        if CustomiseUi.has-speed: SliderRow {
+            label: "Speed";
+            text: CustomiseUi.speed-text;
+            label-width: Tokens.narrow ? 74px : 80px;
+            minimum: 0.1;
+            maximum: 4;
+            step: 0.1;
+            value <=> CustomiseUi.speed;
+            edited(v) => { CustomiseUi.speed-edited(v); }
+        }
+
+        if CustomiseUi.direction >= 0: Row {
+            label: "Direction";
+
+            Segments {
+                name: "Direction";
+                low: true;
+                on: Ground.sheet;
+                choices: [
+                    { text: "Left", icon: Icons.left },
+                    { text: "Right", icon: Icons.right },
+                    { text: "Up", icon: Icons.up },
+                    { text: "Down", icon: Icons.down },
+                ];
+                current: CustomiseUi.direction;
+                picked(i) => { CustomiseUi.direction-picked(i); }
+            }
+        }
+
+        Brightness { }
+
+        Row {
+            label: "Keys";
+            // The text of the button, not its fill, stands in line.
+            spacing: 4px;
+
+            Button {
+                kind: ButtonKind.quiet;
+                small: true;
+                on: Ground.sheet;
+                text: CustomiseUi.keys-text;
+                icon-after: Icons.chevron-right;
+                name: "Keys: " + CustomiseUi.keys-text;
+                clicked => { Shell.go(Screen.keys); }
+            }
+        }
+    }
+}
+
+struct ToolInfo {
+    tool: CustomiseTool,
+    icon: string,
+    text: string,
+    tip: string,
+}
+
+component ToolButton inherits Control {
+    in property <ToolInfo> info;
+    in property <bool> chosen;
+    in property <bool> called;
+    callback arrived();
+
+    accessible-role: button;
+    accessible-checkable: self.info.tool != CustomiseTool.fill;
+    accessible-checked: root.chosen;
+    name: root.info.text;
+    tip: root.info.tip;
+    height: Tokens.low ? 48px : 54px;
+    border-radius: Tokens.radius-card;
+    ring-offset: 2px;
+    opacity: root.enabled ? 1 : 0.45;
+    background: root.chosen ? Tokens.ink : root.hover ? Tokens.tone-2 : Tokens.tone;
+    animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+    changed called => {
+        if (self.called) {
+            self.focus();
+            root.arrived();
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+
+        HorizontalLayout {
+            alignment: center;
+
+            Icon {
+                glyph: root.info.icon;
+                tint: root.chosen ? Tokens.on-ink : Tokens.ink;
+            }
+        }
+
+        Words {
+            horizontal-alignment: center;
+            text: root.info.text;
+            color: root.chosen ? Tokens.on-ink : Tokens.ink;
+            font-size: Tokens.text-tiny;
+            font-weight: root.chosen ? Tokens.weight-title : Tokens.weight-strong;
+            accessible-role: none;
+        }
+    }
+}
+
+// The third column of a painted layer: the tools, what is painted or selected, and the brightness.
+export component PaintColumn inherits Rectangle {
+    property <int> called: -1;
+    property <int> stop;
+    property <[ToolInfo]> tools: [
+        { tool: CustomiseTool.brush, icon: Icons.brush, text: "Brush", tip: "Click or drag over keys to paint them" },
+        { tool: CustomiseTool.select, icon: Icons.select, text: "Select", tip: "Drag a box over keys, then choose a colour" },
+        { tool: CustomiseTool.pick, icon: Icons.pipette, text: "Pick", tip: "Click a key to take its colour" },
+        { tool: CustomiseTool.fill, icon: Icons.fill, text: "Fill", tip: "Paints every key" },
+        { tool: CustomiseTool.erase, icon: Icons.eraser, text: "Erase", tip: "Click a painted key to clear it" },
+    ];
+
+    VerticalLayout {
+        alignment: start;
+        spacing: Tokens.low ? 0px : 4px;
+
+        Rectangle {
+            property <length> each: (self.width - 16px) / 5;
+
+            height: Tokens.low ? 48px : 54px;
+            accessible-role: groupbox;
+            accessible-label: "Tools";
+
+            for info[i] in root.tools: ToolButton {
+                x: i * (parent.each + 4px);
+                width: parent.each;
+                info: info;
+                enabled: CustomiseUi.can-paint;
+                chosen: info.tool == CustomiseUi.tool;
+                tab-stop: i == root.stop;
+                called: i == root.called;
+                arrived => { root.called = -1; }
+                clicked => { CustomiseUi.tool-picked(info.tool); }
+                changed has-focus => {
+                    if (self.has-focus) { root.stop = i; }
+                }
+                key(event) => {
+                    if (event.text == Key.LeftArrow && i > 0) { root.called = i - 1; return accept; }
+                    if (event.text == Key.RightArrow && i + 1 < root.tools.length) { root.called = i + 1; return accept; }
+                    return reject;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 36px;
+
+            Soft {
+                horizontal-stretch: 1;
+                text: CustomiseUi.painted-text;
+                overflow: elide;
+                accessible-live-region: AccessibleLiveness.polite;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                // The text of the button, not its fill, ends at the edge of the column.
+                padding-right: -10px;
+
+                Button {
+                    kind: ButtonKind.quiet;
+                    small: true;
+                    on: Ground.sheet;
+                    text: CustomiseUi.selected-keys > 0 ? "Select none" : "Clear all";
+                    enabled: CustomiseUi.can-clear;
+                    clicked => { CustomiseUi.clear(); }
+                }
+            }
+        }
+
+        Brightness { }
+    }
+}

@@ -1,16 +1,18 @@
-//! The keyboard of the Lighting screen from before v3: its caps, and the pointer, the keys and the tools on it. The
-//! screens of v3 draw theirs with `stage`; `keys` takes the tools over.
+//! The keyboard of the Lighting screen from before v3 (`ui/lighting.slint`): its caps, and the pointer, the keys and the
+//! tools on it. The screens of v3 draw theirs with `stage`, and `paint` has the tools. The stubs of the areas `lighting`,
+//! `layers` and `picker` still show this one; without them only [`caps`] and its colours are left, for the dialogs.
 
 use led_core::{KeyId, Layout, Rgb};
-use slint::{Model as _, SharedString};
+use slint::{ComponentHandle, Model as _, SharedString};
 
 use super::{
     App,
+    area::on,
     stage::{hex, to_color},
     sync_model,
 };
 use crate::{
-    KeyCap, Tool,
+    KeyCap, MainWindow, Model, Tool,
     geometry::{self, Dir},
     legend, press, sample,
 };
@@ -66,6 +68,25 @@ fn shaped_like(model: &slint::VecModel<KeyCap>, layout: &Layout) -> bool {
                 [row.x, row.y, row.w, row.h] == key.rect && row.label.as_str() == key.label
             })
         })
+}
+
+/// Answers the callbacks of the old keyboard.
+pub(super) fn wire(app: &App, window: &MainWindow) {
+    let model = window.global::<Model<'_>>();
+    on!(app, model, on_canvas_down, |a, x, y, shift, ctrl| a
+        .canvas_down((x, y), shift || ctrl));
+    on!(app, model, on_canvas_move, |a, x, y, pressed| a
+        .canvas_move((x, y), pressed));
+    on!(app, model, on_canvas_up, |a, x, y| a.canvas_up((x, y)));
+    on!(app, model, on_canvas_leave, |a| a.canvas_leave());
+    on!(app, model, on_canvas_arrow, |a, dir| a.canvas_arrow(dir));
+    on!(app, model, on_canvas_activate, |a| a.canvas_activate());
+    on!(app, model, on_fill_all, |a| a.fill_all());
+    on!(app, model, on_clear_paint, |a| a.clear_paint());
+    on!(app, model, on_arm_pick, |a| a.arm_pick());
+    on!(app, model, on_cancel_pick, |a| a.cancel_pick());
+    on!(app, model, on_paint_keys, |a| a.show_paint_layer());
+    on!(app, model, on_clear_selection, |a| a.clear_selection());
 }
 
 impl App {

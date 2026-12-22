@@ -1,16 +1,21 @@
-//! Painting keys and choosing colours: the brush, the tools, the colour picker and its recent colours.
+//! Painting keys and choosing colours: the brush, the colour editor and its recent colours. The tools that paint are in
+//! `tools`.
+
+mod tools;
 
 use std::collections::BTreeMap;
 
-use led_core::{KeyId, Rgb};
-use slint::SharedString;
+use led_core::{EffectSpec, KeyId, Rgb};
+use slint::{ComponentHandle, SharedString};
+
+pub(super) use tools::{brush_of_layer, can_paint, hint, lights, painted_colours, sync_tools};
 
 use super::{
     App,
     stage::{hex, to_color},
 };
 use crate::{
-    Tool, color_list, geometry,
+    CustomiseUi, Tool, color_list, geometry,
     picker::{self, Hsv, Recents},
 };
 
@@ -72,7 +77,7 @@ impl App {
                 }
             }
         }
-        self.refresh_keys();
+        self.frame_changed();
         self.edited(false);
     }
 
@@ -104,7 +109,7 @@ impl App {
                 }
             }
         }
-        self.refresh_keys();
+        self.frame_changed();
         self.edited(false);
     }
 
@@ -142,6 +147,17 @@ impl App {
                 m.set_hex(SharedString::from(hex(color)));
             }
         });
+        if let Some(window) = self.window.upgrade() {
+            let ui = window.global::<CustomiseUi<'_>>();
+            ui.set_hue(hsv.h);
+            ui.set_sat(hsv.s);
+            ui.set_val(hsv.v);
+            ui.set_picked(to_color(color));
+            if write_hex {
+                ui.set_code(hex(color).into());
+                ui.set_code_wrong(false);
+            }
+        }
         self.sync_recents();
     }
 
@@ -171,15 +187,74 @@ impl App {
             });
             return;
         }
-        let keys = self
-            .state
-            .borrow()
-            .selection
-            .keys()
-            .iter()
-            .copied()
-            .collect::<Vec<_>>();
-        self.paint_keys(&keys, color);
+        let keys = {
+            let s = self.state.borrow();
+            let layout = s.layout.as_ref();
+            layout.map(|l| lights(l, s.selection.keys()))
+        };
+        match keys {
+            Some(keys) if !keys.is_empty() => self.paint_keys(&keys, color),
+            // Only the brush has another colour.
+            _ => self.sync_customise(false),
+        }
+    }
+
+    /// The colour editor has another colour.
+    pub(super) fn colour_edited(&self, hsv: Hsv) {
+        self.state.borrow_mut().paint.hsv = hsv;
+        self.picked_changed(true);
+    }
+
+    /// The code is typed: a whole one is the colour at once. The text is left alone.
+    pub(super) fn code_edited(&self, text: &str) {
+        self.code_wrong(false);
+        self.hex_edited(text);
+    }
+
+    /// Enter: the code is written as all codes are, or said to be none.
+    pub(super) fn code_accepted(&self, text: &str) {
+        if picker::parse_hex(text).is_some() {
+            self.sync_picker_color();
+        } else {
+            self.code_wrong(true);
+        }
+    }
+
+    /// The field lost the focus: it shows the colour as it is.
+    pub(super) fn code_left(&self) {
+        self.sync_picker_color();
+    }
+
+    fn code_wrong(&self, wrong: bool) {
+        if let Some(window) = self.window.upgrade() {
+            window.global::<CustomiseUi<'_>>().set_code_wrong(wrong);
+        }
+    }
+
+    /// A colour of a painted layer: the brush has it from now on, and the selected keys take it.
+    pub(super) fn painted_colour_clicked(&self, i: usize) {
+        let color = {
+            let s = self.state.borrow();
+            let layer = s.draft.as_ref().and_then(|d| d.selected_layer());
+            match layer.map(|l| &l.effect) {
+                Some(EffectSpec::Paint { keys }) => {
+                    painted_colours(keys, s.paint.hsv.to_rgb()).get(i).copied()
+                }
+                _ => None,
+            }
+        };
+        if let Some(color) = color {
+            self.pick_color(color);
+        }
+    }
+
+    /// `color` is the one in the editor from now on.
+    fn pick_color(&self, color: Rgb) {
+        {
+            let mut s = self.state.borrow_mut();
+            s.paint.hsv = Hsv::from_rgb(color, s.paint.hsv.h);
+        }
+        self.picked_changed(true);
     }
 
     pub(crate) fn color_edited(&self) {

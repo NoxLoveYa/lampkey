@@ -1,0 +1,90 @@
+import { Tokens, Curve } from "../tokens.slint";
+import { Picture } from "../parts/card.slint";
+import { Control } from "../parts/control.slint";
+import { CoverGroup } from "../parts/covers.slint";
+import { Icon, Icons } from "../parts/icon.slint";
+import { Soft, Words } from "../parts/text.slint";
+import { Screen, Shell } from "../shell/state.slint";
+import { CustomiseUi } from "state.slint";
+
+// A name that leads to another screen, with a value before its arrow.
+component Lead inherits Control {
+    in property <string> text;
+    in property <string> value;
+
+    accessible-role: button;
+    height: 32px;
+    border-radius: Tokens.radius-control;
+    background: root.hover ? Tokens.tone : transparent;
+    animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+    HorizontalLayout {
+        padding-left: Tokens.narrow ? 2px : 4px;
+        padding-right: Tokens.narrow ? 0px : 8px;
+        spacing: 6px;
+
+        Words {
+            horizontal-stretch: 1;
+            text: root.text;
+            font-weight: Tokens.weight-title;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        if root.value != "": Soft {
+            text: root.value;
+            accessible-role: none;
+        }
+
+        Icon {
+            cross-axis-self-alignment: center;
+            size: 16px;
+            glyph: Icons.chevron-right;
+            tint: root.hover ? Tokens.ink : Tokens.soft;
+        }
+    }
+}
+
+// The first column: the effect as it moves, its name (both lead to the effects) and the way to the layers.
+export component EffectColumn inherits Rectangle {
+    VerticalLayout {
+        alignment: start;
+
+        Control {
+            height: Tokens.low ? 72px : 82px;
+            border-radius: Tokens.radius-card;
+            accessible-role: button;
+            name: "Change effect";
+            tip: "Change effect";
+            // The row below does the same: one stop for Tab.
+            tab-stop: false;
+            clicked => { Shell.go(Screen.picker); }
+
+            Picture {
+                width: 100%;
+                height: 100%;
+                group: CoverGroup.effect;
+                index: 0;
+                picture: CustomiseUi.covers[0];
+                hover: parent.hover;
+            }
+        }
+
+        Rectangle { height: 6px; }
+
+        Lead {
+            text: CustomiseUi.effect;
+            name: "Effect: " + CustomiseUi.effect + ". Change it";
+            clicked => { Shell.go(Screen.picker); }
+        }
+
+        Rectangle { height: 2px; }
+
+        Lead {
+            text: "Layers";
+            value: CustomiseUi.layers;
+            name: CustomiseUi.layers == 1 ? "Layers, 1" : "Layers, " + CustomiseUi.layers;
+            clicked => { Shell.go(Screen.layers); }
+        }
+    }
+}

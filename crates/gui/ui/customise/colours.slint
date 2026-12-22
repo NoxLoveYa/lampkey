@@ -1,0 +1,137 @@
+import { Tokens } from "../tokens.slint";
+import { Control, Ground } from "../parts/control.slint";
+import { MenuButton } from "../parts/menu.slint";
+import { Label, Soft, Words } from "../parts/text.slint";
+import { ColourEditor } from "editor.slint";
+import { CustomiseBlend, CustomiseUi } from "state.slint";
+import { SwatchFace, Swatches } from "swatches.slint";
+
+// A ready-made blend. Thirteen stops show two to five and seven colours exactly.
+component Blend inherits Control {
+    in property <CustomiseBlend> blend;
+    in property <bool> called;
+    callback arrived();
+    property <[color]> c: root.blend.stops;
+
+    height: 30px;
+    border-radius: Tokens.radius-control;
+    ring-offset: 2px;
+    accessible-role: button;
+    name: "Colours of " + root.blend.name;
+    tip: root.blend.name;
+    background: @linear-gradient(90deg, c[0] 0%, c[1] 8.33%, c[2] 16.67%, c[3] 25%, c[4] 33.33%, c[5] 41.67%, c[6] 50%,
+        c[7] 58.33%, c[8] 66.67%, c[9] 75%, c[10] 83.33%, c[11] 91.67%, c[12] 100%);
+
+    changed called => {
+        if (self.called) {
+            self.focus();
+            root.arrived();
+        }
+    }
+
+    SwatchFace {
+        border-radius: root.border-radius;
+        hover: root.hover;
+    }
+}
+
+// Six blends in a row, one Tab stop with arrows, and a menu with all of them.
+component ReadyMade inherits Rectangle {
+    property <int> shown: min(6, CustomiseUi.blends.length);
+    property <int> called: -1;
+    property <int> stop;
+    property <length> each: (root.width - more.width - root.shown * 6px) / max(1, root.shown);
+
+    height: 32px;
+    accessible-role: groupbox;
+    accessible-label: "Ready-made colours";
+
+    for i in root.shown: Blend {
+        x: i * (root.each + 6px);
+        y: 1px;
+        width: root.each;
+        blend: CustomiseUi.blends[i];
+        tab-stop: i == root.stop;
+        called: i == root.called;
+        arrived => { root.called = -1; }
+        clicked => { CustomiseUi.blend-clicked(i); }
+        changed has-focus => {
+            if (self.has-focus) { root.stop = i; }
+        }
+        key(event) => {
+            if (event.text == Key.LeftArrow && i > 0) { root.called = i - 1; return accept; }
+            if (event.text == Key.RightArrow && i + 1 < root.shown) { root.called = i + 1; return accept; }
+            return reject;
+        }
+    }
+
+    more := MenuButton {
+        x: root.width - self.width;
+        width: self.preferred-width;
+        text: "More";
+        on: Ground.sheet;
+        rows: CustomiseUi.blend-rows;
+        opening => { CustomiseUi.blends-opening(); }
+        // The first row is the heading.
+        picked(i) => { CustomiseUi.blend-clicked(i - 1); }
+    }
+}
+
+// The second column. A colour opens its editor here, in the place of the ready-made colours.
+export component ColourColumn inherits Rectangle {
+    public function focus-colours() { swatches.called = max(0, CustomiseUi.open); }
+
+    property <bool> open: CustomiseUi.open >= 0;
+    property <bool> any: CustomiseUi.colours.length > 0;
+
+    if !root.any: Soft {
+        width: min(340px, parent.width);
+        x: 0px;
+        height: 100%;
+        text: "This effect has no colours to choose.";
+        wrap: word-wrap;
+    }
+
+    if root.any && !root.open: Words {
+        x: 0px;
+        y: 0px;
+        height: 20px;
+        text: CustomiseUi.colours.length == 1 ? "Colour" : "Colours";
+        font-weight: Tokens.weight-strong;
+    }
+
+    swatches := Swatches {
+        x: 0px;
+        y: root.open ? 0px : 26px;
+        width: root.width;
+        visible: root.any;
+    }
+
+    if root.any && !root.open: Label {
+        x: 0px;
+        y: root.height - 56px;
+        height: 18px;
+        text: "Ready-made colours";
+    }
+
+    if root.any && !root.open: ReadyMade {
+        x: 0px;
+        y: root.height - self.height;
+        width: root.width;
+    }
+
+    if root.any && root.open: ColourEditor {
+        x: 0px;
+        y: Tokens.low ? 46px : 48px;
+        width: root.width;
+        closed => {
+            swatches.called = CustomiseUi.open;
+            CustomiseUi.close-colour();
+        }
+        removed => {
+            CustomiseUi.remove-colour(CustomiseUi.open);
+            // The button has nothing more to do and lets go of the focus.
+            if (!CustomiseUi.can-remove) { swatches.called = CustomiseUi.open; }
+        }
+    }
+}
