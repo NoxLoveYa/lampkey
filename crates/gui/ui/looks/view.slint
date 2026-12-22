@@ -107,6 +107,7 @@ export component LooksScreen inherits PageScreen {
                     rows: LooksUi.rows;
                     called <=> grid.called;
                     stop <=> grid.stop;
+                    arrived => { body.reveal(grid.top(i), self.height + 8px); }
                     opened => { LooksUi.opened(i); }
                     used => { LooksUi.used(i); }
                     picked(row) => { LooksUi.picked(i, row); }
