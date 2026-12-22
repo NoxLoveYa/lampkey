@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Night sky",
+  "meta": { "author": "led-setter", "description": "White and gold stars joined by thin blue lines.",
+            "tags": ["reactive", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "constellation", "speed": 0.8, "direction": "right",
+                  "colors": ["#ffffff", "#ffc46b", "#9ad4ff", "#2a4fff"] } }
+  ]
+}

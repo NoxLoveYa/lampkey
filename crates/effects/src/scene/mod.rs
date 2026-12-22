@@ -8,6 +8,7 @@ mod ambient;
 mod field;
 mod noise;
 mod presses;
+mod rea_b_shared;
 mod reactive;
 mod space;
 mod stepper;
@@ -38,7 +39,9 @@ pub(crate) fn build(
         // Reactive A: liquid and slow.
 
         // Reactive B: space and energy.
-
+        Scene::Supernova => Box::new(reactive::Supernova::new(colors, speed, direction)),
+        Scene::GravityWell => Box::new(reactive::GravityWell::new(colors, speed, direction)),
+        Scene::Constellation => Box::new(reactive::Constellation::new(colors, speed, direction)),
         // End of the reactive scenes.
     }
 }

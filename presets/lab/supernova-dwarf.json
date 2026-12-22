@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "White dwarf",
+  "meta": { "author": "led-setter", "description": "Quick blue-white bursts that leave violet dust.",
+            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "supernova", "speed": 1.4, "direction": "right",
+                  "colors": ["#ffffff", "#7fd4ff", "#2f5bff", "#5a1fd0"] } }
+  ]
+}

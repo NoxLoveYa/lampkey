@@ -88,6 +88,27 @@ scenes! {
         // Reactive A: liquid and slow.
 
         // Reactive B: space and energy.
+        Supernova {
+            label: "Supernova",
+            description: "The key swells while held, falls in, then bursts: a torn shell and a cooling cloud.",
+            colors: [0xfff4dc, 0xff8a1f, 0xe0246b, 0x4a1fb8],
+            direction: false,
+            covers: false,
+        },
+        GravityWell {
+            label: "Gravity well",
+            description: "The key becomes a black hole: bright arms wind into it, wider the longer you hold.",
+            colors: [0xffcf7a, 0xff5a1a, 0x8a1fff],
+            direction: false,
+            covers: false,
+        },
+        Constellation {
+            label: "Constellation",
+            description: "Keys turn into stars and thin lines join the last few in the order you typed them.",
+            colors: [0xffffff, 0xffc46b, 0x9ad4ff, 0x2a4fff],
+            direction: false,
+            covers: false,
+        },
 
         // End of the reactive scenes.
     }

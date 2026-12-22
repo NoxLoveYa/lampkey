@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Undertow",
+  "meta": { "author": "led-setter", "description": "Slow green arms drag the light down.",
+            "tags": ["reactive", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "gravity_well", "speed": 0.6, "direction": "right",
+                  "colors": ["#d8ffe0", "#00e0a0", "#0a4fb0"] } }
+  ]
+}
