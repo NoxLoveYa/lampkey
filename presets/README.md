@@ -19,12 +19,13 @@ it was made on, and the app helps the user fit it to theirs.
 ## 2. Make one
 
 1. Build the lighting in led-setter.
-2. Open **Save as preset…** (Profiles page for a whole profile, Lighting page for the selected
-   layer). Fill in the name, your name (optional), a description and tags.
-3. Choose **Export file…** and save the `.json` file.
+2. For a whole look, open the menu beside its name and pick **Save as a preset**. For one layer, use the
+   menu of that layer under **Layers**. Give it a name.
+3. Open the preset under **Presets**, **Yours**, pick **Export** in its menu and save the `.json` file.
+4. Optional: open the file in a text editor and add a `description` and `tags` (see the limits below).
 
 The file name is the preset's id. Rename it to a *slug*: 1 to 48 characters of `a-z`, `0-9` and
-`-` (`tactical-wasd.json`). Do not edit the JSON by hand unless you know the limits below.
+`-` (`tactical-wasd.json`). Change nothing else in the JSON by hand unless you know the limits below.
 
 ## 3. Share it
 
