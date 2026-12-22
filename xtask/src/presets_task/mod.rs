@@ -51,7 +51,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
 /// Loads and checks the folder; every problem is printed, and any is an error.
 fn checked_files(dir: &Path) -> Result<Vec<Checked>, String> {
-    let files = folder::load(dir, "presets")?;
+    let mut files = folder::load(dir, "presets")?;
+    // `lab/` holds candidates (`mockup/fx-lab`): not listed, not shipped. The `effects` tests check them.
+    files.retain(|f| !f.path.starts_with("lab/"));
     let builtin = led_core::preset::builtin();
     let (good, problems) = check::check(&files, &builtin);
     if problems.is_empty() {

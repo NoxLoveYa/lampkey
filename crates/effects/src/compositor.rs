@@ -105,7 +105,7 @@ fn lerp(below: u8, above: u8, alpha: u8) -> u8 {
     ((b * (255 - alpha) + a * alpha + 127) / 255) as u8
 }
 
-fn scale(c: Rgb, factor: f32) -> Rgb {
+pub(crate) fn scale(c: Rgb, factor: f32) -> Rgb {
     let s = |v: u8| (f32::from(v) * factor).round() as u8;
     Rgb::new(s(c.r), s(c.g), s(c.b))
 }

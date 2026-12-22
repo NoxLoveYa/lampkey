@@ -20,11 +20,13 @@ pub fn layer_kind(kind: EffectKind) -> LayerKind {
         EffectKind::Spectrum => LayerKind::Spectrum,
         EffectKind::Ripple => LayerKind::Ripple,
         EffectKind::Fade => LayerKind::Fade,
+        EffectKind::Scene(_) => LayerKind::Scene,
     }
 }
 
-fn effect_kind(kind: LayerKind) -> EffectKind {
-    match kind {
+/// `None` for a scene: the row kind does not say which, and the gallery offers none.
+fn effect_kind(kind: LayerKind) -> Option<EffectKind> {
+    Some(match kind {
         LayerKind::StaticColor => EffectKind::Static,
         LayerKind::Paint => EffectKind::Paint,
         LayerKind::Breathing => EffectKind::Breathing,
@@ -32,7 +34,8 @@ fn effect_kind(kind: LayerKind) -> EffectKind {
         LayerKind::Spectrum => EffectKind::Spectrum,
         LayerKind::Ripple => EffectKind::Ripple,
         LayerKind::Fade => EffectKind::Fade,
-    }
+        LayerKind::Scene => return None,
+    })
 }
 
 /// One line under the name of a gallery tile.
@@ -45,6 +48,7 @@ fn describe(kind: EffectKind) -> &'static str {
         EffectKind::Spectrum => "Cycles all hues",
         EffectKind::Ripple => "Rings on presses",
         EffectKind::Fade => "Glow, then fade",
+        EffectKind::Scene(scene) => scene.description(),
     }
 }
 
@@ -54,6 +58,7 @@ fn group(kind: EffectKind) -> i32 {
         EffectKind::Static | EffectKind::Paint => 0,
         EffectKind::Breathing | EffectKind::Wave | EffectKind::Spectrum => 1,
         EffectKind::Ripple | EffectKind::Fade => 2,
+        EffectKind::Scene(scene) => 1 + i32::from(scene.needs_input()),
     }
 }
 
@@ -456,7 +461,9 @@ impl App {
 
     /// Adds a layer of `kind` where `stack::insert_index` puts it; the gallery closes and its row takes the focus.
     pub(crate) fn add_layer(&self, kind: LayerKind) {
-        let kind = effect_kind(kind);
+        let Some(kind) = effect_kind(kind) else {
+            return;
+        };
         if self.with_draft(|d| d.add_layer(kind)).unwrap_or(false) {
             self.with_model(|m| m.set_gallery_open(false));
             self.state.borrow_mut().color_index = 0;

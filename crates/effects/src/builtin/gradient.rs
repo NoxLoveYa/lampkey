@@ -20,13 +20,14 @@ pub(crate) fn open(colors: &[Rgb], p: f32) -> Rgb {
     mix(colors[i], colors[i + 1], pos - i as f32)
 }
 
-/// The list at `p` in `0.0..1.0` as a loop: stop `i` sits at `i / n` and the last blends back into the first.
+/// The list at `p` as a loop, one lap per `0.0..1.0`: stop `i` sits at `i / n` and the last blends back into the
+/// first.
 pub(crate) fn looped(colors: &[Rgb], p: f32) -> Rgb {
     let n = colors.len();
     if n == 0 {
         return Rgb::BLACK;
     }
-    let pos = p * n as f32;
+    let pos = p.rem_euclid(1.0) * n as f32;
     let i = (pos as usize).min(n - 1);
     mix(colors[i], colors[(i + 1) % n], pos - i as f32)
 }
@@ -58,6 +59,9 @@ mod tests {
         assert_eq!(looped(&list, 2.0 / 3.0), BLUE);
         assert_eq!(looped(&list, 5.0 / 6.0), Rgb::new(128, 0, 128));
         assert_eq!(looped(&list, 0.999_999), RED);
+        // Any lap.
+        assert_eq!(looped(&list, 7.0 + 2.0 / 3.0), BLUE);
+        assert_eq!(looped(&list, -1.0 / 6.0), Rgb::new(128, 0, 128));
     }
 
     #[test]

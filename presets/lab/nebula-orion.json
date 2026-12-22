@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Orion nebula",
+  "meta": { "author": "led-setter", "description": "Violet, blue and pink clouds drifting to the right.",
+            "tags": ["ambient", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "nebula", "speed": 1, "direction": "right",
+                  "colors": ["#5b2bd8", "#1f6feb", "#ff4fa0"] } }
+  ]
+}

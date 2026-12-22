@@ -5,6 +5,7 @@ use led_core::EffectSpec;
 use crate::{
     Effect,
     builtin::{Breathing, Fade, Paint, Ripple, Spectrum, Static, Wave},
+    scene,
 };
 
 /// A fresh effect instance for `spec` (its own state). The spec is not validated here: the caller
@@ -24,6 +25,12 @@ pub fn build(spec: &EffectSpec) -> Box<dyn Effect> {
         EffectSpec::Spectrum { speed, colors } => Box::new(Spectrum::new(*speed, colors.clone())),
         EffectSpec::Ripple { colors, speed } => Box::new(Ripple::new(colors.clone(), *speed)),
         EffectSpec::Fade { colors, speed } => Box::new(Fade::new(colors.clone(), *speed)),
+        EffectSpec::Scene {
+            scene,
+            colors,
+            speed,
+            direction,
+        } => scene::build(*scene, colors.clone(), *speed, *direction),
     }
 }
 

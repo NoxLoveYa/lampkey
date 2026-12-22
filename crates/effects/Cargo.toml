@@ -9,3 +9,13 @@ rust-version.workspace = true
 
 [dependencies]
 led-core.workspace = true
+
+[dev-dependencies]
+# `examples/sheet.rs`: the contact sheets.
+png = "0.17"
+serde_json.workspace = true
+
+[[example]]
+name = "sheet"
+# Its tests run with the crate's.
+test = true

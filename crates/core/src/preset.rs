@@ -19,6 +19,7 @@ use crate::{
     key::KeyId,
     profile::{PROFILE_JSON_LIMIT, Profile, ProfileError, ProfileId},
     profile_file::{ProfileFile, StoreError, schema_for},
+    scene::Scene,
     text::{is_invisible, valid_text},
 };
 
@@ -562,10 +563,11 @@ fn effect_type_name(kind: EffectKind) -> &'static str {
         EffectKind::Spectrum => "spectrum",
         EffectKind::Ripple => "ripple",
         EffectKind::Fade => "fade",
+        EffectKind::Scene(_) => "scene",
     }
 }
 
-/// The effect of that JSON type name, when this build has it.
+/// The effect of that JSON type name, when this build has it. `None` for `scene`: the type alone does not say which.
 pub fn effect_kind_of_type(name: &str) -> Option<EffectKind> {
     EffectKind::ALL
         .into_iter()
@@ -574,11 +576,11 @@ pub fn effect_kind_of_type(name: &str) -> Option<EffectKind> {
 
 /// True when this build has an effect of that JSON type name.
 pub fn is_known_effect_type(name: &str) -> bool {
-    effect_kind_of_type(name).is_some()
+    name == "scene" || effect_kind_of_type(name).is_some()
 }
 
-/// A file with a layer effect `type`, or a Paint or mask key name, that this build lacks: written
-/// by a newer led-setter.
+/// A file with a layer effect `type`, a scene, or a Paint or mask key name, that this build lacks:
+/// written by a newer led-setter.
 fn has_newer_content(json: &str) -> bool {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
         return false;
@@ -602,7 +604,10 @@ fn has_newer_content(json: &str) -> bool {
                 .get("mask")
                 .and_then(|m| m.as_array())
                 .is_some_and(|mask| mask.iter().filter_map(|k| k.as_str()).any(unknown_key));
-            unknown_type || unknown_paint || unknown_mask
+            let unknown_scene = layer
+                .pointer("/effect/scene")
+                .is_some_and(|s| Scene::deserialize(s).is_err());
+            unknown_type || unknown_scene || unknown_paint || unknown_mask
         })
 }
 
@@ -1098,10 +1103,10 @@ mod tests {
 
     #[test]
     fn newer_files_are_marked_not_broken() {
-        let schema4 =
-            r#"{"schema":4,"kind":"profile","name":"x","meta":{"app":"0.9.1"},"layers":"changed"}"#;
+        let schema5 =
+            r#"{"schema":5,"kind":"profile","name":"x","meta":{"app":"0.9.1"},"layers":"changed"}"#;
         assert!(matches!(
-            Preset::parse(schema4, ONLINE_PRESET_LIMIT),
+            Preset::parse(schema5, ONLINE_PRESET_LIMIT),
             Err(PresetError::Newer { app: Some(a) }) if a == "0.9.1"
         ));
         let unknown_type = r##"{"schema":2,"name":"x","meta":{"app":"0.7.0"},"brightness":1,"layers":[
@@ -1113,6 +1118,12 @@ mod tests {
             err.to_string(),
             "this preset needs a newer led-setter (0.7.0)"
         );
+        let unknown_scene = r##"{"schema":4,"name":"x","meta":{"app":"0.8.0"},"brightness":1,"layers":[
+            {"effect":{"type":"scene","scene":"no_such_scene","colors":["#000000"]}}]}"##;
+        assert!(matches!(
+            Preset::parse(unknown_scene, ONLINE_PRESET_LIMIT),
+            Err(PresetError::Newer { app: Some(a) }) if a == "0.8.0"
+        ));
         // A `meta.app` that is not plain text is not repeated.
         let weird = r#"{"schema":9,"meta":{"app":"<b>x</b>"}}"#;
         assert!(matches!(
@@ -1239,6 +1250,7 @@ mod tests {
             assert!(is_known_effect_type(effect_type_name(kind)));
         }
         assert!(!is_known_effect_type("plasma"));
+        assert!(is_known_effect_type("scene"));
     }
 
     #[test]

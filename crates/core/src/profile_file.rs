@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    effect::Layer,
+    effect::{EffectSpec, Layer},
     index_file::schema_of,
     preset::used_keys,
     profile::{PROFILE_JSON_LIMIT, Profile, ProfileError, ProfileId},
@@ -16,9 +16,12 @@ use crate::{
 };
 
 /// The newest profile schema this build reads. 2: effects take a colors list (1 had one color, and the
-/// Wave a palette). 3: a paint key or mask names a `Space.n` (an older build cannot parse that key, so it
-/// must skip the file, not quarantine it); see [`schema_for`].
-pub const PROFILE_SCHEMA: u32 = 3;
+/// Wave a palette). 3: a paint key or mask names a `Space.n`. 4: a layer is a scene. An older build cannot
+/// parse either, so the number makes it skip the file instead of quarantining it; see [`schema_for`].
+/// A scene added after a release that shipped scenes needs a new number, for the same reason.
+pub const PROFILE_SCHEMA: u32 = 4;
+/// Schema of a profile that names a `Space.n` and holds no scene.
+pub const PROFILE_SCHEMA_SPACE: u32 = 3;
 /// Schema of a profile that names no `Space.n`: written as 2, so older builds keep reading it.
 pub const PROFILE_SCHEMA_PLAIN: u32 = 2;
 pub const SETTINGS_SCHEMA: u32 = 1;
@@ -38,11 +41,16 @@ pub enum StoreError {
     InvalidSettings(#[from] SettingsError),
 }
 
-/// The schema to write for `layers`: [`PROFILE_SCHEMA`] when a paint key or a mask names a `Space.n`,
-/// else [`PROFILE_SCHEMA_PLAIN`].
+/// The schema to write for `layers`, the lowest that can hold them: [`PROFILE_SCHEMA`] with a scene, else
+/// [`PROFILE_SCHEMA_SPACE`] when a paint key or a mask names a `Space.n`, else [`PROFILE_SCHEMA_PLAIN`].
 pub fn schema_for(layers: &[Layer]) -> u32 {
-    if used_keys(layers).iter().any(|k| k.is_space_led()) {
+    if layers
+        .iter()
+        .any(|l| matches!(l.effect, EffectSpec::Scene { .. }))
+    {
         PROFILE_SCHEMA
+    } else if used_keys(layers).iter().any(|k| k.is_space_led()) {
+        PROFILE_SCHEMA_SPACE
     } else {
         PROFILE_SCHEMA_PLAIN
     }
@@ -126,7 +134,7 @@ impl ProfileFile {
             migrate_v1(&mut value);
             return Ok(serde_json::from_value(value)?);
         }
-        // 2 and 3 have one shape; 3 only marks a file that names a `Space.n` key.
+        // 2 to 4 have one shape; 3 and 4 only mark what an older build cannot parse.
         let found = schema_of(json)?;
         if !(PROFILE_SCHEMA_PLAIN..=PROFILE_SCHEMA).contains(&found) {
             return Err(StoreError::UnknownSchema {
@@ -186,7 +194,7 @@ mod tests {
     use super::*;
     use crate::{
         color::Rgb,
-        effect::{Direction, EffectKind, EffectSpec, spectrum_palette},
+        effect::{Direction, EffectKind, spectrum_palette},
         key::KeyId,
         settings::{OnExit, Theme},
     };
@@ -364,12 +372,29 @@ mod tests {
     }
 
     #[test]
+    fn a_scene_makes_a_schema_4_file() {
+        let mut p = gaming();
+        p.layers[1] = Layer::new(EffectSpec::default_for(EffectKind::Scene(
+            crate::Scene::Nebula,
+        )));
+        let file = ProfileFile::from_profile(&p);
+        assert_eq!(file.schema, 4);
+        assert_eq!(
+            ProfileFile::parse(id("p1"), &file.to_json().unwrap()).unwrap(),
+            p
+        );
+        // It wins over the `Space.n` rule: 4 covers both.
+        p.layers[0].mask = Some([KeyId::SpaceLed(2)].into());
+        assert_eq!(schema_for(&p.layers), 4);
+    }
+
+    #[test]
     fn newer_schema_is_not_a_parse_error() {
         assert!(matches!(
-            ProfileFile::from_json(r#"{"schema": 4, "name": "x"}"#),
+            ProfileFile::from_json(r#"{"schema": 5, "name": "x"}"#),
             Err(StoreError::UnknownSchema {
-                found: 4,
-                supported: 3
+                found: 5,
+                supported: 4
             })
         ));
         // A newer file may have changed shape: still a schema error, so the daemon keeps it.

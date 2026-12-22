@@ -128,7 +128,7 @@ their centres.
 | Area | Rule |
 |---|---|
 | Old profiles (`"Space": "#…"`, mask `["Space"]`) | Load as they are; all 5 slots read `Space`. No migration. |
-| Profile schema | `PROFILE_SCHEMA = 3`. A file is written as **3 only when** a paint key or mask names a `Space.n`, else 2, so older builds keep reading it. Reading accepts 1 (migrated), 2, 3. An older build skips a schema-3 file (never renamed `.bad`), as the schema rule says; without the bump it would fail to parse `Space.1` and quarantine the file. |
+| Profile schema | `PROFILE_SCHEMA_SPACE = 3` (`PROFILE_SCHEMA` is 4 since scenes, `ARCHITECTURE.md`, "Scenes"). A file is written as **3 only when** a paint key or mask names a `Space.n`, else 2, so older builds keep reading it. Reading accepts 1 (migrated), 2, 3. An older build skips a schema-3 file (never renamed `.bad`), as the schema rule says; without the bump it would fail to parse `Space.1` and quarantine the file. |
 | Presets, same name (`preset_map.rs` §5.2 step 1) | A used key counts as present when `target.covers(key)`. `Space` onto a 60HE and `Space.1..5` onto a Two need no mapping window. The target slot that serves it (`Space` or `Space.3`) is marked taken. |
 | Presets, fill new keys (step 4) | A target key whose `fallback()` is a used source key is not new (`Space.1..5` from `Space`, `Space` from any `Space.n`). |
 | Presets onto a split bar | A target that has neither `Space` nor `Space.n` (60HE V2 split) sees the used `Space.1..5` as one `Space` (`resolve` folds them before the plan), so the existing path applies: no window, `SpaceLeft` / `SpaceRight` ← `Space`. `apply_map` reads a `Space` source through `lookup_color` / `in_set`: the halves take the average of the painted segments. |

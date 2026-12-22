@@ -25,7 +25,8 @@ use crate::{
 /// 6: 4 and 5 merged.
 /// 7: switch colour correction: `DeviceEntry::switch`, `Request::{SetSwitch, ShowCalibration, EndCalibration}`.
 /// 8: the space bar is five slots `Space.1..5` on 60 / 80 % boards: frames grow by 4 and messages carry `Space.n` key text.
-pub const PROTOCOL: u32 = 8;
+/// 9: `EffectSpec::Scene`.
+pub const PROTOCOL: u32 = 9;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
@@ -693,9 +694,9 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_8() {
+    fn protocol_is_9() {
         // A GUI built for protocol 3, or 7 (before the space bar slots), must be told to restart.
-        assert_eq!(PROTOCOL, 8);
+        assert_eq!(PROTOCOL, 9);
         let seven = DaemonInfo {
             protocol: 7,
             app_version: "0.1.0".into(),

@@ -7,13 +7,16 @@ use led_core::{
     effect::{MAX_LAYERS, MAX_PAINT_KEYS},
 };
 
-/// The effects that draw on every key: Static, Breathing, Wave and Spectrum. Paint draws only its keys and the
-/// reactive effects only what is pressed, so layers below show through them.
+/// The effects that draw on every key: Static, Breathing, Wave, Spectrum and the scenes that cover. Paint draws
+/// only its keys and the reactive effects only what is pressed, so layers below show through them.
 pub fn fills_every_key(kind: EffectKind) -> bool {
-    matches!(
-        kind,
-        EffectKind::Static | EffectKind::Breathing | EffectKind::Wave | EffectKind::Spectrum
-    )
+    match kind {
+        EffectKind::Scene(scene) => scene.covers(),
+        kind => matches!(
+            kind,
+            EffectKind::Static | EffectKind::Breathing | EffectKind::Wave | EffectKind::Spectrum
+        ),
+    }
 }
 
 /// Where a new layer of `kind` goes. Paint and the reactive effects go on top. A full-key effect goes just

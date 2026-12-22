@@ -19,6 +19,7 @@ pub mod preset_map;
 pub mod profile;
 pub mod profile_file;
 pub mod provider;
+pub mod scene;
 pub mod settings;
 pub mod switch_index;
 pub mod switches;
@@ -31,6 +32,7 @@ pub use key::KeyId;
 pub use layout::{KeyDef, Layout, LayoutVariant};
 pub use profile::{Profile, ProfileId};
 pub use provider::{DeviceId, DeviceInfo, LayoutStatus, Provider, ProviderError};
+pub use scene::Scene;
 pub use settings::Settings;
 
 /// Every crate in the workspace shares one version, and daemon and GUI are one exe.

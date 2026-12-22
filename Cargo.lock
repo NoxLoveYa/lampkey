@@ -1326,6 +1326,8 @@ name = "effects"
 version = "0.1.0"
 dependencies = [
  "core",
+ "png 0.17.16",
+ "serde_json",
 ]
 
 [[package]]

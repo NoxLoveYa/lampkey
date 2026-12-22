@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Still water",
+  "meta": { "author": "led-setter", "description": "Pale crests and deep blue troughs.",
+            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "water_drop", "speed": 1, "direction": "right",
+                  "colors": ["#d8fbff", "#1fa8ff", "#2436d9"] } }
+  ]
+}

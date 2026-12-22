@@ -697,7 +697,7 @@ mod tests {
     #[test]
     fn newer_entries_are_flagged_but_valid() {
         let (mut e, _) = entry_of("profile/tactical-wasd", &tactical());
-        e.schema = 4;
+        e.schema = 5;
         e.check().unwrap();
         assert!(e.needs_newer_app());
         let (mut e, _) = entry_of("effect/ember", &ripple());
@@ -770,7 +770,7 @@ mod tests {
 
     #[test]
     fn a_newer_file_downloads_as_newer() {
-        let bytes = br#"{"schema":4,"name":"x","meta":{"app":"0.9.0"}}"#;
+        let bytes = br#"{"schema":5,"name":"x","meta":{"app":"0.9.0"}}"#;
         let (mut e, _) = entry_of("profile/tactical-wasd", &tactical());
         e.size = bytes.len();
         e.sha256 = sha256_hex(bytes);

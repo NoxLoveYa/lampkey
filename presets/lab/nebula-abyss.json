@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Abyss",
+  "meta": { "author": "led-setter", "description": "A single teal in slow clouds over black.",
+            "tags": ["ambient", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "nebula", "speed": 0.6, "direction": "left",
+                  "colors": ["#00e0b8"] } }
+  ]
+}

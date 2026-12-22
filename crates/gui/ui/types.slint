@@ -69,8 +69,9 @@ export struct LayoutOption {
     current: bool,
 }
 
-// The effect of a layer, in the order of the add-layer menu (core `EffectKind::ALL`).
-export enum LayerKind { static-color, paint, breathing, wave, spectrum, ripple, fade }
+// The effect of a layer, in the order of the add-layer menu (core `EffectKind::ALL`), then `scene`, which the menu
+// does not offer.
+export enum LayerKind { static-color, paint, breathing, wave, spectrum, ripple, fade, scene }
 
 // One row of the layer list.
 export struct LayerRow {

@@ -15,7 +15,7 @@ type Res<T> = Result<T, Box<dyn Error>>;
 
 const TARGET: &str = "wasm32-unknown-unknown";
 
-fn root() -> PathBuf {
+pub(crate) fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
@@ -58,7 +58,7 @@ pub fn run() -> Res<()> {
     Ok(())
 }
 
-fn check_target() -> Res<()> {
+pub(crate) fn check_target() -> Res<()> {
     // No rustup (a distro toolchain): let the build report what is missing.
     let Ok(out) = Command::new("rustup")
         .args(["target", "list", "--installed"])
@@ -77,7 +77,7 @@ fn check_target() -> Res<()> {
 
 /// Release build of `effects-wasm`; returns the `.wasm` path cargo reports, wherever the target
 /// folder is.
-fn build_wasm(root: &Path) -> Res<PathBuf> {
+pub(crate) fn build_wasm(root: &Path) -> Res<PathBuf> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut child = Command::new(cargo)
         .current_dir(root)
@@ -200,12 +200,13 @@ fn presets_source(root: &Path) -> PathBuf {
 
 /// Copies the `.json` files below `src`, keeping the folders. Symlinks and every other kind of
 /// file are skipped: preset folders take community pull requests, and the output is published.
+/// So is a `lab` folder: candidates for `mockup/fx-lab`, not presets yet.
 fn copy_dir(src: &Path, dst: &Path, shown: &str, written: &mut Vec<String>) -> Res<()> {
     fs::create_dir_all(dst)?;
     for path in sorted_entries(src)? {
         let kind = fs::symlink_metadata(&path)?.file_type();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if kind.is_dir() {
+        if kind.is_dir() && name != "lab" {
             copy_dir(&path, &dst.join(&name), &format!("{shown}/{name}"), written)?;
         } else if kind.is_file() && path.extension().is_some_and(|e| e == "json") {
             fs::copy(&path, dst.join(&name))?;
@@ -286,6 +287,8 @@ mod tests {
         fs::write(src.join("README.md"), "text").unwrap();
         fs::write(src.join("profile/a.json"), "{}").unwrap();
         fs::write(src.join("profile/a.json.bak"), "{}").unwrap();
+        fs::create_dir_all(src.join("lab")).unwrap();
+        fs::write(src.join("lab/candidate.json"), "{}").unwrap();
         #[cfg(unix)]
         {
             let secret = dir.path().join("secret.json");
@@ -297,7 +300,7 @@ mod tests {
         copy_dir(&src, &dst, "presets", &mut written).unwrap();
         assert_eq!(written, ["presets/index.json", "presets/profile/a.json"]);
         assert!(dst.join("profile/a.json").is_file());
-        assert!(!dst.join("README.md").exists());
+        assert!(!dst.join("README.md").exists() && !dst.join("lab").exists());
         assert!(!dst.join("link.json").exists() && !dst.join("link-dir").exists());
     }
 

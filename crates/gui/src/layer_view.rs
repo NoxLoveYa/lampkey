@@ -81,7 +81,8 @@ pub fn speed(spec: &EffectSpec) -> Option<f32> {
         | EffectSpec::Wave { speed, .. }
         | EffectSpec::Spectrum { speed, .. }
         | EffectSpec::Ripple { speed, .. }
-        | EffectSpec::Fade { speed, .. } => Some(*speed),
+        | EffectSpec::Fade { speed, .. }
+        | EffectSpec::Scene { speed, .. } => Some(*speed),
         _ => None,
     }
 }
@@ -92,7 +93,8 @@ pub fn set_speed(spec: &mut EffectSpec, value: f32) -> bool {
         | EffectSpec::Wave { speed, .. }
         | EffectSpec::Spectrum { speed, .. }
         | EffectSpec::Ripple { speed, .. }
-        | EffectSpec::Fade { speed, .. } => {
+        | EffectSpec::Fade { speed, .. }
+        | EffectSpec::Scene { speed, .. } => {
             *speed = value.clamp(MIN_SPEED, MAX_SPEED);
             true
         }
@@ -100,11 +102,15 @@ pub fn set_speed(spec: &mut EffectSpec, value: f32) -> bool {
     }
 }
 
-/// The direction control shows for a Wave, and for a Static color that is a gradient (two colors or more).
+/// The direction control shows for a Wave, for a Static color that is a gradient (two colors or more) and for a
+/// scene that uses it.
 pub fn direction(spec: &EffectSpec) -> Option<Direction> {
     match spec {
         EffectSpec::Wave { direction, .. } => Some(*direction),
         EffectSpec::Static { colors, direction } if colors.len() >= 2 => Some(*direction),
+        EffectSpec::Scene {
+            scene, direction, ..
+        } if scene.uses_direction() => Some(*direction),
         _ => None,
     }
 }
@@ -113,6 +119,12 @@ pub fn direction(spec: &EffectSpec) -> Option<Direction> {
 pub fn set_direction(spec: &mut EffectSpec, value: Direction) -> bool {
     match spec {
         EffectSpec::Wave { direction, .. } | EffectSpec::Static { direction, .. } => {
+            *direction = value;
+            true
+        }
+        EffectSpec::Scene {
+            scene, direction, ..
+        } if scene.uses_direction() => {
             *direction = value;
             true
         }

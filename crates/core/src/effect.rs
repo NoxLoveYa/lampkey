@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{color::Rgb, key::KeyId, text::valid_text};
+use crate::{color::Rgb, key::KeyId, scene::Scene, text::valid_text};
 
 pub const MAX_LAYERS: usize = 16;
 /// Per layer. A full board has about 126 keys; the rest is room for generic grids.
@@ -30,6 +30,7 @@ pub enum Direction {
 }
 
 /// Which effect, without parameters. The order of [`EffectKind::ALL`] is the order of the add-layer picker.
+/// Scenes are not in `ALL`: the picker does not offer them yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EffectKind {
     Static,
@@ -39,6 +40,7 @@ pub enum EffectKind {
     Spectrum,
     Ripple,
     Fade,
+    Scene(Scene),
 }
 
 impl EffectKind {
@@ -62,12 +64,16 @@ impl EffectKind {
             EffectKind::Spectrum => "Spectrum cycle",
             EffectKind::Ripple => "Reactive ripple",
             EffectKind::Fade => "Reactive key fade",
+            EffectKind::Scene(scene) => scene.label(),
         }
     }
 
     /// True for effects that listen to key presses (the picker shows the privacy note).
     pub fn needs_input(self) -> bool {
-        matches!(self, EffectKind::Ripple | EffectKind::Fade)
+        match self {
+            EffectKind::Scene(scene) => scene.needs_input(),
+            kind => matches!(kind, EffectKind::Ripple | EffectKind::Fade),
+        }
     }
 }
 
@@ -159,6 +165,16 @@ pub enum EffectSpec {
         #[serde(default = "default_speed")]
         speed: f32,
     },
+    /// A scene (`docs/ARCHITECTURE.md`, "Scenes"): the scene decides what `colors` and `direction`
+    /// mean. A scene without a direction ignores it.
+    Scene {
+        scene: Scene,
+        colors: Vec<Rgb>,
+        #[serde(default = "default_speed")]
+        speed: f32,
+        #[serde(default)]
+        direction: Direction,
+    },
 }
 
 impl EffectSpec {
@@ -171,6 +187,7 @@ impl EffectSpec {
             EffectSpec::Spectrum { .. } => EffectKind::Spectrum,
             EffectSpec::Ripple { .. } => EffectKind::Ripple,
             EffectSpec::Fade { .. } => EffectKind::Fade,
+            EffectSpec::Scene { scene, .. } => EffectKind::Scene(*scene),
         }
     }
 
@@ -197,6 +214,12 @@ impl EffectSpec {
             },
             EffectKind::Ripple => EffectSpec::Ripple { colors, speed: 1.0 },
             EffectKind::Fade => EffectSpec::Fade { colors, speed: 1.0 },
+            EffectKind::Scene(scene) => EffectSpec::Scene {
+                scene,
+                colors: scene.default_colors(),
+                speed: 1.0,
+                direction: Direction::Right,
+            },
         }
     }
 
@@ -216,7 +239,8 @@ impl EffectSpec {
             | EffectSpec::Wave { colors, .. }
             | EffectSpec::Spectrum { colors, .. }
             | EffectSpec::Ripple { colors, .. }
-            | EffectSpec::Fade { colors, .. } => Some(colors),
+            | EffectSpec::Fade { colors, .. }
+            | EffectSpec::Scene { colors, .. } => Some(colors),
             EffectSpec::Paint { .. } => None,
         }
     }
@@ -228,7 +252,8 @@ impl EffectSpec {
             | EffectSpec::Wave { colors, .. }
             | EffectSpec::Spectrum { colors, .. }
             | EffectSpec::Ripple { colors, .. }
-            | EffectSpec::Fade { colors, .. } => Some(colors),
+            | EffectSpec::Fade { colors, .. }
+            | EffectSpec::Scene { colors, .. } => Some(colors),
             EffectSpec::Paint { .. } => None,
         }
     }
@@ -243,7 +268,8 @@ impl EffectSpec {
             | EffectSpec::Wave { speed, .. }
             | EffectSpec::Spectrum { speed, .. }
             | EffectSpec::Ripple { speed, .. }
-            | EffectSpec::Fade { speed, .. } => Some(*speed),
+            | EffectSpec::Fade { speed, .. }
+            | EffectSpec::Scene { speed, .. } => Some(*speed),
             EffectSpec::Static { .. } | EffectSpec::Paint { .. } => None,
         };
         if let Some(speed) = speed
@@ -520,6 +546,47 @@ mod tests {
             count: 17,
         };
         assert_eq!(err.to_string(), "Wave takes 1 to 16 colors, got 17");
+    }
+
+    #[test]
+    fn a_scene_reads_validates_and_reports_its_kind() {
+        let json = r##"{"type":"scene","scene":"water_drop","colors":["#00ff00"],"speed":1.0,"direction":"right"}"##;
+        let spec: EffectSpec = serde_json::from_str(json).unwrap();
+        assert_eq!(spec.kind(), EffectKind::Scene(Scene::WaterDrop));
+        assert_eq!(serde_json::to_string(&spec).unwrap(), json);
+        assert!(spec.needs_input());
+        // Speed and direction have defaults, the colors do not.
+        let short: EffectSpec =
+            serde_json::from_str(r##"{"type":"scene","scene":"water_drop","colors":["#00ff00"]}"##)
+                .unwrap();
+        assert_eq!(short, spec);
+        assert!(
+            serde_json::from_str::<EffectSpec>(r#"{"type":"scene","scene":"nebula"}"#).is_err()
+        );
+
+        for &scene in Scene::ALL {
+            let spec = EffectSpec::default_for(EffectKind::Scene(scene));
+            assert_eq!(spec.colors().unwrap(), scene.default_colors());
+            assert_eq!(spec.kind().label(), scene.label());
+            assert_eq!(spec.needs_input(), scene.needs_input());
+            assert!(Layer::new(spec.clone()).validate().is_ok(), "{scene:?}");
+            let mut bad = spec.clone();
+            bad.colors_mut().unwrap().clear();
+            assert!(matches!(
+                Layer::new(bad).validate(),
+                Err(LayerError::Colors { count: 0, .. })
+            ));
+            let EffectSpec::Scene { colors, .. } = spec else {
+                panic!("{scene:?}")
+            };
+            let fast = EffectSpec::Scene {
+                scene,
+                colors,
+                speed: 4.5,
+                direction: Direction::Right,
+            };
+            assert_eq!(Layer::new(fast).validate(), Err(LayerError::Speed(4.5)));
+        }
     }
 
     #[test]

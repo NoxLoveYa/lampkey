@@ -56,7 +56,7 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 
 - Transport: `interprocess` named pipe with a current-user-only DACL (the default pipe DACL grants Everyone read). Unix later: socket in `$XDG_RUNTIME_DIR`, mode 0700.
 - Framing: `u32` LE length + JSON serde enum, frames over 1 MB rejected. First message `Hello { protocol, app_version }`; on mismatch the GUI shows "Restart led-setter".
-- Messages are `ipc::Request` / `ipc::Response` in `core` (protocol 8; the doc comment on `Request` defines profiles, drafts and how M1 painting maps onto them). Profiles: `ListProfiles`, `GetProfile`, `CreateProfile`, `DuplicateProfile`, `RenameProfile`, `DeleteProfile`, `SetActiveProfile`, `ImportProfile`/`ExportProfile` (JSON payload), `PreviewProfile(draft)` (live, unsaved), `SaveProfile`, `RevertProfile`, `GetSettings`/`SetSettings`. Pushes after `Subscribe(Topic::{Devices, Preview, Profiles})`: `DeviceChanged`, `DeviceRemoved`, `Preview { device, frame, keys_down }`, `ProfilesChanged`, `ActiveProfile`. SDK install (protocol 4): a `DeviceEntry` in status `SdkMissing` carries `sdk_offer` (provider, vendor, version, license and its URL, download host, size, hash, from the catalog); `ReloadProvider{id}` / `UnloadProvider{id}` (the daemon half answers "not supported yet" until the install flow lands); push `ProviderChanged{provider}`. Switch colour correction (protocol 7, `docs/SWITCHES.md`): `DeviceEntry.switch`, `SetSwitch{device, switch}`, `ShowCalibration{device, pattern}`, `EndCalibration{device}`. Planned, not in the protocol yet: `Quit`.
+- Messages are `ipc::Request` / `ipc::Response` in `core` (protocol 9; the doc comment on `Request` defines profiles, drafts and how M1 painting maps onto them). Profiles: `ListProfiles`, `GetProfile`, `CreateProfile`, `DuplicateProfile`, `RenameProfile`, `DeleteProfile`, `SetActiveProfile`, `ImportProfile`/`ExportProfile` (JSON payload), `PreviewProfile(draft)` (live, unsaved), `SaveProfile`, `RevertProfile`, `GetSettings`/`SetSettings`. Pushes after `Subscribe(Topic::{Devices, Preview, Profiles})`: `DeviceChanged`, `DeviceRemoved`, `Preview { device, frame, keys_down }`, `ProfilesChanged`, `ActiveProfile`. SDK install (protocol 4): a `DeviceEntry` in status `SdkMissing` carries `sdk_offer` (provider, vendor, version, license and its URL, download host, size, hash, from the catalog); `ReloadProvider{id}` / `UnloadProvider{id}` (the daemon half answers "not supported yet" until the install flow lands); push `ProviderChanged{provider}`. Switch colour correction (protocol 7, `docs/SWITCHES.md`): `DeviceEntry.switch`, `SetSwitch{device, switch}`, `ShowCalibration{device, pattern}`, `EndCalibration{device}`. Planned, not in the protocol yet: `Quit`.
 - The daemon is the only writer of profiles and settings. The GUI writes only SDK files during install, then sends `ReloadProvider{id}`.
 
 ### Resource targets (acceptance numbers)
@@ -137,6 +137,16 @@ pub trait Effect: Send {
 ```
 
 v1 effects (`EffectSpec` in `core`: `static`, `paint`, `breathing`, `wave`, `spectrum`, `ripple`, `fade`; `effects::build` makes them): static color, per-key paint, breathing, wave, spectrum cycle, reactive ripple, reactive key fade. `Layer`, `Profile`, `Settings` and their files are in `core` (`effect.rs`, `profile.rs`, `settings.rs`, `profile_file.rs`) because IPC carries them. `effects::Compositor::new(&layers).render(&ctx) -> (Frame, Next)`; `layers[0]` is the top layer.
+
+### Scenes
+
+One more spec, `{ "type": "scene", "scene": "nebula", "colors", "speed", "direction" }`: `core::Scene` names the scene and carries its metadata (`core/src/scene.rs`), `effects/src/scene/` draws it (`README.md` there). Scenes are not in `EffectKind::ALL`: the app's add-layer picker does not offer them, and their candidate presets live in `presets/lab/` (not indexed, not embedded, not published) until the owner has picked.
+
+Versions, because an older build cannot parse a scene:
+
+- A profile or preset with a scene layer is **schema 4**. An older build skips the file as `UnknownSchema` (never renamed `.bad`) and lists such a preset as "Needs led-setter X". With schema 3 it would have failed to parse the file and quarantined it.
+- This build lists a file naming a scene it lacks as needing a newer app. A scene added **after a release that shipped scenes** needs a new schema number, or that release quarantines a saved profile that holds it.
+- **IPC protocol 9**: messages carry the new spec, so an older GUI is told to restart.
 
 ### Compositor and scheduling
 
@@ -307,7 +317,7 @@ The OpenRGB SDK server (TCP 6742, `openrgb2` crate) covers many keyboards. It fi
 
 - The file holds no id: the file name is the id (`ProfileId`: 1 to 64 of `A-Za-z0-9-_`). `settings.json` is `{ schema, active_profile, settings: {...} }`. Profile list order: by name, case-insensitive. Limits: 16 layers, 256 keys per paint layer or mask, 1 to 16 colors per effect (`MIN_COLORS`/`MAX_COLORS`; every effect but paint), file at most 256 KiB (`core::profile`, `core::effect`).
 - Writes are atomic: write `<file>.<pid>-<n>.tmp` (unique per write), then rename.
-- `schema` gates migrations. An unknown or newer schema is skipped with a log entry and a GUI warning, never overwritten. Profile schema 2 turned the single `color` and the wave `palette` into `colors`; schema-1 files migrate on load (`color` becomes `[color]`, `palette` becomes `colors`) and are written as schema 2 on the next save. Profile schema 3 only adds the keys `Space.1..5` to paint keys and masks: a file is written as 3 when it names one, else as 2 (`profile_file::schema_for`), so older builds keep reading every file that does not. A build reads 1, 2 and 3; `presets check` requires exactly the schema the file would be written with.
+- `schema` gates migrations. An unknown or newer schema is skipped with a log entry and a GUI warning, never overwritten. Profile schema 2 turned the single `color` and the wave `palette` into `colors`; schema-1 files migrate on load (`color` becomes `[color]`, `palette` becomes `colors`) and are written as schema 2 on the next save. Profile schema 3 only adds the keys `Space.1..5` to paint keys and masks: a file is written as 3 when it names one, else as 2 (`profile_file::schema_for`), so older builds keep reading every file that does not. Profile schema 4 marks a scene layer (see Scenes in section 5). A build reads 1 to 4; `presets check` requires exactly the schema the file would be written with.
 - A corrupt file is renamed `<file>.bad`. The other profiles still load.
 - Files edited by hand take effect at the next start. No file watcher.
 

@@ -122,11 +122,11 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
 
     // `parse` accepts what an import accepts: older schemas, a missing `kind`. A shared file may not.
     let json: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    // 2, or 3 when a key is a `Space.n` (older builds read every file that names none).
+    // The lowest that holds the layers, so older builds keep reading every file they can.
     let schema = schema_for(&preset.layers);
     if json.get("schema").and_then(serde_json::Value::as_u64) != Some(u64::from(schema)) {
         return Err(format!(
-            "`schema` must be {schema} (3 when a paint key or mask names a `Space.n`, else 2)"
+            "`schema` must be {schema} (4 with a scene layer, 3 when a paint key or mask names a `Space.n`, else 2)"
         ));
     }
     if json.get("kind").is_none() {
@@ -256,7 +256,7 @@ mod tests {
     fn old_and_newer_schemas_fail() {
         let old = GOOD.replace("\"schema\": 2", "\"schema\": 1");
         assert!(!reason("effect/calm.json", &old).is_empty());
-        let newer = GOOD.replace("\"schema\": 2", "\"schema\": 4");
+        let newer = GOOD.replace("\"schema\": 2", "\"schema\": 5");
         assert!(reason("effect/calm.json", &newer).contains("newer"));
         // A file with no `Space.n` is schema 2, one with a `Space.n` is schema 3.
         let three = GOOD.replace("\"schema\": 2", "\"schema\": 3");
