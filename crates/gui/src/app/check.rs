@@ -5,7 +5,7 @@ use slint::SharedString;
 
 use super::{
     App, Tag,
-    lighting::{CHECK_CAP, LIT, caps, to_color},
+    stage::{CHECK_CAP, LIT, caps, to_color},
     sync_model,
 };
 use crate::{CheckPhase, geometry, keymap, legend};

@@ -22,7 +22,7 @@ use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use super::{
     App, SnackAction, Tag,
-    lighting::{CHECK_CAP, caps},
+    stage::{CHECK_CAP, caps},
     sync_model,
 };
 use crate::{

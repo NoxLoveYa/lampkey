@@ -1,4 +1,4 @@
-//! Profiles: the switcher of the Lighting header, the Profiles screen, the draft's life (load, save, revert,
+//! Looks (profiles): the switcher of the Lighting header, the Profiles screen, the draft's life (load, save, revert,
 //! switch) and the question the GUI asks before it throws edits away.
 
 use std::path::Path;

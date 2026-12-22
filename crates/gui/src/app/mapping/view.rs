@@ -10,7 +10,7 @@ use crate::{
     KeyCap, MapChip, MapChipState, MapLabel, MapMark, MapMarkKind, MapStat,
     app::{
         App,
-        lighting::{caps, to_color},
+        stage::{caps, to_color},
         sync_model,
     },
     geometry, thumbs,

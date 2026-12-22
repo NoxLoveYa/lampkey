@@ -1,4 +1,4 @@
-//! Lighting: the canvas, the tools and the colour picker.
+//! The stage: the large keyboard, its layout and colours, and the pointer and keys on it.
 
 use std::collections::BTreeMap;
 
@@ -7,9 +7,9 @@ use slint::{Model as _, SharedString};
 
 use super::{App, Tag, sync_model};
 use crate::{
-    KeyCap, Tool, color_list,
+    KeyCap, Tool,
     geometry::{self, Dir},
-    legend, picker, press, sample,
+    legend, press, sample,
 };
 
 pub fn to_color(c: Rgb) -> slint::Color {
@@ -22,9 +22,12 @@ pub fn hex(c: Rgb) -> String {
 
 /// Cap and legend of the dimmed placeholder keys behind the empty state.
 const PLACEHOLDER_CAP: Rgb = Rgb::new(30, 33, 40);
+
 const PLACEHOLDER_INK: Rgb = Rgb::new(104, 108, 120);
+
 /// Cap of a key in the layout-check drawing that isn't asked for.
 pub const CHECK_CAP: Rgb = Rgb::new(38, 42, 50);
+
 pub const LIT: Rgb = Rgb::new(255, 210, 63);
 
 fn cap(key: &led_core::KeyDef, color: Rgb, ink: Rgb) -> KeyCap {
@@ -205,201 +208,6 @@ impl App {
         self.refresh_keys();
     }
 
-    /// The color a paint applies: the one in the picker.
-    fn applied_color(&self) -> Rgb {
-        self.state.borrow().hsv.to_rgb()
-    }
-
-    /// Paints `keys` into the draft's paint layer (adding one when there is none) and shows them at once; the
-    /// preview of the draft follows on the next tick.
-    fn paint_keys(&self, keys: &[KeyId], color: Rgb) {
-        if keys.is_empty() {
-            return;
-        }
-        let painted: BTreeMap<KeyId, Rgb> = keys.iter().map(|&k| (k, color)).collect();
-        match self.with_draft(|d| d.paint(&painted)) {
-            None => return,
-            Some(Err(e)) => {
-                self.show_error(e.text());
-                return;
-            }
-            Some(Ok(())) => {}
-        }
-        {
-            let mut s = self.state.borrow_mut();
-            let s = &mut *s;
-            if let (Some(layout), Some(frame)) = (&s.layout, &mut s.frame) {
-                for &key in keys {
-                    frame.set(layout, key, color);
-                }
-            }
-        }
-        self.refresh_keys();
-        self.edited(false);
-    }
-
-    /// Every key of the layout gets the picker color, in the paint layer.
-    pub(crate) fn fill_all(&self) {
-        self.commit_recent();
-        let color = self.applied_color();
-        let keys: Vec<KeyId> = match &self.state.borrow().layout {
-            Some(layout) => layout.keys.iter().map(|k| k.id).collect(),
-            None => return,
-        };
-        self.paint_keys(&keys, color);
-    }
-
-    /// Empties the paint layer. The cleared keys go dark on the canvas at once (the GUI cannot render the layers
-    /// below); the daemon's frame shows them as they are once Apply live sends the draft.
-    pub(crate) fn clear_paint(&self) {
-        let cleared = self.with_draft(|d| d.clear_paint()).unwrap_or_default();
-        if cleared.is_empty() {
-            return;
-        }
-        {
-            let mut s = self.state.borrow_mut();
-            let s = &mut *s;
-            s.paint_gen += 1;
-            if let (Some(layout), Some(frame)) = (&s.layout, &mut s.frame) {
-                for key in cleared {
-                    frame.set(layout, key, Rgb::BLACK);
-                }
-            }
-        }
-        self.refresh_keys();
-        self.edited(false);
-    }
-
-    /// Records the last picked color in the recents (once it was used).
-    pub(crate) fn commit_recent(&self) {
-        let recorded = {
-            let mut s = self.state.borrow_mut();
-            match s.unrecorded.take() {
-                Some(c) => {
-                    s.recents.push(c);
-                    true
-                }
-                None => false,
-            }
-        };
-        if recorded {
-            self.sync_recents();
-        }
-    }
-
-    /// Writes the picker state into the Slint model. The hex text is left alone while the user types in it.
-    pub(crate) fn sync_picker_color(&self) {
-        self.sync_picker(true);
-    }
-
-    fn sync_picker(&self, write_hex: bool) {
-        let hsv = self.state.borrow().hsv;
-        let color = hsv.to_rgb();
-        self.with_model(|m| {
-            m.set_hue(hsv.h);
-            m.set_sat(hsv.s);
-            m.set_val(hsv.v);
-            m.set_picked(to_color(color));
-            if write_hex {
-                m.set_hex(SharedString::from(hex(color)));
-            }
-        });
-        self.sync_recents();
-    }
-
-    /// The picker color changed: the selected layer takes it when the layer has a color of its own, else the
-    /// selected keys are painted with it.
-    fn picked_changed(&self, write_hex: bool) {
-        self.sync_picker(write_hex);
-        let color = {
-            let mut s = self.state.borrow_mut();
-            let color = s.hsv.to_rgb();
-            s.unrecorded = Some(color);
-            color
-        };
-        let layer_color = self
-            .with_draft(|d| {
-                d.selected_layer()
-                    .is_some_and(|l| l.effect.colors().is_some())
-            })
-            .unwrap_or(false);
-        if layer_color {
-            let index = self.state.borrow().color_index;
-            self.edit_selected(false, |l| {
-                if let Some(colors) = l.effect.colors_mut() {
-                    let at = color_list::clamp_selected(index, colors.len());
-                    color_list::set(colors, at, color);
-                }
-            });
-            return;
-        }
-        let keys = self
-            .state
-            .borrow()
-            .selection
-            .keys()
-            .iter()
-            .copied()
-            .collect::<Vec<_>>();
-        self.paint_keys(&keys, color);
-    }
-    pub(crate) fn color_edited(&self) {
-        let Some((h, s, v)) = self.with_model(|m| (m.get_hue(), m.get_sat(), m.get_val())) else {
-            return;
-        };
-        self.state.borrow_mut().hsv = picker::Hsv { h, s, v };
-        self.picked_changed(true);
-    }
-
-    pub(crate) fn hex_edited(&self, text: &str) {
-        let Some(color) = picker::parse_hex(text) else {
-            return;
-        };
-        {
-            let mut s = self.state.borrow_mut();
-            s.hsv = picker::Hsv::from_rgb(color, s.hsv.h);
-        }
-        self.picked_changed(false);
-    }
-
-    pub(crate) fn swatch_clicked(&self, i: usize) {
-        let Some(color) = self.state.borrow().recents.get(i) else {
-            return;
-        };
-        {
-            let mut s = self.state.borrow_mut();
-            s.hsv = picker::Hsv::from_rgb(color, s.hsv.h);
-        }
-        self.picked_changed(true);
-        self.commit_recent();
-    }
-
-    /// Eyedropper: the color of `key` becomes the picker color. The persistent tool then gives the brush back; the
-    /// one-shot pick of the picker only stops waiting.
-    fn pick_from(&self, key: KeyId) {
-        let one_shot = self.with_model(|m| m.get_pick_armed()).unwrap_or(false);
-        let color = {
-            let s = self.state.borrow();
-            let (Some(layout), Some(frame)) = (&s.layout, &s.frame) else {
-                return;
-            };
-            frame.get(layout, key)
-        };
-        let Some(color) = color else { return };
-        {
-            let mut s = self.state.borrow_mut();
-            s.hsv = picker::Hsv::from_rgb(color, s.hsv.h);
-        }
-        self.sync_picker(true);
-        self.with_model(|m| {
-            if one_shot {
-                m.set_pick_armed(false);
-            } else {
-                m.set_tool(Tool::Brush);
-            }
-        });
-    }
-
     /// The info line above the canvas: name, color and hex of `key`, and whether the paint layer holds it.
     fn describe_key(&self, key: Option<KeyId>) {
         let info = key.and_then(|key| {
@@ -434,29 +242,6 @@ impl App {
     fn canvas_live(&self) -> bool {
         self.with_model(|m| m.get_insp_paint() || m.get_pick_armed())
             .unwrap_or(false)
-    }
-
-    /// The picker's eyedropper waits for one click on a key; a second press of it, or Esc, stops waiting.
-    pub(crate) fn arm_pick(&self) {
-        self.with_model(|m| m.set_pick_armed(!m.get_pick_armed()));
-    }
-
-    pub(crate) fn cancel_pick(&self) {
-        self.with_model(|m| m.set_pick_armed(false));
-    }
-
-    /// Esc with nothing else to close.
-    pub(crate) fn clear_selection(&self) {
-        let had = {
-            let mut s = self.state.borrow_mut();
-            let had = !s.selection.keys().is_empty();
-            s.selection.clear();
-            had
-        };
-        if had {
-            self.refresh_keys();
-            self.sync_box();
-        }
     }
 
     pub(crate) fn canvas_down(&self, at: (f32, f32), additive: bool) {
@@ -501,16 +286,6 @@ impl App {
         }
     }
 
-    fn brush_to(&self, from: (f32, f32), to: (f32, f32)) {
-        let keys = {
-            let s = self.state.borrow();
-            let Some(layout) = &s.layout else { return };
-            geometry::keys_on_segment(layout, from, to)
-        };
-        let color = self.applied_color();
-        self.paint_keys(&keys, color);
-    }
-
     pub(crate) fn canvas_move(&self, at: (f32, f32), pressed: bool) {
         self.state.borrow_mut().pointer = at;
         let tools_live = self
@@ -553,7 +328,7 @@ impl App {
         }
     }
 
-    fn sync_box(&self) {
+    pub(super) fn sync_box(&self) {
         let (boxing, corners) = {
             let s = self.state.borrow();
             (s.selection.is_boxing(), s.selection.box_corners(s.pointer))

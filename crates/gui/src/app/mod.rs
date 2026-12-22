@@ -5,9 +5,9 @@
 //! Everything here runs on the UI thread. Requests go out through `SendFn` (the client's writer thread, see
 //! `client.rs`) and replies and events come back through [`App::handle`] via `invoke_from_event_loop`, so no
 //! call here ever waits on the daemon. The screens live in `ui/`; the files of this module hold one screen's
-//! behaviour each: `lighting` (canvas, picker), `layers` (layer list, inspector, draft edits), `preview` (live
-//! preview and Apply live), `profiles` (switcher, Profiles screen, prompts), `settings`, `devices` (list,
-//! switcher, layout list), `check` (layout check).
+//! behaviour each: `stage` (canvas), `paint` (tools, picker), `layers` (layer list, gallery), `customise` (inspector,
+//! draft edits), `preview` (live preview and Apply live), `looks` (switcher, Profiles screen, prompts), `settings`,
+//! `devices` (list, switcher, layout list), `check` (layout check).
 
 use std::{
     cell::RefCell,
@@ -40,18 +40,20 @@ use crate::{
 mod anim;
 mod calibrate;
 mod check;
+mod customise;
 mod devices;
 mod layer_presets;
 mod layers;
-mod lighting;
+mod looks;
 mod mapping;
 pub use mapping::{Fitted, MapRequest, Target as MapTarget};
 mod online;
+mod paint;
 mod presets;
 mod preview;
-mod profiles;
 mod sdk;
 mod settings;
+mod stage;
 mod switches;
 
 /// Edits of the draft coalesce into one `PreviewProfile` per tick (about one display frame).
@@ -643,19 +645,6 @@ impl App {
             self.snack_timer.stop();
             self.with_model(|m| m.set_snack_open(false));
         }
-    }
-
-    /// Rebuilds the recents row of the inspector.
-    pub(crate) fn sync_recents(&self) {
-        let colors: Vec<slint::Color> = self
-            .state
-            .borrow()
-            .recents
-            .as_slice()
-            .iter()
-            .map(|&c| lighting::to_color(c))
-            .collect();
-        self.recents_model.set_vec(colors);
     }
 
     fn wire(&self, model: &Model<'_>) {

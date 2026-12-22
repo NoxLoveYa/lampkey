@@ -17,7 +17,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use super::{
     App, Tag,
     calibrate::{Cal, Models as CalModels},
-    lighting, sync_model,
+    stage, sync_model,
 };
 use crate::{
     KeyCap, OverrideRow, PickKind, PickRow as SlintRow, SwitchBadge, SwitchLine, Switches,
@@ -638,11 +638,11 @@ impl App {
                 let at = groups.iter().position(|g| g.id == id).unwrap_or(0);
                 PALETTE[at % PALETTE.len()]
             };
-            let mut caps = lighting::caps(&d.layout, |i| {
+            let mut caps = stage::caps(&d.layout, |i| {
                 d.draft
                     .keys
                     .get(&d.layout.keys[i].id)
-                    .map_or(lighting::CHECK_CAP, |ks| colour(&ks.id))
+                    .map_or(stage::CHECK_CAP, |ks| colour(&ks.id))
             });
             for (cap, key) in caps.iter_mut().zip(&d.layout.keys) {
                 cap.selected = d.selection.contains(key.id);
@@ -654,7 +654,7 @@ impl App {
                     id: g.id.as_str().into(),
                     name: g.name.as_str().into(),
                     count: count_text(g.keys.len()).into(),
-                    swatch: lighting::to_color(colour(&g.id)),
+                    swatch: stage::to_color(colour(&g.id)),
                 })
                 .collect();
             let board = if d.draft.id == assign::NONE_ID {

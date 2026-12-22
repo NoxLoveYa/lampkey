@@ -5,7 +5,7 @@
 use led_core::{EffectKind, EffectSpec, Layer, ProfileId, Rgb, preset::Preset};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::{App, SnackAction, layers::layer_kind, lighting::to_color};
+use super::{App, SnackAction, layers::layer_kind, stage::to_color};
 use crate::{
     LayerPresetRow, PresetsModel, StripStop, color_list,
     draft::Draft,

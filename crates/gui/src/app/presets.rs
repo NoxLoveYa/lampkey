@@ -16,8 +16,8 @@ use super::{
     App, MapRequest, MapTarget, SnackAction, State, Tag,
     anim::with_layout,
     layer_presets,
+    looks::{file_name, unique_name},
     online::{self, Intent, OnlineState},
-    profiles::{file_name, unique_name},
 };
 use crate::{
     LayerPresetRow, PresetRow, PresetsModel, Prompt, REPO_URL, Screen,
