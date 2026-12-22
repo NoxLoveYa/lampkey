@@ -12,9 +12,8 @@ use crate::{
         shots::{assert_fits, boards, candy_on, shots},
     },
     support::{
-        HEIGHT, WIDTH, click,
-        daemon::Ctx,
-        drag, go, press_key, press_text, resize, settle, shell, shot,
+        HEIGHT, WIDTH, click, daemon::Ctx, drag, go, press_key, press_text, resize, settle, shell,
+        shot,
     },
 };
 

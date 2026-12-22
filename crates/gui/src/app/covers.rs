@@ -49,6 +49,14 @@ fn screen_of(group: CoverGroup) -> Screen {
     }
 }
 
+/// The radius of its corners, as in `ui/parts/card.slint`: the large cards have `Tokens.radius-sheet`.
+fn radius(group: CoverGroup) -> f32 {
+    match group {
+        CoverGroup::Looks | CoverGroup::Presets => 18.0,
+        _ => 12.0,
+    }
+}
+
 /// The cards of the strip stand still until the pointer comes.
 fn plays_alone(group: CoverGroup) -> bool {
     !matches!(group, CoverGroup::StripLooks | CoverGroup::StripPresets)
@@ -366,7 +374,8 @@ impl App {
                 };
                 // Its first frame is the still picture.
                 card.start = clock.saturating_sub(thumbs::STILL);
-                Cover::new(layout, layers, size, spec.framing, Style::card(dark, scale))
+                let style = Style::card(dark, scale, radius(GROUPS[g]));
+                Cover::new(layout, layers, size, spec.framing, style)
             });
             match &spec.art {
                 Art::Strip(colors) => cover.colors(&thumbs::strip(layout, colors)),

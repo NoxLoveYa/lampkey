@@ -42,20 +42,23 @@ pub(crate) struct CustomiseState {
     still: Option<Vec<Layer>>,
     colours: Rc<VecModel<slint::Color>>,
     codes: Rc<VecModel<SharedString>>,
+    title_rows: Rc<VecModel<MenuRow>>,
 }
 
 impl Area for Customise {
     fn wire(&self, app: &App, window: &MainWindow) {
-                let ui = window.global::<CustomiseUi<'_>>();
+        let ui = window.global::<CustomiseUi<'_>>();
         {
             let s = app.state.borrow();
             ui.set_colours(ModelRc::from(s.customise.colours.clone()));
             ui.set_codes(ModelRc::from(s.customise.codes.clone()));
+            ui.set_title_rows(ModelRc::from(s.customise.title_rows.clone()));
         }
         ui.set_covers(app.cover_pictures(CoverGroup::Effect));
         let blends: Vec<CustomiseBlend> = blends::BLENDS.iter().map(blends::row).collect();
         ui.set_blends(blends.as_slice().into());
 
+        on!(app, ui, on_title_picked, |a, i| a.look_menu_picked(i));
         on!(app, ui, on_pause, |a| a.pause_picture());
         on!(app, ui, on_set_live, |a, on| a.show_on_keyboard(on));
         on!(app, ui, on_undo_changes, |a| a.revert_profile());
@@ -77,7 +80,7 @@ impl Area for Customise {
         on!(app, ui, on_colour_edited, |a, h, s, v| {
             a.colour_edited(picker::Hsv { h, s, v });
         });
-                on!(app, ui, on_code_edited, |a, text| a.code_edited(&text));
+        on!(app, ui, on_code_edited, |a, text| a.code_edited(&text));
         on!(app, ui, on_code_accepted, |a, text| a.code_accepted(&text));
         on!(app, ui, on_code_left, |a| a.code_left());
 
@@ -281,6 +284,8 @@ impl App {
             return;
         };
         let ui = window.global::<CustomiseUi<'_>>();
+        let title_rows = self.look_menu_rows();
+        sync_model(&self.state.borrow().customise.title_rows, title_rows);
         let (colours, open, cover) = {
             let s = self.state.borrow();
             ui.set_paused(s.preview_paused);

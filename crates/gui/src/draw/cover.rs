@@ -103,7 +103,13 @@ mod tests {
     fn cover(kind: EffectKind, framing: Framing) -> Cover {
         let layout = test_layout("60he-plus-ansi");
         let layers = [demo_layer(kind)];
-        Cover::new(&layout, &layers, SIZE, framing, Style::card(true, 1.0))
+        Cover::new(
+            &layout,
+            &layers,
+            SIZE,
+            framing,
+            Style::card(true, 1.0, 12.0),
+        )
     }
 
     #[test]

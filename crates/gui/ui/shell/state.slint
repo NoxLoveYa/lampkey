@@ -1,7 +1,7 @@
 // What the window shows, and its one message. Rust: `src/app/shell.rs`.
 
 // Every screen. `src/app/area.rs` says which area it belongs to.
-export enum Screen { lighting, looks, settings, about, customise, keys, layers, picker, presets, preset, match, keyboard }
+export enum Screen { lighting, looks, settings, about, licences, customise, keys, layers, picker, presets, preset, match, keyboard }
 
 export global Shell {
     // The screen on show. Change it with `go`.
@@ -10,7 +10,7 @@ export global Shell {
     in-out property <bool> docked;
 
     callback go(Screen);
-    // The back button: the parent of the screen.
+    // The back button: out of a task inside the screen, else to the parent of the screen.
     callback back();
     // Esc that nothing on the screen used: the area may close something of its own, else it is `back`.
     callback escape();

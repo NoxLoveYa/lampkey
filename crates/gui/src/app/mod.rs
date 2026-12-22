@@ -255,7 +255,6 @@ pub(crate) fn sync_model<T: Clone + PartialEq + 'static>(model: &VecModel<T>, ne
 }
 
 impl Screen {
-
     /// And these are Presets.
     pub(crate) fn shows_presets(self) -> bool {
         matches!(self, Screen::Presets | Screen::Preset | Screen::Match)
@@ -304,7 +303,7 @@ impl App {
                 customise: customise::CustomiseState::default(),
                 keys: keys::KeysState::default(),
                 layers: layers::LayersState::default(),
-                        paint: paint::PaintState::default(),
+                paint: paint::PaintState::default(),
                 effects: effects::PickerState::default(),
                 looks: looks::LooksState::default(),
                 presets: presets::PresetsState::default(),

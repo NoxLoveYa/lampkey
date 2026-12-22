@@ -21,7 +21,7 @@ import { LooksUi } from "looks/state.slint";
 import { LooksScreen } from "looks/view.slint";
 import { LooksDialogs } from "looks/dialogs.slint";
 import { SettingsUi } from "settings/state.slint";
-import { SettingsScreen, AboutScreen } from "settings/view.slint";
+import { SettingsScreen, AboutScreen, LicencesScreen } from "settings/view.slint";
 import { SettingsDialogs } from "settings/dialogs.slint";
 import { CustomiseUi } from "customise/state.slint";
 import { CustomiseScreen } from "customise/view.slint";
@@ -80,7 +80,10 @@ export component MainWindow inherits Window {
     function set-size() {
         Tokens.window-width = root.width;
         Tokens.window-height = root.height;
+        Tokens.notices-height = root.notices-height;
     }
+    property <length> notices-height: notices.height;
+    changed notices-height => { root.set-size(); }
 
     title: "led-setter";
     no-frame: root.custom-frame;
@@ -162,6 +165,7 @@ export component MainWindow inherits Window {
             if Shell.screen == Screen.looks: LooksScreen { }
             if Shell.screen == Screen.settings: SettingsScreen { }
             if Shell.screen == Screen.about: AboutScreen { }
+            if Shell.screen == Screen.licences: LicencesScreen { }
             if Shell.screen == Screen.customise: CustomiseScreen { }
             if Shell.screen == Screen.keys: KeysScreen { }
             if Shell.screen == Screen.layers: LayersScreen { }

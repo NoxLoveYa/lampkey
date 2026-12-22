@@ -15,3 +15,4 @@ mod settings;
 mod sheet;
 mod shell;
 mod support;
+mod walk;

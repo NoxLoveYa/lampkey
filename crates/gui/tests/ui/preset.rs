@@ -2,7 +2,11 @@
 
 use crate::{
     presets::samples::{FUTURE, JUNK, LONG, STUDIO, go_to, on_board, open},
-    support::{HEIGHT, WIDTH, daemon::{Ctx, pid}, press_key, resize, settle, shell, shot, shot_both},
+    support::{
+        HEIGHT, WIDTH,
+        daemon::{Ctx, pid},
+        press_key, resize, settle, shell, shot, shot_both,
+    },
 };
 use gui::{PresetUi, PresetsUi, Screen, app::LookState};
 use led_core::ipc::Request;

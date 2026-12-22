@@ -1,57 +1,12 @@
 import { Tokens } from "../tokens.slint";
-import { Button, ButtonKind } from "../parts/button.slint";
-import { Icons } from "../parts/icon.slint";
 import { H3 } from "../parts/text.slint";
 import { Head } from "../shell/head.slint";
-import { KeyboardUi } from "state.slint";
 
-// The head of a task of the setup. The back button of `Head` leads to the parent of the whole screen; this one leads
-// to the setup.
-export component TaskHead inherits Rectangle {
-    in property <string> title;
-    in property <string> sub;
-    in property <string> sub-icon;
-
-    height: Tokens.head;
-
-    HorizontalLayout {
-        padding-left: Tokens.gutter;
-
-        VerticalLayout {
-            width: 30px;
-            alignment: start;
-            padding-top: 10px;
-
-            Rectangle {
-                height: 40px;
-
-                Button {
-                    x: -10px;
-                    width: 40px;
-                    kind: ButtonKind.quiet;
-                    icon: Icons.left;
-                    tip: "Back to keyboard setup";
-                    clicked => { KeyboardUi.leave(); }
-                }
-            }
-        }
-
-        // `Head` begins with the gutter, the title 12 px after the button.
-        Rectangle {
-            horizontal-stretch: 1;
-
-            Head {
-                x: 12px - Tokens.gutter;
-                width: parent.width - self.x;
-                title: root.title;
-                sub: root.sub;
-                sub-icon: root.sub-icon;
-                sub-strong: root.sub-icon != "";
-
-                @children
-            }
-        }
-    }
+// The head of a task of the setup: its back button leads to the setup.
+export component TaskHead inherits Head {
+    back: true;
+    back-tip: "Back to keyboard setup";
+    sub-strong: root.sub-icon != "";
 }
 
 // How far a task with a few steps is.

@@ -2,7 +2,7 @@
 
 mod calibration;
 mod check;
-mod desk;
+pub mod desk;
 mod drivers;
 mod online_list;
 mod rig;

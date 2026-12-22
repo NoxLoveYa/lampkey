@@ -1,12 +1,12 @@
 import { Tokens } from "../tokens.slint";
 import { Band } from "../parts/band.slint";
-import { Button } from "../parts/button.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
 import { Chips } from "../parts/chip.slint";
 import { Empty } from "../parts/empty.slint";
 import { Search } from "../parts/field.slint";
+import { FocusMode } from "../parts/focus.slint";
 import { Icons } from "../parts/icon.slint";
 import { MenuButton } from "../parts/menu.slint";
-import { ButtonKind } from "../parts/button.slint";
 import { Segments } from "../parts/segments.slint";
 import { Soft } from "../parts/text.slint";
 import { Head } from "../shell/head.slint";
@@ -16,11 +16,6 @@ import { PresetsShow, PresetsUi } from "state.slint";
 
 // Presets: the ones built in, yours, and the ones other people made.
 export component PresetsScreen inherits PageScreen {
-    // A list that got shorter leaves nothing to see at the place it was scrolled to: go to its end instead.
-    property <length> lowest: min(0px, body.visible-height - body.content-height);
-    changed lowest => {
-        if (PresetsUi.place < root.lowest) { PresetsUi.place = root.lowest; }
-    }
     // The card to call once the grid is there.
     property <int> wanted: -1;
 
@@ -99,7 +94,7 @@ export component PresetsScreen inherits PageScreen {
             if PresetsUi.band != "": VerticalLayout {
                 padding-left: Tokens.gutter;
                 padding-right: Tokens.gutter;
-                padding-bottom: 14px;
+                padding-bottom: 16px;
 
                 Band {
                     icon: PresetsUi.band-icon;
@@ -119,7 +114,7 @@ export component PresetsScreen inherits PageScreen {
                     }
                     from: -body.content-y;
                     room: body.visible-height;
-                    // The grid begins 4 px under the edge of the scrolling part.
+                    // The grid begins 5 px under the edge of the scrolling part.
                     reveal(top, span) => { body.reveal(top, span + 8px); }
                 }
 
@@ -129,7 +124,10 @@ export component PresetsScreen inherits PageScreen {
                     title: PresetsUi.empty-title;
                     text: PresetsUi.empty-text;
                     main: PresetsUi.empty-main;
-                    main-clicked => { PresetsUi.empty-clicked(); }
+                    main-clicked => {
+                        PresetsUi.empty-clicked();
+                        FocusMode.lost += 1;
+                    }
                 }
             }
         }

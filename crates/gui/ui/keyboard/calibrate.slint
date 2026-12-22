@@ -300,7 +300,10 @@ export component CalibrateView inherits StageScreen {
                         text: "Back a round";
                         kind: ButtonKind.quiet;
                         on: Ground.sheet;
-                        clicked => { Switches.cal-back(); }
+                        clicked => {
+                            Switches.cal-back();
+                            root.recall += 1;
+                        }
                     }
 
                     if Switches.cal-can-widen: Button {

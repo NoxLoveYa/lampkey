@@ -1,6 +1,6 @@
 import { Tokens, Curve } from "../tokens.slint";
 import { Button } from "../parts/button.slint";
-import { Card, GroupCard } from "../parts/card.slint";
+import { Card, GroupCard, PictureRing } from "../parts/card.slint";
 import { CoverGroup } from "../parts/covers.slint";
 import { FocusMode } from "../parts/focus.slint";
 import { Icons } from "../parts/icon.slint";
@@ -16,6 +16,7 @@ component AllCard inherits GroupCard {
     height: Tokens.card-height + 32px;
     vertical-stretch: 0;
     border-radius: Tokens.radius-card;
+    ring-tint: transparent;
 
     Rectangle {
         y: 0px;
@@ -33,6 +34,8 @@ component AllCard inherits GroupCard {
             overflow: elide;
             accessible-role: none;
         }
+
+        PictureRing { shown: root.ring; }
     }
 
     Words {
@@ -129,9 +132,10 @@ export component Strip inherits Rectangle {
         }
     }
 
-    // The screen opens: the chosen card gets the focus, and the strip stays where it was left.
+    // The screen opens: the chosen card gets the focus, and the strip stays where it was left. With the keys the card
+    // must be in view, or nothing shows where the focus is.
     public function enter() {
-        root.stays = root.count > 1 && LightingUi.brought == root.chosen;
+        root.stays = root.count > 1 && LightingUi.brought == root.chosen && !FocusMode.keyboard;
         root.focus-chosen();
     }
 
@@ -141,20 +145,20 @@ export component Strip inherits Rectangle {
         if (!root.waits) { root.call(max(0, root.chosen)); }
     }
 
-    function took(i: int) {
-        root.at = i;
-        root.held = true;
+    function focus-moved(i: int, on: bool) {
+        if (on) {
+            root.at = i;
+            root.held = true;
+            // Tab came back to a card that was scrolled away.
+            if (FocusMode.keyboard && !root.stays) { root.reveal(i); }
+        } else if (root.at == i) {
+            root.held = false;
+        }
     }
 
-    // A card that is made with the focus sees no change of it, so `took` is for here too.
     function arrive(i: int) {
-        root.took(i);
         if (!root.stays) { root.reveal(i); }
         root.stays = false;
-    }
-
-    function lost(i: int) {
-        if (root.at == i) { root.held = false; }
     }
 
     changed chosen => { root.bring-chosen(); }
@@ -218,9 +222,7 @@ export component Strip inherits Rectangle {
                     called <=> root.called-look;
                     arrived => { root.arrive(i); }
                     clicked => { LightingUi.look-clicked(i); }
-                    changed has-focus => {
-                        if (self.has-focus) { root.took(i); } else { root.lost(i); }
-                    }
+                    focus-moved(on) => { root.focus-moved(i, on); }
                 }
 
                 for preset[i] in LightingUi.presets: Card {
@@ -238,9 +240,7 @@ export component Strip inherits Rectangle {
                     called <=> root.called-preset;
                     arrived => { root.arrive(root.looks + i); }
                     clicked => { LightingUi.preset-clicked(i); }
-                    changed has-focus => {
-                        if (self.has-focus) { root.took(root.looks + i); } else { root.lost(root.looks + i); }
-                    }
+                    focus-moved(on) => { root.focus-moved(root.looks + i, on); }
                 }
 
                 AllCard {
@@ -253,9 +253,7 @@ export component Strip inherits Rectangle {
                     called <=> root.called-all;
                     arrived => { root.arrive(root.count - 1); }
                     clicked => { LightingUi.all-clicked(); }
-                    changed has-focus => {
-                        if (self.has-focus) { root.took(root.count - 1); } else { root.lost(root.count - 1); }
-                    }
+                    focus-moved(on) => { root.focus-moved(root.count - 1, on); }
                 }
             }
         }

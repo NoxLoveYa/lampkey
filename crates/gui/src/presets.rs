@@ -12,9 +12,7 @@ use std::{
 
 use led_core::{
     APP_VERSION, Layer, Layout, Profile,
-    preset::{
-        LayoutRef, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId,
-    },
+    preset::{LayoutRef, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId},
     preset_index::IndexEntry,
     preset_map::{MapError, Resolution, ResolveOptions, apply_map, resolve},
     profile::PROFILE_JSON_LIMIT,
@@ -354,7 +352,7 @@ pub fn build(
 ) -> Result<Preset, String> {
     let name = name.trim();
     if !(1..=MAX_NAME_CHARS).contains(&name.chars().count()) || name.chars().any(char::is_control) {
-        return Err("1 to 64 characters.".to_owned());
+        return Err("Use 1 to 64 characters".to_owned());
     }
     let mut meta = Meta {
         author: Some(author.trim().to_owned()).filter(|a| !a.is_empty()),
@@ -387,9 +385,7 @@ pub fn build(
     if !preset.used_keys().is_empty() && layout.is_none() {
         return Err("Connect a keyboard to save a preset that paints keys.".to_owned());
     }
-    preset
-        .validate_for_sharing()
-        .map_err(|e| e.to_string())?;
+    preset.validate_for_sharing().map_err(|e| e.to_string())?;
     Ok(preset)
 }
 

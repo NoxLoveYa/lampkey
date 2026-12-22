@@ -142,7 +142,6 @@ pub(super) fn on_keyboard(preset: &Preset, layout: Option<&Layout>) -> Preset {
 }
 
 impl App {
-
     pub(super) fn store(&self) -> Option<Store> {
         self.host.presets_dir().map(Store::new)
     }
@@ -227,6 +226,11 @@ impl App {
             self.go(Screen::Preset);
         }
         true
+    }
+
+    /// [`App::open_preset`] has a page for it.
+    pub(super) fn has_preset(&self, key: &str) -> bool {
+        !key.is_empty() && self.state.borrow().presets.key_of(key).is_some()
     }
 
     /// The preset `key` stands for (as in [`App::open_preset`]), when it is on this computer.

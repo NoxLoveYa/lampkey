@@ -1,61 +1,14 @@
 import { Tokens } from "../tokens.slint";
+import { Band } from "../parts/band.slint";
 import { Button, ButtonKind } from "../parts/button.slint";
 import { LargeCard } from "../parts/card.slint";
 import { CoverGroup } from "../parts/covers.slint";
 import { Empty } from "../parts/empty.slint";
-import { Icon, Icons } from "../parts/icon.slint";
-import { Words } from "../parts/text.slint";
+import { FocusMode } from "../parts/focus.slint";
+import { Icons } from "../parts/icon.slint";
 import { Head } from "../shell/head.slint";
 import { PageBody, PageScreen } from "../shell/page.slint";
 import { LooksUi } from "state.slint";
-
-// A file that is not a look: what may be wrong, another try, and a way to close it (the shared `Band` has none).
-component RefusedFile inherits Rectangle {
-    height: row.preferred-height;
-    border-radius: Tokens.radius-card;
-    background: Tokens.tone;
-    accessible-role: text;
-    accessible-label: LooksUi.refused;
-    accessible-live-region: AccessibleLiveness.assertive;
-
-    row := HorizontalLayout {
-        padding: 8px;
-        padding-left: 16px;
-        spacing: 8px;
-
-        Icon {
-            cross-axis-self-alignment: center;
-            glyph: Icons.alert;
-            tint: Tokens.ink;
-        }
-
-        Words {
-            horizontal-stretch: 1;
-            min-width: 0px;
-            min-height: 32px;
-            text: LooksUi.refused;
-            wrap: word-wrap;
-            accessible-role: none;
-        }
-
-        Button {
-            cross-axis-self-alignment: center;
-            text: "Choose another file";
-            small: true;
-            lifted: true;
-            clicked => { LooksUi.import(); }
-        }
-
-        Button {
-            cross-axis-self-alignment: center;
-            icon: Icons.close;
-            tip: "Close this message";
-            kind: ButtonKind.quiet;
-            small: true;
-            clicked => { LooksUi.refused-closed(); }
-        }
-    }
-}
 
 // My looks.
 export component LooksScreen inherits PageScreen {
@@ -63,6 +16,15 @@ export component LooksScreen inherits PageScreen {
         if (LooksUi.cards.length > 0 && LooksUi.called < 0) {
             LooksUi.called = min(LooksUi.stop, LooksUi.cards.length - 1);
         }
+    }
+
+    // The card with the focus was deleted.
+    property <int> count: LooksUi.cards.length;
+    property <int> count-before;
+    init => { root.count-before = root.count; }
+    changed count => {
+        if (root.count < root.count-before) { FocusMode.lost += 1; }
+        root.count-before = root.count;
     }
 
     Head {
@@ -88,7 +50,15 @@ export component LooksScreen inherits PageScreen {
         padding-right: Tokens.gutter;
         padding-bottom: 16px;
 
-        RefusedFile { }
+        Band {
+            icon: Icons.alert;
+            text: LooksUi.refused;
+            urgent: true;
+            action: "Choose another file";
+            closable: true;
+            clicked => { LooksUi.import(); }
+            closed => { LooksUi.refused-closed(); }
+        }
     }
 
     body := PageBody {
@@ -102,9 +72,6 @@ export component LooksScreen inherits PageScreen {
             main-clicked => { LooksUi.see-presets(); }
             other-clicked => { LooksUi.new-look(); }
         }
-
-        // The ring of a chosen card is 5 px off it and the page leaves 4.
-        Rectangle { height: 1px; }
 
         grid := Rectangle {
             property <int> columns: max(3, floor((self.width + Tokens.gap-large) / 380px));
@@ -131,11 +98,7 @@ export component LooksScreen inherits PageScreen {
                 rows: LooksUi.rows;
                 called <=> LooksUi.called;
                 stop <=> LooksUi.stop;
-                arrived => {
-                    // A card that is made with the focus sees no change of it.
-                    LooksUi.stop = i;
-                    body.reveal(self.y, self.height + 8px);
-                }
+                arrived => { body.reveal(self.y, self.height + 8px); }
                 opened => { LooksUi.opened(i); }
                 used => { LooksUi.used(i); }
                 picked(row) => { LooksUi.picked(i, row); }

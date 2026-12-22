@@ -95,6 +95,8 @@ pub struct Head {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LookAction {
     Keep,
+    /// The page of the preset in use.
+    About,
     Rename,
     Duplicate,
     SaveAsPreset,
@@ -109,11 +111,14 @@ const OF_A_LOOK: &[LookAction] = &[
     LookAction::Export,
     LookAction::Delete,
 ];
-const OF_A_PRESET: &[LookAction] = &[LookAction::Keep];
+const OF_A_PRESET: &[LookAction] = &[LookAction::Keep, LookAction::About];
+/// The daemon's first look, and a preset that was deleted since, have no page.
+const WITHOUT_A_PAGE: &[LookAction] = &[LookAction::Keep];
 
-fn actions_of(state: &LookState) -> &'static [LookAction] {
+fn actions_of(state: &LookState, has_page: bool) -> &'static [LookAction] {
     match state {
-        LookState::Preset { .. } => OF_A_PRESET,
+        LookState::Preset { .. } if has_page => OF_A_PRESET,
+        LookState::Preset { .. } => WITHOUT_A_PAGE,
         LookState::Saved | LookState::Edited => OF_A_LOOK,
     }
 }
@@ -272,7 +277,15 @@ impl App {
         if head.name.is_empty() {
             return Vec::new();
         }
-        self.menu_rows(actions_of(&head.state))
+        self.menu_rows(self.look_actions(&head))
+    }
+
+    fn look_actions(&self, head: &Head) -> &'static [LookAction] {
+        let has_page = match &head.state {
+            LookState::Preset { key } => self.has_preset(key),
+            _ => false,
+        };
+        actions_of(&head.state, has_page)
     }
 
     /// The row of [`App::look_menu_rows`] that was clicked.
@@ -280,9 +293,13 @@ impl App {
         let head = self.look_head();
         let action = usize::try_from(i)
             .ok()
-            .and_then(|i| actions_of(&head.state).get(i));
-        if let Some(action) = action {
-            self.look_action(*action, head.id.as_ref());
+            .and_then(|i| self.look_actions(&head).get(i));
+        match (action, &head.state) {
+            (Some(LookAction::About), LookState::Preset { key }) => {
+                self.open_preset(key);
+            }
+            (Some(action), _) => self.look_action(*action, head.id.as_ref()),
+            (None, _) => {}
         }
     }
 
@@ -294,6 +311,7 @@ impl App {
         let row = |action: &LookAction| {
             let (text, icon) = match action {
                 LookAction::Keep => ("Save to My looks", icons.get_bookmark()),
+                LookAction::About => ("About this preset", icons.get_info()),
                 LookAction::Rename => ("Rename", icons.get_edit()),
                 LookAction::Duplicate => ("Duplicate", icons.get_copy()),
                 LookAction::SaveAsPreset => ("Save as a preset", icons.get_presets()),
@@ -321,7 +339,7 @@ impl App {
         }
         let Some(id) = id else { return };
         match action {
-            LookAction::Keep => {}
+            LookAction::Keep | LookAction::About => {}
             LookAction::Rename => self.ask_rename_look(id),
             LookAction::Duplicate => self.duplicate_look(id),
             LookAction::SaveAsPreset => self.ask_save_preset(id),

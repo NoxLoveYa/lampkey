@@ -2,9 +2,7 @@
 //! layers an upper one hides, and where a dragged card lands.
 //! `layers[0]` is the top layer, as in the profile.
 
-use led_core::{
-    EffectKind, Layer,
-};
+use led_core::{EffectKind, Layer};
 
 /// The effects that draw on every key: Static, Breathing, Wave, Spectrum and the scenes that cover. Paint draws
 /// only its keys and the reactive effects only what is pressed, so layers below show through them.

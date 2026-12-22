@@ -1,25 +1,5 @@
 import { Dialog } from "../parts/dialog.slint";
-import { Label, Words } from "../parts/text.slint";
-import { Tokens } from "../tokens.slint";
 import { SettingsDialog, SettingsUi } from "state.slint";
-
-component Work inherits VerticalLayout {
-    in property <string> name;
-    in property <string> licence;
-
-    spacing: 2px;
-
-    Words {
-        text: root.name;
-        font-weight: Tokens.weight-strong;
-        wrap: word-wrap;
-    }
-
-    Label {
-        text: root.licence;
-        wrap: word-wrap;
-    }
-}
 
 // The dialogs of the area, over every screen.
 export component SettingsDialogs inherits Rectangle {
@@ -33,43 +13,5 @@ export component SettingsDialogs inherits Rectangle {
             SettingsUi.reset();
         }
         cancelled => { SettingsUi.dialog = SettingsDialog.none; }
-    }
-
-    Dialog {
-        open: SettingsUi.dialog == SettingsDialog.licences;
-        title: "Licences of others";
-        text: "led-setter is built on the work of others.";
-        wide: true;
-        main: "Close";
-        cancel: "";
-        far: "Open the full list";
-        far-clicked => { SettingsUi.open-licences(); }
-        accepted => { SettingsUi.dialog = SettingsDialog.none; }
-        cancelled => { SettingsUi.dialog = SettingsDialog.none; }
-
-        VerticalLayout {
-            padding-top: 18px;
-            spacing: 14px;
-
-            Work {
-                name: "Slint";
-                licence: "Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0";
-            }
-
-            Work {
-                name: "Hanken Grotesk";
-                licence: "SIL Open Font License 1.1. The text comes with led-setter.";
-            }
-
-            Work {
-                name: "Wooting RGB SDK";
-                licence: "MPL-2.0. Not part of led-setter: it is downloaded from Wooting when you install the driver.";
-            }
-
-            Work {
-                name: "Rust libraries";
-                licence: "MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar. The full list names each one.";
-            }
-        }
     }
 }

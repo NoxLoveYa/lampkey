@@ -1,6 +1,8 @@
 //! Settings and About.
 
-use crate::support::{click, daemon::Ctx, go, press_key, resize, settle, shell, shot, shot_both};
+use crate::support::{
+    click, daemon::Ctx, go, press_key, render, resize, settle, shell, shot, shot_both,
+};
 use gui::{Screen, SettingsDialog, SettingsUi};
 use led_core::{
     Settings,
@@ -121,15 +123,53 @@ fn about_is_beside_settings() {
     press_key(window, Key::LeftArrow);
     press_key(window, Key::Return);
     assert_eq!(shell(window).get_screen(), Screen::Settings);
-    go(window, Screen::About);
-    ui(&c).set_dialog(SettingsDialog::Licences);
+}
+
+#[test]
+fn the_licences_are_a_page_of_about() {
+    let c = Ctx::on(Screen::About);
+    let window = &c.window;
     settle();
-    shot_both("about-licences", window);
-    ui(&c).invoke_open_licences();
-    let opened = c.host.opened.borrow();
-    assert_eq!(opened[0].file_name().unwrap(), "THIRD-PARTY.txt");
+    press_key(window, Key::Tab);
+    press_key(window, Key::Return);
+    assert_eq!(shell(window).get_screen(), Screen::Licences);
+    settle();
+    shot_both("licences", window);
     press_key(window, Key::Escape);
-    assert_eq!(ui(&c).get_dialog(), SettingsDialog::None);
+    assert_eq!(shell(window).get_screen(), Screen::About);
+}
+
+/// The text comes from one callback, and the keys read it to its end.
+#[test]
+fn the_licences_are_read_with_the_keys() {
+    let c = Ctx::on(Screen::About);
+    let window = &c.window;
+    let text =
+        "WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.\n";
+    ui(&c).on_licence_text(move || format!("# A library\nMIT\n\n{}", text.repeat(400)).into());
+    go(window, Screen::Licences);
+    assert_eq!(ui(&c).get_licence_lines().row_count(), 403);
+    settle();
+    press_key(window, Key::UpArrow);
+    settle();
+    let top = render();
+    let same = |other: &str| assert!(top.as_bytes() == render().as_bytes(), "{other}");
+    press_key(window, Key::DownArrow);
+    settle();
+    assert!(top.as_bytes() != render().as_bytes(), "an arrow scrolls");
+    resize(900, 600);
+    settle();
+    press_key(window, Key::End);
+    shot_both("licences-end-900x600", window);
+    press_key(window, Key::Home);
+    resize(1100, 700);
+    settle();
+    same("Home is the start");
+    press_key(window, Key::PageDown);
+    press_key(window, Key::PageUp);
+    settle();
+    same("a page down and up again");
+    shell(window).invoke_back();
     assert_eq!(shell(window).get_screen(), Screen::About);
 }
 
@@ -164,10 +204,10 @@ fn what_cannot_be_used_is_disabled() {
     ui.set_data_folder("".into());
     shot_both("settings-disabled", &c.window);
     // The switch takes no click.
-    click(&c.window, (741.0, 271.0));
+    click(&c.window, (562.0, 270.0));
     assert!(!c.host.autostart.get() && !ui.get_login());
     ui.set_login_available(true);
-    click(&c.window, (741.0, 271.0));
+    click(&c.window, (562.0, 270.0));
     assert!(
         c.host.autostart.get(),
         "the same click works when it can be used"

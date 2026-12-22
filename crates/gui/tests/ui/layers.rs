@@ -340,7 +340,7 @@ fn a_layer_becomes_a_preset() {
     ui(&c).set_save_text("".into());
     settle();
     press_key(&c.window, Key::Return);
-    assert_eq!(ui(&c).get_save_error(), "Give it a name.");
+    assert_eq!(ui(&c).get_save_error(), "Give it a name");
     shot_both("app-layers-save", &c.window);
     ui(&c).set_save_text("My sky".into());
     press_key(&c.window, Key::Return);

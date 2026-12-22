@@ -1,5 +1,6 @@
 import { Tokens, Curve } from "../tokens.slint";
 import { Control } from "control.slint";
+import { FocusMode } from "focus.slint";
 import { Icon, Icons } from "icon.slint";
 import { Words } from "text.slint";
 
@@ -85,7 +86,7 @@ export component Toast inherits Rectangle {
             enabled: root.open;
             clicked => { root.clicked(); }
             changed enabled => {
-                if (!self.enabled) { self.clear-focus(); }
+                if (!self.enabled && self.has-focus) { FocusMode.lost += 1; }
             }
         }
     }

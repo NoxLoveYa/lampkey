@@ -1,9 +1,15 @@
 import { MenuRow } from "../parts/menu.slint";
 
-// Settings and About.
+// Settings, About and Licences.
 
 // The open dialog of the area.
-export enum SettingsDialog { none, reset, licences }
+export enum SettingsDialog { none, reset }
+
+// A line of the licences: a name or its text.
+export struct LicenceLine {
+    text: string,
+    heading: bool,
+}
 
 // What the area shows and asks for; `src/app/settings.rs` fills it. See `ui/README.md`.
 export global SettingsUi {
@@ -42,6 +48,15 @@ export global SettingsUi {
     callback open-repo();
     // The notices file that ships beside the exe, with every library and its licence text.
     callback open-licences();
+
+    // Licences: the lines of `licence-text`, asked for when the page opens the first time.
+    in property <[LicenceLine]> licence-lines;
+    // The licences of everything in led-setter. "# " begins the name of a work. This sample stands until the program
+    // answers with the full text (`on_licence_text`).
+    pure callback licence-text() -> string;
+    licence-text => {
+        "# Slint\nSlint Royalty-free Desktop, Mobile, and Web Applications License 2.0\n\n# Hanken Grotesk\nSIL Open Font License 1.1. The text comes with led-setter.\n\n# Wooting RGB SDK\nMPL-2.0. Not part of led-setter: it is downloaded from Wooting when you install the driver.\n\n# Rust libraries\nMIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar. The source code lists each one in Cargo.lock."
+    }
 
     in-out property <SettingsDialog> dialog;
 }

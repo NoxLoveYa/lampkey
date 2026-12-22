@@ -13,9 +13,7 @@ use super::{
     area::{Area, on},
     stage::{StageInput, StageView},
 };
-use crate::{
-    Icons, KeyboardPage, KeyboardSpot, KeyboardUi, MainWindow, MenuRow, Screen, devices,
-};
+use crate::{Icons, KeyboardPage, KeyboardSpot, KeyboardUi, MainWindow, MenuRow, Screen, devices};
 
 mod setup;
 

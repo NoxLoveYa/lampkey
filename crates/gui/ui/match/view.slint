@@ -160,118 +160,119 @@ export component MatchScreen inherits StageScreen {
     Dock {
         sheet: true;
 
-        // `parent` of what is written straight into the dock is the whole dock, not its padded area.
-        Rectangle {
-            made := Rectangle {
+        made := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: Tokens.narrow ? 172px : 236px;
+
+            // The corners of a picture have the colour of the page. Here it lies on the sheet: they are cut off.
+            Rectangle {
                 x: 0px;
                 y: 0px;
-                width: Tokens.narrow ? 172px : 236px;
+                width: 100%;
+                height: Tokens.narrow ? 88px : 118px;
+                clip: true;
 
-                // The corners of a picture have the colour of the page. Here it lies on the sheet: they are cut off.
-                Rectangle {
-                    x: 0px;
-                    y: 0px;
-                    width: 100%;
-                    height: Tokens.narrow ? 88px : 118px;
-                    clip: true;
-
-                    Picture {
-                        x: -12px;
-                        y: -12px;
-                        width: parent.width + 24px;
-                        height: parent.height + 24px;
-                        group: CoverGroup.original;
-                        index: 0;
-                        picture: MatchUi.pictures[0];
-                        accessible-role: image;
-                        accessible-label: "The preset as it was made";
-                    }
-                }
-
-                Label {
-                    x: 0px;
-                    y: (Tokens.narrow ? 88px : 118px) + 8px;
-                    text: "As it was made";
+                Picture {
+                    x: -12px;
+                    y: -12px;
+                    width: parent.width + 24px;
+                    height: parent.height + 24px;
+                    group: CoverGroup.original;
+                    index: 0;
+                    picture: MatchUi.pictures[0];
+                    accessible-role: image;
+                    accessible-label: "The preset as it was made";
                 }
             }
 
-            Rectangle {
-                x: made.width + (Tokens.narrow ? 20px : 28px);
-                y: 0px;
-                width: parent.width - self.x;
+            Label {
+                x: 0px;
+                y: (Tokens.narrow ? 88px : 118px) + 8px;
+                text: "As it was made";
+            }
+        }
 
-                HorizontalLayout {
-                    x: 0px;
-                    y: -2px;
-                    width: 100%;
-                    height: 32px;
-                    spacing: 4px;
+        Rectangle {
+            x: made.width + (Tokens.narrow ? 20px : 28px);
+            y: 0px;
+            width: parent.width - self.x;
 
-                    H3 {
-                        horizontal-stretch: 1;
-                        min-width: 0px;
-                        text: MatchUi.heading;
-                        overflow: elide;
-                        accessible-live-region: AccessibleLiveness.polite;
-                    }
+            HorizontalLayout {
+                x: 0px;
+                y: -2px;
+                width: 100%;
+                height: 32px;
+                spacing: 4px;
 
-                    if MatchUi.leave != "": Button {
-                        kind: ButtonKind.quiet;
-                        on: Ground.sheet;
-                        text: MatchUi.leave;
-                        clicked => { MatchUi.leave-chosen(); }
-                    }
+                H3 {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: MatchUi.heading;
+                    overflow: elide;
+                    accessible-live-region: AccessibleLiveness.polite;
+                }
 
-                    Button {
-                        kind: ButtonKind.quiet;
-                        on: Ground.sheet;
-                        text: "Leave out the rest";
-                        enabled: MatchUi.can-leave-rest;
-                        clicked => { MatchUi.leave-rest(); }
-                    }
-
-                    Button {
-                        kind: ButtonKind.quiet;
-                        on: Ground.sheet;
-                        text: "Start over";
-                        enabled: MatchUi.can-reset;
-                        clicked => { MatchUi.start-over(); }
+                if MatchUi.leave != "": Button {
+                    // It is there while a key is chosen; the painted keys take the focus when it is done.
+                    kind: ButtonKind.quiet;
+                    on: Ground.sheet;
+                    text: MatchUi.leave;
+                    clicked => {
+                        MatchUi.leave-chosen();
+                        places.focus-first();
                     }
                 }
 
-                places := Places {
-                    x: 0px;
-                    y: 38px;
-                    width: parent.width;
-                    height: parent.height - 38px - 34px;
-                    chosen-by-key => {
-                        root.focus-stage();
-                        MatchUi.on-stage();
-                    }
+                Button {
+                    kind: ButtonKind.quiet;
+                    on: Ground.sheet;
+                    text: "Leave out the rest";
+                    enabled: MatchUi.can-leave-rest;
+                    clicked => { MatchUi.leave-rest(); }
                 }
 
-                HorizontalLayout {
-                    x: 0px;
-                    y: min(parent.height - 28px, places.y + MatchUi.chips-height + 8px);
-                    width: 100%;
-                    height: 28px;
-                    spacing: 16px;
+                Button {
+                    kind: ButtonKind.quiet;
+                    on: Ground.sheet;
+                    text: "Start over";
+                    enabled: MatchUi.can-reset;
+                    clicked => { MatchUi.start-over(); }
+                }
+            }
 
-                    Words {
-                        horizontal-stretch: 1;
-                        min-width: 0px;
-                        text: MatchUi.hint;
-                        color: MatchUi.trouble ? Tokens.ink : Tokens.soft;
-                        font-size: Tokens.text-small;
-                        overflow: elide;
-                        accessible-live-region: AccessibleLiveness.polite;
-                    }
+            places := Places {
+                x: 0px;
+                y: 38px;
+                width: parent.width;
+                height: parent.height - 38px - 34px;
+                chosen-by-key => {
+                    root.focus-stage();
+                    MatchUi.on-stage();
+                }
+            }
 
-                    if MatchUi.fill-shown: Switch {
-                        text: "Light the extra keys too";
-                        checked: MatchUi.fill;
-                        toggled(on) => { MatchUi.fill-toggled(on); }
-                    }
+            HorizontalLayout {
+                x: 0px;
+                y: min(parent.height - 28px, places.y + MatchUi.chips-height + 8px);
+                width: 100%;
+                height: 28px;
+                spacing: 16px;
+
+                Words {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: MatchUi.hint;
+                    color: MatchUi.trouble ? Tokens.ink : Tokens.soft;
+                    font-size: Tokens.text-small;
+                    overflow: elide;
+                    accessible-live-region: AccessibleLiveness.polite;
+                }
+
+                if MatchUi.fill-shown: Switch {
+                    text: "Light the extra keys too";
+                    checked: MatchUi.fill;
+                    toggled(on) => { MatchUi.fill-toggled(on); }
                 }
             }
         }

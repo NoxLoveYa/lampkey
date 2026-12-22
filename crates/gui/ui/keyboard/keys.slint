@@ -84,7 +84,10 @@ export component KeysView inherits StageScreen {
                     text: "Same as the others";
                     kind: ButtonKind.quiet;
                     on: Ground.sheet;
-                    clicked => { KeyboardUi.keys-same(); }
+                    clicked => {
+                        KeyboardUi.keys-same();
+                        root.focus-stage();
+                    }
                 }
 
                 Button {

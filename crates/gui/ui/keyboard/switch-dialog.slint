@@ -147,7 +147,8 @@ export component SwitchDialog inherits Rectangle {
             }
 
             Rectangle {
-                height: Tokens.low ? 230px : 276px;
+                // What the window has left, with a margin above and below the dialog.
+                height: min(480px, Tokens.window-height - 348px);
 
                 // The rows reach 10 px over the edges of the text, so their names stand on them.
                 list := ScrollArea {
@@ -195,6 +196,15 @@ export component SwitchDialog inherits Rectangle {
                             clicked => { Switches.pick(entry.id); }
                         }
                     }
+                }
+
+                // The list goes on: its last row fades out instead of being cut.
+                if list.content-height + list.content-y > list.height + 1px: Rectangle {
+                    x: -10px;
+                    y: parent.height - self.height;
+                    width: parent.width + 8px;
+                    height: 28px;
+                    background: @linear-gradient(180deg, Tokens.pop.with-alpha(0) 0%, Tokens.pop 100%);
                 }
             }
 

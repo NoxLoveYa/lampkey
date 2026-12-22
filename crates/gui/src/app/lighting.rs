@@ -15,8 +15,8 @@ use super::{
     sync_model,
 };
 use crate::{
-    CoverGroup, LightingCard, LightingState as HeadState, LightingUi, MainWindow, MenuRow,
-    Screen, draw::Framing, layer_view, preset_list, sample,
+    CoverGroup, LightingCard, LightingState as HeadState, LightingUi, MainWindow, MenuRow, Screen,
+    draw::Framing, layer_view, preset_list, sample,
 };
 
 /// The area `lighting`: `ui/lighting`.

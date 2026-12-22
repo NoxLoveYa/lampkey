@@ -11,6 +11,8 @@ export global Tokens {
     // The size of the window, set by it. Narrow and low windows get smaller titles, margins and cards.
     in-out property <length> window-width: 1100px;
     in-out property <length> window-height: 700px;
+    // What the bands under the bar take of it, set by the window.
+    in-out property <length> notices-height;
     out property <bool> narrow: root.window-width <= 1000px;
     out property <bool> low: root.window-height <= 640px;
 
