@@ -2,8 +2,13 @@ name: ci
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
+
+# A new push replaces the run of the one before, except on main: every commit there keeps its result.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Jobs get a read-only token. Releases are built by release.yml on a v* tag.
 permissions:

@@ -1,6 +1,6 @@
 # Writes THIRD-PARTY.md from about.toml, about.hbs and the licences of Slint and of the font.
 #   scripts\third-party.ps1 [-Check]     -Check fails when the file in the repo is out of date (CI).
-# Needs: cargo install cargo-about --locked --features cli
+# Needs: cargo install cargo-about --locked --version 0.9.3 --features cli
 param([switch]$Check)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
