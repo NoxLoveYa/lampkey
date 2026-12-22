@@ -1,9 +1,9 @@
 //! Layers to one frame: each layer's effect is rendered, scaled by the layer's brightness, and
-//! blended "over" the layers below with its opacity and mask.
+//! mixed into the layers below by its [`BlendMode`], with its opacity and mask.
 
 use std::collections::BTreeSet;
 
-use led_core::{EffectSpec, Frame, KeyId, Layer, Rgb, key::in_set};
+use led_core::{BlendMode, EffectSpec, Frame, KeyId, Layer, Rgb, key::in_set};
 
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame, factory::build, limiter::Limiters};
 
@@ -12,6 +12,7 @@ struct Slot {
     effect: Box<dyn Effect>,
     opacity: f32,
     brightness: f32,
+    blend: BlendMode,
     mask: Option<BTreeSet<KeyId>>,
     /// Reused between renders.
     buf: Vec<Rgba>,
@@ -42,17 +43,22 @@ impl Compositor {
         let scene = layers
             .iter()
             .any(|l| l.is_active() && matches!(l.effect, EffectSpec::Scene { .. }));
-        let slots: Vec<Slot> = layers
+        let mut slots: Vec<Slot> = layers
             .iter()
             .filter(|l| l.is_active())
             .map(|l| Slot {
                 effect: make(&l.effect),
                 opacity: l.opacity,
                 brightness: l.brightness,
+                blend: l.blend,
                 mask: l.mask.clone(),
                 buf: Vec::new(),
             })
             .collect();
+        // Nothing is below the lowest layer: a mode that needs something there would only turn it black.
+        if let Some(lowest) = slots.last_mut() {
+            lowest.blend = BlendMode::Blend;
+        }
         Self {
             limiters: scene.then(Limiters::default),
             slots,
@@ -91,15 +97,12 @@ impl Compositor {
                     continue;
                 }
                 let alpha = (f32::from(src.a) * slot.opacity).round() as u8;
-                if alpha == 0 {
+                // A key without light leaves what is below as it is, except under Reveal, which darkens it.
+                if alpha == 0 && slot.blend != BlendMode::Reveal {
                     continue;
                 }
                 let above = scale(src.rgb, slot.brightness);
-                *dst = Rgb::new(
-                    lerp(dst.r, above.r, alpha),
-                    lerp(dst.g, above.g, alpha),
-                    lerp(dst.b, above.b, alpha),
-                );
+                *dst = mix(slot.blend, *dst, above, alpha, slot.opacity);
             }
         }
         if let Some(limiters) = &mut self.limiters
@@ -113,10 +116,50 @@ impl Compositor {
     }
 }
 
-/// `below` to `above` by `alpha / 255`, rounded.
-fn lerp(below: u8, above: u8, alpha: u8) -> u8 {
-    let (b, a, alpha) = (u32::from(below), u32::from(above), u32::from(alpha));
-    ((b * (255 - alpha) + a * alpha + 127) / 255) as u8
+/// `f` on each channel of the two colours.
+fn each(below: Rgb, above: Rgb, f: impl Fn(u32, u32) -> u32) -> Rgb {
+    let f = |b: u8, c: u8| f(u32::from(b), u32::from(c)) as u8;
+    Rgb::new(
+        f(below.r, above.r),
+        f(below.g, above.g),
+        f(below.b, above.b),
+    )
+}
+
+/// One key: a layer's `above` mixed into what is `below`. `alpha` is the effect's alpha times `opacity`, so
+/// `above * alpha` is the light the layer puts on the key. Whole numbers, rounded once.
+fn mix(mode: BlendMode, below: Rgb, above: Rgb, alpha: u8, opacity: f32) -> Rgb {
+    // 1.0 as the product of two of 255.
+    const ONE: u32 = 255 * 255;
+    let top = |c: Rgb| u32::from(c.r.max(c.g).max(c.b));
+    let alpha = u32::from(alpha);
+    // How much of the key the layer lights: its brightest channel times `alpha`, out of `ONE`.
+    let lit = top(above) * alpha;
+    // `below` gives way where the layer is lit, and `add / ONE` comes in its place.
+    let lit_over = |b: u32, add: u32| (b * (ONE - lit) + add + ONE / 2) / ONE;
+    let light = |c: u32| (c * alpha + 127) / 255;
+    match mode {
+        BlendMode::Blend => each(below, above, |b, c| lit_over(b, c * alpha * 255)),
+        BlendMode::Cover => each(below, above, |b, c| {
+            (b * (255 - alpha) + c * alpha + 127) / 255
+        }),
+        BlendMode::Add => each(below, above, |b, c| (b + light(c)).min(255)),
+        BlendMode::Brightest => each(below, above, |b, c| b.max(light(c))),
+        // The layer's hue at the brightness of `below`: `c / top(above) * top(below)`, the division cancelled.
+        BlendMode::Tint => {
+            let level = top(below);
+            each(below, above, |b, c| lit_over(b, c * alpha * level))
+        }
+        BlendMode::Reveal => {
+            let opacity = (255.0 * opacity).round() as u32;
+            let keep = ONE - 255 * opacity + lit;
+            each(below, above, |b, _| (b * keep + ONE / 2) / ONE)
+        }
+        BlendMode::CutOut => each(below, above, |b, _| lit_over(b, 0)),
+        BlendMode::Contrast => each(below, above, |b, c| {
+            ((b * 255).abs_diff(c * alpha) + 127) / 255
+        }),
+    }
 }
 
 pub(crate) fn scale(c: Rgb, factor: f32) -> Rgb {
@@ -317,6 +360,143 @@ mod tests {
         top.brightness = 0.5;
         let mut c = comp(&[top], vec![Probe::solid(Rgb::new(200, 100, 0))]);
         assert_eq!(render(&mut c, &grid()).0[0], Rgb::new(100, 50, 0));
+    }
+
+    /// What a key shows with `top` (colour, alpha) in `mode` at `opacity` over an opaque `below`.
+    fn mixed(mode: BlendMode, below: Rgb, top: Rgba, opacity: f32) -> Rgb {
+        let layers = [
+            Layer {
+                blend: mode,
+                ..layer(opacity)
+            },
+            layer(1.0),
+        ];
+        let probes = vec![Probe::new(top, Next::Static), Probe::solid(below)];
+        render(&mut comp(&layers, probes), &grid()).0[0]
+    }
+
+    const BELOW: Rgb = Rgb::new(200, 100, 40);
+
+    /// For each mode: an unlit, a half lit and a fully lit key, then the lit one at opacity 0.5 and at alpha 128.
+    #[test]
+    fn every_mode_has_its_exact_values() {
+        use BlendMode::*;
+        let rgb = |v: [u8; 3]| Rgb::new(v[0], v[1], v[2]);
+        let unlit = Rgb::BLACK;
+        let half = Rgb::new(0, 0, 128);
+        let full = Rgb::new(0, 255, 51);
+        #[rustfmt::skip]
+        let table = [
+            // mode,    unlit,          half,            full,          opacity 0.5,     alpha 128
+            (Blend,     [200, 100, 40], [100, 50, 148],  [0, 255, 51],  [100, 178, 46],  [100, 178, 46]),
+            (Cover,     [0, 0, 0],      [0, 0, 128],     [0, 255, 51],  [100, 178, 46],  [100, 178, 46]),
+            (Add,       [200, 100, 40], [200, 100, 168], [200, 255, 91],[200, 228, 66],  [200, 228, 66]),
+            (Brightest, [200, 100, 40], [200, 100, 128], [200, 255, 51],[200, 128, 40],  [200, 128, 40]),
+            (Tint,      [200, 100, 40], [100, 50, 120],  [0, 200, 40],  [100, 150, 40],  [100, 150, 40]),
+            (Reveal,    [0, 0, 0],      [100, 50, 20],   [200, 100, 40],[200, 100, 40],  [100, 50, 20]),
+            (CutOut,    [200, 100, 40], [100, 50, 20],   [0, 0, 0],     [100, 50, 20],   [100, 50, 20]),
+            (Contrast,  [200, 100, 40], [200, 100, 88],  [200, 155, 11],[200, 28, 14],   [200, 28, 14]),
+        ];
+        assert_eq!(table.map(|row| row.0), BlendMode::ALL);
+        for (mode, a, b, c, d, e) in table {
+            let of = |top, opacity| mixed(mode, BELOW, top, opacity);
+            let got = [
+                of(Rgba::opaque(unlit), 1.0),
+                of(Rgba::opaque(half), 1.0),
+                of(Rgba::opaque(full), 1.0),
+                of(Rgba::opaque(full), 0.5),
+                of(Rgba::new(full, 128), 1.0),
+            ];
+            assert_eq!(got, [a, b, c, d, e].map(rgb), "{mode:?}");
+            // A key the effect leaves clear is an unlit one, and so is any key under a mask that misses it.
+            let clear = of(Rgba::CLEAR, 1.0);
+            let expected = if mode == Reveal { unlit } else { BELOW };
+            assert_eq!(clear, expected, "{mode:?} clear");
+        }
+        // Reveal at half opacity takes half of the way to the dark.
+        assert_eq!(
+            mixed(Reveal, BELOW, Rgba::CLEAR, 0.5),
+            Rgb::new(100, 50, 20)
+        );
+    }
+
+    #[test]
+    fn keys_outside_the_mask_are_left_alone_in_every_mode() {
+        for mode in BlendMode::ALL {
+            let mut top = layer(1.0);
+            top.blend = mode;
+            top.mask = Some([KeyId::Grid(1)].into());
+            let probes = vec![Probe::solid(Rgb::WHITE), Probe::solid(BELOW)];
+            let (frame, _) = render(&mut comp(&[top, layer(1.0)], probes), &grid());
+            assert_eq!([frame[0], frame[2], frame[3]], [BELOW; 3], "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn the_lowest_active_layer_ignores_its_mode() {
+        for mode in BlendMode::ALL {
+            let lowest = Layer {
+                blend: mode,
+                ..layer(1.0)
+            };
+            let hidden = Layer {
+                enabled: false,
+                ..layer(1.0)
+            };
+            let layers = [lowest, hidden];
+            let mut c = comp(&layers, vec![Probe::solid(BELOW)]);
+            assert_eq!(render(&mut c, &grid()).0[0], BELOW, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn three_layers_mix_down_in_order() {
+        let layers = [
+            Layer {
+                blend: BlendMode::CutOut,
+                ..layer(1.0)
+            },
+            Layer {
+                blend: BlendMode::Add,
+                ..layer(1.0)
+            },
+            layer(1.0),
+        ];
+        let probes = vec![
+            Probe::solid(Rgb::new(128, 0, 0)),
+            Probe::solid(Rgb::new(100, 100, 0)),
+            Probe::solid(BELOW),
+        ];
+        // Add first: (255, 200, 40), then CutOut takes 128/255 of it away.
+        let (frame, _) = render(&mut comp(&layers, probes), &grid());
+        assert_eq!(frame[0], Rgb::new(127, 100, 20));
+    }
+
+    /// A scene that draws opaque black on its dark keys must not hide the Wave under it.
+    #[test]
+    fn a_dark_key_of_an_opaque_scene_shows_the_wave_below() {
+        let galaxy = Layer::new(EffectSpec::default_for(EffectKind::Scene(
+            led_core::Scene::Galaxy,
+        )));
+        let wave = Layer::new(EffectSpec::default_for(EffectKind::Wave));
+        let grid = KeyGrid::from_layout(&Layout::generic_grid(6, 21));
+        let frame = |layers: &[Layer]| render(&mut Compositor::new(layers), &grid).0.to_vec();
+        let top = frame(std::slice::from_ref(&galaxy));
+        let below = frame(std::slice::from_ref(&wave));
+        let both = frame(&[galaxy.clone(), wave.clone()]);
+        let mut dark = 0;
+        for ((top, below), both) in top.iter().zip(&below).zip(&both) {
+            if *top == Rgb::BLACK {
+                assert_eq!(both, below);
+                dark += 1;
+            }
+        }
+        assert!(dark > 0, "Galaxy has black keys");
+        let covering = Layer {
+            blend: BlendMode::Cover,
+            ..galaxy
+        };
+        assert_eq!(frame(&[covering, wave]), top);
     }
 
     #[test]
