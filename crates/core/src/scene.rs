@@ -151,6 +151,27 @@ scenes! {
             direction: false,
             covers: false,
         },
+        Portal {
+            label: "Portal",
+            description: "Two linked rings: light dives in at the key and comes out half a board away.",
+            colors: [0x1fa2ff, 0xff8a1f],
+            direction: true,
+            covers: false,
+        },
+        Dominoes {
+            label: "Dominoes",
+            description: "Keys topple one after another along the row and round the corner, then stand up again.",
+            colors: [0xffffff, 0x14e08a, 0x1450ff],
+            direction: false,
+            covers: false,
+        },
+        Echo {
+            label: "Echo",
+            description: "The press and its mirror image step across the board, smaller and weaker each time.",
+            colors: [0xffd6f2, 0xff3dbb, 0x5a2bff],
+            direction: false,
+            covers: false,
+        },
 
         // End of the reactive scenes.
     }

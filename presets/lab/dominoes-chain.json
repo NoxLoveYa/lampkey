@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Chain reaction",
+  "meta": { "author": "led-setter", "description": "A fast run from yellow to pink.",
+            "tags": ["reactive", "colorful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "dominoes", "speed": 1.5, "direction": "right",
+                  "colors": ["#ffe600", "#ff5a1f", "#ff1f7a", "#7a2bff"] } }
+  ]
+}

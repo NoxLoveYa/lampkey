@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Ivory tiles",
+  "meta": { "author": "led-setter", "description": "Warm white tiles tip over and lie in amber.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "dominoes", "speed": 0.8, "direction": "right",
+                  "colors": ["#fff4e0", "#ffa64d", "#7a2f08"] } }
+  ]
+}

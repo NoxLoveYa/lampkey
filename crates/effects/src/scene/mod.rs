@@ -48,6 +48,9 @@ pub(crate) fn build(
         Scene::Sparks => Box::new(reactive::Sparks::new(colors, speed, direction)),
         Scene::Lightning => Box::new(reactive::Lightning::new(colors, speed, direction)),
         Scene::Shockwave => Box::new(reactive::Shockwave::new(colors, speed, direction)),
+        Scene::Portal => Box::new(reactive::Portal::new(colors, speed, direction)),
+        Scene::Dominoes => Box::new(reactive::Dominoes::new(colors, speed, direction)),
+        Scene::Echo => Box::new(reactive::Echo::new(colors, speed, direction)),
         // End of the reactive scenes.
     }
 }
