@@ -190,12 +190,13 @@ export component PresetScreen inherits StageScreen {
             alignment: center;
             spacing: Tokens.low ? 18px : 26px;
 
-            if PresetUi.readable: facts := Rectangle {
+            // Of a file that can't be read there are none, but the arrows keep their place.
+            facts := Rectangle {
                 property <length> part: (self.width - 3 * 24px) / 4.3;
 
                 height: 48px;
 
-                Fact {
+                if PresetUi.readable: Fact {
                     x: 0px;
                     y: 0px;
                     width: 1.3 * facts.part;
@@ -203,7 +204,7 @@ export component PresetScreen inherits StageScreen {
                     text: PresetUi.made;
                 }
 
-                Fact {
+                if PresetUi.readable: Fact {
                     x: 1.3 * facts.part + 24px;
                     y: 0px;
                     width: facts.part;
@@ -212,7 +213,7 @@ export component PresetScreen inherits StageScreen {
                     text: PresetUi.more;
                 }
 
-                Fact {
+                if PresetUi.readable: Fact {
                     x: 2.3 * facts.part + 48px;
                     y: 0px;
                     width: 1.2 * facts.part;
@@ -221,7 +222,7 @@ export component PresetScreen inherits StageScreen {
                     text: PresetUi.fit;
                 }
 
-                Fact {
+                if PresetUi.readable: Fact {
                     x: 3.5 * facts.part + 72px;
                     y: 0px;
                     width: 0.8 * facts.part;
@@ -232,6 +233,8 @@ export component PresetScreen inherits StageScreen {
 
             HorizontalLayout {
                 height: 32px;
+                // The arrow, not its fill, ends at the margin.
+                padding-right: -7px;
                 spacing: 8px;
 
                 if PresetUi.on-keyboard: Tag {

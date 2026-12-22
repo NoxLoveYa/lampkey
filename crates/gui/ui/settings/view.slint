@@ -396,6 +396,8 @@ export component AboutScreen inherits PageScreen {
 // The licences of everything in led-setter: a text to read. The keys scroll it from wherever the focus is.
 export component LicencesScreen inherits PageScreen {
     property <length> line: 21px;
+    // A page of the keys: whole lines, so that none is cut under the title.
+    property <length> page: max(1, floor(text.visible-height / root.line) - 2) * root.line;
     // Only the lines in view exist, because the licences of all libraries have thousands.
     property <int> first: max(0, floor(-text.content-y / root.line) - 1);
     property <int> count: min(SettingsUi.licence-lines.length - root.first, ceil(text.visible-height / root.line) + 2);
@@ -413,8 +415,8 @@ export component LicencesScreen inherits PageScreen {
         key-pressed(event) => {
             if (event.text == Key.DownArrow) { root.scroll(3 * root.line); return accept; }
             if (event.text == Key.UpArrow) { root.scroll(-3 * root.line); return accept; }
-            if (event.text == Key.PageDown) { root.scroll(text.visible-height - 2 * root.line); return accept; }
-            if (event.text == Key.PageUp) { root.scroll(2 * root.line - text.visible-height); return accept; }
+            if (event.text == Key.PageDown) { root.scroll(root.page); return accept; }
+            if (event.text == Key.PageUp) { root.scroll(-root.page); return accept; }
             if (event.text == Key.Home) { root.scroll(-text.content-height); return accept; }
             if (event.text == Key.End) { root.scroll(text.content-height); return accept; }
             return reject;
@@ -431,19 +433,20 @@ export component LicencesScreen inherits PageScreen {
 
             text := ScrollArea {
                 vertical-stretch: 1;
-                content-height: SettingsUi.licence-lines.length * root.line + 40px;
+                content-height: SettingsUi.licence-lines.length * root.line + 2 * root.line;
 
                 for i in root.count: Words {
                     property <LicenceLine> entry: SettingsUi.licence-lines[root.first + i];
 
                     x: Tokens.gutter;
-                    y: 8px + (root.first + i) * root.line;
+                    y: (root.first + i) * root.line;
                     width: root.width - 2 * Tokens.gutter;
                     height: root.line;
                     text: self.entry.text;
                     color: self.entry.heading ? Tokens.ink : Tokens.soft;
-                    font-size: Tokens.text-small;
+                    font-size: self.entry.heading ? Tokens.text-h3 : Tokens.text-small;
                     font-weight: self.entry.heading ? Tokens.weight-title : Tokens.weight-text;
+                    letter-spacing: self.entry.heading ? Tokens.track-h3 : 0px;
                     overflow: elide;
                 }
             }

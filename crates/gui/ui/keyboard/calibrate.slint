@@ -287,6 +287,8 @@ export component CalibrateView inherits StageScreen {
                     title: root.rounds || root.fine ? Switches.cal-progress : "Nothing was changed";
                     steps: root.rounds || root.fine ? 3 : 0;
                     done: Switches.cal-round;
+                    // The text of the last button, not its fill, ends at the margin.
+                    padding-right: -10px;
 
                     Label {
                         text: Switches.cal-pace;

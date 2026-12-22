@@ -10,7 +10,7 @@ use slint::{ComponentHandle, SharedPixelBuffer};
 
 use crate::{
     keyboard::desk::{Desk, he60_plus, he60_plus_iso, keyboard, lekker, with_switch},
-    support::{daemon::Ctx, press_key, render, resize, settle, shell},
+    support::{daemon::Ctx, press_key, press_text, render, resize, settle, shell},
 };
 
 /// Presses keys and looks for the focus after each.
@@ -123,6 +123,50 @@ fn a_keyboard_is_set_up_with_the_keys() {
     assert_eq!(page(), KeyboardPage::Setup);
     w.press(&[Escape], Screen::Lighting);
 }
+
+#[test]
+fn a_look_is_renamed_and_brought_back_with_the_keys() {
+    let c = Ctx::on(Screen::Lighting);
+    let w = Walk::new(&c);
+    w.press(&[Tab, Tab, Tab, Tab, Enter], Screen::Looks);
+    // The second card, its button, its menu; the first row is "Rename". The name is selected, so typing replaces it.
+    w.press(&[Right, Tab, Tab, Enter, Enter], Screen::Looks);
+    press_text(&c.window, "Bed");
+    let log = w.press(&[Enter], Screen::Looks);
+    let renames = |r: &Request| matches!(r, Request::RenameProfile { name, .. } if name == "Bed");
+    assert!(log.iter().any(renames), "{log:?}");
+    // The focus is back on the menu. Cancel leaves the look as it is.
+    w.press(&[Enter, Enter, Escape], Screen::Looks);
+    w.press(&[Enter, Key::End, Enter, Back, Enter], Screen::Looks);
+    let looks = || c.fake.borrow().list().profiles.len();
+    let before = looks();
+    w.press(&[Enter, Key::End, Enter], Screen::Looks);
+    press_key(&c.window, Enter);
+    c.pump();
+    assert_eq!(looks(), before - 1);
+    // From the card over its two buttons to "Undo" of the message, which goes when it is done. `Walk::press` takes its
+    // time after each key, and the message does not wait that long.
+    for _ in 0..3 {
+        press_key(&c.window, Tab);
+    }
+    settle();
+    w.press(&[Enter], Screen::Looks);
+    assert_eq!(looks(), before);
+    w.press(&[Tab], Screen::Looks);
+}
+
+#[test]
+fn the_licences_are_read_with_the_keys() {
+    let c = Ctx::on(Screen::Lighting);
+    let w = Walk::new(&c);
+    // The strip, its end, the three areas, the keyboard and the gear.
+    w.press(&[Tab, Tab, Tab, Tab, Tab, Tab, Enter], Screen::Settings);
+    w.press(&[Right, Enter], Screen::About);
+    w.press(&[Tab, Enter], Screen::Licences);
+    w.press(&[Key::PageDown, Down, Key::Home, Escape], Screen::About);
+    w.press(&[Tab], Screen::About);
+}
+
 #[test]
 fn a_look_is_deleted_with_the_keys() {
     let c = Ctx::on(Screen::Lighting);

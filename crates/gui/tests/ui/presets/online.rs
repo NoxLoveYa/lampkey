@@ -263,13 +263,13 @@ fn a_preset_that_stays_open_is_downloaded_and_one_passed_over_is_not() {
     settle();
     assert_eq!(on.state("Tide"), "Idle");
     assert_eq!(on.state(&name), "Downloading(0)");
-    assert_eq!(ui.get_sub(), "Getting it, 0 %");
+    assert_eq!(ui.get_sub(), "Getting it, 0%");
     on.c.app.online_msg(Msg::Progress {
         round: 0,
         id: id(&format!("effect/{}", name.to_lowercase())),
         pct: 40,
     });
-    assert_eq!(ui.get_sub(), "Getting it, 40 %");
+    assert_eq!(ui.get_sub(), "Getting it, 40%");
     shot_both("preset-online-getting", &on.c.window);
     on.run();
     assert_eq!(on.state(&name), "Ready");
@@ -306,14 +306,14 @@ fn use_downloads_first_and_choose_keys_waits_for_the_file() {
     let on = Online::listed();
     on.use_card("Sunrise");
     assert_eq!(on.state("Sunrise"), "Downloading(0)");
-    assert_eq!(card_line(&on.c, "Sunrise"), "Getting it, 0 %");
+    assert_eq!(card_line(&on.c, "Sunrise"), "Getting it, 0%");
     assert!(!on.button_works("Sunrise"));
     on.c.app.online_msg(Msg::Progress {
         round: 0,
         id: id("profile/sunrise"),
         pct: 40,
     });
-    assert_eq!(card_line(&on.c, "Sunrise"), "Getting it, 40 %");
+    assert_eq!(card_line(&on.c, "Sunrise"), "Getting it, 40%");
     on.run();
     let used = |id: &str| LookState::Preset {
         key: format!("online/{id}"),
@@ -531,7 +531,7 @@ fn a_preset_for_a_newer_app_says_which_and_cannot_be_used() {
     assert!(!page.get_main_enabled() && !page.get_save_enabled());
     assert_eq!(
         (page.get_main_tip().as_str(), page.get_fit().as_str()),
-        (needs, "Needs a newer app")
+        (needs, "Needs a newer led-setter")
     );
     settle();
     shot_both("preset-online-newer", &on.c.window);

@@ -113,7 +113,7 @@ pub(super) fn places_text(n: usize) -> String {
 }
 
 pub(super) fn getting_text(percent: u8) -> String {
-    format!("Getting it, {percent} %")
+    format!("Getting it, {percent}%")
 }
 
 /// "60HE+": the model without its maker, as a person says it.

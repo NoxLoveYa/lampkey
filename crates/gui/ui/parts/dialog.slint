@@ -4,6 +4,8 @@ import { Ground } from "control.slint";
 import { FocusMode, KeyScope, OnOpened } from "focus.slint";
 import { Soft, H2 } from "text.slint";
 
+enum DialogButton { none, main, cancel }
+
 // A dialog on a veil over the whole window: title, text, its children, then the buttons, Cancel and the main one at
 // the right. It shows while `open` is true; the owner sets that false in `accepted` and `cancelled`. Enter does what
 // the main button does, Esc cancels. Tab stays inside, and the focus goes back to what opened it.
@@ -29,6 +31,16 @@ export component Dialog inherits Rectangle {
     callback key(KeyEvent) -> EventResult;
 
     property <bool> up;
+    // The button to get the focus.
+    property <DialogButton> called;
+
+    // The focus goes to the button Enter stands for. Call it when the dialog goes to another step, too: the button that
+    // had the focus may be gone.
+    public function focus-button() {
+        root.called = root.main != "" && root.main-enabled ? DialogButton.main
+            : root.cancel != "" ? DialogButton.cancel
+            : DialogButton.none;
+    }
 
     width: 0px;
     height: 0px;
@@ -62,7 +74,10 @@ export component Dialog inherits Rectangle {
             OnOpened {
                 opened => {
                     veil.here = true;
-                    if (!root.own-focus) { keys.focus(); }
+                    if (!root.own-focus) {
+                        keys.focus();
+                        root.focus-button();
+                    }
                 }
             }
 
@@ -145,10 +160,28 @@ export component Dialog inherits Rectangle {
                             if root.cancel != "": Button {
                                 text: root.cancel;
                                 on: Ground.pop;
+                                property <bool> called: root.called == DialogButton.cancel;
+                                function answer() {
+                                    if (self.called) {
+                                        self.focus();
+                                        root.called = DialogButton.none;
+                                    }
+                                }
+                                init => { self.answer(); }
+                                changed called => { self.answer(); }
                                 clicked => { root.cancelled(); }
                             }
 
                             if root.main != "": Button {
+                                property <bool> called: root.called == DialogButton.main;
+                                function answer() {
+                                    if (self.called) {
+                                        self.focus();
+                                        root.called = DialogButton.none;
+                                    }
+                                }
+                                init => { self.answer(); }
+                                changed called => { self.answer(); }
                                 text: root.main;
                                 kind: ButtonKind.main;
                                 enabled: root.main-enabled;

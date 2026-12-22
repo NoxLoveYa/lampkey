@@ -276,7 +276,7 @@ pub struct Row {
     pub id: String,
     pub name: String,
     pub status: Status,
-    /// "Not installed", "Installing, 45 %", "1.8.0, up to date", "1.9.0 is ready, you have 1.8.0".
+    /// "Not installed", "Installing, 45%", "1.8.0, up to date", "1.9.0 is ready, you have 1.8.0".
     pub line: String,
     pub can_install: bool,
     pub can_update: bool,
@@ -307,7 +307,7 @@ pub fn rows(library: &Library, machine: &Machine) -> Vec<Row> {
                         } else {
                             (done * 100 / total).min(100)
                         };
-                        (Status::Installing, format!("Installing, {pct} %"))
+                        (Status::Installing, format!("Installing, {pct}%"))
                     }
                     Flow::Removing { .. } => (Status::Installing, "Removing".into()),
                     _ => (Status::Installing, "Installing".into()),

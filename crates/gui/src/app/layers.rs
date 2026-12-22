@@ -132,9 +132,6 @@ fn keys_text(layer: &Layer, layout: Option<&Layout>) -> String {
     }
 }
 
-/// Up to this many layers the cards are high enough for a close-up; `Pile.many` in `card.slint` says the same.
-const HIGH_CARDS: usize = 6;
-
 /// The picture of a layer: the layer alone, at full strength, also while it is hidden. `whole`: never from close up.
 pub(super) fn cover_of(layer: &Layer, whole: bool) -> CoverSpec {
     let mut shown = layer.clone();
@@ -289,11 +286,8 @@ impl App {
             });
             let held = s.layers.drag.is_some();
             let cards = (!held).then(|| cards(draft));
-            let whole = layers.len() > HIGH_CARDS;
-            let specs = layers
-                .iter()
-                .map(|l| cover_of(l, whole))
-                .collect::<Vec<_>>();
+            // Side by side they are one stack, so all show the same keyboard.
+            let specs = layers.iter().map(|l| cover_of(l, true)).collect::<Vec<_>>();
             (cards, (!held).then_some(specs), chosen, layers.len())
         };
         let window = self.window.upgrade();
@@ -306,7 +300,8 @@ impl App {
             ui.set_moves(moves);
             ui.set_can_add(n < MAX_LAYERS);
             ui.set_add_tip(if n < MAX_LAYERS { "" } else { FULL }.into());
-            let (sub, strength, keys, name) = chosen.unwrap_or_default();
+            let (sub, strength, keys, name) = chosen
+                .unwrap_or_else(|| ("No layers yet".into(), 0.0, String::new(), String::new()));
             ui.set_sub(sub.into());
             ui.set_strength_text(layer_view::percent(strength).into());
             if write_sliders {

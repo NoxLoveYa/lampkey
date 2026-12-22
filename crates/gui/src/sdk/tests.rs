@@ -1016,7 +1016,7 @@ fn the_sdk_list_shows_each_state() {
         status(&rig),
         (
             Status::Installing,
-            "Installing, 25 %".into(),
+            "Installing, 25%".into(),
             false,
             false,
             false

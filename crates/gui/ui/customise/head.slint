@@ -27,7 +27,8 @@ export component CustomiseHead inherits Head {
     sub-leads: CustomiseUi.ready;
     sub-clicked => { Shell.go(Screen.layers); }
 
-    Button {
+    // Without a layer the keyboard is dark: nothing to pause.
+    if CustomiseUi.ready: Button {
         kind: ButtonKind.quiet;
         icon: CustomiseUi.paused ? Icons.play : Icons.pause;
         tip: CustomiseUi.paused ? "Play the picture" : "Pause the picture";

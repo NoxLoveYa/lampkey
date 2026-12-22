@@ -175,7 +175,7 @@ impl App {
         ui.set_name_rows(model(if rows.len() > 1 { rows } else { Vec::new() }));
         let state = entry.as_ref().map(devices::state);
         ui.set_state(state.as_ref().map_or(
-            "No keyboard connected. Plug one in and this look lights it.".into(),
+            "No keyboard connected. Plug one in to set it up.".into(),
             |s| s.text.as_str().into(),
         ));
         ui.set_state_trouble(state.as_ref().is_none_or(|s| s.trouble));

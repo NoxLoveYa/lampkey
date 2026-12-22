@@ -32,6 +32,8 @@ export component LayersDialogs inherits Rectangle {
         title: "Save this layer as a preset";
         text: "Find it under Presets, Yours.";
         main: "Save";
+        main-enabled: LayersUi.save-error == "";
+        main-tip: LayersUi.save-error;
         own-focus: true;
         accepted => { LayersUi.save(); }
         cancelled => { LayersUi.save-cancel(); }

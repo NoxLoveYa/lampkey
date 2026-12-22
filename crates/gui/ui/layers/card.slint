@@ -6,15 +6,22 @@ import { Icon, Icons } from "../parts/icon.slint";
 import { Words } from "../parts/text.slint";
 import { LayersCard, LayersUi } from "state.slint";
 
-// The sizes of the pile. From 7 layers on the cards are low, 8 side by side, so that all 16 fit.
+// The sizes of the pile. From 7 layers on the cards are narrow, 8 side by side, and from 9 on low, in two rows, so
+// that all 16 fit.
 export global Pile {
     in property <int> count: LayersUi.cards.length;
     out property <bool> many: self.count > 6;
+    out property <bool> flat: self.count > 8;
     out property <int> columns: self.many ? 8 : 6;
     out property <length> gap: self.many ? 8px : 12px;
-    out property <length> height: self.many ? (Tokens.low ? 48px : 52px) : (Tokens.low ? 102px : 112px);
+    out property <length> height: self.flat ? (Tokens.low ? 48px : 52px)
+        : self.many ? (Tokens.low ? 86px : 94px) : (Tokens.low ? 102px : 112px);
     out property <length> pad: self.many ? 4px : 6px;
-    out property <length> picture: self.many ? (Tokens.low ? 20px : 24px) : (Tokens.low ? 56px : 64px);
+    out property <length> picture: self.flat ? (Tokens.low ? 20px : 24px) : (Tokens.low ? 56px : 64px);
+    // How far the picture of a low card goes on behind its edges: a strip out of the keyboard says more than a whole
+    // one 24 px high.
+    out property <length> hidden-x: self.flat ? 10px : 0px;
+    out property <length> hidden-y: self.flat ? 14px : 0px;
 }
 
 // What a layer looks like: also the one that is held, which is only a picture of it (`index` -1).
@@ -33,14 +40,22 @@ export component LayerFace inherits Rectangle {
     background: root.fill;
     animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
 
-    Picture {
+    Rectangle {
         x: Pile.pad;
         y: Pile.pad;
         width: parent.width - 2 * Pile.pad;
         height: Pile.picture;
-        picture: root.picture;
-        group: CoverGroup.layers;
-        index: root.index;
+        clip: Pile.flat;
+
+        Picture {
+            x: -Pile.hidden-x;
+            y: -Pile.hidden-y;
+            width: parent.width + 2 * Pile.hidden-x;
+            height: parent.height + 2 * Pile.hidden-y;
+            picture: root.picture;
+            group: CoverGroup.layers;
+            index: root.index;
+        }
     }
 
     // A hidden layer has 30 % of its picture.
@@ -59,11 +74,11 @@ export component LayerFace inherits Rectangle {
         height: Pile.picture + 2 * Pile.pad;
         border-width: Pile.pad;
         border-color: root.fill;
-        border-radius: Pile.pad + Tokens.radius-card;
+        border-radius: Pile.flat ? Tokens.radius-card : Pile.pad + Tokens.radius-card;
     }
 
-    // The thin ring of a low card is so round that it misses the outermost pixel of each corner.
-    if Pile.many: Rectangle {
+    // The thin ring of a narrow card is so round that it misses the outermost pixel of each corner.
+    if Pile.many && !Pile.flat: Rectangle {
         x: 0px;
         y: 0px;
         height: Pile.picture + 2 * Pile.pad;
