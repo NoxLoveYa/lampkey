@@ -215,8 +215,8 @@ impl Session {
             let seq = self.make(deleted.profile.clone(), preset, deleted.was_current);
             if let Some(making) = self.making_mut(seq) {
                 if let Some(draft) = &deleted.draft {
-                    making.stale_base = (!same_light(&draft.base, &deleted.profile))
-                        .then(|| draft.base.clone());
+                    making.stale_base =
+                        (!same_light(&draft.base, &deleted.profile)).then(|| draft.base.clone());
                     making.edits = Some(draft.edited.clone());
                 }
                 making.restores = Some(deleted);

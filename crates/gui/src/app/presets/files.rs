@@ -150,7 +150,7 @@ impl App {
         };
         match store.save(&preset) {
             Ok(entry) => {
-                self.reload_yours();
+                self.yours_saved(entry.clone());
                 self.show_all();
                 self.show_source(Source::Yours);
                 self.sync_presets_ui();
@@ -170,9 +170,9 @@ impl App {
             .with_page(|ui| ui.get_rename_text())
             .unwrap_or_default();
         match store.rename(&entry, &name) {
-            Ok(_) => {
+            Ok(renamed) => {
                 self.with_page(|ui| ui.set_rename_open(false));
-                self.reload_yours();
+                self.yours_saved(renamed);
                 self.sync_presets_ui();
             }
             Err(e) => {
@@ -200,7 +200,7 @@ impl App {
         }
         let at = |s: &crate::app::State| s.presets.page.keys.iter().position(|k| *k == entry.key);
         let at = at(&self.state.borrow());
-        self.reload_yours();
+        self.yours_removed(&entry.key);
         self.sync_presets_ui();
         if self.state.borrow().screen == Screen::Preset {
             self.go(Screen::Presets);
@@ -224,8 +224,8 @@ impl App {
             return;
         };
         match store.save(preset) {
-            Ok(_) => {
-                self.reload_yours();
+            Ok(entry) => {
+                self.yours_saved(entry);
                 self.sync_presets_ui();
                 self.toast(&format!("Restored {}", preset.name));
             }
@@ -245,7 +245,7 @@ impl App {
         };
         match written {
             Ok(()) => {
-                self.reload_yours();
+                self.yours_saved(entry.clone());
                 self.sync_presets_ui();
             }
             Err(e) => self.show_error(&format!("Couldn't restore {}: {e}", entry.title)),

@@ -324,7 +324,7 @@ impl App {
     }
 
     /// Writes what the filter leaves into the picker, while it is on show.
-    fn sync_offers(&self) {
+    pub(super) fn sync_offers(&self) {
         if self.state.borrow().screen != Screen::Picker {
             return;
         }

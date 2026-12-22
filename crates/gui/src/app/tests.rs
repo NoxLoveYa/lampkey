@@ -376,7 +376,11 @@ fn a_message_keeps_its_button_until_it_is_too_late() {
 
     // A message that stays: others go over it and it comes back, until its cause is gone or "Close".
     app.show_lasting(Lasting::DraftsNotWritten, "Not on disk");
-    assert_eq!(shell.get_toast_action(), "Undo", "the Undo is not taken away");
+    assert_eq!(
+        shell.get_toast_action(),
+        "Undo",
+        "the Undo is not taken away"
+    );
     pass(8_100);
     assert_eq!(shown(), (true, "Not on disk".into()));
     app.dismiss_error();

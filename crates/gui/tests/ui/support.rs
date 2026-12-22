@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gui::{MainWindow, Screen, Shell, Tokens, app::Tag, host::Host};
+use gui::{MainWindow, ReadYours, Screen, Shell, Tokens, Yours, app::Tag, host::Host};
 use led_core::ipc::Request;
 use slint::{
     ComponentHandle, LogicalPosition, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, SharedString,
@@ -302,6 +302,8 @@ pub struct StubHost {
     pub opened: RefCell<Vec<PathBuf>>,
     pub links: RefCell<Vec<String>>,
     pub dir: tempfile::TempDir,
+    /// `Some`: the presets folder is not read at once, the test runs the readings kept here.
+    pub reads: RefCell<Option<Vec<(u64, ReadYours)>>>,
 }
 
 impl Default for StubHost {
@@ -317,6 +319,7 @@ impl Default for StubHost {
             opened: RefCell::default(),
             links: RefCell::default(),
             dir: tempfile::tempdir().unwrap(),
+            reads: RefCell::default(),
         }
     }
 }
@@ -347,6 +350,15 @@ impl Host for StubHost {
     }
     fn presets_dir(&self) -> Option<PathBuf> {
         Some(self.presets())
+    }
+    fn read_presets(&self, reading: u64, read: ReadYours) -> Option<Yours> {
+        match self.reads.borrow_mut().as_mut() {
+            Some(reads) => {
+                reads.push((reading, read));
+                None
+            }
+            None => Some(read()),
+        }
     }
     fn open_url(&self, url: &str) -> io::Result<()> {
         self.links.borrow_mut().push(url.to_owned());

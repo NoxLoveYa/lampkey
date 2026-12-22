@@ -24,7 +24,7 @@ use crate::{
     host::export_file_name,
     layer_view,
     look::{OnKeyboard, Session},
-    presets::{self, Subject},
+    presets::{self, Entry, Subject},
 };
 
 /// The area `looks`: `ui/looks`.
@@ -376,9 +376,10 @@ impl App {
     /// The look as it is shown becomes a preset of Yours. The dialog stays open to say why it could not.
     fn save_as_preset(&self, id: &ProfileId, name: &str) {
         match self.write_look_preset(id, name) {
-            Ok(name) => {
+            Ok(entry) => {
+                let name = entry.title.clone();
                 self.close_dialog();
-                self.reload_yours();
+                self.yours_saved(entry);
                 self.sync_presets_ui();
                 self.toast(&format!("Saved {name} to Yours"));
             }
@@ -388,8 +389,8 @@ impl App {
         }
     }
 
-    /// Writes the preset's file and gives its name.
-    fn write_look_preset(&self, id: &ProfileId, name: &str) -> Result<String, String> {
+    /// Writes the preset's file and gives its entry.
+    fn write_look_preset(&self, id: &ProfileId, name: &str) -> Result<Entry, String> {
         let store = self.store().ok_or("Couldn't find the presets folder.")?;
         let author = store.author();
         let preset = {
@@ -402,8 +403,7 @@ impl App {
         };
         store
             .save(&preset)
-            .map_err(|e| format!("Couldn't save: {e}"))?;
-        Ok(preset.name)
+            .map_err(|e| format!("Couldn't save: {e}"))
     }
 
     /// Asks for a name; the look starts as one warm colour and Customise opens.

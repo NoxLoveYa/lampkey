@@ -1,9 +1,6 @@
 //! One preset as a large card: its words, its button and its picture.
 
-use std::{
-    collections::HashMap,
-    rc::Rc,
-};
+use std::{collections::HashMap, rc::Rc};
 
 use led_core::{
     EffectKind, EffectSpec, Layer, Layout, Rgb,

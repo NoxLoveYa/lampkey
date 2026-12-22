@@ -146,16 +146,6 @@ impl OnlineState {
     }
 }
 
-/// The presets of the files of `index` that are in the cache, read and checked again.
-fn cached_presets(env: &Env, index: &Index, stored: &HashSet<String>) -> HashMap<PresetId, Preset> {
-    index
-        .presets
-        .iter()
-        .filter(|e| stored.contains(&e.sha256))
-        .filter_map(|e| Some((e.id.clone(), env.cached(e)?)))
-        .collect()
-}
-
 /// The worker side: the environment and what stops it.
 pub(crate) struct Ctl {
     /// Shared so a job can start with no borrow of the controller held: it may answer on the spot.
@@ -203,8 +193,8 @@ pub(crate) fn age_text(secs: u64) -> String {
 }
 
 impl App {
-    /// The environment of the online presets; without one there are none. What is in the cache is read at once (no
-    /// network), so Presets can list the downloaded ones before the screen was ever opened.
+    /// The environment of the online presets; without one there are none. What is in the cache is read (no network),
+    /// so Presets can list the downloaded ones before the screen was ever opened.
     pub fn enable_online(&self, env: Env) {
         *self.online.borrow_mut() = Some(Ctl {
             env: Rc::new(env),
@@ -230,14 +220,50 @@ impl App {
             return;
         };
         let stored = env.stored();
-        let loaded = cached_presets(&env, &index, &stored);
-        let mut s = self.state.borrow_mut();
-        let online = &mut s.presets.online;
-        online.index = Some(index);
-        online.at = at;
-        online.stored = stored;
-        online.loaded = loaded;
-        online.rebuild();
+        {
+            let mut s = self.state.borrow_mut();
+            let online = &mut s.presets.online;
+            online.index = Some(index);
+            online.at = at;
+            online.stored = stored;
+            online.rebuild();
+        }
+        self.online_load_presets();
+    }
+
+    /// The presets of the files in the cache are read on a worker: each entry is listed meanwhile from the index.
+    fn online_load_presets(&self) {
+        let Some(env) = self.online.borrow().as_ref().map(|c| c.env.clone()) else {
+            return;
+        };
+        let missing: Vec<_> = {
+            let s = self.state.borrow();
+            let online = &s.presets.online;
+            let wanted = online.index.iter().flat_map(|i| &i.presets);
+            wanted
+                .filter(|e| online.stored.contains(&e.sha256) && !online.loaded.contains_key(&e.id))
+                .cloned()
+                .collect()
+        };
+        if !missing.is_empty() {
+            env.load_cached(missing);
+        }
+    }
+
+    fn cached_arrived(&self, presets: Vec<(PresetId, String, Preset)>) {
+        {
+            let mut s = self.state.borrow_mut();
+            let online = &mut s.presets.online;
+            for (id, sha, preset) in presets {
+                // The list may name another file by now.
+                if online.remote(&id).is_some_and(|r| r.index.sha256 == sha) {
+                    online.loaded.insert(id, preset);
+                }
+            }
+            online.rebuild();
+        }
+        self.sync_presets_ui();
+        self.sync_offers();
     }
 
     /// The presets opened: what is in the cache is looked at again, and the list is refreshed when Online is chosen.
@@ -528,6 +554,8 @@ impl App {
     pub fn online_msg(&self, msg: Msg) {
         let current = self.online.borrow().as_ref().map(|c| c.round);
         match msg {
+            // Not of a round: what is in the cache holds also after what ran was stopped.
+            Msg::Cached(presets) => self.cached_arrived(presets),
             Msg::Index { round, outcome } if Some(round) == current => self.index_arrived(outcome),
             Msg::Progress { round, id, pct } if Some(round) == current => {
                 self.progress_arrived(&id, pct)
@@ -545,22 +573,25 @@ impl App {
     fn index_arrived(&self, outcome: IndexOutcome) {
         let env = self.online.borrow().as_ref().map(|c| c.env.clone());
         let stored = env.as_ref().map(|e| e.stored()).unwrap_or_default();
-        // A new list may name other files: the ones in the cache are read again, so Presets keeps listing them.
-        let loaded = match (&outcome, &env) {
-            (IndexOutcome::Fresh { index, .. }, Some(env)) => cached_presets(env, index, &stored),
-            _ => HashMap::new(),
-        };
         {
             let mut s = self.state.borrow_mut();
             let online = &mut s.presets.online;
             online.refreshing = false;
             match outcome {
                 IndexOutcome::Fresh { index, at } => {
+                    // A new list may name other files: those are read again, the others stay as they are.
+                    let old = online.index.take();
+                    online.loaded.retain(|id, _| {
+                        let hash = |i: &Index| {
+                            let found = i.presets.iter().find(|e| &e.id == id);
+                            found.map(|e| e.sha256.clone())
+                        };
+                        old.as_ref().and_then(hash) == hash(&index)
+                    });
                     online.index = Some(*index);
                     online.at = at;
                     online.status = Status::Fine;
                     online.stored = stored;
-                    online.loaded = loaded;
                     online
                         .fetch
                         .retain(|_, f| matches!(f, Fetch::Downloading(_)));
@@ -579,6 +610,7 @@ impl App {
             }
             online.rebuild();
         }
+        self.online_load_presets();
         self.sync_presets_ui();
         self.online_selection_changed();
     }

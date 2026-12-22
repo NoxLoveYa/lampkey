@@ -26,6 +26,7 @@ mod picker;
 pub mod preset_list;
 mod presets;
 pub mod preview;
+pub use presets::{ReadYours, Yours};
 mod reference_layout;
 pub mod sample;
 pub mod sdk;
@@ -47,6 +48,17 @@ const LICENSE: &str = "MIT OR Apache-2.0";
 thread_local! {
     /// The controller, reachable from the closures `invoke_from_event_loop` runs on the UI thread.
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with the controller on the UI thread. Called from a worker thread.
+fn on_app(f: impl FnOnce(&App) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        APP.with(|app| {
+            if let Some(app) = app.borrow().clone() {
+                f(&app);
+            }
+        });
+    });
 }
 
 /// How the daemon (or the command line) started this GUI.
@@ -107,15 +119,7 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
     // The GUI owns every download: the daemon code path never builds `Http`. Workers report back to the UI thread.
     match sdk::Backend::native() {
         Some(backend) => {
-            let post: sdk::Post = std::sync::Arc::new(|msg| {
-                let _ = slint::invoke_from_event_loop(move || {
-                    APP.with(|app| {
-                        if let Some(app) = app.borrow().clone() {
-                            app.sdk_msg(msg);
-                        }
-                    });
-                });
-            });
+            let post: sdk::Post = std::sync::Arc::new(|msg| on_app(move |app| app.sdk_msg(msg)));
             app.enable_sdk(sdk::Env::native(backend, post));
         }
         None => log::warn!("no data folder: vendor SDKs can't be installed"),
@@ -123,15 +127,8 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
     // The online presets: nothing is fetched here, only when the Presets screen opens.
     match online::Backend::native() {
         Some(backend) => {
-            let post: online::Post = std::sync::Arc::new(|msg| {
-                let _ = slint::invoke_from_event_loop(move || {
-                    APP.with(|app| {
-                        if let Some(app) = app.borrow().clone() {
-                            app.online_msg(msg);
-                        }
-                    });
-                });
-            });
+            let post: online::Post =
+                std::sync::Arc::new(|msg| on_app(move |app| app.online_msg(msg)));
             app.enable_online(online::Env::native(backend, post));
         }
         None => log::warn!("no data folder: online presets are off"),
@@ -139,15 +136,8 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
     match platform::paths::Paths::discover() {
         Some(paths) => {
             // The list of switches comes from GitHub once per run, on the first open of the picker.
-            let post: switches::online::Post = std::sync::Arc::new(|fetched| {
-                let _ = slint::invoke_from_event_loop(move || {
-                    APP.with(|app| {
-                        if let Some(app) = app.borrow().clone() {
-                            app.switch_list_fetched(fetched);
-                        }
-                    });
-                });
-            });
+            let post: switches::online::Post =
+                std::sync::Arc::new(|fetched| on_app(move |app| app.switch_list_fetched(fetched)));
             app.enable_switches(SwitchSetup {
                 yours: paths.switches_dir(),
                 cache: paths.switches_cache_file(),

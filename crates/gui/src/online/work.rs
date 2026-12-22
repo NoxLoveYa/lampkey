@@ -29,6 +29,8 @@ pub const INDEX_URL: &str =
 /// A worker's report. Every job ends with exactly one result message, even when it panics.
 #[derive(Debug)]
 pub enum Msg {
+    /// Presets of files in the cache, each with the hash of the file it was asked for.
+    Cached(Vec<(PresetId, String, Preset)>),
     Index {
         round: u64,
         outcome: IndexOutcome,
@@ -139,6 +141,24 @@ impl Env {
     /// The preset of `entry` from the cache, checked. At most 64 KiB from disk.
     pub fn cached(&self, entry: &IndexEntry) -> Option<Preset> {
         job::cached(&self.backend, entry)
+    }
+
+    /// [`Env::cached`] of every entry on a worker.
+    pub fn load_cached(&self, entries: Vec<IndexEntry>) {
+        let (backend, post) = (self.backend.clone(), self.post.clone());
+        (self.spawn)(Box::new(move || {
+            let presets = worker::guarded(
+                || {
+                    let read = |e: IndexEntry| {
+                        let preset = job::cached(&backend, &e)?;
+                        Some((e.id, e.sha256, preset))
+                    };
+                    entries.into_iter().filter_map(read).collect()
+                },
+                Vec::new,
+            );
+            post(Msg::Cached(presets));
+        }));
     }
 
     /// [`job::refresh_index`] on a worker.

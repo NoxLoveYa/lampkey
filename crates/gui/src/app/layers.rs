@@ -749,18 +749,19 @@ impl App {
             return;
         };
         let old = self.same_named(&preset.name);
-        if let Err(e) = store.save(preset) {
-            fail(format!("It couldn't be saved: {e}"));
-            return;
-        }
+        let saved = match store.save(preset) {
+            Ok(saved) => saved,
+            Err(e) => return fail(format!("It couldn't be saved: {e}")),
+        };
         for entry in &old {
-            if let Err(e) = store.delete(entry) {
-                log::warn!("the replaced preset {} stays: {e}", entry.key);
+            match store.delete(entry) {
+                Ok(()) => self.yours_removed(&entry.key),
+                Err(e) => log::warn!("the replaced preset {} stays: {e}", entry.key),
             }
         }
         self.with_layers(|ui| ui.set_replace_open(false));
         self.close_layer_save();
-        self.reload_yours();
+        self.yours_saved(saved);
         self.sync_presets_ui();
         self.toast(&format!("{} is in your presets", preset.name));
     }

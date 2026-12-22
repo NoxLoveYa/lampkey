@@ -442,6 +442,29 @@ fn a_kept_list_is_not_shown_before_the_button_and_then_at_once() {
     assert_eq!(next.c.app.preset_card_names().len(), 5);
 }
 
+/// The files in the cache are read on a worker: the entry is listed at once and gets its preset when that is done.
+#[test]
+fn the_downloaded_presets_are_read_behind_the_list() {
+    let on = Online::listed();
+    on.use_card("Sunrise");
+    on.run();
+    assert_eq!(on.state("Sunrise"), "Ready");
+    // Another run of the app, with the same cache.
+    let next = Online {
+        c: on_board("60he-plus-ansi", &[]),
+        net: on.net.clone(),
+        published: fixture::publish(&[]),
+        jobs: Rc::default(),
+        inbox: Arc::default(),
+        clock: on.clock.clone(),
+    };
+    copy_dir(&on.dir(), &next.dir());
+    next.enable();
+    assert_eq!(next.state("Sunrise"), "Cached");
+    next.run();
+    assert_eq!(next.state("Sunrise"), "Ready");
+}
+
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for file in std::fs::read_dir(from).unwrap().map(Result::unwrap) {

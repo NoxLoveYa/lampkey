@@ -356,7 +356,12 @@ impl Session {
             .map(|m| m.profile.id.clone())
             .filter(|id| !there(id))
             .collect();
-        let lost: Vec<ProfileId> = self.drafts.keys().filter(|id| !there(id)).cloned().collect();
+        let lost: Vec<ProfileId> = self
+            .drafts
+            .keys()
+            .filter(|id| !there(id))
+            .cloned()
+            .collect();
         for id in gone {
             // A failed write is logged, and the next list tries again.
             let _ = self.in_use.forget(&id);

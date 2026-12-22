@@ -20,7 +20,7 @@ use led_core::{
 
 use crate::online::Failure;
 
-/// More files than this in the folder are not read (a folder of thousands would stall the screen).
+/// More files than this in the folder are not read, and no more are saved.
 const MAX_FILES: usize = 500;
 /// A preset's name, as a profile's.
 const MAX_NAME_CHARS: usize = 64;
@@ -97,6 +97,17 @@ impl Entry {
     }
 }
 
+/// What one reading of the folder found.
+#[derive(Default)]
+pub struct Yours {
+    pub(crate) entries: Vec<Entry>,
+    /// Files over the limit that were not read.
+    pub(crate) left_out: usize,
+}
+
+/// One reading of the folder, on whatever thread the host picks.
+pub type ReadYours = Box<dyn FnOnce() -> Yours + Send>;
+
 /// The presets folder. A missing folder is an empty list.
 pub struct Store {
     dir: PathBuf,
@@ -107,8 +118,8 @@ impl Store {
         Self { dir }
     }
 
-    /// Every `.json` file, by name. Files over the limit, damaged or newer are entries with the reason.
-    pub fn load(&self) -> Vec<Entry> {
+    /// The `.json` files, by file name.
+    fn files(&self) -> Vec<PathBuf> {
         let Ok(read) = fs::read_dir(&self.dir) else {
             return Vec::new();
         };
@@ -122,16 +133,28 @@ impl Store {
             })
             .collect();
         files.sort_by_key(|p| p.file_name().map(|n| n.to_ascii_lowercase()));
+        files
+    }
+
+    /// Every file up to the limit, by name. Damaged or newer files are entries with the reason.
+    pub fn read(&self) -> Yours {
+        let mut files = self.files();
+        let left_out = files.len().saturating_sub(MAX_FILES);
         files.truncate(MAX_FILES);
         let mut entries: Vec<Entry> = files.into_iter().map(read_entry).collect();
-        // By preset name, so the list does not depend on the file names.
-        entries.sort_by_cached_key(|e| e.title.to_lowercase());
-        entries
+        sort_by_name(&mut entries);
+        Yours { entries, left_out }
     }
 
     /// Writes `preset` to a new file named after it (`night-shift.json`, then `night-shift-2.json`), atomically.
     pub fn save(&self, preset: &Preset) -> io::Result<Entry> {
         let json = preset.to_json().map_err(io::Error::other)?;
+        // One more would be left out of the list, unseen.
+        if self.files().len() >= MAX_FILES {
+            return Err(io::Error::other(format!(
+                "Yours already holds {MAX_FILES} presets"
+            )));
+        }
         fs::create_dir_all(&self.dir)?;
         let stem = file_stem(&preset.name);
         let (file, name) = (1..)
@@ -198,6 +221,11 @@ impl Store {
     pub fn author(&self) -> String {
         crate::author::read(&self.dir)
     }
+}
+
+/// By preset name, so the list does not depend on the file names.
+pub fn sort_by_name(entries: &mut [Entry]) {
+    entries.sort_by_cached_key(|e| e.title.to_lowercase());
 }
 
 fn read_entry(file: PathBuf) -> Entry {
@@ -408,6 +436,19 @@ mod tests {
         Preset::from_layer(&layer, name, Meta::default(), None)
     }
 
+    #[test]
+    fn a_full_folder_takes_no_more_and_says_how_many_it_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_owned());
+        for n in 0..MAX_FILES {
+            fs::write(dir.path().join(format!("{n:03}.json")), "{}").unwrap();
+        }
+        assert!(store.save(&effect("One more")).is_err());
+        assert_eq!(store.read().left_out, 0);
+        fs::write(dir.path().join("zz.json"), "{}").unwrap();
+        assert_eq!(store.read().left_out, 1);
+    }
+
     fn built_in_entry() -> Entry {
         builtin().remove(0)
     }
@@ -448,7 +489,7 @@ mod tests {
         ] {
             assert_eq!(store.save(&effect(name)).unwrap().key, file, "{name}");
         }
-        assert_eq!(store.load().len(), 6);
+        assert_eq!(store.read().entries.len(), 6);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -491,12 +532,15 @@ mod tests {
     fn saved_presets_load_back_and_names_stay_unique() {
         let dir = temp("save");
         let store = Store::new(dir.clone());
-        assert!(store.load().is_empty(), "a missing folder is an empty list");
+        assert!(
+            store.read().entries.is_empty(),
+            "a missing folder is an empty list"
+        );
         let a = store.save(&effect("Night shift")).unwrap();
         let b = store.save(&effect("Night shift")).unwrap();
         assert_eq!(a.key, "yours/night-shift.json");
         assert_eq!(b.key, "yours/night-shift-2.json");
-        let loaded = store.load();
+        let loaded = store.read().entries;
         assert_eq!(loaded.len(), 2);
         assert_eq!(loaded[0].preset().unwrap(), &effect("Night shift"));
         assert!(
@@ -516,7 +560,7 @@ mod tests {
         let store = Store::new(dir.clone());
         let entry = store.save(&effect("Gone")).unwrap();
         store.delete(&entry).unwrap();
-        assert!(store.load().is_empty());
+        assert!(store.read().entries.is_empty());
         let builtin = builtin().remove(0);
         assert!(store.delete(&builtin).is_err());
         let outside = Entry {
@@ -540,7 +584,7 @@ mod tests {
             ("yours/night-shift.json", &entry.file)
         );
         assert_eq!(renamed.title, "Night drive");
-        let loaded = store.load();
+        let loaded = store.read().entries;
         assert_eq!(loaded.len(), 1, "no second file");
         assert_eq!(loaded[0].key, entry.key);
         let expected = Preset {
@@ -623,10 +667,10 @@ mod tests {
         preset.meta.description = Some("Blue".into());
         let entry = store.save(&preset).unwrap();
         store.delete(&entry).unwrap();
-        assert!(store.load().is_empty());
+        assert!(store.read().entries.is_empty());
         let back = store.save(entry.preset().unwrap()).unwrap();
         assert_eq!(back.key, "yours/night-drive.json");
-        assert_eq!(store.load()[0].preset(), Some(&preset));
+        assert_eq!(store.read().entries[0].preset(), Some(&preset));
         // A file made meanwhile under that name: the restored one takes the next free name.
         store.delete(&back).unwrap();
         store.save(&effect("Night drive")).unwrap();
@@ -647,7 +691,7 @@ mod tests {
         fs::write(dir.join("notes.txt"), "ignored").unwrap();
         let store = Store::new(dir.clone());
         store.save(&effect("Fine")).unwrap();
-        let entries = store.load();
+        let entries = store.read().entries;
         assert_eq!(entries.len(), 3, "the .txt file is not a preset");
         let junk = entries.iter().find(|e| e.title == "junk.json").unwrap();
         let why = junk.item.as_ref().unwrap_err();
@@ -671,7 +715,7 @@ mod tests {
             PROFILE_JSON_LIMIT
         );
         fs::write(dir.join("big.json"), vec![b' '; PROFILE_JSON_LIMIT + 1]).unwrap();
-        let entries = Store::new(dir.clone()).load();
+        let entries = Store::new(dir.clone()).read().entries;
         let big = entries.iter().find(|e| e.title == "big.json").unwrap();
         assert_eq!(
             big.item.as_ref().unwrap_err().why,
@@ -687,7 +731,7 @@ mod tests {
         assert_eq!(store.author(), "");
         crate::author::write(&dir, "  kiko ");
         assert_eq!(store.author(), "kiko");
-        assert!(store.load().is_empty());
+        assert!(store.read().entries.is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 

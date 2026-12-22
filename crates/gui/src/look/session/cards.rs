@@ -197,12 +197,9 @@ impl Session {
 
     pub(super) fn choose_preset(&mut self, key: &str, content: Profile) {
         let on_keyboard = match &self.current {
-            Current::Look(id) => self
-                .in_use
-                .get(id)
-                .is_some_and(|m| {
-                    m.key == key && m.name == content.name && same_light(&m.profile, &content)
-                }),
+            Current::Look(id) => self.in_use.get(id).is_some_and(|m| {
+                m.key == key && m.name == content.name && same_light(&m.profile, &content)
+            }),
             Current::Making(seq) => self.making_of(*seq).is_some_and(|m| m.is(key, &content)),
             Current::Unknown => false,
         };
@@ -395,9 +392,7 @@ impl Session {
         let making = self.making.remove(at);
         if offer && let Some(mut deleted) = making.restores {
             deleted.draft = making.edits.map(|edited| Unsaved {
-                base: making
-                    .stale_base
-                    .unwrap_or_else(|| deleted.profile.clone()),
+                base: making.stale_base.unwrap_or_else(|| deleted.profile.clone()),
                 edited,
             });
             self.say(Notice::Deleted {

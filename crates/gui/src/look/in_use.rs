@@ -153,10 +153,7 @@ mod tests {
         let mut in_use = InUse::load(dir.path());
         assert!(in_use.never_written());
         in_use.add(made()).unwrap();
-        assert_eq!(
-            InUse::load(dir.path()).all(),
-            std::slice::from_ref(&made())
-        );
+        assert_eq!(InUse::load(dir.path()).all(), std::slice::from_ref(&made()));
         in_use.forget(&made().profile.id).unwrap();
         let again = InUse::load(dir.path());
         assert!(again.all().is_empty() && !again.never_written());
@@ -173,7 +170,10 @@ mod tests {
         let mut in_use = InUse::load(dir.path());
         assert!(in_use.add(made()).is_err());
         assert!(in_use.forget(&made().profile.id).is_err());
-        assert!(in_use.get(&made().profile.id).is_some(), "held for this run");
+        assert!(
+            in_use.get(&made().profile.id).is_some(),
+            "held for this run"
+        );
         assert_eq!(fs::read_to_string(&path).unwrap(), newer);
     }
 }

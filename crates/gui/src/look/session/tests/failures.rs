@@ -70,11 +70,11 @@ fn edits_of_a_preset_being_made_survive_a_close() {
     rig.lose_replies();
     rig.restart();
     rig.settle();
-    let found = rig.session.looks().iter().any(|p| {
-        rig.session
-            .look(&p.id)
-            .is_some_and(|l| l.brightness == 0.4)
-    });
+    let found = rig
+        .session
+        .looks()
+        .iter()
+        .any(|p| rig.session.look(&p.id).is_some_and(|l| l.brightness == 0.4));
     assert!(found, "{:?}", rig.looks());
 }
 

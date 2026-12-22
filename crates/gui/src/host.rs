@@ -7,6 +7,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::{ReadYours, Yours, worker};
+
 pub trait Host {
     /// A profile file to import; `None` when the user cancels.
     fn pick_open(&self) -> Option<PathBuf>;
@@ -17,6 +19,11 @@ pub trait Host {
     fn data_dir(&self) -> Option<PathBuf>;
     /// Where the preset files of "Yours" live (`%APPDATA%\led-setter\presets`, per instance).
     fn presets_dir(&self) -> Option<PathBuf>;
+    /// Reads the presets folder. The real app does it on a thread of its own and hands the result to
+    /// [`crate::app::App::presets_read`] on the UI thread; a host that reads at once gives it back.
+    fn read_presets(&self, _round: u64, read: ReadYours) -> Option<Yours> {
+        Some(read())
+    }
     /// Opens an https link in the browser.
     fn open_url(&self, url: &str) -> io::Result<()>;
     /// Whether the app starts at login; `None` when it can't be told here.
@@ -83,6 +90,14 @@ impl Host for Native {
 
     fn presets_dir(&self) -> Option<PathBuf> {
         Some(platform::paths::Paths::discover()?.presets_dir())
+    }
+
+    fn read_presets(&self, round: u64, read: ReadYours) -> Option<Yours> {
+        (worker::thread("preset-files"))(Box::new(move || {
+            let yours = read();
+            crate::on_app(move |app| app.presets_read(round, yours));
+        }));
+        None
     }
 
     fn open_url(&self, url: &str) -> io::Result<()> {

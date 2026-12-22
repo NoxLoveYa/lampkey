@@ -3,11 +3,13 @@
 use crate::{
     presets::samples::{FUTURE, JUNK, LONG, STUDIO, go_to, on_board, open},
     support::{
-        HEIGHT, WIDTH,
+        HEIGHT, StubHost, WIDTH,
         daemon::{Ctx, pid},
         press_key, resize, settle, shell, shot, shot_both,
     },
 };
+use std::rc::Rc;
+
 use gui::{PresetUi, PresetsUi, Screen, app::LookState};
 use led_core::{ipc::Request, preset::Preset};
 use slint::{ComponentHandle, Model as _, platform::Key};
@@ -304,7 +306,10 @@ fn another_preset_under_the_same_file_name_is_not_in_use() {
     assert!(c.app.open_preset("yours/a.json"));
     c.pump();
     let ui = c.window.global::<PresetUi>();
-    assert_eq!((ui.get_title().as_str(), ui.get_main().as_str()), ("Wildfire", "Use"));
+    assert_eq!(
+        (ui.get_title().as_str(), ui.get_main().as_str()),
+        ("Wildfire", "Use")
+    );
 }
 
 #[test]
@@ -315,4 +320,35 @@ fn a_look_of_the_same_name_is_not_the_preset() {
     assert!(c.app.open_preset("effect/candy"));
     c.pump();
     assert!(c.window.global::<PresetUi>().get_save_shown());
+}
+
+/// A folder on a slow disk: the window goes on with the last list, shows its own changes at once, and takes no
+/// reading that was done before them.
+#[test]
+fn the_folder_is_read_behind_the_list_and_an_older_reading_is_dropped() {
+    let host = Rc::new(StubHost::default());
+    std::fs::create_dir_all(host.presets()).unwrap();
+    std::fs::write(host.presets().join("a.json"), built_in("effect/candy")).unwrap();
+    *host.reads.borrow_mut() = Some(Vec::new());
+    let next = || host.reads.borrow_mut().as_mut().unwrap().pop();
+    let c = Ctx::with_host(host.clone());
+    c.pump();
+    assert!(!c.app.open_preset("yours/a.json"), "not read yet");
+    let (reading, read) = next().expect("asked for at the start");
+    c.app.presets_read(reading, read());
+    assert!(c.app.open_preset("yours/a.json"));
+    c.pump();
+    // Read again as Presets opens, and done only after the file was deleted here.
+    crate::support::go(&c.window, Screen::Lighting);
+    crate::support::go(&c.window, Screen::Presets);
+    let (reading, read) = next().expect("asked for as Presets opens");
+    let older = read();
+    assert!(c.app.open_preset("yours/a.json"));
+    c.pump();
+    pick(&c, "Delete");
+    c.window.global::<PresetsUi>().invoke_delete_done();
+    c.pump();
+    assert!(!c.app.open_preset("yours/a.json"), "gone at once");
+    c.app.presets_read(reading, older);
+    assert!(!c.app.open_preset("yours/a.json"), "the older reading");
 }

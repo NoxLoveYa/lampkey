@@ -205,7 +205,10 @@ impl ProfileStore {
                 return Err("settings.json comes from a newer version and is left alone".into());
             }
             FileState::Unread => {
-                return Err(format!("cannot read {}, so it is left alone", path.display()));
+                return Err(format!(
+                    "cannot read {}, so it is left alone",
+                    path.display()
+                ));
             }
         }
         let file = SettingsFile {
