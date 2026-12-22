@@ -2,7 +2,7 @@
 //! the parameters the effects share (colors, speed, direction).
 
 use led_core::{
-    Direction, EffectSpec, Layer, Profile, Rgb,
+    Direction, EffectSpec, Layer, Rgb,
     effect::{MAX_SPEED, MIN_SPEED},
 };
 
@@ -37,24 +37,6 @@ pub fn effect_name(layer: &Layer) -> String {
     effect_list::effect(kind)
         .map_or(kind.label(), |e| e.name)
         .to_owned()
-}
-
-/// "3 layers: Per-key paint, Wave, Static color" (top layer first).
-pub fn summary(profile: &Profile) -> String {
-    let n = profile.layers.len();
-    if n == 0 {
-        return "No layers".to_owned();
-    }
-    let kinds: Vec<&str> = profile
-        .layers
-        .iter()
-        .map(|l| l.effect.kind().label())
-        .collect();
-    format!(
-        "{n} layer{}: {}",
-        if n == 1 { "" } else { "s" },
-        kinds.join(", ")
-    )
 }
 
 fn spread(colors: &[Rgb]) -> Vec<Rgb> {
@@ -206,7 +188,7 @@ pub fn percent(unit: f32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use led_core::{EffectKind, ProfileId};
+    use led_core::EffectKind;
 
     use super::*;
 
@@ -234,17 +216,6 @@ mod tests {
             (name(&l), effect_name(&l)),
             ("Desk glow".to_owned(), "Colour cycle".to_owned())
         );
-    }
-
-    #[test]
-    fn summary_lists_the_kinds_top_first() {
-        let mut p = Profile::new(ProfileId::new("p").unwrap(), "Gaming");
-        p.layers = vec![layer(EffectKind::Paint), layer(EffectKind::Wave)];
-        assert_eq!(summary(&p), "2 layers: Per-key paint, Wave");
-        p.layers.truncate(1);
-        assert_eq!(summary(&p), "1 layer: Per-key paint");
-        p.layers.clear();
-        assert_eq!(summary(&p), "No layers");
     }
 
     #[test]

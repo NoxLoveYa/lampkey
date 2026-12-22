@@ -9,7 +9,7 @@ use std::{
 
 use crate::support::{Sent, StubHost, open_window, recorder, settle, shell};
 use gui::{
-    MainWindow, Model,
+    LooksUi, MainWindow, Model,
     app::{App, LookState, Tag},
     client::Incoming,
     preset_list,
@@ -254,7 +254,7 @@ fn looks_against_the_real_daemon() {
     // Delete and undo.
     let wasd = id_of(&gui.app, "WASD focus");
     gui.app.ask_delete_look(&wasd);
-    gui.model().invoke_prompt_primary_clicked();
+    gui.window.global::<LooksUi<'_>>().invoke_dialog_accepted();
     gui.until("Desk takes over", head_is("Desk", LookState::Saved));
     assert_eq!(names(&gui.app), ["Couch", "Desk"]);
     shell(&gui.window).invoke_toast_clicked();
@@ -268,7 +268,7 @@ fn looks_against_the_real_daemon() {
     for name in ["Couch", "Desk", "WASD focus"] {
         let id = id_of(&gui.app, name);
         gui.app.ask_delete_look(&id);
-        gui.model().invoke_prompt_primary_clicked();
+        gui.window.global::<LooksUi<'_>>().invoke_dialog_accepted();
         gui.until("the delete", move |app| !names(app).contains(&name.into()));
     }
     let warm = in_use(preset_list::WARM_WHITE);

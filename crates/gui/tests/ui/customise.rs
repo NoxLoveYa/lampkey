@@ -2,7 +2,6 @@
 
 pub mod board;
 mod paint;
-mod preset_menu;
 pub mod shots;
 
 use gui::{CustomiseUi, PresetsModel, Screen};

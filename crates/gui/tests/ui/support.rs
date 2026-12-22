@@ -165,23 +165,6 @@ pub fn shot_both(name: &str, window: &MainWindow) {
     settle();
 }
 
-/// A state of the UX mockup from before v3 (`mockup/shots/ux-*.png`).
-pub fn ux_both(name: &str, window: &MainWindow) {
-    shot(&format!("ux-{name}"));
-    set_dark(window, false);
-    shot(&format!("ux-{name}-light"));
-    set_dark(window, true);
-    settle();
-}
-
-/// The same state in the smallest window, then back.
-pub fn ux_small(name: &str) {
-    resize(900, 600);
-    shot(&format!("ux-{name}-900x600"));
-    resize(WIDTH, HEIGHT);
-    settle();
-}
-
 // ---- Input, in logical pixels ----
 
 pub fn move_to(window: &impl ComponentHandle, x: f32, y: f32) {

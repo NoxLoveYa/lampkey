@@ -1,5 +1,48 @@
+import { MenuRow } from "../parts/menu.slint";
+
 // Lighting: the look on the keyboard and the strip.
+
+// What is on the keyboard; it decides the actions of the head. `none`: nothing to act on yet.
+export enum LightingState { none, saved, edited, preset }
+
+// A small card of the strip.
+export struct LightingCard {
+    name: string,
+    // "Not saved".
+    note: string,
+}
 
 // What the area shows and asks for; `src/app/lighting.rs` fills it. See `ui/README.md`.
 export global LightingUi {
+    // The head.
+    in property <LightingState> state;
+    in property <string> title;
+    in property <[MenuRow]> rows;
+    in property <string> sub;
+    // The keyboard is not lit: the line under the name says why, with one way out.
+    in property <bool> trouble;
+    in property <string> sub-action;
+    in property <bool> paused;
+    callback menu-picked(int);
+    callback sub-action-clicked();
+    callback pause-toggled();
+    callback undo-changes();
+    callback save();
+    callback customise();
+
+    // The strip. One card is chosen: a look, or else a preset.
+    in property <[LightingCard]> looks;
+    in property <[image]> look-covers;
+    in property <int> chosen-look: -1;
+    in property <[LightingCard]> presets;
+    in property <[image]> preset-covers;
+    in property <int> chosen-preset: -1;
+    in property <string> all-presets;
+    callback look-clicked(int);
+    callback preset-clicked(int);
+    callback all-clicked();
+
+    // Kept between visits: how far the strip is scrolled, and the chosen card it was scrolled to last.
+    in-out property <length> place;
+    in-out property <int> brought: -1;
 }

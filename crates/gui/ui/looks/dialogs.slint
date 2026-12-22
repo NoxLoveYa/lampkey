@@ -1,6 +1,46 @@
 import { ConfirmDialog } from "../confirm.slint";
+import { Ground } from "../parts/control.slint";
+import { Dialog } from "../parts/dialog.slint";
+import { Field } from "../parts/field.slint";
+import { LookDialog, LooksUi } from "state.slint";
 
 // The dialogs of the area, over every screen.
 export component LooksDialogs inherits Rectangle {
+    // Still asked by the presets screens from before v3.
     ConfirmDialog { }
+
+    Dialog {
+        open: LooksUi.dialog == LookDialog.rename || LooksUi.dialog == LookDialog.create;
+        title: LooksUi.dialog-title;
+        text: LooksUi.dialog-text;
+        main: LooksUi.dialog == LookDialog.rename ? "Rename" : "Create";
+        main-enabled: LooksUi.name-fits;
+        main-tip: LooksUi.name-error == "" ? "Type a name first" : LooksUi.name-error;
+        own-focus: true;
+        accepted => { LooksUi.dialog-accepted(); }
+        cancelled => { LooksUi.dialog-cancelled(); }
+
+        VerticalLayout {
+            padding-top: 16px;
+
+            Field {
+                first: true;
+                tall: true;
+                on: Ground.pop;
+                name: "Name";
+                text <=> LooksUi.name;
+                error: LooksUi.name-error;
+                edited(text) => { LooksUi.name-edited(text); }
+            }
+        }
+    }
+
+    Dialog {
+        open: LooksUi.dialog == LookDialog.delete;
+        title: LooksUi.dialog-title;
+        text: LooksUi.dialog-text;
+        main: "Delete";
+        accepted => { LooksUi.dialog-accepted(); }
+        cancelled => { LooksUi.dialog-cancelled(); }
+    }
 }

@@ -259,7 +259,7 @@ impl App {
             .edit_selected(false, |l| l.opacity = v.clamp(0.0, 1.0)));
         on!(self, ui, on_strength_released, |a| a.sync_layers(true));
         on!(self, ui, on_picked, |a, row| a.layer_menu_picked(row));
-        on!(self, ui, on_look_picked, |a, row| a.look_menu_picked(row));
+        on!(self, ui, on_look_picked, |a, row| a.head_menu_picked(row));
         on!(self, ui, on_add, |a| a.ask_new_layer());
         on!(self, ui, on_edit, |a| a.go(Screen::Customise));
         on!(self, ui, on_choose_keys, |a| a.go(Screen::Keys));
@@ -433,7 +433,7 @@ impl App {
             .unwrap_or_default()
     }
 
-    fn look_menu_picked(&self, row: i32) {
+    fn head_menu_picked(&self, row: i32) {
         if row == 0 {
             let live = !self.state.borrow().apply_live;
             self.set_apply_live(live);
