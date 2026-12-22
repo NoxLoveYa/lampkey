@@ -169,7 +169,7 @@ pub fn percent(unit: f32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use led_core::{EffectKind, ProfileId};
+    use led_core::EffectKind;
 
     use super::*;
 

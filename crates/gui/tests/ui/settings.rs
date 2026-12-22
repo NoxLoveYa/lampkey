@@ -1,6 +1,6 @@
 //! Settings and About.
 
-use crate::support::{daemon::Ctx, go, press_key, resize, settle, shell, shot, shot_both};
+use crate::support::{click, daemon::Ctx, go, press_key, resize, settle, shell, shot, shot_both};
 use gui::{Screen, SettingsDialog, SettingsUi};
 use led_core::{
     Settings,
@@ -150,4 +150,22 @@ fn both_pages_fit_the_smallest_window() {
     assert_eq!(place(), 0.0);
     go(&c.window, Screen::About);
     shot_both("about-900x600", &c.window);
+}
+
+#[test]
+fn what_cannot_be_used_is_disabled() {
+    let c = Ctx::on(Screen::Settings);
+    let ui = ui(&c);
+    ui.set_login_available(false);
+    ui.set_data_folder("".into());
+    shot_both("settings-disabled", &c.window);
+    // The switch takes no click.
+    click(&c.window, (741.0, 271.0));
+    assert!(!c.host.autostart.get() && !ui.get_login());
+    ui.set_login_available(true);
+    click(&c.window, (741.0, 271.0));
+    assert!(
+        c.host.autostart.get(),
+        "the same click works when it can be used"
+    );
 }

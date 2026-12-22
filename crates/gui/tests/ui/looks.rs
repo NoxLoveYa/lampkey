@@ -214,6 +214,9 @@ fn a_new_look_asks_for_a_name_and_opens_customise() {
     settle();
     assert_eq!(ui.get_name(), "My look");
     shot_both("looks-new", &c.window);
+    type_name(&c, "");
+    shot_both("looks-new-disabled", &c.window);
+    type_name(&c, "My look");
     press_key(&c.window, Key::Return);
     let log = c.pump();
     assert_eq!(imported(&log).name, "My look");
@@ -351,7 +354,7 @@ fn many_looks_scroll_and_keep_their_place() {
     go(&c.window, Screen::Looks);
     settle();
     assert_eq!(ui.get_place(), place);
-    move_to(&c.window, 200.0, 300.0);
+    move_to(&c.window, 550.0, 440.0);
     shot("looks-hover-dark");
     resize(900, 600);
     shot_both("looks-900x600", &c.window);

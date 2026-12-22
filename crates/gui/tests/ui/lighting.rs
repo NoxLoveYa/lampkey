@@ -18,7 +18,7 @@ use led_core::{
 };
 use slint::{
     ComponentHandle, LogicalPosition, Model as _,
-    platform::{Key, WindowEvent},
+    platform::{Key, PointerEventButton, WindowEvent},
 };
 
 fn ui(c: &Ctx) -> LightingUi<'_> {
@@ -610,4 +610,42 @@ fn every_keyboard_and_size() {
         resize(1100, 700);
         settle();
     }
+}
+
+/// Presses here and holds.
+fn hold(c: &Ctx, at: (f32, f32)) {
+    move_to(&c.window, at.0, at.1);
+    c.window
+        .window()
+        .dispatch_event(WindowEvent::PointerPressed {
+            position: LogicalPosition::new(at.0, at.1),
+            button: PointerEventButton::Left,
+        });
+    settle();
+}
+
+/// Moves off what is held and lets go.
+fn let_go_away(c: &Ctx) {
+    move_to(&c.window, 560.0, 690.0);
+    c.window
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(560.0, 690.0),
+            button: PointerEventButton::Left,
+        });
+    settle();
+}
+
+#[test]
+fn a_press_let_go_elsewhere_does_nothing() {
+    let c = Ctx::on(Screen::Lighting);
+    let title = ui(&c).get_title();
+    hold(&c, card(1, 3));
+    shot_both("lighting-pressed-card", &c.window);
+    let_go_away(&c);
+    hold(&c, (1006.0, 83.0));
+    shot_both("lighting-pressed-button", &c.window);
+    let_go_away(&c);
+    assert_eq!(ui(&c).get_title(), title);
+    assert_eq!(shell(&c.window).get_screen(), Screen::Lighting);
 }
