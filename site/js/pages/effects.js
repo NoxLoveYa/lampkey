@@ -41,7 +41,7 @@ export async function effects({ stage }) {
   const brushes = document.querySelectorAll('#effects-brush input');
   const brush = () => SETS[set][[...brushes].findIndex((b) => b.checked)] ?? SETS[set][0];
   const scene = (await stage).scene({
-    slot: $('.effects__stage'), ghost: true,
+    slot: $('.effects__stage'), ghost: true, types: true,
     view: (narrow) => ({ yaw: 0, pitch: narrow ? 58 : 50, fov: 24, fit: 0.96, maxH: 0.96, anchor: [0, 0] }),
     onKey: (id, down) => {
       if (effect !== 'paint') return false;

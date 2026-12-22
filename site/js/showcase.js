@@ -49,6 +49,26 @@ function sweep(layout, { from, to, mid, bend }) {
   return keys;
 }
 
+// A visitor who types a few keys now and then: [ms after the key before, key]. The rests are about as long as a ring lives.
+const TYPED = [
+  [0, 'KeyL'], [230, 'KeyE'], [190, 'KeyD'], [1500, 'KeyO'], [250, 'KeyN'],
+  [1350, 'Enter'], [1550, 'KeyG'], [210, 'KeyL'], [180, 'KeyO'], [260, 'KeyW'],
+  [1450, 'Space'], [1300, 'KeyA'], [240, 'KeyS'], [1500, 'KeyU'], [220, 'KeyP'],
+];
+const TYPED_REST = 1450; // ms before it starts over
+
+/** The script (as `studyPreset` gives one) of somebody who types a few keys now and then. */
+export function typedScript(layout) {
+  const presses = [];
+  let t = 0;
+  for (const [wait, id] of TYPED) {
+    t += wait;
+    const key = layout.keys.findIndex((k) => k.id === id || (id === 'Space' && isSpaceSlot(k.id)));
+    if (key >= 0) presses.push([t, key]);
+  }
+  return round(presses, t + TYPED_REST);
+}
+
 const from = (list, n) => list.map((_, i) => list[(i + n) % list.length]);
 
 /** The presses of one round, in order of time, and how long a round takes. `turn`: which place of the list comes first. */
@@ -69,8 +89,12 @@ function scriptFor(layout, spreads, turn) {
       t += SWEEP_PAUSE;
     }
   }
+  return round(presses, t);
+}
+
+function round(presses, length) {
   const events = presses.flatMap(([at, key]) => [{ at, key, down: true }, { at: at + HOLD, key, down: false }]).sort((a, b) => a.at - b.at);
-  return { events, length: Math.max(t, events.at(-1).at + 1) };
+  return { events, length: Math.max(length, events.at(-1).at + 1) };
 }
 
 /** Presses the keys of `script` through `press(key, down)`, which says whether it took the press. */

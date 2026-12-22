@@ -3,7 +3,7 @@
 
 import { createGLBoard } from './board-gl.js';
 import { createBoard2D } from './board-2d.js';
-import { createGhost, openAt, studyPreset } from './showcase.js';
+import { createGhost, openAt, studyPreset, typedScript } from './showcase.js';
 import { isSpaceSlot } from './space-bar.js';
 
 export function reducedMotion() {
@@ -19,6 +19,8 @@ export const operates = (e) => STEERS.test(e.code) && !!e.target.closest?.('butt
 
 const FPS = 40;
 const QUIET = 5000; // ms without a key of the visitor's before the page presses keys again
+const TYPED_QUIET = 8000; // the same where the page types (`types`)
+const TYPED_LEAD = 350; // ms before it types: the board has arrived by then (CHANGE in scene/stage.js)
 const LOST_GIVE_UP = 3000; // a lost WebGL context that does not come back in this long: draw flat instead
 
 // makeGL(canvas, layout, options): the WebGL board to use, null when WebGL is refused.
@@ -31,6 +33,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, onFrame = nul
   let gl = true;
   let awake = false;
   let ghost = false; // a reactive preset has keys pressed for it while nobody types (showcase.js)
+  let types = false; // it types a few keys now and then instead
   let fps = FPS;
   let preview = null;
   let presetText = '';
@@ -167,14 +170,14 @@ export function createPlayer({ engine, canvas, layout, layoutText, onFrame = nul
     if (dt < 1000 / fps - 2) return;
     last = ts;
     const t = now();
-    if (ghost && reactive && t - lastUserPress > QUIET) {
+    if (ghost && reactive && t - lastUserPress > (types ? TYPED_QUIET : QUIET)) {
       if (!script) {
-        script = createGhost(learn().script, (i, down) => {
+        script = createGhost(types ? typedScript(layout) : learn().script, (i, down) => {
           if (down && target[i]) return false; // a key the visitor holds is theirs to let go of
           press(i, down);
           return true;
         });
-        script.begin(t);
+        script.begin(t + (types ? TYPED_LEAD : 0));
       }
       script.run(t);
     }
@@ -291,6 +294,8 @@ export function createPlayer({ engine, canvas, layout, layoutText, onFrame = nul
       if (!v) endGhosts();
       ghost = v;
     },
+    /** With `ghost`: types a few keys now and then, instead of the presses that show most of the preset. */
+    set types(v) { types = v; },
     /** Frames per second at most; 0: the usual number. */
     set fps(v) { fps = v || FPS; },
     /** Draws and hears keys from now on; the next `setPreset` makes the preview. */
@@ -334,6 +339,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, onFrame = nul
       preview = openAt(fresh, learn());
       reactive = preview.needsInput;
       tPaused = study.at;
+      lastUserPress = -1e9; // it was on the clock of before
       lastT = -1;
       paintOnce();
     },
