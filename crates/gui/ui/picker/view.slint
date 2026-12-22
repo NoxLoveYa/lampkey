@@ -1,7 +1,134 @@
-import { LightingView } from "../lighting.slint";
-import { OldScreen } from "../shell/page.slint";
+import { Tokens } from "../tokens.slint";
+import { Card } from "../parts/card.slint";
+import { Chips } from "../parts/chip.slint";
+import { CoverGroup } from "../parts/covers.slint";
+import { Empty } from "../parts/empty.slint";
+import { Search } from "../parts/field.slint";
+import { Segments } from "../parts/segments.slint";
+import { Switch } from "../parts/switch.slint";
+import { GroupTitle } from "../parts/text.slint";
+import { Head } from "../shell/head.slint";
+import { FilterRow, PageBody, PageScreen } from "../shell/page.slint";
+import { PickerUi } from "state.slint";
 
-// The effect picker. Until it is built, the screen from before v3.
-export component PickerScreen inherits OldScreen {
-    LightingView { }
+// The cards under the names of their groups.
+component Grid inherits Rectangle {
+    callback arrived(length, length);
+
+    property <length> gap-x: Tokens.narrow ? 12px : 16px;
+    property <length> gap-y: Tokens.narrow ? 12px : 14px;
+    // Whole physical pixels: a picture is drawn pixel for pixel.
+    property <length> card: floor((self.width - (PickerUi.columns - 1) * self.gap-x) / PickerUi.columns / 1phx) * 1phx;
+    property <length> step: Tokens.effect-height + 32px + self.gap-y;
+    // A name with the space under it (without names, room for the ring around the first row), and what is between two groups besides the gap of the rows.
+    property <length> heading: PickerUi.groups.length > 0 ? 24px + self.gap-y : 4px;
+    property <length> between: 24px - self.gap-y;
+
+    pure function top(row: int, group: int) -> length {
+        row * root.step + group * (root.heading + root.between)
+    }
+
+    height: root.top(PickerUi.rows, max(0, PickerUi.groups.length - 1)) + root.heading;
+    vertical-stretch: 0;
+    accessible-role: radio-group;
+    accessible-label: PickerUi.tab == 0 ? "Effects" : "Presets";
+
+    for group[i] in PickerUi.groups: GroupTitle {
+        x: 0px;
+        y: root.top(group.row, i);
+        height: 24px;
+        text: group.name;
+    }
+
+    for card[i] in PickerUi.cards: Card {
+        x: card.column * (root.card + root.gap-x);
+        y: root.top(card.row, card.group) + root.heading;
+        width: root.card;
+        picture-height: Tokens.effect-height;
+        picture: PickerUi.pictures[i];
+        group: CoverGroup.picker;
+        index: i;
+        count: PickerUi.cards.length;
+        text: card.name;
+        name: card.sentence != "" ? card.name + ". " + card.sentence : card.name;
+        tip: card.sentence != "" ? card.sentence : card.name;
+        chosen: card.chosen;
+        called <=> PickerUi.called;
+        tab-stop: PickerUi.stop == i;
+        changed has-focus => {
+            if (self.has-focus) { PickerUi.stop = i; }
+        }
+        // The first row comes with the name over it.
+        arrived => { root.arrived(self.y - root.heading - 4px, self.height + root.heading + 12px); }
+        clicked => { PickerUi.choose(i); }
+        other-key(event) => {
+            if (event.modifiers.alt || event.modifiers.control) { return reject; }
+            if (event.text == Key.UpArrow) { PickerUi.called = card.up; return accept; }
+            if (event.text == Key.DownArrow) { PickerUi.called = card.down; return accept; }
+            return reject;
+        }
+    }
+}
+
+// The effect picker: every effect and preset as a picture that moves.
+export component PickerScreen inherits PageScreen {
+    entered => {
+        if (PickerUi.cards.length == 0) { find.focus(); }
+    }
+
+    Head {
+        page: true;
+        back: true;
+        back-tip: PickerUi.back-tip;
+        title: PickerUi.title;
+        sub: PickerUi.sub;
+
+        Segments {
+            name: "What to choose from";
+            choices: [{ text: "Effects" }, { text: "Presets" }, { text: "Yours" }];
+            current: PickerUi.tab;
+            picked(i) => { PickerUi.pick-tab(i); }
+        }
+
+        find := Search {
+            hint: PickerUi.search-hint;
+            text <=> PickerUi.search;
+            edited => { PickerUi.searched(); }
+        }
+    }
+
+    FilterRow {
+        Chips {
+            name: PickerUi.tab == 0 ? "Kind" : "Mood";
+            choices: PickerUi.chips;
+            current: PickerUi.chip;
+            picked(i) => { PickerUi.pick-chip(i); }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        if PickerUi.switch != "": Switch {
+            text: PickerUi.switch;
+            checked: PickerUi.switched;
+            toggled => { PickerUi.toggle-switch(); }
+        }
+    }
+
+    body := PageBody {
+        content-y <=> PickerUi.place;
+
+        if PickerUi.cards.length > 0: Grid {
+            arrived(y, h) => { body.reveal(y, h); }
+        }
+
+        if PickerUi.cards.length == 0: Empty {
+            title: PickerUi.none-title;
+            text: PickerUi.none-text;
+            other: PickerUi.filtered ? "Show all" : "";
+            other-clicked => {
+                PickerUi.show-all();
+                find.focus();
+            }
+        }
+    }
 }

@@ -1,7 +1,204 @@
-import { LightingView } from "../lighting.slint";
-import { OldScreen } from "../shell/page.slint";
+import { Tokens } from "../tokens.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Ground } from "../parts/control.slint";
+import { Icons } from "../parts/icon.slint";
+import { MenuButton } from "../parts/menu.slint";
+import { SliderRow } from "../parts/slider.slint";
+import { H3, Label, Soft } from "../parts/text.slint";
+import { Dock } from "../shell/dock.slint";
+import { Head } from "../shell/head.slint";
+import { StageScreen } from "../shell/stage.slint";
+import { LayerCard, LayerFace, Pile } from "card.slint";
+import { LayersUi } from "state.slint";
 
-// Layers of a look. Until it is built, the screen from before v3.
-export component LayersScreen inherits OldScreen {
-    LightingView { }
+// The cards, and the one that is held over them.
+component LayerPile inherits Rectangle {
+    // On a wide window the cards stay cards.
+    property <length> card: min(200px, floor((self.width - (Pile.columns - 1) * Pile.gap) / Pile.columns / 1phx) * 1phx);
+    property <length> step-x: root.card + Pile.gap;
+    property <length> step-y: Pile.height + Pile.gap;
+    property <length> held-x;
+    property <length> held-y;
+
+    pure function left(i: int) -> length { mod(i, Pile.columns) * root.step-x }
+    pure function top(i: int) -> length { floor(i / Pile.columns) * root.step-y }
+
+    accessible-role: radio-group;
+    accessible-label: "Layers, top first";
+
+    // The place it would take.
+    if LayersUi.lifted >= 0: Rectangle {
+        x: root.left(LayersUi.target);
+        y: root.top(LayersUi.target);
+        width: root.card;
+        height: Pile.height;
+        border-radius: Tokens.radius-card;
+        border-width: 2px;
+        border-color: Tokens.tone-2;
+    }
+
+    for card[i] in LayersUi.cards: LayerCard {
+        property <int> place: LayersUi.lifted < 0 ? i : i + LayersUi.aside(i, LayersUi.lifted, LayersUi.target);
+
+        x: root.left(i);
+        y: root.top(i);
+        width: root.card;
+        height: Pile.height;
+        aside-x: root.left(self.place) - self.x;
+        aside-y: root.top(self.place) - self.y;
+        card: card;
+        picture: LayersUi.pictures[i];
+        index: i;
+        count: LayersUi.cards.length;
+        columns: Pile.columns;
+        called <=> LayersUi.called;
+        dragged(dx, dy) => {
+            root.held-x = self.x + dx;
+            root.held-y = self.y + dy;
+            LayersUi.drag-to(root.held-x / root.step-x, root.held-y / root.step-y, Pile.columns);
+        }
+        other-key(event) => {
+            if (event.modifiers.alt) {
+                if (event.text == Key.LeftArrow) { LayersUi.shift(i, -1); return accept; }
+                if (event.text == Key.RightArrow) { LayersUi.shift(i, 1); return accept; }
+                if (event.text == Key.UpArrow) { LayersUi.shift(i, Pile.many ? -Pile.columns : -1); return accept; }
+                if (event.text == Key.DownArrow) { LayersUi.shift(i, Pile.many ? Pile.columns : 1); return accept; }
+            }
+            if (event.text == Key.Delete && !event.repeat) { LayersUi.delete(i); return accept; }
+            return reject;
+        }
+    }
+
+    if LayersUi.lifted >= 0: LayerFace {
+        x: root.held-x;
+        y: root.held-y;
+        width: root.card;
+        height: Pile.height;
+        card: LayersUi.cards[LayersUi.lifted];
+        picture: LayersUi.pictures[LayersUi.lifted];
+        right: 10px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 30px;
+        drop-shadow-color: Tokens.shadow;
+    }
+}
+
+// Layers of a look.
+export component LayersScreen inherits StageScreen {
+    property <bool> several: LayersUi.cards.length > 1;
+
+    VerticalLayout {
+        alignment: start;
+
+        Head {
+            title: LayersUi.title;
+            sub: LayersUi.sub;
+
+            if LayersUi.moves: Button {
+                kind: ButtonKind.quiet;
+                icon: LayersUi.paused ? Icons.play : Icons.pause;
+                tip: LayersUi.paused ? "Play" : "Pause the picture";
+                clicked => { LayersUi.pause(); }
+            }
+
+            if LayersUi.look-rows.length > 0: MenuButton {
+                icon: Icons.dots;
+                tip: "More for " + LayersUi.title;
+                rows: LayersUi.look-rows;
+                picked(i) => { LayersUi.look-picked(i); }
+            }
+
+            if LayersUi.cards.length > 0: Button {
+                text: "Edit layer";
+                kind: ButtonKind.main;
+                clicked => { LayersUi.edit(); }
+            }
+        }
+    }
+
+    Dock {
+        sheet: true;
+
+        HorizontalLayout {
+            y: 0px;
+            height: 32px;
+            spacing: 6px;
+
+            H3 {
+                text: "Layers";
+                accessible-role: AccessibleRole.text;
+            }
+
+            VerticalLayout {
+                padding-left: 6px;
+                horizontal-stretch: 1;
+
+                Label {
+                    min-width: 0px;
+                    text: LayersUi.cards.length > 1 ? "The first one lies on top" : "";
+                    overflow: elide;
+                }
+            }
+
+            if root.several: SliderRow {
+                width: Tokens.narrow ? 212px : 236px;
+                height: 32px;
+                horizontal-stretch: 0;
+                label: "Strength";
+                label-width: 62px;
+                value <=> LayersUi.strength;
+                text: LayersUi.strength-text;
+                edited(v) => { LayersUi.strength-edited(v); }
+                released => { LayersUi.strength-released(); }
+            }
+
+            if LayersUi.cards.length > 0: Rectangle {
+                width: 8px;
+                horizontal-stretch: 0;
+            }
+
+            if LayersUi.cards.length > 0: Button {
+                kind: ButtonKind.quiet;
+                on: Ground.sheet;
+                icon: Icons.kbd;
+                text: LayersUi.keys;
+                clicked => { LayersUi.choose-keys(); }
+            }
+
+            if LayersUi.cards.length > 0: MenuButton {
+                on: Ground.sheet;
+                small: true;
+                icon: Icons.dots;
+                tip: LayersUi.more-tip;
+                rows: LayersUi.rows;
+                picked(i) => { LayersUi.picked(i); }
+            }
+
+            if LayersUi.ready: Button {
+                small: true;
+                on: Ground.sheet;
+                icon: Icons.plus;
+                text: "Add";
+                name: "Add a layer";
+                enabled: LayersUi.can-add;
+                tip: LayersUi.add-tip;
+                clicked => { LayersUi.add(); }
+            }
+        }
+
+        LayerPile {
+            x: 0px;
+            y: Tokens.low ? 40px : 44px;
+            // `parent` is the whole screen here, not the padded area.
+            width: parent.width - 2 * Tokens.gutter;
+            height: Tokens.dock - 2 * Tokens.dock-pad - self.y;
+        }
+
+        if LayersUi.ready && LayersUi.cards.length == 0: Soft {
+            y: Tokens.low ? 40px : 44px;
+            height: 40px;
+            x: 0px;
+            text: "This look has no layers, so the keyboard is dark. Add one to light it.";
+        }
+    }
 }

@@ -1,5 +1,85 @@
+import { MenuRow } from "../parts/menu.slint";
+
 // Layers of a look.
+
+// One layer, the top one first.
+export struct LayersCard {
+    name: string,
+    hidden: bool,
+    chosen: bool,
+    // "Hidden under Candy wave": a full layer above it.
+    under: string,
+}
 
 // What the area shows and asks for; `src/app/layers.rs` fills it. See `ui/README.md`.
 export global LayersUi {
+    // ---- The screen ----
+    // The look is there. Before that there is nothing to say about its layers.
+    in property <bool> ready;
+    in property <string> title;
+    in property <string> sub;
+    in property <[LayersCard]> cards;
+    in property <[image]> pictures;
+    in property <bool> can-add;
+    in property <string> add-tip;
+    // Of the chosen layer.
+    in-out property <float> strength: 1;
+    in property <string> strength-text;
+    in property <string> keys;
+    in property <[MenuRow]> rows;
+    in property <string> more-tip;
+    // Of the look: "Undo changes", "Save".
+    in property <[MenuRow]> look-rows;
+    in property <bool> paused;
+    // The picture on the stage moves, so it can be paused.
+    in property <bool> moves;
+
+    // The card to give the focus, or -1.
+    in-out property <int> called: -1;
+    // The card Tab goes to.
+    in-out property <int> stop;
+
+    callback choose(int);
+    callback eye(int);
+    callback strength-edited(float);
+    callback strength-released();
+    callback picked(int);
+    callback look-picked(int);
+    callback add();
+    callback edit();
+    callback choose-keys();
+    callback pause();
+    // Alt and an arrow: the card goes this many places on.
+    callback shift(int, int);
+    callback delete(int);
+
+    // ---- A drag ----
+    // The card that is held and the place it would take now; -1 without a drag.
+    in property <int> lifted: -1;
+    in property <int> target: -1;
+    callback lift(int);
+    // Where the held card is, in places of the pile, and how many are side by side.
+    callback drag-to(float, float, int);
+    callback drop();
+    // How many places a card moves aside.
+    pure callback aside(int, int, int) -> int;
+
+    // ---- Dialogs ----
+    in property <bool> rename-open;
+    in-out property <string> rename-text;
+    // The name of the effect, which a layer without a name has.
+    in property <string> rename-hint;
+    callback rename();
+    callback rename-cancel();
+
+    in property <bool> save-open;
+    in-out property <string> save-text;
+    in-out property <string> save-error;
+    callback save();
+    callback save-cancel();
+
+    in property <bool> replace-open;
+    in property <string> replace-title;
+    callback replace();
+    callback replace-cancel();
 }
