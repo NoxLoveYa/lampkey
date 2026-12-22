@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "High voltage",
+  "meta": { "author": "led-setter", "description": "White and violet arcs striking from side to side.",
+            "tags": ["ambient", "neon"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "plasma_storm", "speed": 1, "direction": "right",
+                  "colors": ["#f0e0ff", "#9a40ff", "#2a30ff"] } }
+  ]
+}

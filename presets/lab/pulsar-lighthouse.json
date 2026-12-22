@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Lighthouse",
+  "meta": { "author": "led-setter", "description": "Two warm beams sweeping slowly through the dark.",
+            "tags": ["ambient", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "pulsar", "speed": 0.6, "direction": "right",
+                  "colors": ["#ffdf9a", "#ffb347"] } }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Forge",
+  "meta": { "author": "led-setter", "description": "White-hot coals and a rush of sparks.",
+            "tags": ["ambient", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "embers", "speed": 2, "direction": "right",
+                  "colors": ["#fff0b0", "#ff9a1a", "#ff3000"] } }
+  ]
+}

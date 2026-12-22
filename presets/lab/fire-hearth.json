@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Hearth",
+  "meta": { "author": "led-setter", "description": "Yellow, orange and red flames licking up.",
+            "tags": ["ambient", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "fire", "speed": 1, "direction": "right",
+                  "colors": ["#ffd870", "#ff8a00", "#ff2e00", "#8a0800"] } }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Prism stars",
+  "meta": { "author": "led-setter", "description": "Every star its own colour.",
+            "tags": ["ambient", "colorful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "star_field", "speed": 1, "direction": "right",
+                  "colors": ["#ff3b5c", "#ff9f1a", "#ffe600", "#2bff88", "#1fb6ff", "#b04dff"] } }
+  ]
+}

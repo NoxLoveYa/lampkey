@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Red sprites",
+  "meta": { "author": "led-setter", "description": "Slow red arcs that fade like far lightning.",
+            "tags": ["ambient", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "plasma_storm", "speed": 0.5, "direction": "right",
+                  "colors": ["#ffd8c8", "#ff2a4a", "#8a0a3a"] } }
+  ]
+}

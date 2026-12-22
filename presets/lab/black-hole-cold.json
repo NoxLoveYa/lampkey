@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Cold singularity",
+  "meta": { "author": "led-setter", "description": "A slow icy ring with violet light falling in.",
+            "tags": ["ambient", "calm", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "black_hole", "speed": 0.5, "direction": "right",
+                  "colors": ["#e0fbff", "#2fa8ff", "#6a1fff"] } }
+  ]
+}

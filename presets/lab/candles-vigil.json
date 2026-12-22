@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Candlelight",
+  "meta": { "author": "led-setter", "description": "Warm flames that lean together when the air moves.",
+            "tags": ["ambient", "calm", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "candles", "speed": 0.9, "direction": "right",
+                  "colors": ["#ffd890", "#ff8c1a", "#d03a00"] } }
+  ]
+}

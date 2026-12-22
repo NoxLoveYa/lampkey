@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Warp",
+  "meta": { "author": "led-setter", "description": "Blue and violet stars rushing out of the middle.",
+            "tags": ["ambient", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "star_field", "speed": 1.5, "direction": "right",
+                  "colors": ["#7fd0ff", "#2f7bff", "#9a4dff"] } }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Andromeda",
+  "meta": { "author": "led-setter", "description": "Blue and violet arms turning around a golden core.",
+            "tags": ["ambient", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "galaxy", "speed": 1, "direction": "right",
+                  "colors": ["#ffc870", "#9a4dff", "#1f4dff"] } }
+  ]
+}

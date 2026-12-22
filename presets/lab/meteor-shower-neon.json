@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Neon streaks",
+  "meta": { "author": "led-setter", "description": "Fast cyan and pink streaks, falling to the left.",
+            "tags": ["ambient", "neon"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "meteor_shower", "speed": 1.7, "direction": "left",
+                  "colors": ["#c8fff8", "#00d5ff", "#ff1fa8"] } }
+  ]
+}

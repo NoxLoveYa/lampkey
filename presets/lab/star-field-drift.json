@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Slow voyage",
+  "meta": { "author": "led-setter", "description": "A few amber stars drifting past, close to standing still.",
+            "tags": ["ambient", "calm", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "star_field", "speed": 0.5, "direction": "right",
+                  "colors": ["#ffd9a0", "#ff9a3d"] } }
+  ]
+}

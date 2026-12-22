@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Seance",
+  "meta": { "author": "led-setter", "description": "Restless, ghostly green flames.",
+            "tags": ["ambient", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "candles", "speed": 1.4, "direction": "right",
+                  "colors": ["#d8ffe0", "#30f0a0", "#0a8a78"] } }
+  ]
+}

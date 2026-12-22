@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Beacon",
+  "meta": { "author": "led-setter", "description": "White, cyan and indigo beams turning around a beating core.",
+            "tags": ["ambient", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "pulsar", "speed": 1.2, "direction": "right",
+                  "colors": ["#d8fff6", "#00c8ff", "#3a1fd0"] } }
+  ]
+}

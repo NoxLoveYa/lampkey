@@ -4,6 +4,7 @@
 // shortcut: a helper no scene calls yet would fail `-D warnings`; drop this once the scenes are in.
 #![allow(dead_code)]
 
+mod amb_a_shared;
 mod ambient;
 mod field;
 mod noise;
@@ -30,6 +31,19 @@ pub(crate) fn build(
         // Ambient.
         Scene::Nebula => Box::new(ambient::Nebula::new(colors, speed, direction)),
         // Ambient A: space and fire.
+        Scene::StarField => Box::new(ambient::StarField::new(colors, speed, direction)),
+        Scene::NightSky => Box::new(ambient::NightSky::new(colors, speed, direction)),
+        Scene::Galaxy => Box::new(ambient::Galaxy::new(colors, speed, direction)),
+        Scene::BlackHole => Box::new(ambient::BlackHole::new(colors, speed, direction)),
+        Scene::Pulsar => Box::new(ambient::Pulsar::new(colors, speed, direction)),
+        Scene::MeteorShower => Box::new(ambient::MeteorShower::new(colors, speed, direction)),
+        Scene::Comet => Box::new(ambient::Comet::new(colors, speed, direction)),
+        Scene::SolarWind => Box::new(ambient::SolarWind::new(colors, speed, direction)),
+        Scene::Fire => Box::new(ambient::Fire::new(colors, speed, direction)),
+        Scene::Embers => Box::new(ambient::Embers::new(colors, speed, direction)),
+        Scene::LavaLamp => Box::new(ambient::LavaLamp::new(colors, speed, direction)),
+        Scene::Candles => Box::new(ambient::Candles::new(colors, speed, direction)),
+        Scene::PlasmaStorm => Box::new(ambient::PlasmaStorm::new(colors, speed, direction)),
 
         // Ambient B: water, goo and patterns.
 
