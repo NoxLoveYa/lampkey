@@ -49,6 +49,10 @@ impl Platform for OffScreen {
 #[derive(Default)]
 struct Computer {
     reduced_motion: Cell<bool>,
+    /// Milliseconds that pass between two looks at the clock at the same time of the timers.
+    slow: Cell<u64>,
+    /// That time, and the looks at it so far.
+    looks: Cell<(u64, u64)>,
 }
 
 impl Host for Computer {
@@ -80,7 +84,11 @@ impl Host for Computer {
         self.reduced_motion.get()
     }
     fn monotonic_ms(&self) -> u64 {
-        CLOCK_MS.get()
+        // On a slow machine time passes between the looks at the clock within one tick.
+        let (at, looks) = self.looks.get();
+        let looks = if at == CLOCK_MS.get() { looks + 1 } else { 0 };
+        self.looks.set((CLOCK_MS.get(), looks));
+        CLOCK_MS.get() + looks * self.slow.get()
     }
 }
 
@@ -242,6 +250,52 @@ fn a_cover_is_drawn_when_it_is_seen_and_moves_only_when_it_may() {
     assert!(app.covers_move());
     covers.invoke_hovered(strip, 0, false);
     assert!(!app.covers_move());
+}
+
+#[test]
+fn over_budget_the_cards_get_fewer_frames_but_at_least_five_a_second() {
+    let (window, app, host) = open();
+    app.go(Screen::Presets);
+    let covers = window.global::<Covers<'_>>();
+    let group = CoverGroup::Presets;
+    let card = || CoverSpec {
+        layout: None,
+        art: Art::Layers(layers(EffectKind::Wave)),
+        framing: Framing::Full,
+    };
+    app.set_covers(group, (0..9).map(|_| card()).collect());
+    covers.invoke_sized(group, 270, 172);
+    for i in 0..9 {
+        covers.invoke_seen(group, i, true);
+    }
+    pass(500);
+    let pictures = app.cover_pictures(group);
+    let bytes = |i| {
+        let picture = pictures.row_data(i).unwrap().to_rgb8().unwrap();
+        picture.as_bytes().to_vec()
+    };
+    // Frames drawn in two seconds, and the longest a card waited for one, in ticks.
+    let run = || {
+        let mut last: Vec<_> = (0..9).map(|i| (bytes(i), 0)).collect();
+        let (mut frames, mut longest) = (0, 0);
+        for tick in 1..=60 {
+            CLOCK_MS.set(CLOCK_MS.get() + 33);
+            slint::platform::update_timers_and_animations();
+            for (i, (seen, at)) in last.iter_mut().enumerate() {
+                let now = bytes(i);
+                if *seen != now {
+                    longest = longest.max(tick - *at);
+                    (*seen, *at, frames) = (now, tick, frames + 1);
+                }
+            }
+        }
+        (frames, longest)
+    };
+    let (quick, _) = run();
+    host.slow.set(3);
+    let (slow, longest) = run();
+    assert!(slow < quick * 3 / 4, "{slow} of {quick} frames");
+    assert!(longest * 33 <= 200, "a card waited {longest} ticks");
 }
 
 #[test]

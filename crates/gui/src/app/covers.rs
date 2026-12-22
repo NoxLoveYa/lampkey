@@ -31,8 +31,9 @@ const GROUPS: [CoverGroup; 8] = [
     CoverGroup::Presets,
     CoverGroup::Original,
 ];
-/// The covers of one tick take no longer than this.
-const BUDGET: Duration = Duration::from_millis(4);
+/// The covers of one tick take no longer than this: half of the 4 ms a tick may cost, for Slint's copy to the window
+/// costs about as much again.
+const BUDGET: Duration = Duration::from_millis(2);
 /// 12 frames a second for a cover in view, unless there are too many; then fewer, but never less than 5.
 const PACE: Duration = Duration::from_millis(83);
 const SLOWEST: Duration = Duration::from_millis(200);
@@ -413,7 +414,8 @@ impl App {
             })
             .collect();
         for turn in due(turns) {
-            if spent() >= BUDGET && !turn.hovered && turn.waited < SLOWEST {
+            // Over budget a card waits, unless after one more tick it would have waited too long.
+            if spent() >= BUDGET && !turn.hovered && turn.waited + super::motion::TICK <= SLOWEST {
                 break;
             }
             self.draw_cover(turn.group, turn.card, false);
