@@ -9,9 +9,7 @@ use super::{
     App,
     area::{Area, on},
     layer_presets::{layer_of, named_by_choice},
-    layers,
-    stage::StageView,
-    sync_model,
+    layers, sync_model,
 };
 use crate::{
     Choice, CoverGroup, MainWindow, PickerCard, PickerGroup, PickerUi, Screen,
@@ -29,7 +27,6 @@ pub(crate) struct Picker;
 /// What only this area needs to remember.
 #[derive(Default)]
 pub(crate) struct PickerState {
-    /// The add-layer tile under the pointer or the keyboard.
     /// It was opened to add a layer, not to change the chosen one.
     adds: bool,
     filter: Filter,
@@ -254,10 +251,6 @@ impl Area for Picker {
         })
     }
 
-    fn stage(&self, _: &App, _: Screen) -> StageView {
-        StageView::live()
-    }
-
     fn draft_changed(&self, app: &App, sliders: bool) {
         if sliders {
             app.sync_offers();
@@ -330,7 +323,7 @@ impl App {
     }
 
     /// Writes what the filter leaves into the picker, while it is on show.
-    fn sync_offers(&self) {
+    pub(super) fn sync_offers(&self) {
         if self.state.borrow().screen != Screen::Picker {
             return;
         }

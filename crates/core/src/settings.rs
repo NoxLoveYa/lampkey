@@ -76,6 +76,25 @@ pub enum SettingsError {
 }
 
 impl Settings {
+    /// `onto` with the fields in which `self` differs from `before`.
+    pub fn changed_since(&self, before: &Self, onto: &Self) -> Self {
+        macro_rules! merged {
+            ($($field:ident),*) => {
+                Self { $($field: if self.$field != before.$field { self.$field } else { onto.$field }),* }
+            };
+        }
+        merged!(
+            fps_cap,
+            brightness,
+            pause_when_locked,
+            on_exit,
+            check_sdk_updates,
+            dont_ask_sdk_install,
+            log_level,
+            theme
+        )
+    }
+
     pub fn validate(&self) -> Result<(), SettingsError> {
         if !FPS_CHOICES.contains(&self.fps_cap) {
             return Err(SettingsError::FpsCap(self.fps_cap));

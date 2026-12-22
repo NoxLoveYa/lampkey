@@ -67,6 +67,12 @@ impl Host for SystemHost {
         }
     }
 
+    fn check_held_keys(&self) {
+        if let Some(handle) = &self.input.lock().unwrap_or_else(|e| e.into_inner()).handle {
+            handle.check_held();
+        }
+    }
+
     fn fine_timer(&self, on: bool) {
         *self.fine.lock().unwrap_or_else(|e| e.into_inner()) = on.then(FineTimer::begin);
     }

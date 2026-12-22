@@ -1,9 +1,13 @@
 //! The shell: every screen opens at its place, and Esc and the back button lead to the right one.
 
-use gui::Screen;
-use slint::platform::Key;
+use std::rc::Rc;
 
-use crate::support::{daemon::Ctx, go, press_key, resize, set_scale, settle, shell, shot_both};
+use gui::{LayersUi, Screen};
+use slint::{ComponentHandle as _, platform::Key};
+
+use crate::support::{
+    StubHost, daemon::Ctx, error, go, press_key, resize, set_scale, settle, shell, shot_both,
+};
 
 const SCREENS: [(Screen, &str, Option<Screen>); 12] = [
     (Screen::Lighting, "lighting", None),
@@ -63,4 +67,28 @@ fn the_bar_is_sharp_at_150_percent() {
     set_scale(1.5);
     settle();
     shot_both("shell-settings-1100x700-at-1.5", &c.window);
+}
+
+/// A draft of the look on the keyboard is previewed at the start, and the answer to that dismisses passing errors.
+#[test]
+fn a_broken_draft_is_told_until_it_is_closed() {
+    let host = Rc::new(StubHost::default());
+    {
+        let c = Ctx::with_host(host.clone());
+        c.pump();
+        go(&c.window, Screen::Layers);
+        c.pump();
+        c.window.global::<LayersUi>().invoke_eye(0);
+        c.pump();
+        c.app.flush_drafts();
+    }
+    let drafts = host.dir.path().join("data/drafts");
+    std::fs::write(drafts.join("work.json"), "{ half").unwrap();
+    let c = Ctx::with_host(host);
+    c.pump();
+    assert!(error(&c.window).contains("work.json"));
+    // Its button closes it.
+    assert_eq!(shell(&c.window).get_toast_action(), "Close");
+    shell(&c.window).invoke_toast_clicked();
+    assert_eq!(error(&c.window), "");
 }

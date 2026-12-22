@@ -252,6 +252,15 @@ fn a_file_that_is_not_a_look_is_told_on_the_page() {
     ui.invoke_refused_closed();
     assert_eq!(ui.get_refused(), "");
 
+    // Not damaged: made by a newer version.
+    let newer = c.files().join("newer.json");
+    std::fs::write(&newer, "{ \"schema\": 99 }").unwrap();
+    *c.host.pick.borrow_mut() = Some(newer);
+    ui.invoke_import();
+    assert!(c.pump().is_empty());
+    let refused = ui.get_refused();
+    assert!(refused.contains("needs a newer led-setter"), "{refused}");
+
     // Over the daemon's limit: refused before it is read whole.
     let big = c.files().join("big.json");
     std::fs::write(&big, vec![b' '; 1_100_000]).unwrap();
@@ -379,4 +388,44 @@ fn a_click_uses_the_look_under_the_pointer() {
     click(&c.window, (550.0, 230.0));
     c.pump();
     assert_eq!(c.app.look_head().name, "Night");
+}
+
+#[test]
+fn a_dialog_of_a_look_acts_on_its_look_after_the_tray_chose_another() {
+    let c = Ctx::on(Screen::Looks);
+    let ui = ui(&c);
+    ui.invoke_picked(at(&c, "Gaming"), RENAME);
+    settle();
+    c.tray("night");
+    type_name(&c, "Bed");
+    press_key(&c.window, Key::Return);
+    let log = c.pump();
+    let renamed = Request::RenameProfile {
+        id: pid("gaming"),
+        name: "Bed".into(),
+    };
+    assert!(log.contains(&renamed), "{log:?}");
+    ui.invoke_picked(at(&c, "Bed"), DELETE);
+    settle();
+    c.tray("gaming");
+    press_key(&c.window, Key::Return);
+    let log = c.pump();
+    let deleted = Request::DeleteProfile { id: pid("gaming") };
+    assert!(log.contains(&deleted), "{log:?}");
+}
+
+/// Written next to the old file and renamed over it: a write that fails half way leaves the old one whole. A hard
+/// link to the old file shows that nothing was written into it.
+#[test]
+fn an_export_replaces_the_file_and_never_writes_into_it() {
+    let c = Ctx::on(Screen::Looks);
+    let out = c.host.dir.path().join("look.json");
+    let old = c.host.dir.path().join("linked.json");
+    std::fs::write(&out, "the older export").unwrap();
+    std::fs::hard_link(&out, &old).unwrap();
+    *c.host.save_to.borrow_mut() = Some(out.clone());
+    ui(&c).invoke_picked(at(&c, "Gaming"), EXPORT);
+    c.pump();
+    assert!(ProfileFile::from_json(&std::fs::read_to_string(&out).unwrap()).is_ok());
+    assert_eq!(std::fs::read_to_string(&old).unwrap(), "the older export");
 }

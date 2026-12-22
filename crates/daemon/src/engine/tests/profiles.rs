@@ -5,6 +5,7 @@ use led_core::{
     EffectSpec, Layer, Profile, ProfileId, Settings,
     device::Event,
     profile::{ActiveProfile, ProfileList},
+    profile_file::ProfileFile,
     settings::OnExit,
 };
 
@@ -39,8 +40,11 @@ fn saved(r: &Rig) -> Profile {
     get(r, &active(r).id)
 }
 
+/// A new saved look with one Static layer.
 fn create(r: &Rig, name: &str) -> Profile {
-    match r.req(Request::CreateProfile { name: name.into() }) {
+    let new = Profile::new(ProfileId::new("new").unwrap(), name);
+    let json = ProfileFile::from_profile(&new).to_json().unwrap();
+    match r.req(Request::ImportProfile { json }) {
         Response::Profile(p) => p,
         other => panic!("expected Profile, got {other:?}"),
     }
@@ -77,6 +81,27 @@ fn profile_files(r: &Rig) -> Vec<PathBuf> {
     files
 }
 
+#[test]
+fn a_look_is_not_deleted_as_unused_while_it_is_on_the_keyboard() {
+    let r = one_board();
+    let made = create(&r, "Left over");
+    let first = active(&r).id;
+    let use_it = |id: &ProfileId| {
+        let request = Request::SetActiveProfile { id: id.clone() };
+        assert_eq!(r.req(request), Response::Ok);
+    };
+    let delete = || {
+        r.req(Request::DeleteUnused {
+            id: made.id.clone(),
+        })
+    };
+    use_it(&made.id);
+    assert!(is_error(&delete()));
+    use_it(&first);
+    assert_eq!(delete(), Response::Ok);
+    assert!(list(&r).profiles.iter().all(|p| p.id != made.id));
+}
+
 // --- the profile list -------------------------------------------------------------------------------------
 
 #[test]
@@ -97,7 +122,7 @@ fn first_run_makes_a_default_profile_on_disk_and_shows_it() {
 }
 
 #[test]
-fn create_duplicate_rename_export_import_and_delete_round_trip() {
+fn create_rename_import_and_delete_round_trip() {
     let r = one_board();
     let made = create(&r, "Work");
     assert_eq!(made.name, "Work");
@@ -110,14 +135,7 @@ fn create_duplicate_rename_export_import_and_delete_round_trip() {
     );
     assert_ne!(active(&r).id, made.id);
 
-    let copy = match r.req(Request::DuplicateProfile {
-        id: made.id.clone(),
-    }) {
-        Response::Profile(p) => p,
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(copy.name, "Work copy");
-    assert_ne!(copy.id, made.id);
+    let copy = create(&r, "Work copy");
 
     assert_eq!(
         r.req(Request::RenameProfile {
@@ -132,11 +150,9 @@ fn create_duplicate_rename_export_import_and_delete_round_trip() {
         name: String::new()
     })));
 
-    let Response::ProfileJson(json) = r.req(Request::ExportProfile {
-        id: copy.id.clone(),
-    }) else {
-        panic!("expected ProfileJson")
-    };
+    let json = ProfileFile::from_profile(&get(&r, &copy.id))
+        .to_json()
+        .unwrap();
     let Response::Profile(imported) = r.req(Request::ImportProfile { json }) else {
         panic!("expected the import to work")
     };
@@ -317,6 +333,7 @@ fn deleting_the_active_profile_ends_its_draft_even_when_settings_cannot_be_saved
     let cfg = dir.path().join("cfg");
     fs::create_dir_all(&cfg).unwrap();
     // A settings file from a newer version is never written over, so the new active profile cannot be saved.
+    // The profile is gone all the same: no error, which would have the GUI put it back.
     fs::write(cfg.join("settings.json"), r#"{"schema":99,"settings":"x"}"#).unwrap();
     let r = Rig::start(
         Fake::new(vec![board("A", "ansi", LayoutStatus::Exact)]),
@@ -329,12 +346,10 @@ fn deleting_the_active_profile_ends_its_draft_even_when_settings_cannot_be_saved
 
     assert_eq!(r.req(paint(&[(KeyId::KeyA, RED)])), Response::Ok);
     assert!(active(&r).unsaved);
-    let Response::Error(e) = r.req(Request::DeleteProfile {
+    let delete = Request::DeleteProfile {
         id: default.clone(),
-    }) else {
-        panic!("the settings cannot be saved")
     };
-    assert!(e.contains("newer version"), "{e}");
+    assert_eq!(r.req(delete), Response::Ok);
     let now = list(&r);
     assert_eq!(
         now.active,

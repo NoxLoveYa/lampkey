@@ -88,7 +88,7 @@ opacity on single items, and the reason is in the tooltip.
 | Large card | 3 columns, 172 high (142), r 18; name 17, line 13, one button | the picture opens it, the button uses it |
 | Menu | 224 to 330 wide, rows 38, r 14, pad 6 | icon, text, optional second line 13; check on the chosen row; 6 px gap instead of a line |
 | Dialog | 400 or 500 wide, pad 24, r 18, on `veil` | h2, text, content, buttons right: Cancel then main. Enter = main, Esc = cancel, focus returns to the opener |
-| Toast | 42 high, r 14, `ink` fill, 10 above the dock (24 from the bottom on pages) | one at a time; 5 s, 8 s with a button. Clicks pass through except on its button |
+| Toast | 42 high, r 14, `ink` fill, 10 above the dock (24 from the bottom on pages) | one at a time; 5 s, 8 s with a button. An error about lost or unwritten work stays, behind newer messages, until **Close**. Clicks pass through except on its button |
 | Band | 48 high, r 12, `tone`, above page content | icon, sentence, one action. For offline, loading, a file that could not be read |
 | Empty state | centred h2, sentence, one or two buttons | |
 

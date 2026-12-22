@@ -7,8 +7,6 @@ use led_core::{
     preset_index::IndexEntry,
 };
 
-use crate::effect_list;
-
 pub const WARM_WHITE: &str = "effect/warm-white";
 
 /// The presets of the strip, by their id in `presets/index.json`. All are built in, so they need no network.
@@ -63,16 +61,11 @@ pub struct Card {
     pub needs: Option<String>,
 }
 
-/// The name of an effect on screen.
-pub fn effect_name(kind: led_core::EffectKind) -> &'static str {
-    effect_list::effect(kind).map_or_else(|| kind.label(), |e| e.name)
-}
-
 impl Card {
     pub fn of(preset: &Preset) -> Self {
         let mut effects = Vec::new();
         for layer in &preset.layers {
-            let name = effect_name(layer.effect.kind()).to_owned();
+            let name = layer.effect.kind().label().to_owned();
             if !effects.contains(&name) {
                 effects.push(name);
             }
@@ -105,7 +98,7 @@ impl Card {
             author: entry.author.clone(),
             tags: entry.tags.clone(),
             effects: effect
-                .map(|kind| effect_name(kind).to_owned())
+                .map(|kind| kind.label().to_owned())
                 .into_iter()
                 .collect(),
             typing: entry.tags.iter().any(|t| t == "reactive"),

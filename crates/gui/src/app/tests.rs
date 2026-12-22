@@ -21,6 +21,7 @@ use slint::{
 use super::{
     App,
     covers::{Art, CoverSpec},
+    shell::Lasting,
     stage::{Source, StageView},
 };
 use crate::{
@@ -372,4 +373,26 @@ fn a_message_keeps_its_button_until_it_is_too_late() {
     app.toast_with("Deleted Work", "Undo", count());
     app.edited(true);
     assert!(shell.get_toast_open());
+
+    // A message that stays: others go over it and it comes back, until its cause is gone or "Close".
+    app.show_lasting(Lasting::DraftsNotWritten, "Not on disk");
+    assert_eq!(
+        shell.get_toast_action(),
+        "Undo",
+        "the Undo is not taken away"
+    );
+    pass(8_100);
+    assert_eq!(shown(), (true, "Not on disk".into()));
+    app.dismiss_error();
+    app.toast("Copied");
+    assert_eq!(shown(), (true, "Copied".into()));
+    pass(5_100);
+    assert_eq!(shown(), (true, "Not on disk".into()));
+    app.end_lasting(Lasting::DraftsNotWritten);
+    assert!(!shell.get_toast_open());
+    app.show_lasting(Lasting::DraftsUnreadable, "Unreadable");
+    pass(60_000);
+    assert_eq!(shell.get_toast_action(), "Close");
+    shell.invoke_toast_clicked();
+    assert!(!shell.get_toast_open());
 }

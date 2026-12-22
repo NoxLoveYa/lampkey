@@ -1,23 +1,23 @@
 //! Using a card: a look, a preset, keeping a preset, and what becomes of the profiles presets left behind.
 
 use led_core::{
-    EffectSpec, Layer, Profile, ProfileId, Rgb,
+    EffectSpec, Layer, Profile, ProfileId,
     ipc::{Request, Response},
     preset::Preset,
+    profile::FIRST_COLOR,
     profile_file::ProfileFile,
 };
 
-use super::{Current, Notice, Out, Session, Tag};
+use super::{Current, Notice, Out, Session, Tag, manage::Deleted};
 use crate::look::{drafts::Unsaved, in_use::Made, same_light};
-
-/// The colour of the daemon's first profile.
-const FIRST_COLOR: Rgb = Rgb::new(0x60, 0xb6, 0xfa);
 
 /// Why a profile made for a fork is worth a word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Note {
     DeletedElsewhere,
     SavedAsNew,
+    /// Changes to a preset that was still being made when the window closed.
+    Recovered,
 }
 
 /// A profile the daemon has been asked to make, and what to do once it has an id.
@@ -35,6 +35,12 @@ pub(super) struct Making {
     pub replaces: Option<ProfileId>,
     pub then_delete: Option<ProfileId>,
     pub note: Option<Note>,
+    /// The deleted look this brings back (Undo).
+    pub restores: Option<Box<Deleted>>,
+    /// The daemon refused it. It stays while it holds the user's work, and the next Save asks again.
+    pub refused: bool,
+    /// The draft file a close wrote for it.
+    pub file: Option<ProfileId>,
 }
 
 impl Making {
@@ -50,13 +56,18 @@ impl Making {
         self.edits.is_some()
     }
 
+    /// What exists nowhere else.
+    pub fn holds_work(&self) -> bool {
+        self.edits.is_some() || self.restores.is_some()
+    }
+
     /// Nothing of the user's is in it.
     fn untouched(&self) -> bool {
         self.preset.is_some() && !self.kept && self.edits.is_none()
     }
 
     fn is(&self, key: &str, content: &Profile) -> bool {
-        self.preset().is_some_and(|(k, _)| k == key) && same_light(&self.content, content)
+        self.preset() == Some((key, content.name.as_str())) && same_light(&self.content, content)
     }
 
     fn request(&self) -> Request {
@@ -102,6 +113,18 @@ impl Session {
         self.done()
     }
 
+    /// Says `name` is on the keyboard once it is: at once, or when the daemon has said so.
+    pub fn say_when_on_keyboard(&mut self, name: &str) -> Vec<Out> {
+        if matches!(self.current, Current::Look(_)) && self.answered == self.epoch {
+            self.say(Notice::OnKeyboard {
+                name: name.to_owned(),
+            });
+        } else {
+            self.announce = Some(name.to_owned());
+        }
+        self.done()
+    }
+
     /// "Save to My looks".
     pub fn keep(&mut self) -> Vec<Out> {
         self.keep_current(true);
@@ -113,7 +136,10 @@ impl Session {
             && self.saved.get(&made.profile.id) == Some(&made.profile)
             && !self.drafts.contains_key(&made.profile.id)
         {
-            self.in_use.add(made);
+            let name = made.profile.name.clone();
+            if let Err(e) = self.in_use.add(made) {
+                self.say(Notice::Failed(format!("Couldn't undo, {name} stays: {e}")));
+            }
             self.changed = true;
         }
         self.done()
@@ -125,7 +151,7 @@ impl Session {
         }
         self.current = Current::Look(id.clone());
         self.changed = true;
-        self.chosen_offline = !self.online;
+        self.announce = None;
         self.activate(id.clone());
     }
 
@@ -138,23 +164,42 @@ impl Session {
     }
 
     pub(super) fn used(&mut self, epoch: u64, response: Response) {
+        let newest = epoch == self.epoch;
+        if newest {
+            self.answered = epoch;
+        }
         match response {
             Response::Error(why) => {
-                self.say(Notice::Failed(why));
+                if newest {
+                    self.announce = None;
+                }
+                // Once, not once per card while the cause lasts.
+                if self.told_use.as_ref() != Some(&why) {
+                    self.say(Notice::Failed(why.clone()));
+                }
+                self.told_use = Some(why);
+                // The switch may hold all the same (only `settings.json` failed): the list tells, then sweep.
+                self.sweep_listed = true;
                 self.ask_list(true);
             }
             // Only now is the card before this one off the keyboard.
-            _ if epoch == self.epoch => self.sweep(),
-            _ => {}
+            _ => {
+                self.told_use = None;
+                if newest {
+                    if let Some(name) = self.announce.take() {
+                        self.say(Notice::OnKeyboard { name });
+                    }
+                    self.sweep();
+                }
+            }
         }
     }
 
     pub(super) fn choose_preset(&mut self, key: &str, content: Profile) {
         let on_keyboard = match &self.current {
-            Current::Look(id) => self
-                .in_use
-                .get(id)
-                .is_some_and(|m| m.key == key && same_light(&m.profile, &content)),
+            Current::Look(id) => self.in_use.get(id).is_some_and(|m| {
+                m.key == key && m.name == content.name && same_light(&m.profile, &content)
+            }),
             Current::Making(seq) => self.making_of(*seq).is_some_and(|m| m.is(key, &content)),
             Current::Unknown => false,
         };
@@ -164,9 +209,10 @@ impl Session {
         // Its profile is still there (the tray chose something else since): no second one.
         let left = self.in_use.all().iter().find(|m| {
             m.key == key
+                && m.name == content.name
                 && same_light(&m.profile, &content)
                 && self.saved.get(&m.profile.id) == Some(&m.profile)
-                && !self.deleting.contains(&m.profile.id)
+                && !self.deleting.contains_key(&m.profile.id)
         });
         if let Some(id) = left.map(|m| m.profile.id.clone()) {
             self.choose_look(&id);
@@ -175,7 +221,7 @@ impl Session {
         let waiting = self
             .making
             .iter()
-            .find(|m| m.is(key, &content) && m.untouched());
+            .find(|m| m.is(key, &content) && m.untouched() && !m.refused);
         if let Some(seq) = waiting.map(|m| m.seq) {
             self.current = Current::Making(seq);
             self.changed = true;
@@ -203,12 +249,15 @@ impl Session {
             replaces: None,
             then_delete: None,
             note: None,
+            restores: None,
+            refused: false,
+            file: None,
         };
         if use_it {
             self.current = Current::Making(self.seq);
             self.changed = true;
+            self.announce = None;
             self.epoch += 1;
-            self.chosen_offline = false;
         }
         let request = making.request();
         self.making.push(making);
@@ -216,20 +265,16 @@ impl Session {
         self.seq
     }
 
-    pub(super) fn send_making(&mut self) {
-        let requests: Vec<(u64, Request)> =
-            self.making.iter().map(|m| (m.seq, m.request())).collect();
+    /// Asks again for what the daemon refused.
+    pub(super) fn retry_refused(&mut self) {
+        let requests: Vec<(u64, Request)> = self
+            .making
+            .iter_mut()
+            .filter_map(|m| std::mem::take(&mut m.refused).then(|| (m.seq, m.request())))
+            .collect();
         for (seq, request) in requests {
             self.send(request, Tag::Make(seq));
         }
-    }
-
-    /// After a disconnect only what is on the keyboard or holds the user's work is asked for again.
-    pub(super) fn drop_unwanted_making(&mut self) {
-        let current = self.current.clone();
-        self.making.retain(|m| {
-            current == Current::Making(m.seq) || !m.untouched() || m.then_delete.is_some()
-        });
     }
 
     pub(super) fn making_of(&self, seq: u64) -> Option<&Making> {
@@ -244,25 +289,18 @@ impl Session {
         let Some(at) = self.making.iter().position(|m| m.seq == seq) else {
             return;
         };
-        let making = self.making.remove(at);
-        let wanted = self.current == Current::Making(seq);
         let profile = match response {
             Response::Profile(profile) => profile,
             other => {
                 if let Response::Error(why) = other {
                     self.say(Notice::Failed(why));
                 }
-                if let Some(id) = making.then_delete {
-                    self.restore_deleted(&id);
-                }
-                if wanted {
-                    self.current = Current::Unknown;
-                    self.changed = true;
-                    self.ask_list(true);
-                }
+                self.not_made(at);
                 return;
             }
         };
+        let making = self.making.remove(at);
+        let wanted = self.current == Current::Making(seq);
         let id = profile.id.clone();
         self.changed = true;
         self.saved.insert(id.clone(), profile.clone());
@@ -275,7 +313,8 @@ impl Session {
         if making.untouched()
             && let Some((key, name)) = making.preset.clone()
         {
-            self.in_use.add(Made {
+            // A failed write is logged; the profile then shows as a look.
+            let _ = self.in_use.add(Made {
                 key,
                 name,
                 profile: profile.clone(),
@@ -286,6 +325,7 @@ impl Session {
                 undo: false,
             });
         }
+        let undone = self.undone_making.take_if(|(s, _)| *s == seq);
         if let Some(mut edited) = making.edits {
             let mut base = making.stale_base.unwrap_or_else(|| profile.clone());
             (base.id, edited.id) = (id.clone(), id.clone());
@@ -293,6 +333,20 @@ impl Session {
             edited.name.clone_from(&profile.name);
             self.drafts.insert(id.clone(), Unsaved { base, edited });
             self.write_draft(&id);
+        } else if let Some((_, mut edited)) = undone {
+            // "Undo" of "Undo changes" still works, now on the profile.
+            edited.id = id.clone();
+            edited.name.clone_from(&profile.name);
+            self.undone = Some(Unsaved {
+                base: profile.clone(),
+                edited,
+            });
+        }
+        if let Some(file) = making.file
+            && !self.unwritten.contains(&id)
+            && let Err(e) = self.store.remove(&file)
+        {
+            log::warn!("cannot remove the draft of {file}: {e}");
         }
         if let Some(old) = making.replaces
             && self
@@ -302,13 +356,11 @@ impl Session {
         {
             self.drop_draft(&old);
         }
+        let name = profile.name.clone();
         match making.note {
-            Some(Note::DeletedElsewhere) => self.say(Notice::DeletedElsewhere {
-                name: profile.name.clone(),
-            }),
-            Some(Note::SavedAsNew) => self.say(Notice::SavedAsNew {
-                name: profile.name.clone(),
-            }),
+            Some(Note::DeletedElsewhere) => self.say(Notice::DeletedElsewhere { name }),
+            Some(Note::SavedAsNew) => self.say(Notice::SavedAsNew { name }),
+            Some(Note::Recovered) => self.say(Notice::Recovered { name }),
             None => {}
         }
         if wanted {
@@ -320,19 +372,44 @@ impl Session {
         }
     }
 
+    /// The daemon refused to make `making[at]`: nothing of the user's is lost.
+    fn not_made(&mut self, at: usize) {
+        let seq = self.making[at].seq;
+        if let Some(old) = self.making[at].then_delete.take() {
+            self.restore_deleted(&old);
+        }
+        let wanted = self.current == Current::Making(seq);
+        if wanted {
+            self.announce = None;
+        }
+        // A failed Undo of a delete is offered again, unless a newer delete has the toast by now.
+        let offer = self.deleted.is_none() && self.making[at].restores.is_some();
+        let undone = self.undone_making.as_ref().is_some_and(|(s, _)| *s == seq);
+        if !offer && (self.making[at].holds_work() || undone) {
+            self.making[at].refused = true;
+            return;
+        }
+        let making = self.making.remove(at);
+        if offer && let Some(mut deleted) = making.restores {
+            deleted.draft = making.edits.map(|edited| Unsaved {
+                base: making.stale_base.unwrap_or_else(|| deleted.profile.clone()),
+                edited,
+            });
+            self.say(Notice::Deleted {
+                name: deleted.profile.name.clone(),
+            });
+            self.deleted = Some(deleted);
+        }
+        if wanted {
+            self.current = Current::Unknown;
+            self.changed = true;
+            self.ask_list(true);
+        }
+    }
+
     pub(super) fn keep_current(&mut self, undo: bool) {
         match self.current.clone() {
-            Current::Look(id) => {
-                if let Some(made) = self.in_use.get(&id).cloned() {
-                    self.in_use.forget(&id);
-                    self.changed = true;
-                    self.say(Notice::Kept {
-                        name: made.profile.name.clone(),
-                        undo,
-                    });
-                    self.kept = Some(made);
-                }
-            }
+            Current::Look(id) => self.keep_look(&id, undo),
             Current::Making(seq) => {
                 if let Some(making) = self.making_mut(seq) {
                     making.kept = true;
@@ -342,21 +419,57 @@ impl Session {
         }
     }
 
+    /// The preset in use `id` is the user's from now on. Not a preset: nothing to do.
+    pub(super) fn keep_look(&mut self, id: &ProfileId, undo: bool) {
+        let Some(made) = self.in_use.get(id).cloned() else {
+            return;
+        };
+        let name = made.profile.name.clone();
+        match self.in_use.forget(id) {
+            Ok(()) => {
+                self.keeping.remove(id);
+                self.changed = true;
+                self.say(Notice::Kept { name, undo });
+                self.kept = Some(made);
+            }
+            Err(e) => {
+                self.keeping.insert(id.clone());
+                self.say(Notice::Failed(format!(
+                    "Couldn't save {name} to My looks: {e}"
+                )));
+            }
+        }
+    }
+
     /// Deletes what presets left behind. Each is read first: only one still as it was made goes.
-    fn sweep(&mut self) {
-        self.in_use.reload();
+    pub(super) fn sweep(&mut self) {
+        if let Err(e) = self.in_use.reload() {
+            log::debug!("left-over presets stay: {e}");
+            return;
+        }
+        for id in self.keeping.clone() {
+            self.keep_look(&id, false);
+        }
         let left: Vec<ProfileId> = self
             .in_use
             .all()
             .iter()
             .map(|m| m.profile.id.clone())
-            .filter(|id| self.current != Current::Look(id.clone()))
-            .filter(|id| !self.checking.contains(id) && !self.deleting.contains(id))
+            .filter(|id| self.sweepable(id))
+            .filter(|id| !self.checking.contains(id) && !self.deleting.contains_key(id))
             .collect();
         for id in left {
             self.checking.insert(id.clone());
             self.get(id.clone(), Tag::SweepCheck(id));
         }
+    }
+
+    /// Nothing the user did or can still undo hangs on it.
+    fn sweepable(&self, id: &ProfileId) -> bool {
+        self.current != Current::Look(id.clone())
+            && !self.drafts.contains_key(id)
+            && !self.keeping.contains(id)
+            && self.undone.as_ref().is_none_or(|d| &d.base.id != id)
     }
 
     pub(super) fn sweep_checked(&mut self, id: ProfileId, response: Response) {
@@ -365,31 +478,34 @@ impl Session {
             return;
         };
         self.got(&id, profile.clone());
-        self.in_use.reload();
+        let readable = self.in_use.reload().is_ok();
         let untouched = self.in_use.get(&id).is_some_and(|m| m.profile == profile);
-        if untouched && self.current != Current::Look(id.clone()) && !self.drafts.contains_key(&id)
-        {
-            self.deleting.insert(id.clone());
+        if readable && untouched && self.sweepable(&id) {
+            self.deleting.insert(id.clone(), None);
             self.list.retain(|p| p.id != id);
             self.changed = true;
-            self.send(Request::DeleteProfile { id: id.clone() }, Tag::Sweep(id));
+            self.send(Request::DeleteUnused { id: id.clone() }, Tag::Sweep(id));
         }
     }
 
     pub(super) fn swept(&mut self, id: ProfileId, response: Response) {
         self.deleting.remove(&id);
-        // Refused or not, it is not looked after any more: if it is still there it shows as a look.
-        self.in_use.forget(&id);
-        if let Response::Error(why) = response {
-            log::warn!("left-over preset {id} stays: {why}");
-            self.ask_list(true);
+        match response {
+            // The tray chose it meanwhile, or its file is in use: still a preset, for a later card.
+            Response::Error(why) => {
+                log::warn!("left-over preset {id} stays: {why}");
+                self.ask_list(true);
+            }
+            _ => {
+                let _ = self.in_use.forget(&id);
+            }
         }
     }
 
     /// First run: the daemon's untouched "Default" counts as a preset in use. Decided once: whatever is found, the
     /// file exists from then on, so a "Default" that is left after other looks were deleted stays a look.
     pub(super) fn adopt_first_profile(&mut self, id: &ProfileId) {
-        if !self.in_use.never_written() {
+        if self.partial || !self.in_use.never_written() {
             return;
         }
         let Some(profile) = self.saved.get(id) else {
@@ -405,15 +521,16 @@ impl Session {
             && !self.drafts.contains_key(id)
             && profile.name == first.name
             && same_light(profile, &first);
+        // A failed write is logged; the next run decides again.
         if untouched {
-            self.in_use.add(Made {
+            let _ = self.in_use.add(Made {
                 key: String::new(),
                 name: first.name,
                 profile: profile.clone(),
             });
             self.changed = true;
         } else {
-            self.in_use.remember();
+            let _ = self.in_use.remember();
         }
     }
 }

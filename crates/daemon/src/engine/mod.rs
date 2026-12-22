@@ -50,6 +50,8 @@ use platform::{
 
 use crate::client::Client;
 pub use calibration::IDLE as CALIBRATION_IDLE;
+/// How often the keys down are asked about: a release lost to an elevated window ends their light within this.
+pub const HELD_CHECK: Duration = Duration::from_secs(1);
 use devices::Device;
 pub use host::Host;
 use profile_store::ProfileStore;
@@ -91,6 +93,8 @@ pub struct EngineConfig {
     pub retry: Retry,
     /// How long a calibration may go without a request: `calibration::IDLE` outside tests.
     pub calibration_idle: Duration,
+    /// How often the keys down are asked about ([`Host::check_held_keys`]): [`HELD_CHECK`] outside tests.
+    pub held_check: Duration,
     /// Builds the renderer of a profile's layers: `scene::compositor` outside tests.
     pub renderer: RendererFactory,
     pub host: Arc<dyn Host>,
@@ -294,6 +298,8 @@ struct InputState {
     registered: bool,
     /// Keys physically down, from the events since the registration.
     down: BTreeSet<KeyId>,
+    /// When the keys down are asked about next; stale while none is.
+    check_at: Option<Instant>,
 }
 
 /// Why animation may be paused.
@@ -333,6 +339,7 @@ struct Engine {
     retry: Retry,
     pending: Vec<Pending>,
     calibration_idle: Duration,
+    held_check: Duration,
     profiles: ProfileStore,
     draft: Option<Draft>,
     /// One per keyboard that has a layout; see `render.rs`.
@@ -398,6 +405,7 @@ impl Engine {
             retry: config.retry,
             pending: Vec::new(),
             calibration_idle: config.calibration_idle,
+            held_check: config.held_check,
         }
     }
 
@@ -494,16 +502,21 @@ impl Engine {
         self.reconcile();
         self.render_due();
         self.run_calibrations();
+        self.check_held_keys();
         self.retry_new_disconnects(&down);
         self.publish_changes();
     }
 
     /// The next time the engine must wake: [`Self::next_wake`] or the idle deadline of a calibration.
     fn next_timer(&self) -> Option<Instant> {
-        [self.next_wake(), self.next_calibration_deadline()]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.next_wake(),
+            self.next_calibration_deadline(),
+            self.next_held_check(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     fn set_fine_timer(&mut self, on: bool) {

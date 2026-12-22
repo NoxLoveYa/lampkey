@@ -258,7 +258,12 @@ impl Engine {
             return; // an event that was already on its way when the registration ended
         }
         match state {
-            KeyState::Down => self.input.down.insert(key),
+            KeyState::Down => {
+                if self.input.down.is_empty() {
+                    self.input.check_at = Some(Instant::now() + self.held_check);
+                }
+                self.input.down.insert(key)
+            }
             KeyState::Up => self.input.down.remove(&key),
         };
         // A release always reaches the scenes, so a key held when the pause began does not stay lit.
@@ -275,6 +280,19 @@ impl Engine {
         }
         // Scenes `render_due` rendered pushed already; an unchanged state is not sent twice.
         self.push_previews();
+    }
+
+    /// When the keys down are next asked about. `None` while no key is down: nothing is armed for it.
+    pub(super) fn next_held_check(&self) -> Option<Instant> {
+        self.input.check_at.filter(|_| !self.input.down.is_empty())
+    }
+
+    pub(super) fn check_held_keys(&mut self) {
+        let now = Instant::now();
+        if self.next_held_check().is_some_and(|due| due <= now) {
+            self.input.check_at = Some(now + self.held_check);
+            self.host.check_held_keys();
+        }
     }
 
     /// Ends every key the engine thinks is down, in every scene: after a lock the releases went to another

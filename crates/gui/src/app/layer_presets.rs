@@ -2,7 +2,7 @@
 
 use led_core::{Layer, preset::Preset};
 
-use crate::{layer_view, presets::Entry};
+use crate::presets::Entry;
 
 /// The layer of a preset of one layer, of any effect: what the effect picker offers.
 pub(super) fn layer_of(preset: &Preset) -> Option<&Layer> {
@@ -22,9 +22,7 @@ pub(super) fn named_by_choice(local: [&[Entry]; 3], layer: &Layer) -> bool {
                 .and_then(layer_of)
                 .is_some_and(|l| l.effect.kind() == kind)
     };
-    layer.name == kind.label()
-        || layer.name == layer_view::effect_name(layer)
-        || local.into_iter().flatten().any(of_preset)
+    layer.name == kind.label() || local.into_iter().flatten().any(of_preset)
 }
 
 #[cfg(test)]
@@ -32,7 +30,10 @@ mod tests {
     use led_core::{EffectKind, EffectSpec, preset::Meta};
 
     use super::*;
-    use crate::presets::{Source, builtin};
+    use crate::{
+        layer_view,
+        presets::{Source, builtin},
+    };
 
     fn fresh(kind: EffectKind) -> Layer {
         Layer::new(EffectSpec::default_for(kind))

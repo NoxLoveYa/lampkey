@@ -49,47 +49,32 @@ pub struct Effect {
     pub typing: bool,
 }
 
-const BASICS: [(EffectKind, &str, &str, &str); 7] = [
+const BASICS: [(EffectKind, &str, &str); 7] = [
     (
         EffectKind::Static,
         "static",
-        "Still",
         "One colour, or a still blend.",
     ),
-    (
-        EffectKind::Paint,
-        "paint",
-        "Painted keys",
-        "Colour keys by hand.",
-    ),
+    (EffectKind::Paint, "paint", "Colour keys by hand."),
     (
         EffectKind::Breathing,
         "breathing",
-        "Breathing",
         "All keys swell and fade.",
     ),
-    (
-        EffectKind::Wave,
-        "wave",
-        "Wave",
-        "Colours roll across the board.",
-    ),
+    (EffectKind::Wave, "wave", "Colours roll across the board."),
     (
         EffectKind::Spectrum,
         "spectrum",
-        "Colour cycle",
         "All keys change colour together.",
     ),
     (
         EffectKind::Ripple,
         "ripple",
-        "Ripple",
         "Rings spread from each key you press.",
     ),
     (
         EffectKind::Fade,
         "fade",
-        "Key fade",
         "Keys you press light up and fade.",
     ),
 ];
@@ -249,18 +234,19 @@ fn scene(id: &str) -> Option<Scene> {
         .find(|s| serde_json::to_value(s).is_ok_and(|v| v == id))
 }
 
+// Every card asks for its effect, and looking a scene up by its name in files is slow.
+static ALL: LazyLock<Vec<Effect>> = LazyLock::new(list);
+
 /// Every effect, kind by kind.
 pub fn all() -> Vec<Effect> {
-    // Every card asks for its effect, and looking a scene up by its name in files is slow.
-    static ALL: LazyLock<Vec<Effect>> = LazyLock::new(list);
     ALL.clone()
 }
 
 fn list() -> Vec<Effect> {
-    let basics = BASICS.iter().map(|&(kind, id, name, sentence)| Effect {
+    let basics = BASICS.iter().map(|&(kind, id, sentence)| Effect {
         kind,
         id,
-        name,
+        name: kind.label(),
         sentence,
         group: Group::Basics,
         typing: kind.needs_input(),
@@ -295,7 +281,7 @@ pub fn groups() -> Vec<(Group, Vec<Effect>)> {
 }
 
 pub fn effect(kind: EffectKind) -> Option<Effect> {
-    all().into_iter().find(|e| e.kind == kind)
+    ALL.iter().find(|e| e.kind == kind).cloned()
 }
 
 #[cfg(test)]

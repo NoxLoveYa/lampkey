@@ -137,15 +137,6 @@ pub enum Request {
     GetProfile {
         id: ProfileId,
     },
-    /// A new profile named `name` with one Static layer; the daemon picks the id. Not activated.
-    /// Reply: `Profile`. `ProfilesChanged` follows.
-    CreateProfile {
-        name: String,
-    },
-    /// A saved copy named "<name> copy" (cut to fit), new id. Reply: `Profile`.
-    DuplicateProfile {
-        id: ProfileId,
-    },
     /// Reply: `Ok`. A draft of that profile keeps its edits and takes the new name.
     RenameProfile {
         id: ProfileId,
@@ -154,6 +145,11 @@ pub enum Request {
     /// Deleting the active profile activates the first remaining one (list order); deleting the
     /// last profile is `Error`. Reply: `Ok`.
     DeleteProfile {
+        id: ProfileId,
+    },
+    /// `DeleteProfile` for a profile nothing uses: `Error` when it is the active one, which the tray may have made it
+    /// meanwhile. Reply: `Ok`.
+    DeleteUnused {
         id: ProfileId,
     },
     /// Drops any draft. Reply: `Ok`; `ActiveProfile` follows.
@@ -166,11 +162,7 @@ pub enum Request {
     ImportProfile {
         json: String,
     },
-    /// The saved profile as file JSON. Reply: `ProfileJson`. The file dialog is GUI-side.
-    ExportProfile {
-        id: ProfileId,
-    },
-    /// Writes the profile, which must already exist (`CreateProfile` makes new ones), after
+    /// Writes the profile, which must already exist (`ImportProfile` makes new ones), after
     /// `Profile::validate`. Ends a draft of it. Reply: `Ok`; `ProfilesChanged` follows.
     SaveProfile(Profile),
     /// Renders the draft instead of the saved profile; nothing is written. `draft.id` must be the
@@ -247,8 +239,6 @@ pub enum Response {
     LayoutCheck(LayoutCheckState),
     Profiles(ProfileList),
     Profile(Profile),
-    /// Profile file JSON, for the GUI to write where the user chose.
-    ProfileJson(String),
     Settings(Settings),
     /// Daemon-initiated; not a reply to any request.
     Event(Event),
@@ -613,8 +603,6 @@ mod tests {
             Request::Unsubscribe(Topic::Profiles),
             Request::ListProfiles,
             Request::GetProfile { id: pid("p1") },
-            Request::CreateProfile { name: "New".into() },
-            Request::DuplicateProfile { id: pid("p1") },
             Request::RenameProfile {
                 id: pid("p1"),
                 name: "Work".into(),
@@ -624,7 +612,7 @@ mod tests {
             Request::ImportProfile {
                 json: r#"{"schema":1}"#.into(),
             },
-            Request::ExportProfile { id: pid("p1") },
+            Request::DeleteUnused { id: pid("p1") },
             Request::SaveProfile(p.clone()),
             Request::PreviewProfile(p),
             Request::RevertProfile,
@@ -642,6 +630,8 @@ mod tests {
         let p = sample_profile();
         let responses = [
             Response::Profiles(ProfileList {
+                skipped: vec![pid("p3")],
+                unread: true,
                 profiles: vec![p.summary()],
                 active: ActiveProfile {
                     id: pid("p1"),
@@ -649,7 +639,6 @@ mod tests {
                 },
             }),
             Response::Profile(p),
-            Response::ProfileJson("{}".into()),
             Response::Settings(Settings::default()),
             Response::Event(Event::Preview {
                 device: dev(),

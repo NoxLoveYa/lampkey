@@ -239,6 +239,8 @@ impl Fake {
                 id: self.active.clone(),
                 unsaved: self.draft.is_some(),
             },
+            skipped: Vec::new(),
+            unread: false,
         }
     }
 
@@ -294,25 +296,16 @@ impl Fake {
                 self.draft = None;
                 (Response::Ok, vec![self.active_event(), self.preview()])
             }
-            Request::CreateProfile { name } => {
-                let p = Profile::new(self.new_id(), name.clone());
-                self.saved.push(p.clone());
-                (Response::Profile(p), vec![changed()])
-            }
-            Request::DuplicateProfile { id } => {
-                let mut p = self.saved(id).unwrap().clone();
-                p.id = self.new_id();
-                p.name = format!("{} copy", p.name);
-                self.saved.push(p.clone());
-                (Response::Profile(p), vec![changed()])
-            }
             Request::RenameProfile { id, name } => {
                 for p in self.saved.iter_mut().filter(|p| &p.id == id) {
                     p.name = name.clone();
                 }
                 (Response::Ok, vec![changed()])
             }
-            Request::DeleteProfile { id } => {
+            Request::DeleteUnused { id } if *id == self.active => {
+                (Response::Error("on the keyboard".into()), vec![])
+            }
+            Request::DeleteProfile { id } | Request::DeleteUnused { id } => {
                 if self.saved.len() == 1 {
                     let why = "the last look cannot be deleted";
                     return (Response::Error(why.into()), vec![]);
@@ -347,13 +340,6 @@ impl Fake {
                 self.saved.push(p.clone());
                 (Response::Profile(p), vec![changed()])
             }
-            Request::ExportProfile { id } => match self.saved(id) {
-                Some(p) => (
-                    Response::ProfileJson(ProfileFile::from_profile(p).to_json().unwrap()),
-                    vec![],
-                ),
-                None => (Response::Error("no such look".into()), vec![]),
-            },
             Request::GetSettings => (Response::Settings(self.settings.clone()), vec![]),
             Request::SetSettings(s) => {
                 self.settings = s.clone();
@@ -453,6 +439,16 @@ impl Ctx {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The tray chooses another look.
+    pub fn tray(&self, id: &str) {
+        let request = Request::SetActiveProfile { id: pid(id) };
+        let (_, events) = self.fake.borrow_mut().answer(&request);
+        for event in events {
+            self.app.handle(event);
+        }
+        self.pump();
     }
 
     pub fn draft(&self) -> Profile {

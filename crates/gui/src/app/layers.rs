@@ -1,9 +1,9 @@
 //! Layers: the pile of layers of the look, one card each, the top one first. A drag edits the draft at every place it
 //! passes, so the keyboard shows the new order while the card is still held.
 
-use std::{collections::BTreeSet, rc::Rc};
+use std::rc::Rc;
 
-use led_core::{KeyId, Layer, Layout, ProfileId, effect::MAX_LAYERS, preset::Preset};
+use led_core::{Layer, ProfileId, effect::MAX_LAYERS, preset::Preset};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{
@@ -34,8 +34,8 @@ pub(crate) struct LayersState {
     title_rows: Rc<VecModel<MenuRow>>,
     drag: Option<Drag>,
     paused: bool,
-    /// The layer the rename dialog asks about.
-    renaming: Option<usize>,
+    /// The look and the layer the rename dialog asks about.
+    renaming: Option<(ProfileId, usize)>,
     /// The layer the save dialog was opened on, and the preset made of it while the window asks whether it may replace
     /// another one.
     saving: Option<(Layer, Option<Preset>)>,
@@ -104,6 +104,7 @@ impl Area for Layers {
     }
 
     fn draft_changed(&self, app: &App, sliders: bool) {
+        app.drop_stale_rename();
         app.sync_layers(sliders);
     }
 
@@ -113,22 +114,6 @@ impl Area for Layers {
 
     fn layout_changed(&self, app: &App) {
         app.sync_layers(true);
-    }
-}
-
-/// "All keys", or "12 of 61 keys". The lights under one space bar are one key.
-fn keys_text(layer: &Layer, layout: Option<&Layout>) -> String {
-    let count = |keys: &mut dyn Iterator<Item = KeyId>| {
-        keys.map(KeyId::base).collect::<BTreeSet<_>>().len()
-    };
-    match (&layer.mask, layout) {
-        (None, _) => "All keys".to_owned(),
-        (Some(mask), None) => presets::count(count(&mut mask.iter().copied()), "key", "keys"),
-        (Some(mask), Some(layout)) => {
-            let all: BTreeSet<KeyId> = layout.keys.iter().map(|k| k.id.base()).collect();
-            let on = mask.iter().map(|k| k.base()).filter(|k| all.contains(k));
-            format!("{} of {} keys", count(&mut on.into_iter()), all.len())
-        }
     }
 }
 
@@ -280,7 +265,7 @@ impl App {
                         layers.len()
                     ),
                     l.opacity,
-                    keys_text(l, s.layout.as_ref()),
+                    layer_view::keys_text(l, s.layout.as_ref(), true),
                     layer_view::title(l),
                 )
             });
@@ -613,11 +598,12 @@ impl App {
         let asked = self
             .with_draft(|d| {
                 let layer = d.profile().layers.get(i)?;
-                Some((layer_view::title(layer), layer_view::effect_name(layer)))
+                let names = (layer_view::title(layer), layer_view::effect_name(layer));
+                Some((d.profile().id.clone(), names))
             })
             .flatten();
-        if let Some((name, effect)) = asked {
-            self.state.borrow_mut().layers.renaming = Some(i);
+        if let Some((look, (name, effect))) = asked {
+            self.state.borrow_mut().layers.renaming = Some((look, i));
             self.with_layers(|ui| {
                 ui.set_rename_text(name.into());
                 ui.set_rename_hint(effect.into());
@@ -628,9 +614,11 @@ impl App {
 
     fn rename_asked_layer(&self) {
         let name = self.with_layers(|ui| ui.get_rename_text().to_string());
-        let i = self.state.borrow().layers.renaming;
+        let asked = self.state.borrow().layers.renaming.clone();
         self.close_layer_rename();
-        if let (Some(i), Some(name)) = (i, name) {
+        if let (Some((look, i)), Some(name)) = (asked, name)
+            && self.with_draft(|d| d.profile().id == look) == Some(true)
+        {
             // The name of its effect is what it has without a name.
             let own = self
                 .with_draft(|d| d.profile().layers.get(i).map(layer_view::effect_name))
@@ -641,6 +629,21 @@ impl App {
                 &name
             };
             self.rename_layer(i, name);
+        }
+    }
+
+    /// Another look took over (the tray, a second window): the dialog asks about a layer that is not on screen.
+    fn drop_stale_rename(&self) {
+        let stale = {
+            let s = self.state.borrow();
+            let look = s.draft.as_ref().map(|d| &d.profile().id);
+            s.layers
+                .renaming
+                .as_ref()
+                .is_some_and(|(asked, _)| Some(asked) != look)
+        };
+        if stale {
+            self.close_layer_rename();
         }
     }
 
@@ -730,18 +733,19 @@ impl App {
             return;
         };
         let old = self.same_named(&preset.name);
-        if let Err(e) = store.save(preset) {
-            fail(format!("It couldn't be saved: {e}"));
-            return;
-        }
+        let saved = match store.save(preset) {
+            Ok(saved) => saved,
+            Err(e) => return fail(format!("It couldn't be saved: {e}")),
+        };
         for entry in &old {
-            if let Err(e) = store.delete(entry) {
-                log::warn!("the replaced preset {} stays: {e}", entry.key);
+            match store.delete(entry) {
+                Ok(()) => self.yours_removed(&entry.key),
+                Err(e) => log::warn!("the replaced preset {} stays: {e}", entry.key),
             }
         }
         self.with_layers(|ui| ui.set_replace_open(false));
         self.close_layer_save();
-        self.reload_yours();
+        self.yours_saved(saved);
         self.sync_presets_ui();
         self.toast(&format!("{} is in your presets", preset.name));
     }

@@ -297,8 +297,6 @@ mod tests {
             Request::Unsubscribe(Topic::Profiles),
             Request::ListProfiles,
             Request::GetProfile { id: id() },
-            Request::CreateProfile { name: "n".into() },
-            Request::DuplicateProfile { id: id() },
             Request::RenameProfile {
                 id: id(),
                 name: "n".into(),
@@ -306,7 +304,6 @@ mod tests {
             Request::DeleteProfile { id: id() },
             Request::SetActiveProfile { id: id() },
             Request::ImportProfile { json: "{}".into() },
-            Request::ExportProfile { id: id() },
             Request::SaveProfile(profile()),
             Request::PreviewProfile(profile()),
             Request::RevertProfile,
@@ -679,6 +676,7 @@ mod tests {
 
         #[test]
         fn every_profile_request_round_trips_with_its_events() {
+            use led_core::profile_file::ProfileFile;
             use led_core::{EffectSpec, Layer, Settings, profile::ActiveProfile};
 
             let rig = Rig::new(true);
@@ -699,7 +697,9 @@ mod tests {
             assert_eq!(list.profiles.len(), 1);
             let default = list.active.id.clone();
 
-            let made = profile_of(wire.call(Request::CreateProfile { name: "Two".into() }));
+            let new = led_core::Profile::new(led_core::ProfileId::new("new").unwrap(), "Two");
+            let json = ProfileFile::from_profile(&new).to_json().unwrap();
+            let made = profile_of(wire.call(Request::ImportProfile { json }));
             assert_eq!(watcher.next_event(), Event::ProfilesChanged);
             assert_eq!(
                 profile_of(wire.call(Request::GetProfile {
@@ -707,24 +707,18 @@ mod tests {
                 })),
                 made
             );
-            let copy = profile_of(wire.call(Request::DuplicateProfile {
-                id: made.id.clone(),
-            }));
-            assert_eq!(copy.name, "Two copy");
+            let mut three = made.clone();
+            three.name = "Three".into();
+            let json = ProfileFile::from_profile(&three).to_json().unwrap();
+            let imported = profile_of(wire.call(Request::ImportProfile { json }));
+            assert_eq!(imported.name, "Three");
             assert_eq!(
                 wire.call(Request::RenameProfile {
-                    id: copy.id.clone(),
-                    name: "Three".into()
+                    id: imported.id.clone(),
+                    name: "Four".into()
                 }),
                 Response::Ok
             );
-            let Response::ProfileJson(json) = wire.call(Request::ExportProfile {
-                id: copy.id.clone(),
-            }) else {
-                panic!("expected json")
-            };
-            let imported = profile_of(wire.call(Request::ImportProfile { json }));
-            assert_eq!(imported.name, "Three 2");
 
             // A draft: previewed, saved, then switched to.
             let red = Rgb::new(255, 0, 0);
@@ -783,7 +777,7 @@ mod tests {
                 Response::Settings(settings)
             );
             assert!(matches!(
-                wire.call(Request::GetProfile { id: copy.id }),
+                wire.call(Request::GetProfile { id: imported.id }),
                 Response::Profile(_)
             ));
         }

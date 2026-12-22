@@ -129,13 +129,13 @@ impl ProfileFile {
         if json.len() > PROFILE_JSON_LIMIT {
             return Err(StoreError::TooLarge(json.len()));
         }
-        if schema_of(json)? == 1 {
+        let found = schema_of(json)?;
+        if found == 1 {
             let mut value: serde_json::Value = serde_json::from_str(json)?;
             migrate_v1(&mut value);
             return Ok(serde_json::from_value(value)?);
         }
         // 2 to 4 have one shape; 3 and 4 only mark what an older build cannot parse.
-        let found = schema_of(json)?;
         if !(PROFILE_SCHEMA_PLAIN..=PROFILE_SCHEMA).contains(&found) {
             return Err(StoreError::UnknownSchema {
                 found,

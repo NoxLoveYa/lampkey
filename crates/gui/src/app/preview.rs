@@ -70,7 +70,6 @@ impl App {
 
     /// Before the process ends: an edit that waits for its tick and drafts not yet written are written now.
     pub fn keep_edits(&self) {
-        self.flush_edit();
         self.flush_drafts();
     }
 

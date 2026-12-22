@@ -75,13 +75,11 @@ impl Engine {
             | Request::Unsubscribe(Topic::Preview | Topic::Profiles)
             | Request::ListProfiles
             | Request::GetProfile { .. }
-            | Request::CreateProfile { .. }
-            | Request::DuplicateProfile { .. }
             | Request::RenameProfile { .. }
             | Request::DeleteProfile { .. }
+            | Request::DeleteUnused { .. }
             | Request::SetActiveProfile { .. }
             | Request::ImportProfile { .. }
-            | Request::ExportProfile { .. }
             | Request::SaveProfile(_)
             | Request::PreviewProfile(_)
             | Request::RevertProfile

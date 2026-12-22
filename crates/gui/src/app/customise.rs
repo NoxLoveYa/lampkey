@@ -12,7 +12,6 @@ use super::{
     App,
     area::{Area, on},
     covers::{Art, CoverSpec},
-    keys::keys_text,
     paint,
     stage::{Source, StageInput, StageView, hex, to_color},
     sync_model,
@@ -280,6 +279,10 @@ impl App {
 
     /// Writes what the screen shows of the layer. `sliders` is false while one is dragged.
     pub(super) fn sync_customise(&self, sliders: bool) {
+        // Opening the screen writes it all.
+        if self.state.borrow().screen != Screen::Customise {
+            return;
+        }
         let Some(window) = self.window.upgrade() else {
             return;
         };
@@ -338,7 +341,7 @@ impl App {
                 ui.set_speed(speed.unwrap_or(1.0));
                 ui.set_brightness(layer.brightness);
             }
-            ui.set_keys_text(keys_text(layer, s.layout.as_ref()).into());
+            ui.set_keys_text(layer_view::keys_text(layer, s.layout.as_ref(), false).into());
 
             // Colours.
             let paints = matches!(effect, EffectSpec::Paint { .. });

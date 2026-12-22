@@ -24,7 +24,7 @@ use super::{
 use crate::{
     MainWindow, PresetCard, Screen,
     look::Session,
-    presets::{self, Entry, Store},
+    presets::{self, Entry, Store, Yours},
     sample,
 };
 
@@ -38,6 +38,10 @@ pub(crate) struct Models {
 pub(crate) struct PresetsState {
     builtin: Vec<Entry>,
     yours: Vec<Entry>,
+    /// Counts the readings of the folder: an answer of an older one is dropped.
+    reading: u64,
+    /// The files over the limit that the last reading left out.
+    left_out: usize,
     /// The key of the preset opened last: the page of one preset and Choose keys show it.
     pub(super) selected: Option<String>,
     /// Where the page of one preset was opened from.
@@ -157,11 +161,68 @@ impl App {
         self.sync_presets_ui();
     }
 
+    /// Reads the folder again. The list on screen stays until the new one is there.
     pub(super) fn reload_yours(&self) {
-        let yours = self.store().map(|s| s.load()).unwrap_or_default();
-        let mut s = self.state.borrow_mut();
-        s.presets.yours = yours;
-        s.presets.shelf.forget("yours/");
+        let reading = {
+            let mut s = self.state.borrow_mut();
+            s.presets.reading += 1;
+            s.presets.reading
+        };
+        let store = self.store();
+        let read = Box::new(move || store.map(|s| s.read()).unwrap_or_default());
+        if let Some(yours) = self.host.read_presets(reading, read) {
+            self.set_yours(yours);
+        }
+    }
+
+    /// A reading of the folder that was done on a thread of its own. One older than the last change is dropped.
+    pub fn presets_read(&self, reading: u64, yours: Yours) {
+        if reading != self.state.borrow().presets.reading {
+            return;
+        }
+        self.set_yours(yours);
+        self.sync_presets_ui();
+        self.sync_offers();
+    }
+
+    fn set_yours(&self, yours: Yours) {
+        let more = {
+            let mut s = self.state.borrow_mut();
+            s.presets.yours = yours.entries;
+            s.presets.shelf.forget("yours/");
+            let changed = s.presets.left_out != yours.left_out;
+            s.presets.left_out = yours.left_out;
+            yours.left_out.min(if changed { usize::MAX } else { 0 })
+        };
+        if more > 0 {
+            self.toast(&format!(
+                "Too many presets: {more} files of Yours are not listed."
+            ));
+        }
+    }
+
+    /// The app's own change of the folder: it shows at once, and the folder is read again behind it.
+    fn yours_changed(&self, change: impl FnOnce(&mut Vec<Entry>)) {
+        {
+            let mut s = self.state.borrow_mut();
+            change(&mut s.presets.yours);
+            presets::sort_by_name(&mut s.presets.yours);
+            s.presets.shelf.forget("yours/");
+        }
+        self.reload_yours();
+    }
+
+    /// A file of Yours was written.
+    pub(super) fn yours_saved(&self, entry: Entry) {
+        self.yours_changed(|yours| {
+            yours.retain(|e| e.key != entry.key);
+            yours.push(entry);
+        });
+    }
+
+    /// A file of Yours was removed.
+    pub(super) fn yours_removed(&self, key: &str) {
+        self.yours_changed(|yours| yours.retain(|e| e.key != key));
     }
 
     /// The folder is read again when the presets open.
@@ -181,17 +242,12 @@ impl App {
     /// The looks or the draft changed: what is on the keyboard and what is in My looks follows.
     fn presets_changed(&self) {
         if self.state.borrow().screen.shows_presets() {
-            self.sync_presets_screen();
+            self.sync_presets_ui();
         }
     }
 
     /// Writes what every screen shows of the presets.
     pub(crate) fn sync_presets_ui(&self) {
-        self.sync_presets_screen();
-    }
-
-    /// The part of the area that is on screen.
-    fn sync_presets_screen(&self) {
         let screen = self.state.borrow().screen;
         match screen {
             Screen::Presets => self.sync_page(),
@@ -199,8 +255,7 @@ impl App {
                 self.sync_detail();
                 self.refresh_stage();
             }
-            // Choose keys holds the preset it began with.
-            Screen::Match => {}
+            // Choose keys holds the preset it began with: nothing to write there either.
             _ => {}
         }
     }
@@ -249,7 +304,7 @@ impl App {
         }
         if let Some((entry, preset)) = self.selected_preset() {
             self.use_preset(use_key(&entry.key), &preset);
-            self.toast(&format!("{} is on your keyboard", preset.name));
+            self.with_session(|s| s.say_when_on_keyboard(&preset.name));
         }
     }
 

@@ -64,6 +64,8 @@ fn pump(rig: &Rig, layout: &Layout, profile: &Profile, frame: &Frame) {
                 Request::GetLayout { .. } => Response::Layout(layout.clone()),
                 Request::GetFrame { .. } => Response::Frame(frame.clone()),
                 Request::ListProfiles => Response::Profiles(ProfileList {
+                    skipped: Vec::new(),
+                    unread: false,
                     profiles: vec![profile.summary()],
                     active: ActiveProfile {
                         id: profile.id.clone(),

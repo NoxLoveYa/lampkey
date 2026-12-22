@@ -5,7 +5,7 @@
 //! some effect or the GUI's live preview needs key events; [`should_register`] is that rule. Scan codes become
 //! [`KeyId`]s here and key repeat is dropped; nothing is logged or stored.
 
-use std::{collections::BTreeSet, io};
+use std::{collections::BTreeMap, io};
 
 use led_core::{KeyId, KeyState};
 
@@ -167,21 +167,47 @@ fn extended(code: u8) -> Option<KeyId> {
     })
 }
 
+/// Raw Input names Shift, Ctrl and Alt without their side; asked as such, the other side would count as this one.
+fn side_vkey(key: KeyId, vkey: u16) -> u16 {
+    match key {
+        KeyId::ShiftLeft => 0xA0,
+        KeyId::ShiftRight => 0xA1,
+        KeyId::ControlLeft => 0xA2,
+        KeyId::ControlRight => 0xA3,
+        KeyId::AltLeft => 0xA4,
+        KeyId::AltRight => 0xA5,
+        _ => vkey,
+    }
+}
+
 /// Turns the raw make/break stream into one `Down` per press and one `Up` per release: a held key repeats `Down`
 /// at the keyboard's repeat rate, and those repeats are dropped.
 #[derive(Debug, Default)]
 pub struct KeyTracker {
-    down: BTreeSet<KeyId>,
+    /// The keys down, each with the virtual key Windows knows it by.
+    down: BTreeMap<KeyId, u16>,
 }
 
 impl KeyTracker {
     /// `None` for a repeat, and for a release of a key never seen going down (held before the registration).
-    pub fn update(&mut self, key: KeyId, is_break: bool) -> Option<KeyState> {
+    pub fn update(&mut self, key: KeyId, vkey: u16, is_break: bool) -> Option<KeyState> {
         if is_break {
-            self.down.remove(&key).then_some(KeyState::Up)
+            self.down.remove(&key).map(|_| KeyState::Up)
         } else {
-            self.down.insert(key).then_some(KeyState::Down)
+            let new = self.down.insert(key, side_vkey(key, vkey)).is_none();
+            new.then_some(KeyState::Down)
         }
+    }
+
+    /// Releases the keys that `held` no longer knows as down: their release went to a window this process may not
+    /// listen to (an elevated one). Only the keys seen going down are asked about.
+    pub fn release_missing(&mut self, held: impl Fn(u16) -> bool) -> Vec<KeyId> {
+        let up = self.down.iter().filter(|&(_, &vkey)| !held(vkey));
+        let up: Vec<KeyId> = up.map(|(&key, _)| key).collect();
+        for key in &up {
+            self.down.remove(key);
+        }
+        up
     }
 
     /// Forgets every key: the registration changed or the session switched desktops (lock, Ctrl+Alt+Del, an
@@ -238,6 +264,13 @@ impl RawInputHandle {
         let _ = on;
     }
 
+    /// Makes the window ask Windows about each key it saw go down, and report `Up` for those no longer held (see
+    /// [`KeyTracker::release_missing`]). Posted like `set_registered`.
+    pub fn check_held(&self) {
+        #[cfg(windows)]
+        imp::post_check_held(self.hwnd);
+    }
+
     /// Makes the window forget which keys are down (see [`KeyTracker::clear`]). Posted like `set_registered`.
     pub fn reset(&self) {
         #[cfg(windows)]
@@ -256,8 +289,9 @@ mod imp {
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Input::{
-                GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT,
-                RIDEV_INPUTSINK, RIDEV_REMOVE, RIM_TYPEKEYBOARD, RegisterRawInputDevices,
+                GetRawInputData, HRAWINPUT, KeyboardAndMouse::GetAsyncKeyState, RAWINPUT,
+                RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIDEV_INPUTSINK, RIDEV_REMOVE,
+                RIM_TYPEKEYBOARD, RegisterRawInputDevices,
             },
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_MESSAGE, PostMessageW,
@@ -273,6 +307,8 @@ mod imp {
     const WM_SET_REGISTERED: u32 = WM_APP + 1;
     /// Clears the key tracker.
     const WM_RESET_INPUT: u32 = WM_APP + 2;
+    /// Releases the tracked keys that are no longer held.
+    const WM_CHECK_HELD: u32 = WM_APP + 3;
     const USAGE_PAGE_GENERIC: u16 = 0x01;
     const USAGE_KEYBOARD: u16 = 0x06;
     const RI_KEY_BREAK: u16 = 1;
@@ -376,6 +412,23 @@ mod imp {
         unsafe { PostMessageW(hwnd as HWND, WM_RESET_INPUT, 0, 0) };
     }
 
+    pub fn post_check_held(hwnd: isize) {
+        // SAFETY: as in `post_registered`.
+        unsafe { PostMessageW(hwnd as HWND, WM_CHECK_HELD, 0, 0) };
+    }
+
+    fn check_held() {
+        STATE.with(|s| {
+            if let Some(state) = s.borrow_mut().as_mut() {
+                // SAFETY: takes any virtual key; negative (the high bit) means it is down now.
+                let held = |vkey: u16| unsafe { GetAsyncKeyState(vkey.into()) } < 0;
+                for key in state.tracker.release_missing(held) {
+                    (state.on_key)(key, KeyState::Up);
+                }
+            }
+        });
+    }
+
     /// Registers or removes the keyboard on `hwnd`'s thread; does nothing when the state already holds.
     fn apply(hwnd: HWND, on: bool) {
         let changed = STATE.with(|s| match s.borrow_mut().as_mut() {
@@ -431,6 +484,10 @@ mod imp {
                 });
                 0
             }
+            WM_CHECK_HELD => {
+                check_held();
+                0
+            }
             WM_INPUT => {
                 on_input(lparam as HRAWINPUT);
                 // SAFETY: forwards the arguments; the system cleans up the input record there.
@@ -471,7 +528,10 @@ mod imp {
         STATE.with(|s| {
             if let Some(state) = s.borrow_mut().as_mut()
                 && state.registered
-                && let Some(event) = state.tracker.update(key, kb.Flags & RI_KEY_BREAK != 0)
+                && let Some(event) =
+                    state
+                        .tracker
+                        .update(key, kb.VKey, kb.Flags & RI_KEY_BREAK != 0)
             {
                 (state.on_key)(key, event);
             }
@@ -517,7 +577,7 @@ mod imp {
                     .as_mut()
                     .unwrap()
                     .tracker
-                    .update(KeyId::KeyA, false)
+                    .update(KeyId::KeyA, 0, false)
             });
             assert_eq!(held(), 1);
             // SAFETY: a window of this thread, so SendMessageW calls its procedure directly.
@@ -566,15 +626,22 @@ mod tests {
     #[test]
     fn a_reset_makes_the_next_press_count_again() {
         let mut tracker = KeyTracker::default();
-        assert_eq!(tracker.update(KeyId::KeyA, false), Some(KeyState::Down));
-        assert_eq!(tracker.update(KeyId::KeyA, false), None, "a repeat");
+        assert_eq!(tracker.update(KeyId::KeyA, 0, false), Some(KeyState::Down));
+        assert_eq!(tracker.update(KeyId::KeyA, 0, false), None, "a repeat");
+        // A release that went to an elevated window: the key Windows no longer holds is let go, the other stays.
+        tracker.update(KeyId::ShiftLeft, 0x10, false);
+        let held = |vkey| vkey == 0xA0;
+        assert_eq!(tracker.release_missing(held), [KeyId::KeyA]);
+        assert_eq!(tracker.release_missing(held), []);
+        assert_eq!(tracker.update(KeyId::ShiftLeft, 0x10, false), None);
+        assert_eq!(tracker.update(KeyId::KeyA, 0, false), Some(KeyState::Down));
         tracker.clear();
         assert_eq!(
-            tracker.update(KeyId::KeyA, true),
+            tracker.update(KeyId::KeyA, 0, true),
             None,
             "the release is forgotten"
         );
-        assert_eq!(tracker.update(KeyId::KeyA, false), Some(KeyState::Down));
+        assert_eq!(tracker.update(KeyId::KeyA, 0, false), Some(KeyState::Down));
     }
 
     #[test]
@@ -651,7 +718,7 @@ mod tests {
 
     #[test]
     fn no_two_scan_codes_share_a_key() {
-        let mut seen = BTreeSet::new();
+        let mut seen = std::collections::BTreeSet::new();
         for e0 in [false, true] {
             for code in 0..=0xFFu16 {
                 if let Some(key) = key_from_scan(code, e0, false, 0) {
@@ -667,25 +734,25 @@ mod tests {
     #[test]
     fn repeats_are_dropped_and_each_press_and_release_counts_once() {
         let mut t = KeyTracker::default();
-        assert_eq!(t.update(KeyId::KeyA, false), Some(KeyState::Down));
-        assert_eq!(t.update(KeyId::KeyA, false), None);
-        assert_eq!(t.update(KeyId::KeyA, false), None);
-        assert_eq!(t.update(KeyId::KeyB, false), Some(KeyState::Down));
-        assert_eq!(t.update(KeyId::KeyA, true), Some(KeyState::Up));
+        assert_eq!(t.update(KeyId::KeyA, 0, false), Some(KeyState::Down));
+        assert_eq!(t.update(KeyId::KeyA, 0, false), None);
+        assert_eq!(t.update(KeyId::KeyA, 0, false), None);
+        assert_eq!(t.update(KeyId::KeyB, 0, false), Some(KeyState::Down));
+        assert_eq!(t.update(KeyId::KeyA, 0, true), Some(KeyState::Up));
         assert_eq!(
-            t.update(KeyId::KeyA, true),
+            t.update(KeyId::KeyA, 0, true),
             None,
             "a second release is nothing"
         );
-        assert_eq!(t.update(KeyId::KeyA, false), Some(KeyState::Down));
+        assert_eq!(t.update(KeyId::KeyA, 0, false), Some(KeyState::Down));
     }
 
     #[test]
     fn a_release_of_a_key_held_before_the_registration_is_dropped() {
         let mut t = KeyTracker::default();
-        assert_eq!(t.update(KeyId::KeyW, true), None);
-        t.update(KeyId::KeyW, false);
+        assert_eq!(t.update(KeyId::KeyW, 0, true), None);
+        t.update(KeyId::KeyW, 0, false);
         t.clear();
-        assert_eq!(t.update(KeyId::KeyW, true), None);
+        assert_eq!(t.update(KeyId::KeyW, 0, true), None);
     }
 }

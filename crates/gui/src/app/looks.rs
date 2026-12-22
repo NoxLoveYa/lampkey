@@ -4,8 +4,14 @@
 use std::{io, path::Path, rc::Rc};
 
 use led_core::{
-    EffectKind, Layer, ProfileId, Rgb, device::DeviceStatus, effect::MAX_NAME_CHARS, ipc::Request,
-    preset::Preset, profile::PROFILE_JSON_LIMIT, profile_file::ProfileFile,
+    EffectKind, Layer, ProfileId, Rgb,
+    device::DeviceStatus,
+    effect::MAX_NAME_CHARS,
+    ipc::Request,
+    preset::Preset,
+    profile::PROFILE_JSON_LIMIT,
+    profile::fit_name,
+    profile_file::{ProfileFile, StoreError},
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -24,7 +30,7 @@ use crate::{
     host::export_file_name,
     layer_view,
     look::{OnKeyboard, Session},
-    presets::{self, Subject},
+    presets::{self, Entry, Subject},
 };
 
 /// The area `looks`: `ui/looks`.
@@ -33,7 +39,7 @@ pub(crate) struct Looks;
 /// What only this area needs to remember.
 #[derive(Default)]
 pub(crate) struct LooksState {
-    /// The look "Save as a preset" is about, on the My looks screen.
+    /// What the areas were last told of the looks.
     pub(super) seen: Seen,
     cards: Rc<VecModel<LookCard>>,
     /// The look the open dialog is about.
@@ -210,13 +216,6 @@ pub(super) fn unique_name(existing: &[&str], base: &str) -> String {
         .expect("an unbounded range ends at a free name")
 }
 
-/// "<name> copy", cut so the daemon takes it.
-fn copy_name(name: &str) -> String {
-    const COPY: &str = " copy";
-    let kept: String = name.chars().take(MAX_NAME_CHARS - COPY.len()).collect();
-    format!("{}{COPY}", kept.trim_end())
-}
-
 /// What the screens do with looks. Each call takes effect at once; the areas hear of it in `draft_changed` and
 /// `profiles_changed`.
 impl App {
@@ -262,7 +261,7 @@ impl App {
             return;
         };
         let mut file = ProfileFile::from_profile(&look);
-        file.name = copy_name(&look.name);
+        file.name = fit_name(&look.name, " copy");
         match file.to_json() {
             Ok(json) => self.send(Request::ImportProfile { json }, Tag::Duplicate),
             Err(e) => self.show_error(&format!("Couldn't duplicate {}: {e}", look.name)),
@@ -376,9 +375,10 @@ impl App {
     /// The look as it is shown becomes a preset of Yours. The dialog stays open to say why it could not.
     fn save_as_preset(&self, id: &ProfileId, name: &str) {
         match self.write_look_preset(id, name) {
-            Ok(name) => {
+            Ok(entry) => {
+                let name = entry.title.clone();
                 self.close_dialog();
-                self.reload_yours();
+                self.yours_saved(entry);
                 self.sync_presets_ui();
                 self.toast(&format!("Saved {name} to Yours"));
             }
@@ -388,8 +388,8 @@ impl App {
         }
     }
 
-    /// Writes the preset's file and gives its name.
-    fn write_look_preset(&self, id: &ProfileId, name: &str) -> Result<String, String> {
+    /// Writes the preset's file and gives its entry.
+    fn write_look_preset(&self, id: &ProfileId, name: &str) -> Result<Entry, String> {
         let store = self.store().ok_or("Couldn't find the presets folder.")?;
         let author = store.author();
         let preset = {
@@ -402,8 +402,7 @@ impl App {
         };
         store
             .save(&preset)
-            .map_err(|e| format!("Couldn't save: {e}"))?;
-        Ok(preset.name)
+            .map_err(|e| format!("Couldn't save: {e}"))
     }
 
     /// Asks for a name; the look starts as one warm colour and Customise opens.
@@ -504,13 +503,18 @@ impl App {
         };
         let name = file_name(&path);
         match read_profile_json(&path) {
-            Ok(json) if ProfileFile::from_json(&json).is_ok() => {
-                self.set_refused("");
-                self.send(Request::ImportProfile { json }, Tag::Import);
-            }
-            Ok(_) => self.set_refused(&format!(
-                "\u{201c}{name}\u{201d} is not a look. It may be damaged, or made by another app."
-            )),
+            Ok(json) => match ProfileFile::from_json(&json) {
+                Ok(_) => {
+                    self.set_refused("");
+                    self.send(Request::ImportProfile { json }, Tag::Import);
+                }
+                Err(StoreError::UnknownSchema { .. }) => self.set_refused(&format!(
+                    "\u{201c}{name}\u{201d} needs a newer led-setter."
+                )),
+                Err(_) => self.set_refused(&format!(
+                    "\u{201c}{name}\u{201d} is not a look. It may be damaged, or made by another app."
+                )),
+            },
             Err(e) => {
                 log::warn!("cannot read {}: {e}", path.display());
                 self.set_refused(&format!("Couldn't read \u{201c}{name}\u{201d}: {e}"));
@@ -530,7 +534,8 @@ impl App {
         let written = ProfileFile::from_profile(&look)
             .to_json()
             .map_err(io::Error::other)
-            .and_then(|json| std::fs::write(&path, json));
+            // Atomic: a write that fails leaves the older export as it was.
+            .and_then(|json| catalog::write_atomic(&path, json.as_bytes()));
         match written {
             Ok(()) => self.toast(&format!("Exported to {}", file_name(&path))),
             Err(e) => self.show_error(&format!("Couldn't write {}: {e}", file_name(&path))),
@@ -739,14 +744,6 @@ mod tests {
             unique_name(&["New look", "New look 2"], "New look"),
             "New look 3"
         );
-    }
-
-    #[test]
-    fn a_copy_name_fits_the_daemons_limit() {
-        assert_eq!(copy_name("Desk"), "Desk copy");
-        let long = copy_name(&"é".repeat(MAX_NAME_CHARS));
-        assert_eq!(long.chars().count(), MAX_NAME_CHARS);
-        assert!(long.ends_with(" copy"));
     }
 
     #[test]

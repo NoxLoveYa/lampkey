@@ -136,22 +136,6 @@ fn mask_of(
     Some(chosen.into_iter().chain(others).collect())
 }
 
-/// "All keys", "12 keys".
-pub(super) fn keys_text(layer: &Layer, layout: Option<&Layout>) -> String {
-    let Some(mask) = &layer.mask else {
-        return "All keys".to_owned();
-    };
-    let count = match layout {
-        Some(layout) => chosen(layer, &whole(layout)).len(),
-        None => mask.iter().map(|k| k.base()).collect::<BTreeSet<_>>().len(),
-    };
-    match count {
-        0 => "No keys".to_owned(),
-        1 => "1 key".to_owned(),
-        n => format!("{n} keys"),
-    }
-}
-
 const SETS: [&str; 6] = [
     "Letters",
     "Numbers",
@@ -336,7 +320,7 @@ mod tests {
     use led_core::{EffectKind, EffectSpec};
 
     use super::*;
-    use crate::sample;
+    use crate::{layer_view::keys_text, sample};
 
     fn keys(ids: &[KeyId]) -> BTreeSet<KeyId> {
         ids.iter().copied().collect()
@@ -370,18 +354,20 @@ mod tests {
         let layout = sample::ansi_60(false);
         let all = whole(&layout);
         let mut layer = Layer::new(EffectSpec::default_for(EffectKind::Wave));
-        assert_eq!(keys_text(&layer, Some(&layout)), "All keys");
+        assert_eq!(keys_text(&layer, Some(&layout), false), "All keys");
         layer.mask = Some(keys(&[KeyId::SpaceLed(2), KeyId::KeyA]));
         assert_eq!(
             chosen(&layer, &all),
             keys(&[KeyId::Space, KeyId::KeyA]),
             "one light of it is the bar"
         );
-        assert_eq!(keys_text(&layer, Some(&layout)), "2 keys");
+        assert_eq!(keys_text(&layer, Some(&layout), false), "2 keys");
+        let of_all = keys_text(&layer, Some(&layout), true);
+        assert_eq!(of_all, format!("2 of {} keys", all.len()));
         layer.mask = Some(keys(&[KeyId::SpaceLed(1), KeyId::SpaceLed(2)]));
-        assert_eq!(keys_text(&layer, None), "1 key");
+        assert_eq!(keys_text(&layer, None, false), "1 key");
         layer.mask = Some(BTreeSet::new());
-        assert_eq!(keys_text(&layer, None), "No keys");
+        assert_eq!(keys_text(&layer, None, false), "No keys");
     }
 
     #[test]
