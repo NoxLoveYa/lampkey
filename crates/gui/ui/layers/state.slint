@@ -17,6 +17,8 @@ export global LayersUi {
     // The look is there. Before that there is nothing to say about its layers.
     in property <bool> ready;
     in property <string> title;
+    // The menu of the look, the same on every screen.
+    in property <[MenuRow]> title-rows;
     in property <string> sub;
     in property <[LayersCard]> cards;
     in property <[image]> pictures;
@@ -45,6 +47,7 @@ export global LayersUi {
     callback strength-released();
     callback picked(int);
     callback look-picked(int);
+    callback title-picked(int);
     callback add();
     callback edit();
     callback choose-keys();

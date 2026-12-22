@@ -51,6 +51,11 @@ impl Area for Match {
         app.edit_match(|s| s.fit.clear_selection()) == Some(true)
     }
 
+    /// A key is chosen most of the time: the button leaves at the first click.
+    fn back(&self, _: &App) -> bool {
+        false
+    }
+
     fn parent(&self, _: &App, _: Screen) -> Option<Screen> {
         Some(Screen::Preset)
     }

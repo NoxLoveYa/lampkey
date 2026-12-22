@@ -46,6 +46,12 @@ export component StageScreen inherits Rectangle {
     // which would take the focus away again.
     callback entered();
 
+    property <int> lost: FocusMode.lost;
+    changed lost => {
+        rest.focus();
+        root.entered();
+    }
+
     // The light begins under the head and is gone just below the edge of the dock.
     property <length> over: Tokens.low ? 36px : 90px;
     property <length> under: 8px;

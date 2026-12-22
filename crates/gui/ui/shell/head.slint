@@ -1,6 +1,7 @@
 import { Tokens, Curve } from "../tokens.slint";
-import { Button, ButtonKind, Link } from "../parts/button.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
 import { Control } from "../parts/control.slint";
+import { FocusMode } from "../parts/focus.slint";
 import { Icon, Icons } from "../parts/icon.slint";
 import { Menu, MenuRow } from "../parts/menu.slint";
 import { H1, Soft } from "../parts/text.slint";
@@ -105,9 +106,11 @@ export component Head inherits Rectangle {
     in property <string> title;
     // With rows the title opens a menu.
     in property <[MenuRow]> rows;
-    // A button before the title that leads to the parent of the screen (`Shell.back`).
+    // A button before the title: out of what is open on the screen, else to its parent (`Shell.back`).
     in property <bool> back;
     in property <string> back-tip: "Back";
+    // Set it in `entered` of a screen that has nothing else to focus.
+    in property <bool> back-focused;
     in property <string> sub;
     // Before the line, when it is a state: trouble, "Not saved".
     in property <string> sub-icon;
@@ -117,7 +120,7 @@ export component Head inherits Rectangle {
     in property <string> sub-rest;
     // The line leads somewhere: `sub-clicked`.
     in property <bool> sub-leads;
-    // One action after the line: "Try again".
+    // The one thing to do about what the line says, a small button after it: "Try again".
     in property <string> sub-action;
     // A screen without a dock has a little more room.
     in property <bool> page;
@@ -125,6 +128,15 @@ export component Head inherits Rectangle {
     callback picked(int);
     callback sub-clicked();
     callback sub-action-clicked();
+
+    // Told before the button goes: `has-focus` of what is gone changes no more.
+    property <bool> action-focused;
+    changed sub-action => {
+        if (root.sub-action == "" && root.action-focused) {
+            root.action-focused = false;
+            FocusMode.lost += 1;
+        }
+    }
 
     height: root.page ? Tokens.head-page : Tokens.head;
     vertical-stretch: 0;
@@ -142,9 +154,12 @@ export component Head inherits Rectangle {
             padding-top: 4px;
 
             Rectangle {
+                property <bool> asked: root.back-focused;
                 height: 40px;
+                init => { if (self.asked) { back.focus(); } }
+                changed asked => { if (self.asked) { back.focus(); } }
 
-                Button {
+                back := Button {
                     x: -10px;
                     width: 40px;
                     kind: ButtonKind.quiet;
@@ -207,9 +222,19 @@ export component Head inherits Rectangle {
                     accessible-live-region: AccessibleLiveness.polite;
                 }
 
-                if root.sub-action != "": Link {
-                    text: root.sub-action;
-                    clicked => { root.sub-action-clicked(); }
+                // Higher than the line, which keeps its place.
+                if root.sub-action != "": Rectangle {
+                    width: action.preferred-width + 7px;
+
+                    action := Button {
+                        x: 7px;
+                        y: -4px;
+                        width: self.preferred-width;
+                        text: root.sub-action;
+                        small: true;
+                        changed has-focus => { root.action-focused = self.has-focus; }
+                        clicked => { root.sub-action-clicked(); }
+                    }
                 }
 
                 Rectangle { horizontal-stretch: root.sub-leads || root.sub-action != "" ? 1 : 0; }

@@ -48,14 +48,14 @@ impl Style {
         }
     }
 
-    /// A card with rounded corners that the light fills.
-    pub fn card(dark: bool, scale: f32) -> Self {
+    /// A card with rounded corners, `radius` in logical pixels, that the light fills.
+    pub fn card(dark: bool, scale: f32, radius: f32) -> Self {
         Self {
             dark,
             ground: Ground::Sheet,
             fade: false,
             legends: true,
-            radius: 12.0 * scale,
+            radius: radius * scale,
             scale,
         }
     }
@@ -388,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_card_is_round_and_light_fills_it() {
-        let mut b = board(Style::card(true, 1.0));
+        let mut b = board(Style::card(true, 1.0, 12.0));
         let out = pixels(&b.draw(&vec![Rgb::new(255, 0, 0); b.layout.keys.len()]));
         assert_eq!(out[0], pixel(floats(Material::of(true).page)));
         assert!(out[350].r > 50 && out[350].g < 30, "{:?}", out[350]);

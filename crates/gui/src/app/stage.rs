@@ -200,8 +200,7 @@ pub(super) fn wire(app: &App, window: &MainWindow) {
         });
     });
     on!(app, stage, on_ring_changed, |a, on| {
-        a.stage.borrow_mut().ring = on;
-        a.draw_stage();
+        a.stage_ringed(on);
     });
     on!(app, stage, on_pointer_down, |a, x, y, shift, ctrl| {
         let key = a.stage_key((x, y));
@@ -383,7 +382,15 @@ impl App {
     }
 
     fn stage_resized(&self, room: Room) {
-        self.stage.borrow_mut().room = Some(room);
+        {
+            let mut stage = self.stage.borrow_mut();
+            // The stage of another screen begins without the focus; the one that is gone could not tell.
+            if stage.room.is_some_and(|r| r.screen != room.screen) {
+                stage.ring = false;
+                stage.cursor = None;
+            }
+            stage.room = Some(room);
+        }
         self.refresh_stage();
     }
 
@@ -517,6 +524,23 @@ impl App {
     fn stage_input(&self, input: StageInput) {
         let screen = self.state.borrow().screen;
         area::of(screen).stage_input(self, input);
+    }
+
+    /// The keys brought the focus to the stage, or it is gone. The cursor shows at once: on a chosen key, else on the
+    /// first one.
+    fn stage_ringed(&self, on: bool) {
+        {
+            let mut stage = self.stage.borrow_mut();
+            let stage = &mut *stage;
+            stage.ring = on;
+            if let (true, None, Some(drawn)) = (on, stage.cursor, &stage.drawn) {
+                let has = |k: &&KeyId| drawn.layout.key(**k).is_some();
+                let chosen = stage.view.selected.iter().find(has).copied();
+                stage.cursor =
+                    chosen.or_else(|| geometry::neighbor(&drawn.layout, None, Dir::Right));
+            }
+        }
+        self.draw_stage();
     }
 
     fn stage_arrow(&self, dir: i32) {

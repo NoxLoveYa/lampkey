@@ -1,6 +1,7 @@
 import { Tokens, Curve } from "../tokens.slint";
 import { Button, ButtonKind } from "../parts/button.slint";
 import { Control } from "../parts/control.slint";
+import { FocusMode } from "../parts/focus.slint";
 import { Icon, Icons } from "../parts/icon.slint";
 import { MenuButton } from "../parts/menu.slint";
 import { Label, Soft, Words } from "../parts/text.slint";
@@ -130,12 +131,25 @@ component MoodTag inherits Control {
 
 // One preset: the same keyboard as everywhere, and what there is to know about it.
 export component PresetScreen inherits StageScreen {
-    entered => { main.focus(); }
+    entered => {
+        head.back-focused = false;
+        if (main.enabled) { main.focus(); } else { head.back-focused = true; }
+    }
+
+    // "Save to My looks" goes when it is done.
+    property <bool> save-focused;
+    property <bool> save-shown: PresetUi.save-shown;
+    changed save-shown => {
+        if (!root.save-shown && root.save-focused) {
+            root.save-focused = false;
+            FocusMode.lost += 1;
+        }
+    }
 
     VerticalLayout {
         alignment: start;
 
-        Head {
+        head := Head {
             back: true;
             title: PresetUi.title;
             sub: PresetUi.sub;
@@ -145,8 +159,6 @@ export component PresetScreen inherits StageScreen {
             sub-action-clicked => { PresetUi.sub-clicked(); }
 
             if PresetUi.rows.length > 0: MenuButton {
-                width: 40px;
-                kind: ButtonKind.plain;
                 icon: Icons.dots;
                 tip: "More";
                 rows: PresetUi.rows;
@@ -157,6 +169,7 @@ export component PresetScreen inherits StageScreen {
                 text: "Save to My looks";
                 enabled: PresetUi.save-enabled;
                 tip: PresetUi.save-tip;
+                changed has-focus => { root.save-focused = self.has-focus; }
                 clicked => { PresetUi.save(); }
             }
 

@@ -1,4 +1,5 @@
 import { Tokens, Curve } from "../tokens.slint";
+import { FocusMode } from "../parts/focus.slint";
 import { ScrollArea } from "../parts/scroll.slint";
 import { Shell } from "state.slint";
 
@@ -9,6 +10,11 @@ export component PageScreen inherits Rectangle {
     // which would take the focus away again.
     callback entered();
     property <bool> here;
+    property <int> lost: FocusMode.lost;
+    changed lost => {
+        rest.focus();
+        root.entered();
+    }
 
     init => {
         Shell.docked = false;
@@ -57,10 +63,12 @@ export component PageBody inherits ScrollArea {
     vertical-stretch: 1;
 
     VerticalLayout {
+        x: 0px;
         width: min(root.width, root.most + 2 * Tokens.gutter);
         padding-left: Tokens.gutter;
         padding-right: Tokens.gutter;
-        padding-top: 4px;
+        // The ring of a chosen card is 5 px off it.
+        padding-top: 5px;
         padding-bottom: 32px;
         alignment: start;
 

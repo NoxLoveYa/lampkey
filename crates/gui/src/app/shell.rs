@@ -48,7 +48,7 @@ impl App {
     pub(super) fn wire_shell(&self, window: &MainWindow) {
         let shell = window.global::<Shell<'_>>();
         on!(self, shell, on_go, |a, screen| a.go(screen));
-        on!(self, shell, on_back, |a| a.back());
+        on!(self, shell, on_back, |a| a.back_clicked());
         on!(self, shell, on_escape, |a| a.escape());
         on!(self, shell, on_save, |a| a.save_profile());
         on!(self, shell, on_opened, |a, screen| a.screen_changed(screen));
@@ -79,6 +79,13 @@ impl App {
         let screen = self.state.borrow().screen;
         if let Some(parent) = area::of(screen).parent(self, screen) {
             self.go(parent);
+        }
+    }
+
+    fn back_clicked(&self) {
+        let screen = self.state.borrow().screen;
+        if !area::of(screen).back(self) {
+            self.back();
         }
     }
 

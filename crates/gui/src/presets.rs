@@ -458,7 +458,7 @@ pub fn build(
 ) -> Result<Preset, (Field, String)> {
     let name = form.name.trim();
     if !(1..=MAX_NAME_CHARS).contains(&name.chars().count()) || name.chars().any(char::is_control) {
-        return Err((Field::Name, "1 to 64 characters.".to_owned()));
+        return Err((Field::Name, "Use 1 to 64 characters".to_owned()));
     }
     let mut meta = Meta {
         author: Some(form.author.trim().to_owned()).filter(|a| !a.is_empty()),

@@ -411,7 +411,7 @@ fn stage_shots() {
 fn cards(dark: bool, scale: f32, framed: impl Fn(usize) -> Framing) -> (Vec<Cover>, Vec<Cover>) {
     let layout = layout("60he-plus-ansi");
     let size = |w: f32, h: f32| ((w * scale) as u32, (h * scale) as u32);
-    let style = Style::card(dark, scale);
+    let style = Style::card(dark, scale, 12.0);
     let looks = looks();
     let covers = looks.iter().enumerate();
     let covers = covers.map(|(i, l)| Cover::new(&layout, l, size(326.0, 178.0), framed(i), style));

@@ -157,8 +157,8 @@ export component LayerCard inherits GroupCard {
         : root.card.under != "" ? root.card.under : face.cut ? root.card.name : "";
     tab-stop: LayersUi.stop == root.index;
     border-radius: Tokens.radius-card;
-    changed has-focus => {
-        if (self.has-focus) { LayersUi.stop = root.index; }
+    focus-moved(on) => {
+        if (on) { LayersUi.stop = root.index; }
     }
     clicked => {
         if (!root.spent && !root.held) { LayersUi.choose(root.index); }

@@ -87,23 +87,29 @@ component LayerPile inherits Rectangle {
 export component LayersScreen inherits StageScreen {
     property <bool> several: LayersUi.cards.length > 1;
 
+    entered => {
+        if (LayersUi.cards.length > 0) { LayersUi.called = LayersUi.stop; }
+    }
+
     VerticalLayout {
         alignment: start;
 
         Head {
             title: LayersUi.title;
+            rows: LayersUi.title-rows;
+            picked(i) => { LayersUi.title-picked(i); }
             sub: LayersUi.sub;
 
             if LayersUi.moves: Button {
                 kind: ButtonKind.quiet;
                 icon: LayersUi.paused ? Icons.play : Icons.pause;
-                tip: LayersUi.paused ? "Play" : "Pause the picture";
+                tip: LayersUi.paused ? "Play the picture" : "Pause the picture";
                 clicked => { LayersUi.pause(); }
             }
 
             if LayersUi.look-rows.length > 0: MenuButton {
                 icon: Icons.dots;
-                tip: "More for " + LayersUi.title;
+                tip: "More";
                 rows: LayersUi.look-rows;
                 picked(i) => { LayersUi.look-picked(i); }
             }
@@ -189,9 +195,7 @@ export component LayersScreen inherits StageScreen {
         LayerPile {
             x: 0px;
             y: Tokens.low ? 40px : 44px;
-            // `parent` is the whole screen here, not the padded area.
-            width: parent.width - 2 * Tokens.gutter;
-            height: Tokens.dock - 2 * Tokens.dock-pad - self.y;
+            height: parent.height - self.y;
         }
 
         if LayersUi.ready && LayersUi.cards.length == 0: Soft {

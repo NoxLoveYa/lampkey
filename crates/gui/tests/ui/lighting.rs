@@ -3,10 +3,11 @@
 use crate::support::{
     click, ctrl,
     daemon::{Ctx, devices, entry, held_keys, kinds, pid, profile},
-    move_to, press_key, resize, settle, shell, shot, shot_both,
+    go, move_to, press_key, resize, settle, shell, shot, shot_both,
 };
 use gui::{
-    LayerKind, LightingCard, LightingState, LightingUi, Prompt, Screen,
+    CustomiseUi, LayerKind, LayersUi, LightingCard, LightingState, LightingUi, LookDialog, LooksUi,
+    PresetUi, Prompt, Screen,
     app::{LookState, Tag},
     client::Incoming,
     host::Host as _,
@@ -314,7 +315,7 @@ fn a_preset_of_the_strip_goes_on_the_keyboard_and_can_be_kept() {
         .iter()
         .map(|r| r.text.to_string())
         .collect();
-    assert_eq!(menu, ["Save to My looks"]);
+    assert_eq!(menu, ["Save to My looks", "About this preset"]);
     shot_both("lighting-preset", window);
 
     // "Save to My looks": it is a look now, and its card goes from the presets.
@@ -648,4 +649,51 @@ fn a_press_let_go_elsewhere_does_nothing() {
     let_go_away(&c);
     assert_eq!(ui(&c).get_title(), title);
     assert_eq!(shell(&c.window).get_screen(), Screen::Lighting);
+}
+
+/// The screens that change a look have the same title menu, and it does the same.
+#[test]
+fn the_title_menu_is_on_customise_and_layers_too() {
+    let c = Ctx::on(Screen::Lighting);
+    let rows = |rows: slint::ModelRc<gui::MenuRow>| -> Vec<String> {
+        rows.iter().map(|r| r.text.to_string()).collect()
+    };
+    let customise = || c.window.global::<CustomiseUi>();
+    let layers = || c.window.global::<LayersUi>();
+    let expected = [
+        "Rename",
+        "Duplicate",
+        "Save as a preset",
+        "Export",
+        "Delete",
+    ];
+    assert_eq!(rows(ui(&c).get_rows()), expected);
+    go(&c.window, Screen::Customise);
+    c.pump();
+    assert_eq!(rows(customise().get_title_rows()), expected);
+    customise().invoke_title_picked(0);
+    let looks = c.window.global::<LooksUi>();
+    assert_eq!(looks.get_dialog(), LookDialog::Rename);
+    looks.invoke_dialog_cancelled();
+    go(&c.window, Screen::Layers);
+    c.pump();
+    assert_eq!(rows(layers().get_title_rows()), expected);
+
+    // A preset in use is not a look of yours: keep it, or read about it.
+    go(&c.window, Screen::Lighting);
+    c.pump();
+    ui(&c).invoke_preset_clicked(1);
+    c.pump();
+    let title = ui(&c).get_title();
+    let of_a_preset = ["Save to My looks", "About this preset"];
+    assert_eq!(rows(ui(&c).get_rows()), of_a_preset);
+    go(&c.window, Screen::Layers);
+    c.pump();
+    assert_eq!(rows(layers().get_title_rows()), of_a_preset);
+    go(&c.window, Screen::Customise);
+    c.pump();
+    customise().invoke_title_picked(1);
+    c.pump();
+    assert_eq!(shell(&c.window).get_screen(), Screen::Preset);
+    assert_eq!(c.window.global::<PresetUi>().get_title(), title);
 }

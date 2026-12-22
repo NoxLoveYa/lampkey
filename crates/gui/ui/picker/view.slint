@@ -20,8 +20,8 @@ component Grid inherits Rectangle {
     // Whole physical pixels: a picture is drawn pixel for pixel.
     property <length> card: floor((self.width - (PickerUi.columns - 1) * self.gap-x) / PickerUi.columns / 1phx) * 1phx;
     property <length> step: Tokens.effect-height + 32px + self.gap-y;
-    // A name with the space under it (without names, room for the ring around the first row), and what is between two groups besides the gap of the rows.
-    property <length> heading: PickerUi.groups.length > 0 ? 24px + self.gap-y : 4px;
+    // A name with the space under it, and what is between two groups besides the gap of the rows.
+    property <length> heading: PickerUi.groups.length > 0 ? 24px + self.gap-y : 0px;
     property <length> between: 24px - self.gap-y;
 
     pure function top(row: int, group: int) -> length {
@@ -55,8 +55,8 @@ component Grid inherits Rectangle {
         chosen: card.chosen;
         called <=> PickerUi.called;
         tab-stop: PickerUi.stop == i;
-        changed has-focus => {
-            if (self.has-focus) { PickerUi.stop = i; }
+        focus-moved(on) => {
+            if (on) { PickerUi.stop = i; }
         }
         // The first row comes with the name over it.
         arrived => { root.arrived(self.y - root.heading - 4px, self.height + root.heading + 12px); }
@@ -124,8 +124,8 @@ export component PickerScreen inherits PageScreen {
         if PickerUi.cards.length == 0: Empty {
             title: PickerUi.none-title;
             text: PickerUi.none-text;
-            other: PickerUi.filtered ? "Show all" : "";
-            other-clicked => {
+            main: PickerUi.filtered ? "Show all effects" : "";
+            main-clicked => {
                 PickerUi.show-all();
                 find.focus();
             }

@@ -1,7 +1,6 @@
 import { Tokens } from "../tokens.slint";
-import { Button, ButtonKind } from "../parts/button.slint";
-import { Icon, Icons } from "../parts/icon.slint";
-import { Words } from "../parts/text.slint";
+import { Band } from "../parts/band.slint";
+import { Icons } from "../parts/icon.slint";
 import { Sdk } from "../sdk.slint";
 
 // A line above every screen: an update of a driver is out. Nothing installs without the dialog.
@@ -11,43 +10,13 @@ export component KeyboardNotice inherits VerticalLayout {
         padding-right: Tokens.gutter;
         padding-bottom: 8px;
 
-        Rectangle {
-            border-radius: Tokens.radius-card;
-            background: Tokens.tone;
-
-            HorizontalLayout {
-                padding: 6px;
-                padding-left: 14px;
-                spacing: Tokens.gap;
-
-                Icon {
-                    cross-axis-self-alignment: center;
-                    glyph: Icons.download;
-                    tint: Tokens.ink;
-                }
-
-                Words {
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    text: Sdk.update-text;
-                    overflow: elide;
-                    accessible-role: AccessibleRole.text;
-                    accessible-live-region: AccessibleLiveness.polite;
-                }
-
-                Button {
-                    text: "Later";
-                    kind: ButtonKind.quiet;
-                    clicked => { Sdk.later(); }
-                }
-
-                Button {
-                    text: "Update";
-                    small: true;
-                    lifted: true;
-                    clicked => { Sdk.update-all(); }
-                }
-            }
+        Band {
+            icon: Icons.download;
+            text: Sdk.update-text;
+            other: "Later";
+            action: "Update";
+            other-clicked => { Sdk.later(); }
+            clicked => { Sdk.update-all(); }
         }
     }
 }

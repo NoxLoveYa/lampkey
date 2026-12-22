@@ -5,15 +5,17 @@ use led_core::{
     ipc::Request,
     settings::{FPS_CHOICES, LogLevel, OnExit, Theme},
 };
-use slint::{ComponentHandle, ModelRc, TimerMode, VecModel};
+use slint::{ComponentHandle, Model as _, ModelRc, TimerMode, VecModel};
 
 use super::{
     App, SETTINGS_TICK, Tag,
     area::{Area, on},
 };
-use crate::{MainWindow, MenuRow, Screen, SettingsUi, layer_view};
+use crate::{LicenceLine, MainWindow, MenuRow, Screen, SettingsUi, layer_view};
 
-/// The area `settings`: `ui/settings`, with About.
+mod licences;
+
+/// The area `settings`: `ui/settings`, with About and Licences.
 pub(crate) struct SettingsArea;
 
 /// What only this area needs to remember.
@@ -36,7 +38,17 @@ impl Area for SettingsArea {
     }
 
     fn parent(&self, _: &App, screen: Screen) -> Option<Screen> {
-        (screen == Screen::About).then_some(Screen::Settings)
+        match screen {
+            Screen::About => Some(Screen::Settings),
+            Screen::Licences => Some(Screen::About),
+            _ => None,
+        }
+    }
+
+    fn opened(&self, app: &App, _: Screen) {
+        if app.state.borrow().screen == Screen::Licences {
+            app.fill_licences();
+        }
     }
 
     fn settings_changed(&self, app: &App) {
@@ -98,6 +110,22 @@ impl App {
             ui.set_data_folder(folder.as_str().into());
         });
         self.with_model(|m| m.set_dark(settings.theme == Theme::Dark));
+    }
+
+    /// The text comes with the first visit: it is long and few read it.
+    fn fill_licences(&self) {
+        self.with_settings(|ui| {
+            if ui.get_licence_lines().row_count() > 0 {
+                return;
+            }
+            let lines = licences::lines(&ui.invoke_licence_text())
+                .into_iter()
+                .map(|line| LicenceLine {
+                    text: line.text.into(),
+                    heading: line.heading,
+                });
+            ui.set_licence_lines(ModelRc::new(lines.collect::<VecModel<_>>()));
+        });
     }
 
     fn with_settings(&self, f: impl FnOnce(&SettingsUi<'_>)) {

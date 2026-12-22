@@ -14,7 +14,7 @@ export component Dialog inherits Rectangle {
     // "" leaves a button out.
     in property <string> main: "OK";
     in property <string> cancel: "Cancel";
-    // A third button at the left.
+    // A third, quiet one at the left.
     in property <string> far;
     in property <bool> main-enabled: true;
     // Why the main button is disabled.
@@ -126,10 +126,18 @@ export component Dialog inherits Rectangle {
                             padding-top: 22px;
                             spacing: 8px;
 
-                            if root.far != "": Button {
-                                text: root.far;
-                                on: Ground.pop;
-                                clicked => { root.far-clicked(); }
+                            // Its text, not its fill, stands on the edge of the others.
+                            if root.far != "": Rectangle {
+                                width: far.preferred-width - 10px;
+
+                                far := Button {
+                                    x: -10px;
+                                    width: self.preferred-width;
+                                    text: root.far;
+                                    kind: ButtonKind.quiet;
+                                    on: Ground.pop;
+                                    clicked => { root.far-clicked(); }
+                                }
                             }
 
                             Rectangle { horizontal-stretch: 1; }

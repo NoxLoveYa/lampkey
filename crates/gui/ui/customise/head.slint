@@ -9,7 +9,19 @@ import { CustomiseUi } from "state.slint";
 export component CustomiseHead inherits Head {
     callback done();
 
+    // "Undo changes" or "Save" has the focus. They go when all is saved, also with Ctrl+S.
+    property <bool> ending;
+    property <bool> edited: CustomiseUi.edited;
+    changed edited => {
+        if (!root.edited && root.ending) {
+            root.ending = false;
+            done-button.focus();
+        }
+    }
+
     title: CustomiseUi.look;
+    rows: CustomiseUi.title-rows;
+    picked(i) => { CustomiseUi.title-picked(i); }
     sub: CustomiseUi.sub;
     sub-rest: CustomiseUi.sub-rest;
     sub-leads: CustomiseUi.ready;
@@ -35,7 +47,7 @@ export component CustomiseHead inherits Head {
             {
                 text: "Save this layer as a preset",
                 sub: "Its effect, colours and speed",
-                icon: Icons.bookmark,
+                icon: Icons.presets,
                 gap: true,
                 disabled: !CustomiseUi.ready,
             },
@@ -50,16 +62,18 @@ export component CustomiseHead inherits Head {
 
     if CustomiseUi.edited: Button {
         text: "Undo changes";
+        changed has-focus => { root.ending = self.has-focus; }
         clicked => { CustomiseUi.undo-changes(); }
     }
 
     if CustomiseUi.edited: Button {
         text: "Save";
         kind: ButtonKind.main;
+        changed has-focus => { root.ending = self.has-focus; }
         clicked => { CustomiseUi.save(); }
     }
 
-    Button {
+    done-button := Button {
         text: "Done";
         kind: CustomiseUi.edited ? ButtonKind.plain : ButtonKind.main;
         clicked => { root.done(); }

@@ -31,6 +31,7 @@ pub(crate) struct LayersState {
     cards: Rc<VecModel<LayersCard>>,
     rows: Rc<VecModel<MenuRow>>,
     look_rows: Rc<VecModel<MenuRow>>,
+    title_rows: Rc<VecModel<MenuRow>>,
     drag: Option<Drag>,
     paused: bool,
     /// The layer the rename dialog asks about.
@@ -247,6 +248,7 @@ impl App {
             ui.set_cards(ModelRc::from(s.layers.cards.clone()));
             ui.set_rows(ModelRc::from(s.layers.rows.clone()));
             ui.set_look_rows(ModelRc::from(s.layers.look_rows.clone()));
+            ui.set_title_rows(ModelRc::from(s.layers.title_rows.clone()));
         }
         ui.set_pictures(self.cover_pictures(CoverGroup::Layers));
         ui.on_aside(|i, from, to| {
@@ -260,6 +262,7 @@ impl App {
         on!(self, ui, on_strength_released, |a| a.sync_layers(true));
         on!(self, ui, on_picked, |a, row| a.layer_menu_picked(row));
         on!(self, ui, on_look_picked, |a, row| a.head_menu_picked(row));
+        on!(self, ui, on_title_picked, |a, row| a.look_menu_picked(row));
         on!(self, ui, on_add, |a| a.ask_new_layer());
         on!(self, ui, on_edit, |a| a.go(Screen::Customise));
         on!(self, ui, on_choose_keys, |a| a.go(Screen::Keys));
@@ -289,6 +292,8 @@ impl App {
             return;
         }
         self.check_layer_drag();
+        let title_rows = self.look_menu_rows();
+        sync_model(&self.state.borrow().layers.title_rows, title_rows);
         let Some(moves) = self.with_draft(|d| thumbs::moves(&d.profile().layers)) else {
             self.with_layers(|ui| {
                 ui.set_ready(false);
@@ -377,7 +382,7 @@ impl App {
             },
             MenuRow {
                 text: "Save as a preset".into(),
-                icon: icons.get_bookmark(),
+                icon: icons.get_presets(),
                 ..MenuRow::default()
             },
             MenuRow {
@@ -727,7 +732,7 @@ impl App {
             Ok(preset) => preset,
             Err((_, why)) => {
                 let why = if form.name.is_empty() {
-                    "Give it a name."
+                    "Give it a name"
                 } else {
                     &why
                 };

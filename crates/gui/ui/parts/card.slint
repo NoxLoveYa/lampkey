@@ -6,6 +6,33 @@ import { MenuButton, MenuRow } from "menu.slint";
 import { Icon, Icons } from "icon.slint";
 import { Words, Label, H3 } from "text.slint";
 
+// The focus on a picture of lighting. It lies inside the picture, because the chosen one has its ring outside, and
+// between two lines of the page, because the light under it can have any colour.
+export component PictureRing inherits Rectangle {
+    in property <bool> shown;
+    in property <length> radius: Tokens.radius-card;
+
+    if root.shown: Rectangle {
+        x: 4px;
+        y: 4px;
+        width: root.width - 8px;
+        height: root.height - 8px;
+        border-radius: root.radius - 4px;
+        border-width: Tokens.focus-width + 2px;
+        border-color: Tokens.page;
+    }
+
+    if root.shown: Rectangle {
+        x: 5px;
+        y: 5px;
+        width: root.width - 10px;
+        height: root.height - 10px;
+        border-radius: root.radius - 5px;
+        border-width: Tokens.focus-width;
+        border-color: Tokens.ink;
+    }
+}
+
 // A picture of a lighting. It tells `Covers` its size, when it is in view and when the pointer is on it, and Rust
 // puts the picture where the screen reads `picture` from. Until then it is `sheet`.
 export component Picture inherits Rectangle {
@@ -13,6 +40,8 @@ export component Picture inherits Rectangle {
     in property <CoverGroup> group;
     in property <int> index;
     in property <bool> hover;
+    // The keys are on its card: `PictureRing`.
+    in property <bool> focused;
 
     property <int> px-width: floor(root.width / 1phx + 0.5);
     property <int> px-height: floor(root.height / 1phx + 0.5);
@@ -55,6 +84,11 @@ export component Picture inherits Rectangle {
         opacity: root.hover ? 0.07 : 0;
         animate opacity { duration: Tokens.dur-fast; easing: Curve.ease-out; }
     }
+
+    PictureRing {
+        shown: root.focused;
+        radius: root.border-radius;
+    }
 }
 
 // The ring around the chosen picture: 2 px, 3 px off it.
@@ -75,7 +109,7 @@ component Chosen inherits Rectangle {
 // A word on the corner of a picture: "In My looks".
 export component Badge inherits Rectangle {
     in property <string> text;
-    in property <string> icon: Icons.check;
+    in property <string> icon: Icons.bookmark;
 
     width: row.preferred-width;
     height: 24px;
@@ -116,6 +150,8 @@ export component GroupCard inherits Control {
     in-out property <int> called: -1;
     // It has the focus now: the time to bring it into view.
     callback arrived();
+    // The focus came or went, also for a card that is made with it (`changed has-focus` misses that).
+    callback focus-moved(bool);
     // A key the card does not use itself (Delete, Alt with an arrow).
     callback other-key(KeyEvent) -> EventResult;
 
@@ -124,10 +160,12 @@ export component GroupCard inherits Control {
         if (root.is-called) {
             root.focus();
             root.called = -1;
+            root.focus-moved(true);
             root.arrived();
         }
     }
     changed is-called => { root.answer(); }
+    changed has-focus => { root.focus-moved(self.has-focus); }
     // Called before it was there: the first focus of a screen.
     init => { root.answer(); }
     function call(to: int) {
@@ -165,6 +203,8 @@ export component Card inherits GroupCard {
     height: root.picture-height + 32px;
     vertical-stretch: 0;
     border-radius: Tokens.radius-card;
+    // The picture has it.
+    ring-tint: transparent;
 
     Picture {
         y: 0px;
@@ -173,6 +213,7 @@ export component Card inherits GroupCard {
         group: root.group;
         index: root.index;
         hover: root.hover;
+        focused: root.ring;
     }
 
     if root.chosen: Chosen {
@@ -261,11 +302,12 @@ export component LargeCard inherits Rectangle {
         called <=> root.called;
         tab-stop: root.stop == root.index;
         border-radius: Tokens.radius-sheet;
+        ring-tint: transparent;
         clicked => { root.opened(); }
         arrived => { root.arrived(); }
         other-key(event) => { return root.other-key(event); }
-        changed has-focus => {
-            if (self.has-focus) { root.stop = root.index; }
+        focus-moved(on) => {
+            if (on) { root.stop = root.index; }
         }
 
         Picture {
@@ -274,6 +316,7 @@ export component LargeCard inherits Rectangle {
             group: root.group;
             index: root.index;
             hover: face.hover;
+            focused: face.ring;
         }
 
         if root.chosen: Chosen { radius: Tokens.radius-sheet; }

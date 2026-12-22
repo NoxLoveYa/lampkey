@@ -303,6 +303,11 @@ impl App {
         true
     }
 
+    /// [`App::open_preset`] has a page for it.
+    pub(super) fn has_preset(&self, key: &str) -> bool {
+        !key.is_empty() && self.state.borrow().presets.key_of(key).is_some()
+    }
+
     /// The preset `key` stands for (as in [`App::open_preset`]), when it is on this computer.
     pub fn preset_named(&self, key: &str) -> Option<Preset> {
         let s = self.state.borrow();

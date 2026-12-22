@@ -27,6 +27,11 @@ pub(crate) trait Area: Sync {
         false
     }
 
+    /// The back button of the head. `true`: it left something inside the screen (a task), the screen stays.
+    fn back(&self, app: &App) -> bool {
+        self.escape(app)
+    }
+
     /// Where the back button and Esc lead. `None`: the screen is a place of its own.
     fn parent(&self, app: &App, screen: Screen) -> Option<Screen> {
         None
@@ -88,7 +93,7 @@ pub(crate) fn of(screen: Screen) -> &'static dyn Area {
         Screen::Preset => &presets::PresetPage,
         Screen::Match => &mapping::Match,
         Screen::Keyboard => &devices::Keyboard,
-        Screen::Settings | Screen::About => &settings::SettingsArea,
+        Screen::Settings | Screen::About | Screen::Licences => &settings::SettingsArea,
     }
 }
 

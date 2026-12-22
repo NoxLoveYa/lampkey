@@ -1,8 +1,9 @@
 import { AboutSlint, Palette } from "std-widgets.slint";
 import { Tokens } from "../tokens.slint";
-import { Button } from "../parts/button.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
 import { Icons } from "../parts/icon.slint";
 import { MenuButton } from "../parts/menu.slint";
+import { ScrollArea } from "../parts/scroll.slint";
 import { Segments } from "../parts/segments.slint";
 import { Slider } from "../parts/slider.slint";
 import { Switch } from "../parts/switch.slint";
@@ -10,8 +11,7 @@ import { GroupTitle, Label, Soft, Words } from "../parts/text.slint";
 import { Head } from "../shell/head.slint";
 import { PageBody, PageScreen } from "../shell/page.slint";
 import { Screen, Shell } from "../shell/state.slint";
-import { ButtonKind } from "../parts/button.slint";
-import { SettingsDialog, SettingsUi } from "state.slint";
+import { LicenceLine, SettingsDialog, SettingsUi } from "state.slint";
 
 // Settings and About are two sides of one page.
 component Pages inherits Segments {
@@ -20,17 +20,19 @@ component Pages inherits Segments {
     picked(i) => { Shell.go(i == 0 ? Screen.settings : Screen.about); }
 }
 
-// The content of a page, at the left (`PageBody.most` puts it in the middle).
-component Column inherits HorizontalLayout {
-    in property <length> most;
+// Two columns beside each other, on a narrow window one under the other. The owner makes them and tells their heights.
+component Columns inherits Rectangle {
+    in property <length> left-height;
+    in property <length> right-height;
+    // Between the columns when they lie under each other.
+    in property <length> between: 20px;
+    out property <bool> two: !Tokens.narrow;
+    out property <length> left-width: root.two ? round((min(1120px, root.width) - 64px) * 0.57 / 1px) * 1px : root.width;
+    out property <length> right-x: root.two ? root.left-width + 64px : 0px;
+    out property <length> right-y: root.two ? 0px : root.left-height + root.between;
+    out property <length> right-width: root.two ? min(1120px, root.width) - root.right-x : root.left-width;
 
-    alignment: start;
-
-    VerticalLayout {
-        width: min(root.most, Tokens.window-width - 2 * Tokens.gutter);
-
-        @children
-    }
+    height: root.two ? max(root.left-height, root.right-height) : root.right-y + root.right-height;
 }
 
 // A setting: its name and a line of help at the left, its control at the right.
@@ -38,54 +40,35 @@ component Setting inherits Rectangle {
     in property <string> title;
     in property <string> help;
 
-    // Tab may lead to a row out of view. The title of its group comes with it.
-    function reveal() {
-        if (root.absolute-position.y < Tokens.bar + Tokens.head-page + 48px) {
-            SettingsUi.place = min(0px, SettingsUi.place + Tokens.bar + Tokens.head-page + 48px - root.absolute-position.y);
-        } else if (root.absolute-position.y + root.height > Tokens.window-height - 16px) {
-            SettingsUi.place -= root.absolute-position.y + root.height - Tokens.window-height + 16px;
-        }
-    }
-
     height: 60px;
 
-    FocusScope {
-        focus-on-click: false;
-        focus-on-tab-navigation: false;
-        // The key goes up in the control that has the focus since it went down.
-        capture-key-released => {
-            root.reveal();
-            return reject;
+    HorizontalLayout {
+        spacing: 24px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+
+            Words {
+                min-width: 0px;
+                text: root.title;
+                font-weight: Tokens.weight-strong;
+                overflow: elide;
+            }
+
+            Label {
+                min-width: 0px;
+                text: root.help;
+                overflow: elide;
+            }
         }
 
         HorizontalLayout {
-            spacing: 24px;
+            horizontal-stretch: 0;
+            spacing: 12px;
 
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                spacing: 1px;
-
-                Words {
-                    min-width: 0px;
-                    text: root.title;
-                    font-weight: Tokens.weight-strong;
-                    overflow: elide;
-                }
-
-                Label {
-                    min-width: 0px;
-                    text: root.help;
-                    overflow: elide;
-                }
-            }
-
-            HorizontalLayout {
-                horizontal-stretch: 0;
-                spacing: 12px;
-
-                @children
-            }
+            @children
         }
     }
 }
@@ -110,6 +93,7 @@ export component SettingsScreen inherits PageScreen {
     Head {
         page: true;
         title: "Settings";
+        sub: "Every change applies at once.";
 
         pages := Pages {
             cross-axis-self-alignment: center;
@@ -119,160 +103,179 @@ export component SettingsScreen inherits PageScreen {
 
     PageBody {
         content-y <=> SettingsUi.place;
+        // The title of a group stays in view.
+        above: 40px;
 
-        Column {
-            most: 720px;
+        columns := Columns {
+            left-height: of-app.preferred-height;
+            right-height: of-driver.preferred-height;
 
-            Group {
-                title: "App";
-                first: true;
+            of-app := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: columns.left-width;
+                height: self.preferred-height;
 
-                Setting {
-                    title: "Theme";
-                    help: "Dark is the default.";
+                Group {
+                    title: "App";
+                    first: true;
 
-                    Segments {
-                        cross-axis-self-alignment: center;
-                        name: "Theme";
-                        choices: [{ text: "Dark" }, { text: "Light" }];
-                        current: SettingsUi.theme;
-                        picked(i) => { SettingsUi.theme-picked(i); }
+                    Setting {
+                        title: "Theme";
+                        help: "Dark is the default.";
+
+                        Segments {
+                            cross-axis-self-alignment: center;
+                            name: "Theme";
+                            choices: [{ text: "Dark" }, { text: "Light" }];
+                            current: SettingsUi.theme;
+                            picked(i) => { SettingsUi.theme-picked(i); }
+                        }
+                    }
+
+                    Setting {
+                        title: "Start with Windows";
+                        help: SettingsUi.login-available ? "Sits in the tray and uses about 5 MB." : "Only when led-setter is installed.";
+
+                        Switch {
+                            cross-axis-self-alignment: center;
+                            name: "Start with Windows";
+                            enabled: SettingsUi.login-available;
+                            checked: SettingsUi.login;
+                            toggled(on) => { SettingsUi.login-toggled(on); }
+                        }
+                    }
+
+                    Setting {
+                        title: "When led-setter closes";
+                        help: "What your keyboard shows afterwards.";
+
+                        Segments {
+                            cross-axis-self-alignment: center;
+                            name: "When led-setter closes";
+                            choices: [{ text: "Keyboard's own light" }, { text: "Last colours" }];
+                            current: SettingsUi.exit;
+                            picked(i) => { SettingsUi.exit-picked(i); }
+                        }
                     }
                 }
 
-                Setting {
-                    title: "Start with Windows";
-                    help: SettingsUi.login-available ? "Sits in the tray and uses about 5 MB." : "Only when led-setter is installed.";
+                Group {
+                    title: "Light";
 
-                    Switch {
-                        cross-axis-self-alignment: center;
-                        name: "Start with Windows";
-                        enabled: SettingsUi.login-available;
-                        checked: SettingsUi.login;
-                        toggled(on) => { SettingsUi.login-toggled(on); }
-                    }
-                }
+                    Setting {
+                        title: "Brightness of everything";
+                        help: "Every look on every keyboard.";
 
-                Setting {
-                    title: "When led-setter closes";
-                    help: "What your keyboard shows afterwards.";
+                        Slider {
+                            cross-axis-self-alignment: center;
+                            width: 180px;
+                            name: "Brightness of everything";
+                            said: SettingsUi.brightness-text;
+                            value <=> SettingsUi.brightness;
+                            edited(value) => { SettingsUi.brightness-edited(value); }
+                        }
 
-                    Segments {
-                        cross-axis-self-alignment: center;
-                        name: "When led-setter closes";
-                        choices: [{ text: "Keyboard's own light" }, { text: "Last colours" }];
-                        current: SettingsUi.exit;
-                        picked(i) => { SettingsUi.exit-picked(i); }
-                    }
-                }
-            }
-
-            Group {
-                title: "Light";
-
-                Setting {
-                    title: "Brightness of everything";
-                    help: "Every look on every keyboard.";
-
-                    Slider {
-                        cross-axis-self-alignment: center;
-                        width: 180px;
-                        name: "Brightness of everything";
-                        said: SettingsUi.brightness-text;
-                        value <=> SettingsUi.brightness;
-                        edited(value) => { SettingsUi.brightness-edited(value); }
+                        Words {
+                            cross-axis-self-alignment: center;
+                            width: 44px;
+                            horizontal-alignment: right;
+                            text: SettingsUi.brightness-text;
+                            accessible-role: none;
+                        }
                     }
 
-                    Words {
-                        cross-axis-self-alignment: center;
-                        width: 44px;
-                        horizontal-alignment: right;
-                        text: SettingsUi.brightness-text;
-                        accessible-role: none;
+                    Setting {
+                        title: "Smoothness";
+                        help: "Frames per second. Fewer use less power.";
+
+                        Segments {
+                            cross-axis-self-alignment: center;
+                            name: "Smoothness";
+                            choices: [{ text: "15" }, { text: "30" }, { text: "60" }];
+                            current: SettingsUi.fps;
+                            picked(i) => { SettingsUi.fps-picked(i); }
+                        }
                     }
-                }
 
-                Setting {
-                    title: "Smoothness";
-                    help: "Frames per second. Fewer use less power.";
+                    Setting {
+                        title: "Rest while you are away";
+                        help: "Stops moving when the PC is locked or the screen is off.";
 
-                    Segments {
-                        cross-axis-self-alignment: center;
-                        name: "Smoothness";
-                        choices: [{ text: "15" }, { text: "30" }, { text: "60" }];
-                        current: SettingsUi.fps;
-                        picked(i) => { SettingsUi.fps-picked(i); }
-                    }
-                }
-
-                Setting {
-                    title: "Rest while you are away";
-                    help: "Stops moving when the PC is locked or the screen is off.";
-
-                    Switch {
-                        cross-axis-self-alignment: center;
-                        name: "Rest while you are away";
-                        checked: SettingsUi.rest;
-                        toggled(on) => { SettingsUi.rest-toggled(on); }
-                    }
-                }
-            }
-
-            Group {
-                title: "Driver";
-
-                Setting {
-                    title: "Look for driver updates";
-                    help: "You approve every install.";
-
-                    Switch {
-                        cross-axis-self-alignment: center;
-                        name: "Look for driver updates";
-                        checked: SettingsUi.updates;
-                        toggled(on) => { SettingsUi.updates-toggled(on); }
+                        Switch {
+                            cross-axis-self-alignment: center;
+                            name: "Rest while you are away";
+                            checked: SettingsUi.rest;
+                            toggled(on) => { SettingsUi.rest-toggled(on); }
+                        }
                     }
                 }
             }
 
-            Group {
-                title: "Help";
+            of-driver := VerticalLayout {
+                x: columns.right-x;
+                y: columns.right-y;
+                width: columns.right-width;
+                height: self.preferred-height;
 
-                Setting {
-                    title: "Log detail";
-                    help: "More helps when you report a problem.";
+                Group {
+                    title: "Driver";
+                    first: true;
 
-                    MenuButton {
-                        cross-axis-self-alignment: center;
-                        text: SettingsUi.log;
-                        kind: ButtonKind.plain;
-                        small: true;
-                        rows: SettingsUi.logs;
-                        picked(i) => { SettingsUi.log-picked(i); }
+                    Setting {
+                        title: "Look for driver updates";
+                        help: "You approve every install.";
+
+                        Switch {
+                            cross-axis-self-alignment: center;
+                            name: "Look for driver updates";
+                            checked: SettingsUi.updates;
+                            toggled(on) => { SettingsUi.updates-toggled(on); }
+                        }
                     }
                 }
 
-                Setting {
-                    title: "Data folder";
-                    help: "Looks, presets and logs. " + SettingsUi.data-folder;
+                Group {
+                    title: "Help";
 
-                    Button {
-                        cross-axis-self-alignment: center;
-                        text: "Open folder";
-                        small: true;
-                        enabled: SettingsUi.data-folder != "";
-                        clicked => { SettingsUi.open-data-folder(); }
+                    Setting {
+                        title: "Log detail";
+                        help: "More helps when you report a problem.";
+
+                        MenuButton {
+                            cross-axis-self-alignment: center;
+                            text: SettingsUi.log;
+                            kind: ButtonKind.plain;
+                            small: true;
+                            rows: SettingsUi.logs;
+                            picked(i) => { SettingsUi.log-picked(i); }
+                        }
                     }
-                }
 
-                Setting {
-                    title: "Reset settings";
-                    help: "Looks, presets and drivers stay.";
+                    Setting {
+                        title: "Data folder";
+                        help: "Looks, presets and logs.";
 
-                    Button {
-                        cross-axis-self-alignment: center;
-                        text: "Reset";
-                        small: true;
-                        clicked => { SettingsUi.dialog = SettingsDialog.reset; }
+                        Button {
+                            cross-axis-self-alignment: center;
+                            text: "Open folder";
+                            small: true;
+                            tip: SettingsUi.data-folder;
+                            enabled: SettingsUi.data-folder != "";
+                            clicked => { SettingsUi.open-data-folder(); }
+                        }
+                    }
+
+                    Setting {
+                        title: "Reset settings";
+                        help: "Looks, presets and drivers stay.";
+
+                        Button {
+                            cross-axis-self-alignment: center;
+                            text: "Reset";
+                            small: true;
+                            clicked => { SettingsUi.dialog = SettingsDialog.reset; }
+                        }
                     }
                 }
             }
@@ -320,48 +323,128 @@ export component AboutScreen inherits PageScreen {
     }
 
     PageBody {
-        Column {
-            most: 520px;
+        columns := Columns {
+            left-height: facts.preferred-height;
+            right-height: more.preferred-height;
 
-            VerticalLayout {
-                padding-top: 18px;
+            facts := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: columns.left-width;
+                height: self.preferred-height;
+                // The first line stands beside the first line of a row.
+                padding-top: 10px;
                 spacing: 9px;
 
                 Fact { name: "Version"; value: SettingsUi.version; }
                 Fact { name: "Licence"; value: SettingsUi.licence; }
                 Fact { name: "Typeface"; value: "Hanken Grotesk, SIL OFL 1.1"; }
                 Fact { name: "Made with"; value: "Rust and Slint"; }
-            }
 
-            HorizontalLayout {
-                padding-top: 22px;
-                spacing: 8px;
-                alignment: start;
+                // Slint's licence asks for this mark on the page.
+                HorizontalLayout {
+                    padding-top: 24px;
+                    alignment: start;
 
-                Button {
-                    icon: Icons.link-out;
-                    text: "Source code";
-                    tip: SettingsUi.repo-url;
-                    clicked => { SettingsUi.open-repo(); }
-                }
+                    Rectangle {
+                        width: 106px;
+                        height: 104px;
 
-                Button {
-                    text: "Licences of others";
-                    clicked => { SettingsUi.dialog = SettingsDialog.licences; }
+                        // The mark has a margin of its own.
+                        AboutSlint { x: -12px; }
+                    }
                 }
             }
 
-            // Slint's licence asks for this mark on the page.
-            HorizontalLayout {
-                padding-top: 40px;
-                alignment: start;
+            more := VerticalLayout {
+                x: columns.right-x;
+                y: columns.right-y;
+                width: columns.right-width;
+                height: self.preferred-height;
 
-                Rectangle {
-                    width: 106px;
-                    height: 104px;
+                Setting {
+                    title: "Licences";
+                    help: "The work of others in led-setter.";
 
-                    // The mark has a margin of its own.
-                    AboutSlint { x: -12px; }
+                    Button {
+                        cross-axis-self-alignment: center;
+                        text: "Read them";
+                        small: true;
+                        clicked => { Shell.go(Screen.licences); }
+                    }
+                }
+
+                Setting {
+                    title: "Source code";
+                    help: "Read it, change it, report a problem.";
+
+                    Button {
+                        cross-axis-self-alignment: center;
+                        icon: Icons.link-out;
+                        text: "Open";
+                        name: "Open the source code";
+                        tip: SettingsUi.repo-url;
+                        small: true;
+                        clicked => { SettingsUi.open-repo(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The licences of everything in led-setter: a text to read. The keys scroll it from wherever the focus is.
+export component LicencesScreen inherits PageScreen {
+    property <length> line: 21px;
+    // Only the lines in view exist, because the licences of all libraries have thousands.
+    property <int> first: max(0, floor(-text.content-y / root.line) - 1);
+    property <int> count: min(SettingsUi.licence-lines.length - root.first, ceil(text.visible-height / root.line) + 2);
+
+    function scroll(by: length) {
+        text.content-y = max(min(0px, text.visible-height - text.content-height), min(0px, text.content-y - by));
+    }
+
+    entered => { head.back-focused = true; }
+
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        vertical-stretch: 1;
+        key-pressed(event) => {
+            if (event.text == Key.DownArrow) { root.scroll(3 * root.line); return accept; }
+            if (event.text == Key.UpArrow) { root.scroll(-3 * root.line); return accept; }
+            if (event.text == Key.PageDown) { root.scroll(text.visible-height - 2 * root.line); return accept; }
+            if (event.text == Key.PageUp) { root.scroll(2 * root.line - text.visible-height); return accept; }
+            if (event.text == Key.Home) { root.scroll(-text.content-height); return accept; }
+            if (event.text == Key.End) { root.scroll(text.content-height); return accept; }
+            return reject;
+        }
+
+        VerticalLayout {
+            head := Head {
+                page: true;
+                back: true;
+                back-tip: "Back to About";
+                title: "Licences";
+                sub: "led-setter is built on the work of others.";
+            }
+
+            text := ScrollArea {
+                vertical-stretch: 1;
+                content-height: SettingsUi.licence-lines.length * root.line + 40px;
+
+                for i in root.count: Words {
+                    property <LicenceLine> entry: SettingsUi.licence-lines[root.first + i];
+
+                    x: Tokens.gutter;
+                    y: 8px + (root.first + i) * root.line;
+                    width: root.width - 2 * Tokens.gutter;
+                    height: root.line;
+                    text: self.entry.text;
+                    color: self.entry.heading ? Tokens.ink : Tokens.soft;
+                    font-size: Tokens.text-small;
+                    font-weight: self.entry.heading ? Tokens.weight-title : Tokens.weight-text;
+                    overflow: elide;
                 }
             }
         }

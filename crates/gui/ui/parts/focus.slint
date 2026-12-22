@@ -9,8 +9,14 @@ export global FocusMode {
     // Counts the menus and dialogs opened. What has `first` inside one takes the focus then: `init` is too early,
     // the popup is not on screen yet.
     in-out property <int> opened;
+    // A control that had the focus is gone, and with it the focus: no key reaches anything then, not even Esc. Count up
+    // and the screen takes the focus again, as when it opened.
+    in-out property <int> lost;
     // Dialogs on screen now.
     in-out property <int> dialogs;
+    // Where the control with the focus is in the window, told when a key goes up: a `ScrollArea` shows it then.
+    in-out property <length> focused-y;
+    in-out property <length> focused-height;
 }
 
 // A focus scope that knows whether to show its ring. Every control draws its ring from `ring`, never from
@@ -29,6 +35,12 @@ export component KeyScope inherits FocusScope {
         if (event.text == Key.UpArrow || event.text == Key.DownArrow || event.text == Key.LeftArrow || event.text == Key.RightArrow) {
             FocusMode.keyboard = true;
         }
+        return reject;
+    }
+    // The innermost scope tells last. What is around it reads the place in `key-released`.
+    capture-key-released => {
+        FocusMode.focused-y = self.absolute-position.y;
+        FocusMode.focused-height = self.height;
         return reject;
     }
 }
@@ -50,6 +62,7 @@ export component OnOpened inherits Rectangle {
 }
 
 // The ring around the control it lies in: `offset` off its edge (negative: inside it). Put it last in the control.
+// Pictures of lighting have a ring of their own (`Picture.focused`).
 export component FocusRing inherits Rectangle {
     in property <bool> shown;
     // Corner radius of the control.

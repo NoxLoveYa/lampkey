@@ -30,7 +30,14 @@ fn dress(sheet: &Sheet, dark: bool, scale: f32) {
     let layers = [Layer::new(EffectSpec::default_for(EffectKind::Wave))];
     let px = |w: f32, h: f32| ((w * scale).round() as u32, (h * scale).round() as u32);
     let still = |size, framing| {
-        Cover::new(&layout, &layers, size, framing, Style::card(dark, scale)).still()
+        Cover::new(
+            &layout,
+            &layers,
+            size,
+            framing,
+            Style::card(dark, scale, 12.0),
+        )
+        .still()
     };
     sheet.set_cover(still(px(164.0, 84.0), Framing::Full));
     sheet.set_large(still(px(270.0, 172.0), Framing::CloseUp(Crop::TopLeft)));
@@ -167,6 +174,12 @@ fn a_page_as_the_areas_build_it() {
     press_text(&view, "\n");
     assert_eq!(log(), "open9;", "an arrow goes one row down");
     assert!(view.get_place() < 0.0, "and brings the card into view");
+    // A shorter list has nothing at that place.
+    view.set_count(3);
+    settle();
+    assert_eq!(view.get_place(), 0.0, "content that fits is at its top");
+    view.set_count(12);
+    settle();
     for (dark, theme) in [(true, "dark"), (false, "light")] {
         view.set_dark(dark);
         shot(&format!("sample-page-{theme}"));
