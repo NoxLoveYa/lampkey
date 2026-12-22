@@ -104,12 +104,16 @@ impl App {
     pub(crate) fn device_changed(&self, entry: DeviceEntry) {
         self.cal_device_changed(&entry);
         self.keys_device_changed(&entry);
-        let gone = matches!(
-            entry.status,
-            DeviceStatus::Disconnected | DeviceStatus::Error(_)
-        );
-        if gone {
-            self.check_device_gone(&entry.id);
+        match entry.status {
+            DeviceStatus::Disconnected | DeviceStatus::Error(_) => self.check_device_gone(
+                &entry.id,
+                "The keyboard was disconnected, so the layout check stopped.",
+            ),
+            DeviceStatus::SdkMissing => self.check_device_gone(
+                &entry.id,
+                "The keyboard's driver is gone, so the layout check stopped.",
+            ),
+            _ => {}
         }
         {
             let mut s = self.state.borrow_mut();
@@ -124,7 +128,10 @@ impl App {
     pub(crate) fn device_removed(&self, id: &DeviceId) {
         self.cal_device_removed(id);
         self.keys_device_removed(id);
-        self.check_device_gone(id);
+        self.check_device_gone(
+            id,
+            "The keyboard was disconnected, so the layout check stopped.",
+        );
         self.state.borrow_mut().devices.retain(|d| &d.id != id);
         self.devices_changed();
     }

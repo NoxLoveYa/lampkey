@@ -875,6 +875,23 @@ fn the_check_lights_one_key_at_a_time_and_finds_the_layout() {
 }
 
 #[test]
+fn a_check_that_cannot_light_its_next_key_gives_the_board_back() {
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Guessed)]);
+    r.plug("A");
+    r.req(Request::SetStaticColor {
+        device: Rig::id("A"),
+        color: RED,
+    });
+    start_check(&r);
+    r.fake.state().write_error = Some("hid timeout".into());
+    assert!(matches!(answer(&r, None), Response::Error(_)));
+    r.fake.state().write_error = None;
+    r.devices();
+    r.devices();
+    assert_eq!(r.colors("A"), vec![RED; 4], "the frame the user set");
+}
+
+#[test]
 fn a_confirmed_check_result_is_stored_as_a_check() {
     let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Guessed)]);
     r.plug("A");

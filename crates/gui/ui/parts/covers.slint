@@ -23,6 +23,8 @@ export global Covers {
     callback sized(CoverGroup, int, int);
     // A card came into view or left it.
     callback seen(CoverGroup, int, bool);
+    // Only the cards from the first to the second place exist now: a list made the others go, without a word.
+    callback kept(CoverGroup, int, int);
     // The pointer came to a card or left it.
     callback hovered(CoverGroup, int, bool);
 }

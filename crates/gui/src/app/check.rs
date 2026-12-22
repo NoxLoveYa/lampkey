@@ -43,6 +43,11 @@ impl App {
         if self.entry(device).is_none() {
             return;
         }
+        // A calibration or a page of single keys still waiting for its layout would open over the check.
+        self.with_ctl(|c| {
+            c.cal_waiting = None;
+            c.keys_waiting = None;
+        });
         // Until the first step names a layout, the stage shows the one in use.
         let layout = {
             let s = self.state.borrow();
@@ -270,8 +275,8 @@ impl App {
         }
     }
 
-    /// The keyboard of the check went away.
-    pub(super) fn check_device_gone(&self, id: &DeviceId) {
+    /// The keyboard of the check, or its driver, went away: `why` says which.
+    pub(super) fn check_device_gone(&self, id: &DeviceId, why: &str) {
         let checked = self
             .state
             .borrow()
@@ -280,7 +285,7 @@ impl App {
             .is_some_and(|c| &c.device == id);
         if checked {
             self.close_check(true);
-            self.show_error("The keyboard was disconnected, so the layout check stopped.");
+            self.show_error(why);
         }
     }
 

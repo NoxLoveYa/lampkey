@@ -2,6 +2,7 @@
 
 mod online;
 pub mod samples;
+mod scrolled;
 
 use crate::support::{
     HEIGHT, WIDTH, click,

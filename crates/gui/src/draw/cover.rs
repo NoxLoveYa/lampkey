@@ -22,6 +22,8 @@ pub struct Cover {
     stage: Layout,
     layers: Vec<Layer>,
     player: Player,
+    /// The colours of the still picture, once one was asked for.
+    still: Option<Vec<Rgb>>,
 }
 
 impl Cover {
@@ -44,6 +46,7 @@ impl Cover {
         Self {
             board: Board::new(layout, place, style),
             player: Player::new(&stage, layers),
+            still: None,
             layers: layers.to_vec(),
             stage,
         }
@@ -56,12 +59,14 @@ impl Cover {
 
     pub fn still(&mut self) -> Image {
         // A player of its own: an animated cover goes on where it was.
-        let colors = Player::new(&self.stage, &self.layers).colors_at(STILL);
-        self.board.draw(&colors)
+        let colors = self
+            .still
+            .get_or_insert_with(|| Player::new(&self.stage, &self.layers).colors_at(STILL));
+        self.board.draw(colors)
     }
 
-    /// The picture at `t`, the time since any fixed start. It loops every 3 seconds, and one at [`STILL`] is the
-    /// still picture.
+    /// The picture at `t`, the time since any fixed start. It loops every 2.5 seconds, and one at [`STILL`] is
+    /// the still picture.
     pub fn frame(&mut self, t: Duration) -> Image {
         if !self.moves() {
             return self.still();

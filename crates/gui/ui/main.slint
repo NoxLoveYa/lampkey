@@ -73,7 +73,11 @@ export component MainWindow inherits Window {
     property <bool> dialog-open: FocusMode.dialogs > 0;
     changed dialog-open => { Shell.veiled(self.dialog-open); }
     property <Screen> screen: Shell.screen;
-    changed screen => { Shell.opened(self.screen); }
+    changed screen => {
+        // The field that had the focus went with its screen, without a word.
+        FocusMode.typing = false;
+        Shell.opened(self.screen);
+    }
     property <bool> dark: Tokens.dark;
     changed dark => { Shell.theme-changed(); }
 

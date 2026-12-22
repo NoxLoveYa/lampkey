@@ -68,9 +68,11 @@ impl App {
         }
     }
 
-    /// Before the process ends: an edit that waits for its tick and drafts not yet written are written now.
+    /// Before the process ends: an edit that waits for its tick, drafts not yet written and a slider of the settings
+    /// that has not rested yet go out now.
     pub fn keep_edits(&self) {
         self.flush_drafts();
+        self.flush_settings();
     }
 
     /// Hands a waiting edit to the session, which shows it on the keyboard and keeps it.

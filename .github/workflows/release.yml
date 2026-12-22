@@ -13,6 +13,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  MAX_EXE_BYTES: 26214400 # as in ci.yml: a tag can be on a commit that CI refused or has not finished
 
 jobs:
   build:
@@ -31,6 +32,17 @@ jobs:
       - run: cargo run --locked -p xtask -- switches index --check
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked
+      # rust-cache keeps the installed tool, so only the first run builds it.
+      - run: cargo install cargo-about --locked --version 0.9.3 --features cli
+      - name: THIRD-PARTY.md is up to date
+        shell: pwsh
+        run: ./scripts/third-party.ps1 -Check
+      - name: Size check
+        shell: pwsh
+        run: |
+          $size = (Get-Item target/release/led-setter.exe).Length
+          "led-setter.exe is $size bytes (limit $env:MAX_EXE_BYTES)"
+          if ($size -gt [int]$env:MAX_EXE_BYTES) { throw 'exe is over the size limit' }
       # Inno Setup 6 is preinstalled on the runner. Not code signed yet (SignPath later).
       - name: Installer
         id: installer

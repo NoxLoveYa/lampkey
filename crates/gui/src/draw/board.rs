@@ -80,6 +80,12 @@ pub struct Board {
     /// Per cap, the pixels of its legend with their strength.
     legends: Vec<Vec<(u32, u16)>>,
     marks: Marks,
+    /// Per key of the layout: `marks` holds it down.
+    held: Vec<bool>,
+    /// Of a cap with several lights, drawn last: the colours by their middles, then one per column of the cap. Kept so
+    /// that no frame allocates them.
+    parts: Vec<(f32, [f32; 3])>,
+    columns: Vec<Rgb8Pixel>,
     rings: Vec<Mark>,
     /// Pixels at the rounded corners of the picture, with the strength of the page over them.
     corners: Vec<(u32, u16)>,
@@ -124,6 +130,9 @@ impl Board {
             caps,
             legends,
             marks: Marks::default(),
+            held: vec![false; layout.keys.len()],
+            parts: Vec::new(),
+            columns: Vec::new(),
             rings: Vec::new(),
             corners: corners(&place, style.radius),
             buffers: [buffer(), buffer()],
@@ -141,6 +150,8 @@ impl Board {
         if marks != self.marks {
             let Style { dark, scale, .. } = self.style;
             self.rings = rings(&marks, &self.layout, &self.place, dark, scale);
+            let down = |k: &led_core::KeyDef| marks.down.contains(&k.id.base());
+            self.held = self.layout.keys.iter().map(down).collect();
             self.marks = marks;
             self.shown = None;
         }
@@ -184,7 +195,7 @@ impl Board {
         let cap_color = |key: usize| -> [f32; 3] {
             let c = floats(self.colors.get(key).copied().unwrap_or(Rgb::BLACK));
             let dark = 1.0 - c[0].max(c[1]).max(c[2]) / 255.0;
-            let held = self.marks.down.contains(&self.layout.keys[key].id.base());
+            let held = self.held.get(key) == Some(&true);
             let light = if held { 1.0 - PRESSED_DARKEN } else { 1.0 };
             std::array::from_fn(|i| (off[i] * dark + c[i]).min(255.0) * light)
         };
@@ -195,14 +206,15 @@ impl Board {
                 let flat = pixel(color);
                 canvas.cap(cap, true, |_| flat);
             } else {
-                let parts: Vec<(f32, [f32; 3])> = cap
-                    .parts
-                    .iter()
-                    .map(|&(key, middle)| (middle, cap_color(key)))
-                    .collect();
-                let columns: Vec<Rgb8Pixel> = (0..cap.shape.bounds().width())
-                    .map(|x| pixel(along(&parts, x as f32 + 0.5)))
-                    .collect();
+                let parts = &mut self.parts;
+                parts.clear();
+                let lights = cap.parts.iter();
+                parts.extend(lights.map(|&(key, middle)| (middle, cap_color(key))));
+                let width = 0..cap.shape.bounds().width();
+                self.columns.clear();
+                self.columns
+                    .extend(width.map(|x| pixel(along(parts, x as f32 + 0.5))));
+                let columns = &self.columns;
                 canvas.cap(cap, false, |x| columns[x]);
             }
             if !legend.is_empty() {

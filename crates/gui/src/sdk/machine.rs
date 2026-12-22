@@ -159,8 +159,8 @@ pub enum Opened {
 pub struct Machine {
     flow: Flow,
     next_job: JobId,
-    /// The last failure per provider, for the "Error" state of its row; cleared when a new job starts.
-    errors: BTreeMap<String, String>,
+    /// The last failure per provider, for its row, and whether an update failed; cleared when a new job starts.
+    errors: BTreeMap<String, (String, bool)>,
     /// Worker jobs (a download or a file change) that have not reported yet, with the provider they touch. Cancel
     /// returns the dialog to idle at once, but the worker is still running until its result arrives.
     inflight: BTreeMap<JobId, String>,
@@ -193,7 +193,12 @@ impl Machine {
 
     /// The failure shown on `provider`'s row, if its last job failed.
     pub fn error_of(&self, provider: &str) -> Option<&str> {
-        self.errors.get(provider).map(String::as_str)
+        self.errors.get(provider).map(|(why, _)| why.as_str())
+    }
+
+    /// The last failure was of an update: the version before it is still there.
+    pub fn update_failed(&self, provider: &str) -> bool {
+        self.errors.get(provider).is_some_and(|&(_, update)| update)
     }
 
     /// The provider a running or open flow is about.
@@ -345,7 +350,9 @@ impl Machine {
     }
 
     fn fail(&mut self, provider: &str, title: String, message: String, retry: Retry) {
-        self.errors.insert(provider.to_owned(), message.clone());
+        let update = matches!(retry, Retry::Install { from: Some(_), .. });
+        self.errors
+            .insert(provider.to_owned(), (message.clone(), update));
         self.flow = Flow::Failed {
             title,
             message,
@@ -412,13 +419,14 @@ impl Machine {
                 Vec::new()
             }
             Err(Failure::Changed(fresh)) => {
+                // The button of an update says so.
+                let button = if from.is_some() { "Update" } else { "Install" };
                 self.flow = Flow::Consent {
                     offer: *fresh,
                     from,
-                    note: Some(
-                        "The list of drivers changed while you were looking. Check the new version, then choose Install."
-                            .into(),
-                    ),
+                    note: Some(format!(
+                        "The list of drivers changed while you were looking. Check the new version, then choose {button}."
+                    )),
                 };
                 Vec::new()
             }

@@ -271,7 +271,7 @@ keep `Profile`, `opacity`, `mask`: only the words on screen change.
 
 ## 8. Redraw budget
 
-Times from the spike: 1100x700 at 1.0 / 1920x1080 at 1.5. Shares of a core are computed from them, to be measured in part Z.
+Budgets for 1100x700 at 1.0 / 1920x1080 at 1.5. Shares of a core are computed from them, not measured.
 
 | Screen | Moves | Budget |
 |---|---|---|
@@ -284,6 +284,20 @@ Times from the spike: 1100x700 at 1.0 / 1920x1080 at 1.5. Shares of a core are c
 One 33 ms timer for everything, off when nothing moves, the window is hidden or minimised, "reduce motion" is on, or the picture
 is paused. Light map 100x64 at half size, dithered. No Slint gradient on dark surfaces, no shadow over moving pictures, no opacity
 on groups. A dialog over the stage pauses it. Exe limit 26,214,400 bytes.
+
+The cards' painting stops at 2 ms a tick, half of the budget, because Slint's copy to the window costs about as much again. The
+cards left over wait, never more than 200 ms. `gui` and `i-slint-core` are built at `opt-level = 3`: at `"s"` the large window is
+over budget.
+
+Measured 2026-12-22, median / p95 ms a tick, the middle of 5 runs on 16 logical cores with 28 to 57 % other load
+(`cargo test -p gui --release --test ui bench -- --ignored --nocapture`). On a fully loaded machine the p95 goes over the budget.
+
+| Screen | 1100x700 | 1920x1080 at 1.5 |
+|---|---|---|
+| Lighting | 0.7 / 1.1 | 2.8 / 3.4 |
+| Customise | 0.8 / 1.1 | 2.9 / 3.6 |
+| Effect picker | 0.8 / 1.1 | 3.0 / 3.7 |
+| Presets | 1.2 / 1.6 | 2.9 / 3.7 |
 
 ## 9. Removed from the old UI
 

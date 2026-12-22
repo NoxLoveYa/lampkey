@@ -1,33 +1,16 @@
 import { Tokens } from "../tokens.slint";
 import { LargeCard } from "../parts/card.slint";
 import { CoverGroup } from "../parts/covers.slint";
+import { CardGrid } from "../parts/grid.slint";
 import { PresetsUi } from "state.slint";
 
-// The cards of the page, `columns` beside each other. Only the rows near the view exist, so a long list opens as
-// fast as a short one; the card with the focus stays also when it is scrolled away.
-export component PresetGrid inherits Rectangle {
-    // Where the view on the grid begins, and how high it is.
-    in property <length> from;
-    in property <length> room;
-    // Bring this part of the grid into view.
-    callback reveal(length, length);
+// The cards of the page.
+export component PresetGrid inherits CardGrid {
+    group: CoverGroup.presets;
+    count: PresetsUi.cards.length;
+    narrowest: 340px;
+    accessible-label: "Presets";
 
-    public function focus-card(i: int) { root.called = i; }
-
-    out property <int> columns: max(3, floor((root.width + Tokens.gap-large) / 340px));
-    property <int> count: PresetsUi.cards.length;
-    property <length> card: (root.width - (root.columns - 1) * Tokens.gap-large) / root.columns;
-    property <length> step: Tokens.large-height + 54px + 22px;
-    property <int> first-row: max(0, floor(root.from / root.step) - 1);
-    property <int> last-row: floor((root.from + root.room) / root.step) + 1;
-    // The card to call, and the one Tab goes to.
-    property <int> called: -1;
-    property <int> stop;
-
-    // The called card is made by the scroll when it is not there yet, and then takes the focus.
-    changed called => {
-        if (root.called >= 0) { root.reveal(floor(root.called / root.columns) * root.step, root.step - 14px); }
-    }
     // The card the app calls, e.g. the one after a deleted one.
     property <int> next: PresetsUi.next;
     changed next => {
@@ -36,25 +19,14 @@ export component PresetGrid inherits Rectangle {
             PresetsUi.next = -1;
         }
     }
-    // Another list: Tab enters it at its first card.
-    changed count => {
-        if (root.stop >= root.count) { root.stop = 0; }
-    }
-
-    height: ceil(root.count / root.columns) * root.step;
-    accessible-role: list;
-    accessible-label: "Presets";
-    accessible-item-count: root.count;
 
     for card[i] in PresetsUi.cards: Rectangle {
-        property <int> line: floor(i / root.columns);
-
-        x: mod(i, root.columns) * (root.card + Tokens.gap-large);
-        y: self.line * root.step;
+        x: root.left(i);
+        y: root.top(i);
         width: root.card;
         height: Tokens.large-height + 54px;
 
-        if (self.line >= root.first-row && self.line <= root.last-row) || i == root.stop: LargeCard {
+        if root.shows(i): LargeCard {
             init => { PresetsUi.made += 1; }
             group: CoverGroup.presets;
             index: i;

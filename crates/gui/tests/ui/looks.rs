@@ -3,9 +3,9 @@
 use crate::support::{
     click,
     daemon::{Ctx, pid, profile},
-    go, move_to, press_key, press_text, resize, settle, shell, shot, shot_both,
+    go, move_to, press_key, press_text, resize, settle, shell, shot, shot_both, wheel,
 };
-use gui::{LookDialog, LooksUi, Screen, app::LookState};
+use gui::{CoverGroup, LookDialog, LooksUi, Screen, app::LookState};
 use led_core::{
     EffectKind, EffectSpec, Layer, Profile, Rgb, ipc::Request, preset::Preset,
     profile::PROFILE_JSON_LIMIT, profile_file::ProfileFile,
@@ -379,6 +379,41 @@ fn many_looks_scroll_and_keep_their_place() {
     shot("looks-hover-dark");
     resize(900, 600);
     shot_both("looks-900x600", &c.window);
+}
+
+/// Only the rows near the view exist, and what was scrolled far away gives its picture back.
+#[test]
+fn a_long_list_of_looks_makes_only_the_cards_near_the_view() {
+    let c = Ctx::new();
+    {
+        let mut fake = c.fake.borrow_mut();
+        fake.devices = crate::support::daemon::devices();
+        fake.active = pid("l000");
+        fake.saved = (0..160)
+            .map(|i| profile(&format!("l{i:03}"), &format!("Look {i:03}"), Vec::new()))
+            .collect();
+    }
+    c.pump();
+    go(&c.window, Screen::Looks);
+    c.pump();
+    let few = |when: &str| {
+        let (in_view, pictures) = c.app.covers_held(CoverGroup::Looks);
+        assert!(in_view <= 12, "{when}: {in_view} covers count as in view");
+        assert!(pictures <= 19, "{when}: {pictures} pictures are kept");
+        assert!(
+            pictures >= in_view,
+            "{when}: a cover in view has no picture"
+        );
+    };
+    few("at the top");
+    for _ in 0..6 {
+        wheel(&c.window, -3000.0);
+        few("on the way down");
+    }
+    for _ in 0..6 {
+        wheel(&c.window, 3000.0);
+    }
+    few("back at the top");
 }
 
 #[test]

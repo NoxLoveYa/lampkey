@@ -153,6 +153,8 @@ impl Store {
             match fs::read_to_string(&path) {
                 Ok(existing) if existing == json => return Ok(Entry::from_file(&file)),
                 Ok(_) => continue,
+                // A damaged file keeps its name; the next number is free.
+                Err(e) if e.kind() == io::ErrorKind::InvalidData => continue,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     if self.files().len() >= MAX_FILES {
                         return Err(YoursError::Full);
@@ -204,6 +206,15 @@ mod tests {
         let path = dir.path().join(name);
         fs::write(&path, text).unwrap();
         path
+    }
+
+    #[test]
+    fn a_damaged_file_does_not_block_its_name() {
+        let (_dir, store) = setup();
+        fs::create_dir_all(&store.dir).unwrap();
+        fs::write(store.dir.join("jade.json"), [0xff, 0xfe, 0x00]).unwrap();
+        let saved = store.save(file("Jade", 1)).unwrap();
+        assert_eq!(saved.id, "yours/jade-2");
     }
 
     #[test]

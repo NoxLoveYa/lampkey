@@ -3,7 +3,12 @@
 //! `Covers` global how large they are, which ones are in view and which one is under the pointer. Only those in view
 //! are drawn, and a tick of the timer spends no more than [`BUDGET`] on them.
 
-use std::{collections::BTreeSet, rc::Rc, time::Duration};
+use std::{
+    collections::BTreeSet,
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    rc::Rc,
+    time::Duration,
+};
 
 use led_core::{Layer, Layout, Rgb};
 use slint::{ComponentHandle, Image, Model as _, ModelRc, VecModel};
@@ -26,14 +31,20 @@ const GROUPS: [CoverGroup; 8] = [
     CoverGroup::Presets,
     CoverGroup::Original,
 ];
-/// The covers of one tick take no longer than this.
-const BUDGET: Duration = Duration::from_millis(4);
+/// The covers of one tick take no longer than this: half of the 4 ms a tick may cost, for Slint's copy to the window
+/// costs about as much again.
+const BUDGET: Duration = Duration::from_millis(2);
 /// 12 frames a second for a cover in view, unless there are too many; then fewer, but never less than 5.
 const PACE: Duration = Duration::from_millis(83);
 const SLOWEST: Duration = Duration::from_millis(200);
-/// How far card `i` of a page is ahead of the first, so the cards do not all do the same thing at once.
-fn phase(i: usize) -> Duration {
-    Duration::from_millis(700) * i as u32
+/// How far card `i` of a page is ahead of the first, so the cards do not all do the same thing at once. A card that
+/// plays only under the pointer is not: it goes on from its still picture.
+fn phase(group: CoverGroup, i: usize) -> Duration {
+    if plays_alone(group) {
+        Duration::from_millis(700) * i as u32
+    } else {
+        Duration::ZERO
+    }
 }
 
 /// The screen the cards of a group are on.
@@ -80,8 +91,10 @@ pub(crate) struct CoverSpec {
 
 struct Card {
     spec: CoverSpec,
+    /// [`fingerprint`] of `spec`.
+    print: u64,
     moves: bool,
-    /// Made when it is first drawn, gone when the card leaves the view.
+    /// Made when it is first drawn, gone when the card leaves the view or is destroyed.
     cover: Option<Cover>,
     /// Its picture is not, or no longer, the one it should have.
     stale: bool,
@@ -92,8 +105,9 @@ struct Card {
 }
 
 impl Card {
-    fn new(spec: CoverSpec) -> Self {
+    fn new(spec: CoverSpec, print: u64) -> Self {
         Self {
+            print,
             moves: matches!(&spec.art, Art::Layers(layers) if thumbs::moves(layers)),
             spec,
             cover: None,
@@ -108,6 +122,19 @@ impl Card {
         self.cover = None;
         self.stale = true;
     }
+}
+
+/// What a card shows, in short: a sorted or filtered list looks for every card among all the old ones, and comparing
+/// this first spares comparing their layers.
+fn fingerprint(spec: &CoverSpec) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    match &spec.art {
+        Art::Layers(layers) => serde_json::to_vec(layers)
+            .unwrap_or_default()
+            .hash(&mut hasher),
+        Art::Strip(colors) => colors.hash(&mut hasher),
+    }
+    hasher.finish()
 }
 
 #[derive(Default)]
@@ -129,10 +156,15 @@ struct Turn {
     waited: Duration,
 }
 
-/// The order of a tick: the one under the pointer, then those that waited longest. The others wait on.
+/// What a tick draws, in order: the one under the pointer, then those that waited longest. The others wait on. The
+/// cards of a page are spread over the ticks of [`PACE`]: drawn all at once, every third tick would be a spike.
 fn due(mut turns: Vec<Turn>) -> Vec<Turn> {
+    let ticks = PACE.as_millis().div_ceil(super::motion::TICK.as_millis()) as usize;
+    let hovered = turns.iter().filter(|t| t.hovered).count();
+    let share = (turns.len() - hovered).div_ceil(ticks);
     turns.retain(|t| t.hovered || t.waited >= PACE);
     turns.sort_by_key(|t| (!t.hovered, std::cmp::Reverse(t.waited)));
+    turns.truncate(hovered + share);
     turns
 }
 
@@ -186,6 +218,12 @@ impl App {
                 a.cover_seen(group, i, on);
             }
         });
+        on!(self, covers, on_kept, |a, group, from, to| {
+            a.covers_kept(
+                group,
+                from.max(0) as usize..to.max(-1).saturating_add(1) as usize,
+            );
+        });
         on!(self, covers, on_hovered, |a, group, i, on| {
             if let Ok(i) = usize::try_from(i) {
                 a.cover_hovered(group, i, on);
@@ -206,15 +244,17 @@ impl App {
                 .collect();
             let mut pictures = Vec::with_capacity(specs.len());
             for (i, spec) in specs.into_iter().enumerate() {
-                let is = |o: &Option<(Card, _)>| o.as_ref().is_some_and(|(c, _)| c.spec == spec);
-                // The same card at its place, or moved to it.
-                let at = if old.get(i).is_some_and(is) {
-                    Some(i)
-                } else {
-                    old.iter().position(is)
-                };
-                let kept = at.and_then(|at| old[at].take());
-                let (card, picture) = kept.unwrap_or_else(|| (Card::new(spec), None));
+                // The same card at its place, or moved to it, or a new one.
+                let stayed = old
+                    .get_mut(i)
+                    .and_then(|o| o.take_if(|(c, _)| c.spec == spec));
+                let (card, picture) = stayed.unwrap_or_else(|| {
+                    let print = fingerprint(&spec);
+                    let moved = old
+                        .iter_mut()
+                        .find_map(|o| o.take_if(|(c, _)| c.print == print && c.spec == spec));
+                    moved.unwrap_or_else(|| (Card::new(spec, print), None))
+                });
                 pictures.push(picture.unwrap_or_default());
                 group.cards.push(card);
             }
@@ -227,6 +267,15 @@ impl App {
     /// The pictures of `group`, for the global of its area. They change as they are drawn.
     pub(crate) fn cover_pictures(&self, group: CoverGroup) -> ModelRc<Image> {
         ModelRc::from(self.covers.borrow_mut().group(group).pictures.clone())
+    }
+
+    /// For tests: the cards of `group` that count as in view, and the pictures kept for it.
+    #[doc(hidden)]
+    pub fn covers_held(&self, group: CoverGroup) -> (usize, usize) {
+        let mut covers = self.covers.borrow_mut();
+        let group = covers.group(group);
+        let kept = group.pictures.iter().filter(|p| p.size().width > 0);
+        (group.seen.len(), kept.count())
     }
 
     fn covers_sized(&self, group: CoverGroup, size: (u32, u32)) {
@@ -250,9 +299,34 @@ impl App {
                 group.seen.insert(i);
             } else {
                 group.seen.remove(&i);
+                group.hovered.take_if(|h| *h == i);
                 if let Some(card) = group.cards.get_mut(i) {
                     card.cover = None;
                 }
+            }
+        }
+        self.update_motion();
+    }
+
+    /// Cards outside kept are gone: they are not in view, and need no picture.
+    fn covers_kept(&self, group: CoverGroup, kept: std::ops::Range<usize>) {
+        let (pictures, gone) = {
+            let mut covers = self.covers.borrow_mut();
+            let group = covers.group(group);
+            group.seen.retain(|i| kept.contains(i));
+            group.hovered.take_if(|h| !kept.contains(h));
+            let mut gone = Vec::new();
+            for (i, card) in group.cards.iter_mut().enumerate() {
+                if !kept.contains(&i) {
+                    card.redraw();
+                    gone.push(i);
+                }
+            }
+            (group.pictures.clone(), gone)
+        };
+        for i in gone {
+            if pictures.row_data(i).is_some_and(|p| p.size().width > 0) {
+                pictures.set_row_data(i, Image::default());
             }
         }
         self.update_motion();
@@ -340,7 +414,8 @@ impl App {
             })
             .collect();
         for turn in due(turns) {
-            if spent() >= BUDGET && !turn.hovered && turn.waited < SLOWEST {
+            // Over budget a card waits, unless after one more tick it would have waited too long.
+            if spent() >= BUDGET && !turn.hovered && turn.waited + super::motion::TICK <= SLOWEST {
                 break;
             }
             self.draw_cover(turn.group, turn.card, false);
@@ -377,7 +452,9 @@ impl App {
             match &spec.art {
                 Art::Strip(colors) => cover.colors(&thumbs::strip(layout, colors)),
                 Art::Layers(_) if still => cover.still(),
-                Art::Layers(_) => cover.frame(clock.saturating_sub(card.start) + phase(i)),
+                Art::Layers(_) => {
+                    cover.frame(clock.saturating_sub(card.start) + phase(GROUPS[g], i))
+                }
             }
         });
         if still {
@@ -407,22 +484,56 @@ mod tests {
         }
     }
 
+    fn cards(turns: Vec<Turn>) -> Vec<usize> {
+        due(turns).iter().map(|t| t.card).collect()
+    }
+
     #[test]
     fn the_card_under_the_pointer_is_first_then_who_waited_longest() {
-        let order = due(vec![
+        let order = cards(vec![
             turn(0, false, 90),
             turn(1, false, 40),
             turn(2, true, 33),
             turn(3, false, 180),
+            turn(4, false, 120),
+            turn(5, false, 100),
+            turn(6, false, 40),
+            turn(7, false, 40),
         ]);
-        let order: Vec<usize> = order.iter().map(|t| t.card).collect();
-        assert_eq!(order, [2, 3, 0], "a card that had its turn waits");
+        assert_eq!(order, [2, 3, 4, 5], "a card that had its turn waits");
+        assert_eq!(cards(vec![turn(0, false, 90), turn(1, false, 40)]), [0]);
+    }
+
+    #[test]
+    fn a_card_of_the_strip_goes_on_from_its_still_picture() {
+        assert_eq!(phase(CoverGroup::StripLooks, 3), Duration::ZERO);
+        assert!(phase(CoverGroup::Picker, 3) > Duration::ZERO);
+    }
+
+    #[test]
+    fn a_page_is_spread_over_the_ticks_and_every_card_gets_its_turn() {
+        // As many as a page shows, all due, as right after it opened.
+        let mut waited = [99; 14];
+        let mut drawn = [0; 14];
+        for _ in 0..30 {
+            let order = cards((0..14).map(|i| turn(i, false, waited[i])).collect());
+            assert!(order.len() <= 5, "{order:?}");
+            waited.iter_mut().for_each(|w| *w += 33);
+            for i in order {
+                waited[i] = 33;
+                drawn[i] += 1;
+            }
+        }
+        // 30 ticks are a second: 14 cards in turns of 5 are 10 frames each.
+        assert!(drawn.iter().all(|&n| (9..=11).contains(&n)), "{drawn:?}");
     }
 
     #[test]
     fn the_cards_of_a_page_are_each_at_another_place_of_the_loop() {
         // The loop of a picture is 2.5 s long.
-        let places: BTreeSet<u128> = (0..12).map(|i| phase(i).as_millis() % 2500).collect();
+        let places: BTreeSet<u128> = (0..12)
+            .map(|i| phase(CoverGroup::Picker, i).as_millis() % 2500)
+            .collect();
         assert_eq!(places.len(), 12);
     }
 

@@ -52,6 +52,7 @@ Owners keep `current`, `checked`, `on-now` and `value` bound to their state and 
 | `Segments`, `Chips`, `ToggleChips` | one of a few; one filter; sets that can be on together |
 | `Switch`, `Slider`, `SliderRow`, `Field`, `Search` | |
 | `Card`, `LargeCard` | pictures of lighting, see Covers; `called <=> root.called` for the arrows, `LargeCard` also `stop <=> root.stop` |
+| `CardGrid` | `LargeCard`s in columns; only the rows near the view exist; see `parts/grid.slint` |
 | `Picture` | the picture alone; `corners` is the colour it lies on when that is not the page |
 | `Band`, `Empty`, `ScrollArea`, `Icon` | |
 | `Words`, `Soft`, `Label`, `H1`, `H2`, `GroupTitle`, `H3` | text; no other sizes |

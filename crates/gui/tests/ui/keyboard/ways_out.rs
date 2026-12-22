@@ -144,6 +144,22 @@ fn a_keyboard_that_goes_away_ends_its_task() {
     ));
     assert_eq!(d.ui().get_page(), KeyboardPage::Setup);
 
+    // The driver was removed or failed to load: the keyboard is still there, but no key can light.
+    let d = desk();
+    check(&d);
+    let mut gone = keyboard("d1", "Wooting 60HE+", &[he60_plus()]);
+    gone.status = DeviceStatus::SdkMissing;
+    gone.layout = None;
+    d.c.app.handle(gui::client::Incoming::Event(
+        led_core::device::Event::DeviceChanged(gone),
+    ));
+    assert_eq!(d.asked(), [Request::CancelLayoutCheck { device: id("d1") }]);
+    assert_eq!(d.ui().get_page(), KeyboardPage::Setup);
+    assert_eq!(
+        error(&d.c.window),
+        "The keyboard's driver is gone, so the layout check stopped."
+    );
+
     // The daemon ended the calibration with the keyboard: the reason stays until the user leaves.
     let d = desk();
     calibrate(&d);
@@ -155,6 +171,38 @@ fn a_keyboard_that_goes_away_ends_its_task() {
     press_key(&d.c.window, Key::Escape);
     assert_eq!(d.ui().get_page(), KeyboardPage::Setup);
     assert!(d.asked().is_empty(), "nothing left to end");
+}
+
+/// "Make white look white", then "Check it" before the layout came: the calibration must not open over the check.
+#[test]
+fn a_calibration_that_answers_after_the_check_began_opens_nothing() {
+    use gui::{app::Tag, client::Incoming};
+    use led_core::ipc::Response;
+    let d = desk();
+    d.ui().invoke_calibrate();
+    check(&d);
+    d.c.app.handle(Incoming::Reply(
+        Tag::CalLayout(id("d1")),
+        Response::Layout(he60_plus()),
+    ));
+    settle();
+    assert!(d.asked().is_empty(), "no calibration block is shown");
+    assert_eq!(d.ui().get_page(), KeyboardPage::Check);
+}
+
+/// Only the window's own request failed: the daemon's check still runs and holds the keyboard.
+#[test]
+fn a_layout_the_check_cannot_fetch_ends_it() {
+    use gui::{app::Tag, client::Incoming};
+    use led_core::ipc::Response;
+    let d = desk();
+    check(&d);
+    d.c.app.handle(Incoming::Reply(
+        Tag::CheckLayout(id("d1"), "x".into()),
+        Response::Error("no such layout".into()),
+    ));
+    assert_eq!(d.asked(), [Request::CancelLayoutCheck { device: id("d1") }]);
+    assert_eq!(d.ui().get_page(), KeyboardPage::Setup);
 }
 
 /// The page of the single keys has nothing to give back, but leaving it closes the list too.

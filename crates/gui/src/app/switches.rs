@@ -70,7 +70,7 @@ pub(crate) struct SwitchCtl {
     picker: Option<Picker>,
     /// The page of the single keys, and the device whose layout it waits for.
     keys: Option<Keys>,
-    keys_waiting: Option<DeviceId>,
+    pub(super) keys_waiting: Option<DeviceId>,
     /// The calibration (`calibrate.rs`) and the device whose layout it waits for.
     pub(super) cal: Option<Cal>,
     pub(super) cal_waiting: Option<DeviceId>,

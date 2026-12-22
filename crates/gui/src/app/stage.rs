@@ -2,7 +2,7 @@
 //! here, and what the area of the screen asks for ([`StageView`]) is drawn here and nowhere else. A screen without
 //! a stage costs nothing.
 
-use std::{collections::BTreeMap, rc::Rc, time::Duration};
+use std::{borrow::Cow, collections::BTreeMap, rc::Rc, time::Duration};
 
 use led_core::{DeviceId, Frame, KeyId, Layer, Layout, Rgb, ipc::Request};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -106,11 +106,44 @@ struct Drawn {
     board: Board,
 }
 
+/// A layout, layers and the colours of their still picture.
+type Still = (Rc<Layout>, Vec<Layer>, Vec<Rgb>);
+
+/// The still picture of `layers`, made once: a new player for every frame of the keyboard would be waste.
+fn still_of<'a>(kept: &'a mut Option<Still>, layout: &Rc<Layout>, layers: &[Layer]) -> &'a [Rgb] {
+    let fits = |k: &Still| Rc::ptr_eq(&k.0, layout) && k.1 == layers;
+    if !kept.as_ref().is_some_and(fits) {
+        *kept = None;
+    }
+    let make = || {
+        let colors = thumbs::still(layout, layers);
+        (layout.clone(), layers.to_vec(), colors)
+    };
+    &kept.get_or_insert_with(make).2
+}
+
+/// True when both are the same layout. The one kept becomes the one given, so that the next time costs no comparison.
+fn same_layout(kept: &mut Rc<Layout>, now: &Rc<Layout>) -> bool {
+    if !Rc::ptr_eq(kept, now) {
+        if **kept != **now {
+            return false;
+        }
+        kept.clone_from(now);
+    }
+    true
+}
+
 #[derive(Default)]
 pub(crate) struct StageState {
     view: StageView,
     room: Option<Room>,
     drawn: Option<Drawn>,
+    /// The layout of the keyboard in use, shared, so that a frame neither copies nor compares it.
+    live: Option<Rc<Layout>>,
+    /// The still picture made last, and what for.
+    still: Option<Still>,
+    /// The keyboard shown while there is none in use.
+    sample: Option<Rc<Layout>>,
     /// Plays `Source::Layers`, from this time of the clock on.
     player: Option<(thumbs::Player, Duration)>,
     hovered: Option<KeyId>,
@@ -262,6 +295,7 @@ impl App {
 
     /// Everything drawn on the keyboard in use follows its layout.
     fn layout_changed(&self) {
+        self.stage.borrow_mut().live = None;
         self.refresh_stage();
         self.redraw_covers();
         self.tell(|area| area.layout_changed(self));
@@ -345,6 +379,16 @@ impl App {
             }
             stage.view = view;
         }
+        if let Some(window) = self.window.upgrade() {
+            let global = window.global::<Stage<'_>>();
+            let view = &self.stage.borrow().view;
+            let name = match view.name.as_str() {
+                "" => "Keyboard",
+                name => name,
+            };
+            global.set_name(name.into());
+            global.set_interactive(view.interactive);
+        }
         self.update_preview_subscription();
         self.draw_stage();
         self.update_motion();
@@ -390,10 +434,7 @@ impl App {
         let state = self.state.borrow();
         let mut guard = self.stage.borrow_mut();
         let stage = &mut *guard;
-        // Under a dialog the picture rests, except to take the colours of another theme.
-        let dark = window.global::<crate::Tokens<'_>>().get_dark();
-        let rests = state.shell.veiled && stage.drawn.as_ref().is_none_or(|d| d.style.dark == dark);
-        if !state.window_visible || rests {
+        if !state.window_visible {
             return;
         }
         let Some(room) = stage
@@ -402,52 +443,61 @@ impl App {
         else {
             return;
         };
+        // Under a dialog the picture rests, unless the window changed its size or the theme its colours.
+        let dark = window.global::<crate::Tokens<'_>>().get_dark();
+        let stands = |d: &Drawn| d.style.dark == dark && d.room == room;
+        if state.shell.veiled && stage.drawn.as_ref().is_none_or(stands) {
+            return;
+        }
         let elapsed = |start: Duration| self.clock.get().saturating_sub(start);
-        // The layout, unless it is the one drawn already, and the colours.
-        let same = |layout: &Layout| {
-            let drawn = stage.drawn.as_ref().map(|d| &d.layout);
-            drawn.filter(|d| ***d == *layout).cloned()
-        };
-        let (layout, colors) = match &stage.view.source {
+        // The layout and the colours.
+        let (layout, colors): (Rc<Layout>, Cow<'_, [Rgb]>) = match &stage.view.source {
             Source::Off => return,
             Source::Live => match &state.layout {
                 Some(layout) => {
+                    let layout = stage.live.get_or_insert_with(|| Rc::new(layout.clone()));
                     let still = state.draft.as_ref().filter(|_| state.shell.reduced_motion);
                     let colors = match (still, &state.frame) {
                         // The keyboard moves, its picture must not.
-                        (Some(draft), _) => thumbs::still(layout, &draft.profile().layers),
-                        (None, Some(frame)) => frame.to_vec(),
-                        (None, None) => Vec::new(),
+                        (Some(draft), _) => {
+                            let layers = &draft.profile().layers;
+                            Cow::Borrowed(still_of(&mut stage.still, layout, layers))
+                        }
+                        (None, Some(frame)) => Cow::Borrowed(&frame[..]),
+                        (None, None) => Cow::default(),
                     };
-                    let layout = same(layout).unwrap_or_else(|| Rc::new(layout.clone()));
-                    (layout, colors)
+                    (layout.clone(), colors)
                 }
                 None => {
-                    let sample = sample::ansi_60(false);
-                    (same(&sample).unwrap_or_else(|| Rc::new(sample)), Vec::new())
+                    let sample = stage
+                        .sample
+                        .get_or_insert_with(|| Rc::new(sample::ansi_60(false)));
+                    (sample.clone(), Cow::default())
                 }
             },
-            Source::Colors { layout, colors } => (layout.clone(), colors.clone()),
+            Source::Colors { layout, colors } => (layout.clone(), Cow::Borrowed(colors)),
             Source::Layers { layout, layers } => {
                 let colors = match &mut stage.player {
                     Some((player, start)) if !state.shell.reduced_motion => {
-                        player.colors_at(elapsed(*start))
+                        Cow::Owned(player.colors_at(elapsed(*start)))
                     }
-                    _ => thumbs::still(layout, layers),
+                    _ => Cow::Borrowed(still_of(&mut stage.still, layout, layers)),
                 };
                 (layout.clone(), colors)
             }
         };
         let colors = match &stage.view.bright {
-            Some(bright) => dimmed(&layout, colors, bright),
+            Some(bright) => Cow::Owned(dimmed(&layout, colors.into_owned(), bright)),
             None => colors,
         };
 
         let scale = window.window().scale_factor();
         let global = window.global::<Stage<'_>>();
         let style = Style::stage(dark, scale);
-        let fits = |d: &Drawn| d.room == room && d.style == style && d.layout == layout;
-        if !stage.drawn.as_ref().is_some_and(fits) {
+        let fits = |d: &mut Drawn| {
+            d.room == room && d.style == style && same_layout(&mut d.layout, &layout)
+        };
+        if !stage.drawn.as_mut().is_some_and(fits) {
             let size = window.window().size().to_logical(scale);
             let free = (
                 room.width as f32,
@@ -460,7 +510,6 @@ impl App {
             global.set_board_y(place.y);
             global.set_board_unit(place.unit);
             global.set_lower(lower);
-            global.set_columns(layout.size[0]);
             stage.drawn = Some(Drawn {
                 board: Board::new(&layout, place, style),
                 layout: layout.clone(),
@@ -468,18 +517,16 @@ impl App {
                 style,
             });
         }
-        let told = stage.told.as_ref();
-        if !told.is_some_and(|(l, keys)| *l == layout && *keys == stage.view.selected) {
-            let rows: Vec<BoardKey> = board_keys(&layout, &stage.view.selected);
+        let selected = &stage.view.selected;
+        let told = stage
+            .told
+            .as_mut()
+            .is_some_and(|(l, keys)| keys == selected && same_layout(l, &layout));
+        if !told {
+            let rows: Vec<BoardKey> = board_keys(&layout, selected);
             global.set_keys(ModelRc::new(VecModel::from(rows)));
-            stage.told = Some((layout, stage.view.selected.clone()));
+            stage.told = Some((layout, selected.clone()));
         }
-        let name = match stage.view.name.as_str() {
-            "" => "Keyboard",
-            name => name,
-        };
-        global.set_name(name.into());
-        global.set_interactive(stage.view.interactive);
         if let Some(drawn) = &mut stage.drawn {
             drawn.board.set_marks(Marks {
                 selected: stage.view.selected.clone(),
@@ -495,7 +542,6 @@ impl App {
             global.set_picture(drawn.board.draw(&colors));
         }
     }
-
     pub(super) fn stage_key(&self, at: (f32, f32)) -> Option<KeyId> {
         let stage = self.stage.borrow();
         stage.drawn.as_ref()?.board.key_at(at.0, at.1)
@@ -621,6 +667,27 @@ mod tests {
             assert!((sharp - large).abs() < 1.0, "{size:?}: {sharp}");
             assert!(at(1920.0, 1080.0, 1.0) <= 84.0);
         }
+    }
+
+    #[test]
+    fn a_still_picture_is_made_again_only_when_its_layers_or_layout_change() {
+        let layout = Rc::new(sample::ansi_60(false));
+        let solid = |r, b| [Layer::new(led_core::EffectSpec::solid(Rgb::new(r, 0, b)))];
+        let (red, blue) = (solid(255, 0), solid(0, 255));
+        let mut kept = None;
+        let first = still_of(&mut kept, &layout, &red).to_vec();
+        let mark = Rgb::new(1, 2, 3);
+        kept.as_mut().unwrap().2[0] = mark;
+        assert_eq!(still_of(&mut kept, &layout, &red)[0], mark, "kept");
+        assert_ne!(still_of(&mut kept, &layout, &blue)[0], first[0]);
+
+        // An equal layout from another source counts as the same, and is the one compared with from then on.
+        let copy = Rc::new((*layout).clone());
+        let mut known = layout.clone();
+        assert!(same_layout(&mut known, &copy) && Rc::ptr_eq(&known, &copy));
+        let other = Rc::new(sample::ansi_60(true));
+        assert!(!same_layout(&mut known, &other) && Rc::ptr_eq(&known, &copy));
+        assert!(still_of(&mut kept, &other, &blue).len() == other.keys.len());
     }
 
     #[test]

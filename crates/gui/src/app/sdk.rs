@@ -17,7 +17,7 @@ use crate::{
     sdk::{
         Env, Msg,
         library::Library,
-        machine::{Action, JobId, Machine, Opened, Step},
+        machine::{Action, Flow, JobId, Machine, Opened, Outcome, Step},
         view::{self, Phase, Row},
     },
 };
@@ -31,6 +31,8 @@ pub(crate) struct SdkCtl {
     library: Library,
     /// "Later" on the update banner: hidden until the window is opened again.
     later: bool,
+    /// "Update" of the banner: once an update ends well, the next one is asked for.
+    update_next: bool,
     facts: Rc<VecModel<SdkFact>>,
     timer: Timer,
 }
@@ -82,6 +84,7 @@ impl App {
             machine: Machine::default(),
             library,
             later: false,
+            update_next: false,
             facts: Rc::new(VecModel::default()),
             timer: Timer::default(),
         };
@@ -109,7 +112,7 @@ impl App {
         on!(on_primary_clicked, |a| a.sdk_primary());
         on!(on_cancel_clicked, |a| a.sdk_cancel());
         on!(on_open_url, |a, url| a.sdk_open_url(&url));
-        on!(on_update_all, |a| a.sdk_update_all());
+        on!(on_update_all, |a| a.sdk_update_next());
         on!(on_later, |a| a.sdk_later());
         *self.sdk.borrow_mut() = Some(ctl);
         self.sdk_sync();
@@ -127,6 +130,7 @@ impl App {
                 return;
             };
             ctl.library = Library::read(&ctl.env.backend);
+            ctl.update_next = false;
             let opened = ctl.machine.open_install(&ctl.library, provider);
             (opened, ctl.library.offer(provider).map(|o| o.name))
         };
@@ -136,7 +140,17 @@ impl App {
                 let name = name.unwrap_or_else(|| provider.to_owned());
                 self.toast(&format!("{name} is up to date"));
             }
-            (Ok(Opened::Busy), _) => {}
+            // The dialog of this driver is on screen already; another one needs words.
+            (Ok(Opened::Busy), _) => {
+                let other = self
+                    .sdk
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|c| c.machine.provider() != Some(provider));
+                if other {
+                    self.toast("Another driver is busy. Try again when it is done.");
+                }
+            }
             (Ok(Opened::Stopping), _) => {
                 self.toast("Still stopping the last download. Try again in a moment.");
             }
@@ -235,7 +249,8 @@ impl App {
         }
     }
 
-    fn sdk_update_all(&self) {
+    /// "Update" of the banner: asks for the first of the updates, and after it for the next.
+    fn sdk_update_next(&self) {
         let first = self.sdk.borrow().as_ref().and_then(|c| {
             c.library
                 .updates()
@@ -245,6 +260,9 @@ impl App {
         });
         if let Some(provider) = first {
             self.open_install(&provider);
+            if let Some(ctl) = self.sdk.borrow_mut().as_mut() {
+                ctl.update_next = true;
+            }
         }
     }
 
@@ -269,6 +287,7 @@ impl App {
 
     /// A worker reported. Runs on the UI thread (the poster hops there with `invoke_from_event_loop`).
     pub fn sdk_msg(&self, msg: Msg) {
+        let mut next = false;
         let actions = {
             let mut guard = self.sdk.borrow_mut();
             let Some(ctl) = guard.as_mut() else { return };
@@ -286,7 +305,16 @@ impl App {
                     ctl.machine.downloaded(job, &provider, result)
                 }
                 Msg::Finalized { job, result } => {
+                    let updating = matches!(
+                        ctl.machine.flow(),
+                        Flow::Finishing {
+                            from: Some(_),
+                            outcome: Outcome::Kept,
+                            ..
+                        }
+                    );
                     let actions = ctl.machine.finalized(job, result);
+                    next = updating && ctl.update_next && ctl.machine.is_idle();
                     // The files changed and the check may have stored a newer catalog.
                     ctl.library = Library::read(&ctl.env.backend);
                     actions
@@ -306,6 +334,9 @@ impl App {
         };
         self.sdk_run(actions);
         self.sdk_sync();
+        if next {
+            self.sdk_update_next();
+        }
     }
 
     /// The daemon loaded or unloaded an SDK: the installed versions may differ from what the list shows.

@@ -253,7 +253,7 @@ impl Flow {
         self.set_uv(uv.map(snap))
     }
 
-    /// One arrow key or page key on slider `axis`: `by` is in slider steps.
+    /// One arrow key or page key on slider `axis`: `by` is added to its value.
     pub fn nudge(&mut self, axis: usize, by: f32) -> Option<CalibrationPattern> {
         let mut uv = self.uv()?;
         uv[axis.min(1)] += by;

@@ -2,15 +2,14 @@
 //! its pointer and keys through the real window code, and its text contrast measured on the drawn pixels. No window
 //! is shown.
 //!
-//! `LED_BENCH=1 cargo test -p gui --release --test draw_shots -- --nocapture` times it instead.
+//! `cargo test -p gui --release --test draw_shots -- --ignored --nocapture` times it instead.
 //!
-//! One `#[test]` only: a process can set the Slint platform once.
+//! The Slint platform is set once per thread, so the tests run side by side.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     path::PathBuf,
     rc::Rc,
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -114,10 +113,17 @@ slint::slint! {
     }
 }
 
-static CLOCK_MS: AtomicU64 = AtomicU64::new(0);
-
 thread_local! {
     static ADAPTER: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
+    static CLOCK_MS: Cell<u64> = const { Cell::new(0) };
+    static HAS_PLATFORM: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Every test begins here.
+fn off_screen() {
+    if !HAS_PLATFORM.replace(true) {
+        slint::platform::set_platform(Box::new(OffScreen)).expect("first platform of the thread");
+    }
 }
 
 struct OffScreen;
@@ -131,7 +137,7 @@ impl Platform for OffScreen {
     }
 
     fn duration_since_start(&self) -> Duration {
-        Duration::from_millis(CLOCK_MS.load(Ordering::Relaxed))
+        Duration::from_millis(CLOCK_MS.get())
     }
 }
 
@@ -170,7 +176,7 @@ impl Screen {
 
     /// Draws what changed. False when nothing did.
     fn draw(&mut self) -> bool {
-        CLOCK_MS.fetch_add(400, Ordering::Relaxed);
+        CLOCK_MS.set(CLOCK_MS.get() + 400);
         slint::platform::update_timers_and_animations();
         let (pixels, width) = (&mut self.pixels, self.size.0 as usize);
         self.adapter.draw_if_needed(|r| {
@@ -353,7 +359,9 @@ impl Hero {
     }
 }
 
+#[test]
 fn stage_shots() {
+    off_screen();
     let small = (1100, 700);
     let boards = [
         ("60he", "60he-plus-ansi"),
@@ -431,7 +439,9 @@ fn images(covers: &mut [Cover]) -> ModelRc<Image> {
     ModelRc::new(VecModel::from(images))
 }
 
+#[test]
 fn card_shots() {
+    off_screen();
     for dark in [true, false] {
         for (scale, percent) in [(1.0, 100), (1.5, 150)] {
             let ui = Cards::new().unwrap();
@@ -456,7 +466,9 @@ fn card_shots() {
     }
 }
 
+#[test]
 fn letter_shots() {
+    off_screen();
     let ui = Letters::new().unwrap();
     let mut screen = Screen::show(&ui, (700, 290), 1.0);
     screen.save("letters");
@@ -473,7 +485,9 @@ fn letter_shots() {
 }
 
 /// Text over the light keeps WCAG AA for looks chosen to break it, on the pixels as they are drawn.
+#[test]
 fn contrast() {
+    off_screen();
     for dark in [true, false] {
         let mut worst = [f32::MAX; 2];
         for scale in [1.0, 1.5] {
@@ -507,7 +521,9 @@ fn contrast() {
 }
 
 /// The pointer and the keys arrive in key units at a scale that is not 1.
+#[test]
 fn input() {
+    off_screen();
     let mut hero = Hero::new(layout("60he-plus-ansi"), true, (1500, 1000), 1.5);
     hero.show(&[]);
     let seen: Rc<RefCell<Vec<(SharedString, f32, f32)>>> = Rc::default();
@@ -578,7 +594,10 @@ fn time(mut step: impl FnMut(u64)) -> Vec<f64> {
         .collect()
 }
 
+#[test]
+#[ignore = "timing: run alone, in release"]
 fn bench() {
+    off_screen();
     let rainbow = &looks()[10];
     for (size, scale) in [((1100, 700), 1.0), ((1920, 1080), 1.5)] {
         for file in ["60he-plus-ansi", "two-he-ansi"] {
@@ -637,18 +656,4 @@ fn bench() {
             report(&format!("8 strip cards x{scale}"), all, None);
         }
     }
-}
-
-#[test]
-fn drawn_keyboards() {
-    slint::platform::set_platform(Box::new(OffScreen)).expect("first platform of the process");
-    if std::env::var_os("LED_BENCH").is_some() {
-        bench();
-        return;
-    }
-    stage_shots();
-    card_shots();
-    letter_shots();
-    contrast();
-    input();
 }

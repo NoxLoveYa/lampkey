@@ -530,6 +530,30 @@ fn a_load_failure_puts_an_update_back_and_reloads_the_old_version() {
     assert!(message.contains("access denied"), "{message}");
     assert!(message.contains("put back as it was"), "{message}");
     assert_eq!(rig.machine.error_of("vendor-rgb"), Some(message.as_str()));
+    rig.machine.cancel();
+    // The old version works: its row does not look broken.
+    let row = view::rows(&rig.library, &rig.machine).remove(0);
+    assert_eq!(row.status, Status::Update);
+    assert_eq!(row.line, "Update failed, you have 1.0.0");
+    assert!(row.can_update && row.can_remove);
+}
+
+#[test]
+fn an_update_that_the_catalog_changed_asks_for_update_again() {
+    let mut rig = Rig::new(Some("1.0.0"), "1.1.0");
+    let (newer, zip) = catalog_at("1.1.1");
+    rig.net
+        .routes
+        .lock()
+        .unwrap()
+        .insert(newer.providers[0].artifacts[0].url.clone(), zip);
+    *rig.catalogs.fresh.lock().unwrap() = Fresh::Serves(newer);
+    rig.open();
+    rig.confirm();
+    let Flow::Consent { note, .. } = rig.machine.flow() else {
+        panic!("back at the consent: {:?}", rig.machine.flow())
+    };
+    assert!(note.as_deref().unwrap().ends_with("then choose Update."));
 }
 
 #[test]

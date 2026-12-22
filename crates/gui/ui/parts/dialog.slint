@@ -74,6 +74,8 @@ export component Dialog inherits Rectangle {
             OnOpened {
                 opened => {
                     veil.here = true;
+                    // A field that went with its screen never said so. One in this dialog says so again.
+                    FocusMode.typing = false;
                     if (!root.own-focus) {
                         keys.focus();
                         root.focus-button();
