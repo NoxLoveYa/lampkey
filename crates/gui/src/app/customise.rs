@@ -1,15 +1,64 @@
 //! Customise: the settings of the selected layer, and the edits that go into the draft.
 
 use led_core::{EffectSpec, Rgb};
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{App, layers::layer_kind, stage::to_color, sync_model};
+use super::{
+    App,
+    area::{Area, on},
+    layers::layer_kind,
+    stage::{StageView, to_color},
+    sync_model,
+};
 use crate::{
-    LayerKind, LayerRow, StripStop, color_list,
+    LayerKind, LayerRow, MainWindow, Model, Screen, StripStop, color_list,
     draft::Draft,
     layer_view::{self, DIRECTIONS},
     picker, stack,
 };
+
+/// The area `customise`: `ui/customise`.
+pub(crate) struct Customise;
+
+/// What only this area needs to remember.
+#[derive(Default)]
+pub(crate) struct CustomiseState {}
+
+impl Area for Customise {
+    fn wire(&self, app: &App, window: &MainWindow) {
+        let model = window.global::<Model<'_>>();
+        on!(app, model, on_color_edited, |a| a.color_edited());
+        on!(app, model, on_hex_edited, |a, text| a.hex_edited(&text));
+        on!(app, model, on_swatch_clicked, |a, i| a
+            .swatch_clicked(i as usize));
+        on!(app, model, on_set_speed, |a, v| a.set_speed(v));
+        on!(app, model, on_set_direction, |a, i| a
+            .set_direction(i as usize));
+        on!(app, model, on_select_color, |a, i| a
+            .select_color(i as usize));
+        on!(app, model, on_add_color, |a| a.add_color());
+        on!(app, model, on_remove_color, |a, i| a
+            .remove_color(i as usize));
+        on!(app, model, on_move_color, |a, from, to| a
+            .move_color(from as usize, to as usize));
+        on!(app, model, on_set_layer_brightness, |a, v| a
+            .set_layer_brightness(v));
+        on!(app, model, on_set_layer_opacity, |a, v| a
+            .set_layer_opacity(v));
+    }
+
+    fn parent(&self, _: &App, _: Screen) -> Option<Screen> {
+        Some(Screen::Lighting)
+    }
+
+    fn stage(&self, _: &App, _: Screen) -> StageView {
+        StageView::live()
+    }
+
+    fn draft_changed(&self, app: &App, sliders: bool) {
+        app.sync_draft_ui(sliders);
+    }
+}
 
 pub fn colors_model(colors: &[Rgb]) -> ModelRc<slint::Color> {
     ModelRc::new(VecModel::from(
@@ -159,27 +208,13 @@ fn draft_ui(draft: &Draft, selected_keys: usize, color_index: usize) -> DraftUi 
 }
 
 impl App {
-    /// Runs `f` on the draft; `None` while the active profile is not loaded yet.
-    pub(crate) fn with_draft<R>(&self, f: impl FnOnce(&mut Draft) -> R) -> Option<R> {
-        self.state.borrow_mut().draft.as_mut().map(f)
-    }
-
-    /// The draft changed: redraw the layer list and inspector, and send it to the daemon when Apply live is on.
-    /// `write_sliders` is false while a slider of the inspector is being dragged, so it isn't moved under the pointer.
-    pub(crate) fn edited(&self, write_sliders: bool) {
-        self.drop_layer_undo();
-        self.state.borrow_mut().paint_gen += 1;
-        self.sync_draft_ui(write_sliders);
-        self.schedule_preview();
-    }
-
     /// Writes the draft into the Lighting screen's models.
     pub(crate) fn sync_draft_ui(&self, write_sliders: bool) {
         let ui = {
             let s = self.state.borrow();
             s.draft
                 .as_ref()
-                .map(|d| draft_ui(d, s.selection.keys().len(), s.color_index))
+                .map(|d| draft_ui(d, s.selection.keys().len(), s.paint.color_index))
         };
         let Some(ui) = ui else {
             self.with_model(|m| {
@@ -284,14 +319,17 @@ impl App {
                 .and_then(Draft::selected_layer)
                 .and_then(|l| {
                     let colors = l.effect.colors()?;
-                    colors.get(color_list::clamp_selected(s.color_index, colors.len()))
+                    colors.get(color_list::clamp_selected(
+                        s.paint.color_index,
+                        colors.len(),
+                    ))
                 })
                 .copied()
         };
         if let Some(color) = color {
             {
                 let mut s = self.state.borrow_mut();
-                s.hsv = picker::Hsv::from_rgb(color, s.hsv.h);
+                s.paint.hsv = picker::Hsv::from_rgb(color, s.paint.hsv.h);
             }
             self.sync_picker_color();
         }
@@ -317,24 +355,7 @@ impl App {
         if added {
             self.edited(true);
         } else {
-            self.sync_draft_ui(true);
-        }
-    }
-
-    /// Runs `edit` on the selected layer and sends the change.
-    pub(crate) fn edit_selected(
-        &self,
-        write_sliders: bool,
-        edit: impl FnOnce(&mut led_core::Layer),
-    ) {
-        let done = self
-            .with_draft(|d| match d.selected() {
-                Some(i) => d.edit_layer(i, edit),
-                None => false,
-            })
-            .unwrap_or(false);
-        if done {
-            self.edited(write_sliders);
+            self.draft_changed(true);
         }
     }
 
@@ -364,9 +385,9 @@ impl App {
             }
         });
         if let Some(i) = next {
-            self.state.borrow_mut().color_index = i;
+            self.state.borrow_mut().paint.color_index = i;
             self.pull_picker_from_layer();
-            self.sync_draft_ui(true);
+            self.draft_changed(true);
         }
     }
 
@@ -382,9 +403,9 @@ impl App {
         if i >= len {
             return;
         }
-        self.state.borrow_mut().color_index = i;
+        self.state.borrow_mut().paint.color_index = i;
         self.pull_picker_from_layer();
-        self.sync_draft_ui(true);
+        self.draft_changed(true);
     }
 
     pub(crate) fn add_color(&self) {
@@ -397,7 +418,7 @@ impl App {
 
     /// Swatch `from` moves to `to`; the selection follows the one that was selected.
     pub(crate) fn move_color(&self, from: usize, to: usize) {
-        let selected = self.state.borrow().color_index;
+        let selected = self.state.borrow().paint.color_index;
         self.edit_colors(|colors| {
             color_list::move_to(colors, from, to).then(|| color_list::follow(selected, from, to))
         });
@@ -409,15 +430,5 @@ impl App {
 
     pub(crate) fn set_layer_opacity(&self, v: f32) {
         self.edit_selected(false, |l| l.opacity = v.clamp(0.0, 1.0));
-    }
-
-    /// For tests: the draft as the daemon would be sent it.
-    #[doc(hidden)]
-    pub fn draft_profile(&self) -> Option<led_core::Profile> {
-        self.state
-            .borrow()
-            .draft
-            .as_ref()
-            .map(|d| d.profile().clone())
     }
 }

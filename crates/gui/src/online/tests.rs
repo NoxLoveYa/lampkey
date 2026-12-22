@@ -8,7 +8,7 @@ use led_core::preset::PresetId;
 use super::*;
 use fixture::{FakeNet, NUMPAD_GLOW, SUNRISE, TIDE, file_url, publish};
 
-#[path = "../../tests/support/online_fixture.rs"]
+#[path = "../../tests/ui/support/catalog.rs"]
 mod fixture;
 
 struct Rig {

@@ -1,49 +1,76 @@
-import { Theme } from "theme.slint";
 import { Tokens } from "tokens.slint";
-import { BoardKey } from "board.slint";
-import { Icon, Icons } from "icon.slint";
-import { Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt } from "types.slint";
+import { Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt } from "types.slint";
 import { Model } from "model.slint";
-import { Banner, ViewSlot } from "widgets.slint";
-import { AboutView } from "about.slint";
-import { TitleBar, DeviceSwitcher } from "titlebar.slint";
-import { ResizeEdge, ResizeEdges } from "resize-edges.slint";
-import { NavRail } from "nav.slint";
-import { LightingView } from "lighting.slint";
-import { ProfilesView } from "profiles.slint";
-import { PresetsView } from "presets.slint";
-import { SavePresetDialog } from "save-preset.slint";
 import { PresetsModel, PresetRow, LayerPresetRow } from "presets-model.slint";
 import { GalleryText } from "gallery.slint";
-import { DevicesView } from "devices.slint";
-import { SettingsView } from "settings.slint";
-import { DeviceMenu } from "device-menu.slint";
-import { ProfileMenu } from "menus.slint";
-import { ConfirmDialog, Snack } from "confirm.slint";
-import { LayoutCheckDialog, LayoutPickerDialog } from "layout-check.slint";
-import { Sdk, SdkPhase, SdkStatus, SdkFact, SdkRow, SdkDialog, SdkUpdateBanner } from "sdk.slint";
-import { Switches, SwitchLayers } from "switches.slint";
-import { CalibrateDialog } from "calibrate.slint";
+import { Sdk, SdkPhase, SdkStatus, SdkFact, SdkRow } from "sdk.slint";
+import { Switches } from "switches.slint";
 import { SwitchBadge, PickKind, PickRow, SwitchLine, OverrideRow, CalPhase, CalCell, CellLabel } from "switch-types.slint";
-import { MappingDialog, Mapping, MapMark, MapMarkKind, MapChip, MapChipState, MapLabel, MapStat } from "mapping.slint";
+import { Mapping, MapMark, MapMarkKind, MapChip, MapChipState, MapLabel, MapStat } from "mapping.slint";
+import { BoardKey } from "board.slint";
+import { Band } from "parts/band.slint";
+import { CoverGroup, Covers } from "parts/covers.slint";
+import { FocusMode } from "parts/focus.slint";
+import { Icons } from "parts/icon.slint";
+import { MenuRow } from "parts/menu.slint";
+import { Toast } from "parts/toast.slint";
+import { Bar } from "shell/bar.slint";
+import { ResizeEdge, ResizeEdges } from "resize-edges.slint";
+import { Stage } from "shell/stage.slint";
+import { Screen, Shell } from "shell/state.slint";
 
+import { LightingUi } from "lighting/state.slint";
+import { LightingScreen } from "lighting/view.slint";
+import { LightingDialogs } from "lighting/dialogs.slint";
+import { LooksUi } from "looks/state.slint";
+import { LooksScreen } from "looks/view.slint";
+import { LooksDialogs } from "looks/dialogs.slint";
+import { SettingsUi } from "settings/state.slint";
+import { SettingsScreen, AboutScreen } from "settings/view.slint";
+import { SettingsDialogs } from "settings/dialogs.slint";
+import { CustomiseUi } from "customise/state.slint";
+import { CustomiseScreen } from "customise/view.slint";
+import { CustomiseDialogs } from "customise/dialogs.slint";
+import { KeysUi } from "keys/state.slint";
+import { KeysScreen } from "keys/view.slint";
+import { KeysDialogs } from "keys/dialogs.slint";
+import { LayersUi } from "layers/state.slint";
+import { LayersScreen } from "layers/view.slint";
+import { LayersDialogs } from "layers/dialogs.slint";
+import { PickerUi } from "picker/state.slint";
+import { PickerScreen } from "picker/view.slint";
+import { PickerDialogs } from "picker/dialogs.slint";
+import { PresetsUi } from "presets/state.slint";
+import { PresetsScreen } from "presets/view.slint";
+import { PresetsDialogs } from "presets/dialogs.slint";
+import { PresetUi } from "preset/state.slint";
+import { PresetScreen } from "preset/view.slint";
+import { PresetDialogs } from "preset/dialogs.slint";
+import { MatchUi } from "match/state.slint";
+import { MatchScreen } from "match/view.slint";
+import { MatchDialogs } from "match/dialogs.slint";
+import { KeyboardUi } from "keyboard/state.slint";
+import { KeyboardScreen } from "keyboard/view.slint";
+import { KeyboardDialogs } from "keyboard/dialogs.slint";
+import { KeyboardNotice } from "keyboard/notice.slint";
+
+// The structs and enums an exported global uses are exported with it.
+export { LightingUi, LooksUi, SettingsUi, CustomiseUi, KeysUi, LayersUi, PickerUi, PresetsUi, PresetUi, MatchUi, KeyboardUi }
+export { Tokens, Icons, Shell, Screen, Stage, BoardKey, Covers, CoverGroup, FocusMode, MenuRow, ResizeEdge }
+
+// What the screens from before v3 use.
 export { Sdk, SdkPhase, SdkStatus, SdkFact, SdkRow }
 export { Switches, SwitchBadge, PickKind, PickRow, SwitchLine, OverrideRow, CalPhase, CalCell, CellLabel }
 export { Mapping, MapMark, MapMarkKind, MapChip, MapChipState, MapLabel, MapStat }
 export { PresetsModel, PresetRow, LayerPresetRow }
 export { GalleryText }
-export { Tokens, BoardKey }
-export { ResizeEdge, Model, Screen, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt }
+export { Model, Tool, StatusKind, CheckPhase, KeyCap, DeviceRow, LayoutOption, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt }
 
 export component MainWindow inherits Window {
-    in property <string> version;
-    in property <string> license;
-    in property <string> repo-url;
-    // Non-empty text shows a banner above the view, e.g. "Restart led-setter".
+    // Non-empty text shows a band above the screen, e.g. "Restart led-setter".
     in property <string> notice;
-    // True when the app draws the title bar and border itself (no native frame). Set before the window shows.
+    // True when the app draws the frame of the window itself. Set before the window shows.
     in property <bool> custom-frame;
-    callback open-repo();
     // The frame callbacks are only emitted when `custom-frame` is true.
     callback title-drag();
     callback title-menu(length, length);
@@ -52,199 +79,147 @@ export component MainWindow inherits Window {
     callback toggle-maximize();
     callback close-window();
 
-    // The controller starts and stops the live preview with what the window shows.
-    property <Screen> shown-screen: Model.screen;
-    changed shown-screen => { Model.screen-changed(self.shown-screen); }
+    property <bool> dialog-open: FocusMode.dialogs > 0;
+    changed dialog-open => { Shell.veiled(self.dialog-open); }
+    property <Screen> screen: Shell.screen;
+    changed screen => { Shell.opened(self.screen); }
+    property <bool> dark: Tokens.dark;
+    changed dark => { Shell.theme-changed(); }
+
+    function set-size() {
+        Tokens.window-width = root.width;
+        Tokens.window-height = root.height;
+    }
 
     title: "led-setter";
     no-frame: root.custom-frame;
-    background: Theme.base;
-    min-width: 860px;
+    background: Tokens.page;
+    default-font-family: Tokens.font;
+    min-width: 900px;
     min-height: 600px;
     preferred-width: 1100px;
     preferred-height: 700px;
+    init => { root.set-size(); }
+    changed width => { root.set-size(); }
+    changed height => { root.set-size(); }
 
-    VerticalLayout {
-        if root.custom-frame: TitleBar {
-            maximized: root.maximized;
-            drag-requested => { root.title-drag(); }
-            menu-requested(x, y) => { root.title-menu(x, y); }
-            minimize => { root.minimize(); }
-            toggle-maximize => { root.toggle-maximize(); }
-            close-window => { root.close-window(); }
+    // Keys that work on every screen. What a screen, its controls or its text fields use never gets here, but
+    // Ctrl+S does before them.
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if (event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift
+                && (event.text == "s" || event.text == "S" || event.text == "\u{13}")) {
+                if (!event.repeat) { Shell.save(); }
+                return accept;
+            }
+            return reject;
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                // A held Esc goes one step back only.
+                if (!event.repeat) { Shell.escape(); }
+                return accept;
+            }
+            return reject;
         }
 
-        // With the native frame there is no title bar, so the device switcher gets a strip of its own.
-        if !root.custom-frame: Rectangle {
-            height: 44px;
+        // Tab goes from the bar to the screen.
+        Rectangle {
+            z: 1;
+            y: 0px;
+            height: Tokens.bar;
 
-            DeviceSwitcher {
-                x: 16px;
-                y: 6px;
-                width: self.preferred-width;
+            Bar {
+                framed: root.custom-frame;
+                maximised: root.maximized;
+                drag-requested => { root.title-drag(); }
+                menu-requested(x, y) => { root.title-menu(x, y); }
+                minimise => { root.minimize(); }
+                toggle-maximise => { root.toggle-maximize(); }
+                close-window => { root.close-window(); }
             }
         }
 
-        if root.notice != "": Rectangle {
-            background: Theme.err;
-            height: 40px;
-            accessible-role: text;
-            accessible-label: root.notice;
+        notices := VerticalLayout {
+            y: Tokens.bar;
+            width: root.width;
+            height: self.preferred-height;
 
-            Text {
-                text: root.notice;
-                color: Theme.on-err;
-                font-size: Theme.text-size;
-                font-weight: 700;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
+            if root.notice != "": VerticalLayout {
+                padding-left: Tokens.gutter;
+                padding-right: Tokens.gutter;
+                padding-bottom: 8px;
 
-        HorizontalLayout {
-            NavRail { }
-
-            Rectangle {
-                background: Theme.layer;
-
-                VerticalLayout {
-                    // A calm inline error: what failed and the daemon's words. It goes by itself after a few
-                    // seconds, and when the next action works.
-                    if Model.error != "": VerticalLayout {
-                        padding: Theme.pad;
-                        padding-bottom: 0px;
-
-                        Banner {
-                            kind: StatusKind.err;
-                            icon: Icons.alert;
-                            message: Model.error;
-                        }
-                    }
-
-                    // An SDK update is out: one line, Update or Later. Nothing installs without the dialog.
-                    if Sdk.update-text != "": VerticalLayout {
-                        padding: Theme.pad;
-                        padding-bottom: 0px;
-
-                        SdkUpdateBanner { }
-                    }
-
-                    Rectangle {
-                        vertical-stretch: 1;
-                        clip: true;
-
-                        ViewSlot {
-                            width: parent.width;
-                            height: parent.height;
-                            shown: Model.screen == Screen.lighting;
-                            LightingView { }
-                        }
-
-                        ViewSlot {
-                            width: parent.width;
-                            height: parent.height;
-                            shown: Model.screen == Screen.profiles;
-                            ProfilesView { }
-                        }
-
-                        ViewSlot {
-                            width: parent.width;
-                            height: parent.height;
-                            shown: Model.screen == Screen.presets;
-                            PresetsView { }
-                        }
-
-                        ViewSlot {
-                            width: parent.width;
-                            height: parent.height;
-                            shown: Model.screen == Screen.devices;
-                            DevicesView { }
-                        }
-
-                        ViewSlot {
-                            width: parent.width;
-                            height: parent.height;
-                            shown: Model.screen == Screen.settings;
-                            SettingsView { }
-                        }
-
-                        ViewSlot {
-                            width: parent.width;
-                            height: parent.height;
-                            shown: Model.screen == Screen.about;
-                            AboutView {
-                                version: root.version;
-                                license: root.license;
-                                repo-url: root.repo-url;
-                                open-repo => { root.open-repo(); }
-                            }
-                        }
-                    }
+                Band {
+                    icon: Icons.alert;
+                    text: root.notice;
                 }
             }
+
+            KeyboardNotice { }
+        }
+
+        // Only the screen on show exists; what it keeps for the next visit is in the global of its area. It lies
+        // under the bar too: the light of the keyboard begins there.
+        Rectangle {
+            y: notices.height;
+            height: root.height - notices.height;
+
+            if Shell.screen == Screen.lighting: LightingScreen { }
+            if Shell.screen == Screen.looks: LooksScreen { }
+            if Shell.screen == Screen.settings: SettingsScreen { }
+            if Shell.screen == Screen.about: AboutScreen { }
+            if Shell.screen == Screen.customise: CustomiseScreen { }
+            if Shell.screen == Screen.keys: KeysScreen { }
+            if Shell.screen == Screen.layers: LayersScreen { }
+            if Shell.screen == Screen.picker: PickerScreen { }
+            if Shell.screen == Screen.presets: PresetsScreen { }
+            if Shell.screen == Screen.preset: PresetScreen { }
+            if Shell.screen == Screen.match: MatchScreen { }
+            if Shell.screen == Screen.keyboard: KeyboardScreen { }
         }
     }
 
-    DeviceMenu {
-        width: root.width;
-        height: root.height;
-        menu-x: root.custom-frame ? 212px : 16px;
+    toast := Toast {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - (Shell.docked ? Tokens.dock + 10px : 24px);
+        most: root.width - 2 * Tokens.gutter;
+        open: Shell.toast-open;
+        text: Shell.toast-text;
+        action: Shell.toast-action;
+        error: Shell.toast-error;
+        clicked => { Shell.toast-clicked(); }
     }
 
-    ProfileMenu {
-        width: root.width;
-        height: root.height;
-    }
+    LightingDialogs { }
 
-    SwitchLayers {
-        width: root.width;
-        height: root.height;
-    }
+    KeyboardDialogs { }
 
-    CalibrateDialog {
-        width: root.width;
-        height: root.height;
-    }
+    LooksDialogs { }
 
-    Snack {
-        width: root.width;
-        height: root.height;
-    }
+    SettingsDialogs { }
 
-    ConfirmDialog {
-        width: root.width;
-        height: root.height;
-    }
+    CustomiseDialogs { }
 
-    SdkDialog {
-        width: root.width;
-        height: root.height;
-    }
+    KeysDialogs { }
 
-    SavePresetDialog {
-        width: root.width;
-        height: root.height;
-    }
+    LayersDialogs { }
 
-    LayoutPickerDialog {
-        width: root.width;
-        height: root.height;
-    }
+    PickerDialogs { }
 
-    LayoutCheckDialog {
-        width: root.width;
-        height: root.height;
-    }
+    PresetsDialogs { }
 
-    MappingDialog {
-        width: root.width;
-        height: root.height;
-    }
+    PresetDialogs { }
 
-    // Border like the mockup's window; the OS rounds the corners. Maximized, it would sit off the edge.
+    MatchDialogs { }
+
+    // Without a native frame the window has this line; the OS rounds the corners. Maximised, it would sit off the
+    // edge.
     if root.custom-frame && !root.maximized: Rectangle {
         border-width: 1px;
-        border-color: Theme.line;
+        border-color: Tokens.tone;
         border-radius: 8px;
     }
 

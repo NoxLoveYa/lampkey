@@ -2,6 +2,8 @@
 // token names match that file. Screens read colours from here and never hard-code one. `dark` switches both
 // themes at once, so Settings can flip it at run time.
 
+import { Tokens } from "tokens.slint";
+
 // True while the last focus change came from the keyboard (or from code), false after a mouse click: a focus ring
 // shows only then, like CSS `:focus-visible`. `KeyScope` (widgets.slint) sets it.
 export global FocusMode {
@@ -9,10 +11,10 @@ export global FocusMode {
 }
 
 export global Theme {
-    in-out property <bool> dark: true;
+    in-out property <bool> dark <=> Tokens.dark;
     // The OS asks for no animation (Windows "Show animations"): every duration below is 0. The board's own
     // cross-fade is the daemon's, not ours.
-    in-out property <bool> reduced-motion: false;
+    in-out property <bool> reduced-motion <=> Tokens.reduced-motion;
 
     // Surfaces, from the window outwards: base < layer < card < card-2.
     out property <color> base: root.dark ? #070d1b : #edf0f7;

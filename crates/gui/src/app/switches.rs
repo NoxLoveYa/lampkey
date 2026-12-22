@@ -17,7 +17,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use super::{
     App, Tag,
     calibrate::{Cal, Models as CalModels},
-    stage, sync_model,
+    canvas, stage, sync_model,
 };
 use crate::{
     KeyCap, OverrideRow, PickKind, PickRow as SlintRow, SwitchBadge, SwitchLine, Switches,
@@ -515,7 +515,7 @@ impl App {
             Tag::SetSwitch(device.clone()),
         );
         if let Some(e) = pick.filter(|e| e.status == Status::Unmeasured) {
-            self.show_snack(&format!(
+            self.toast(&format!(
                 "{} has no measured correction yet: colours are sent as they are until you calibrate it.",
                 e.name
             ));
@@ -542,7 +542,7 @@ impl App {
                 self.sync_switch_rows(Highlight::Clear);
                 self.highlight_row_of(&entry.id);
                 self.sync_device_rows();
-                self.show_snack(&format!("Added {} to Yours", entry.name));
+                self.toast(&format!("Added {} to Yours", entry.name));
             }
             Some(Err(e)) => {
                 self.with_ctl(|c| {
@@ -551,7 +551,7 @@ impl App {
                     }
                 });
                 self.sync_switch_rows(Highlight::Clear);
-                self.show_snack(&format!("Couldn't import the switch: {e}"));
+                self.toast(&format!("Couldn't import the switch: {e}"));
             }
             None => {}
         }
@@ -638,11 +638,11 @@ impl App {
                 let at = groups.iter().position(|g| g.id == id).unwrap_or(0);
                 PALETTE[at % PALETTE.len()]
             };
-            let mut caps = stage::caps(&d.layout, |i| {
+            let mut caps = canvas::caps(&d.layout, |i| {
                 d.draft
                     .keys
                     .get(&d.layout.keys[i].id)
-                    .map_or(stage::CHECK_CAP, |ks| colour(&ks.id))
+                    .map_or(canvas::CHECK_CAP, |ks| colour(&ks.id))
             });
             for (cap, key) in caps.iter_mut().zip(&d.layout.keys) {
                 cap.selected = d.selection.contains(key.id);

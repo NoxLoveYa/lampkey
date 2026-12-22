@@ -1,8 +1,9 @@
 import { SwitchLine } from "switch-types.slint";
+import { Screen } from "shell/state.slint";
+
+export { Screen }
 
 // Types shared by the Rust controller (`src/app`) and the screens.
-
-export enum Screen { lighting, profiles, presets, devices, settings, about }
 
 export enum Tool { select, brush, eyedropper }
 

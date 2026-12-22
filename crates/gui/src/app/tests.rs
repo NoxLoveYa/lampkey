@@ -1,0 +1,325 @@
+//! What the shell does for every area: the timer, the stage, the covers, Esc and the messages. The window is real and
+//! off-screen; the daemon only listens.
+
+use std::{
+    cell::{Cell, RefCell},
+    io,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
+
+use led_core::{EffectKind, KeyId, Layer};
+use slint::{
+    ComponentHandle, Model as _, PhysicalSize,
+    platform::{
+        Platform, PlatformError, WindowAdapter,
+        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+    },
+};
+
+use super::{
+    App,
+    covers::{Art, CoverSpec},
+    stage::{Source, StageView},
+};
+use crate::{
+    CoverGroup, Covers, MainWindow, Screen, Shell, Stage, draw::Framing, host::Host, sample, thumbs,
+};
+
+thread_local! {
+    static CLOCK_MS: Cell<u64> = const { Cell::new(0) };
+    static ADAPTER: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
+}
+
+struct OffScreen;
+
+impl Platform for OffScreen {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        ADAPTER.with(|a| *a.borrow_mut() = Some(adapter.clone()));
+        Ok(adapter)
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        Duration::from_millis(CLOCK_MS.get())
+    }
+}
+
+#[derive(Default)]
+struct Computer {
+    reduced_motion: Cell<bool>,
+}
+
+impl Host for Computer {
+    fn pick_open(&self) -> Option<PathBuf> {
+        None
+    }
+    fn pick_save(&self, _: &str) -> Option<PathBuf> {
+        None
+    }
+    fn open_folder(&self, _: &Path) -> io::Result<()> {
+        Ok(())
+    }
+    fn data_dir(&self) -> Option<PathBuf> {
+        None
+    }
+    fn presets_dir(&self) -> Option<PathBuf> {
+        None
+    }
+    fn open_url(&self, _: &str) -> io::Result<()> {
+        Ok(())
+    }
+    fn autostart(&self) -> Option<bool> {
+        None
+    }
+    fn set_autostart(&self, _: bool) -> io::Result<()> {
+        Ok(())
+    }
+    fn reduced_motion(&self) -> bool {
+        self.reduced_motion.get()
+    }
+    fn monotonic_ms(&self) -> u64 {
+        CLOCK_MS.get()
+    }
+}
+
+/// The window on Settings, where nothing moves.
+fn open() -> (MainWindow, Rc<App>, Rc<Computer>) {
+    slint::platform::set_platform(Box::new(OffScreen)).expect("each test has its own thread");
+    let window = MainWindow::new().unwrap();
+    window.show().unwrap();
+    ADAPTER.with(|a| {
+        let a = a.borrow();
+        a.as_ref().unwrap().set_size(PhysicalSize::new(1100, 700));
+    });
+    let host = Rc::new(Computer::default());
+    let app = App::new(&window, Rc::new(|_, _| {}), host.clone());
+    app.go(Screen::Settings);
+    pass(100);
+    (window, app, host)
+}
+
+/// Lets time pass in steps of 10 ms.
+fn pass(ms: u64) {
+    for _ in 0..ms / 10 {
+        CLOCK_MS.set(CLOCK_MS.get() + 10);
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+fn layers(kind: EffectKind) -> Vec<Layer> {
+    vec![thumbs::demo_layer(kind)]
+}
+
+fn plays(kind: EffectKind) -> StageView {
+    StageView {
+        source: Source::Layers {
+            layout: Rc::new(sample::ansi_60(false)),
+            layers: layers(kind),
+        },
+        ..StageView::default()
+    }
+}
+
+/// Puts a stage of the size at 1100x700 on the screen that is open.
+fn show_stage(window: &MainWindow, app: &App, view: StageView) {
+    app.stage.borrow_mut().instead = Some(view);
+    let screen = app.state.borrow().screen;
+    window
+        .global::<Stage<'_>>()
+        .invoke_resized(screen, 1100, 470, 90, 8);
+}
+
+#[test]
+fn the_timer_runs_only_while_the_stage_moves() {
+    let (window, app, host) = open();
+    assert!(!app.is_moving(), "nothing moves on Settings");
+
+    show_stage(&window, &app, plays(EffectKind::Wave));
+    assert_eq!(app.stage_unit(), Some(60));
+    assert!(app.is_moving());
+    let played = app.clock.get();
+    pass(330);
+    assert!(app.clock.get() > played);
+
+    // Each thing that stops it, and that it goes on after.
+    app.set_window_visible(false);
+    assert!(!app.is_moving(), "nobody sees the window");
+    app.set_window_visible(true);
+    assert!(app.is_moving());
+
+    window.global::<Shell<'_>>().invoke_veiled(true);
+    assert!(!app.is_moving(), "a dialog lies over it");
+    window.global::<Shell<'_>>().invoke_veiled(false);
+    assert!(app.is_moving());
+
+    host.reduced_motion.set(true);
+    app.refresh_reduced_motion();
+    assert!(!app.is_moving(), "reduce motion");
+    host.reduced_motion.set(false);
+    app.refresh_reduced_motion();
+    assert!(app.is_moving());
+
+    let paused = StageView {
+        paused: true,
+        ..plays(EffectKind::Wave)
+    };
+    show_stage(&window, &app, paused);
+    assert!(!app.is_moving(), "paused");
+
+    show_stage(&window, &app, plays(EffectKind::Static));
+    assert!(!app.is_moving(), "a still look needs no frames");
+    show_stage(&window, &app, plays(EffectKind::Wave));
+    assert!(app.is_moving());
+    app.stage.borrow_mut().instead = None;
+    app.go(Screen::About);
+    assert!(!app.is_moving(), "the screen with the stage is gone");
+}
+
+#[test]
+fn a_cover_is_drawn_when_it_is_seen_and_moves_only_when_it_may() {
+    let (window, app, _) = open();
+    app.go(Screen::Presets);
+    let covers = window.global::<Covers<'_>>();
+    let group = CoverGroup::Presets;
+    let card = |kind| CoverSpec {
+        layout: None,
+        art: Art::Layers(layers(kind)),
+        framing: Framing::Full,
+    };
+    app.set_covers(
+        group,
+        vec![card(EffectKind::Wave), card(EffectKind::Static)],
+    );
+    let pictures = app.cover_pictures(group);
+    let drawn = |i| pictures.row_data(i).unwrap().size().width > 0;
+    assert_eq!(pictures.row_count(), 2);
+    covers.invoke_sized(group, 270, 172);
+    assert!(
+        !app.covers_wait() && !app.covers_move(),
+        "no card is in view"
+    );
+
+    covers.invoke_seen(group, 1, true);
+    pass(100);
+    assert!(drawn(1) && !drawn(0), "only the one in view");
+    assert!(
+        !app.covers_wait() && !app.covers_move(),
+        "a still cover rests"
+    );
+    covers.invoke_seen(group, 0, true);
+    pass(100);
+    assert!(drawn(0));
+    assert!(app.covers_move() && app.is_moving());
+
+    // The list is another one: what is there already stays.
+    app.set_covers(
+        group,
+        vec![card(EffectKind::Static), card(EffectKind::Wave)],
+    );
+    assert!(drawn(0) && drawn(1));
+
+    app.go(Screen::About);
+    pass(100);
+    assert!(!app.is_moving(), "the cards are gone with their screen");
+
+    // The cards of the strip wait for the pointer.
+    app.go(Screen::Looks);
+    app.go(Screen::Lighting);
+    let strip = CoverGroup::StripPresets;
+    app.set_covers(strip, vec![card(EffectKind::Wave)]);
+    covers.invoke_sized(strip, 164, 84);
+    covers.invoke_seen(strip, 0, true);
+    pass(100);
+    assert!(!app.covers_move());
+    covers.invoke_hovered(strip, 0, true);
+    assert!(app.covers_move());
+    covers.invoke_hovered(strip, 0, false);
+    assert!(!app.covers_move());
+}
+
+#[test]
+fn the_marks_and_the_pointer_of_the_stage() {
+    let (window, app, _) = open();
+    let view = StageView {
+        interactive: true,
+        selected: vec![KeyId::KeyA],
+        bright: Some(vec![KeyId::KeyA]),
+        ..plays(EffectKind::Static)
+    };
+    show_stage(&window, &app, view);
+    let stage = window.global::<Stage<'_>>();
+    assert!(stage.get_interactive());
+    assert_eq!((stage.get_columns(), stage.get_rows()), (15.0, 5.0));
+    assert_eq!(
+        stage.get_keys().row_count(),
+        sample::ansi_60(false).keys.len()
+    );
+    assert_eq!(app.stage_key((0.5, 0.5)), Some(KeyId::Backquote));
+    assert_eq!(app.stage_key((-1.0, 0.5)), None);
+    // The pointer and the arrows are drawn; a view that takes no input forgets both.
+    let picture = || stage.get_picture().to_rgb8().unwrap().as_bytes().to_vec();
+    let rest = picture();
+    stage.invoke_pointer_move(0.5, 0.5, false);
+    let hovered = picture();
+    assert!(hovered != rest);
+    stage.invoke_pointer_leave();
+    assert!(picture() == rest);
+    stage.invoke_arrow(3);
+    assert!(picture() != rest, "the keyboard cursor");
+    show_stage(&window, &app, plays(EffectKind::Static));
+    assert!(!stage.get_interactive());
+    assert_eq!(app.stage.borrow().cursor(), None);
+}
+
+#[test]
+fn a_message_keeps_its_button_until_it_is_too_late() {
+    let (window, app, _) = open();
+    let shell = window.global::<Shell<'_>>();
+    let done = Rc::new(Cell::new(0));
+    let count = || {
+        let done = done.clone();
+        move |_: &App| done.set(done.get() + 1)
+    };
+    let shown = || (shell.get_toast_open(), shell.get_toast_text().to_string());
+
+    app.toast("Copied");
+    pass(4_900);
+    assert_eq!(shown(), (true, "Copied".into()));
+    pass(200);
+    assert!(!shell.get_toast_open(), "5 s");
+
+    app.toast_with("Deleted Work", "Undo", count());
+    assert_eq!(shell.get_toast_action(), "Undo");
+    pass(7_900);
+    assert!(shell.get_toast_open());
+    shell.invoke_toast_clicked();
+    assert_eq!(done.get(), 1);
+    assert!(!shell.get_toast_open());
+    shell.invoke_toast_clicked();
+    assert_eq!(done.get(), 1, "one press, one undo");
+
+    // An error comes at once and gives the Undo back.
+    app.toast_with("Deleted Work", "Undo", count());
+    app.show_error("Can't write to the disk");
+    assert!(shell.get_toast_error());
+    app.dismiss_error();
+    assert_eq!(shown(), (true, "Deleted Work".into()));
+    // News does not hide an error.
+    app.show_error("Can't write to the disk");
+    app.toast("Copied");
+    assert!(shell.get_toast_error());
+    pass(8_100);
+    assert_eq!(shown(), (true, "Copied".into()));
+    pass(5_100);
+    assert!(!shell.get_toast_open());
+
+    // The next edit takes the Undo of the last one away, and only that.
+    app.toast_undo_edit("Removed a colour", count());
+    app.edited(true);
+    assert!(!shell.get_toast_open());
+    app.toast_with("Deleted Work", "Undo", count());
+    app.edited(true);
+    assert!(shell.get_toast_open());
+}

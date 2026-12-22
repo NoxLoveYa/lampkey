@@ -5,7 +5,7 @@
 use led_core::{EffectKind, EffectSpec, Layer, ProfileId, Rgb, preset::Preset};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::{App, SnackAction, layers::layer_kind, stage::to_color};
+use super::{App, layers::layer_kind, stage::to_color};
 use crate::{
     LayerPresetRow, PresetsModel, StripStop, color_list,
     draft::Draft,
@@ -354,7 +354,7 @@ impl App {
         {
             return;
         }
-        self.state.borrow_mut().color_index = 0;
+        self.state.borrow_mut().paint.color_index = 0;
         self.pull_picker_from_layer();
         self.edited(true);
         let text = if colors_only {
@@ -362,15 +362,9 @@ impl App {
         } else {
             format!("Applied {name}")
         };
-        self.show_snack_action(
-            &text,
-            SnackAction::UndoLayer {
-                profile,
-                index,
-                before: Box::new(before),
-                after: Box::new(after),
-            },
-        );
+        self.toast_undo_edit(&text, move |app| {
+            app.undo_layer(&profile, index, before, &after);
+        });
     }
 
     /// "Undo" of the toast: the layer gets back what it was, when the draft is still that of the profile and the
@@ -390,11 +384,10 @@ impl App {
             })
             .unwrap_or(false);
         if done {
-            self.state.borrow_mut().color_index = 0;
+            self.state.borrow_mut().paint.color_index = 0;
             self.pull_picker_from_layer();
             self.edited(true);
         }
-        self.with_model(|m| m.set_snack_open(false));
     }
 
     /// The menu's inline rename of a preset of Yours: `""` when it was renamed, else the text to show under the row.
@@ -447,10 +440,9 @@ impl App {
                 self.stop_try();
                 self.reload_yours();
                 self.sync_presets_ui();
-                self.show_snack_action(
-                    &format!("Deleted {}", preset.name),
-                    SnackAction::UndoDeletePreset(Box::new(preset)),
-                );
+                self.toast_with(&format!("Deleted {}", preset.name), "Undo", move |app| {
+                    app.undo_delete_preset(&preset);
+                });
             }
             Err(e) => self.show_error(&format!("Couldn't delete {}: {e}", entry.title)),
         }
@@ -465,7 +457,7 @@ impl App {
             Ok(_) => {
                 self.reload_yours();
                 self.sync_presets_ui();
-                self.show_snack(&format!("Restored {}", preset.name));
+                self.toast(&format!("Restored {}", preset.name));
             }
             Err(e) => self.show_error(&format!("Couldn't restore {}: {e}", preset.name)),
         }

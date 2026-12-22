@@ -66,9 +66,10 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
     if custom_frame {
         frame::connect(&window);
     }
-    window.set_version(APP_VERSION.into());
-    window.set_license(LICENSE.into());
-    window.set_repo_url(REPO_URL.into());
+    let about = window.global::<SettingsUi>();
+    about.set_version(APP_VERSION.into());
+    about.set_licence(LICENSE.into());
+    about.set_repo_url(REPO_URL.into());
     if !daemon.is_compatible(APP_VERSION) {
         log::warn!(
             "daemon is version {} protocol {}",
@@ -77,7 +78,7 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
         );
         window.set_notice("Restart led-setter: the running tray app is a different version".into());
     }
-    window.on_open_repo(|| {
+    about.on_open_repo(|| {
         if let Err(e) = platform::url::open(REPO_URL) {
             log::error!("cannot open {REPO_URL}: {e}");
         }

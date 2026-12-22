@@ -1,0 +1,15 @@
+//! The tests of the window, one module per area of the app. `support` has what they share.
+
+mod customise;
+mod keyboard;
+mod keys;
+mod layers;
+mod lighting;
+mod looks;
+mod match_keys;
+mod picker;
+mod presets;
+mod settings;
+mod sheet;
+mod shell;
+mod support;

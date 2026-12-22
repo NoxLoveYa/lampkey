@@ -1,0 +1,10 @@
+// Settings and About.
+
+// What the area shows and asks for; `src/app/settings.rs` fills it. See `ui/README.md`.
+export global SettingsUi {
+    // About.
+    in property <string> version;
+    in property <string> licence;
+    in property <string> repo-url;
+    callback open-repo();
+}

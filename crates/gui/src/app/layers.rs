@@ -1,10 +1,58 @@
-//! Layers: the list of layers and the gallery that adds one.
+//! Layers: the list of layers of the look.
 
-use led_core::{EffectKind, Layout};
-use slint::{ModelRc, VecModel};
+use led_core::EffectKind;
+use slint::ComponentHandle;
 
-use super::{App, anim::with_layout};
-use crate::{AddOption, LayerKind, stack, thumbs};
+use super::{
+    App,
+    area::{Area, on},
+    stage::StageView,
+};
+use crate::{LayerKind, MainWindow, Model, Screen, stack};
+
+/// The area `layers`: `ui/layers`.
+pub(crate) struct Layers;
+
+/// What only this area needs to remember.
+#[derive(Default)]
+pub(crate) struct LayersState {}
+
+impl Area for Layers {
+    fn wire(&self, app: &App, window: &MainWindow) {
+        let model = window.global::<Model<'_>>();
+        on!(app, model, on_select_layer, |a, i| a
+            .select_layer(i as usize));
+        on!(app, model, on_toggle_layer, |a, i| a
+            .toggle_layer(i as usize));
+        on!(app, model, on_move_layer, |a, i, up| a
+            .move_layer(i as usize, up));
+        on!(app, model, on_delete_layer, |a, i| a
+            .delete_layer(i as usize));
+        on!(app, model, on_move_layer_to, |a, from, to| a
+            .move_layer_to(from as usize, to as usize));
+        on!(app, model, on_rename_layer, |a, i, name| a
+            .rename_layer(i as usize, &name));
+        model.on_drop_index(|from, dy, pitch, len| {
+            stack::drop_index(from.max(0) as usize, dy, pitch, len.max(0) as usize) as i32
+        });
+        model.on_row_shift(|row, from, target| {
+            stack::make_room(
+                row.max(0) as usize,
+                from.max(0) as usize,
+                target.max(0) as usize,
+            )
+        });
+        app.layer_presets_init();
+    }
+
+    fn parent(&self, _: &App, _: Screen) -> Option<Screen> {
+        Some(Screen::Customise)
+    }
+
+    fn stage(&self, _: &App, _: Screen) -> StageView {
+        StageView::live()
+    }
+}
 
 pub fn layer_kind(kind: EffectKind) -> LayerKind {
     match kind {
@@ -19,89 +67,7 @@ pub fn layer_kind(kind: EffectKind) -> LayerKind {
     }
 }
 
-/// `None` for a scene: the row kind does not say which, and the gallery offers none.
-fn effect_kind(kind: LayerKind) -> Option<EffectKind> {
-    Some(match kind {
-        LayerKind::StaticColor => EffectKind::Static,
-        LayerKind::Paint => EffectKind::Paint,
-        LayerKind::Breathing => EffectKind::Breathing,
-        LayerKind::Wave => EffectKind::Wave,
-        LayerKind::Spectrum => EffectKind::Spectrum,
-        LayerKind::Ripple => EffectKind::Ripple,
-        LayerKind::Fade => EffectKind::Fade,
-        LayerKind::Scene => return None,
-    })
-}
-
-/// One line under the name of a gallery tile.
-fn describe(kind: EffectKind) -> &'static str {
-    match kind {
-        EffectKind::Static => "One solid color",
-        EffectKind::Paint => "Paint by hand",
-        EffectKind::Breathing => "Fades in and out",
-        EffectKind::Wave => "Colors roll by",
-        EffectKind::Spectrum => "Cycles all hues",
-        EffectKind::Ripple => "Rings on presses",
-        EffectKind::Fade => "Glow, then fade",
-        EffectKind::Scene(scene) => scene.description(),
-    }
-}
-
-/// The gallery heading a tile sits under: 0 Color, 1 Animated, 2 Reacts to typing.
-fn group(kind: EffectKind) -> i32 {
-    match kind {
-        EffectKind::Static | EffectKind::Paint => 0,
-        EffectKind::Breathing | EffectKind::Wave | EffectKind::Spectrum => 1,
-        EffectKind::Ripple | EffectKind::Fade => 2,
-        EffectKind::Scene(scene) => 1 + i32::from(scene.needs_input()),
-    }
-}
-
-/// The add-layer gallery: every effect, in its group, with its picture on `layout`.
-pub fn add_options(layout: &Layout, size: (u32, u32)) -> Vec<AddOption> {
-    EffectKind::ALL
-        .iter()
-        .map(|&kind| {
-            let colors = thumbs::still(layout, &[thumbs::demo_layer(kind)]);
-            AddOption {
-                kind: layer_kind(kind),
-                label: kind.label().into(),
-                desc: describe(kind).into(),
-                group: group(kind),
-                thumb: thumbs::draw(layout, &colors, size.0, size.1),
-            }
-        })
-        .collect()
-}
-
 impl App {
-    /// Rebuilds the gallery's pictures for the selected keyboard's layout (or the sample keyboard).
-    pub(crate) fn sync_add_options(&self) {
-        let size = self.tile_size();
-        let options = {
-            let s = self.state.borrow();
-            with_layout(s.layout.as_ref(), |l| add_options(l, size))
-        };
-        self.with_model(|m| m.set_add_options(ModelRc::new(VecModel::from(options))));
-        self.sync_presets_ui();
-    }
-
-    /// `Model.gallery-open` flipped: the gallery shows, or the layers do.
-    pub(crate) fn gallery_changed(&self) {
-        let layers = self
-            .state
-            .borrow()
-            .draft
-            .as_ref()
-            .map(|d| d.profile().layers.len());
-        self.with_model(|m| {
-            m.set_gallery_shown(
-                layers.is_some_and(|n| stack::gallery_shown(m.get_gallery_open(), n)),
-            );
-        });
-        self.update_anim();
-    }
-
     /// Moves the keyboard focus to row `i` of the layer list, once the list holds it.
     pub(crate) fn focus_layer_row(&self, i: usize) {
         self.with_model(|m| {
@@ -119,10 +85,10 @@ impl App {
             return;
         };
         if before != Some(i) {
-            self.state.borrow_mut().color_index = 0;
+            self.state.borrow_mut().paint.color_index = 0;
         }
         self.pull_picker_from_layer();
-        self.sync_draft_ui(true);
+        self.draft_changed(true);
     }
 
     pub(crate) fn toggle_layer(&self, i: usize) {
@@ -160,30 +126,12 @@ impl App {
     /// its place.
     pub(crate) fn delete_layer(&self, i: usize) {
         if self.with_draft(|d| d.remove_layer(i)).unwrap_or(false) {
-            self.state.borrow_mut().color_index = 0;
+            self.state.borrow_mut().paint.color_index = 0;
             self.pull_picker_from_layer();
             self.edited(true);
             if let Some(next) = self.with_draft(|d| d.selected()).flatten() {
                 self.focus_layer_row(next);
             }
-        }
-    }
-
-    /// Adds a layer of `kind` where `stack::insert_index` puts it; the gallery closes and its row takes the focus.
-    pub(crate) fn add_layer(&self, kind: LayerKind) {
-        let Some(kind) = effect_kind(kind) else {
-            return;
-        };
-        if self.with_draft(|d| d.add_layer(kind)).unwrap_or(false) {
-            self.with_model(|m| m.set_gallery_open(false));
-            self.state.borrow_mut().color_index = 0;
-            self.pull_picker_from_layer();
-            self.edited(true);
-            if let Some(at) = self.with_draft(|d| d.selected()).flatten() {
-                self.focus_layer_row(at);
-            }
-        } else {
-            self.show_error("A profile has at most 16 layers. Remove one to add another.");
         }
     }
 }

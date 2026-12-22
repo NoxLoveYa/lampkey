@@ -130,11 +130,11 @@ impl App {
             (Ok(Opened::Consent), _) => self.sdk_sync(),
             (Ok(Opened::UpToDate), name) => {
                 let name = name.unwrap_or_else(|| provider.to_owned());
-                self.show_snack(&format!("{name} is up to date"));
+                self.toast(&format!("{name} is up to date"));
             }
             (Ok(Opened::Busy), _) => {}
             (Ok(Opened::Stopping), _) => {
-                self.show_snack("Still stopping the last download. Try again in a moment.");
+                self.toast("Still stopping the last download. Try again in a moment.");
             }
             (Err(failure), _) => self.show_error(&failure.message()),
         }
@@ -178,7 +178,7 @@ impl App {
             stopping
         });
         if stopping {
-            self.show_snack("Still stopping the last download. Try again in a moment.");
+            self.toast("Still stopping the last download. Try again in a moment.");
         }
         self.sdk_sync();
     }
@@ -308,7 +308,7 @@ impl App {
                 Action::Daemon { job, step, request } => {
                     self.send(request, Tag::Sdk(job, step));
                 }
-                Action::Snack(text) => self.show_snack(&text),
+                Action::Snack(text) => self.toast(&text),
             }
         }
     }

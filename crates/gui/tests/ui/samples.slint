@@ -1,0 +1,161 @@
+import { Tokens } from "../../ui/tokens.slint";
+import { Button, ButtonKind } from "../../ui/parts/button.slint";
+import { LargeCard } from "../../ui/parts/card.slint";
+import { Chips, ToggleChips } from "../../ui/parts/chip.slint";
+import { Ground } from "../../ui/parts/control.slint";
+import { CoverGroup } from "../../ui/parts/covers.slint";
+import { Icons } from "../../ui/parts/icon.slint";
+import { H3 } from "../../ui/parts/text.slint";
+import { Dock } from "../../ui/shell/dock.slint";
+import { Head } from "../../ui/shell/head.slint";
+import { FilterRow, PageBody, PageScreen } from "../../ui/shell/page.slint";
+import { StageScreen } from "../../ui/shell/stage.slint";
+
+// One screen of each kind, as an area builds it: `ui/README.md` points here. In an area the values and the answers
+// are in its own global instead of in properties of the view.
+
+// The keyboard with a head over it and a dock under it.
+export component StageSample inherits Window {
+    in-out property <bool> dark <=> Tokens.dark;
+    in property <[bool]> sets: [false, true, true];
+    in-out property <string> log;
+
+    preferred-width: 1100px;
+    preferred-height: 700px;
+    default-font-family: "Hanken Grotesk";
+    background: Tokens.page;
+
+    StageScreen {
+        entered => { filter.focus-chosen(); }
+
+        // Something of the area's own over one key of the board, here the one at 3, 1.
+        Rectangle {
+            x: parent.at-x(3);
+            y: parent.at-y(1);
+            width: parent.unit;
+            height: parent.unit;
+        }
+
+        VerticalLayout {
+            alignment: start;
+
+            Head {
+                title: "Candy";
+                rows: [{ text: "Rename", icon: Icons.edit }, { text: "Copy", icon: Icons.copy }];
+                picked(i) => { root.log += "menu" + i + ";"; }
+                sub: "Candy wave, layer 2 of 3";
+                sub-leads: true;
+                sub-clicked => { root.log += "sub;"; }
+
+                Button {
+                    icon: Icons.trash;
+                    tip: "Delete";
+                    clicked => { root.log += "delete;"; }
+                }
+
+                Button {
+                    text: "Done";
+                    kind: ButtonKind.main;
+                    clicked => { root.log += "done;"; }
+                }
+            }
+        }
+
+        Dock {
+            sheet: true;
+
+            VerticalLayout {
+                alignment: start;
+                spacing: 16px;
+
+                H3 { text: "Keys of Candy wave"; }
+
+                filter := Chips {
+                    name: "View";
+                    on: Ground.sheet;
+                    choices: [{ text: "Keys" }, { text: "Colours" }];
+                    current: 0;
+                    picked(i) => { root.log += "view" + i + ";"; }
+                }
+
+                ToggleChips {
+                    name: "Sets of keys";
+                    on: Ground.sheet;
+                    choices: [{ text: "Letters" }, { text: "Numbers" }, { text: "WASD" }];
+                    on-now: root.sets;
+                    toggled(i) => { root.log += "set" + i + ";"; }
+                }
+            }
+        }
+    }
+}
+
+// A page with large cards.
+export component PageSample inherits Window {
+    in-out property <bool> dark <=> Tokens.dark;
+    in property <int> count: 12;
+    in-out property <length> place;
+    in-out property <string> log;
+
+    // The card to call, and the one Tab goes to.
+    property <int> called: -1;
+    property <int> stop;
+
+    preferred-width: 1100px;
+    preferred-height: 700px;
+    default-font-family: "Hanken Grotesk";
+    background: Tokens.page;
+
+    PageScreen {
+        entered => { root.called = 0; }
+
+        Head {
+            page: true;
+            title: "Presets";
+            sub: "Ready to use. Your own looks stay as they are.";
+
+            Button { text: "Import a file"; }
+        }
+
+        FilterRow {
+            Chips {
+                name: "Mood";
+                choices: [{ text: "All" }, { text: "Calm" }, { text: "Warm" }];
+                current: 0;
+            }
+        }
+
+        body := PageBody {
+            content-y <=> root.place;
+
+            cards := Rectangle {
+                property <int> columns: 3;
+                property <length> card: (self.width - (self.columns - 1) * 20px) / self.columns;
+                property <length> step: Tokens.large-height + 54px + 22px;
+
+                height: ceil(root.count / self.columns) * self.step;
+
+                for i in root.count: LargeCard {
+                    x: mod(i, cards.columns) * (cards.card + 20px);
+                    y: floor(i / cards.columns) * cards.step;
+                    width: cards.card;
+                    group: CoverGroup.presets;
+                    index: i;
+                    count: root.count;
+                    columns: cards.columns;
+                    text: "Card " + i;
+                    line: "A sentence about it";
+                    chosen: i == 1;
+                    action: "Use";
+                    rows: [{ text: "Export" }, { text: "Delete" }];
+                    called <=> root.called;
+                    stop <=> root.stop;
+                    arrived => { body.reveal(self.y, self.height + 8px); }
+                    opened => { root.log += "open" + i + ";"; }
+                    used => { root.log += "use" + i + ";"; }
+                    picked(r) => { root.log += "row" + r + ";"; }
+                }
+            }
+        }
+    }
+}

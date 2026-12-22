@@ -5,7 +5,8 @@ use slint::SharedString;
 
 use super::{
     App, Tag,
-    stage::{CHECK_CAP, LIT, caps, to_color},
+    canvas::{CHECK_CAP, LIT, caps},
+    stage::to_color,
     sync_model,
 };
 use crate::{CheckPhase, geometry, keymap, legend};

@@ -1,0 +1,17 @@
+import { CalibrateDialog } from "../calibrate.slint";
+import { LayoutCheckDialog, LayoutPickerDialog } from "../layout-check.slint";
+import { SdkDialog } from "../sdk.slint";
+import { SwitchLayers } from "../switches.slint";
+
+// The dialogs of the area, over every screen.
+export component KeyboardDialogs inherits Rectangle {
+    SwitchLayers { }
+
+    CalibrateDialog { }
+
+    SdkDialog { }
+
+    LayoutPickerDialog { }
+
+    LayoutCheckDialog { }
+}

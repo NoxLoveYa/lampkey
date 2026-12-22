@@ -26,7 +26,8 @@ pub trait Host {
     fn reduced_motion(&self) -> bool {
         false
     }
-    /// Milliseconds on a steady clock: the pace of the calibration sliders. A test sets its own.
+    /// Milliseconds on a steady clock: what moves in the window and the pace of the calibration sliders. A test sets
+    /// its own.
     fn monotonic_ms(&self) -> u64 {
         static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
         START

@@ -4,6 +4,7 @@ import { Screen, Tool } from "types.slint";
 import { Btn, IconBtn, Segmented } from "widgets.slint";
 import { KeyboardView } from "keyboard.slint";
 import { Model } from "model.slint";
+import { Shell } from "shell/state.slint";
 
 // The line above the canvas: the key under the pointer (name, colour, hex, "painted"), else what the current tool
 // does, else a general hint; and the play/pause button of the preview at its right.
@@ -261,7 +262,7 @@ export component StageCard inherits Rectangle {
                                 text: "Open Devices";
                                 icon: Icons.plug;
                                 primary: true;
-                                clicked => { Model.screen = Screen.devices; }
+                                clicked => { Shell.go(Screen.keyboard); }
                             }
                         }
                     }

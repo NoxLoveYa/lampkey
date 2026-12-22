@@ -8,11 +8,7 @@ use super::{
 };
 use crate::{
     KeyCap, MapChip, MapChipState, MapLabel, MapMark, MapMarkKind, MapStat,
-    app::{
-        App,
-        stage::{caps, to_color},
-        sync_model,
-    },
+    app::{App, canvas::caps, stage::to_color, sync_model},
     geometry, thumbs,
 };
 

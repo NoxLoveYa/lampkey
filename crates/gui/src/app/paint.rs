@@ -9,12 +9,43 @@ use super::{
     App,
     stage::{hex, to_color},
 };
-use crate::{Tool, color_list, geometry, picker};
+use crate::{
+    Tool, color_list, geometry,
+    picker::{self, Hsv, Recents},
+};
+
+/// The colour picker and the brush.
+pub(crate) struct PaintState {
+    pub recents: Recents,
+    pub hsv: Hsv,
+    /// The swatch of the selected layer's color list that the picker edits.
+    pub color_index: usize,
+    /// A color applied to the selection but not yet recorded in the recents.
+    pub unrecorded: Option<Rgb>,
+    /// Where the brush was last seen during a drag.
+    pub stroke: Option<(f32, f32)>,
+}
+
+impl Default for PaintState {
+    fn default() -> Self {
+        Self {
+            recents: Recents::default(),
+            hsv: Hsv {
+                h: 0.0,
+                s: 0.0,
+                v: 1.0,
+            },
+            color_index: 0,
+            unrecorded: None,
+            stroke: None,
+        }
+    }
+}
 
 impl App {
     /// The color a paint applies: the one in the picker.
     pub(super) fn applied_color(&self) -> Rgb {
-        self.state.borrow().hsv.to_rgb()
+        self.state.borrow().paint.hsv.to_rgb()
     }
 
     /// Paints `keys` into the draft's paint layer (adding one when there is none) and shows them at once; the
@@ -81,9 +112,9 @@ impl App {
     pub(crate) fn commit_recent(&self) {
         let recorded = {
             let mut s = self.state.borrow_mut();
-            match s.unrecorded.take() {
+            match s.paint.unrecorded.take() {
                 Some(c) => {
-                    s.recents.push(c);
+                    s.paint.recents.push(c);
                     true
                 }
                 None => false,
@@ -100,7 +131,7 @@ impl App {
     }
 
     fn sync_picker(&self, write_hex: bool) {
-        let hsv = self.state.borrow().hsv;
+        let hsv = self.state.borrow().paint.hsv;
         let color = hsv.to_rgb();
         self.with_model(|m| {
             m.set_hue(hsv.h);
@@ -120,8 +151,8 @@ impl App {
         self.sync_picker(write_hex);
         let color = {
             let mut s = self.state.borrow_mut();
-            let color = s.hsv.to_rgb();
-            s.unrecorded = Some(color);
+            let color = s.paint.hsv.to_rgb();
+            s.paint.unrecorded = Some(color);
             color
         };
         let layer_color = self
@@ -131,7 +162,7 @@ impl App {
             })
             .unwrap_or(false);
         if layer_color {
-            let index = self.state.borrow().color_index;
+            let index = self.state.borrow().paint.color_index;
             self.edit_selected(false, |l| {
                 if let Some(colors) = l.effect.colors_mut() {
                     let at = color_list::clamp_selected(index, colors.len());
@@ -155,7 +186,7 @@ impl App {
         let Some((h, s, v)) = self.with_model(|m| (m.get_hue(), m.get_sat(), m.get_val())) else {
             return;
         };
-        self.state.borrow_mut().hsv = picker::Hsv { h, s, v };
+        self.state.borrow_mut().paint.hsv = picker::Hsv { h, s, v };
         self.picked_changed(true);
     }
 
@@ -165,18 +196,18 @@ impl App {
         };
         {
             let mut s = self.state.borrow_mut();
-            s.hsv = picker::Hsv::from_rgb(color, s.hsv.h);
+            s.paint.hsv = picker::Hsv::from_rgb(color, s.paint.hsv.h);
         }
         self.picked_changed(false);
     }
 
     pub(crate) fn swatch_clicked(&self, i: usize) {
-        let Some(color) = self.state.borrow().recents.get(i) else {
+        let Some(color) = self.state.borrow().paint.recents.get(i) else {
             return;
         };
         {
             let mut s = self.state.borrow_mut();
-            s.hsv = picker::Hsv::from_rgb(color, s.hsv.h);
+            s.paint.hsv = picker::Hsv::from_rgb(color, s.paint.hsv.h);
         }
         self.picked_changed(true);
         self.commit_recent();
@@ -196,7 +227,7 @@ impl App {
         let Some(color) = color else { return };
         {
             let mut s = self.state.borrow_mut();
-            s.hsv = picker::Hsv::from_rgb(color, s.hsv.h);
+            s.paint.hsv = picker::Hsv::from_rgb(color, s.paint.hsv.h);
         }
         self.sync_picker(true);
         self.with_model(|m| {
@@ -246,6 +277,7 @@ impl App {
         let colors: Vec<slint::Color> = self
             .state
             .borrow()
+            .paint
             .recents
             .as_slice()
             .iter()

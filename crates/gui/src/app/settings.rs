@@ -5,10 +5,46 @@ use led_core::{
     ipc::Request,
     settings::{FPS_CHOICES, LogLevel, OnExit, Theme},
 };
-use slint::TimerMode;
+use slint::{ComponentHandle, TimerMode};
 
-use super::{App, SETTINGS_TICK, Tag};
-use crate::{Prompt, Screen};
+use super::{
+    App, SETTINGS_TICK, Tag,
+    area::{Area, on},
+};
+use crate::{MainWindow, Model, Prompt, Screen};
+
+/// The area `settings`: `ui/settings`, with About.
+pub(crate) struct SettingsArea;
+
+/// What only this area needs to remember.
+#[derive(Default)]
+pub(crate) struct SettingsState {}
+
+impl Area for SettingsArea {
+    fn wire(&self, app: &App, window: &MainWindow) {
+        let model = window.global::<Model<'_>>();
+        on!(app, model, on_login_toggled, |a, on| a.login_toggled(on));
+        on!(app, model, on_exit_picked, |a, i| a.exit_picked(i as usize));
+        on!(app, model, on_brightness_edited, |a, v| a
+            .brightness_edited(v));
+        on!(app, model, on_fps_picked, |a, i| a.fps_picked(i as usize));
+        on!(app, model, on_pause_toggled, |a, on| a.pause_toggled(on));
+        on!(app, model, on_updates_toggled, |a, on| a
+            .updates_toggled(on));
+        on!(app, model, on_log_picked, |a, i| a.log_picked(i as usize));
+        on!(app, model, on_theme_picked, |a, dark| a.theme_picked(dark));
+        on!(app, model, on_open_data_folder, |a| a.open_data_folder());
+        on!(app, model, on_reset_settings, |a| a.ask_reset_settings());
+    }
+
+    fn parent(&self, _: &App, screen: Screen) -> Option<Screen> {
+        (screen == Screen::About).then_some(Screen::Settings)
+    }
+
+    fn settings_changed(&self, app: &App) {
+        app.sync_settings_ui();
+    }
+}
 
 const EXITS: [OnExit; 2] = [OnExit::Restore, OnExit::Keep];
 const LOG_LEVELS: [LogLevel; 4] = [
@@ -54,15 +90,20 @@ impl App {
 
     pub(crate) fn settings_loaded(&self, settings: Settings) {
         self.state.borrow_mut().settings = settings;
-        self.sync_settings_ui();
+        self.settings_changed();
         self.redraw_preset_preview_for_theme();
     }
 
     /// The Presets view draws its preview for the theme (unlit keys); another theme draws it again.
     fn redraw_preset_preview_for_theme(&self) {
-        if self.state.borrow().screen == Screen::Presets {
+        if self.state.borrow().screen.shows_presets() {
             self.sync_presets_ui();
         }
+    }
+
+    /// Tells the areas that the settings are others.
+    pub(super) fn settings_changed(&self) {
+        self.tell(|area| area.settings_changed(self));
     }
 
     fn send_settings(&self) {
@@ -131,7 +172,7 @@ impl App {
             self.show_error(&format!("Couldn't change start on login: {e}"));
         }
         // Shows what the OS says now, also after a failure.
-        self.sync_settings_ui();
+        self.settings_changed();
     }
 
     pub(crate) fn open_data_folder(&self) {
@@ -157,7 +198,7 @@ impl App {
     pub(crate) fn reset_settings(&self) {
         self.settings_timer.stop();
         self.state.borrow_mut().settings = Settings::default();
-        self.sync_settings_ui();
+        self.settings_changed();
         self.send_settings();
     }
 }

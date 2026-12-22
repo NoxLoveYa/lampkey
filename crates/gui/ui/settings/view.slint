@@ -1,0 +1,29 @@
+import { Tokens } from "../tokens.slint";
+import { AboutView } from "../about.slint";
+import { SettingsView } from "../settings.slint";
+import { Link } from "../parts/button.slint";
+import { OldScreen } from "../shell/page.slint";
+import { Screen, Shell } from "../shell/state.slint";
+import { SettingsUi } from "state.slint";
+
+// Settings. The screen from before v3 until it is built.
+export component SettingsScreen inherits OldScreen {
+    SettingsView { }
+
+    Link {
+        x: parent.width - self.width - Tokens.gutter;
+        y: 20px;
+        text: "About led-setter";
+        clicked => { Shell.go(Screen.about); }
+    }
+}
+
+// About. The screen from before v3 until it is built.
+export component AboutScreen inherits OldScreen {
+    AboutView {
+        version: SettingsUi.version;
+        license: SettingsUi.licence;
+        repo-url: SettingsUi.repo-url;
+        open-repo => { SettingsUi.open-repo(); }
+    }
+}

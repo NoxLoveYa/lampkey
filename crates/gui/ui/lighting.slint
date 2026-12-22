@@ -151,7 +151,11 @@ export component LightingView inherits Rectangle {
         Theme.compact = root.window-h < 650px;
         PresetsModel.compact = Theme.compact;
     }
-    init => { root.set-window-h(); }
+    init => {
+        root.set-window-h();
+        Model.color-pop-open = false;
+        Model.preset-menu-open = false;
+    }
     changed window-h => { root.set-window-h(); }
 
     // The colour popover edits the selected swatch of the selected layer: another layer, the gallery or another
@@ -167,12 +171,6 @@ export component LightingView inherits Rectangle {
         Model.color-pop-open = false;
         Model.preset-menu-open = false;
     }
-    property <bool> on-screen: Model.screen == Screen.lighting;
-    changed on-screen => {
-        Model.color-pop-open = false;
-        Model.preset-menu-open = false;
-    }
-
     // Save left the screen under the focus: land on the status that replaced it.
     changed unsaved => {
         if (!self.unsaved) { cluster.focus-status(); }
@@ -209,8 +207,9 @@ export component LightingView inherits Rectangle {
 
         VerticalLayout {
             padding: Theme.pad;
-            padding-top: 16px;
-            spacing: 16px;
+            padding-top: Theme.compact ? 6px : 16px;
+            padding-bottom: Theme.compact ? 12px : Theme.pad;
+            spacing: Theme.compact ? 12px : 16px;
 
             HorizontalLayout {
                 height: 36px;

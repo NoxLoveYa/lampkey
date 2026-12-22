@@ -13,14 +13,15 @@ use led_core::{
 use slint::{ComponentHandle, Image, Model as _, ModelRc, SharedString, VecModel};
 
 use super::{
-    App, MapRequest, MapTarget, SnackAction, State, Tag,
+    App, MapRequest, MapTarget, State, Tag,
     anim::with_layout,
+    area::Area,
     layer_presets,
     looks::{file_name, unique_name},
     online::{self, Intent, OnlineState},
 };
 use crate::{
-    LayerPresetRow, PresetRow, PresetsModel, Prompt, REPO_URL, Screen,
+    LayerPresetRow, MainWindow, PresetRow, PresetsModel, Prompt, REPO_URL, Screen,
     draft::Draft,
     host::export_file_name,
     online::entries as online_entries,
@@ -231,7 +232,7 @@ impl State {
     /// card plays it. `playing` is the key already playing: it keeps playing, so its stage is not worked out again
     /// (it comes back `None`).
     pub(crate) fn playing_preset(&self, playing: Option<&str>) -> Option<(String, Option<Stage>)> {
-        if self.screen != Screen::Presets || self.presets.paused {
+        if !self.screen.shows_presets() || self.presets.paused {
             return None;
         }
         let key = self.presets.selected.clone()?;
@@ -241,6 +242,48 @@ impl State {
         let preset = self.presets.entry(&key)?.preset()?;
         let stage = stage_of(preset, self.layout.as_ref());
         thumbs::moves(&stage.layers).then_some((key, Some(stage)))
+    }
+}
+
+/// The area `presets`: `ui/presets`.
+pub(crate) struct Presets;
+
+/// The area `preset`, one preset opened: `ui/preset`.
+pub(crate) struct PresetPage;
+
+impl Area for Presets {
+    fn wire(&self, app: &App, _: &MainWindow) {
+        app.presets_init();
+    }
+
+    fn opened(&self, app: &App, from: Screen) {
+        if !from.shows_presets() {
+            app.presets_opened();
+        }
+    }
+
+    fn closed(&self, app: &App, to: Screen) {
+        if !to.shows_presets() {
+            app.presets_left();
+        }
+    }
+
+    fn profiles_changed(&self, app: &App) {
+        app.profile_state_changed();
+    }
+}
+
+impl Area for PresetPage {
+    fn opened(&self, app: &App, from: Screen) {
+        Presets.opened(app, from);
+    }
+
+    fn closed(&self, app: &App, to: Screen) {
+        Presets.closed(app, to);
+    }
+
+    fn parent(&self, _: &App, _: Screen) -> Option<Screen> {
+        Some(Screen::Presets)
     }
 }
 
@@ -904,16 +947,17 @@ impl App {
         self.update_anim();
     }
 
-    /// The window shows another screen: Try ends on leaving, and the folder is read again on arriving.
-    pub(crate) fn presets_screen_changed(&self, screen: Screen) {
-        if screen == Screen::Presets {
-            self.reload_yours();
-            // Shows the list: with the Online group's list, or alone when there is none.
-            self.online_opened();
-        } else {
-            self.stop_try();
-            self.online_left();
-        }
+    /// The folder is read again when the presets open.
+    fn presets_opened(&self) {
+        self.reload_yours();
+        // Shows the list: with the Online group's list, or alone when there is none.
+        self.online_opened();
+    }
+
+    /// Try ends when they are left.
+    fn presets_left(&self) {
+        self.stop_try();
+        self.online_left();
     }
 
     /// The profiles or the draft changed (the active profile, a rename, an edit): what Add says follows.
@@ -929,7 +973,7 @@ impl App {
             // The profile Try was on is gone: the daemon dropped its draft with it.
             self.state.borrow_mut().presets.trying = None;
         }
-        if stale || self.state.borrow().screen == Screen::Presets {
+        if stale || self.state.borrow().screen.shows_presets() {
             self.sync_presets_ui();
         }
     }
@@ -984,7 +1028,7 @@ impl App {
         self.state.borrow_mut().presets.filter.kind = Some(Kind::Effect);
         self.with_presets(|m| m.set_kind(2));
         self.sync_presets_ui();
-        self.with_model(|m| m.set_screen(Screen::Presets));
+        self.go(Screen::Presets);
     }
 
     fn tag_clicked(&self, tag: &str) {
@@ -1185,9 +1229,10 @@ impl App {
     pub(crate) fn preset_added(&self, profile: Profile) {
         let (id, name) = (profile.id.clone(), profile.name.clone());
         self.profile_added(profile, false);
-        self.show_snack_action(
+        self.toast_with(
             &format!("Added {name} to profiles"),
-            SnackAction::UseProfile(id),
+            "Use now",
+            move |app| app.pick_profile_id(id),
         );
     }
 
@@ -1208,19 +1253,17 @@ impl App {
             self.show_error("A profile has at most 16 layers. Remove one to add another.");
             return;
         }
-        self.state.borrow_mut().color_index = 0;
+        self.state.borrow_mut().paint.color_index = 0;
         self.pull_picker_from_layer();
         // Before the view changes: leaving it ends Try, and that must see the layer as an edit that goes out
         // (reverting would replace the draft with the saved profile and lose it).
         self.edited(true);
-        self.with_model(|m| {
-            m.set_gallery_open(false);
-            m.set_screen(Screen::Lighting);
-        });
+        self.with_model(|m| m.set_gallery_open(false));
+        self.go(Screen::Lighting);
         if let Some(at) = self.with_draft(|d| d.selected()).flatten() {
             self.focus_layer_row(at);
         }
-        self.show_snack(&format!("Added {name} to {profile}"));
+        self.toast(&format!("Added {name} to {profile}"));
     }
 
     // ---- Try on keyboard ----
@@ -1356,7 +1399,7 @@ impl App {
             .and_then(|json| catalog::write_atomic(&path, json.as_bytes()))
         {
             Ok(()) => {
-                self.show_snack(&format!("Exported to {}", file_name(&path)));
+                self.toast(&format!("Exported to {}", file_name(&path)));
                 true
             }
             Err(e) => {
@@ -1422,7 +1465,7 @@ impl App {
                 self.stop_try();
                 self.reload_yours();
                 self.sync_presets_ui();
-                self.show_snack(&format!("Deleted {}", entry.title));
+                self.toast(&format!("Deleted {}", entry.title));
             }
             Err(e) => self.show_error(&format!("Couldn't delete {}: {e}", entry.title)),
         }
@@ -1433,15 +1476,15 @@ impl App {
     fn open_save(&self, what: i32) {
         let (whole, layer) = {
             let s = self.state.borrow();
-            let id = if s.screen == Screen::Profiles {
-                s.selected_profile.as_ref()
+            let id = if s.screen == Screen::Looks {
+                s.looks.selected.as_ref()
             } else {
                 s.active.as_ref()
             };
             let whole = if id == s.active.as_ref() {
                 s.draft.as_ref().map(|d| d.profile().clone())
             } else {
-                s.detail.clone().filter(|d| Some(&d.id) == id)
+                s.looks.detail.clone().filter(|d| Some(&d.id) == id)
             };
             let layer = s.draft.as_ref().and_then(Draft::selected_layer).cloned();
             (whole, layer)
@@ -1734,7 +1777,7 @@ impl App {
                 self.reload_yours();
                 self.state.borrow_mut().presets.selected = Some(entry.key);
                 self.sync_presets_ui();
-                self.show_snack(&if layer_only {
+                self.toast(&if layer_only {
                     format!("Saved {} · in all profiles", preset.name)
                 } else {
                     format!("Saved {} to Yours", preset.name)

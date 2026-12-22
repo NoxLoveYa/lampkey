@@ -40,7 +40,7 @@ windows-sys = { version = "0.101", features = [
 ] }
 
 [dev-dependencies]
-# Off-screen screenshots (tests/shots.rs) only.
+# Off-screen screenshots (tests/ui, tests/draw_shots.rs) only.
 png = "0.17"
 # The install job tests build a vendor archive and serve it from a fake transport.
 sha2 = "0.10"

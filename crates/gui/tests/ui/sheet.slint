@@ -1,0 +1,271 @@
+// Every shared widget in every state it can be in without a pointer. `sheet.rs` takes pictures of it.
+
+import { Tokens } from "../../ui/tokens.slint";
+import { Band } from "../../ui/parts/band.slint";
+import { Button, ButtonKind, Link } from "../../ui/parts/button.slint";
+import { Badge, Card, LargeCard } from "../../ui/parts/card.slint";
+import { Chips } from "../../ui/parts/chip.slint";
+import { Ground } from "../../ui/parts/control.slint";
+import { CoverGroup } from "../../ui/parts/covers.slint";
+import { Dialog } from "../../ui/parts/dialog.slint";
+import { Empty } from "../../ui/parts/empty.slint";
+import { Field, Search } from "../../ui/parts/field.slint";
+import { Icon, Icons } from "../../ui/parts/icon.slint";
+import { Menu, MenuButton, MenuRow } from "../../ui/parts/menu.slint";
+import { ScrollArea } from "../../ui/parts/scroll.slint";
+import { Segments } from "../../ui/parts/segments.slint";
+import { Slider, SliderRow } from "../../ui/parts/slider.slint";
+import { Switch } from "../../ui/parts/switch.slint";
+import { Words, Soft, Label, H1, H2, GroupTitle, H3 } from "../../ui/parts/text.slint";
+import { Toast } from "../../ui/parts/toast.slint";
+
+component Row inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: start;
+    cross-axis-alignment: center;
+}
+
+component Buttons inherits VerticalLayout {
+    in property <Ground> on;
+    spacing: 12px;
+
+    Row {
+        Button { text: "Save changes"; kind: ButtonKind.main; }
+        Button { text: "Customise"; icon: Icons.sliders; on: root.on; }
+        Button { icon: Icons.trash; tip: "Delete"; on: root.on; }
+        Button { text: "Discard"; kind: ButtonKind.quiet; on: root.on; }
+        Button { icon: Icons.close; tip: "Close"; kind: ButtonKind.quiet; on: root.on; }
+    }
+
+    Row {
+        Button { text: "Use"; kind: ButtonKind.main; small: true; }
+        Button { text: "Try again"; small: true; on: root.on; }
+        Button { icon: Icons.dots; tip: "More"; small: true; on: root.on; }
+        Button { text: "Save changes"; kind: ButtonKind.main; enabled: false; }
+        Button { text: "Customise"; icon: Icons.sliders; enabled: false; on: root.on; }
+    }
+
+    Row {
+        Segments {
+            name: "Theme";
+            on: root.on;
+            current: 1;
+            choices: [{ text: "Windows" }, { text: "Light" }, { text: "Dark" }];
+        }
+        Segments {
+            name: "Direction";
+            low: true;
+            on: root.on;
+            choices: [{ text: "Right", icon: Icons.right }, { text: "Left", icon: Icons.left }, { text: "Up", icon: Icons.up }];
+        }
+    }
+
+    Chips {
+        name: "Show";
+        on: root.on;
+        choices: [{ text: "All" }, { text: "Calm" }, { text: "Bright" }, { text: "Reacts to keys", disabled: true }];
+    }
+}
+
+export component Sheet inherits Window {
+    in-out property <bool> dark <=> Tokens.dark;
+    in property <image> cover;
+    in property <image> large;
+    property <image> none;
+    in property <bool> error;
+    in-out property <bool> dialog-open;
+    in-out property <string> log;
+
+    property <[MenuRow]> rows: [
+        { text: "Rename", icon: Icons.edit },
+        { text: "Duplicate", icon: Icons.copy },
+        { text: "Export as a file", icon: Icons.upload, sub: "To share it or keep a copy" },
+        { text: "Delete", icon: Icons.trash, gap: true, disabled: true },
+    ];
+    property <int> called: -1;
+    property <int> large-called: -1;
+    property <int> stop;
+
+    title: "Widgets";
+    background: Tokens.page;
+    changed width => { Tokens.window-width = self.width; }
+    changed height => { Tokens.window-height = self.height; }
+    init => {
+        Tokens.window-width = self.width;
+        Tokens.window-height = self.height;
+    }
+
+    HorizontalLayout {
+        padding: 32px;
+        spacing: 40px;
+
+        VerticalLayout {
+            width: 520px;
+            alignment: start;
+            spacing: 24px;
+
+            VerticalLayout {
+                H1 { text: "Midnight rain"; }
+                H2 { text: "Save this look?"; }
+                GroupTitle { text: "This computer"; }
+                H3 { text: "Colours of the layer"; }
+                Words { text: "Words say what happens."; }
+                Soft { text: "Soft words say more about it."; }
+                Label { text: "Label of a group"; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 6px;
+                    Soft { text: "Made by Tomas."; }
+                    Link { text: "Show the original"; }
+                }
+            }
+
+            Buttons { }
+
+            Rectangle {
+                border-radius: Tokens.radius-sheet;
+                background: Tokens.sheet;
+                VerticalLayout { padding: 16px; Buttons { on: Ground.sheet; } }
+            }
+
+            Rectangle {
+                border-radius: Tokens.radius-sheet;
+                background: Tokens.pop;
+                VerticalLayout { padding: 16px; Buttons { on: Ground.pop; } }
+            }
+        }
+
+        VerticalLayout {
+            width: 560px;
+            alignment: start;
+            spacing: 24px;
+
+            Row {
+                MenuButton {
+                    text: "60HE+";
+                    icon: Icons.kbd;
+                    strong: true;
+                    rows: root.rows;
+                    picked(i) => { root.log += "menu" + i + ";"; }
+                }
+                Search { edited(t) => { root.log += "search=" + t + ";"; } }
+                Button { text: "Delete"; clicked => { root.dialog-open = true; } }
+            }
+
+            VerticalLayout {
+                SliderRow { label: "Speed"; value: 0.4; text: "0.4x"; }
+                SliderRow { label: "Warmth"; value: 0.5; both: true; text: "0"; }
+                SliderRow { label: "Fade"; value: 1; text: "100%"; }
+                SliderRow { label: "Scale"; text: "0%"; enabled: false; }
+            }
+
+            Row {
+                spacing: 24px;
+                Switch { text: "Both ways"; checked: true; toggled(on) => { self.checked = on; } }
+                Switch { text: "Move"; toggled(on) => { self.checked = on; } }
+                Switch { name: "Start with Windows"; checked: true; enabled: false; }
+            }
+
+            HorizontalLayout {
+                spacing: 16px;
+                VerticalLayout { alignment: start; Field { name: "Name"; text: "Midnight rain"; } }
+                VerticalLayout { alignment: start; Field { name: "Name"; tall: true; hint: "Name of the look"; error: "A look has this name already."; } }
+            }
+
+            Row {
+                spacing: Tokens.gap-card;
+                for name[i] in ["Midnight rain", "A look with a name that is too long", "Tide"]: Card {
+                    width: Tokens.card-width;
+                    index: i;
+                    count: 3;
+                    text: name;
+                    note: i == 0 ? "Not saved" : "";
+                    chosen: i == 0;
+                    picture: i < 2 ? root.cover : root.none;
+                    called <=> root.called;
+                    clicked => { root.log += "card" + i + ";"; }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Tokens.gap-large;
+                for name[i] in ["Aurora", "Embers"]: LargeCard {
+                    width: 270px;
+                    group: CoverGroup.presets;
+                    index: i;
+                    count: 2;
+                    columns: 2;
+                    text: name;
+                    line: i == 0 ? "Northern lights over dark keys" : "On your keyboard now";
+                    line-icon: i == 1 ? Icons.check : "";
+                    badge: i == 0 ? "In My looks" : "";
+                    chosen: i == 1;
+                    action: "Use";
+                    rows: root.rows;
+                    picture: root.large;
+                    called <=> root.large-called;
+                    stop <=> root.stop;
+                    opened => { root.log += "open" + i + ";"; }
+                    used => { root.log += "use" + i + ";"; }
+                }
+            }
+
+            Band { icon: Icons.alert; text: "Can't reach the presets. These are the ones from your last visit."; action: "Try again"; }
+            Band { icon: Icons.clock; text: "Loading presets"; }
+
+            Row {
+                Toast { open: true; text: "Deleted Midnight rain"; action: "Undo"; clicked => { root.log += "undo;"; } }
+                Toast { open: true; text: "Can't write to the disk"; error: true; }
+            }
+        }
+
+        VerticalLayout {
+            width: 360px;
+            alignment: start;
+            spacing: 24px;
+
+            Rectangle {
+                height: 260px;
+                border-radius: Tokens.radius-sheet;
+                background: Tokens.sheet;
+                ScrollArea {
+                    VerticalLayout {
+                        padding: 16px;
+                        for i in 14: Soft { height: 32px; text: "Row " + (i + 1); }
+                    }
+                }
+            }
+
+            Empty {
+                title: "No looks yet";
+                text: "Save the lighting you like, and it shows up here.";
+                main: "See the presets";
+                other: "Import a file";
+            }
+
+            for line in [
+                [Icons.kbd, Icons.sliders, Icons.layers, Icons.search, Icons.edit, Icons.copy, Icons.trash, Icons.upload],
+                [Icons.plus, Icons.check, Icons.close, Icons.alert, Icons.clock, Icons.dots, Icons.undo, Icons.eye],
+                [Icons.chevron-down, Icons.refresh, Icons.chevron-right, Icons.left, Icons.right, Icons.minimise, Icons.maximise, Icons.restore],
+            ]: Row {
+                spacing: 20px;
+                for glyph in line: Icon { glyph: glyph; tint: Tokens.ink; }
+            }
+        }
+    }
+
+    Dialog {
+        open: root.dialog-open;
+        title: "Rename this look";
+        text: "The name shows up in My looks and on the keyboard's own card.";
+        main: "Rename";
+        own-focus: true;
+        accepted => { root.dialog-open = false; root.log += "accepted;"; }
+        cancelled => { root.dialog-open = false; root.log += "cancelled;"; }
+
+        VerticalLayout {
+            padding-top: 18px;
+            Field { name: "Name"; tall: true; first: true; on: Ground.pop; text: "Midnight rain"; }
+        }
+    }
+}

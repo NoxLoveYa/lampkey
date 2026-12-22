@@ -1,0 +1,12 @@
+import { MenuRow } from "../parts/menu.slint";
+
+// Keyboard setup, layout check, switches, calibration and driver.
+
+// What the area shows and asks for; `src/app/devices.rs` fills it. See `ui/README.md`.
+export global KeyboardUi {
+    // The button in the bar: the keyboard in use, or the trouble with it.
+    in property <string> button-text: "No keyboard";
+    in property <bool> trouble;
+    in property <[MenuRow]> button-rows;
+    callback button-picked(int);
+}

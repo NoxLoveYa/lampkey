@@ -17,11 +17,32 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use state::{Fit, Region, Status};
 pub use state::{Fitted, Target};
 
-use super::App;
+use super::{App, area::Area, presets::Presets};
 use crate::{
-    KeyCap, MapChip, MapLabel, MapMark, MapStat, Mapping,
+    KeyCap, MainWindow, MapChip, MapLabel, MapMark, MapStat, Mapping, Screen,
     geometry::{self, Dir},
 };
+
+/// The area `match`, Choose keys: `ui/match`.
+pub(crate) struct Match;
+
+impl Area for Match {
+    fn wire(&self, app: &App, _: &MainWindow) {
+        app.wire_mapping();
+    }
+
+    fn opened(&self, app: &App, from: Screen) {
+        Presets.opened(app, from);
+    }
+
+    fn closed(&self, app: &App, to: Screen) {
+        Presets.closed(app, to);
+    }
+
+    fn parent(&self, _: &App, _: Screen) -> Option<Screen> {
+        Some(Screen::Preset)
+    }
+}
 
 /// What the window needs to open.
 pub struct MapRequest {

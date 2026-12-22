@@ -1,13 +1,59 @@
 //! The device list, the title bar switcher and the layout list.
 
 use led_core::{DeviceId, device::DeviceEntry, ipc::Request};
-use slint::SharedString;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{App, Tag};
+use super::{
+    App, Tag,
+    area::{Area, on},
+};
 use crate::{
-    DeviceRow, LayoutOption, StatusKind, SwitchLine,
+    DeviceRow, Icons, KeyboardUi, LayoutOption, MainWindow, MenuRow, Model, Screen, StatusKind,
+    SwitchLine,
     devices::{self, Kind},
 };
+
+/// The area `keyboard`: `ui/keyboard`, with the button in the bar.
+pub(crate) struct Keyboard;
+
+/// What only this area needs to remember.
+#[derive(Default)]
+pub(crate) struct KeyboardState {
+    /// The keyboard whose layout list is open.
+    pub picker_device: Option<DeviceId>,
+}
+
+impl Area for Keyboard {
+    fn wire(&self, app: &App, window: &MainWindow) {
+        let ui = window.global::<KeyboardUi<'_>>();
+        on!(app, ui, on_button_picked, |a, i| a
+            .keyboard_picked(i as usize));
+        let model = window.global::<Model<'_>>();
+        let id = |id: SharedString| DeviceId(id.to_string());
+        on!(app, model, on_select_device, |a, d| a.select_device(&id(d)));
+        on!(app, model, on_open_layout_picker, |a, d| a
+            .open_layout_picker(&id(d)));
+        on!(app, model, on_layout_picked, |a, id| a.layout_picked(&id));
+        on!(app, model, on_start_check, |a, d| a.start_check(&id(d)));
+        on!(app, model, on_check_skip, |a| a.check_skip());
+        on!(app, model, on_check_cancel, |a| a.check_cancel());
+        on!(app, model, on_check_confirm, |a| a.check_confirm());
+        on!(app, model, on_check_choose_manually, |a| a
+            .check_choose_manually());
+        on!(app, model, on_check_key_text, |a, text| a
+            .check_key_text(&text));
+        on!(app, model, on_retry_device, |a, _id| a.retry_devices());
+        on!(app, model, on_banner_clicked, |a| a.banner_clicked());
+    }
+
+    fn parent(&self, _: &App, _: Screen) -> Option<Screen> {
+        Some(Screen::Lighting)
+    }
+
+    fn devices_changed(&self, app: &App) {
+        app.sync_keyboard_button();
+    }
+}
 
 fn status_kind(kind: Kind) -> StatusKind {
     match kind {
@@ -95,7 +141,7 @@ impl App {
         s.frame = None;
         s.selection.clear();
         s.cursor = None;
-        s.stroke = None;
+        s.paint.stroke = None;
     }
 
     /// Asks for the layout in use of the selected device when Lighting doesn't hold it yet; shows the empty
@@ -184,6 +230,52 @@ impl App {
                 }
             }
         });
+        self.tell(|area| area.devices_changed(self));
+    }
+
+    /// The button in the bar: the keyboard in use or what is wrong with it, and its menu.
+    fn sync_keyboard_button(&self) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let icon = window.global::<Icons<'_>>().get_sliders();
+        let s = self.state.borrow();
+        let in_use = |d: &DeviceEntry| s.selected.as_ref() == Some(&d.id);
+        let mut rows: Vec<MenuRow> = s
+            .devices
+            .iter()
+            .map(|d| {
+                let row = devices::row(d, in_use(d));
+                MenuRow {
+                    text: d.name.as_str().into(),
+                    sub: row.status.into(),
+                    checked: in_use(d),
+                    disabled: !row.usable,
+                    ..MenuRow::default()
+                }
+            })
+            .collect();
+        rows.push(MenuRow {
+            text: "Keyboard setup".into(),
+            sub: "Layout, switches and driver".into(),
+            icon,
+            gap: !rows.is_empty(),
+            ..MenuRow::default()
+        });
+        let shown = s.devices.iter().find(|d| in_use(d)).or(s.devices.first());
+        let ui = window.global::<KeyboardUi<'_>>();
+        ui.set_button_text(shown.map_or("No keyboard", |d| d.name.as_str()).into());
+        ui.set_trouble(shown.is_none_or(|d| !devices::is_usable(d)));
+        ui.set_button_rows(ModelRc::new(VecModel::from(rows)));
+    }
+
+    /// The menu of the button in the bar: the keyboards, then its setup.
+    fn keyboard_picked(&self, i: usize) {
+        let id = self.state.borrow().devices.get(i).map(|d| d.id.clone());
+        match id {
+            Some(id) => self.select_device(&id),
+            None => self.go(Screen::Keyboard),
+        }
     }
 
     /// The device the banner over the stage talks about: the one Lighting draws, else the first one listed (so a
@@ -234,7 +326,6 @@ impl App {
 
     /// The user picks a keyboard in the title bar menu.
     pub(crate) fn select_device(&self, id: &DeviceId) {
-        self.with_model(|m| m.set_device_menu_open(false));
         if self.state.borrow().selected.as_ref() == Some(id) || self.entry(id).is_none() {
             return;
         }
@@ -261,7 +352,7 @@ impl App {
                 })
                 .collect::<Vec<_>>(),
         );
-        self.state.borrow_mut().picker_device = Some(id.clone());
+        self.state.borrow_mut().keyboard.picker_device = Some(id.clone());
         self.with_model(|m| {
             m.set_picker_title(format!("Layout of {}", entry.name).into());
             m.set_picker_open(true);
@@ -271,7 +362,7 @@ impl App {
     /// A layout was chosen in the list; "" is Auto. The new state comes back as a `DeviceChanged` event.
     pub(crate) fn layout_picked(&self, id: &str) {
         self.with_model(|m| m.set_picker_open(false));
-        let Some(device) = self.state.borrow_mut().picker_device.take() else {
+        let Some(device) = self.state.borrow_mut().keyboard.picker_device.take() else {
             return;
         };
         let layout_id = (!id.is_empty()).then(|| id.to_owned());

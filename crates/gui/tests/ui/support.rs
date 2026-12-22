@@ -1,0 +1,371 @@
+//! What the tests of the window share: a Slint platform with the software renderer and no OS window, so nothing is
+//! shown, focused or clicked on the desktop, a clock of its own for every test, input, and pictures in
+//! `crates/gui/target-shots`. Each test runs on a thread of its own and so has its own platform: open a window with
+//! [`daemon::Ctx`], which has a stand-in for the daemon, with [`open_window`], or
+//! with [`open_other`] when it is not the main one.
+
+pub mod catalog;
+pub mod daemon;
+
+use std::{
+    cell::{Cell, RefCell},
+    io,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
+
+use gui::{MainWindow, Screen, Shell, Tokens, app::Tag, host::Host};
+use led_core::ipc::Request;
+use slint::{
+    ComponentHandle, LogicalPosition, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, SharedString,
+    platform::{
+        Key, Platform, PlatformError, PointerEventButton, WindowAdapter, WindowEvent,
+        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+    },
+};
+
+/// The size the design is drawn at. The smallest window is 900 x 600.
+pub const WIDTH: u32 = 1100;
+pub const HEIGHT: u32 = 700;
+
+thread_local! {
+    static ADAPTER: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
+    static CLOCK_MS: Cell<u64> = const { Cell::new(0) };
+    static HAS_PLATFORM: Cell<bool> = const { Cell::new(false) };
+}
+
+struct OffScreen;
+
+impl Platform for OffScreen {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        ADAPTER.with(|a| *a.borrow_mut() = Some(adapter.clone()));
+        Ok(adapter)
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        Duration::from_millis(now_ms())
+    }
+}
+
+/// The platform of this thread.
+fn start_platform() {
+    if !HAS_PLATFORM.replace(true) {
+        slint::platform::set_platform(Box::new(OffScreen)).expect("first platform of the thread");
+    }
+}
+
+/// A new main window of [`WIDTH`] x [`HEIGHT`] with our own frame.
+pub fn open_window() -> MainWindow {
+    start_platform();
+    let window = MainWindow::new().unwrap();
+    window.set_custom_frame(true);
+    window.show().unwrap();
+    resize(WIDTH, HEIGHT);
+    window
+}
+
+/// Another window than the main one, `width` x `height` large.
+pub fn open_other<T: ComponentHandle>(
+    new: impl FnOnce() -> Result<T, PlatformError>,
+    width: u32,
+    height: u32,
+) -> T {
+    start_platform();
+    let window = new().unwrap();
+    window.show().unwrap();
+    resize(width, height);
+    window
+}
+
+/// The size in physical pixels.
+pub fn resize(width: u32, height: u32) {
+    adapter().set_size(PhysicalSize::new(width, height));
+}
+
+/// 1.5 is 150 % in the settings of Windows. The size in logical pixels stays.
+pub fn set_scale(scale: f32) {
+    let adapter = adapter();
+    let size = adapter.size().to_logical(adapter.window().scale_factor());
+    adapter
+        .window()
+        .dispatch_event(WindowEvent::ScaleFactorChanged {
+            scale_factor: scale,
+        });
+    adapter.set_size(size.to_physical(scale));
+}
+
+fn adapter() -> Rc<MinimalSoftwareWindow> {
+    ADAPTER.with(|a| a.borrow().clone().expect("a window was created"))
+}
+
+// ---- Time ----
+
+pub fn now_ms() -> u64 {
+    CLOCK_MS.get()
+}
+
+/// Moves the clock; what was due runs at the next [`settle`].
+pub fn advance(ms: u64) {
+    CLOCK_MS.set(CLOCK_MS.get() + ms);
+}
+
+/// Runs timers and animations (all well under a second) to their end: 800 ms in steps of 50. Draws first, as the real
+/// window does: layout and what hangs on it (sizes, the first focus) run on a draw.
+pub fn settle() {
+    render();
+    for _ in 0..16 {
+        advance(50);
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+// ---- Pictures ----
+
+/// Draws the window. Layout, and what depends on it, runs on a draw.
+pub fn render() -> SharedPixelBuffer<Rgb8Pixel> {
+    let adapter = adapter();
+    adapter.window().request_redraw();
+    let size = adapter.size();
+    let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::new(size.width, size.height);
+    let drew = adapter.draw_if_needed(|renderer| {
+        renderer.render(buffer.make_mut_slice(), size.width as usize);
+    });
+    assert!(drew, "nothing was drawn");
+    buffer
+}
+
+/// Writes the window to `target-shots/<name>.png`.
+pub fn shot(name: &str) {
+    // The first draw lays the window out; the pictures of the right size come after it.
+    settle();
+    settle();
+    let buffer = render();
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target-shots");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = std::fs::File::create(dir.join(format!("{name}.png"))).unwrap();
+    let mut encoder = png::Encoder::new(io::BufWriter::new(file), buffer.width(), buffer.height());
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(buffer.as_bytes()).unwrap();
+}
+
+pub fn set_dark(window: &MainWindow, dark: bool) {
+    window.global::<Tokens<'_>>().set_dark(dark);
+}
+
+/// `<name>-dark.png` and `<name>-light.png`.
+pub fn shot_both(name: &str, window: &MainWindow) {
+    shot(&format!("{name}-dark"));
+    set_dark(window, false);
+    shot(&format!("{name}-light"));
+    set_dark(window, true);
+    settle();
+}
+
+/// A state of the UX mockup from before v3 (`mockup/shots/ux-*.png`).
+pub fn ux_both(name: &str, window: &MainWindow) {
+    shot(&format!("ux-{name}"));
+    set_dark(window, false);
+    shot(&format!("ux-{name}-light"));
+    set_dark(window, true);
+    settle();
+}
+
+/// The same state in the smallest window, then back.
+pub fn ux_small(name: &str) {
+    resize(900, 600);
+    shot(&format!("ux-{name}-900x600"));
+    resize(WIDTH, HEIGHT);
+    settle();
+}
+
+// ---- Input, in logical pixels ----
+
+pub fn move_to(window: &impl ComponentHandle, x: f32, y: f32) {
+    window.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(x, y),
+    });
+    settle();
+}
+
+pub fn click(window: &impl ComponentHandle, at: (f32, f32)) {
+    drag(window, at, at);
+    settle();
+}
+
+/// Presses at `from`, moves in eight steps to `to` and lets go.
+pub fn drag(window: &impl ComponentHandle, from: (f32, f32), to: (f32, f32)) {
+    let at = |(x, y): (f32, f32)| LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    let w = window.window();
+    w.dispatch_event(WindowEvent::PointerMoved { position: at(from) });
+    w.dispatch_event(WindowEvent::PointerPressed {
+        position: at(from),
+        button,
+    });
+    if from != to {
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            let p = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+            w.dispatch_event(WindowEvent::PointerMoved { position: at(p) });
+        }
+    }
+    w.dispatch_event(WindowEvent::PointerReleased {
+        position: at(to),
+        button,
+    });
+}
+
+pub fn key(k: Key) -> SharedString {
+    SharedString::from(k)
+}
+
+pub fn press_text(window: &impl ComponentHandle, text: &str) {
+    let w = window.window();
+    w.dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+    w.dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+    settle();
+}
+
+pub fn press_key(window: &impl ComponentHandle, k: Key) {
+    press_text(window, &key(k));
+}
+
+fn press_with(window: &MainWindow, modifier: Key, text: &str) {
+    let w = window.window();
+    let modifier = key(modifier);
+    w.dispatch_event(WindowEvent::KeyPressed {
+        text: modifier.clone(),
+    });
+    press_text(window, text);
+    w.dispatch_event(WindowEvent::KeyReleased { text: modifier });
+}
+
+pub fn ctrl(window: &MainWindow, text: &str) {
+    press_with(window, Key::Control, text);
+}
+
+pub fn press_alt(window: &MainWindow, text: &str) {
+    press_with(window, Key::Alt, text);
+}
+
+// ---- The shell ----
+
+pub fn shell(window: &MainWindow) -> Shell<'_> {
+    window.global()
+}
+
+pub fn go(window: &MainWindow, screen: Screen) {
+    shell(window).invoke_go(screen);
+}
+
+/// The error on screen, or nothing.
+pub fn error(window: &MainWindow) -> SharedString {
+    let shell = shell(window);
+    if shell.get_toast_open() && shell.get_toast_error() {
+        shell.get_toast_text()
+    } else {
+        SharedString::new()
+    }
+}
+
+/// An error has no button to close it: it leaves by itself.
+pub fn expire_error(window: &MainWindow) {
+    assert!(!error(window).is_empty());
+    // The test may have let up to 2 s pass since.
+    advance(5_900);
+    slint::platform::update_timers_and_animations();
+    assert!(!error(window).is_empty(), "still there after 6 s");
+    advance(3_100);
+    slint::platform::update_timers_and_animations();
+    assert!(error(window).is_empty(), "gone after 9 s");
+}
+
+// ---- The rest of the world ----
+
+/// What the window asked the daemon.
+pub type Sent = Rc<RefCell<Vec<(Request, Tag)>>>;
+
+/// For `App::new`: writes the requests to `sent`.
+pub fn recorder(sent: &Sent) -> Rc<dyn Fn(Request, Tag)> {
+    let sent = sent.clone();
+    Rc::new(move |request, tag| sent.borrow_mut().push((request, tag)))
+}
+
+/// The computer. File dialogs answer what the test set, once; nothing else opens.
+pub struct StubHost {
+    pub pick: RefCell<Option<PathBuf>>,
+    pub picks: Cell<usize>,
+    pub save_to: RefCell<Option<PathBuf>>,
+    /// The file names the save dialog was asked to suggest.
+    pub suggested: RefCell<Vec<String>>,
+    pub reduced_motion: Cell<bool>,
+    pub autostart: Cell<bool>,
+    pub opened: RefCell<Vec<PathBuf>>,
+    pub links: RefCell<Vec<String>>,
+    pub dir: tempfile::TempDir,
+}
+
+impl Default for StubHost {
+    fn default() -> Self {
+        Self {
+            pick: RefCell::default(),
+            picks: Cell::default(),
+            save_to: RefCell::default(),
+            suggested: RefCell::default(),
+            reduced_motion: Cell::default(),
+            autostart: Cell::default(),
+            opened: RefCell::default(),
+            links: RefCell::default(),
+            dir: tempfile::tempdir().unwrap(),
+        }
+    }
+}
+
+impl StubHost {
+    /// The folder of the user's own presets.
+    pub fn presets(&self) -> PathBuf {
+        self.dir.path().join("presets")
+    }
+}
+
+impl Host for StubHost {
+    fn pick_open(&self) -> Option<PathBuf> {
+        self.picks.set(self.picks.get() + 1);
+        self.pick.borrow_mut().take()
+    }
+    fn pick_save(&self, name: &str) -> Option<PathBuf> {
+        self.suggested.borrow_mut().push(name.to_owned());
+        self.save_to.borrow_mut().take()
+    }
+    fn open_folder(&self, dir: &Path) -> io::Result<()> {
+        self.opened.borrow_mut().push(dir.to_path_buf());
+        Ok(())
+    }
+    fn data_dir(&self) -> Option<PathBuf> {
+        Some(PathBuf::from(r"C:\Users\you\AppData\Roaming\led-setter"))
+    }
+    fn presets_dir(&self) -> Option<PathBuf> {
+        Some(self.presets())
+    }
+    fn open_url(&self, url: &str) -> io::Result<()> {
+        self.links.borrow_mut().push(url.to_owned());
+        Ok(())
+    }
+    fn autostart(&self) -> Option<bool> {
+        Some(self.autostart.get())
+    }
+    fn set_autostart(&self, on: bool) -> io::Result<()> {
+        self.autostart.set(on);
+        Ok(())
+    }
+    fn reduced_motion(&self) -> bool {
+        self.reduced_motion.get()
+    }
+    fn monotonic_ms(&self) -> u64 {
+        now_ms()
+    }
+}

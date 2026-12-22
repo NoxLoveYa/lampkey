@@ -1,0 +1,13 @@
+import { Tokens } from "../tokens.slint";
+import { Sdk, SdkUpdateBanner } from "../sdk.slint";
+
+// A line above every screen: an update of the driver is out. Nothing installs without the dialog.
+export component KeyboardNotice inherits VerticalLayout {
+    if Sdk.update-text != "": VerticalLayout {
+        padding-left: Tokens.gutter;
+        padding-right: Tokens.gutter;
+        padding-bottom: 8px;
+
+        SdkUpdateBanner { }
+    }
+}

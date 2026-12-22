@@ -6,32 +6,8 @@ use std::collections::BTreeSet;
 use led_core::{DeviceId, Frame, KeyId, device::Topic, ipc::Request};
 
 use super::{App, PREVIEW_TICK, Tag};
-use crate::Screen;
 
 impl App {
-    /// What the window shows changed (Slint tells on every screen switch).
-    pub(crate) fn screen_changed(&self, screen: Screen) {
-        self.state.borrow_mut().screen = screen;
-        self.presets_screen_changed(screen);
-        self.cancel_pick();
-        self.update_preview_subscription();
-        self.update_anim();
-    }
-
-    /// The window was minimized or restored: a window nobody sees needs no frames, and no animation.
-    pub fn set_window_visible(&self, visible: bool) {
-        log::debug!("window visible: {visible}");
-        self.state.borrow_mut().window_visible = visible;
-        self.update_preview_subscription();
-        self.update_anim();
-    }
-
-    /// The OS setting for animations can change while the app runs: the window reads it again when it gets focus.
-    pub fn refresh_reduced_motion(&self) {
-        let reduced = self.host.reduced_motion();
-        self.with_model(|m| m.set_reduced_motion(reduced));
-    }
-
     /// The play/pause button over the canvas: while paused the canvas keeps its last frame (the keyboard itself is
     /// not touched). Resuming asks for a fresh frame.
     pub(crate) fn toggle_preview(&self) {
@@ -46,15 +22,12 @@ impl App {
         }
     }
 
-    /// Subscribes to `Topic::Preview` while Lighting is visible, and only then.
+    /// Subscribes to `Topic::Preview` while the stage shows the keyboard live, and only then.
     pub(crate) fn update_preview_subscription(&self) {
+        let live = self.stage.borrow().shows_live();
         let (want, have, device) = {
             let s = self.state.borrow();
-            (
-                s.screen == Screen::Lighting && s.window_visible,
-                s.preview_on,
-                s.selected.clone(),
-            )
+            (live && s.window_visible, s.preview_on, s.selected.clone())
         };
         if want == have {
             return;
@@ -69,7 +42,7 @@ impl App {
         } else {
             self.send(Request::Unsubscribe(Topic::Preview), Tag::Unsubscribe);
             self.state.borrow_mut().down.clear();
-            self.refresh_keys();
+            self.frame_changed();
         }
     }
 
@@ -150,7 +123,7 @@ impl App {
         };
         // The daemon sends a frame when anything differs, but the canvas may already show it (a paint, a repeat).
         if changed {
-            self.refresh_keys();
+            self.frame_changed();
         }
     }
 }

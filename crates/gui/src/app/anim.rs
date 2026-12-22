@@ -1,17 +1,15 @@
 //! The pictures that play while someone looks at them: the hovered tile of the add-layer gallery and the selected
-//! profile of the Profiles screen. One timer serves both and runs only while one of them is on screen; every other
-//! picture is a still drawn once (`thumbs`).
+//! profile of the Profiles screen. They play with every second tick of `motion` while one of them is on screen; every
+//! other picture is a still drawn once (`thumbs`).
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use led_core::{EffectKind, Layer, Layout, ProfileId};
-use slint::{Image, TimerMode};
+use slint::Image;
 
 use super::{App, State};
 use crate::{Screen, sample, thumbs};
 
-/// About 15 frames a second: a 76 x 34 tile or a thumbnail reads as smooth enough, and each frame is a redraw.
-const FRAME: Duration = Duration::from_millis(66);
 /// A gallery tile's picture (`docs/LIGHTING.md` §3.6), and the one in a compact window (`PresetsModel.compact`).
 pub const TILE_SIZE: (u32, u32) = (132, 44);
 pub const TILE_SIZE_COMPACT: (u32, u32) = (118, 36);
@@ -43,6 +41,10 @@ impl Anim {
         self.detail = None;
         self.preset = None;
     }
+
+    pub(super) fn plays(&self) -> bool {
+        self.tile.is_some() || self.detail.is_some() || self.preset.is_some()
+    }
 }
 
 /// Runs `f` on the selected keyboard's layout, or on the sample keyboard when there is none.
@@ -58,7 +60,8 @@ pub(crate) fn known_layers<'a>(s: &'a State, id: &ProfileId) -> Option<&'a [Laye
     if s.active.as_ref() == Some(id) {
         return s.draft.as_ref().map(|d| d.saved().layers.as_slice());
     }
-    s.detail
+    s.looks
+        .detail
         .as_ref()
         .filter(|d| &d.id == id)
         .map(|d| d.layers.as_slice())
@@ -84,28 +87,14 @@ impl App {
             })
     }
 
-    /// The gallery's pointer or keyboard moved to a tile (`over`) or left it.
-    pub(crate) fn gallery_hover(&self, index: i32, over: bool) {
-        let index = index.max(0) as usize;
-        {
-            let mut s = self.state.borrow_mut();
-            if over {
-                s.hovered_tile = Some(index);
-            } else if s.hovered_tile == Some(index) {
-                s.hovered_tile = None;
-            }
-        }
-        self.update_anim();
-    }
-
-    /// Starts or stops the timer and the players for what is on screen now. Called whenever the screen, the window,
+    /// Starts or stops the players for what is on screen now. Called whenever the screen, the window,
     /// the gallery, the hovered tile or the selected profile changes.
     pub(crate) fn update_anim(&self) {
         let gallery = self.with_model(|m| m.get_gallery_shown()).unwrap_or(false);
-        let (tile, detail, preset) = {
+        let seen = self.may_move();
+        let tile = {
             let mut s = self.state.borrow_mut();
             let s = &mut *s;
-            let seen = s.window_visible;
             let playing = s.anim.preset.as_ref().map(|p| p.key.clone());
             let preset = if seen {
                 s.playing_preset(playing.as_deref())
@@ -124,18 +113,16 @@ impl App {
                 }
                 None => s.anim.preset = None,
             }
-            let preset = preset.map(|(key, _)| key);
             // A plain color or paint stays as its still: there is nothing to play, so no timer for it.
-            let tile = s.hovered_tile.filter(|&i| {
+            let tile = s.effects.hovered_tile.filter(|&i| {
                 seen && gallery
-                    && s.screen == Screen::Lighting
+                    && s.screen.shows_lighting()
                     && EffectKind::ALL
                         .get(i)
                         .is_some_and(|&k| thumbs::moves(&[thumbs::demo_layer(k)]))
             });
-            let detail = s.selected_profile.clone().filter(|id| {
-                seen && s.screen == Screen::Profiles
-                    && known_layers(s, id).is_some_and(thumbs::moves)
+            let detail = s.looks.selected.clone().filter(|id| {
+                seen && s.screen == Screen::Looks && known_layers(s, id).is_some_and(thumbs::moves)
             });
 
             match tile {
@@ -167,28 +154,19 @@ impl App {
                 Some(_) => {}
                 None => s.anim.detail = None,
             }
-            (tile, detail, preset)
+            tile
         };
         if tile.is_none() {
             self.with_model(|m| m.set_gallery_hot(-1));
         }
-        if tile.is_none() && detail.is_none() && preset.is_none() {
-            self.anim_timer.stop();
-            return;
+        if self.state.borrow().anim.plays() {
+            self.anim_tick();
         }
-        if !self.anim_timer.running() {
-            let weak = self.me.clone();
-            self.anim_timer.start(TimerMode::Repeated, FRAME, move || {
-                if let Some(app) = weak.upgrade() {
-                    app.anim_tick();
-                }
-            });
-        }
-        self.anim_tick();
+        self.update_motion();
     }
 
     /// Draws the next frame of every playing picture.
-    fn anim_tick(&self) {
+    pub(super) fn anim_tick(&self) {
         let (dw, dh) = self.detail_size();
         let (tw, th) = self.tile_size();
         let (pw, ph) = self.preset_preview_size();

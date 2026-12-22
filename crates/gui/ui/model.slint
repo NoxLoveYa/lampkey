@@ -1,12 +1,11 @@
 import { Theme } from "theme.slint";
+import { Shell } from "shell/state.slint";
 import { Screen, Tool, StatusKind, KeyCap, DeviceRow, LayoutOption, CheckPhase, LayerKind, LayerRow, AddOption, ProfileRow, StripStop, Prompt } from "types.slint";
 
 // What the screens show and what they ask for. Rust (`src/app`) fills the `in` properties and answers the
 // callbacks; the screens hold no daemon knowledge.
 export global Model {
-    in-out property <Screen> screen: Screen.lighting;
-    // A calm inline error; empty hides the banner.
-    in-out property <string> error;
+    in-out property <Screen> screen <=> Shell.screen;
 
     // The theme switch of Settings.
     in-out property <bool> dark <=> Theme.dark;
@@ -22,7 +21,6 @@ export global Model {
     in property <int> devices-attention;
     in property <string> selected-status;
     in property <StatusKind> selected-kind;
-    in-out property <bool> device-menu-open;
 
     // Lighting.
     in property <[KeyCap]> keys;
@@ -217,7 +215,7 @@ export global Model {
     // The inspector's preset menu is open (the combo opens it; tests and shortcuts can too).
     in-out property <bool> preset-menu-open;
 
-    // ---- Confirm dialog, snack ----
+    // ---- Confirm dialog ----
     in-out property <Prompt> prompt: Prompt.none;
     in property <string> prompt-title;
     in property <string> prompt-body;
@@ -228,12 +226,6 @@ export global Model {
     callback prompt-primary-clicked();
     callback prompt-secondary-clicked();
     callback prompt-cancelled();
-
-    in property <string> snack-text;
-    in property <bool> snack-open;
-    // A button on the snack ("Undo"); empty for none.
-    in property <string> snack-action;
-    callback snack-action-clicked();
 
     // ---- Profiles screen ----
     in property <string> pd-name;
@@ -284,8 +276,4 @@ export global Model {
     callback theme-picked(bool);
     callback open-data-folder();
     callback reset-settings();
-
-    // The window tells what it shows, so the controller can start and stop the live preview.
-    callback screen-changed(Screen);
-    callback visibility-changed(bool);
 }

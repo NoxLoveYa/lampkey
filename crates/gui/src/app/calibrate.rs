@@ -21,8 +21,8 @@ use led_core::{
 use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use super::{
-    App, SnackAction, Tag,
-    stage::{CHECK_CAP, caps},
+    App, Tag,
+    canvas::{CHECK_CAP, caps},
     sync_model,
 };
 use crate::{
@@ -727,7 +727,7 @@ impl App {
         let entry = match saved {
             Some(Ok(entry)) => entry,
             Some(Err(e)) => {
-                self.show_snack(&format!("Couldn't save the switch: {e}"));
+                self.toast(&format!("Couldn't save the switch: {e}"));
                 return;
             }
             None => return,
@@ -736,9 +736,10 @@ impl App {
         let device_name = self.entry(&device).map_or_else(String::new, |e| e.name);
         self.cal_close();
         self.sync_device_rows();
-        self.show_snack_action(
+        self.toast_with(
             &format!("Saved. {device_name} now uses {}.", entry.name),
-            SnackAction::UndoSwitch { device, before },
+            "Undo",
+            move |app| app.undo_switch(device, before),
         );
     }
 
@@ -761,9 +762,9 @@ impl App {
                     || path.display().to_string(),
                     |n| n.to_string_lossy().into_owned(),
                 );
-                self.show_snack(&format!("Exported to {shown}"));
+                self.toast(&format!("Exported to {shown}"));
             }
-            Err(e) => self.show_snack(&format!("Couldn't export the switch: {e}")),
+            Err(e) => self.toast(&format!("Couldn't export the switch: {e}")),
         }
     }
 
@@ -776,6 +777,6 @@ impl App {
             },
             Tag::SetSwitch(device),
         );
-        self.show_snack("Undone. The previous setting is back.");
+        self.toast("Undone. The previous setting is back.");
     }
 }
