@@ -281,6 +281,10 @@ export async function presetsChecks() {
     await p.close();
   });
 
+}
+
+/** The second half of the presets page: a group of its own, so that both run at once. */
+export async function presetsMoreChecks() {
   await scenario('presets reduced motion', async () => {
     const p = await openPage(`${base}presets.html`, { reduced: true });
     p.name = 'presets (reduced motion)';

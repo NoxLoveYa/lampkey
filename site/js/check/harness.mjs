@@ -13,8 +13,11 @@ export const siteDir = fileURLToPath(new URL('../../', import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** The groups of site.check.mjs; any other argument is the Chrome to use. */
+export const GROUPS = ['pages', 'presets', 'presets-more'];
+
 function findChrome() {
-  const given = process.argv[2] || process.env.CHROME_PATH;
+  const given = process.argv.slice(2).find((a) => !GROUPS.includes(a)) || process.env.CHROME_PATH;
   if (given) return given;
   const files = {
     win32: ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'],
@@ -62,7 +65,8 @@ export const manyBase = `${origin}/many/led-setter/`;
 const chromeExe = findChrome();
 if (!chromeExe) { console.error('no Chrome found: pass its path or set CHROME_PATH'); process.exit(2); }
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'site-check-'));
-const chrome = spawn(chromeExe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--window-size=1400,1000', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+// WebGL on the GPU on a Windows desktop (software rendering takes most of the cores); SwiftShader on CI and elsewhere
+const chrome = spawn(chromeExe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-sandbox', ...(process.platform === 'win32' && !process.env.CI ? ['--enable-gpu', '--use-angle=d3d11'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--ignore-gpu-blocklist', '--window-size=1400,1000', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 let finished = false;
 function finish(code) {
   if (finished) return;
@@ -71,7 +75,7 @@ function finish(code) {
   server.close();
   setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* the browser still holds a file: the OS temp folder is cleaned later */ } process.exit(code); }, 500);
 }
-const hard = setTimeout(() => { console.error(`TIMEOUT after 360 s${chromeLog.trim() ? `\nChrome said:\n${chromeLog.trim()}` : ''}`); finish(2); }, 360000);
+const hard = setTimeout(() => { console.error(`TIMEOUT after 540 s${chromeLog.trim() ? `\nChrome said:\n${chromeLog.trim()}` : ''}`); finish(2); }, 540000); // under the 10 minutes of a CI job: the run says what it saw
 let chromeLog = ''; // what the browser says on its own (a GPU process that died, a tab that crashed), shown when a check fails
 const wsUrl = await new Promise((resolve) => {
   let buf = '';
@@ -103,14 +107,15 @@ const VK = { Escape: 27, Enter: 13, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 3
 // how many boards of the presets page's opening hold a preview (presets/shelf.js)
 export const opening = `(+document.querySelector('#shelf')?.dataset.previews || 0)`;
 
-// `hold(url)`: true for a request of the site that never gets an answer (a line too slow to deliver it).
-// `before`: a script that runs ahead of the page's own.
-export async function openPage(url, { reduced = false, viewport = null, hold = null, before = '' } = {}) {
+// `hold(url)`: true for a request of the site that gets no answer (a line too slow to deliver it) until `page.unhold()`.
+// `fail(url)`: true for one the server cannot give. `before`: a script that runs ahead of the page's own.
+export async function openPage(url, { reduced = false, viewport = null, hold = null, fail = null, before = '' } = {}) {
   const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
   const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
   const S = (method, params) => send(method, params, sessionId);
   const problems = [];
   const requests = []; // every address asked for
+  const held = []; // the requests `hold` keeps back
   listeners.push((m) => {
     if (m.sessionId !== sessionId) return;
     const p = m.params;
@@ -122,8 +127,9 @@ export async function openPage(url, { reduced = false, viewport = null, hold = n
     if (m.method === 'Fetch.requestPaused') {
       requests.push(p.request.url);
       const own = p.request.url.startsWith(origin);
-      if (own && hold?.(p.request.url)) return;
-      if (own) S('Fetch.continueRequest', { requestId: p.requestId });
+      if (own && hold?.(p.request.url)) held.push(p.requestId);
+      else if (own && fail?.(p.request.url)) S('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 503 });
+      else if (own) S('Fetch.continueRequest', { requestId: p.requestId });
       else S('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/css' }], body: '' });
     }
   });
@@ -158,6 +164,7 @@ export async function openPage(url, { reduced = false, viewport = null, hold = n
     requests,
     ev,
     send: S,
+    unhold: () => Promise.all(held.splice(0).map((requestId) => S('Fetch.continueRequest', { requestId }))),
     stats: () => ev('({...window.__site, live: __site.create - __site.destroy, contexts: __site.contexts()})'),
     /** A click on the page's link in the navigation, and the page is there with nothing of the old one left. */
     async go(id) {

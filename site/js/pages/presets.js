@@ -258,6 +258,8 @@ async function build(site) {
       const id = fromHash();
       if (scene && !id && how.moving) scene.show(how);
       else if (stage && !id) stage.rest();
+      // the large keyboard has not joined yet (the line is slow): what the page before left on it rests all the same
+      else if (how.moving && !id) site.stage.then((got) => { if (shown && !stage && !detail.id) got.rest(); }).catch((e) => console.warn(e));
       if (opened) join();
       if (id) followHash(); // not awaited: a slow or failed file must not hold up the page; the dialog says what went wrong
       follow();

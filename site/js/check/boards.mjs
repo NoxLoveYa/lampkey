@@ -17,9 +17,12 @@ export async function boardChecks() {
     await h.waitFor('the hero label', `document.querySelector('#hero-now').textContent !== ''`);
     await h.settled();
     check('home (reduced motion): the pause button starts pressed', await h.ev(`document.querySelector('#motion-toggle').getAttribute('aria-pressed') === 'true'`));
+    // a busy machine draws its last still picture late: nothing is compared before 600 ms without a new one
+    await h.waitFor('the last picture', `(() => { const now = __site.render + '/' + document.querySelector('#ground-canvas').dataset.frames; if (window.__seen !== now) { window.__seen = now; window.__since = performance.now(); } return performance.now() - window.__since >= 600; })()`).catch(() => {});
     const [h0, hg0] = [await h.stats(), await ground(h)];
     await sleep(600);
-    check('home (reduced motion): the ground and the boards are still pictures', hg0.state === 'live' && (await ground(h)).frames === hg0.frames && (await h.stats()).render === h0.render && h0.heroLit > 0, JSON.stringify({ ...hg0, lit: h0.heroLit }));
+    const [h1, hg1] = [await h.stats(), await ground(h)];
+    check('home (reduced motion): the ground and the boards are still pictures', hg0.state === 'live' && hg1.frames === hg0.frames && h1.render === h0.render && h0.heroLit > 0, `${h1.render - h0.render} renders and ${hg1.frames - hg0.frames} ground frames in 600 ms, ${JSON.stringify({ ...hg0, lit: h0.heroLit })}`);
     await h.go('effects');
     check('home (reduced motion): the effects board shows its effect on arrival', await h.reaches('the lit board', effectLit('ripple'), 5000));
     await h.ev(`document.querySelector('input[name="effect"][value="fade"]').click()`);

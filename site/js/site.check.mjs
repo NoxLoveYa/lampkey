@@ -1,4 +1,5 @@
-// Run `cargo xtask site` first, then `node site/js/site.check.mjs [chrome]`.
+// Run `cargo xtask site` first, then `node site/js/site.check.mjs [group] [chrome]`. Without a group all of it runs; the
+// groups (`pages`, `presets`, `presets-more`) share nothing, and CI runs them at once.
 // Serves site/ under /led-setter/ (as GitHub Pages does), loads the pages in headless Chrome with the
 // real engine and fails on: an address that opens on another page or without its own title; a change of page that loads a
 // document, the engine or the index; Back, Forward, a refresh or an old link that does not lead where it should; quick clicks
@@ -13,22 +14,29 @@
 // that is flat, of one hue or without clean colour, on home or presets; a page whose board draws nothing, or lies over its text once WebGL is lost. A second view of the site holds
 // some 260 presets (the real ones, copied under new ids, in memory) so that more cards than the live limit are on screen.
 // No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
-// Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. Gives up after 360 s; it takes 160 to 200 s.
-// SITE_CHECK_CPU_THROTTLE=<rate> runs every page <rate> times slower (a busy runner); 6 passes in about 250 s.
+// Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. A run takes about 140 s on a GPU and gives up after 540 s.
+// SITE_CHECK_CPU_THROTTLE=<rate> runs every page <rate> times slower (a busy runner); 6 passes in about 260 s.
 // The checks are in check/: harness.mjs (server, browser), router.mjs (addresses, navigation), boards.mjs (the
-// keyboard on each page), presets.mjs, ground.mjs and preloads.mjs.
+// keyboard on each page), faults.mjs (what is late or fails), presets.mjs, ground.mjs and preloads.mjs.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { PAGES, check, done, siteDir } from './check/harness.mjs';
+import { GROUPS, PAGES, check, done, siteDir } from './check/harness.mjs';
 import { boardChecks } from './check/boards.mjs';
+import { faultChecks } from './check/faults.mjs';
 import { preloadChecks } from './check/preloads.mjs';
-import { presetsChecks } from './check/presets.mjs';
+import { presetsChecks, presetsMoreChecks } from './check/presets.mjs';
 import { routerChecks } from './check/router.mjs';
 
-preloadChecks();
-for (const { file } of PAGES) check(`${file} names no vendor (what is said of vendors comes from the catalog)`, !/wooting/i.test(fs.readFileSync(path.join(siteDir, file), 'utf8')));
-await routerChecks();
-await presetsChecks();
-await boardChecks();
+const group = process.argv.slice(2).find((a) => GROUPS.includes(a));
+const wanted = (name) => !group || group === name;
+if (wanted('pages')) {
+  preloadChecks();
+  for (const { file } of PAGES) check(`${file} names no vendor (what is said of vendors comes from the catalog)`, !/wooting/i.test(fs.readFileSync(path.join(siteDir, file), 'utf8')));
+  await routerChecks();
+  await boardChecks();
+  await faultChecks();
+}
+if (wanted('presets')) await presetsChecks();
+if (wanted('presets-more')) await presetsMoreChecks();
 done();
