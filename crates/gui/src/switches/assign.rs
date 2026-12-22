@@ -1,4 +1,5 @@
-//! The `SwitchSetting` a pick sends: the board's switch, and the keys that have another one.
+//! The `SwitchSetting` a pick sends: the board's switch, the keys that have another one, and the keys left out of the
+//! correction.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,7 +21,8 @@ fn no_correction() -> SwitchSetting {
 }
 
 /// The setting after the user picks `pick` for the whole board (`None` is "No correction"). Keys that have their
-/// own switch keep it, unless it is the one just picked. `None` when nothing is corrected at all.
+/// own switch keep it, unless it is the one just picked. A key left out of the correction stays left out, also of the
+/// switch picked after "No correction". `None` when there is nothing to store.
 pub fn with_base(current: Option<&SwitchSetting>, pick: Option<&Entry>) -> Option<SwitchSetting> {
     let mut setting = match pick {
         Some(e) => SwitchSetting::new(&e.id, &e.name, e.gains.unwrap_or(NEUTRAL)),
@@ -28,8 +30,31 @@ pub fn with_base(current: Option<&SwitchSetting>, pick: Option<&Entry>) -> Optio
     };
     setting.keys = current.map(|s| s.keys.clone()).unwrap_or_default();
     let base = setting.id.clone();
-    setting.keys.retain(|_, ks| ks.id != base);
+    setting
+        .keys
+        .retain(|_, ks| ks.id != base || base == NONE_ID);
     simplify(setting)
+}
+
+/// The keys left out of the correction: those with "No correction" of their own.
+pub fn left_out(setting: &SwitchSetting) -> BTreeSet<KeyId> {
+    let none = setting.keys.iter().filter(|(_, ks)| ks.id == NONE_ID);
+    none.map(|(key, _)| *key).collect()
+}
+
+/// Leaves out `keys` and no others. A key that had another switch and is not left out keeps it.
+pub fn leave_out(setting: &mut SwitchSetting, keys: &BTreeSet<KeyId>) {
+    setting.keys.retain(|_, ks| ks.id != NONE_ID);
+    for key in keys {
+        let none = KeySwitch::new(NONE_ID, NONE_NAME, NEUTRAL);
+        setting.keys.insert(*key, none);
+    }
+}
+
+/// The keys with another switch than the board. One left out of a board without a correction does not differ.
+pub fn differing(setting: &SwitchSetting) -> impl Iterator<Item = (KeyId, &KeySwitch)> {
+    let other = setting.keys.iter().filter(|(_, ks)| ks.id != setting.id);
+    other.map(|(key, ks)| (*key, ks))
 }
 
 /// `None` when the base is "No correction" and no key differs: nothing to store.
@@ -73,10 +98,10 @@ pub struct Group {
     pub keys: Vec<KeyId>,
 }
 
-/// The overrides of `setting` by switch, sorted by name then id; the keys of a group are in key order.
+/// The keys of `setting` that differ, by switch, sorted by name then id; the keys of a group are in key order.
 pub fn groups(setting: &SwitchSetting) -> Vec<Group> {
     let mut by_id: BTreeMap<&str, Group> = BTreeMap::new();
-    for (key, ks) in &setting.keys {
+    for (key, ks) in differing(setting) {
         by_id
             .entry(&ks.id)
             .or_insert_with(|| Group {
@@ -85,7 +110,7 @@ pub fn groups(setting: &SwitchSetting) -> Vec<Group> {
                 keys: Vec::new(),
             })
             .keys
-            .push(*key);
+            .push(key);
     }
     let mut list: Vec<Group> = by_id.into_values().collect();
     list.sort_by(|a, b| (a.name.to_lowercase(), &a.id).cmp(&(b.name.to_lowercase(), &b.id)));
@@ -147,6 +172,34 @@ mod tests {
         let mut s = kept;
         clear(&mut s, &keys(&[KeyId::KeyW]));
         assert_eq!(simplify(s), None);
+    }
+
+    #[test]
+    fn keys_left_out_stay_so_through_every_switch() {
+        let jade = entry("gateron/jade", "Jade", Some([1.0, 0.78, 0.76]));
+        let red = entry("cherry/red", "Red", Some([1.0, 0.9, 0.9]));
+        let mut s = with_base(None, Some(&jade)).unwrap();
+        assign(&mut s, &keys(&[KeyId::KeyA, KeyId::KeyB]), Some(&red));
+        leave_out(&mut s, &keys(&[KeyId::Space, KeyId::KeyB]));
+        assert_eq!(left_out(&s), keys(&[KeyId::Space, KeyId::KeyB]));
+        assert_eq!(s.keys[&KeyId::KeyA].id, "cherry/red");
+        s.validate().unwrap();
+        // The same choice again changes nothing; another one lets a key go.
+        let mut again = s.clone();
+        leave_out(&mut again, &left_out(&s));
+        assert_eq!(again, s);
+        leave_out(&mut again, &keys(&[KeyId::Space]));
+        assert_eq!(left_out(&again), keys(&[KeyId::Space]));
+
+        // Another switch, then none: nothing differs then, and the next switch still leaves it out.
+        let other = with_base(Some(&again), Some(&red)).unwrap();
+        assert_eq!(left_out(&other), keys(&[KeyId::Space]));
+        let none = with_base(Some(&other), None).unwrap();
+        assert_eq!((none.id.as_str(), groups(&none).len()), (NONE_ID, 0));
+        none.validate().unwrap();
+        let back = with_base(Some(&none), Some(&jade)).unwrap();
+        assert_eq!(left_out(&back), keys(&[KeyId::Space]));
+        assert_eq!(groups(&back).len(), 1);
     }
 
     #[test]

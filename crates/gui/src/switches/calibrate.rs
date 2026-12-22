@@ -1,11 +1,13 @@
 //! The flow of the calibration (`docs/SWITCHES.md` §5, §6), without a window: the rounds of the 3 x 3 search with
-//! Back and "None look white", the sliders of the result step, the pacing of the frames they send, and the switch
-//! file a save writes. `app/calibrate.rs` puts it on screen and sends the patterns to the daemon.
+//! Back and "None look white", the wheel and the sliders of the result step, the pacing of the frames they send, and
+//! the switch file a save writes. `app/calibrate.rs` puts it on screen and sends the patterns to the daemon.
 
 use led_core::switches::{
     CELLS, Calibration, CalibrationPattern, How, MAX_TEXT, ROUNDS, Round, SWITCH_SCHEMA,
     SwitchFile, SwitchSetting, U_MAX, V_MAX, from_uv, to_uv,
 };
+
+use super::wheel;
 
 /// The result step's slider step, and the larger step of PgUp / PgDn. The dialog reads them from the window.
 pub const SLIDER_STEP: f32 = 0.05;
@@ -26,7 +28,7 @@ struct Step {
     pick: Option<usize>,
 }
 
-/// The result step: the point the sliders show, and where "Reset" goes back to.
+/// The result step: the point that the wheel and the sliders both show, and where "Reset" goes back to.
 #[derive(Debug, Clone, Copy)]
 struct Fine {
     uv: [f32; 2],
@@ -255,6 +257,27 @@ impl Flow {
     pub fn nudge(&mut self, axis: usize, by: f32) -> Option<CalibrationPattern> {
         let at = self.uv()?[axis.min(1)];
         self.slide(axis, at + by)
+    }
+
+    /// Where the handle of the wheel is: always the point the sliders show.
+    pub fn on_wheel(&self) -> Option<[f32; 2]> {
+        self.uv().map(|uv| wheel::place_of(from_uv(uv)))
+    }
+
+    /// Where "Reset" puts the handle.
+    pub fn start_on_wheel(&self) -> Option<[f32; 2]> {
+        self.fine.map(|f| wheel::place_of(from_uv(f.origin)))
+    }
+
+    /// The handle goes to a place on the wheel, or to the edge nearest to it.
+    pub fn turn_to(&mut self, at: [f32; 2]) -> Option<CalibrationPattern> {
+        self.go(to_uv(wheel::gains_at(at)))
+    }
+
+    /// One arrow key or page key on the wheel.
+    pub fn turn_by(&mut self, by: [f32; 2]) -> Option<CalibrationPattern> {
+        let [x, y] = self.on_wheel()?;
+        self.turn_to([x + by[0], y + by[1]])
     }
 
     pub fn reset(&mut self) -> Option<CalibrationPattern> {
@@ -633,6 +656,48 @@ mod tests {
         let uv = flow.uv().unwrap();
         assert!((uv[0] - 0.3).abs() < 1e-5);
         assert_eq!(uv[1], v);
+    }
+
+    #[test]
+    fn the_wheel_and_the_sliders_show_one_colour() {
+        let mut flow = Flow::new(to_uv([1.0, 0.76, 0.81]));
+        assert!(flow.on_wheel().is_none(), "there is no wheel in a round");
+        flow.by_hand();
+        let start = flow.on_wheel().unwrap();
+        assert!(near(flow.start_on_wheel().unwrap(), start));
+
+        flow.turn_to([0.5, -0.3]).unwrap();
+        assert!((flow.on_wheel().unwrap()[0] - 0.5).abs() < 2e-3);
+        flow.pattern().validate().unwrap();
+        // A slider moves the handle, the wheel the sliders.
+        flow.slide(0, -0.5).unwrap();
+        assert!(flow.on_wheel().unwrap()[0] < 0.0, "cooler is left");
+        flow.turn_to([0.6, 0.0]).unwrap();
+        assert!(flow.uv().unwrap()[0] > 0.3);
+
+        // There and back with the arrows is where it was; the edge holds the handle.
+        let before = flow.on_wheel().unwrap();
+        for by in [[0.04, 0.0], [0.0, 0.16], [-0.04, 0.0], [0.0, -0.16]] {
+            flow.turn_by(by).unwrap();
+        }
+        let after = flow.on_wheel().unwrap();
+        assert!((after[0] - before[0]).hypot(after[1] - before[1]) < 5e-3);
+        for _ in 0..40 {
+            if let Some(pattern) = flow.turn_by([0.16, 0.16]) {
+                pattern.validate().unwrap();
+            }
+        }
+        let [x, y] = flow.on_wheel().unwrap();
+        assert!((x.hypot(y) - 1.0).abs() < 2e-3);
+
+        flow.turn_to([0.0, 0.0]).unwrap();
+        assert_eq!(
+            flow.uv().unwrap(),
+            [0.0, 0.0],
+            "the middle is no correction"
+        );
+        flow.reset().unwrap();
+        assert!(near(flow.on_wheel().unwrap(), start));
     }
 
     #[test]
