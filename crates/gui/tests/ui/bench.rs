@@ -32,6 +32,7 @@ fn ticks() {
         for (name, screen) in [
             ("Lighting", Screen::Lighting),
             ("Customise", Screen::Customise),
+            ("Layers", Screen::Layers),
             ("Effect picker", Screen::Picker),
             ("Presets", Screen::Presets),
         ] {
