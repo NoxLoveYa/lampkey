@@ -2,10 +2,10 @@
 //! layers an upper one hides, and where a dragged card lands.
 //! `layers[0]` is the top layer, as in the profile.
 
-use led_core::{EffectKind, Layer};
+use led_core::{BlendMode, EffectKind, EffectSpec, Layer, Rgb};
 
 /// The effects that draw on every key: Static, Breathing, Wave, Spectrum and the scenes that cover. Paint draws
-/// only its keys and the reactive effects only what is pressed, so layers below show through them.
+/// only its keys and the reactive effects only what is pressed.
 pub fn fills_every_key(kind: EffectKind) -> bool {
     match kind {
         EffectKind::Scene(scene) => scene.covers(),
@@ -29,12 +29,32 @@ pub fn insert_index(layers: &[Layer], kind: EffectKind) -> usize {
         .unwrap_or(layers.len())
 }
 
-/// True when `layer` hides everything below it: visible, fully opaque, every key, no mask.
+/// True when `layer` hides everything below it: visible, fully opaque, every key, no mask, and a mode that lets
+/// nothing through. Under Blend what is below shows wherever the layer is not fully lit, so only a still colour
+/// at full light hides it: an effect that moves or dims has keys that do not.
 fn hides_below(layer: &Layer) -> bool {
     layer.enabled
         && layer.opacity >= 1.0
         && layer.mask.is_none()
         && fills_every_key(layer.effect.kind())
+        && match (layer.blend, &layer.effect) {
+            (BlendMode::Cover, _) => true,
+            (BlendMode::Blend, EffectSpec::Static { colors, .. }) => {
+                layer.brightness >= 1.0 && stays_full(colors)
+            }
+            _ => false,
+        }
+}
+
+/// True when every colour of the gradient through `colors` has a channel at 255. Between two stops that is sure
+/// only for a channel both have full: halfway from red to green no channel is.
+fn stays_full(colors: &[Rgb]) -> bool {
+    let share = |a: &Rgb, b: &Rgb| [(a.r, b.r), (a.g, b.g), (a.b, b.b)].contains(&(255, 255));
+    match colors {
+        [] => false,
+        [only] => share(only, only),
+        _ => colors.windows(2).all(|pair| share(&pair[0], &pair[1])),
+    }
 }
 
 /// For each layer, the index of the topmost layer above it that hides it.
@@ -119,23 +139,69 @@ mod tests {
         assert_eq!(insert_index(&[], Paint), 0);
     }
 
+    fn cover(kind: EffectKind) -> Layer {
+        Layer {
+            blend: BlendMode::Cover,
+            ..layer(kind)
+        }
+    }
+
+    fn still(colors: &[Rgb]) -> Layer {
+        Layer::new(EffectSpec::Static {
+            colors: colors.to_vec(),
+            direction: led_core::Direction::Right,
+        })
+    }
+
     #[test]
-    fn a_visible_opaque_full_key_layer_covers_everything_below() {
+    fn a_visible_opaque_full_key_cover_layer_covers_everything_below() {
         use EffectKind::*;
-        let layers = stack(&[Paint, Wave, Static, Paint]);
+        let layers = [layer(Paint), cover(Wave), cover(Static), layer(Paint)];
         assert_eq!(covered_by(&layers), [None, None, Some(1), Some(1)]);
+    }
+
+    #[test]
+    fn under_blend_only_a_still_colour_at_full_light_hides() {
+        let hides = |top: Layer| covered_by(&[top, layer(EffectKind::Wave)])[1].is_some();
+        let (red, green, pink) = (
+            Rgb::new(255, 0, 0),
+            Rgb::new(0, 255, 0),
+            Rgb::new(255, 0, 128),
+        );
+        assert!(hides(still(&[red])));
+        assert!(hides(still(&[red, pink])), "red stays full between them");
+        assert!(!hides(still(&[red, green])), "halfway is half lit");
+        assert!(!hides(still(&[Rgb::new(254, 254, 254)])));
+        assert!(!hides(still(&[red, Rgb::BLACK])));
+        let dimmed = Layer {
+            brightness: 0.9,
+            ..still(&[red])
+        };
+        assert!(!hides(dimmed));
+        assert!(!hides(layer(EffectKind::Wave)), "a moving effect");
+        for mode in BlendMode::ALL {
+            let top = Layer {
+                blend: mode,
+                ..still(&[red])
+            };
+            let full = matches!(mode, BlendMode::Blend | BlendMode::Cover);
+            assert_eq!(hides(top), full, "{mode:?}");
+        }
+        // Cover hides with any effect that fills every key, but not with one that leaves keys out.
+        assert!(hides(cover(EffectKind::Wave)));
+        assert!(!hides(cover(EffectKind::Ripple)));
     }
 
     #[test]
     fn hidden_translucent_masked_and_partial_layers_cover_nothing() {
         use EffectKind::*;
-        let mut layers = stack(&[Wave, Static, Breathing, Ripple, Paint]);
+        let mut layers: Vec<Layer> = [Wave, Static, Breathing, Ripple, Paint].map(cover).into();
         layers[0].enabled = false;
         layers[1].opacity = 0.99;
         layers[2].mask = Some(Default::default());
         assert_eq!(covered_by(&layers), [None; 5]);
         // The first cover found from the top is the one named, even when a lower one covers too.
-        let layers = stack(&[Static, Spectrum, Paint]);
+        let layers = [cover(Static), cover(Spectrum), layer(Paint)];
         assert_eq!(covered_by(&layers), [None, Some(0), Some(0)]);
         assert!(covered_by(&[]).is_empty());
     }
