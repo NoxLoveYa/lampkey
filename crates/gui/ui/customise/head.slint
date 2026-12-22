@@ -1,0 +1,66 @@
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Icons } from "../parts/icon.slint";
+import { MenuButton } from "../parts/menu.slint";
+import { Head } from "../shell/head.slint";
+import { Screen, Shell } from "../shell/state.slint";
+import { CustomiseUi } from "state.slint";
+
+// The top of the screens that edit a layer: the look, the layer (it leads to the layers), and what one can do.
+export component CustomiseHead inherits Head {
+    callback done();
+
+    title: CustomiseUi.look;
+    sub: CustomiseUi.sub;
+    sub-leads: CustomiseUi.ready;
+    sub-clicked => { Shell.go(Screen.layers); }
+
+    Button {
+        kind: ButtonKind.quiet;
+        icon: CustomiseUi.paused ? Icons.play : Icons.pause;
+        tip: CustomiseUi.paused ? "Play the picture" : "Pause the picture";
+        clicked => { CustomiseUi.pause(); }
+    }
+
+    MenuButton {
+        icon: Icons.dots;
+        tip: "More";
+        rows: [
+            {
+                text: "Show changes on the keyboard",
+                sub: CustomiseUi.live ? "As you make them" : "Off: the keyboard keeps the saved look",
+                icon: Icons.kbd,
+                checked: CustomiseUi.live,
+            },
+            {
+                text: "Save this layer as a preset",
+                sub: "Its effect, colours and speed",
+                icon: Icons.bookmark,
+                gap: true,
+                disabled: !CustomiseUi.ready,
+            },
+            { text: "Rename layer", icon: Icons.edit, disabled: !CustomiseUi.ready },
+        ];
+        picked(i) => {
+            if (i == 0) { CustomiseUi.set-live(!CustomiseUi.live); }
+            if (i == 1) { CustomiseUi.save-as-preset(); }
+            if (i == 2) { CustomiseUi.rename(); }
+        }
+    }
+
+    if CustomiseUi.edited: Button {
+        text: "Undo changes";
+        clicked => { CustomiseUi.undo-changes(); }
+    }
+
+    if CustomiseUi.edited: Button {
+        text: "Save";
+        kind: ButtonKind.main;
+        clicked => { CustomiseUi.save(); }
+    }
+
+    Button {
+        text: "Done";
+        kind: CustomiseUi.edited ? ButtonKind.plain : ButtonKind.main;
+        clicked => { root.done(); }
+    }
+}

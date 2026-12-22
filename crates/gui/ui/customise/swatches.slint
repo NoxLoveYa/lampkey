@@ -1,0 +1,205 @@
+import { Tokens, Curve } from "../tokens.slint";
+import { Control } from "../parts/control.slint";
+import { Icon, Icons } from "../parts/icon.slint";
+import { CustomiseUi } from "state.slint";
+
+// The thin inner line of a colour, so that a dark one shows on a dark sheet, and its answer to the pointer.
+export component SwatchFace inherits Rectangle {
+    in property <bool> hover;
+
+    Rectangle {
+        border-radius: root.border-radius;
+        background: Tokens.sheet;
+        opacity: root.hover ? 0.14 : 0;
+        animate opacity { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Tokens.edge;
+    }
+}
+
+component Swatch inherits Control {
+    in property <color> colour;
+    in property <bool> open;
+    in property <bool> lifted;
+    // The row gives it the focus.
+    in property <bool> called;
+    callback arrived();
+
+    accessible-role: button;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    background: root.colour;
+
+    function answer() {
+        if (root.called) {
+            root.focus();
+            root.arrived();
+        }
+    }
+    changed called => { root.answer(); }
+    init => { root.answer(); }
+
+    SwatchFace {
+        border-radius: root.border-radius;
+        hover: root.hover;
+    }
+
+    if root.lifted: Rectangle {
+        border-radius: root.border-radius;
+        background: Tokens.sheet.with-alpha(0.6);
+    }
+
+    if root.open: Rectangle {
+        x: 3px;
+        y: root.height + 4px;
+        width: root.width - 6px;
+        height: 4px;
+        border-radius: 2px;
+        background: Tokens.ink;
+    }
+}
+
+// The colours of the layer and "+". They share the width: one row, above eight colours two rows of eight. While one is
+// open they are lower and all in one row. One Tab stop: the arrows move, Enter opens and closes, Delete removes, Alt
+// with an arrow moves the colour, and so does the pointer.
+export component Swatches inherits Rectangle {
+    // The swatch to give the focus.
+    in-out property <int> called: -1;
+
+    property <int> count: CustomiseUi.colours.length;
+    property <bool> open: CustomiseUi.open >= 0;
+    property <bool> two-rows: !root.open && root.count > 8;
+    property <length> gap: root.open ? 4px : 6px;
+    property <length> tall: root.open ? 32px : Tokens.low ? 46px : 52px;
+    property <length> cell-height: root.two-rows ? (Tokens.low ? 25px : 27px) : root.tall;
+    property <length> plus-side: root.open ? 40px : root.tall;
+    property <length> shared: root.width - (CustomiseUi.can-add ? root.plus-side + root.gap : 0px) - (root.count - 1) * root.gap;
+    property <length> cell-width: root.two-rows ? (root.width - 7 * root.gap) / 8
+        : root.count == 1 ? min(180px, root.shared)
+        : root.shared / max(1, root.count);
+    property <length> step-x: root.cell-width + root.gap;
+    property <length> step-y: root.cell-height + root.gap;
+    property <int> stop: max(0, root.open ? CustomiseUi.open : root.last);
+    // The one that had the focus last.
+    property <int> last;
+    // The colour under the pointer while it is dragged, and where it goes.
+    property <int> dragged: -1;
+    property <int> target;
+
+    pure function cell-x(i: int) -> length { (root.two-rows ? mod(i, 8) : i) * root.step-x }
+    pure function cell-y(i: int) -> length { root.two-rows ? floor(i / 8) * root.step-y : 0px }
+    pure function cell-at(x: length, y: length) -> int {
+        root.two-rows
+            ? min(root.count - 1, max(0, min(7, floor(x / root.step-x))) + 8 * max(0, min(1, floor(y / root.step-y))))
+            : max(0, min(root.count - 1, floor(x / root.step-x)))
+    }
+    function remove(i: int) {
+        CustomiseUi.remove-colour(i);
+        root.called = min(i, root.count - 1);
+    }
+
+    height: root.two-rows ? root.step-y + root.cell-height : root.cell-height;
+    accessible-role: groupbox;
+    accessible-label: "Colours";
+
+    for colour[i] in CustomiseUi.colours: Swatch {
+        property <length> pressed-at;
+
+        x: root.cell-x(i);
+        y: root.cell-y(i);
+        width: root.cell-width;
+        height: root.cell-height;
+        border-radius: root.two-rows ? 7px : root.open ? (root.count > 8 ? 6px : Tokens.radius-control) : Tokens.radius-card;
+        ring-offset: 2px;
+        colour: colour;
+        open: i == CustomiseUi.open;
+        lifted: i == root.dragged && root.target != i;
+        name: (CustomiseUi.paints ? "Colour of the brush " : "Colour ") + (i + 1) + ", " + CustomiseUi.codes[i];
+        tab-stop: i == min(root.stop, root.count - 1);
+        called: i == root.called;
+        arrived => { root.called = -1; }
+        clicked => { CustomiseUi.colour-clicked(i); }
+        changed has-focus => {
+            if (self.has-focus) { root.last = i; }
+        }
+        changed pressed => {
+            if (self.pressed) {
+                self.pressed-at = self.pointer-x;
+            } else if (root.dragged == i) {
+                root.dragged = -1;
+                if (root.target != i) { CustomiseUi.move-colour(i, root.target); }
+            }
+        }
+        changed pointer-x => {
+            if (self.pressed && !CustomiseUi.paints) {
+                if (abs(self.pointer-x - self.pressed-at) > 6px) { root.dragged = i; }
+                if (root.dragged == i) { root.target = root.cell-at(self.x + self.pointer-x, self.y + self.pointer-y); }
+            }
+        }
+        key(event) => {
+            if (event.modifiers.alt && !CustomiseUi.paints) {
+                if (event.text == Key.LeftArrow && i > 0) {
+                    CustomiseUi.move-colour(i, i - 1);
+                    root.called = i - 1;
+                    return accept;
+                }
+                if (event.text == Key.RightArrow && i + 1 < root.count) {
+                    CustomiseUi.move-colour(i, i + 1);
+                    root.called = i + 1;
+                    return accept;
+                }
+                return reject;
+            }
+            if (event.text == Key.LeftArrow && i > 0) { root.called = i - 1; return accept; }
+            if (event.text == Key.RightArrow && i + 1 < root.count) { root.called = i + 1; return accept; }
+            if (event.text == Key.UpArrow && root.two-rows && i >= 8) { root.called = i - 8; return accept; }
+            if (event.text == Key.DownArrow && root.two-rows && i + 8 < root.count) { root.called = i + 8; return accept; }
+            if (event.text == Key.Home) { root.called = 0; return accept; }
+            if (event.text == Key.End) { root.called = root.count - 1; return accept; }
+            if ((event.text == Key.Delete || event.text == Key.Backspace) && CustomiseUi.can-remove) {
+                root.remove(i);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if CustomiseUi.can-add: Control {
+        x: root.two-rows ? root.cell-x(root.count) : root.count * root.step-x;
+        y: root.cell-y(root.count);
+        width: root.two-rows ? root.cell-width : root.plus-side;
+        height: root.cell-height;
+        border-radius: root.two-rows ? 7px : root.open ? Tokens.radius-control : Tokens.radius-card;
+        ring-offset: 2px;
+        accessible-role: button;
+        name: "Add a colour";
+        tip: "Add a colour";
+        background: self.hover ? Tokens.tone-2 : Tokens.tone;
+        animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+        clicked => {
+            CustomiseUi.add-colour();
+            root.called = CustomiseUi.open;
+        }
+
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            glyph: Icons.plus;
+            tint: Tokens.ink;
+        }
+    }
+
+    // Where the dragged colour goes.
+    if root.dragged >= 0 && root.target != root.dragged: Rectangle {
+        x: root.cell-x(root.target) + (root.target > root.dragged ? root.cell-width + (root.gap - self.width) / 2 : -(root.gap + self.width) / 2);
+        y: root.cell-y(root.target);
+        width: 3px;
+        height: root.cell-height;
+        border-radius: 1.5px;
+        background: Tokens.ink;
+    }
+}

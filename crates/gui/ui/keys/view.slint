@@ -1,7 +1,88 @@
-import { LightingView } from "../lighting.slint";
-import { OldScreen } from "../shell/page.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { ToggleChips } from "../parts/chip.slint";
+import { Ground } from "../parts/control.slint";
+import { H3, Soft, Words } from "../parts/text.slint";
+import { Tokens } from "../tokens.slint";
+import { CustomiseHead } from "../customise/head.slint";
+import { Dock } from "../shell/dock.slint";
+import { StageScreen } from "../shell/stage.slint";
+import { Screen, Shell } from "../shell/state.slint";
+import { KeysUi } from "state.slint";
 
-// Keys of a layer. Until it is built, the screen from before v3.
-export component KeysScreen inherits OldScreen {
-    LightingView { }
+// Keys of a layer: the keyboard is the control, the dock has the sets.
+export component KeysScreen inherits StageScreen {
+    entered => { root.focus-stage(); }
+
+    VerticalLayout {
+        alignment: start;
+
+        CustomiseHead {
+            done => { Shell.go(Screen.customise); }
+        }
+    }
+
+    Dock {
+        sheet: true;
+
+        VerticalLayout {
+            HorizontalLayout {
+                height: 32px;
+                spacing: 24px;
+
+                H3 {
+                    horizontal-stretch: 1;
+                    text: KeysUi.title;
+                    overflow: elide;
+                }
+
+                Words {
+                    text: KeysUi.count;
+                    font-weight: Tokens.weight-strong;
+                    accessible-live-region: AccessibleLiveness.polite;
+                }
+            }
+
+            Rectangle { height: 8px; }
+
+            Soft {
+                text: KeysUi.hint;
+                overflow: elide;
+            }
+
+            Rectangle { vertical-stretch: 1; }
+
+            if KeysUi.ready: HorizontalLayout {
+                height: 32px;
+                spacing: 4px;
+
+                ToggleChips {
+                    name: "Sets of keys";
+                    on: Ground.sheet;
+                    choices: KeysUi.sets;
+                    on-now: KeysUi.sets-on;
+                    toggled(i) => { KeysUi.set-clicked(i); }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                Button {
+                    kind: ButtonKind.quiet;
+                    small: true;
+                    on: Ground.sheet;
+                    text: "Swap";
+                    tip: "Chosen keys and the others change places";
+                    clicked => { KeysUi.swap(); }
+                }
+
+                Button {
+                    kind: ButtonKind.quiet;
+                    small: true;
+                    on: Ground.sheet;
+                    text: "None";
+                    enabled: KeysUi.any-chosen;
+                    clicked => { KeysUi.none(); }
+                }
+            }
+        }
+    }
 }

@@ -1,20 +1,31 @@
-//! Customise: the settings of the selected layer, and the edits that go into the draft.
+//! Customise: the effect, the colours and the motion of one layer. The colour editor and the tools of a painted layer are
+//! in `paint`.
 
-use led_core::{EffectSpec, Rgb};
+mod blends;
+mod old_view;
+
+use std::rc::Rc;
+
+use led_core::{EffectSpec, Layer, ProfileId, Rgb, ipc::Response};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{
     App,
     area::{Area, on},
-    layers::layer_kind,
-    stage::{StageView, to_color},
+    covers::{Art, CoverSpec},
+    keys::keys_text,
+    paint,
+    stage::{Source, StageInput, StageView, hex, to_color},
     sync_model,
 };
 use crate::{
-    LayerKind, LayerRow, MainWindow, Model, Screen, StripStop, color_list,
+    CoverGroup, CustomiseBlend, CustomiseTool, CustomiseUi, MainWindow, MenuRow, Screen,
+    color_list,
     draft::Draft,
+    draw::Framing,
+    effect_list,
     layer_view::{self, DIRECTIONS},
-    picker, stack,
+    picker,
 };
 
 /// The area `customise`: `ui/customise`.
@@ -22,295 +33,424 @@ pub(crate) struct Customise;
 
 /// What only this area needs to remember.
 #[derive(Default)]
-pub(crate) struct CustomiseState {}
+pub(crate) struct CustomiseState {
+    /// The colour the editor shows; `PaintState::color_index` is the same one then. A painted layer has the editor
+    /// open always, for the colour of the brush.
+    pub open: Option<usize>,
+    pub tool: CustomiseTool,
+    /// The look and the layer on show.
+    layer: Option<(ProfileId, usize)>,
+    /// The layers when the picture was paused: it stands still until they are edited.
+    still: Option<Vec<Layer>>,
+    colours: Rc<VecModel<slint::Color>>,
+    codes: Rc<VecModel<SharedString>>,
+}
 
 impl Area for Customise {
     fn wire(&self, app: &App, window: &MainWindow) {
-        let model = window.global::<Model<'_>>();
-        on!(app, model, on_color_edited, |a| a.color_edited());
-        on!(app, model, on_hex_edited, |a, text| a.hex_edited(&text));
-        on!(app, model, on_swatch_clicked, |a, i| a
-            .swatch_clicked(i as usize));
-        on!(app, model, on_set_speed, |a, v| a.set_speed(v));
-        on!(app, model, on_set_direction, |a, i| a
+        old_view::wire(app, window);
+        let ui = window.global::<CustomiseUi<'_>>();
+        {
+            let s = app.state.borrow();
+            ui.set_colours(ModelRc::from(s.customise.colours.clone()));
+            ui.set_codes(ModelRc::from(s.customise.codes.clone()));
+        }
+        ui.set_covers(app.cover_pictures(CoverGroup::Effect));
+        let blends: Vec<CustomiseBlend> = blends::BLENDS.iter().map(blends::row).collect();
+        ui.set_blends(blends.as_slice().into());
+
+        on!(app, ui, on_pause, |a| a.pause_picture());
+        on!(app, ui, on_set_live, |a, on| a.show_on_keyboard(on));
+        on!(app, ui, on_undo_changes, |a| a.revert_profile());
+        on!(app, ui, on_save, |a| a.save_profile());
+        on!(app, ui, on_save_as_preset, |a| a.save_layer_as_preset());
+        on!(app, ui, on_rename, |a| a.ask_layer_name());
+        on!(app, ui, on_renamed, |a, name| a.layer_named(&name));
+
+        on!(app, ui, on_colour_clicked, |a, i| a
+            .colour_clicked(i as usize));
+        on!(app, ui, on_close_colour, |a| a.close_colour());
+        on!(app, ui, on_add_colour, |a| a.add_colour());
+        on!(app, ui, on_remove_colour, |a, i| a
+            .remove_colour(i as usize));
+        on!(app, ui, on_move_colour, |a, from, to| a
+            .move_colour(from as usize, to as usize));
+        on!(app, ui, on_blend_clicked, |a, i| a
+            .blend_clicked(i as usize));
+        on!(app, ui, on_blends_opening, |a| a.list_blends());
+        on!(app, ui, on_colour_edited, |a, h, s, v| {
+            a.colour_edited(picker::Hsv { h, s, v });
+        });
+        on!(app, ui, on_colour_released, |a| a.commit_recent());
+        on!(app, ui, on_code_edited, |a, text| a.code_edited(&text));
+        on!(app, ui, on_code_accepted, |a, text| a.code_accepted(&text));
+        on!(app, ui, on_code_left, |a| a.code_left());
+
+        on!(app, ui, on_speed_edited, |a, v| a.set_speed(v));
+        on!(app, ui, on_direction_picked, |a, i| a
             .set_direction(i as usize));
-        on!(app, model, on_select_color, |a, i| a
-            .select_color(i as usize));
-        on!(app, model, on_add_color, |a| a.add_color());
-        on!(app, model, on_remove_color, |a, i| a
-            .remove_color(i as usize));
-        on!(app, model, on_move_color, |a, from, to| a
-            .move_color(from as usize, to as usize));
-        on!(app, model, on_set_layer_brightness, |a, v| a
+        on!(app, ui, on_brightness_edited, |a, v| a
             .set_layer_brightness(v));
-        on!(app, model, on_set_layer_opacity, |a, v| a
-            .set_layer_opacity(v));
+
+        on!(app, ui, on_tool_picked, |a, tool| a.tool_picked(tool));
+        on!(app, ui, on_clear, |a| a.clear_or_select_none());
+    }
+
+    fn opened(&self, app: &App, from: Screen) {
+        // Coming back from what a layer leads to, it is still the one to edit.
+        if !matches!(from, Screen::Keys | Screen::Layers | Screen::Picker) {
+            app.state.borrow_mut().customise.layer = None;
+            app.follow_layer();
+        }
+        if app.state.borrow().preview_paused {
+            app.keep_still();
+        }
+        app.draft_changed(true);
+    }
+
+    fn closed(&self, app: &App, _: Screen) {
+        let (live, device) = {
+            let mut s = app.state.borrow_mut();
+            s.customise.open = None;
+            s.selection.clear();
+            s.paint.stroke = None;
+            (s.apply_live, s.selected.clone())
+        };
+        app.sync_select_box();
+        // What was drawn here is not on the keyboard.
+        if let (false, Some(device)) = (live, device) {
+            app.request_frame(&device);
+        }
+    }
+
+    fn escape(&self, app: &App) -> bool {
+        if !app.state.borrow().selection.keys().is_empty() {
+            app.select_none();
+            return true;
+        }
+        let open = app.state.borrow().customise.open.is_some();
+        if open {
+            app.close_colour();
+        }
+        open
     }
 
     fn parent(&self, _: &App, _: Screen) -> Option<Screen> {
         Some(Screen::Lighting)
     }
 
-    fn stage(&self, _: &App, _: Screen) -> StageView {
-        StageView::live()
+    fn stage(&self, app: &App, _: Screen) -> StageView {
+        let mut view = app.layer_stage();
+        let s = app.state.borrow();
+        if paint::can_paint(&s) {
+            view.interactive = true;
+            view.selected = s
+                .layout
+                .as_ref()
+                .map(|l| paint::lights(l, s.selection.keys()))
+                .unwrap_or_default();
+            view.name = format!("Keyboard. {}", paint::hint(s.customise.tool));
+        }
+        view
+    }
+
+    fn stage_input(&self, app: &App, input: StageInput) {
+        app.tool_input(input);
     }
 
     fn draft_changed(&self, app: &App, sliders: bool) {
+        app.follow_layer();
         app.sync_draft_ui(sliders);
+        app.sync_customise(sliders);
+        if app.state.borrow().screen == Screen::Customise {
+            app.refresh_stage();
+        }
+    }
+
+    fn profiles_changed(&self, app: &App) {
+        app.sync_customise(false);
+    }
+
+    fn layout_changed(&self, app: &App) {
+        app.sync_customise(false);
+    }
+
+    /// The saved look is asked for only while the keyboard keeps it: [`App::show_on_keyboard`].
+    fn replied(&self, app: &App, _: u64, answer: Result<Response, String>) {
+        if let Err(why) = answer {
+            app.show_error(&format!("Couldn't show the saved look: {why}"));
+        }
     }
 }
 
-pub fn colors_model(colors: &[Rgb]) -> ModelRc<slint::Color> {
-    ModelRc::new(VecModel::from(
-        colors.iter().map(|&c| to_color(c)).collect::<Vec<_>>(),
-    ))
+/// The colour `t` (0 to 1) of the way from `a` to `b`.
+fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let part = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
+    Rgb::new(part(a.r, b.r), part(a.g, b.g), part(a.b, b.b))
 }
 
-/// Stops of a thumbnail gradient: none (the effect's icon shows instead) or three.
-fn thumb_stops(layer: &led_core::Layer) -> Vec<Rgb> {
-    layer_view::resample(&layer_view::thumb(layer), 3)
-}
-
-/// What the inspector shows for the selected layer.
-struct Inspector {
-    name: String,
-    /// The effect's name, when the layer has a name of its own.
-    sub: String,
-    paint_text: String,
-    covered_note: String,
-    kind: LayerKind,
-    stops: Vec<Rgb>,
-    picker: bool,
-    color_title: String,
-    /// The effect's color list (none for a paint layer) and the selected swatch.
-    colors: Option<Vec<Rgb>>,
-    swatch: usize,
-    strip: Vec<(Rgb, Rgb)>,
-    paint: bool,
-    reactive: bool,
-    speed: Option<f32>,
-    direction: Option<usize>,
-    brightness: f32,
-    opacity: f32,
-}
-
-/// Everything the Lighting screen shows of the draft.
-struct DraftUi {
-    profile_name: String,
-    unsaved: bool,
-    rows: Vec<LayerRow>,
-    count_text: String,
-    layers: usize,
-    selected: i32,
-    can_add: bool,
-    /// The brush has a layer to draw into (the toolbar's note says which).
-    has_paint: bool,
-    react_hint: bool,
-    inspector: Option<Inspector>,
-}
-
-fn draft_ui(draft: &Draft, selected_keys: usize, color_index: usize) -> DraftUi {
-    let profile = draft.profile();
-    let selected = draft.selected();
-    let n = profile.layers.len();
-    let covered = stack::covered_by(&profile.layers);
-    let cover_name = |i: usize| layer_view::title(&profile.layers[i]);
-    let rows = profile
-        .layers
+/// The layer a look is mostly made of: the first one on show that is neither painted nor waits for a key.
+fn main_layer(layers: &[Layer]) -> usize {
+    let covers =
+        |l: &Layer| !matches!(l.effect, EffectSpec::Paint { .. }) && !l.effect.needs_input();
+    layers
         .iter()
-        .enumerate()
-        .map(|(i, layer)| {
-            let title = layer_view::title(layer);
-            let label = layer.effect.kind().label();
-            let hidden_by = covered[i].map(cover_name);
-            LayerRow {
-                kind: layer_kind(layer.effect.kind()),
-                sub: match &hidden_by {
-                    Some(by) => format!("Hidden by {by}"),
-                    None if title != label => label.to_owned(),
-                    None => String::new(),
-                }
-                .into(),
-                covered: hidden_by.is_some(),
-                name: title.into(),
-                colors: colors_model(&thumb_stops(layer)),
-                enabled: layer.enabled,
-                selected: selected == Some(i),
-                opacity_text: if layer.opacity >= 1.0 {
-                    SharedString::new()
-                } else {
-                    layer_view::percent(layer.opacity).into()
-                },
-                can_up: draft.can_move(i, true),
-                can_down: draft.can_move(i, false),
-            }
-        })
-        .collect();
-    let inspector = draft.selected_layer().map(|layer| {
-        let spec = &layer.effect;
-        let paint = matches!(spec, EffectSpec::Paint { .. });
-        let colors = spec.colors().map(<[Rgb]>::to_vec);
-        let swatch = color_list::clamp_selected(color_index, colors.as_ref().map_or(0, Vec::len));
-        let title = layer_view::title(layer);
-        let label = spec.kind().label();
-        Inspector {
-            sub: if title == label {
-                String::new()
-            } else {
-                label.to_owned()
-            },
-            name: title,
-            paint_text: draft
-                .painted_keys()
-                .map(stack::painted_text)
-                .unwrap_or_default(),
-            covered_note: draft
-                .selected()
-                .and_then(|i| covered[i])
-                .map(|by| stack::covered_note(&cover_name(by)))
-                .unwrap_or_default(),
-            kind: layer_kind(spec.kind()),
-            stops: thumb_stops(layer),
-            picker: paint || colors.is_some(),
-            color_title: match (paint, selected_keys) {
-                (false, _) => "Color".to_owned(),
-                (true, 0) => "Brush color".to_owned(),
-                (true, 1) => "Color of 1 selected key".to_owned(),
-                (true, n) => format!("Color of {n} selected keys"),
-            },
-            paint,
-            reactive: spec.needs_input(),
-            speed: layer_view::speed(spec),
-            direction: layer_view::direction(spec)
-                .and_then(|d| DIRECTIONS.iter().position(|&x| x == d)),
-            strip: match (layer_view::strip(spec), &colors) {
-                (Some(shape), Some(colors)) => color_list::strip_pairs(colors, shape),
-                _ => Vec::new(),
-            },
-            colors,
-            swatch,
-            brightness: layer.brightness,
-            opacity: layer.opacity,
-        }
-    });
-    DraftUi {
-        profile_name: profile.name.clone(),
-        unsaved: draft.is_dirty(),
-        rows,
-        count_text: stack::layer_count(n),
-        layers: n,
-        selected: selected.map_or(-1, |i| i as i32),
-        can_add: draft.can_add(),
-        has_paint: draft.has_paint_layer(),
-        react_hint: profile.needs_input(),
-        inspector,
+        .position(|l| l.enabled && covers(l))
+        .or_else(|| layers.iter().position(|l| l.enabled))
+        .unwrap_or(0)
+}
+
+/// The most colours a scene shows; the other effects take as many as a layer may have.
+const SCENE_COLOURS: usize = 6;
+
+fn can_add(effect: &EffectSpec) -> bool {
+    let most = match effect {
+        EffectSpec::Scene { .. } => SCENE_COLOURS,
+        _ => usize::MAX,
+    };
+    effect
+        .colors()
+        .is_some_and(|c| c.len() < most && color_list::can_add(c))
+}
+
+/// The name of the effect in v3; `EffectKind::label` has the words from before.
+fn effect_name(effect: &EffectSpec) -> &'static str {
+    let kind = effect.kind();
+    effect_list::effect(kind).map_or(kind.label(), |e| e.name)
+}
+
+/// What the screens call a layer: its own name, else that of its effect.
+pub(super) fn layer_name(layer: &Layer) -> &str {
+    if layer.name.is_empty() {
+        effect_name(&layer.effect)
+    } else {
+        &layer.name
     }
 }
 
 impl App {
-    /// Writes the draft into the Lighting screen's models.
-    pub(crate) fn sync_draft_ui(&self, write_sliders: bool) {
-        let ui = {
-            let s = self.state.borrow();
-            s.draft
-                .as_ref()
-                .map(|d| draft_ui(d, s.selection.keys().len(), s.paint.color_index))
+    /// The keyboard behind the settings of a layer. It is the one in use, unless that does not show the edits: then the
+    /// window plays them itself.
+    pub(super) fn layer_stage(&self) -> StageView {
+        let s = self.state.borrow();
+        let layers = s.draft.as_ref().map(|d| &d.profile().layers);
+        let edited = s
+            .customise
+            .still
+            .as_ref()
+            .is_some_and(|l| Some(l) != layers);
+        let source = match (&s.layout, layers) {
+            (Some(layout), Some(layers)) if !s.apply_live || edited => Source::Layers {
+                layout: Rc::new(layout.clone()),
+                layers: layers.clone(),
+            },
+            _ => Source::Live,
         };
-        let Some(ui) = ui else {
-            self.with_model(|m| {
-                m.set_has_layer(false);
-                m.set_insp_paint(false);
-                m.set_has_paint_layer(false);
-                m.set_selected_layer(-1);
-                m.set_unsaved(false);
-                m.set_layer_count_text(SharedString::new());
-                // No draft yet is not "no layers": the gallery waits for the profile.
-                m.set_gallery_shown(false);
-            });
-            sync_model(&self.layers_model, Vec::new());
-            self.with_presets(|m| m.set_gallery_count_text(SharedString::new()));
-            self.sync_layer_presets();
-            self.update_anim();
-            return;
-        };
-        self.with_model(|m| {
-            m.set_profile_name(ui.profile_name.as_str().into());
-            m.set_unsaved(ui.unsaved);
-            m.set_layer_count_text(ui.count_text.as_str().into());
-            m.set_can_add_layer(ui.can_add);
-            m.set_react_hint(ui.react_hint);
-            m.set_selected_layer(ui.selected);
-            m.set_has_paint_layer(ui.has_paint);
-            m.set_gallery_shown(stack::gallery_shown(m.get_gallery_open(), ui.layers));
-            let Some(i) = &ui.inspector else {
-                m.set_has_layer(false);
-                m.set_insp_paint(false);
-                m.set_insp_picker(false);
-                m.set_insp_reactive(false);
-                m.set_insp_covered_note(SharedString::new());
-                return;
-            };
-            m.set_has_layer(true);
-            m.set_insp_name(i.name.as_str().into());
-            m.set_insp_sub(i.sub.as_str().into());
-            m.set_insp_paint_text(i.paint_text.as_str().into());
-            m.set_insp_covered_note(i.covered_note.as_str().into());
-            m.set_insp_kind(i.kind);
-            m.set_insp_picker(i.picker);
-            m.set_color_title(i.color_title.as_str().into());
-            m.set_insp_paint(i.paint);
-            m.set_insp_reactive(i.reactive);
-            m.set_insp_has_speed(i.speed.is_some());
-            if let Some(speed) = i.speed {
-                m.set_insp_speed_text(layer_view::speed_text(speed).into());
-                if write_sliders {
-                    m.set_insp_speed(layer_view::speed_to_slider(speed));
-                }
-            }
-            m.set_insp_has_direction(i.direction.is_some());
-            m.set_insp_direction(i.direction.unwrap_or(0) as i32);
-            m.set_insp_has_colors(i.colors.is_some());
-            m.set_insp_swatch(i.swatch as i32);
-            m.set_insp_can_add_color(i.colors.as_deref().is_some_and(color_list::can_add));
-            m.set_insp_can_remove_color(i.colors.as_deref().is_some_and(color_list::can_remove));
-            m.set_insp_has_strip(!i.strip.is_empty());
-            m.set_insp_brightness_text(layer_view::percent(i.brightness).into());
-            m.set_insp_opacity_text(layer_view::percent(i.opacity).into());
-            if write_sliders {
-                m.set_insp_brightness(i.brightness);
-                m.set_insp_opacity(i.opacity);
-            }
-        });
-        if let Some(i) = ui.inspector {
-            self.insp_colors_model
-                .set_vec(i.stops.iter().map(|&c| to_color(c)).collect::<Vec<_>>());
-            self.swatches_model.set_vec(
-                i.colors
-                    .iter()
-                    .flatten()
-                    .map(|&c| to_color(c))
-                    .collect::<Vec<_>>(),
-            );
-            sync_model(
-                &self.strip_model,
-                i.strip
-                    .iter()
-                    .map(|&(a, b)| StripStop {
-                        a: to_color(a),
-                        b: to_color(b),
-                    })
-                    .collect(),
-            );
+        StageView {
+            source,
+            paused: s.preview_paused,
+            ..StageView::default()
         }
-        sync_model(&self.layers_model, ui.rows);
-        self.with_presets(|m| {
-            m.set_gallery_count_text(format!("{} layers", ui.count_text).into());
-        });
-        self.sync_layer_presets();
-        self.update_anim();
     }
 
-    /// A layer with colors puts the selected one in the picker.
+    /// Another look, or another layer of it, is on show: nothing of the last one stays open. A look that comes while
+    /// the screen is open begins with its main layer.
+    fn follow_layer(&self) {
+        let moved = {
+            let mut s = self.state.borrow_mut();
+            let s = &mut *s;
+            let here = matches!(s.screen, Screen::Customise | Screen::Keys);
+            let Some(draft) = &mut s.draft else { return };
+            let id = draft.profile().id.clone();
+            let known = s.customise.layer.as_ref();
+            if here && known.is_none_or(|(look, _)| *look != id) {
+                draft.select(main_layer(&draft.profile().layers));
+            }
+            let now = draft.selected().map(|i| (id, i));
+            let moved = s.customise.layer != now;
+            if moved {
+                s.customise.layer = now;
+                s.customise.open = None;
+                s.customise.tool = CustomiseTool::Brush;
+                s.paint.color_index = 0;
+                s.selection.clear();
+                s.paint.stroke = None;
+                paint::brush_of_layer(s);
+            }
+            let colours = s
+                .draft
+                .as_ref()
+                .and_then(Draft::selected_layer)
+                .and_then(|l| l.effect.colors())
+                .map_or(0, <[Rgb]>::len);
+            if s.customise.open.is_some_and(|i| i >= colours) {
+                s.customise.open = None;
+            }
+            moved
+        };
+        if moved {
+            self.pull_picker_from_layer();
+            self.sync_picker_color();
+        }
+    }
+
+    /// Writes what the screen shows of the layer. `sliders` is false while one is dragged.
+    pub(super) fn sync_customise(&self, sliders: bool) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let ui = window.global::<CustomiseUi<'_>>();
+        let (colours, open, cover) = {
+            let s = self.state.borrow();
+            ui.set_paused(s.preview_paused);
+            ui.set_live(s.apply_live);
+            ui.set_tool(s.customise.tool);
+            let Some(draft) = &s.draft else {
+                ui.set_ready(false);
+                ui.set_paints(false);
+                ui.set_edited(false);
+                ui.set_can_add_layer(false);
+                ui.set_look(SharedString::new());
+                ui.set_sub(SharedString::new());
+                ui.set_missing("One moment...".into());
+                return;
+            };
+            let layers = &draft.profile().layers;
+            ui.set_look(draft.profile().name.as_str().into());
+            ui.set_edited(draft.is_dirty());
+            ui.set_layers(layers.len() as i32);
+            let Some((i, layer)) = draft.selected().zip(draft.selected_layer()) else {
+                ui.set_ready(false);
+                ui.set_paints(false);
+                ui.set_can_add_layer(true);
+                ui.set_sub("No layers yet".into());
+                ui.set_missing("This look has no layers yet. An effect is a good start.".into());
+                return;
+            };
+            ui.set_ready(true);
+            let unsaved = if draft.is_dirty() {
+                ". Not saved yet"
+            } else {
+                ""
+            };
+            let name = layer_name(layer);
+            ui.set_sub(format!("{name}, layer {} of {}{unsaved}", i + 1, layers.len()).into());
+            let effect = &layer.effect;
+            ui.set_effect(effect_name(effect).into());
+
+            // Motion.
+            let speed = layer_view::speed(effect);
+            ui.set_has_speed(speed.is_some());
+            ui.set_speed_text(speed.map(layer_view::speed_text).unwrap_or_default().into());
+            let direction =
+                layer_view::direction(effect).and_then(|d| DIRECTIONS.iter().position(|&x| x == d));
+            ui.set_direction(direction.map_or(-1, |i| i as i32));
+            ui.set_brightness_text(layer_view::percent(layer.brightness).into());
+            if sliders {
+                ui.set_speed(speed.unwrap_or(1.0));
+                ui.set_brightness(layer.brightness);
+            }
+            ui.set_keys_text(keys_text(layer, s.layout.as_ref()).into());
+
+            // Colours.
+            let paints = matches!(effect, EffectSpec::Paint { .. });
+            ui.set_paints(paints);
+            paint::sync_tools(&s, layer, &ui);
+            let (colours, open) = match effect {
+                EffectSpec::Paint { keys } => {
+                    let brush = s.paint.hsv.to_rgb();
+                    let colours = paint::painted_colours(keys, brush);
+                    let open = colours.iter().position(|&c| c == brush);
+                    (colours, open)
+                }
+                _ => (
+                    effect.colors().map(<[Rgb]>::to_vec).unwrap_or_default(),
+                    s.customise.open,
+                ),
+            };
+            ui.set_can_add(can_add(effect));
+            ui.set_can_remove(!paints && color_list::can_remove(&colours));
+            let mut shown = layer.clone();
+            shown.enabled = true;
+            (colours, open, shown)
+        };
+        ui.set_open(open.map_or(-1, |i| i as i32));
+        let (colour_rows, code_rows) = {
+            let s = self.state.borrow();
+            (s.customise.colours.clone(), s.customise.codes.clone())
+        };
+        sync_model(&code_rows, colours.iter().map(|&c| hex(c).into()).collect());
+        sync_model(&colour_rows, colours.into_iter().map(to_color).collect());
+        self.set_covers(
+            CoverGroup::Effect,
+            vec![CoverSpec {
+                layout: None,
+                art: Art::Layers(vec![cover]),
+                framing: Framing::Full,
+            }],
+        );
+        // Now, not with the next tick: an edited cover is empty until then, and would flicker under a slider.
+        self.tick_covers();
+        self.update_motion();
+    }
+
+    // ---- The head ----
+
+    fn keep_still(&self) {
+        let mut s = self.state.borrow_mut();
+        let s = &mut *s;
+        s.customise.still = (s.preview_paused)
+            .then(|| s.draft.as_ref().map(|d| d.profile().layers.clone()))
+            .flatten();
+    }
+
+    fn pause_picture(&self) {
+        self.toggle_preview();
+        self.keep_still();
+        self.sync_customise(false);
+        self.refresh_stage();
+    }
+
+    /// "Show changes on the keyboard". Off: the keyboard goes back to the saved look and only the window shows the
+    /// edits.
+    fn show_on_keyboard(&self, on: bool) {
+        self.set_apply_live(on);
+        if on {
+            self.toast("Changes show on your keyboard");
+        } else {
+            self.toast("Your keyboard keeps the saved look");
+        }
+        self.sync_customise(false);
+        self.refresh_stage();
+    }
+
+    /// Asks the name of a preset made of the selected layer.
+    pub(crate) fn save_layer_as_preset(&self) {
+        self.with_presets(|m| m.invoke_open_save(1));
+    }
+
+    /// Opens "Rename layer".
+    fn ask_layer_name(&self) {
+        let name = self
+            .with_draft(|d| d.selected_layer().map(|l| l.name.clone()))
+            .flatten();
+        let (Some(name), Some(window)) = (name, self.window.upgrade()) else {
+            return;
+        };
+        let ui = window.global::<CustomiseUi<'_>>();
+        ui.set_new_name(name.into());
+        ui.set_renaming(true);
+    }
+
+    fn layer_named(&self, name: &str) {
+        if let Some(i) = self.with_draft(|d| d.selected()).flatten() {
+            self.rename_layer(i, name);
+        }
+    }
+
+    // ---- The colours ----
+
+    /// The open colour, or the first, goes into the editor.
     pub(crate) fn pull_picker_from_layer(&self) {
         let color = {
             let s = self.state.borrow();
@@ -335,38 +475,156 @@ impl App {
         }
     }
 
-    /// "Paint keys": the toolbar's button selects the brush layer, or adds one on top.
-    pub(crate) fn show_paint_layer(&self) {
-        let result = self.with_draft(|d| {
-            let before = d.profile().layers.len();
-            d.show_paint_layer()
-                .map(|()| d.profile().layers.len() != before)
-        });
-        let added = match result {
-            None => return,
-            Some(Err(e)) => {
-                self.show_error(e.text());
-                return;
-            }
-            Some(Ok(added)) => added,
+    /// Edits the colours of the selected layer and which of them is open. `edit` says whether it changed anything.
+    fn recolour(&self, edit: impl FnOnce(&mut Vec<Rgb>, &mut Option<usize>) -> bool) -> bool {
+        let colours = self
+            .with_draft(|d| Some(d.selected_layer()?.effect.colors()?.to_vec()))
+            .flatten();
+        let Some(mut colours) = colours else {
+            return false;
         };
-        self.with_model(|m| m.set_tool(crate::Tool::Brush));
+        let mut open = self.state.borrow().customise.open;
+        if !edit(&mut colours, &mut open) {
+            return false;
+        }
+        {
+            let mut s = self.state.borrow_mut();
+            s.customise.open = open;
+            s.paint.color_index = open.unwrap_or(0);
+        }
+        self.edit_selected(true, |l| {
+            if let Some(held) = l.effect.colors_mut() {
+                *held = colours;
+            }
+        });
         self.pull_picker_from_layer();
-        if added {
-            self.edited(true);
-        } else {
-            self.draft_changed(true);
+        true
+    }
+
+    /// A press on a colour opens its editor, a second one closes it. For a painted layer it is the colour to paint with.
+    fn colour_clicked(&self, i: usize) {
+        if self.paints() {
+            self.painted_colour_clicked(i);
+            return;
+        }
+        {
+            let mut s = self.state.borrow_mut();
+            if s.customise.open == Some(i) {
+                s.customise.open = None;
+            } else {
+                s.customise.open = Some(i);
+                s.paint.color_index = i;
+            }
+        }
+        self.pull_picker_from_layer();
+        self.sync_customise(false);
+    }
+
+    fn close_colour(&self) {
+        self.state.borrow_mut().customise.open = None;
+        self.sync_customise(false);
+    }
+
+    /// "+": a colour between the open (or the last) one and the next, open to be edited.
+    fn add_colour(&self) {
+        let room = self.with_draft(|d| d.selected_layer().is_some_and(|l| can_add(&l.effect)));
+        if room != Some(true) {
+            return;
+        }
+        self.recolour(|colours, open| {
+            let new = color_list::insert_after(colours, open.unwrap_or(usize::MAX));
+            *open = new.or(*open);
+            new.is_some()
+        });
+    }
+
+    fn remove_colour(&self, i: usize) {
+        self.recolour(|colours, open| match color_list::remove(colours, i) {
+            Some(next) => {
+                *open = open.map(|o| if o == i { next } else { o - usize::from(o > i) });
+                true
+            }
+            None => false,
+        });
+    }
+
+    fn move_colour(&self, from: usize, to: usize) {
+        self.recolour(|colours, open| {
+            let moved = color_list::move_to(colours, from, to);
+            if moved {
+                *open = open.map(|o| color_list::follow(o, from, to));
+            }
+            moved
+        });
+    }
+
+    /// The rows of "More": a heading, then the blends. The one the layer has is checked.
+    fn list_blends(&self) {
+        let colours = self
+            .with_draft(|d| Some(d.selected_layer()?.effect.colors()?.to_vec()))
+            .flatten();
+        let heading = MenuRow {
+            text: "Changes the colours only".into(),
+            heading: true,
+            ..MenuRow::default()
+        };
+        let rows = blends::BLENDS.iter().map(|&(name, blend)| MenuRow {
+            text: name.into(),
+            picture: blends::picture(blend),
+            checked: colours.as_deref() == Some(blend),
+            ..MenuRow::default()
+        });
+        let rows: Vec<MenuRow> = std::iter::once(heading).chain(rows).collect();
+        if let Some(window) = self.window.upgrade() {
+            let ui = window.global::<CustomiseUi<'_>>();
+            ui.set_blend_rows(rows.as_slice().into());
         }
     }
 
-    pub(crate) fn set_speed(&self, slider: f32) {
-        let speed = layer_view::slider_to_speed(slider);
+    fn blend_clicked(&self, i: usize) {
+        let Some(&(name, blend)) = blends::BLENDS.get(i) else {
+            return;
+        };
+        self.edit_with_undo(&format!("Colours of {name}"), |a| {
+            a.recolour(|colours, open| {
+                let changes = colours != blend;
+                *colours = blend.to_vec();
+                *open = None;
+                changes
+            });
+        });
+    }
+
+    /// Runs an `edit` of the selected layer that replaces work done by hand, and offers to undo it. Nothing is said
+    /// when it changed nothing.
+    pub(super) fn edit_with_undo(&self, text: &str, edit: impl FnOnce(&App)) {
+        let layer = || {
+            self.with_draft(|d| {
+                let at = d.selected()?;
+                Some((d.profile().id.clone(), at, d.selected_layer()?.clone()))
+            })
+            .flatten()
+        };
+        let Some((look, at, before)) = layer() else {
+            return;
+        };
+        edit(self);
+        if let Some((_, _, after)) = layer()
+            && after != before
+        {
+            self.toast_undo_edit(text, move |a| a.undo_layer(&look, at, before, &after));
+        }
+    }
+
+    // ---- The motion ----
+
+    pub(super) fn set_speed(&self, speed: f32) {
         self.edit_selected(false, |l| {
             layer_view::set_speed(&mut l.effect, speed);
         });
     }
 
-    pub(crate) fn set_direction(&self, i: usize) {
+    pub(super) fn set_direction(&self, i: usize) {
         let Some(&direction) = DIRECTIONS.get(i) else {
             return;
         };
@@ -375,60 +633,49 @@ impl App {
         });
     }
 
-    /// Edits the color list of the selected layer, then points the picker at the selected swatch.
-    /// `edit` returns the swatch to select, or `None` when nothing changed.
-    fn edit_colors(&self, edit: impl FnOnce(&mut Vec<Rgb>) -> Option<usize>) {
-        let mut next = None;
-        self.edit_selected(true, |l| {
-            if let Some(colors) = l.effect.colors_mut() {
-                next = edit(colors);
-            }
-        });
-        if let Some(i) = next {
-            self.state.borrow_mut().paint.color_index = i;
-            self.pull_picker_from_layer();
-            self.draft_changed(true);
-        }
-    }
-
-    /// Selects swatch `i`: the picker edits it from now on.
-    pub(crate) fn select_color(&self, i: usize) {
-        let len = self
-            .with_draft(|d| {
-                d.selected_layer()
-                    .and_then(|l| l.effect.colors().map(<[Rgb]>::len))
-            })
-            .flatten()
-            .unwrap_or(0);
-        if i >= len {
-            return;
-        }
-        self.state.borrow_mut().paint.color_index = i;
-        self.pull_picker_from_layer();
-        self.draft_changed(true);
-    }
-
-    pub(crate) fn add_color(&self) {
-        self.edit_colors(color_list::add);
-    }
-
-    pub(crate) fn remove_color(&self, i: usize) {
-        self.edit_colors(|colors| color_list::remove(colors, i));
-    }
-
-    /// Swatch `from` moves to `to`; the selection follows the one that was selected.
-    pub(crate) fn move_color(&self, from: usize, to: usize) {
-        let selected = self.state.borrow().paint.color_index;
-        self.edit_colors(|colors| {
-            color_list::move_to(colors, from, to).then(|| color_list::follow(selected, from, to))
-        });
-    }
-
-    pub(crate) fn set_layer_brightness(&self, v: f32) {
+    pub(super) fn set_layer_brightness(&self, v: f32) {
         self.edit_selected(false, |l| l.brightness = v.clamp(0.0, 1.0));
     }
+}
 
-    pub(crate) fn set_layer_opacity(&self, v: f32) {
-        self.edit_selected(false, |l| l.opacity = v.clamp(0.0, 1.0));
+#[cfg(test)]
+mod tests {
+    use led_core::EffectKind;
+
+    use super::*;
+
+    fn layer(kind: EffectKind, enabled: bool) -> Layer {
+        let mut layer = Layer::new(EffectSpec::default_for(kind));
+        layer.enabled = enabled;
+        layer
+    }
+
+    #[test]
+    fn a_look_opens_on_the_layer_it_is_mostly_made_of() {
+        use EffectKind::*;
+        let at = |layers: &[(EffectKind, bool)]| {
+            let layers: Vec<Layer> = layers.iter().map(|&(k, on)| layer(k, on)).collect();
+            main_layer(&layers)
+        };
+        assert_eq!(
+            at(&[(Paint, true), (Ripple, true), (Wave, true), (Static, true)]),
+            2
+        );
+        assert_eq!(
+            at(&[(Wave, false), (Static, true)]),
+            1,
+            "a hidden one is not seen"
+        );
+        assert_eq!(at(&[(Wave, false), (Paint, true)]), 1);
+        assert_eq!(at(&[(Wave, false)]), 0);
+        assert_eq!(at(&[]), 0);
+    }
+
+    #[test]
+    fn a_layer_has_its_own_name_or_that_of_its_effect() {
+        let mut paint = layer(EffectKind::Paint, true);
+        assert_eq!(layer_name(&paint), "Painted keys");
+        paint.name = "WASD".into();
+        assert_eq!(layer_name(&paint), "WASD");
     }
 }

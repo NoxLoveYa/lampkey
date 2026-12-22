@@ -1,5 +1,109 @@
 // Customise: the effect, colours and motion of a layer.
 
-// What the area shows and asks for; `src/app/customise.rs` fills it. See `ui/README.md`.
+import { MenuRow } from "../parts/menu.slint";
+
+// The tools of a painted layer. Fill acts at once, the others wait for a key.
+export enum CustomiseTool { brush, select, pick, fill, erase }
+
+// Ready-made colours: a name and the blend, 13 colours from left to right.
+export struct CustomiseBlend {
+    name: string,
+    stops: [color],
+}
+
+// What the area shows and asks for; `src/app/customise.rs` and `paint.rs` fill it. See `ui/README.md`.
 export global CustomiseUi {
+    // The head, also of the Keys screen.
+    in property <string> look;
+    in property <string> sub;
+    in property <bool> edited;
+    in property <bool> paused;
+    // Changes go to the keyboard as they are made.
+    in property <bool> live: true;
+    // There is a layer to edit. If not, `missing` says why and `can-add-layer` whether an effect can be chosen.
+    in property <bool> ready;
+    in property <string> missing;
+    in property <bool> can-add-layer;
+
+    // The effect.
+    in property <string> effect;
+    in property <int> layers;
+    in property <[image]> covers;
+
+    // The colours; of a painted layer the ones its keys have, with the one of the brush.
+    in property <[color]> colours;
+    in property <[string]> codes;
+    // The one the editor shows, or -1.
+    in property <int> open: -1;
+    in property <bool> can-add;
+    in property <bool> can-remove;
+    in property <[CustomiseBlend]> blends;
+    in property <[MenuRow]> blend-rows;
+
+    // The colour editor.
+    in property <float> hue;
+    in property <float> sat;
+    in property <float> val;
+    in property <color> picked;
+    in-out property <string> code;
+    in property <bool> code-wrong;
+
+    // The motion.
+    in property <bool> has-speed;
+    in-out property <float> speed: 1;
+    in property <string> speed-text;
+    // In the order left, right, up, down; -1: the effect has none.
+    in property <int> direction: -1;
+    in-out property <float> brightness: 1;
+    in property <string> brightness-text;
+    in property <string> keys-text;
+
+    // Painting.
+    in property <bool> paints;
+    in property <bool> can-paint;
+    in property <CustomiseTool> tool;
+    in property <string> hint;
+    in property <string> painted-text;
+    in property <int> selected-keys;
+    in property <bool> can-clear;
+    // The box of Select while it is dragged, in key units.
+    in property <bool> boxing;
+    in property <float> box-x;
+    in property <float> box-y;
+    in property <float> box-width;
+    in property <float> box-height;
+
+    // The dialog "Rename layer".
+    in-out property <bool> renaming;
+    in-out property <string> new-name;
+
+    callback pause();
+    callback set-live(bool);
+    callback undo-changes();
+    callback save();
+    callback save-as-preset();
+    callback rename();
+    callback renamed(string);
+
+    callback colour-clicked(int);
+    callback close-colour();
+    callback add-colour();
+    callback remove-colour(int);
+    callback move-colour(int, int);
+    callback blend-clicked(int);
+    callback blends-opening();
+    // Hue, saturation and value from the field and the slider.
+    callback colour-edited(float, float, float);
+    callback colour-released();
+    callback code-edited(string);
+    callback code-accepted(string);
+    callback code-left();
+
+    callback speed-edited(float);
+    callback direction-picked(int);
+    callback brightness-edited(float);
+
+    callback tool-picked(CustomiseTool);
+    // "Clear all", or "Select none" while keys are selected.
+    callback clear();
 }

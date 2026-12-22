@@ -1,5 +1,22 @@
 // Keys of a layer.
 
-// What the area shows and asks for; `src/app/keys.rs` fills it. See `ui/README.md`.
+import { Choice } from "../parts/choice.slint";
+
+// What the area shows and asks for; `src/app/keys.rs` fills it. The head has the texts of `CustomiseUi`. See
+// `ui/README.md`.
 export global KeysUi {
+    in property <string> title;
+    // "12 of 61 keys".
+    in property <string> count;
+    in property <string> hint;
+    // There are keys to choose from.
+    in property <bool> ready;
+    // "All keys" and the sets the keyboard has.
+    in property <[Choice]> sets;
+    in property <[bool]> sets-on;
+    in property <bool> any-chosen;
+
+    callback set-clicked(int);
+    callback swap();
+    callback none();
 }

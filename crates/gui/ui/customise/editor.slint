@@ -1,0 +1,290 @@
+import { Tokens } from "../tokens.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Ground } from "../parts/control.slint";
+import { FocusMode, FocusRing, KeyScope } from "../parts/focus.slint";
+import { Icon, Icons } from "../parts/icon.slint";
+import { Label } from "../parts/text.slint";
+import { CustomiseUi } from "state.slint";
+
+// The handle of the field and the slider: the colour itself in a white ring with a dark line around it, so it shows on
+// every colour.
+component Knob inherits Rectangle {
+    in property <color> colour;
+
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    background: #00000066;
+
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: white;
+    }
+
+    Rectangle {
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: root.colour;
+    }
+}
+
+// The shades of one hue: pale to full from left to right, dark at the bottom.
+component ShadeField inherits Rectangle {
+    // One step of an arrow; with Shift ten of them.
+    property <float> step: 0.01;
+
+    function set(sat: float, val: float) {
+        CustomiseUi.colour-edited(CustomiseUi.hue, max(0, min(1, sat)), max(0, min(1, val)));
+    }
+
+    accessible-role: slider;
+    accessible-label: "Shade";
+    accessible-value: CustomiseUi.code + ", " + round(CustomiseUi.sat * 100) + "% colour, " + round(CustomiseUi.val * 100) + "% light";
+    accessible-action-increment => { root.set(CustomiseUi.sat + root.step, CustomiseUi.val); }
+    accessible-action-decrement => { root.set(CustomiseUi.sat - root.step, CustomiseUi.val); }
+    forward-focus: scope;
+    border-radius: Tokens.radius-card;
+    background: @linear-gradient(90deg, #ffffff 0%, hsv(CustomiseUi.hue, 1, 1) 100%);
+
+    Rectangle {
+        border-radius: root.border-radius;
+        background: @linear-gradient(180deg, #00000000 0%, #000000 100%);
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Tokens.edge;
+    }
+
+    Knob {
+        x: max(12px, min(root.width - 12px, CustomiseUi.sat * root.width)) - self.width / 2;
+        y: max(12px, min(root.height - 12px, (1 - CustomiseUi.val) * root.height)) - self.height / 2;
+        colour: CustomiseUi.picked;
+    }
+
+    scope := KeyScope {
+        key-pressed(event) => {
+            root.step = event.modifiers.shift ? 0.1 : 0.01;
+            if (event.text == Key.LeftArrow) { root.set(CustomiseUi.sat - root.step, CustomiseUi.val); }
+            else if (event.text == Key.RightArrow) { root.set(CustomiseUi.sat + root.step, CustomiseUi.val); }
+            else if (event.text == Key.UpArrow) { root.set(CustomiseUi.sat, CustomiseUi.val + root.step); }
+            else if (event.text == Key.DownArrow) { root.set(CustomiseUi.sat, CustomiseUi.val - root.step); }
+            else if (event.text == Key.PageUp) { root.set(CustomiseUi.sat, CustomiseUi.val + 0.1); }
+            else if (event.text == Key.PageDown) { root.set(CustomiseUi.sat, CustomiseUi.val - 0.1); }
+            else if (event.text == Key.Home) { root.set(0, CustomiseUi.val); }
+            else if (event.text == Key.End) { root.set(1, CustomiseUi.val); }
+            else { return reject; }
+            CustomiseUi.colour-released();
+            return accept;
+        }
+
+        TouchArea {
+            function follow() {
+                root.set(self.mouse-x / root.width, 1 - self.mouse-y / root.height);
+            }
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left) {
+                    if (event.kind == PointerEventKind.down) {
+                        FocusMode.keyboard = false;
+                        scope.focus();
+                        self.follow();
+                    }
+                    if (event.kind == PointerEventKind.up) { CustomiseUi.colour-released(); }
+                }
+            }
+            moved => {
+                if (self.pressed) { self.follow(); }
+            }
+        }
+    }
+
+    FocusRing {
+        shown: scope.ring;
+        radius: root.border-radius;
+        offset: 2px;
+    }
+}
+
+component HueSlider inherits Rectangle {
+    function set(hue: float) {
+        CustomiseUi.colour-edited(max(0, min(360, hue)), CustomiseUi.sat, CustomiseUi.val);
+    }
+
+    height: 16px;
+    border-radius: 8px;
+    accessible-role: slider;
+    accessible-label: "Hue";
+    accessible-value: round(CustomiseUi.hue);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 360;
+    accessible-value-step: 1;
+    accessible-action-increment => { root.set(CustomiseUi.hue + 1); }
+    accessible-action-decrement => { root.set(CustomiseUi.hue - 1); }
+    forward-focus: scope;
+    background: @linear-gradient(90deg, #ff0000 0%, #ffff00 16.6%, #00ff00 33.3%, #00ffff 50%, #0000ff 66.6%, #ff00ff 83.3%, #ff0000 100%);
+
+    Knob {
+        x: max(10px, min(root.width - 10px, CustomiseUi.hue / 360 * root.width)) - self.width / 2;
+        y: -2px;
+        colour: hsv(CustomiseUi.hue, 1, 1);
+    }
+
+    scope := KeyScope {
+        property <float> by;
+
+        key-pressed(event) => {
+            self.by = event.modifiers.shift ? 10 : 1;
+            if (event.text == Key.LeftArrow || event.text == Key.DownArrow) { root.set(CustomiseUi.hue - self.by); }
+            else if (event.text == Key.RightArrow || event.text == Key.UpArrow) { root.set(CustomiseUi.hue + self.by); }
+            else if (event.text == Key.PageDown) { root.set(CustomiseUi.hue - 10); }
+            else if (event.text == Key.PageUp) { root.set(CustomiseUi.hue + 10); }
+            else if (event.text == Key.Home) { root.set(0); }
+            else if (event.text == Key.End) { root.set(360); }
+            else { return reject; }
+            CustomiseUi.colour-released();
+            return accept;
+        }
+
+        TouchArea {
+            // A little larger than the slider: it is thin.
+            y: -4px;
+            height: parent.height + 8px;
+            function follow() { root.set(self.mouse-x / root.width * 360); }
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left) {
+                    if (event.kind == PointerEventKind.down) {
+                        FocusMode.keyboard = false;
+                        scope.focus();
+                        self.follow();
+                    }
+                    if (event.kind == PointerEventKind.up) { CustomiseUi.colour-released(); }
+                }
+            }
+            moved => {
+                if (self.pressed) { self.follow(); }
+            }
+        }
+    }
+
+    FocusRing {
+        shown: scope.ring;
+        radius: root.border-radius;
+    }
+}
+
+// The code of the colour, #FF8A3D. The colour follows while a whole code stands there. `Field` is 40 px high at least,
+// which is too much for the smallest window.
+component CodeField inherits Rectangle {
+    height: 34px;
+    border-radius: Tokens.radius-control;
+    background: Tokens.tone;
+
+    input := TextInput {
+        x: 8px;
+        width: parent.width - 16px;
+        height: 100%;
+        text <=> CustomiseUi.code;
+        color: Tokens.ink;
+        selection-background-color: Tokens.ink;
+        selection-foreground-color: Tokens.on-ink;
+        font-family: Tokens.font;
+        font-size: Tokens.text-body;
+        font-weight: Tokens.weight-strong;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: text-input;
+        accessible-label: CustomiseUi.code-wrong ? "Colour code. Not a code, use one like #FF8A3D" : "Colour code";
+        edited => { CustomiseUi.code-edited(self.text); }
+        accepted => {
+            CustomiseUi.code-accepted(self.text);
+            if (!CustomiseUi.code-wrong) { self.select-all(); }
+        }
+        changed has-focus => {
+            FocusMode.typing = self.has-focus;
+            if (self.has-focus) { self.select-all(); } else { CustomiseUi.code-left(); }
+        }
+    }
+
+    if CustomiseUi.code-wrong: Icon {
+        x: parent.width - self.width - 8px;
+        y: (parent.height - self.height) / 2;
+        size: 15px;
+        glyph: Icons.alert;
+        tint: Tokens.ink;
+    }
+
+    FocusRing {
+        shown: input.has-focus;
+        radius: root.border-radius;
+        offset: 0px;
+    }
+}
+
+// The editor of the open colour: the shades, the hue, the code; then remove and Close, or, for the brush, what the
+// tool does.
+export component ColourEditor inherits Rectangle {
+    callback closed();
+    callback removed();
+
+    property <length> side: Tokens.narrow ? 148px : 176px;
+    property <length> gap: Tokens.narrow ? 12px : 16px;
+    property <length> foot: CustomiseUi.paints ? 36px : 32px;
+    property <length> left: root.width - root.side;
+
+    height: Tokens.low ? 94px : 104px;
+
+    ShadeField {
+        x: 0px;
+        width: root.width - root.side - root.gap;
+        height: 100%;
+    }
+
+    HueSlider {
+        x: root.left;
+        y: 3px;
+        width: root.side;
+    }
+
+    CodeField {
+        x: root.left;
+        y: 19px + (root.height - 19px - self.height - root.foot) / 2;
+        width: root.side - (CustomiseUi.paints ? 0px : 38px);
+
+        if !CustomiseUi.paints: Button {
+            x: parent.width + 6px;
+            y: (parent.height - self.height) / 2;
+            width: self.height;
+            kind: ButtonKind.quiet;
+            small: true;
+            on: Ground.sheet;
+            icon: Icons.trash;
+            tip: "Remove this colour";
+            enabled: CustomiseUi.can-remove;
+            clicked => { root.removed(); }
+        }
+    }
+
+    if !CustomiseUi.paints: Button {
+        x: root.left;
+        y: root.height - self.height;
+        width: root.side;
+        small: true;
+        text: "Close";
+        clicked => { root.closed(); }
+    }
+
+    if CustomiseUi.paints: Label {
+        x: root.left;
+        y: root.height - self.height;
+        width: root.side;
+        height: root.foot;
+        text: CustomiseUi.hint;
+        wrap: word-wrap;
+        vertical-alignment: bottom;
+        accessible-live-region: AccessibleLiveness.polite;
+    }
+}

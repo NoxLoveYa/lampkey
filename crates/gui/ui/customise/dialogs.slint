@@ -1,3 +1,33 @@
+import { Dialog } from "../parts/dialog.slint";
+import { Field } from "../parts/field.slint";
+import { Ground } from "../parts/control.slint";
+import { CustomiseUi } from "state.slint";
+
 // The dialogs of the area, over every screen.
 export component CustomiseDialogs inherits Rectangle {
+    Dialog {
+        open: CustomiseUi.renaming;
+        title: "Rename layer";
+        main: "Rename";
+        own-focus: true;
+        accepted => {
+            CustomiseUi.renaming = false;
+            CustomiseUi.renamed(CustomiseUi.new-name);
+        }
+        cancelled => { CustomiseUi.renaming = false; }
+
+        VerticalLayout {
+            padding-top: 16px;
+
+            Field {
+                name: "Name of the layer";
+                // Without a name of its own a layer has the one of its effect.
+                hint: CustomiseUi.effect;
+                tall: true;
+                first: true;
+                on: Ground.pop;
+                text <=> CustomiseUi.new-name;
+            }
+        }
+    }
 }
