@@ -1,5 +1,94 @@
 // Presets.
 
-// What the area shows and asks for; `src/app/presets.rs` fills it. See `ui/README.md`.
+import { Choice } from "../parts/choice.slint";
+import { MenuRow } from "../parts/menu.slint";
+
+// One preset of the page. Its picture is at the same place of `PresetsUi.pictures`.
+export struct PresetCard {
+    name: string,
+    line: string,
+    line-icon: string,
+    badge: string,
+    on-keyboard: bool,
+    // "Use" or "Customise"; empty when the file can't be used.
+    action: string,
+    action-enabled: bool,
+    action-tip: string,
+    // It has a "..." menu: a preset of your own.
+    own: bool,
+}
+
+export enum PresetsShow {
+    cards,
+    // The online list is on its way and there is no older one.
+    waiting,
+    // Nothing to show: `empty-title` and what follows it.
+    empty,
+}
+
+// What the area shows and asks for; `src/app/presets/list.rs` fills it. See `ui/README.md`.
 export global PresetsUi {
+    in property <PresetsShow> show;
+    in property <[PresetCard]> cards;
+    in property <[image]> pictures;
+
+    // 0 Built in, 1 Yours, 2 Online.
+    in property <int> source;
+    in-out property <string> search;
+    in property <[Choice]> moods;
+    // 0 is All.
+    in property <int> mood;
+    // "33 presets"; empty while there is no list.
+    in property <string> count;
+    // The filter menu, and whether it leaves something out.
+    in property <[MenuRow]> filters;
+    in property <bool> filtered;
+    // The filter row is there: not while led-setter still asks whether to go online.
+    in property <bool> filterable: true;
+
+    // The band over the cards; no text, no band.
+    in property <string> band-icon;
+    in property <string> band;
+    in property <string> band-action;
+
+    in property <string> empty-title;
+    in property <string> empty-text;
+    in property <string> empty-main;
+
+    // How far the page is scrolled, kept for the way back from a preset.
+    in-out property <length> place;
+    // The card that takes the focus when the page opens (the one that was opened), or -1.
+    in property <int> first: -1;
+    // Set to a card to give it the focus now. The page sets it back to -1.
+    in-out property <int> next: -1;
+    // How many cards exist: only those near the view are made (tests read it).
+    in-out property <int> made;
+
+    callback source-picked(int);
+    callback searched(string);
+    callback mood-picked(int);
+    callback filter-picked(int);
+    callback import();
+    callback band-clicked();
+    callback empty-clicked();
+    callback refresh();
+    callback open(int);
+    callback use(int);
+
+    // The "..." menu of a card.
+    in property <[MenuRow]> card-rows;
+    callback card-menu(int);
+    callback card-picked(int, int);
+
+    // The dialogs, also for the page of one preset.
+    in property <bool> rename-open;
+    in-out property <string> rename-text;
+    in property <string> rename-error;
+    callback rename-edited();
+    callback rename-done();
+    callback rename-cancelled();
+    in property <bool> delete-open;
+    in property <string> delete-title;
+    callback delete-done();
+    callback delete-cancelled();
 }

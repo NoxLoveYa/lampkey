@@ -1,5 +1,56 @@
 // Choose keys: the keys of a preset that this keyboard lacks.
 
+// A painted key and where it went.
+export struct KeyChip {
+    label: string,
+    // "on 5", "left out", or nothing.
+    note: string,
+    // Both, for assistive technology.
+    name: string,
+    colour: color,
+    chosen: bool,
+}
+
+export struct ChipSpot {
+    x: length,
+    y: length,
+}
+
 // What the area shows and asks for; `src/app/mapping.rs` fills it. See `ui/README.md`.
 export global MatchUi {
+    in property <string> title;
+    in property <string> sub;
+    // The preset as it was made.
+    in property <[image]> pictures;
+    in property <[KeyChip]> chips;
+    // Where the chips are. Slint has no layout that wraps, so they tell their width and Rust places them.
+    in property <[ChipSpot]> spots;
+    in property <length> chips-height;
+    in property <string> heading;
+    in property <string> hint;
+    // The hint is why Use is off.
+    in property <bool> trouble;
+    // "Leave out F6", or "Take F6 back"; empty without a chosen key it could be.
+    in property <string> leave;
+    in property <bool> can-place;
+    in property <bool> can-leave-rest;
+    in property <bool> can-reset;
+    in property <bool> can-use;
+    in property <string> use-tip;
+    // The keyboard has keys the preset doesn't know; they can take the colour of their neighbour.
+    in property <bool> fill-shown;
+    in property <bool> fill;
+
+    callback chip-picked(int);
+    // The keyboard goes on from the chips to the keys above.
+    callback on-stage();
+    callback leave-chosen();
+    callback leave-rest();
+    callback place-all();
+    callback start-over();
+    callback use();
+    callback fill-toggled(bool);
+    // A chip needs this much width; the room of all of them has another width, or their lines another height.
+    callback measured(int, length);
+    callback room(length, length);
 }

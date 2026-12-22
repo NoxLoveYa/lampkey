@@ -8,6 +8,7 @@ mod lighting;
 mod looks;
 mod match_keys;
 mod picker;
+mod preset;
 mod presets;
 mod real_daemon;
 mod settings;

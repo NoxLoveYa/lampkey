@@ -1,14 +1,13 @@
 //! What the strip and the Presets page read of a preset (`docs/DESIGN.md` 5.1 and 5.7): the strip's twelve, search,
-//! moods, whether it fits the keyboard, and the line of its card.
-
-use std::collections::BTreeSet;
+//! moods, and the line of its card.
 
 use led_core::{
-    KeyId, Layer, Layout,
-    preset::{Kind, Preset},
+    Layer,
+    preset::{Kind, Preset, effect_kind_of_type},
     preset_index::IndexEntry,
-    profile_file::PROFILE_SCHEMA,
 };
+
+use crate::effect_list;
 
 pub const WARM_WHITE: &str = "effect/warm-white";
 
@@ -55,8 +54,8 @@ pub struct Card {
     pub description: Option<String>,
     pub author: Option<String>,
     pub tags: Vec<String>,
-    /// Painted keys and keys of masks.
-    pub keys: BTreeSet<KeyId>,
+    /// The effects of its layers, as the screens name them, each once.
+    pub effects: Vec<String>,
     pub typing: bool,
     /// The most colours one layer has.
     pub colors: usize,
@@ -64,15 +63,27 @@ pub struct Card {
     pub needs: Option<String>,
 }
 
+/// The name of an effect on screen.
+pub fn effect_name(kind: led_core::EffectKind) -> &'static str {
+    effect_list::effect(kind).map_or_else(|| kind.label(), |e| e.name)
+}
+
 impl Card {
     pub fn of(preset: &Preset) -> Self {
+        let mut effects = Vec::new();
+        for layer in &preset.layers {
+            let name = effect_name(layer.effect.kind()).to_owned();
+            if !effects.contains(&name) {
+                effects.push(name);
+            }
+        }
         Self {
             kind: preset.kind,
             name: preset.name.clone(),
             description: preset.meta.description.clone(),
             author: preset.meta.author.clone(),
             tags: preset.meta.tags.clone(),
-            keys: preset.used_keys(),
+            effects,
             typing: preset.layers.iter().any(Layer::needs_input),
             colors: preset
                 .layers
@@ -86,35 +97,27 @@ impl Card {
 
     /// An online preset that is not downloaded: the index has no layers, so typing is what its tags say.
     pub fn of_index(entry: &IndexEntry) -> Self {
-        let newer = entry.schema > PROFILE_SCHEMA;
+        let effect = entry.effect.as_deref().and_then(effect_kind_of_type);
         Self {
             kind: entry.kind,
             name: entry.name.clone(),
             description: entry.description.clone(),
             author: entry.author.clone(),
             tags: entry.tags.clone(),
-            keys: entry.keys.iter().copied().collect(),
+            effects: effect
+                .map(|kind| effect_name(kind).to_owned())
+                .into_iter()
+                .collect(),
             typing: entry.tags.iter().any(|t| t == "reactive"),
             colors: entry.colors.len(),
-            needs: newer.then(|| {
+            needs: entry.needs_newer_app().then(|| {
                 let version = entry.app.as_deref().unwrap_or_default();
                 version.trim_start_matches("led-setter-").to_owned()
             }),
         }
     }
 
-    /// Painted keys `layout` does not have.
-    pub fn missing(&self, layout: &Layout) -> usize {
-        let have: std::collections::HashSet<KeyId> = layout.keys.iter().map(|k| k.id).collect();
-        self.keys.iter().filter(|k| !have.contains(k)).count()
-    }
-
-    /// Without a keyboard everything fits.
-    pub fn fits(&self, layout: Option<&Layout>) -> bool {
-        layout.is_none_or(|l| self.missing(l) == 0)
-    }
-
-    /// Search over name, description and author.
+    /// Search over name, description, author, tags and effects.
     pub fn found(&self, search: &str) -> bool {
         let needle = search.trim().to_lowercase();
         [
@@ -124,6 +127,8 @@ impl Card {
         ]
         .into_iter()
         .flatten()
+        .chain(&self.tags)
+        .chain(&self.effects)
         .any(|text| text.to_lowercase().contains(&needle))
     }
 }
@@ -185,23 +190,24 @@ pub enum CardLine {
     Text(String),
 }
 
-/// First match wins.
-pub fn card_line(card: &Card, on_keyboard: bool, layout: Option<&Layout>) -> CardLine {
-    let missing = layout.map_or(0, |l| card.missing(l));
+/// First match wins. `homeless`: the painted keys this keyboard has no place for (`presets::to_map`).
+pub fn card_line(card: &Card, on_keyboard: bool, homeless: usize) -> CardLine {
     if let Some(version) = &card.needs {
         CardLine::Needs(version.clone())
     } else if on_keyboard {
         CardLine::OnKeyboard
-    } else if missing > 0 {
-        CardLine::KeysNeedPlace(missing)
+    } else if homeless > 0 {
+        CardLine::KeysNeedPlace(homeless)
     } else {
-        let text = card.description.as_ref().or(card.author.as_ref());
-        CardLine::Text(text.cloned().unwrap_or_default())
+        let author = || card.author.as_ref().map(|by| format!("By {by}"));
+        CardLine::Text(card.description.clone().or_else(author).unwrap_or_default())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     fn card(id: &str) -> Card {
@@ -224,6 +230,7 @@ mod tests {
         let candy = card("effect/candy");
         assert!(candy.found(" CAND") && candy.found("led-setter") && candy.found(""));
         assert!(!candy.found("zzz"));
+        assert!(candy.found("pastel") && candy.found("wave"), "tag, effect");
         assert!(Mood::Colourful.has(&candy) && Mood::Colourful.has(&card("effect/rainbow")));
         assert!(!Mood::Colourful.has(&card(WARM_WHITE)) && Mood::Warm.has(&card(WARM_WHITE)));
         assert!(Mood::Typing.has(&card("effect/frost")) && !Mood::Typing.has(&candy));
@@ -232,21 +239,17 @@ mod tests {
     #[test]
     fn the_card_line_takes_the_first_that_applies() {
         let mut card = card("profile/wasd-focus");
-        let mut small = crate::sample::ansi_60(false);
         let description = card.description.clone().unwrap();
-        assert_eq!(card_line(&card, false, None), CardLine::Text(description));
-        small.keys.clear();
-        let missing = card.keys.len();
-        assert!(!card.fits(Some(&small)) && card.fits(None));
-        assert_eq!(
-            card_line(&card, false, Some(&small)),
-            CardLine::KeysNeedPlace(missing)
-        );
-        assert_eq!(card_line(&card, true, Some(&small)), CardLine::OnKeyboard);
+        assert_eq!(card_line(&card, false, 0), CardLine::Text(description));
+        assert_eq!(card_line(&card, false, 7), CardLine::KeysNeedPlace(7));
+        assert_eq!(card_line(&card, true, 7), CardLine::OnKeyboard);
         card.needs = Some("0.4".into());
+        assert_eq!(card_line(&card, true, 7), CardLine::Needs("0.4".into()));
+        card.needs = None;
+        card.description = None;
         assert_eq!(
-            card_line(&card, true, Some(&small)),
-            CardLine::Needs("0.4".into())
+            card_line(&card, false, 0),
+            CardLine::Text("By led-setter".into())
         );
     }
 }

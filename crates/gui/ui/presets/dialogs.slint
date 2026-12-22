@@ -1,3 +1,39 @@
+import { Dialog } from "../parts/dialog.slint";
+import { Field } from "../parts/field.slint";
+import { Ground } from "../parts/control.slint";
+import { PresetsUi } from "state.slint";
+
 // The dialogs of the area, over every screen.
 export component PresetsDialogs inherits Rectangle {
+    Dialog {
+        open: PresetsUi.rename-open;
+        title: "Rename preset";
+        main: "Rename";
+        own-focus: true;
+        accepted => { PresetsUi.rename-done(); }
+        cancelled => { PresetsUi.rename-cancelled(); }
+
+        VerticalLayout {
+            padding-top: 16px;
+
+            Field {
+                first: true;
+                tall: true;
+                on: Ground.pop;
+                name: "Name";
+                text <=> PresetsUi.rename-text;
+                error: PresetsUi.rename-error;
+                edited => { PresetsUi.rename-edited(); }
+            }
+        }
+    }
+
+    Dialog {
+        open: PresetsUi.delete-open;
+        title: PresetsUi.delete-title;
+        text: "Looks you made from it stay as they are.";
+        main: "Delete";
+        accepted => { PresetsUi.delete-done(); }
+        cancelled => { PresetsUi.delete-cancelled(); }
+    }
 }

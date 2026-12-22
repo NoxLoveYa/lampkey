@@ -1,7 +1,269 @@
-import { PresetsView } from "../presets.slint";
-import { OldScreen } from "../shell/page.slint";
+import { Tokens, Curve } from "../tokens.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Control } from "../parts/control.slint";
+import { Icon, Icons } from "../parts/icon.slint";
+import { MenuButton } from "../parts/menu.slint";
+import { Label, Soft, Words } from "../parts/text.slint";
+import { Dock } from "../shell/dock.slint";
+import { Head } from "../shell/head.slint";
+import { StageScreen } from "../shell/stage.slint";
+import { PresetUi } from "state.slint";
 
-// One preset. Until it is built, the screen from before v3.
-export component PresetScreen inherits OldScreen {
-    PresetsView { }
+// A name over its value.
+component Fact inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <string> text;
+    in property <[color]> dots;
+    // The dots overlap by 5 px.
+    property <length> before: root.dots.length > 0 ? root.dots.length * 17px + 12px : root.icon != "" ? 25px : 0px;
+
+    height: 48px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.label + ": " + (root.dots.length > 0 ? root.dots.length + " " : "") + root.text;
+
+    Label {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 17px;
+        text: root.label;
+        overflow: elide;
+        accessible-role: none;
+    }
+
+    if root.icon != "": Icon {
+        x: 0px;
+        y: 25px;
+        glyph: root.icon;
+        tint: Tokens.ink;
+    }
+
+    for dot[i] in root.dots: Rectangle {
+        x: i * 17px - 2px;
+        y: 21px;
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        background: Tokens.page;
+
+        Rectangle {
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            background: dot;
+            border-width: 1px;
+            border-color: Tokens.edge;
+        }
+    }
+
+    Words {
+        x: root.before;
+        y: 20px;
+        width: root.width - root.before;
+        height: 28px;
+        text: root.text;
+        font-size: 18px;
+        font-weight: Tokens.weight-title;
+        letter-spacing: -0.27px;
+        overflow: elide;
+        accessible-role: none;
+    }
+}
+
+// What is so: "On your keyboard".
+component Tag inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+
+    height: 28px;
+    border-radius: Tokens.radius-control;
+    background: Tokens.tone;
+    horizontal-stretch: 0;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: 7px;
+
+        Icon {
+            cross-axis-self-alignment: center;
+            size: 15px;
+            glyph: root.icon;
+            tint: Tokens.ink;
+        }
+
+        Words {
+            text: root.text;
+            font-size: Tokens.text-small;
+            font-weight: Tokens.weight-strong;
+            accessible-role: none;
+        }
+    }
+}
+
+// A mood: it leads to more of them.
+component MoodTag inherits Control {
+    in property <string> text;
+
+    accessible-role: button;
+    name: self.tip;
+    tip: "More " + root.text.to-lowercase() + " presets";
+    height: 28px;
+    preferred-width: words.preferred-width + 22px;
+    horizontal-stretch: 0;
+    border-radius: Tokens.radius-control;
+    background: root.hover ? Tokens.tone-2 : Tokens.tone;
+    animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+    words := Words {
+        x: 11px;
+        height: 100%;
+        text: root.text;
+        font-size: Tokens.text-small;
+        font-weight: Tokens.weight-strong;
+        accessible-role: none;
+    }
+}
+
+// One preset: the same keyboard as everywhere, and what there is to know about it.
+export component PresetScreen inherits StageScreen {
+    entered => { main.focus(); }
+
+    VerticalLayout {
+        alignment: start;
+
+        Head {
+            back: true;
+            title: PresetUi.title;
+            sub: PresetUi.sub;
+            sub-icon: PresetUi.sub-icon;
+            sub-strong: PresetUi.sub-strong;
+            sub-action: PresetUi.sub-action;
+            sub-action-clicked => { PresetUi.sub-clicked(); }
+
+            if PresetUi.rows.length > 0: MenuButton {
+                width: 40px;
+                kind: ButtonKind.plain;
+                icon: Icons.dots;
+                tip: "More";
+                rows: PresetUi.rows;
+                picked(i) => { PresetUi.picked(i); }
+            }
+
+            if PresetUi.save-shown: Button {
+                text: "Save to My looks";
+                enabled: PresetUi.save-enabled;
+                tip: PresetUi.save-tip;
+                clicked => { PresetUi.save(); }
+            }
+
+            main := Button {
+                visible: PresetUi.main != "";
+                width: PresetUi.main != "" ? self.preferred-width : 0px;
+                kind: ButtonKind.main;
+                text: PresetUi.main;
+                enabled: PresetUi.main-enabled && PresetUi.main != "";
+                tip: PresetUi.main-tip;
+                clicked => { PresetUi.main-clicked(); }
+            }
+        }
+    }
+
+    Dock {
+        VerticalLayout {
+            alignment: center;
+            spacing: Tokens.low ? 18px : 26px;
+
+            if PresetUi.readable: facts := Rectangle {
+                property <length> part: (self.width - 3 * 24px) / 4.3;
+
+                height: 48px;
+
+                Fact {
+                    x: 0px;
+                    y: 0px;
+                    width: 1.3 * facts.part;
+                    label: PresetUi.made-label;
+                    text: PresetUi.made;
+                }
+
+                Fact {
+                    x: 1.3 * facts.part + 24px;
+                    y: 0px;
+                    width: facts.part;
+                    label: "Colours";
+                    dots: PresetUi.dots;
+                    text: PresetUi.more;
+                }
+
+                Fact {
+                    x: 2.3 * facts.part + 48px;
+                    y: 0px;
+                    width: 1.2 * facts.part;
+                    label: "Your keyboard";
+                    icon: PresetUi.fit-icon;
+                    text: PresetUi.fit;
+                }
+
+                Fact {
+                    x: 3.5 * facts.part + 72px;
+                    y: 0px;
+                    width: 0.8 * facts.part;
+                    label: "Made by";
+                    text: PresetUi.by;
+                }
+            }
+
+            HorizontalLayout {
+                height: 32px;
+                spacing: 8px;
+
+                if PresetUi.on-keyboard: Tag {
+                    cross-axis-self-alignment: center;
+                    icon: Icons.check;
+                    text: "On your keyboard";
+                }
+
+                if PresetUi.saved: Tag {
+                    cross-axis-self-alignment: center;
+                    icon: Icons.bookmark;
+                    text: "In My looks";
+                }
+
+                for mood[i] in PresetUi.moods: MoodTag {
+                    cross-axis-self-alignment: center;
+                    text: mood;
+                    clicked => { PresetUi.mood-picked(i); }
+                }
+
+                Soft {
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                    text: PresetUi.typing ? " Reacts to typing. Key presses are never stored or sent." : "";
+                    overflow: elide;
+                }
+
+                Button {
+                    small: true;
+                    kind: ButtonKind.quiet;
+                    icon: Icons.left;
+                    tip: "Previous preset";
+                    enabled: PresetUi.steps;
+                    clicked => { PresetUi.step(-1); }
+                }
+
+                Button {
+                    small: true;
+                    kind: ButtonKind.quiet;
+                    icon: Icons.right;
+                    tip: "Next preset";
+                    enabled: PresetUi.steps;
+                    clicked => { PresetUi.step(1); }
+                }
+            }
+        }
+    }
 }

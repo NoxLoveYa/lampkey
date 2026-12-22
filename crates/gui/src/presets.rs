@@ -11,7 +11,7 @@ use std::{
 };
 
 use led_core::{
-    APP_VERSION, Direction, EffectSpec, KeyId, Layer, Layout, Profile,
+    APP_VERSION, Direction, EffectSpec, Layer, Layout, Profile,
     preset::{
         Kind, LayoutRef, MAX_TAG_CHARS, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId,
     },
@@ -302,97 +302,6 @@ pub fn builtin_ids() -> Vec<PresetId> {
         .collect()
 }
 
-/// What the toolbar of the Presets view asks for.
-#[derive(Debug, Default, Clone)]
-pub struct Filter {
-    pub search: String,
-    pub kind: Option<Kind>,
-    pub tag: Option<String>,
-    /// Hide presets with keys the keyboard lacks.
-    pub fit: bool,
-}
-
-/// Keys of `keys` that `layout` does not have.
-fn missing_of(keys: &BTreeSet<KeyId>, layout: &Layout) -> usize {
-    let have: std::collections::HashSet<KeyId> = layout.keys.iter().map(|k| k.id).collect();
-    keys.iter().filter(|k| !have.contains(k)).count()
-}
-
-/// Used keys of `preset` that `layout` does not have.
-pub fn missing_keys(preset: &Preset, layout: &Layout) -> usize {
-    missing_of(&preset.used_keys(), layout)
-}
-
-/// What the filters read of an entry: the preset when it is here, else what the online index says.
-struct Facts<'a> {
-    kind: Kind,
-    name: &'a str,
-    author: Option<&'a str>,
-    tags: &'a [String],
-    keys: BTreeSet<KeyId>,
-}
-
-fn facts(entry: &Entry) -> Option<Facts<'_>> {
-    match (&entry.item, &entry.online) {
-        (Ok(p), _) => Some(Facts {
-            kind: p.kind,
-            name: &p.name,
-            author: p.meta.author.as_deref(),
-            tags: &p.meta.tags,
-            keys: p.used_keys(),
-        }),
-        (Err(_), Some(r)) => Some(Facts {
-            kind: r.index.kind,
-            name: &r.index.name,
-            author: r.index.author.as_deref(),
-            tags: &r.index.tags,
-            keys: r.index.keys.iter().copied().collect(),
-        }),
-        (Err(_), None) => None,
-    }
-}
-
-/// Whether `entry` shows under `filter`. A file that cannot be used shows in the unfiltered list (by name) so it
-/// can be seen and removed.
-pub fn matches(entry: &Entry, filter: &Filter, layout: Option<&Layout>) -> bool {
-    let needle = filter.search.trim().to_lowercase();
-    let Some(facts) = facts(entry) else {
-        return filter.kind.is_none()
-            && filter.tag.is_none()
-            && !filter.fit
-            && entry.title.to_lowercase().contains(&needle);
-    };
-    if filter.kind.is_some_and(|k| k != facts.kind) {
-        return false;
-    }
-    if let Some(tag) = &filter.tag
-        && !facts.tags.contains(tag)
-    {
-        return false;
-    }
-    if filter.fit && layout.is_some_and(|l| missing_of(&facts.keys, l) > 0) {
-        return false;
-    }
-    needle.is_empty()
-        || facts.name.to_lowercase().contains(&needle)
-        || facts
-            .author
-            .is_some_and(|a| a.to_lowercase().contains(&needle))
-        || facts.tags.iter().any(|t| t.contains(&needle))
-}
-
-/// Every tag of the entries, once, sorted.
-pub fn all_tags<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Vec<String> {
-    let mut tags: Vec<String> = entries
-        .into_iter()
-        .filter_map(facts)
-        .flat_map(|f| f.tags.iter().cloned())
-        .collect();
-    tags.sort();
-    tags.dedup();
-    tags
-}
-
 pub fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -456,21 +365,6 @@ pub fn layer_save_note(layer: &Layer, keyboard: Option<&str>) -> String {
     }
 }
 
-/// The line under the name of a row: "Profile · 2 layers" or "Ripple · 3 colors", then the author.
-pub fn sub_line(preset: &Preset) -> String {
-    let what = match (preset.kind, preset.layers.as_slice()) {
-        (Kind::Effect, [layer]) => effect_line(layer),
-        _ => format!(
-            "Profile · {}",
-            count(preset.layers.len(), "layer", "layers")
-        ),
-    };
-    match &preset.meta.author {
-        Some(author) => format!("{what} · by {author}"),
-        None => what,
-    }
-}
-
 /// The line under the name in the detail card: "Profile · by led-setter", "Effect · by kiko", "Profile".
 pub fn subline(kind: Kind, author: Option<&str>) -> String {
     let what = if kind == Kind::Effect {
@@ -484,76 +378,9 @@ pub fn subline(kind: Kind, author: Option<&str>) -> String {
     }
 }
 
-/// The detail card's first fact: "Layers" with the layer effects, top first ("Per-key paint, Static color"), or
-/// "Effect" with the effect ("Wave · 3 colors · speed 0.8×").
-pub fn detail_facts(preset: &Preset) -> (&'static str, String) {
-    match (preset.kind, preset.layers.as_slice()) {
-        (Kind::Effect, [layer]) => {
-            let mut text = effect_line(layer);
-            if let Some(speed) = layer_view::speed(&layer.effect) {
-                let speed = layer_view::speed_text(speed);
-                text.push_str(&format!(" · speed {}×", speed.trim_end_matches('x')));
-            }
-            ("Effect", text)
-        }
-        (_, []) => ("Layers", "No layers".to_owned()),
-        (_, layers) => {
-            let kinds: Vec<&str> = layers.iter().map(|l| l.effect.kind().label()).collect();
-            ("Layers", kinds.join(", "))
-        }
-    }
-}
-
-/// The layout the detail card draws `preset` on when `target` lacks keys it paints: the one it was made on. `None`
-/// when no key is missing, or when this build does not know that layout (the keyboard shown stands in).
-pub fn as_made_layout(preset: &Preset, target: &Layout) -> Option<Layout> {
-    if missing_keys(preset, target) == 0 {
-        return None;
-    }
-    crate::reference_layout::load(&preset.layout.as_ref()?.id)
-}
-
-/// How a preset fits the keyboard: the sentence, and whether it is a warning.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Compat {
-    pub text: String,
-    pub warn: bool,
-    pub ok: bool,
-}
-
-pub fn compat(preset: &Preset, target: Option<&Layout>) -> Compat {
-    let says = |text: &str, ok: bool, warn: bool| Compat {
-        text: text.to_owned(),
-        ok,
-        warn,
-    };
-    if preset.used_keys().is_empty() {
-        return says(
-            "Works on any keyboard. No key is painted or masked.",
-            true,
-            false,
-        );
-    }
-    let Some(layout) = target else {
-        return says("Connect a keyboard to see how this fits.", false, false);
-    };
-    match missing_keys(preset, layout) {
-        0 => says(&format!("Fits your {}.", layout.model), true, false),
-        n => says(
-            &format!(
-                "{} not on your {}. They are kept, but light nothing here.",
-                count(n, "painted key is", "painted keys are"),
-                layout.model
-            ),
-            false,
-            true,
-        ),
-    }
-}
-
 /// The layout a preset was made on, the way the mapping window finds it: the target itself when the ids match, else
 /// the layout as data. Only an id no build knows gets one without keys, so only key names can match.
-fn source_layout(preset: &Preset, target: &Layout) -> Layout {
+pub(crate) fn source_layout(preset: &Preset, target: &Layout) -> Layout {
     let id = preset.layout.as_ref().map(|l| l.id.as_str());
     match id {
         Some(id) if id == target.id => target.clone(),
@@ -683,14 +510,9 @@ pub fn build(
     Ok(preset)
 }
 
-/// True for a preset with a reactive layer (the privacy note shows).
-pub fn is_reactive(preset: &Preset) -> bool {
-    preset.layers.iter().any(Layer::needs_input)
-}
-
 #[cfg(test)]
 mod tests {
-    use led_core::{EffectSpec, Rgb, preset::LayoutRef};
+    use led_core::{EffectSpec, KeyId, Rgb, preset::LayoutRef};
 
     use super::*;
     use crate::sample;
@@ -705,14 +527,6 @@ mod tests {
     fn effect(name: &str) -> Preset {
         let layer = Layer::new(EffectSpec::solid(Rgb::new(1, 2, 3)));
         Preset::from_layer(&layer, name, Meta::default(), None)
-    }
-
-    fn built_in(key: &str) -> Preset {
-        builtin()
-            .into_iter()
-            .find(|e| e.key == key)
-            .and_then(|e| e.item.ok())
-            .unwrap_or_else(|| panic!("no built-in {key}"))
     }
 
     fn built_in_entry() -> Entry {
@@ -1009,65 +823,6 @@ mod tests {
     }
 
     #[test]
-    fn filters_search_name_author_tag_kind_and_fit() {
-        let layout = sample::ansi_60(false);
-        let mut with_meta = painted(&[KeyId::KeyA]);
-        with_meta.meta.author = Some("Kiko".into());
-        with_meta.meta.tags = vec!["retro".into()];
-        let entry = |p: Preset| Entry {
-            key: "x".into(),
-            source: Source::Yours,
-            file: None,
-            title: p.name.clone(),
-            item: Ok(p),
-            online: None,
-        };
-        let e = entry(with_meta);
-        let f = |search: &str| Filter {
-            search: search.into(),
-            ..Filter::default()
-        };
-        assert!(matches(&e, &f(""), Some(&layout)));
-        assert!(matches(&e, &f("paint"), Some(&layout)), "name");
-        assert!(matches(&e, &f("kik"), Some(&layout)), "author");
-        assert!(matches(&e, &f("retr"), Some(&layout)), "tag");
-        assert!(!matches(&e, &f("neon"), Some(&layout)));
-        let kind = Filter {
-            kind: Some(Kind::Profile),
-            ..Filter::default()
-        };
-        assert!(!matches(&e, &kind, Some(&layout)));
-        let tag = Filter {
-            tag: Some("retro".into()),
-            ..Filter::default()
-        };
-        assert!(matches(&e, &tag, Some(&layout)));
-        let fit = Filter {
-            fit: true,
-            ..Filter::default()
-        };
-        assert!(matches(&e, &fit, Some(&layout)), "KeyA is on the 60%");
-        let far = entry(painted(&[KeyId::F1, KeyId::Numpad1]));
-        assert_eq!(missing_keys(far.preset().unwrap(), &layout), 2);
-        assert!(!matches(&far, &fit, Some(&layout)));
-        assert!(matches(&far, &fit, None), "no keyboard, nothing to fit");
-    }
-
-    #[test]
-    fn the_fit_sentence_tells_what_is_lost() {
-        let layout = sample::ansi_60(false);
-        assert!(compat(&effect("E"), Some(&layout)).ok);
-        let fits = compat(&painted(&[KeyId::KeyA]), Some(&layout));
-        assert!(fits.ok && fits.text.starts_with("Fits your"), "{fits:?}");
-        let lacks = compat(&painted(&[KeyId::F1, KeyId::Numpad1]), Some(&layout));
-        assert!(
-            lacks.warn && lacks.text.starts_with("2 painted keys are not"),
-            "{lacks:?}"
-        );
-        assert!(!compat(&painted(&[KeyId::KeyA]), None).ok);
-    }
-
-    #[test]
     fn keys_the_keyboard_lacks_are_placed_and_counted() {
         let layout = sample::ansi_60(false);
         assert_eq!(to_map(&effect("E"), &layout), 0);
@@ -1133,37 +888,10 @@ mod tests {
     }
 
     #[test]
-    fn the_detail_lines_say_what_it_is_and_what_is_in_it_without_size_or_board() {
+    fn the_line_under_a_name_says_what_it_is_and_who_made_it() {
         assert_eq!(subline(Kind::Profile, Some("kiko")), "Profile · by kiko");
         assert_eq!(subline(Kind::Effect, Some("kiko")), "Effect · by kiko");
         assert_eq!(subline(Kind::Profile, None), "Profile");
-        assert_eq!(
-            detail_facts(&built_in("builtin/profile/wasd-focus")),
-            ("Layers", "Per-key paint, Static color".to_owned())
-        );
-        assert_eq!(
-            detail_facts(&built_in("builtin/effect/ocean-wave")),
-            ("Effect", "Wave · 3 colors · speed 0.8×".to_owned())
-        );
-        // A still effect has no speed to say.
-        assert_eq!(
-            detail_facts(&effect("Plain")),
-            ("Effect", "Static color · 1 color".to_owned())
-        );
-    }
-
-    #[test]
-    fn a_preset_is_drawn_as_made_only_when_the_keyboard_lacks_its_keys() {
-        let sixty = layout_of("wooting/60he-ansi");
-        let full = layout_of("wooting/two-he-iso");
-        let wide = painted_on("wooting/two-he-iso", &[KeyId::Escape, KeyId::NumpadEnter]);
-        let made = as_made_layout(&wide, &sixty).expect("the numpad is not on a 60 %");
-        assert_eq!(made.id, full.id);
-        assert!(as_made_layout(&wide, &full).is_none(), "nothing is missing");
-        assert!(as_made_layout(&effect("Plain"), &sixty).is_none());
-        // A layout this build does not know cannot be drawn: the keyboard stands in.
-        let lost = painted_on("nobody/never", &[KeyId::NumpadEnter]);
-        assert!(as_made_layout(&lost, &sixty).is_none());
     }
 
     #[test]
@@ -1176,16 +904,7 @@ mod tests {
         for e in &entries {
             let p = e.preset().unwrap();
             p.validate_for_sharing().unwrap();
-            assert!(!detail_facts(p).1.is_empty());
             assert!(subline(p.kind, p.meta.author.as_deref()).ends_with("by led-setter"));
         }
-        assert_eq!(
-            all_tags(&entries),
-            [
-                "animated", "calm", "cool", "gaming", "neon", "pastel", "reactive", "still", "warm"
-            ]
-        );
-        assert!(is_reactive(&built_in("builtin/effect/ember-ripple")));
-        assert!(!is_reactive(&built_in("builtin/profile/aurora")));
     }
 }
