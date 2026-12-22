@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "City lights",
-  "meta": { "author": "led-setter", "description": "Bright neon points on a fast violet net.",
+  "meta": { "author": "led-setter", "description": "Bright neon points on a fast violet net, over the last red of the sunset.",
             "tags": ["reactive", "neon"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "constellation", "speed": 1.5, "direction": "right",
-                  "colors": ["#ff3d9a", "#2fe6ff", "#ffd23d", "#6a2bff"] } }
+                  "colors": ["#ff3d9a", "#2fe6ff", "#ffd23d", "#6a2bff"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#2600de", "#ff0a39"] }, "brightness": 0.38 }
   ]
 }

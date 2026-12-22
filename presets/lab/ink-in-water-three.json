@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Three inks",
-  "meta": { "author": "led-setter", "description": "Blue, pink and teal drops bloom and break into threads.",
+  "meta": { "author": "led-setter", "description": "Blue, pink and teal drops bloom and break into threads in lilac water.",
             "tags": ["ambient", "colorful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "ink_in_water", "speed": 1, "direction": "right",
-                  "colors": ["#2b4bff", "#ff2f6e", "#00c9b7"] } }
+                  "colors": ["#2b4bff", "#ff2f6e", "#00c9b7"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#9078ff", "#c890ff"] }, "brightness": 0.38 }
   ]
 }

@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Candlelight",
-  "meta": { "author": "led-setter", "description": "Warm flames that lean together when the air moves.",
+  "meta": { "author": "led-setter", "description": "Warm flames that lean together, their glow on dark wine red.",
             "tags": ["ambient", "calm", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "candles", "speed": 0.9, "direction": "right",
-                  "colors": ["#ffd890", "#ff8c1a", "#d03a00"] } }
+                  "colors": ["#ffd890", "#ff8c1a", "#d03a00"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#8b0028", "#ff3c00"] }, "brightness": 0.36 }
   ]
 }

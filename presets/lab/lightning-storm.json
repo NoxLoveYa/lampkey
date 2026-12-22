@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Night storm",
-  "meta": { "author": "led-setter", "description": "White arcs from key to key with a violet afterglow.",
+  "meta": { "author": "led-setter", "description": "White arcs from key to key under grey-blue rolling clouds.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "lightning", "speed": 1, "direction": "right",
-                  "colors": ["#f2f0ff", "#8f9cff", "#4a22d0"] } }
+                  "colors": ["#f2f0ff", "#8f9cff", "#4a22d0"] } },
+    { "effect": { "type": "wave", "speed": 0.3, "direction": "right",
+                  "colors": ["#4664e8", "#7b7bff", "#2141b9"] }, "brightness": 0.34 }
   ]
 }

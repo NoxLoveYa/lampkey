@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Window frost",
-  "meta": { "author": "led-setter", "description": "Ice that grows over cold glass and melts slowly.",
+  "meta": { "author": "led-setter", "description": "Ice that grows over a window at the blue hour and melts slowly.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "frost_crystals", "speed": 0.6, "direction": "right",
-                  "colors": ["#f2fbff", "#6fd3ff", "#2456ff"] } }
+                  "colors": ["#f2fbff", "#6fd3ff", "#2456ff"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0010ff", "#821cd8"] }, "brightness": 0.38 }
   ]
 }

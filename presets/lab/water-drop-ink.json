@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Gold in ink",
-  "meta": { "author": "led-setter", "description": "Quick amber rings, one colour on black.",
+  "meta": { "author": "led-setter", "description": "Quick gold rings on deep indigo ink.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "water_drop", "speed": 1.6, "direction": "right",
-                  "colors": ["#ffab1f"] } }
+                  "colors": ["#ffab1f"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#0000ff", "#2f00d1"] }, "brightness": 0.4 }
   ]
 }

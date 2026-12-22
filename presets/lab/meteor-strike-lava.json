@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Lava bombs",
-  "meta": { "author": "led-setter", "description": "Molten rock drops straight down and cools slowly.",
+  "meta": { "author": "led-setter", "description": "Molten rock drops out of a blue night onto dark ground.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "meteor_strike", "speed": 0.8, "direction": "down",
-                  "colors": ["#ffe6a0", "#ff7a1a", "#d01f08"] } }
+                  "colors": ["#ffe6a0", "#ff7a1a", "#d01f08"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0015ff", "#a90e88"] }, "brightness": 0.38 }
   ]
 }

@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Night glow",
-  "meta": { "author": "led-setter", "description": "Green and gold lights come and go in the dark.",
+  "meta": { "author": "led-setter", "description": "Green and gold lights come and go over a slow, dark lake.",
             "tags": ["ambient", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "night_sky", "speed": 1.3, "direction": "right",
-                  "colors": ["#d8ff3a", "#7be000", "#ffc61a"] } }
+                  "colors": ["#d8ff3a", "#7be000", "#ffc61a"] } },
+    { "effect": { "type": "wave", "speed": 0.2, "direction": "right",
+                  "colors": ["#003fff", "#009dc4", "#006ee1"] }, "brightness": 0.34 }
   ]
 }

@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Rose vine",
-  "meta": { "author": "led-setter", "description": "A green vine with a pink flower on every key.",
+  "meta": { "author": "led-setter", "description": "A green vine on a warm brick wall, with a pink flower on every key.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
-    { "effect": { "type": "scene", "scene": "vines", "speed": 1.0, "direction": "right",
-                  "colors": ["#1fbf3a", "#a8e02a", "#ff4fa8"] } }
+    { "effect": { "type": "scene", "scene": "vines", "speed": 1, "direction": "right",
+                  "colors": ["#1fbf3a", "#a8e02a", "#ff4fa8"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#ff5d0e", "#df3617"] }, "brightness": 0.34 }
   ]
 }

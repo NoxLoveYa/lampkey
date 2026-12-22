@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Thermal camera",
-  "meta": { "author": "led-setter", "description": "Warm fingers seen through a heat camera, from violet to white.",
+  "meta": { "author": "led-setter", "description": "Warm fingers seen through a heat camera, from cold blue to white.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "typing_heat", "speed": 0.7, "direction": "right",
-                  "colors": ["#3a14b0", "#c01490", "#ff5a1f", "#ffd83a", "#ffffff"] } }
+                  "colors": ["#3a14b0", "#c01490", "#ff5a1f", "#ffd83a", "#ffffff"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0000ff", "#2100ff"] }, "brightness": 0.4 }
   ]
 }

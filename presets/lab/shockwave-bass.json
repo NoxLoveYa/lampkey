@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Bass hit",
-  "meta": { "author": "led-setter", "description": "Slow, heavy waves in magenta with a violet wake.",
+  "meta": { "author": "led-setter", "description": "Slow, heavy waves in magenta with a violet wake, over blue.",
             "tags": ["reactive", "neon"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "shockwave", "speed": 0.6, "direction": "right",
-                  "colors": ["#ff8ae0", "#ff1f9a", "#5a1fff"] } }
+                  "colors": ["#ff8ae0", "#ff1f9a", "#5a1fff"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#0019ff", "#0098ff"] }, "brightness": 0.36 }
   ]
 }

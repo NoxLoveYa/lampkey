@@ -9,6 +9,8 @@
     { "effect": { "type": "scene", "scene": "meteor_strike", "speed": 1.1, "direction": "right",
                   "colors": ["#f0fbff", "#5fd4ff", "#2a48ff"] } },
     { "effect": { "type": "scene", "scene": "embers", "speed": 0.7, "direction": "right",
-                  "colors": ["#ff6a00", "#a01000"] }, "brightness": 0.6 }
+                  "colors": ["#ff8a00", "#d02000"] }, "brightness": 0.6 },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#8f002c", "#ff0000"] }, "brightness": 0.38 }
   ]
 }

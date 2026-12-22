@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Night drive",
-  "meta": { "author": "led-setter", "description": "Amber and red lights stream past a dark road.",
+  "meta": { "author": "led-setter", "description": "Amber and red lights stream past a cool blue road.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "warp", "speed": 0.7, "direction": "right",
-                  "colors": ["#ffd98a", "#ff8a1f", "#ff2a1a", "#7a0f2a"] } }
+                  "colors": ["#ffd98a", "#ff8a1f", "#ff2a1a", "#7a0f2a"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0000ff", "#0057dc"] }, "brightness": 0.38 }
   ]
 }

@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Slow voyage",
-  "meta": { "author": "led-setter", "description": "Amber stars drift out of the dark one by one, with hardly a trail.",
+  "meta": { "author": "led-setter", "description": "Amber stars drift out of the violet one by one, with hardly a trail.",
             "tags": ["ambient", "calm", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "star_field", "speed": 0.4, "direction": "right",
-                  "colors": ["#ffc05c", "#ff9a3d"] } }
+                  "colors": ["#ffc05c", "#ff9a3d"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#4d00ff", "#0018f5"] }, "brightness": 0.38 }
   ]
 }

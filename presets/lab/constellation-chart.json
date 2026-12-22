@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Star chart",
-  "meta": { "author": "led-setter", "description": "An old map: every star and line in gold.",
+  "meta": { "author": "led-setter", "description": "An old map: every star and line in gold on blueprint blue.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "constellation", "speed": 0.6, "direction": "right",
-                  "colors": ["#ffe2a0", "#ffab2e", "#a04a0a"] } }
+                  "colors": ["#ffe2a0", "#ffab2e", "#a04a0a"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#0053ff", "#00a8ca"] }, "brightness": 0.34 }
   ]
 }

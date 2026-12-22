@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "High voltage",
-  "meta": { "author": "led-setter", "description": "White and violet arcs striking from side to side.",
+  "meta": { "author": "led-setter", "description": "White and violet arcs striking from side to side over hot copper.",
             "tags": ["ambient", "neon"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "plasma_storm", "speed": 1, "direction": "right",
-                  "colors": ["#f0e0ff", "#9a40ff", "#2a30ff"] } }
+                  "colors": ["#f0e0ff", "#9a40ff", "#2a30ff"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#ff2600", "#d10014"] }, "brightness": 0.36 }
   ]
 }

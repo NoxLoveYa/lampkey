@@ -6,9 +6,11 @@
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
-    { "effect": { "type": "scene", "scene": "footprints", "speed": 1.0, "direction": "right",
+    { "effect": { "type": "scene", "scene": "footprints", "speed": 1, "direction": "right",
                   "colors": ["#ffffff"] }, "blend": "contrast" },
     { "effect": { "type": "scene", "scene": "lava_lamp", "speed": 0.6, "direction": "right",
-                  "colors": ["#ff7a00", "#ff1f5b", "#7a1fd8"] }, "brightness": 0.7 }
+                  "colors": ["#ff7a00", "#ff1f5b", "#7a1fd8"] }, "brightness": 0.7 },
+    { "effect": { "type": "static", "direction": "up",
+                  "colors": ["#ea0055", "#6b00ff"] }, "brightness": 0.38 }
   ]
 }

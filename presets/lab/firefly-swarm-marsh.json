@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Marsh lights",
-  "meta": { "author": "led-setter", "description": "Pale lights that dart away from every key.",
+  "meta": { "author": "led-setter", "description": "Pale lights that dart away from every key over wet moss.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "firefly_swarm", "speed": 1.5, "direction": "right",
-                  "colors": ["#8affea", "#2fb4ff", "#c8b0ff"] } }
+                  "colors": ["#8affea", "#2fb4ff", "#c8b0ff"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#51ff00", "#00bc91"] }, "brightness": 0.3 }
   ]
 }

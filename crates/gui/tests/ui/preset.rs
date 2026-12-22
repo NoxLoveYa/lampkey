@@ -76,11 +76,11 @@ fn the_page_tells_what_a_preset_is() {
     shot_both("preset-effect", &c.window);
 
     open(&c, "profile/wasd-focus");
-    let wasd = "2 layers | Painted keys, Still | 4 | Fits the 60HE+ | led-setter";
+    let wasd = "2 layers | Painted keys, Still | 5 | Fits the 60HE+ | led-setter";
     assert_eq!(facts(&ui), wasd);
     assert_eq!(menu(&c), [on("Choose keys"), on("Export")]);
 
-    open(&c, "effect/ember-ripple");
+    open(&c, "profile/ember-ripple");
     assert!(ui.get_typing());
     assert_eq!(moods(&ui), ["Warm"]);
     shot_both("preset-typing", &c.window);
@@ -189,7 +189,7 @@ fn an_effect_joins_the_look_on_the_keyboard_as_a_layer() {
     c.app.use_look(&pid("work"));
     c.pump();
     let before = c.draft();
-    open(&c, "effect/ember-ripple");
+    open(&c, "effect/deep-sea");
     let rows = c.window.global::<PresetUi>().get_rows();
     assert_eq!(rows.row_data(0).unwrap().sub, "To Work");
     pick(&c, "Add as a layer");
@@ -197,11 +197,14 @@ fn an_effect_joins_the_look_on_the_keyboard_as_a_layer() {
     assert_eq!(shell(&c.window).get_screen(), Screen::Customise);
     let after = c.draft();
     assert_eq!(after.layers.len(), before.layers.len() + 1);
-    assert_eq!(after.layers[0].effect.kind(), led_core::EffectKind::Ripple);
+    assert_eq!(
+        after.layers[0].effect.kind(),
+        led_core::EffectKind::Spectrum
+    );
     assert_eq!(&after.layers[1..], &before.layers[..]);
     assert_eq!(
         shell(&c.window).get_toast_text(),
-        "Ember ripple added as a layer"
+        "Deep sea added as a layer"
     );
 }
 
@@ -220,7 +223,7 @@ fn previous_and_next_go_round_the_list_that_was_open() {
     page.invoke_open(0);
     c.pump();
     assert_eq!(ui.get_title(), "Aurora");
-    assert_eq!(step(-1), "Movement keys", "before the first comes the last");
+    assert_eq!(step(-1), "Deep sea", "before the first comes the last");
     assert_eq!(step(1), "Aurora");
     assert_eq!(step(1), "WASD focus");
 

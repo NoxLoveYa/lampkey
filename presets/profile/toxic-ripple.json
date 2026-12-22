@@ -1,0 +1,14 @@
+{
+  "schema": 2,
+  "kind": "profile",
+  "name": "Toxic ripple",
+  "meta": { "author": "led-setter", "description": "Acid green rings over violet and petrol.",
+            "tags": ["reactive", "neon"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "ripple", "speed": 0.7,
+                  "colors": ["#ccff00", "#00ff6a", "#003b1f"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#5300ff", "#0085ca"] }, "brightness": 0.36 }
+  ]
+}

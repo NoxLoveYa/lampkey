@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Night rain",
-  "meta": { "author": "led-setter", "description": "Blue drops fall straight down and splash.",
+  "meta": { "author": "led-setter", "description": "Blue drops run down the glass of a lamplit room.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "rain", "speed": 0.8, "direction": "down",
-                  "colors": ["#aee4ff", "#1f7bff", "#1a35e0"] } }
+                  "colors": ["#aee4ff", "#1f7bff", "#1a35e0"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#6e20d8", "#ff4e20"] }, "brightness": 0.4 }
   ]
 }

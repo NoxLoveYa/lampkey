@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Still water",
-  "meta": { "author": "led-setter", "description": "Pale crests and deep blue troughs.",
+  "meta": { "author": "led-setter", "description": "Pale crests and deep blue troughs on a green pond.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "water_drop", "speed": 1, "direction": "right",
-                  "colors": ["#d8fbff", "#1fa8ff", "#2436d9"] } }
+                  "colors": ["#d8fbff", "#1fa8ff", "#2436d9"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#00deb2", "#007dff"] }, "brightness": 0.32 }
   ]
 }

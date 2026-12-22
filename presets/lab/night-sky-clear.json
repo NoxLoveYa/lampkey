@@ -1,12 +1,14 @@
 {
   "schema": 4,
-  "kind": "effect",
+  "kind": "profile",
   "name": "Clear night",
-  "meta": { "author": "led-setter", "description": "Gold and blue stars twinkle, and one falls now and then.",
+  "meta": { "author": "led-setter", "description": "Gold and blue stars twinkle over the last pink light of the day.",
             "tags": ["ambient", "calm", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "night_sky", "speed": 1, "direction": "right",
-                  "colors": ["#ffe0a0", "#8fb8ff", "#4a5cff"] } }
+                  "colors": ["#ffe0a0", "#8fb8ff", "#4a5cff"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0000ff", "#5018f5", "#ff4d8f"] }, "brightness": 0.36 }
   ]
 }

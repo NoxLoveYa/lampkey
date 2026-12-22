@@ -2,13 +2,15 @@
   "schema": 4,
   "kind": "profile",
   "name": "Deep sky",
-  "meta": { "author": "led-setter", "description": "Your keys draw white star charts across a dim nebula.",
+  "meta": { "author": "led-setter", "description": "Your keys draw white star charts across dim clouds in a violet sky.",
             "tags": ["reactive", "cool", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "constellation", "speed": 0.7, "direction": "right",
                   "colors": ["#ffffff", "#ffe2a0", "#ffc46b"] } },
     { "effect": { "type": "scene", "scene": "nebula", "speed": 0.6, "direction": "right",
-                  "colors": ["#5b2bd8", "#1f6feb", "#a0246a"] }, "brightness": 0.35 }
+                  "colors": ["#1f6feb", "#00a0a0", "#a0246a"] }, "brightness": 0.5 },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#4d00ff", "#1500dc"] }, "brightness": 0.4 }
   ]
 }
