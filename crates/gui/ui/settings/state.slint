@@ -1,10 +1,45 @@
+import { MenuRow } from "../parts/menu.slint";
+
 // Settings and About.
+
+// The open dialog of the area.
+export enum SettingsDialog { none, reset, licences }
 
 // What the area shows and asks for; `src/app/settings.rs` fills it. See `ui/README.md`.
 export global SettingsUi {
+    // Settings. Numbers are places in the choices of the control.
+    in property <int> theme;
+    // The OS can start the app: not for a copy that is not installed.
+    in property <bool> login-available;
+    in property <bool> login;
+    in property <int> exit;
+    in-out property <float> brightness: 1;
+    in property <string> brightness-text;
+    in property <int> fps;
+    in property <bool> rest;
+    in property <bool> updates;
+    in property <string> log;
+    in property <[MenuRow]> logs;
+    in property <string> data-folder;
+    callback theme-picked(int);
+    callback login-toggled(bool);
+    callback exit-picked(int);
+    callback brightness-edited(float);
+    callback fps-picked(int);
+    callback rest-toggled(bool);
+    callback updates-toggled(bool);
+    callback log-picked(int);
+    callback open-data-folder();
+    callback reset();
+
+    // Kept between visits.
+    in-out property <length> place;
+
     // About.
     in property <string> version;
     in property <string> licence;
     in property <string> repo-url;
     callback open-repo();
+
+    in-out property <SettingsDialog> dialog;
 }

@@ -5,13 +5,13 @@ use led_core::{
     ipc::Request,
     settings::{FPS_CHOICES, LogLevel, OnExit, Theme},
 };
-use slint::{ComponentHandle, TimerMode};
+use slint::{ComponentHandle, ModelRc, TimerMode, VecModel};
 
 use super::{
     App, SETTINGS_TICK, Tag,
     area::{Area, on},
 };
-use crate::{MainWindow, Model, Prompt, Screen};
+use crate::{MainWindow, MenuRow, Screen, SettingsUi, layer_view};
 
 /// The area `settings`: `ui/settings`, with About.
 pub(crate) struct SettingsArea;
@@ -22,19 +22,17 @@ pub(crate) struct SettingsState {}
 
 impl Area for SettingsArea {
     fn wire(&self, app: &App, window: &MainWindow) {
-        let model = window.global::<Model<'_>>();
-        on!(app, model, on_login_toggled, |a, on| a.login_toggled(on));
-        on!(app, model, on_exit_picked, |a, i| a.exit_picked(i as usize));
-        on!(app, model, on_brightness_edited, |a, v| a
-            .brightness_edited(v));
-        on!(app, model, on_fps_picked, |a, i| a.fps_picked(i as usize));
-        on!(app, model, on_pause_toggled, |a, on| a.pause_toggled(on));
-        on!(app, model, on_updates_toggled, |a, on| a
-            .updates_toggled(on));
-        on!(app, model, on_log_picked, |a, i| a.log_picked(i as usize));
-        on!(app, model, on_theme_picked, |a, dark| a.theme_picked(dark));
-        on!(app, model, on_open_data_folder, |a| a.open_data_folder());
-        on!(app, model, on_reset_settings, |a| a.ask_reset_settings());
+        let ui = window.global::<SettingsUi<'_>>();
+        on!(app, ui, on_theme_picked, |a, i| a.theme_picked(i as usize));
+        on!(app, ui, on_login_toggled, |a, on| a.login_toggled(on));
+        on!(app, ui, on_exit_picked, |a, i| a.exit_picked(i as usize));
+        on!(app, ui, on_brightness_edited, |a, v| a.brightness_edited(v));
+        on!(app, ui, on_fps_picked, |a, i| a.fps_picked(i as usize));
+        on!(app, ui, on_rest_toggled, |a, on| a.rest_toggled(on));
+        on!(app, ui, on_updates_toggled, |a, on| a.updates_toggled(on));
+        on!(app, ui, on_log_picked, |a, i| a.log_picked(i as usize));
+        on!(app, ui, on_open_data_folder, |a| a.open_data_folder());
+        on!(app, ui, on_reset, |a| a.reset_settings());
     }
 
     fn parent(&self, _: &App, screen: Screen) -> Option<Screen> {
@@ -46,6 +44,7 @@ impl Area for SettingsArea {
     }
 }
 
+const THEMES: [Theme; 2] = [Theme::Dark, Theme::Light];
 const EXITS: [OnExit; 2] = [OnExit::Restore, OnExit::Keep];
 const LOG_LEVELS: [LogLevel; 4] = [
     LogLevel::Error,
@@ -53,14 +52,24 @@ const LOG_LEVELS: [LogLevel; 4] = [
     LogLevel::Info,
     LogLevel::Debug,
 ];
+const LOG_NAMES: [&str; 4] = ["Errors only", "Warnings", "Info", "Debug"];
 
-/// Position of `value` in the options of a Select or Segmented; the first when it is not listed.
+/// Position of `value` in the choices of a control; the first when it is not listed.
 fn index_of<T: PartialEq>(options: &[T], value: &T) -> i32 {
     options.iter().position(|o| o == value).unwrap_or(0) as i32
 }
 
 fn pick<T: Copy>(options: &[T], i: usize) -> Option<T> {
     options.get(i).copied()
+}
+
+fn log_rows(chosen: usize) -> Vec<MenuRow> {
+    let row = |(i, name): (usize, &&str)| MenuRow {
+        text: (*name).into(),
+        checked: i == chosen,
+        ..MenuRow::default()
+    };
+    LOG_NAMES.iter().enumerate().map(row).collect()
 }
 
 impl App {
@@ -73,19 +82,28 @@ impl App {
             .data_dir()
             .map(|p| p.display().to_string())
             .unwrap_or_default();
-        self.with_model(|m| {
-            m.set_login_available(login.is_some());
-            m.set_setting_login(login.unwrap_or(false));
-            m.set_setting_exit(index_of(&EXITS, &settings.on_exit));
-            m.set_setting_brightness(settings.brightness);
-            m.set_setting_brightness_text(crate::layer_view::percent(settings.brightness).into());
-            m.set_setting_fps(index_of(&FPS_CHOICES, &settings.fps_cap));
-            m.set_setting_pause(settings.pause_when_locked);
-            m.set_setting_updates(settings.check_sdk_updates);
-            m.set_setting_log(index_of(&LOG_LEVELS, &settings.log_level));
-            m.set_data_folder(folder.as_str().into());
-            m.set_dark(settings.theme == Theme::Dark);
+        let log = index_of(&LOG_LEVELS, &settings.log_level);
+        self.with_settings(|ui| {
+            ui.set_theme(index_of(&THEMES, &settings.theme));
+            ui.set_login_available(login.is_some());
+            ui.set_login(login.unwrap_or(false));
+            ui.set_exit(index_of(&EXITS, &settings.on_exit));
+            ui.set_brightness(settings.brightness);
+            ui.set_brightness_text(layer_view::percent(settings.brightness).into());
+            ui.set_fps(index_of(&FPS_CHOICES, &settings.fps_cap));
+            ui.set_rest(settings.pause_when_locked);
+            ui.set_updates(settings.check_sdk_updates);
+            ui.set_log(LOG_NAMES[log as usize].into());
+            ui.set_logs(ModelRc::new(VecModel::from(log_rows(log as usize))));
+            ui.set_data_folder(folder.as_str().into());
         });
+        self.with_model(|m| m.set_dark(settings.theme == Theme::Dark));
+    }
+
+    fn with_settings(&self, f: impl FnOnce(&SettingsUi<'_>)) {
+        if let Some(window) = self.window.upgrade() {
+            f(&window.global::<SettingsUi<'_>>());
+        }
     }
 
     pub(crate) fn settings_loaded(&self, settings: Settings) {
@@ -111,24 +129,24 @@ impl App {
         self.send(Request::SetSettings(settings), Tag::SetSettings);
     }
 
-    /// Applies `edit` to the settings and sends them.
+    /// Applies `edit` to the settings, shows them and sends them: a control shows only what it is told.
     fn change_setting(&self, edit: impl FnOnce(&mut Settings)) {
         edit(&mut self.state.borrow_mut().settings);
+        self.sync_settings_ui();
         self.send_settings();
     }
 
-    pub(crate) fn exit_picked(&self, i: usize) {
+    fn exit_picked(&self, i: usize) {
         if let Some(v) = pick(&EXITS, i) {
-            self.with_model(|m| m.set_setting_exit(i as i32));
             self.change_setting(|s| s.on_exit = v);
         }
     }
 
     /// The slider sends its value once it has rested a moment, not on every pixel.
-    pub(crate) fn brightness_edited(&self, v: f32) {
+    fn brightness_edited(&self, v: f32) {
         let v = v.clamp(0.0, 1.0);
         self.state.borrow_mut().settings.brightness = v;
-        self.with_model(|m| m.set_setting_brightness_text(crate::layer_view::percent(v).into()));
+        self.with_settings(|ui| ui.set_brightness_text(layer_view::percent(v).into()));
         let weak = self.me.clone();
         self.settings_timer
             .start(TimerMode::SingleShot, SETTINGS_TICK, move || {
@@ -138,36 +156,34 @@ impl App {
             });
     }
 
-    pub(crate) fn fps_picked(&self, i: usize) {
+    fn fps_picked(&self, i: usize) {
         if let Some(v) = pick(&FPS_CHOICES, i) {
-            // The control only shows what the model says, so the pick has to reach it here.
-            self.with_model(|m| m.set_setting_fps(i as i32));
             self.change_setting(|s| s.fps_cap = v);
         }
     }
 
-    pub(crate) fn pause_toggled(&self, on: bool) {
+    fn rest_toggled(&self, on: bool) {
         self.change_setting(|s| s.pause_when_locked = on);
     }
 
-    pub(crate) fn updates_toggled(&self, on: bool) {
+    fn updates_toggled(&self, on: bool) {
         self.change_setting(|s| s.check_sdk_updates = on);
     }
 
-    pub(crate) fn log_picked(&self, i: usize) {
+    fn log_picked(&self, i: usize) {
         if let Some(v) = pick(&LOG_LEVELS, i) {
-            self.with_model(|m| m.set_setting_log(i as i32));
             self.change_setting(|s| s.log_level = v);
         }
     }
 
-    pub(crate) fn theme_picked(&self, dark: bool) {
-        self.with_model(|m| m.set_dark(dark));
-        self.redraw_preset_preview_for_theme();
-        self.change_setting(|s| s.theme = if dark { Theme::Dark } else { Theme::Light });
+    fn theme_picked(&self, i: usize) {
+        if let Some(v) = pick(&THEMES, i) {
+            self.change_setting(|s| s.theme = v);
+            self.redraw_preset_preview_for_theme();
+        }
     }
 
-    pub(crate) fn login_toggled(&self, on: bool) {
+    fn login_toggled(&self, on: bool) {
         if let Err(e) = self.host.set_autostart(on) {
             self.show_error(&format!("Couldn't change start on login: {e}"));
         }
@@ -175,7 +191,7 @@ impl App {
         self.settings_changed();
     }
 
-    pub(crate) fn open_data_folder(&self) {
+    fn open_data_folder(&self) {
         let Some(dir) = self.host.data_dir() else {
             return;
         };
@@ -184,22 +200,13 @@ impl App {
         }
     }
 
-    pub(crate) fn ask_reset_settings(&self) {
-        self.open_prompt(
-            Prompt::ResetSettings,
-            "Reset settings?",
-            "Brightness, frame rate, theme and the other settings go back to their defaults. Profiles and installed SDKs are kept.",
-            "Reset",
-            "",
-            true,
-        );
-    }
-
-    pub(crate) fn reset_settings(&self) {
+    fn reset_settings(&self) {
         self.settings_timer.stop();
         self.state.borrow_mut().settings = Settings::default();
         self.settings_changed();
+        self.redraw_preset_preview_for_theme();
         self.send_settings();
+        self.toast("Settings are back to the start");
     }
 }
 
@@ -216,6 +223,8 @@ mod tests {
         assert_eq!(index_of(&LOG_LEVELS, &LogLevel::Debug), 3);
         assert_eq!(index_of(&EXITS, &OnExit::Keep), 1);
         assert_eq!(pick(&EXITS, 2), None);
+        let checked: Vec<bool> = log_rows(3).iter().map(|r| r.checked).collect();
+        assert_eq!(checked, [false, false, false, true]);
         // The defaults must land on the entries the screen starts with.
         let d = Settings::default();
         assert_eq!(index_of(&FPS_CHOICES, &d.fps_cap), 1);

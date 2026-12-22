@@ -1,5 +1,48 @@
-// My looks.
+import { MenuRow } from "../parts/menu.slint";
+
+// My looks, and what the menu of a look asks.
+
+// The open dialog about a look.
+export enum LookDialog { none, rename, create, delete }
+
+export struct LookCard {
+    name: string,
+    line: string,
+    on-keyboard: bool,
+}
 
 // What the area shows and asks for; `src/app/looks.rs` fills it. See `ui/README.md`.
 export global LooksUi {
+    in property <[LookCard]> cards;
+    in property <[image]> covers;
+    // The menu of every card.
+    in property <[MenuRow]> rows;
+    // The daemon has not told the looks yet: no "No looks yet".
+    in property <bool> loading: true;
+    // Why the last file was not taken; empty without one.
+    in property <string> refused;
+    callback opened(int);
+    callback used(int);
+    callback picked(int, int);
+    callback new-look();
+    callback import();
+    callback refused-closed();
+    callback see-presets();
+
+    // Kept between visits: the scroll place and the card Tab goes to.
+    in-out property <length> place;
+    in-out property <int> stop;
+    // The card to give the focus and bring into view: a look just added.
+    in-out property <int> called: -1;
+
+    // The dialogs, over every screen.
+    in property <LookDialog> dialog;
+    in property <string> dialog-title;
+    in property <string> dialog-text;
+    in-out property <string> name;
+    in property <bool> name-fits;
+    in property <string> name-error;
+    callback name-edited(string);
+    callback dialog-accepted();
+    callback dialog-cancelled();
 }

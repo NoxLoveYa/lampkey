@@ -1,18 +1,23 @@
 //! Settings and About.
 
-use crate::support::{daemon::Ctx, go, shot_both};
-use gui::{Prompt, Screen};
+use crate::support::{daemon::Ctx, go, press_key, resize, settle, shell, shot, shot_both};
+use gui::{Screen, SettingsDialog, SettingsUi};
 use led_core::{
     Settings,
     device::Topic,
     ipc::Request,
     settings::{LogLevel, OnExit, Theme},
 };
+use slint::{ComponentHandle, Model as _, platform::Key};
+
+fn ui(c: &Ctx) -> SettingsUi<'_> {
+    c.window.global()
+}
 
 #[test]
 fn every_setting_goes_to_the_daemon() {
     let c = Ctx::on(Screen::Lighting);
-    let (window, model) = (&c.window, c.model());
+    let window = &c.window;
     // ---- Settings ----
     go(window, Screen::Settings);
     let log = c.pump();
@@ -21,27 +26,27 @@ fn every_setting_goes_to_the_daemon() {
         "no frames while Lighting is hidden: {log:?}"
     );
     shot_both("settings", window);
-    model.invoke_login_toggled(true);
-    assert!(c.host.autostart.get());
-    model.invoke_fps_picked(2);
+    let ui = ui(&c);
+    assert!(ui.get_login_available());
+    ui.invoke_login_toggled(true);
+    assert!(c.host.autostart.get() && ui.get_login());
+    ui.invoke_fps_picked(2);
+    assert_eq!(ui.get_fps(), 2, "the control shows the pick at once");
+    ui.invoke_rest_toggled(false);
+    ui.invoke_exit_picked(1);
+    ui.invoke_log_picked(3);
     assert_eq!(
-        model.get_setting_fps(),
-        2,
-        "the control shows the pick at once"
+        (ui.get_exit(), ui.get_log().as_str()),
+        (1, "Debug"),
+        "the other controls show their pick too"
     );
-    model.invoke_pause_toggled(false);
-    model.invoke_exit_picked(1);
-    model.invoke_log_picked(3);
-    assert_eq!(
-        (model.get_setting_exit(), model.get_setting_log()),
-        (1, 3),
-        "the other segmented controls show their pick too"
-    );
-    model.invoke_updates_toggled(false);
-    model.invoke_brightness_edited(0.4);
-    model.invoke_brightness_edited(0.6);
+    assert!(ui.get_logs().row_data(3).unwrap().checked);
+    ui.invoke_updates_toggled(false);
+    assert!(!ui.get_rest() && !ui.get_updates());
+    ui.invoke_brightness_edited(0.4);
+    ui.invoke_brightness_edited(0.6);
     let log = c.pump();
-    assert_eq!(model.get_setting_brightness_text(), "60%");
+    assert_eq!(ui.get_brightness_text(), "60%");
     let first_fps = log.iter().find_map(|r| match r {
         Request::SetSettings(s) => Some(s.fps_cap),
         _ => None,
@@ -68,22 +73,81 @@ fn every_setting_goes_to_the_daemon() {
             .count(),
         1
     );
-    model.invoke_theme_picked(false);
+    ui.invoke_theme_picked(1);
     c.pump();
-    assert!(!model.get_dark());
+    assert!(!c.model().get_dark());
+    assert_eq!(ui.get_theme(), 1);
     assert_eq!(c.fake.borrow().settings.theme, Theme::Light);
-    model.invoke_open_data_folder();
+    ui.invoke_open_data_folder();
     assert_eq!(c.host.opened.borrow().len(), 1);
-    model.invoke_reset_settings();
-    assert_eq!(model.get_prompt(), Prompt::ResetSettings);
-    model.invoke_prompt_primary_clicked();
+
+    // Reset asks first. The slider was moved by hand: it still follows.
+    ui.set_dialog(SettingsDialog::Reset);
+    settle();
+    shot("settings-reset-light");
+    press_key(window, Key::Escape);
+    assert_eq!(ui.get_dialog(), SettingsDialog::None);
+    assert!(c.pump().is_empty(), "Esc changes nothing");
+    ui.set_dialog(SettingsDialog::Reset);
+    settle();
+    press_key(window, Key::Return);
     c.pump();
     assert_eq!(c.fake.borrow().settings, Settings::default());
-    assert!(model.get_dark(), "the default theme is dark");
-    assert_eq!(model.get_setting_fps(), 1);
+    assert!(c.model().get_dark(), "the default theme is dark");
+    assert_eq!((ui.get_fps(), ui.get_theme()), (1, 0));
+    assert_eq!(ui.get_brightness(), Settings::default().brightness);
+    assert_eq!(
+        shell(window).get_toast_text(),
+        "Settings are back to the start"
+    );
 
     // Back on Lighting the preview resumes.
     go(window, Screen::Lighting);
     let log = c.pump();
     assert!(log.contains(&Request::Subscribe(Topic::Preview)));
+}
+
+/// The two sides of the page: the arrows go from one to the other.
+#[test]
+fn about_is_beside_settings() {
+    let c = Ctx::on(Screen::Settings);
+    let window = &c.window;
+    press_key(window, Key::RightArrow);
+    press_key(window, Key::Return);
+    assert_eq!(shell(window).get_screen(), Screen::About);
+    settle();
+    shot_both("about", window);
+    press_key(window, Key::LeftArrow);
+    press_key(window, Key::Return);
+    assert_eq!(shell(window).get_screen(), Screen::Settings);
+    go(window, Screen::About);
+    ui(&c).set_dialog(SettingsDialog::Licences);
+    settle();
+    shot_both("about-licences", window);
+    press_key(window, Key::Escape);
+    assert_eq!(ui(&c).get_dialog(), SettingsDialog::None);
+    assert_eq!(shell(window).get_screen(), Screen::About);
+}
+
+#[test]
+fn both_pages_fit_the_smallest_window() {
+    let c = Ctx::on(Screen::Settings);
+    resize(900, 600);
+    shot_both("settings-900x600", &c.window);
+    // Tab brings the row it leads to into view, down to the last one and back to the first.
+    let place = || ui(&c).get_place();
+    assert_eq!(place(), 0.0);
+    for _ in 0..10 {
+        press_key(&c.window, Key::Tab);
+    }
+    settle();
+    assert!(place() < -200.0, "{}", place());
+    shot("settings-end-900x600-dark");
+    for _ in 0..9 {
+        press_key(&c.window, Key::Backtab);
+    }
+    settle();
+    assert_eq!(place(), 0.0);
+    go(&c.window, Screen::About);
+    shot_both("about-900x600", &c.window);
 }

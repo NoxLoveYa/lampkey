@@ -1,0 +1,314 @@
+import { Tokens, Curve } from "../tokens.slint";
+import { Button } from "../parts/button.slint";
+import { Card, GroupCard } from "../parts/card.slint";
+import { CoverGroup } from "../parts/covers.slint";
+import { FocusMode } from "../parts/focus.slint";
+import { Icons } from "../parts/icon.slint";
+import { Label, Words } from "../parts/text.slint";
+import { LightingUi } from "state.slint";
+
+// The last card: every preset, on its own page.
+component AllCard inherits GroupCard {
+    in property <string> text;
+
+    accessible-role: button;
+    name: root.text + ". By mood, colour or name";
+    height: Tokens.card-height + 32px;
+    vertical-stretch: 0;
+    border-radius: Tokens.radius-card;
+
+    Rectangle {
+        y: 0px;
+        height: Tokens.card-height;
+        border-radius: Tokens.radius-card;
+        background: root.hover ? Tokens.tone-2 : Tokens.tone;
+        animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+        Words {
+            x: 14px;
+            y: parent.height - self.height - 11px;
+            width: parent.width - 28px;
+            text: root.text;
+            font-weight: Tokens.weight-title;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+
+    Words {
+        x: 3px;
+        y: Tokens.card-height + 6px;
+        width: parent.width - 6px;
+        height: 26px;
+        text: "By mood, colour or name";
+        color: root.hover ? Tokens.ink : Tokens.soft;
+        font-size: Tokens.text-label;
+        overflow: elide;
+        accessible-role: none;
+        animate color { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+    }
+}
+
+// The name of a part of the strip. It stays at the left while its cards scroll by, and never lies under the arrows.
+component PartName inherits Label {
+    in property <length> from;
+    in property <length> to;
+    in property <length> place;
+    in property <length> room;
+
+    x: max(root.from - root.place, min(Tokens.gutter, root.to - root.place - self.preferred-width));
+    height: 24px;
+    font-weight: Tokens.weight-strong;
+    visible: self.x + self.preferred-width < root.room;
+}
+
+// "My looks", then "Presets", in one row that scrolls sideways: the wheel, the two buttons, the arrow keys. Tab enters
+// the row once, at the chosen card.
+export component Strip inherits Rectangle {
+    property <int> looks: LightingUi.looks.length;
+    property <int> count: root.looks + LightingUi.presets.length + 1;
+    // The chosen card, counted over the whole row.
+    property <int> chosen: LightingUi.chosen-look >= 0 ? LightingUi.chosen-look
+        : LightingUi.chosen-preset >= 0 ? root.looks + LightingUi.chosen-preset
+        : -1;
+    // The card that had the focus last, or -1; Tab comes back to it.
+    property <int> at: -1;
+    // It still has the focus.
+    property <bool> held;
+    // The focus was asked for before there was a card.
+    property <bool> waits;
+    // The next card to get the focus is not brought into view.
+    property <bool> stays;
+    property <int> stop: root.at >= 0 ? root.at : max(0, root.chosen);
+    // The card to give the focus, one property per part because each part counts from 0.
+    property <int> called-look: -1;
+    property <int> called-preset: -1;
+    property <int> called-all: -1;
+
+    property <length> step: Tokens.card-width + Tokens.gap-card;
+    property <length> cards-top: Tokens.low ? 40px : 48px;
+    property <length> second: Tokens.gutter + (root.looks > 0 ? root.looks * root.step - Tokens.gap-card + 32px : 0px);
+    property <length> end: root.card-x(root.count - 1) + Tokens.card-width + Tokens.gutter;
+    property <length> over: max(0px, root.end - root.width);
+    property <length> place: max(0px, min(root.over, LightingUi.place));
+    // The wheel follows the hand; the buttons and the keys glide.
+    property <duration> glide: Tokens.dur-fast;
+
+    pure function card-x(i: int) -> length {
+        i < root.looks ? Tokens.gutter + i * root.step : root.second + (i - root.looks) * root.step
+    }
+
+    function scroll-to(to: length, time: duration) {
+        root.glide = time;
+        LightingUi.place = max(0px, min(root.over, to));
+    }
+
+    function reveal(i: int) {
+        if (root.card-x(i) - Tokens.gutter < root.place) {
+            root.scroll-to(root.card-x(i) - Tokens.gutter, Tokens.dur-slow);
+        } else if (root.card-x(i) + Tokens.card-width + Tokens.gutter > root.place + root.width) {
+            root.scroll-to(root.card-x(i) + Tokens.card-width + Tokens.gutter - root.width, Tokens.dur-slow);
+        }
+    }
+
+    function call(i: int) {
+        if (i < 0 || i >= root.count) { return; }
+        if (i < root.looks) {
+            root.called-look = i;
+        } else if (i < root.count - 1) {
+            root.called-preset = i - root.looks;
+        } else {
+            root.called-all = 0;
+        }
+    }
+
+    function bring-chosen() {
+        if (root.chosen >= 0) {
+            LightingUi.brought = root.chosen;
+            root.reveal(root.chosen);
+        }
+    }
+
+    // The screen opens: the chosen card gets the focus, and the strip stays where it was left.
+    public function enter() {
+        root.stays = root.count > 1 && LightingUi.brought == root.chosen;
+        root.focus-chosen();
+    }
+
+    // The chosen card gets the focus.
+    public function focus-chosen() {
+        root.waits = root.count == 1;
+        if (!root.waits) { root.call(max(0, root.chosen)); }
+    }
+
+    function took(i: int) {
+        root.at = i;
+        root.held = true;
+    }
+
+    // A card that is made with the focus sees no change of it, so `took` is for here too.
+    function arrive(i: int) {
+        root.took(i);
+        if (!root.stays) { root.reveal(i); }
+        root.stays = false;
+    }
+
+    function lost(i: int) {
+        if (root.at == i) { root.held = false; }
+    }
+
+    changed chosen => { root.bring-chosen(); }
+    changed count => {
+        if (root.waits) { root.focus-chosen(); }
+    }
+    // The cards of the presets are counted on after the looks: another number of looks makes `at` another card.
+    changed looks => {
+        root.at = -1;
+        if (root.held) { root.focus-chosen(); }
+    }
+    // Also where the strip was left: only another choice since then moves it.
+    init => {
+        if (LightingUi.brought != root.chosen) { root.bring-chosen(); }
+    }
+
+    accessible-role: radio-group;
+    accessible-label: "Looks and presets";
+
+    TouchArea {
+        scroll-event(event) => {
+            root.scroll-to(root.place - 2 * event.delta-y - event.delta-x, Tokens.dur-fast);
+            return accept;
+        }
+
+        FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            // Before the cards: theirs would stop between the two parts.
+            capture-key-pressed(event) => {
+                if (event.modifiers.alt || event.modifiers.control || root.at < 0) { return reject; }
+                if (event.text != Key.LeftArrow && event.text != Key.RightArrow && event.text != Key.Home && event.text != Key.End) {
+                    return reject;
+                }
+                FocusMode.keyboard = true;
+                root.call(event.text == Key.LeftArrow ? root.at - 1
+                    : event.text == Key.RightArrow ? root.at + 1
+                    : event.text == Key.Home ? 0
+                    : root.count - 1);
+                return accept;
+            }
+
+            Rectangle {
+                property <length> shift: root.place;
+                x: -self.shift;
+                width: root.end;
+                animate shift { duration: root.glide; easing: Curve.ease-out; }
+
+                for look[i] in LightingUi.looks: Card {
+                    x: root.card-x(i);
+                    y: root.cards-top;
+                    width: Tokens.card-width;
+                    group: CoverGroup.strip-looks;
+                    index: i;
+                    count: root.looks;
+                    picture: LightingUi.look-covers[i];
+                    text: look.name;
+                    note: look.note;
+                    chosen: i == LightingUi.chosen-look;
+                    tab-stop: i == root.stop;
+                    called <=> root.called-look;
+                    arrived => { root.arrive(i); }
+                    clicked => { LightingUi.look-clicked(i); }
+                    changed has-focus => {
+                        if (self.has-focus) { root.took(i); } else { root.lost(i); }
+                    }
+                }
+
+                for preset[i] in LightingUi.presets: Card {
+                    x: root.card-x(root.looks + i);
+                    y: root.cards-top;
+                    width: Tokens.card-width;
+                    group: CoverGroup.strip-presets;
+                    index: i;
+                    count: LightingUi.presets.length;
+                    picture: LightingUi.preset-covers[i];
+                    text: preset.name;
+                    note: preset.note;
+                    chosen: i == LightingUi.chosen-preset;
+                    tab-stop: root.looks + i == root.stop;
+                    called <=> root.called-preset;
+                    arrived => { root.arrive(root.looks + i); }
+                    clicked => { LightingUi.preset-clicked(i); }
+                    changed has-focus => {
+                        if (self.has-focus) { root.took(root.looks + i); } else { root.lost(root.looks + i); }
+                    }
+                }
+
+                AllCard {
+                    x: root.card-x(root.count - 1);
+                    y: root.cards-top;
+                    width: Tokens.card-width;
+                    count: 1;
+                    text: LightingUi.all-presets;
+                    tab-stop: root.stop == root.count - 1;
+                    called <=> root.called-all;
+                    arrived => { root.arrive(root.count - 1); }
+                    clicked => { LightingUi.all-clicked(); }
+                    changed has-focus => {
+                        if (self.has-focus) { root.took(root.count - 1); } else { root.lost(root.count - 1); }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        y: Tokens.low ? 8px : 14px;
+        height: 24px;
+
+        if root.looks > 0: PartName {
+            text: "My looks";
+            from: Tokens.gutter;
+            to: root.second - 32px;
+            place: root.place;
+            room: arrows.x - 12px;
+            y: 0px;
+        }
+
+        PartName {
+            text: "Presets";
+            from: root.second;
+            to: root.end - Tokens.gutter;
+            place: root.place;
+            room: arrows.x - 12px;
+            y: 0px;
+        }
+    }
+
+    arrows := HorizontalLayout {
+        x: root.width - Tokens.gutter - self.width;
+        y: Tokens.low ? 6px : 12px;
+        width: root.over > 0px ? 68px : 0px;
+        height: 28px;
+        spacing: 4px;
+
+        if root.over > 0px: Button {
+            small: true;
+            width: 32px;
+            height: 28px;
+            icon: Icons.left;
+            tip: "Back in the strip";
+            enabled: root.place > 0px;
+            clicked => { root.scroll-to(root.place - max(root.step, root.width - 200px), Tokens.dur-slow); }
+        }
+
+        if root.over > 0px: Button {
+            small: true;
+            width: 32px;
+            height: 28px;
+            icon: Icons.right;
+            tip: "Further in the strip";
+            enabled: root.place < root.over;
+            clicked => { root.scroll-to(root.place + max(root.step, root.width - 200px), Tokens.dur-slow); }
+        }
+    }
+}

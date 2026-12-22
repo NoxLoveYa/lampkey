@@ -125,15 +125,6 @@ impl App {
             let seen = Seen::of(&s.session);
             let listed = seen != s.looks.seen;
             if listed {
-                let has = |seen: &Seen, id| seen.looks.iter().any(|(p, ..)| &p.id == id);
-                // The My looks screen keeps its choice until that look is gone.
-                if s.looks
-                    .selected
-                    .as_ref()
-                    .is_none_or(|id| has(&s.looks.seen, id) && !has(&seen, id))
-                {
-                    s.looks.selected = seen.on_keyboard.clone();
-                }
                 s.profiles = seen.looks.iter().map(|(p, ..)| p.clone()).collect();
                 s.active = seen.on_keyboard.clone();
                 s.looks.seen = seen;

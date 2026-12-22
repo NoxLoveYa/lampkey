@@ -272,7 +272,7 @@ fn layer_menu_real(c: &Ctx, app: &App, model: &Model<'_>, pm: &PresetsModel<'_>)
     let mut ck = Checks::default();
     let active = c.fake.borrow().active.clone();
     let saved_before = c.fake.borrow().saved.clone();
-    go(window, Screen::Lighting);
+    go(window, Screen::Customise);
     c.pump();
     let fresh_wave = || {
         while model.get_layers().row_count() > 0 {
@@ -429,10 +429,10 @@ fn layer_menu_real(c: &Ctx, app: &App, model: &Model<'_>, pm: &PresetsModel<'_>)
         ("another screen and back", &|| {
             go(window, Screen::Settings);
             settle();
-            go(window, Screen::Lighting);
+            go(window, Screen::Customise);
         }),
     ] {
-        go(window, Screen::Lighting);
+        go(window, Screen::Customise);
         model.set_gallery_open(false);
         model.invoke_select_layer(0);
         c.pump();
@@ -445,7 +445,7 @@ fn layer_menu_real(c: &Ctx, app: &App, model: &Model<'_>, pm: &PresetsModel<'_>)
         });
     }
     model.set_gallery_open(false);
-    go(window, Screen::Lighting);
+    go(window, Screen::Customise);
     c.pump();
 
     // Where the keyboard goes when the menu closes. Esc, a pick and a click outside give it back to the combo (Space
@@ -500,7 +500,7 @@ fn layer_menu_real(c: &Ctx, app: &App, model: &Model<'_>, pm: &PresetsModel<'_>)
     model.set_preset_menu_open(false);
     // "All presets" left the Presets view on effects: the later steps expect it unfiltered.
     pm.invoke_clear_filters();
-    go(window, Screen::Lighting);
+    go(window, Screen::Customise);
     model.invoke_revert_profile();
     c.pump();
 
@@ -544,7 +544,8 @@ fn layer_menu_real(c: &Ctx, app: &App, model: &Model<'_>, pm: &PresetsModel<'_>)
     let pixels = || pm.get_preview().to_rgba8().map(|p| p.as_bytes().to_vec());
     let dark = model.get_dark();
     let before = pixels();
-    model.invoke_theme_picked(!dark);
+    let settings = window.global::<gui::SettingsUi>();
+    settings.invoke_theme_picked(i32::from(dark));
     let after = pixels();
     ck.that(before.is_some() && before != after, || {
         format!(
@@ -553,9 +554,9 @@ fn layer_menu_real(c: &Ctx, app: &App, model: &Model<'_>, pm: &PresetsModel<'_>)
             pm.get_title()
         )
     });
-    model.invoke_theme_picked(dark);
+    settings.invoke_theme_picked(i32::from(!dark));
     c.pump();
-    go(window, Screen::Lighting);
+    go(window, Screen::Customise);
     c.pump();
 
     // A reactive tile of the gallery says what it listens to.
@@ -592,7 +593,7 @@ fn inspector_fits_small_window(c: &Ctx, model: &Model<'_>) {
     let window = &c.window;
     let mut ck = Checks::default();
     resize(SMALL_SIZE.0, SMALL_SIZE.1);
-    go(window, Screen::Lighting);
+    go(window, Screen::Customise);
     let fresh = |kind: LayerKind| {
         while model.get_layers().row_count() > 0 {
             model.invoke_delete_layer(0);
@@ -734,7 +735,7 @@ fn lighting_v2_states(c: &Ctx, model: &Model<'_>, pm: &PresetsModel<'_>) {
     )));
 
     // Three layers: Paint over the Wave over a Static base. The Wave is the layer under edit.
-    go(window, Screen::Lighting);
+    go(window, Screen::Customise);
     let build = || {
         while model.get_layers().row_count() > 0 {
             model.invoke_delete_layer(0);

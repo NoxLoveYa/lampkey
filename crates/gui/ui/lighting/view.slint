@@ -1,7 +1,65 @@
-import { LightingView } from "../lighting.slint";
-import { OldScreen } from "../shell/page.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Icons } from "../parts/icon.slint";
+import { Dock } from "../shell/dock.slint";
+import { Head } from "../shell/head.slint";
+import { StageScreen } from "../shell/stage.slint";
+import { LightingState, LightingUi } from "state.slint";
+import { Strip } from "strip.slint";
 
-// Lighting: the look on the keyboard and the strip. Until it is built, the screen from before v3.
-export component LightingScreen inherits OldScreen {
-    LightingView { }
+// Lighting: the look on the keyboard and the strip.
+export component LightingScreen inherits StageScreen {
+    entered => { strip.enter(); }
+
+    VerticalLayout {
+        alignment: start;
+
+        Head {
+            title: LightingUi.title;
+            rows: LightingUi.rows;
+            picked(i) => { LightingUi.menu-picked(i); }
+            sub: LightingUi.sub;
+            sub-icon: LightingUi.trouble ? Icons.alert : "";
+            sub-strong: LightingUi.trouble;
+            sub-action: LightingUi.sub-action;
+            sub-action-clicked => { LightingUi.sub-action-clicked(); }
+
+            // An unlit keyboard has nothing to pause.
+            if LightingUi.state != LightingState.none && !LightingUi.trouble: Button {
+                kind: ButtonKind.quiet;
+                icon: LightingUi.paused ? Icons.play : Icons.pause;
+                tip: LightingUi.paused ? "Play the picture" : "Pause the picture";
+                clicked => { LightingUi.pause-toggled(); }
+            }
+
+            // The buttons of a state go with it; the focus goes to the strip, or the keys would reach nothing.
+            if LightingUi.state == LightingState.edited: Button {
+                text: "Undo changes";
+                clicked => {
+                    strip.focus-chosen();
+                    LightingUi.undo-changes();
+                }
+            }
+
+            if LightingUi.state == LightingState.edited || LightingUi.state == LightingState.preset: Button {
+                text: LightingUi.state == LightingState.preset ? "Save to My looks" : "Save";
+                kind: LightingUi.state == LightingState.edited ? ButtonKind.main : ButtonKind.plain;
+                clicked => {
+                    strip.focus-chosen();
+                    LightingUi.save();
+                }
+            }
+
+            if LightingUi.state != LightingState.none: Button {
+                text: "Customise";
+                kind: LightingUi.state == LightingState.edited ? ButtonKind.plain : ButtonKind.main;
+                clicked => { LightingUi.customise(); }
+            }
+        }
+    }
+
+    Dock {
+        bare: true;
+
+        strip := Strip { }
+    }
 }
