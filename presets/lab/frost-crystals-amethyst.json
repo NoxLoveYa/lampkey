@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Amethyst",
+  "meta": { "author": "led-setter", "description": "Violet crystals that shoot out and are gone.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "frost_crystals", "speed": 1.8, "direction": "right",
+                  "colors": ["#ffd9ff", "#c04cff", "#5a14e0"] } }
+  ]
+}

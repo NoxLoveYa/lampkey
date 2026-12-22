@@ -4,6 +4,40 @@ mod water_drop;
 pub(super) use water_drop::WaterDrop;
 
 // Reactive A: liquid and slow.
+mod rea_a_shared;
+
+mod jelly_poke;
+pub(super) use jelly_poke::JellyPoke;
+
+mod sticky_goo;
+pub(super) use sticky_goo::StickyGoo;
+
+mod ink_bloom;
+pub(super) use ink_bloom::InkBloom;
+
+mod paint_splat;
+pub(super) use paint_splat::PaintSplat;
+
+mod bubble_blower;
+pub(super) use bubble_blower::BubbleBlower;
+
+mod frost_crystals;
+pub(super) use frost_crystals::FrostCrystals;
+
+mod vines;
+pub(super) use vines::Vines;
+
+mod typing_heat;
+pub(super) use typing_heat::TypingHeat;
+
+mod firefly_swarm;
+pub(super) use firefly_swarm::FireflySwarm;
+
+mod footprints;
+pub(super) use footprints::Footprints;
+
+mod tidal_pull;
+pub(super) use tidal_pull::TidalPull;
 
 // Reactive B: space and energy.
 

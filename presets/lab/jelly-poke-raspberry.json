@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Raspberry jelly",
+  "meta": { "author": "led-setter", "description": "A soft pink jelly that wobbles under every key.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "jelly_poke", "speed": 1.0, "direction": "right",
+                  "colors": ["#ffd0b8", "#ff3f7a", "#d4146e"] } }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Summer night",
+  "meta": { "author": "led-setter", "description": "A few warm fireflies that take their time.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "firefly_swarm", "speed": 0.8, "direction": "right",
+                  "colors": ["#ffb01f", "#ffe23c", "#a6ff2e"] } }
+  ]
+}

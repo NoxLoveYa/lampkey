@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Lava tide",
+  "meta": { "author": "led-setter", "description": "Slow lava that heaves up under your hands.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "tidal_pull", "speed": 0.45, "direction": "right",
+                  "colors": ["#ffc21a", "#ff3c00", "#c40a00"] } }
+  ]
+}

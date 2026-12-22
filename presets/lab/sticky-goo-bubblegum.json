@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Bubblegum",
+  "meta": { "author": "led-setter", "description": "Quick pink threads that snap back in no time.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "sticky_goo", "speed": 1.7, "direction": "right",
+                  "colors": ["#ffc2e2", "#ff4fa8", "#e0186c"] } }
+  ]
+}

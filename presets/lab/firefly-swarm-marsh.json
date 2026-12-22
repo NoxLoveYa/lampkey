@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Marsh lights",
+  "meta": { "author": "led-setter", "description": "Pale lights that dart away from every key.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "firefly_swarm", "speed": 1.5, "direction": "right",
+                  "colors": ["#8affea", "#2fb4ff", "#c8b0ff"] } }
+  ]
+}

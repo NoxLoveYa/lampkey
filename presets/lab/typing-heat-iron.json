@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Hot iron",
+  "meta": { "author": "led-setter", "description": "Metal that glows where you type and cools slowly.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "typing_heat", "speed": 1.0, "direction": "right",
+                  "colors": ["#a81000", "#ff3000", "#ffa000", "#fff0c0"] } }
+  ]
+}

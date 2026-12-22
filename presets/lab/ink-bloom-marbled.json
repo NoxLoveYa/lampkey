@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Marbled paper",
+  "meta": { "author": "led-setter", "description": "Six inks that run into each other as you type.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "ink_bloom", "speed": 1.2, "direction": "right",
+                  "colors": ["#ff2e63", "#ff8a00", "#ffd400", "#00c878", "#00a2ff", "#8a3cff"] } }
+  ]
+}

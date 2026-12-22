@@ -86,6 +86,83 @@ scenes! {
             covers: false,
         },
         // Reactive A: liquid and slow.
+        JellyPoke {
+            label: "Jelly",
+            description: "A jelly under each key: pushed flat while you hold it, wobbling when you let go.",
+            colors: [0xffd0b8, 0xff3f7a, 0xd4146e],
+            direction: false,
+            covers: false,
+        },
+        StickyGoo {
+            label: "Sticky goo",
+            description: "A blob sits on your key and stretches to the next one like gum, until the thread snaps.",
+            colors: [0xb6ff2e, 0x35e04a, 0x00a878],
+            direction: false,
+            covers: false,
+        },
+        InkBloom {
+            label: "Ink bloom",
+            description: "Drops of ink creep outward through wet paper, mix and thin out.",
+            colors: [0x2440ff, 0xe0218a, 0x00b8d9],
+            direction: false,
+            covers: false,
+        },
+        PaintSplat {
+            label: "Paint splat",
+            description: "Each press throws paint: a blot, flying drops and a run that drips, then flakes off.",
+            colors: [0xff2e63, 0xffc400, 0x00c2ff, 0x7dff3a],
+            direction: false,
+            covers: false,
+        },
+        BubbleBlower {
+            label: "Bubbles",
+            description: "Hold a key to blow a bubble; let go and it floats up and pops.",
+            colors: [0x2fe0ff, 0xff4fc3, 0x7a55ff],
+            direction: false,
+            covers: false,
+        },
+        FrostCrystals {
+            label: "Frost",
+            description: "An ice crystal shoots out of each key, then thaws from the tips.",
+            colors: [0xf2fbff, 0x6fd3ff, 0x2456ff],
+            direction: false,
+            covers: false,
+        },
+        Vines {
+            label: "Vines",
+            description: "A vine winds from key to key after your typing, flowers and withers.",
+            colors: [0x1fbf3a, 0xa8e02a, 0xff4fa8],
+            direction: false,
+            covers: false,
+        },
+        TypingHeat {
+            label: "Typing heat",
+            description: "Keys heat up like metal where you type and cool slowly.",
+            colors: [0xa81000, 0xff3000, 0xffa000, 0xfff0c0],
+            direction: false,
+            covers: false,
+        },
+        FireflySwarm {
+            label: "Firefly swarm",
+            description: "Presses scatter a few fireflies; a held key is a lamp they circle.",
+            colors: [0xffb01f, 0xffe23c, 0xa6ff2e],
+            direction: false,
+            covers: false,
+        },
+        Footprints {
+            label: "Footprints",
+            description: "Something unseen walks from key to key after your fingers.",
+            colors: [0xfff3d6, 0xffa03c, 0xb0381e],
+            direction: false,
+            covers: false,
+        },
+        TidalPull {
+            label: "Tidal pull",
+            description: "Your key pulls a hidden sea up from both sides; let go and it sloshes back.",
+            colors: [0xdffcff, 0x17b8e8, 0x1a3fd6],
+            direction: false,
+            covers: false,
+        },
 
         // Reactive B: space and energy.
 

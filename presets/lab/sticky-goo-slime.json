@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Green slime",
+  "meta": { "author": "led-setter", "description": "Slime that stretches from key to key and snaps.",
+            "tags": ["reactive"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "sticky_goo", "speed": 1.0, "direction": "right",
+                  "colors": ["#b6ff2e", "#35e04a", "#00a878"] } }
+  ]
+}
