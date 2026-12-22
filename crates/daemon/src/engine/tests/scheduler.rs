@@ -599,6 +599,22 @@ fn a_session_lock_releases_the_keys_that_were_down() {
     assert_eq!(*r.host.input_resets.lock().unwrap(), 2, "lock and unlock");
 }
 
+/// A release that goes to an elevated window never arrives: the input source is asked about the keys down.
+#[test]
+fn the_keys_down_are_asked_about_only_while_one_is_down() {
+    let r = one_board();
+    let checks = |r: &Rig| *r.host.held_checks.lock().unwrap();
+    assert_eq!(checks(&r), 0);
+    fade_with_space_held(&r);
+    r.wait_for("a second check", |r| checks(r) >= 2);
+    // The source found the key up and says so.
+    r.engine.key(KeyId::Space, KeyState::Up);
+    r.req(Request::GetSettings);
+    let done = checks(&r);
+    r.wait_for("the key to fade", nothing_held);
+    assert_eq!(checks(&r), done, "no key is down: nothing is armed");
+}
+
 #[test]
 fn a_release_during_a_pause_still_reaches_the_effect() {
     let r = one_board();

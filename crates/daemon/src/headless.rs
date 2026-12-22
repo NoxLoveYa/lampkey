@@ -34,6 +34,7 @@ pub fn serve_headless(label: &str, dir: &Path) -> io::Result<()> {
         catalog: catalog::embedded().clone(),
         retry: Retry::default(),
         calibration_idle: engine::CALIBRATION_IDLE,
+        held_check: engine::HELD_CHECK,
         renderer: engine::compositor,
         host: Arc::new(NoHost),
     })?;

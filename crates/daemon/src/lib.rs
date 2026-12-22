@@ -89,6 +89,7 @@ impl Daemon {
             ),
             retry: Retry::default(),
             calibration_idle: engine::CALIBRATION_IDLE,
+            held_check: engine::HELD_CHECK,
             renderer: engine::compositor,
             host: host.clone(),
         })?;

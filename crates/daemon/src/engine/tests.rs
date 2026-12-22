@@ -73,6 +73,7 @@ impl Rig {
             config.profiles_dir = Some(cfg.join("profiles"));
             config.settings_file = Some(cfg.join("settings.json"));
             config.host = host.clone();
+            config.held_check = Duration::from_millis(5);
             if let Some(renderer) = renderer {
                 config.renderer = renderer;
             }

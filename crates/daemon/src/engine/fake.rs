@@ -439,6 +439,7 @@ pub fn spawn_engine_with(
             max: 20,
         },
         calibration_idle: super::CALIBRATION_IDLE,
+        held_check: super::HELD_CHECK,
         renderer: super::test_renderer::renderer,
         host: Arc::new(NoHost),
     };
@@ -456,6 +457,7 @@ impl Host for NoHost {}
 pub struct RecordingHost {
     pub input: Mutex<Vec<bool>>,
     pub input_resets: Mutex<usize>,
+    pub held_checks: Mutex<usize>,
     pub fine_timer: Mutex<Vec<bool>>,
     pub tray: Mutex<Vec<TrayModel>>,
     pub settings: Mutex<Vec<Settings>>,
@@ -469,6 +471,10 @@ impl Host for RecordingHost {
 
     fn input_reset(&self) {
         *self.input_resets.lock().unwrap() += 1;
+    }
+
+    fn check_held_keys(&self) {
+        *self.held_checks.lock().unwrap() += 1;
     }
 
     fn fine_timer(&self, on: bool) {

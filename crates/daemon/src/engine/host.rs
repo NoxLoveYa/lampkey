@@ -12,6 +12,10 @@ pub trait Host: Send + Sync {
     /// which keys it saw go down.
     fn input_reset(&self) {}
 
+    /// Asked once a second while a key is down: the input source reports `Up` for each key it saw go down that the OS
+    /// no longer holds. A release that goes to an elevated window never arrives.
+    fn check_held_keys(&self) {}
+
     /// A timer is armed (`true`) or not: the finer clock tick is wanted only while one is. Called only when the
     /// answer changes.
     fn fine_timer(&self, _on: bool) {}
