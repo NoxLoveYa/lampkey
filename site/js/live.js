@@ -13,7 +13,7 @@ const SKIP_STEP = 40; // ms
 const SKIP_MOST = 4000;
 const STILL_STEP = 90; // ms a paused preset moves on for a key press, so that the press shows
 
-/** Key index of each event.code. A split space bar has the slots Space.1..5 and no Space: the first slot stands for the bar. */
+/** Key index of each event.code. A split space bar has the slots Space.n and no Space: the first slot stands for the bar. */
 export function keyIndex(layout) {
   const index = new Map(layout.keys.map((k, i) => [k.id, i]));
   const slot = layout.keys.findIndex((k) => isSpaceSlot(k.id));
@@ -26,7 +26,7 @@ export function createLive({ engine, text, layout, layoutText, source = null }) 
   const fresh = () => engine.preview(text, layoutText, source);
   const study = studyPreset(fresh, layout, text, source);
   const bar = layout.keys.flatMap((k, i) => (isSpaceSlot(k.id) ? [i] : []));
-  const capsOf = (key) => (bar.includes(key) ? bar : [key]); // the five slots of a space bar sink together
+  const capsOf = (key) => (bar.includes(key) ? bar : [key]); // the slots of a space bar sink together
   const down = new Set(); // the keys the visitor holds
   const goal = new Uint8Array(layout.keys.length);
   const pressed = new Float32Array(layout.keys.length);

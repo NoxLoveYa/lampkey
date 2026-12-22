@@ -6,7 +6,7 @@
 
 import { ambient } from '../ambient.js';
 import { createGLBoard } from '../board-gl.js';
-import { loadLayout, presetText } from '../data.js';
+import { findPreset, loadLayout, presetText } from '../data.js';
 import { createLive, keyIndex } from '../live.js';
 import { motion } from '../motion.js';
 import { operates, typing } from '../player.js';
@@ -31,9 +31,8 @@ export async function createShelf({ engine, index, host, label, open }) {
   const flat = () => { host.dataset.flat = ''; };
   const canvas = host.querySelector('canvas');
   const { layout, text: layoutText } = await loadLayout(innerWidth < NARROW ? 'generic/ansi-60' : 'generic/ansi-75');
-  const known = new Map(index.presets.map((p) => [p.id, p]));
-  const wanted = FEATURED.filter((id) => known.has(id));
-  const chosen = (wanted.length ? wanted : [...known.keys()].slice(0, FEATURED.length)).map((id) => known.get(id));
+  const wanted = FEATURED.map((id) => findPreset(index.presets, id)).filter(Boolean);
+  const chosen = wanted.length ? wanted : index.presets.slice(0, FEATURED.length);
   const files = await Promise.allSettled(chosen.map((p) => presetText(index.base, p.id)));
   const list = chosen.flatMap((p, i) => (files[i].status === 'fulfilled' && engine.validate(files[i].value) === null ? [{ id: p.id, name: p.name, text: files[i].value }] : []));
 

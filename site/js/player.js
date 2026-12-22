@@ -121,7 +121,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, onFrame = nul
     study = null;
     script = null;
     index = new Map(layout.keys.map((k, i) => [k.id, i]));
-    // 60 / 80 % boards have the slots `Space.1..5` and no `Space`: the key (event.code `Space`) is the first
+    // 60 / 80 % boards have the slots `Space.n` and no `Space`: the key (event.code `Space`) is the first
     // slot, and the engine lights the whole bar for a press on any of them.
     bar = layout.keys.flatMap((k, i) => (isSpaceSlot(k.id) ? [i] : []));
     if (bar.length && !index.has('Space')) index.set('Space', bar[0]);
@@ -199,7 +199,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, onFrame = nul
   function press(i, down, byVisitor = false) {
     if (byVisitor && down) endGhosts(); // or the release of a ghost on the same key would end the visitor's press
     if (i == null || i < 0 || i >= target.length || !!target[i] === down) return;
-    // The five caps of the space bar sink together.
+    // The caps of the space bar sink together.
     const caps = bar.includes(i) ? bar : [i];
     if (!preview) {
       // or the next preview would get the key back held

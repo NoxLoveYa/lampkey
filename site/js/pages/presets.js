@@ -3,7 +3,7 @@
 // WebGL context for all cards); opening one shows it on a large keyboard (presets/detail.js).
 // Deep link: presets.html#<kind>/<slug>.
 
-import { loadLayoutList, loadLayout, groupLayouts, DEFAULT_LAYOUT, PRESET_ID } from '../data.js';
+import { loadLayoutList, loadLayout, findPreset, groupLayouts, DEFAULT_LAYOUT, PRESET_ID } from '../data.js';
 import { createCardHub, VIEW } from '../card-hub.js';
 import { createListbox } from '../listbox.js';
 import { motion } from '../motion.js';
@@ -152,7 +152,7 @@ function fromHash() {
   } catch {
     return null; // a malformed escape selects nothing
   }
-  return PRESET_ID.test(id) && byId(id) ? id : null;
+  return PRESET_ID.test(id) ? findPreset(index.presets, id)?.id ?? null : null;
 }
 
 // The steps the page has passed and what the grid says of itself: a stalled page (the check reads this) shows where.
