@@ -189,6 +189,18 @@ pub fn click(window: &impl ComponentHandle, at: (f32, f32)) {
     settle();
 }
 
+/// Turns the wheel over the page: `y` below zero goes down it.
+pub fn wheel(window: &impl ComponentHandle, y: f32) {
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(500.0, 500.0),
+            delta_x: 0.0,
+            delta_y: y,
+        });
+    settle();
+}
+
 /// Presses at `from`, moves in eight steps to `to` and lets go.
 pub fn drag(window: &impl ComponentHandle, from: (f32, f32), to: (f32, f32)) {
     let at = |(x, y): (f32, f32)| LogicalPosition::new(x, y);

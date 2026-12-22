@@ -5,6 +5,7 @@ import { LargeCard } from "../parts/card.slint";
 import { CoverGroup } from "../parts/covers.slint";
 import { Empty } from "../parts/empty.slint";
 import { FocusMode } from "../parts/focus.slint";
+import { CardGrid } from "../parts/grid.slint";
 import { Icons } from "../parts/icon.slint";
 import { Head } from "../shell/head.slint";
 import { PageBody, PageScreen } from "../shell/page.slint";
@@ -73,35 +74,43 @@ export component LooksScreen inherits PageScreen {
             other-clicked => { LooksUi.new-look(); }
         }
 
-        grid := Rectangle {
-            property <int> columns: max(3, floor((self.width + Tokens.gap-large) / 380px));
-            property <length> card: (self.width - (self.columns - 1) * Tokens.gap-large) / self.columns;
-            property <length> step: Tokens.large-height + 54px + 22px;
-
+        grid := CardGrid {
+            group: CoverGroup.looks;
+            count: LooksUi.cards.length;
+            narrowest: 380px;
+            accessible-label: "My looks";
+            from: -body.content-y;
+            room: body.visible-height;
+            reveal(top, span) => { body.reveal(top, span); }
+            called <=> LooksUi.called;
+            stop <=> LooksUi.stop;
             height: LooksUi.cards.length == 0 ? 0px : ceil(LooksUi.cards.length / self.columns) * self.step - 22px;
 
-            for look[i] in LooksUi.cards: LargeCard {
-                x: mod(i, grid.columns) * (grid.card + Tokens.gap-large);
-                y: floor(i / grid.columns) * grid.step;
+            for look[i] in LooksUi.cards: Rectangle {
+                x: grid.left(i);
+                y: grid.top(i);
                 width: grid.card;
-                group: CoverGroup.looks;
-                index: i;
-                count: LooksUi.cards.length;
-                columns: grid.columns;
-                picture: LooksUi.covers[i];
-                text: look.name;
-                line: look.line;
-                line-icon: look.on-keyboard ? Icons.check : "";
-                chosen: look.on-keyboard;
-                open-name: look.on-keyboard ? "Open" : "Use";
-                action: look.on-keyboard ? "Customise" : "Use";
-                rows: LooksUi.rows;
-                called <=> LooksUi.called;
-                stop <=> LooksUi.stop;
-                arrived => { body.reveal(self.y, self.height + 8px); }
-                opened => { LooksUi.opened(i); }
-                used => { LooksUi.used(i); }
-                picked(row) => { LooksUi.picked(i, row); }
+                height: Tokens.large-height + 54px;
+
+                if grid.shows(i): LargeCard {
+                    group: CoverGroup.looks;
+                    index: i;
+                    count: LooksUi.cards.length;
+                    columns: grid.columns;
+                    picture: LooksUi.covers[i];
+                    text: look.name;
+                    line: look.line;
+                    line-icon: look.on-keyboard ? Icons.check : "";
+                    chosen: look.on-keyboard;
+                    open-name: look.on-keyboard ? "Open" : "Use";
+                    action: look.on-keyboard ? "Customise" : "Use";
+                    rows: LooksUi.rows;
+                    called <=> grid.called;
+                    stop <=> grid.stop;
+                    opened => { LooksUi.opened(i); }
+                    used => { LooksUi.used(i); }
+                    picked(row) => { LooksUi.picked(i, row); }
+                }
             }
         }
     }
