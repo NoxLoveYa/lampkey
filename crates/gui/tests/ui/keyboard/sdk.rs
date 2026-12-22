@@ -245,7 +245,7 @@ fn the_sdk_flow_through_the_window() {
         "{}",
         sdk.get_stage()
     );
-    assert_eq!(rig.line(), "Installing, 45 %");
+    assert_eq!(rig.line(), "Installing, 45%");
     assert!(
         rig.others().is_empty() && rig.ui().get_driver_action().is_empty(),
         "one driver at a time"

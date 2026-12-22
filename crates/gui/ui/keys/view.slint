@@ -53,6 +53,8 @@ export component KeysScreen inherits StageScreen {
 
             if KeysUi.ready: HorizontalLayout {
                 height: 32px;
+                // The text of the last button, not its fill, ends at the margin.
+                padding-right: -10px;
                 spacing: 4px;
 
                 ToggleChips {

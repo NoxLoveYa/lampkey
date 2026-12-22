@@ -243,13 +243,15 @@ pub struct App {
 
 /// Writes `next` into `model`, touching only the rows that differ.
 pub(crate) fn sync_model<T: Clone + PartialEq + 'static>(model: &VecModel<T>, next: Vec<T>) {
-    if model.row_count() != next.len() {
-        model.set_vec(next);
-        return;
+    // Never `set_vec`: it makes every row anew, and the card with the focus would go with the rest.
+    while model.row_count() > next.len() {
+        model.remove(model.row_count() - 1);
     }
     for (i, row) in next.into_iter().enumerate() {
-        if model.row_data(i).as_ref() != Some(&row) {
-            model.set_row_data(i, row);
+        match model.row_data(i) {
+            None => model.push(row),
+            Some(old) if old != row => model.set_row_data(i, row),
+            Some(_) => {}
         }
     }
 }

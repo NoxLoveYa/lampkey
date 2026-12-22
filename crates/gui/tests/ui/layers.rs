@@ -342,7 +342,7 @@ fn a_layer_becomes_a_preset() {
     press_key(&c.window, Key::Return);
     assert_eq!(ui(&c).get_save_error(), "Give it a name");
     shot_both("app-layers-save", &c.window);
-    ui(&c).set_save_text("My sky".into());
+    press_text(&c.window, "My sky");
     press_key(&c.window, Key::Return);
     assert!(!ui(&c).get_save_open());
     assert!(toast(&c).contains("My sky"), "{}", toast(&c));

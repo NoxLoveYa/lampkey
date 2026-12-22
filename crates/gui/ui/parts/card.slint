@@ -42,6 +42,9 @@ export component Picture inherits Rectangle {
     in property <bool> hover;
     // The keys are on its card: `PictureRing`.
     in property <bool> focused;
+    // The picture has the page in its corners. Lying on something else, name that colour and it covers them; the
+    // frame for it reaches 6 px out of the picture.
+    in property <color> corners: Tokens.page;
 
     property <int> px-width: floor(root.width / 1phx + 0.5);
     property <int> px-height: floor(root.height / 1phx + 0.5);
@@ -76,6 +79,16 @@ export component Picture inherits Rectangle {
         height: root.picture.height * 1phx;
         source: root.picture;
         image-rendering: pixelated;
+    }
+
+    if root.corners != Tokens.page: Rectangle {
+        x: -6px;
+        y: -6px;
+        width: root.width + 12px;
+        height: root.height + 12px;
+        border-width: 6px;
+        border-color: root.corners;
+        border-radius: root.border-radius + 6px;
     }
 
     Rectangle {

@@ -175,17 +175,18 @@ export component MainWindow inherits Window {
             if Shell.screen == Screen.match: MatchScreen { }
             if Shell.screen == Screen.keyboard: KeyboardScreen { }
         }
-    }
 
-    toast := Toast {
-        x: (root.width - self.width) / 2;
-        y: root.height - self.height - (Shell.docked ? Tokens.dock + 10px : 24px);
-        most: root.width - 2 * Tokens.gutter;
-        open: Shell.toast-open;
-        text: Shell.toast-text;
-        action: Shell.toast-action;
-        error: Shell.toast-error;
-        clicked => { Shell.toast-clicked(); }
+        // Here, because Tab goes from the screen to its button before it goes to the bar.
+        Toast {
+            x: (root.width - self.width) / 2;
+            y: root.height - self.height - (Shell.docked ? Tokens.dock + 10px : 24px);
+            most: root.width - 2 * Tokens.gutter;
+            open: Shell.toast-open;
+            text: Shell.toast-text;
+            action: Shell.toast-action;
+            error: Shell.toast-error;
+            clicked => { Shell.toast-clicked(); }
+        }
     }
 
     LightingDialogs { }

@@ -9,6 +9,8 @@ export component PresetsDialogs inherits Rectangle {
         open: PresetsUi.rename-open;
         title: "Rename preset";
         main: "Rename";
+        main-enabled: PresetsUi.rename-error == "";
+        main-tip: PresetsUi.rename-error;
         own-focus: true;
         accepted => { PresetsUi.rename-done(); }
         cancelled => { PresetsUi.rename-cancelled(); }

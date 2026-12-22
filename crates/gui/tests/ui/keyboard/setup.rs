@@ -50,7 +50,7 @@ fn every_state_of_a_keyboard_says_what_to_do() {
     assert_eq!(ui.get_name(), "No keyboard");
     assert_eq!(
         ui.get_state(),
-        "No keyboard connected. Plug one in and this look lights it."
+        "No keyboard connected. Plug one in to set it up."
     );
     assert!(ui.get_trouble() && ui.get_state_trouble());
     assert!(!ui.get_can_check() && !ui.get_can_switch() && !ui.get_can_calibrate());
