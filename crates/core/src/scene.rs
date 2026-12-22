@@ -9,14 +9,13 @@ use serde::{Deserialize, Serialize};
 use crate::{color::Rgb, effect::Role};
 
 /// Ambient scenes that light most of the board on their own, though they leave some keys clear.
-const FULL_ENOUGH: [Scene; 7] = [
+const FULL_ENOUGH: [Scene; 6] = [
     Scene::Fire,
     Scene::Embers,
     Scene::LavaLamp,
     Scene::Tide,
     Scene::AuroraCurtains,
     Scene::DrippingGoo,
-    Scene::InkInWater,
 ];
 
 /// What a scene says about itself.
