@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Noon pool",
+  "meta": { "author": "led-setter", "description": "White light nets over clear blue tiles.",
+            "tags": ["ambient", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "pool_light", "speed": 1, "direction": "right",
+                  "colors": ["#d6fff6", "#19c8ff", "#0a4bd6"] } }
+  ]
+}

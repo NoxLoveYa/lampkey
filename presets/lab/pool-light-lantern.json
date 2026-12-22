@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Lantern pool",
+  "meta": { "author": "led-setter", "description": "Amber light on dark red water, hardly moving.",
+            "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "pool_light", "speed": 0.45, "direction": "left",
+                  "colors": ["#ffd98a", "#ff6a1a", "#7a0f2e"] } }
+  ]
+}

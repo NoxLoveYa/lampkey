@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Night rain",
+  "meta": { "author": "led-setter", "description": "Blue drops fall straight down and splash.",
+            "tags": ["ambient", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "rain", "speed": 0.8, "direction": "down",
+                  "colors": ["#aee4ff", "#1f7bff", "#1a35e0"] } }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Glowing bay",
+  "meta": { "author": "led-setter", "description": "Quick blue wakes in black water.",
+            "tags": ["ambient", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "plankton", "speed": 1, "direction": "right",
+                  "colors": ["#b8fff0", "#00c8ff", "#1430ff"] } }
+  ]
+}

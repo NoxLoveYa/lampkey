@@ -74,6 +74,111 @@ scenes! {
         // Ambient A: space and fire.
 
         // Ambient B: water, goo and patterns.
+        PoolLight {
+            label: "Pool light",
+            description: "The moving net of light on a pool floor.",
+            colors: [0xd6fff6, 0x19c8ff, 0x0a4bd6],
+            direction: true,
+            covers: true,
+        },
+        Tide {
+            label: "Tide",
+            description: "Water swells and falls behind a line of foam.",
+            colors: [0xe8fffb, 0x12b5e8, 0x1234c8],
+            direction: true,
+            covers: false,
+        },
+        Rain {
+            label: "Rain",
+            description: "Drops fall down the columns and splash on the bottom row.",
+            colors: [0xaee4ff, 0x1f7bff, 0x1a35e0],
+            direction: true,
+            covers: false,
+        },
+        Snowfall {
+            label: "Snowfall",
+            description: "Slow flakes settle, build up and melt.",
+            colors: [0xffffff, 0x9fd0ff, 0x2a5cff],
+            direction: false,
+            covers: false,
+        },
+        AuroraCurtains {
+            label: "Aurora curtains",
+            description: "Tall folds of light that hang and sway.",
+            colors: [0x35ff9a, 0x12d6b0, 0x6a3cff, 0xc02bd8],
+            direction: false,
+            covers: false,
+        },
+        Plankton {
+            label: "Plankton",
+            description: "Something unseen darts through dark water and leaves a glowing wake.",
+            colors: [0xb8fff0, 0x00c8ff, 0x1430ff],
+            direction: false,
+            covers: false,
+        },
+        DrippingGoo {
+            label: "Dripping goo",
+            description: "Thick slime hangs from the top, stretches, drops and pools.",
+            colors: [0xe2ff3a, 0x4be01e, 0x0a9638],
+            direction: false,
+            covers: false,
+        },
+        Jelly {
+            label: "Jelly",
+            description: "A big soft body leaps, lands flat and wobbles.",
+            colors: [0xffd0ec, 0xff3fa4, 0xa01cff],
+            direction: false,
+            covers: false,
+        },
+        SlimeCells {
+            label: "Slime cells",
+            description: "Cells grow, press together and divide.",
+            colors: [0x8cff1a, 0x00e0a0, 0xffd21a],
+            direction: false,
+            covers: true,
+        },
+        InkInWater {
+            label: "Ink in water",
+            description: "Drops of colour bloom, curl and thin out.",
+            colors: [0x2b4bff, 0xff2f6e, 0x00c9b7],
+            direction: false,
+            covers: false,
+        },
+        OilSlick {
+            label: "Oil slick",
+            description: "Bands of colour bend and slide on a dark film.",
+            colors: [0xff2bb0, 0x7a2cff, 0x0096ff, 0x00e0a0, 0xffc21a],
+            direction: true,
+            covers: true,
+        },
+        Vortex {
+            label: "Vortex",
+            description: "A whirlpool winds colours into a spiral.",
+            colors: [0x12e0ff, 0x2a4bff, 0xa02bff],
+            direction: true,
+            covers: true,
+        },
+        Kaleidoscope {
+            label: "Kaleidoscope",
+            description: "Mirrored shapes fold in and out from the middle.",
+            colors: [0xff2e63, 0xffb400, 0x00c2d1, 0x6a2cff],
+            direction: false,
+            covers: true,
+        },
+        Fireflies {
+            label: "Fireflies",
+            description: "Soft lights wander and blink, now and then all together.",
+            colors: [0xffe14a, 0xb6ff3a],
+            direction: false,
+            covers: false,
+        },
+        Snake {
+            label: "Snake",
+            description: "A line of light wanders over the keys, eats and grows.",
+            colors: [0xf4ff7a, 0x2be86a, 0x008f7a],
+            direction: false,
+            covers: false,
+        },
 
         // End of the ambient scenes.
     }
