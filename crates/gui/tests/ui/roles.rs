@@ -1,8 +1,8 @@
 //! What a layer is in its look, on every screen that says it: pictures for the eye, at the window sizes of the design.
 //! What the screens do is tested with each of them.
 
-use gui::{LayersUi, PickerUi, Screen};
-use led_core::{Direction, EffectKind, EffectSpec, Layer, Rgb, Scene};
+use gui::{LayersUi, PickerUi, Screen, effect_list};
+use led_core::{Direction, EffectKind, EffectSpec, Layer, Rgb, Role, Scene};
 use slint::ComponentHandle as _;
 
 use crate::{
@@ -24,6 +24,19 @@ fn pile() -> Vec<Layer> {
     let over = [EffectKind::Ripple, EffectKind::Scene(Scene::Fireflies)];
     let over = over.map(|kind| Layer::new(EffectSpec::default_for(kind)));
     over.into_iter().chain([wave]).collect()
+}
+
+/// `n` layers with a base: everything that moves or answers to typing lies over the wave.
+fn full_pile(n: usize) -> Vec<Layer> {
+    let over = effect_list::all().into_iter().map(|e| e.kind);
+    let over = over.filter(|k| matches!(k.role(), Role::Animated | Role::Reactive));
+    let over = over.step_by(2).take(n - 1);
+    let mut layers: Vec<Layer> = over
+        .map(|kind| Layer::new(EffectSpec::default_for(kind)))
+        .collect();
+    layers.extend(pile().pop());
+    assert_eq!(layers.len(), n);
+    layers
 }
 
 fn look(layers: Vec<Layer>, (width, height): (u32, u32), scale: f32) -> Ctx {
@@ -75,14 +88,20 @@ fn pictures(name: &str, size: (u32, u32), scale: f32) {
     open(&c, "profile/ember-ripple");
     shoot(&c, "preset");
 
-    let mut layers = pile();
-    layers.pop();
-    let c = look(layers, size, scale);
-    go(&c.window, Screen::Layers);
-    c.pump();
-    c.window.global::<LayersUi>().invoke_look_picked(0);
-    settle();
-    shoot(&c, "layers-no-base");
+    let mut no_base = pile();
+    no_base.pop();
+    for (what, layers) in [
+        ("layers-no-base", no_base),
+        ("layers-8", full_pile(8)),
+        ("layers-full", full_pile(16)),
+    ] {
+        let c = look(layers, size, scale);
+        go(&c.window, Screen::Layers);
+        c.pump();
+        c.window.global::<LayersUi>().invoke_look_picked(0);
+        settle();
+        shoot(&c, what);
+    }
 }
 
 #[test]
