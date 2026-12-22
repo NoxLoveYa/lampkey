@@ -81,7 +81,7 @@ pub(crate) struct CoverSpec {
 struct Card {
     spec: CoverSpec,
     moves: bool,
-    /// Made when it is first drawn, gone when the card leaves the view.
+    /// Made when it is first drawn, gone when the card leaves the view or is destroyed.
     cover: Option<Cover>,
     /// Its picture is not, or no longer, the one it should have.
     stale: bool,
@@ -186,6 +186,9 @@ impl App {
                 a.cover_seen(group, i, on);
             }
         });
+        on!(self, covers, on_kept, |a, group, from, to| {
+            a.covers_kept(group, from.max(0) as usize..to.max(-1).saturating_add(1) as usize);
+        });
         on!(self, covers, on_hovered, |a, group, i, on| {
             if let Ok(i) = usize::try_from(i) {
                 a.cover_hovered(group, i, on);
@@ -229,6 +232,15 @@ impl App {
         ModelRc::from(self.covers.borrow_mut().group(group).pictures.clone())
     }
 
+    /// For tests: the cards of `group` that count as in view, and the pictures kept for it.
+    #[doc(hidden)]
+    pub fn covers_held(&self, group: CoverGroup) -> (usize, usize) {
+        let mut covers = self.covers.borrow_mut();
+        let group = covers.group(group);
+        let kept = group.pictures.iter().filter(|p| p.size().width > 0);
+        (group.seen.len(), kept.count())
+    }
+
     fn covers_sized(&self, group: CoverGroup, size: (u32, u32)) {
         {
             let mut covers = self.covers.borrow_mut();
@@ -250,9 +262,34 @@ impl App {
                 group.seen.insert(i);
             } else {
                 group.seen.remove(&i);
+                group.hovered.take_if(|h| *h == i);
                 if let Some(card) = group.cards.get_mut(i) {
                     card.cover = None;
                 }
+            }
+        }
+        self.update_motion();
+    }
+
+    /// Cards outside kept are gone: they are not in view, and need no picture.
+    fn covers_kept(&self, group: CoverGroup, kept: std::ops::Range<usize>) {
+        let (pictures, gone) = {
+            let mut covers = self.covers.borrow_mut();
+            let group = covers.group(group);
+            group.seen.retain(|i| kept.contains(i));
+            group.hovered.take_if(|h| !kept.contains(h));
+            let mut gone = Vec::new();
+            for (i, card) in group.cards.iter_mut().enumerate() {
+                if !kept.contains(&i) {
+                    card.redraw();
+                    gone.push(i);
+                }
+            }
+            (group.pictures.clone(), gone)
+        };
+        for i in gone {
+            if pictures.row_data(i).is_some_and(|p| p.size().width > 0) {
+                pictures.set_row_data(i, Image::default());
             }
         }
         self.update_motion();

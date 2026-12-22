@@ -1,6 +1,6 @@
 import { Tokens } from "../tokens.slint";
 import { LargeCard } from "../parts/card.slint";
-import { CoverGroup } from "../parts/covers.slint";
+import { CoverGroup, Covers } from "../parts/covers.slint";
 import { PresetsUi } from "state.slint";
 
 // The cards of the page, `columns` beside each other. Only the rows near the view exist, so a long list opens as
@@ -23,6 +23,14 @@ export component PresetGrid inherits Rectangle {
     // The card to call, and the one Tab goes to.
     property <int> called: -1;
     property <int> stop;
+
+    // A card that is destroyed cannot say that it left the view.
+    function tell() {
+        Covers.kept(CoverGroup.presets, root.first-row * root.columns, (root.last-row + 1) * root.columns - 1);
+    }
+    changed first-row => { root.tell(); }
+    changed last-row => { root.tell(); }
+    changed columns => { root.tell(); }
 
     // The called card is made by the scroll when it is not there yet, and then takes the focus.
     changed called => {
