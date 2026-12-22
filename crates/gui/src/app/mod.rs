@@ -162,7 +162,7 @@ pub type SendFn = Rc<dyn Fn(Request, Tag)>;
 pub(crate) struct State {
     pub devices: Vec<DeviceEntry>,
     pub selected: Option<DeviceId>,
-    /// Layout and colors of the selected device. The frame is what the canvas shows: the daemon's preview frames
+    /// Layout and colors of the selected device. The frame is what the stage shows: the daemon's preview frames
     /// while Lighting is open, corrected at once by the brush.
     pub layout: Option<Layout>,
     pub frame: Option<Frame>,
@@ -173,7 +173,7 @@ pub(crate) struct State {
     pub selection: Selection,
     pub pointer: (f32, f32),
     pub check: Option<check::Check>,
-    /// The key mapping window while it is open.
+    /// Choosing the keys of a preset, while that is open.
     pub mapping: Option<mapping::Session>,
     /// True once the winit hook reports physical keys; the text fallback then stays quiet.
     pub physical_keys: bool,
@@ -195,7 +195,7 @@ pub(crate) struct State {
     pub screen: Screen,
     pub window_visible: bool,
     pub preview_on: bool,
-    /// The canvas is frozen: the daemon's preview frames are ignored (the keyboard keeps its lighting).
+    /// The stage is frozen: the daemon's preview frames are ignored (the keyboard keeps its lighting).
     pub preview_paused: bool,
     pub shell: shell::ShellState,
 

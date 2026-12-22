@@ -33,7 +33,7 @@ impl fmt::Display for Rgb {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("expected a color like #1a2b3c, got {0:?}")]
+#[error("expected a colour like #1a2b3c, got {0:?}")]
 pub struct ParseRgbError(String);
 
 impl FromStr for Rgb {

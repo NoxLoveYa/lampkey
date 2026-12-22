@@ -1,4 +1,4 @@
-﻿//! The GUI process: connects to the daemon, shows the window, and ends when the window closes.
+//! The GUI process: connects to the daemon, shows the window, and ends when the window closes.
 
 use std::{cell::RefCell, error::Error, rc::Rc, time::Duration};
 
@@ -120,7 +120,7 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
         }
         None => log::warn!("no data folder: vendor SDKs can't be installed"),
     }
-    // The online presets: nothing is fetched here, only when the Presets view opens.
+    // The online presets: nothing is fetched here, only when the Presets screen opens.
     match online::Backend::native() {
         Some(backend) => {
             let post: online::Post = std::sync::Arc::new(|msg| {

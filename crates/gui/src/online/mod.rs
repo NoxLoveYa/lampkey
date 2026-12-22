@@ -5,7 +5,7 @@
 //! - `work`: starts the jobs on worker threads and reports back; `Backend` holds the transport and the folders.
 //! - `entries`: the index as list entries and the sentences a row shows before the file is here.
 //!
-//! The network is touched only by a worker, only while the Presets view is open, and only when the cached index is
+//! The network is touched only by a worker, only while the Presets screen is open, and only when the cached index is
 //! missing or an hour old, or the person asks (Refresh, Retry, F5), or a preset is opened for its file.
 
 pub mod cache;

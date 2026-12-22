@@ -281,7 +281,10 @@ impl EffectSpec {
             && !(MIN_COLORS..=MAX_COLORS).contains(&colors.len())
         {
             return Err(LayerError::Colors {
-                effect: self.kind().label(),
+                effect: match self.kind() {
+                    EffectKind::Static => "Still",
+                    kind => kind.label(),
+                },
                 count: colors.len(),
             });
         }
@@ -350,7 +353,7 @@ impl Layer {
         if !valid_text(&self.name, 0, MAX_NAME_CHARS) {
             return Err(LayerError::Name);
         }
-        for (what, v) in [("opacity", self.opacity), ("brightness", self.brightness)] {
+        for (what, v) in [("strength", self.opacity), ("brightness", self.brightness)] {
             if !(0.0..=1.0).contains(&v) {
                 return Err(LayerError::Unit { what, value: v });
             }
@@ -372,7 +375,7 @@ pub enum LayerError {
     Unit { what: &'static str, value: f32 },
     #[error("speed {0} must be between {MIN_SPEED} and {MAX_SPEED}")]
     Speed(f32),
-    #[error("{effect} takes {MIN_COLORS} to {MAX_COLORS} colors, got {count}")]
+    #[error("{effect} takes {MIN_COLORS} to {MAX_COLORS} colours, got {count}")]
     Colors { effect: &'static str, count: usize },
     #[error("a paint layer holds at most {MAX_PAINT_KEYS} keys, got {0}")]
     PaintKeys(usize),
@@ -467,7 +470,7 @@ mod tests {
         assert!(matches!(
             with(&|l| l.opacity = 1.5),
             Err(LayerError::Unit {
-                what: "opacity",
+                what: "strength",
                 ..
             })
         ));
@@ -534,7 +537,11 @@ mod tests {
             assert!(check(16).is_ok(), "{kind:?}");
             let expect = |count| {
                 Err(LayerError::Colors {
-                    effect: kind.label(),
+                    effect: if kind == EffectKind::Static {
+                        "Still"
+                    } else {
+                        kind.label()
+                    },
                     count,
                 })
             };
@@ -545,7 +552,7 @@ mod tests {
             effect: "Wave",
             count: 17,
         };
-        assert_eq!(err.to_string(), "Wave takes 1 to 16 colors, got 17");
+        assert_eq!(err.to_string(), "Wave takes 1 to 16 colours, got 17");
     }
 
     #[test]

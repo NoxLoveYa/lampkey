@@ -36,10 +36,10 @@ impl FrameGate {
         self.unanswered = self.unanswered.saturating_sub(1);
     }
 
-    /// Whether a frame from the daemon may replace what the canvas shows.
+    /// Whether a frame from the daemon may replace what the stage shows.
     ///
     /// With Apply live off the daemon is not shown the edits, so its frames would undo what the user painted:
-    /// the canvas keeps its own state until the edits are applied, saved or reverted.
+    /// the stage keeps its own state until the edits are applied, saved or reverted.
     pub fn accepts(&self, apply_live: bool, dirty: bool) -> bool {
         self.unanswered == 0 && (apply_live || !dirty)
     }

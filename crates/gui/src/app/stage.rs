@@ -17,7 +17,6 @@ use crate::{
 
 /// What the keyboard of the stage shows.
 #[derive(Debug, Clone, Default, PartialEq)]
-#[allow(dead_code, reason = "the screen parts use what F1 does not yet")]
 pub(crate) enum Source {
     /// Nothing: the screen has no stage.
     #[default]
@@ -67,7 +66,6 @@ impl StageView {
 
 /// What the pointer or the keyboard does on an interactive stage. `at` is in key units.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(dead_code, reason = "read by the screen parts")]
 pub(crate) enum StageInput {
     Down {
         at: (f32, f32),
@@ -463,7 +461,6 @@ impl App {
             global.set_board_unit(place.unit);
             global.set_lower(lower);
             global.set_columns(layout.size[0]);
-            global.set_rows(layout.size[1]);
             stage.drawn = Some(Drawn {
                 board: Board::new(&layout, place, style),
                 layout: layout.clone(),

@@ -275,7 +275,7 @@ mod tests {
         assert!(why.contains("not a valid preset file"), "{why}");
         let none = GOOD.replace("\"#102030\", \"#405060\"", "");
         let why = reason("effect/calm.json", &none);
-        assert!(why.contains("color"), "{why}");
+        assert!(why.contains("colour"), "{why}");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! The Online group of the Presets view: one entry per line of the index, with what is known of its file. A preset
+//! The Online group of the Presets screen: one entry per line of the index, with what is known of its file. A preset
 //! that is not downloaded is shown from the index alone (name, sentences, thumbnail from `frame`).
 
 use std::collections::{HashMap, HashSet};

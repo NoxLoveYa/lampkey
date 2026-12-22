@@ -29,7 +29,7 @@ pub const STRIP_LEN: usize = 6;
 pub struct ProfileId(String);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("a profile id is 1 to 64 characters of letters, digits, '-' and '_', got {0:?}")]
+#[error("a look id is 1 to 64 characters of letters, digits, '-' and '_', got {0:?}")]
 pub struct ProfileIdError(String);
 
 impl ProfileId {
@@ -78,9 +78,9 @@ pub struct Profile {
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum ProfileError {
-    #[error("the profile name must have 1 to 64 characters and no control characters")]
+    #[error("the look name must have 1 to 64 characters and no control characters")]
     Name,
-    #[error("a profile has at most {MAX_LAYERS} layers, got {0}")]
+    #[error("a look has at most {MAX_LAYERS} layers, got {0}")]
     TooManyLayers(usize),
     #[error("fps {0} is not one of 15, 30, 60")]
     Fps(u8),
@@ -281,7 +281,7 @@ mod tests {
         })
         .unwrap_err();
         assert!(matches!(err, ProfileError::Layer { index: 1, .. }));
-        assert!(err.to_string().starts_with("layer 2: opacity"), "{err}");
+        assert!(err.to_string().starts_with("layer 2: strength"), "{err}");
     }
 
     #[test]

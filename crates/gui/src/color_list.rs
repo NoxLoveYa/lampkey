@@ -1,4 +1,4 @@
-//! Edits of an effect's color list in the inspector. The bounds are the spec's own (`MIN_COLORS` to
+//! Edits of an effect's color list. The bounds are the spec's own (`MIN_COLORS` to
 //! `MAX_COLORS`), so a list built here always validates.
 
 use led_core::{

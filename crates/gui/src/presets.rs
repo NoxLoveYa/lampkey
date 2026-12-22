@@ -1,5 +1,5 @@
 //! The presets the GUI lists: the built-in ones and "Yours" (files in the presets folder), plus the filters and the
-//! sentences the Presets view shows. Plain Rust: the screens and the daemon are not involved (`docs/PRESETS.md`).
+//! sentences the Presets screen shows. Plain Rust: the screens and the daemon are not involved (`docs/PRESETS.md`).
 //!
 //! The GUI is the only writer of the folder (atomic: `<file>.tmp`, then rename). A file that cannot be read stays in
 //! the list as an entry that says why, so a bad file is visible and can be deleted, never a crash.
@@ -290,7 +290,7 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// The layout a preset was made on, the way the mapping window finds it: the target itself when the ids match, else
+/// The layout a preset was made on, the way Choose keys finds it: the target itself when the ids match, else
 /// the layout as data. Only an id no build knows gets one without keys, so only key names can match.
 pub(crate) fn source_layout(preset: &Preset, target: &Layout) -> Layout {
     let id = preset.layout.as_ref().map(|l| l.id.as_str());
@@ -316,7 +316,7 @@ fn plan(preset: &Preset, target: &Layout) -> Resolution {
     )
 }
 
-/// Used keys the keyboard lacks and no rule places ("Not mapped"): when this is above 0 the mapping window opens
+/// Used keys the keyboard lacks and no rule places ("Not mapped"): when this is above 0 Choose keys opens
 /// (`docs/PRESETS.md` §5.1).
 pub fn to_map(preset: &Preset, target: &Layout) -> usize {
     if !preset.needs_mapping() {

@@ -260,18 +260,18 @@ impl Fake {
             Request::ListProfiles => (Response::Profiles(self.list()), vec![]),
             Request::GetProfile { id } => match self.saved(id) {
                 Some(p) => (Response::Profile(p.clone()), vec![]),
-                None => (Response::Error("no such profile".into()), vec![]),
+                None => (Response::Error("no such look".into()), vec![]),
             },
             Request::PreviewProfile(p) => {
                 if p.id != self.active {
-                    return (Response::Error("not the active profile".into()), vec![]);
+                    return (Response::Error("not the look in use".into()), vec![]);
                 }
                 self.draft = Some(p.clone());
                 (Response::Ok, vec![self.active_event(), self.preview()])
             }
             Request::SaveProfile(p) => {
                 if self.saved(&p.id).is_none() {
-                    return (Response::Error("no such profile".into()), vec![]);
+                    return (Response::Error("no such look".into()), vec![]);
                 }
                 self.saved.retain(|s| s.id != p.id);
                 self.saved.push(p.clone());
@@ -314,7 +314,7 @@ impl Fake {
             }
             Request::DeleteProfile { id } => {
                 if self.saved.len() == 1 {
-                    let why = "the last profile cannot be deleted";
+                    let why = "the last look cannot be deleted";
                     return (Response::Error(why.into()), vec![]);
                 }
                 self.saved.retain(|p| &p.id != id);
@@ -352,7 +352,7 @@ impl Fake {
                     Response::ProfileJson(ProfileFile::from_profile(p).to_json().unwrap()),
                     vec![],
                 ),
-                None => (Response::Error("no such profile".into()), vec![]),
+                None => (Response::Error("no such look".into()), vec![]),
             },
             Request::GetSettings => (Response::Settings(self.settings.clone()), vec![]),
             Request::SetSettings(s) => {

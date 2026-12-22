@@ -1,6 +1,6 @@
 //! Starts the blocking jobs on worker threads and reports back through a [`Post`] the UI thread listens to. The
 //! thread, the post and the clock are injected, so tests run a job on the spot and read its messages from a queue.
-//! Every message carries the generation of the job: leaving the Presets view bumps it, so a late answer is ignored.
+//! Every message carries the generation of the job: leaving the Presets screen bumps it, so a late answer is ignored.
 
 use std::{
     collections::HashSet,

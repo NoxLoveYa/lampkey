@@ -10,9 +10,9 @@ impl App {
         self.state.borrow_mut().draft.as_mut().map(f)
     }
 
-    /// The draft changed: redraw the layer list and inspector, and give it to the session, which keeps it and shows
+    /// The draft changed: redraw what shows the layers, and give it to the session, which keeps it and shows
     /// it on the keyboard when Apply live is on.
-    /// `write_sliders` is false while a slider of the inspector is being dragged, so it isn't moved under the pointer.
+    /// `write_sliders` is false while a slider is being dragged, so it isn't moved under the pointer.
     pub(crate) fn edited(&self, write_sliders: bool) {
         self.drop_edit_undo();
         self.state.borrow_mut().paint_gen += 1;
