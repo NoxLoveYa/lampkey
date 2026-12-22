@@ -33,9 +33,9 @@ pub enum StoreError {
     /// Newer than this build understands: skip the file, log it, show a warning, never overwrite it.
     #[error("file has schema {found}, this build reads {supported}")]
     UnknownSchema { found: u32, supported: u32 },
-    #[error("profile JSON of {0} bytes is over the {PROFILE_JSON_LIMIT} byte limit")]
+    #[error("look JSON of {0} bytes is over the {PROFILE_JSON_LIMIT} byte limit")]
     TooLarge(usize),
-    #[error("invalid profile: {0}")]
+    #[error("invalid look: {0}")]
     InvalidProfile(#[from] ProfileError),
     #[error("invalid settings: {0}")]
     InvalidSettings(#[from] SettingsError),

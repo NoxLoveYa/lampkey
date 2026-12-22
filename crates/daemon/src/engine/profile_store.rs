@@ -203,7 +203,7 @@ impl ProfileStore {
     pub fn delete(&mut self, id: &ProfileId) -> Result<(), String> {
         self.existing(id)?;
         if self.profiles.len() == 1 {
-            return Err("the last profile cannot be deleted".into());
+            return Err("the last look cannot be deleted".into());
         }
         if let Some(path) = self.profile_path(id) {
             match fs::remove_file(&path) {
@@ -243,7 +243,7 @@ impl ProfileStore {
     fn existing(&self, id: &ProfileId) -> Result<&Profile, String> {
         self.profiles
             .get(id)
-            .ok_or_else(|| format!("no such profile: {id}"))
+            .ok_or_else(|| format!("no such look: {id}"))
     }
 
     fn insert(&mut self, profile: Profile) -> Result<Profile, String> {
@@ -710,7 +710,7 @@ mod tests {
     fn save_needs_an_existing_valid_profile() {
         let mut store = ProfileStore::load(None, None);
         let ghost = Profile::new(id("ghost"), "Ghost");
-        assert!(store.save(ghost).unwrap_err().contains("no such profile"));
+        assert!(store.save(ghost).unwrap_err().contains("no such look"));
         let mut bad = store.active().clone();
         bad.brightness = 3.0;
         assert!(store.save(bad).is_err());
@@ -742,14 +742,9 @@ mod tests {
         assert_eq!(open(&d).active_id(), &abe.id);
 
         store.delete(&default).unwrap();
-        assert!(store.delete(&abe.id).unwrap_err().contains("last profile"));
+        assert!(store.delete(&abe.id).unwrap_err().contains("last look"));
         assert_eq!(names(&store), ["Abe"]);
-        assert!(
-            store
-                .delete(&zed.id)
-                .unwrap_err()
-                .contains("no such profile")
-        );
+        assert!(store.delete(&zed.id).unwrap_err().contains("no such look"));
     }
 
     #[test]

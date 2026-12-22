@@ -405,7 +405,7 @@ fn a_frame_of_the_wrong_size_is_refused() {
         frame: Frame::filled(3, RED),
     });
     assert!(
-        matches!(&reply, Response::Error(m) if m.contains("3 colors") && m.contains("4 keys")),
+        matches!(&reply, Response::Error(m) if m.contains("3 colours") && m.contains("4 keys")),
         "{reply:?}"
     );
     assert_eq!(r.fake.writes_to("A").len(), 1, "only the plug wrote");

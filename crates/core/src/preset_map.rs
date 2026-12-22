@@ -966,7 +966,7 @@ mod tests {
         bad.opacity = 2.0;
         let err = apply_map(&[bad], &KeyMap::new(), &BTreeSet::new()).unwrap_err();
         assert!(matches!(err, MapError::Layer { layer: 0, .. }));
-        assert!(err.to_string().starts_with("layer 1: opacity"));
+        assert!(err.to_string().starts_with("layer 1: strength"));
     }
 
     #[test]

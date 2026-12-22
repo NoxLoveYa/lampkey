@@ -99,7 +99,7 @@ pub enum ProviderError {
     Disconnected,
     #[error("no such device: {0}")]
     UnknownDevice(DeviceId),
-    #[error("the frame has {got} colors but the layout has {expected} keys")]
+    #[error("the frame has {got} colours but the layout has {expected} keys")]
     FrameSize { expected: usize, got: usize },
     #[error("the vendor SDK reported: {0}")]
     Sdk(String),

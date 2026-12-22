@@ -54,7 +54,7 @@ impl Engine {
             }),
             Request::GetProfile { id } => match self.profiles.get(&id) {
                 Some(profile) => Response::Profile(profile.clone()),
-                None => Response::Error(format!("no such profile: {id}")),
+                None => Response::Error(format!("no such look: {id}")),
             },
             Request::CreateProfile { name } => {
                 let made = self.profiles.create(&name);
@@ -123,7 +123,7 @@ impl Engine {
                 }
                 if profile.id != *self.profiles.active_id() {
                     return Response::Error(format!(
-                        "{} is not the active profile; only that one can be previewed",
+                        "{} is not the look in use; only that one can be previewed",
                         profile.id
                     ));
                 }
@@ -301,7 +301,7 @@ fn paint_keys(profile: &mut Profile, keys: &BTreeMap<led_core::KeyId, Rgb>) -> R
 fn paint_frame(profile: &mut Profile, layout: &Layout, frame: &Frame) -> Result<(), String> {
     if !frame.fits(layout) {
         return Err(format!(
-            "the frame has {} colors but the layout has {} keys",
+            "the frame has {} colours but the layout has {} keys",
             frame.len(),
             layout.keys.len()
         ));
