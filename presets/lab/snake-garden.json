@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Garden snake",
+  "meta": { "author": "led-setter", "description": "A green line hunts for lights and grows.",
+            "tags": ["ambient"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "snake", "speed": 1, "direction": "right",
+                  "colors": ["#f4ff7a", "#2be86a", "#008f7a"] } }
+  ]
+}

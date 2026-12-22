@@ -1,0 +1,67 @@
+//! A whirlpool that winds colours into a spiral, down a dark hole.
+
+use std::f32::consts::TAU;
+
+use led_core::{Direction, Rgb};
+
+use super::super::{
+    amb_b_shared::turn,
+    noise::noise,
+    space::{positions, time},
+    tone::{dim, gradient, smoothstep},
+};
+use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+
+/// Arms of the spiral, and how tightly they are wound (turns per e-fold of the radius).
+const ARMS: f32 = 2.0;
+const WIND: f32 = 0.42;
+/// Turns per second.
+const SPIN: f64 = 0.2;
+/// The pool is seen at a slant: a key of height counts this much.
+const SLANT: f32 = 1.75;
+/// Radius of the hole in key units.
+const HOLE: f32 = 1.0;
+
+pub(crate) struct Vortex {
+    colors: Vec<Rgb>,
+    speed: f32,
+    /// 1.0 or -1.0: which way it turns.
+    way: f32,
+}
+
+impl Vortex {
+    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, direction: Direction) -> Self {
+        let way = match direction {
+            Direction::Right | Direction::Down => 1.0,
+            Direction::Left | Direction::Up => -1.0,
+        };
+        Self { colors, speed, way }
+    }
+}
+
+impl Effect for Vortex {
+    /// The arms are lit, the water between them is dark. The colours run along the arms into the hole.
+    fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
+        let t = time(ctx, self.speed);
+        let [w, h] = ctx.size;
+        // The hole wanders a little.
+        let cx = w * (0.5 + 0.1 * turn(t, 0.031).sin());
+        let cy = h * (0.5 + 0.1 * turn(t, 0.047).sin());
+        let spin = turn(t, SPIN);
+        for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
+            let (dx, dy) = ((x - cx) * self.way, (y - cy) * SLANT);
+            let r = dx.hypot(dy).max(0.05);
+            let depth = (r / HOLE).ln();
+            // The same number all along an arm, whatever the radius.
+            let wound = dy.atan2(dx) + depth * WIND * TAU - spin;
+            let rough = noise(f64::from(depth) * 1.6 + t * 0.4, 0.0, t * 0.2) - 0.5;
+            let arm = 0.5 + 0.5 * (wound * ARMS + rough * 1.2).cos();
+            let level = smoothstep(0.25, 0.95, arm)
+                * smoothstep(HOLE * 0.35, HOLE * 1.5, r)
+                * (1.0 - 0.45 * smoothstep(4.0, 10.0, r));
+            let hue = depth * 0.33 + (t * 0.12).rem_euclid(1.0) as f32;
+            *px = Rgba::opaque(dim(gradient::looped(&self.colors, hue), level));
+        }
+        next_frame(ctx.t)
+    }
+}

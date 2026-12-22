@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Violet ooze",
+  "meta": { "author": "led-setter", "description": "Hot pink drops out of purple slime.",
+            "tags": ["ambient", "colorful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "dripping_goo", "speed": 1.3, "direction": "right",
+                  "colors": ["#ff8af0", "#d02bff", "#5a18d0"] } }
+  ]
+}

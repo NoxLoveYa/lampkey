@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Polar night",
+  "meta": { "author": "led-setter", "description": "Green folds of light with violet tops.",
+            "tags": ["ambient", "cool", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "aurora_curtains", "speed": 1, "direction": "right",
+                  "colors": ["#35ff9a", "#12d6b0", "#6a3cff", "#c02bd8"] } }
+  ]
+}

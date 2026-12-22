@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Green slime",
+  "meta": { "author": "led-setter", "description": "Thick green drops stretch, fall and pool.",
+            "tags": ["ambient"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "dripping_goo", "speed": 1, "direction": "right",
+                  "colors": ["#e2ff3a", "#4be01e", "#0a9638"] } }
+  ]
+}

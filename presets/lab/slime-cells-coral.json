@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Coral",
+  "meta": { "author": "led-setter", "description": "Red, pink and violet cells, slow as a reef.",
+            "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "slime_cells", "speed": 0.5, "direction": "right",
+                  "colors": ["#ff4a3a", "#ff3f9a", "#a040ff", "#ff9a4a"] } }
+  ]
+}

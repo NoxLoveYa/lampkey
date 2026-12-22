@@ -1,0 +1,114 @@
+//! Dark water. Something unseen darts through it and leaves a glowing wake.
+
+use led_core::{Direction, Rgb};
+
+use super::super::{
+    amb_b_shared::mix,
+    noise::{hash, noise},
+    space::{positions, time},
+    tone::{alpha, gradient, smoothstep},
+};
+use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+
+/// Keys per swimmer, and the most swimmers.
+const AREA: f32 = 30.0;
+const MAX_SWIMMERS: usize = 5;
+/// How often a second a swimmer picks a new place. It darts there, slows down and turns.
+const TURNS: f64 = 0.42;
+/// The wake: how many points of the past way it has, and seconds between them.
+const POINTS: usize = 20;
+const GAP: f64 = 0.11;
+/// Radius of the wake, fresh and old, in key units.
+const WIDTH: [f32; 2] = [0.75, 1.7];
+/// Key units per second that wake the water fully.
+const FAST: f32 = 3.0;
+/// How often a second a speck of the glow brightens, at any speed: faster would flicker.
+const TWINKLE: f64 = 0.9;
+
+pub(crate) struct Plankton {
+    colors: Vec<Rgb>,
+    speed: f32,
+    wake: Vec<Glow>,
+}
+
+/// A piece of a wake: its newer end, the way to its older end, how strongly it was stirred, and its age
+/// from 0 (now) to 1 (dark).
+struct Glow {
+    pos: [f32; 2],
+    way: [f32; 2],
+    light: f32,
+    age: f32,
+}
+
+impl Plankton {
+    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+        Self {
+            colors,
+            speed,
+            wake: Vec::new(),
+        }
+    }
+}
+
+/// Where swimmer `i` is at `t`. Noise eases in and out of every place, so it darts and rests.
+fn swim(i: usize, t: f64, size: [f32; 2]) -> [f32; 2] {
+    let at = t * TURNS + i as f64 * 0.37;
+    [0, 1].map(|axis: usize| {
+        let v = noise(i as f64 * 5.0, axis as f64 * 3.0, at);
+        ((v - 0.5) * 1.35 + 0.5) * size[axis]
+    })
+}
+
+impl Effect for Plankton {
+    /// Fresh glow is the first colour, old glow the last.
+    fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
+        let t = time(ctx, self.speed);
+        let twinkle = time(ctx, 1.0) * TWINKLE;
+        let [w, h] = ctx.size;
+        let swimmers = ((w * h / AREA).round() as usize).clamp(1, MAX_SWIMMERS);
+        self.wake.clear();
+        for i in 0..swimmers {
+            let mut pos = swim(i, t, ctx.size);
+            for p in 0..POINTS {
+                let older = swim(i, t - (p + 1) as f64 * GAP, ctx.size);
+                let way = [older[0] - pos[0], older[1] - pos[1]];
+                self.wake.push(Glow {
+                    pos,
+                    way,
+                    light: smoothstep(0.1, FAST, way[0].hypot(way[1]) / GAP as f32),
+                    age: p as f32 / POINTS as f32,
+                });
+                pos = older;
+            }
+        }
+        for (i, (px, [x, y])) in out.iter_mut().zip(positions(ctx)).enumerate() {
+            let (mut level, mut at) = (0.0, 0.0);
+            for glow in &self.wake {
+                let [dx, dy] = [x - glow.pos[0], y - glow.pos[1]];
+                let [wx, wy] = glow.way;
+                // The nearest place on the piece, so a fast wake is a line and not a row of dots.
+                let along = ((dx * wx + dy * wy) / (wx * wx + wy * wy).max(1e-6)).clamp(0.0, 1.0);
+                let age = glow.age + along / POINTS as f32;
+                let width = mix(WIDTH, age);
+                let d2 = ((dx - along * wx).powi(2) + (dy - along * wy).powi(2)) / (width * width);
+                if d2 < 1.0 {
+                    let light = glow.light * (1.0 - d2) * (1.0 - age).max(0.0).powf(1.3);
+                    if light > level {
+                        (level, at) = (light, age);
+                    }
+                }
+            }
+            if level > 0.0 {
+                // Each key is its own speck, and twinkles as the glow dies.
+                let speck = noise(f64::from(hash(i as i64, 0, 0)) * 900.0, 0.0, twinkle);
+                level *= 1.0 - (0.2 + 0.6 * at) * (1.0 - smoothstep(0.2, 0.75, speck));
+            }
+            let a = alpha(smoothstep(0.02, 0.75, level));
+            if a > 0 {
+                let faint = 0.35 * (1.0 - level);
+                *px = Rgba::new(gradient::open(&self.colors, at + faint), a);
+            }
+        }
+        next_frame(ctx.t)
+    }
+}

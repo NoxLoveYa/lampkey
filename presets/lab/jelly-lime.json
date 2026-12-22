@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Lime jelly",
+  "meta": { "author": "led-setter", "description": "A lazy lime jelly that takes slow, heavy leaps.",
+            "tags": ["ambient", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "jelly", "speed": 0.6, "direction": "right",
+                  "colors": ["#f4ffb0", "#8cff1a", "#00a050"] } }
+  ]
+}

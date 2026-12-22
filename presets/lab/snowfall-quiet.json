@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Quiet snow",
+  "meta": { "author": "led-setter", "description": "White flakes settle in blue drifts, then melt.",
+            "tags": ["ambient", "cool", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "snowfall", "speed": 1, "direction": "right",
+                  "colors": ["#ffffff", "#9fd0ff", "#2a5cff"] } }
+  ]
+}

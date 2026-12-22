@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Honey",
+  "meta": { "author": "led-setter", "description": "Slow gold that takes its time to fall.",
+            "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "dripping_goo", "speed": 0.5, "direction": "right",
+                  "colors": ["#fff0a0", "#ffb000", "#c85a00"] } }
+  ]
+}

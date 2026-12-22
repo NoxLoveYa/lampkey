@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Fairy lights",
+  "meta": { "author": "led-setter", "description": "Small lights in every colour that blink on black.",
+            "tags": ["ambient", "colorful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "fireflies", "speed": 1.2, "direction": "right",
+                  "colors": ["#ff5a8a", "#ffb03a", "#6aff8a", "#3ac8ff", "#b06aff"] } }
+  ]
+}

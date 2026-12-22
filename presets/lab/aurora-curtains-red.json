@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Red veil",
+  "meta": { "author": "led-setter", "description": "Slow crimson folds that fade into blue.",
+            "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "aurora_curtains", "speed": 0.6, "direction": "right",
+                  "colors": ["#ff3b4e", "#e0208a", "#3a2bff"] } }
+  ]
+}

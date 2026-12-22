@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Ember snake",
+  "meta": { "author": "led-setter", "description": "A slow glowing coal that draws a long red tail.",
+            "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "snake", "speed": 0.6, "direction": "right",
+                  "colors": ["#fff0b0", "#ff7a00", "#c8102a"] } }
+  ]
+}
