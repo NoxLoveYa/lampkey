@@ -78,6 +78,7 @@ html:has(.detail[open]) :is(.nav, main) { visibility: hidden; }
 .detail__bar { position: absolute; z-index: 2; top: 20px; left: var(--edge); right: var(--edge); display: flex; justify-content: space-between; pointer-events: none; }
 .detail__bar > * { pointer-events: auto; }
 .detail__stage { grid-column: 1 / -1; margin-inline: calc(var(--edge) * -1); }
+html:has(#board [data-flat]) .detail__stage { margin-top: 80px; } /* a flat board fills its slot: under the buttons of the bar */
 .detail[open] :is(.detail__bar, .detail__text, .detail__facts) { animation: detail-in 260ms var(--ease) backwards; }
 @keyframes detail-in { from { opacity: 0; translate: 0 26px; } }
 .detail__text { align-self: end; display: grid; justify-items: start; gap: 16px; }

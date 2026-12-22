@@ -114,16 +114,20 @@ export async function layers({ engine, stage }) {
   for (const id of ORDER) {
     const sw = $('input[role="switch"]', rows[id]);
     const range = $('input[type="range"]', rows[id]);
-    sw.addEventListener('change', () => {
+    // the row is the truth, also for what was done to it while the engine was on its way
+    const read = () => {
       state[id].on = sw.checked;
+      state[id].opacity = Number(range.value) / 100;
       rows[id].toggleAttribute('data-off', !sw.checked);
       range.disabled = !sw.checked;
+    };
+    const change = () => {
+      read();
       apply();
-    });
-    range.addEventListener('input', () => {
-      state[id].opacity = Number(range.value) / 100;
-      apply();
-    });
+    };
+    sw.addEventListener('change', change);
+    range.addEventListener('input', change);
+    read();
     rows[id].addEventListener('pointerenter', () => { hover = id; });
     rows[id].addEventListener('pointerleave', () => { hover = null; });
   }

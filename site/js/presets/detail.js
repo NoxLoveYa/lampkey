@@ -142,7 +142,11 @@ export function createDetail({ engine, index, stage, board, source, title, onOpe
       [, madeOn] = await Promise.all([takeStage(), error ? null : source(p, on.layout.id)]);
     } catch (e) {
       console.warn(e);
-      if (!dropped()) showError('The keyboard could not be shown. Reload the page to try again.');
+      if (dropped()) return;
+      // no keyboard, but the file is read and checked: its facts and the download need none
+      text = error ? '' : file;
+      fill(p, error ? null : data);
+      showError(error || 'The keyboard could not be shown. Reload the page to try again.');
       return;
     }
     if (dropped()) return;

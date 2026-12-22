@@ -14,7 +14,7 @@ const PLATE = '#8f8981';
 const CAP = [240, 237, 231];
 const CAP_MODIFIER = [230, 224, 214];
 
-export function fitBoard(layout, cw, ch, margin = 0, lift = 0) {
+function fitBoard(layout, cw, ch, margin = 0, lift = 0) {
   const [W, H] = layout.size;
   const s = Math.min((cw - 2 * margin) / (W + 2 * EDGE), (ch - 2 * margin) / (H + 2 * EDGE));
   return { s, ox: (cw - W * s) / 2, oy: (ch - H * s) / 2 + lift * ch };

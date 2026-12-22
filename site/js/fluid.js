@@ -236,7 +236,8 @@ export function startFluid(canvas) {
     gl.bindVertexArray(vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     frames++;
-    if (frames === 1 || frames % 30 === 0) canvas.dataset.frames = String(frames); // a write per frame is a style change per frame
+    // a write per frame is a style change per frame; a still picture is rare, and each one counts
+    if (frames === 1 || frames % 30 === 0 || motion.paused) canvas.dataset.frames = String(frames);
     if (frames === 2) {
       // one read-back, once: the ground really has colour (a check reads `data-sample`)
       const px = new Uint8Array(4);
@@ -287,6 +288,11 @@ export function startFluid(canvas) {
   function begin() {
     if (motion.paused) {
       rings.length = 0;
+      // a change of page under way ends where it was going: no crest stands still, no jump later
+      if (sweep) {
+        travel = sweep.from + sweep.dir * DRAW;
+        sweep = null;
+      }
       paintStill();
       return;
     }

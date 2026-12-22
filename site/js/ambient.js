@@ -8,7 +8,7 @@ const HUES = 12;
 const FALLBACK = [[1.0, 0.88, 0.72], [1.0, 0.68, 0.5], [0.86, 0.5, 0.52]]; // cream, peach and rose: nothing lit yet
 
 /** The 2-3 dominant colours of the lit keys of one frame (rgb bytes, key order) and how much of the board is lit. */
-export function dominantColors(rgb, count = 3) {
+function dominantColors(rgb, count = 3) {
   const bins = Array.from({ length: HUES + 1 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
   const keys = rgb.length / 3;
   let lit = 0;

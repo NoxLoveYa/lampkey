@@ -27,8 +27,10 @@ export async function effects({ stage }) {
   const sets = $('#effects-sets');
   const speed = $('#effects-speed');
   const painted = new Map(Object.entries(PAINT_START).map(([key, i]) => [key, SETS[1][i]]));
-  let effect = 'ripple';
-  let set = 1;
+  // read from the form: it may have been used while the engine was on its way
+  const picked = (name) => form.querySelector(`input[name="${name}"]:checked`).value;
+  let effect = picked('effect');
+  let set = Number(picked('set'));
 
   const layersOf = () => {
     const e = EFFECTS[effect];

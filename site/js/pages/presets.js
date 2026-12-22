@@ -167,19 +167,19 @@ export async function presets(site) {
     return await build(site);
   } catch (e) {
     step(`failed: ${e && e.message ? e.message : e}`);
-    $('#pr-loading').textContent = 'The presets could not be loaded. Reload the page to try again.';
-    throw e;
+    throw e; // app.js says it on the page, and tries again on the next visit
   }
 }
 
 async function build(site) {
   const { engine, ground, idle } = site;
-  motion.bind($('#pr-grid-pause'));
-  motion.bind($('#pr-pause'));
   let layoutList;
   let first;
   [index, layoutList, first] = await Promise.all([site.library(), loadLayoutList(), loadLayout(DEFAULT_LAYOUT)]);
   step('data');
+  // nothing is bound before the files are here: a try that fails leaves nothing to bind twice
+  motion.bind($('#pr-grid-pause'));
+  motion.bind($('#pr-pause'));
   boards = new Set(layoutList.map((l) => l.id));
   hub = createCardHub({ engine, base: index.base, layout: first.layout, layoutText: first.text, paused: motion.paused, source: (id) => sourceText(byId(id), boardId) });
   motion.subscribe((paused) => hub.setPaused(paused));
@@ -231,13 +231,24 @@ async function build(site) {
     });
     if (shelf && shown && !detail.id) shelf.suspend(false);
     step('shelf');
+    opened = true;
     await idle(); // the line is on the screen before the large keyboard is built
-    stage = await site.stage;
+    await join();
+  };
+  // The large keyboard comes last and may fail: the grid needs none of it, and the next visit asks again.
+  let opened = false;
+  let joining = null;
+  const join = () => (joining ??= site.stage.then((got) => {
+    stage = got;
+    if (shown && !detail.id) stage.rest(); // the page before may still have it
     if (shelf) {
       scene = stage.scene({ slot: $('#shelf canvas'), passes: true, sway: 1.6, view: shelfView, lead: shelf.lead, offset: shelf.offset });
       if (!detail.id) rest();
     }
-  };
+  }).catch((e) => {
+    joining = null;
+    console.warn(e);
+  }));
   const ready = opening();
 
   return {
@@ -247,6 +258,7 @@ async function build(site) {
       const id = fromHash();
       if (scene && !id && how.moving) scene.show(how);
       else if (stage && !id) stage.rest();
+      if (opened) join();
       if (id) followHash(); // not awaited: a slow or failed file must not hold up the page; the dialog says what went wrong
       follow();
     },

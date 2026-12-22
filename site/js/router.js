@@ -6,7 +6,7 @@ const sections = new Map([...document.querySelectorAll('.page')].map((s) => [s.i
 const ids = [...sections.keys()]; // the order of the navigation
 
 /** The page an address of this site names, or null. */
-export function pageOf(url) {
+function pageOf(url) {
   if (url.origin !== location.origin) return null;
   const folder = new URL('./', location.href).pathname;
   if (!url.pathname.startsWith(folder)) return null;
@@ -23,7 +23,15 @@ export function createRouter(change) {
   let current = document.documentElement.dataset.page;
   history.scrollRestoration = 'manual'; // the browser would scroll before the page is as high as it was
 
-  // The place in a page belongs to its entry in the history.
+  // The place in a page belongs to its entry in the history. It is written there a moment after the last scroll (a reload
+  // reads it), and kept here at once: Back may come sooner than that.
+  const places = new Map(); // entry id -> scroll
+  const newId = () => Math.random().toString(36).slice(2);
+  const entry = () => {
+    if (!history.state?.id) history.replaceState({ ...history.state, id: newId() }, '');
+    return history.state.id;
+  };
+  const placeOf = (state) => places.get(state?.id) ?? state?.scroll ?? 0;
   let timer = 0;
   const remember = () => {
     clearTimeout(timer);
@@ -31,6 +39,7 @@ export function createRouter(change) {
     if (Math.round(history.state?.scroll ?? 0) !== Math.round(scrollY)) history.replaceState({ ...history.state, scroll: scrollY }, '');
   };
   addEventListener('scroll', () => {
+    places.set(entry(), scrollY);
     clearTimeout(timer);
     timer = setTimeout(remember, 150);
   }, { passive: true });
@@ -67,18 +76,18 @@ export function createRouter(change) {
       return;
     }
     remember();
-    history.pushState({ scroll: 0 }, '', url);
+    history.pushState({ scroll: 0, id: newId() }, '', url);
     show(id, 0);
   });
 
   addEventListener('popstate', (e) => {
     const id = pageOf(new URL(location.href));
-    if (id && id !== current) show(id, e.state?.scroll ?? 0);
+    if (id && id !== current) show(id, placeOf(e.state));
   });
 
   return {
     get current() { return current; },
     /** Where the window stood when this entry of the history was left (a reload). */
-    get scroll() { return history.state?.scroll ?? 0; },
+    get scroll() { return placeOf(history.state); },
   };
 }
