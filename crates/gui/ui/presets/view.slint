@@ -1,7 +1,137 @@
-import { PresetsView } from "../presets.slint";
-import { OldScreen } from "../shell/page.slint";
+import { Tokens } from "../tokens.slint";
+import { Band } from "../parts/band.slint";
+import { Button } from "../parts/button.slint";
+import { Chips } from "../parts/chip.slint";
+import { Empty } from "../parts/empty.slint";
+import { Search } from "../parts/field.slint";
+import { Icons } from "../parts/icon.slint";
+import { MenuButton } from "../parts/menu.slint";
+import { ButtonKind } from "../parts/button.slint";
+import { Segments } from "../parts/segments.slint";
+import { Soft } from "../parts/text.slint";
+import { Head } from "../shell/head.slint";
+import { FilterRow, PageBody, PageScreen } from "../shell/page.slint";
+import { PresetGrid, WaitingGrid } from "grid.slint";
+import { PresetsShow, PresetsUi } from "state.slint";
 
-// Presets. Until it is built, the screen from before v3.
-export component PresetsScreen inherits OldScreen {
-    PresetsView { }
+// Presets: the ones built in, yours, and the ones other people made.
+export component PresetsScreen inherits PageScreen {
+    // A list that got shorter leaves nothing to see at the place it was scrolled to: go to its end instead.
+    property <length> lowest: min(0px, body.visible-height - body.content-height);
+    changed lowest => {
+        if (PresetsUi.place < root.lowest) { PresetsUi.place = root.lowest; }
+    }
+    // The card to call once the grid is there.
+    property <int> wanted: -1;
+
+    entered => {
+        if (PresetsUi.show == PresetsShow.cards && PresetsUi.first >= 0) {
+            root.wanted = PresetsUi.first;
+        } else {
+            sources.focus-chosen();
+        }
+    }
+
+    // F5 asks for the online list again.
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        vertical-stretch: 1;
+        key-pressed(event) => {
+            if (event.text == Key.F5) {
+                PresetsUi.refresh();
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            Head {
+                page: true;
+                title: "Presets";
+                sub: "Ready to use. Your own looks stay as they are.";
+
+                sources := Segments {
+                    name: "Source";
+                    choices: [{ text: "Built in" }, { text: "Yours" }, { text: "Online" }];
+                    current: PresetsUi.source;
+                    picked(i) => { PresetsUi.source-picked(i); }
+                }
+
+                Search {
+                    text <=> PresetsUi.search;
+                    edited(text) => { PresetsUi.searched(text); }
+                }
+
+                MenuButton {
+                    width: 40px;
+                    kind: PresetsUi.filtered ? ButtonKind.main : ButtonKind.plain;
+                    icon: Icons.sliders;
+                    tip: PresetsUi.filtered ? "Filter, on" : "Filter";
+                    rows: PresetsUi.filters;
+                    picked(i) => { PresetsUi.filter-picked(i); }
+                }
+
+                Button {
+                    icon: Icons.upload;
+                    tip: "Import a preset";
+                    clicked => { PresetsUi.import(); }
+                }
+            }
+
+            if PresetsUi.filterable: FilterRow {
+                Chips {
+                    name: "Mood";
+                    choices: PresetsUi.moods;
+                    current: PresetsUi.mood;
+                    picked(i) => { PresetsUi.mood-picked(i); }
+                }
+
+                Rectangle { }
+
+                Soft {
+                    horizontal-stretch: 0;
+                    text: PresetsUi.count;
+                    accessible-live-region: AccessibleLiveness.polite;
+                }
+            }
+
+            if PresetsUi.band != "": VerticalLayout {
+                padding-left: Tokens.gutter;
+                padding-right: Tokens.gutter;
+                padding-bottom: 14px;
+
+                Band {
+                    icon: PresetsUi.band-icon;
+                    text: PresetsUi.band;
+                    action: PresetsUi.band-action;
+                    clicked => { PresetsUi.band-clicked(); }
+                }
+            }
+
+            body := PageBody {
+                content-y <=> PresetsUi.place;
+
+                if PresetsUi.show == PresetsShow.cards: grid := PresetGrid {
+                    init => {
+                        if (root.wanted >= 0) { self.focus-card(root.wanted); }
+                        root.wanted = -1;
+                    }
+                    from: -body.content-y;
+                    room: body.visible-height;
+                    // The grid begins 4 px under the edge of the scrolling part.
+                    reveal(top, span) => { body.reveal(top, span + 8px); }
+                }
+
+                if PresetsUi.show == PresetsShow.waiting: WaitingGrid { }
+
+                if PresetsUi.show == PresetsShow.empty: Empty {
+                    title: PresetsUi.empty-title;
+                    text: PresetsUi.empty-text;
+                    main: PresetsUi.empty-main;
+                    main-clicked => { PresetsUi.empty-clicked(); }
+                }
+            }
+        }
+    }
 }

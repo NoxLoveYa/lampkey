@@ -1,7 +1,279 @@
-import { PresetsView } from "../presets.slint";
-import { OldScreen } from "../shell/page.slint";
+import { Tokens, Curve } from "../tokens.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Picture } from "../parts/card.slint";
+import { Control, Ground } from "../parts/control.slint";
+import { CoverGroup } from "../parts/covers.slint";
+import { FocusMode } from "../parts/focus.slint";
+import { ScrollArea } from "../parts/scroll.slint";
+import { Switch } from "../parts/switch.slint";
+import { H3, Label, Words } from "../parts/text.slint";
+import { Dock } from "../shell/dock.slint";
+import { Head } from "../shell/head.slint";
+import { StageScreen } from "../shell/stage.slint";
+import { KeyChip, MatchUi } from "state.slint";
 
-// Choose keys: the keys of a preset that this keyboard lacks. Until it is built, the screen from before v3.
-export component MatchScreen inherits OldScreen {
-    PresetsView { }
+// A painted key: its colour, its name and where it went.
+component Place inherits Control {
+    in property <KeyChip> chip;
+    in property <bool> called;
+    callback arrived();
+
+    accessible-role: radio-button;
+    accessible-checkable: true;
+    accessible-checked: root.chip.chosen;
+    name: root.chip.name;
+    ring-offset: -4px;
+    ring-tint: root.chip.chosen ? Tokens.on-ink : Tokens.ink;
+    height: Tokens.narrow ? 28px : 32px;
+    preferred-width: row.preferred-width;
+    border-radius: Tokens.radius-control;
+    background: root.chip.chosen ? Tokens.ink : root.hover ? Tokens.tone-2 : Tokens.tone;
+    animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+    function answer() {
+        if (root.called) {
+            root.focus();
+            root.arrived();
+        }
+    }
+    changed called => { root.answer(); }
+    // Called before it was there: the first focus of the screen.
+    init => { root.answer(); }
+
+    row := HorizontalLayout {
+        padding-left: Tokens.narrow ? 6px : 8px;
+        padding-right: Tokens.narrow ? 8px : 11px;
+        spacing: Tokens.narrow ? 6px : 7px;
+
+        Rectangle {
+            width: 14px;
+            height: 14px;
+            cross-axis-self-alignment: center;
+            border-radius: 4px;
+            background: root.chip.colour;
+            border-width: 1px;
+            border-color: Tokens.edge;
+        }
+
+        Words {
+            text: root.chip.label;
+            color: root.chip.chosen ? Tokens.on-ink : Tokens.ink;
+            font-size: Tokens.text-small;
+            font-weight: Tokens.weight-strong;
+            accessible-role: none;
+        }
+
+        if root.chip.note != "": Label {
+            text: root.chip.note;
+            color: root.chip.chosen ? Tokens.on-ink : Tokens.soft;
+            accessible-role: none;
+        }
+    }
+}
+
+// The painted keys, wrapped into lines. One Tab stop; the arrows move, Enter and Space choose, Delete leaves out.
+component Places inherits ScrollArea {
+    // A key was chosen with the keyboard: its place comes next.
+    callback chosen-by-key();
+    property <int> called: -1;
+    property <int> stop;
+    property <length> room: root.width - 14px;
+
+    public function focus-first() { root.called = root.stop; }
+
+    property <length> line: Tokens.narrow ? 28px : 32px;
+    init => { MatchUi.room(self.room, self.line); }
+    changed room => { MatchUi.room(self.room, self.line); }
+    changed line => { MatchUi.room(self.room, self.line); }
+
+    content-height: list.height;
+
+    list := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: MatchUi.chips-height;
+        accessible-role: radio-group;
+        accessible-label: "Painted keys";
+
+        for chip[i] in MatchUi.chips: place := Place {
+            property <length> want: self.preferred-width;
+
+            init => { MatchUi.measured(i, self.want); }
+            changed want => { MatchUi.measured(i, self.want); }
+            x: MatchUi.spots[i].x;
+            y: MatchUi.spots[i].y;
+            width: min(self.want, root.room);
+            chip: chip;
+            tab-stop: i == root.stop;
+            called: i == root.called;
+            arrived => {
+                root.called = -1;
+                root.reveal(self.y, self.height);
+            }
+            changed has-focus => {
+                if (self.has-focus) { root.stop = i; }
+            }
+            clicked => {
+                MatchUi.chip-picked(i);
+                if (FocusMode.keyboard && self.has-focus) { root.chosen-by-key(); }
+            }
+            key(event) => {
+                if (event.text == Key.LeftArrow && i > 0) { root.called = i - 1; return accept; }
+                if (event.text == Key.RightArrow && i + 1 < MatchUi.chips.length) { root.called = i + 1; return accept; }
+                if (event.text == Key.Delete && chip.chosen) { MatchUi.leave-chosen(); return accept; }
+                return reject;
+            }
+        }
+    }
+}
+
+// Choose keys: the result on your keyboard, and the painted keys it lacks.
+export component MatchScreen inherits StageScreen {
+    entered => { places.focus-first(); }
+
+    VerticalLayout {
+        alignment: start;
+
+        Head {
+            back: true;
+            title: MatchUi.title;
+            sub: MatchUi.sub;
+
+            Button {
+                text: "Place them for me";
+                tip: self.enabled ? "" : "There is no free key near them";
+                enabled: MatchUi.can-place;
+                clicked => { MatchUi.place-all(); }
+            }
+
+            Button {
+                kind: ButtonKind.main;
+                text: "Use";
+                enabled: MatchUi.can-use;
+                tip: MatchUi.use-tip;
+                clicked => { MatchUi.use(); }
+            }
+        }
+    }
+
+    Dock {
+        sheet: true;
+
+        // `parent` of what is written straight into the dock is the whole dock, not its padded area.
+        Rectangle {
+            made := Rectangle {
+                x: 0px;
+                y: 0px;
+                width: Tokens.narrow ? 172px : 236px;
+
+                // The corners of a picture have the colour of the page. Here it lies on the sheet: they are cut off.
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 100%;
+                    height: Tokens.narrow ? 88px : 118px;
+                    clip: true;
+
+                    Picture {
+                        x: -12px;
+                        y: -12px;
+                        width: parent.width + 24px;
+                        height: parent.height + 24px;
+                        group: CoverGroup.original;
+                        index: 0;
+                        picture: MatchUi.pictures[0];
+                        accessible-role: image;
+                        accessible-label: "The preset as it was made";
+                    }
+                }
+
+                Label {
+                    x: 0px;
+                    y: (Tokens.narrow ? 88px : 118px) + 8px;
+                    text: "As it was made";
+                }
+            }
+
+            Rectangle {
+                x: made.width + (Tokens.narrow ? 20px : 28px);
+                y: 0px;
+                width: parent.width - self.x;
+
+                HorizontalLayout {
+                    x: 0px;
+                    y: -2px;
+                    width: 100%;
+                    height: 32px;
+                    spacing: 4px;
+
+                    H3 {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        text: MatchUi.heading;
+                        overflow: elide;
+                        accessible-live-region: AccessibleLiveness.polite;
+                    }
+
+                    if MatchUi.leave != "": Button {
+                        kind: ButtonKind.quiet;
+                        on: Ground.sheet;
+                        text: MatchUi.leave;
+                        clicked => { MatchUi.leave-chosen(); }
+                    }
+
+                    Button {
+                        kind: ButtonKind.quiet;
+                        on: Ground.sheet;
+                        text: "Leave out the rest";
+                        enabled: MatchUi.can-leave-rest;
+                        clicked => { MatchUi.leave-rest(); }
+                    }
+
+                    Button {
+                        kind: ButtonKind.quiet;
+                        on: Ground.sheet;
+                        text: "Start over";
+                        enabled: MatchUi.can-reset;
+                        clicked => { MatchUi.start-over(); }
+                    }
+                }
+
+                places := Places {
+                    x: 0px;
+                    y: 38px;
+                    width: parent.width;
+                    height: parent.height - 38px - 34px;
+                    chosen-by-key => {
+                        root.focus-stage();
+                        MatchUi.on-stage();
+                    }
+                }
+
+                HorizontalLayout {
+                    x: 0px;
+                    y: min(parent.height - 28px, places.y + MatchUi.chips-height + 8px);
+                    width: 100%;
+                    height: 28px;
+                    spacing: 16px;
+
+                    Words {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        text: MatchUi.hint;
+                        color: MatchUi.trouble ? Tokens.ink : Tokens.soft;
+                        font-size: Tokens.text-small;
+                        overflow: elide;
+                        accessible-live-region: AccessibleLiveness.polite;
+                    }
+
+                    if MatchUi.fill-shown: Switch {
+                        text: "Light the extra keys too";
+                        checked: MatchUi.fill;
+                        toggled(on) => { MatchUi.fill-toggled(on); }
+                    }
+                }
+            }
+        }
+    }
 }

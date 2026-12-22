@@ -1,672 +1,526 @@
-//! The list of the presets: its rows, its filters and what the gallery's Presets tab lists.
+//! The Presets page (`docs/DESIGN.md` 5.7): where its presets come from, what narrows them, its cards and what they do.
 
-use std::collections::HashMap;
-
-use led_core::{
-    EffectKind, Layer, Layout,
-    preset::{Kind, Preset},
-};
-use slint::{Image, Model as _, SharedString};
+use led_core::preset::Kind;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{
-    super::{App, State, anim::with_layout, online},
-    Models,
-    detail::{Detail, PreviewSpec, detail_of},
-    on_keyboard,
+    super::{App, State, area::on, covers::CoverSpec, sync_model},
+    card::{self, Looks, Mark},
 };
 use crate::{
-    PresetRow, Screen,
-    online::entries as online_entries,
-    presets::{self, Entry, Fetch, Filter, Source},
-    reference_layout, thumbs,
+    Choice, CoverGroup, Icons, MainWindow, MenuRow, PresetCard, PresetsShow, PresetsUi, Screen,
+    app::online::{Band, Standing},
+    preset_list::Mood,
+    presets::{Source, count},
 };
 
-/// A picture in a row of the Presets view.
-pub(super) const LIST_SIZE: (u32, u32) = (152, 68);
-/// A picture in a row of the gallery's Presets tab (`docs/LIGHTING.md` §3.6).
-pub const GALLERY_ROW_SIZE: (u32, u32) = (56, 24);
-
-/// What a row draws that costs something (its picture, and the "N keys to map" line), kept per row so a keystroke
-/// in the search box does not draw every row again. Slint compares images by pointer: a row built from a cached
-/// picture is equal to the one it replaces, so `sync_model` leaves it alone.
-#[derive(Default)]
-pub(crate) struct RowArt {
-    /// The id of the layout the pictures were drawn for; another one empties the cache.
-    layout: Option<String>,
-    rows: HashMap<String, (Image, SharedString)>,
-    /// Pictures drawn so far: the tests read it to see that a second pass draws nothing.
-    pub(crate) draws: usize,
+/// What leaves presets out of the list.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Filter {
+    pub search: String,
+    pub mood: Option<Mood>,
+    pub kind: Option<Kind>,
+    /// Only those the keyboard has every painted key of.
+    pub fits: bool,
 }
 
-/// More than this many cached rows: stale ones (an index that was replaced) go. The online list has at most 2048.
-pub(super) const ART_LIMIT: usize = 4096;
-
-impl RowArt {
-    /// The layout shown changed: what was drawn for the old one is of no use.
-    pub(super) fn for_layout(&mut self, layout: Option<&Layout>) {
-        let id = layout.map(|l| l.id.clone());
-        if self.layout != id {
-            self.layout = id;
-            self.rows.clear();
-        }
-        if self.rows.len() > ART_LIMIT {
-            self.rows.clear();
-        }
+impl Filter {
+    fn narrows(&self) -> bool {
+        *self != Self::default() && !(self.search.trim().is_empty() && self.only_search())
     }
 
-    /// The files of Yours were read again: those may have other content under the same name.
-    pub(crate) fn forget_yours(&mut self) {
-        self.rows.retain(|key, _| !key.starts_with("yours/"));
+    fn only_search(&self) -> bool {
+        self.mood.is_none() && !self.in_menu()
     }
 
-    /// The picture (`size` pixels) and the warning of `entry`'s row on `layout`.
-    pub(super) fn of(
-        &mut self,
-        entry: &Entry,
-        layout: Option<&Layout>,
-        size: (u32, u32),
-    ) -> (Image, SharedString) {
-        if entry.item.is_err() && entry.online.is_none() {
-            return (Image::default(), SharedString::new());
-        }
-        // A file that arrived or an index that was replaced is another picture under the same key. The size is the
-        // tail, so `forget_yours` still finds the key by its head.
-        let key = match &entry.online {
-            Some(r) => format!(
-                "{}#{}#{}@{}x{}",
-                entry.key,
-                r.index.sha256,
-                entry.item.is_ok(),
-                size.0,
-                size.1
-            ),
-            None => format!("{}@{}x{}", entry.key, size.0, size.1),
-        };
-        if let Some(hit) = self.rows.get(&key) {
-            return hit.clone();
-        }
-        let to_map = |preset: &Preset| layout.map_or(0, |l| presets::to_map(preset, l));
-        let (thumb, to_map) = match (&entry.item, &entry.online) {
-            (Ok(preset), _) => {
-                let shown = on_keyboard(preset, layout);
-                let thumb = with_layout(layout, |l| {
-                    let colors = thumbs::still(l, &shown.layers);
-                    thumbs::draw(l, &colors, size.0, size.1)
-                });
-                (thumb, to_map(preset))
-            }
-            // From the index alone: the file is not here.
-            (Err(_), Some(remote)) => (
-                frame_picture(&remote.index, size),
-                to_map(&online_entries::keyed(&remote.index)),
-            ),
-            (Err(_), None) => unreachable!("an unusable file returned above"),
-        };
-        self.draws += 1;
-        let warn = match to_map {
-            0 => SharedString::new(),
-            n => format!("{} to map", presets::count(n, "key", "keys")).into(),
-        };
-        self.rows.insert(key, (thumb.clone(), warn.clone()));
-        (thumb, warn)
+    /// Something in the filter menu is on.
+    fn in_menu(&self) -> bool {
+        self.kind.is_some() || self.fits
     }
 }
 
-/// The row with `key` shows `pct` percent of a download: the bar moves, nothing else is built again.
-pub(in crate::app) fn sync_row(models: &Models, key: &str, pct: i32) {
-    for (i, mut row) in models.rows.iter().enumerate() {
-        if row.key == key {
-            row.progress = pct;
-            models.rows.set_row_data(i, row);
-            return;
+/// What the button of an empty page does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Way {
+    #[default]
+    None,
+    ShowAll,
+    Import,
+    GoOnline,
+}
+
+pub(crate) struct Page {
+    pub source: Source,
+    pub filter: Filter,
+    /// The presets of the cards, in their order: previous and next of an opened one follow it.
+    pub keys: Vec<String>,
+    /// The card whose "..." menu is open, or whose dialog is.
+    pub menu: Option<String>,
+    way: Way,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        Self {
+            source: Source::BuiltIn,
+            filter: Filter::default(),
+            keys: Vec::new(),
+            menu: None,
+            way: Way::None,
         }
     }
 }
 
-pub(super) fn row(
-    entry: &Entry,
-    layout: Option<&Layout>,
-    selected: bool,
-    size: (u32, u32),
-    art: &mut RowArt,
-) -> PresetRow {
-    let (thumb, warn) = art.of(entry, layout, size);
-    let mut row = PresetRow {
-        yours: entry.source == Source::Yours,
-        key: entry.key.as_str().into(),
-        name: entry.title.as_str().into(),
-        sub: SharedString::new(),
-        warn,
-        state: SharedString::new(),
-        thumb,
-        heading: SharedString::new(),
-        selected,
-        unusable: false,
-        progress: -1,
+const SOURCES: [Source; 3] = [Source::BuiltIn, Source::Yours, Source::Online];
+
+/// The rows of the filter menu, by their place.
+const EVERYTHING: i32 = 1;
+const WHOLE_LOOKS: i32 = 2;
+const EFFECTS: i32 = 3;
+const FITS: i32 = 4;
+
+fn filter_rows(filter: &Filter, board: Option<&str>) -> Vec<MenuRow> {
+    let kind = |text: &str, sub: &str, kind| MenuRow {
+        text: text.into(),
+        sub: sub.into(),
+        checked: filter.kind == kind,
+        ..MenuRow::default()
     };
-    match (&entry.item, &entry.online) {
-        (Ok(preset), _) => row.sub = presets::sub_line(preset).into(),
-        (Err(_), Some(remote)) => row.sub = online_entries::sub_line(&remote.index).into(),
-        (Err(why), None) => {
-            row.state = if why.newer {
-                "Needs a newer app"
-            } else {
-                "Can't read"
-            }
-            .into();
-            row.unusable = true;
-        }
-    }
-    if let Some(remote) = &entry.online {
-        match &remote.fetch {
-            Fetch::Cached | Fetch::Ready => row.state = "✓ Downloaded".into(),
-            Fetch::Downloading(pct) => row.progress = i32::from(*pct),
-            Fetch::Failed(failure) => {
-                row.state = failure.state().into();
-                row.unusable = matches!(failure, crate::online::Failure::Newer(_));
-            }
-            Fetch::Idle => {}
-        }
-        if remote.index.needs_newer_app() {
-            row.state = "Needs a newer app".into();
-            row.unusable = true;
-        }
-    }
-    row
-}
-
-/// The thumbnail the index describes: `frame` on the layout the preset was made on (the reference keyboard when it
-/// names none). Empty when this build does not know the layout or the frame does not fit it.
-pub(super) fn frame_picture(index: &led_core::preset_index::IndexEntry, size: (u32, u32)) -> Image {
-    match frame_of(index) {
-        Some((layout, colors)) => thumbs::draw(&layout, &colors, size.0, size.1),
-        None => Image::default(),
-    }
-}
-
-/// The layout the index's `frame` is on, with the frame's colors; `None` when this build does not know the layout or
-/// the frame does not fit it.
-pub(super) fn frame_of(
-    index: &led_core::preset_index::IndexEntry,
-) -> Option<(Layout, Vec<led_core::Rgb>)> {
-    let id = index
-        .layout
-        .as_deref()
-        .unwrap_or(reference_layout::REFERENCE);
-    let layout = reference_layout::load(id)?;
-    let colors = index.frame_colors();
-    (colors.len() == layout.keys.len()).then_some((layout, colors))
-}
-
-/// The rows of `entries`, each group opened by a heading with its count. `keep` filters; the selection marks one;
-/// `online` is what the group of online presets is called (the gallery's tab lists only the downloaded ones).
-pub(super) fn rows_of<'a>(
-    groups: [&'a [Entry]; 3],
-    keep: impl Fn(&Entry) -> bool,
-    layout: Option<&Layout>,
-    selected: Option<&str>,
-    online: &str,
-    art: &mut RowArt,
-) -> (Vec<PresetRow>, Vec<&'a Entry>) {
-    let mut rows = Vec::new();
-    let mut shown = Vec::new();
-    for group in groups {
-        let first = rows.len();
-        for entry in group.iter().filter(|e| keep(e)) {
-            rows.push(row(
-                entry,
-                layout,
-                selected == Some(entry.key.as_str()),
-                LIST_SIZE,
-                art,
-            ));
-            shown.push(entry);
-        }
-        let count = rows.len() - first;
-        if let Some(r) = rows.get_mut(first) {
-            let source = match shown[first].source {
-                Source::Online => online,
-                other => other.label(),
-            };
-            r.heading = format!("{}  {count}", source.to_uppercase()).into();
-        }
-    }
-    (rows, shown)
-}
-
-/// The rows of the gallery's Presets tab (`docs/LIGHTING.md` §3.6): every local effect preset, grouped by effect in
-/// the order of the tiles, each group opened by a heading ("WAVE  9"). In a group Yours come first, then the
-/// downloaded ones, then the built-in ones, each by name.
-pub(super) fn gallery_rows(
-    builtin: &[Entry],
-    yours: &[Entry],
-    downloaded: &[Entry],
-    layout: Option<&Layout>,
-    art: &mut RowArt,
-) -> Vec<PresetRow> {
-    let mut rows = Vec::new();
-    for kind in EffectKind::ALL {
-        let first = rows.len();
-        for group in [yours, downloaded, builtin] {
-            let mut of_kind: Vec<(&Entry, &Layer)> = group
-                .iter()
-                .filter_map(|e| {
-                    let preset = e.preset().filter(|p| p.kind == Kind::Effect)?;
-                    let layer = preset.layers.first()?;
-                    (layer.effect.kind() == kind).then_some((e, layer))
-                })
-                .collect();
-            of_kind.sort_by_cached_key(|(e, _)| e.title.to_lowercase());
-            for (entry, layer) in of_kind {
-                let mut r = row(entry, layout, false, GALLERY_ROW_SIZE, art);
-                // "3 colors · 1.2×", without the author and the keys to map: the tab is a pick list.
-                r.sub = presets::row_facts(layer).into();
-                r.warn = SharedString::new();
-                rows.push(r);
-            }
-        }
-        let count = rows.len() - first;
-        if let Some(r) = rows.get_mut(first) {
-            r.heading = format!("{}  {count}", kind.label().to_uppercase()).into();
-        }
-    }
-    rows
-}
-
-/// Everything the Presets view and the gallery tab show.
-pub(super) struct View {
-    rows: Vec<PresetRow>,
-    gallery: Vec<PresetRow>,
-    tag_options: Vec<String>,
-    tag: i32,
-    fit_label: String,
-    fit_enabled: bool,
-    empty: String,
-    filtered: bool,
-    detail: Option<Detail>,
-    online: online::OnlineView,
-    /// "ONLINE  0" over the note of an Online group that has no rows.
-    online_heading: String,
-}
-
-pub(super) fn build_view(s: &mut State, preview: PreviewSpec, now: Option<u64>) -> View {
-    let layout = s.layout.clone();
-    let layout = layout.as_ref();
-    let p = &mut s.presets;
-    p.art.for_layout(layout);
-    let mut tag_options = vec!["Any tag".to_owned()];
-    tag_options.extend(presets::all_tags(
-        p.builtin.iter().chain(&p.yours).chain(&p.online.entries),
-    ));
-    // A tag no preset has any more is no filter.
-    if let Some(tag) = &p.filter.tag
-        && !tag_options.contains(tag)
-    {
-        p.filter.tag = None;
-    }
-    let tag = p
-        .filter
-        .tag
-        .as_ref()
-        .and_then(|t| tag_options.iter().position(|o| o == t))
-        .unwrap_or(0) as i32;
-    let filter = p.filter.clone();
-    let selected = p.selected.clone();
-    let (mut rows, shown) = rows_of(
-        [&p.builtin, &p.yours, &p.online.entries],
-        |e| presets::matches(e, &filter, layout),
-        layout,
-        selected.as_deref(),
-        Source::Online.label(),
-        &mut p.art,
-    );
-    // The selection stays on a row that is shown; else the first one is selected.
-    let effective = selected
-        .clone()
-        .filter(|k| shown.iter().any(|e| &e.key == k))
-        .or_else(|| shown.first().map(|e| e.key.clone()));
-    for (r, e) in rows.iter_mut().zip(&shown) {
-        r.selected = effective.as_deref() == Some(e.key.as_str());
-    }
-    let online_rows = shown.iter().any(|e| e.source == Source::Online);
-    drop(shown);
-    p.selected = effective.clone();
-    p.tag_options = tag_options.clone();
-
-    // The gallery's tab: the effects that are here, by effect.
-    let p = &mut s.presets;
-    let [builtin, yours, downloaded] = [&p.builtin[..], &p.yours[..], &p.online.entries[..]];
-    let gallery = gallery_rows(builtin, yours, downloaded, layout, &mut p.art);
-    let narrowed = filter.kind.is_some()
-        || filter.tag.is_some()
-        || filter.fit
-        || !filter.search.trim().is_empty();
-    let empty = if rows.is_empty() {
-        let search = filter.search.trim();
-        if !narrowed {
-            "Presets you save show up here.".to_owned()
-        } else if search.is_empty() {
-            "No presets match these filters.".to_owned()
-        } else {
-            format!("No presets match “{search}”.")
-        }
-    } else {
-        String::new()
-    };
-    let detail = effective
-        .as_deref()
-        .and_then(|k| s.presets.entry(k))
-        .map(|e| detail_of(s, e, preview));
-    let online = online::view(&s.presets.online, now);
-    // A search or a filter that hides every online row hides the note too.
-    let online_heading = if !online_rows && !narrowed && !online.note.is_empty() {
-        "ONLINE  0".to_owned()
-    } else {
-        String::new()
-    };
-    View {
-        rows,
-        gallery,
-        tag_options,
-        tag,
-        fit_label: match layout {
-            Some(l) => format!("Only presets that fit my {}", l.model),
-            None => "Only presets that fit my keyboard".to_owned(),
+    vec![
+        MenuRow {
+            text: "Show".into(),
+            heading: true,
+            ..MenuRow::default()
         },
-        fit_enabled: layout.is_some(),
-        empty,
-        filtered: narrowed,
-        detail,
-        online,
-        online_heading,
-    }
+        kind("Everything", "", None),
+        kind(
+            "Whole looks",
+            "Several layers, or painted keys",
+            Some(Kind::Profile),
+        ),
+        kind(
+            "Single effects",
+            "One layer you can also add to a look",
+            Some(Kind::Effect),
+        ),
+        MenuRow {
+            text: format!("Only what fits my {}", board.unwrap_or("keyboard")).into(),
+            sub: "Leaves out painted keys it lacks".into(),
+            checked: filter.fits,
+            disabled: board.is_none(),
+            tip: board.map_or("There is no keyboard to fit", |_| "").into(),
+            gap: true,
+            ..MenuRow::default()
+        },
+    ]
+}
+
+/// The words of a page without cards.
+#[derive(Default)]
+struct Nothing {
+    title: &'static str,
+    text: &'static str,
+    main: &'static str,
+    way: Way,
+}
+
+struct View {
+    show: PresetsShow,
+    cards: Vec<(PresetCard, Mark)>,
+    covers: Vec<CoverSpec>,
+    count: String,
+    band: Option<Band>,
+    nothing: Nothing,
+    filterable: bool,
+}
+
+const NO_MATCH: Nothing = Nothing {
+    title: "No preset matches",
+    text: "Try another word, or look in all moods.",
+    main: "Show all presets",
+    way: Way::ShowAll,
+};
+const NONE_YET: Nothing = Nothing {
+    title: "No presets of your own yet",
+    text: "Save a look as a preset to share it, or import a file.",
+    main: "Import a preset",
+    way: Way::Import,
+};
+const ASK: Nothing = Nothing {
+    title: "Presets other people made",
+    text: "led-setter goes online only when you ask it to. The list comes from GitHub.",
+    main: "Show online presets",
+    way: Way::GoOnline,
+};
+const OFFLINE: Nothing = Nothing {
+    title: "Can't reach GitHub",
+    text: "Online presets need a connection.",
+    main: "Try again",
+    way: Way::GoOnline,
+};
+const UNREADABLE: Nothing = Nothing {
+    title: "The online list can't be read",
+    text: "Nothing on this computer has changed.",
+    main: "Try again",
+    way: Way::GoOnline,
+};
+/// The app hides the built-in ones from the online list.
+const ALL_BUILT_IN: Nothing = Nothing {
+    title: "Nothing new online",
+    text: "Every preset on GitHub is built in already.",
+    main: "",
+    way: Way::None,
+};
+const NOT_THERE: Nothing = Nothing {
+    title: "No online presets yet",
+    text: "The list on GitHub is empty.",
+    main: "",
+    way: Way::None,
+};
+
+fn build(s: &mut State, now: Option<u64>) -> View {
+    let looks = Looks::of(s);
+    let layout = s.layout.as_ref();
+    let p = &mut s.presets;
+    p.shelf.for_layout(layout);
+    let standing = match p.page.source {
+        Source::Online => p.online.standing(now),
+        _ => Standing::List(None),
+    };
+    let mut view = View {
+        show: PresetsShow::Empty,
+        cards: Vec::new(),
+        covers: Vec::new(),
+        count: String::new(),
+        band: None,
+        nothing: Nothing::default(),
+        filterable: true,
+    };
+    p.page.keys.clear();
+    view.nothing = match standing {
+        Standing::List(band) => {
+            view.band = band;
+            let offline = p.online.offline();
+            let entries = match p.page.source {
+                Source::BuiltIn => &p.builtin,
+                Source::Yours => &p.yours,
+                Source::Online => &p.online.entries,
+            };
+            for entry in entries {
+                let facts = card::facts(entry);
+                let placed = p.shelf.of(entry, layout);
+                if card::listed(entry, facts.as_ref(), placed.homeless, &p.page.filter) {
+                    p.page.keys.push(entry.key.clone());
+                    view.cards
+                        .push(card::card(entry, facts.as_ref(), &placed, &looks, offline));
+                    view.covers.push(placed.cover);
+                }
+            }
+            view.count = count(view.cards.len(), "preset", "presets");
+            if !view.cards.is_empty() {
+                view.show = PresetsShow::Cards;
+                Nothing::default()
+            } else if p.page.filter.narrows() {
+                NO_MATCH
+            } else if p.page.source == Source::Yours {
+                NONE_YET
+            } else if p.online.lists_built_in() {
+                ALL_BUILT_IN
+            } else {
+                NOT_THERE
+            }
+        }
+        Standing::Waiting(band) => {
+            view.band = Some(band);
+            view.show = PresetsShow::Waiting;
+            Nothing::default()
+        }
+        Standing::Ask => {
+            view.filterable = false;
+            ASK
+        }
+        Standing::Offline => OFFLINE,
+        Standing::Unreadable => UNREADABLE,
+        Standing::Missing => NOT_THERE,
+    };
+    p.page.way = view.nothing.way;
+    view
 }
 
 impl App {
-    /// Writes the lists and the detail of the Presets view and the gallery tab.
-    pub(crate) fn sync_presets_ui(&self) {
-        let preview = PreviewSpec {
-            size: self.preset_preview_size(),
-            dark: self.preset_preview_dark(),
-        };
-        let now = self.online_now();
-        let view = {
-            let mut s = self.state.borrow_mut();
-            build_view(&mut s, preview, now)
-        };
-        super::super::sync_model(&self.preset_models.rows, view.rows);
-        super::super::sync_model(&self.preset_models.gallery, view.gallery);
-        super::super::sync_model(
-            &self.preset_models.tag_options,
-            view.tag_options
-                .iter()
-                .map(|t| SharedString::from(t.as_str()))
-                .collect::<Vec<_>>(),
-        );
-        let detail = view.detail;
-        self.preset_models.tags.set_vec(
-            detail
-                .as_ref()
-                .map(|d| {
-                    d.tags
-                        .iter()
-                        .map(|t| SharedString::from(t.as_str()))
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default(),
-        );
-        self.with_presets(|m| {
-            m.set_tag(view.tag);
-            m.set_fit_label(view.fit_label.as_str().into());
-            m.set_fit_enabled(view.fit_enabled);
-            m.set_empty(view.empty.as_str().into());
-            m.set_filtered(view.filtered);
-            m.set_online_age(view.online.age.as_str().into());
-            m.set_online_busy(view.online.busy);
-            m.set_online_banner_subject(view.online.banner_subject.as_str().into());
-            m.set_online_banner_message(view.online.banner_message.as_str().into());
-            let note = if view.online_heading.is_empty() {
-                ""
-            } else {
-                view.online.note.as_str()
-            };
-            m.set_online_note(note.into());
-            m.set_online_retry(view.online.retry && !view.online_heading.is_empty());
-            m.set_online_heading(view.online_heading.as_str().into());
-            m.set_has_detail(detail.is_some());
-            if let Some(d) = detail {
-                m.set_broken(d.broken);
-                m.set_title(d.title.as_str().into());
-                m.set_chip(d.chip.as_str().into());
-                m.set_subline(d.subline.as_str().into());
-                m.set_facts_label(d.facts_label.into());
-                m.set_facts_text(d.facts_text.as_str().into());
-                m.set_note(d.note.as_str().into());
-                m.set_note_ok(d.note_ok);
-                m.set_note_warn(d.note_warn);
-                m.set_desc(d.desc.as_str().into());
-                m.set_reactive(d.reactive);
-                m.set_preview(d.preview);
-                m.set_caption_lead(d.caption_lead.as_str().into());
-                m.set_caption_board(d.caption_board.as_str().into());
-                m.set_preview_aspect(d.aspect);
-                m.set_moving(d.moving);
-                m.set_add_label(d.add_label.as_str().into());
-                m.set_can_add(d.can_add);
-                m.set_can_try(d.can_try);
-                m.set_can_review(d.can_review);
-                m.set_can_delete(d.can_delete);
-                m.set_can_export(d.can_export);
+    pub(super) fn wire_page(&self, window: &MainWindow) {
+        let ui = window.global::<PresetsUi<'_>>();
+        ui.set_cards(ModelRc::from(self.preset_models.cards.clone()));
+        ui.set_pictures(self.cover_pictures(CoverGroup::Presets));
+        let moods = std::iter::once("All").chain(Mood::ALL.map(Mood::label));
+        let moods = moods.map(|text| Choice {
+            text: text.into(),
+            ..Choice::default()
+        });
+        ui.set_moods(ModelRc::new(VecModel::from_iter(moods)));
+        on!(self, ui, on_source_picked, |a, i| a.pick_source(i));
+        on!(self, ui, on_searched, |a, text| a.narrow(|f| {
+            f.search = text.into();
+        }));
+        on!(self, ui, on_mood_picked, |a, i| a.narrow(|f| {
+            f.mood = usize::try_from(i - 1)
+                .ok()
+                .and_then(|i| Mood::ALL.get(i).copied());
+        }));
+        on!(self, ui, on_filter_picked, |a, i| a.narrow(|f| match i {
+            EVERYTHING => f.kind = None,
+            WHOLE_LOOKS => f.kind = Some(Kind::Profile),
+            EFFECTS => f.kind = Some(Kind::Effect),
+            FITS => f.fits = !f.fits,
+            _ => {}
+        }));
+        on!(self, ui, on_import, |a| a.import_file());
+        on!(self, ui, on_band_clicked, |a| a.online_band_clicked());
+        on!(self, ui, on_empty_clicked, |a| a.leave_empty());
+        on!(self, ui, on_refresh, |a| {
+            if a.state.borrow().presets.page.source == Source::Online {
+                a.online_refresh();
             }
         });
-        // The inspector's Preset menu lists the same files.
-        self.sync_layer_presets();
-        // What plays is rebuilt from what is selected now.
-        self.state.borrow_mut().anim.reset();
-        self.update_anim();
+        on!(self, ui, on_open, |a, i| {
+            if let Some(key) = a.card_key(i) {
+                a.open_preset(&key);
+            }
+        });
+        on!(self, ui, on_use, |a, i| a.card_used(i));
+        on!(self, ui, on_card_menu, |a, i| {
+            let key = a.card_key(i);
+            let rows = a.own_rows(key.as_deref());
+            a.state.borrow_mut().presets.page.menu = key;
+            a.with_page(|ui| ui.set_card_rows(ModelRc::new(VecModel::from(rows))));
+        });
+        on!(self, ui, on_card_picked, |a, _i, row| a.own_picked(row));
+        on!(self, ui, on_rename_edited, |a| {
+            a.with_page(|ui| ui.set_rename_error(SharedString::new()));
+        });
+        on!(self, ui, on_rename_done, |a| a.rename_done());
+        on!(self, ui, on_rename_cancelled, |a| {
+            a.with_page(|ui| ui.set_rename_open(false));
+        });
+        on!(self, ui, on_delete_done, |a| a.delete_done());
+        on!(self, ui, on_delete_cancelled, |a| {
+            a.with_page(|ui| ui.set_delete_open(false));
+        });
     }
 
-    pub(super) fn filters_changed(&self) {
-        let Some((search, kind, tag, fit)) = self.with_presets(|m| {
+    /// The preset of card `i`.
+    fn card_key(&self, i: i32) -> Option<String> {
+        let s = self.state.borrow();
+        let i = usize::try_from(i).ok()?;
+        s.presets.page.keys.get(i).cloned()
+    }
+
+    /// The page as it opens: the card that was opened, else the one on the keyboard, takes the focus.
+    pub(super) fn page_opened(&self, from: Screen) {
+        self.sync_page();
+        let first = {
+            let s = self.state.borrow();
+            let opened = s.presets.selected.as_ref().filter(|_| from.shows_presets());
+            let keys = &s.presets.page.keys;
+            opened.and_then(|k| keys.iter().position(|o| o == k))
+        };
+        let on_keyboard = || {
+            use slint::Model as _;
+            self.preset_models
+                .cards
+                .iter()
+                .position(|card| card.on_keyboard)
+        };
+        let first = first.or_else(on_keyboard).unwrap_or(0);
+        self.with_page(|ui| ui.set_first(first as i32));
+    }
+
+    /// Writes the page.
+    pub(super) fn sync_page(&self) {
+        let now = self.online_now();
+        let (view, source, filter, board) = {
+            let mut s = self.state.borrow_mut();
+            let view = build(&mut s, now);
+            let page = &s.presets.page;
             (
-                m.get_search().to_string(),
-                m.get_kind(),
-                m.get_tag(),
-                m.get_fit(),
+                view,
+                page.source,
+                page.filter.clone(),
+                s.layout.as_ref().map(|l| card::board_name(l).to_owned()),
             )
-        }) else {
+        };
+        let Some(window) = self.window.upgrade() else {
             return;
         };
-        {
-            let mut s = self.state.borrow_mut();
-            let p = &mut s.presets;
-            p.filter.search = search;
-            p.filter.kind = match kind {
-                1 => Some(Kind::Profile),
-                2 => Some(Kind::Effect),
-                _ => None,
-            };
-            p.filter.tag = usize::try_from(tag)
-                .ok()
-                .filter(|&i| i > 0)
-                .and_then(|i| p.tag_options.get(i).cloned());
-            p.filter.fit = fit;
-        }
-        self.sync_presets_ui();
-        self.online_selection_changed();
-    }
-
-    pub(super) fn clear_filters(&self) {
-        self.state.borrow_mut().presets.filter = Filter::default();
-        self.with_presets(|m| {
-            m.set_search(SharedString::new());
-            m.set_kind(0);
-            m.set_tag(0);
-            m.set_fit(false);
+        let icons = window.global::<Icons<'_>>();
+        let cards = view.cards.into_iter().map(|(mut card, mark)| {
+            card.line_icon = mark.glyph(&icons);
+            card
         });
-        self.sync_presets_ui();
-        self.online_selection_changed();
+        sync_model(&self.preset_models.cards, cards.collect::<Vec<_>>());
+        self.set_covers(CoverGroup::Presets, view.covers);
+        let ui = window.global::<PresetsUi<'_>>();
+        ui.set_show(view.show);
+        ui.set_count(view.count.into());
+        ui.set_filterable(view.filterable);
+        let at = SOURCES.iter().position(|&o| o == source).unwrap_or(0);
+        ui.set_source(at as i32);
+        let mood = filter
+            .mood
+            .and_then(|m| Mood::ALL.iter().position(|&o| o == m));
+        ui.set_mood(mood.map_or(0, |i| i as i32 + 1));
+        ui.set_filters(ModelRc::new(VecModel::from(filter_rows(
+            &filter,
+            board.as_deref(),
+        ))));
+        ui.set_filtered(filter.in_menu());
+        ui.set_empty_title(view.nothing.title.into());
+        ui.set_empty_text(view.nothing.text.into());
+        ui.set_empty_main(view.nothing.main.into());
+        let band = view.band.unwrap_or_default();
+        ui.set_band(band.text.into());
+        ui.set_band_action(band.action.into());
+        ui.set_band_icon(if band.alert {
+            icons.get_alert()
+        } else {
+            icons.get_download()
+        });
     }
 
-    /// "Browse all presets" of the gallery: the Presets view, on effects.
-    pub(super) fn browse_effects(&self) {
-        self.clear_filters();
-        self.state.borrow_mut().presets.filter.kind = Some(Kind::Effect);
-        self.with_presets(|m| m.set_kind(2));
-        self.sync_presets_ui();
+    /// The card of `key` says how far its download is; nothing else is built again.
+    pub(super) fn sync_card_line(&self, key: &str, line: &str) {
+        use slint::Model as _;
+        let at = {
+            let s = self.state.borrow();
+            s.presets.page.keys.iter().position(|k| k == key)
+        };
+        let cards = &self.preset_models.cards;
+        if let Some((i, mut card)) = at.and_then(|i| Some((i, cards.row_data(i)?))) {
+            card.line = line.into();
+            cards.set_row_data(i, card);
+        }
+    }
+
+    /// Another list begins at its top.
+    fn to_top(&self) {
+        self.with_page(|ui| ui.set_place(0.0));
+    }
+
+    fn narrow(&self, change: impl FnOnce(&mut Filter)) {
+        change(&mut self.state.borrow_mut().presets.page.filter);
+        self.to_top();
+        self.sync_page();
+    }
+
+    fn pick_source(&self, i: i32) {
+        let Some(&source) = usize::try_from(i).ok().and_then(|i| SOURCES.get(i)) else {
+            return;
+        };
+        self.show_source(source);
+    }
+
+    pub(super) fn show_source(&self, source: Source) {
+        self.state.borrow_mut().presets.page.source = source;
+        self.to_top();
+        self.sync_page();
+        if source == Source::Online {
+            self.online_visit();
+        }
+    }
+
+    /// Drops the search and every filter.
+    pub(super) fn show_all(&self) {
+        self.with_page(|ui| ui.set_search(SharedString::new()));
+        self.narrow(|f| *f = Filter::default());
+    }
+
+    fn leave_empty(&self) {
+        let way = self.state.borrow().presets.page.way;
+        match way {
+            Way::None => {}
+            Way::ShowAll => self.show_all(),
+            Way::Import => self.import_file(),
+            Way::GoOnline => self.go_online(),
+        }
+    }
+
+    /// "Calm" on the page of a preset: the built-in presets of that mood.
+    pub(super) fn browse_mood(&self, mood: Mood) {
+        self.show_all();
+        self.state.borrow_mut().presets.page.filter.mood = Some(mood);
+        self.show_source(Source::BuiltIn);
         self.go(Screen::Presets);
     }
 
-    pub(super) fn tag_clicked(&self, tag: &str) {
-        let at = self
-            .state
-            .borrow()
-            .presets
-            .tag_options
-            .iter()
-            .position(|t| t == tag);
-        if let Some(at) = at {
-            self.with_presets(|m| m.set_tag(at as i32));
-            self.filters_changed();
-        }
+    /// "Browse all presets" of the gallery: the page, on single effects.
+    pub(super) fn browse_effects(&self) {
+        self.show_all();
+        self.state.borrow_mut().presets.page.filter.kind = Some(Kind::Effect);
+        self.sync_page();
+        self.go(Screen::Presets);
     }
 
-    pub(super) fn select_preset(&self, key: &str) {
-        let same = self.state.borrow().presets.selected.as_deref() == Some(key);
-        if same {
+    /// The button of a card: "Use", or "Customise" when it is on the keyboard.
+    fn card_used(&self, i: i32) {
+        use slint::Model as _;
+        let (Some(key), Some(card)) = (
+            self.card_key(i),
+            self.preset_models.cards.row_data(i as usize),
+        ) else {
             return;
+        };
+        if card.on_keyboard {
+            return self.go(Screen::Customise);
         }
-        // Another preset: the keyboard goes back to what it showed.
-        self.stop_try();
-        self.state.borrow_mut().presets.selected = Some(key.to_owned());
-        self.sync_presets_ui();
-        self.online_selection_changed();
+        self.state.borrow_mut().presets.selected = Some(key);
+        self.use_selected();
+    }
+
+    /// For tests: the names of the cards, in order.
+    #[doc(hidden)]
+    pub fn preset_card_names(&self) -> Vec<String> {
+        use slint::Model as _;
+        let cards = self.preset_models.cards.iter();
+        cards.map(|c| c.name.to_string()).collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use led_core::{EffectSpec, Rgb, preset::Meta};
-
     use super::*;
-    use crate::sample;
 
-    fn entries(n: usize) -> Vec<Entry> {
-        (0..n)
-            .map(|i| {
-                let layer = Layer::new(EffectSpec::solid(Rgb::new((i % 256) as u8, 7, 9)));
-                let preset =
-                    Preset::from_layer(&layer, format!("Preset {i}"), Meta::default(), None);
-                Entry {
-                    key: format!("yours/{i}.json"),
-                    source: Source::Yours,
-                    file: None,
-                    title: preset.name.clone(),
-                    item: Ok(preset),
-                    online: None,
-                }
-            })
-            .collect()
+    #[test]
+    fn a_blank_search_narrows_nothing() {
+        let mut filter = Filter::default();
+        assert!(!filter.narrows());
+        filter.search = "  ".into();
+        assert!(!filter.narrows());
+        filter.search = " x".into();
+        assert!(filter.narrows() && !filter.in_menu());
+        filter.search.clear();
+        filter.mood = Some(Mood::Calm);
+        assert!(filter.narrows() && !filter.in_menu());
+        filter.mood = None;
+        filter.fits = true;
+        assert!(filter.narrows() && filter.in_menu());
     }
 
     #[test]
-    fn a_second_pass_over_the_same_rows_draws_nothing_and_changes_no_row() {
-        let layout = sample::ansi_60(false);
-        let list = entries(500);
-        let mut art = RowArt::default();
-        let pass = |art: &mut RowArt, layout: &Layout| {
-            art.for_layout(Some(layout));
-            rows_of(
-                [&list, &[], &[]],
-                |_| true,
-                Some(layout),
-                None,
-                "Online",
-                art,
-            )
-            .0
+    fn the_filter_menu_ticks_what_is_on_and_needs_a_keyboard_to_fit() {
+        let filter = Filter {
+            kind: Some(Kind::Effect),
+            fits: true,
+            ..Filter::default()
         };
-        let first = pass(&mut art, &layout);
-        assert_eq!((first.len(), art.draws), (500, 500));
-        let second = pass(&mut art, &layout);
-        assert_eq!(art.draws, 500, "every picture came from the cache");
-        assert!(
-            first == second,
-            "equal rows: the model has nothing to write"
-        );
-
-        // Another keyboard needs other pictures; Yours read again forgets only its own.
-        let iso = sample::ansi_60(true);
-        pass(&mut art, &iso);
-        assert_eq!(art.draws, 1_000);
-        art.forget_yours();
-        pass(&mut art, &iso);
-        assert_eq!(art.draws, 1_500);
-    }
-
-    fn named(source: Source, key: &str, name: &str, layer: &Layer) -> Entry {
-        let preset = Preset::from_layer(layer, name, Meta::default(), None);
-        Entry {
-            key: key.into(),
-            source,
-            file: None,
-            title: name.into(),
-            item: Ok(preset),
-            online: None,
-        }
-    }
-
-    #[test]
-    fn the_gallery_tab_lists_every_effect_preset_by_effect_yours_first() {
-        let layout = sample::ansi_60(false);
-        let wave = Layer::new(EffectSpec::default_for(EffectKind::Wave));
-        let ripple = Layer::new(EffectSpec::default_for(EffectKind::Ripple));
-        let yours = [
-            named(Source::Yours, "yours/b.json", "beta", &wave),
-            named(Source::Yours, "yours/a.json", "Alpha", &ripple),
-            named(Source::Yours, "yours/w.json", "Zulu", &wave),
-        ];
-        let downloaded = [named(Source::Online, "online/d", "Delta", &wave)];
-        let built = crate::presets::builtin();
-        let mut art = RowArt::default();
-        art.for_layout(Some(&layout));
-        let rows = gallery_rows(&built, &yours, &downloaded, Some(&layout), &mut art);
-        let headings: Vec<(usize, &str)> = rows
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| !r.heading.is_empty())
-            .map(|(i, r)| (i, r.heading.as_str()))
-            .collect();
-        // The order of `EffectKind::ALL`; Wave: 8 built-in + 3 of the person's; Ripple: 4 + 1.
-        assert_eq!(
-            headings.iter().map(|h| h.1).collect::<Vec<_>>(),
-            [
-                "STATIC COLOR  6",
-                "PER-KEY PAINT  1",
-                "BREATHING  4",
-                "WAVE  11",
-                "SPECTRUM CYCLE  4",
-                "REACTIVE RIPPLE  5",
-                "REACTIVE KEY FADE  4"
-            ]
-        );
-        assert_eq!(rows.len(), 35);
-        let wave_at = headings[3].0;
-        let wave_names: Vec<&str> = rows[wave_at..wave_at + 11]
-            .iter()
-            .map(|r| r.name.as_str())
-            .collect();
-        assert_eq!(&wave_names[..4], ["beta", "Zulu", "Delta", "Aurora wave"]);
-        assert!(rows[wave_at..wave_at + 2].iter().all(|r| r.yours) && !rows[wave_at + 2].yours);
-        assert_eq!(rows[wave_at].sub, "6 colors · 1.0×");
-        assert_eq!(
-            rows[headings[5].0].name, "Alpha",
-            "Yours before the built-in ones"
-        );
-        assert!(rows.iter().all(|r| r.warn.is_empty()));
-        // A second pass draws nothing: the 56 x 24 pictures are cached apart from the lists' bigger ones.
-        let draws = art.draws;
-        gallery_rows(&built, &yours, &downloaded, Some(&layout), &mut art);
-        assert_eq!(art.draws, draws);
+        let ticked = |rows: &[MenuRow]| -> Vec<i32> {
+            let ticked = rows.iter().enumerate().filter(|(_, r)| r.checked);
+            ticked.map(|(i, _)| i as i32).collect()
+        };
+        let rows = filter_rows(&filter, Some("60HE+"));
+        assert_eq!(ticked(&rows), [EFFECTS, FITS]);
+        assert_eq!(rows[FITS as usize].text, "Only what fits my 60HE+");
+        let rows = filter_rows(&Filter::default(), None);
+        assert_eq!(ticked(&rows), [EVERYTHING]);
+        assert!(rows[FITS as usize].disabled);
     }
 }

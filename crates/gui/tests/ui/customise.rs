@@ -498,8 +498,6 @@ fn layer_menu_real(c: &Ctx, app: &App, model: &Model<'_>, pm: &PresetsModel<'_>)
         "Space opened the menu from the Presets view".into()
     });
     model.set_preset_menu_open(false);
-    // "All presets" left the Presets view on effects: the later steps expect it unfiltered.
-    pm.invoke_clear_filters();
     go(window, Screen::Lighting);
     model.invoke_revert_profile();
     c.pump();
@@ -532,30 +530,6 @@ fn layer_menu_real(c: &Ctx, app: &App, model: &Model<'_>, pm: &PresetsModel<'_>)
         },
     );
     model.invoke_revert_profile();
-    c.pump();
-
-    // The detail preview of the Presets view is drawn for the theme at once, not when the view next resizes.
-    go(window, Screen::Presets);
-    // A reactive preset: its keys are unlit at rest, and unlit keys are what the theme changes.
-    let reactive = pm.get_rows().iter().find(|r| r.name == "Movement keys");
-    pm.invoke_select(reactive.expect("a built-in reactive preset").key);
-    c.pump();
-    settle();
-    let pixels = || pm.get_preview().to_rgba8().map(|p| p.as_bytes().to_vec());
-    let dark = model.get_dark();
-    let before = pixels();
-    model.invoke_theme_picked(!dark);
-    let after = pixels();
-    ck.that(before.is_some() && before != after, || {
-        format!(
-            "the detail preview kept the old theme after the theme changed (drawn: {}, title {:?})",
-            before.is_some(),
-            pm.get_title()
-        )
-    });
-    model.invoke_theme_picked(dark);
-    c.pump();
-    go(window, Screen::Lighting);
     c.pump();
 
     // A reactive tile of the gallery says what it listens to.

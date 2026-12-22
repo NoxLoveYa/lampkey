@@ -1,5 +1,47 @@
 // One preset.
 
-// What the area shows and asks for; `src/app/presets.rs` fills it. See `ui/README.md`.
+import { MenuRow } from "../parts/menu.slint";
+
+// What the area shows and asks for; `src/app/presets/detail.rs` fills it. See `ui/README.md`.
 export global PresetUi {
+    in property <string> title;
+    // The description, or what is wrong with the file, or how far its download is.
+    in property <string> sub;
+    in property <string> sub-icon;
+    in property <bool> sub-strong;
+    in property <string> sub-action;
+    in property <[MenuRow]> rows;
+    in property <bool> save-shown;
+    in property <bool> save-enabled;
+    in property <string> save-tip;
+    // "Use", "Choose keys" or "Customise"; empty for a file that can't be read.
+    in property <string> main;
+    in property <bool> main-enabled;
+    in property <string> main-tip;
+
+    // The file can be read, or the online list tells about it: there are facts.
+    in property <bool> readable;
+    in property <string> made-label;
+    in property <string> made;
+    in property <[color]> dots;
+    // "+4": the colours without a dot.
+    in property <string> more;
+    in property <string> fit-icon;
+    in property <string> fit;
+    in property <string> by;
+
+    in property <bool> on-keyboard;
+    in property <bool> saved;
+    in property <[string]> moods;
+    in property <bool> typing;
+    // There is another preset to step to.
+    in property <bool> steps;
+
+    callback sub-clicked();
+    callback picked(int);
+    callback save();
+    callback main-clicked();
+    callback mood-picked(int);
+    // -1 the one before, 1 the next.
+    callback step(int);
 }

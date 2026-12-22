@@ -1,0 +1,121 @@
+import { Tokens } from "../tokens.slint";
+import { LargeCard } from "../parts/card.slint";
+import { CoverGroup } from "../parts/covers.slint";
+import { PresetsUi } from "state.slint";
+
+// The cards of the page, `columns` beside each other. Only the rows near the view exist, so a long list opens as
+// fast as a short one; the card with the focus stays also when it is scrolled away.
+export component PresetGrid inherits Rectangle {
+    // Where the view on the grid begins, and how high it is.
+    in property <length> from;
+    in property <length> room;
+    // Bring this part of the grid into view.
+    callback reveal(length, length);
+
+    public function focus-card(i: int) { root.called = i; }
+
+    out property <int> columns: max(3, floor((root.width + Tokens.gap-large) / 340px));
+    property <int> count: PresetsUi.cards.length;
+    property <length> card: (root.width - (root.columns - 1) * Tokens.gap-large) / root.columns;
+    property <length> step: Tokens.large-height + 54px + 22px;
+    property <int> first-row: max(0, floor(root.from / root.step) - 1);
+    property <int> last-row: floor((root.from + root.room) / root.step) + 1;
+    // The card to call, and the one Tab goes to.
+    property <int> called: -1;
+    property <int> stop;
+
+    // The called card is made by the scroll when it is not there yet, and then takes the focus.
+    changed called => {
+        if (root.called >= 0) { root.reveal(floor(root.called / root.columns) * root.step, root.step - 14px); }
+    }
+    // The card the app calls, e.g. the one after a deleted one.
+    property <int> next: PresetsUi.next;
+    changed next => {
+        if (root.next >= 0) {
+            root.focus-card(root.next);
+            PresetsUi.next = -1;
+        }
+    }
+    // Another list: Tab enters it at its first card.
+    changed count => {
+        if (root.stop >= root.count) { root.stop = 0; }
+    }
+
+    height: ceil(root.count / root.columns) * root.step;
+    accessible-role: list;
+    accessible-label: "Presets";
+    accessible-item-count: root.count;
+
+    for card[i] in PresetsUi.cards: Rectangle {
+        property <int> line: floor(i / root.columns);
+
+        x: mod(i, root.columns) * (root.card + Tokens.gap-large);
+        y: self.line * root.step;
+        width: root.card;
+        height: Tokens.large-height + 54px;
+
+        if (self.line >= root.first-row && self.line <= root.last-row) || i == root.stop: LargeCard {
+            init => { PresetsUi.made += 1; }
+            group: CoverGroup.presets;
+            index: i;
+            count: root.count;
+            columns: root.columns;
+            picture: PresetsUi.pictures[i];
+            text: card.name;
+            line: card.line;
+            line-icon: card.line-icon;
+            badge: card.badge;
+            chosen: card.on-keyboard;
+            action: card.action;
+            action-enabled: card.action-enabled;
+            action-tip: card.action-tip;
+            rows: card.own ? PresetsUi.card-rows : [];
+            called <=> root.called;
+            stop <=> root.stop;
+            opened => { PresetsUi.open(i); }
+            used => { PresetsUi.use(i); }
+            menu-opening => { PresetsUi.card-menu(i); }
+            picked(row) => { PresetsUi.card-picked(i, row); }
+        }
+    }
+}
+
+// The cards before there is a list: their shape, nothing else.
+export component WaitingGrid inherits Rectangle {
+    property <length> card: (root.width - 2 * Tokens.gap-large) / 3;
+    property <length> step: Tokens.large-height + 54px + 22px;
+
+    height: 3 * root.step;
+
+    for i in 9: Rectangle {
+        x: mod(i, 3) * (root.card + Tokens.gap-large);
+        y: floor(i / 3) * root.step;
+        width: root.card;
+        height: Tokens.large-height + 54px;
+
+        Rectangle {
+            y: 0px;
+            height: Tokens.large-height;
+            border-radius: Tokens.radius-sheet;
+            background: Tokens.sheet;
+        }
+
+        Rectangle {
+            x: 4px;
+            y: Tokens.large-height + 11px;
+            width: 50%;
+            height: 14px;
+            border-radius: 7px;
+            background: Tokens.tone;
+        }
+
+        Rectangle {
+            x: 4px;
+            y: Tokens.large-height + 32px;
+            width: 74%;
+            height: 14px;
+            border-radius: 7px;
+            background: Tokens.sheet;
+        }
+    }
+}

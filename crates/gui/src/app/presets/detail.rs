@@ -1,326 +1,562 @@
-//! One preset: what the card shows of it, and its picture.
+//! The page of one preset (`docs/DESIGN.md` 5.8): the preset on the stage, its facts, and what can be done with it.
 
-use led_core::{
-    Layer, Layout,
-    preset::{Kind, Preset},
-};
-use slint::Image;
+use std::rc::Rc;
+
+use led_core::{EffectSpec, Layer, Layout, Rgb};
+use slint::{ComponentHandle, Image, ModelRc, VecModel};
 
 use super::{
-    super::{App, State, anim::with_layout},
-    list::frame_of,
-    on_keyboard,
+    super::{
+        App, State,
+        anim::with_layout,
+        area::on,
+        stage::{Source as Shows, StageView, to_color},
+    },
+    card::{Looks, Mark, board_name, facts, getting_text, needs_text, places_text},
+    files::Do,
 };
 use crate::{
-    online::entries as online_entries,
-    presets::{self, Entry, Fetch, Source},
-    thumbs,
+    Icons, MainWindow, MenuRow, PresetUi, Screen,
+    online::Failure,
+    preset_list::{Card, Mood},
+    presets::{Entry, Fetch, Source},
 };
 
-/// The stage's picture before the card has told its size.
-pub(super) const PREVIEW_SIZE: (u32, u32) = (378, 126);
+/// This many colours have a dot, and this many effects a name; the rest is a number.
+const DOTS: usize = 7;
+const NAMES: usize = 3;
 
-/// How the stage's picture is drawn: the size of its keys area in pixels, and the theme (unlit keys follow it).
-#[derive(Clone, Copy)]
-pub(super) struct PreviewSpec {
-    pub(super) size: (u32, u32),
-    pub(super) dark: bool,
+/// The line under the name.
+#[derive(Default)]
+struct Sub {
+    text: String,
+    mark: Option<Mark>,
+    /// It is trouble, not the description.
+    strong: bool,
+    /// "Try again" after it.
+    again: bool,
 }
 
-/// What the stage draws for a preset: the keys of `layout` in the colors of `layers`.
-pub(crate) struct Stage {
-    pub(crate) layout: Layout,
-    pub(crate) layers: Vec<Layer>,
-    /// The keyboard lacks keys the preset paints: `layout` is the one it was made on, the layers as they are.
-    as_made: bool,
+/// What the page shows of a preset.
+struct Detail {
+    title: String,
+    sub: Sub,
+    rows: Vec<(Do, bool, String)>,
+    can_save: bool,
+    save_tip: &'static str,
+    /// Empty: a file that cannot be read has nothing to do.
+    main: &'static str,
+    main_tip: String,
+    usable: bool,
+    facts: Option<Facts>,
+    on_keyboard: bool,
+    saved: bool,
+    moods: Vec<Mood>,
+    typing: bool,
+    steps: bool,
 }
 
-/// `preset` as the stage shows it: on the keyboard shown (the sample keyboard when there is none), or as made when
-/// the keyboard lacks painted keys (`docs/PRESETS.md` §4.1: it starts on "As made").
-pub(super) fn stage_of(preset: &Preset, layout: Option<&Layout>) -> Stage {
-    if let Some(made) = layout.and_then(|l| presets::as_made_layout(preset, l)) {
-        return Stage {
-            layout: made,
-            layers: preset.layers.clone(),
-            as_made: true,
+struct Facts {
+    made_label: String,
+    made: String,
+    dots: Vec<Rgb>,
+    more: usize,
+    fit: String,
+    fit_mark: Mark,
+    by: String,
+}
+
+/// The colours of `layers`, each once, in their order.
+fn colors(layers: &[Layer]) -> Vec<Rgb> {
+    let mut out: Vec<Rgb> = Vec::new();
+    let mut take = |c: Rgb| {
+        if c != Rgb::BLACK && !out.contains(&c) {
+            out.push(c);
+        }
+    };
+    for layer in layers {
+        match &layer.effect {
+            EffectSpec::Paint { keys } => keys.values().for_each(|&c| take(c)),
+            spec => spec
+                .colors()
+                .unwrap_or_default()
+                .iter()
+                .for_each(|&c| take(c)),
+        }
+    }
+    out
+}
+
+/// The dots of `colors`: all of them, or as many as fit, spread over the whole list. And how many have no dot.
+fn dots(colors: &[Rgb]) -> (Vec<Rgb>, usize) {
+    if colors.len() <= DOTS {
+        return (colors.to_vec(), 0);
+    }
+    let spread = (0..DOTS).map(|i| colors[i * (colors.len() - 1) / (DOTS - 1)]);
+    (spread.collect(), colors.len() - DOTS)
+}
+
+/// "Effect" over "Candy wave", "3 layers" over the names of their effects.
+fn made_of(card: &Card, layers: Option<usize>) -> (String, String) {
+    let more = card.effects.len().saturating_sub(NAMES);
+    let mut names = card.effects[..card.effects.len() - more].join(", ");
+    if more > 0 {
+        names.push_str(&format!(" +{more}"));
+    }
+    match layers {
+        Some(n) if n > 1 && names.is_empty() => ("Layers".to_owned(), n.to_string()),
+        Some(n) if n > 1 => (format!("{n} layers"), names),
+        _ => ("Effect".to_owned(), names),
+    }
+}
+
+fn sub_of(entry: &Entry, card: Option<&Card>, offline: bool) -> Sub {
+    let trouble = |text: String, again: bool| Sub {
+        text,
+        mark: Some(Mark::Alert),
+        strong: true,
+        again,
+    };
+    let Some(card) = card else {
+        let why = entry.item.as_ref().err();
+        return match why {
+            Some(why) if !why.newer => {
+                trouble(format!("This file can't be used: {}", why.why), false)
+            }
+            _ => trouble(format!("{}.", needs_text("")), false),
         };
-    }
-    Stage {
-        layout: with_layout(layout, Layout::clone),
-        layers: on_keyboard(preset, layout).layers,
-        as_made: false,
-    }
-}
-
-/// The caption pill's two texts: "On your" + "Wooting 60HE+", "As made on" + "Wooting Two HE (ISO)".
-pub(super) fn caption_of(
-    preset: &Preset,
-    stage: &Stage,
-    layout: Option<&Layout>,
-) -> (String, String) {
-    if stage.as_made {
-        let board = preset.layout.as_ref().and_then(|l| l.name.clone());
-        return (
-            "As made on".to_owned(),
-            board.unwrap_or_else(|| stage.layout.model.clone()),
-        );
-    }
-    match layout {
-        Some(l) => ("On your".to_owned(), l.model.clone()),
-        None => ("On a".to_owned(), "sample keyboard".to_owned()),
-    }
-}
-
-/// The aspect of the stage's keys before there is a picture to say it.
-pub(super) const DEFAULT_ASPECT: f32 = 3.0;
-
-/// A layout's width over its height.
-pub(super) fn aspect_of(layout: &Layout) -> f32 {
-    let [w, h] = layout.size;
-    if w > 0.0 && h > 0.0 {
-        w / h
-    } else {
-        DEFAULT_ASPECT
-    }
-}
-
-pub(super) fn draw_keys(layout: &Layout, colors: &[led_core::Rgb], spec: PreviewSpec) -> Image {
-    thumbs::draw_keys(layout, colors, spec.size.0, spec.size.1, spec.dark)
-}
-
-/// What the detail card shows.
-pub(super) struct Detail {
-    pub(super) broken: bool,
-    pub(super) title: String,
-    pub(super) chip: String,
-    pub(super) subline: String,
-    pub(super) facts_label: &'static str,
-    pub(super) facts_text: String,
-    pub(super) note: String,
-    pub(super) note_ok: bool,
-    pub(super) note_warn: bool,
-    pub(super) desc: String,
-    pub(super) tags: Vec<String>,
-    pub(super) reactive: bool,
-    pub(super) preview: Image,
-    pub(super) caption_lead: String,
-    pub(super) caption_board: String,
-    pub(super) aspect: f32,
-    pub(super) moving: bool,
-    pub(super) add_label: String,
-    pub(super) can_add: bool,
-    pub(super) can_try: bool,
-    pub(super) can_review: bool,
-    pub(super) can_delete: bool,
-    pub(super) can_export: bool,
-}
-
-/// What the Add and Try buttons say and whether they are on, for a preset of `kind` (here or only in the index).
-/// `usable` is false when something else rules both out (the preset needs a newer app, or is not here and no network
-/// is known).
-pub(super) fn actions(s: &State, kind: Kind, usable: bool) -> (String, bool, bool) {
-    let draft = s.draft.as_ref();
-    let room = usable && draft.is_some_and(|d| kind == Kind::Profile || d.can_add());
-    let label = match (kind, draft) {
-        (Kind::Effect, Some(d)) => format!("Add to {}", d.profile().name),
-        _ => "Add to profiles".to_owned(),
     };
-    (label, room, usable)
-}
-
-/// An online preset that is not downloaded: what the index tells, and how its download stands.
-pub(super) fn remote_detail(
-    s: &State,
-    entry: &Entry,
-    remote: &presets::Remote,
-    preview: PreviewSpec,
-) -> Detail {
-    let index = &remote.index;
-    let newer = index.needs_newer_app()
-        || matches!(
-            &remote.fetch,
-            Fetch::Failed(crate::online::Failure::Newer(_))
-        );
-    let compat = presets::compat(&online_entries::keyed(index), s.layout.as_ref());
-    let (note, note_ok, note_warn) = match &remote.fetch {
-        Fetch::Failed(failure) => (failure.text(), false, true),
-        Fetch::Downloading(_) => ("Downloading…".to_owned(), false, false),
-        _ if newer => (
-            "Made by a newer led-setter. Update the app to use it.".to_owned(),
-            false,
-            true,
-        ),
-        _ if s.presets.online.offline() => ("Not downloaded yet".to_owned(), false, true),
-        _ => (compat.text, compat.ok, compat.warn),
-    };
-    let reachable = !(s.presets.online.offline() && !matches!(remote.fetch, Fetch::Downloading(_)));
-    let (add_label, can_add, can_try) = actions(s, index.kind, reachable && !newer);
-    let (facts_label, facts_text) = online_entries::detail_facts(index);
-    // The index's still: the keys as made, always on the layout the frame is on.
-    let frame = frame_of(index);
-    let (preview, aspect, board) = match &frame {
-        Some((layout, colors)) => (
-            draw_keys(layout, colors, preview),
-            aspect_of(layout),
-            layout.model.clone(),
-        ),
-        None => (Image::default(), DEFAULT_ASPECT, String::new()),
-    };
-    Detail {
-        broken: false,
-        title: index.name.clone(),
-        chip: entry.source.label().to_owned(),
-        subline: online_entries::subline(index),
-        facts_label,
-        facts_text,
-        note,
-        note_ok,
-        note_warn,
-        desc: index.description.clone().unwrap_or_default(),
-        tags: index.tags.clone(),
-        reactive: false,
-        preview,
-        caption_lead: "As made on".to_owned(),
-        caption_board: board,
-        aspect,
-        moving: false,
-        add_label,
-        can_add,
-        can_try,
-        // The keys are only known once the file is here.
-        can_review: false,
-        can_delete: false,
-        can_export: false,
-    }
-}
-
-pub(super) fn detail_of(s: &State, entry: &Entry, preview: PreviewSpec) -> Detail {
-    if let (Err(_), Some(remote)) = (&entry.item, &entry.online) {
-        return remote_detail(s, entry, remote, preview);
-    }
-    let layout = s.layout.as_ref();
-    let chip = entry.source.label().to_owned();
-    let can_delete = entry.source == Source::Yours;
-    let preset = match &entry.item {
-        Ok(preset) => preset,
-        Err(why) => {
-            return Detail {
-                broken: true,
-                title: entry.title.clone(),
-                chip,
-                subline: String::new(),
-                facts_label: "Layers",
-                facts_text: String::new(),
-                note: if why.newer {
-                    "Made by a newer led-setter. Update the app to use it.".to_owned()
-                } else {
-                    format!("This file can't be used: {}", why.why)
-                },
-                note_ok: false,
-                note_warn: true,
-                desc: String::new(),
-                tags: Vec::new(),
-                reactive: false,
-                preview: Image::default(),
-                caption_lead: String::new(),
-                caption_board: String::new(),
-                aspect: DEFAULT_ASPECT,
-                moving: false,
-                add_label: String::new(),
-                can_add: false,
-                can_try: false,
-                can_review: false,
-                can_delete,
-                can_export: false,
+    let fetch = entry.online.as_ref().map(|r| &r.fetch);
+    match fetch {
+        _ if card.needs.is_some() => {}
+        Some(Fetch::Downloading(percent)) => {
+            return Sub {
+                text: getting_text(*percent),
+                mark: Some(Mark::Download),
+                ..Sub::default()
             };
         }
-    };
-    let compat = presets::compat(preset, layout);
-    let stage = stage_of(preset, layout);
-    let colors = thumbs::still(&stage.layout, &stage.layers);
-    let (caption_lead, caption_board) = caption_of(preset, &stage, layout);
-    let (add_label, can_add, can_try) = actions(s, preset.kind, true);
-    let (facts_label, facts_text) = presets::detail_facts(preset);
-    Detail {
-        broken: false,
-        title: preset.name.clone(),
-        chip,
-        subline: presets::subline(preset.kind, preset.meta.author.as_deref()),
-        facts_label,
-        facts_text,
-        note: compat.text,
-        note_ok: compat.ok,
-        note_warn: compat.warn,
-        desc: preset.meta.description.clone().unwrap_or_default(),
-        tags: preset.meta.tags.clone(),
-        reactive: presets::is_reactive(preset),
-        preview: draw_keys(&stage.layout, &colors, preview),
-        caption_lead,
-        caption_board,
-        aspect: aspect_of(&stage.layout),
-        moving: thumbs::moves(&stage.layers),
-        add_label,
-        can_add,
-        can_try,
-        // The window can be asked for even when no key is missing, to see or change where the keys go.
-        can_review: can_add && layout.is_some() && preset.needs_mapping(),
-        can_delete,
-        can_export: true,
+        Some(Fetch::Failed(failure)) if *failure != Failure::Offline => {
+            return trouble(failure.text(), *failure == Failure::Damaged);
+        }
+        Some(Fetch::Idle | Fetch::Failed(_)) if offline => {
+            return trouble(
+                "Not on this computer yet. It needs a connection.".to_owned(),
+                true,
+            );
+        }
+        _ => {}
+    }
+    Sub {
+        text: card.description.clone().unwrap_or_default(),
+        ..Sub::default()
     }
 }
 
-impl State {
-    /// The selected preset as the stage shows it while the Presets view is up and it moves: the picture of the detail
-    /// card plays it. `playing` is the key already playing: it keeps playing, so its stage is not worked out again
-    /// (it comes back `None`).
-    pub(crate) fn playing_preset(&self, playing: Option<&str>) -> Option<(String, Option<Stage>)> {
-        if !self.screen.shows_presets() || self.presets.paused {
-            return None;
+fn detail(s: &mut State) -> Option<Detail> {
+    let looks = Looks::of(s);
+    let entry = s.presets.entry(s.presets.selected.as_deref()?)?.clone();
+    let layout = s.layout.as_ref();
+    s.presets.shelf.for_layout(layout);
+    let placed = s.presets.shelf.of(&entry, layout);
+    let card = facts(&entry);
+    let offline = s.presets.online.offline();
+    let sub = sub_of(&entry, card.as_ref(), offline);
+    let steps = s.presets.neighbours().len() > 1;
+    let own = entry.source == Source::Yours;
+    let Some(card) = card else {
+        return Some(Detail {
+            title: entry.title.clone(),
+            sub,
+            rows: if own {
+                vec![(Do::Delete, true, String::new())]
+            } else {
+                Vec::new()
+            },
+            can_save: false,
+            save_tip: "",
+            main: "",
+            main_tip: String::new(),
+            usable: false,
+            facts: None,
+            on_keyboard: false,
+            saved: false,
+            moods: Vec::new(),
+            typing: false,
+            steps,
+        });
+    };
+    let preset = entry.preset();
+    // An online preset without its file is had by its buttons, unless that cannot work now.
+    let reach = preset.is_some()
+        || entry.online.as_ref().is_some_and(|r| match &r.fetch {
+            Fetch::Cached => true,
+            // Pressed once, the button waits for the file with the person.
+            Fetch::Downloading(_) => !s.presets.online.awaited(&r.index.id),
+            Fetch::Failed(why) => !offline && *why == Failure::Damaged,
+            _ => !offline,
+        });
+    let usable = card.needs.is_none() && reach;
+    let on_keyboard = looks.wears(&entry, &placed.layers);
+    let saved = looks.has(&card.name);
+    let (main, main_tip) = if on_keyboard {
+        ("Customise", String::new())
+    } else {
+        let tip = match &card.needs {
+            Some(version) => needs_text(version),
+            None if !usable => sub.text.clone(),
+            None => String::new(),
+        };
+        let main = if placed.homeless > 0 && card.needs.is_none() {
+            "Choose keys"
+        } else {
+            "Use"
+        };
+        (main, tip)
+    };
+
+    let paints = match (preset, &entry.online) {
+        (Some(preset), _) => preset.needs_mapping(),
+        (None, Some(remote)) => !remote.index.keys.is_empty(),
+        _ => false,
+    };
+    let mut rows = Vec::new();
+    let layers = match (preset, &entry.online) {
+        (Some(preset), _) => Some(preset.layers.len()),
+        (None, Some(remote)) => remote.index.layers,
+        _ => None,
+    };
+    if layers.is_none_or(|n| n == 1) {
+        let room = s.draft.as_ref().is_some_and(|d| d.can_add());
+        let sub = if s.draft.is_some() && !room {
+            "The look on your keyboard is full".to_owned()
+        } else {
+            s.draft
+                .as_ref()
+                .map(|d| format!("To {}", d.profile().name))
+                .unwrap_or_default()
+        };
+        rows.push((Do::AddLayer, preset.is_some() && room, sub));
+    }
+    let why_not = if paints {
+        "Give painted keys another place"
+    } else {
+        "It works on every key"
+    };
+    rows.push((
+        Do::ChooseKeys,
+        paints && usable && layout.is_some(),
+        why_not.to_owned(),
+    ));
+    rows.push((Do::Export, preset.is_some(), String::new()));
+    if own {
+        rows.push((Do::Rename, true, String::new()));
+        rows.push((Do::Delete, true, String::new()));
+    }
+
+    let (made_label, made) = made_of(&card, layers);
+    let all = match (preset, &entry.online) {
+        (Some(preset), _) => colors(&preset.layers),
+        (None, Some(remote)) => remote.index.colors.clone(),
+        _ => Vec::new(),
+    };
+    let (dots, more) = dots(&all);
+    let (fit, fit_mark) = match (&card.needs, layout) {
+        (Some(_), _) => ("Needs a newer app".to_owned(), Mark::Clock),
+        (None, None) => ("Not connected".to_owned(), Mark::None),
+        (None, Some(_)) if placed.homeless > 0 => (places_text(placed.homeless), Mark::Alert),
+        (None, Some(l)) => (format!("Fits the {}", board_name(l)), Mark::Check),
+    };
+    let by = match (&card.author, own) {
+        (Some(author), _) => author.clone(),
+        (None, true) => "You".to_owned(),
+        (None, false) => "Not named".to_owned(),
+    };
+    Some(Detail {
+        title: card.name.clone(),
+        rows,
+        can_save: usable,
+        save_tip: if usable { "" } else { "It can't be used now" },
+        main,
+        main_tip,
+        usable: usable || on_keyboard,
+        facts: Some(Facts {
+            made_label,
+            made,
+            dots,
+            more,
+            fit,
+            fit_mark,
+            by,
+        }),
+        on_keyboard,
+        saved,
+        moods: moods(&card),
+        typing: card.typing,
+        steps,
+        sub,
+    })
+}
+
+/// The moods with a tag. What reacts to typing has a sentence instead.
+fn moods(card: &Card) -> Vec<Mood> {
+    let moods = Mood::ALL.into_iter();
+    moods
+        .filter(|m| *m != Mood::Typing && m.has(card))
+        .collect()
+}
+
+impl super::PresetsState {
+    /// The presets that previous and next step through: those of the page, or all of this computer when the opened
+    /// one is not on it.
+    fn neighbours(&self) -> Vec<String> {
+        let keys = &self.page.keys;
+        if self.selected.as_ref().is_some_and(|k| keys.contains(k)) {
+            return keys.clone();
         }
-        let key = self.presets.selected.clone()?;
-        if playing == Some(key.as_str()) {
-            return Some((key, None));
-        }
-        let preset = self.presets.entry(&key)?.preset()?;
-        let stage = stage_of(preset, self.layout.as_ref());
-        thumbs::moves(&stage.layers).then_some((key, Some(stage)))
+        let every = self.builtin.iter().chain(&self.yours);
+        every.map(|e| e.key.clone()).collect()
     }
 }
 
 impl App {
-    /// The size of the stage's keys area, as the card told it, and the theme the unlit keys are drawn for.
+    pub(super) fn wire_detail(&self, window: &MainWindow) {
+        let ui = window.global::<PresetUi<'_>>();
+        on!(self, ui, on_sub_clicked, |a| {
+            // The file is had again, for nothing else than to have it.
+            a.online_again();
+        });
+        on!(self, ui, on_picked, |a, i| a.detail_picked(i));
+        on!(self, ui, on_save, |a| a.save_selected());
+        on!(self, ui, on_main_clicked, |a| a.detail_main());
+        on!(self, ui, on_mood_picked, |a, i| {
+            let mood = {
+                let mut s = a.state.borrow_mut();
+                let moods = detail(&mut s).map(|d| d.moods).unwrap_or_default();
+                usize::try_from(i).ok().and_then(|i| moods.get(i).copied())
+            };
+            if let Some(mood) = mood {
+                a.browse_mood(mood);
+            }
+        });
+        on!(self, ui, on_step, |a, by| a.step(by));
+    }
+
+    fn detail_picked(&self, i: i32) {
+        let picked = {
+            let mut s = self.state.borrow_mut();
+            let rows = detail(&mut s).map(|d| d.rows).unwrap_or_default();
+            usize::try_from(i).ok().and_then(|i| rows.get(i).cloned())
+        };
+        let entry = {
+            let s = self.state.borrow();
+            let key = s.presets.selected.as_deref();
+            key.and_then(|k| s.presets.entry(k)).cloned()
+        };
+        if let (Some((what, true, _)), Some(entry)) = (picked, entry) {
+            self.do_with(what, &entry);
+        }
+    }
+
+    /// Use, Choose keys or Customise: what the button says.
+    fn detail_main(&self) {
+        let main = {
+            let mut s = self.state.borrow_mut();
+            detail(&mut s).filter(|d| d.usable).map(|d| d.main)
+        };
+        match main {
+            Some("Customise") => self.go(Screen::Customise),
+            Some("Choose keys") => self.choose_keys(),
+            Some("Use") => self.use_selected(),
+            _ => {}
+        }
+    }
+
+    /// The preset before or after the opened one; the list goes round.
+    fn step(&self, by: i32) {
+        let to = {
+            let s = self.state.borrow();
+            let keys = s.presets.neighbours();
+            let at = keys
+                .iter()
+                .position(|k| Some(k) == s.presets.selected.as_ref());
+            let n = keys.len() as i32;
+            let to = at.map_or(0, |at| (at as i32 + by).rem_euclid(n.max(1)));
+            keys.into_iter().nth(to as usize)
+        };
+        if let Some(to) = to {
+            self.open_preset(&to);
+        }
+    }
+
+    /// The stage: the preset on the keyboard in use, or on the sample one. Of an online preset without its file the
+    /// colours the list has, on the same keyboard, so that nothing jumps when the file comes.
+    pub(super) fn preset_stage(&self) -> StageView {
+        let mut s = self.state.borrow_mut();
+        let s = &mut *s;
+        let layout = s.layout.as_ref();
+        s.presets.shelf.for_layout(layout);
+        let entry = s
+            .presets
+            .selected
+            .as_deref()
+            .and_then(|k| s.presets.entry(k));
+        let entry = entry.cloned();
+        let layers = match &entry {
+            Some(entry) => s.presets.shelf.of(entry, layout).layers.to_vec(),
+            None => Vec::new(),
+        };
+        StageView {
+            source: Shows::Layers {
+                layout: Rc::new(with_layout(layout, Layout::clone)),
+                layers,
+            },
+            name: entry.map_or_else(String::new, |e| format!("{} on a keyboard", e.title)),
+            ..StageView::default()
+        }
+    }
+
+    /// Writes the page of the opened preset.
+    pub(super) fn sync_detail(&self) {
+        let view = detail(&mut self.state.borrow_mut());
+        let (Some(view), Some(window)) = (view, self.window.upgrade()) else {
+            return;
+        };
+        let icons = window.global::<Icons<'_>>();
+        let ui = window.global::<PresetUi<'_>>();
+        ui.set_title(view.title.into());
+        ui.set_sub(view.sub.text.into());
+        ui.set_sub_icon(view.sub.mark.map(|m| m.glyph(&icons)).unwrap_or_default());
+        ui.set_sub_strong(view.sub.strong);
+        ui.set_sub_action(if view.sub.again { "Try again" } else { "" }.into());
+        let rows = view.rows.into_iter().map(|(what, enabled, sub)| MenuRow {
+            sub: sub.into(),
+            disabled: !enabled,
+            ..what.row(&icons)
+        });
+        ui.set_rows(ModelRc::new(VecModel::from_iter(rows)));
+        ui.set_save_shown(!view.saved && view.facts.is_some());
+        ui.set_save_enabled(view.can_save);
+        ui.set_save_tip(view.save_tip.into());
+        ui.set_main(view.main.into());
+        ui.set_main_enabled(view.usable);
+        ui.set_main_tip(view.main_tip.into());
+        ui.set_readable(view.facts.is_some());
+        if let Some(facts) = view.facts {
+            ui.set_made_label(facts.made_label.into());
+            ui.set_made(facts.made.into());
+            let dots = facts.dots.into_iter().map(to_color);
+            ui.set_dots(ModelRc::new(VecModel::from_iter(dots)));
+            let more = (facts.more > 0).then(|| format!("+{}", facts.more));
+            ui.set_more(more.unwrap_or_default().into());
+            ui.set_fit(facts.fit.into());
+            ui.set_fit_icon(facts.fit_mark.glyph(&icons));
+            ui.set_by(facts.by.into());
+        }
+        ui.set_on_keyboard(view.on_keyboard);
+        ui.set_saved(view.saved);
+        let moods = view.moods.into_iter().map(|m| m.label().into());
+        ui.set_moods(ModelRc::new(VecModel::from_iter(moods)));
+        ui.set_typing(view.typing);
+        ui.set_steps(view.steps);
+    }
+
+    /// The download of `key` came this far: its line on the page of cards or on its own page says so. Nothing else
+    /// is built again for every percent.
+    pub(crate) fn download_moved(&self, key: &str, percent: u8) {
+        let text = getting_text(percent);
+        let (screen, opened) = {
+            let s = self.state.borrow();
+            (s.screen, s.presets.selected.as_deref() == Some(key))
+        };
+        match screen {
+            Screen::Presets => self.sync_card_line(key, &text),
+            Screen::Preset if opened => {
+                if let Some(window) = self.window.upgrade() {
+                    window.global::<PresetUi>().set_sub(text.into());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---- Before v3 ----
+// shortcut: `anim.rs`, which another change owns, still asks for the moving picture of the old detail card. There is
+// none; remove these together with what asks.
+
+pub(crate) struct Stage {
+    pub(crate) layout: Layout,
+    pub(crate) layers: Vec<Layer>,
+}
+
+impl State {
+    pub(crate) fn playing_preset(&self, _playing: Option<&str>) -> Option<(String, Option<Stage>)> {
+        None
+    }
+}
+
+impl App {
     pub(crate) fn preset_preview_size(&self) -> (u32, u32) {
-        self.with_presets(|m| (m.get_preview_w(), m.get_preview_h()))
-            .filter(|&(w, h)| w >= 1.0 && h >= 1.0)
-            .map_or(PREVIEW_SIZE, |(w, h)| {
-                (w.round().min(2048.0) as u32, h.round().min(2048.0) as u32)
-            })
+        (1, 1)
     }
 
     pub(crate) fn preset_preview_dark(&self) -> bool {
-        self.with_model(|m| m.get_dark()).unwrap_or(true)
+        true
     }
 
-    pub(crate) fn show_preset_preview(&self, image: Image) {
-        self.with_presets(|m| m.set_preview(image));
+    pub(crate) fn show_preset_preview(&self, _image: Image) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preset_list::built_in;
+
+    #[test]
+    fn many_colours_are_seven_dots_from_first_to_last_and_a_number() {
+        let shade = |n: u8| Rgb::new(n, 0, 0);
+        let few: Vec<Rgb> = (1..=7).map(shade).collect();
+        assert_eq!(dots(&few), (few.clone(), 0));
+        let many: Vec<Rgb> = (1..=20).map(shade).collect();
+        let (shown, more) = dots(&many);
+        assert_eq!((shown.len(), more), (7, 13));
+        assert_eq!((shown[0], shown[6]), (shade(1), shade(20)));
+        assert_eq!(dots(&[]), (Vec::new(), 0));
     }
 
-    pub(super) fn toggle_paused(&self) {
-        let paused = {
-            let mut s = self.state.borrow_mut();
-            s.presets.paused = !s.presets.paused;
-            s.presets.paused
+    #[test]
+    fn a_colour_counts_once_and_off_is_none() {
+        let layer = Layer::new(EffectSpec::Paint {
+            keys: [
+                (led_core::KeyId::KeyA, Rgb::WHITE),
+                (led_core::KeyId::KeyB, Rgb::BLACK),
+                (led_core::KeyId::KeyC, Rgb::WHITE),
+            ]
+            .into(),
+        });
+        assert_eq!(colors(&[layer.clone(), layer]), [Rgb::WHITE]);
+    }
+
+    #[test]
+    fn the_first_fact_names_the_effect_or_the_layers() {
+        let of = |id: &str| {
+            let preset = built_in(id).unwrap();
+            made_of(&Card::of(&preset), Some(preset.layers.len()))
         };
-        self.with_presets(|m| m.set_paused(paused));
-        self.sync_presets_ui();
+        assert_eq!(of("effect/candy").0, "Effect");
+        assert!(of("profile/wasd-focus").0.ends_with("layers"));
+        let mut card = Card::of(&built_in("effect/candy").unwrap());
+        card.effects = ["A", "B", "C", "D", "E"].map(str::to_owned).to_vec();
+        assert_eq!(
+            made_of(&card, Some(5)),
+            ("5 layers".to_owned(), "A, B, C +2".to_owned())
+        );
+        // The online list says how many layers there are, not which.
+        card.effects.clear();
+        assert_eq!(
+            made_of(&card, Some(4)),
+            ("Layers".to_owned(), "4".to_owned())
+        );
     }
-
-    pub(super) fn selected_preset(&self) -> Option<(Entry, Preset)> {
-        let s = self.state.borrow();
-        let entry = s.presets.entry(s.presets.selected.as_deref()?)?;
-        let preset = entry.preset()?.clone();
-        Some((entry.clone(), preset))
-    }
-
-    // ---- Add ----
 }
