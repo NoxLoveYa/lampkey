@@ -401,25 +401,36 @@ export async function presetsMoreChecks() {
   // 60 / 80 % boards have the slots `Space.1..5` and no `Space`: the Space key presses the bar, on a card and in the detail.
   // The engine lights all five slots for a press on one (native test in effects); here the page only has to send it.
   // SHOT_DIR=<folder> also saves a picture of the card and of the detail board.
+  // The page lets go of a key 140 ms after it pressed it, in the same frame where frames come slower than that: no look
+  // from outside sees the key down then. While `__steady(true)` the page's clock moves 120 ms a frame at most.
+  const STEADY = `{ const raf = requestAnimationFrame.bind(window), real = performance.now.bind(performance); let most = 0, lag = 0, last = 0; window.__steady = (on) => { most = on ? 120 : 0; }; performance.now = () => real() - lag; window.requestAnimationFrame = (cb) => raf((ts) => { if (ts !== last) { if (most && last && ts - last > most) lag += ts - last - most; last = ts; } cb(ts - lag); }); }`;
   await scenario('space bar', async () => {
     const layoutId = 'wooting/60he-ansi';
     const btn = '#pr-lb .lb__btn';
-    const p = await openPage(`${base}presets.html`);
+    const p = await openPage(`${base}presets.html`, { before: STEADY });
     p.name = 'presets (space bar)';
     await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
     await p.ev(`document.querySelector('${btn}').click()`);
     await p.ev(`document.querySelector('.lb__opt[data-id="${layoutId}"]').click()`);
-    await p.waitFor('the 60 % layout', `document.querySelector('${btn}').dataset.value === ${JSON.stringify(layoutId)}`);
-    await p.settled();
     const slots = await p.ev(`fetch('gen/layouts/${layoutId}.json').then((r) => r.json()).then((l) => ({ bar: l.keys.flatMap((k, i) => (/^Space\\.\\d$/.test(k.id) ? [i] : [])), space: l.keys.some((k) => k.id === 'Space'), count: l.keys.length }))`);
     const first = slots.bar[0];
     check('space bar: the layout has five slots and no Space key', slots.bar.length === 5 && !slots.space);
-    // The page's own presses are released within 140 ms: the first slot still held 400 ms later is the visitor's.
+    // the listbox shows the new name before the board's file is here
+    await p.waitFor('the cards on the 60 % board', `__site.boards(${slots.count}) > 0`);
+    await p.settled();
+    // picking the board left the focus on the listbox button, and Space on a button is the button's
+    await p.ev('document.activeElement.blur()');
+    // The page presses the same slot by itself on many boards. `__site.took`: the preview that took the visitor's key,
+    // the one a key went down on while the page handled the keydown.
+    await p.ev(`(() => { addEventListener('keydown', () => { __site.down = 0; }, true); addEventListener('keydown', () => { __site.took = __site.down; }); let n = 0; const tick = () => { __site.frames = ++n; requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()`);
+    // what a failure needs to be read from the log: cards live, the picture width (840, or 520 on a slow machine), frames
+    const state = `JSON.stringify({ hub: window.__presets.hub(), frames: __site.frames, ms: Math.round(Date.now() - performance.timeOrigin), focus: document.activeElement.className || document.activeElement.tagName, hovered: [...document.querySelectorAll('.pcard:hover')].map((c) => c.dataset.id), took: __site.took, held: __site.heldOn(${slots.count}), renders: __site.render })`;
     const pressed = async () => {
+      await p.ev('__site.took = 0');
       await p.key('Space', ' ', false);
-      await p.waitFor('the press reaches the engine', `__site.heldKeys.includes(${first})`, 3000).catch(() => false);
+      await p.waitFor('the press reaches the engine', '__site.took', 3000).catch(() => false);
       await sleep(400);
-      return (await p.stats()).heldKeys.includes(first);
+      return p.ev(`__site.holds(__site.took, ${first})`);
     };
     const shot = async (sel, name) => {
       if (!process.env.SHOT_DIR) return;
@@ -428,14 +439,15 @@ export async function presetsMoreChecks() {
       fs.writeFileSync(path.join(process.env.SHOT_DIR, name), Buffer.from(data, 'base64'));
     };
 
-    await p.hover(`${CARD(REACTIVE)} .pcard__btn`);
-    await p.waitFor('the reactive card hovered', `document.querySelector('${CARD(REACTIVE)}').matches(':hover')`);
-    check('space bar: the Space key presses the hovered card', await pressed(), `held keys ${JSON.stringify((await p.stats()).heldKeys)}`);
+    // the pointer rests on the card's name, on no key: over the board it would press the key under it, the bar too
+    await p.hover(`${CARD(REACTIVE)} .pcard__text`);
+    await p.waitFor('the reactive card hovered and live', `document.querySelector('${CARD(REACTIVE)}').matches(':hover[data-live]')`);
+    check('space bar: the Space key presses the hovered card', await pressed(), await p.ev(state));
     await shot(`${CARD(REACTIVE)} canvas`, 'space-bar-card.png');
     await p.key('Space', ' ');
 
     // The visitor presses the key the page is pressing by itself on that card at that moment and holds it while the page's
-    // presses go on for a whole round: it stays down until the visitor lets go. The pointer rests on the card's name, on no key.
+    // presses go on for a whole round: it stays down until the visitor lets go.
     // It is the only card, so that every key held on this board is one of its own.
     await p.ev(`(() => { const e = document.querySelector('#pr-search'); e.value = ${JSON.stringify(nameOf(REACTIVE))}; e.dispatchEvent(new Event('input')); })()`);
     await p.waitFor('the one card live', `${dataLive} === 1`);
@@ -444,25 +456,25 @@ export async function presetsMoreChecks() {
     const cardKept = await p.ev(`new Promise((res, rej) => {
       const key = (type) => document.body.dispatchEvent(new KeyboardEvent(type, { code: 'Space', key: ' ', bubbles: true }));
       const down = () => __site.heldOn(${slots.count});
-      const end = performance.now() + 40000;
-      let held = false;
+      const end = Date.now() + 40000;
+      let card = 0; // the preview the visitor holds the bar on
+      __steady(true);
+      let from = 0;
       let others = 0; // presses of the page after its pause, while the visitor holds the bar
-      let was = 0;
+      // counted at the engine: a slow frame makes a press and its release at once, and no look in between sees it
       const look = () => {
-        const now = down();
-        if (!held && now.includes(${first})) { held = true; key('keydown'); }
-        else if (held) {
-          if (!now.includes(${first})) return res({ others, kept: false });
-          if (now.length > was) others++;
-          was = now.length;
-          if (others > 8) { key('keyup'); return res({ others, kept: true, after: down().includes(${first}) }); }
+        if (!card && down().includes(${first})) { key('keydown'); __steady(false); card = __site.took; from = __site.downs(card); }
+        else if (card) {
+          others = __site.downs(card) - from;
+          if (!__site.holds(card, ${first})) return res({ others, kept: false });
+          if (others > 8) { key('keyup'); return res({ others, kept: true, after: __site.holds(card, ${first}) }); }
         }
-        if (performance.now() > end) return rej(new Error(held ? 'the page stopped pressing keys: ' + others : 'the page never pressed the bar by itself'));
+        if (Date.now() > end) return rej(new Error((card ? 'the page stopped pressing keys: ' + others : 'the page never pressed the bar by itself') + ' ' + ${state}));
         setTimeout(look, 0);
       };
       look();
     })`);
-    check('space bar: a key the visitor holds on a hovered card is not let go by the page\'s own presses', cardKept.kept && !cardKept.after, JSON.stringify(cardKept));
+    check('space bar: a key the visitor holds on a hovered card is not let go by the page\'s own presses', cardKept.kept && !cardKept.after, `${JSON.stringify(cardKept)} ${await p.ev(state)}`);
 
     await p.ev(`document.querySelector('${CARD(REACTIVE)} .pcard__btn').click()`);
     await p.waitFor('the detail', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
@@ -471,20 +483,23 @@ export async function presetsMoreChecks() {
     // the visitor presses the key the page is pressing by itself at that moment: it stays down until the visitor lets go
     const kept = await p.ev(`new Promise((res, rej) => {
       const key = (type) => document.body.dispatchEvent(new KeyboardEvent(type, { code: 'Space', key: ' ', bubbles: true }));
-      const end = performance.now() + 15000;
+      const end = Date.now() + 40000; // the page's first press of the bar is some 30 steady frames away
+      __steady(true);
       const look = () => {
-        if (__site.heldKeys.includes(${first})) {
+        if (__site.heldOn(${slots.count}).includes(${first})) {
           key('keydown');
+          __steady(false);
+          const board = __site.took;
           const from = __site.render;
-          const after = () => { if (__site.render < from + 16) return setTimeout(after, 20); const held = __site.heldKeys.includes(${first}); key('keyup'); res(held); };
+          const after = () => { if (__site.render < from + 16) return setTimeout(after, 20); const held = __site.holds(board, ${first}); key('keyup'); res(held); };
           after();
-        } else if (performance.now() > end) rej(new Error('the page never pressed the bar by itself'));
+        } else if (Date.now() > end) rej(new Error('the page never pressed the bar by itself ' + ${state}));
         else setTimeout(look, 0);
       };
       look();
     })`);
-    check('space bar: a press during the page\'s own press of the same key stays down', kept);
-    check('space bar: the Space key presses the detail preview', await pressed(), `held keys ${JSON.stringify((await p.stats()).heldKeys)}`);
+    check('space bar: a press during the page\'s own press of the same key stays down', kept, await p.ev(state));
+    check('space bar: the Space key presses the detail preview', await pressed(), await p.ev(state));
     await shot('#pr-board', 'space-bar.png');
     await p.key('Space', ' ');
     none(p);

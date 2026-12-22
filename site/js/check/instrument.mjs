@@ -4,6 +4,12 @@ export const INSTRUMENT = `(() => {
   const lastT = new Map();
   const held = new Map();
   s.heldOn = () => []; // the keys held on the previews with that many keys: tells the boards of the grid from the opening's
+  s.boards = () => 0; // the previews with that many keys
+  // one preview's own keys: many boards press the same key by themselves
+  s.down = 0; // the preview a key went down on last
+  const downs = new Map(); // preview -> keys that went down on it
+  s.downs = (h) => downs.get(h) ?? 0;
+  s.holds = (h, i) => !!held.get(h)?.has(i);
   // the hero's preview is the one with a layer named 'Your keys'; lastLit alone may be of any board on the page
   const heroes = new Set();
   s.heroLit = -1;
@@ -26,11 +32,12 @@ export const INSTRUMENT = `(() => {
     const x = r.instance.exports;
     const w = { ...x };
     s.heldOn = (count) => [...held].flatMap(([h, k]) => (x.ls_key_count(h) === count ? [...k] : []));
-    const created = (make) => (...v) => { const h = make(...v); if (h) { s.create++; lastT.delete(h); held.set(h, new Set()); const text = new TextDecoder().decode(new Uint8Array(x.memory.buffer, v[0], v[1])); texts.set(h, text); lits.delete(h); if (text.includes('"Your keys"')) heroes.add(h); else heroes.delete(h); } return h; };
+    s.boards = (count) => [...held.keys()].filter((h) => x.ls_key_count(h) === count).length;
+    const created = (make) => (...v) => { const h = make(...v); if (h) { s.create++; lastT.delete(h); downs.delete(h); held.set(h, new Set()); const text = new TextDecoder().decode(new Uint8Array(x.memory.buffer, v[0], v[1])); texts.set(h, text); lits.delete(h); if (text.includes('"Your keys"')) heroes.add(h); else heroes.delete(h); } return h; };
     w.ls_create = created(x.ls_create);
     w.ls_create_fitted = created(x.ls_create_fitted);
     w.ls_destroy = (h) => { s.destroy++; lastT.delete(h); held.delete(h); s.held = [...held.values()].reduce((n, k) => n + k.size, 0); return x.ls_destroy(h); };
-    w.ls_press = (h, i, d) => { s.press++; const k = held.get(h); if (k) { if (d) k.add(i); else k.delete(i); } s.held = [...held.values()].reduce((n, k2) => n + k2.size, 0); s.heldKeys = [...held.values()].flatMap((k2) => [...k2]); return x.ls_press(h, i, d); };
+    w.ls_press = (h, i, d) => { s.press++; if (d) { s.down = h; downs.set(h, s.downs(h) + 1); } const k = held.get(h); if (k) { if (d) k.add(i); else k.delete(i); } s.held = [...held.values()].reduce((n, k2) => n + k2.size, 0); s.heldKeys = [...held.values()].flatMap((k2) => [...k2]); return x.ls_press(h, i, d); };
     w.ls_render = (h, t) => {
       s.render++;
       if (t < (lastT.get(h) ?? -Infinity)) s.backwards++;
