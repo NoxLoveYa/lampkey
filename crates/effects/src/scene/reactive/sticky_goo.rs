@@ -4,8 +4,10 @@
 use led_core::{Direction, KeyState, Rgb};
 
 use super::{
-    super::space::positions,
-    glow::{Glow, between, cover, distance, events, seconds, to_line},
+    super::lights::to_segment,
+    super::space::{distance, events, mix, positions},
+    super::touches::make_room,
+    glow::{Glow, cover, seconds},
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 
@@ -54,6 +56,8 @@ struct Thread {
     neck: f32,
     /// Seconds since it broke.
     broken: Option<f32>,
+    /// Its `points` in this frame.
+    line: [[f32; 2]; PIECES + 1],
 }
 
 impl Blob {
@@ -113,7 +117,7 @@ impl Thread {
         let sag = (0.2 + 0.13 * len).min(1.15) * slack + swing;
         std::array::from_fn(|i| {
             let along = i as f32 / PIECES as f32;
-            let [x, y] = between(self.from, self.to, along);
+            let [x, y] = mix(self.from, self.to, along);
             // Never below the last row.
             [x, (y + sag * 4.0 * along * (1.0 - along)).min(floor.max(y))]
         })
@@ -123,7 +127,7 @@ impl Thread {
     fn light(&self, pos: [f32; 2], points: &[[f32; 2]; PIECES + 1]) -> (f32, f32) {
         let mut near = (f32::MAX, 0.0);
         for (i, ends) in points.windows(2).enumerate() {
-            let (d, along) = to_line(pos, ends[0], ends[1]);
+            let (d, along) = to_segment(pos, ends[0], ends[1]);
             if d < near.0 {
                 near = (d, (i as f32 + along) / PIECES as f32);
             }
@@ -142,7 +146,7 @@ impl Thread {
             };
             let at = along * PIECES as f32;
             let i = (at as usize).min(PIECES - 1);
-            d = distance(pos, between(points[i], points[i + 1], at - i as f32));
+            d = distance(pos, mix(points[i], points[i + 1], at - i as f32));
             half = 0.8;
             tip = 0.35;
         }
@@ -220,14 +224,15 @@ impl StickyGoo {
                 age: 0.0,
                 neck: THREAD / (1.0 + 0.3 * busy as f32),
                 broken: None,
+                line: [from.pos; PIECES + 1],
             });
         }
         // Goo already on this key stays part of the new blob.
         let mut mass = FRESH;
         if let Some(i) = self.blobs.iter().position(|b| b.pos == pos) {
             mass = self.blobs.remove(i).mass.max(FRESH);
-        } else if self.blobs.len() >= MAX_BLOBS {
-            self.blobs.remove(0);
+        } else {
+            make_room(&mut self.blobs, MAX_BLOBS, |b| b.held);
         }
         self.blobs.push(Blob {
             pos,
@@ -245,8 +250,8 @@ impl Effect for StickyGoo {
     /// `OnInput`.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         self.advance(seconds(ctx, self.speed));
-        for (pos, state) in events(ctx) {
-            match state {
+        for (ev, pos) in events(ctx) {
+            match ev.state {
                 KeyState::Down => self.press(pos),
                 KeyState::Up => {
                     for blob in self.blobs.iter_mut().filter(|b| b.pos == pos) {
@@ -257,15 +262,17 @@ impl Effect for StickyGoo {
             }
         }
         let floor = ctx.size[1] - 0.5;
-        let threads: Vec<_> = self.threads.iter().map(|t| (t, t.points(floor))).collect();
+        for thread in &mut self.threads {
+            thread.line = thread.points(floor);
+        }
         for (px, pos) in out.iter_mut().zip(positions(ctx)) {
             let mut glow = Glow::default();
             for blob in &self.blobs {
                 let (level, at) = blob.light(pos);
                 glow.add(level, at);
             }
-            for (thread, points) in &threads {
-                let (level, at) = thread.light(pos, points);
+            for thread in &self.threads {
+                let (level, at) = thread.light(pos, &thread.line);
                 glow.add(level, at);
             }
             glow.put(&self.colors, px);

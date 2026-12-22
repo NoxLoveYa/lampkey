@@ -4,12 +4,13 @@
 use led_core::{Direction, KeyState, Rgb};
 
 use super::{
+    super::touches::make_room,
     super::{
-        space::positions,
+        space::{events, positions},
         stepper::Stepper,
         tone::{alpha, gradient},
     },
-    glow::{cover, events, seconds},
+    glow::{cover, seconds},
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 
@@ -103,9 +104,7 @@ impl JellyPoke {
             self.jellies.push(jelly);
             return;
         }
-        if self.jellies.len() >= MAX_JELLIES {
-            self.jellies.remove(0);
-        }
+        make_room(&mut self.jellies, MAX_JELLIES, |j| j.held);
         self.jellies.push(Jelly {
             pos,
             held: true,
@@ -139,8 +138,8 @@ impl Effect for JellyPoke {
             }
             self.jellies.retain(|j| j.life > 0.0);
         }
-        for (pos, state) in events(ctx) {
-            match state {
+        for (ev, pos) in events(ctx) {
+            match ev.state {
                 KeyState::Down => self.press(pos),
                 KeyState::Up => {
                     for jelly in self.jellies.iter_mut().filter(|j| j.pos == pos) {

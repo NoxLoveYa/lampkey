@@ -1,12 +1,9 @@
-//! What the slow reactive scenes share: events by position, a frame's scene time, soft shapes and a pixel
-//! that several shapes add up on.
+//! What the slow reactive scenes share: a frame's scene time, soft shapes and a pixel that several shapes add
+//! up on.
 
-use led_core::{KeyState, Rgb};
+use led_core::Rgb;
 
-use super::super::{
-    space::key_pos,
-    tone::{alpha, gradient},
-};
+use super::super::tone::{alpha, gradient};
 use crate::{FrameCtx, Rgba};
 
 /// Key units over which the edge of a shape fades: about one key, so slow motion glides over the keys.
@@ -16,35 +13,6 @@ const EDGE: f32 = 0.8;
 /// rest it is long.
 pub(super) fn seconds(ctx: &FrameCtx, speed: f32) -> f32 {
     ctx.dt.as_secs_f32() * speed
-}
-
-/// This frame's presses and releases, by the key's position in key units.
-pub(super) fn events<'a>(ctx: &'a FrameCtx) -> impl Iterator<Item = ([f32; 2], KeyState)> + 'a {
-    ctx.input
-        .iter()
-        .filter_map(|ev| Some((key_pos(ctx, ev.key)?, ev.state)))
-}
-
-pub(super) fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
-    (a[0] - b[0]).hypot(a[1] - b[1])
-}
-
-/// `f` of the way from `a` to `b`.
-pub(super) fn between(a: [f32; 2], b: [f32; 2], f: f32) -> [f32; 2] {
-    [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
-}
-
-/// From `p` to the line `a`..`b`: how far it is, and how far along the nearest point lies (0 at `a`, 1 at
-/// `b`).
-pub(super) fn to_line(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> (f32, f32) {
-    let [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-    let len2 = dx * dx + dy * dy;
-    let along = if len2 > 0.0 {
-        (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    (distance(p, between(a, b, along)), along)
 }
 
 /// How much of a key a shape covers whose edge is `inside` key units further out (negative: past the edge).
@@ -87,15 +55,6 @@ impl Glow {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn to_line_stops_at_the_ends() {
-        let (a, b) = ([0.0, 0.0], [4.0, 0.0]);
-        assert_eq!(to_line([1.0, 2.0], a, b), (2.0, 0.25));
-        assert_eq!(to_line([-3.0, 4.0], a, b), (5.0, 0.0));
-        assert_eq!(to_line([7.0, 0.0], a, b), (3.0, 1.0));
-        assert_eq!(to_line([3.0, 4.0], a, a), (5.0, 0.0));
-    }
 
     #[test]
     fn glow_adds_up_and_mixes_by_strength() {

@@ -8,7 +8,6 @@ mod guard;
 mod laps;
 mod lights;
 mod noise;
-mod presses;
 mod reactive;
 mod space;
 mod stepper;
@@ -20,7 +19,6 @@ mod touches;
 use led_core::{Direction, Rgb, Scene};
 
 use self::guard::Guard;
-pub(crate) use self::guard::Limiters;
 use crate::Effect;
 
 /// A fresh instance of `scene`.
@@ -30,6 +28,7 @@ pub(crate) fn build(
     speed: f32,
     direction: Direction,
 ) -> Box<dyn Effect> {
+    let first = tone::gradient::open(&colors, 0.0);
     let effect: Box<dyn Effect> = match scene {
         // Ambient.
         Scene::Nebula => Box::new(ambient::Nebula::new(colors, speed, direction)),
@@ -95,7 +94,7 @@ pub(crate) fn build(
         // End of the reactive scenes.
     };
     if scene.needs_input() {
-        Box::new(Guard::new(effect, speed))
+        Box::new(Guard::new(effect, speed, first))
     } else {
         effect
     }

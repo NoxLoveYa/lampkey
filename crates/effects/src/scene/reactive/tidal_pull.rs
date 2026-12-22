@@ -4,8 +4,12 @@
 use led_core::{Direction, KeyState, Rgb};
 
 use super::{
-    super::{space::positions, stepper::Stepper},
-    glow::{Glow, cover, distance, events},
+    super::touches::make_room,
+    super::{
+        space::{distance, events, positions},
+        stepper::Stepper,
+    },
+    glow::{Glow, cover},
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 
@@ -141,13 +145,11 @@ impl Effect for TidalPull {
         } else {
             self.steps.reset();
         }
-        for (pos, state) in events(ctx) {
-            match state {
+        for (ev, pos) in events(ctx) {
+            match ev.state {
                 KeyState::Down => {
                     self.pulls.retain(|p| p.pos != pos);
-                    if self.pulls.len() >= MAX_PULLS {
-                        self.pulls.remove(0);
-                    }
+                    make_room(&mut self.pulls, MAX_PULLS, |p| p.held);
                     self.pulls.push(Pull {
                         pos,
                         held: true,

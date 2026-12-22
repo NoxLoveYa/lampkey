@@ -162,13 +162,13 @@ impl Canvas {
 
 #[cfg(test)]
 mod tests {
-    use led_core::{Direction, KeyEvent, KeyState, Layout, Scene};
+    use led_core::{Direction, KeyEvent, KeyState, Scene};
 
     use super::*;
     use crate::{
         KeyGrid,
         scene::build,
-        testing::{grid, ms, named},
+        testing::{board_60, grid, light, ms, named},
     };
 
     /// The scenes drawn on the canvas.
@@ -186,20 +186,6 @@ mod tests {
         Scene::Dominoes,
         Scene::Echo,
     ];
-
-    fn board_60() -> KeyGrid {
-        KeyGrid::from_layout(
-            &Layout::from_json(include_str!(
-                "../../../provider-wooting/layouts/wooting/60he-plus-ansi.json"
-            ))
-            .unwrap(),
-        )
-    }
-
-    fn light(px: Rgba) -> f32 {
-        let [r, g, b] = [px.rgb.r, px.rgb.g, px.rgb.b].map(f32::from);
-        (0.2126 * r + 0.7152 * g + 0.0722 * b) * f32::from(px.a) / (255.0 * 255.0)
-    }
 
     #[test]
     fn the_canvas_adds_light_and_hides_what_is_below() {
@@ -219,7 +205,7 @@ mod tests {
     /// Ten presses a second in white, the worst case: the board keeps its dark keys.
     #[test]
     fn typing_and_holding_stay_readable() {
-        let g = board_60();
+        let g = KeyGrid::from_layout(&board_60());
         // A stride picks the order of the keys: across the board, or row by row.
         let typing = |stride: usize| -> Vec<(usize, usize, KeyState)> {
             (0..30)

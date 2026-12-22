@@ -5,14 +5,11 @@ use std::time::Duration;
 
 use led_core::{Direction, KeyState, Rgb};
 
-use super::{
-    super::{
-        field::Field,
-        space::positions,
-        stepper::Stepper,
-        tone::{alpha, gradient, smoothstep},
-    },
-    glow::events,
+use super::super::{
+    field::Field,
+    space::{events, positions},
+    stepper::Stepper,
+    tone::{alpha, gradient, smoothstep},
 };
 use crate::{Effect, FrameCtx, Next, Rgba};
 
@@ -105,9 +102,9 @@ impl Effect for TypingHeat {
         } else {
             self.steps.reset();
         }
-        for (pos, state) in events(ctx) {
+        for (ev, pos) in events(ctx) {
             self.held.retain(|&held| held != pos);
-            if state == KeyState::Down {
+            if ev.state == KeyState::Down {
                 // Hot metal takes less.
                 let cold = 1.0 - 0.6 * (self.heat.sample(pos) / HOTTEST);
                 self.heat.bump(pos, TOUCH_RADIUS, TOUCH * cold);

@@ -1,16 +1,13 @@
 //! Reactive: a handful of fireflies. A press scares them apart and they gather again nearby; a held key is a
-//! lamp they circle. When typing stops they fly off.
+//! lamp they circle, the newest one when several are held. When typing stops they fly off.
 
 use led_core::{Direction, KeyState, Rgb};
 
-use super::{
-    super::{
-        noise::{hash, noise},
-        space::positions,
-        stepper::Stepper,
-        tone::{gradient, smoothstep},
-    },
-    glow::{distance, events},
+use super::super::{
+    noise::{hash, noise},
+    space::{distance, events, positions},
+    stepper::Stepper,
+    tone::{gradient, smoothstep},
 };
 use crate::{
     Effect, FrameCtx, Next, Rgba,
@@ -55,6 +52,13 @@ struct Fly {
     speed: [f32; 2],
 }
 
+/// The light of one pressed key.
+struct Press {
+    pos: [f32; 2],
+    flare: f32,
+    held: bool,
+}
+
 pub(crate) struct FireflySwarm {
     colors: Vec<Rgb>,
     speed: f32,
@@ -67,9 +71,10 @@ pub(crate) struct FireflySwarm {
     since: f32,
     /// The middle of the swarm: follows the keys.
     home: [f32; 2],
+    /// Whether `key` is down.
     held: bool,
-    /// The light of the pressed key.
-    flare: f32,
+    /// One per key that is down or still glows, oldest press first.
+    presses: Vec<Press>,
     /// Per key: its light and place in the colour list.
     glow: Vec<(f32, f32)>,
 }
@@ -86,7 +91,7 @@ impl FireflySwarm {
             since: 0.0,
             home: [0.0; 2],
             held: false,
-            flare: 0.0,
+            presses: Vec::new(),
             glow: Vec::new(),
         }
     }
@@ -102,7 +107,13 @@ impl FireflySwarm {
             self.age = Some(0.0);
             self.home = key;
         }
-        (self.key, self.since, self.held, self.flare) = (key, 0.0, true, 1.0);
+        (self.key, self.since, self.held) = (key, 0.0, true);
+        self.presses.retain(|p| p.pos != key);
+        self.presses.push(Press {
+            pos: key,
+            flare: 1.0,
+            held: true,
+        });
         for (i, fly) in self.flies.iter_mut().enumerate() {
             let turn = (i as f32 + hash(i as i64, 1, 1)) / FLIES as f32 * std::f32::consts::TAU;
             if fresh {
@@ -126,6 +137,20 @@ impl FireflySwarm {
         }
     }
 
+    /// Back to the newest key still down, which is a lamp at once.
+    fn release(&mut self, key: [f32; 2]) {
+        for press in self.presses.iter_mut().filter(|p| p.pos == key) {
+            press.held = false;
+        }
+        if self.key != key {
+            return;
+        }
+        match self.presses.iter().rev().find(|p| p.held) {
+            Some(press) => (self.key, self.since) = (press.pos, LAMP_AFTER),
+            None => self.held = false,
+        }
+    }
+
     fn step(&mut self, size: [f32; 2]) {
         let Some(age) = &mut self.age else { return };
         *age += STEP;
@@ -134,8 +159,11 @@ impl FireflySwarm {
             self.since += STEP;
         }
         let lamp = self.held && self.since >= LAMP_AFTER;
-        let flare = if self.held { LAMP } else { 0.0 };
-        self.flare += (flare - self.flare) * FLASH * STEP;
+        for press in &mut self.presses {
+            let rest = if press.held { LAMP } else { 0.0 };
+            press.flare += (rest - press.flare) * FLASH * STEP;
+        }
+        self.presses.retain(|p| p.held || p.flare > 0.004);
         let leaving = self.since > STAY;
         for (home, key) in self.home.iter_mut().zip(self.key) {
             *home += (key - *home) * 2.0 * STEP;
@@ -180,6 +208,7 @@ impl FireflySwarm {
         if self.since > STAY + LEAVE {
             self.age = None;
             self.glow.clear();
+            self.presses.clear();
         }
     }
 }
@@ -195,10 +224,10 @@ impl Effect for FireflySwarm {
         } else {
             self.steps.reset();
         }
-        for (pos, state) in events(ctx) {
-            match state {
+        for (ev, pos) in events(ctx) {
+            match ev.state {
                 KeyState::Down => self.press(pos),
-                KeyState::Up => self.held &= self.key != pos,
+                KeyState::Up => self.release(pos),
             }
         }
         let Some(age) = self.age else {
@@ -233,8 +262,10 @@ impl Effect for FireflySwarm {
                 glow.0 += (best.0 - glow.0) * down;
             }
             let (mut level, mut at) = (glow.0 * fade.min(1.0), glow.1);
-            if distance(pos, self.key) < 0.7 && self.flare > level {
-                (level, at) = (self.flare, 0.0);
+            for press in self.presses.iter().filter(|p| distance(pos, p.pos) < 0.7) {
+                if press.flare > level {
+                    (level, at) = (press.flare, 0.0);
+                }
             }
             let a = alpha(level);
             if a > 0 {

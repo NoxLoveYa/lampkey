@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use led_core::{EffectSpec, Frame, KeyId, Layer, Rgb, key::in_set};
 
-use crate::{Effect, FrameCtx, Next, Rgba, factory::build, scene::Limiters};
+use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame, factory::build, limiter::Limiters};
 
 /// One active layer: its effect and the settings that decide how it blends.
 struct Slot {
@@ -24,7 +24,7 @@ pub struct Compositor {
     slots: Vec<Slot>,
     /// Whether the last render had a layer that reads keys and asked for a timed frame (a fade or ripple in flight).
     reactive_animating: bool,
-    /// For a stack with a scene in it: each scene keeps its keys from strobing, their light put together need not.
+    /// For a stack with a scene in it: keeps the keys from strobing, on the colour that goes out.
     limiters: Option<Limiters>,
 }
 
@@ -54,7 +54,7 @@ impl Compositor {
             })
             .collect();
         Self {
-            limiters: (scene && slots.len() > 1).then(Limiters::default),
+            limiters: scene.then(Limiters::default),
             slots,
             reactive_animating: false,
         }
@@ -66,7 +66,8 @@ impl Compositor {
     }
 
     /// True when the last [`render`](Self::render) had a key-reading layer that wants timed frames (a fade or ripple
-    /// in flight). The daemon runs the scene at 60 fps meanwhile, whatever its cap.
+    /// in flight), or held a key of such a stack back from flashing. The daemon runs the scene at 60 fps meanwhile,
+    /// whatever its cap.
     pub fn reactive_animating(&self) -> bool {
         self.reactive_animating
     }
@@ -101,12 +102,12 @@ impl Compositor {
                 );
             }
         }
-        if let Some(limiters) = &mut self.limiters {
-            let mut shown: Vec<Rgba> = frame.iter().map(|&c| Rgba::opaque(c)).collect();
-            limiters.limit(ctx, &mut shown);
-            for (dst, px) in frame.iter_mut().zip(shown) {
-                *dst = scale(px.rgb, f32::from(px.a) / 255.0);
-            }
+        if let Some(limiters) = &mut self.limiters
+            && limiters.limit(ctx, &mut frame)
+        {
+            // A held key is let go within a second, also when no effect would draw again.
+            next = next.merge(next_frame(ctx.t));
+            self.reactive_animating |= self.slots.iter().any(|s| s.effect.needs_input());
         }
         (Frame::from(frame), next)
     }

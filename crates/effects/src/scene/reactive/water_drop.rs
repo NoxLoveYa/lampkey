@@ -1,14 +1,16 @@
 //! Reactive: each press is a drop into a small pool. A height field carries the rings, so they cross,
 //! add up and come back from the edges.
 
-use led_core::{Direction, KeyState, Rgb};
+use std::time::Duration;
+
+use led_core::{Direction, KeyId, KeyState, Rgb};
 
 use super::super::{
     field::Field,
-    presses::Presses,
-    space::positions,
+    space::{events, positions},
     stepper::Stepper,
     tone::{alpha, gradient, smoothstep},
+    touches::make_room,
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 
@@ -26,9 +28,10 @@ const LEAK: f32 = 0.998;
 const DROP_RADIUS: f32 = 1.6;
 const DROP: f32 = 1.0;
 const LIFT: f32 = -0.4;
-/// Heights below `FAINT` are dark, above `FULL` fully lit.
+/// Heights below `FAINT` are dark, above `FULL` fully lit. A trough is this much as bright as a crest.
 const FAINT: f32 = 0.028;
 const FULL: f32 = 0.19;
+const TROUGH: f32 = 0.35;
 /// Seconds the pressed key itself glows at speed 1.0.
 const SPLASH: f32 = 0.22;
 /// More than this many splashes at once drop the oldest.
@@ -41,7 +44,11 @@ pub(crate) struct WaterDrop {
     now: Field,
     before: Field,
     steps: Stepper,
-    presses: Presses,
+    /// The keys still splashing, and since when; oldest first.
+    splashes: Vec<([f32; 2], Duration)>,
+    /// The keys that went down on this board: only their release lifts the water. A scene made new while a key
+    /// is down stays dark when it comes up.
+    down: Vec<KeyId>,
     /// False once the pool is flat: nothing is simulated then.
     moving: bool,
 }
@@ -54,7 +61,8 @@ impl WaterDrop {
             now: Field::new(CELL),
             before: Field::new(CELL),
             steps: Stepper::new(STEP, MAX_STEPS),
-            presses: Presses::new(MAX_SPLASHES),
+            splashes: Vec::with_capacity(MAX_SPLASHES),
+            down: Vec::new(),
             moving: false,
         }
     }
@@ -102,20 +110,33 @@ impl Effect for WaterDrop {
         } else {
             self.steps.reset();
         }
-        let (now, before, moving) = (&mut self.now, &mut self.before, &mut self.moving);
-        self.presses.take(ctx, |pos, state| {
-            let height = match state {
-                KeyState::Down => DROP,
-                KeyState::Up => LIFT,
+        for (ev, pos) in events(ctx) {
+            let key = ev.key.base();
+            let height = match ev.state {
+                KeyState::Down => {
+                    if !self.down.contains(&key) {
+                        self.down.push(key);
+                    }
+                    make_room(&mut self.splashes, MAX_SPLASHES, |_| false);
+                    self.splashes.push((pos, ev.t));
+                    DROP
+                }
+                KeyState::Up => {
+                    let Some(i) = self.down.iter().position(|&k| k == key) else {
+                        continue;
+                    };
+                    self.down.swap_remove(i);
+                    LIFT
+                }
             };
             // Into both: the drop starts at rest and splits into a ring.
-            now.bump(pos, DROP_RADIUS, height);
-            before.bump(pos, DROP_RADIUS, height);
-            *moving = true;
-        });
+            self.now.bump(pos, DROP_RADIUS, height);
+            self.before.bump(pos, DROP_RADIUS, height);
+            self.moving = true;
+        }
         let splash = SPLASH / self.speed;
-        self.presses
-            .retain(|p| ctx.t.saturating_sub(p.at).as_secs_f32() < splash);
+        self.splashes
+            .retain(|&(_, at)| ctx.t.saturating_sub(at).as_secs_f32() < splash);
         if self.moving && !self.stirred() {
             self.now.values_mut().fill(0.0);
             self.before.values_mut().fill(0.0);
@@ -125,13 +146,18 @@ impl Effect for WaterDrop {
         for (px, pos) in out.iter_mut().zip(positions(ctx)) {
             let height = self.now.sample(pos);
             // A trough is a third as bright as a crest: rings read as bright and dim bands.
-            let strength = height.max(-height * 0.35);
+            let strength = height.max(-height * TROUGH);
             let mut level = smoothstep(FAINT, FULL, strength);
-            // Where in the colour list: crests near the first colour, troughs at the last.
-            let mut at = 0.5 - height * 2.2;
-            for press in self.presses.iter() {
-                let age = ctx.t.saturating_sub(press.at).as_secs_f32() / splash;
-                let near = (pos[0] - press.pos[0]).hypot(pos[1] - press.pos[1]) < 0.8;
+            // Where in the colour list, over the heights that light a key: crests over the first half, the
+            // highest at the first colour; troughs over the second, the deepest at the last.
+            let mut at = if height > 0.0 {
+                0.5 - (height - FAINT) * 2.5
+            } else {
+                0.5 + (-height - FAINT / TROUGH) * 1.2
+            };
+            for &(spot, since) in &self.splashes {
+                let age = ctx.t.saturating_sub(since).as_secs_f32() / splash;
+                let near = (pos[0] - spot[0]).hypot(pos[1] - spot[1]) < 0.8;
                 if near && 1.0 - age > level {
                     level = 1.0 - age;
                     at = 0.0;
@@ -142,7 +168,7 @@ impl Effect for WaterDrop {
                 *px = Rgba::new(gradient::open(&self.colors, at), a);
             }
         }
-        if self.moving || !self.presses.is_empty() {
+        if self.moving || !self.splashes.is_empty() {
             next_frame(ctx.t)
         } else {
             Next::OnInput

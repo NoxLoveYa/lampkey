@@ -4,8 +4,10 @@
 use led_core::{Direction, KeyState, Rgb};
 
 use super::{
-    super::space::positions,
-    glow::{Glow, cover, events, seconds, to_line},
+    super::lights::to_segment,
+    super::space::{events, positions},
+    super::touches::make_room,
+    glow::{Glow, cover, seconds},
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 
@@ -79,12 +81,12 @@ impl Crystal {
         let length = self.length.max(0.0);
         // Full on the arm itself, though it is thinner than a key.
         let arm = |d: f32| (cover(ARM - d) / cover(ARM)).min(1.0);
-        let mut ice = arm(to_line(p, [0.0, 0.0], [length, 0.0]).0);
+        let mut ice = arm(to_segment(p, [0.0, 0.0], [length, 0.0]).0);
         for from in BRANCHES {
             let long = ((length - from) * 0.8).min(BRANCH);
             if long > 0.0 {
                 let tip = [from + long * third.cos(), long * third.sin()];
-                ice = ice.max(0.7 * arm(to_line(p, [from, 0.0], tip).0));
+                ice = ice.max(0.7 * arm(to_segment(p, [from, 0.0], tip).0));
             }
         }
         // The growing or thawing tip glistens; behind it the arm is a little darker.
@@ -126,8 +128,8 @@ impl Effect for FrostCrystals {
             crystal.advance(dt, last - i);
         }
         self.crystals.retain(|c| c.length > 0.0);
-        for (pos, state) in events(ctx) {
-            match state {
+        for (ev, pos) in events(ctx) {
+            match ev.state {
                 KeyState::Down => {
                     // The same key again freezes what is left there anew.
                     let mut length = SPROUT;
@@ -136,8 +138,8 @@ impl Effect for FrostCrystals {
                     });
                     if let Some(i) = self.crystals.iter().position(|c| c.pos == pos) {
                         length = self.crystals.remove(i).length.max(SPROUT);
-                    } else if self.crystals.len() >= MAX_CRYSTALS {
-                        self.crystals.remove(0);
+                    } else {
+                        make_room(&mut self.crystals, MAX_CRYSTALS, |c| c.held);
                     }
                     self.crystals.push(Crystal {
                         pos,

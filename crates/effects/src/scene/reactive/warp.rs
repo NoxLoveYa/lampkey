@@ -6,8 +6,9 @@ use led_core::{Direction, KeyState, Rgb};
 use super::super::{
     canvas::Canvas,
     noise::hash,
+    space::{events, mix},
     tone::{gradient, smoothstep},
-    touches::{Touches, events, mix},
+    touches::Touches,
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 
@@ -62,8 +63,8 @@ impl Effect for Warp {
             self.throttle *= (-dt / COAST).exp();
         }
         self.flown += dt * PACE * self.throttle;
-        for (_, state, _) in events(ctx) {
-            if state == KeyState::Down {
+        for (ev, _) in events(ctx) {
+            if ev.state == KeyState::Down {
                 self.throttle += (1.0 - self.throttle) * PUSH;
             }
         }

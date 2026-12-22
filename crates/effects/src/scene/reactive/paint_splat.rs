@@ -4,12 +4,14 @@
 use led_core::{Direction, KeyState, Rgb};
 
 use super::{
+    super::lights::to_segment,
+    super::touches::make_room,
     super::{
         noise::{hash, noise},
-        space::positions,
+        space::{distance, events, mix, positions},
         tone::{alpha, gradient, smoothstep},
     },
-    glow::{between, cover, distance, events, seconds, to_line},
+    glow::{cover, seconds},
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 
@@ -79,18 +81,18 @@ impl Splat {
             let (end, size) = self.drop(i);
             // Thrown hard, stopped by the board.
             let f = 1.0 - (1.0 - (self.age / FLIGHT).min(1.0)).powi(2);
-            let head = between(self.pos, end, f);
+            let head = mix(self.pos, end, f);
             covered = covered.max(cover(size - distance(pos, head)));
             if f < 1.0 {
                 // Its tail while it flies.
-                let tail = between(self.pos, end, f * 0.6);
-                covered = covered.max(0.6 * cover(0.3 - to_line(pos, tail, head).0));
+                let tail = mix(self.pos, end, f * 0.6);
+                covered = covered.max(0.6 * cover(0.3 - to_segment(pos, tail, head).0));
             }
         }
         let most = (DRIP + self.poured) * self.load;
         let length = ((self.age - DRIP_AFTER) * DRIP_SPEED).clamp(0.0, most);
         let x = self.pos[0] + (self.random(90) - 0.5) * 1.6;
-        let run = to_line(
+        let run = to_segment(
             pos,
             [x, self.pos[1]],
             [x, self.pos[1] + radius.max(0.4) + length],
@@ -163,14 +165,12 @@ impl Effect for PaintSplat {
     /// Each splat has one colour of the list, in turn. `Next`: `At` while paint is left, then `OnInput`.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         self.advance(seconds(ctx, self.speed));
-        for (pos, state) in events(ctx) {
+        for (ev, pos) in events(ctx) {
             for splat in self.splats.iter_mut().filter(|s| s.pos == pos) {
                 splat.held = false;
             }
-            if state == KeyState::Down {
-                if self.splats.len() >= MAX_SPLATS {
-                    self.splats.remove(0);
-                }
+            if ev.state == KeyState::Down {
+                make_room(&mut self.splats, MAX_SPLATS, |s| s.held);
                 let load = self
                     .splats
                     .last()

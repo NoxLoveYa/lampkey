@@ -4,12 +4,13 @@
 use led_core::{Direction, KeyState, Rgb};
 
 use super::{
+    super::touches::make_room,
     super::{
         noise::hash,
-        space::positions,
+        space::{distance, events, positions},
         tone::{gradient, smoothstep},
     },
-    glow::{distance, events, seconds},
+    glow::seconds,
 };
 use crate::{
     Effect, FrameCtx, Next, Rgba,
@@ -139,14 +140,12 @@ impl Effect for BubbleBlower {
             bubble.advance(dt);
         }
         self.bubbles.retain(|b| b.popped.is_none_or(|p| p < POP));
-        for (pos, state) in events(ctx) {
+        for (ev, pos) in events(ctx) {
             for bubble in self.bubbles.iter_mut().filter(|b| b.key == pos) {
                 bubble.free.get_or_insert(0.0);
             }
-            if state == KeyState::Down {
-                if self.bubbles.len() >= MAX_BUBBLES {
-                    self.bubbles.remove(0);
-                }
+            if ev.state == KeyState::Down {
+                make_room(&mut self.bubbles, MAX_BUBBLES, |b| b.free.is_none());
                 self.bubbles.push(Bubble {
                     key: pos,
                     height: pos[1],

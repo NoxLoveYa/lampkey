@@ -4,8 +4,14 @@
 use led_core::{Direction, KeyState, Rgb};
 
 use super::{
-    super::{noise::hash, space::positions, tone::smoothstep},
-    glow::{Glow, between, cover, distance, events, seconds, to_line},
+    super::lights::to_segment,
+    super::touches::make_room,
+    super::{
+        noise::hash,
+        space::{distance, events, mix, positions},
+        tone::smoothstep,
+    },
+    glow::{Glow, cover, seconds},
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 
@@ -61,7 +67,7 @@ impl Stem {
         let windings = (length / WINDING).ceil().max(1.0);
         let wind = WIND.min(length * 0.2) * side;
         let place = |along: f32, out: f32| {
-            let [x, y] = between(from, to, along);
+            let [x, y] = mix(from, to, along);
             let out = out + wind * (along * windings * std::f32::consts::PI).sin();
             [x + aside[0] * out, y + aside[1] * out]
         };
@@ -134,7 +140,7 @@ impl Stem {
         };
         let mut near = (f32::MAX, 0.0);
         for (i, ends) in self.points.windows(2).enumerate() {
-            let (d, along) = to_line(pos, ends[0], ends[1]);
+            let (d, along) = to_segment(pos, ends[0], ends[1]);
             let along = (i as f32 + along) / PIECES as f32;
             if d < near.0 && along <= front + 0.05 {
                 near = (d, along);
@@ -189,9 +195,7 @@ impl Vines {
                 [pos[0] + lean, size[1] + 0.3]
             }
         };
-        if self.stems.len() >= MAX_STEMS {
-            self.stems.remove(0);
-        }
+        make_room(&mut self.stems, MAX_STEMS, |s| s.held);
         self.stems.push(Stem::new(from, pos, self.grown));
         self.grown += 1;
     }
@@ -207,8 +211,8 @@ impl Effect for Vines {
             stem.advance(dt, last - i);
         }
         self.stems.retain(|s| s.age < GREEN + WITHER);
-        for (pos, state) in events(ctx) {
-            match state {
+        for (ev, pos) in events(ctx) {
+            match ev.state {
                 KeyState::Down => self.press(pos, ctx.size),
                 KeyState::Up => {
                     for stem in self.stems.iter_mut().filter(|s| s.end() == pos) {

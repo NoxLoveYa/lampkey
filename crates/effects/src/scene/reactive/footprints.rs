@@ -7,8 +7,9 @@ use std::collections::VecDeque;
 use led_core::{Direction, KeyState, Rgb};
 
 use super::{
-    super::space::positions,
-    glow::{Glow, between, distance, events, seconds},
+    super::space::{distance, events, mix, positions},
+    super::touches::make_room,
+    glow::{Glow, seconds},
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 
@@ -55,9 +56,9 @@ pub(crate) struct Footprints {
     walker: Option<Walker>,
     /// Keys it has yet to reach, next first.
     waiting: VecDeque<[f32; 2]>,
-    prints: VecDeque<Print>,
-    /// The key that is down.
-    held: Option<[f32; 2]>,
+    prints: Vec<Print>,
+    /// The keys that are down, newest last.
+    held: Vec<[f32; 2]>,
 }
 
 impl Footprints {
@@ -67,8 +68,8 @@ impl Footprints {
             speed,
             walker: None,
             waiting: VecDeque::with_capacity(MAX_WAITING),
-            prints: VecDeque::with_capacity(MAX_PRINTS),
-            held: None,
+            prints: Vec::with_capacity(MAX_PRINTS),
+            held: Vec::new(),
         }
     }
 
@@ -88,10 +89,9 @@ impl Footprints {
             return;
         }
         self.prints.retain(|p| p.pos != near);
-        if self.prints.len() >= MAX_PRINTS {
-            self.prints.pop_front();
-        }
-        self.prints.push_back(Print {
+        let held = &self.held;
+        make_room(&mut self.prints, MAX_PRINTS, |p| held.contains(&p.pos));
+        self.prints.push(Print {
             pos: near,
             age: 0.0,
             key,
@@ -100,8 +100,9 @@ impl Footprints {
     }
 
     fn press(&mut self, ctx: &FrameCtx, pos: [f32; 2]) {
+        self.held.retain(|&held| held != pos);
+        self.held.push(pos);
         self.print(ctx, pos, true, false);
-        self.held = Some(pos);
         if self.waiting.len() >= MAX_WAITING {
             self.waiting.pop_front();
         }
@@ -135,7 +136,7 @@ impl Footprints {
                 return None;
             }
             let from = walker.pos;
-            walker.pos = between(from, goal, STRIDE / d);
+            walker.pos = mix(from, goal, STRIDE / d);
             walker.left = !walker.left;
             // The right foot is one row below on the way across, one column aside on the way up or down.
             let [dx, dy] = [(goal[0] - from[0]).abs() / d, (goal[1] - from[1]).abs() / d];
@@ -150,7 +151,7 @@ impl Footprints {
                 walker.left,
             ));
         }
-        if let Some(key) = self.held {
+        if let Some(&key) = self.held.last() {
             walker.due = PACING;
             walker.idle = 0.0;
             walker.around = (walker.around + 1.0) % TURN_STEPS;
@@ -194,7 +195,7 @@ impl Effect for Footprints {
         let dt = seconds(ctx, self.speed);
         for print in &mut self.prints {
             // A held key does not fade.
-            if self.held != Some(print.pos) {
+            if !self.held.contains(&print.pos) {
                 print.age += dt;
             }
         }
@@ -209,10 +210,10 @@ impl Effect for Footprints {
         {
             self.print(ctx, pos, false, left);
         }
-        for (pos, state) in events(ctx) {
-            match state {
+        for (ev, pos) in events(ctx) {
+            match ev.state {
                 KeyState::Down => self.press(ctx, pos),
-                KeyState::Up => self.held = self.held.filter(|&held| held != pos),
+                KeyState::Up => self.held.retain(|&held| held != pos),
             }
         }
         for (px, pos) in out.iter_mut().zip(positions(ctx)) {
