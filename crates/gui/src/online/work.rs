@@ -145,42 +145,50 @@ impl Env {
 
     /// [`Env::cached`] of every entry on a worker.
     pub fn load_cached(&self, entries: Vec<IndexEntry>) {
-        let (backend, post) = (self.backend.clone(), self.post.clone());
-        (self.spawn)(Box::new(move || {
-            let presets = worker::guarded(
-                || {
-                    let read = |e: IndexEntry| {
-                        let preset = job::cached(&backend, &e)?;
-                        Some((e.id, e.sha256, preset))
-                    };
-                    entries.into_iter().filter_map(read).collect()
-                },
-                Vec::new,
-            );
-            post(Msg::Cached(presets));
-        }));
+        let backend = self.backend.clone();
+        (self.spawn)(worker::job(
+            self.post.clone(),
+            || Msg::Cached(Vec::new()),
+            move || {
+                let read = |e: IndexEntry| {
+                    let preset = job::cached(&backend, &e)?;
+                    Some((e.id, e.sha256, preset))
+                };
+                Msg::Cached(entries.into_iter().filter_map(read).collect())
+            },
+        ));
     }
 
     /// [`job::refresh_index`] on a worker.
     pub fn refresh(&self, round: u64, cancel: Cancel) {
-        let (backend, post, now) = (self.backend.clone(), self.post.clone(), self.now());
-        (self.spawn)(Box::new(move || {
-            let outcome = worker::guarded(
-                || job::refresh_index(&backend, &cancel, now),
-                || IndexOutcome::Offline,
-            );
-            post(Msg::Index { round, outcome });
-        }));
+        let (backend, now) = (self.backend.clone(), self.now());
+        let outcome = IndexOutcome::Offline;
+        (self.spawn)(worker::job(
+            self.post.clone(),
+            move || Msg::Index { round, outcome },
+            move || Msg::Index {
+                round,
+                outcome: job::refresh_index(&backend, &cancel, now),
+            },
+        ));
     }
 
     /// [`job::download`] on a worker. Progress goes out when the whole percent changes.
     pub fn download(&self, round: u64, entry: IndexEntry, commit: String, cancel: Cancel) {
         let (backend, post) = (self.backend.clone(), self.post.clone());
-        (self.spawn)(Box::new(move || {
-            let mut last = u8::MAX;
-            let id = entry.id.clone();
-            let result = worker::guarded(
-                || {
+        let report = move |id: PresetId, sha: String, result| Msg::Downloaded {
+            round,
+            id,
+            sha,
+            result: Box::new(result),
+        };
+        let (id, sha) = (entry.id.clone(), entry.sha256.clone());
+        (self.spawn)(worker::job(
+            self.post.clone(),
+            move || report(id, sha, Err(Failure::Damaged)),
+            move || {
+                let mut last = u8::MAX;
+                let result =
                     job::download(&backend, &entry, &commit, &cancel, &mut |done, total| {
                         let pct = (done * 100).checked_div(total).unwrap_or(0).min(100) as u8;
                         if pct != last {
@@ -191,16 +199,9 @@ impl Env {
                                 pct,
                             });
                         }
-                    })
-                },
-                || Err(Failure::Damaged),
-            );
-            post(Msg::Downloaded {
-                round,
-                id,
-                sha: entry.sha256.clone(),
-                result: Box::new(result),
-            });
-        }));
+                    });
+                report(entry.id.clone(), entry.sha256.clone(), result)
+            },
+        ));
     }
 }

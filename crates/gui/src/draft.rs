@@ -27,7 +27,7 @@ impl PaintError {
     pub fn text(self) -> &'static str {
         match self {
             PaintError::NoLayerLeft => "Remove a layer to add a paint layer",
-            PaintError::TooManyKeys => "A look can paint 256 keys at most",
+            PaintError::TooManyKeys => "A layer can paint 256 keys at most",
         }
     }
 }

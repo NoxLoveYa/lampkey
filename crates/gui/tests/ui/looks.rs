@@ -252,6 +252,15 @@ fn a_file_that_is_not_a_look_is_told_on_the_page() {
     ui.invoke_refused_closed();
     assert_eq!(ui.get_refused(), "");
 
+    // Not damaged: made by a newer version.
+    let newer = c.files().join("newer.json");
+    std::fs::write(&newer, "{ \"schema\": 99 }").unwrap();
+    *c.host.pick.borrow_mut() = Some(newer);
+    ui.invoke_import();
+    assert!(c.pump().is_empty());
+    let refused = ui.get_refused();
+    assert!(refused.contains("needs a newer led-setter"), "{refused}");
+
     // Over the daemon's limit: refused before it is read whole.
     let big = c.files().join("big.json");
     std::fs::write(&big, vec![b' '; 1_100_000]).unwrap();

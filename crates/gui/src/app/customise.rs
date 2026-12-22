@@ -280,6 +280,10 @@ impl App {
 
     /// Writes what the screen shows of the layer. `sliders` is false while one is dragged.
     pub(super) fn sync_customise(&self, sliders: bool) {
+        // Opening the screen writes it all.
+        if self.state.borrow().screen != Screen::Customise {
+            return;
+        }
         let Some(window) = self.window.upgrade() else {
             return;
         };

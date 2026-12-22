@@ -12,7 +12,11 @@
 use std::{
     collections::VecDeque,
     io::{self, Read, Write},
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
 };
 
@@ -49,11 +53,14 @@ impl<T: Send + 'static> Client<T> {
         let waiting = Arc::new(Mutex::new(VecDeque::<T>::new()));
         let (requests, queue) = mpsc::channel::<(Request, T)>();
 
+        // Both threads can notice that the pipe broke: said once.
+        let closed = Arc::new(AtomicBool::new(false));
         let (read_sink, read_waiting) = (sink.clone(), waiting.clone());
+        let read_closed = closed.clone();
         thread::Builder::new()
             .name("led-setter-gui-read".into())
             .spawn(move || {
-                let closed = loop {
+                let why = loop {
                     match read_frame::<_, Response>(&mut reader) {
                         Ok(Response::Event(event)) => read_sink(Incoming::Event(event)),
                         Ok(reply) => {
@@ -71,7 +78,9 @@ impl<T: Send + 'static> Client<T> {
                         Err(e) => break e.to_string(),
                     }
                 };
-                read_sink(Incoming::Closed(closed));
+                if !read_closed.swap(true, Ordering::Relaxed) {
+                    read_sink(Incoming::Closed(why));
+                }
             })?;
 
         thread::Builder::new()
@@ -94,7 +103,9 @@ impl<T: Send + 'static> Client<T> {
                             }
                         }
                         Err(e) => {
-                            sink(Incoming::Closed(e.to_string()));
+                            if !closed.swap(true, Ordering::Relaxed) {
+                                sink(Incoming::Closed(e.to_string()));
+                            }
                             break;
                         }
                     }
@@ -291,10 +302,9 @@ mod tests {
         // The writer notices a broken pipe on its next write.
         drop(daemon_in);
         client.send(Request::ListDevices, "late");
-        assert!(matches!(
-            out.recv_timeout(WAIT).unwrap(),
-            Incoming::Closed(_)
-        ));
+        // Both threads end and drop the sink, with nothing more said.
+        drop(client);
+        assert!(out.recv_timeout(WAIT).is_err());
     }
 
     #[test]

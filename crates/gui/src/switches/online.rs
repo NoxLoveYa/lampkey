@@ -146,14 +146,12 @@ impl Fetcher {
 
     /// Starts one fetch. Always ends with one `post`, even when the worker panics.
     pub fn start(&self, current: Index, cache: PathBuf) {
-        let (transport, url, post) = (self.transport.clone(), self.url.clone(), self.post.clone());
-        (self.spawn)(Box::new(move || {
-            let result = worker::guarded(
-                || fetch(transport.as_ref(), &url, &current, &cache),
-                || Fetched::Failed("the list check stopped unexpectedly".into()),
-            );
-            post(result);
-        }));
+        let (transport, url) = (self.transport.clone(), self.url.clone());
+        (self.spawn)(worker::job(
+            self.post.clone(),
+            || Fetched::Failed("the list check stopped unexpectedly".into()),
+            move || fetch(transport.as_ref(), &url, &current, &cache),
+        ));
     }
 }
 

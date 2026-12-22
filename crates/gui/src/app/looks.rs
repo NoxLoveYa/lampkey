@@ -4,8 +4,13 @@
 use std::{io, path::Path, rc::Rc};
 
 use led_core::{
-    EffectKind, Layer, ProfileId, Rgb, device::DeviceStatus, effect::MAX_NAME_CHARS, ipc::Request,
-    preset::Preset, profile::PROFILE_JSON_LIMIT, profile_file::ProfileFile,
+    EffectKind, Layer, ProfileId, Rgb,
+    device::DeviceStatus,
+    effect::MAX_NAME_CHARS,
+    ipc::Request,
+    preset::Preset,
+    profile::PROFILE_JSON_LIMIT,
+    profile_file::{ProfileFile, StoreError},
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -504,13 +509,18 @@ impl App {
         };
         let name = file_name(&path);
         match read_profile_json(&path) {
-            Ok(json) if ProfileFile::from_json(&json).is_ok() => {
-                self.set_refused("");
-                self.send(Request::ImportProfile { json }, Tag::Import);
-            }
-            Ok(_) => self.set_refused(&format!(
-                "\u{201c}{name}\u{201d} is not a look. It may be damaged, or made by another app."
-            )),
+            Ok(json) => match ProfileFile::from_json(&json) {
+                Ok(_) => {
+                    self.set_refused("");
+                    self.send(Request::ImportProfile { json }, Tag::Import);
+                }
+                Err(StoreError::UnknownSchema { .. }) => self.set_refused(&format!(
+                    "\u{201c}{name}\u{201d} needs a newer led-setter."
+                )),
+                Err(_) => self.set_refused(&format!(
+                    "\u{201c}{name}\u{201d} is not a look. It may be damaged, or made by another app."
+                )),
+            },
             Err(e) => {
                 log::warn!("cannot read {}: {e}", path.display());
                 self.set_refused(&format!("Couldn't read \u{201c}{name}\u{201d}: {e}"));

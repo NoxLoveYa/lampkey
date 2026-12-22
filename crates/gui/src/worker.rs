@@ -1,5 +1,5 @@
 //! What the GUI's network jobs share: a way to start a job on a thread of its own, a way to report back to the UI
-//! thread, and a guard so a job that panics still ends with its one report. The thread and the post are injected,
+//! thread, and [`job`], so a job that panics or never starts still ends with its one report. The thread and the post are injected,
 //! so tests run a job on the spot.
 
 use std::{
@@ -22,7 +22,55 @@ pub fn thread(name: &'static str) -> Spawn {
     })
 }
 
-/// The result of `job`, or of `on_panic` when `job` panics.
-pub fn guarded<T>(job: impl FnOnce() -> T, on_panic: impl FnOnce() -> T) -> T {
-    catch_unwind(AssertUnwindSafe(job)).unwrap_or_else(|_| on_panic())
+/// A job for a [`Spawn`] that ends with exactly one report: that of `run`, or `failed` when `run` panics or the job
+/// is dropped without having run because no thread could be started.
+pub fn job<T: 'static>(
+    post: Post<T>,
+    failed: impl FnOnce() -> T + Send + 'static,
+    run: impl FnOnce() -> T + Send + 'static,
+) -> Box<dyn FnOnce() + Send> {
+    let mut report = Report {
+        post,
+        failed: Some(failed),
+    };
+    Box::new(move || {
+        // After a panic the report is still armed, and posts `failed` as it is dropped.
+        if let Ok(done) = catch_unwind(AssertUnwindSafe(run)) {
+            report.failed = None;
+            (report.post)(done);
+        }
+    })
+}
+
+/// Posts `failed` when dropped with it still there.
+struct Report<T, F: FnOnce() -> T> {
+    post: Post<T>,
+    failed: Option<F>,
+}
+
+impl<T, F: FnOnce() -> T> Drop for Report<T, F> {
+    fn drop(&mut self) {
+        if let Some(failed) = self.failed.take() {
+            log::error!("a worker job did not finish");
+            (self.post)(failed());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    #[test]
+    fn a_job_reports_once_whether_it_ends_panics_or_never_runs() {
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let log = said.clone();
+        let post: Post<&str> = Arc::new(move |m| log.lock().unwrap().push(m));
+        job(post.clone(), || "failed", || "done")();
+        job(post.clone(), || "panicked", || panic!("a test"))();
+        drop(job(post, || "never ran", || "done"));
+        assert_eq!(*said.lock().unwrap(), ["done", "panicked", "never ran"]);
+    }
 }
