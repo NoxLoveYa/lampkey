@@ -136,7 +136,7 @@ Evidence:
 | Switch overrides | Stored on `Space`; apply to every light through `lookup`. |
 | IPC | A frame has one colour per slot of the layout the daemon sends with it. |
 | Layout check (`crates/daemon/src/engine/devices.rs`) | "Has key" is `slots(key).next().is_some()`; `lit_key_frame` lights all slots of `Space` through `Frame::set`. The `Space`-before-halves rule stays. |
-| Site and wasm (`effects-wasm`, `site/js`) | The site loads the same layout JSON: waves cross the bar, `Preview::press` on a segment sends `Space.n` and `KeyLight` lights the whole bar. `player.js` maps the keyboard's `Space` to the first slot and sinks the bar's caps together. shortcut: `space-bar.js` joins slots with consecutive `n` only and the boards draw the legend on its slot, so a bar of four shows a gap in the middle and an off-centre "Space" until the site changes. `site/js/site.check.mjs` presses Space on `wooting/60he-ansi` and still expects five slots. |
+| Site and wasm (`effects-wasm`, `site/js`) | The site loads the same layout JSON: `Preview::press` on a segment sends `Space.n` and `KeyLight` lights the whole bar. `player.js` maps the keyboard's `Space` to the first slot and sinks the bar's caps together. The bar is one cap with no legend: the 2D board joins each slot to the next one the layout has and colours each, so a wave crosses it. The WebGL board paints the whole cap in the average of its slots. `site/js/engine.check.mjs` checks the joins on every split layout, `site/js/check/presets.mjs` presses Space on `wooting/60he-ansi`. |
 | Provider | `buffer.rs` writes one cell per key. |
 
 ## 7. Risks and open questions
