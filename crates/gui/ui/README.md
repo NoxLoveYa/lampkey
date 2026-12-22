@@ -48,7 +48,7 @@ Owners keep `current`, `checked`, `on-now` and `value` bound to their state and 
 | Widget | Notes |
 |---|---|
 | `Button` | `kind`: `plain`, `main` (one per screen), `quiet`; `small`, `icon`; an icon alone needs a `tip`. A `quiet` one at the edge of a column stands 10 px further out, so that its text is on the edge |
-| `MenuButton`, `Menu` | `rows: [MenuRow]`, `picked(i)`, `opening()` to fill the rows |
+| `MenuButton`, `Menu` | `rows: [MenuRow]`, `picked(i)`, `opening()` to fill the rows. For larger pictures `picture-width`, `picture-height` and `most` (the widest); `start` is the row with the first focus; `pointed(i)` to show what a row would do, -1 when it closes |
 | `Segments`, `Chips`, `ToggleChips` | one of a few; one filter; sets that can be on together |
 | `Switch`, `Slider`, `SliderRow`, `Field`, `Search` | |
 | `Card`, `LargeCard` | pictures of lighting, see Covers; `called <=> root.called` for the arrows, `LargeCard` also `stop <=> root.stop` |

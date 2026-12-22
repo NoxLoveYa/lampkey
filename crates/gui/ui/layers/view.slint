@@ -141,6 +141,8 @@ export component LayersScreen inherits StageScreen {
 
                 Label {
                     min-width: 0px;
+                    // Beside long texts in a narrow window it goes: half a hint is none.
+                    visible: self.width >= self.preferred-width;
                     text: LayersUi.cards.length > 1 ? "The first one lies on top" : "";
                     overflow: elide;
                 }
@@ -161,6 +163,22 @@ export component LayersScreen inherits StageScreen {
             if LayersUi.cards.length > 0: Rectangle {
                 width: 8px;
                 horizontal-stretch: 0;
+            }
+
+            if root.several: MenuButton {
+                on: Ground.sheet;
+                icon: Icons.mix;
+                text: "Mix: " + LayersUi.mix;
+                enabled: LayersUi.can-mix;
+                tip: LayersUi.can-mix ? "" : "Nothing below to mix with";
+                rows: LayersUi.mix-rows;
+                start: LayersUi.mix-at;
+                picture-width: 80px;
+                picture-height: 30px;
+                most: 464px;
+                opening => { LayersUi.mix-opening(self.picture-width / 1phx, self.picture-height / 1phx); }
+                pointed(i) => { LayersUi.mix-pointed(i); }
+                picked(i) => { LayersUi.mix-picked(i); }
             }
 
             if LayersUi.cards.length > 0: Button {

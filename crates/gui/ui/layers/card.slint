@@ -87,6 +87,40 @@ export component LayerFace inherits Rectangle {
         border-radius: Tokens.radius-card;
     }
 
+    // The mode it mixes with, in a corner cut out of the picture. On a low card the word would leave no picture.
+    if root.card.mix != "" && Pile.flat: Rectangle {
+        x: parent.width - Pile.pad - self.width;
+        y: Pile.pad;
+        width: 22px;
+        height: Pile.picture;
+        background: root.fill;
+
+        Icon {
+            x: 5px;
+            size: 15px;
+            glyph: Icons.mix;
+            tint: root.card.chosen ? Tokens.on-ink : Tokens.soft;
+        }
+    }
+
+    if root.card.mix != "" && !Pile.flat: Rectangle {
+        x: parent.width - Pile.pad - self.width;
+        y: Pile.pad + Pile.picture - self.height;
+        width: mode.preferred-width + 14px;
+        height: 20px;
+        border-top-left-radius: Tokens.radius-control;
+        background: root.fill;
+
+        mode := Words {
+            x: 9px;
+            text: root.card.mix;
+            color: root.card.chosen ? Tokens.on-ink : Tokens.soft;
+            font-size: Tokens.text-tiny;
+            font-weight: Tokens.weight-strong;
+            accessible-role: none;
+        }
+    }
+
     label := Words {
         x: Pile.many ? 8px : 10px;
         y: Pile.pad + Pile.picture + (Pile.many ? 1px : 4px);
@@ -144,6 +178,9 @@ export component LayerCard inherits GroupCard {
     // The pointer took it this far.
     callback dragged(length, length);
 
+    // What the card does not say, or not in words.
+    property <string> note: root.card.under != "" ? root.card.under
+        : Pile.flat && root.card.mix != "" ? "Mix: " + root.card.mix : "";
     property <bool> held: LayersUi.lifted == root.index;
     property <length> from-x;
     property <length> from-y;
@@ -167,9 +204,10 @@ export component LayerCard inherits GroupCard {
     accessible-checkable: true;
     accessible-checked: root.card.chosen;
     name: root.card.name + (root.card.hidden ? ", hidden" : "") + ", layer " + (root.index + 1)
+        + (root.card.mix != "" ? ", mix " + root.card.mix : "")
         + (root.card.under != "" ? ". " + root.card.under : "") + ". Alt and arrows move it";
-    tip: root.slides ? "" : face.cut && root.card.under != "" ? root.card.name + ". " + root.card.under
-        : root.card.under != "" ? root.card.under : face.cut ? root.card.name : "";
+    tip: root.slides ? "" : face.cut && root.note != "" ? root.card.name + ". " + root.note
+        : root.note != "" ? root.note : face.cut ? root.card.name : "";
     tab-stop: LayersUi.stop == root.index;
     border-radius: Tokens.radius-card;
     focus-moved(on) => {
