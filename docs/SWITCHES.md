@@ -98,7 +98,8 @@ scenes round to nearest. Accepted: boosting channels above 1.0 instead would cli
   `eye-manual` or `meter` (with `instrument`). Name and housing ≤ 64 chars, ≤ 32
   calibrations, file ≤ 8 KiB.
 - `index.json`: `{ schema, generated, commit, switches: [{ id, name, maker, housing,
-  wootility, gains, status, n }] }`. CI sets `gains` = per-channel median, renormalised, and:
+  wootility, gains, status, n }] }`. CI sets `gains` = per-channel median, renormalised
+  (a `meter` reading counts as three calibrations by eye), and:
   - `unmeasured`: no calibration, `gains` null.
   - `unverified`: one calibration, or several that disagree.
   - `verified`: one `meter`, or ≥ 2 authors whose gains agree within 0.08 per channel.

@@ -21,6 +21,8 @@ pub const MAX_CALIBRATIONS: usize = 32;
 pub const MAX_TEXT: usize = 64;
 /// Two calibrations agree when no channel differs by more than this.
 pub const AGREE: f32 = 0.08;
+/// A meter reading counts as this many calibrations by eye in the published gains.
+const METER_WEIGHT: usize = 3;
 const MAX_ID_PART: usize = 48;
 /// Makers no file under `switches/` may use: `yours/<slug>` is the id of a file on the user's computer.
 pub const RESERVED_MAKERS: [&str; 1] = ["yours"];
@@ -87,7 +89,7 @@ pub enum Status {
 /// What the index publishes for a file.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Summary {
-    /// Median of the calibrations, renormalised. `None` when unmeasured.
+    /// Median of the calibrations, a meter reading counted [`METER_WEIGHT`] times, renormalised. `None` when unmeasured.
     pub gains: Option<Gains>,
     pub status: Status,
     /// Number of calibrations.
@@ -231,11 +233,18 @@ impl SwitchFile {
 
     /// Published gains, status and calibration count.
     pub fn summary(&self) -> Summary {
-        let list: Vec<Gains> = self.calibrations.iter().map(|c| c.gains).collect();
+        let list: Vec<Gains> = self
+            .calibrations
+            .iter()
+            .flat_map(|c| {
+                let weight = if c.how == How::Meter { METER_WEIGHT } else { 1 };
+                std::iter::repeat_n(c.gains, weight)
+            })
+            .collect();
         Summary {
             gains: median(&list),
             status: status_of(&self.calibrations),
-            n: list.len(),
+            n: self.calibrations.len(),
         }
     }
 }
@@ -379,6 +388,23 @@ mod tests {
             status_of(&[a, cal("b", [0.91, 0.77, 0.63])]),
             Status::Unverified
         );
+    }
+
+    #[test]
+    fn a_meter_reading_counts_as_three_calibrations_by_eye() {
+        let meter = Calibration {
+            how: How::Meter,
+            instrument: Some("i1Display Pro".into()),
+            ..cal("Meter", [1.0, 0.7, 0.6])
+        };
+        let eye = [1.0, 0.9, 0.9];
+        let published = |eyes: usize| {
+            let mut list = vec![cal("Eye", eye); eyes];
+            list.push(meter.clone());
+            file(list).summary()
+        };
+        assert_eq!((published(2).gains, published(2).n), (Some(meter.gains), 3));
+        assert_eq!((published(4).gains, published(4).n), (Some(eye), 5));
     }
 
     #[test]
