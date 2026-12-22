@@ -168,7 +168,10 @@ fn a_press_fades_although_the_clock_goes_back() {
     assert!(p.render(10_050.0).iter().any(|b| *b != 0));
     p.press(0, false);
     p.render(500.0);
-    assert!(p.render(5_500.0).iter().all(|b| *b == 0), "still lit 5 s on");
+    assert!(
+        p.render(5_500.0).iter().all(|b| *b == 0),
+        "still lit 5 s on"
+    );
 }
 
 #[test]
