@@ -2,11 +2,11 @@
   "schema": 4,
   "kind": "effect",
   "name": "Warp",
-  "meta": { "author": "led-setter", "description": "Blue and violet stars rushing out of the middle.",
+  "meta": { "author": "led-setter", "description": "Icy lines of light rush off both ends of the board.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
-    { "effect": { "type": "scene", "scene": "star_field", "speed": 1.5, "direction": "right",
-                  "colors": ["#7fd0ff", "#2f7bff", "#9a4dff"] } }
+    { "effect": { "type": "scene", "scene": "star_field", "speed": 2.0, "direction": "right",
+                  "colors": ["#a4e0ff", "#59b8ff", "#1f5cff"] } }
   ]
 }
