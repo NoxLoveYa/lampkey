@@ -76,10 +76,10 @@ export component PresetsScreen inherits PageScreen {
 
             if PresetsUi.filterable: FilterRow {
                 Chips {
-                    name: "Mood";
-                    choices: PresetsUi.moods;
-                    current: PresetsUi.mood;
-                    picked(i) => { PresetsUi.mood-picked(i); }
+                    name: "What it does";
+                    choices: PresetsUi.motions;
+                    current: PresetsUi.motion;
+                    picked(i) => { PresetsUi.motion-picked(i); }
                 }
 
                 Rectangle { }

@@ -88,3 +88,22 @@ pub const FUTURE: (&str, &str) = (
     "future.json",
     r#"{ "schema": 99, "name": "Future", "layers": [] }"#,
 );
+
+/// A reactive layer alone.
+pub const SPARK: (&str, &str) = (
+    "spark.json",
+    r##"{ "schema": 2, "kind": "effect", "name": "Spark", "brightness": 1.0,
+  "layers": [ { "effect": { "type": "ripple", "speed": 1.0, "colors": ["#ffd23f", "#ff3b1f"] } } ] }"##,
+);
+
+/// One layer of every role.
+pub const STACK: (&str, &str) = (
+    "reef.json",
+    r##"{ "schema": 2, "kind": "profile", "name": "Reef", "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "paint", "keys": { "Escape": "#ff5a4a" } } },
+    { "name": "Bubble rings", "effect": { "type": "ripple", "speed": 1.0, "colors": ["#e8ffff", "#19b5e6"] } },
+    { "effect": { "type": "scene", "scene": "fireflies", "speed": 1.0, "colors": ["#ffd98a"] } },
+    { "effect": { "type": "wave", "speed": 0.3, "direction": "right", "colors": ["#0b2a6b", "#117a9e"] } }
+  ] }"##,
+);

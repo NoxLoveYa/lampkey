@@ -6,12 +6,12 @@ mod scrolled;
 
 use crate::support::{
     HEIGHT, WIDTH, click,
-    daemon::{Ctx, kinds},
+    daemon::{Ctx, kinds, pid},
     error, expire_error, move_to, press_key, press_text, resize, settle, shell, shot, shot_both,
 };
 use gui::{MenuRow, PresetCard, PresetsShow, PresetsUi, Screen, app::LookState};
 use led_core::{EffectKind, ipc::Request, preset::Preset, profile::PROFILE_JSON_LIMIT};
-use samples::{FUTURE, JUNK, LONG, STUDIO, card, card_line, go_to, on_board, open};
+use samples::{FUTURE, JUNK, LONG, SPARK, STACK, STUDIO, card, card_line, go_to, on_board, open};
 use slint::{
     ComponentHandle, LogicalPosition, Model as _,
     platform::{Key, PointerEventButton, WindowEvent},
@@ -142,34 +142,114 @@ fn using_a_preset_is_one_press_and_browsing_changes_nothing() {
     shot_both("presets-used", &c.window);
 
     // Another one takes its place, and only that one is kept.
-    ui.invoke_use(card(&c, "Ember ripple"));
+    ui.invoke_use(card(&c, "Wildfire"));
     c.pump();
-    assert_eq!(app.look_head().state, on("effect/ember-ripple"));
-    assert_eq!(kinds(&c.draft()), [EffectKind::Ripple]);
+    assert_eq!(app.look_head().state, on("effect/wildfire"));
+    assert_eq!(kinds(&c.draft()), [EffectKind::Wave]);
     assert!(!card_of(&c, "Aurora").on_keyboard);
     let names = app.profile_names();
     assert!(
-        !names.contains(&"Ember ripple".to_owned()),
+        !names.contains(&"Wildfire".to_owned()),
         "not in My looks: {names:?}"
     );
     c.app.save_profile();
     c.pump();
     assert_eq!(app.look_head().state, LookState::Saved);
     let names = app.profile_names();
-    assert!(names.contains(&"Ember ripple".to_owned()));
+    assert!(names.contains(&"Wildfire".to_owned()));
     assert!(!names.contains(&"Aurora".to_owned()));
-    let ember = card_of(&c, "Ember ripple");
-    assert!(!ember.badge.is_empty(), "In My looks");
-    assert!(ember.on_keyboard, "kept, it is still that preset");
+    let kept = card_of(&c, "Wildfire");
+    assert!(!kept.badge.is_empty(), "In My looks");
+    assert!(kept.on_keyboard, "kept, it is still that preset");
 
     // The button of the one on the keyboard leads to Customise.
-    ui.invoke_use(card(&c, "Ember ripple"));
+    ui.invoke_use(card(&c, "Wildfire"));
     c.pump();
     assert_eq!(shell(&c.window).get_screen(), Screen::Customise);
 }
 
+/// One that only answers to typing would leave the keyboard dark: it goes on the look that is there.
 #[test]
-fn search_moods_and_the_filter_narrow_the_page_together() {
+fn a_preset_without_a_base_lies_on_the_look_in_use() {
+    let c = on_board("60he-plus-ansi", &[SPARK, STACK]);
+    c.app.use_look(&pid("work"));
+    c.pump();
+    let ui = c.window.global::<PresetsUi>();
+    go_to(&c, Screen::Presets);
+    ui.invoke_source_picked(YOURS);
+    settle();
+    let (spark, stack) = (card_of(&c, "Spark"), card_of(&c, "Reef"));
+    assert_eq!(spark.made_text, "Reactive");
+    assert_eq!(spark.line, "No base. It lies on your look");
+    assert_eq!(stack.made_text, "Base + Animated + Reactive + Painted");
+    assert_eq!(stack.made.row_count(), 4);
+    shot_both("presets-roles", &c.window);
+
+    let before = c.draft();
+    ui.invoke_use(card(&c, "Spark"));
+    c.pump();
+    let after = c.draft();
+    assert_eq!(after.id, before.id, "the same look");
+    assert_eq!(after.layers[0].effect.kind(), EffectKind::Ripple);
+    assert_eq!(&after.layers[1..], &before.layers[..]);
+    assert_eq!(c.app.look_head().state, LookState::Edited);
+    let toast = || shell(&c.window).get_toast_text();
+    assert_eq!(toast(), "Spark lies on Work now");
+    let spark = card_of(&c, "Spark");
+    assert!(spark.on_keyboard && spark.action == "Customise");
+    settle();
+    shot_both("presets-laid-on", &c.window);
+
+    // Used from elsewhere it is not piled up.
+    let preset = Preset::parse(SPARK.1, PROFILE_JSON_LIMIT).unwrap();
+    c.app.use_preset("yours/spark.json", &preset);
+    c.pump();
+    assert_eq!(c.draft(), after);
+    assert_eq!(toast(), "Spark is on Work already");
+    c.app.revert_profile();
+    c.pump();
+    assert_eq!(c.draft(), before, "Undo changes takes it back");
+
+    // Undo in the message does too.
+    ui.invoke_use(card(&c, "Spark"));
+    c.pump();
+    shell(&c.window).invoke_toast_clicked();
+    c.pump();
+    assert_eq!(c.draft().layers, before.layers);
+    assert!(!card_of(&c, "Spark").on_keyboard);
+
+    // One with a base is a look of its own.
+    ui.invoke_use(card(&c, "Reef"));
+    c.pump();
+    assert_eq!(c.draft().layers.len(), 4);
+    let state = c.app.look_head().state;
+    assert!(matches!(state, LookState::Preset { .. }), "{state:?}");
+}
+
+/// A look with 16 layers has no room: nothing changes, and it is said.
+#[test]
+fn a_full_look_takes_no_preset() {
+    let c = on_board("60he-plus-ansi", &[SPARK]);
+    let mut full = Preset::parse(STACK.1, PROFILE_JSON_LIMIT).unwrap();
+    full.layers = vec![full.layers[3].clone(); 16];
+    c.app.use_preset("yours/full.json", &full);
+    c.pump();
+    go_to(&c, Screen::Presets);
+    let ui = c.window.global::<PresetsUi>();
+    ui.invoke_source_picked(YOURS);
+    let before = c.draft();
+    assert_eq!(before.layers.len(), 16);
+    ui.invoke_use(card(&c, "Spark"));
+    c.pump();
+    assert_eq!(c.draft(), before);
+    assert_eq!(
+        error(&c.window),
+        "A look has at most 16 layers. Remove one to add another."
+    );
+}
+
+#[test]
+fn the_chips_the_search_and_the_filter_narrow_the_page_together() {
     let c = on_board("60he-plus-ansi", &[STUDIO]);
     let ui = c.window.global::<PresetsUi>();
     go_to(&c, Screen::Presets);
@@ -179,14 +259,26 @@ fn search_moods_and_the_filter_narrow_the_page_together() {
         ui.invoke_searched(text.into());
     };
 
-    ui.invoke_mood_picked(1);
-    let calm = shown();
-    assert!(calm.len() > 3 && calm.len() < 33, "{calm:?}");
-    assert_eq!(ui.get_mood(), 1);
+    // What a preset does: still, or else it moves, reacts to typing, or both.
+    let chips: Vec<_> = ui.get_motions().iter().map(|m| m.text).collect();
+    assert_eq!(chips, ["All", "Still", "Moves", "Reacts to typing"]);
+    let [still, moves, typing] = [1, 2, 3].map(|chip| {
+        ui.invoke_motion_picked(chip);
+        assert_eq!(ui.get_motion(), chip);
+        shown()
+    });
+    let has = |names: &[String], name: &str| names.iter().any(|n| n == name);
+    assert!(has(&still, "Dusk") && has(&moves, "Rainbow") && has(&typing, "Ember ripple"));
+    for name in BUILT_IN {
+        let lit = has(&moves, name) || has(&typing, name);
+        assert!(lit != has(&still, name), "{name}");
+    }
+
+    ui.invoke_motion_picked(2);
     search("wave");
     let both = shown();
-    assert!(!both.is_empty() && both.len() < calm.len(), "{both:?}");
-    assert!(both.iter().all(|n| calm.contains(n)));
+    assert!(!both.is_empty() && both.len() < moves.len(), "{both:?}");
+    assert!(both.iter().all(|n| moves.contains(n)));
     settle();
     shot("presets-searched-dark");
 
@@ -199,28 +291,31 @@ fn search_moods_and_the_filter_narrow_the_page_together() {
     shot_both("presets-nothing-found", &c.window);
     ui.invoke_empty_clicked();
     assert_eq!(
-        (shown().len(), ui.get_mood(), ui.get_search().as_str()),
+        (shown().len(), ui.get_motion(), ui.get_search().as_str()),
         (33, 0, "")
     );
 
-    // Single effects only, then only what fits: both show on the button.
+    // A mood, then only what fits: both show on the button.
     let wanted = [
-        "Show",
-        "Everything",
-        "Whole looks",
-        "Single effects",
+        "Mood",
+        "Any mood",
+        "Calm",
+        "Warm",
+        "Cool",
+        "Colourful",
         "Only what fits my 60HE+",
     ];
     assert_eq!(rows(&ui.get_filters()), wanted);
-    ui.invoke_filter_picked(3);
-    assert_eq!(shown().len(), 31);
+    ui.invoke_filter_picked(2);
+    let calm = shown();
+    assert!(calm.len() > 3 && calm.len() < 33, "{calm:?}");
     assert!(ui.get_filtered());
     ui.invoke_filter_picked(1);
     assert!(!ui.get_filtered());
     ui.invoke_source_picked(YOURS);
     assert_eq!(shown(), ["Studio keys"]);
     assert_eq!(card_line(&c, "Studio keys"), "13 keys need a place");
-    ui.invoke_filter_picked(4);
+    ui.invoke_filter_picked(6);
     assert!(shown().is_empty(), "13 of its keys are not on this board");
     ui.invoke_empty_clicked();
     assert_eq!(shown(), ["Studio keys"], "the source stays");

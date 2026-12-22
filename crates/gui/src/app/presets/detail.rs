@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use led_core::{EffectSpec, Layer, Layout, Rgb};
+use led_core::{EffectSpec, Layer, Layout, Rgb, preset::Preset};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{
@@ -11,14 +11,15 @@ use super::{
         area::on,
         stage::{Source as Shows, StageView, to_color},
     },
-    card::{Looks, Mark, board_name, facts, getting_text, needs_text, places_text},
+    card::{Looks, Mark, board_name, facts, getting_text, layers_in_use, needs_text, places_text},
     files::Do,
 };
 use crate::{
-    Icons, MainWindow, MenuRow, PresetUi, Screen,
+    Icons, LayerRole, MainWindow, MenuRow, PresetUi, Screen, layer_view,
     online::Failure,
     preset_list::{Card, Mood},
     presets::{Entry, Fetch, Source},
+    roles,
     sample::with_layout,
 };
 
@@ -52,11 +53,12 @@ struct Detail {
     on_keyboard: bool,
     saved: bool,
     moods: Vec<Mood>,
-    typing: bool,
+    note: String,
     steps: bool,
 }
 
 struct Facts {
+    parts: Vec<LayerRole>,
     made_label: String,
     made: String,
     dots: Vec<Rgb>,
@@ -96,18 +98,42 @@ fn dots(colors: &[Rgb]) -> (Vec<Rgb>, usize) {
     (spread.collect(), colors.len() - DOTS)
 }
 
-/// "Effect" over "Candy wave", "3 layers" over the names of their effects.
-fn made_of(card: &Card, layers: Option<usize>) -> (String, String) {
-    let more = card.effects.len().saturating_sub(NAMES);
-    let mut names = card.effects[..card.effects.len() - more].join(", ");
+/// "Base + Reactive" over the names of the layers, from the ground up as well. Of an online preset without its file
+/// the list tells the effect, or else how many layers there are.
+fn made_of(card: &Card, preset: Option<&Preset>, layers: Option<usize>) -> (String, String) {
+    let mut names: Vec<String> = Vec::new();
+    match preset {
+        Some(preset) => {
+            for layer in preset.layers.iter().rev() {
+                let name = layer_view::title(layer);
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        None => names.clone_from(&card.effects),
+    }
+    let label = roles::words(&card.parts);
+    if names.is_empty() {
+        let count = layers.map(|n| n.to_string());
+        return ("Layers".to_owned(), count.unwrap_or_default());
+    }
+    let more = names.len().saturating_sub(NAMES);
+    let mut text = names[..names.len() - more].join(", ");
     if more > 0 {
-        names.push_str(&format!(" +{more}"));
+        text.push_str(&format!(" +{more}"));
     }
-    match layers {
-        Some(n) if n > 1 && names.is_empty() => ("Layers".to_owned(), n.to_string()),
-        Some(n) if n > 1 => (format!("{n} layers"), names),
-        _ => ("Effect".to_owned(), names),
-    }
+    (label, text)
+}
+
+/// The sentence at the foot of the page.
+fn note(card: &Card, on_keyboard: bool) -> String {
+    let over = (card.over && !on_keyboard).then_some("It has no base: Use lays it on your look.");
+    let typing = card
+        .typing
+        .then_some("Key presses are never stored or sent.");
+    let said: Vec<&str> = over.into_iter().chain(typing).collect();
+    said.join(" ")
 }
 
 fn sub_of(entry: &Entry, card: Option<&Card>, offline: bool) -> Sub {
@@ -182,7 +208,7 @@ fn detail(s: &mut State) -> Option<Detail> {
             on_keyboard: false,
             saved: false,
             moods: Vec::new(),
-            typing: false,
+            note: String::new(),
             steps,
         });
     };
@@ -254,7 +280,7 @@ fn detail(s: &mut State) -> Option<Detail> {
         rows.push((Do::Delete, true, String::new()));
     }
 
-    let (made_label, made) = made_of(&card, layers);
+    let (made_label, made) = made_of(&card, preset, layers);
     let all = match (preset, &entry.online) {
         (Some(preset), _) => colors(&preset.layers),
         (None, Some(remote)) => remote.index.colors.clone(),
@@ -281,6 +307,7 @@ fn detail(s: &mut State) -> Option<Detail> {
         main_tip,
         usable: usable || on_keyboard,
         facts: Some(Facts {
+            parts: card.parts.clone(),
             made_label,
             made,
             dots,
@@ -292,18 +319,15 @@ fn detail(s: &mut State) -> Option<Detail> {
         on_keyboard,
         saved,
         moods: moods(&card),
-        typing: card.typing,
+        note: note(&card, on_keyboard),
         steps,
         sub,
     })
 }
 
-/// The moods with a tag. What reacts to typing has a sentence instead.
+/// The moods with a tag.
 fn moods(card: &Card) -> Vec<Mood> {
-    let moods = Mood::ALL.into_iter();
-    moods
-        .filter(|m| *m != Mood::Typing && m.has(card))
-        .collect()
+    Mood::ALL.into_iter().filter(|m| m.has(card)).collect()
 }
 
 impl super::PresetsState {
@@ -402,10 +426,17 @@ impl App {
             .as_deref()
             .and_then(|k| s.presets.entry(k));
         let entry = entry.cloned();
-        let layers = match &entry {
+        let mut layers = match &entry {
             Some(entry) => s.presets.shelf.of(entry, layout).layers.to_vec(),
             None => Vec::new(),
         };
+        // What "Use" would make of it.
+        if roles::lies_over(&layers) {
+            let look = layers_in_use(s);
+            let new = |l: &&Layer| !layers.contains(l);
+            let below: Vec<Layer> = look.iter().filter(new).cloned().collect();
+            layers.extend(below);
+        }
         StageView {
             source: Shows::Layers {
                 layout: Rc::new(with_layout(layout, Layout::clone)),
@@ -443,6 +474,7 @@ impl App {
         ui.set_main_tip(view.main_tip.into());
         ui.set_readable(view.facts.is_some());
         if let Some(facts) = view.facts {
+            ui.set_parts(roles::row(&facts.parts));
             ui.set_made_label(facts.made_label.into());
             ui.set_made(facts.made.into());
             let dots = facts.dots.into_iter().map(to_color);
@@ -457,7 +489,7 @@ impl App {
         ui.set_saved(view.saved);
         let moods = view.moods.into_iter().map(|m| m.label().into());
         ui.set_moods(ModelRc::new(VecModel::from_iter(moods)));
-        ui.set_typing(view.typing);
+        ui.set_note(view.note.into());
         ui.set_steps(view.steps);
     }
 
@@ -512,24 +544,34 @@ mod tests {
     }
 
     #[test]
-    fn the_first_fact_names_the_effect_or_the_layers() {
-        let of = |id: &str| {
-            let preset = built_in(id).unwrap();
-            made_of(&Card::of(&preset), Some(preset.layers.len()))
-        };
-        assert_eq!(of("effect/candy").0, "Effect");
-        assert!(of("profile/wasd-focus").0.ends_with("layers"));
+    fn the_first_fact_names_the_layers_from_the_ground_up() {
+        let of =
+            |preset: &Preset| made_of(&Card::of(preset), Some(preset), Some(preset.layers.len()));
+        let said = |label: &str, names: &str| (label.to_owned(), names.to_owned());
+        let mut wasd = built_in("profile/wasd-focus").unwrap();
+        assert_eq!(of(&wasd), said("Base + Painted", "Board, Keys"));
+        for name in ["A", "B", "B", "C"] {
+            let mut layer = wasd.layers[0].clone();
+            layer.name = name.to_owned();
+            wasd.layers.insert(0, layer);
+        }
+        assert_eq!(of(&wasd), said("Base + Painted", "Board, Keys, A +2"));
+        // The online list knows the effect of one layer, and of several how many there are.
         let mut card = Card::of(&built_in("effect/candy").unwrap());
-        card.effects = ["A", "B", "C", "D", "E"].map(str::to_owned).to_vec();
-        assert_eq!(
-            made_of(&card, Some(5)),
-            ("5 layers".to_owned(), "A, B, C +2".to_owned())
-        );
-        // The online list says how many layers there are, not which.
+        assert_eq!(made_of(&card, None, None), said("Base", "Wave"));
         card.effects.clear();
-        assert_eq!(
-            made_of(&card, Some(4)),
-            ("Layers".to_owned(), "4".to_owned())
-        );
+        card.parts.clear();
+        assert_eq!(made_of(&card, None, Some(4)), said("Layers", "4"));
+    }
+
+    #[test]
+    fn the_note_says_what_use_does_without_a_base() {
+        let mut card = Card::of(&built_in("effect/candy").unwrap());
+        assert_eq!(note(&card, false), "");
+        card.typing = true;
+        assert_eq!(note(&card, false), "Key presses are never stored or sent.");
+        card.over = true;
+        assert!(note(&card, false).starts_with("It has no base: "));
+        assert!(!note(&card, true).contains("base"));
     }
 }

@@ -1,6 +1,5 @@
 //! The Presets page (`docs/DESIGN.md` 5.7): where its presets come from, what narrows them, its cards and what they do.
 
-use led_core::preset::Kind;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{
@@ -10,16 +9,44 @@ use super::{
 use crate::{
     Choice, CoverGroup, Icons, MainWindow, MenuRow, PresetCard, PresetsShow, PresetsUi, Screen,
     app::online::{Band, Standing},
-    preset_list::Mood,
+    preset_list::{Card, Mood},
     presets::{Source, count},
 };
+
+/// What a preset does on the keyboard: the chips besides "All".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Motion {
+    Still,
+    Moves,
+    Typing,
+}
+
+impl Motion {
+    const ALL: [Motion; 3] = [Motion::Still, Motion::Moves, Motion::Typing];
+
+    fn label(self) -> &'static str {
+        match self {
+            Motion::Still => "Still",
+            Motion::Moves => "Moves",
+            Motion::Typing => "Reacts to typing",
+        }
+    }
+
+    pub(super) fn has(self, card: &Card) -> bool {
+        match self {
+            Motion::Still => !card.moves && !card.typing,
+            Motion::Moves => card.moves,
+            Motion::Typing => card.typing,
+        }
+    }
+}
 
 /// What leaves presets out of the list.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Filter {
     pub search: String,
+    pub motion: Option<Motion>,
     pub mood: Option<Mood>,
-    pub kind: Option<Kind>,
     /// Only those the keyboard has every painted key of.
     pub fits: bool,
 }
@@ -30,12 +57,12 @@ impl Filter {
     }
 
     fn only_search(&self) -> bool {
-        self.mood.is_none() && !self.in_menu()
+        self.motion.is_none() && !self.in_menu()
     }
 
     /// Something in the filter menu is on.
     fn in_menu(&self) -> bool {
-        self.kind.is_some() || self.fits
+        self.mood.is_some() || self.fits
     }
 }
 
@@ -74,45 +101,40 @@ impl Default for Page {
 const SOURCES: [Source; 3] = [Source::BuiltIn, Source::Yours, Source::Online];
 
 /// The rows of the filter menu, by their place.
-const EVERYTHING: i32 = 1;
-const WHOLE_LOOKS: i32 = 2;
-const EFFECTS: i32 = 3;
-const FITS: i32 = 4;
+const ANY_MOOD: i32 = 1;
+const FITS: i32 = ANY_MOOD + 1 + Mood::ALL.len() as i32;
+
+/// The mood of a row after "Any mood".
+fn mood_at(row: i32) -> Option<Mood> {
+    let i = usize::try_from(row - ANY_MOOD - 1).ok()?;
+    Mood::ALL.get(i).copied()
+}
 
 fn filter_rows(filter: &Filter, board: Option<&str>) -> Vec<MenuRow> {
-    let kind = |text: &str, sub: &str, kind| MenuRow {
-        text: text.into(),
-        sub: sub.into(),
-        checked: filter.kind == kind,
+    let mood = |mood: Option<Mood>| MenuRow {
+        text: mood.map_or("Any mood", Mood::label).into(),
+        checked: filter.mood == mood,
         ..MenuRow::default()
     };
-    vec![
+    let mut rows = vec![
         MenuRow {
-            text: "Show".into(),
+            text: "Mood".into(),
             heading: true,
             ..MenuRow::default()
         },
-        kind("Everything", "", None),
-        kind(
-            "Whole looks",
-            "Several layers, or painted keys",
-            Some(Kind::Profile),
-        ),
-        kind(
-            "Single effects",
-            "One layer you can also add to a look",
-            Some(Kind::Effect),
-        ),
-        MenuRow {
-            text: format!("Only what fits my {}", board.unwrap_or("keyboard")).into(),
-            sub: "Leaves out painted keys it lacks".into(),
-            checked: filter.fits,
-            disabled: board.is_none(),
-            tip: board.map_or("There is no keyboard to fit", |_| "").into(),
-            gap: true,
-            ..MenuRow::default()
-        },
-    ]
+        mood(None),
+    ];
+    rows.extend(Mood::ALL.map(|m| mood(Some(m))));
+    rows.push(MenuRow {
+        text: format!("Only what fits my {}", board.unwrap_or("keyboard")).into(),
+        sub: "Leaves out painted keys it lacks".into(),
+        checked: filter.fits,
+        disabled: board.is_none(),
+        tip: board.map_or("There is no keyboard to fit", |_| "").into(),
+        gap: true,
+        ..MenuRow::default()
+    });
+    rows
 }
 
 /// The words of a page without cards.
@@ -136,7 +158,7 @@ struct View {
 
 const NO_MATCH: Nothing = Nothing {
     title: "No preset matches",
-    text: "Try another word, or look in all moods.",
+    text: "Try another word, or take a filter away.",
     main: "Show all presets",
     way: Way::ShowAll,
 };
@@ -252,27 +274,25 @@ impl App {
         let ui = window.global::<PresetsUi<'_>>();
         ui.set_cards(ModelRc::from(self.preset_models.cards.clone()));
         ui.set_pictures(self.cover_pictures(CoverGroup::Presets));
-        let moods = std::iter::once("All").chain(Mood::ALL.map(Mood::label));
-        let moods = moods.map(|text| Choice {
+        let motions = std::iter::once("All").chain(Motion::ALL.map(Motion::label));
+        let motions = motions.map(|text| Choice {
             text: text.into(),
             ..Choice::default()
         });
-        ui.set_moods(ModelRc::new(VecModel::from_iter(moods)));
+        ui.set_motions(ModelRc::new(VecModel::from_iter(motions)));
         on!(self, ui, on_source_picked, |a, i| a.pick_source(i));
         on!(self, ui, on_searched, |a, text| a.narrow(|f| {
             f.search = text.into();
         }));
-        on!(self, ui, on_mood_picked, |a, i| a.narrow(|f| {
-            f.mood = usize::try_from(i - 1)
+        on!(self, ui, on_motion_picked, |a, i| a.narrow(|f| {
+            f.motion = usize::try_from(i - 1)
                 .ok()
-                .and_then(|i| Mood::ALL.get(i).copied());
+                .and_then(|i| Motion::ALL.get(i).copied());
         }));
         on!(self, ui, on_filter_picked, |a, i| a.narrow(|f| match i {
-            EVERYTHING => f.kind = None,
-            WHOLE_LOOKS => f.kind = Some(Kind::Profile),
-            EFFECTS => f.kind = Some(Kind::Effect),
+            ANY_MOOD => f.mood = None,
             FITS => f.fits = !f.fits,
-            _ => {}
+            row => f.mood = mood_at(row).or(f.mood),
         }));
         on!(self, ui, on_import, |a| a.import_file());
         on!(self, ui, on_band_clicked, |a| a.online_band_clicked());
@@ -365,10 +385,10 @@ impl App {
         ui.set_filterable(view.filterable);
         let at = SOURCES.iter().position(|&o| o == source).unwrap_or(0);
         ui.set_source(at as i32);
-        let mood = filter
-            .mood
-            .and_then(|m| Mood::ALL.iter().position(|&o| o == m));
-        ui.set_mood(mood.map_or(0, |i| i as i32 + 1));
+        let motion = filter
+            .motion
+            .and_then(|m| Motion::ALL.iter().position(|&o| o == m));
+        ui.set_motion(motion.map_or(0, |i| i as i32 + 1));
         ui.set_filters(ModelRc::new(VecModel::from(filter_rows(
             &filter,
             board.as_deref(),
@@ -490,9 +510,9 @@ mod tests {
         filter.search = " x".into();
         assert!(filter.narrows() && !filter.in_menu());
         filter.search.clear();
-        filter.mood = Some(Mood::Calm);
+        filter.motion = Some(Motion::Moves);
         assert!(filter.narrows() && !filter.in_menu());
-        filter.mood = None;
+        filter.motion = None;
         filter.fits = true;
         assert!(filter.narrows() && filter.in_menu());
     }
@@ -500,7 +520,7 @@ mod tests {
     #[test]
     fn the_filter_menu_ticks_what_is_on_and_needs_a_keyboard_to_fit() {
         let filter = Filter {
-            kind: Some(Kind::Effect),
+            mood: Some(Mood::Warm),
             fits: true,
             ..Filter::default()
         };
@@ -509,10 +529,12 @@ mod tests {
             ticked.map(|(i, _)| i as i32).collect()
         };
         let rows = filter_rows(&filter, Some("60HE+"));
-        assert_eq!(ticked(&rows), [EFFECTS, FITS]);
+        assert_eq!(ticked(&rows), [3, FITS]);
+        assert_eq!((rows[3].text.as_str(), mood_at(3)), ("Warm", filter.mood));
+        assert_eq!((mood_at(ANY_MOOD), mood_at(FITS)), (None, None));
         assert_eq!(rows[FITS as usize].text, "Only what fits my 60HE+");
         let rows = filter_rows(&Filter::default(), None);
-        assert_eq!(ticked(&rows), [EVERYTHING]);
+        assert_eq!(ticked(&rows), [ANY_MOOD]);
         assert!(rows[FITS as usize].disabled);
     }
 }

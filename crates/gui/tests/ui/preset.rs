@@ -1,7 +1,7 @@
 //! One preset: its page on the stage, its facts, and what its buttons do.
 
 use crate::{
-    presets::samples::{FUTURE, JUNK, LONG, STUDIO, go_to, on_board, open},
+    presets::samples::{FUTURE, JUNK, LONG, SPARK, STACK, STUDIO, go_to, on_board, open},
     support::{
         HEIGHT, StubHost, WIDTH,
         daemon::{Ctx, pid},
@@ -53,22 +53,19 @@ fn facts(ui: &PresetUi) -> String {
 
 #[test]
 fn the_page_tells_what_a_preset_is() {
-    let c = on_board("60he-plus-ansi", &[STUDIO, LONG]);
+    let c = on_board("60he-plus-ansi", &[STUDIO, LONG, SPARK, STACK]);
     let ui = c.window.global::<PresetUi>();
     // Pictures at the still moment, not at whatever moment the test comes by.
     c.host.reduced_motion.set(true);
     c.app.refresh_reduced_motion();
     open(&c, "effect/ocean-wave");
     assert_eq!(ui.get_sub(), "Three blues rolling left to right.");
-    assert_eq!(
-        facts(&ui),
-        "Effect | Wave | 3 | Fits the 60HE+ | led-setter"
-    );
+    assert_eq!(facts(&ui), "Base | Wave | 3 | Fits the 60HE+ | led-setter");
     assert_eq!(
         (ui.get_main().as_str(), ui.get_main_enabled()),
         ("Use", true)
     );
-    assert!(ui.get_save_shown() && ui.get_save_enabled() && !ui.get_typing());
+    assert!(ui.get_save_shown() && ui.get_save_enabled() && ui.get_note().is_empty());
     assert_eq!(
         menu(&c),
         [on("Add as a layer"), off("Choose keys"), on("Export")]
@@ -76,18 +73,36 @@ fn the_page_tells_what_a_preset_is() {
     shot_both("preset-effect", &c.window);
 
     open(&c, "profile/wasd-focus");
-    let wasd = "2 layers | Painted keys, Still | 4 | Fits the 60HE+ | led-setter";
+    let wasd = "Base + Painted | Board, Keys | 4 | Fits the 60HE+ | led-setter";
     assert_eq!(facts(&ui), wasd);
     assert_eq!(menu(&c), [on("Choose keys"), on("Export")]);
 
     open(&c, "effect/ember-ripple");
-    assert!(ui.get_typing());
+    let note = ui.get_note();
+    assert!(
+        note.ends_with("Key presses are never stored or sent."),
+        "{note}"
+    );
     assert_eq!(moods(&ui), ["Warm"]);
     shot_both("preset-typing", &c.window);
 
+    // Without a base it says so, and what "Use" does. A stack names its layers from the ground up.
+    open(&c, "yours/spark.json");
+    assert_eq!(ui.get_made_label(), "Reactive");
+    let note = ui.get_note();
+    assert!(note.starts_with("It has no base: "), "{note}");
+    shot_both("preset-no-base", &c.window);
+    open(&c, "yours/reef.json");
+    assert_eq!(ui.get_made_label(), "Base + Animated + Reactive + Painted");
+    assert_eq!(ui.get_made(), "Wave, Fireflies, Bubble rings +1");
+    shot_both("preset-stack", &c.window);
+    resize(900, 600);
+    shot_both("preset-stack-900x600", &c.window);
+    resize(WIDTH, HEIGHT);
+
     // Painted keys without a place: the main button leads to them.
     open(&c, "yours/studio-keys.json");
-    let studio = "2 layers | Painted keys, Wave | 6 | 13 keys need a place | kiko";
+    let studio = "Base + Painted | Wave, Painted keys | 6 | 13 keys need a place | kiko";
     assert_eq!(facts(&ui), studio);
     assert_eq!(ui.get_main(), "Choose keys");
     let own = [on("Choose keys"), on("Export"), on("Rename"), on("Delete")];
@@ -99,10 +114,7 @@ fn the_page_tells_what_a_preset_is() {
 
     // A long name, more colours than dots, no author.
     open(&c, "yours/long.json");
-    assert_eq!(
-        facts(&ui),
-        "Effect | Breathing | 7+2 | Fits the 60HE+ | You"
-    );
+    assert_eq!(facts(&ui), "Base | Breathing | 7+2 | Fits the 60HE+ | You");
     resize(900, 600);
     shot_both("preset-long-name-900x600", &c.window);
     resize(WIDTH, HEIGHT);
@@ -256,7 +268,9 @@ fn a_preset_leads_back_to_where_it_was_opened_and_to_more_of_its_mood() {
     ui.invoke_mood_picked(0);
     c.pump();
     assert_eq!(shell(&c.window).get_screen(), Screen::Presets);
-    assert_eq!(c.window.global::<PresetsUi>().get_mood(), 1);
+    let page = c.window.global::<PresetsUi>();
+    assert!(page.get_filtered());
+    assert!(page.get_filters().row_data(2).unwrap().checked, "Calm");
 }
 
 #[test]

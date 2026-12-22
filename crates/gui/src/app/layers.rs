@@ -136,6 +136,10 @@ impl Area for Layers {
 /// its own.
 const GROUND: Rgb = Rgb::new(44, 44, 48);
 
+pub(super) fn ground() -> Layer {
+    Layer::new(EffectSpec::solid(GROUND))
+}
+
 /// The picture of a layer: the layer alone, at full strength, also while it is hidden. `whole`: never from close up.
 /// `over`: it lies on a base, which is there as a dim ground, so that it does not pass for all of the light.
 pub(super) fn cover_of(layer: &Layer, whole: bool, over: bool) -> CoverSpec {
@@ -150,11 +154,7 @@ pub(super) fn cover_of(layer: &Layer, whole: bool, over: bool) -> CoverSpec {
     }
     CoverSpec {
         layout: None,
-        art: Art::Layers(
-            std::iter::once(shown)
-                .chain(over.then(|| Layer::new(EffectSpec::solid(GROUND))))
-                .collect(),
-        ),
+        art: Art::Layers(std::iter::once(shown).chain(over.then(ground)).collect()),
         // Its own keys can be anywhere.
         framing: if card.close && !whole && layer.mask.is_none() {
             Framing::CloseUp(Crop::Letters)
@@ -208,7 +208,7 @@ fn put_layers(draft: &mut Draft, layers: &[Layer], selected: Option<usize>) {
 /// The layers of a look before an edit, for its "Undo".
 pub(super) struct Before {
     look: ProfileId,
-    layers: Vec<Layer>,
+    pub(super) layers: Vec<Layer>,
     pub(super) selected: Option<usize>,
 }
 

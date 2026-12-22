@@ -12,6 +12,7 @@ use super::{
     super::{
         State,
         covers::{Art, CoverSpec},
+        layers::ground,
     },
     on_keyboard,
 };
@@ -22,7 +23,7 @@ use crate::{
     online::{Failure, entries},
     preset_list::{self, Card, CardLine, card_line},
     presets::{self, Entry, Fetch, Source},
-    reference_layout,
+    reference_layout, roles,
 };
 
 /// The name of a preset for [`crate::app::App::use_preset`]: a built-in one by its bare id, as the strip of Lighting
@@ -39,6 +40,8 @@ pub(super) struct Looks {
     preset: Option<(String, String)>,
     /// The name and layers of the look on the keyboard, unless it was changed since it was saved.
     look: Option<(String, Vec<Layer>)>,
+    /// The layers on the keyboard, whatever they came from, with every change.
+    shown: Vec<Layer>,
 }
 
 impl Looks {
@@ -61,6 +64,7 @@ impl Looks {
             saved: saved.map(|p| p.layers.clone()).collect(),
             preset,
             look,
+            shown: layers_in_use(s).to_vec(),
         }
     }
 
@@ -78,14 +82,24 @@ impl Looks {
             .is_some_and(|(key, name)| key == use_key(&entry.key) && *name == entry.title)
     }
 
-    /// It is on the keyboard: used as a preset, or kept in My looks and not changed since.
+    /// It is on the keyboard: used as a preset, or kept in My looks and not changed since. One without a base lies on
+    /// the look there.
     pub(super) fn wears(&self, entry: &Entry, placed: &[Layer]) -> bool {
         self.uses(entry)
             || self
                 .look
                 .as_ref()
                 .is_some_and(|(name, layers)| *name == entry.title && layers == placed)
+            || (roles::lies_over(placed) && placed.iter().all(|l| self.shown.contains(l)))
     }
+}
+
+/// The layers of the look on the keyboard, with its unsaved changes.
+pub(super) fn layers_in_use(s: &State) -> &[Layer] {
+    let draft = s.draft.as_ref().map(crate::draft::Draft::profile);
+    draft
+        .or_else(|| s.session.shown())
+        .map_or(&[], |p| &p.layers)
 }
 
 /// What the page reads of an entry; `None` for a file that cannot be read.
@@ -177,7 +191,7 @@ impl Shelf {
                     cover: CoverSpec {
                         layout: None,
                         framing: framing(&layers),
-                        art: Art::Layers(layers.clone()),
+                        art: Art::Layers(on_ground(&layers)),
                     },
                     layers: Rc::new(layers),
                     homeless: layout.map_or(0, |l| presets::to_map(preset, l)),
@@ -229,6 +243,12 @@ impl Shelf {
         let preset = Preset::from_layer(&picture, &index.name, Meta::default(), Some(made_on));
         on_keyboard(&preset, layout).layers
     }
+}
+
+/// What a card shows of `layers`: those without a base lie on a dim one, so that they do not pass for a dark look.
+fn on_ground(layers: &[Layer]) -> Vec<Layer> {
+    let ground = roles::lies_over(layers).then(ground);
+    layers.iter().cloned().chain(ground).collect()
 }
 
 /// How close a card comes. Where every key does the same, a few large keys say more than a small keyboard; where the
@@ -293,6 +313,8 @@ pub(super) fn card(
         let mark = if newer { Mark::Clock } else { Mark::Alert };
         return (card, mark);
     };
+    card.made = roles::row(&facts.parts);
+    card.made_text = roles::words(&facts.parts).into();
     card.on_keyboard = looks.wears(entry, &placed.layers);
     card.action = if card.on_keyboard { "Customise" } else { "Use" }.into();
     if looks.has(entry, &placed.layers) {
@@ -307,6 +329,7 @@ pub(super) fn card(
         }
         CardLine::OnKeyboard => ("On your keyboard".to_owned(), Mark::Check),
         CardLine::KeysNeedPlace(n) => (places_text(n), Mark::Keyboard),
+        CardLine::Text(_) if facts.over => ("No base. It lies on your look".to_owned(), Mark::None),
         CardLine::Text(text) => (text, Mark::None),
     };
     card.line = text.into();
@@ -334,7 +357,7 @@ pub(super) fn card(
     }
 }
 
-/// Whether the mood, the search and the filter leave it in the list. A file that cannot be read shows unless they
+/// Whether the chip, the search and the filter leave it in the list. A file that cannot be read shows unless they
 /// ask for something it cannot say, so that it can be seen and deleted.
 pub(super) fn listed(
     entry: &Entry,
@@ -344,13 +367,13 @@ pub(super) fn listed(
 ) -> bool {
     let Some(facts) = facts else {
         let needle = filter.search.trim().to_lowercase();
-        return filter.mood.is_none()
-            && filter.kind.is_none()
+        return filter.motion.is_none()
+            && filter.mood.is_none()
             && !filter.fits
             && entry.title.to_lowercase().contains(&needle);
     };
-    filter.mood.is_none_or(|m: preset_list::Mood| m.has(facts))
-        && filter.kind.is_none_or(|k| k == facts.kind)
+    filter.motion.is_none_or(|m| m.has(facts))
+        && filter.mood.is_none_or(|m: preset_list::Mood| m.has(facts))
         && (!filter.fits || homeless == 0)
         && facts.found(&filter.search)
 }
@@ -360,7 +383,11 @@ mod tests {
     use led_core::KeyId;
 
     use super::*;
-    use crate::{app::presets::list::Filter, preset_list::Mood, sample};
+    use crate::{
+        app::presets::list::{Filter, Motion},
+        preset_list::Mood,
+        sample,
+    };
 
     fn entry(layer: &Layer, layout: Option<&str>) -> Entry {
         let layout = layout.map(|id| LayoutRef {
@@ -388,6 +415,7 @@ mod tests {
             saved: Vec::new(),
             preset: None,
             look: None,
+            shown: Vec::new(),
         }
     }
 
@@ -400,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn mood_search_kind_and_fit_narrow_the_list_together() {
+    fn motion_mood_search_and_fit_narrow_the_list_together() {
         let layout = sample::ansi_60(false);
         let mut shelf = Shelf::default();
         shelf.for_layout(Some(&layout));
@@ -423,7 +451,9 @@ mod tests {
             f.mood = Some(Mood::Calm);
             f.search = "neon".into();
         }));
-        assert!(!shows(&|f| f.kind = Some(led_core::preset::Kind::Profile)));
+        assert!(shows(&|f| f.motion = Some(Motion::Still)));
+        assert!(!shows(&|f| f.motion = Some(Motion::Moves)));
+        assert!(!shows(&|f| f.motion = Some(Motion::Typing)));
         assert!(!shows(&|f| f.fits = true));
         // Without a keyboard there is nothing to fit.
         shelf.for_layout(None);
@@ -477,6 +507,26 @@ mod tests {
         looks.look = Some(("Night drive".into(), Vec::new()));
         assert!(!looks.wears(&mine, &layers), "a look of the same name");
         assert_eq!(use_key("builtin/effect/candy"), "effect/candy");
+    }
+
+    #[test]
+    fn one_without_a_base_says_so_and_is_on_the_keyboard_when_the_look_has_its_layers() {
+        let ripple = Layer::new(EffectSpec::default_for(EffectKind::Ripple));
+        let mine = entry(&ripple, None);
+        let placed = Shelf::default().of(&mine, None);
+        let facts = facts(&mine).unwrap();
+        let mut looks = looks();
+        let shown = |looks: &Looks| card(&mine, Some(&facts), &placed, looks, false).0;
+        let at_rest = shown(&looks);
+        assert_eq!(at_rest.made_text, "Reactive");
+        assert_eq!(at_rest.line, "No base. It lies on your look");
+        assert_eq!(at_rest.action, "Use");
+        assert!(matches!(&placed.cover.art, Art::Layers(l) if l.len() == 2));
+        looks.shown = vec![ripple, Layer::new(EffectSpec::solid(Rgb::WHITE))];
+        assert!(shown(&looks).on_keyboard);
+        // One with a base is a look of its own, whatever the look in use has in it.
+        let white = entry(&looks.shown[1], None);
+        assert!(!looks.wears(&white, &looks.shown[1..]));
     }
 
     #[test]

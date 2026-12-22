@@ -2,7 +2,10 @@
 //! an effect is `led_core::Role`; here its place in the pile counts too.
 //! `layers[0]` is the top layer, as in the profile.
 
+use std::{cell::RefCell, rc::Rc};
+
 use led_core::{EffectKind, Layer, Role};
+use slint::{ModelRc, VecModel};
 
 use crate::{LayerRole, RoleWord, thumbs};
 
@@ -85,6 +88,24 @@ pub fn words(parts: &[LayerRole]) -> String {
     words.join(" + ")
 }
 
+/// `parts` as a row of marks. The same parts are the same model every time, so a card that did not change is equal to
+/// itself and is not made again.
+pub fn row(parts: &[LayerRole]) -> ModelRc<RoleWord> {
+    type Rows = Vec<(Vec<LayerRole>, ModelRc<RoleWord>)>;
+    thread_local! {
+        static ROWS: RefCell<Rows> = const { RefCell::new(Vec::new()) };
+    }
+    ROWS.with_borrow_mut(|rows| {
+        if let Some((_, row)) = rows.iter().find(|(of, _)| of == parts) {
+            return row.clone();
+        }
+        let marks: Vec<RoleWord> = parts.iter().map(|&p| marked(p)).collect();
+        let row = ModelRc::from(Rc::new(VecModel::from(marks)));
+        rows.push((parts.to_vec(), row.clone()));
+        row
+    })
+}
+
 /// The keyboard would be dark but for what moves or for the keys pressed: these layers are made to lie on a look, not
 /// to be one. Painted keys are a look of their own when they have no base.
 pub fn lies_over(layers: &[Layer]) -> bool {
@@ -158,6 +179,13 @@ mod tests {
         );
         assert_eq!(said(&[Ripple]), "Reactive");
         assert_eq!(said(&[]), "");
+    }
+
+    #[test]
+    fn the_same_parts_are_the_same_row() {
+        let parts = [LayerRole::Base, LayerRole::Reactive];
+        assert!(row(&parts) == row(&parts));
+        assert!(row(&parts) != row(&parts[..1]));
     }
 
     #[test]

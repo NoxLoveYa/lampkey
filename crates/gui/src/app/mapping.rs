@@ -20,7 +20,6 @@ use super::{
     area::{Area, on},
     covers::{Art, CoverSpec},
     online::Intent,
-    presets::use_key,
     stage::{Source, StageInput, StageView},
 };
 use crate::{
@@ -284,8 +283,7 @@ impl App {
             id: layout.id,
             name: Some(layout.name),
         });
-        self.use_preset(use_key(&entry.key), &preset);
-        self.with_session(|s| s.say_when_on_keyboard(&preset.name));
+        self.use_and_say(&entry, &preset);
         self.go(Screen::Lighting);
     }
 

@@ -9,7 +9,7 @@ mod list;
 
 use std::rc::Rc;
 
-use led_core::{Layout, Profile, ipc::Request, preset::Preset};
+use led_core::{Layout, Profile, effect::MAX_LAYERS, ipc::Request, preset::Preset};
 use slint::VecModel;
 
 pub(super) use self::card::{board_name, use_key};
@@ -25,7 +25,7 @@ use crate::{
     MainWindow, PresetCard, Screen,
     look::Session,
     presets::{self, Entry, Store, Yours},
-    sample,
+    roles, sample,
 };
 
 #[derive(Default)]
@@ -303,9 +303,42 @@ impl App {
             return;
         }
         if let Some((entry, preset)) = self.selected_preset() {
-            self.use_preset(use_key(&entry.key), &preset);
+            self.use_and_say(&entry, &preset);
+        }
+    }
+
+    pub(super) fn use_and_say(&self, entry: &Entry, preset: &Preset) {
+        self.use_preset(use_key(&entry.key), preset);
+        if !roles::lies_over(&preset.layers) {
             self.with_session(|s| s.say_when_on_keyboard(&preset.name));
         }
+    }
+
+    /// "Use" of a preset without a base: alone it would leave the keyboard dark, so its layers go on the look that is
+    /// there, each where its role belongs. An edit like any other: "Undo changes" takes it back.
+    pub(super) fn lay_over(&self, placed: &Preset) {
+        let Some(before) = self.layers_before() else {
+            return self.show_error("Your look is still loading. Try again in a moment.");
+        };
+        if placed.layers.iter().all(|l| before.layers.contains(l)) {
+            let text = format!("{} is on {} already", placed.name, self.look_name());
+            return self.toast(&text);
+        }
+        let laid = self.with_draft(|d| {
+            let room = d.profile().layers.len() + placed.layers.len() <= MAX_LAYERS;
+            // From the lowest up: a new layer goes on top of its role.
+            room && placed
+                .layers
+                .iter()
+                .rev()
+                .all(|l| d.add_preset_layer(l.clone()))
+        });
+        if laid != Some(true) {
+            return self.show_error("A look has at most 16 layers. Remove one to add another.");
+        }
+        let text = format!("{} lies on {} now", placed.name, self.look_name());
+        self.layers_edited();
+        self.toast_undo_edit(&text, move |app| app.undo_layers(&before));
     }
 
     /// "Save to My looks": the preset in use is kept as it is; another one becomes a look, and the keyboard does not

@@ -31,6 +31,7 @@ use crate::{
     layer_view,
     look::{OnKeyboard, Session},
     presets::{self, Entry, Subject},
+    roles,
 };
 
 /// The area `looks`: `ui/looks`.
@@ -224,9 +225,13 @@ impl App {
         self.with_session(|s| s.use_look(id));
     }
 
-    /// Puts a preset on the keyboard, its keys placed on the keyboard shown. `key` names it in its list.
+    /// Puts a preset on the keyboard, its keys placed on the keyboard shown. `key` names it in its list. One without a
+    /// base goes on the look that is there.
     pub fn use_preset(&self, key: &str, preset: &Preset) {
         let placed = on_keyboard(preset, self.state.borrow().layout.as_ref());
+        if roles::lies_over(&placed.layers) {
+            return self.lay_over(&placed);
+        }
         self.with_session(|s| s.use_preset(key, &placed));
     }
 

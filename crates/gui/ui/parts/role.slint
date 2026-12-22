@@ -65,3 +65,23 @@ export component RoleRow inherits HorizontalLayout {
         }
     }
 }
+
+// What a look is made of, on its picture. Of more than three parts only the marks fit.
+export component RolePill inherits Rectangle {
+    in property <[RoleWord]> parts;
+
+    width: row.preferred-width;
+    height: 24px;
+    border-radius: 12px;
+    background: Tokens.page;
+
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+
+        RoleRow {
+            parts: root.parts;
+            marks-only: root.parts.length > 3;
+        }
+    }
+}

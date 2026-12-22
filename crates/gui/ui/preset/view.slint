@@ -4,6 +4,7 @@ import { Control } from "../parts/control.slint";
 import { FocusMode } from "../parts/focus.slint";
 import { Icon, Icons } from "../parts/icon.slint";
 import { MenuButton } from "../parts/menu.slint";
+import { RoleRow, RoleWord } from "../parts/role.slint";
 import { Label, Soft, Words } from "../parts/text.slint";
 import { Dock } from "../shell/dock.slint";
 import { Head } from "../shell/head.slint";
@@ -16,6 +17,8 @@ component Fact inherits Rectangle {
     in property <string> icon;
     in property <string> text;
     in property <[color]> dots;
+    // They stand for the label.
+    in property <[RoleWord]> parts;
     // The dots overlap by 5 px.
     property <length> before: root.dots.length > 0 ? root.dots.length * 17px + 12px : root.icon != "" ? 25px : 0px;
 
@@ -23,7 +26,16 @@ component Fact inherits Rectangle {
     accessible-role: AccessibleRole.text;
     accessible-label: root.label + ": " + (root.dots.length > 0 ? root.dots.length + " " : "") + root.text;
 
-    Label {
+    if root.parts.length > 0: RoleRow {
+        x: 0px;
+        y: 0px;
+        width: self.preferred-width;
+        height: 17px;
+        parts: root.parts;
+        marks-only: root.parts.length > (Tokens.narrow ? 2 : 3);
+    }
+
+    if root.parts.length == 0: Label {
         x: 0px;
         y: 0px;
         width: 100%;
@@ -201,6 +213,7 @@ export component PresetScreen inherits StageScreen {
                     y: 0px;
                     width: 1.3 * facts.part;
                     label: PresetUi.made-label;
+                    parts: PresetUi.parts;
                     text: PresetUi.made;
                 }
 
@@ -258,7 +271,7 @@ export component PresetScreen inherits StageScreen {
                 Soft {
                     min-width: 0px;
                     horizontal-stretch: 1;
-                    text: PresetUi.typing ? " Reacts to typing. Key presses are never stored or sent." : "";
+                    text: PresetUi.note != "" ? " " + PresetUi.note : "";
                     overflow: elide;
                 }
 
