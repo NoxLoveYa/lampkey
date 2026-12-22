@@ -22,9 +22,6 @@ An area does not edit `main.slint`, `app/mod.rs`, `app/area.rs`, `app/shell.rs`,
 Rust go only the globals that `main.slint` exports, so keep to the one global. Its structs and enums are exported with it, all
 into one name space: start their names with the area (`LooksCard`, not `Card`).
 
-Until an area is built its view is `OldScreen { ... }` with the screen from before v3. Its old dialogs and callbacks go
-together with it. The old `theme.slint`, `widgets.slint` and `icon.slint` are not for new screens.
-
 ## View
 
 `StageScreen` (keyboard in the middle) takes a `Head` and a `Dock`; `PageScreen` takes a `Head { page: true; }`, a `FilterRow` if
@@ -69,7 +66,7 @@ Hooks of `Area`, all optional: `wire`, `opened`, `closed`, `escape` (true: somet
 | To | Call |
 |---|---|
 | answer a callback | `on!(app, ui, on_picked, \|a, i\| a.picked(i));` in `wire` |
-| change the screen | `app.go(Screen::Keys)`, `app.back()`; `app.came_from()` is the screen before |
+| change the screen | `app.go(Screen::Keys)`, `app.back()` |
 | say something | `app.toast("Copied")`, `app.show_error("...")` |
 | offer Undo | `app.toast_with("Deleted Work", "Undo", move \|app\| ...)`; for an edit of the draft call `edited` first, then `app.toast_undo_edit("Removed a colour", ...)`: the next edit ends it |
 | edit the draft | `app.with_draft(\|d\| ...)` then `app.edited(true)`; `false` while a slider is dragged |

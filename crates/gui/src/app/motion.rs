@@ -1,5 +1,4 @@
-//! The one timer of the window. It runs only while something on screen moves: the stage, a cover, or a picture of the
-//! screens from before v3.
+//! The one timer of the window. It runs only while something on screen moves: the stage or a cover.
 
 use std::time::Duration;
 

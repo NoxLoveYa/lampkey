@@ -233,13 +233,6 @@ impl App {
         !key.is_empty() && self.state.borrow().presets.key_of(key).is_some()
     }
 
-    /// The preset `key` stands for (as in [`App::open_preset`]), when it is on this computer.
-    pub fn preset_named(&self, key: &str) -> Option<Preset> {
-        let s = self.state.borrow();
-        let key = s.presets.key_of(key)?;
-        s.presets.entry(&key)?.preset().cloned()
-    }
-
     pub(super) fn selected_preset(&self) -> Option<(Entry, Preset)> {
         let s = self.state.borrow();
         let entry = s.presets.entry(s.presets.selected.as_deref()?)?;

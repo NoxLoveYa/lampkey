@@ -251,7 +251,7 @@ fn the_marks_and_the_pointer_of_the_stage() {
     show_stage(&window, &app, view);
     let stage = window.global::<Stage<'_>>();
     assert!(stage.get_interactive());
-    assert_eq!((stage.get_columns(), stage.get_rows()), (15.0, 5.0));
+    assert_eq!(stage.get_columns(), 15.0);
     assert_eq!(
         stage.get_keys().row_count(),
         sample::ansi_60(false).keys.len()

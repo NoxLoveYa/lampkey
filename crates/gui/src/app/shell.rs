@@ -22,26 +22,14 @@ pub(crate) struct Toast {
     undoes_edit: bool,
 }
 
+#[derive(Default)]
 pub(crate) struct ShellState {
-    came_from: Screen,
     /// A dialog is open.
     pub veiled: bool,
     pub reduced_motion: bool,
     toast: Option<Toast>,
     /// Shown when `toast` ends.
     waiting: Option<Toast>,
-}
-
-impl Default for ShellState {
-    fn default() -> Self {
-        Self {
-            came_from: Screen::Lighting,
-            veiled: false,
-            reduced_motion: false,
-            toast: None,
-            waiting: None,
-        }
-    }
 }
 
 impl App {
@@ -67,12 +55,6 @@ impl App {
             window.global::<Shell<'_>>().set_screen(screen);
         }
         self.screen_changed(screen);
-    }
-
-    /// The screen that was on show before this one.
-    #[allow(dead_code, reason = "for screens that open from more than one place")]
-    pub(crate) fn came_from(&self) -> Screen {
-        self.state.borrow().shell.came_from
     }
 
     pub(crate) fn back(&self) {
@@ -105,7 +87,6 @@ impl App {
             if from == screen {
                 return;
             }
-            s.shell.came_from = from;
             from
         };
         area::of(from).closed(self, screen);

@@ -141,7 +141,7 @@ impl App {
         self.redraw_preset_preview_for_theme();
     }
 
-    /// The Presets view draws its preview for the theme (unlit keys); another theme draws it again.
+    /// The Presets screen draws its preview for the theme (unlit keys); another theme draws it again.
     fn redraw_preset_preview_for_theme(&self) {
         if self.state.borrow().screen.shows_presets() {
             self.sync_presets_ui();

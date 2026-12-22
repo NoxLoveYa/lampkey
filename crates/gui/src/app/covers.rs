@@ -63,7 +63,6 @@ fn plays_alone(group: CoverGroup) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-#[allow(dead_code, reason = "made by the screen parts")]
 pub(crate) enum Art {
     Layers(Vec<Layer>),
     /// The colours of a look whose layers are not loaded yet, from left to right.
@@ -196,7 +195,6 @@ impl App {
 
     /// What the cards of `group` show, one per card in their order. Cheap when nothing changed, so call it whenever
     /// the list is written.
-    #[allow(dead_code, reason = "called by the screen parts")]
     pub(crate) fn set_covers(&self, group: CoverGroup, specs: Vec<CoverSpec>) {
         {
             let mut covers = self.covers.borrow_mut();
@@ -227,7 +225,6 @@ impl App {
     }
 
     /// The pictures of `group`, for the global of its area. They change as they are drawn.
-    #[allow(dead_code, reason = "called by the screen parts")]
     pub(crate) fn cover_pictures(&self, group: CoverGroup) -> ModelRc<Image> {
         ModelRc::from(self.covers.borrow_mut().group(group).pictures.clone())
     }

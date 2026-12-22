@@ -7,7 +7,8 @@ use crate::support::{
 };
 use gui::{LookDialog, LooksUi, Screen, app::LookState};
 use led_core::{
-    EffectKind, EffectSpec, Layer, Profile, Rgb, ipc::Request, profile_file::ProfileFile,
+    EffectKind, EffectSpec, Layer, Profile, Rgb, ipc::Request, preset::Preset,
+    profile::PROFILE_JSON_LIMIT, profile_file::ProfileFile,
 };
 use slint::{ComponentHandle, Model as _, platform::Key};
 
@@ -305,7 +306,8 @@ fn save_as_a_preset_takes_the_look_of_the_card() {
     press_key(&c.window, Key::Return);
     assert_eq!(ui(&c).get_dialog(), LookDialog::None);
     assert_eq!(shell(&c.window).get_toast_text(), "Saved Work to Yours");
-    let saved = c.app.preset_named("yours/work.json").expect("the preset");
+    let file = std::fs::read_to_string(c.host.presets().join("work.json")).expect("the preset");
+    let saved = Preset::parse(&file, PROFILE_JSON_LIMIT).unwrap();
     let look = c.fake.borrow().saved(&pid("work")).unwrap().clone();
     assert_eq!(saved.name, "Work");
     assert_eq!(saved.layers.len(), look.layers.len());

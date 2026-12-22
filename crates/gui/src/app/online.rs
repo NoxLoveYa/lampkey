@@ -204,7 +204,7 @@ pub(crate) fn age_text(secs: u64) -> String {
 
 impl App {
     /// The environment of the online presets; without one there are none. What is in the cache is read at once (no
-    /// network), so the gallery's tab can list the downloaded presets before the page was ever opened.
+    /// network), so Presets can list the downloaded ones before the screen was ever opened.
     pub fn enable_online(&self, env: Env) {
         *self.online.borrow_mut() = Some(Ctl {
             env: Rc::new(env),
@@ -545,7 +545,7 @@ impl App {
     fn index_arrived(&self, outcome: IndexOutcome) {
         let env = self.online.borrow().as_ref().map(|c| c.env.clone());
         let stored = env.as_ref().map(|e| e.stored()).unwrap_or_default();
-        // A new list may name other files: the ones in the cache are read again, so the gallery keeps listing them.
+        // A new list may name other files: the ones in the cache are read again, so Presets keeps listing them.
         let loaded = match (&outcome, &env) {
             (IndexOutcome::Fresh { index, .. }, Some(env)) => cached_presets(env, index, &stored),
             _ => HashMap::new(),

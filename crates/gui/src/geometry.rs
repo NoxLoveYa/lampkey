@@ -1,4 +1,4 @@
-//! Hit tests on a layout. Points and rects are in key units, the unit of `KeyDef::rect`; the canvas converts
+//! Hit tests on a layout. Points and rects are in key units, the unit of `KeyDef::rect`; the caller converts
 //! pixels to key units, so none of this depends on the window size.
 
 use led_core::{KeyDef, KeyId, Layout};

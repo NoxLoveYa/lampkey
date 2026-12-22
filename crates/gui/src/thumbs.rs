@@ -13,13 +13,13 @@ const CYCLE: Duration = Duration::from_secs(3);
 /// Where each pass after the first begins.
 const LOOP_FROM: Duration = Duration::from_millis(500);
 
-/// Colors of the gallery tiles' demo layers (the mockup's tile colors).
+/// Colors of the demo layers: what the effect cards show.
 pub const DEMO_STATIC: Rgb = Rgb::new(0x35, 0xC4, 0xF0);
 pub const DEMO_BREATHING: Rgb = Rgb::new(0x2F, 0x6B, 0xFF);
 pub const DEMO_RIPPLE: Rgb = Rgb::new(0xFF, 0x8A, 0x3D);
 pub const DEMO_FADE: Rgb = Rgb::new(0x3D, 0xD5, 0x98);
 
-/// The keys of the Per-key paint tile: WASD white, Esc and F1 to F4 red, 1 to 5 yellow. A layout without a key
+/// The keys of the Per-key paint card: WASD white, Esc and F1 to F4 red, 1 to 5 yellow. A layout without a key
 /// simply doesn't show it.
 const PAINT_DEMO: [(KeyId, Rgb); 14] = {
     const RED: Rgb = Rgb::new(255, 59, 59);
@@ -42,8 +42,8 @@ const PAINT_DEMO: [(KeyId, Rgb); 14] = {
     ]
 };
 
-/// A layer of `kind` as its gallery tile shows it: the demo color, and a few painted keys for Paint. New layers
-/// start from this too, so the layer is what the tile promised.
+/// A layer of `kind` as its effect card shows it: the demo color, and a few painted keys for Paint. New layers
+/// start from this too, so the layer is what the card promised.
 pub fn demo_layer(kind: EffectKind) -> Layer {
     let spec = match kind {
         EffectKind::Static => EffectSpec::solid(DEMO_STATIC),

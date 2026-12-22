@@ -1,5 +1,5 @@
 //! The live preview: the draft goes to the daemon while Apply live is on, and the daemon's frames and held keys
-//! come back to the canvas while Lighting is on screen.
+//! come back to the stage while it shows the keyboard live.
 
 use std::{collections::BTreeSet, time::Instant};
 
@@ -8,7 +8,7 @@ use led_core::{DeviceId, Frame, KeyId, device::Topic, ipc::Request};
 use super::{App, PREVIEW_TICK, Tag};
 
 impl App {
-    /// The play/pause button over the canvas: while paused the canvas keeps its last frame (the keyboard itself is
+    /// The play/pause button of the stage: while paused the stage keeps its last frame (the keyboard itself is
     /// not touched). Resuming asks for a fresh frame.
     pub(crate) fn toggle_preview(&self) {
         let (paused, device) = {
@@ -89,7 +89,7 @@ impl App {
         }
     }
 
-    /// A `Topic::Preview` event: the keys held, and the frame the profile renders when it may replace the canvas.
+    /// A `Topic::Preview` event: the keys held, and the frame the profile renders when it may replace the stage's.
     pub(crate) fn preview_arrived(&self, device: &DeviceId, frame: Frame, keys_down: Vec<KeyId>) {
         let changed = {
             let mut s = self.state.borrow_mut();
@@ -111,7 +111,7 @@ impl App {
             }
             changed
         };
-        // The daemon sends a frame when anything differs, but the canvas may already show it (a paint, a repeat).
+        // The daemon sends a frame when anything differs, but the stage may already show it (a paint, a repeat).
         if changed {
             self.frame_changed();
         }
