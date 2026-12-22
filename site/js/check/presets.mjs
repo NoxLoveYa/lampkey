@@ -5,9 +5,12 @@ import path from 'node:path';
 import { COPIES, base, check, entries, ids, manyBase, nameOf, none, openPage, opening, scenario, sleep } from './harness.mjs';
 import { backgroundOk, ground } from './ground.mjs';
 
-// a reactive preset of the library's own, a ripple if there is one: a merge that renames one cannot fail the check
-const reactive = entries.filter((e) => e.kind === 'effect' && e.tags.includes('reactive'));
-const REACTIVE = (reactive.find((e) => e.author === 'led-setter' && e.effect === 'ripple') ?? reactive[0]).id;
+// a reactive preset of the library's own, a ripple if there is one: a merge that renames one, or gives it a base layer
+// and so another kind, cannot fail the check
+const reactive = entries.filter((e) => e.tags.includes('reactive'));
+const REACTIVE = (reactive.find((e) => e.author === 'led-setter' && e.id.endsWith('-ripple')) ?? reactive[0]).id;
+// a profile with no effect of its name: its `effect/` id is what a link from before its move looks like
+const MOVED = entries.find((e) => e.kind === 'profile' && !ids.includes(e.id.replace('profile/', 'effect/'))).id;
 const CARD = (id) => `.pcard[data-id="${id}"]`;
 const dataLive = `document.querySelectorAll('.pcard[data-live]').length`;
 // card-hub.js: at most CAP cards hold a live preview, the ones nearest the middle of the screen; the rest on screen get a still frame
@@ -398,8 +401,8 @@ export async function presetsMoreChecks() {
     await p.close();
   });
 
-  // 60 / 80 % boards have the slots `Space.1..5` and no `Space`: the Space key presses the bar, on a card and in the detail.
-  // The engine lights all five slots for a press on one (native test in effects); here the page only has to send it.
+  // 60 / 80 % boards have the slots `Space.n` and no `Space`: the Space key presses the bar, on a card and in the detail.
+  // The engine lights every slot for a press on one (native test in effects); here the page only has to send it.
   // SHOT_DIR=<folder> also saves a picture of the card and of the detail board.
   // The page lets go of a key 140 ms after it pressed it, in the same frame where frames come slower than that: no look
   // from outside sees the key down then. While `__steady(true)` the page's clock moves 120 ms a frame at most.
@@ -414,7 +417,7 @@ export async function presetsMoreChecks() {
     await p.ev(`document.querySelector('.lb__opt[data-id="${layoutId}"]').click()`);
     const slots = await p.ev(`fetch('gen/layouts/${layoutId}.json').then((r) => r.json()).then((l) => ({ bar: l.keys.flatMap((k, i) => (/^Space\\.\\d$/.test(k.id) ? [i] : [])), space: l.keys.some((k) => k.id === 'Space'), count: l.keys.length }))`);
     const first = slots.bar[0];
-    check('space bar: the layout has five slots and no Space key', slots.bar.length === 5 && !slots.space);
+    check('space bar: the layout has a split bar and no Space key', slots.bar.length > 1 && !slots.space, `${slots.bar.length} slots`);
     // the listbox shows the new name before the board's file is here
     await p.waitFor('the cards on the 60 % board', `__site.boards(${slots.count}) > 0`);
     await p.settled();
@@ -502,6 +505,14 @@ export async function presetsMoreChecks() {
     check('space bar: the Space key presses the detail preview', await pressed(), await p.ev(state));
     await shot('#pr-board', 'space-bar.png');
     await p.key('Space', ' ');
+    none(p);
+    await p.close();
+  });
+
+  await scenario('presets old link', async () => {
+    const p = await openPage(`${base}presets.html#${MOVED.replace('profile/', 'effect/')}`);
+    p.name = 'presets (old link)';
+    check('presets: a link to the effect a preset was opens the profile it is now', await p.reaches('the preset', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(MOVED))} && !document.querySelector('#pr-download').hidden`, 20000));
     none(p);
     await p.close();
   });

@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { loadEngine } from './engine.js';
 import { createLive } from './live.js';
+import { studyPreset } from './showcase.js';
+import { barJoins, isSpaceSlot } from './space-bar.js';
 
 const root = new URL('../../', import.meta.url);
 const fixtures = new URL('crates/effects-wasm/tests/fixtures/', root);
@@ -92,6 +94,37 @@ for (let i = 0; i < 50; i++) engine.preview(aurora, layout).free();
   fitted.free();
   assert.throws(() => engine.preview(paint, target, '{}'), Error);
   console.log('fitted: split Space and Fn light the keys in their spot');
+}
+
+// The space bar is one cap: on every board that splits it, whatever numbers its lights have, they join each other.
+{
+  const layouts = new URL('site/gen/layouts/', root);
+  const { layouts: list } = JSON.parse(await read(new URL('index.json', layouts)));
+  let split = 0;
+  for (const { id } of list) {
+    const board = JSON.parse(await read(new URL(`${id}.json`, layouts)));
+    const joins = barJoins(board);
+    const bar = joins.filter((_, i) => isSpaceSlot(board.keys[i].id));
+    assert.deepEqual(joins.filter((_, i) => !isSpaceSlot(board.keys[i].id)).flat().filter(Boolean), [], `${id}: only the bar joins`);
+    if (!bar.length) continue;
+    split++;
+    assert.deepEqual(bar, bar.map((_, i) => [i > 0, i < bar.length - 1]), `${id}: the bar has no gap`);
+  }
+  assert.ok(split > 0, 'no board with a split space bar');
+  console.log(`space bar: ${split} boards draw it in one piece`);
+}
+
+// A moving layer under a reactive one does not change which keys the page presses for it.
+{
+  const layoutText = await read(new URL('site/gen/layouts/generic/ansi-full.json', root));
+  const fade = { effect: { type: 'fade', colors: ['#ffffff', '#ff0000'] } };
+  const wave = { effect: { type: 'wave', colors: ['#000030', '#300000'] }, brightness: 0.4 };
+  const script = (layers) => {
+    const text = JSON.stringify({ schema: 2, kind: 'profile', name: 'x', brightness: 1, layers });
+    return studyPreset(() => engine.preview(text, layoutText), JSON.parse(layoutText), text).script.events.length;
+  };
+  assert.equal(script([fade, wave]), script([fade]), 'a fade over a wave is swept like a fade alone');
+  console.log('stacks: a base layer does not change the presses');
 }
 
 // Every preset of the library as a card plays it, for 12 s at 30 frames a second: some keys are lit in every frame.
