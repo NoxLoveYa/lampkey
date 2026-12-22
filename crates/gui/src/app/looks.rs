@@ -315,7 +315,7 @@ impl App {
                 LookAction::Rename => ("Rename", icons.get_edit()),
                 LookAction::Duplicate => ("Duplicate", icons.get_copy()),
                 LookAction::SaveAsPreset => ("Save as a preset", icons.get_presets()),
-                LookAction::Export => ("Export", icons.get_upload()),
+                LookAction::Export => ("Export", icons.get_download()),
                 LookAction::Delete => ("Delete", icons.get_trash()),
             };
             MenuRow {

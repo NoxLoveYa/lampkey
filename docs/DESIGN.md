@@ -223,7 +223,7 @@ Opened from the keyboard name in the bar, whose menu also switches between keybo
   until you choose Install." Progress has Stop. An update keeps the old version until the new one works.
 
 ### 5.11 Settings and About (`app-settings*`, `app-about*`)
-One list, at most 720 wide, rows 60 high with a line of help each. App: Theme, Start with Windows, When led-setter closes
+Two columns, one under the other in a narrow window; rows 60 high with a line of help each. Licences: names in H3, text in small, lines of 21; Page Up/Down moves by whole lines. App: Theme, Start with Windows, When led-setter closes
 (Keyboard's own light / Last colours). Light: Brightness of everything, Smoothness (15 / 30 / 60), Rest while you are away.
 Driver: Look for driver updates. Help: Log detail, Data folder, Reset settings. Changes apply at once. About: version, licence,
 typeface, source code, licences of others.
