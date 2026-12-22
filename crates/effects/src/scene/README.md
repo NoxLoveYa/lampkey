@@ -23,7 +23,8 @@ unique across `presets/lab`, `effect` and `profile`.
 - At most 3 flashes a second per key (the limiter's measure, below), with white, red, blue and the default
   colours, at speeds 1 and 4, under typing and held keys. Lab presets too. The board does not jump from dark to
   bright within 100 ms while one types; eight keys at once may light it.
-- `covers: true` means every key is opaque. Else leave untouched keys at `Rgba::CLEAR`.
+- `covers: true` means every key is opaque. Else leave untouched keys at `Rgba::CLEAR`. In a stack, an opaque
+  dark key still shows what is below unless the layer's `blend` is `cover` (`../compositor.rs`).
 - Reactive: transparent and `Next::OnInput` at rest, within 30 s of scene time. Keep position and time only. A
   full list drops released entries before held ones (`touches::make_room`). A release without a press does
   nothing.

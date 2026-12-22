@@ -65,6 +65,7 @@ Old builds ignore unknown fields, so they import any preset as a plain profile. 
 | `meta.app` | The led-setter version that wrote the file. Informational only. |
 | `layout` | Required when any layer has Paint keys or a mask; absent otherwise. `id` is a layout id (§5 of ARCHITECTURE), `name` is for display when the id is unknown. |
 | `fps` | Dropped on import of an effect preset, before validation: any value is accepted there. |
+| `layers[].blend` | Optional: how the layer mixes with those below. `blend` (default, left out), `cover`, `add`, `brightest`, `tint`, `reveal`, `cut_out`, `contrast` (`ARCHITECTURE.md`, "Mix modes"). Any other value is a broken file. A file that names one is `"schema": 4`. |
 
 - No key list or layout hash in the file: the app gets the geometry from the layout id.
   Generic grid ids (`generic-6x21`) carry their own size.

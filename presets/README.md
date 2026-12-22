@@ -54,10 +54,14 @@ cargo xtask presets check
   led-setter version that wrote the file.
 - **Layers.** At most 16 layers; 1 to 16 colors per effect; speed 0.1 to 4.0; at most 256 painted
   keys per layer. An effect preset has exactly one layer.
+- **Mixing.** The first layer lies on top. By default what is below shows wherever a layer's keys are
+  dark or dim. `"blend": "cover"` on a layer hides it completely. The other values are `add`,
+  `brightest`, `tint`, `reveal`, `cut_out` and `contrast`.
 - **Layout.** `layout.id` is required when a layer paints keys or has a mask, and absent
   otherwise. It is a Wooting layout id (`wooting/60he-ansi`) or a generic grid (`generic-6x21`). Every
   painted key must exist on that layout.
-- **Format.** `"schema": 2` and a `"kind"` that matches the folder. Files use LF line endings
+- **Format.** `"schema": 2` (`4` for a file with a scene or a `blend`, as the app writes it) and a `"kind"`
+  that matches the folder. Files use LF line endings
   (`.gitattributes` does this for you).
 - **One preset per pull request**, so a problem with one does not block the others.
 
