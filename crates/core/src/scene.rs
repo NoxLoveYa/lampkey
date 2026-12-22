@@ -361,6 +361,90 @@ scenes! {
         },
 
         // Reactive B: space and energy.
+        Supernova {
+            label: "Supernova",
+            description: "The key swells while held, falls in, then bursts: a torn shell and a cooling cloud.",
+            colors: [0xfff4dc, 0xff8a1f, 0xe0246b, 0x4a1fb8],
+            direction: false,
+            covers: false,
+        },
+        GravityWell {
+            label: "Gravity well",
+            description: "The key becomes a black hole: bright arms wind into it, wider the longer you hold.",
+            colors: [0xffcf7a, 0xff5a1a, 0x8a1fff],
+            direction: false,
+            covers: false,
+        },
+        Constellation {
+            label: "Constellation",
+            description: "Keys turn into stars and thin lines join the last few in the order you typed them.",
+            colors: [0xffffff, 0xffc46b, 0x9ad4ff, 0x2a4fff],
+            direction: false,
+            covers: false,
+        },
+        Warp {
+            label: "Warp",
+            description: "Typing is the throttle: stars stretch into streaks, then coast to a stop.",
+            colors: [0xffffff, 0x6fc3ff, 0x3a4dff],
+            direction: false,
+            covers: false,
+        },
+        MeteorStrike {
+            label: "Meteor strike",
+            description: "A meteor crosses the board, hits the key and leaves a molten crater.",
+            colors: [0xfff0c8, 0xff9a26, 0xe03010],
+            direction: true,
+            covers: false,
+        },
+        Fireworks {
+            label: "Fireworks",
+            description: "A shell climbs from the bottom row to the key and bursts into falling sparks.",
+            colors: [0xffc83d, 0xff3d6e, 0x3dd6ff, 0x9a5cff],
+            direction: false,
+            covers: false,
+        },
+        Sparks {
+            label: "Sparks",
+            description: "Hot sparks spray off the key to one side, fall and bounce.",
+            colors: [0xfff6d8, 0xffb52e, 0xff4a0a, 0x8a1200],
+            direction: true,
+            covers: false,
+        },
+        Lightning {
+            label: "Lightning",
+            description: "A forked arc jumps from the last key to this one and leaves a faint path.",
+            colors: [0xf2f0ff, 0x7f8cff, 0x4a22d0],
+            direction: false,
+            covers: false,
+        },
+        Shockwave {
+            label: "Shockwave",
+            description: "The column of the key breaks in two and races off to both sides, bent like arrowheads.",
+            colors: [0xffffff, 0x2fe6ff, 0x1450ff],
+            direction: false,
+            covers: false,
+        },
+        Portal {
+            label: "Portal",
+            description: "Two linked rings: light dives in at the key and comes out half a board away.",
+            colors: [0x1fa2ff, 0xff8a1f],
+            direction: true,
+            covers: false,
+        },
+        Dominoes {
+            label: "Dominoes",
+            description: "Keys topple one after another along the row and round the corner, then stand up again.",
+            colors: [0xffffff, 0x14e08a, 0x1450ff],
+            direction: false,
+            covers: false,
+        },
+        Echo {
+            label: "Echo",
+            description: "The press and its mirror image step across the board, smaller and weaker each time.",
+            colors: [0xffd6f2, 0xff3dbb, 0x5a2bff],
+            direction: false,
+            covers: false,
+        },
 
         // End of the reactive scenes.
     }

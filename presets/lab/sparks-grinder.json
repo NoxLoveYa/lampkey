@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Grinder",
+  "meta": { "author": "led-setter", "description": "Yellow-hot sparks fly off to the right and die red.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "sparks", "speed": 1.1, "direction": "right",
+                  "colors": ["#fff6d8", "#ffb52e", "#ff4a0a", "#8a1200"] } }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Star chart",
+  "meta": { "author": "led-setter", "description": "An old map: every star and line in gold.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "constellation", "speed": 0.6, "direction": "right",
+                  "colors": ["#ffe2a0", "#ffab2e", "#a04a0a"] } }
+  ]
+}

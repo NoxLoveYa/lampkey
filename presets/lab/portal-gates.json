@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Twin gates",
+  "meta": { "author": "led-setter", "description": "In through mint, out through magenta.",
+            "tags": ["reactive", "neon"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "portal", "speed": 1.2, "direction": "right",
+                  "colors": ["#00ffb0", "#ff2bd6"] } }
+  ]
+}

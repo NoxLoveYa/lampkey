@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Night storm",
+  "meta": { "author": "led-setter", "description": "White arcs from key to key with a violet afterglow.",
+            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "lightning", "speed": 1, "direction": "right",
+                  "colors": ["#f2f0ff", "#8f9cff", "#4a22d0"] } }
+  ]
+}

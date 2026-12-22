@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Light speed",
+  "meta": { "author": "led-setter", "description": "Blue stars turn white as you type faster.",
+            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "warp", "speed": 1, "direction": "right",
+                  "colors": ["#ffffff", "#6fc3ff", "#3a4dff"] } }
+  ]
+}

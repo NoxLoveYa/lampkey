@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Canyon call",
+  "meta": { "author": "led-setter", "description": "A warm voice that walks away between red walls.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "echo", "speed": 0.7, "direction": "right",
+                  "colors": ["#ffe0b0", "#ff7a2e", "#a01f10"] } }
+  ]
+}

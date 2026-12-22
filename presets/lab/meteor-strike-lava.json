@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Lava bombs",
+  "meta": { "author": "led-setter", "description": "Molten rock drops straight down and cools slowly.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "meteor_strike", "speed": 0.8, "direction": "down",
+                  "colors": ["#ffe6a0", "#ff7a1a", "#d01f08"] } }
+  ]
+}

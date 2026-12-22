@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Event horizon",
+  "meta": { "author": "led-setter", "description": "Hot arms wind into a black hole.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "gravity_well", "speed": 1, "direction": "right",
+                  "colors": ["#ffd08a", "#ff5a1a", "#c01f8a"] } }
+  ]
+}

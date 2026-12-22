@@ -10,6 +10,7 @@ mod ambient;
 mod field;
 mod noise;
 mod presses;
+mod rea_b_shared;
 mod reactive;
 mod space;
 mod stepper;
@@ -78,7 +79,18 @@ pub(crate) fn build(
         Scene::Footprints => Box::new(reactive::Footprints::new(colors, speed, direction)),
         Scene::TidalPull => Box::new(reactive::TidalPull::new(colors, speed, direction)),
         // Reactive B: space and energy.
-
+        Scene::Supernova => Box::new(reactive::Supernova::new(colors, speed, direction)),
+        Scene::GravityWell => Box::new(reactive::GravityWell::new(colors, speed, direction)),
+        Scene::Constellation => Box::new(reactive::Constellation::new(colors, speed, direction)),
+        Scene::Warp => Box::new(reactive::Warp::new(colors, speed, direction)),
+        Scene::MeteorStrike => Box::new(reactive::MeteorStrike::new(colors, speed, direction)),
+        Scene::Fireworks => Box::new(reactive::Fireworks::new(colors, speed, direction)),
+        Scene::Sparks => Box::new(reactive::Sparks::new(colors, speed, direction)),
+        Scene::Lightning => Box::new(reactive::Lightning::new(colors, speed, direction)),
+        Scene::Shockwave => Box::new(reactive::Shockwave::new(colors, speed, direction)),
+        Scene::Portal => Box::new(reactive::Portal::new(colors, speed, direction)),
+        Scene::Dominoes => Box::new(reactive::Dominoes::new(colors, speed, direction)),
+        Scene::Echo => Box::new(reactive::Echo::new(colors, speed, direction)),
         // End of the reactive scenes.
     }
 }
