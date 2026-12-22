@@ -129,10 +129,15 @@ struct Turn {
     waited: Duration,
 }
 
-/// The order of a tick: the one under the pointer, then those that waited longest. The others wait on.
+/// What a tick draws, in order: the one under the pointer, then those that waited longest. The others wait on. The
+/// cards of a page are spread over the ticks of [`PACE`]: drawn all at once, every third tick would be a spike.
 fn due(mut turns: Vec<Turn>) -> Vec<Turn> {
+    let ticks = PACE.as_millis().div_ceil(super::motion::TICK.as_millis()) as usize;
+    let hovered = turns.iter().filter(|t| t.hovered).count();
+    let share = (turns.len() - hovered).div_ceil(ticks);
     turns.retain(|t| t.hovered || t.waited >= PACE);
     turns.sort_by_key(|t| (!t.hovered, std::cmp::Reverse(t.waited)));
+    turns.truncate(hovered + share);
     turns
 }
 
@@ -444,16 +449,42 @@ mod tests {
         }
     }
 
+    fn cards(turns: Vec<Turn>) -> Vec<usize> {
+        due(turns).iter().map(|t| t.card).collect()
+    }
+
     #[test]
     fn the_card_under_the_pointer_is_first_then_who_waited_longest() {
-        let order = due(vec![
+        let order = cards(vec![
             turn(0, false, 90),
             turn(1, false, 40),
             turn(2, true, 33),
             turn(3, false, 180),
+            turn(4, false, 120),
+            turn(5, false, 100),
+            turn(6, false, 40),
+            turn(7, false, 40),
         ]);
-        let order: Vec<usize> = order.iter().map(|t| t.card).collect();
-        assert_eq!(order, [2, 3, 0], "a card that had its turn waits");
+        assert_eq!(order, [2, 3, 4, 5], "a card that had its turn waits");
+        assert_eq!(cards(vec![turn(0, false, 90), turn(1, false, 40)]), [0]);
+    }
+
+    #[test]
+    fn a_page_is_spread_over_the_ticks_and_every_card_gets_its_turn() {
+        // As many as a page shows, all due, as right after it opened.
+        let mut waited = [99; 14];
+        let mut drawn = [0; 14];
+        for _ in 0..30 {
+            let order = cards((0..14).map(|i| turn(i, false, waited[i])).collect());
+            assert!(order.len() <= 5, "{order:?}");
+            waited.iter_mut().for_each(|w| *w += 33);
+            for i in order {
+                waited[i] = 33;
+                drawn[i] += 1;
+            }
+        }
+        // 30 ticks are a second: 14 cards in turns of 5 are 10 frames each.
+        assert!(drawn.iter().all(|&n| (9..=11).contains(&n)), "{drawn:?}");
     }
 
     #[test]
