@@ -1,16 +1,18 @@
 import { Tokens, Curve } from "../tokens.slint";
 import { Button, ButtonKind } from "../parts/button.slint";
+import { Chip } from "../parts/chip.slint";
 import { Control, Ground } from "../parts/control.slint";
 import { Field } from "../parts/field.slint";
-import { Icons } from "../parts/icon.slint";
+import { Icon, Icons } from "../parts/icon.slint";
 import { SliderRow } from "../parts/slider.slint";
-import { Label, Words } from "../parts/text.slint";
+import { H3, Label, Soft, Words } from "../parts/text.slint";
 import { Dock } from "../shell/dock.slint";
 import { StageScreen } from "../shell/stage.slint";
 import { CalCell, CalPhase } from "switch-types.slint";
 import { Switches } from "switches.slint";
 import { KeyboardUi } from "state.slint";
-import { TaskHead, TaskTop } from "task.slint";
+import { DragBox, TaskHead, TaskTop } from "task.slint";
+import { Wheel } from "wheel.slint";
 
 // One of the nine blocks: its letter as on the stage, and how its white differs from the last pick.
 component Block inherits Control {
@@ -75,6 +77,7 @@ component Block inherits Control {
 // A slider of the fine step. The page keys take the larger step of the method, not the ten steps of `Slider`.
 component Tuner inherits FocusScope {
     in property <int> axis;
+    in property <float> limit;
     in property <string> label;
     in property <string> said;
     in-out property <float> value;
@@ -98,8 +101,8 @@ component Tuner inherits FocusScope {
         label-width: 108px;
         text: root.said;
         value <=> root.value;
-        minimum: -Switches.cal-limit;
-        maximum: Switches.cal-limit;
+        minimum: -root.limit;
+        maximum: root.limit;
         step: Switches.cal-step;
         both: true;
         edited(v) => { Switches.cal-slide(root.axis, v); }
@@ -134,46 +137,98 @@ component Blocks inherits FocusScope {
     }
 }
 
-component Named inherits HorizontalLayout {
+// A line of what the result is saved with: its name, and a control beside it.
+component Row inherits HorizontalLayout {
     in property <string> label;
-    in property <string> hint;
-    in-out property <string> text;
-    callback edited(string);
 
     height: 40px;
     spacing: 14px;
 
     Words {
-        width: 60px;
+        width: 70px;
         text: root.label;
         font-weight: Tokens.weight-strong;
         accessible-role: none;
     }
 
-    Field {
-        horizontal-stretch: 1;
-        name: root.label;
-        hint: root.hint;
-        text <=> root.text;
-        on: Ground.sheet;
-        edited(t) => { root.edited(t); }
+    @children
+}
+
+// The keys left out, in the look of a field; it leads to choosing them.
+component LeaveOut inherits Control {
+    accessible-role: button;
+    name: "Leave keys out: " + (Switches.cal-out == "" ? "none" : Switches.cal-out);
+    height: 40px;
+    horizontal-stretch: 1;
+    border-radius: Tokens.radius-card;
+    background: root.hover ? Tokens.tone-2 : Tokens.tone;
+    animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+    clicked => { Switches.cal-choose-keys(); }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 8px;
+
+        Words {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: Switches.cal-out == "" ? "No keys" : Switches.cal-out;
+            color: Switches.cal-out == "" ? Tokens.soft : Tokens.ink;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        Icon {
+            cross-axis-self-alignment: center;
+            size: 16px;
+            glyph: Icons.chevron-right;
+            tint: root.hover ? Tokens.ink : Tokens.soft;
+        }
     }
 }
 
-// The fine step: the two sliders, and what the switch is saved as.
-component Tune inherits HorizontalLayout {
-    init => { cool.focus(); }
-
-    spacing: Tokens.narrow ? 32px : 48px;
+// The colour by hand, and what the switch is saved as.
+component Settings inherits HorizontalLayout {
+    spacing: Tokens.narrow ? 28px : 44px;
 
     VerticalLayout {
+        // Both columns stay as they are, however long the name of the colour is.
+        min-width: 0px;
         horizontal-stretch: 1;
         preferred-width: 0px;
-        alignment: start;
-        spacing: 6px;
+        alignment: space-between;
 
-        cool := Tuner {
+        HorizontalLayout {
+            height: 40px;
+            spacing: 8px;
+            // The text of the button, not its fill, ends at the margin.
+            padding-right: -10px;
+
+            H3 {
+                text: Switches.cal-colour-words;
+                accessible-role: none;
+            }
+
+            Soft {
+                horizontal-stretch: 1;
+                text: Switches.cal-colour-share;
+                font-size: Tokens.text-h3;
+                accessible-role: none;
+            }
+
+            Button {
+                cross-axis-self-alignment: center;
+                text: "Reset";
+                kind: ButtonKind.quiet;
+                on: Ground.sheet;
+                clicked => { Switches.cal-reset(); }
+            }
+        }
+
+        Tuner {
             axis: 0;
+            limit: Switches.cal-u-limit;
             label: "Cool to warm";
             said: Switches.cal-u-text;
             value <=> Switches.cal-u;
@@ -181,6 +236,7 @@ component Tune inherits HorizontalLayout {
 
         Tuner {
             axis: 1;
+            limit: Switches.cal-v-limit;
             label: "Green to pink";
             said: Switches.cal-v-text;
             value <=> Switches.cal-v;
@@ -188,41 +244,148 @@ component Tune inherits HorizontalLayout {
     }
 
     VerticalLayout {
+        min-width: 0px;
         horizontal-stretch: 1;
         preferred-width: 0px;
-        alignment: start;
-        spacing: 6px;
+        alignment: space-between;
 
-        Named {
-            label: "Name";
-            text <=> Switches.cal-name;
-            edited(t) => { Switches.cal-name-edited(t); }
+        Row {
+            label: "Leave out";
+
+            LeaveOut { }
         }
 
-        Named {
+        Row {
+            label: "Name";
+
+            Field {
+                horizontal-stretch: 1;
+                name: "Name";
+                text <=> Switches.cal-name;
+                on: Ground.sheet;
+                edited(t) => { Switches.cal-name-edited(t); }
+            }
+        }
+
+        Row {
             label: "Author";
-            hint: "Optional";
-            text <=> Switches.cal-author;
-            edited(t) => { Switches.cal-author-edited(t); }
+
+            Field {
+                horizontal-stretch: 1;
+                name: "Author";
+                hint: "Optional";
+                text <=> Switches.cal-author;
+                on: Ground.sheet;
+                edited(t) => { Switches.cal-author-edited(t); }
+            }
         }
     }
 }
 
-// "Make white look white": three rounds of nine blocks lit on the keyboard, then two sliders and a name. The stage
-// shows where the blocks are, never their colour: a screen cannot show what the housing of a switch does.
+// The keys to leave out are chosen on the stage; here is what is chosen, and the usual ones.
+component Choosing inherits VerticalLayout {
+    alignment: center;
+    spacing: 4px;
+
+    HorizontalLayout {
+        height: 28px;
+        spacing: 8px;
+        accessible-role: AccessibleRole.text;
+        accessible-label: "Left out: " + (Switches.cal-out == "" ? "no keys" : Switches.cal-out);
+        accessible-live-region: AccessibleLiveness.polite;
+
+        H3 {
+            text: "Left out";
+            accessible-role: none;
+        }
+
+        Soft {
+            horizontal-stretch: 1;
+            text: Switches.cal-out == "" ? "No keys" : Switches.cal-out;
+            font-size: Tokens.text-h3;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+
+    Soft {
+        height: 24px;
+        text: "For keys whose light does not pass through the switch. They stay plain white.";
+        overflow: elide;
+        accessible-role: AccessibleRole.text;
+    }
+
+    HorizontalLayout {
+        padding-top: 14px;
+        spacing: Tokens.gap;
+        alignment: start;
+
+        if Switches.cal-bar: Chip {
+            accessible-role: checkbox;
+            choice: { text: "Space bar" };
+            on: Ground.sheet;
+            chosen: Switches.cal-bar-out;
+            clicked => { Switches.cal-keys-space(); }
+        }
+
+        Button {
+            text: "None";
+            kind: ButtonKind.quiet;
+            on: Ground.sheet;
+            enabled: Switches.cal-out != "";
+            clicked => { Switches.cal-keys-none(); }
+        }
+    }
+}
+
+// The fine step: the wheel as high as the dock, and beside it the same colour as two lines, or the keys to leave out.
+component Tune inherits HorizontalLayout {
+    property <bool> choosing: Switches.cal-choosing;
+    changed choosing => {
+        if (!self.choosing) { wheel.focus(); }
+    }
+    init => { wheel.focus(); }
+
+    spacing: Tokens.narrow ? 32px : 44px;
+
+    wheel := Wheel {
+        width: Tokens.dock - 2 * Tokens.dock-pad;
+        height: self.width;
+    }
+
+    if !root.choosing: Settings { horizontal-stretch: 1; }
+    if root.choosing: Choosing { horizontal-stretch: 1; }
+}
+
+// "Make white look white": three rounds of nine blocks lit on the keyboard, then a colour wheel, the keys to leave out
+// and a name. The stage shows where the blocks are, never their colour: a screen cannot show what the housing of a
+// switch does.
 export component CalibrateView inherits StageScreen {
     property <bool> rounds: Switches.cal-phase == CalPhase.grid;
     property <bool> fine: Switches.cal-phase == CalPhase.fine;
+    property <bool> choosing: Switches.cal-choosing;
+    changed choosing => {
+        if (self.choosing) { root.focus-stage(); }
+    }
 
     // The blocks and the sliders take the focus when they come, and the blocks after a round.
     property <int> recall;
+
+    if KeyboardUi.boxing: DragBox {
+        x: root.at-x(KeyboardUi.box-x);
+        y: root.at-y(KeyboardUi.box-y);
+        width: KeyboardUi.box-w * root.unit;
+        height: KeyboardUi.box-h * root.unit;
+    }
 
     FocusScope {
         focus-on-click: false;
         focus-on-tab-navigation: false;
         capture-key-pressed(event) => {
-            if (event.modifiers.alt && event.text == Key.LeftArrow && Switches.cal-can-back) {
-                if (!event.repeat) { Switches.cal-back(); }
+            if (event.modifiers.alt && event.text == Key.LeftArrow && (root.choosing || Switches.cal-can-back)) {
+                if (!event.repeat) {
+                    if (root.choosing) { Switches.cal-keys-done(); } else { Switches.cal-back(); }
+                }
                 return accept;
             }
             return reject;
@@ -232,10 +395,11 @@ export component CalibrateView inherits StageScreen {
             alignment: start;
 
             TaskHead {
-                title: root.rounds ? "Which block is plain white?" : root.fine ? "Fine-tune" : "Calibration stopped";
-                sub: root.rounds ? "Look at your keyboard, not the screen."
-                    : root.fine ? "Every key shows the result. Watch your keyboard, not the screen."
-                    : Switches.cal-error;
+                title: root.rounds ? "Which block is plain white?"
+                    : root.fine ? Switches.cal-fine-title
+                    : "Calibration stopped";
+                back-tip: root.choosing ? "Back to the colour" : "Back to keyboard setup";
+                sub: root.rounds || root.fine ? Switches.cal-sub : Switches.cal-error;
                 sub-icon: root.rounds || root.fine ? "" : Icons.alert;
 
                 if root.rounds: Button {
@@ -254,13 +418,29 @@ export component CalibrateView inherits StageScreen {
                     }
                 }
 
-                if root.fine: Button {
+                if root.choosing: Button {
+                    text: "Done";
+                    kind: ButtonKind.main;
+                    clicked => { Switches.cal-keys-done(); }
+                }
+
+                if root.fine && !root.choosing: Button {
+                    text: "Back a round";
+                    kind: ButtonKind.quiet;
+                    height: 40px;
+                    clicked => {
+                        Switches.cal-back();
+                        root.recall += 1;
+                    }
+                }
+
+                if root.fine && !root.choosing: Button {
                     text: "Export";
                     tip: "Save it as a file to share";
                     clicked => { Switches.cal-export(); }
                 }
 
-                if root.fine: Button {
+                if root.fine && !root.choosing: Button {
                     text: "Save";
                     kind: ButtonKind.main;
                     clicked => { Switches.cal-save(); }
@@ -279,13 +459,15 @@ export component CalibrateView inherits StageScreen {
         Dock {
             sheet: true;
 
-            VerticalLayout {
+            if root.fine: Tune { }
+
+            if !root.fine: VerticalLayout {
                 alignment: start;
                 spacing: Tokens.low ? 8px : 12px;
 
                 TaskTop {
-                    title: root.rounds || root.fine ? Switches.cal-progress : "Nothing was changed";
-                    steps: root.rounds || root.fine ? 3 : 0;
+                    title: root.rounds ? Switches.cal-progress : "Nothing was changed";
+                    steps: root.rounds ? 3 : 0;
                     done: Switches.cal-round;
                     // The text of the last button, not its fill, ends at the margin.
                     padding-right: -10px;
@@ -298,7 +480,7 @@ export component CalibrateView inherits StageScreen {
 
                     Rectangle { horizontal-stretch: 1; }
 
-                    if Switches.cal-can-back && (root.rounds || root.fine): Button {
+                    if Switches.cal-can-back && root.rounds: Button {
                         text: "Back a round";
                         kind: ButtonKind.quiet;
                         on: Ground.sheet;
@@ -317,13 +499,6 @@ export component CalibrateView inherits StageScreen {
                             root.recall += 1;
                         }
                     }
-
-                    if root.fine: Button {
-                        text: "Reset";
-                        kind: ButtonKind.quiet;
-                        on: Ground.sheet;
-                        clicked => { Switches.cal-reset(); }
-                    }
                 }
 
                 if !root.rounds && !root.fine: Words {
@@ -332,8 +507,6 @@ export component CalibrateView inherits StageScreen {
                 }
 
                 if root.rounds: Blocks { recall: root.recall; }
-
-                if root.fine: Tune { }
             }
         }
     }

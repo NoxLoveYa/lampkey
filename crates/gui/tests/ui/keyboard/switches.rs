@@ -424,7 +424,7 @@ fn switch_correction_through_the_window() {
     press_key(&rig.window, Key::Escape);
     assert_eq!(ui.get_page(), KeyboardPage::Setup);
     assert!(rig.take().is_empty());
-    assert_eq!(line(&rig).1, "Measured by one person, 1 key differs");
+    assert_eq!(line(&rig).1, "Measured once, 1 key left out");
 
     // A whole-board pick keeps the keys that differ, in the one request.
     click(&rig.window, CHANGE_AT);

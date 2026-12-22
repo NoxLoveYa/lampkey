@@ -4,6 +4,7 @@ mod calibration;
 mod check;
 pub mod desk;
 mod drivers;
+mod fine_step;
 mod online_list;
 mod rig;
 mod sdk;

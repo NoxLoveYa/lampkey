@@ -7,7 +7,9 @@
 use led_core::{
     Direction, EffectSpec, Layer, Layout, LayoutVariant,
     settings::OnExit,
-    switches::{CalibrationPattern, SwitchSetting, cal_blocks},
+    switches::{
+        CalibrationPattern, KeySwitch, MAX_OVERRIDE_KEYS, NEUTRAL, SwitchSetting, cal_blocks,
+    },
 };
 
 use super::*;
@@ -81,6 +83,9 @@ fn profile_frame(layout: &Layout) -> Vec<Rgb> {
 /// The frame `pattern` makes, built from the blocks `cal_blocks` finds and the colours the pattern says.
 fn pattern_frame(pattern: &CalibrationPattern) -> Vec<Rgb> {
     let layout = qwerty_layout();
+    if matches!(pattern, CalibrationPattern::Uniform { .. }) {
+        return vec![pattern.colors()[0]; layout.keys.len()];
+    }
     let mut frame = vec![Rgb::BLACK; layout.keys.len()];
     for (keys, color) in cal_blocks(&layout).iter().zip(pattern.colors()) {
         for key in keys {
@@ -91,9 +96,14 @@ fn pattern_frame(pattern: &CalibrationPattern) -> Vec<Rgb> {
 }
 
 fn show(r: &Rig, pattern: CalibrationPattern) -> Response {
+    show_plain(r, pattern, vec![])
+}
+
+fn show_plain(r: &Rig, pattern: CalibrationPattern, plain: Vec<KeyId>) -> Response {
     r.req(Request::ShowCalibration {
         device: Rig::id("A"),
         pattern,
+        plain,
     })
 }
 
@@ -236,6 +246,39 @@ fn slider_updates_do_not_fade_and_do_not_outrun_30_frames_a_second() {
     );
 }
 
+/// Leaving the space bar out: it goes plain at once, without a fade, and what is saved then keeps it uncorrected.
+#[test]
+fn a_key_left_out_is_plain_white_during_the_calibration_and_uncorrected_after_it() {
+    let r = qwerty_rig();
+    let space = qwerty_layout().index_of(KeyId::Space).unwrap();
+    let result = uniform([0.3, 0.3]);
+    show(&r, result);
+    wait_for_still(&r, &pattern_frame(&result));
+    let before = writes(&r);
+
+    assert_eq!(
+        show_plain(&r, result, vec![KeyId::Space, KeyId::Numpad5]),
+        Response::Ok
+    );
+    let mut want = pattern_frame(&result);
+    want[space] = Rgb::new(160, 160, 160);
+    wait_for_still(&r, &want);
+    assert_eq!(writes(&r), before + 1, "one frame, no fade");
+
+    let mut setting = SwitchSetting::new("yours/x", "X", [1.0, 0.5, 0.5]);
+    let none = KeySwitch::new("none/none", "No correction", NEUTRAL);
+    setting.keys.insert(KeyId::Space, none);
+    let saved = Request::SetSwitch {
+        device: Rig::id("A"),
+        switch: Some(setting),
+    };
+    assert_eq!(r.req(saved), Response::Ok);
+    assert_eq!(end(&r), Response::Ok);
+    let mut want = profile_frame(&qwerty_layout());
+    want[space] = Rgb::new(100, 20, 20);
+    assert_eq!(r.fake.last_write("A").unwrap().colors, want);
+}
+
 #[test]
 fn nothing_else_is_written_meanwhile_and_the_end_restores_the_profile_with_the_correction() {
     let r = qwerty_rig();
@@ -292,13 +335,18 @@ fn a_pattern_that_is_not_valid_is_refused_and_the_board_is_left_alone() {
             step: 0.4,
         },
         uniform([0.0, f32::NAN]),
-        uniform([0.0, -1.3]),
+        uniform([0.0, -2.1]),
     ] {
         assert!(
             matches!(show(&r, pattern), Response::Error(_)),
             "{pattern:?}"
         );
     }
+    let many = vec![KeyId::Space; MAX_OVERRIDE_KEYS + 1];
+    assert!(matches!(
+        show_plain(&r, uniform([0.0, 0.0]), many),
+        Response::Error(_)
+    ));
     assert_eq!(writes(&r), before);
     // None of it started a calibration: the layout check is allowed.
     assert!(matches!(
@@ -324,6 +372,7 @@ fn a_board_without_letter_keys_or_an_unknown_one_cannot_be_calibrated() {
     let ghost = Request::ShowCalibration {
         device: Rig::id("ghost"),
         pattern: grid([0.0, 0.0]),
+        plain: vec![],
     };
     assert!(matches!(r.req(ghost), Response::Error(m) if m.contains("no such device")));
     assert!(matches!(
@@ -402,6 +451,7 @@ fn another_connection_is_refused_and_cannot_end_it() {
     let show_other = Request::ShowCalibration {
         device: Rig::id("A"),
         pattern: grid([0.4, 0.4]),
+        plain: vec![],
     };
     assert_eq!(r.engine.request(&other, show_other), busy);
     let end_other = Request::EndCalibration {
@@ -416,6 +466,7 @@ fn another_connection_is_refused_and_cannot_end_it() {
     let show_other = Request::ShowCalibration {
         device: Rig::id("A"),
         pattern: grid([0.4, 0.4]),
+        plain: vec![],
     };
     assert_eq!(r.engine.request(&other, show_other), Response::Ok);
     assert_eq!(r.engine.request(&other, end_other), Response::Ok);
@@ -428,6 +479,7 @@ fn closing_the_connection_restores_the_profile() {
     let show_gui = Request::ShowCalibration {
         device: Rig::id("A"),
         pattern: grid([0.0, 0.0]),
+        plain: vec![],
     };
     assert_eq!(r.engine.request(&gui, show_gui), Response::Ok);
     wait_for_still(&r, &pattern_frame(&grid([0.0, 0.0])));
@@ -460,6 +512,7 @@ fn unplugging_ends_it_and_the_replug_shows_the_profile() {
     let show_other = Request::ShowCalibration {
         device: Rig::id("A"),
         pattern: grid([0.0, 0.0]),
+        plain: vec![],
     };
     assert_eq!(r.engine.request(&other, show_other), Response::Ok);
 }
@@ -501,6 +554,7 @@ fn assert_none_runs(r: &Rig) {
     let show_other = Request::ShowCalibration {
         device: Rig::id("A"),
         pattern: grid([0.0, 0.0]),
+        plain: vec![],
     };
     assert_eq!(r.engine.request(&other, show_other), Response::Ok);
 }

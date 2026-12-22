@@ -52,6 +52,10 @@ impl Area for Keyboard {
     }
 
     fn escape(&self, app: &App) -> bool {
+        // Choosing keys in the calibration is a step of its own.
+        if app.cal_choosing_done() {
+            return true;
+        }
         let in_task = app.page() != KeyboardPage::Setup;
         if in_task {
             app.leave_task();

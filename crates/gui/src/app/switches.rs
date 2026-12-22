@@ -31,7 +31,7 @@ use crate::{
 };
 use keys::Keys;
 
-mod keys;
+pub(super) mod keys;
 
 /// Row heights of the list, in logical pixels.
 const HEADER_H: f32 = 32.0;
@@ -432,7 +432,7 @@ impl App {
                     .as_ref()
                     .is_none_or(|e| e.status != Status::Unmeasured);
                 // An unmeasured switch has its own message.
-                if self.set_board_switch(&device, entry.as_ref()) && measured {
+                if self.set_board_switch(&device, entry.as_ref(), None) && measured {
                     self.toast(&match &entry {
                         Some(e) => format!("Corrected for {}", e.name),
                         None => assign::NONE_NAME.to_owned(),
@@ -443,12 +443,21 @@ impl App {
         }
     }
 
-    /// Says whether the switch of the board changed.
-    pub(super) fn set_board_switch(&self, device: &DeviceId, pick: Option<&lists::Entry>) -> bool {
+    /// Says whether the setting of the board changed. `out` are the keys left out of the correction; without it they
+    /// stay as they are.
+    pub(super) fn set_board_switch(
+        &self,
+        device: &DeviceId,
+        pick: Option<&lists::Entry>,
+        out: Option<&BTreeSet<KeyId>>,
+    ) -> bool {
         let Some(entry) = self.entry(device) else {
             return false;
         };
-        let setting = assign::with_base(entry.switch.as_deref(), pick);
+        let mut setting = assign::with_base(entry.switch.as_deref(), pick);
+        if let (Some(setting), Some(out)) = (setting.as_mut(), out) {
+            assign::leave_out(setting, out);
+        }
         if setting.as_ref() == entry.switch.as_deref() {
             return false;
         }

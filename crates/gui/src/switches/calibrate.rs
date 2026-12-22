@@ -1,11 +1,13 @@
 //! The flow of the calibration (`docs/SWITCHES.md` §5, §6), without a window: the rounds of the 3 x 3 search with
-//! Back and "None look white", the sliders of the result step, the pacing of the frames they send, and the switch
-//! file a save writes. `app/calibrate.rs` puts it on screen and sends the patterns to the daemon.
+//! Back and "None look white", the wheel and the sliders of the result step, the pacing of the frames they send, and
+//! the switch file a save writes. `app/calibrate.rs` puts it on screen and sends the patterns to the daemon.
 
 use led_core::switches::{
     CELLS, Calibration, CalibrationPattern, How, MAX_TEXT, ROUNDS, Round, SWITCH_SCHEMA,
-    SwitchFile, SwitchSetting, UV_LIMIT, from_uv, to_uv,
+    SwitchFile, SwitchSetting, U_MAX, V_MAX, from_uv, to_uv,
 };
+
+use super::wheel;
 
 /// The result step's slider step, and the larger step of PgUp / PgDn. The dialog reads them from the window.
 pub const SLIDER_STEP: f32 = 0.05;
@@ -26,7 +28,7 @@ struct Step {
     pick: Option<usize>,
 }
 
-/// The result step: the point the sliders show, and where "Reset" goes back to.
+/// The result step: the point that the wheel and the sliders both show, and where "Reset" goes back to.
 #[derive(Debug, Clone, Copy)]
 struct Fine {
     uv: [f32; 2],
@@ -45,7 +47,7 @@ pub enum Phase {
 /// Where the search is. The first step is round 1 at the board's current switch.
 #[derive(Debug, Clone)]
 pub struct Flow {
-    /// Where the search started: the board's current switch as `(u, v)`.
+    /// Where the search started: the board's current switch as `(u, v)`. Round 1 may begin nearer, it reaches less.
     start: [f32; 2],
     steps: Vec<Step>,
     fine: Option<Fine>,
@@ -57,7 +59,7 @@ impl Flow {
     pub fn new(start: [f32; 2]) -> Self {
         let round = Round::start(start);
         Self {
-            start: round.center,
+            start: to_uv(from_uv(start)),
             steps: vec![Step { round, pick: None }],
             fine: None,
             focus: 4,
@@ -172,9 +174,11 @@ impl Flow {
         let step = *self.step();
         let next = step.round.pick(step.pick?)?;
         if next.is_done() {
+            // The same colour, within what the sliders reach: nothing jumps later.
+            let uv = to_uv(from_uv(next.center));
             self.fine = Some(Fine {
-                uv: next.center,
-                origin: next.center,
+                uv,
+                origin: uv,
                 how: How::Eye3x3,
             });
         } else {
@@ -228,17 +232,10 @@ impl Flow {
         self.fine.map(|f| f.uv)
     }
 
-    /// Moves the sliders to `uv` (clamped). `None` outside the result step, and when the point does not change: no
+    /// Goes to `uv`, a point the sliders reach. `None` outside the result step, and when the point does not change: no
     /// frame goes to the keyboard for a slider that stays where it is (a drag inside one step, a key at the limit).
-    pub fn set_uv(&mut self, uv: [f32; 2]) -> Option<CalibrationPattern> {
+    fn go(&mut self, uv: [f32; 2]) -> Option<CalibrationPattern> {
         let fine = self.fine.as_mut()?;
-        let uv = uv.map(|x| {
-            if x.is_finite() {
-                x.clamp(-UV_LIMIT, UV_LIMIT)
-            } else {
-                0.0
-            }
-        });
         if uv == fine.uv {
             return None;
         }
@@ -246,23 +243,46 @@ impl Flow {
         Some(self.pattern())
     }
 
-    /// Slider `axis` (0 cool-warm, 1 green-magenta) to `value`, on the slider grid.
+    /// Slider `axis` (0 cool-warm, 1 green-magenta) to `value`, on the slider grid. The other one stays, so this one
+    /// ends where the two together reach the strongest correction.
     pub fn slide(&mut self, axis: usize, value: f32) -> Option<CalibrationPattern> {
         let mut uv = self.uv()?;
-        uv[axis.min(1)] = value;
-        self.set_uv(uv.map(snap))
+        let axis = axis.min(1);
+        let end = [U_MAX, V_MAX][axis].min(V_MAX - uv[1 - axis].abs());
+        uv[axis] = snap(value).clamp(-end, end);
+        self.go(uv)
     }
 
     /// One arrow key or page key on slider `axis`: `by` is added to its value.
     pub fn nudge(&mut self, axis: usize, by: f32) -> Option<CalibrationPattern> {
-        let mut uv = self.uv()?;
-        uv[axis.min(1)] += by;
-        self.set_uv(uv.map(snap))
+        let at = self.uv()?[axis.min(1)];
+        self.slide(axis, at + by)
+    }
+
+    /// Where the handle of the wheel is: always the point the sliders show.
+    pub fn on_wheel(&self) -> Option<[f32; 2]> {
+        self.uv().map(|uv| wheel::place_of(from_uv(uv)))
+    }
+
+    /// Where "Reset" puts the handle.
+    pub fn start_on_wheel(&self) -> Option<[f32; 2]> {
+        self.fine.map(|f| wheel::place_of(from_uv(f.origin)))
+    }
+
+    /// The handle goes to a place on the wheel, or to the edge nearest to it.
+    pub fn turn_to(&mut self, at: [f32; 2]) -> Option<CalibrationPattern> {
+        self.go(to_uv(wheel::gains_at(at)))
+    }
+
+    /// One arrow key or page key on the wheel.
+    pub fn turn_by(&mut self, by: [f32; 2]) -> Option<CalibrationPattern> {
+        let [x, y] = self.on_wheel()?;
+        self.turn_to([x + by[0], y + by[1]])
     }
 
     pub fn reset(&mut self) -> Option<CalibrationPattern> {
         let origin = self.fine?.origin;
-        self.set_uv(origin)
+        self.go(origin)
     }
 
     #[cfg(test)]
@@ -400,7 +420,7 @@ impl Pacer {
 
 #[cfg(test)]
 mod tests {
-    use led_core::switches::STEP_WIDE;
+    use led_core::switches::{GAIN_MIN, STEP_WIDE};
 
     use super::*;
 
@@ -468,7 +488,8 @@ mod tests {
             flow.choose(8);
             flow.next().unwrap().validate().unwrap();
         }
-        flow.set_uv([9.0, f32::NAN]).unwrap().validate().unwrap();
+        flow.nudge(1, 50.0);
+        flow.pattern().validate().unwrap();
         flow.nudge(0, -50.0).unwrap().validate().unwrap();
     }
 
@@ -594,7 +615,7 @@ mod tests {
             flow.next().unwrap();
         }
         let result = flow.uv().unwrap();
-        flow.set_uv([0.0, 0.0]);
+        flow.go([0.0, 0.0]);
         flow.reset().unwrap();
         assert_eq!(flow.uv().unwrap(), result);
         assert!(flow.reset().is_none(), "already at the result: no frame");
@@ -613,12 +634,70 @@ mod tests {
         flow.nudge(0, 0.05).unwrap();
         flow.nudge(0, 0.05).unwrap();
         assert!((flow.uv().unwrap()[0] - 0.1).abs() < 1e-5);
+        // Each stops at the strongest correction, and the other one stays where it is.
         flow.nudge(1, 10.0).unwrap();
-        assert_eq!(flow.uv().unwrap()[1], UV_LIMIT);
+        assert_eq!(flow.uv().unwrap(), [0.1, V_MAX - 0.1]);
         flow.nudge(1, -10.0).unwrap();
-        assert_eq!(flow.uv().unwrap()[1], -UV_LIMIT);
-        let g = from_uv(flow.fine.unwrap().uv);
+        assert_eq!(flow.uv().unwrap(), [0.1, 0.1 - V_MAX]);
+        let g = from_uv(flow.uv().unwrap());
         assert!(g.iter().cloned().fold(0.0, f32::max) == 1.0);
+        assert!((g.iter().cloned().fold(1.0, f32::min) - GAIN_MIN).abs() < 1e-4);
+        flow.slide(1, 0.0).unwrap();
+        flow.slide(0, 9.0).unwrap();
+        assert_eq!(flow.uv().unwrap(), [U_MAX, 0.0]);
+    }
+
+    #[test]
+    fn a_slider_moves_alone_from_a_point_between_its_steps() {
+        let mut flow = Flow::new([0.123, -0.217]);
+        flow.by_hand();
+        let v = flow.uv().unwrap()[1];
+        flow.slide(0, 0.31).unwrap();
+        let uv = flow.uv().unwrap();
+        assert!((uv[0] - 0.3).abs() < 1e-5);
+        assert_eq!(uv[1], v);
+    }
+
+    #[test]
+    fn the_wheel_and_the_sliders_show_one_colour() {
+        let mut flow = Flow::new(to_uv([1.0, 0.76, 0.81]));
+        assert!(flow.on_wheel().is_none(), "there is no wheel in a round");
+        flow.by_hand();
+        let start = flow.on_wheel().unwrap();
+        assert!(near(flow.start_on_wheel().unwrap(), start));
+
+        flow.turn_to([0.5, -0.3]).unwrap();
+        assert!((flow.on_wheel().unwrap()[0] - 0.5).abs() < 2e-3);
+        flow.pattern().validate().unwrap();
+        // A slider moves the handle, the wheel the sliders.
+        flow.slide(0, -0.5).unwrap();
+        assert!(flow.on_wheel().unwrap()[0] < 0.0, "cooler is left");
+        flow.turn_to([0.6, 0.0]).unwrap();
+        assert!(flow.uv().unwrap()[0] > 0.3);
+
+        // There and back with the arrows is where it was; the edge holds the handle.
+        let before = flow.on_wheel().unwrap();
+        for by in [[0.04, 0.0], [0.0, 0.16], [-0.04, 0.0], [0.0, -0.16]] {
+            flow.turn_by(by).unwrap();
+        }
+        let after = flow.on_wheel().unwrap();
+        assert!((after[0] - before[0]).hypot(after[1] - before[1]) < 5e-3);
+        for _ in 0..40 {
+            if let Some(pattern) = flow.turn_by([0.16, 0.16]) {
+                pattern.validate().unwrap();
+            }
+        }
+        let [x, y] = flow.on_wheel().unwrap();
+        assert!((x.hypot(y) - 1.0).abs() < 2e-3);
+
+        flow.turn_to([0.0, 0.0]).unwrap();
+        assert_eq!(
+            flow.uv().unwrap(),
+            [0.0, 0.0],
+            "the middle is no correction"
+        );
+        flow.reset().unwrap();
+        assert!(near(flow.on_wheel().unwrap(), start));
     }
 
     #[test]
@@ -631,10 +710,10 @@ mod tests {
         }
         assert!(flow.slide(0, 0.06).is_some(), "0.06 is the 0.05 step");
         assert!(flow.slide(0, 0.06).is_none(), "the same step again");
-        assert!(flow.set_uv([0.05, 0.0]).is_none());
+        assert!(flow.go([SLIDER_STEP, 0.0]).is_none());
         // At the limit the keys have nowhere to go.
         flow.nudge(0, 100.0).unwrap();
-        assert_eq!(flow.uv().unwrap()[0], UV_LIMIT);
+        assert_eq!(flow.uv().unwrap()[0], U_MAX);
         assert!(flow.nudge(0, SLIDER_STEP).is_none());
         assert!(flow.nudge(0, SLIDER_PAGE).is_none());
         assert!(flow.nudge(0, -SLIDER_STEP).is_some());
@@ -648,7 +727,7 @@ mod tests {
             "nothing to save in a round"
         );
         flow.by_hand();
-        flow.set_uv([0.2, 0.15]);
+        flow.go([0.2, 0.15]);
         let file = flow
             .file(&Save {
                 name: "  Magnetic Jade (calibrated) ",

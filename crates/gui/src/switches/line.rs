@@ -1,12 +1,13 @@
 //! What the setup of a keyboard says about its switches (`docs/SWITCHES.md` §6).
 
 use led_core::{
+    KeyId,
     device::{DeviceEntry, DeviceStatus},
     switches::{NEUTRAL, Status, SwitchSetting},
 };
 
 use super::{
-    assign::{NONE_ID, NONE_NAME},
+    assign::{self, NONE_ID, NONE_NAME},
     lists::Lists,
 };
 
@@ -15,7 +16,7 @@ pub struct Line {
     pub name: String,
     /// `None` for "No correction".
     pub status: Option<Status>,
-    /// How far the correction can be trusted, and how many keys have another switch.
+    /// How far the correction can be trusted, the keys left out of it, and how many have another switch.
     pub text: String,
     /// False for a keyboard that can't be lit (no driver, an error): there is nothing to correct.
     pub can_choose: bool,
@@ -31,6 +32,20 @@ pub fn status_of(setting: &SwitchSetting, lists: &Lists) -> Status {
         None if setting.gains == NEUTRAL => Status::Unmeasured,
         None => Status::Unverified,
     }
+}
+
+/// "space bar left out", "space bar and 2 keys left out"; nothing when `keys` is empty.
+fn left_out_text(keys: &[KeyId]) -> Option<String> {
+    let bar = keys.contains(&KeyId::Space);
+    let who = match (bar, keys.len() - usize::from(bar)) {
+        (false, 0) => return None,
+        (true, 0) => "space bar".into(),
+        (true, 1) => "space bar and 1 key".into(),
+        (true, n) => format!("space bar and {n} keys"),
+        (false, 1) => "1 key".into(),
+        (false, n) => format!("{n} keys"),
+    };
+    Some(format!("{who} left out"))
 }
 
 pub fn line(entry: &DeviceEntry, lists: &Lists) -> Line {
@@ -51,21 +66,30 @@ pub fn line(entry: &DeviceEntry, lists: &Lists) -> Line {
     }
     let setting = entry.switch.as_ref().filter(|s| s.id != NONE_ID);
     let status = setting.map(|s| status_of(s, lists));
+    let (out, other): (Vec<_>, Vec<_>) = entry
+        .switch
+        .iter()
+        .flat_map(|s| assign::differing(s))
+        .partition(|(_, ks)| ks.id == NONE_ID);
+    let out: Vec<KeyId> = out.into_iter().map(|(key, _)| key).collect();
     let trust = match status {
         None => "Colours are sent as they are",
         Some(Status::Unmeasured) => "Not measured yet",
+        // The column is narrow, and who is left out matters more.
+        Some(Status::Unverified) if !out.is_empty() => "Measured once",
         Some(Status::Unverified) => "Measured by one person",
         Some(Status::Verified) => "Measured",
     };
-    let differing = entry.switch.as_ref().map_or(0, |s| s.keys.len());
+    let differ = match other.len() {
+        0 => None,
+        1 => Some("1 key differs".into()),
+        n => Some(format!("{n} keys differ")),
+    };
+    let parts = [Some(trust.to_owned()), left_out_text(&out), differ];
     Line {
         name: setting.map_or(NONE_NAME, |s| s.name.as_str()).into(),
         status,
-        text: match differing {
-            0 => trust.into(),
-            1 => format!("{trust}, 1 key differs"),
-            n => format!("{trust}, {n} keys differ"),
-        },
+        text: parts.into_iter().flatten().collect::<Vec<_>>().join(", "),
         can_choose: !matches!(
             entry.status,
             DeviceStatus::SdkMissing | DeviceStatus::Error(_)
@@ -78,7 +102,7 @@ pub fn line(entry: &DeviceEntry, lists: &Lists) -> Line {
 #[cfg(test)]
 mod tests {
     use led_core::{
-        DeviceId, KeyId, LayoutStatus,
+        DeviceId, LayoutStatus,
         device::DeviceLayout,
         provider::{Capabilities, Lighting},
         switches::KeySwitch,
@@ -185,6 +209,30 @@ mod tests {
         assert_eq!(l.text, "Colours are sent as they are, 1 key differs");
         s.keys.insert(KeyId::KeyA, lekker());
         assert!(of(Some(s)).text.ends_with(", 2 keys differ"));
+    }
+
+    #[test]
+    fn keys_left_out_are_said_by_name_or_number() {
+        let mut s = SwitchSetting::new("yours/jade", "Jade", [1.0, 0.76, 0.81]);
+        let mut said = |key, id: &str| {
+            s.keys.insert(key, KeySwitch::new(id, "X", NEUTRAL));
+            of(Some(s.clone())).text
+        };
+        assert_eq!(
+            said(KeyId::Space, NONE_ID),
+            "Measured once, space bar left out"
+        );
+        assert!(said(KeyId::KeyA, NONE_ID).ends_with(", space bar and 1 key left out"));
+        assert!(said(KeyId::KeyB, NONE_ID).ends_with(", space bar and 2 keys left out"));
+        assert!(said(KeyId::KeyC, "x/y").ends_with(" left out, 1 key differs"));
+        s.keys.remove(&KeyId::Space);
+        assert!(of(Some(s.clone())).text.contains(", 2 keys left out,"));
+        // Without a correction there is nothing to be left out of.
+        s.id = NONE_ID.into();
+        assert_eq!(
+            of(Some(s)).text,
+            "Colours are sent as they are, 1 key differs"
+        );
     }
 
     #[test]

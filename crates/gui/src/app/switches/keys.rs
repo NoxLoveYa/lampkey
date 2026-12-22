@@ -1,7 +1,7 @@
 //! The page "Keys with other switches": keys are chosen on the stage, and each choice of a switch for them goes to the
 //! keyboard at once.
 
-use std::rc::Rc;
+use std::{collections::BTreeSet, rc::Rc};
 
 use led_core::{
     DeviceId, KeyDef, KeyId, Layout, Rgb, device::DeviceEntry, ipc::Request,
@@ -47,7 +47,8 @@ fn key_name(key: &KeyDef) -> &str {
     }
 }
 
-fn group_keys(layout: &Layout, keys: &[KeyId]) -> String {
+/// The names of `keys`, or how many there are.
+pub(in crate::app) fn group_keys(layout: &Layout, keys: &[KeyId]) -> String {
     if keys.len() > NAMED_KEYS {
         return count_text(keys.len());
     }
@@ -58,6 +59,49 @@ fn group_keys(layout: &Layout, keys: &[KeyId]) -> String {
         .map(key_name)
         .collect();
     names.join(", ")
+}
+
+/// The pointer or a key on the stage chooses keys. True when the screen has something new to show.
+pub(in crate::app) fn choose(
+    selection: &mut Selection,
+    pointer: &mut (f32, f32),
+    layout: &Layout,
+    input: StageInput,
+) -> bool {
+    match input {
+        StageInput::Down {
+            at, shift, ctrl, ..
+        } => {
+            *pointer = at;
+            selection.press(at, shift || ctrl);
+            false
+        }
+        StageInput::Move { at, pressed, .. } => {
+            *pointer = at;
+            pressed && selection.drag_to(layout, at) || selection.is_boxing()
+        }
+        StageInput::Up { at } => {
+            *pointer = at;
+            selection.release(layout);
+            true
+        }
+        StageInput::Act(key) => {
+            selection.toggle(key);
+            true
+        }
+        StageInput::Leave | StageInput::Cursor(_) => false,
+    }
+}
+
+/// The box being dragged over the keys.
+pub(in crate::app) fn show_box(ui: &KeyboardUi<'_>, selection: &Selection, pointer: (f32, f32)) {
+    ui.set_boxing(selection.is_boxing());
+    if let Some((x1, y1, x2, y2)) = selection.box_corners(pointer) {
+        ui.set_box_x(x1.min(x2));
+        ui.set_box_y(y1.min(y2));
+        ui.set_box_w((x2 - x1).abs());
+        ui.set_box_h((y2 - y1).abs());
+    }
 }
 
 impl App {
@@ -175,7 +219,12 @@ impl App {
         let guard = self.switches.borrow();
         let keys = guard.as_ref().and_then(|c| c.keys.as_ref());
         let layout = keys.map_or_else(|| Rc::new(sample::ansi_60(false)), |k| k.layout.clone());
-        let differs = |id| keys.is_some_and(|k| k.draft.keys.contains_key(&id));
+        let differing: BTreeSet<KeyId> = keys
+            .iter()
+            .flat_map(|k| assign::differing(&k.draft))
+            .map(|(key, _)| key)
+            .collect();
+        let differs = |id| differing.contains(&id);
         let colors = layout
             .keys
             .iter()
@@ -193,29 +242,7 @@ impl App {
     }
 
     pub(in crate::app) fn keys_input(&self, input: StageInput) {
-        self.on_keys(|k| match input {
-            StageInput::Down {
-                at, shift, ctrl, ..
-            } => {
-                k.pointer = at;
-                k.selection.press(at, shift || ctrl);
-                false
-            }
-            StageInput::Move { at, pressed, .. } => {
-                k.pointer = at;
-                pressed && k.selection.drag_to(&k.layout, at) || k.selection.is_boxing()
-            }
-            StageInput::Up { at } => {
-                k.pointer = at;
-                k.selection.release(&k.layout);
-                true
-            }
-            StageInput::Act(key) => {
-                k.selection.toggle(key);
-                true
-            }
-            StageInput::Leave | StageInput::Cursor(_) => false,
-        });
+        self.on_keys(|k| choose(&mut k.selection, &mut k.pointer, &k.layout, input));
     }
 
     /// Runs `f` on the page; shows it again when `f` says something changed.
@@ -241,7 +268,6 @@ impl App {
             })
             .collect();
         let more = groups.len().saturating_sub(GROUPS);
-        let corners = k.selection.box_corners(k.pointer);
         self.with_keyboard_ui(|ui| {
             ui.set_keys_title(
                 match count {
@@ -259,23 +285,14 @@ impl App {
             );
             ui.set_keys_chosen(count as i32);
             ui.set_keys_differ(
-                k.selection
-                    .keys()
-                    .iter()
-                    .any(|key| k.draft.keys.contains_key(key)),
+                assign::differing(&k.draft).any(|(key, _)| k.selection.keys().contains(&key)),
             );
             ui.set_keys_groups(ModelRc::new(VecModel::from(rows)));
             ui.set_keys_more(match more {
                 0 => "".into(),
                 n => format!("and {n} more").into(),
             });
-            ui.set_boxing(k.selection.is_boxing());
-            if let Some((x1, y1, x2, y2)) = corners {
-                ui.set_box_x(x1.min(x2));
-                ui.set_box_y(y1.min(y2));
-                ui.set_box_w((x2 - x1).abs());
-                ui.set_box_h((y2 - y1).abs());
-            }
+            show_box(ui, &k.selection, k.pointer);
         });
         drop(guard);
         self.refresh_stage();

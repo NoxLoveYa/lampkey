@@ -23,8 +23,13 @@ pub const NEUTRAL: Gains = [1.0; 3];
 pub const GAIN_MIN: f32 = 0.25;
 /// How far the largest gain may be from 1.0 (files are written by hand and by other tools).
 pub const GAIN_TOLERANCE: f32 = 0.001;
-/// `u` and `v` stay within this.
+/// The search by blocks keeps `u` and `v` within this.
 pub const UV_LIMIT: f32 = 1.2;
+/// The furthest `u` and `v` of any gains: beyond them a gain would be under [`GAIN_MIN`]. The two limits meet at
+/// `|u| + |v| = 2`, so every point with `|u| <= U_MAX` and `|u| + |v| <= V_MAX` is one correction, and each
+/// correction is one point.
+pub const U_MAX: f32 = 1.0;
+pub const V_MAX: f32 = 2.0;
 /// Level of the calibration whites on the board: 63 %. A 0.1 step (7 %) is more than one RGB565 step
 /// (5 % at 160), and it stays comfortable. Fixed: it skips the user's brightness and the stored correction.
 pub const TEST_LEVEL: u8 = 160;
@@ -48,11 +53,11 @@ pub fn normalise(raw: [f32; 3]) -> Option<Gains> {
     Some(raw.map(|v| (v / max).clamp(GAIN_MIN, 1.0)))
 }
 
-/// Gains of the point `(u, v)`. `u` and `v` clamp to ±[`UV_LIMIT`]; a value that is not finite counts as 0.
+/// Gains of the point `(u, v)`. `u` and `v` clamp to ±[`V_MAX`]; a value that is not finite counts as 0.
 pub fn from_uv(uv: [f32; 2]) -> Gains {
     let [u, v] = uv.map(|x| {
         if x.is_finite() {
-            x.clamp(-UV_LIMIT, UV_LIMIT)
+            x.clamp(-V_MAX, V_MAX)
         } else {
             0.0
         }
@@ -62,7 +67,7 @@ pub fn from_uv(uv: [f32; 2]) -> Gains {
 }
 
 /// The point `(u, v)` of `gains`, ignoring their normalisation. Inverse of [`from_uv`] while no gain was clamped
-/// at [`GAIN_MIN`]. Clamped to ±[`UV_LIMIT`]; gains that are not valid give `(0, 0)`.
+/// at [`GAIN_MIN`]. Clamped to ±[`U_MAX`] and ±[`V_MAX`]; gains that are not valid give `(0, 0)`.
 pub fn to_uv(gains: Gains) -> [f32; 2] {
     if !gains.iter().all(|g| g.is_finite() && *g > 0.0) {
         return [0.0, 0.0];
@@ -70,7 +75,7 @@ pub fn to_uv(gains: Gains) -> [f32; 2] {
     let [r, g, b] = gains;
     let u = (r / b).log2() / 2.0;
     let v = -(g / (r * b).sqrt()).log2();
-    [u, v].map(|x| x.clamp(-UV_LIMIT, UV_LIMIT))
+    [u.clamp(-U_MAX, U_MAX), v.clamp(-V_MAX, V_MAX)]
 }
 
 /// Per-channel median of `list`, renormalised so the largest is 1.0. The mean of the two middle values when
@@ -184,7 +189,7 @@ mod tests {
 
     #[test]
     fn out_of_range_and_broken_input_is_clamped() {
-        assert_eq!(from_uv([9.0, -9.0]), from_uv([UV_LIMIT, -UV_LIMIT]));
+        assert_eq!(from_uv([9.0, -9.0]), from_uv([V_MAX, -V_MAX]));
         assert_eq!(from_uv([f32::NAN, f32::INFINITY]), NEUTRAL);
         let strong = from_uv([UV_LIMIT, 0.0]);
         assert!(
@@ -194,7 +199,32 @@ mod tests {
         assert_eq!(to_uv([f32::NAN, 1.0, 1.0]), [0.0, 0.0]);
         assert_eq!(to_uv([1.0, 0.0, 1.0]), [0.0, 0.0]);
         let far = to_uv([1.0, 1.0, 1e-6]);
-        assert!(far[0] <= UV_LIMIT);
+        assert!(far[0] <= U_MAX);
+    }
+
+    #[test]
+    fn every_correction_is_a_point_of_its_own_up_to_the_limits() {
+        // Three gains, one of them 1.0, down to the smallest gain in the others.
+        let steps = || (0..=15).map(|i| GAIN_MIN + i as f32 * 0.05);
+        for a in steps() {
+            for b in steps() {
+                for g in [[1.0, a, b], [a, 1.0, b], [a, b, 1.0]] {
+                    let [u, v] = to_uv(g);
+                    assert!(
+                        u.abs() <= U_MAX && u.abs() + v.abs() <= V_MAX + 1e-4,
+                        "{g:?} -> ({u}, {v})"
+                    );
+                    let back = from_uv([u, v]);
+                    assert!(
+                        back.iter().zip(g).all(|(x, y)| near(*x, y, 1e-5)),
+                        "{g:?} -> {back:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!(to_uv([GAIN_MIN, 1.0, 1.0]), [-U_MAX, -U_MAX]);
+        assert_eq!(to_uv([1.0, GAIN_MIN, 1.0]), [0.0, V_MAX]);
+        assert_eq!(to_uv([GAIN_MIN, 1.0, GAIN_MIN]), [0.0, -V_MAX]);
     }
 
     #[test]

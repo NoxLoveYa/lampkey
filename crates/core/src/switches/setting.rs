@@ -35,7 +35,7 @@ pub struct SwitchSetting {
     /// For every key without an entry in `keys`.
     pub gains: Gains,
     /// Keys with another switch (a mixed switch set): replace `gains` for that key. An entry on the physical
-    /// key `Space` applies to all 5 slots `Space.1..5` of a segmented bar (see [`crate::key::lookup`]). Keys
+    /// key `Space` applies to every light `Space.n` of a segmented bar (see [`crate::key::lookup`]). Keys
     /// the layout lacks are ignored.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub keys: BTreeMap<KeyId, KeySwitch>,
@@ -135,7 +135,7 @@ impl Correction {
         let Some(s) = setting else {
             return Self::default();
         };
-        // By slot, so an override on `Space` (the switch is one key) scales all 5 slots of a segmented bar.
+        // By slot, so an override on `Space` (the switch is one key) scales every light of a segmented bar.
         let per_key = layout
             .keys
             .iter()

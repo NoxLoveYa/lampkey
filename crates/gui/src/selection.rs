@@ -35,6 +35,11 @@ impl Selection {
         self.drag = None;
     }
 
+    /// Forgets a press that will not end here: what was asked for is over.
+    pub fn end_drag(&mut self) {
+        self.drag = None;
+    }
+
     pub fn press(&mut self, at: (f32, f32), additive: bool) {
         self.drag = Some(Drag {
             anchor: at,

@@ -25,10 +25,10 @@ const PROGRESS_FINE: &str = "Result after 3 rounds";
 const PROGRESS_HAND: &str = "Adjusting by hand";
 
 // Places in the 1100 x 700 window: "Make white look white" of the setup, the main button of the head, the blocks of
-// the dock, the left end of the first slider.
+// the dock, the left end of the slider "Cool to warm".
 const WHITE_AT: (f32, f32) = (560.0, 630.0);
 const NEXT_AT: (f32, f32) = (1000.0, 82.0);
-const COOLER_AT: (f32, f32) = (200.0, 590.0);
+const COOLER_AT: (f32, f32) = (380.0, 602.0);
 
 fn block_at(i: usize) -> (f32, f32) {
     (95.0 + 114.0 * i as f32, 610.0)
@@ -65,7 +65,9 @@ fn patterns(rig: &Rig) -> Vec<CalibrationPattern> {
     requests(rig)
         .into_iter()
         .map(|r| match r {
-            Request::ShowCalibration { device, pattern } => {
+            Request::ShowCalibration {
+                device, pattern, ..
+            } => {
                 assert_eq!(device, id());
                 pattern
             }
@@ -665,7 +667,14 @@ fn a_calibration_with_the_keys_alone() {
     }
     assert_eq!(sw.get_cal_phase(), CalPhase::Fine);
     patterns(&rig);
-    // The first slider has the focus; Page Up takes the larger step.
+    // The wheel has the focus; "Reset" and the first slider come next. Page Up takes the larger step there.
+    let u = sw.get_cal_u();
+    press_key(w, Key::LeftArrow);
+    assert!(sw.get_cal_u() < u, "left is cooler");
+    press_key(w, Key::Tab);
+    press_text(w, "\n");
+    assert!(near(sw.get_cal_u(), u));
+    press_key(w, Key::Tab);
     let (u, v) = (sw.get_cal_u(), sw.get_cal_v());
     press_key(w, Key::LeftArrow);
     assert!(near(sw.get_cal_u(), u - 0.05));
@@ -674,14 +683,15 @@ fn a_calibration_with_the_keys_alone() {
     press_key(w, Key::Tab);
     press_key(w, Key::RightArrow);
     assert!(near(sw.get_cal_v(), v + 0.05));
-    // The name comes next; its text is selected or gets the new letters at the end.
+    // The keys to leave out, then the name; its text is selected or gets the new letters at the end.
+    press_key(w, Key::Tab);
     press_key(w, Key::Tab);
     press_text(w, "!");
     assert!(sw.get_cal_name().contains('!'), "{}", sw.get_cal_name());
     settle();
     patterns(&rig);
-    // Back over the sliders, "Reset" and "Back a round" to "Save".
-    for _ in 0..5 {
+    // Back over the keys to leave out, the sliders, "Reset" and the wheel to "Save".
+    for _ in 0..6 {
         press_key(w, Key::Backtab);
     }
     press_text(w, "\n");

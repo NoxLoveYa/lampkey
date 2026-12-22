@@ -12,7 +12,7 @@ The preview, the editor and every colour in the GUI stay as authored.
 | Where | Daemon output stage, fused with brightness, before dither and the RGB565 write. |
 | Scope | Per board, in `devices.json` (schema 2). Per-key correction is in v1 (§7). |
 | Detection | Not possible (§2). The user picks a switch from a list, or calibrates by eye. |
-| Calibration | 3×3 grid of candidate whites on the keyboard, step halves each round, 3 rounds, then optional sliders. |
+| Calibration | 3×3 grid of candidate whites on the keyboard, step halves each round, 3 rounds, then optionally a colour wheel and sliders. |
 | Data | `switches/<maker>/<slug>.json` hold calibrations; CI derives gains and status into `switches/index.json`; the GUI embeds the index and fetches a newer one. |
 | Licence | CC0, as `presets/`. |
 
@@ -168,21 +168,35 @@ that has another switch than the board (§7).
 - **Colour:** each cell shows `160 × gains(candidate)`; all other keys are off. 160 (63 %) is
   fixed: a 0.1 step (7 %) exceeds one RGB565 step (5 % at 160), and it stays comfortable. Test
   frames skip the user's brightness and the stored correction.
-- **No flashing:** the board changes only on a user action, with a 280 ms cross-fade. Sliders
-  send ≤ 30 frames/s with no on/off change.
+- **Keys left out** of the correction show `160 × (1, 1, 1)`, the uncorrected test white, in every step: they are
+  the white to match. In a round, one that lies in a block shows its candidate instead, or a candidate would be missing.
+- **No flashing:** the board changes only on a user action, with a 280 ms cross-fade; none when only the keys left out
+  change. The wheel and the sliders send ≤ 30 frames/s with no on/off change.
 - **Restore:** an engine override, as the layout check; the draft and profile are never
   touched. When it ends (Save, Cancel, Esc, GUI disconnect, unplug, 10 min idle) the next frame
   renders the active profile with the stored correction.
 
 ### 5.3 Result step: fine-tune and save
 
-- Sliders Cool ↔ Warm (`u`) and Green ↔ Magenta (`v`), −1.2..1.2, step 0.05. All cell keys
-  show one white, `160 × gains(u, v)`. Reached by "Use this" after round 3 (starts at the
-  result) or "Adjust by hand" (starts at the start point). Reset returns to that start.
+- Every key of the board shows one white, `160 × gains(u, v)`. Reached by "Use this" after round 3 (starts at the
+  result) or "Adjust by hand" (starts at the start point). Reset, or a double click on the wheel, returns to that start.
+- **One value, two controls:** the flow stores `(u, v)` only; the wheel and the sliders are both read from it, so they
+  cannot drift apart. Both cover exactly what a switch can hold: `|u| ≤ 1` and `|u| + |v| ≤ 2`, which is one gain at
+  0.25. The search of the rounds keeps its own limit of ±1.2.
+- **Wheel** (`crates/gui/src/switches/wheel.rs`): white in the middle, hue around, strength outwards.
+  - `strength = 1 − smallest gain = 0.75 × r^1.5`, `r` from 0 to 1. Most housings need up to a quarter; with 1.5
+    that has the inner half of the wheel. With a square the first steps from white would be too small to see.
+  - The hue at the right is 30° and runs counterclockwise: warm right, green up, cool left, pink down, as the nine blocks lie.
+  - The picture is drawn once per size, in pixels of the screen. The handle has the colour `gains × 255`.
+  - Words: "White", or "A little" (up to 30 %), "Quite" (up to 50 %), "Very" with the hue, and the strength in %.
+- **Sliders** Cool to warm (`u`, ±1) and Green to pink (`v`, ±2), step 0.05. A slider never moves the other one: it
+  stops where the two together reach the strongest correction.
+- **Keys left out** ("Leave out"): for lights that do not shine through the switch, such as those beside the switch
+  of a 60HE+ space bar. They are chosen on the stage, the space bar also with one button, and show plain white at once.
 - Name (default "<switch name> (calibrated)", ≤ 64 chars), Author (optional, remembered).
-- Save writes the Yours file, sets the board's switch, ends the override and shows a toast
-  with Undo (restores the previous setting; the file stays). Export… writes the same file
-  anywhere; Import… (picker footer) validates like CI.
+- Save writes the Yours file, sets the board's switch and the keys left out in one `SetSwitch`, ends the override and
+  shows a toast with Undo (restores both; the file stays). The file never holds keys. Leaving without Save changes
+  nothing. Export… writes the same file anywhere; Import… (picker footer) validates like CI.
 
 ## 6. Screens
 
@@ -190,8 +204,11 @@ The switch part of keyboard setup is in [DESIGN.md](DESIGN.md) §5.10: the Switc
 
 - No switch: "Colours are sent as they are".
 - Unmeasured: "Not measured yet".
-- Unverified: "Measured by one person".
+- Unverified: "Measured by one person", or "Measured once" when keys are left out (the column is narrow).
 - Verified: "Measured".
+
+Then the keys: "space bar left out", "2 keys left out", "space bar and 2 keys left out", and "1 key differs" for keys with
+another switch. Keys left out are not named while the board itself has no correction.
 
 The switch picker lists Yours, then one group per maker. Its footer shows the age of the list in use, or "Online list not loaded. This is the app's own." when the online list could not be had.
 
@@ -201,12 +218,14 @@ Added in protocol 7; the current number is in [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ```rust
 SetSwitch { device: DeviceId, switch: Option<SwitchSetting> }       // persists, applies next frame
-ShowCalibration { device: DeviceId, pattern: CalibrationPattern }   // first call starts the override
+ShowCalibration { device: DeviceId, pattern: CalibrationPattern, plain: Vec<KeyId> }   // first call starts the override
 EndCalibration { device: DeviceId }                                 // restores
 enum CalibrationPattern { Grid { center: [f32; 2], step: f32 }, Uniform { uv: [f32; 2] } }
 ```
 
-- Validation: gains finite, in range, max 1.0; `step` in `0.05..=0.8`; `|u|, |v| ≤ 1.2`.
+- Validation: gains finite, in range, max 1.0; `step` in `0.05..=0.8`; `|u|, |v| ≤ 1.2` for a grid; a uniform
+  colour has the limits of §5.3. `plain` holds the keys left out: at most `MAX_OVERRIDE_KEYS`, keys the layout lacks are
+  ignored, absent means none. It joined protocol 9 before that was released, so the number stayed.
 - Calibration and layout check exclude each other: there is no `Busy` variant, the reply is
   `Error` with a message. One calibration per device, owned
   by the connection that started it; it ends when that connection closes.
@@ -217,6 +236,8 @@ enum CalibrationPattern { Grid { center: [f32; 2], step: f32 }, Uniform { uv: [f
   board's, so the GUI shows which switch a key has without the list. A key's gains apply to every LED slot it owns:
   an override on `Space` scales every slot `Space.n` of a 60 / 80 % board (the slot reads `Space`
   through `key::lookup`; there is no `KeyDef.extra_leds` field, see [SPACE-LEDS.md](SPACE-LEDS.md)). `SetSwitch` always carries the full setting, overrides included.
+- **Keys left out** are such entries with the id `none/none` and neutral gains; there is no field of their own. A new
+  board switch keeps them, also after "No correction"; a key let back in has the board's switch.
 
 ## 9. Owner answers (2026-12-20)
 

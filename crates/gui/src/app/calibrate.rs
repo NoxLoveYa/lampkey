@@ -1,10 +1,11 @@
 //! The calibration on the UI thread, "Make white look white" (`docs/SWITCHES.md` §5, §6): it asks for the layout, finds
-//! the nine blocks of keys on it, shows each step on the keyboard (`ShowCalibration`), paces the sliders, and on Save
-//! writes the user's switch file and sets it on the board. The steps themselves are
-//! `crate::switches::calibrate::Flow`; this file puts them on screen and talks to the daemon. The screen never shows a
-//! candidate colour: the blocks on the stage are grey, the keyboard is the instrument.
+//! the nine blocks of keys on it, shows each step on the keyboard (`ShowCalibration`), paces the wheel and the sliders,
+//! lets keys be left out of the correction, and on Save writes the user's switch file and sets both on the board. The
+//! steps themselves are `crate::switches::calibrate::Flow`; this file puts them on screen and talks to the daemon. The
+//! stage never shows a candidate colour: its keys are grey, the keyboard is the instrument.
 
 use std::{
+    collections::BTreeSet,
     rc::Rc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -14,30 +15,35 @@ use led_core::{
     device::{DeviceEntry, DeviceStatus},
     ipc::{CAL_CHECK_RUNNING, CAL_NO_LETTERS, CAL_OTHER_WINDOW, Request},
     switches::{
-        CELLS, MAX_TEXT, SwitchFile, SwitchSetting, UV_LIMIT, cal_blocks, cal_blocks_usable,
-        slugify,
+        CELLS, MAX_TEXT, SwitchFile, SwitchSetting, U_MAX, V_MAX, cal_blocks, cal_blocks_usable,
+        from_uv, slugify,
     },
 };
 use slint::{ModelRc, Timer, TimerMode, VecModel};
 
 use super::{
     App, Tag,
-    stage::{Source, StageInput, StageView},
+    stage::{Source, StageInput, StageView, to_color},
+    switches::keys::{choose, group_keys, show_box},
     sync_model,
 };
 use crate::{
-    CalCell, CalPhase, KeyboardPage, Switches, sample,
+    CalCell, CalPhase, KeyboardPage, Switches, geometry, sample,
+    selection::Selection,
     switches::{
-        assign::NONE_ID,
+        assign::{self, NONE_ID},
         calibrate::{
             Flow, Pacer, Phase, SLIDER_PAGE, SLIDER_STEP, Save, cell_letter, cell_words, date_text,
             default_name, signed,
         },
+        wheel,
     },
 };
 
 /// A key that is lit on the keyboard, drawn neutral grey: the screen cannot show what the housing does.
 const LIT: Rgb = Rgb::new(0x8f, 0x8b, 0x86);
+/// A key left out of the correction, lit plain white on the keyboard.
+const PLAIN: Rgb = Rgb::new(0xff, 0xfc, 0xf7);
 const LOST: &str = "Keyboard disconnected. Your lighting is unchanged.";
 const LAYOUT_CHANGED: &str = "The keyboard's layout changed. Your lighting is unchanged.";
 const NO_DRIVER: &str = "The keyboard's driver is gone. Install it again to calibrate.";
@@ -54,9 +60,13 @@ impl Models {
     pub(super) fn attach(&self, sw: &Switches<'_>) {
         sw.set_cal_cells(ModelRc::from(self.cells.clone()));
         // The sliders' range and steps are the flow's, not numbers of the .slint file.
-        sw.set_cal_limit(UV_LIMIT);
+        sw.set_cal_u_limit(U_MAX);
+        sw.set_cal_v_limit(V_MAX);
         sw.set_cal_step(SLIDER_STEP);
         sw.set_cal_page(SLIDER_PAGE);
+        sw.set_cal_wheel_step(wheel::STEP);
+        sw.set_cal_wheel_page(wheel::PAGE);
+        sw.on_cal_wheel_picture(wheel::picture);
     }
 }
 
@@ -64,12 +74,17 @@ impl Models {
 pub(super) struct Cal {
     device: DeviceId,
     layout_id: String,
-    /// The keyboard as the stage draws it: no legends but the letter of each block.
+    /// The keyboard as the rounds draw it: no legends but the letter of each block.
     lettered: Rc<Layout>,
-    /// The same without the letters, for the fine step.
-    plain: Rc<Layout>,
+    /// The same with its legends, for the fine step. The space bar is one key.
+    board: Rc<Layout>,
     blocks: [Vec<KeyId>; CELLS],
     flow: Flow,
+    /// The keys left out of the correction. They are saved with it, so leaving changes nothing.
+    out: Selection,
+    /// The stage chooses the keys of `out`.
+    choosing: bool,
+    pointer: (f32, f32),
     /// What the board had at the start: Undo goes back to it.
     before: Option<SwitchSetting>,
     /// `ShowCalibration` has been accepted: the daemon holds an override that `EndCalibration` ends. Never set while
@@ -94,17 +109,64 @@ struct View {
     can_next: bool,
     last: bool,
     can_widen: bool,
-    uv: [f32; 2],
+    choosing: bool,
+    /// The keys left out, by name; empty for none.
+    out: String,
+    /// There is a space bar, and it is left out.
+    bar: bool,
+    bar_out: bool,
+    title: String,
+    sub: String,
     error: String,
 }
 
-/// `layout` with no legends, and with the letters A to I on the middle key of each block.
-fn stage_layouts(layout: &Layout, blocks: &[Vec<KeyId>; CELLS]) -> (Rc<Layout>, Rc<Layout>) {
-    let mut plain = layout.clone();
-    for key in &mut plain.keys {
+/// What the wheel and the two sliders show: one colour.
+struct Tone {
+    uv: [f32; 2],
+    at: [f32; 2],
+    start: [f32; 2],
+    color: slint::Color,
+    words: String,
+    share: String,
+}
+
+impl Tone {
+    fn of(flow: &Flow) -> Option<Self> {
+        let uv = flow.uv()?;
+        let gains = from_uv(uv);
+        let [r, g, b] = gains.map(|gain| (gain * 255.0).round() as u8);
+        let (words, share) = wheel::words(gains);
+        Some(Self {
+            uv,
+            at: flow.on_wheel()?,
+            start: flow.start_on_wheel()?,
+            color: to_color(Rgb::new(r, g, b)),
+            words,
+            share,
+        })
+    }
+
+    fn show(self, s: &Switches<'_>) {
+        s.set_cal_u(self.uv[0]);
+        s.set_cal_v(self.uv[1]);
+        s.set_cal_u_text(signed(self.uv[0]).into());
+        s.set_cal_v_text(signed(self.uv[1]).into());
+        s.set_cal_wheel_x(self.at[0]);
+        s.set_cal_wheel_y(self.at[1]);
+        s.set_cal_start_x(self.start[0]);
+        s.set_cal_start_y(self.start[1]);
+        s.set_cal_colour(self.color);
+        s.set_cal_colour_words(self.words.into());
+        s.set_cal_colour_share(self.share.into());
+    }
+}
+
+/// `layout` with no legends but the letters A to I on the middle key of each block.
+fn with_letters(layout: &Layout, blocks: &[Vec<KeyId>; CELLS]) -> Layout {
+    let mut lettered = layout.clone();
+    for key in &mut lettered.keys {
         key.label = String::new();
     }
-    let mut lettered = plain.clone();
     for (i, block) in blocks.iter().enumerate() {
         let middle = |r: [f32; 4]| (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
         let spots: Vec<_> = lettered
@@ -122,7 +184,7 @@ fn stage_layouts(layout: &Layout, blocks: &[Vec<KeyId>; CELLS]) -> (Rc<Layout>, 
             lettered.keys[*at].label = cell_letter(i).to_string();
         }
     }
-    (Rc::new(lettered), Rc::new(plain))
+    lettered
 }
 
 impl Cal {
@@ -131,6 +193,49 @@ impl Cal {
             .as_ref()
             .filter(|s| s.id != NONE_ID)
             .map(|s| s.name.as_str())
+    }
+
+    /// The keys left out that this keyboard has.
+    fn out_here(&self) -> Vec<KeyId> {
+        let here = |key: &&KeyId| self.board.key(**key).is_some();
+        self.out.keys().iter().filter(here).copied().collect()
+    }
+
+    /// What to do in the result step: the keys left out are the white to reach.
+    fn title(&self) -> &'static str {
+        match self.out_here().as_slice() {
+            _ if self.choosing => "Leave keys out",
+            [] => "Fine-tune",
+            [KeyId::Space] => "Match the space bar",
+            [_] => "Match the plain white key",
+            _ => "Match the plain white keys",
+        }
+    }
+
+    /// What to look at.
+    fn sub(&self, fine: bool) -> String {
+        let out = self.out_here();
+        let bar = out == [KeyId::Space];
+        if self.choosing {
+            return "Click keys on the picture, or drag a box over them.".into();
+        }
+        if !fine {
+            let seen = out
+                .iter()
+                .any(|k| !self.blocks.iter().any(|b| b.contains(k)));
+            let plain = match (seen, bar) {
+                (false, _) => "",
+                (_, true) => " The space bar is plain white.",
+                _ => " Keys left out are plain white.",
+            };
+            return format!("Look at your keyboard, not the screen.{plain}");
+        }
+        let what = if out.is_empty() {
+            "Every key shows the result. "
+        } else {
+            ""
+        };
+        format!("{what}Watch your keyboard, not the screen.")
     }
 
     fn view(&self) -> View {
@@ -160,7 +265,12 @@ impl Cal {
             can_next: self.flow.can_next(),
             last: self.flow.picks_last(),
             can_widen: self.flow.can_widen(),
-            uv: self.flow.uv().unwrap_or([0.0, 0.0]),
+            choosing: self.choosing && fine && !failed,
+            out: group_keys(&self.board, &self.out_here()),
+            bar: self.board.key(KeyId::Space).is_some(),
+            bar_out: self.out.keys().contains(&KeyId::Space),
+            title: self.title().into(),
+            sub: self.sub(fine),
             error: self.error.clone().unwrap_or_default(),
         }
     }
@@ -200,7 +310,23 @@ impl App {
         on!(on_cal_by_hand, |a| a.cal_by_hand());
         on!(on_cal_slide, |a, axis, v| a.cal_slide(axis as usize, v));
         on!(on_cal_nudge, |a, axis, by| a.cal_nudge(axis as usize, by));
+        on!(on_cal_turn, |a, x, y| a
+            .cal_slider_step(|f| f.turn_to([x, y]).is_some()));
+        on!(on_cal_turn_by, |a, x, y| a
+            .cal_slider_step(|f| f.turn_by([x, y]).is_some()));
         on!(on_cal_reset, |a| a.cal_reset());
+        on!(on_cal_choose_keys, |a| a.cal_choose_keys());
+        on!(on_cal_keys_done, |a| {
+            a.cal_choosing_done();
+        });
+        on!(on_cal_keys_space, |a| a.cal_change_out(|cal| {
+            cal.out.toggle(KeyId::Space);
+            true
+        }));
+        on!(on_cal_keys_none, |a| a.cal_change_out(|cal| {
+            cal.out.clear();
+            true
+        }));
         on!(on_cal_name_edited, |a, text| a.cal_text_edited(true, &text));
         on!(on_cal_author_edited, |a, text| a
             .cal_text_edited(false, &text));
@@ -251,13 +377,20 @@ impl App {
                 .map(|s| s.name.as_str()),
         );
         let author = self.with_ctl(|c| c.store.author()).unwrap_or_default();
-        let (lettered, plain) = stage_layouts(&layout, &blocks);
+        let board = geometry::whole_keys(&layout);
+        let mut out = Selection::default();
+        for key in before.as_ref().map(assign::left_out).unwrap_or_default() {
+            out.toggle(key);
+        }
         let cal = Cal {
             device: device.clone(),
             layout_id: layout.id,
-            lettered,
-            plain,
+            lettered: Rc::new(with_letters(&board, &blocks)),
+            board: Rc::new(board),
             blocks,
+            out,
+            choosing: false,
+            pointer: (0.0, 0.0),
             flow: Flow::new(Flow::start_of(before.as_ref())),
             before,
             started: false,
@@ -283,8 +416,11 @@ impl App {
             device: entry.id.clone(),
             layout_id: dark.id.clone(),
             lettered: dark.clone(),
-            plain: dark,
+            board: dark,
             blocks: Default::default(),
+            out: Selection::default(),
+            choosing: false,
+            pointer: (0.0, 0.0),
             flow: Flow::new([0.0, 0.0]),
             before: entry.switch.as_deref().cloned(),
             started: false,
@@ -302,25 +438,16 @@ impl App {
 
     /// Shows the flow's pattern on the keyboard now (a round, Back, Reset): the first call starts the override.
     fn cal_show(&self) {
-        let sent = self.with_ctl(|c| {
-            let cal = c.cal.as_mut().filter(|cal| cal.error.is_none())?;
-            cal.pacer.reset();
-            cal.timer.stop();
-            cal.started = true;
-            Some((cal.device.clone(), cal.flow.pattern()))
+        self.with_ctl(|c| {
+            if let Some(cal) = c.cal.as_mut() {
+                cal.pacer.reset();
+                cal.timer.stop();
+            }
         });
-        if let Some(Some((device, pattern))) = sent {
-            self.send(
-                Request::ShowCalibration {
-                    device: device.clone(),
-                    pattern,
-                },
-                Tag::CalShow(device),
-            );
-        }
+        self.cal_send_latest();
     }
 
-    /// A slider value changed: sent at once when 30 per second allows, else the timer sends the latest value.
+    /// The colour or the keys left out changed: sent at once when 30 per second allows, else the timer sends the last.
     fn cal_paced(&self) {
         let now = self.host.monotonic_ms();
         let wait = self
@@ -372,13 +499,15 @@ impl App {
         let sent = self.with_ctl(|c| {
             let cal = c.cal.as_mut().filter(|cal| cal.error.is_none())?;
             cal.started = true;
-            Some((cal.device.clone(), cal.flow.pattern()))
+            let plain = cal.out.keys().iter().copied().collect();
+            Some((cal.device.clone(), cal.flow.pattern(), plain))
         });
-        if let Some(Some((device, pattern))) = sent {
+        if let Some(Some((device, pattern, plain))) = sent {
             self.send(
                 Request::ShowCalibration {
                     device: device.clone(),
                     pattern,
+                    plain,
                 },
                 Tag::CalShow(device),
             );
@@ -388,8 +517,12 @@ impl App {
     // ---- the screen ----
 
     fn cal_refresh(&self) {
-        let Some((models, view)) = self
-            .with_ctl(|c| c.cal.as_ref().map(|cal| (c.cal_models.clone(), cal.view())))
+        let Some((models, view, tone)) = self
+            .with_ctl(|c| {
+                let cal = c.cal.as_ref()?;
+                self.with_keyboard_ui(|ui| show_box(ui, &cal.out, cal.pointer));
+                Some((c.cal_models.clone(), cal.view(), Tone::of(&cal.flow)))
+            })
             .flatten()
         else {
             return;
@@ -404,16 +537,21 @@ impl App {
             s.set_cal_can_next(view.can_next);
             s.set_cal_last(view.last);
             s.set_cal_can_widen(view.can_widen);
-            s.set_cal_u(view.uv[0]);
-            s.set_cal_v(view.uv[1]);
-            s.set_cal_u_text(signed(view.uv[0]).into());
-            s.set_cal_v_text(signed(view.uv[1]).into());
+            if let Some(tone) = tone {
+                tone.show(s);
+            }
+            s.set_cal_choosing(view.choosing);
+            s.set_cal_out(view.out.into());
+            s.set_cal_bar(view.bar);
+            s.set_cal_bar_out(view.bar_out);
+            s.set_cal_fine_title(view.title.into());
+            s.set_cal_sub(view.sub.into());
             s.set_cal_error(view.error.into());
         });
         self.refresh_stage();
     }
 
-    /// The blocks in grey with their letters, or the whole keyboard in the fine step.
+    /// The blocks in grey with their letters, or the whole keyboard in the fine step; the keys left out in white.
     pub(super) fn cal_stage(&self) -> StageView {
         let guard = self.switches.borrow();
         let Some(cal) = guard.as_ref().and_then(|c| c.cal.as_ref()) else {
@@ -422,23 +560,37 @@ impl App {
         let failed = cal.error.is_some();
         let fine = cal.flow.phase() == Phase::Fine;
         let layout = if fine || failed {
-            cal.plain.clone()
+            cal.board.clone()
         } else {
             cal.lettered.clone()
         };
         let lit = |id| !failed && (fine || cal.blocks.iter().any(|b| b.contains(&id)));
+        let block = |id| cal.blocks.iter().any(|b| b.contains(&id));
+        // In a round a block shows its candidate, left out or not.
+        let plain = |id| !failed && cal.out.keys().contains(&id) && (fine || !block(id));
         let colors = layout
             .keys
             .iter()
-            .map(|k| if lit(k.id) { LIT } else { Rgb::BLACK })
+            .map(|k| match k.id {
+                id if plain(id) => PLAIN,
+                id if lit(id) => LIT,
+                _ => Rgb::BLACK,
+            })
             .collect();
+        let choosing = cal.choosing && fine && !failed;
         let picked = cal.flow.pick().filter(|_| !fine && !failed);
+        let selected = match picked {
+            Some(i) => cal.blocks[i].clone(),
+            None if choosing => cal.out_here(),
+            None => Vec::new(),
+        };
         StageView {
             source: Source::Colors { layout, colors },
-            selected: picked.map_or_else(Vec::new, |i| cal.blocks[i].clone()),
-            interactive: !fine && !failed,
+            selected,
+            interactive: choosing || !fine && !failed,
             name: match (failed, fine) {
                 (true, _) => "Keyboard, not lit by the calibration".into(),
+                _ if choosing => "Keyboard, choose the keys to leave out".into(),
                 (_, true) => "Keyboard, every key shows the result".into(),
                 _ => "Keyboard with the blocks A to I".into(),
             },
@@ -446,8 +598,14 @@ impl App {
         }
     }
 
-    /// A click on a block picks it.
+    /// A click on a block picks it. While keys are chosen to be left out it chooses them.
     pub(super) fn cal_input(&self, input: StageInput) {
+        let choosing =
+            |c: &mut super::switches::SwitchCtl| c.cal.as_ref().is_some_and(|c| c.choosing);
+        if self.with_ctl(choosing) == Some(true) {
+            self.cal_change_out(|cal| choose(&mut cal.out, &mut cal.pointer, &cal.board, input));
+            return;
+        }
         let key = match input {
             StageInput::Down { key: Some(key), .. } | StageInput::Act(key) => key,
             _ => return,
@@ -521,27 +679,19 @@ impl App {
         }
     }
 
-    /// A slider event: only the sliders follow (not the stage or the blocks), and a
-    /// frame goes out only when the point changed.
+    /// An event of the wheel or a slider: only these follow (not the stage or the blocks), and a frame goes out only
+    /// when the point changed.
     fn cal_slider_step(&self, f: impl FnOnce(&mut Flow) -> bool) {
         let moved = self
             .with_ctl(|c| {
-                c.cal
-                    .as_mut()
-                    .filter(|cal| cal.error.is_none())
-                    .and_then(|cal| f(&mut cal.flow).then(|| cal.flow.uv()))
-                    .flatten()
+                let cal = c.cal.as_mut().filter(|cal| cal.error.is_none())?;
+                f(&mut cal.flow).then(|| Tone::of(&cal.flow))?
             })
             .flatten();
-        let Some(uv) = moved else {
+        let Some(tone) = moved else {
             return;
         };
-        self.with_switches(|s| {
-            s.set_cal_u(uv[0]);
-            s.set_cal_v(uv[1]);
-            s.set_cal_u_text(signed(uv[0]).into());
-            s.set_cal_v_text(signed(uv[1]).into());
-        });
+        self.with_switches(|s| tone.show(s));
         self.cal_paced();
     }
 
@@ -551,6 +701,52 @@ impl App {
 
     pub(crate) fn cal_nudge(&self, axis: usize, by: f32) {
         self.cal_slider_step(|f| f.nudge(axis, by).is_some());
+    }
+
+    // ---- the keys left out ----
+
+    fn cal_choose_keys(&self) {
+        self.with_ctl(|c| {
+            if let Some(cal) = c.cal.as_mut() {
+                cal.choosing = cal.flow.phase() == Phase::Fine;
+            }
+        });
+        self.cal_refresh();
+    }
+
+    /// The stage no longer chooses keys. False when it did not.
+    pub(super) fn cal_choosing_done(&self) -> bool {
+        let ended = self.with_ctl(|c| {
+            let cal = c.cal.as_mut();
+            let cal = cal.filter(|cal| cal.choosing && cal.error.is_none())?;
+            cal.choosing = false;
+            cal.out.end_drag();
+            Some(())
+        });
+        let ended = ended.flatten().is_some();
+        if ended {
+            self.cal_refresh();
+        }
+        ended
+    }
+
+    /// Runs `f` on the keys left out. When it says something changed, the screen shows it, and the keyboard too when
+    /// the keys are others.
+    fn cal_change_out(&self, f: impl FnOnce(&mut Cal) -> bool) {
+        let (seen, other) = self
+            .with_ctl(|c| {
+                let cal = c.cal.as_mut().filter(|cal| cal.error.is_none())?;
+                let before = cal.out.keys().clone();
+                Some((f(cal), before != *cal.out.keys()))
+            })
+            .flatten()
+            .unwrap_or_default();
+        if seen {
+            self.cal_refresh();
+        }
+        if other {
+            self.cal_paced();
+        }
     }
 
     /// Name and Author are limited to what a switch file holds; the field is cut as the text arrives.
@@ -713,13 +909,14 @@ impl App {
         let Some((file, author)) = self.cal_file() else {
             return;
         };
-        let Some((device, before)) = self
-            .with_ctl(|c| {
-                c.cal
-                    .as_ref()
-                    .map(|cal| (cal.device.clone(), cal.before.clone()))
-            })
-            .flatten()
+        let kept = |cal: &Cal| -> (DeviceId, Option<SwitchSetting>, BTreeSet<KeyId>) {
+            (
+                cal.device.clone(),
+                cal.before.clone(),
+                cal.out.keys().clone(),
+            )
+        };
+        let Some((device, before, out)) = self.with_ctl(|c| c.cal.as_ref().map(kept)).flatten()
         else {
             return;
         };
@@ -739,7 +936,7 @@ impl App {
             }
             None => return,
         };
-        self.set_board_switch(&device, Some(&entry));
+        self.set_board_switch(&device, Some(&entry), Some(&out));
         let device_name = self.entry(&device).map_or_else(String::new, |e| e.name);
         self.cal_close();
         self.sync_device_rows();
