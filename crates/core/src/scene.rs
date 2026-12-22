@@ -6,7 +6,17 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::color::Rgb;
+use crate::{color::Rgb, effect::Role};
+
+/// Ambient scenes that light most of the board on their own, though they leave some keys clear.
+const FULL_ENOUGH: [Scene; 6] = [
+    Scene::Fire,
+    Scene::Embers,
+    Scene::LavaLamp,
+    Scene::Tide,
+    Scene::AuroraCurtains,
+    Scene::InkInWater,
+];
 
 /// What a scene says about itself.
 struct Info {
@@ -44,6 +54,16 @@ macro_rules! scenes {
             /// True for the reactive scenes: they listen to key presses and are dark without them.
             pub fn needs_input(self) -> bool {
                 matches!(self, $(Scene::$r)|*)
+            }
+
+            pub fn role(self) -> Role {
+                if self.needs_input() {
+                    Role::Reactive
+                } else if self.covers() || FULL_ENOUGH.contains(&self) {
+                    Role::Base
+                } else {
+                    Role::Animated
+                }
             }
 
             fn info(self) -> &'static Info {
