@@ -95,13 +95,14 @@ in vec3 v_pos; in vec3 v_n; in vec2 v_p; in vec2 v_h; in vec3 v_col; in float v_
 out vec4 o;
 const vec3 UNLIT = vec3(0.941, 0.929, 0.906);          // #f0ede7, as the screen shows it
 const vec3 UNLIT_MODIFIER = vec3(0.902, 0.878, 0.839); // the keys around the letters, a shade deeper
-// The colour of a cap: the key's own, a little lifted where it is dim so that a deep blue is not black, and porcelain only
-// where the light is nearly out.
+// The colour of a cap: the key's own, lifted where it is dim. A dim blue or red stays deep; a dim orange or white, which
+// would be brown or grey, fades into the porcelain.
 vec3 capColour() {
   vec3 led = pow(v_col, vec3(1.0 / 2.2));
   float m = top3(led);
-  vec3 own = led / max(m, 0.004) * pow(m, 0.6);
-  return pow(mix(mix(UNLIT, UNLIT_MODIFIER, v_tone), own, smoothstep(0.0, 0.25, m)), vec3(2.2));
+  float pale = smoothstep(0.20, 0.42, dot(v_col / max(top3(v_col), 1e-4), vec3(0.2126, 0.7152, 0.0722)));
+  vec3 own = led / max(m, 0.004) * pow(m, mix(0.6, 0.35, pale));
+  return pow(mix(mix(UNLIT, UNLIT_MODIFIER, v_tone), own, mix(smoothstep(0.0, 0.25, m), pow(m, 0.65), pale)), vec3(2.2));
 }
 void main() {
   vec3 n = normalize(v_n);

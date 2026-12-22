@@ -8,7 +8,7 @@
 // view(narrow): the resting camera (camera.js) for a wide or a narrow screen.
 // release: false keeps the board's context while it is off screen (a dialog).
 // sway: degrees the camera leans at most. ghost: a reactive preset presses keys by itself while nobody types.
-// onKey(id, down): a key the visitor pressed; return true to keep the press from the engine (painting a key).
+// onKey(id, down): a key the visitor pressed (pointer or keyboard); return true to keep the press from the engine (painting a key).
 // onPress(key, down): every press the engine got, the board's own ones too.
 // before(board, rgb, dt, t): runs ahead of every draw. drawWith(board): the draw function to use instead of its own.
 
@@ -57,8 +57,22 @@ export async function createStage({ engine, canvas, layoutId, view, sway = 3, tr
     board.setView({ ...v, yaw: v.yaw + eased.x * sway + off * travel * 0.5 + enter * 9, pitch: v.pitch - eased.y * sway * 0.7 - off * travel + enter * 12, fit: v.fit * (1 - enter * 0.08) });
   }
 
+  // the GL board while it is the one that draws: a context lost for good leaves a flat board in its place
+  const solid = () => (player.board?.kind === 'gl' ? board : null);
+
+  // true when `onKey` took the key that goes down or up
+  function taken(key, down) {
+    if (!onKey || !onKey(ids[key], down)) return false;
+    if (down && solid()) {
+      const [x, y] = board.screenOf(key);
+      ambient.ring(x, y, ringColor(key));
+    }
+    return true;
+  }
+
   const player = createPlayer({
     engine, canvas, layout, layoutText: text, ghost, release,
+    intercept: (key) => ids[key] !== 'Tab' && taken(key, true), // Tab moves the focus: it paints nothing
     makeGL: (el, l, opts) => {
       const b = createGLBoard(el, l, { ...opts, view: view(innerWidth < NARROW) });
       board = b;
@@ -68,12 +82,12 @@ export async function createStage({ engine, canvas, layoutId, view, sway = 3, tr
     onFrame: (rgb, dt, t) => {
       last = rgb ? rgb.slice() : null;
       if (ambient.state.focusEl === host) ambient.push(rgb, player.playing ? dt : 400);
-      if (board) aim(dt);
-      if (before) before(board, rgb, dt, t);
+      if (solid()) aim(dt);
+      if (before) before(solid(), rgb, dt, t);
     },
     onPress: (key, down, byVisitor) => {
       if (onPress) onPress(key, down);
-      if (!down || !board || !byVisitor) return;
+      if (!down || !solid() || !byVisitor) return;
       const [x, y] = board.screenOf(key);
       ambient.ring(x, y, ringColor(key));
     },
@@ -86,17 +100,9 @@ export async function createStage({ engine, canvas, layoutId, view, sway = 3, tr
     return top < 0.05 ? [RING, 0.8 * RING, 0.55 * RING] : c.map((v) => (v / top) * RING);
   }
 
-  const keyUnder = (e) => (board && player.board && player.board.kind === 'gl' ? board.keyAt(e.clientX, e.clientY) : -1);
+  const keyUnder = (e) => solid()?.keyAt(e.clientX, e.clientY) ?? -1;
   const press = (key, down) => {
-    if (key < 0) return;
-    if (onKey && onKey(ids[key], down)) {
-      if (down) {
-        const [x, y] = board.screenOf(key);
-        ambient.ring(x, y, ringColor(key));
-      }
-      return;
-    }
-    player.press(key, down);
+    if (key >= 0 && !taken(key, down)) player.press(key, down);
   };
   host.addEventListener('pointerdown', (e) => {
     if (e.button || e.target.closest('button, a, input, label')) return;
@@ -144,6 +150,6 @@ export async function createStage({ engine, canvas, layoutId, view, sway = 3, tr
     layout,
     layoutText: text,
     follow,
-    get board() { return player.board && player.board.kind === 'gl' ? board : null; },
+    get board() { return solid(); },
   };
 }

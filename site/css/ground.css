@@ -9,11 +9,11 @@ html { background: #171614; }
   /* each line is one sheet: a lit rim, its body, its fall into the dark. No rim is brighter than body text can stand. */
   background:
     linear-gradient(116deg, transparent 0 78%, #8a5a38 78.1%, #7c3d28 79.2%, #3d1a1c 88%, transparent 97%),
-    linear-gradient(114deg, transparent 0 60%, #83504a 60.1%, #713542 61.4%, #381a26 69%, transparent 77%),
+    linear-gradient(114deg, transparent 0 60%, #83504a 60.1%, #7c3a3e 61.4%, #3b1a1f 69%, transparent 77%),
     linear-gradient(118deg, transparent 0 43%, #8d5b40 43.1%, #823a2b 44.4%, #421a1c 52%, transparent 61%),
-    linear-gradient(121deg, transparent 0 25%, #80554c 25.1%, #6d3440 26.6%, #351a27 35%, transparent 43%),
+    linear-gradient(121deg, transparent 0 25%, #80554c 25.1%, #783a3c 26.6%, #381a20 35%, transparent 43%),
     linear-gradient(117deg, transparent 0 9%, #87603c 9.1%, #7a412a 10.4%, #3a1c1a 18%, transparent 25%),
-    linear-gradient(120deg, #351a27, #1b1716 9%, #171614);
+    linear-gradient(120deg, #381a20, #1b1716 9%, #171614);
 }
 .ground canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .ground canvas[data-state="css"] { display: none; }

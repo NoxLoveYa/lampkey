@@ -1,6 +1,6 @@
 // One preset on a large keyboard, in a dialog over the whole page. The open preset is the page's hash: the first one opened
-// is a new history entry, so Back closes it. A preset file is untrusted: what is shown of it goes through `textContent`,
-// and a colour only as `#rrggbb`.
+// is a new history entry (marked in its state), so Back closes it. A preset file is untrusted: what is shown of it goes
+// through `textContent`, and a colour only as `#rrggbb`.
 
 import { HEX_COLOR, presetText } from '../data.js';
 import { createStage } from '../scene/stage.js';
@@ -37,10 +37,10 @@ const swatch = (colour) => {
 export function createDetail({ engine, index, boardId, source, onOpen, onClose }) {
   const dialog = $('#pr-dialog');
   let stage = null;
+  let making = null; // the stage on its way: two opens must not make two on one canvas
   let id = null; // the open preset
   let text = ''; // its file, '' when it was refused
   let token = 0; // the latest open: an older one that finishes later is dropped
-  let pushed = false; // the open detail was pushed on the history: closing it goes Back
   let opener = null;
   let downloadUrl = '';
 
@@ -48,12 +48,9 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
     const h = next ? `#${next}` : '';
     if (location.hash === h) return;
     const url = `${location.pathname}${location.search}${h}`;
-    if (push) {
-      history.pushState(null, '', url);
-      pushed = true;
-    } else {
-      history.replaceState(null, '', url);
-    }
+    // `detail` marks the entry pushed over the grid: from there, and only from there, closing is Back
+    if (push) history.pushState({ detail: true }, '', url);
+    else history.replaceState(next ? history.state : null, '', url);
   }
 
   function showError(message) {
@@ -68,12 +65,26 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
     stage.follow();
   }
 
+  function makeStage() {
+    making ??= createStage({
+      engine, canvas: $('#pr-board'), layoutId: boardId(), ghost: true, release: false, sway: 4, travel: 0,
+      view: (narrow) => (narrow
+        ? { yaw: -10, pitch: 50, fov: 26, fit: 0.93, anchor: [0, 0] }
+        : { yaw: -13, pitch: 48, fov: 26, fit: 0.84, maxH: 0.78, anchor: [0, 0] }),
+    }).then((s) => { stage = s; }).catch((e) => {
+      making = null; // the next open tries again
+      throw e;
+    });
+    return making;
+  }
+
+  // `data`: the parsed file, or null while it is on its way or when it is refused: then the index alone speaks.
   function fill(p, data) {
     $('#pr-name').textContent = p.name;
     $('#pr-by').textContent = `${capital(p.kind)} by ${p.author || 'unknown'}`;
     $('#pr-desc').textContent = p.description;
     $('#pr-tags').replaceChildren(...p.tags.map((t) => el('li', '', t)));
-    $('#pr-hint').hidden = !(text && stage.player.reactive);
+    $('#pr-hint').hidden = !(text && stage?.player.reactive);
 
     const layers = data && Array.isArray(data.layers) ? data.layers.filter((l) => l && typeof l === 'object') : [];
     $('#pr-layers').replaceChildren(...layers.map((l, i) => {
@@ -114,6 +125,10 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
       dialog.showModal();
       onOpen();
     }
+    // nothing of the preset before stays while this one's file is on its way
+    text = '';
+    stage?.player.setPreset('', 0);
+    fill(p, null);
     let file = '';
     let data = null;
     let error = '';
@@ -125,15 +140,14 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
       error = 'This preset could not be loaded. Try again later.';
     }
     if (dropped()) return;
-    const [, madeOn] = await Promise.all([
-      stage ?? createStage({
-        engine, canvas: $('#pr-board'), layoutId: boardId(), ghost: true, release: false, sway: 4, travel: 0,
-        view: (narrow) => (narrow
-          ? { yaw: -10, pitch: 50, fov: 26, fit: 0.93, anchor: [0, 0] }
-          : { yaw: -13, pitch: 48, fov: 26, fit: 0.84, maxH: 0.78, anchor: [0, 0] }),
-      }).then((s) => { stage ??= s; }),
-      error ? null : source(p, boardId()),
-    ]);
+    let madeOn = null;
+    try {
+      [, madeOn] = await Promise.all([makeStage(), error ? null : source(p, boardId())]);
+    } catch (e) {
+      console.warn(e);
+      if (!dropped()) showError('The keyboard could not be shown. Reload the page to try again.');
+      return;
+    }
     if (dropped()) return;
     if (!error) {
       try {
@@ -167,9 +181,7 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
     document.title = TITLE;
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = '';
-    const wasPushed = pushed;
-    pushed = false;
-    if (wasPushed && location.hash) history.back(); // the entry the open pushed: Back and close are the same step
+    if (history.state?.detail && location.hash) history.back(); // the entry the open pushed: Back and close are the same step
     else setHash('');
     onClose();
     const back = opener && opener.isConnected ? opener : null;

@@ -9,7 +9,7 @@ import { createGLBoard } from '../board-gl.js';
 import { loadLayout, presetText } from '../data.js';
 import { createLive, keyIndex } from '../live.js';
 import { motion } from '../motion.js';
-import { typing } from '../player.js';
+import { operates, typing } from '../player.js';
 
 const FEATURED = ['effect/candy', 'effect/ember-ripple', 'effect/pastel-cycle', 'effect/wildfire', 'effect/lagoon', 'profile/wasd-focus', 'effect/aurora', 'effect/afterglow', 'effect/dusk', 'effect/sunset'];
 const FPS = 30;
@@ -36,7 +36,12 @@ export async function createShelf({ engine, index, host, label, open }) {
   let lostTimer = 0;
   const board = list.length ? createGLBoard(canvas, layout, {
     view: view(),
-    onLost: () => { lostTimer = setTimeout(flat, LOST_GIVE_UP); },
+    onLost: () => {
+      lostTimer = setTimeout(() => {
+        flat();
+        clear(); // no line to play them on
+      }, LOST_GIVE_UP);
+    },
     onRestored: () => {
       clearTimeout(lostTimer);
       delete host.dataset.flat;
@@ -189,15 +194,23 @@ export async function createShelf({ engine, index, host, label, open }) {
     pointer = null;
     if (place !== null) open(slots.get(place).entry.id);
   });
-  const onKey = (down) => (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || !slots.has(over)) return;
-    const key = keys.get(e.code);
-    if (key === undefined) return;
-    slots.get(over).live.press(key, down, motion.paused);
+  const keyed = new Map(); // event.code -> [the board's preview, key]: its keyup goes where the press went
+  const send = (live, key, down) => {
+    live.press(key, down, motion.paused);
     if (motion.paused) frame(0);
   };
-  addEventListener('keydown', onKey(true));
-  addEventListener('keyup', onKey(false));
+  addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || operates(e) || !slots.has(over)) return;
+    const key = keys.get(e.code);
+    if (key === undefined) return;
+    const { live } = slots.get(over);
+    keyed.set(e.code, [live, key]);
+    send(live, key, true);
+  });
+  addEventListener('keyup', (e) => {
+    const was = keyed.get(e.code);
+    if (keyed.delete(e.code)) send(...was, false);
+  });
   addEventListener('blur', () => slots.forEach((s) => s.live.release()));
 
   new IntersectionObserver((es) => {

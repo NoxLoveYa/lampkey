@@ -204,13 +204,14 @@ async function main() {
   $('#pr-loading').hidden = true;
   $('#pr-tool').hidden = false;
   step('shown');
-  const id = fromHash();
-  if (id) await detail.open(id, false, cards.get(id).querySelector('button'));
   addEventListener('hashchange', () => {
     const next = fromHash();
-    if (next && next !== detail.id) detail.open(next, false);
-    else if (!next && !location.hash) detail.close();
+    if (!next) detail.close();
+    else if (next !== detail.id) detail.open(next, false);
   });
+  // not awaited: a slow or failed file must not hold up the rest of the page; the dialog says what went wrong
+  const id = fromHash();
+  if (id) detail.open(id, false, cards.get(id).querySelector('button'));
 
   // the opening comes last: the grid works without it
   shelf = await createShelf({ engine, index, host: $('#shelf'), label: $('#shelf-label'), open: (preset) => detail.open(preset, true, cards.get(preset).querySelector('button')) }).catch((e) => {

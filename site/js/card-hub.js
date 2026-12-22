@@ -10,9 +10,10 @@ import { createBoard2D } from './board-2d.js';
 import { presetText } from './data.js';
 import { ambient } from './ambient.js';
 import { createLive, keyIndex } from './live.js';
-import { typing } from './player.js';
+import { operates, typing } from './player.js';
 
 const CAP = 12; // cards that hold a preview (and move) at once; the other cards on screen get one still frame
+const TRIES = 3; // times a card asks for a file that does not come
 const FRAME_MS = 1000 / 30;
 const WIDTHS = [840, 520]; // pixels of a card's picture; the second where the first is too slow
 const SLOW_MS = 60; // a mean frame gap over this, over SLOW_FRAMES frames, takes it
@@ -122,6 +123,22 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     }
   }
 
+  // A card that cannot be drawn says so, instead of staying blank. `tries`: how many of TRIES are used up.
+  function fail(card, tries) {
+    card.fails = tries;
+    if (card.note) return;
+    card.note = document.createElement('small');
+    card.note.className = 'pcard__fail';
+    card.note.textContent = 'Preview unavailable';
+    card.canvas.after(card.note);
+  }
+
+  function mend(card) {
+    card.fails = 0;
+    card.note?.remove();
+    card.note = null;
+  }
+
   // The files a card draws from: its preset and the board the preset was made on (the page caches each board's file).
   // A board change meanwhile (`gen`) drops the answer: it was for the old board.
   async function load(card, gen) {
@@ -145,14 +162,19 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
       await load(card, gen);
     } catch (e) {
       note('load', e);
-      return; // no file: the card stays as it is
+      if (gen !== card.gen) return;
+      live.delete(card); // its slot is free, and the next rebalance asks again
+      fail(card, card.fails + 1);
+      return;
     }
     if (gen !== card.gen || !live.has(card)) return;
     try {
       card.live = createFor(card);
       card.el.dataset.live = '1';
+      mend(card);
     } catch (e) {
       note('make', e);
+      fail(card, TRIES); // the engine refuses it: the same answer every time
       return;
     }
     draw(card, 0);
@@ -176,18 +198,21 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
       const still = createFor(card);
       try {
         paint(card, still.frame(0), null);
+        mend(card);
       } finally {
         still.free();
       }
     } catch (e) {
       note('still', e);
+      if (gen !== card.gen) return;
       card.drawn = false; // no file or a failed frame: the next rebalance tries again
+      fail(card, card.fails + 1);
     }
   }
 
   function rebalance() {
     if (suspended) return;
-    const order = [...visible].filter((c) => !c.el.hidden && c.el.offsetParent !== null).sort((a, b) => middle(a) - middle(b));
+    const order = [...visible].filter((c) => c.fails < TRIES && !c.el.hidden && c.el.offsetParent !== null).sort((a, b) => middle(a) - middle(b));
     const want = new Set(order.slice(0, CAP));
     for (const c of [...live]) {
       if (want.has(c)) continue;
@@ -298,14 +323,19 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     ambient.ring(x, y, [0.3, 0.62, 0.9]);
   }
 
-  const onKey = (down) => (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || e.target.closest?.('[role=listbox]') || suspended) return;
+  const keyed = new Map(); // event.code -> [card, key]: its keyup goes where the press went
+  addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || operates(e) || e.target.closest?.('[role=listbox]') || suspended) return;
     const card = target();
     const key = index.get(e.code);
-    if (card && key !== undefined) press(card, key, down);
-  };
-  addEventListener('keydown', onKey(true));
-  addEventListener('keyup', onKey(false));
+    if (!card || key === undefined) return;
+    keyed.set(e.code, [card, key]);
+    press(card, key, true);
+  });
+  addEventListener('keyup', (e) => {
+    const was = keyed.get(e.code);
+    if (keyed.delete(e.code)) press(...was, false);
+  });
   const releaseAll = () => live.forEach((c) => c.live && c.live.release());
   addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => {
@@ -343,7 +373,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     add(el, canvas, id) {
       canvas.width = size.w;
       canvas.height = size.h;
-      const card = { el, canvas, ctx: canvas.getContext('2d'), id, text: null, src: null, live: null, drawn: false, gen: 0, flat: null, under: -1, lean: { x: 0, y: 0, tx: 0, ty: 0, k: 0 } };
+      const card = { el, canvas, ctx: canvas.getContext('2d'), id, text: null, src: null, live: null, drawn: false, gen: 0, fails: 0, note: null, flat: null, under: -1, lean: { x: 0, y: 0, tx: 0, ty: 0, k: 0 } };
       cards.set(el, card);
       el.addEventListener('pointerenter', () => { hovered = card; setHeld(); });
       el.addEventListener('pointermove', (e) => point(card, e));
@@ -368,6 +398,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
         c.flat = null;
         c.src = null;
         c.drawn = false;
+        mend(c);
         c.under = -1;
         c.gen++; // answers still on their way were for the old board
         if (live.has(c)) {

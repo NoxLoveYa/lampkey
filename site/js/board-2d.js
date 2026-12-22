@@ -26,13 +26,16 @@ const legendOn = (cap) => (light(cap) < 0.179 ? '#ffffff' : '#000000');
 
 const css = (c) => `rgb(${c.map(Math.round).join(' ')})`;
 
-// The colour of a cap over a light `c`: the light's own, and porcelain only where it is nearly out (capColour in shaders.js).
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// The colour of a cap over a light `c`, as capColour in shaders.js: dim blue and red stay deep, dim orange and white fade
+// into the porcelain.
 function tinted(cap, c) {
   const top = Math.max(...c) / 255;
   if (!top) return cap;
-  const t = Math.min(1, top / 0.25);
-  const k = t * t * (3 - 2 * t);
-  return cap.map((v, i) => v + ((c[i] / top) * top ** 0.6 - v) * k);
+  const own = c.map((v) => v / top);
+  const pale = smooth(0.2, 0.42, light(own));
+  const k = smooth(0, 0.25, top) * (1 - pale) + top ** 0.65 * pale;
+  return cap.map((v, i) => v + (own[i] * top ** (0.6 - 0.25 * pale) - v) * k);
 }
 
 export function createBoard2D(canvas, layout, opts = {}) {

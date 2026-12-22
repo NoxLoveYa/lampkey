@@ -30,6 +30,12 @@ function compile(gl, type, src) {
 
 const linear = (v) => v ** 2.2;
 
+// The weave takes a long task to paint: it waits until the first ground frame is on the screen and the page is idle.
+function weave() {
+  const run = () => paintTexture(document.querySelector('.grain'));
+  requestAnimationFrame(() => (window.requestIdleCallback ? requestIdleCallback(run, { timeout: 2000 }) : setTimeout(run, 200)));
+}
+
 /** The `data-calm` blocks in page pixels, measured again when the page's size changes or `forget` is called. An open dialog hides the page: only its own blocks count then. */
 function calmBlocks() {
   let blocks = null;
@@ -49,7 +55,6 @@ function calmBlocks() {
 }
 
 export function startFluid(canvas) {
-  paintTexture(document.querySelector('.grain'));
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power', preserveDrawingBuffer: false });
   const fallback = () => {
     canvas.dataset.state = 'css';
@@ -57,6 +62,7 @@ export function startFluid(canvas) {
   };
   if (!gl) {
     fallback();
+    weave();
     return null;
   }
   let prog;
@@ -80,6 +86,7 @@ export function startFluid(canvas) {
     setup();
   } catch {
     fallback();
+    weave();
     return null;
   }
 
@@ -216,7 +223,7 @@ export function startFluid(canvas) {
     paint();
   }
 
-  // Still: one frame now, and one after a scroll or a change of colours (at most ten a second).
+  // Still: one frame now, and one after a scroll or a `remeasure` (at most ten a second).
   let stillTimer = 0;
   function paintStill() {
     if (stillTimer) return;
@@ -244,6 +251,7 @@ export function startFluid(canvas) {
   aim(1e3);
   paint();
   begin();
+  weave();
 
   motion.subscribe(begin);
   ambient.onRing((x, y, color) => {

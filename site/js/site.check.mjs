@@ -5,7 +5,7 @@
 // goes back; a key still held after the window loses focus; keys ignored after a click on a radio button;
 // Back that leaves the page instead of closing the detail; the space bar of a 60 % board not pressed by the Space key;
 // a key of the visitor's on a card or in the detail let go by a press the page makes itself; cards that stay blank; a ground
-// that is one flat colour, on either page; a board of the home page that draws nothing. A second view of the site holds
+// that is flat, of one hue or without clean colour, on either page; a board of the home page that draws nothing. A second view of the site holds
 // 48 presets (the real ones, copied under new ids, in memory) so that more cards than the live limit are on screen.
 // No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
 // Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. Gives up after 240 s.
@@ -299,7 +299,7 @@ const blankNear = `${nearScreen}.filter((c) => { const cv = c.querySelector('can
 const ground = (p) => p.ev(`(() => { const d = document.querySelector('#ground-canvas').dataset; return { state: d.state, frames: +d.frames, sample: (d.sample || '').split(',').reduce((n, v) => n + (+v || 0), 0) }; })()`);
 
 // The ground as the screen shows it, with the page's content hidden: a grid of 8x5 block averages in Oklab.
-// span: lightest minus darkest block; hue: the widest angle between two coloured blocks; calm: the smallest span of
+// span: lightest minus darkest block; hue: the widest angle between two coloured blocks; chroma: of the most coloured block; calm: the smallest span of
 // any full-height window three blocks wide or any band two blocks high (a flat third).
 async function groundLook(p) {
   await p.ev(`(() => { const s = document.createElement('style'); s.id = 'ground-only'; s.textContent = 'body > :not(.ground, .grain) { visibility: hidden !important } body > :not(.ground, .grain) * { visibility: hidden !important }'; document.head.append(s); return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()`);
@@ -332,11 +332,15 @@ async function groundLook(p) {
     const hue = Math.max(0, ...coloured.flatMap((a) => coloured.map((q) => { const d = Math.abs(a.h - q.h); return Math.min(d, 360 - d); })));
     const windows = [0, 1, 2, 3, 4, 5].map((i) => blocks.filter((q) => q.col >= i && q.col < i + 3)).concat([0, 1, 2, 3].map((i) => blocks.filter((q) => q.row === i || q.row === i + 1)));
     const round = (v) => Math.round(v * 1000) / 1000;
-    return { span: round(spanOf(blocks)), hue: Math.round(hue), calm: round(Math.min(...windows.map(spanOf))) };
+    return { span: round(spanOf(blocks)), hue: Math.round(hue), chroma: round(Math.max(...blocks.map((q) => q.C))), calm: round(Math.min(...windows.map(spanOf))) };
   })()`);
 }
 
-const LEAST_SPAN = 0.15; // lightness the ground must span, on both pages
+// What the ground must be, on both pages: light and dark, more than one hue (from rose to honey: a brown cloth has one) and
+// clean colour where it is strongest (a beige or a grey-brown has none).
+const LEAST_SPAN = 0.2;
+const LEAST_HUE = 14;
+const LEAST_CHROMA = 0.08;
 
 // The one background canvas: it draws a rich picture, and the page keeps to 4 live WebGL contexts.
 async function backgroundOk(p, label) {
@@ -348,7 +352,7 @@ async function backgroundOk(p, label) {
   const s = await p.stats();
   check(`${label}: at most 4 live WebGL contexts`, s.contexts >= 1 && s.contexts <= 4, `${s.contexts}`);
   const look = await groundLook(p);
-  check(`${label}: the ground is not flat`, look.span >= LEAST_SPAN && look.hue >= 40 && look.calm >= LEAST_SPAN / 5, JSON.stringify(look));
+  check(`${label}: the ground is not flat`, look.span >= LEAST_SPAN && look.hue >= LEAST_HUE && look.chroma >= LEAST_CHROMA && look.calm >= LEAST_SPAN / 5, JSON.stringify(look));
 }
 
 await scenario('presets grid', async () => {

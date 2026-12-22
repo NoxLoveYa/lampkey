@@ -13,15 +13,19 @@ export function reducedMotion() {
 // Keys typed into a text field are not for the keyboard on the page; a radio button or a checkbox takes no text.
 const NO_TEXT = /^(radio|checkbox|button|submit|reset|range|color)$/;
 export const typing = (el) => !!el && (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName) || (el.tagName === 'INPUT' && !NO_TEXT.test(el.type)));
+// Space, Enter and the keys that move about belong to the control that has the focus.
+const STEERS = /^(Space|Enter|NumpadEnter|Arrow\w+|Home|End|PageUp|PageDown)$/;
+export const operates = (e) => STEERS.test(e.code) && !!e.target.closest?.('button, a[href], input, summary');
 
 const QUIET = 5000; // ms without a key of the visitor's before the page presses keys again
 const LOST_GIVE_UP = 3000; // a lost WebGL context that does not come back in this long: draw flat instead
 
 // makeGL(canvas, layout, options): the WebGL board to use, null when WebGL is refused.
 // ghost: a reactive preset has keys pressed for it while nobody types (showcase.js).
-// release: give the board's context and the preview back while the canvas is more than a screen away.
+// release: give the board's context and the preview back while the canvas is more than a fifth of a screen away.
 // onPress(key, down, byVisitor): after a press went to the engine.
-export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fps = 40, legends = true, margin = 8, lift = 0, gain = 1, ghost = false, onFrame = null, onPress = null, makeGL = createGLBoard, release = false }) {
+// intercept(key): a key of the visitor's keyboard going down; true keeps it from the engine.
+export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fps = 40, legends = true, margin = 8, lift = 0, gain = 1, ghost = false, onFrame = null, onPress = null, intercept = null, makeGL = createGLBoard, release = false }) {
   let board = null;
   let preview = null;
   let presetText = '';
@@ -45,11 +49,14 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
   let io;
   let ro;
   let far = release; // released, or not made yet
+  let wantStill = false; // a still picture was asked for while the board was far
+  const keyed = new Set(); // codes this board got the keydown of: their keyup is its own, wherever the board is by then
 
   // A canvas that has given out a WebGL context never gives a 2D one: put a fresh element in its place.
   function freshCanvas() {
     const old = canvas;
     canvas = old.cloneNode(false);
+    canvas.style.visibility = ''; // hidden by the board of a lost context
     old.replaceWith(canvas);
     if (io) {
       io.unobserve(old);
@@ -181,7 +188,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     }
   }
 
-  const learn = () => (study ??= studyPreset(fresh, layout, presetText));
+  const learn = () => (study ??= studyPreset(fresh, layout, presetText, presetSource));
 
   // Lets go of the keys the page pressed by itself.
   function endGhosts() {
@@ -191,12 +198,17 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
 
   function press(i, down, byVisitor = false) {
     if (byVisitor && down) endGhosts(); // or the release of a ghost on the same key would end the visitor's press
-    if (!preview || i == null || i < 0 || i >= target.length) return;
-    if (!!target[i] === down) return;
+    if (i == null || i < 0 || i >= target.length || !!target[i] === down) return;
+    // The five caps of the space bar sink together.
+    const caps = bar.includes(i) ? bar : [i];
+    if (!preview) {
+      // released while far: or the next preview would get the key back held
+      if (!down) for (const s of caps) target[s] = 0;
+      return;
+    }
     try {
       if (preview.stale) revive();
-      // The five caps of the space bar sink together.
-      for (const s of bar.includes(i) ? bar : [i]) target[s] = down ? 1 : 0;
+      for (const s of caps) target[s] = down ? 1 : 0;
       preview.press(i, down);
       if (onPress) onPress(i, down, byVisitor);
     } catch {
@@ -205,17 +217,26 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     if (!playing) paintOnce();
   }
 
-  const onKey = (down) => (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !visible) return;
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || operates(e) || !visible) return;
     const i = index.get(e.code);
     if (i === undefined) return;
     lastUserPress = now();
-    press(i, down, true);
-  };
-  window.addEventListener('keydown', onKey(true));
-  window.addEventListener('keyup', onKey(false));
+    if (intercept && intercept(i)) return;
+    keyed.add(e.code);
+    press(i, true, true);
+  });
+  // a key that went down here comes up here: no filter, or it stays held
+  window.addEventListener('keyup', (e) => {
+    if (!keyed.delete(e.code)) return;
+    lastUserPress = now();
+    press(index.get(e.code), false, true);
+  });
   // The keyup of a held key never arrives once the window loses focus.
-  window.addEventListener('blur', () => target.forEach((down, i) => { if (down) press(i, false); }));
+  window.addEventListener('blur', () => {
+    keyed.clear();
+    target.forEach((down, i) => { if (down) press(i, false); });
+  });
   document.addEventListener('visibilitychange', schedule);
 
   io = new IntersectionObserver((es) => {
@@ -253,6 +274,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
         throw e;
       }
       if (!presetText) reactive = false;
+      wantStill = false;
       t0 = performance.now() - startAt;
       tPaused = startAt;
       lastUserPress = -1e9;
@@ -278,21 +300,25 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
     },
     // a single still frame at tMs, drawn now, from a new preview: ripples of earlier presses are not in it
     showAt(tMs) {
+      wantStill = false;
       tPaused = tMs;
       if (presetText) revive();
       paintOnce();
     },
     /** The still picture that shows what the preset does: lit, with the presses a reactive one needs. */
     showStill() {
+      wantStill = far;
       if (!presetText || far) { paintOnce(); return; }
       if (preview) preview.free();
       preview = openAt(fresh, learn());
+      reactive = preview.needsInput;
       tPaused = study.at;
       lastT = -1;
       paintOnce();
     },
     play() {
       if (playing) return;
+      wantStill = false;
       t0 = performance.now() - tPaused;
       playing = true;
       schedule();
@@ -328,8 +354,9 @@ export function createPlayer({ engine, canvas, layout, layoutText, gl = true, fp
       return;
     }
     if (!board) makeBoard();
-    if (!playing) paintOnce();
+    if (wantStill) api.showStill();
+    else if (!playing) paintOnce();
     schedule();
-  }, { rootMargin: '60% 0px' }).observe(canvas.parentElement);
+  }, { rootMargin: '20% 0px' }).observe(canvas.parentElement); // more, and a tall screen holds five contexts
   return api;
 }

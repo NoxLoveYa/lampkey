@@ -3,7 +3,7 @@
 // Vertex: corner sign (2), direction on the corner's arc (2), height, inset, corner radius, scale, normal (out, up), part.
 
 export const STRIDE = 11;
-/** Height of a key's top face over the metal, in key units. */
+/** Height of a key's top face over the plate, in key units. */
 export const CAP_TOP = 0.21;
 /** How far the body reaches past the keys, and its lowest and highest point. */
 export const CASE = { pad: 0.36, y0: -0.36, y1: 0 };

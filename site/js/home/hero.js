@@ -25,7 +25,7 @@ export async function hero(engine, index) {
   const canvas = $('#hero-board');
   const label = $('#hero-now');
   const next = $('#hero-next');
-  const byId = new Map(index.presets.map((p) => [p.id, p]));
+  const byId = new Map((index?.presets ?? []).map((p) => [p.id, p]));
   const wanted = FEATURED.filter((id) => byId.has(id));
   const entries = (wanted.length ? wanted : [...byId.keys()].slice(0, 6)).map((id) => byId.get(id));
   const loaded = await Promise.allSettled(entries.map((p) => presetText(index.base, p.id)));
@@ -41,24 +41,31 @@ export async function hero(engine, index) {
     sway: 4,
   });
   if (!list.length) {
-    next.hidden = true;
+    label.closest('.hero__play').hidden = true; // nothing to play: no invitation to press keys
     return;
   }
   let i = 0;
   let timer = 0;
-  const show = (n) => {
+  let seen = false;
+  // the next preset comes by itself only while the board is in front of the visitor
+  const arm = () => {
     clearTimeout(timer);
+    if (seen && !motion.paused && !document.hidden) timer = setTimeout(() => show(i + 1), EACH);
+  };
+  const show = (n) => {
     i = n % list.length;
     label.textContent = list[i].name;
     stage.player.setPreset(list[i].text, motion.paused ? stage.player.time : 0);
     if (motion.paused) stage.follow();
-    else timer = setTimeout(() => show(i + 1), EACH);
+    arm();
   };
   next.addEventListener('click', () => show(i + 1));
-  motion.subscribe(() => {
-    clearTimeout(timer);
-    if (!motion.paused) timer = setTimeout(() => show(i + 1), EACH);
-  });
+  motion.subscribe(arm);
+  document.addEventListener('visibilitychange', arm);
+  new IntersectionObserver((es) => {
+    seen = es[es.length - 1].isIntersecting;
+    arm();
+  }).observe(canvas.parentElement);
   show(0);
   stage.follow();
 }

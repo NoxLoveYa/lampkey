@@ -8,7 +8,7 @@ import { hero } from './home/hero.js';
 import { layers } from './home/layers.js';
 import { effects } from './home/effects.js';
 import { file } from './home/file.js';
-import { tray, closing } from './home/tray.js';
+import { tray, trayWindow, closing } from './home/tray.js';
 import { install } from './home/install.js';
 
 const $ = (s) => document.querySelector(s);
@@ -38,8 +38,18 @@ async function main() {
   motion.bind($('#motion-toggle'));
   menu();
   sliders();
-  const [engine, index] = await Promise.all([engineReady(), loadPresetIndex()]);
-  const parts = await Promise.allSettled([hero(engine, index), layers(engine), effects(engine), file(engine), tray(engine, index), install(engine), closing(engine), vendors()]);
+  trayWindow();
+  const engine = engineReady();
+  // only the hero reads the preset library: without it the other sections still play
+  const index = loadPresetIndex().catch((e) => {
+    console.warn(e);
+    return null;
+  });
+  const parts = await Promise.allSettled([
+    vendors(),
+    engine.then(async (e) => hero(e, await index)),
+    ...[layers, effects, file, tray, install, closing].map((part) => engine.then(part)),
+  ]);
   for (const p of parts) if (p.status === 'rejected') console.warn(p.reason);
 }
 
