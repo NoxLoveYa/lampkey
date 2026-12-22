@@ -12,7 +12,7 @@ use super::{
         stepper::Stepper,
         tone::{alpha, gradient, smoothstep},
     },
-    rea_a_shared::events,
+    glow::events,
 };
 use crate::{Effect, FrameCtx, Next, Rgba};
 

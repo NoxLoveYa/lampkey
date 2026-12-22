@@ -5,7 +5,7 @@ use std::time::Duration;
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    amb_a_shared::{Light, cycle, glow, pick, to_segment},
+    lights::{Light, cycle, glow, pick, to_segment},
     noise::{hash, noise},
     space::{positions, time},
     tone::smoothstep,

@@ -1,25 +1,29 @@
 //! The scenes: one file each in `ambient/` or `reactive/`, over the helpers here. `README.md` says how to
 //! add one.
 
-// shortcut: a helper no scene calls yet would fail `-D warnings`; drop this once the scenes are in.
-#![allow(dead_code)]
-
-mod amb_a_shared;
-mod amb_b_shared;
 mod ambient;
+mod canvas;
 mod field;
+mod guard;
+mod laps;
+mod lights;
 mod noise;
 mod presses;
-mod rea_b_shared;
 mod reactive;
 mod space;
 mod stepper;
 #[cfg(test)]
 mod tests;
 mod tone;
+mod touches;
+
+// shortcut: `ambient/star_field.rs` still names this module so; drop the alias once it imports `lights`.
+use lights as amb_a_shared;
 
 use led_core::{Direction, Rgb, Scene};
 
+use self::guard::Guard;
+pub(crate) use self::guard::Limiters;
 use crate::Effect;
 
 /// A fresh instance of `scene`.
@@ -29,10 +33,10 @@ pub(crate) fn build(
     speed: f32,
     direction: Direction,
 ) -> Box<dyn Effect> {
-    match scene {
+    let effect: Box<dyn Effect> = match scene {
         // Ambient.
         Scene::Nebula => Box::new(ambient::Nebula::new(colors, speed, direction)),
-        // Ambient A: space and fire.
+        // Space and fire.
         Scene::StarField => Box::new(ambient::StarField::new(colors, speed, direction)),
         Scene::NightSky => Box::new(ambient::NightSky::new(colors, speed, direction)),
         Scene::Galaxy => Box::new(ambient::Galaxy::new(colors, speed, direction)),
@@ -47,7 +51,7 @@ pub(crate) fn build(
         Scene::Candles => Box::new(ambient::Candles::new(colors, speed, direction)),
         Scene::PlasmaStorm => Box::new(ambient::PlasmaStorm::new(colors, speed, direction)),
 
-        // Ambient B: water, goo and patterns.
+        // Water, goo and patterns.
         Scene::PoolLight => Box::new(ambient::PoolLight::new(colors, speed, direction)),
         Scene::Tide => Box::new(ambient::Tide::new(colors, speed, direction)),
         Scene::Rain => Box::new(ambient::Rain::new(colors, speed, direction)),
@@ -66,7 +70,7 @@ pub(crate) fn build(
 
         // Reactive.
         Scene::WaterDrop => Box::new(reactive::WaterDrop::new(colors, speed, direction)),
-        // Reactive A: liquid and slow.
+        // Liquid and slow.
         Scene::JellyPoke => Box::new(reactive::JellyPoke::new(colors, speed, direction)),
         Scene::StickyGoo => Box::new(reactive::StickyGoo::new(colors, speed, direction)),
         Scene::InkBloom => Box::new(reactive::InkBloom::new(colors, speed, direction)),
@@ -78,7 +82,7 @@ pub(crate) fn build(
         Scene::FireflySwarm => Box::new(reactive::FireflySwarm::new(colors, speed, direction)),
         Scene::Footprints => Box::new(reactive::Footprints::new(colors, speed, direction)),
         Scene::TidalPull => Box::new(reactive::TidalPull::new(colors, speed, direction)),
-        // Reactive B: space and energy.
+        // Space and energy.
         Scene::Supernova => Box::new(reactive::Supernova::new(colors, speed, direction)),
         Scene::GravityWell => Box::new(reactive::GravityWell::new(colors, speed, direction)),
         Scene::Constellation => Box::new(reactive::Constellation::new(colors, speed, direction)),
@@ -92,5 +96,10 @@ pub(crate) fn build(
         Scene::Dominoes => Box::new(reactive::Dominoes::new(colors, speed, direction)),
         Scene::Echo => Box::new(reactive::Echo::new(colors, speed, direction)),
         // End of the reactive scenes.
+    };
+    if scene.needs_input() {
+        Box::new(Guard::new(effect, speed))
+    } else {
+        effect
     }
 }

@@ -3,7 +3,7 @@
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    amb_a_shared::{Light, cycle, glow, to_segment},
+    lights::{Light, cycle, glow, to_segment},
     noise::hash,
     space::{heading, positions, time},
     tone::gradient,

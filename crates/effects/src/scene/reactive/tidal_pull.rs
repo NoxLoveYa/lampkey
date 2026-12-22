@@ -5,7 +5,7 @@ use led_core::{Direction, KeyState, Rgb};
 
 use super::{
     super::{space::positions, stepper::Stepper},
-    rea_a_shared::{Glow, cover, distance, events},
+    glow::{Glow, cover, distance, events},
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 

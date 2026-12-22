@@ -11,7 +11,7 @@ use super::{
         stepper::Stepper,
         tone::{alpha, gradient, smoothstep},
     },
-    rea_a_shared::{events, seconds},
+    glow::{events, seconds},
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 

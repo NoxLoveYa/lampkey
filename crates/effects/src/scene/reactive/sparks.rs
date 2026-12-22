@@ -3,11 +3,7 @@
 
 use led_core::{Direction, Rgb};
 
-use super::super::{
-    rea_b_shared::{Canvas, Touches},
-    space::heading,
-    tone::gradient,
-};
+use super::super::{canvas::Canvas, space::heading, tone::gradient, touches::Touches};
 use crate::{Effect, FrameCtx, Next, Rgba};
 
 /// Sparks of one tap, the seconds they take to leave, and sparks per second while held.

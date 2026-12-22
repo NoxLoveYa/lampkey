@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use led_core::{EffectSpec, Frame, KeyId, Layer, Rgb, key::in_set};
 
-use crate::{Effect, FrameCtx, Next, Rgba, factory::build};
+use crate::{Effect, FrameCtx, Next, Rgba, factory::build, scene::Limiters};
 
 /// One active layer: its effect and the settings that decide how it blends.
 struct Slot {
@@ -24,6 +24,8 @@ pub struct Compositor {
     slots: Vec<Slot>,
     /// Whether the last render had a layer that reads keys and asked for a timed frame (a fade or ripple in flight).
     reactive_animating: bool,
+    /// For a stack with a scene in it: each scene keeps its keys from strobing, their light put together need not.
+    limiters: Option<Limiters>,
 }
 
 impl Compositor {
@@ -37,7 +39,10 @@ impl Compositor {
         layers: &[Layer],
         mut make: impl FnMut(&EffectSpec) -> Box<dyn Effect>,
     ) -> Self {
-        let slots = layers
+        let scene = layers
+            .iter()
+            .any(|l| l.is_active() && matches!(l.effect, EffectSpec::Scene { .. }));
+        let slots: Vec<Slot> = layers
             .iter()
             .filter(|l| l.is_active())
             .map(|l| Slot {
@@ -49,6 +54,7 @@ impl Compositor {
             })
             .collect();
         Self {
+            limiters: (scene && slots.len() > 1).then(Limiters::default),
             slots,
             reactive_animating: false,
         }
@@ -93,6 +99,13 @@ impl Compositor {
                     lerp(dst.g, above.g, alpha),
                     lerp(dst.b, above.b, alpha),
                 );
+            }
+        }
+        if let Some(limiters) = &mut self.limiters {
+            let mut shown: Vec<Rgba> = frame.iter().map(|&c| Rgba::opaque(c)).collect();
+            limiters.limit(ctx, &mut shown);
+            for (dst, px) in frame.iter_mut().zip(shown) {
+                *dst = scale(px.rgb, f32::from(px.a) / 255.0);
             }
         }
         (Frame::from(frame), next)

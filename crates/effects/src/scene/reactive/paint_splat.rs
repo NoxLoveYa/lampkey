@@ -9,7 +9,7 @@ use super::{
         space::positions,
         tone::{alpha, gradient, smoothstep},
     },
-    rea_a_shared::{between, cover, distance, events, seconds, to_line},
+    glow::{between, cover, distance, events, seconds, to_line},
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 

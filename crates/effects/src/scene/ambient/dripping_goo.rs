@@ -3,7 +3,7 @@
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    amb_b_shared::{lap, mix},
+    laps::{lap, mix},
     noise::{hash, noise},
     space::{positions, time},
     tone::{alpha, dim, gradient, smoothstep},

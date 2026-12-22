@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    amb_b_shared::{lap, turn},
+    laps::{lap, turn},
     noise::{hash, noise},
     space::{positions, time},
     tone::{alpha, dim, gradient, smoothstep},

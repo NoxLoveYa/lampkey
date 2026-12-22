@@ -5,7 +5,7 @@ use std::{f64::consts::TAU, time::Duration};
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    amb_a_shared::Light,
+    lights::Light,
     noise::hash,
     space::{positions, time},
     tone::{gradient, smoothstep},

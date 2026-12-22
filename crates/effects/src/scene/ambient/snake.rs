@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    amb_b_shared::turn,
+    laps::turn,
     noise::hash,
     space::{positions, time},
     tone::{alpha, dim, gradient, smoothstep},

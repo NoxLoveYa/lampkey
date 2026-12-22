@@ -3,10 +3,7 @@
 
 use led_core::{Direction, Rgb};
 
-use super::super::{
-    rea_b_shared::{Canvas, Touches},
-    tone::gradient,
-};
+use super::super::{canvas::Canvas, tone::gradient, touches::Touches};
 use crate::{Effect, FrameCtx, Next, Rgba};
 
 /// Seconds at speed 1.0 between two echoes, for one to fade, and between two calls while held.

@@ -5,7 +5,7 @@ use std::{f32::consts::TAU, time::Duration};
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    amb_b_shared::turn,
+    laps::turn,
     space::{positions, time},
     tone::{dim, gradient, smoothstep},
 };

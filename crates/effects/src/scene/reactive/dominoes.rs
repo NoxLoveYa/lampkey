@@ -3,10 +3,7 @@
 
 use led_core::{Direction, Rgb};
 
-use super::super::{
-    rea_b_shared::{Canvas, Touches},
-    tone::gradient,
-};
+use super::super::{canvas::Canvas, tone::gradient, touches::Touches};
 use crate::{Effect, FrameCtx, Next, Rgba};
 
 /// Seconds at speed 1.0 from one tile to the next, and for each of them to stand up again after a hold.

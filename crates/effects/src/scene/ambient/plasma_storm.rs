@@ -4,7 +4,7 @@
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    amb_a_shared::{Light, cycle},
+    lights::{Light, cycle},
     noise::{hash, noise},
     space::{positions, time},
     tone::{gradient, smoothstep},

@@ -10,7 +10,7 @@ use super::{
         stepper::Stepper,
         tone::{gradient, smoothstep},
     },
-    rea_a_shared::{distance, events},
+    glow::{distance, events},
 };
 use crate::{
     Effect, FrameCtx, Next, Rgba,

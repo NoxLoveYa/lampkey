@@ -71,7 +71,7 @@ scenes! {
             direction: true,
             covers: true,
         },
-        // Ambient A: space and fire.
+        // Space and fire.
         StarField {
             label: "Star field",
             description: "Stars fly out of the middle and grow bright toward the edges.",
@@ -164,7 +164,7 @@ scenes! {
             covers: false,
         },
 
-        // Ambient B: water, goo and patterns.
+        // Water, goo and patterns.
         PoolLight {
             label: "Pool light",
             description: "The moving net of light on a pool floor.",
@@ -281,7 +281,7 @@ scenes! {
             direction: false,
             covers: false,
         },
-        // Reactive A: liquid and slow.
+        // Liquid and slow.
         JellyPoke {
             label: "Jelly press",
             description: "A jelly under each key: pushed flat while you hold it, wobbling when you let go.",
@@ -360,7 +360,7 @@ scenes! {
             covers: false,
         },
 
-        // Reactive B: space and energy.
+        // Space and energy.
         Supernova {
             label: "Supernova",
             description: "The key swells while held, falls in, then bursts: a torn shell and a cooling cloud.",

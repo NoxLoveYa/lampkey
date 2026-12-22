@@ -9,7 +9,7 @@ use super::{
         space::positions,
         tone::{gradient, smoothstep},
     },
-    rea_a_shared::{distance, events, seconds},
+    glow::{distance, events, seconds},
 };
 use crate::{
     Effect, FrameCtx, Next, Rgba,

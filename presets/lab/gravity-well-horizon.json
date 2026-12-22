@@ -1,7 +1,7 @@
 {
   "schema": 4,
   "kind": "effect",
-  "name": "Event horizon",
+  "name": "Sinkhole",
   "meta": { "author": "led-setter", "description": "Hot arms wind into a black hole.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,

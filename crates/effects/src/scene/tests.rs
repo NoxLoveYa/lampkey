@@ -4,13 +4,13 @@
 use std::{fs, path::Path, time::Duration};
 
 use led_core::{
-    Direction, EffectSpec, KeyEvent, KeyState, Layout, LayoutVariant, Rgb, Scene,
+    Direction, EffectSpec, KeyEvent, KeyId, KeyState, Layout, LayoutVariant, Rgb, Scene,
     preset::{ONLINE_PRESET_LIMIT, Preset},
     profile_file::schema_for,
 };
 
 use super::build;
-use crate::{Effect, KeyGrid, Next, Rgba, testing::ms};
+use crate::{Compositor, Effect, FrameCtx, KeyGrid, Next, Rgba, testing::ms};
 
 /// One 60 fps frame.
 const FRAME: Duration = Duration::from_micros(16_667);
@@ -215,83 +215,248 @@ fn a_reactive_scene_goes_dark_and_sleeps() {
     }
 }
 
-/// Never strobe. A key may go from dark to bright at most 3 times in any second, and the board as a whole
-/// may not jump from dark to bright within 100 ms. White is the worst case. A reactive scene gets one press.
-#[test]
-fn never_flashes() {
-    for &s in Scene::ALL {
-        for colors in [vec![Rgb::WHITE], s.default_colors()] {
-            for speed in [1.0, 4.0] {
-                let mut run = Run::new(scene_with(s, colors.clone(), speed), board_60());
-                let keys = run.grid.len();
-                // Per key: whether it is bright, and when it last became so.
-                let mut bright = vec![false; keys];
-                let mut rises: Vec<Vec<usize>> = vec![Vec::new(); keys];
-                let mut means = Vec::new();
-                for frame in 0..1200 {
-                    let (out, _) = match frame {
-                        1 if s.needs_input() => run.frame(FRAME, &[30], KeyState::Down),
-                        7 if s.needs_input() => run.frame(FRAME, &[30], KeyState::Up),
-                        _ => run.idle(FRAME),
-                    };
-                    for (i, px) in out.iter().enumerate() {
-                        let level = light(*px);
-                        if !bright[i] && level > 0.4 {
-                            bright[i] = true;
-                            // The first frame of an ambient scene is not a change.
-                            if frame > 0 {
-                                rises[i].push(frame);
-                                let recent = rises[i].iter().filter(|&&f| frame - f < 60).count();
-                                assert!(recent <= 3, "{s:?} at speed {speed}: key {i} flashes");
-                            }
-                        } else if bright[i] && level < 0.15 {
-                            bright[i] = false;
-                        }
-                    }
-                    let mean = out.iter().map(|px| light(*px)).sum::<f32>() / keys as f32;
-                    if let Some(&before) = means.iter().rev().nth(5) {
-                        assert!(
-                            mean - before < 0.5,
-                            "{s:?} at speed {speed}: the board flashes"
-                        );
-                    }
-                    means.push(mean);
-                }
-            }
+/// A whole stack as one effect.
+struct Stack(Compositor);
+
+impl Effect for Stack {
+    fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
+        let (frame, next) = self.0.render(ctx);
+        for (px, &color) in out.iter_mut().zip(frame.iter()) {
+            *px = Rgba::opaque(color);
         }
+        next
+    }
+
+    fn needs_input(&self) -> bool {
+        self.0.needs_input()
     }
 }
 
+/// A key event of a test script: the frame it happens in, the slot, down or up.
+type Stroke = (usize, usize, KeyState);
+
+/// Ten presses a second for three seconds, the key up after 4 frames.
+fn typing(slot: impl Fn(usize) -> usize) -> Vec<Stroke> {
+    (0..30)
+        .flat_map(|i| {
+            [
+                (1 + i * 6, slot(i), KeyState::Down),
+                (5 + i * 6, slot(i), KeyState::Up),
+            ]
+        })
+        .collect()
+}
+
+/// Plays `script` on the 60HE+ and fails on a strobe. A key may go from dark to bright at most 3 times in any
+/// second, its own press aside: that always may answer. The board as a whole may not jump from dark to bright
+/// within 100 ms.
+fn assert_no_flashes(effect: Box<dyn Effect>, script: &[Stroke], frames: usize, what: &str) {
+    let mut run = Run::new(effect, board_60());
+    let keys = run.grid.len();
+    let base: Vec<KeyId> = run.layout.keys.iter().map(|k| k.id.base()).collect();
+    // Per key: whether it is bright, when it last became so, and the press it has not answered yet.
+    let mut bright = vec![false; keys];
+    let mut rises: Vec<Vec<usize>> = vec![Vec::new(); keys];
+    let mut pressed: Vec<Option<usize>> = vec![None; keys];
+    let mut means = Vec::new();
+    for frame in 0..frames {
+        let mut now = script.iter().filter(|e| e.0 == frame);
+        let (out, _) = match now.next() {
+            Some(&(_, slot, state)) => {
+                if state == KeyState::Down {
+                    for i in (0..keys).filter(|&i| base[i] == base[slot]) {
+                        pressed[i] = Some(frame);
+                    }
+                }
+                run.frame(FRAME, &[slot], state)
+            }
+            None => run.idle(FRAME),
+        };
+        for (i, px) in out.iter().enumerate() {
+            let level = light(*px);
+            if !bright[i] && level > 0.4 {
+                bright[i] = true;
+                // The first frame of an ambient scene is not a change.
+                if frame > 0 {
+                    rises[i].push(frame);
+                    let answer = pressed[i].take().is_some_and(|at| frame - at <= 6);
+                    let recent = rises[i].iter().filter(|&&f| frame - f < 60).count();
+                    assert!(
+                        answer || recent <= 3,
+                        "{what}: key {i} flashes at frame {frame}"
+                    );
+                }
+            } else if bright[i] && level < 0.15 {
+                bright[i] = false;
+            }
+        }
+        let mean = out.iter().map(|px| light(*px)).sum::<f32>() / keys as f32;
+        if let Some(&before) = means.iter().rev().nth(5) {
+            assert!(mean - before < 0.5, "{what}: the board flashes");
+        }
+        means.push(mean);
+    }
+}
+
+/// Never strobe. White is the worst case. A reactive scene gets one press, then fast typing: along a row, one
+/// key again and again, two neighbours in turn, and all over the board.
+#[test]
+fn never_flashes() {
+    let one = vec![(1, 30, KeyState::Down), (7, 30, KeyState::Up)];
+    let typed = [
+        ("along a row", typing(|i| 15 + i % 10)),
+        ("one key", typing(|_| 30)),
+        ("two neighbours", typing(|i| 30 + i % 2)),
+        ("all over", typing(|i| (i * 23 + 5) % 61)),
+        ("held", vec![(1, 32, KeyState::Down)]),
+    ];
+    let mut failed = Vec::new();
+    // Plays one effect through every gesture; `what` names it in the failure.
+    let mut type_on = |effect: &dyn Fn() -> Box<dyn Effect>, what: &str| {
+        for (gesture, script) in &typed {
+            let what = format!("{what}, {gesture}");
+            let play = || assert_no_flashes(effect(), script, 300, &what);
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(play)).is_err() {
+                failed.push(what);
+            }
+        }
+    };
+    for &s in Scene::ALL {
+        for (colors, shade) in [(vec![Rgb::WHITE], "white"), (s.default_colors(), "default")] {
+            for speed in [1.0, 4.0] {
+                let what = format!("{s:?}, {shade}, speed {speed}");
+                let effect = || scene_with(s, colors.clone(), speed);
+                if !s.needs_input() {
+                    assert_no_flashes(effect(), &[], 1200, &what);
+                    continue;
+                }
+                assert_no_flashes(effect(), &one, 1200, &format!("{what}, one press"));
+                type_on(&effect, &what);
+            }
+        }
+    }
+    // The limit holds per layer: a stack has to hold it with its layers' light put together.
+    let presets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets/lab");
+    for entry in fs::read_dir(presets).unwrap() {
+        let path = entry.unwrap().path();
+        let text = fs::read_to_string(&path).unwrap();
+        let preset = Preset::parse(&text, ONLINE_PRESET_LIMIT).unwrap();
+        if preset.layers.len() < 2 {
+            continue;
+        }
+        let what = path.file_name().unwrap().to_string_lossy().into_owned();
+        let effect = || Box::new(Stack(Compositor::new(&preset.layers))) as Box<dyn Effect>;
+        assert_no_flashes(effect(), &[], 1200, &what);
+        assert_no_flashes(effect(), &one, 1200, &format!("{what}, one press"));
+        type_on(&effect, &what);
+    }
+    assert!(failed.is_empty(), "strobes: {failed:#?}");
+}
+
+#[test]
+fn a_pressed_key_answers_in_the_same_frame() {
+    let mut failed = Vec::new();
+    for &s in Scene::ALL.iter().filter(|s| s.needs_input()) {
+        for slot in 0..board_60().keys.len() {
+            let mut run = Run::new(scene_with(s, vec![Rgb::WHITE], 1.0), board_60());
+            run.idle(Duration::ZERO);
+            let (out, _) = run.frame(FRAME, &[slot], KeyState::Down);
+            let key = run.layout.keys[slot].id.base();
+            let level = out
+                .iter()
+                .zip(&run.layout.keys)
+                .filter(|(_, k)| k.id.base() == key)
+                .map(|(px, _)| light(*px))
+                .fold(0.0, f32::max);
+            if level <= 0.4 {
+                failed.push(format!("{s:?}: key {slot} is at {level}"));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// A segmented space bar is one key: a press answers on all of it in the first frame.
+#[test]
+fn a_space_press_answers_on_the_whole_bar() {
+    let bar: Vec<usize> = board_60()
+        .keys
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| k.id.base() == KeyId::Space)
+        .map(|(slot, _)| slot)
+        .collect();
+    assert_eq!(bar.len(), 5);
+    let mut failed = Vec::new();
+    for &s in Scene::ALL.iter().filter(|s| s.needs_input()) {
+        let mut run = Run::new(scene_with(s, vec![Rgb::WHITE], 1.0), board_60());
+        run.idle(Duration::ZERO);
+        let (out, _) = run.frame(FRAME, &[bar[2]], KeyState::Down);
+        let levels: Vec<f32> = bar.iter().map(|&i| light(out[i])).collect();
+        if !levels.iter().all(|&l| l > 0.4) {
+            failed.push(format!("{s:?}: {levels:.2?}"));
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// `presets/lab/`: one scene each (`effect`), or a stack of up to 3 layers with a scene among them
+/// (`profile`). A name is taken once, the shipped presets' included.
 #[test]
 fn lab_presets_are_valid_scene_presets() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets/lab");
-    let mut seen = Vec::new();
-    let mut names = std::collections::BTreeSet::new();
-    for entry in fs::read_dir(&dir).unwrap() {
-        let path = entry.unwrap().path();
+    let presets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets");
+    let files = |folder: &str| {
+        let mut files: Vec<_> = fs::read_dir(presets.join(folder))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        files.sort();
+        files
+    };
+    let read = |path: &Path| {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        let text = fs::read_to_string(path).unwrap();
+        let preset =
+            Preset::parse(&text, ONLINE_PRESET_LIMIT).unwrap_or_else(|e| panic!("{file}: {e}"));
+        (file, text, preset)
+    };
+    let mut names: std::collections::BTreeSet<String> = ["effect", "profile"]
+        .into_iter()
+        .flat_map(files)
+        .map(|path| read(&path).2.name.to_lowercase())
+        .collect();
+    let mut seen = Vec::new();
+    for path in files("lab") {
+        let (file, text, preset) = read(&path);
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let (kind, layers) = match value["kind"].as_str() {
+            Some("effect") => (led_core::preset::Kind::Effect, 1..=1),
+            Some("profile") => (led_core::preset::Kind::Profile, 1..=3),
+            other => panic!("{file}: kind {other:?}"),
+        };
         let slug = file
             .strip_suffix(".json")
             .expect("only .json in presets/lab");
         assert!(
-            led_core::preset::PresetId::new(led_core::preset::Kind::Effect, slug).is_ok(),
+            led_core::preset::PresetId::new(kind, slug).is_ok(),
             "{file}: a-z, 0-9 and '-' only"
         );
-        let text = fs::read_to_string(&path).unwrap();
-        let preset =
-            Preset::parse(&text, ONLINE_PRESET_LIMIT).unwrap_or_else(|e| panic!("{file}: {e}"));
         preset.validate_for_sharing().unwrap();
-        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["schema"], schema_for(&preset.layers), "{file}");
-        assert_eq!(value["kind"], "effect", "{file}");
         assert!(preset.meta.description.is_some(), "{file}: a description");
         assert!(
             names.insert(preset.name.to_lowercase()),
             "{file}: the name is taken"
         );
-        match &preset.layers[0].effect {
-            EffectSpec::Scene { scene, .. } => seen.push(*scene),
-            other => panic!("{file}: not a scene but {other:?}"),
+        assert!(layers.contains(&preset.layers.len()), "{file}: layers");
+        let mut scenes = preset.layers.iter().filter_map(|l| match l.effect {
+            EffectSpec::Scene { scene, .. } => Some(scene),
+            _ => None,
+        });
+        let scene = scenes.next().unwrap_or_else(|| panic!("{file}: no scene"));
+        // A stack does not stand in for a scene's own preset.
+        if value["kind"] == "effect" {
+            seen.push(scene);
         }
     }
     for s in Scene::ALL {

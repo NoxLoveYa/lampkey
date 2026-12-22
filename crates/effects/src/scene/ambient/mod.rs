@@ -3,7 +3,7 @@
 mod nebula;
 pub(super) use nebula::Nebula;
 
-// Ambient A: space and fire.
+// Space and fire.
 mod star_field;
 pub(super) use star_field::StarField;
 mod night_sky;
@@ -31,7 +31,7 @@ pub(super) use candles::Candles;
 mod plasma_storm;
 pub(super) use plasma_storm::PlasmaStorm;
 
-// Ambient B: water, goo and patterns.
+// Water, goo and patterns.
 mod pool_light;
 pub(super) use pool_light::PoolLight;
 mod tide;

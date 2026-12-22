@@ -8,7 +8,7 @@ use led_core::{Direction, KeyState, Rgb};
 
 use super::{
     super::space::positions,
-    rea_a_shared::{Glow, between, distance, events, seconds},
+    glow::{Glow, between, distance, events, seconds},
 };
 use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
 

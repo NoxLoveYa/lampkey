@@ -5,7 +5,7 @@ use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    amb_b_shared::mix,
+    laps::mix,
     noise::hash,
     space::positions,
     stepper::Stepper,

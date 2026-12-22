@@ -3,8 +3,8 @@
 mod water_drop;
 pub(super) use water_drop::WaterDrop;
 
-// Reactive A: liquid and slow.
-mod rea_a_shared;
+// Liquid and slow.
+mod glow;
 
 mod jelly_poke;
 pub(super) use jelly_poke::JellyPoke;
@@ -39,7 +39,7 @@ pub(super) use footprints::Footprints;
 mod tidal_pull;
 pub(super) use tidal_pull::TidalPull;
 
-// Reactive B: space and energy.
+// Space and energy.
 mod constellation;
 mod dominoes;
 mod echo;

@@ -5,7 +5,7 @@ use std::time::Duration;
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    amb_b_shared::turn,
+    laps::turn,
     noise::noise,
     space::{positions, time},
     tone::{alpha, dim, gradient, smoothstep},

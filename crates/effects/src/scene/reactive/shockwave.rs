@@ -4,8 +4,9 @@
 use led_core::{Direction, Rgb};
 
 use super::super::{
-    rea_b_shared::{Canvas, Touches},
+    canvas::Canvas,
     tone::{gradient, smoothstep},
+    touches::Touches,
 };
 use crate::{Effect, FrameCtx, Next, Rgba};
 
