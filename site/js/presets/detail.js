@@ -170,7 +170,9 @@ export function createDetail({ engine, index, boardId, source, onOpen, onClose }
   }
 
   dialog.addEventListener('close', () => {
-    if (dialog.open) return; // closed and opened again before this event ran: the new detail owns the state
+    // Open again: the new detail owns the state. No `id`: this close was handled already (the event comes a frame late, so two
+    // closes can wait at once, and each would go Back).
+    if (dialog.open || id === null) return;
     token++;
     id = null;
     text = '';
