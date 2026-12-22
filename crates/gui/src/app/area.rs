@@ -1,6 +1,5 @@
 //! The areas of the window: each has a folder in `ui/`, a file in this folder, and one type here that answers what the
-//! shell asks. A screen part fills in the hooks it needs in its own file; this file, `mod.rs` and `shell.rs` stay as
-//! they are.
+//! shell asks. A screen part fills in the hooks it needs in its own file.
 
 use led_core::ipc::Response;
 
