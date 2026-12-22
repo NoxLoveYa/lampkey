@@ -1,0 +1,399 @@
+//! The state of the looks and the preset in use. Events go in (`connected`, `reply`, `event`, user actions, `tick`),
+//! and every call returns what to do: [`Out`].
+//!
+//! Replies come in the order of the requests; events may come at any time, so an event only asks for the list again.
+//! `epoch` counts the choices made here: a list asked before the latest choice does not say what is on the keyboard.
+
+mod cards;
+mod edits;
+mod manage;
+mod messages;
+#[cfg(test)]
+mod tests;
+
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    path::Path,
+    time::Instant,
+};
+
+use led_core::{
+    Profile, ProfileId,
+    device::{Event, Topic},
+    ipc::{Request, Response},
+    profile::{ProfileList, ProfileSummary},
+};
+
+pub use messages::{Notice, Out, Tag};
+
+use self::{cards::Making, manage::Deleted};
+use super::{
+    drafts::{Drafts, Unsaved},
+    in_use::{InUse, Made},
+    same_light,
+};
+
+/// What the keyboard shows, as the screens name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnKeyboard<'a> {
+    /// The daemon has not answered yet.
+    Nothing,
+    Look(&'a ProfileId),
+    /// A preset that is not in My looks. No `id` while the daemon still makes its profile.
+    Preset {
+        key: &'a str,
+        name: &'a str,
+        id: Option<&'a ProfileId>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Current {
+    Unknown,
+    Look(ProfileId),
+    Making(u64),
+}
+
+pub struct Session {
+    store: Drafts,
+    in_use: InUse,
+    online: bool,
+    /// "Show changes on the keyboard".
+    live: bool,
+    /// A list arrived on this connection.
+    listed: bool,
+    list: Vec<ProfileSummary>,
+    /// The saved profiles, as last read.
+    saved: HashMap<ProfileId, Profile>,
+    drafts: BTreeMap<ProfileId, Unsaved>,
+    current: Current,
+    chosen_offline: bool,
+    epoch: u64,
+    seq: u64,
+    making: Vec<Making>,
+    /// Asked to be deleted: gone from the list already.
+    deleting: HashSet<ProfileId>,
+    /// Left-over presets being read before they are deleted.
+    checking: HashSet<ProfileId>,
+    previews: u32,
+    preview_again: bool,
+    /// Drafts to write, and when.
+    due: BTreeMap<ProfileId, Instant>,
+    unwritten: HashSet<ProfileId>,
+    saving: HashSet<ProfileId>,
+    save_again: HashSet<ProfileId>,
+    /// The last profile sent to be saved: a list may show it before the reply does.
+    sent: HashMap<ProfileId, Profile>,
+    told_changed: HashSet<ProfileId>,
+    undone: Option<Unsaved>,
+    kept: Option<Made>,
+    deleted: Option<Deleted>,
+    out: Vec<Out>,
+    changed: bool,
+}
+
+impl Session {
+    /// `data_dir`: where `drafts/` and `in-use.json` live (the folder of `settings.json`).
+    pub fn new(data_dir: &Path) -> Self {
+        let store = Drafts::new(data_dir);
+        let (drafts, broken) = store.load();
+        let out = broken
+            .into_iter()
+            .map(|file| Out::Notice(Notice::DraftUnreadable { file }))
+            .collect();
+        Self {
+            store,
+            in_use: InUse::load(data_dir),
+            online: false,
+            live: true,
+            listed: false,
+            list: Vec::new(),
+            saved: HashMap::new(),
+            drafts: drafts.into_iter().map(|d| (d.base.id.clone(), d)).collect(),
+            current: Current::Unknown,
+            chosen_offline: false,
+            epoch: 0,
+            seq: 0,
+            making: Vec::new(),
+            deleting: HashSet::new(),
+            checking: HashSet::new(),
+            previews: 0,
+            preview_again: false,
+            due: BTreeMap::new(),
+            unwritten: HashSet::new(),
+            saving: HashSet::new(),
+            save_again: HashSet::new(),
+            sent: HashMap::new(),
+            told_changed: HashSet::new(),
+            undone: None,
+            kept: None,
+            deleted: None,
+            out,
+            changed: false,
+        }
+    }
+
+    // ---- The connection ----
+
+    pub fn connected(&mut self) -> Vec<Out> {
+        self.online = true;
+        self.listed = false;
+        self.send(Request::Subscribe(Topic::Profiles), Tag::Subscribe);
+        // What was chosen while the daemon was away.
+        if std::mem::take(&mut self.chosen_offline)
+            && let Current::Look(id) = self.current.clone()
+        {
+            self.activate(id);
+        }
+        self.send_making();
+        self.ask_list(true);
+        self.done()
+    }
+
+    /// Requests without a reply are forgotten; drafts and choices stay.
+    pub fn disconnected(&mut self) -> Vec<Out> {
+        self.online = false;
+        self.previews = 0;
+        self.preview_again = false;
+        self.saving.clear();
+        self.save_again.clear();
+        self.checking.clear();
+        self.drop_unwanted_making();
+        // The last look is still to be deleted once the next one is there: it stays hidden.
+        let making = &self.making;
+        self.deleting
+            .retain(|id| making.iter().any(|m| m.then_delete.as_ref() == Some(id)));
+        self.done()
+    }
+
+    pub fn event(&mut self, event: &Event) -> Vec<Out> {
+        match event {
+            Event::ActiveProfile(_) => self.ask_list(false),
+            Event::ProfilesChanged => self.ask_list(true),
+            _ => {}
+        }
+        self.done()
+    }
+
+    pub fn reply(&mut self, tag: Tag, response: Response) -> Vec<Out> {
+        match (tag, response) {
+            (Tag::List { epoch, refresh }, Response::Profiles(list)) => {
+                self.listed_now(list, epoch, refresh)
+            }
+            (Tag::Get(id), Response::Profile(profile)) => self.got(&id, profile),
+            (Tag::Use { epoch }, response) => self.used(epoch, response),
+            (Tag::Preview, response) => self.previewed(response),
+            (Tag::Make(seq), response) => self.made(seq, response),
+            (Tag::SaveCheck(id), response) => self.save_checked(id, response),
+            (Tag::Save(sent), response) => self.save_answered(*sent, response),
+            (Tag::SweepCheck(id), response) => self.sweep_checked(id, response),
+            (Tag::Sweep(id), response) => self.swept(id, response),
+            (Tag::Delete(id), response) => self.delete_answered(id, response),
+            (Tag::Rename(id, name), response) => self.rename_answered(id, name, response),
+            // A profile that is gone by now: the list that follows says so.
+            (Tag::Get(_), Response::Error(why)) => log::debug!("{why}"),
+            (_, Response::Error(why)) => self.say(Notice::Failed(why)),
+            _ => {}
+        }
+        self.done()
+    }
+
+    // ---- What the screens read ----
+
+    /// False until every profile has been read once on this connection.
+    pub fn ready(&self) -> bool {
+        self.listed && self.list.iter().all(|p| self.saved.contains_key(&p.id))
+    }
+
+    /// My looks, by name.
+    pub fn looks(&self) -> Vec<&ProfileSummary> {
+        self.list
+            .iter()
+            .filter(|p| self.in_use.get(&p.id).is_none())
+            .collect()
+    }
+
+    pub fn on_keyboard(&self) -> OnKeyboard<'_> {
+        match &self.current {
+            Current::Unknown => OnKeyboard::Nothing,
+            Current::Look(id) => match self.in_use.get(id) {
+                Some(made) => OnKeyboard::Preset {
+                    key: &made.key,
+                    name: &made.name,
+                    id: Some(id),
+                },
+                None => OnKeyboard::Look(id),
+            },
+            Current::Making(seq) => match self.making_of(*seq).and_then(Making::preset) {
+                Some((key, name)) => OnKeyboard::Preset {
+                    key,
+                    name,
+                    id: None,
+                },
+                None => OnKeyboard::Nothing,
+            },
+        }
+    }
+
+    /// The name in the head: the preset's while it is in use.
+    pub fn name(&self) -> Option<&str> {
+        match self.on_keyboard() {
+            OnKeyboard::Preset { name, .. } => Some(name),
+            _ => self.shown().map(|p| p.name.as_str()),
+        }
+    }
+
+    /// What the stage draws: the look on the keyboard with its unsaved changes.
+    pub fn shown(&self) -> Option<&Profile> {
+        match &self.current {
+            Current::Unknown => None,
+            Current::Look(id) => self.look(id),
+            Current::Making(seq) => self.making_of(*seq).map(Making::shown),
+        }
+    }
+
+    /// A look with its unsaved changes, for its card.
+    pub fn look(&self, id: &ProfileId) -> Option<&Profile> {
+        match self.drafts.get(id) {
+            Some(draft) => Some(&draft.edited),
+            None => self.saved.get(id),
+        }
+    }
+
+    pub fn not_saved(&self, id: &ProfileId) -> bool {
+        self.drafts.contains_key(id)
+    }
+
+    /// The look on the keyboard has changes to save or undo.
+    pub fn edited(&self) -> bool {
+        match &self.current {
+            Current::Unknown => false,
+            Current::Look(id) => self.not_saved(id),
+            Current::Making(seq) => self.making_of(*seq).is_some_and(Making::edited),
+        }
+    }
+
+    /// "Pick a look": only the daemon's untouched first profile is there.
+    pub fn first_run(&self) -> bool {
+        matches!(self.on_keyboard(), OnKeyboard::Preset { key: "", .. }) && self.looks().is_empty()
+    }
+
+    // ---- Out ----
+
+    fn done(&mut self) -> Vec<Out> {
+        if std::mem::take(&mut self.changed) {
+            self.out.push(Out::Changed);
+        }
+        std::mem::take(&mut self.out)
+    }
+
+    fn send(&mut self, request: Request, tag: Tag) {
+        if self.online {
+            self.out.push(Out::Send(request, tag));
+        }
+    }
+
+    fn say(&mut self, notice: Notice) {
+        self.out.push(Out::Notice(notice));
+    }
+
+    fn ask_list(&mut self, refresh: bool) {
+        let epoch = self.epoch;
+        self.send(Request::ListProfiles, Tag::List { epoch, refresh });
+    }
+
+    fn get(&mut self, id: ProfileId, tag: Tag) {
+        self.send(Request::GetProfile { id }, tag);
+    }
+
+    // ---- What the daemon has ----
+
+    fn listed_now(&mut self, list: ProfileList, epoch: u64, refresh: bool) {
+        let first = !std::mem::replace(&mut self.listed, true);
+        let mut profiles = list.profiles;
+        profiles.retain(|p| !self.deleting.contains(&p.id));
+        self.changed |= first || profiles != self.list;
+        self.list = profiles;
+        let ids: HashSet<ProfileId> = self.list.iter().map(|p| p.id.clone()).collect();
+        self.saved.retain(|id, _| ids.contains(id));
+        for id in &ids {
+            if refresh || !self.saved.contains_key(id) {
+                self.get(id.clone(), Tag::Get(id.clone()));
+            }
+        }
+        let gone: Vec<ProfileId> = self
+            .in_use
+            .all()
+            .iter()
+            .map(|m| m.profile.id.clone())
+            .filter(|id| !ids.contains(id) && !self.deleting.contains(id))
+            .collect();
+        for id in gone {
+            self.in_use.forget(&id);
+        }
+        let lost: Vec<ProfileId> = self
+            .drafts
+            .keys()
+            .filter(|id| !ids.contains(id) && !self.deleting.contains(id))
+            .cloned()
+            .collect();
+        for id in lost {
+            self.keep_lost_draft(id);
+        }
+        // Another window or the tray chose: follow, unless a choice made here is newer than this list.
+        if epoch == self.epoch && !matches!(self.current, Current::Making(_)) {
+            let active = Current::Look(list.active.id);
+            let moved = self.current != active;
+            if moved {
+                self.current = active;
+                self.changed = true;
+            }
+            if moved || first {
+                self.preview();
+            }
+        }
+    }
+
+    /// A saved profile was read: see what happened to it elsewhere.
+    fn got(&mut self, id: &ProfileId, profile: Profile) {
+        if self.deleting.contains(id) {
+            return;
+        }
+        self.changed |= self.saved.get(id) != Some(&profile);
+        if let Some(summary) = self.list.iter_mut().find(|p| &p.id == id) {
+            *summary = profile.summary();
+        }
+        if self.in_use.get(id).is_some_and(|m| m.profile != profile) {
+            self.in_use.forget(id);
+        }
+        self.saved.insert(id.clone(), profile.clone());
+        // A save whose reply was lost: the first read after it says whether it arrived.
+        let landed = !self.saving.contains(id)
+            && self
+                .sent
+                .remove(id)
+                .is_some_and(|s| same_light(&s, &profile));
+        if let Some(draft) = self.drafts.get_mut(id) {
+            if landed {
+                draft.base = profile.clone();
+            }
+            let renamed = draft.base.name != profile.name;
+            if renamed {
+                draft.base.name.clone_from(&profile.name);
+                draft.edited.name.clone_from(&profile.name);
+            }
+            if same_light(&draft.edited, &profile) && !self.saving.contains(id) {
+                self.drop_draft(id);
+            } else {
+                let stale = !same_light(&draft.base, &profile);
+                if renamed || landed {
+                    self.write_draft(id);
+                }
+                if stale && self.told_changed.insert(id.clone()) {
+                    self.say(Notice::ChangedElsewhere { name: profile.name });
+                }
+            }
+        }
+        self.adopt_first_profile(id);
+    }
+}
