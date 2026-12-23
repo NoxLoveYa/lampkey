@@ -1,0 +1,15 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Moon dunes",
+  "meta": { "author": "led-setter", "description": "Silver dunes under the moon. Each key you press leaves white steps in the sand.",
+            "tags": ["reactive", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "footprints", "speed": 1, "direction": "right",
+                  "colors": ["#ffffff", "#a8b4e0"] }, "blend": "cover" },
+    { "effect": { "type": "scene", "scene": "dunes", "speed": 0.3, "direction": "right",
+                  "colors": ["#e6ebff", "#7a84b0", "#20253e"],
+                  "settings": { "gusts": 0 } }, "brightness": 0.7 }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Malachite",
+  "meta": { "author": "led-setter", "description": "Polished green stone, almost black at its veins.",
+            "tags": ["ambient", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "marble", "speed": 0.4, "direction": "right",
+                  "colors": ["#4affa0", "#00b45a", "#003a22"],
+                  "settings": { "veins": 4, "polish": 200 } } }
+  ]
+}

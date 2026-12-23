@@ -1,0 +1,13 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Highland",
+  "meta": { "author": "led-setter", "description": "Green and blue tartan with a yellow thread.",
+            "tags": ["ambient", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "weave", "speed": 0.3, "direction": "right",
+                  "colors": ["#00a838", "#0a2a7a", "#ffe000"],
+                  "settings": { "contrast": 30 } } }
+  ]
+}
