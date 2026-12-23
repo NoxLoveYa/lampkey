@@ -203,8 +203,8 @@ mod tests {
     fn a_value_off_the_step_is_read_short() {
         let size = keys("size", "Size", 1.0, 2.6, 14.0);
         assert_eq!(
-            (text(&size, 3.1416), said(&size, 3.1416)),
-            ("3.1 keys".into(), "3.1 keys".into())
+            (text(&size, 2.6471), said(&size, 2.6471)),
+            ("2.6 keys".into(), "2.6 keys".into())
         );
     }
 }
