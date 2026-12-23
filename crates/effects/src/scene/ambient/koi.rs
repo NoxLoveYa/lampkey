@@ -100,7 +100,11 @@ impl Koi {
         for i in 0..self.count {
             let x = w * (0.3 + 0.4 * (i as f32 * 0.62).fract());
             let y = h * (i as f32 + 1.0) / (self.count + 1) as f32;
-            let (side, heading) = if i % 2 == 0 { (1.0, 0.0) } else { (-1.0, PI) };
+            let (side, heading) = if i.is_multiple_of(2) {
+                (1.0, 0.0)
+            } else {
+                (-1.0, PI)
+            };
             let mut fish = Fish {
                 spine: std::array::from_fn(|k| [x - side * k as f32 * bone, y]),
                 heading,

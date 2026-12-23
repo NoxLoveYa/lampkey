@@ -189,7 +189,7 @@ impl Butterfly {
         }
         (self.flight, self.left) = (Flight::Beat, 1.8 + 1.4 * chance(3));
         // Every other one flies lower, so two that pass are seen apart.
-        let lane = if i % 2 == 0 { 0.2 } else { 0.42 };
+        let lane = if i.is_multiple_of(2) { 0.2 } else { 0.42 };
         self.height = h * (lane + 0.16 * chance(4));
     }
 
