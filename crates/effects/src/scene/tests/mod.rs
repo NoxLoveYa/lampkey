@@ -2,6 +2,7 @@
 //! flash limit, of the key presses, of the controls, and of the shipped presets with the bench in the files beside.
 
 mod controls;
+mod dials;
 mod flashes;
 mod golden;
 mod presets;
@@ -91,7 +92,12 @@ fn on_keyboard(
         direction,
         settings: Default::default(),
     };
-    Box::new(Stack(Compositor::new(&[Layer::new(effect)])))
+    stack(&[Layer::new(effect)])
+}
+
+/// A profile of `layers`, the top one first.
+fn stack(layers: &[Layer]) -> Box<dyn Effect> {
+    Box::new(Stack(Compositor::new(layers)))
 }
 
 /// One effect instance driven like the engine does it.
@@ -175,6 +181,24 @@ fn a_scene_reports_whether_it_reads_input() {
     }
 }
 
+/// Drives `effect` on `layout` through every key at once and one by one, long frames and a jump of days.
+fn survive(effect: Box<dyn Effect>, layout: &Layout) {
+    let keys: Vec<usize> = (0..layout.keys.len()).collect();
+    let mut run = Run::new(effect, layout.clone());
+    run.idle(Duration::ZERO);
+    run.frame(Duration::ZERO, &keys, KeyState::Down);
+    run.frame(Duration::from_secs(10), &[], KeyState::Down);
+    run.frame(Duration::ZERO, &keys, KeyState::Up);
+    for &key in &keys {
+        run.frame(FRAME, &[key], KeyState::Down);
+        run.frame(ms(1), &[key], KeyState::Up);
+    }
+    run.frame(Duration::from_secs(10), &[], KeyState::Down);
+    // Days later.
+    run.frame(Duration::from_secs(1_000_000), &keys, KeyState::Down);
+    run.idle(FRAME);
+}
+
 #[test]
 fn survives_odd_boards_colors_speeds_and_frame_times() {
     let many: Vec<Rgb> = (0..16)
@@ -190,21 +214,8 @@ fn survives_odd_boards_colors_speeds_and_frame_times() {
                     empty_board(),
                 ] {
                     for direction in DIRECTIONS {
-                        let keys: Vec<usize> = (0..layout.keys.len()).collect();
                         let effect = build(s, Params::new(colors.clone(), speed, direction));
-                        let mut run = Run::new(effect, layout.clone());
-                        run.idle(Duration::ZERO);
-                        run.frame(Duration::ZERO, &keys, KeyState::Down);
-                        run.frame(Duration::from_secs(10), &[], KeyState::Down);
-                        run.frame(Duration::ZERO, &keys, KeyState::Up);
-                        for &key in &keys {
-                            run.frame(FRAME, &[key], KeyState::Down);
-                            run.frame(ms(1), &[key], KeyState::Up);
-                        }
-                        run.frame(Duration::from_secs(10), &[], KeyState::Down);
-                        // Days later.
-                        run.frame(Duration::from_secs(1_000_000), &keys, KeyState::Down);
-                        run.idle(FRAME);
+                        survive(effect, &layout);
                     }
                 }
             }

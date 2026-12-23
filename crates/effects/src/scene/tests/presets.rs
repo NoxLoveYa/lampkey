@@ -4,13 +4,13 @@
 use std::{fs, path::Path, time::Duration};
 
 use led_core::{
-    EffectSpec, KeyState, Layout, Scene,
+    Dials, EffectKind, EffectSpec, KeyState, Layout, Scene,
     preset::{Kind, ONLINE_PRESET_LIMIT, Preset, PresetId},
     profile_file::schema_for,
 };
 
-use super::{FRAME, Run, scene};
-use crate::testing::board_60;
+use super::{FRAME, Run, dials};
+use crate::{build, testing::board_60};
 
 /// A preset with a scene is valid by the rules of `presets/README.md`; `cargo xtask presets check` looks for the base
 /// layer. A name is taken once over all of them, and it is not the label of another scene. Every scene has a preset of
@@ -76,7 +76,8 @@ fn shipped_scene_presets_are_valid() {
     }
 }
 
-/// Median and 95th percentile of one render, per scene, at 60 fps with a key press every 0.25 s.
+/// Median and 95th percentile of one render, per scene, at 60 fps with a key press every 0.25 s. A scene with
+/// settings runs a second time with all of them at their maximum.
 #[test]
 #[ignore = "benchmark: run in release"]
 fn bench_scenes() {
@@ -93,10 +94,19 @@ fn bench_scenes() {
         format!("{} med / p95", full.keys.len())
     );
     let mut slow = Vec::new();
-    for &s in Scene::ALL {
-        let mut line = format!("{:<22}", format!("{s:?}"));
+    let cases = Scene::ALL.iter().flat_map(|&s| {
+        let kind = EffectKind::Scene(s);
+        let at_max = (!kind.dials().is_empty())
+            .then(|| (format!("{s:?} max"), s, dials::all_at(kind, true)));
+        [(format!("{s:?}"), s, Dials::default())]
+            .into_iter()
+            .chain(at_max)
+    });
+    for (name, s, settings) in cases {
+        let spec = dials::spec(EffectKind::Scene(s), &s.default_colors(), 1.0, &settings);
+        let mut line = format!("{name:<22}");
         for (layout, large) in [(board_60(), false), (full.clone(), true)] {
-            let mut run = Run::new(scene(s), layout);
+            let mut run = Run::new(build(&spec), layout);
             let keys = run.grid.len();
             let mut times: Vec<Duration> = (0..FRAMES)
                 .map(|i| {
@@ -118,7 +128,7 @@ fn bench_scenes() {
             let (median, p95) = (us(times[FRAMES / 2]), us(times[FRAMES * 95 / 100]));
             line += &format!(" {median:>7.1} / {p95:>6.1}");
             if large && median >= BUDGET {
-                slow.push((s, median));
+                slow.push((name.clone(), median));
             }
         }
         println!("{line}");
