@@ -99,12 +99,24 @@ pub fn present_usb() -> io::Result<Vec<UsbId>> {
     crate::unsupported()
 }
 
+#[cfg(windows)]
+pub(crate) use imp::{interface_path, present_interfaces};
+
 /// Reads the ids out of a USB device interface path such as
 /// `\\?\USB#VID_31E3&PID_1400#6&2a1d3b0&0&3#{a5dcbf10-6530-11d2-901f-00c04fb951ed}`.
 /// `None` for any other bus or a malformed path.
 pub fn parse_usb_path(path: &str) -> Option<UsbId> {
+    parse_path(path, r"\\?\USB")
+}
+
+/// The same for a HID interface path, such as `\\?\HID#VID_31E3&PID_1322&MI_02#8&1f2e3d4&0&0000#{...}`.
+pub fn parse_hid_path(path: &str) -> Option<UsbId> {
+    parse_path(path, r"\\?\HID")
+}
+
+fn parse_path(path: &str, bus: &str) -> Option<UsbId> {
     let mut parts = path.split('#');
-    if !parts.next()?.eq_ignore_ascii_case(r"\\?\USB") {
+    if !parts.next()?.eq_ignore_ascii_case(bus) {
         return None;
     }
     let mut ids = parts.next()?.split('&');
@@ -408,6 +420,16 @@ mod imp {
 
     /// The USB event in a `WM_DEVICECHANGE`, if it is an arrival or removal of a USB device interface.
     fn usb_event(kind: u32, lparam: LPARAM) -> Option<UsbEvent> {
+        let id = parse_usb_path(&interface_path(kind, lparam)?)?;
+        Some(if kind == DBT_DEVICEARRIVAL {
+            UsbEvent::Arrived(id)
+        } else {
+            UsbEvent::Removed(id)
+        })
+    }
+
+    /// The path in a `WM_DEVICECHANGE` for the arrival or removal of a device interface.
+    pub(crate) fn interface_path(kind: u32, lparam: LPARAM) -> Option<String> {
         if kind != DBT_DEVICEARRIVAL && kind != DBT_DEVICEREMOVECOMPLETE {
             return None;
         }
@@ -417,22 +439,23 @@ mod imp {
         }
         // SAFETY: for these two events Windows passes a DEV_BROADCAST_HDR; when it says "device interface",
         // the block is a DEV_BROADCAST_DEVICEINTERFACE_W whose name is NUL-terminated inside `dbch_size`.
-        let path = unsafe {
+        unsafe {
             if (*header).dbch_devicetype != DBT_DEVTYP_DEVICEINTERFACE {
                 return None;
             }
             let info = lparam as *const DEV_BROADCAST_DEVICEINTERFACE_W;
-            U16CStr::from_ptr_str(ptr::addr_of!((*info).dbcc_name).cast::<u16>()).to_string_lossy()
-        };
-        let id = parse_usb_path(&path)?;
-        Some(if kind == DBT_DEVICEARRIVAL {
-            UsbEvent::Arrived(id)
-        } else {
-            UsbEvent::Removed(id)
-        })
+            let name = ptr::addr_of!((*info).dbcc_name).cast::<u16>();
+            Some(U16CStr::from_ptr_str(name).to_string_lossy())
+        }
     }
 
     pub fn present_usb() -> io::Result<Vec<UsbId>> {
+        let paths = present_interfaces(&USB_DEVICE)?;
+        Ok(paths.iter().filter_map(|p| parse_usb_path(p)).collect())
+    }
+
+    /// The paths of the device interfaces of `class` that are present.
+    pub(crate) fn present_interfaces(class: &GUID) -> io::Result<Vec<String>> {
         // The list can grow between the size query and the read: ask again when the buffer was too small.
         for _ in 0..3 {
             let mut len = 0u32;
@@ -440,7 +463,7 @@ mod imp {
             let cr = unsafe {
                 CM_Get_Device_Interface_List_SizeW(
                     &mut len,
-                    &USB_DEVICE,
+                    class,
                     ptr::null(),
                     CM_GET_DEVICE_INTERFACE_LIST_PRESENT,
                 )
@@ -454,7 +477,7 @@ mod imp {
             // SAFETY: `buffer` has `len` u16 slots, as passed.
             let cr = unsafe {
                 CM_Get_Device_Interface_ListW(
-                    &USB_DEVICE,
+                    class,
                     ptr::null(),
                     buffer.as_mut_ptr(),
                     len,
@@ -462,7 +485,7 @@ mod imp {
                 )
             };
             match cr {
-                CR_SUCCESS => return Ok(parse_list(&buffer)),
+                CR_SUCCESS => return Ok(split_list(&buffer)),
                 CR_BUFFER_SMALL => continue,
                 _ => {
                     return Err(io::Error::other(format!(
@@ -471,15 +494,15 @@ mod imp {
                 }
             }
         }
-        Err(io::Error::other("the USB device list kept changing"))
+        Err(io::Error::other("the device list kept changing"))
     }
 
     /// A multi-string: paths separated by NUL, ended by an empty one.
-    fn parse_list(buffer: &[u16]) -> Vec<UsbId> {
+    fn split_list(buffer: &[u16]) -> Vec<String> {
         buffer
             .split(|&c| c == 0)
             .filter(|s| !s.is_empty())
-            .filter_map(|s| parse_usb_path(&String::from_utf16_lossy(s)))
+            .map(String::from_utf16_lossy)
             .collect()
     }
 
@@ -491,8 +514,12 @@ mod imp {
         fn multi_string_is_split_and_foreign_paths_are_skipped() {
             let text = "\\\\?\\USB#VID_31E3&PID_1400#a#{x}\0\\\\?\\HID#VID_0001&PID_0002#b#{x}\0\\\\?\\USB#VID_03EB&PID_FF01#c#{x}\0\0";
             let buffer: Vec<u16> = text.encode_utf16().collect();
+            let ids: Vec<UsbId> = split_list(&buffer)
+                .iter()
+                .filter_map(|p| parse_usb_path(p))
+                .collect();
             assert_eq!(
-                parse_list(&buffer),
+                ids,
                 [
                     UsbId {
                         vid: 0x31E3,
@@ -600,6 +627,18 @@ mod tests {
                 pid: 0xFF01
             })
         );
+    }
+
+    #[test]
+    fn a_hid_path_gives_the_ids_of_its_board() {
+        let id = UsbId {
+            vid: 0x31E3,
+            pid: 0x1322,
+        };
+        let path = r"\\?\HID#VID_31E3&PID_1322&MI_02&Col01#8&1f2e&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        assert_eq!(parse_hid_path(path), Some(id));
+        assert_eq!(parse_usb_path(path), None);
+        assert_eq!(parse_hid_path(r"\\?\HID#{00001812}_Dev_VID&02046d#x"), None);
     }
 
     #[test]

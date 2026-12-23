@@ -95,7 +95,11 @@ impl Daemon {
         })?;
         // The key window lives on this thread, whose message loop (the tray's) delivers the keys. Without it
         // reactive effects and the key preview see nothing, and everything else works.
-        let _raw_input = RawInput::install({
+        let key_interfaces = factories
+            .iter()
+            .filter_map(|f| Some((f.usb_matches(), f.key_interface()?)))
+            .collect();
+        let _raw_input = RawInput::install(key_interfaces, {
             let engine = engine.clone();
             move |key, state| engine.key(key, state)
         })

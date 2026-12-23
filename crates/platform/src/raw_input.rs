@@ -4,10 +4,16 @@
 //! `WM_INPUT`. The registration (`RIDEV_INPUTSINK`, so keys arrive while another window has focus) exists only while
 //! some effect or the GUI's live preview needs key events; [`should_register`] is that rule. Scan codes become
 //! [`KeyId`]s here and key repeat is dropped; nothing is logged or stored.
+//!
+//! Raw Input brings nothing while a window with administrator rights has the focus, so under the same rule (and only
+//! while the session is unlocked) the window also has the keyboards' own key interfaces read (`vendor_keys`), and
+//! merges both (`key_merge`).
 
 use std::{collections::BTreeMap, io};
 
 use led_core::{KeyId, KeyState};
+
+use crate::vendor_keys::Interfaces;
 
 /// Raw Input is registered only while a reactive layer is active or a GUI shows the live preview.
 pub fn should_register(needs_input: bool, preview_subscribed: bool) -> bool {
@@ -210,6 +216,15 @@ impl KeyTracker {
         up
     }
 
+    pub fn holds(&self, key: KeyId) -> bool {
+        self.down.contains_key(&key)
+    }
+
+    /// The keys down.
+    pub fn keys(&self) -> impl Iterator<Item = KeyId> {
+        self.down.keys().copied()
+    }
+
     /// Forgets every key: the registration changed or the session switched desktops (lock, Ctrl+Alt+Del, an
     /// elevated window), so releases in between were not seen.
     pub fn clear(&mut self) {
@@ -233,16 +248,22 @@ pub struct RawInputHandle {
 impl RawInput {
     /// Creates the window on the calling thread, which must run a message loop. Nothing is registered until
     /// [`RawInputHandle::set_registered`]. `on_key` runs on that thread, inside the loop: keep it short.
-    /// Only one may exist per thread.
+    /// `interfaces`: the boards whose own key interface is read as well. Only one may exist per thread.
     #[cfg(windows)]
-    pub fn install(on_key: impl Fn(KeyId, KeyState) + 'static) -> io::Result<Self> {
+    pub fn install(
+        interfaces: Interfaces,
+        on_key: impl Fn(KeyId, KeyState) + 'static,
+    ) -> io::Result<Self> {
         Ok(Self {
-            _window: imp::Window::new(Box::new(on_key))?,
+            _window: imp::Window::new(interfaces, Box::new(on_key))?,
         })
     }
 
     #[cfg(not(windows))]
-    pub fn install(_on_key: impl Fn(KeyId, KeyState) + 'static) -> io::Result<Self> {
+    pub fn install(
+        _interfaces: Interfaces,
+        _on_key: impl Fn(KeyId, KeyState) + 'static,
+    ) -> io::Result<Self> {
         crate::unsupported()
     }
 
@@ -271,10 +292,13 @@ impl RawInputHandle {
         imp::post_check_held(self.hwnd);
     }
 
-    /// Makes the window forget which keys are down (see [`KeyTracker::clear`]). Posted like `set_registered`.
-    pub fn reset(&self) {
+    /// The session locked or unlocked: the window releases and forgets every key (see [`KeyTracker::clear`]), and
+    /// reads no key interface while locked. Posted like `set_registered`.
+    pub fn set_locked(&self, locked: bool) {
         #[cfg(windows)]
-        imp::post_reset(self.hwnd);
+        imp::post_locked(self.hwnd, locked);
+        #[cfg(not(windows))]
+        let _ = locked;
     }
 }
 
@@ -285,30 +309,49 @@ mod imp {
     use led_core::{KeyId, KeyState};
     use widestring::U16CString;
     use windows_sys::Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        Devices::HumanInterfaceDevice::GUID_DEVINTERFACE_HID,
+        Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Input::{
-                GetRawInputData, HRAWINPUT, KeyboardAndMouse::GetAsyncKeyState, RAWINPUT,
-                RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIDEV_INPUTSINK, RIDEV_REMOVE,
-                RIM_TYPEKEYBOARD, RegisterRawInputDevices,
+                GetRawInputData, GetRawInputDeviceInfoW, HRAWINPUT,
+                KeyboardAndMouse::GetAsyncKeyState, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER,
+                RID_INPUT, RIDEV_INPUTSINK, RIDEV_REMOVE, RIDI_DEVICENAME, RIM_TYPEKEYBOARD,
+                RegisterRawInputDevices,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_MESSAGE, PostMessageW,
-                RegisterClassExW, WM_APP, WM_INPUT, WNDCLASSEXW,
+                CreateWindowExW, DBT_DEVICEARRIVAL, DBT_DEVTYP_DEVICEINTERFACE,
+                DEV_BROADCAST_DEVICEINTERFACE_W, DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW,
+                DestroyWindow, HDEVNOTIFY, HWND_MESSAGE, PostMessageW, RegisterClassExW,
+                RegisterDeviceNotificationW, UnregisterDeviceNotification, WM_APP, WM_DEVICECHANGE,
+                WM_INPUT, WNDCLASSEXW,
             },
         },
     };
 
-    use super::{KeyTracker, key_from_scan};
+    use super::key_from_scan;
+    use crate::{
+        key_merge::KeyMerge,
+        system_events::{self, UsbId, parse_hid_path},
+        vendor_keys::{
+            Interfaces,
+            imp::{Boards, Report},
+            key_from_usage,
+        },
+    };
 
     const CLASS_NAME: &str = "led-setter-raw-input";
     /// `wParam`: 1 registers, 0 removes.
     const WM_SET_REGISTERED: u32 = WM_APP + 1;
-    /// Clears the key tracker.
-    const WM_RESET_INPUT: u32 = WM_APP + 2;
+    /// `wParam`: 1 the session locked, 0 it unlocked.
+    const WM_SET_LOCKED: u32 = WM_APP + 2;
     /// Releases the tracked keys that are no longer held.
     const WM_CHECK_HELD: u32 = WM_APP + 3;
+    /// From a reader: `wParam` is its id, `lParam` the usage, plus `BOARD_DOWN` when it went down.
+    const WM_BOARD_KEY: u32 = WM_APP + 4;
+    /// From a reader that ends: `wParam` is its id, `lParam` the OS error.
+    const WM_BOARD_LOST: u32 = WM_APP + 5;
+    const BOARD_DOWN: LPARAM = 0x100;
     const USAGE_PAGE_GENERIC: u16 = 0x01;
     const USAGE_KEYBOARD: u16 = 0x06;
     const RI_KEY_BREAK: u16 = 1;
@@ -319,8 +362,64 @@ mod imp {
 
     struct State {
         on_key: OnKey,
-        tracker: KeyTracker,
+        merge: KeyMerge,
+        boards: Boards,
         registered: bool,
+        locked: bool,
+    }
+
+    impl State {
+        fn release(&self, keys: Vec<KeyId>) {
+            for key in keys {
+                (self.on_key)(key, KeyState::Up);
+            }
+        }
+
+        /// Closes the key interfaces, then releases and forgets every key.
+        fn forget(&mut self) {
+            self.boards.close();
+            let down = self.merge.clear();
+            self.release(down);
+        }
+
+        /// Opens and closes key interfaces to match what is plugged in, while keys are wanted.
+        fn sync(&mut self, hwnd: HWND) {
+            if !self.registered || self.locked {
+                return;
+            }
+            let hwnd = hwnd as isize;
+            let changes = self
+                .boards
+                .sync(|id| move |report| post_report(hwnd, id, report));
+            for id in changes.closed {
+                let up = self.merge.close(id);
+                self.release(up);
+            }
+            for (id, usb) in changes.opened {
+                self.merge.open(id, usb);
+            }
+        }
+    }
+
+    fn with_state(f: impl FnOnce(&mut State)) {
+        STATE.with(|s| {
+            if let Some(state) = s.borrow_mut().as_mut() {
+                f(state);
+            }
+        });
+    }
+
+    /// On a reader's thread.
+    fn post_report(hwnd: isize, id: u32, report: Report) {
+        let (msg, lparam) = match report {
+            Report::Key { usage, down } => {
+                let down = if down { BOARD_DOWN } else { 0 };
+                (WM_BOARD_KEY, LPARAM::from(usage) | down)
+            }
+            Report::Lost(error) => (WM_BOARD_LOST, error as LPARAM),
+        };
+        // SAFETY: as in `post_registered`.
+        unsafe { PostMessageW(hwnd as HWND, msg, id as WPARAM, lparam) };
     }
 
     thread_local! {
@@ -330,10 +429,12 @@ mod imp {
 
     pub struct Window {
         hwnd: HWND,
+        /// Arrivals and removals of HID interfaces, for the key interfaces.
+        notification: HDEVNOTIFY,
     }
 
     impl Window {
-        pub fn new(on_key: OnKey) -> io::Result<Self> {
+        pub fn new(interfaces: Interfaces, on_key: OnKey) -> io::Result<Self> {
             if STATE.with(|s| s.borrow().is_some()) {
                 return Err(io::Error::other("raw input is already installed"));
             }
@@ -378,14 +479,21 @@ mod imp {
             if hwnd.is_null() {
                 return Err(io::Error::last_os_error());
             }
+            let notification = if interfaces.is_empty() {
+                ptr::null_mut()
+            } else {
+                watch_hid(hwnd)
+            };
             STATE.with(|s| {
                 *s.borrow_mut() = Some(State {
                     on_key,
-                    tracker: KeyTracker::default(),
+                    merge: KeyMerge::default(),
+                    boards: Boards::new(interfaces),
                     registered: false,
+                    locked: false,
                 })
             });
-            Ok(Self { hwnd })
+            Ok(Self { hwnd, notification })
         }
 
         pub fn hwnd(&self) -> isize {
@@ -396,10 +504,41 @@ mod imp {
     impl Drop for Window {
         fn drop(&mut self) {
             apply(self.hwnd, false);
-            // SAFETY: the window was created by `new` on this thread and is destroyed once.
-            unsafe { DestroyWindow(self.hwnd) };
+            // SAFETY: the handles were made by `new` on this thread and are released once.
+            unsafe {
+                if !self.notification.is_null() {
+                    UnregisterDeviceNotification(self.notification);
+                }
+                DestroyWindow(self.hwnd);
+            }
             STATE.with(|s| *s.borrow_mut() = None);
         }
+    }
+
+    /// Null when Windows refuses: a board plugged in later is then read only once keys are wanted anew.
+    fn watch_hid(hwnd: HWND) -> HDEVNOTIFY {
+        let filter = DEV_BROADCAST_DEVICEINTERFACE_W {
+            dbcc_size: mem::size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32,
+            dbcc_devicetype: DBT_DEVTYP_DEVICEINTERFACE,
+            dbcc_reserved: 0,
+            dbcc_classguid: GUID_DEVINTERFACE_HID,
+            dbcc_name: [0],
+        };
+        // SAFETY: `hwnd` is our window; `filter` is a valid DEV_BROADCAST_DEVICEINTERFACE_W.
+        let notification = unsafe {
+            RegisterDeviceNotificationW(
+                hwnd,
+                ptr::from_ref(&filter).cast(),
+                DEVICE_NOTIFY_WINDOW_HANDLE,
+            )
+        };
+        if notification.is_null() {
+            log::warn!(
+                "no HID device notifications: {}",
+                io::Error::last_os_error()
+            );
+        }
+        notification
     }
 
     pub fn post_registered(hwnd: isize, on: bool) {
@@ -407,9 +546,9 @@ mod imp {
         unsafe { PostMessageW(hwnd as HWND, WM_SET_REGISTERED, usize::from(on), 0) };
     }
 
-    pub fn post_reset(hwnd: isize) {
+    pub fn post_locked(hwnd: isize, locked: bool) {
         // SAFETY: as in `post_registered`.
-        unsafe { PostMessageW(hwnd as HWND, WM_RESET_INPUT, 0, 0) };
+        unsafe { PostMessageW(hwnd as HWND, WM_SET_LOCKED, usize::from(locked), 0) };
     }
 
     pub fn post_check_held(hwnd: isize) {
@@ -418,25 +557,22 @@ mod imp {
     }
 
     fn check_held() {
-        STATE.with(|s| {
-            if let Some(state) = s.borrow_mut().as_mut() {
-                // SAFETY: takes any virtual key; negative (the high bit) means it is down now.
-                let held = |vkey: u16| unsafe { GetAsyncKeyState(vkey.into()) } < 0;
-                for key in state.tracker.release_missing(held) {
-                    (state.on_key)(key, KeyState::Up);
-                }
-            }
+        with_state(|state| {
+            // SAFETY: takes any virtual key; negative (the high bit) means it is down now.
+            let held = |vkey: u16| unsafe { GetAsyncKeyState(vkey.into()) } < 0;
+            let up = state.merge.release_missing(held);
+            state.release(up);
         });
     }
 
     /// Registers or removes the keyboard on `hwnd`'s thread; does nothing when the state already holds.
     fn apply(hwnd: HWND, on: bool) {
-        let changed = STATE.with(|s| match s.borrow_mut().as_mut() {
-            Some(state) if state.registered != on => {
-                state.tracker.clear();
-                true
+        let mut changed = false;
+        with_state(|state| {
+            if state.registered != on {
+                state.forget();
+                changed = true;
             }
-            _ => false,
         });
         if !changed {
             return;
@@ -458,10 +594,9 @@ mod imp {
             );
             return;
         }
-        STATE.with(|s| {
-            if let Some(state) = s.borrow_mut().as_mut() {
-                state.registered = on;
-            }
+        with_state(|state| {
+            state.registered = on;
+            state.sync(hwnd);
         });
     }
 
@@ -476,17 +611,54 @@ mod imp {
                 apply(hwnd, wparam != 0);
                 0
             }
-            WM_RESET_INPUT => {
-                STATE.with(|s| {
-                    if let Some(state) = s.borrow_mut().as_mut() {
-                        state.tracker.clear();
-                    }
+            WM_SET_LOCKED => {
+                with_state(|state| {
+                    state.locked = wparam != 0;
+                    state.forget();
+                    state.sync(hwnd);
                 });
                 0
             }
             WM_CHECK_HELD => {
                 check_held();
                 0
+            }
+            WM_BOARD_KEY => {
+                with_state(|state| {
+                    let down = lparam & BOARD_DOWN != 0;
+                    if let Some(key) = key_from_usage(lparam as u8)
+                        && let Some(event) = state.merge.board(wparam as u32, key, down)
+                    {
+                        (state.on_key)(key, event);
+                    }
+                });
+                0
+            }
+            WM_BOARD_LOST => {
+                with_state(|state| {
+                    let id = wparam as u32;
+                    if state.boards.lost(id) {
+                        log::warn!(
+                            "cannot read the key interface of a keyboard, its keys come from Raw Input: {}",
+                            io::Error::from_raw_os_error(lparam as i32)
+                        );
+                        let up = state.merge.close(id);
+                        state.release(up);
+                    }
+                });
+                0
+            }
+            WM_DEVICECHANGE => {
+                let kind = wparam as u32;
+                if let Some(path) = system_events::interface_path(kind, lparam) {
+                    with_state(|state| {
+                        if kind == DBT_DEVICEARRIVAL {
+                            state.boards.arrived(&path);
+                        }
+                        state.sync(hwnd);
+                    });
+                }
+                1 // TRUE
             }
             WM_INPUT => {
                 on_input(lparam as HRAWINPUT);
@@ -525,17 +697,27 @@ mod imp {
         ) else {
             return;
         };
-        STATE.with(|s| {
-            if let Some(state) = s.borrow_mut().as_mut()
-                && state.registered
-                && let Some(event) =
-                    state
-                        .tracker
-                        .update(key, kb.VKey, kb.Flags & RI_KEY_BREAK != 0)
+        with_state(|state| {
+            let from = || source_of(raw.header.hDevice);
+            let is_break = kb.Flags & RI_KEY_BREAK != 0;
+            if state.registered
+                && let Some(event) = state.merge.raw(key, kb.VKey, is_break, from)
             {
                 (state.on_key)(key, event);
             }
         });
+    }
+
+    /// The USB ids of the keyboard a Raw Input record came from; `None` for injected input.
+    fn source_of(device: HANDLE) -> Option<UsbId> {
+        let mut name = [0u16; 260];
+        let mut len = name.len() as u32;
+        // SAFETY: `name` has `len` characters; a handle that is no device makes the call fail.
+        let copied = unsafe {
+            GetRawInputDeviceInfoW(device, RIDI_DEVICENAME, name.as_mut_ptr().cast(), &mut len)
+        };
+        let name = name.get(..copied as usize)?; // `u32::MAX`: failed
+        parse_hid_path(&String::from_utf16_lossy(name))
     }
 
     #[cfg(test)]
@@ -569,27 +751,44 @@ mod imp {
         }
 
         #[test]
-        fn the_reset_message_clears_the_tracker() {
-            let window = Window::new(Box::new(|_, _| {})).unwrap();
-            let held = || STATE.with(|s| s.borrow().as_ref().unwrap().tracker.down.len());
-            STATE.with(|s| {
-                s.borrow_mut()
-                    .as_mut()
-                    .unwrap()
-                    .tracker
-                    .update(KeyId::KeyA, 0, false)
-            });
-            assert_eq!(held(), 1);
+        fn board_messages_become_key_events_and_a_lock_releases_them() {
+            let seen = Rc::new(Cell::new(Vec::new()));
+            let sink = Rc::clone(&seen);
+            let on_key: OnKey = Box::new(move |k, s| sink.borrow_mut().push((k, s)));
+            let window = Window::new(Vec::new(), on_key).unwrap();
             // SAFETY: a window of this thread, so SendMessageW calls its procedure directly.
-            unsafe { SendMessageW(window.hwnd, WM_RESET_INPUT, 0, 0) };
-            assert_eq!(held(), 0);
+            let send =
+                |msg, wparam, lparam| unsafe { SendMessageW(window.hwnd, msg, wparam, lparam) };
+            let usb = UsbId {
+                vid: 0x31E3,
+                pid: 0x1322,
+            };
+            with_state(|s| s.merge.open(7, usb));
+
+            send(WM_BOARD_KEY, 7, 0x04 | BOARD_DOWN);
+            send(WM_BOARD_KEY, 7, 0x04);
+            send(WM_BOARD_KEY, 7, 0x2C | BOARD_DOWN);
+            send(WM_BOARD_KEY, 8, 0x05 | BOARD_DOWN); // no such board
+            send(WM_SET_LOCKED, 1, 0);
+            send(WM_BOARD_KEY, 7, 0x2C | BOARD_DOWN); // still on its way at the lock
+            use KeyState::{Down, Up};
+            assert_eq!(
+                *seen.borrow(),
+                [
+                    (KeyId::KeyA, Down),
+                    (KeyId::KeyA, Up),
+                    (KeyId::Space, Down),
+                    (KeyId::Space, Up),
+                ]
+            );
         }
 
         #[test]
         fn the_registration_follows_the_posted_state() {
             let seen = Rc::new(Cell::new(Vec::new()));
             let sink = Rc::clone(&seen);
-            let window = Window::new(Box::new(move |k, s| sink.borrow_mut().push((k, s)))).unwrap();
+            let on_key: OnKey = Box::new(move |k, s| sink.borrow_mut().push((k, s)));
+            let window = Window::new(Vec::new(), on_key).unwrap();
             assert_eq!(keyboards(), 0);
 
             // SAFETY: a window of this thread, so SendMessageW calls its procedure directly.

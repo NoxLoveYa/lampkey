@@ -4,6 +4,7 @@ pub mod autostart;
 pub mod dialog;
 pub mod instance;
 pub mod ipc;
+pub mod key_merge;
 pub mod paths;
 pub mod raw_input;
 pub mod single_instance;
@@ -11,6 +12,7 @@ pub mod system_events;
 pub mod timer;
 pub mod tray;
 pub mod url;
+pub mod vendor_keys;
 pub mod window;
 
 #[cfg(windows)]
