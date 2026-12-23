@@ -61,6 +61,8 @@ impl Kind {
 
 /// A stem and the flower at its end.
 struct Stem {
+    /// The pressed key. Not `end()`: that one is computed, and misses it by a rounding.
+    key: [f32; 2],
     points: [[f32; 2]; PIECES + 1],
     /// Its leaves: how far along (`0.0..1.0`) and where.
     leaves: Vec<(f32, [f32; 2])>,
@@ -113,6 +115,7 @@ impl Stem {
             }
         }
         Self {
+            key: to,
             points,
             leaves,
             corners,
@@ -223,7 +226,7 @@ impl Vines {
     }
 
     fn press(&mut self, pos: [f32; 2], size: [f32; 2]) {
-        if let Some(stem) = self.stems.last_mut().filter(|s| s.end() == pos) {
+        if let Some(stem) = self.stems.last_mut().filter(|s| s.key == pos) {
             (stem.held, stem.age) = (true, 0.0);
             return;
         }
@@ -256,7 +259,7 @@ impl Effect for Vines {
             match ev.state {
                 KeyState::Down => self.press(pos, ctx.size),
                 KeyState::Up => {
-                    for stem in self.stems.iter_mut().filter(|s| s.end() == pos) {
+                    for stem in self.stems.iter_mut().filter(|s| s.key == pos) {
                         stem.held = false;
                     }
                 }
@@ -285,5 +288,58 @@ impl Effect for Vines {
 
     fn needs_input(&self) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use led_core::Scene;
+
+    use super::*;
+    use crate::{
+        KeyGrid,
+        testing::{board_60, down, ms, params, up},
+    };
+
+    /// A fresh vine after `slots` were tapped one after the other, and the time it is then.
+    fn tapped(grid: &KeyGrid, slots: &[usize]) -> (Vines, Duration) {
+        let mut vines = Vines::new(params(Scene::Vines.default_colors(), 1.0));
+        let mut out = vec![Rgba::CLEAR; grid.len()];
+        let mut t = ms(0);
+        for &slot in slots {
+            let cell = slot as u16;
+            for event in [down(cell, t + ms(100)), up(cell, t + ms(150))] {
+                let dt = event.t - t;
+                t = event.t;
+                vines.render(&grid.ctx(t, dt, &[event]), &mut out);
+            }
+        }
+        (vines, t)
+    }
+
+    #[test]
+    fn every_release_is_noticed() {
+        // The keys of the 60HE+ at their places, as grid cells, so that a slot names its key.
+        let mut layout = board_60();
+        for (cell, key) in layout.keys.iter_mut().enumerate() {
+            key.id = crate::testing::key(cell as u16);
+        }
+        let grid = KeyGrid::from_layout(&layout);
+        let mut out = vec![Rgba::CLEAR; grid.len()];
+        for a in 0..grid.len() {
+            let (mut vines, mut t) = tapped(&grid, &[a]);
+            let asleep = (0..30_000 / 33).any(|_| {
+                t += ms(33);
+                vines.render(&grid.ctx(t, ms(33), &[]), &mut out) == Next::OnInput
+            });
+            assert!(asleep, "key {a}: still busy after 30 s");
+            // A stem that is not held withers, and a vine of those sleeps.
+            for b in 0..grid.len() {
+                let (vines, _) = tapped(&grid, &[a, b]);
+                assert!(vines.stems.iter().all(|s| !s.held), "key {a} then {b}");
+            }
+        }
     }
 }
