@@ -16,7 +16,11 @@ export const INSTRUMENT = `(() => {
   const texts = new Map(); // preview -> its preset file
   const lits = new Map(); // preview -> keys lit in its last picture
   // lit keys of every preview whose file holds "needle": tells one board from another
-  s.litOf = (needle) => [...held.keys()].filter((h) => texts.get(h).includes(needle)).map((h) => lits.get(h) ?? 0);
+  const pictures = new Map(); // preview -> a hash of its last picture
+  const holding = (needle) => [...held.keys()].filter((h) => texts.get(h).includes(needle));
+  s.litOf = (needle) => holding(needle).map((h) => lits.get(h) ?? 0);
+  s.pictureOf = (needle) => holding(needle).map((h) => pictures.get(h));
+  s.textOf = (needle) => holding(needle).map((h) => texts.get(h));
   // every WebGL context the page makes: a page may hold at most 4 live ones
   const gl = new Set();
   const getContext = HTMLCanvasElement.prototype.getContext;
@@ -54,6 +58,7 @@ export const INSTRUMENT = `(() => {
       const rgb = new Uint8Array(x.memory.buffer, p, x.ls_key_count(h) * 3);
       let lit = 0;
       s.lastPicture = rgb.reduce((n, v) => (n * 31 + v) % 4294967291, 7);
+      pictures.set(h, s.lastPicture);
       for (let i = 0; i < rgb.length; i += 3) if (rgb[i] + rgb[i + 1] + rgb[i + 2] > 6) lit++;
       s.lastLit = lit;
       lits.set(h, lit);

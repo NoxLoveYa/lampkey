@@ -102,7 +102,7 @@ const send = (method, params = {}, sessionId) => new Promise((resolve) => {
 // SITE_CHECK_CPU_THROTTLE=<rate>: every page runs <rate> times slower, as on a busy CI runner (default off)
 const CPU_THROTTLE = Number(process.env.SITE_CHECK_CPU_THROTTLE) || 1;
 
-const VK = { Escape: 27, Enter: 13, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35 };
+const VK = { Escape: 27, Enter: 13, ArrowDown: 40, ArrowUp: 38, ArrowRight: 39, Home: 36, End: 35 };
 
 // how many boards of the presets page's opening hold a preview (presets/shelf.js)
 export const opening = `(+document.querySelector('#shelf')?.dataset.previews || 0)`;

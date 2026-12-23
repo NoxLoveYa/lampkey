@@ -11,6 +11,8 @@
 // released under Ctrl that stays down; previews left behind by pause and play; a board that shows nothing under reduced
 // motion; an app window without keys; preload lists that are not what the pages import; the space bar of a 60 % board not pressed by the Space key;
 // an effects board that does not type by itself, or types on after a visitor's key, on pause, under reduced motion or once left;
+// settings of an effect that change nothing, do not push their pair, do not come back to the default, show for an effect without
+// them or push the page sideways on a phone;
 // a key of the visitor's on a card, in the detail or on the effects board let go by a press the page makes itself; cards that stay blank; a ground
 // that is flat, of one hue or without clean colour, on home or presets; a page whose board draws nothing, or lies over its text once WebGL is lost; an answer on the questions page that touches the board. A second view of the site holds
 // every real preset max(2, ceil(264 / count)) times over (copied under new ids, in memory) so that more cards than the live
@@ -18,13 +20,16 @@
 // No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
 // Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. A run takes about 140 s on a GPU and gives up after 540 s.
 // SITE_CHECK_CPU_THROTTLE=<rate> runs every page <rate> times slower (a busy runner); 6 passes in about 260 s.
+// SITE_SHOTS=<folder>: also save pictures of the Effects page there.
 // The checks are in check/: harness.mjs (server, browser), router.mjs (addresses, navigation), boards.mjs (the
-// keyboard on each page), faults.mjs (what is late or fails), presets.mjs, ground.mjs and preloads.mjs.
+// keyboard on each page), effects.mjs (the settings of effects), faults.mjs (what is late or fails), presets.mjs, ground.mjs
+// and preloads.mjs.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { GROUPS, PAGES, check, done, siteDir } from './check/harness.mjs';
 import { boardChecks } from './check/boards.mjs';
+import { effectSettingsChecks } from './check/effects.mjs';
 import { faultChecks } from './check/faults.mjs';
 import { preloadChecks } from './check/preloads.mjs';
 import { presetsChecks, presetsMoreChecks } from './check/presets.mjs';
@@ -37,6 +42,7 @@ if (wanted('pages')) {
   for (const { file } of PAGES) check(`${file} names no vendor (what is said of vendors comes from the catalog)`, !/wooting/i.test(fs.readFileSync(path.join(siteDir, file), 'utf8')));
   await routerChecks();
   await boardChecks();
+  await effectSettingsChecks();
   await faultChecks();
 }
 if (wanted('presets')) await presetsChecks();
