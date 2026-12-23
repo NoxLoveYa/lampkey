@@ -154,7 +154,7 @@ mod tests {
         for frame in 17 * 60..20 * 60 {
             let now = Duration::from_secs_f64(f64::from(frame) / 60.0);
             scene.render(&g.ctx(now, Duration::ZERO, &[]), &mut out);
-            let light = |p: &Rgba| f32::from(p.r) / 255.0 * f32::from(p.a);
+            let light = |p: &Rgba| f32::from(p.rgb.r) / 255.0 * f32::from(p.a);
             let most = out.iter().map(light).fold(0.0, f32::max);
             assert!(most > 50.0, "{most} at {now:?}");
         }

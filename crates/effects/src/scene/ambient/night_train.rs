@@ -202,7 +202,7 @@ mod tests {
         for frame in 600..690 {
             let now = Duration::from_secs_f64(f64::from(frame) / 60.0);
             scene.render(&g.ctx(now, Duration::ZERO, &[]), &mut out);
-            let light = |p: &Rgba| f32::from(p.r) / 255.0 * f32::from(p.a);
+            let light = |p: &Rgba| f32::from(p.rgb.r) / 255.0 * f32::from(p.a);
             let lights: Vec<f32> = out.iter().map(light).collect();
             assert!(lights.iter().any(|&l| l > 80.0), "dark at {now:?}");
             for (now, last) in lights.iter().zip(last.iter().flatten()) {
