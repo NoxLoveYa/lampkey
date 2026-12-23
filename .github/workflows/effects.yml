@@ -43,31 +43,6 @@ jobs:
           retention-days: 5
           if-no-files-found: error
 
-  # Temporary: the golden lines of the revised scenes.
-  golden:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: mkdir golden && GOLDEN_RECORD=$PWD/golden cargo test -p effects --locked default_is_today
-      # Static with three colours: its settings do nothing to one.
-      - run: |
-          cargo build --release --locked -p effects --example sheet
-          for s in '' '"edges":1' '"middle":10' '"middle":90' '"tilt":-100' '"tilt":100' '"edges":1,"tilt":100'; do
-            name="still-$(echo "$s" | tr -d '"' | tr ':,' '=_')"
-            printf '{"schema":2,"kind":"effect","name":"Still","meta":{"author":"led-setter","description":"x","tags":["still"],"app":"0.1.0"},"brightness":1.0,"layers":[{"effect":{"type":"static","direction":"right","colors":["#2040ff","#ff2080","#ffc020"],"settings":{%s}}}]}' "$s" > "$name.json"
-            target/release/examples/sheet "$name.json" --out golden/still
-          done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: golden
-          path: golden/
-          retention-days: 5
-          if-no-files-found: error
-
   # Everything else in the workspace (window, daemon, xtask, tests and examples included) compiles.
   check:
     runs-on: ubuntu-latest
