@@ -106,8 +106,13 @@ impl Effect for Plankton {
                 pos = older;
             }
         }
+        // The first picture is there at once.
+        let follow = if self.seen.len() == out.len() {
+            1.0 - (-ctx.dt.as_secs_f32() / EASE).exp()
+        } else {
+            1.0
+        };
         self.seen.resize(out.len(), [0.0; 2]);
-        let follow = 1.0 - (-ctx.dt.as_secs_f32() / EASE).exp();
         for (i, (px, [x, y])) in out.iter_mut().zip(positions(ctx)).enumerate() {
             let (mut level, mut at) = (0.0, 0.0);
             for glow in &self.wake {

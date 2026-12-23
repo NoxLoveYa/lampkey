@@ -193,8 +193,13 @@ impl Effect for Jelly {
         }
         let r = self.radius();
         let body = &self.body;
+        // The first picture is there at once.
+        let follow = if self.seen.len() == out.len() {
+            1.0 - (-ctx.dt.as_secs_f32() / EASE).exp()
+        } else {
+            1.0
+        };
         self.seen.resize(out.len(), [0.0; 2]);
-        let follow = 1.0 - (-ctx.dt.as_secs_f32() / EASE).exp();
         for ((px, [x, y]), seen) in out.iter_mut().zip(positions(ctx)).zip(&mut self.seen) {
             let v = (y - body.pos[1]) / (r * body.tall);
             let u = (x - body.pos[0] + v * r * body.lean) / (r / body.tall);
