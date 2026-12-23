@@ -143,19 +143,35 @@ export async function effectSettingsChecks() {
     await onEffects(p);
     await pick(p, 'tide');
     await shot(p, 'phone-tide');
+    /** Opens the settings of effect `id` and says what does not fit, or null. */
+    const misfit = async (id) => {
+      await pick(p, id);
+      await p.ev(`${OPEN} || ${BUTTON}.click()`);
+      const out = await p.ev(`(() => { const sheet = document.querySelector('.tune').getBoundingClientRect(); return [...document.querySelectorAll('.dials button, .dials input, .dials output, .dial__name, .dial .seg span')].filter((e) => { const b = e.getBoundingClientRect(); return b.left < sheet.left || b.right > sheet.right || e.scrollWidth > e.clientWidth + 1; }).length; })()`);
+      const head = await p.ev(`[...document.querySelectorAll('.dials__head button')].map((b) => { const r = b.getBoundingClientRect(); return Math.round(r.top + r.height / 2); })`);
+      const sliders = await p.ev(`[...document.querySelectorAll('.dial input[type="range"]')].map((i) => i.getBoundingClientRect().width)`);
+      const side = await p.ev(WIDE);
+      const fits = side <= 0 && out === 0 && sliders.every((w) => w >= 64) && Math.abs(head[0] - head[1]) <= 2;
+      return fits ? null : `${id}: ${side} px sideways, ${out} controls outside, sliders ${Math.min(...sliders)} px`;
+    };
+    const set = all.filter((e) => e.settings.length);
+    const choices = (e) => Math.max(0, ...e.settings.map((d) => d.choices?.join('').length ?? 0));
+    const widest = set.reduce((a, e) => (choices(e) > choices(a) ? e : a)).id; // the longest row of choices
     for (const width of [390, 320]) {
       await p.resize(width, 844);
-      for (const id of ['tide', 'wave']) { // wave: the one with a choice
-        await pick(p, id);
-        await p.ev(`${OPEN} || ${BUTTON}.click()`);
-        const out = await p.ev(`(() => { const sheet = document.querySelector('.tune').getBoundingClientRect(); return [...document.querySelectorAll('.dials button, .dials input, .dials output, .dial__name, .dial .seg span')].filter((e) => { const b = e.getBoundingClientRect(); return b.left < sheet.left || b.right > sheet.right || e.scrollWidth > e.clientWidth + 1; }).length; })()`);
-        const head = await p.ev(`[...document.querySelectorAll('.dials__head button')].map((b) => { const r = b.getBoundingClientRect(); return Math.round(r.top + r.height / 2); })`);
-        const narrowest = await p.ev(`Math.min(...[...document.querySelectorAll('.dial input[type="range"]')].map((i) => i.getBoundingClientRect().width))`);
-        check(`effects: the settings of ${id} fit a ${width} px wide phone`, (await p.ev(WIDE)) <= 0 && out === 0 && narrowest >= 64 && Math.abs(head[0] - head[1]) <= 2, `${await p.ev(WIDE)} px sideways, ${out} controls outside, narrowest slider ${narrowest} px`);
+      for (const id of new Set(['tide', widest])) {
+        const wrong = await misfit(id);
+        check(`effects: the settings of ${id} fit a ${width} px wide phone`, !wrong, wrong);
         await p.ev(`document.querySelector('.tune').scrollIntoView({ block: 'start', behavior: 'instant' })`);
         await shot(p, `phone-${width}-${id}-settings`);
       }
     }
+    const misfits = [];
+    for (const { id } of set) {
+      const wrong = await misfit(id);
+      if (wrong) misfits.push(wrong);
+    }
+    check(`effects: the settings of all ${set.length} effects that have some fit a 320 px wide phone`, misfits.length === 0, misfits.join('; '));
     none(p);
     await p.close();
   });
