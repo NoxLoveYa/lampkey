@@ -9,7 +9,7 @@
     { "effect": { "type": "scene", "scene": "frost_crystals", "speed": 1, "direction": "right",
                   "colors": ["#ffffff", "#ff1f62", "#ff1f62", "#1fe0ff"] }, "blend": "cover" },
     { "effect": { "type": "scene", "scene": "night_sky", "speed": 0.7, "direction": "right",
-                  "colors": ["#ffffff", "#ff1f62", "#0a20ff", "#0a20ff"],
+                  "colors": ["#a0b4ff", "#ff1f62", "#0a20ff", "#0a20ff"],
                   "settings": { "size": 70, "twinkle": 20 } }, "blend": "brightest" },
     { "effect": { "type": "scene", "scene": "lava_lamp", "speed": 0.5, "direction": "right",
                   "colors": ["#0a20ff", "#5a18ff", "#1206a0"] }, "blend": "brightest" },
