@@ -57,7 +57,6 @@ main { padding: 0 var(--gutter) 48px; }
 .title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .title button { height: auto; padding: 0; background: none; font-weight: 600; text-align: left; border-radius: 4px; }
 .title button:hover { text-decoration: underline; text-underline-offset: 3px; }
-.title span { flex: none; font-size: 12px; color: var(--soft); }
 .about { color: var(--soft); }
 .verdict { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: auto; }
 

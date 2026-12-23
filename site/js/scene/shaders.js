@@ -13,7 +13,7 @@ vec2 mapUv(vec2 xz) { return (xz + u_size * 0.5 + u_margin) / (u_size + 2.0 * u_
 `;
 
 const LIGHTS = `
-uniform vec3 u_eye; uniform vec2 u_mouse; uniform sampler2D u_map; uniform float u_glow;
+uniform vec3 u_eye; uniform vec2 u_mouse; uniform sampler2D u_map;
 const vec3 CREAM = vec3(1.0, 0.930, 0.820);
 const vec3 PEACH = vec3(1.0, 0.640, 0.420);
 vec3 creamDir() { return normalize(vec3(-0.55 + u_mouse.x * 0.30, 0.66, -0.50 + u_mouse.y * 0.18)); }
@@ -38,7 +38,7 @@ float top3(vec3 c) { return max(c.r, max(c.g, c.b)); }
 // a pale surface in the light of a key takes its hue and stays as bright
 vec3 bathed(vec3 c, vec3 light, float k) {
   float m = top3(light);
-  return mix(c, light / max(m, 0.001) * top3(c), min(m * k * u_glow, 0.9));
+  return mix(c, light / max(m, 0.001) * top3(c), min(m * k, 0.9));
 }
 float box(vec2 p, vec2 b, float r) { vec2 d = abs(p) - b + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
 vec3 encode(vec3 c) { return pow(c / (1.0 + 0.30 * max(c.r, max(c.g, c.b))), vec3(1.0 / 2.2)); }
@@ -121,7 +121,7 @@ void main() {
   float up = clamp(v_up, 0.0, 1.0);
   vec3 key = keyLight();
   vec3 cap = capColour(key);
-  float lit = pow(top3(key), 1.0 / 2.2) * u_glow;
+  float lit = pow(top3(key), 1.0 / 2.2);
   float rim = top > 0.5 ? smoothstep(0.30, 1.0, pow(dot(at * at * at * at, vec2(1.0)), 0.25)) : 1.0;
 
   // soft light, darker toward the foot where the neighbours stand; a lit cap is a lamp shade: it has its own even light,
@@ -180,7 +180,7 @@ void main() {
     float aa = max(fwidth(d), 0.004);
     vec3 plate = PLATE * light * (1.0 - 0.52 * min(map.a, 1.0));
     plate *= mix(0.62, 1.0, smoothstep(-0.02, 0.16, -box(v_pos.xz - vec2(0.05, 0.08), well, 0.24)));
-    plate = bathed(plate * (1.0 + 0.9 * top3(map.rgb) * u_glow), map.rgb, 1.7);
+    plate = bathed(plate * (1.0 + 0.9 * top3(map.rgb)), map.rgb, 1.7);
     c = mix(plate, c, smoothstep(-aa, aa, d));
   }
   c *= 0.99 + 0.02 * grain(floor(v_pos.xz * 60.0));
@@ -196,7 +196,7 @@ void main() {
   gl_Position = u_vp * vec4(v_xz.x, u_floor, v_xz.y, 1.0);
 }`;
 export const FLOOR_FS = HEAD + COMMON + `
-uniform sampler2D u_map; uniform float u_glow; uniform float u_reach; uniform float u_shadow; uniform vec2 u_px;
+uniform sampler2D u_map; uniform float u_reach; uniform float u_shadow; uniform vec2 u_px;
 in vec2 v_xz; out vec4 o;
 const vec3 SHADOW = vec3(0.034, 0.027, 0.019); // the brown of the app's shadow, #463a28, as deep as the dark cloth needs it
 float box(vec2 p, vec2 b, float r) { vec2 d = abs(p) - b + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
@@ -216,7 +216,7 @@ void main() {
     vec2 at = from + vec2(cos(turn), sin(turn)) * sqrt((float(i) + 0.5) / 12.0) * (1.1 + 0.7 * away);
     light += textureLod(u_map, mapUv(clamp(at, -u_size * 0.5, u_size * 0.5)), 3.0).rgb;
   }
-  light *= exp(-away * 1.15) * u_glow * 0.030;
+  light *= exp(-away * 1.15) * 0.030;
   vec2 q = abs(v_xz) / (u_size * 0.5 + u_reach);
   // nothing reaches the end of the quad or the border of the canvas, where it would show as a straight cut
   vec2 b = min(gl_FragCoord.xy, u_px - gl_FragCoord.xy) / (u_px.y * 0.16);

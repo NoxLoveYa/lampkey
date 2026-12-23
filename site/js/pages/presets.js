@@ -45,8 +45,12 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 const byId = (id) => index.presets.find((p) => p.id === id);
-/** Where the focus goes when the detail of a preset closes: its card, or the button that brings the card up. */
-const openerOf = (id) => (cards.get(id).hidden ? sections.get(byId(id).made).all : cards.get(id).querySelector('button'));
+/** Where the focus goes when the detail of a preset closes: its card, the button that brings the card up, else the search. */
+const openerOf = (id) => {
+  if (!cards.get(id).hidden) return cards.get(id).querySelector('button');
+  const { all } = sections.get(byId(id).made);
+  return all.closest('[hidden]') ? $('#pr-search') : all; // a filter may hide the button too
+};
 
 // ---- the grid ---------------------------------------------------------------------------------------------------
 function card(p) {
@@ -110,7 +114,7 @@ function renderGrid() {
     if (found.length) last = s.list;
   }
   if (last) {
-    last.append(share);
+    if (last.lastElementChild !== share) last.append(share); // moving it would drop the focus from its link
     const columns = getComputedStyle(last).gridTemplateColumns.split(' ').length;
     const cardsIn = last.querySelectorAll('.pcard:not([hidden])').length;
     share.style.setProperty('--span', String(columns - (cardsIn % columns)));
@@ -240,7 +244,7 @@ async function build(site) {
 
   // the opening comes last: the grid works without it
   const opening = async () => {
-    shelf = await createShelf({ engine, index, host: $('#shelf'), label: $('#shelf-label'), open: (id, from) => detail.open(id, true, openerOf(id), from) }).catch((e) => {
+    shelf = await createShelf({ engine, index, idle, host: $('#shelf'), label: $('#shelf-label'), open: (id, from) => detail.open(id, true, openerOf(id), from) }).catch((e) => {
       console.warn(e);
       return null;
     });

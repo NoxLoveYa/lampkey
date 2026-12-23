@@ -15,7 +15,9 @@ const NO_TEXT = /^(radio|checkbox|button|submit|reset|range|color)$/;
 export const typing = (el) => !!el && (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName) || (el.tagName === 'INPUT' && !NO_TEXT.test(el.type)));
 // Space, Enter and the keys that move about belong to the control that has the focus.
 const STEERS = /^(Space|Enter|NumpadEnter|Arrow\w+|Home|End|PageUp|PageDown)$/;
-export const operates = (e) => STEERS.test(e.code) && !!e.target.closest?.('button, a[href], input, summary');
+const operates = (e) => STEERS.test(e.code) && !!e.target.closest?.('button, a[href], input, summary');
+/** A keydown that is not for a keyboard on the page: a repeat or shortcut, taken already, typed into a field or a list, or a control's own. */
+export const elsewhere = (e) => e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || operates(e) || !!e.target.closest?.('[role=listbox]');
 
 const FPS = 40;
 const QUIET = 5000; // ms without a key of the visitor's before the page presses keys again
@@ -218,7 +220,7 @@ export function createPlayer({ engine, canvas, layout, layoutText, onFrame = nul
   }
 
   window.addEventListener('keydown', (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || operates(e) || !visible || !awake) return;
+    if (elsewhere(e) || !visible || !awake) return;
     const i = index.get(e.code);
     if (i === undefined) return;
     lastUserPress = now();

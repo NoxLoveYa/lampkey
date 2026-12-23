@@ -77,16 +77,15 @@ function legendAtlas(caps) {
   return { canvas: cv, uv: cells.map((c) => [c.x / cv.width, c.y / cv.height, c.w / cv.width, c.h / cv.height]) };
 }
 
-// The board seen from the front and a little above, for a caller without a camera of its own: `margin` CSS pixels free
-// around it, moved down by `lift` of the canvas height.
-const plainView = (o, w, h) => ({ yaw: 0, pitch: 66, fov: 16, fit: 1 - (2 * o.margin) / w, maxH: 1 - (2 * o.margin) / h, anchor: [0, -2 * o.lift] });
+// The board seen from the front and a little above, for a caller without a camera of its own: a few CSS pixels free around it.
+const MARGIN_PX = 8;
+const plainView = (w, h) => ({ yaw: 0, pitch: 66, fov: 16, fit: 1 - (2 * MARGIN_PX) / w, maxH: 1 - (2 * MARGIN_PX) / h, anchor: [0, 0] });
 
-// opts: view, margin (px) and lift (without a view), gain (strength of the key light), shadow, legends, `quality: 'card'`
-// (many small boards), `preserve` (keep the drawing buffer: a canvas that is read by drawImage), onLost / onRestored.
+// opts: view, shadow, legends, `quality: 'card'` (many small boards), onLost / onRestored.
 export function createGLBoard(canvas, layout, opts = {}) {
-  const o = { view: null, margin: 8, lift: 0, gain: 1, shadow: 0.62, legends: true, quality: 'full', preserve: false, onLost: null, onRestored: null, ...opts };
+  const o = { view: null, shadow: 0.62, legends: true, quality: 'full', onLost: null, onRestored: null, ...opts };
   const card = o.quality === 'card';
-  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, powerPreference: 'low-power', preserveDrawingBuffer: o.preserve });
+  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, powerPreference: 'low-power' });
   if (!gl) return null;
   let progs;
   let caps;
@@ -254,7 +253,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
   }
 
   function look() {
-    camera ??= createCamera(view ?? plainView(o, fixed ? fixed[0] : canvas.clientWidth || canvas.width, fixed ? fixed[1] : canvas.clientHeight || canvas.height), { w: size[0] + 2 * CASE.pad, d: size[1] + 2 * CASE.pad, y0: CASE.y0, y1: view?.top ?? CAP_TOP }, canvas.width / canvas.height);
+    camera ??= createCamera(view ?? plainView(fixed ? fixed[0] : canvas.clientWidth || canvas.width, fixed ? fixed[1] : canvas.clientHeight || canvas.height), { w: size[0] + 2 * CASE.pad, d: size[1] + 2 * CASE.pad, y0: CASE.y0, y1: view?.top ?? CAP_TOP }, canvas.width / canvas.height);
     return camera;
   }
 
@@ -294,7 +293,6 @@ export function createGLBoard(canvas, layout, opts = {}) {
     gl.uniform1f(u.u_margin, MARGIN);
     if (u.u_eye) gl.uniform3fv(u.u_eye, cam.eye);
     if (u.u_mouse) gl.uniform2f(u.u_mouse, mouse[0], mouse[1]);
-    if (u.u_glow) gl.uniform1f(u.u_glow, o.gain);
     if (u.u_map) gl.uniform1i(u.u_map, 0);
     if (u.u_atlas) gl.uniform1i(u.u_atlas, 1);
     return u;
