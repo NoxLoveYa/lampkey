@@ -25,6 +25,7 @@ use crate::{Effect, Params};
 /// A fresh instance of `scene`.
 pub(crate) fn build(scene: Scene, p: Params) -> Box<dyn Effect> {
     let first = tone::gradient::open(&p.colors, 0.0);
+    let second = p.colors.get(1).copied();
     let speed = p.speed;
     let effect: Box<dyn Effect> = match scene {
         // Ambient.
@@ -109,7 +110,7 @@ pub(crate) fn build(scene: Scene, p: Params) -> Box<dyn Effect> {
         // End of the reactive scenes.
     };
     if scene.needs_input() {
-        Box::new(Guard::new(effect, speed, first))
+        Box::new(Guard::new(effect, speed, first, second))
     } else {
         effect
     }

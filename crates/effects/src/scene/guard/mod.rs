@@ -21,13 +21,13 @@ pub(super) struct Guard {
 }
 
 impl Guard {
-    /// `color` is the scene's first colour.
-    pub(super) fn new(scene: Box<dyn Effect>, speed: f32, color: Rgb) -> Self {
+    /// `color` and `second` are the scene's first two colours.
+    pub(super) fn new(scene: Box<dyn Effect>, speed: f32, color: Rgb, second: Option<Rgb>) -> Self {
         Self {
             scene,
             speed,
             bar: Bar::default(),
-            flash: Flash::new(color),
+            flash: Flash::new(color, second),
         }
     }
 }

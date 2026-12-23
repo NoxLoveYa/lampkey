@@ -16,12 +16,15 @@ const WINDOW: Duration = Duration::from_secs(1);
 /// How long after a press a rise still counts as the key's own answer.
 const ANSWER: Duration = Duration::from_millis(105);
 
-fn value(c: Rgb) -> u8 {
+/// A colour below this value has too little of a hue left to be made brighter.
+pub(crate) const NEARLY_BLACK: u8 = 32;
+
+pub(crate) fn value(c: Rgb) -> u8 {
     c.r.max(c.g).max(c.b)
 }
 
 /// `c` made as bright as `to`. `c` is not black.
-fn at_value(c: Rgb, to: u8) -> Rgb {
+pub(crate) fn at_value(c: Rgb, to: u8) -> Rgb {
     let from = u32::from(value(c)).max(1);
     let s = |v: u8| ((u32::from(v) * u32::from(to) + from / 2) / from) as u8;
     Rgb::new(s(c.r), s(c.g), s(c.b))
@@ -58,7 +61,9 @@ impl Limiter {
             if self.mark - x >= SWING {
                 if spent >= FLASHES {
                     // It may not fall either: so a key that is dark always has a flash left for its own press.
-                    *px = at_value(self.last, self.mark - (SWING - 1));
+                    // In its new hue: an old white held low is grey.
+                    let hue = if x < NEARLY_BLACK { self.last } else { *px };
+                    *px = at_value(hue, self.mark - (SWING - 1));
                     changed = true;
                 } else {
                     (self.up, self.mark) = (false, x);
@@ -86,6 +91,12 @@ impl Limiter {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Key frames changed on this thread: how much the strobe tests lean on the limiter.
+    pub(crate) static CHANGED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The limit for a whole board: one [`Limiter`] per frame slot. It is made for one layout: a new layout needs a
 /// new compositor.
 #[derive(Default)]
@@ -107,7 +118,10 @@ impl Limiters {
         }
         let mut held = false;
         for (px, limiter) in frame.iter_mut().zip(&mut self.0) {
-            held |= limiter.limit(px, ctx.t);
+            let changed = limiter.limit(px, ctx.t);
+            #[cfg(test)]
+            CHANGED.set(CHANGED.get() + usize::from(changed));
+            held |= changed;
         }
         held
     }
@@ -152,6 +166,28 @@ mod tests {
         assert!(show(&mut key, 1100, RED).1);
         key.pressed = Some(ms(1105));
         assert_eq!(show(&mut key, 1110, RED), (RED, false));
+    }
+
+    #[test]
+    fn a_held_level_takes_the_new_hue_unless_it_is_nearly_black() {
+        let mut key = Limiter::default();
+        show(&mut key, 0, OFF);
+        key.pressed = Some(ms(0));
+        for at in [10, 100] {
+            show(&mut key, at, Rgb::WHITE);
+            show(&mut key, at + 20, OFF);
+        }
+        key.pressed = Some(ms(200));
+        assert!(!show(&mut key, 200, Rgb::WHITE).1);
+        // Three are spent.
+        assert_eq!(
+            show(&mut key, 300, Rgb::new(0, 0, 60)),
+            (Rgb::new(0, 0, 154), true)
+        );
+        assert_eq!(
+            show(&mut key, 400, Rgb::new(0, 0, 9)),
+            (Rgb::new(0, 0, 154), true)
+        );
     }
 
     #[test]

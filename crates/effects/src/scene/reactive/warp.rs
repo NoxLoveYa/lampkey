@@ -135,7 +135,8 @@ impl Effect for Warp {
         for key in self.keys.iter() {
             let n = key.times(ctx.t, self.speed);
             let level = n.gone.map_or(1.0, |g| 1.0 - g / GLOW);
-            let color = gradient::open(&self.colors, 0.0);
+            // It cools as it fades: white at a low level is grey.
+            let color = gradient::open(&self.colors, 0.6 * (1.0 - level));
             self.canvas.dot(key.pos, 1.0, 0.9 * level * level, color);
         }
         self.canvas.show(out);
