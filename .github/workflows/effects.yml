@@ -36,6 +36,9 @@ jobs:
           "$sheet" dials --out sheets/dials
           "$sheet" tide --set rest_low=3 --set rest_high=3 --span 13 --out sheets/dials
           "$sheet" tide --set low=40 --set high=70 --out sheets/dials
+          # A day takes a minute, not the 12 s of a sheet.
+          "$sheet" daybreak --span 55 --out sheets/day
+          "$sheet" presets/profile/first-light.json --span 80 --out sheets/day
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sheets

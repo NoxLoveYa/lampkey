@@ -59,6 +59,11 @@ pub(crate) fn build(scene: Scene, p: Params) -> Box<dyn Effect> {
         Scene::Kaleidoscope => Box::new(ambient::Kaleidoscope::new(p)),
         Scene::Fireflies => Box::new(ambient::Fireflies::new(p)),
         Scene::Snake => Box::new(ambient::Snake::new(p)),
+        // Grounds: sand, stone, cloth and sky.
+        Scene::Dunes => Box::new(ambient::Dunes::new(p)),
+        Scene::Marble => Box::new(ambient::Marble::new(p)),
+        Scene::Weave => Box::new(ambient::Weave::new(p)),
+        Scene::Daybreak => Box::new(ambient::Daybreak::new(p)),
 
         // Reactive.
         Scene::WaterDrop => Box::new(reactive::WaterDrop::new(p)),

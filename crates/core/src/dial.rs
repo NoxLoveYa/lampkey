@@ -8,12 +8,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::{effect::EffectKind, scene::Scene};
 
+mod grounds;
 mod plain;
 mod reactive_energy;
 mod reactive_slow;
 mod space_fire;
 mod water_patterns;
 
+pub use grounds::*;
 pub use plain::*;
 pub use reactive_energy::*;
 pub use reactive_slow::*;
@@ -324,6 +326,10 @@ impl EffectKind {
                 Scene::Portal => portal::ALL,
                 Scene::Dominoes => dominoes::ALL,
                 Scene::Echo => echo::ALL,
+                Scene::Dunes => dunes::ALL,
+                Scene::Marble => marble::ALL,
+                Scene::Weave => weave::ALL,
+                Scene::Daybreak => daybreak::ALL,
             },
         }
     }

@@ -91,6 +91,7 @@ const SCENES: [(Group, &[&str]); 4] = [
             "warp",
             "meteor_strike",
             "lightning",
+            "daybreak",
         ],
     ),
     (
@@ -143,6 +144,9 @@ const SCENES: [(Group, &[&str]); 4] = [
             "portal",
             "dominoes",
             "echo",
+            "dunes",
+            "marble",
+            "weave",
         ],
     ),
 ];
@@ -161,7 +165,7 @@ const TYPING_SPEED: f32 = 0.25;
 /// One breath in a loop: it takes 2.6 seconds at speed 1.
 const BREATH: f32 = 2.6 / 3.0;
 /// The effects that need a speed of their own.
-const SPEEDS: [(&str, f32); 9] = [
+const SPEEDS: [(&str, f32); 10] = [
     ("ripple", 0.35),
     ("star_field", 1.5),
     ("comet", 0.35),
@@ -171,6 +175,7 @@ const SPEEDS: [(&str, f32); 9] = [
     ("vines", 1.5),
     ("sparks", 0.2),
     ("bubble_blower", 0.2),
+    ("daybreak", 4.0),
 ];
 /// Shown from close up though they do not react to typing: single keys, or the same all over the board.
 const CLOSE: [&str; 13] = [

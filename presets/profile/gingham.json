@@ -1,0 +1,15 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Gingham",
+  "meta": { "author": "led-setter", "description": "A red and white tablecloth. Each key you press spills cherry juice on it.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "ink_bloom", "speed": 1, "direction": "right",
+                  "colors": ["#d00030"] }, "blend": "cover" },
+    { "effect": { "type": "scene", "scene": "weave", "speed": 0.2, "direction": "right",
+                  "colors": ["#ffffff", "#ff4a5c"],
+                  "settings": { "contrast": 0, "thread": 1 } }, "brightness": 0.9 }
+  ]
+}
