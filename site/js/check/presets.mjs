@@ -87,6 +87,9 @@ export async function presetsChecks() {
     }
 
     // pause the grid: nothing moves, the clock never goes back; play again
+    // __site.render counts every preview of the site: the pages prepared in the background must be done first
+    await p.ready();
+    await p.settled();
     // the click draws each card's still frame at once: count from the end of that task, no frame may follow
     const r1 = await p.ev(`(() => { document.querySelector('#pr-grid-pause').click(); return __site.render; })()`);
     await sleep(800);
@@ -155,14 +158,11 @@ export async function presetsChecks() {
     await p.waitFor('the detail', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(ids[0]))}`);
     await p.settled();
     check('presets: the open detail holds one preview besides the cards\'', await p.liveIs(1), JSON.stringify(await p.stats()));
-    await p.ev(`document.querySelector('#pr-dialog').close()`);
-    await p.waitFor('the detail closed', `!document.querySelector('#pr-dialog').open`);
+    // the board changes under the open detail; the listbox is behind the modal dialog and takes no focus or keys there
+    const shownOn = await p.ev(`document.querySelector('${btn}').dataset.value`);
     await p.ev(`document.querySelector('${btn}').click()`);
-    await p.named('End');
-    await p.named('Enter');
-    await p.waitFor('the last board', `document.querySelector('${btn}').dataset.value !== ${JSON.stringify(first)}`);
-    await p.ev(`document.querySelector('${CARD(ids[1])} .pcard__btn').click()`);
-    await p.waitFor('the detail', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(ids[1]))}`);
+    await p.ev(`[...document.querySelectorAll('#pr-lb .lb__opt')].at(-1).click()`);
+    await p.waitFor('the last board', `document.querySelector('${btn}').dataset.value !== ${JSON.stringify(shownOn)}`);
     await p.settled();
     check('presets: a board change with the detail open leaves one preview for it', await p.liveIs(1), JSON.stringify(await p.stats()) + ' ' + await p.ev(`JSON.stringify({ cards: document.querySelectorAll('.pcard[data-live]').length, open: document.querySelector('#pr-dialog').open, name: document.querySelector('#pr-name').textContent, layout: document.querySelector('#pr-lb .lb__btn').dataset.value })`));
     none(p);
@@ -174,7 +174,7 @@ export async function presetsChecks() {
     p.name = 'presets (deep link)';
     await p.waitFor('the deep-linked preset', `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(REACTIVE))}`);
     await p.settled();
-    check('presets: the deep link opens the detail, no error shown', await p.ev(`document.querySelector('#pr-error').hidden && document.querySelector('#pr-hint').textContent !== ''`));
+    check('presets: the deep link opens the detail, no error shown', await p.ev(`document.querySelector('#pr-error').hidden && !document.querySelector('#pr-hint').hidden`));
     check('presets: only the cards and the detail\'s board hold a preview', await p.liveIs(1), JSON.stringify(await p.stats()));
     check('presets: at most 4 live WebGL contexts with the detail open', (await p.stats()).contexts <= 4, `${(await p.stats()).contexts}`);
 
@@ -306,6 +306,7 @@ export async function presetsMoreChecks() {
     const p = await openPage(`${base}presets.html`, { reduced: true });
     p.name = 'presets (reduced motion)';
     await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+    await p.ready(); // no page is prepared behind the counts below
     await p.settled();
     check('presets (reduced motion): the grid pause starts pressed', await p.ev(`document.querySelector('#pr-grid-pause').getAttribute('aria-pressed') === 'true'`));
     const r0 = (await p.stats()).render;
@@ -518,7 +519,7 @@ export async function presetsMoreChecks() {
     })`);
     check('space bar: a press during the page\'s own press of the same key stays down', kept, await p.ev(state));
     check('space bar: the Space key presses the detail preview', await pressed(), await p.ev(state));
-    await shot('#pr-board', 'space-bar.png');
+    await shot('#pr-dialog canvas', 'space-bar.png');
     await p.key('Space', ' ');
     none(p);
     await p.close();

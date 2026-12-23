@@ -80,6 +80,7 @@ export async function boardChecks() {
     await backgroundOk(p, 'home');
     // one button stops everything that moves by itself: the boards and the ground
     check('home: the pause button starts unpressed', (await p.ev(pressedPause)) === 'false');
+    await p.ready(); // no page is prepared behind the counts below
     await p.ev(`document.querySelector('#motion-toggle').click()`);
     await p.settled();
     const still = await p.stats();
@@ -101,7 +102,6 @@ export async function boardChecks() {
     check('home: a key released while Ctrl is held is let go', await p.reaches('the release', '__site.held === 0', 3000), `held ${(await p.stats()).held}`);
 
     // every page's board draws while the page is shown, and the page before gives its previews back
-    await p.ready();
     const silent = [];
     let most = 0;
     let mostLive = 0;
