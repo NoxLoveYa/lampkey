@@ -16,6 +16,8 @@ const COLLAPSE: f32 = 0.08;
 const LIFE: f32 = 2.6;
 /// More than this many stars at once drop the oldest.
 const MAX_STARS: usize = 12;
+/// A part of the burst this faint changes no key, and is not worked out.
+const FAINT: f32 = 0.002;
 
 pub(crate) struct Supernova {
     colors: Vec<Rgb>,
@@ -98,18 +100,26 @@ impl Effect for Supernova {
                 }
                 let (cx, cy) = (f64::from(dx / r.max(0.1)), f64::from(dy / r.max(0.1)));
                 // Torn: some directions fly further and brighter than others.
-                let torn = noise(cx * 1.6 + seed, cy * 1.6, 0.0);
-                let front = reach * (0.7 + 0.35 * even + 0.7 * self.torn * torn);
-                let edge = smoothstep(1.15, 0.0, (r - front).abs())
-                    * shell
-                    * (0.35 + 0.5 * even + self.torn * torn);
-                let lumps = noise(
-                    f64::from(x) * 0.8 + seed,
-                    f64::from(y) * 0.8,
-                    f64::from(burst) * 0.5,
-                );
+                let edge = if shell > FAINT {
+                    let torn = noise(cx * 1.6 + seed, cy * 1.6, 0.0);
+                    let front = reach * (0.7 + 0.35 * even + 0.7 * self.torn * torn);
+                    smoothstep(1.15, 0.0, (r - front).abs())
+                        * shell
+                        * (0.35 + 0.5 * even + self.torn * torn)
+                } else {
+                    0.0
+                };
                 let size = 2.4 * power;
-                let dust = smoothstep(size, 0.0, r) * smoothstep(0.3, 0.75, lumps) * cloud * cloud;
+                let dust = if r < size && cloud * cloud > FAINT {
+                    let lumps = noise(
+                        f64::from(x) * 0.8 + seed,
+                        f64::from(y) * 0.8,
+                        f64::from(burst) * 0.5,
+                    );
+                    smoothstep(size, 0.0, r) * smoothstep(0.3, 0.75, lumps) * cloud * cloud
+                } else {
+                    0.0
+                };
                 let level = edge.max(dust * 0.75 * crowd);
                 let cool = if edge > dust * 0.75 {
                     0.15 + burst / 0.5

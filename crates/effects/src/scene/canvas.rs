@@ -8,6 +8,9 @@ use super::{
 };
 use crate::{FrameCtx, Rgba};
 
+/// The furthest a key may be from a thin line and get some of its light.
+const WIRE: f32 = 0.75;
+
 /// Light below this is left out: LEDs show near-black as a dirty colour.
 const DARK: f32 = 0.025;
 
@@ -109,15 +112,22 @@ impl Canvas {
         if run.abs() < 0.05 {
             return;
         }
+        // Past this box around the segment no key is near enough to be lit.
+        let (left, right) = (from[0].min(to[0]) - WIRE, from[0].max(to[0]) + WIRE);
+        let (top, bottom) = (from[1].min(to[1]) - WIRE, from[1].max(to[1]) + WIRE);
         for spot in &mut self.spots {
-            let [x, y] = [spot.pos[0] - from[0], spot.pos[1] - from[1]];
+            let [x, y] = spot.pos;
+            if x < left || x > right || y < top || y > bottom {
+                continue;
+            }
+            let [x, y] = [x - from[0], y - from[1]];
             let f = if steep { y / run } else { x / run };
             if !(0.0..=1.0).contains(&f) {
                 continue;
             }
             // Rows are one key apart, but in a row some keys are wider: a steep line reaches a little further.
             let near = if steep {
-                smoothstep(0.75, 0.5, (x - f * dx).abs())
+                smoothstep(WIRE, 0.5, (x - f * dx).abs())
             } else {
                 smoothstep(0.6, 0.42, (y - f * dy).abs())
             };

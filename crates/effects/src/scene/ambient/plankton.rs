@@ -1,5 +1,7 @@
 //! Dark water. Something unseen darts through it and leaves a glowing wake.
 
+use std::ops::Range;
+
 use led_core::{Rgb, dial::plankton};
 
 use super::super::{
@@ -41,6 +43,8 @@ pub(crate) struct Plankton {
     eased: bool,
     seen: Vec<[f32; 2]>,
     wake: Vec<Glow>,
+    /// Each swimmer's lit pieces in `wake`, and the box that holds all their light.
+    swimmers: Vec<(Range<usize>, [[f32; 2]; 2])>,
 }
 
 /// A piece of a wake: its newer end, the way to its older end, how strongly it was stirred, and its age
@@ -70,6 +74,7 @@ impl Plankton {
             eased: !dials.is_empty(),
             seen: Vec::new(),
             wake: Vec::new(),
+            swimmers: Vec::new(),
         }
     }
 }
@@ -92,19 +97,33 @@ impl Effect for Plankton {
         let swimmers = (w * h / AREA).min(MAX_SWIMMERS) * self.count;
         let swimmers = (swimmers.round() as usize).max(1);
         self.wake.clear();
+        self.swimmers.clear();
+        let reach = self.width[0].max(self.width[1]);
         for i in 0..swimmers {
             let mut pos = swim(i, t, ctx.size);
+            let from = self.wake.len();
+            let mut lit = [[f32::MAX; 2], [f32::MIN; 2]];
             for p in 0..POINTS {
                 let older = swim(i, t - (p + 1) as f64 * self.gap, ctx.size);
                 let way = [older[0] - pos[0], older[1] - pos[1]];
-                self.wake.push(Glow {
-                    pos,
-                    way,
-                    light: smoothstep(0.1, FAST, way[0].hypot(way[1]) / self.gap as f32),
-                    age: p as f32 / POINTS as f32,
-                });
+                let light = smoothstep(0.1, FAST, way[0].hypot(way[1]) / self.gap as f32);
+                // Water that was not stirred stays dark: no key has to look at it.
+                if light > 0.0 {
+                    for axis in 0..2 {
+                        lit[0][axis] = lit[0][axis].min(pos[axis].min(older[axis]) - reach);
+                        lit[1][axis] = lit[1][axis].max(pos[axis].max(older[axis]) + reach);
+                    }
+                    let age = p as f32 / POINTS as f32;
+                    self.wake.push(Glow {
+                        pos,
+                        way,
+                        light,
+                        age,
+                    });
+                }
                 pos = older;
             }
+            self.swimmers.push((from..self.wake.len(), lit));
         }
         // The first picture is there at once.
         let follow = if self.seen.len() == out.len() {
@@ -115,7 +134,10 @@ impl Effect for Plankton {
         self.seen.resize(out.len(), [0.0; 2]);
         for (i, (px, [x, y])) in out.iter_mut().zip(positions(ctx)).enumerate() {
             let (mut level, mut at) = (0.0, 0.0);
-            for glow in &self.wake {
+            let near = self.swimmers.iter().filter(|(_, [low, high])| {
+                x >= low[0] && x <= high[0] && y >= low[1] && y <= high[1]
+            });
+            for glow in near.flat_map(|(pieces, _)| &self.wake[pieces.clone()]) {
                 let [dx, dy] = [x - glow.pos[0], y - glow.pos[1]];
                 let [wx, wy] = glow.way;
                 // The nearest place on the piece, so a fast wake is a line and not a row of dots.

@@ -58,6 +58,16 @@ struct Splat {
     poured: f32,
     /// How much paint was thrown, up to 1.
     load: f32,
+    /// What is the same for every key, worked out once a frame: the drops, and the run's place and length.
+    drops: Vec<Drop>,
+    run: [f32; 2],
+}
+
+/// A drop where it is now; its tail while it flies.
+struct Drop {
+    head: [f32; 2],
+    tail: Option<[f32; 2]>,
+    size: f32,
 }
 
 impl Splat {
@@ -88,23 +98,13 @@ impl Splat {
         let blot = paint.blot * (0.55 + 0.45 * self.load);
         let radius = (blot + (edge - 0.35) * 2.0 * RAGGED * self.load) * spread + self.poured;
         let mut covered = cover(radius - d);
-        for i in 0..(paint.drops * self.load) as usize {
-            let (end, size) = self.drop(paint, i);
-            // Thrown hard, stopped by the board.
-            let f = 1.0 - (1.0 - (self.age / FLIGHT).min(1.0)).powi(2);
-            let head = mix(self.pos, end, f);
-            covered = covered.max(cover(size - distance(pos, head)));
-            if f < 1.0 {
-                // Its tail while it flies.
-                let tail = mix(self.pos, end, f * 0.6);
-                covered = covered.max(0.6 * cover(0.3 - to_segment(pos, tail, head).0));
+        for drop in &self.drops {
+            covered = covered.max(cover(drop.size - distance(pos, drop.head)));
+            if let Some(tail) = drop.tail {
+                covered = covered.max(0.6 * cover(0.3 - to_segment(pos, tail, drop.head).0));
             }
         }
-        // Held, it runs further; without a run there is none to lengthen.
-        let most = (paint.drip + self.poured * (paint.drip / 2.2).min(1.0)) * self.load;
-        let length =
-            ((self.age - DRIP_AFTER) * DRIP_SPEED * (paint.drip / 2.2).max(1.0)).clamp(0.0, most);
-        let x = self.pos[0] + (self.random(90) - 0.5) * 1.6;
+        let [x, length] = self.run;
         let run = to_segment(
             pos,
             [x, self.pos[1]],
@@ -115,6 +115,28 @@ impl Splat {
         }
         // Paint has a hard edge.
         smoothstep(0.2, 0.62, covered)
+    }
+
+    /// Moves the drops and the run to where they are now.
+    fn throw(&mut self, paint: Mix) {
+        // Thrown hard, stopped by the board.
+        let f = 1.0 - (1.0 - (self.age / FLIGHT).min(1.0)).powi(2);
+        let mut drops = std::mem::take(&mut self.drops);
+        drops.clear();
+        drops.extend((0..(paint.drops * self.load) as usize).map(|i| {
+            let (end, size) = self.drop(paint, i);
+            Drop {
+                head: mix(self.pos, end, f),
+                tail: (f < 1.0).then(|| mix(self.pos, end, f * 0.6)),
+                size,
+            }
+        }));
+        self.drops = drops;
+        // Held, it runs further; without a run there is none to lengthen.
+        let most = (paint.drip + self.poured * (paint.drip / 2.2).min(1.0)) * self.load;
+        let length =
+            ((self.age - DRIP_AFTER) * DRIP_SPEED * (paint.drip / 2.2).max(1.0)).clamp(0.0, most);
+        self.run = [self.pos[0] + (self.random(90) - 0.5) * 1.6, length];
     }
 
     /// Where the drop `i` lands, and its radius.
@@ -213,17 +235,26 @@ impl Effect for PaintSplat {
                     dried: 0.0,
                     poured: 0.0,
                     load,
+                    drops: Vec::new(),
+                    run: [0.0; 2],
                 });
                 self.thrown += 1;
             }
+        }
+        for splat in &mut self.splats {
+            splat.throw(self.paint);
         }
         let colors = self.colors.len().max(1);
         for (px, pos) in out.iter_mut().zip(positions(ctx)) {
             let (mut level, mut top) = (0.0, 0);
             for splat in &self.splats {
-                let covered = splat.cover(self.paint, pos);
+                // Flaked off first: it is the cheaper one to find out.
                 let paint = splat.paint(self.paint.dry, pos);
-                if covered <= 0.0 || paint <= 0.0 {
+                if paint <= 0.0 {
+                    continue;
+                }
+                let covered = splat.cover(self.paint, pos);
+                if covered <= 0.0 {
                     continue;
                 }
                 // Over the older paint, and the colour is the upper one's: paint does not glow through.
