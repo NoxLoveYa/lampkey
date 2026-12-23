@@ -400,7 +400,7 @@ fn the_settings_of_every_effect_fit() {
     }
 }
 
-/// `settings-<state>[-900x600]-{dark,light}.png`.
+/// `customise-settings-<state>[-900x600]-{dark,light}.png`.
 #[test]
 fn settings_pictures() {
     let (_, board) = &boards()[0];
@@ -425,29 +425,29 @@ fn settings_pictures() {
         held.set(tide::ALL, id, value);
     }
     let c = look(tide());
-    shots(&c, "settings-closed");
+    shots(&c, "customise-settings-closed");
     click_on(&c, Button, "More settings");
-    shots(&c, "settings-tide-usual");
+    shots(&c, "customise-settings-tide-usual");
 
     let c = look(shore);
     click_on(&c, Button, "More settings");
-    shots(&c, "settings-tide");
+    shots(&c, "customise-settings-tide");
     press_key(&c.window, Key::Tab);
-    shot_both("settings-focus", &c.window);
+    shot_both("customise-settings-focus", &c.window);
     let (x, y) = the(&c, Button, "Reset Highest point").middle();
     move_to(&c.window, x, y);
-    shot_both("settings-hover", &c.window);
+    shot_both("customise-settings-hover", &c.window);
     move_to(&c.window, 550.0, 100.0);
     resize(1920, 1080);
     settle();
-    shot_both("settings-tide-1920x1080", &c.window);
+    shot_both("customise-settings-tide-1920x1080", &c.window);
 
     let c = look(wave());
     click_on(&c, Button, "More settings");
     click_on(&c, RadioButton, "Bands");
     slide(&c, "Tilt", 0.3);
     c.pump();
-    shots(&c, "settings-wave");
+    shots(&c, "customise-settings-wave");
     click_on(&c, Button, "Reset all");
-    shots(&c, "settings-reset");
+    shots(&c, "customise-settings-reset");
 }

@@ -56,10 +56,11 @@ fn items(window: &impl ComponentHandle) -> Vec<ItemRc> {
     all
 }
 
-/// Everything with a name, in the order of Tab.
+/// Everything with a role and a name, in the order of Tab. The text of a button has no role.
 pub fn spoken(window: &impl ComponentHandle) -> Vec<Spoken> {
     let all = items(window).into_iter().map(|item| Spoken::of(&item));
-    all.filter(|s| !s.name.is_empty()).collect()
+    all.filter(|s| s.role != AccessibleRole::None && !s.name.is_empty())
+        .collect()
 }
 
 pub fn find(window: &impl ComponentHandle, role: AccessibleRole, name: &str) -> Option<Spoken> {
