@@ -74,6 +74,7 @@ export async function effectSettingsChecks() {
     await pick(p, 'zip');
     check('effects: whole steps are written without decimals', (await shown(p, 'reach')) === '15 keys', await shown(p, 'reach'));
     await pick(p, 'tide');
+    await p.ev(`${BUTTON}.click()`); // picked again, it is closed
 
     // what the file the page sends draws over 20 s: a rest does not show in the first still picture
     const engine = await loadEngine(path.join(siteDir, 'gen/effects.wasm'));
