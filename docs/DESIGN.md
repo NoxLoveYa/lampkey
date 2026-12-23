@@ -151,7 +151,7 @@ Dock, sheet, three columns 164 / rest / 316, gap 36 (narrow 136 / rest / 268, ga
 | Column | Content |
 |---|---|
 | Effect | its moving picture 82 high (72), a row with the effect's name and under it the role (opens the picker), a row "Layers 3" |
-| Colours | swatches 52 high (46) sharing the width, "+" to add one between; above 8 colours two rows of 8; at most 16. Below: "Ready-made colours", six blends and "More" (12, by name) that change the colours only |
+| Colours | swatches 52 high (46) sharing the width, "+" to add one between; above 8 colours two rows of 8; at most 16. Below: "Ready-made colours", six blends and "More" (8, by name) that change the colours only |
 | Motion | Speed 0.1x to 4.0x, Direction (four arrows), Brightness, "Keys: All keys" (opens Keys). Only rows the effect has |
 
 - **A swatch opens the colour editor in the same column**: swatches shrink to 32 with a bar under the open one; below a shade
