@@ -36,11 +36,43 @@ jobs:
           "$sheet" dials --out sheets/dials
           "$sheet" tide --set rest_low=3 --set rest_high=3 --span 13 --out sheets/dials
           "$sheet" tide --set low=40 --set high=70 --out sheets/dials
+      # Temporary: the long stories and the short beats of the new scenes.
+      - run: |
+          sheet=target/release/examples/sheet
+          p=presets/profile
+          "$sheet" eclipse --span 44 --out sheets/long
+          "$sheet" night_train --span 26 --out sheets/long
+          "$sheet" searchlights --span 24 --out sheets/long
+          "$sheet" equaliser --span 3.3 --out sheets/long
+          for s in crossing=45 crossing=285 wait=30; do "$sheet" eclipse --set $s --span 44 --out sheets/long; done
+          for s in coaches=10 wait=60 ways=1; do "$sheet" night_train --set $s --span 26 --out sheets/long; done
+          for s in beat=50 beat=140 columns=3 columns=6 bounce=0 bounce=100 cap=1 mirror=1; do "$sheet" equaliser --set $s --span 3.3 --out sheets/long; done
+          for f in total-eclipse eclipse-reef; do "$sheet" $p/$f.json --span 30 --out sheets/long; done
+          for f in last-train-home rain-on-the-platform; do "$sheet" $p/$f.json --span 16 --out sheets/long; done
+          "$sheet" $p/basement-tape.json --span 3.3 --out sheets/long
+          "$sheet" $p/organ-loft.json --span 8 --out sheets/long
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sheets
           path: sheets/
           retention-days: 5
+          if-no-files-found: error
+
+  # Temporary: records the golden pictures of the new scenes.
+  golden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: mkdir golden && GOLDEN_RECORD="$PWD/golden" cargo test --locked -p effects default_is_today
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: golden
+          path: golden/
+          retention-days: 2
           if-no-files-found: error
 
   # Everything else in the workspace (window, daemon, xtask, tests and examples included) compiles.
