@@ -9,7 +9,7 @@
     { "effect": { "type": "scene", "scene": "ink_bloom", "speed": 1, "direction": "right",
                   "colors": ["#d00030"] }, "blend": "cover" },
     { "effect": { "type": "scene", "scene": "weave", "speed": 0.2, "direction": "right",
-                  "colors": ["#fff4ec", "#ff3a50"],
-                  "settings": { "contrast": 0, "thread": 1, "width": 2.5 } }, "brightness": 0.8 }
+                  "colors": ["#ffffff", "#ff4a5c"],
+                  "settings": { "contrast": 0, "thread": 1 } }, "brightness": 0.9 }
   ]
 }

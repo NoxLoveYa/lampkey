@@ -8,6 +8,6 @@
   "layers": [
     { "effect": { "type": "scene", "scene": "weave", "speed": 0.3, "direction": "right",
                   "colors": ["#00a838", "#0a2a7a", "#ffe000"],
-                  "settings": { "contrast": 30 } } }
+                  "settings": { "contrast": 30, "width": 4 } } }
   ]
 }
