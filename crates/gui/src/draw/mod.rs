@@ -11,6 +11,7 @@ mod contrast;
 mod cover;
 mod dither;
 mod glyphs;
+mod icon_mask;
 mod light;
 mod marks;
 mod material;
@@ -22,6 +23,7 @@ use led_core::Rgb;
 
 pub use board::{Board, Style};
 pub use cover::{Cover, Framing};
+pub use icon_mask::icon_masks;
 pub use light::SOFT_TEXT_FROM;
 pub use marks::Marks;
 pub use material::Ground;
