@@ -44,6 +44,8 @@ jobs:
           "$sheet" night_train --span 26 --out sheets/long
           "$sheet" searchlights --span 24 --out sheets/long
           "$sheet" equaliser --span 3.3 --out sheets/long
+          "$sheet" eclipse --from 17.5 --span 2 --out sheets/enter
+          "$sheet" night_train --from 10 --span 2 --out sheets/enter
           for s in crossing=45 crossing=285 wait=30; do "$sheet" eclipse --set $s --span 44 --out sheets/long; done
           for s in coaches=10 wait=60 ways=1; do "$sheet" night_train --set $s --span 26 --out sheets/long; done
           for s in beat=50 beat=140 columns=3 columns=6 bounce=0 bounce=100 cap=1 mirror=1; do "$sheet" equaliser --set $s --span 3.3 --out sheets/long; done
