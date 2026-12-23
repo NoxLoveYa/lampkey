@@ -3,6 +3,7 @@
 
 mod controls;
 mod flashes;
+mod golden;
 mod presets;
 mod presses;
 

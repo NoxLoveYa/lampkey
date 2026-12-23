@@ -39,6 +39,35 @@ jobs:
           retention-days: 5
           if-no-files-found: error
 
+  # Everything else in the workspace (window, daemon, xtask, tests and examples included) compiles.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # Slint's font stack (fontique) links fontconfig.
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
+      - run: cargo check --workspace --all-targets --locked
+
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: mkdir golden && GOLDEN_RECORD="$PWD/golden" cargo test -p effects --lib --locked default_is_today
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: golden
+          path: golden/
+          retention-days: 1
+          if-no-files-found: error
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
