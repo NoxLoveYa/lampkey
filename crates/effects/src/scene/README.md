@@ -82,6 +82,7 @@ motion twinkles slows or softens it instead of leaning on the limiter: `Plankton
 | `laps.rs` | `turn`, `mix`: loops that stay smooth after days |
 | `touches.rs` | `Touches`: the presses a reactive scene still draws, with hold time and crowding |
 | `canvas.rs` | `Canvas`: points, streaks and fields of light that add up per key |
+| `paint.rs` | `over`: paint that hides what is under it; `vivid`, `blend`; `Nearest`: lines one key wide |
 | `reactive/glow.rs` | `Glow`, `seconds`, soft shapes, for the slow reactive scenes |
 
 `crate::builtin::next_frame(ctx.t)` asks for the next frame. A slow scene asks `Next::At` later.

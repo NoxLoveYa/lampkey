@@ -456,7 +456,7 @@ Scenes made after this spec, with their settings from the start.
 | Falling blocks | width | Block width | 1 / 2 / 4 keys | step 0.5; whole columns that fill the board, so about |
 | | fall | Speed of fall | 2 / 6 / 15 | rows a second at speed 1 |
 | | stay | Blocks lie for | 1 / 6 / 20 s | from where they land to dark |
-| | highest | Highest pile | 1 / 3 / 4 | rows |
+| | highest | Highest pile | 1 / 3 / 4 | rows; a higher pile may also be steeper |
 | Paper fan | size | Size | 2 / 4 / 7 keys | step 0.5; from the key to the rim |
 | | opening | Opening angle | 60 / 120 / 240 | degrees, step 10 |
 | | ribs | Ribs | 3 / 5 / 9 | |

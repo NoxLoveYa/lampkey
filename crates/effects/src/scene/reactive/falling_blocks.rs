@@ -224,10 +224,10 @@ impl FallingBlocks {
             return (1.0, 1.0);
         };
         // It lands bright, and the light bounces once.
-        let bounce = 0.28 * (-age / 0.09).exp() * (age * 40.0).cos();
+        let bounce = 0.2 * (-age / 0.09).exp() * (age * 40.0).cos();
         let fade = FADE.min(self.stay * 0.4);
         (
-            0.72 - 0.3 * age / self.stay + bounce,
+            0.8 - 0.35 * age / self.stay + bounce,
             ((self.stay - age) / fade).clamp(0.0, 1.0),
         )
     }
@@ -258,7 +258,9 @@ impl Effect for FallingBlocks {
         for b in &self.pile.blocks {
             let middle = (b.column as f32 + 0.5 + b.off) * column;
             let at = high - 0.5 - b.level;
-            let near = Nearest::to(ctx, |_| middle);
+            // A little to the left: of two keys equally near, the left one is in the column.
+            let aim = middle - 0.01;
+            let near = Nearest::to(ctx, |_| aim);
             let (light, cover) = self.light(b);
             let color = if b.held.is_some() {
                 vivid(b.color)
@@ -286,7 +288,8 @@ impl Effect for FallingBlocks {
                 } else {
                     away <= column / 2.0
                 };
-                if hit || (away <= near.at(y) + 0.001 && away < column / 2.0 + 0.7) {
+                let nearest = (x - aim).abs() <= near.at(y) + 0.001;
+                if hit || (nearest && away < column / 2.0 + 0.7) {
                     over(px, color, (1.0 - rows) * cover);
                 }
             }
