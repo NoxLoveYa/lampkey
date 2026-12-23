@@ -67,8 +67,11 @@ impl Tide {
             0.5 + (f - RISE) / (2.0 * (1.0 - RISE))
         };
         let swell = 0.5 - 0.5 * (f * TAU).cos();
-        // Every wave gets another height, changed at low water. None falls back to the low water itself.
-        let high = (self.high - 0.22 * self.uneven * hash(n, 5, 0)).max(self.low + 0.1);
+        // Every wave gets another height, changed at low water. It loses a share of the way from low to high, so the
+        // two dials hold on a narrow range too, and none falls back to the low water itself.
+        let usual = (tide::HIGH.default - tide::LOW.default) / 100.0;
+        let lost = 0.22 * self.uneven * hash(n, 5, 0) * ((self.high - self.low) / usual);
+        let high = (self.high - lost).max(self.low + 0.1);
         let ragged = noise(f64::from(side) * 0.38, 3.0, t * 0.35) - 0.5;
         // The chop goes on while the water rests.
         let chop = (side * 0.8 + turn(t, 0.35)).sin() * 0.16;

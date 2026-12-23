@@ -267,7 +267,7 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 |---|---|---|---|---|
 | Tide | rest_low | Rest when low | 0 / 0 / 10 s | new |
 | | rest_high | Rest when high | 0 / 0 / 10 s | new |
-| | low | Lowest point | 0 / 12 / 60% | `LOW` |
+| | low | Lowest point | 10 / 12 / 60% | `LOW` |
 | | high | Highest point | 40 / 88 / 100% | `HIGH`, 20 above `low` |
 | | uneven | Uneven waves | 0 / 100 / 200% | 0.22 and ragged 0.6 + 0.17 |
 | | foam | Foam | 0 / 100 / 200% | width 0.13, traces 0.45 |
@@ -325,7 +325,8 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | full | Longest | 15 / 45 / 70% | `FULL` |
 
 - **Tide**: the cycle becomes `SWELL + (rest_low + rest_high) * speed` scene seconds. While it rests the shore keeps its small chop,
-  so it looks alive. The height of a wave never falls below `low` + 10 %, which matters at `uneven` 200.
+  so it looks alive. The height a wave loses to `uneven` is a share of the way from `low` to `high`, so both hold on a narrow
+  range too, and no wave falls below `low` + 10 %. `low` stops at 10: at 0 a long rest without foam leaves the board black.
 - Plankton, Jelly and Pool light hold the WCAG limit themselves, so their ranges are narrow and may have to shrink. Pool light at
   `mesh` 70 is the likeliest to fail. The rate of Plankton's darts and twinkle is not offered: faster would flicker.
 - Snowfall's snow is hard to see while it is thin; `deep` and `size` are its remedy.

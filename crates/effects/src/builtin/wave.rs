@@ -236,21 +236,22 @@ mod tests {
 
     #[test]
     fn a_dark_gap_takes_its_part_of_the_lap() {
-        let g = grid(1, 100);
+        let g = grid(1, 20);
         let (out, _) = render(&mut with("dark", 40.0, vec![RED]), &g, ms(0), &[]);
         let black = out.iter().filter(|px| px.rgb == Rgb::BLACK).count();
-        assert_eq!(black, 40);
-        assert_eq!(out[30], Rgba::opaque(RED));
+        assert_eq!(black, 8);
+        assert_eq!(out[6], Rgba::opaque(RED));
     }
 
     #[test]
     fn bands_are_solid_and_a_short_wave_repeats() {
-        let g = grid(1, 100);
+        // 20 keys: a generic grid holds no more than 32 a side.
+        let g = grid(1, 20);
         let (out, _) = render(&mut with("edges", 1.0, vec![RED, BLUE]), &g, ms(0), &[]);
-        assert!(out[..42].iter().all(|px| *px == Rgba::opaque(RED)));
-        assert!(out[50..92].iter().all(|px| *px == Rgba::opaque(BLUE)));
+        assert!(out[..8].iter().all(|px| *px == Rgba::opaque(RED)));
+        assert!(out[10..18].iter().all(|px| *px == Rgba::opaque(BLUE)));
         let (out, _) = render(&mut with("length", 50.0, vec![RED, BLUE]), &g, ms(0), &[]);
-        assert_same(out[10], out[60]);
+        assert_same(out[2], out[12]);
     }
 
     #[test]

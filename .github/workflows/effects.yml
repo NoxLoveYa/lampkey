@@ -67,5 +67,5 @@ jobs:
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --check
       - run: cargo clippy -p core -p effects --all-targets --locked -- -D warnings
-      - run: cargo test -p core -p effects --locked
+      - run: cargo test -p core -p effects --locked --no-fail-fast
       - run: cargo run --locked -p xtask -- presets check

@@ -8,7 +8,7 @@ pub mod tide {
 
     pub const REST_LOW: Dial = seconds("rest_low", "Rest when low", 10.0);
     pub const REST_HIGH: Dial = seconds("rest_high", "Rest when high", 10.0);
-    pub const LOW: Dial = percent("low", "Lowest point", 0.0, 12.0, 60.0);
+    pub const LOW: Dial = percent("low", "Lowest point", 10.0, 12.0, 60.0);
     pub const HIGH: Dial = percent("high", "Highest point", 40.0, 88.0, 100.0).above("low", 20.0);
     pub const UNEVEN: Dial = percent("uneven", "Uneven waves", 0.0, 100.0, 200.0);
     pub const FOAM: Dial = percent("foam", "Foam", 0.0, 100.0, 200.0);

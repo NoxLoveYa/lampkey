@@ -83,7 +83,7 @@ fn json(dials: &Dials) -> String {
 #[test]
 fn set_clamps_snaps_and_drops_a_default() {
     let mut dials = Dials::default();
-    set(&mut dials, "wide", 3.14);
+    set(&mut dials, "wide", 3.13);
     set(&mut dials, "arms", 9.0);
     set(&mut dials, "turn", 0.6);
     set(&mut dials, "nothing", 1.0);

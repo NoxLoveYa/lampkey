@@ -317,7 +317,7 @@ mod tests {
             "wave-edges=1",
             "tide",
             "tide-rest_low=10",
-            "tide-low=0",
+            "tide-low=10",
         ] {
             assert!(names.contains(&name), "{name} in {names:?}");
         }
