@@ -47,15 +47,6 @@ jobs:
           if-no-files-found: error
 
   # TEMPORARY
-  tmp-bench:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo test --release --locked -p effects --lib -- --ignored bench_scenes --nocapture
-
-  # TEMPORARY
   tmp-window:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -69,113 +60,6 @@ jobs:
           name: shots
           path: crates/gui/target-shots/
           retention-days: 5
-
-  # TEMPORARY
-  tmp-clippy:
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: rustup component add clippy
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-  # TEMPORARY
-  tmp-same:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: |
-          cat > render.sh <<'EOF'
-          set -e
-          cargo build --release --locked -p effects --example sheet
-          sheet=target/release/examples/sheet
-          "$sheet" all --out "$1/scenes"
-          "$sheet" dials --out "$1/dials"
-          "$sheet" presets/profile --out "$1/presets"
-          EOF
-          bash render.sh after
-          s=crates/effects/src/scene
-          git checkout 405b3af -- $s/canvas.rs $s/ambient/plankton.rs $s/reactive/paint_splat.rs $s/reactive/supernova.rs
-          git checkout 27b4864~1 -- $s/reactive/vines.rs
-          git diff --cached --stat
-          bash render.sh before
-          find after -type f | wc -l
-          diff -rq before after && echo "SAME PICTURES"
-
-  # TEMPORARY
-  tmp-failfirst:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: |
-          python3 - <<'EOF'
-          def undo(path, new, old, times=1):
-              text = open(path, encoding="utf-8").read()
-              assert text.count(new) == times, (path, new, text.count(new))
-              open(path, "w", encoding="utf-8").write(text.replace(new, old))
-
-          s = "crates/effects/src/scene/"
-          undo(s + "reactive/vines.rs", "s.key == pos", "s.end() == pos", 2)
-          undo(s + "guard/flash.rs", "match self.other.filter(|_| greyish(px.rgb))", "match None::<Rgb>")
-          undo(s + "reactive/warp.rs", "0.6 * (1.0 - level)", "0.0")
-          undo("crates/effects/src/limiter.rs", "if x < NEARLY_BLACK { self.last } else { *px }", "self.last")
-          undo(s + "ambient/vortex.rs", ".min(3.0 / dials.get(&vortex::ARMS))", "")
-          EOF
-          git diff --stat
-      - run: |
-          cargo test --locked -p effects --lib --no-fail-fast -- every_release_is_noticed a_held_level a_nearly_grey a_held_key_is_not_grey the_winding_is_capped 2>&1 | tee out.txt || true
-          grep -E -A4 "^test .*(ok|FAILED)$|test result|panicked" out.txt
-
-  # TEMPORARY
-  tmp-failfirst-window:
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - shell: bash
-        run: |
-          a=crates/gui/src/app
-          git checkout ac53e4a -- $a/customise.rs $a/customise/settings.rs $a/layers.rs $a/session.rs crates/gui/ui/parts/slider.slint
-          git diff --cached --stat
-          cargo test --locked -p gui --test ui customise::settings 2>&1 | tee out.txt || true
-          grep -E -A4 "^test .*(ok|FAILED)$|test result|panicked" out.txt
-
-  # TEMPORARY
-  tmp-site:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: rustup target add wasm32-unknown-unknown
-      - run: cargo xtask presets index
-      - run: cargo xtask site
-      - run: node site/js/engine.check.mjs
-      - run: time node site/js/site.check.mjs pages
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-      - run: time node site/js/site.check.mjs effects
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-      - name: without the fix of W4 the check of W5 fails
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-        run: |
-          git show ac53e4a:site/js/effects/dials.js > site/js/effects/dials.js
-          if node site/js/site.check.mjs effects > out.txt 2>&1; then echo "it passed"; exit 1; fi
-          grep -iE "fail|decimals" out.txt
 
   # Everything else in the workspace (window, daemon, xtask, tests and examples included) compiles.
   check:
