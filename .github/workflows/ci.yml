@@ -5,9 +5,10 @@ on:
     branches: [main]
   pull_request:
 
-# A new push replaces the run of the one before, except on main: every commit there keeps its result.
+# A new push replaces the run of the one before, except on main: every commit there keeps its result. A group of
+# its own per commit there, or a third push would still cancel the second one's waiting run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Jobs get a read-only token. Releases are built by release.yml on a v* tag.

@@ -1,0 +1,31 @@
+name: site-check
+
+# What pages.yml proves before it publishes, asked of a pull request: the site's data and wasm build, and the engine
+# in them renders what the native tests saved (the "never dark" rule among it). Nothing here can publish.
+on:
+  pull_request:
+    paths: ['presets/**', 'site/**', 'xtask/**', 'crates/**', '.github/workflows/site-check.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo xtask presets index
+      - run: cargo xtask site
+      - run: node site/js/engine.check.mjs
