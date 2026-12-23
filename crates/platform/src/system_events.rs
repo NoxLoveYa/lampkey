@@ -57,7 +57,21 @@ pub struct Handlers {
 /// Keeps the notification window alive; dropping it stops the callbacks.
 pub struct SystemEvents {
     #[cfg(windows)]
-    _window: imp::Window,
+    window: imp::Window,
+}
+
+impl SystemEvents {
+    /// Whether the session is locked right now. `None` when nobody can say: Windows would not send lock
+    /// notifications, or does not answer. Asked after those are registered, so no change in between is lost.
+    #[cfg(windows)]
+    pub fn session_locked(&self) -> Option<bool> {
+        self.window.session_locked()
+    }
+
+    #[cfg(not(windows))]
+    pub fn session_locked(&self) -> Option<bool> {
+        None
+    }
 }
 
 /// Creates a hidden window on the calling thread. The thread must run a message loop for callbacks to arrive.
@@ -65,7 +79,7 @@ pub struct SystemEvents {
 #[cfg(windows)]
 pub fn install(handlers: Handlers) -> io::Result<SystemEvents> {
     Ok(SystemEvents {
-        _window: imp::Window::new(handlers)?,
+        window: imp::Window::new(handlers)?,
     })
 }
 
@@ -79,7 +93,7 @@ pub fn install(_handlers: Handlers) -> io::Result<SystemEvents> {
 #[cfg(windows)]
 pub fn install_end_session(on_end_session: Box<dyn Fn()>) -> io::Result<SystemEvents> {
     Ok(SystemEvents {
-        _window: imp::Window::end_session(on_end_session)?,
+        window: imp::Window::end_session(on_end_session)?,
     })
 }
 
@@ -100,7 +114,7 @@ pub fn present_usb() -> io::Result<Vec<UsbId>> {
 }
 
 #[cfg(windows)]
-pub(crate) use imp::{interface_path, present_interfaces};
+pub(crate) use imp::{interface_path, present_interfaces, watch_interfaces};
 
 /// Reads the ids out of a USB device interface path such as
 /// `\\?\USB#VID_31E3&PID_1400#6&2a1d3b0&0&3#{a5dcbf10-6530-11d2-901f-00c04fb951ed}`.
@@ -162,7 +176,9 @@ mod imp {
                     UnregisterPowerSettingNotification,
                 },
                 RemoteDesktop::{
-                    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
+                    NOTIFY_FOR_THIS_SESSION, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION,
+                    WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK, WTSFreeMemory, WTSINFOEXW,
+                    WTSQuerySessionInformationW, WTSRegisterSessionNotification, WTSSessionInfoEx,
                     WTSUnRegisterSessionNotification,
                 },
             },
@@ -276,21 +292,7 @@ mod imp {
         pub fn new(handlers: Handlers) -> io::Result<Self> {
             let mut window = Self::hidden(CLASS_NAME, handlers)?;
             let hwnd = window.hwnd;
-            let filter = DEV_BROADCAST_DEVICEINTERFACE_W {
-                dbcc_size: mem::size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32,
-                dbcc_devicetype: DBT_DEVTYP_DEVICEINTERFACE,
-                dbcc_reserved: 0,
-                dbcc_classguid: USB_DEVICE,
-                dbcc_name: [0],
-            };
-            // SAFETY: `hwnd` is our window; `filter` is a valid DEV_BROADCAST_DEVICEINTERFACE_W.
-            let notification = unsafe {
-                RegisterDeviceNotificationW(
-                    hwnd,
-                    ptr::from_ref(&filter).cast(),
-                    DEVICE_NOTIFY_WINDOW_HANDLE,
-                )
-            };
+            let notification = watch_interfaces(hwnd, USB_DEVICE);
             if notification.is_null() {
                 return Err(io::Error::last_os_error());
             }
@@ -318,6 +320,75 @@ mod imp {
             window.session = session;
             window.power = power;
             Ok(window)
+        }
+
+        pub fn session_locked(&self) -> Option<bool> {
+            if !self.session {
+                return None;
+            }
+            match session_flags() {
+                Ok(flags) => locked_by(flags),
+                Err(e) => {
+                    log::warn!("cannot ask whether the session is locked: {e}");
+                    None
+                }
+            }
+        }
+    }
+
+    /// Asks for `WM_DEVICECHANGE` on `hwnd` about the interfaces of `class`. Null when Windows refuses (the last
+    /// OS error says why); else the caller ends it with `UnregisterDeviceNotification`.
+    pub(crate) fn watch_interfaces(hwnd: HWND, class: GUID) -> HDEVNOTIFY {
+        let filter = DEV_BROADCAST_DEVICEINTERFACE_W {
+            dbcc_size: mem::size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32,
+            dbcc_devicetype: DBT_DEVTYP_DEVICEINTERFACE,
+            dbcc_reserved: 0,
+            dbcc_classguid: class,
+            dbcc_name: [0],
+        };
+        // SAFETY: `hwnd` is the caller's window; `filter` is a valid DEV_BROADCAST_DEVICEINTERFACE_W.
+        unsafe {
+            RegisterDeviceNotificationW(
+                hwnd,
+                ptr::from_ref(&filter).cast(),
+                DEVICE_NOTIFY_WINDOW_HANDLE,
+            )
+        }
+    }
+
+    /// The `SessionFlags` of this process's session.
+    fn session_flags() -> io::Result<i32> {
+        let mut buffer = ptr::null_mut();
+        let mut len = 0u32;
+        // SAFETY: valid out pointers; on success `buffer` holds `len` bytes, freed below.
+        let ok = unsafe {
+            WTSQuerySessionInformationW(
+                WTS_CURRENT_SERVER_HANDLE,
+                WTS_CURRENT_SESSION,
+                WTSSessionInfoEx,
+                &mut buffer,
+                &mut len,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let info = buffer.cast::<WTSINFOEXW>();
+        // SAFETY: the length is checked first; level 1 says the union holds `WTSInfoExLevel1`.
+        let flags = unsafe {
+            (len as usize >= mem::size_of::<WTSINFOEXW>() && (*info).Level == 1)
+                .then(|| (*info).Data.WTSInfoExLevel1.SessionFlags)
+        };
+        // SAFETY: `buffer` came from WTSQuerySessionInformationW and is freed once.
+        unsafe { WTSFreeMemory(buffer.cast()) };
+        flags.ok_or_else(|| io::Error::other("unknown session information"))
+    }
+
+    fn locked_by(flags: i32) -> Option<bool> {
+        match flags as u32 {
+            WTS_SESSIONSTATE_LOCK => Some(true),
+            WTS_SESSIONSTATE_UNLOCK => Some(false),
+            _ => None,
         }
     }
 
@@ -574,6 +645,15 @@ mod imp {
             // SAFETY: a window of this thread.
             unsafe { SendMessageW(window.hwnd, WM_ENDSESSION, 1, 0) };
             assert_eq!(ended.get(), 1);
+        }
+
+        #[test]
+        fn only_a_session_said_to_be_unlocked_counts_as_unlocked() {
+            assert_eq!(locked_by(1), Some(false));
+            assert_eq!(locked_by(0), Some(true));
+            assert_eq!(locked_by(-1), None, "unknown");
+            // Whatever the runner's session is, the question itself is answered.
+            session_flags().unwrap();
         }
 
         #[test]

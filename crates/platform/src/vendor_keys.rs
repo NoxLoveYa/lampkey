@@ -178,14 +178,17 @@ pub(crate) mod imp {
         thread::{self, JoinHandle},
     };
 
-    use led_core::Usages;
+    use led_core::{KeyInterface, Usages};
     use widestring::U16CString;
     use windows_sys::Win32::{
         Devices::HumanInterfaceDevice::{
             GUID_DEVINTERFACE_HID, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FreePreparsedData,
             HidD_GetPreparsedData, HidP_GetCaps,
         },
-        Foundation::{ERROR_IO_PENDING, GENERIC_READ, INVALID_HANDLE_VALUE, WAIT_OBJECT_0},
+        Foundation::{
+            ERROR_DEVICE_NOT_CONNECTED, ERROR_IO_PENDING, GENERIC_READ, INVALID_HANDLE_VALUE,
+            WAIT_OBJECT_0,
+        },
         Storage::FileSystem::{
             CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
             ReadFile,
@@ -198,6 +201,23 @@ pub(crate) mod imp {
 
     use super::Interfaces;
     use crate::system_events::{self, UsbId, parse_hid_path};
+
+    /// The paths of the HID interfaces present right now.
+    pub fn present_hid() -> io::Result<Vec<String>> {
+        system_events::present_interfaces(&GUID_DEVINTERFACE_HID)
+    }
+
+    /// [`open_device`], or a test's stand-in.
+    pub type Opener = fn(&str, u16) -> io::Result<Option<(OwnedHandle, usize)>>;
+
+    /// A device that is just being unplugged is no news.
+    pub fn failure_level(error: &io::Error) -> log::Level {
+        if error.raw_os_error() == Some(ERROR_DEVICE_NOT_CONNECTED as i32) {
+            log::Level::Debug
+        } else {
+            log::Level::Warn
+        }
+    }
 
     /// What a reader tells its owner, on the reader's thread.
     pub enum Report {
@@ -214,7 +234,7 @@ pub(crate) mod imp {
     pub struct Boards {
         interfaces: Interfaces,
         open: Vec<Open>,
-        /// Paths not to try again until they are plugged in anew or all were closed: no retry loop.
+        /// Paths not to try again until they are plugged in anew: no retry loop, one log line.
         failed: Vec<String>,
         next_id: u32,
     }
@@ -240,9 +260,31 @@ pub(crate) mod imp {
             }
         }
 
+        /// Whether `path` is a HID interface of one of these boards.
+        pub fn concerns(&self, path: &str) -> bool {
+            parse_hid_path(path).is_some_and(|usb| self.interface_of(usb).is_some())
+        }
+
+        fn interface_of(&self, usb: UsbId) -> Option<KeyInterface> {
+            self.interfaces
+                .iter()
+                .find(|(ids, _)| ids.iter().any(|m| m.matches(usb.vid, usb.pid)))
+                .map(|&(_, interface)| interface)
+        }
+
         /// The path was plugged in: it is worth a new try.
         pub fn arrived(&mut self, path: &str) {
             self.failed.retain(|p| !p.eq_ignore_ascii_case(path));
+        }
+
+        /// The path was unplugged, also when it is back already: its reader is dead. Returns that reader's id.
+        pub fn removed(&mut self, path: &str) -> Option<u32> {
+            self.arrived(path);
+            let at = self
+                .open
+                .iter()
+                .position(|o| o.path.eq_ignore_ascii_case(path))?;
+            Some(self.open.remove(at).id)
         }
 
         /// The read of `id` failed. `false`: it was closed already.
@@ -254,22 +296,29 @@ pub(crate) mod imp {
             true
         }
 
-        /// Ends every reader.
-        pub fn close(&mut self) {
-            self.open.clear();
-            self.failed.clear();
+        /// Ends every reader. Returns their ids.
+        pub fn close(&mut self) -> Vec<u32> {
+            self.open.drain(..).map(|o| o.id).collect()
         }
 
-        /// Makes what is open match what is plugged in. `report` makes the callback of a new reader from its id.
+        #[cfg(test)]
+        pub fn ids(&self) -> Vec<u32> {
+            self.open.iter().map(|o| o.id).collect()
+        }
+
+        /// Makes what is open match what `present` says is plugged in. `report` makes the callback of a new reader
+        /// from its id.
         pub fn sync<F: Fn(Report) + Send + 'static>(
             &mut self,
+            present: fn() -> io::Result<Vec<String>>,
+            open: Opener,
             report: impl Fn(u32) -> F,
         ) -> Changes {
             let mut changes = Changes::default();
             if self.interfaces.is_empty() {
                 return changes;
             }
-            let present = match system_events::present_interfaces(&GUID_DEVINTERFACE_HID) {
+            let present = match present() {
                 Ok(present) => present,
                 Err(e) => {
                     log::warn!("cannot list the HID devices: {e}");
@@ -291,11 +340,7 @@ pub(crate) mod imp {
                 let Some(usb) = parse_hid_path(path).filter(|_| !known) else {
                     continue;
                 };
-                let Some(&(_, interface)) = self
-                    .interfaces
-                    .iter()
-                    .find(|(ids, _)| ids.iter().any(|m| m.matches(usb.vid, usb.pid)))
-                else {
+                let Some(interface) = self.interface_of(usb) else {
                     continue;
                 };
                 let id = self.next_id;
@@ -322,8 +367,9 @@ pub(crate) mod imp {
                     }
                     Ok(None) => {}
                     Err(e) => {
-                        log::warn!(
-                            "cannot open a HID interface of {:04x}:{:04x}, its keys come from Raw Input: {e}",
+                        log::log!(
+                            failure_level(&e),
+                            "cannot open the key interface of {:04x}:{:04x}, its keys come from Raw Input: {e}",
                             usb.vid,
                             usb.pid
                         );
@@ -355,11 +401,26 @@ pub(crate) mod imp {
         Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
     }
 
-    /// Opens `path` to read, with the length of its input reports, when its usage page is `usage_page`.
-    fn open(path: &str, usage_page: u16) -> io::Result<Option<(OwnedHandle, usize)>> {
+    /// Opens `path` to read, with the length of its input reports, when its usage page is `usage_page`. An error
+    /// is one of that collection; what cannot even be asked about is taken for another one.
+    pub fn open_device(path: &str, usage_page: u16) -> io::Result<Option<(OwnedHandle, usize)>> {
         let path = U16CString::from_str(path).map_err(io::Error::other)?;
+        let len = match report_length(&path, usage_page) {
+            Ok(Some(len)) => len,
+            Ok(None) => return Ok(None),
+            Err(e) => {
+                log::debug!("cannot ask what a HID collection is: {e}");
+                return Ok(None);
+            }
+        };
+        let file = create_file(&path, GENERIC_READ, FILE_FLAG_OVERLAPPED)?;
+        Ok(Some((file, len)))
+    }
+
+    /// The length of the input reports of the collection at `path`, when its usage page is `usage_page`.
+    fn report_length(path: &U16CString, usage_page: u16) -> io::Result<Option<usize>> {
         // No access rights: enough to ask what the collection is, also for a keyboard one.
-        let query = create_file(&path, 0, 0)?;
+        let query = create_file(path, 0, 0)?;
         let mut data = 0;
         // SAFETY: an open HID handle and a valid out pointer.
         if unsafe { HidD_GetPreparsedData(query.as_raw_handle(), &mut data) } == 0 {
@@ -376,11 +437,8 @@ pub(crate) mod imp {
         if status != HIDP_STATUS_SUCCESS {
             return Err(io::Error::other("cannot read the HID capabilities"));
         }
-        if caps.UsagePage != usage_page || caps.InputReportByteLength == 0 {
-            return Ok(None);
-        }
-        let file = create_file(&path, GENERIC_READ, FILE_FLAG_OVERLAPPED)?;
-        Ok(Some((file, usize::from(caps.InputReportByteLength))))
+        let found = caps.UsagePage == usage_page && caps.InputReportByteLength != 0;
+        Ok(found.then(|| usize::from(caps.InputReportByteLength)))
     }
 
     fn event() -> io::Result<OwnedHandle> {
@@ -506,8 +564,16 @@ pub(crate) mod imp {
     }
 
     #[cfg(test)]
-    mod tests {
-        use std::{fs::File, io::Write, sync::mpsc, time::Duration};
+    pub(crate) mod tests {
+        use std::{
+            fs::File,
+            io::Write,
+            sync::{
+                atomic::{AtomicU32, Ordering},
+                mpsc,
+            },
+            time::Duration,
+        };
 
         use windows_sys::Win32::{
             Storage::FileSystem::PIPE_ACCESS_OUTBOUND,
@@ -526,8 +592,10 @@ pub(crate) mod imp {
         }
 
         /// A pipe stands in for the device: an overlapped read end and a write end.
-        fn pipe(name: &str) -> (File, OwnedHandle) {
-            let path = format!(r"\\.\pipe\led-setter-test-{name}-{}", std::process::id());
+        pub(crate) fn pipe() -> (File, OwnedHandle) {
+            static PIPES: AtomicU32 = AtomicU32::new(0);
+            let n = PIPES.fetch_add(1, Ordering::Relaxed);
+            let path = format!(r"\\.\pipe\led-setter-test-{}-{n}", std::process::id());
             let path = U16CString::from_str(path).unwrap();
             // SAFETY: `path` is NUL-terminated; default security.
             let server = unsafe {
@@ -551,8 +619,8 @@ pub(crate) mod imp {
         #[test]
         fn changes_are_reported_a_drop_ends_a_waiting_read_and_a_failed_one_is_told() {
             let wait = Duration::from_secs(30);
-            let start = |name: &str| {
-                let (server, client) = pipe(name);
+            let start = || {
+                let (server, client) = pipe();
                 let (tx, rx) = mpsc::channel();
                 let reader = Reader::start(client, 2, one_key, move |r| {
                     let _ = tx.send(match r {
@@ -564,7 +632,7 @@ pub(crate) mod imp {
                 (server, reader, rx)
             };
 
-            let (mut device, reader, seen) = start("stop");
+            let (mut device, reader, seen) = start();
             device.write_all(&[0, 4]).unwrap();
             assert_eq!(seen.recv_timeout(wait), Ok(Some((4, true))));
             device.write_all(&[0, 4]).unwrap(); // the same keys: nothing
@@ -573,9 +641,19 @@ pub(crate) mod imp {
             drop(reader); // joins the thread, which waits in a read
             assert!(seen.recv_timeout(wait).is_err(), "no loss is told");
 
-            let (device, _reader, seen) = start("lost");
+            let (device, _reader, seen) = start();
             drop(device);
             assert_eq!(seen.recv_timeout(wait), Ok(None));
+        }
+
+        #[test]
+        fn only_a_failure_of_the_matching_collection_is_one() {
+            // What cannot be asked about may be any collection: no error to warn of.
+            assert!(matches!(open_device(r"\\?\HID#nothing", 0xFF53), Ok(None)));
+            let gone = io::Error::from_raw_os_error(ERROR_DEVICE_NOT_CONNECTED as i32);
+            assert_eq!(failure_level(&gone), log::Level::Debug);
+            let denied = io::Error::from_raw_os_error(5);
+            assert_eq!(failure_level(&denied), log::Level::Warn);
         }
     }
 }

@@ -61,12 +61,6 @@ impl Host for SystemHost {
         }
     }
 
-    fn session_locked(&self, locked: bool) {
-        if let Some(handle) = &self.input.lock().unwrap_or_else(|e| e.into_inner()).handle {
-            handle.set_locked(locked);
-        }
-    }
-
     fn check_held_keys(&self) {
         if let Some(handle) = &self.input.lock().unwrap_or_else(|e| e.into_inner()).handle {
             handle.check_held();

@@ -600,7 +600,6 @@ fn a_session_lock_releases_the_keys_that_were_down() {
     r.wait_for("the key to fade", nothing_held);
     r.req(Request::GetSettings);
     assert_eq!(previews(&r).last().unwrap().1, [], "no key is down");
-    assert_eq!(*r.host.session_locks.lock().unwrap(), [true, false]);
 }
 
 /// A release that goes to an elevated window never arrives: the input source is asked about the keys down.

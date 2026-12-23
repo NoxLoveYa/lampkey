@@ -5,9 +5,10 @@
 //! some effect or the GUI's live preview needs key events; [`should_register`] is that rule. Scan codes become
 //! [`KeyId`]s here and key repeat is dropped; nothing is logged or stored.
 //!
-//! Raw Input brings nothing while a window with administrator rights has the focus, so under the same rule (and only
-//! while the session is unlocked) the window also has the keyboards' own key interfaces read (`vendor_keys`), and
-//! merges both (`key_merge`).
+//! Raw Input brings nothing while a window with administrator rights has the focus, so under the same rule the window
+//! also has the keyboards' own key interfaces read (`vendor_keys`), and merges both (`key_merge`). Those interfaces
+//! would also be heard at a lock screen or a UAC prompt, so they are open only while the session is unlocked, the
+//! display is on and the user's own desktop has the input.
 
 use std::{collections::BTreeMap, io};
 
@@ -293,12 +294,21 @@ impl RawInputHandle {
     }
 
     /// The session locked or unlocked: the window releases and forgets every key (see [`KeyTracker::clear`]), and
-    /// reads no key interface while locked. Posted like `set_registered`.
+    /// reads no key interface while locked. It starts out locked: unlocked has to be said. Posted like
+    /// `set_registered`.
     pub fn set_locked(&self, locked: bool) {
         #[cfg(windows)]
         imp::post_locked(self.hwnd, locked);
         #[cfg(not(windows))]
         let _ = locked;
+    }
+
+    /// The display turned off or on: no key interface is read while it is off. Posted like `set_registered`.
+    pub fn set_display_off(&self, off: bool) {
+        #[cfg(windows)]
+        imp::post_display_off(self.hwnd, off);
+        #[cfg(not(windows))]
+        let _ = off;
     }
 }
 
@@ -307,12 +317,19 @@ mod imp {
     use std::{cell::RefCell, io, mem, ptr};
 
     use led_core::{KeyId, KeyState};
-    use widestring::U16CString;
+    use widestring::{U16CStr, U16CString};
     use windows_sys::Win32::{
         Devices::HumanInterfaceDevice::GUID_DEVINTERFACE_HID,
         Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM},
-        System::LibraryLoader::GetModuleHandleW,
+        System::{
+            LibraryLoader::GetModuleHandleW,
+            StationsAndDesktops::{
+                CloseDesktop, DESKTOP_READOBJECTS, GetUserObjectInformationW, OpenInputDesktop,
+                UOI_NAME,
+            },
+        },
         UI::{
+            Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
             Input::{
                 GetRawInputData, GetRawInputDeviceInfoW, HRAWINPUT,
                 KeyboardAndMouse::GetAsyncKeyState, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER,
@@ -320,11 +337,10 @@ mod imp {
                 RegisterRawInputDevices,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DBT_DEVICEARRIVAL, DBT_DEVTYP_DEVICEINTERFACE,
-                DEV_BROADCAST_DEVICEINTERFACE_W, DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW,
-                DestroyWindow, HDEVNOTIFY, HWND_MESSAGE, PostMessageW, RegisterClassExW,
-                RegisterDeviceNotificationW, UnregisterDeviceNotification, WM_APP, WM_DEVICECHANGE,
-                WM_INPUT, WNDCLASSEXW,
+                CreateWindowExW, DBT_DEVICEREMOVECOMPLETE, DefWindowProcW, DestroyWindow,
+                EVENT_SYSTEM_DESKTOPSWITCH, HDEVNOTIFY, HWND_MESSAGE, PostMessageW,
+                RegisterClassExW, UnregisterDeviceNotification, WINEVENT_OUTOFCONTEXT, WM_APP,
+                WM_DEVICECHANGE, WM_INPUT, WNDCLASSEXW,
             },
         },
     };
@@ -335,7 +351,7 @@ mod imp {
         system_events::{self, UsbId, parse_hid_path},
         vendor_keys::{
             Interfaces,
-            imp::{Boards, Report},
+            imp::{Boards, Opener, Report, failure_level, open_device, present_hid},
             key_from_usage,
         },
     };
@@ -351,6 +367,8 @@ mod imp {
     const WM_BOARD_KEY: u32 = WM_APP + 4;
     /// From a reader that ends: `wParam` is its id, `lParam` the OS error.
     const WM_BOARD_LOST: u32 = WM_APP + 5;
+    /// `wParam`: 1 the display turned off, 0 on.
+    const WM_SET_DISPLAY_OFF: u32 = WM_APP + 6;
     const BOARD_DOWN: LPARAM = 0x100;
     const USAGE_PAGE_GENERIC: u16 = 0x01;
     const USAGE_KEYBOARD: u16 = 0x06;
@@ -361,11 +379,18 @@ mod imp {
     type OnKey = Box<dyn Fn(KeyId, KeyState)>;
 
     struct State {
+        hwnd: HWND,
         on_key: OnKey,
         merge: KeyMerge,
         boards: Boards,
         registered: bool,
         locked: bool,
+        display_off: bool,
+        /// Whether the user's own desktop has the input: not at a UAC prompt or the Ctrl+Alt+Del screen. This and
+        /// the two below ask Windows; tests answer for it.
+        on_default: fn() -> bool,
+        present: fn() -> io::Result<Vec<String>>,
+        open: Opener,
     }
 
     impl State {
@@ -375,6 +400,12 @@ mod imp {
             }
         }
 
+        /// The key interface `id` is closed: its keys go up.
+        fn closed(&mut self, id: u32) {
+            let up = self.merge.close(id);
+            self.release(up);
+        }
+
         /// Closes the key interfaces, then releases and forgets every key.
         fn forget(&mut self) {
             self.boards.close();
@@ -382,18 +413,21 @@ mod imp {
             self.release(down);
         }
 
-        /// Opens and closes key interfaces to match what is plugged in, while keys are wanted.
-        fn sync(&mut self, hwnd: HWND) {
-            if !self.registered || self.locked {
+        /// Opens and closes key interfaces to match what is plugged in. They are open only while keys are wanted
+        /// and the user is at the keyboard's own desktop.
+        fn sync(&mut self) {
+            if !self.registered || self.locked || self.display_off || !(self.on_default)() {
+                for id in self.boards.close() {
+                    self.closed(id);
+                }
                 return;
             }
-            let hwnd = hwnd as isize;
-            let changes = self
-                .boards
-                .sync(|id| move |report| post_report(hwnd, id, report));
+            let hwnd = self.hwnd as isize;
+            let changes = self.boards.sync(self.present, self.open, |id| {
+                move |report| post_report(hwnd, id, report)
+            });
             for id in changes.closed {
-                let up = self.merge.close(id);
-                self.release(up);
+                self.closed(id);
             }
             for (id, usb) in changes.opened {
                 self.merge.open(id, usb);
@@ -422,6 +456,44 @@ mod imp {
         unsafe { PostMessageW(hwnd as HWND, msg, id as WPARAM, lparam) };
     }
 
+    /// Whether the desktop that has the input is the user's own. Another one cannot be opened, or has another name.
+    fn on_default_desktop() -> bool {
+        // SAFETY: the current user's desktop, not inherited, to read its name.
+        let desktop = unsafe { OpenInputDesktop(0, 0, DESKTOP_READOBJECTS) };
+        if desktop.is_null() {
+            return false;
+        }
+        let mut name = [0u16; 16]; // a longer name fails the call, and is not "Default" anyway
+        // SAFETY: `name` has the size passed, in bytes; the handle is open and closed once.
+        let read = unsafe {
+            let read = GetUserObjectInformationW(
+                desktop,
+                UOI_NAME,
+                name.as_mut_ptr().cast(),
+                mem::size_of_val(&name) as u32,
+                ptr::null_mut(),
+            );
+            CloseDesktop(desktop);
+            read
+        };
+        read != 0
+            && U16CStr::from_slice_truncate(&name)
+                .is_ok_and(|n| n.to_string_lossy().eq_ignore_ascii_case("Default"))
+    }
+
+    /// The input moved to another desktop, or back.
+    unsafe extern "system" fn desktop_switched(
+        _hook: HWINEVENTHOOK,
+        _event: u32,
+        _hwnd: HWND,
+        _object: i32,
+        _child: i32,
+        _thread: u32,
+        _time: u32,
+    ) {
+        with_state(State::sync);
+    }
+
     thread_local! {
         // The window procedure is a bare function; the state lives where it can find it, on the window's thread.
         static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
@@ -431,6 +503,8 @@ mod imp {
         hwnd: HWND,
         /// Arrivals and removals of HID interfaces, for the key interfaces.
         notification: HDEVNOTIFY,
+        /// Desktop switches, for the key interfaces.
+        hook: HWINEVENTHOOK,
     }
 
     impl Window {
@@ -479,21 +553,55 @@ mod imp {
             if hwnd.is_null() {
                 return Err(io::Error::last_os_error());
             }
-            let notification = if interfaces.is_empty() {
-                ptr::null_mut()
-            } else {
-                watch_hid(hwnd)
-            };
+            let mut notification = ptr::null_mut();
+            let mut hook = ptr::null_mut();
+            let mut on_default: fn() -> bool = on_default_desktop;
+            if !interfaces.is_empty() {
+                notification = system_events::watch_interfaces(hwnd, GUID_DEVINTERFACE_HID);
+                if notification.is_null() {
+                    // A board plugged in later is then read only once keys are wanted anew.
+                    log::warn!(
+                        "no HID device notifications: {}",
+                        io::Error::last_os_error()
+                    );
+                }
+                // SAFETY: an out-of-context hook needs no module; it calls back on this thread, in its loop.
+                hook = unsafe {
+                    SetWinEventHook(
+                        EVENT_SYSTEM_DESKTOPSWITCH,
+                        EVENT_SYSTEM_DESKTOPSWITCH,
+                        ptr::null_mut(),
+                        Some(desktop_switched),
+                        0,
+                        0,
+                        WINEVENT_OUTOFCONTEXT,
+                    )
+                };
+                if hook.is_null() {
+                    // A UAC prompt would go unnoticed: the interfaces stay closed.
+                    log::warn!("no desktop switch notifications, keys come from Raw Input alone");
+                    on_default = || false;
+                }
+            }
             STATE.with(|s| {
                 *s.borrow_mut() = Some(State {
+                    hwnd,
                     on_key,
                     merge: KeyMerge::default(),
                     boards: Boards::new(interfaces),
                     registered: false,
-                    locked: false,
+                    locked: true,
+                    display_off: false,
+                    on_default,
+                    present: present_hid,
+                    open: open_device,
                 })
             });
-            Ok(Self { hwnd, notification })
+            Ok(Self {
+                hwnd,
+                notification,
+                hook,
+            })
         }
 
         pub fn hwnd(&self) -> isize {
@@ -506,6 +614,9 @@ mod imp {
             apply(self.hwnd, false);
             // SAFETY: the handles were made by `new` on this thread and are released once.
             unsafe {
+                if !self.hook.is_null() {
+                    UnhookWinEvent(self.hook);
+                }
                 if !self.notification.is_null() {
                     UnregisterDeviceNotification(self.notification);
                 }
@@ -513,32 +624,6 @@ mod imp {
             }
             STATE.with(|s| *s.borrow_mut() = None);
         }
-    }
-
-    /// Null when Windows refuses: a board plugged in later is then read only once keys are wanted anew.
-    fn watch_hid(hwnd: HWND) -> HDEVNOTIFY {
-        let filter = DEV_BROADCAST_DEVICEINTERFACE_W {
-            dbcc_size: mem::size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32,
-            dbcc_devicetype: DBT_DEVTYP_DEVICEINTERFACE,
-            dbcc_reserved: 0,
-            dbcc_classguid: GUID_DEVINTERFACE_HID,
-            dbcc_name: [0],
-        };
-        // SAFETY: `hwnd` is our window; `filter` is a valid DEV_BROADCAST_DEVICEINTERFACE_W.
-        let notification = unsafe {
-            RegisterDeviceNotificationW(
-                hwnd,
-                ptr::from_ref(&filter).cast(),
-                DEVICE_NOTIFY_WINDOW_HANDLE,
-            )
-        };
-        if notification.is_null() {
-            log::warn!(
-                "no HID device notifications: {}",
-                io::Error::last_os_error()
-            );
-        }
-        notification
     }
 
     pub fn post_registered(hwnd: isize, on: bool) {
@@ -549,6 +634,11 @@ mod imp {
     pub fn post_locked(hwnd: isize, locked: bool) {
         // SAFETY: as in `post_registered`.
         unsafe { PostMessageW(hwnd as HWND, WM_SET_LOCKED, usize::from(locked), 0) };
+    }
+
+    pub fn post_display_off(hwnd: isize, off: bool) {
+        // SAFETY: as in `post_registered`.
+        unsafe { PostMessageW(hwnd as HWND, WM_SET_DISPLAY_OFF, usize::from(off), 0) };
     }
 
     pub fn post_check_held(hwnd: isize) {
@@ -596,7 +686,7 @@ mod imp {
         }
         with_state(|state| {
             state.registered = on;
-            state.sync(hwnd);
+            state.sync();
         });
     }
 
@@ -615,7 +705,14 @@ mod imp {
                 with_state(|state| {
                     state.locked = wparam != 0;
                     state.forget();
-                    state.sync(hwnd);
+                    state.sync();
+                });
+                0
+            }
+            WM_SET_DISPLAY_OFF => {
+                with_state(|state| {
+                    state.display_off = wparam != 0;
+                    state.sync();
                 });
                 0
             }
@@ -638,12 +735,12 @@ mod imp {
                 with_state(|state| {
                     let id = wparam as u32;
                     if state.boards.lost(id) {
-                        log::warn!(
-                            "cannot read the key interface of a keyboard, its keys come from Raw Input: {}",
-                            io::Error::from_raw_os_error(lparam as i32)
+                        let error = io::Error::from_raw_os_error(lparam as i32);
+                        log::log!(
+                            failure_level(&error),
+                            "cannot read the key interface of a keyboard, its keys come from Raw Input: {error}"
                         );
-                        let up = state.merge.close(id);
-                        state.release(up);
+                        state.closed(id);
                     }
                 });
                 0
@@ -652,10 +749,20 @@ mod imp {
                 let kind = wparam as u32;
                 if let Some(path) = system_events::interface_path(kind, lparam) {
                     with_state(|state| {
-                        if kind == DBT_DEVICEARRIVAL {
+                        // Any other device is no reason to ask the boards again.
+                        if !state.boards.concerns(&path) {
+                            return;
+                        }
+                        // These notices are sent, so they overtake what a dead reader has posted: a removed path
+                        // is closed here, whether or not it is back already.
+                        if kind == DBT_DEVICEREMOVECOMPLETE {
+                            if let Some(id) = state.boards.removed(&path) {
+                                state.closed(id);
+                            }
+                        } else {
                             state.boards.arrived(&path);
                         }
-                        state.sync(hwnd);
+                        state.sync();
                     });
                 }
                 1 // TRUE
@@ -722,13 +829,31 @@ mod imp {
 
     #[cfg(test)]
     mod tests {
-        use std::{cell::RefCell as Cell, rc::Rc};
+        use std::{
+            cell::{Cell, RefCell},
+            fs::File,
+            os::windows::io::OwnedHandle,
+            rc::Rc,
+            sync::{Mutex, MutexGuard, PoisonError},
+        };
 
-        use windows_sys::Win32::UI::{
-            Input::GetRegisteredRawInputDevices, WindowsAndMessaging::SendMessageW,
+        use led_core::{KeyInterface, Usages, provider::UsbMatch};
+        use windows_sys::{
+            Win32::UI::{
+                Input::GetRegisteredRawInputDevices,
+                WindowsAndMessaging::{DBT_DEVICEARRIVAL, SendMessageW},
+            },
+            core::GUID,
         };
 
         use super::*;
+        use crate::vendor_keys::imp::tests::pipe;
+
+        /// The Raw Input registration is the process's, not the window's: one test at a time.
+        fn registration() -> MutexGuard<'static, ()> {
+            static REGISTRATION: Mutex<()> = Mutex::new(());
+            REGISTRATION.lock().unwrap_or_else(PoisonError::into_inner)
+        }
 
         fn registered() -> Vec<RAWINPUTDEVICE> {
             let mut count = 0u32;
@@ -752,7 +877,7 @@ mod imp {
 
         #[test]
         fn board_messages_become_key_events_and_a_lock_releases_them() {
-            let seen = Rc::new(Cell::new(Vec::new()));
+            let seen = Rc::new(RefCell::new(Vec::new()));
             let sink = Rc::clone(&seen);
             let on_key: OnKey = Box::new(move |k, s| sink.borrow_mut().push((k, s)));
             let window = Window::new(Vec::new(), on_key).unwrap();
@@ -785,7 +910,8 @@ mod imp {
 
         #[test]
         fn the_registration_follows_the_posted_state() {
-            let seen = Rc::new(Cell::new(Vec::new()));
+            let _one = registration();
+            let seen = Rc::new(RefCell::new(Vec::new()));
             let sink = Rc::clone(&seen);
             let on_key: OnKey = Box::new(move |k, s| sink.borrow_mut().push((k, s)));
             let window = Window::new(Vec::new(), on_key).unwrap();
@@ -814,6 +940,202 @@ mod imp {
                 0,
                 "dropping the window removes the registration"
             );
+        }
+
+        const BOARD: &[UsbMatch] = &[UsbMatch {
+            vid: 0x31E3,
+            pid: 0x1322,
+            pid_mask: 0xFFFF,
+        }];
+        const PATH: &str =
+            r"\\?\HID#VID_31E3&PID_1322&MI_02#test#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        const MOUSE: &str =
+            r"\\?\HID#VID_046D&PID_C52B&MI_00#test#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+
+        // What the fake Windows below answers, and how often it was asked. Each test has its own thread.
+        thread_local! {
+            static PLUGGED: Cell<bool> = const { Cell::new(true) };
+            static AT_DESKTOP: Cell<bool> = const { Cell::new(true) };
+            static REFUSE: Cell<bool> = const { Cell::new(false) };
+            static LISTED: Cell<usize> = const { Cell::new(0) };
+            static OPENED: Cell<usize> = const { Cell::new(0) };
+            /// The device ends of the pipes.
+            static DEVICES: RefCell<Vec<File>> = const { RefCell::new(Vec::new()) };
+        }
+
+        fn fake_list() -> io::Result<Vec<String>> {
+            LISTED.set(LISTED.get() + 1);
+            Ok(PLUGGED.get().then(|| PATH.to_owned()).into_iter().collect())
+        }
+
+        fn fake_open(_: &str, _: u16) -> io::Result<Option<(OwnedHandle, usize)>> {
+            OPENED.set(OPENED.get() + 1);
+            if REFUSE.get() {
+                return Err(io::Error::from_raw_os_error(5));
+            }
+            let (device, client) = pipe();
+            DEVICES.with_borrow_mut(|d| d.push(device));
+            Ok(Some((client, 2)))
+        }
+
+        type Seen = Rc<RefCell<Vec<(KeyId, KeyState)>>>;
+
+        /// A window with one board, on the fake Windows above.
+        fn board_window() -> (Window, Seen) {
+            let seen = Seen::default();
+            let sink = Rc::clone(&seen);
+            let interface = KeyInterface {
+                usage_page: 0xFF53,
+                keys_down: |_, _| None::<Usages>,
+            };
+            let on_key: OnKey = Box::new(move |k, s| sink.borrow_mut().push((k, s)));
+            let window = Window::new(vec![(BOARD, interface)], on_key).unwrap();
+            with_state(|s| {
+                s.present = fake_list;
+                s.open = fake_open;
+                s.on_default = || AT_DESKTOP.get();
+            });
+            (window, seen)
+        }
+
+        fn send(window: &Window, msg: u32, wparam: usize, lparam: LPARAM) {
+            // SAFETY: a window of this thread, so SendMessageW calls its procedure directly.
+            unsafe { SendMessageW(window.hwnd, msg, wparam, lparam) };
+        }
+
+        /// The `WM_DEVICECHANGE` Windows sends for `path`.
+        fn device(window: &Window, kind: u32, path: &str) {
+            /// A `DEV_BROADCAST_DEVICEINTERFACE_W` with room for the name.
+            #[repr(C)]
+            #[allow(dead_code)] // read by the window, through the pointer
+            struct Notice {
+                size: u32,
+                devicetype: u32,
+                reserved: u32,
+                class: GUID,
+                name: [u16; 128],
+            }
+            let mut notice = Notice {
+                size: mem::size_of::<Notice>() as u32,
+                devicetype: 5, // DBT_DEVTYP_DEVICEINTERFACE
+                reserved: 0,
+                class: GUID_DEVINTERFACE_HID,
+                name: [0; 128],
+            };
+            for (slot, unit) in notice.name.iter_mut().zip(path.encode_utf16()) {
+                *slot = unit;
+            }
+            let lparam = ptr::from_ref(&notice) as LPARAM;
+            send(window, WM_DEVICECHANGE, kind as usize, lparam);
+        }
+
+        fn open_ids() -> Vec<u32> {
+            let mut ids = Vec::new();
+            with_state(|s| ids = s.boards.ids());
+            ids
+        }
+
+        /// `(attempts to open, open interfaces)`.
+        fn opened() -> (usize, usize) {
+            (OPENED.get(), open_ids().len())
+        }
+
+        /// Turns a reason to keep the interface closed on or off.
+        type Gate = fn(&Window, bool);
+
+        #[test]
+        fn the_key_interface_is_open_only_while_keys_are_wanted_at_the_users_desktop() {
+            let _one = registration();
+            let (window, seen) = board_window();
+            send(&window, WM_SET_REGISTERED, 1, 0);
+            assert_eq!(opened(), (0, 0), "locked until someone says otherwise");
+            send(&window, WM_SET_LOCKED, 0, 0);
+            assert_eq!(opened(), (1, 1));
+
+            let gates: [(&str, Gate); 4] = [
+                ("locked", |w, on| send(w, WM_SET_LOCKED, on.into(), 0)),
+                ("display off", |w, on| {
+                    send(w, WM_SET_DISPLAY_OFF, on.into(), 0)
+                }),
+                ("secure desktop", |_, on| {
+                    AT_DESKTOP.set(!on);
+                    with_state(State::sync); // what the desktop switch hook does
+                }),
+                ("unregistered", |w, on| {
+                    send(w, WM_SET_REGISTERED, (!on).into(), 0)
+                }),
+            ];
+            for (n, (name, set)) in gates.into_iter().enumerate() {
+                let id = open_ids()[0] as usize;
+                send(&window, WM_BOARD_KEY, id, 0x04 | BOARD_DOWN);
+                seen.borrow_mut().clear();
+                set(&window, true);
+                assert_eq!(opened(), (n + 1, 0), "{name}: closed");
+                assert_eq!(*seen.borrow(), [(KeyId::KeyA, KeyState::Up)], "{name}");
+                device(&window, DBT_DEVICEARRIVAL, PATH);
+                assert_eq!(opened(), (n + 1, 0), "{name}: nothing opens");
+                set(&window, false);
+                assert_eq!(opened(), (n + 2, 1), "{name}: open again");
+            }
+        }
+
+        #[test]
+        fn a_failed_open_is_tried_once_until_a_replug() {
+            let _one = registration();
+            let (window, _seen) = board_window();
+            REFUSE.set(true);
+            send(&window, WM_SET_REGISTERED, 1, 0);
+            send(&window, WM_SET_LOCKED, 0, 0);
+            assert_eq!(opened(), (1, 0));
+            send(&window, WM_SET_LOCKED, 1, 0);
+            send(&window, WM_SET_LOCKED, 0, 0);
+            send(&window, WM_SET_DISPLAY_OFF, 1, 0);
+            send(&window, WM_SET_DISPLAY_OFF, 0, 0);
+            send(&window, WM_SET_REGISTERED, 0, 0);
+            send(&window, WM_SET_REGISTERED, 1, 0);
+            assert_eq!(opened(), (1, 0), "no retry, so no second log line");
+
+            REFUSE.set(false);
+            PLUGGED.set(false);
+            device(&window, DBT_DEVICEREMOVECOMPLETE, PATH);
+            assert_eq!(opened(), (1, 0));
+            PLUGGED.set(true);
+            device(&window, DBT_DEVICEARRIVAL, PATH);
+            assert_eq!(opened(), (2, 1));
+        }
+
+        #[test]
+        fn a_replug_whose_notices_overtake_the_lost_reader_leaves_the_interface_open() {
+            let _one = registration();
+            let (window, seen) = board_window();
+            send(&window, WM_SET_REGISTERED, 1, 0);
+            send(&window, WM_SET_LOCKED, 0, 0);
+            let old = open_ids()[0];
+            send(&window, WM_BOARD_KEY, old as usize, 0x04 | BOARD_DOWN);
+
+            // Both notices are sent, so they arrive before what the old reader posted; the path is back already.
+            device(&window, DBT_DEVICEREMOVECOMPLETE, PATH);
+            device(&window, DBT_DEVICEARRIVAL, PATH);
+            send(&window, WM_BOARD_LOST, old as usize, 31);
+
+            use KeyState::{Down, Up};
+            assert_eq!(*seen.borrow(), [(KeyId::KeyA, Down), (KeyId::KeyA, Up)]);
+            assert_eq!(opened(), (2, 1));
+            assert_ne!(open_ids()[0], old);
+        }
+
+        #[test]
+        fn another_device_does_not_ask_the_boards_again() {
+            let _one = registration();
+            let (window, _seen) = board_window();
+            send(&window, WM_SET_REGISTERED, 1, 0);
+            send(&window, WM_SET_LOCKED, 0, 0);
+            let listed = LISTED.get();
+            device(&window, DBT_DEVICEARRIVAL, MOUSE);
+            device(&window, DBT_DEVICEREMOVECOMPLETE, MOUSE);
+            assert_eq!(LISTED.get(), listed);
+            device(&window, DBT_DEVICEARRIVAL, PATH);
+            assert_eq!(LISTED.get(), listed + 1);
         }
     }
 }
