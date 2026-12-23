@@ -1,9 +1,10 @@
 //! One stream of key events from two kinds of source: Raw Input, and the keyboards' own key interfaces
 //! (`vendor_keys`). A key is down while any source holds it, and only the change of that is passed on.
 //!
-//! A board with an open interface sends each press twice. Its Raw Input press is dropped, but only for the keys the
-//! interface has itself reported: a key it does not name (an advanced key, or an interface that stays silent) keeps
-//! arriving as before. Releases are never dropped; one for a key Raw Input does not hold is nothing anyway.
+//! A board with an open interface sends each press twice. Its Raw Input press is dropped while the board holds the
+//! key, or when the board reported a press whose copy has not come yet. Nothing is remembered for longer: a key the
+//! interface stops reporting (another profile, an advanced key) keeps arriving through Raw Input. Releases are never
+//! dropped; one for a key Raw Input does not hold is nothing anyway.
 
 use std::collections::BTreeSet;
 
@@ -16,8 +17,19 @@ struct Board {
     id: u32,
     usb: UsbId,
     down: BTreeSet<KeyId>,
-    /// Every key reported since it was opened.
-    named: BTreeSet<KeyId>,
+    /// Pressed on the board, its Raw Input copy not seen yet. It may never come (an elevated window).
+    owed: BTreeSet<KeyId>,
+    /// Presses whose Raw Input copy was dropped, until its release: its repeats are dropped too.
+    swallowed: BTreeSet<KeyId>,
+}
+
+impl Board {
+    /// Whether a Raw Input press of `key` from this board is a copy.
+    fn expects(&self, key: KeyId) -> bool {
+        [&self.down, &self.owed, &self.swallowed]
+            .iter()
+            .any(|keys| keys.contains(&key))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -33,7 +45,8 @@ impl KeyMerge {
             id,
             usb,
             down: BTreeSet::new(),
-            named: BTreeSet::new(),
+            owed: BTreeSet::new(),
+            swallowed: BTreeSet::new(),
         });
     }
 
@@ -51,7 +64,7 @@ impl KeyMerge {
     }
 
     /// A Raw Input make or break. `from` gives the USB ids of the keyboard it came from, and is asked only when a
-    /// board has reported this key.
+    /// board may have reported this press.
     pub fn raw(
         &mut self,
         key: KeyId,
@@ -59,14 +72,21 @@ impl KeyMerge {
         is_break: bool,
         from: impl FnOnce() -> Option<UsbId>,
     ) -> Option<KeyState> {
-        if !is_break
-            && self.boards.iter().any(|b| b.named.contains(&key))
+        if is_break {
+            for board in &mut self.boards {
+                board.swallowed.remove(&key);
+            }
+        } else if self.boards.iter().any(|b| b.expects(key))
             && let Some(usb) = from()
-            && self
+            && let Some(board) = self
                 .boards
-                .iter()
-                .any(|b| b.usb == usb && b.named.contains(&key))
+                .iter_mut()
+                .find(|b| b.usb == usb && b.expects(key))
         {
+            // A repeat of a dropped press changes nothing; the first copy settles what was owed.
+            if board.owed.remove(&key) || board.down.contains(&key) {
+                board.swallowed.insert(key);
+            }
             return None;
         }
         let was = self.is_down(key);
@@ -79,10 +99,13 @@ impl KeyMerge {
     /// A key went down or up on a board's interface.
     pub fn board(&mut self, id: u32, key: KeyId, down: bool) -> Option<KeyState> {
         let was = self.is_down(key);
+        let raw_holds = self.raw.holds(key);
         // A change still on its way from a closed interface finds no board.
         let board = self.boards.iter_mut().find(|b| b.id == id)?;
         if down {
-            board.named.insert(key);
+            if !raw_holds && !board.swallowed.contains(&key) {
+                board.owed.insert(key);
+            }
             board.down.insert(key);
         } else {
             board.down.remove(&key);
@@ -179,6 +202,50 @@ mod tests {
         assert_eq!(brk(&mut m), Some(Up));
         // Injected input has no keyboard.
         assert_eq!(m.raw(W, 0x57, false, || None), Some(Down));
+    }
+
+    #[test]
+    fn a_key_the_interface_stops_reporting_is_not_dead() {
+        let mut m = open();
+        m.board(1, W, true);
+        m.board(1, W, false);
+        make(&mut m, WOOTING);
+        brk(&mut m); // the plain tap's own Raw Input copy
+        assert_eq!(make(&mut m, WOOTING), Some(Down)); // now an advanced key
+        assert_eq!(brk(&mut m), Some(Up));
+    }
+
+    #[test]
+    fn a_late_repeat_of_a_press_is_not_counted_again() {
+        let mut m = open();
+        assert_eq!(m.board(1, W, true), Some(Down));
+        assert_eq!(make(&mut m, WOOTING), None);
+        assert_eq!(m.board(1, W, false), Some(Up));
+        assert_eq!(make(&mut m, WOOTING), None, "the repeat");
+        assert_eq!(brk(&mut m), None);
+        assert_eq!(make(&mut m, WOOTING), Some(Down));
+    }
+
+    #[test]
+    fn a_raw_input_copy_that_never_came_costs_one_press_at_most() {
+        // Typed under an elevated window: no copy at all.
+        let mut m = open();
+        m.board(1, W, true);
+        m.board(1, W, false);
+        assert_eq!(make(&mut m, WOOTING), None, "taken for the missing copy");
+        assert_eq!(brk(&mut m), None);
+        assert_eq!(make(&mut m, WOOTING), Some(Down));
+
+        // The copy came, but an elevated window took the focus before the release.
+        let mut m = open();
+        m.board(1, W, true);
+        make(&mut m, WOOTING);
+        m.board(1, W, false);
+        m.board(1, W, true);
+        m.board(1, W, false);
+        assert_eq!(make(&mut m, WOOTING), None);
+        assert_eq!(brk(&mut m), None);
+        assert_eq!(make(&mut m, WOOTING), Some(Down));
     }
 
     #[test]
