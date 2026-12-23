@@ -1,7 +1,8 @@
 # Settings of effects
 
 Design of the settings each effect has of its own ("Rest when low", "Foam"), beside colours, speed, direction and brightness.
-Status: planned, not built. When a part ships, its rules move to the docs named in section 6 and this file keeps the tables.
+Status: A1 to A5 of section 6 are built (the model, the files, Wave and Tide, the checks); the screen, the site and parts B and C are not. When a part
+ships, its rules move to the docs named in section 6 and this file keeps the tables.
 
 ## 1. Data model
 
@@ -147,13 +148,14 @@ no such button. Not "Fine-tune": that word belongs to the calibration.
 
 ## 4. Checks
 
-All in `effects/src/scene/tests/dials.rs` over every effect, plain ones included, without an exception list. If a range fails,
-narrow the range, not the check.
+Over every effect, plain ones included, without an exception list: "Default is today" in `effects/src/scene/tests/golden.rs`,
+the declarations in `core/src/dial/tests.rs`, the rest in `effects/src/scene/tests/dials.rs`. If a range fails, narrow the range,
+not the check.
 
 | Check | Sampling |
 |---|---|
 | **Default is today** | `tests/golden/<file of dials>.txt`, recorded from the code before this work: 16 keys at 1, 4, 9 and 17 s, 3 presses a second, tolerance 3 of 255 (sine differs between systems). About 24 KB for all |
-| **Each dial shows** | `differ` of `controls.rs` (a key by 40 of 255 within 2400 frames, stops at the first), the default against each end that is not the default, each choice against the default |
+| **Each dial shows** | `differ` of `controls.rs` (a key by 40 of 255 within 2400 frames, stops at the first), the default against each end that is not the default, each choice against the default. A dial that nothing reads is reported (tested) |
 | **Extremes do not strobe** | 8 runs per effect (below), white, 60HE+: ambient 900 frames; reactive "everywhere", "one key", "one held", 240 each |
 | **Extremes are not dark** | the same runs, ambient: no longer than 5 s without a key at 10 % light, or than the default if that is longer |
 | **WCAG scenes** | `Plankton`, `Jelly`, `PoolLight`: the 8 runs at speed 1, 1800 frames, limit 0.1 of luminance |
@@ -452,7 +454,7 @@ on a draft pull request (window, daemon and xtask too).
 |---|---|---|
 | A1 | The golden test and its files, before any other change; the first run prints the samples | green on Linux and Windows |
 | A2 | `core/src/dial.rs`; the five files with an empty `ALL` for **every** effect, wired in `EffectKind::dials`; `settings` in `EffectSpec`; validation; schema 5; protocol 10; tests of files | core tests; schema 5 round trip; a look without settings is written as before |
-| A3 | `Params` in all 60 `new`, `build`, `Guard`; limiter rule | golden test unchanged |
+| A3 | `Params` in all 60 `new` and `build`; limiter rule | golden test unchanged |
 | A4 | Wave and Tide with their dials | golden test unchanged; contact sheets at the ends |
 | A5 | The checks of section 4, over whatever is declared | green; a test dial that does nothing fails "Each dial shows" |
 | A6 | The panel: `ui/customise/settings.slint`, `src/app/customise/settings.rs`, the row of Motion; UI tests and shots with 0, 3 and 6 dials at both sizes | `ci.yml` green; shots looked at |
