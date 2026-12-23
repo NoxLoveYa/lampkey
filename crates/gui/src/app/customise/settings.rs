@@ -86,7 +86,7 @@ fn row_now(dial: &Dial, held: &Dials) -> CustomiseSettingNow {
 
 impl App {
     /// False: they were not open.
-    pub(super) fn close_settings(&self) -> bool {
+    pub(super) fn close_dials(&self) -> bool {
         let Some(window) = self.window.upgrade() else {
             return false;
         };
@@ -97,7 +97,7 @@ impl App {
     }
 
     /// Writes the settings of the selected layer.
-    pub(super) fn sync_settings(&self, ui: &CustomiseUi<'_>) {
+    pub(super) fn sync_dials(&self, ui: &CustomiseUi<'_>) {
         let mut s = self.state.borrow_mut();
         let s = &mut *s;
         let Some(layer) = s.draft.as_ref().and_then(Draft::selected_layer) else {
@@ -122,7 +122,7 @@ impl App {
     }
 
     /// Edits the settings of the selected layer. `sliders` is false while one is dragged.
-    fn edit_settings(&self, sliders: bool, edit: impl FnOnce(&[Dial], &mut Dials)) {
+    fn edit_dials(&self, sliders: bool, edit: impl FnOnce(&[Dial], &mut Dials)) {
         self.edit_selected(sliders, |layer| {
             let dials = dials_of(layer);
             if let Some(held) = layer.effect.settings_mut() {
@@ -131,29 +131,29 @@ impl App {
         });
     }
 
-    pub(super) fn set_setting(&self, i: usize, value: f32) {
-        self.edit_settings(false, |dials, held| {
+    pub(super) fn set_dial(&self, i: usize, value: f32) {
+        self.edit_dials(false, |dials, held| {
             if let Some(dial) = dials.get(i) {
                 held.set(dials, dial.id, value);
             }
         });
     }
 
-    pub(super) fn reset_setting(&self, i: usize) {
-        self.edit_settings(true, |dials, held| {
+    pub(super) fn reset_dial(&self, i: usize) {
+        self.edit_dials(true, |dials, held| {
             if let Some(dial) = dials.get(i) {
                 held.set(dials, dial.id, dial.default);
             }
         });
     }
 
-    pub(super) fn reset_settings(&self) {
+    pub(super) fn reset_dials(&self) {
         let name = self
             .with_draft(|d| d.selected_layer().map(layer_view::effect_name))
             .flatten();
         let Some(name) = name else { return };
         self.edit_with_undo(&format!("Settings of {name} are back to normal"), |a| {
-            a.edit_settings(true, |_, held| *held = Dials::default());
+            a.edit_dials(true, |_, held| *held = Dials::default());
         });
     }
 }

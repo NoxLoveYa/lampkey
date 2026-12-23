@@ -95,10 +95,9 @@ impl Area for Customise {
             .set_layer_brightness(v));
 
         on!(app, ui, on_setting_edited, |a, i, v| a
-            .set_setting(i as usize, v));
-        on!(app, ui, on_setting_reset, |a, i| a
-            .reset_setting(i as usize));
-        on!(app, ui, on_settings_reset, |a| a.reset_settings());
+            .set_dial(i as usize, v));
+        on!(app, ui, on_setting_reset, |a, i| a.reset_dial(i as usize));
+        on!(app, ui, on_settings_reset, |a| a.reset_dials());
 
         on!(app, ui, on_tool_picked, |a, tool| a.tool_picked(tool));
         on!(app, ui, on_clear, |a| a.clear_or_select_none());
@@ -117,7 +116,7 @@ impl Area for Customise {
     }
 
     fn closed(&self, app: &App, _: Screen) {
-        app.close_settings();
+        app.close_dials();
         let (live, device) = {
             let mut s = app.state.borrow_mut();
             s.customise.open = None;
@@ -137,7 +136,7 @@ impl Area for Customise {
             app.select_none();
             return true;
         }
-        if app.close_settings() {
+        if app.close_dials() {
             return true;
         }
         let open = app.state.borrow().customise.open.is_some();
@@ -287,7 +286,7 @@ impl App {
             moved
         };
         if moved {
-            self.close_settings();
+            self.close_dials();
             self.pull_picker_from_layer();
             self.sync_picker_color();
         }
@@ -382,7 +381,7 @@ impl App {
             shown.enabled = true;
             (colours, open, shown)
         };
-        self.sync_settings(&ui);
+        self.sync_dials(&ui);
         ui.set_open(open.map_or(-1, |i| i as i32));
         let (colour_rows, code_rows) = {
             let s = self.state.borrow();
