@@ -18,3 +18,18 @@ windows-sys = { version = "0.101", features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
 ] }
+
+# The check program a tester runs (examples/redragon-check).
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.101", features = [
+    "Wdk_System_SystemServices",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[[example]]
+name = "redragon-check"
+test = true
