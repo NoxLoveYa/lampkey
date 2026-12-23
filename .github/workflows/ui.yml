@@ -1,0 +1,40 @@
+name: ui
+
+# The quick check of work on the window: only `gui`, and the pictures its tests draw. ci.yml checks the rest.
+on:
+  push:
+    branches: ['ui*']
+
+# A new push replaces the run of the one before.
+concurrency:
+  group: ui-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  gui:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # A failed test must not make the next run compile everything again.
+          cache-on-failure: true
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt -p gui --check
+      - run: cargo clippy -p gui --all-targets --locked -- -D warnings
+      - run: cargo test -p gui --locked --no-fail-fast
+      # Also of a run that failed: the pictures often say why.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ui-pictures
+          path: crates/gui/target-shots/
+          if-no-files-found: warn
+          retention-days: 7
