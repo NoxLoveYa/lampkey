@@ -12,20 +12,17 @@ The app embeds a copy at build time (trusted without a signature) and refreshes 
    `entry_sha256` (the one file that is unpacked).
 2. Open a PR. After it merges to `main`, the `catalog` workflow downloads every artifact, runs it through the app's own
    install checks, bumps `serial`, signs and commits `catalog.json.minisig`. Nobody signs by hand.
-3. To sign locally with the dev key (only while the key below is a development key):
-   `cargo xtask catalog-sign --bump --check-artifacts --key-file <catalog.key>`. Check a committed pair:
-   `cargo xtask catalog-verify`.
+3. Check a committed pair: `cargo xtask catalog-verify`.
 
 A catalog with a `serial` below the one an install has seen is rejected, so `serial` only goes up (`--bump` does this).
 
 ## The signing key
 
-**The key now in `crates/catalog/src/signature.rs` is a development key.** Its secret half is unencrypted at
-`%LOCALAPPDATA%\Temp\opencode\led-setter-dev-key` on the dev machine, and nowhere else. It must never sign a published
-catalog, and releases must not ship with it: replace it as below before the first public build. The line to change
-carries `TODO(owner): replace with the production key`; the `release` workflow fails while that marker is in the file.
+The public half is `PUBLIC_KEY` in `crates/catalog/src/signature.rs`: the owner's production key since v1.0.0. The secret half is
+encrypted, in the owner's backup and in the `catalog-signing` environment on GitHub, and nowhere in the repo. The `release`
+workflow fails if a `TODO(owner)` marker for a development key ever comes back to that file.
 
-### Key ceremony (owner, once)
+### Key ceremony (owner; done on 2026-12-23, again for a rotation)
 
 1. On a trusted machine: `$env:CATALOG_SIGNING_PASSWORD = '<a long passphrase>'; cargo xtask catalog-keygen <empty dir>`.
    It writes `catalog.key` (encrypted secret) and `catalog.pub`, and prints `PUBLIC_KEY = RW...`.

@@ -17,7 +17,7 @@ The app does not include the Wooting SDK. When it finds a Wooting keyboard witho
 
 ## Install
 
-Windows only.
+Windows only. Get it from the [latest release](https://github.com/NoxLoveYa/led-setter/releases/latest):
 
 - **Installer:** per user, no administrator rights, installed to `%LOCALAPPDATA%\Programs\led-setter`. Not code signed yet.
 - **Portable zip:** `led-setter-<version>-windows-x64.zip`, with the program, the licence files and this README.
