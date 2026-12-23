@@ -126,7 +126,7 @@ no such button. Not "Fine-tune": that word belongs to the calibration.
 | Part of a row | 900 | 1100 | Made of |
 |---|---|---|---|
 | name | 116 | 128 | `Words`, 500 |
-| control | about 100 | about 156 | `Slider`; `Segments` with `low: true` for a choice |
+| control | about 104 | about 162 | `Slider`; `Segments` with `low: true` for a choice |
 | value | 64 | 64 | `Words`, right: "3.0 s", "88%", "14.0 keys", "4"; a choice has none and may take its place |
 | reset | 28 | 28 | icon button `Icons.undo`; its place is always kept, so nothing moves |
 

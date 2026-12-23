@@ -56,7 +56,9 @@ component SettingRow inherits Rectangle {
 
     property <length> control: (Tokens.narrow ? 116px : 128px) + 4px;
     property <length> back: root.width - 28px;
-    property <length> text: root.back - 4px - 64px;
+    // The focus ring of the button needs 5px of the 8.
+    property <length> end: root.back - 8px;
+    property <length> text: root.end - 64px;
 
     height: 36px;
 
@@ -97,7 +99,7 @@ component SettingRow inherits Rectangle {
 
     if root.setting.choices.length > 0: SettingChoice {
         // Three long names need more than the place of a slider and its value: they begin nearer to the name.
-        x: min(root.control, root.back - 4px - self.width);
+        x: min(root.control, root.end - self.width);
         y: (parent.height - self.height) / 2;
         width: self.preferred-width;
         name: root.setting.name;
