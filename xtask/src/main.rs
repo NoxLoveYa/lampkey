@@ -12,6 +12,7 @@ mod catalog_task;
 mod folder;
 mod fx_lab_task;
 mod index_bot;
+mod layer_roles;
 mod presets_task;
 mod site_data;
 mod site_pages;

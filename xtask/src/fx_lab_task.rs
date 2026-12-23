@@ -5,13 +5,15 @@
 use std::{collections::HashSet, error::Error, fs, path::Path};
 
 use led_core::{
-    EffectKind, EffectSpec, Layer, Scene,
-    effect::Role,
+    EffectSpec, Layer, Scene,
     preset::{ONLINE_PRESET_LIMIT, Preset},
 };
 use serde_json::{Value, json};
 
-use crate::site_task::{build_wasm, check_target, root};
+use crate::{
+    layer_roles::roles,
+    site_task::{build_wasm, check_target, root},
+};
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -142,26 +144,6 @@ fn presets(dir: &Path, folder: &str) -> Res<Vec<Value>> {
         .collect()
 }
 
-/// What each layer does in its pile, the top one first as in the file. Only the lowest is the base: an
-/// effect of that role lying higher adds its movement, or its colour when it is still, as the app words it.
-pub(crate) fn roles(layers: &[Layer]) -> Vec<&'static str> {
-    let lowest = layers.len().saturating_sub(1);
-    layers
-        .iter()
-        .enumerate()
-        .map(|(i, layer)| {
-            let kind = layer.effect.kind();
-            match kind.role() {
-                Role::Base if i == lowest => "base",
-                Role::Base if kind == EffectKind::Static => "colour",
-                Role::Base | Role::Animated => "animated",
-                Role::Reactive => "reactive",
-                Role::Painted => "painted",
-            }
-        })
-        .collect()
-}
-
 /// What the page says about each layer, the top one first.
 fn layers(layers: &[Layer]) -> Vec<Value> {
     layers
@@ -208,6 +190,8 @@ fn base64(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use led_core::EffectKind;
+
     use super::*;
 
     #[test]

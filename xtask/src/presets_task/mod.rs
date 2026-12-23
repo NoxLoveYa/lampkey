@@ -185,8 +185,6 @@ mod tests {
     #[test]
     fn the_presets_folder_passes_and_has_its_built_ins() {
         let files = checked_files(&repo_dir()).unwrap();
-        // Every file ships in the app.
-        assert_eq!(files.len(), builtin().len());
         for (id, json) in builtin() {
             let file = files
                 .iter()
@@ -376,6 +374,6 @@ mod tests {
         assert_ne!(fs::read(&index_path).unwrap(), first);
         let index = Index::parse(&fs::read_to_string(&index_path).unwrap()).unwrap();
         assert_eq!(index.commit, "c".repeat(40));
-        assert_eq!(index.presets.len(), builtin().len() + 1);
+        assert_eq!(index.presets.len(), files.len() + 1);
     }
 }

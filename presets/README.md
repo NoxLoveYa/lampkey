@@ -10,7 +10,7 @@ Ready-made lighting for [led-setter](../README.md). The app lists the files in t
 | Kind | Holds | Folder | Added to the app as |
 |---|---|---|---|
 | **Profile preset** | A whole layer stack (1 to 16 layers). | `profile/` | A new profile. |
-| **Effect preset** | One layer: an effect with its colors, speed and direction. | `effect/` | A layer in the profile you are editing. |
+| **Effect preset** | One layer: an effect with its colours, speed and direction. | `effect/` | A layer in the profile you are editing. |
 
 A preset is data only: no code, no links, no file paths. Effects work on every keyboard. Only
 **Paint** keys and layer masks name keys, so a preset that uses them also names the keyboard layout
@@ -56,7 +56,7 @@ cargo xtask presets check
 - **Meta.** `author` up to 64 characters. `description` up to 280 characters of plain text. At most
   8 `tags`, each `a-z`, `0-9` or `-`, 1 to 24 characters (`gaming`, `calm`, `reactive`). `app` is the
   led-setter version that wrote the file.
-- **Layers.** At most 16 layers; 1 to 16 colors per effect; speed 0.1 to 4.0; at most 256 painted
+- **Layers.** At most 16 layers; 1 to 16 colours per effect; speed 0.1 to 4.0; at most 256 painted
   keys per layer. An effect preset has exactly one layer.
 - **Base layer.** The last layer in the file is the lowest. It must be one that lights the whole board: Still,
   Wave, Breathing, Colour cycle or a scene such as Nebula. It must be visible, with no mask. A still or slow
@@ -67,9 +67,9 @@ cargo xtask presets check
 - **Layout.** `layout.id` is required when a layer paints keys or has a mask, and absent
   otherwise. It is a Wooting layout id (`wooting/60he-ansi`) or a generic grid (`generic-6x21`). Every
   painted key must exist on that layout.
-- **Format.** `"schema": 2` (`4` for a file with a scene or a `blend`, as the app writes it) and a `"kind"`
-  that matches the folder. Files use LF line endings
-  (`.gitattributes` does this for you).
+- **Format.** `"schema"` is `4` for a file with a scene or a `blend` other than the default, `3` when a
+  painted or masked key is a `Space.n`, else `2`, as the app writes it. `"kind"` matches the folder. Files
+  use LF line endings (`.gitattributes` does this for you).
 - **One preset per pull request**, so a problem with one does not block the others.
 
 ## 5. Fix a failing check
@@ -81,9 +81,9 @@ CI prints one line per problem: `presets/<folder>/<file>: <what is wrong>`.
 | `a preset goes in profile/<slug>.json or effect/<slug>.json` | Move the file straight into one of the two folders. |
 | `the slug "…" must be 1 to 48 characters of a-z, 0-9 and '-'` | Rename the file: lower case, no spaces or underscores. |
 | `` `kind` is "effect" but the file is in `profile/` `` | Move the file to the folder named by `kind`. |
-| `` `kind` is missing `` / `` `schema` must be 2 `` | Export again from a current led-setter. |
+| `` `kind` is missing `` / `` `schema` must be N `` | Export again from a current led-setter. |
 | `the file is N bytes, over the 65536 byte limit` | Remove layers, or paint fewer keys. |
-| `not a valid preset file: …` | The JSON is broken or a value is wrong: a color is not `#rrggbb`, a key name is unknown, a number is missing. The message gives the line and column. |
+| `not a valid preset file: …` | The JSON is broken or a value is wrong: a colour is not `#rrggbb`, a key name is unknown, a number is missing. The message gives the line and column. |
 | `the lowest layer (…) …: a preset stands on a base layer that lights the whole board` | Add a base as the last layer, such as Still in dim colours. An effect preset that needs one becomes a profile preset. |
 | `an effect preset has exactly one layer, got N` | Make it a profile preset (`profile/`, `"kind": "profile"`), or keep one layer. |
 | `this preset paints or masks keys, so it must name the layout it was made on` | Add `"layout": { "id": "wooting/60he-ansi" }` with the layout you made it on. |
