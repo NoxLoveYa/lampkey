@@ -1,11 +1,12 @@
 //! Customise: the effect, the colours and the motion of one layer. The colour editor and the tools of a painted layer are
-//! in `paint`.
+//! in `paint`, the settings an effect has of its own in `settings`.
 
 mod blends;
+mod settings;
 
 use std::rc::Rc;
 
-use led_core::{EffectSpec, Layer, ProfileId, Rgb, ipc::Response};
+use led_core::{Dial, EffectSpec, Layer, ProfileId, Rgb, ipc::Response};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{
@@ -17,8 +18,8 @@ use super::{
     sync_model,
 };
 use crate::{
-    CoverGroup, CustomiseBlend, CustomiseTool, CustomiseUi, MainWindow, MenuRow, Screen,
-    color_list,
+    CoverGroup, CustomiseBlend, CustomiseSettingNow, CustomiseTool, CustomiseUi, MainWindow,
+    MenuRow, Screen, color_list,
     draft::Draft,
     draw::Framing,
     layer_view::{self, DIRECTIONS},
@@ -42,6 +43,9 @@ pub(crate) struct CustomiseState {
     colours: Rc<VecModel<slint::Color>>,
     codes: Rc<VecModel<SharedString>>,
     title_rows: Rc<VecModel<MenuRow>>,
+    /// The settings that `ui.settings` has rows for.
+    dials: &'static [Dial],
+    settings_now: Rc<VecModel<CustomiseSettingNow>>,
 }
 
 impl Area for Customise {
@@ -52,6 +56,7 @@ impl Area for Customise {
             ui.set_colours(ModelRc::from(s.customise.colours.clone()));
             ui.set_codes(ModelRc::from(s.customise.codes.clone()));
             ui.set_title_rows(ModelRc::from(s.customise.title_rows.clone()));
+            ui.set_settings_now(ModelRc::from(s.customise.settings_now.clone()));
         }
         ui.set_covers(app.cover_pictures(CoverGroup::Effect));
         let blends: Vec<CustomiseBlend> = blends::BLENDS.iter().map(blends::row).collect();
@@ -89,6 +94,12 @@ impl Area for Customise {
         on!(app, ui, on_brightness_edited, |a, v| a
             .set_layer_brightness(v));
 
+        on!(app, ui, on_setting_edited, |a, i, v| a
+            .set_setting(i as usize, v));
+        on!(app, ui, on_setting_reset, |a, i| a
+            .reset_setting(i as usize));
+        on!(app, ui, on_settings_reset, |a| a.reset_settings());
+
         on!(app, ui, on_tool_picked, |a, tool| a.tool_picked(tool));
         on!(app, ui, on_clear, |a| a.clear_or_select_none());
     }
@@ -106,6 +117,7 @@ impl Area for Customise {
     }
 
     fn closed(&self, app: &App, _: Screen) {
+        app.close_settings();
         let (live, device) = {
             let mut s = app.state.borrow_mut();
             s.customise.open = None;
@@ -123,6 +135,9 @@ impl Area for Customise {
     fn escape(&self, app: &App) -> bool {
         if !app.state.borrow().selection.keys().is_empty() {
             app.select_none();
+            return true;
+        }
+        if app.close_settings() {
             return true;
         }
         let open = app.state.borrow().customise.open.is_some();
@@ -272,6 +287,7 @@ impl App {
             moved
         };
         if moved {
+            self.close_settings();
             self.pull_picker_from_layer();
             self.sync_picker_color();
         }
@@ -366,6 +382,7 @@ impl App {
             shown.enabled = true;
             (colours, open, shown)
         };
+        self.sync_settings(&ui);
         ui.set_open(open.map_or(-1, |i| i as i32));
         let (colour_rows, code_rows) = {
             let s = self.state.borrow();
