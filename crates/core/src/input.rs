@@ -14,6 +14,10 @@ impl Usages {
         self.0[usize::from(usage / 64)] |= 1 << (usage % 64);
     }
 
+    pub fn remove(&mut self, usage: u8) {
+        self.0[usize::from(usage / 64)] &= !(1 << (usage % 64));
+    }
+
     pub fn contains(&self, usage: u8) -> bool {
         self.0[usize::from(usage / 64)] & (1 << (usage % 64)) != 0
     }
@@ -31,8 +35,9 @@ impl Usages {
 pub struct KeyInterface {
     /// Usage page of its top-level collection.
     pub usage_page: u16,
-    /// The keys down in an input report as `ReadFile` returns it (the report id in front). `None`: not such a report.
-    pub keys_down: fn(&[u8]) -> Option<Usages>,
+    /// The keys down after an input report as `ReadFile` returns it (the report id in front), given those down
+    /// before it. `None`: not such a report.
+    pub keys_down: fn(&[u8], Usages) -> Option<Usages>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

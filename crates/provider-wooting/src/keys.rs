@@ -9,21 +9,25 @@ pub const KEY_INTERFACE: KeyInterface = KeyInterface {
     keys_down,
 };
 
+/// The entries of a report.
+const SLOTS: usize = 16;
+
 /// A key is down when its entry has the actuated bit. Only the plain namespace (0) holds HID usages; advanced keys,
 /// gamepad bindings and `Fn` are other ones and stay with Raw Input.
-fn keys_down(report: &[u8]) -> Option<Usages> {
+fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
     // `ReadFile` puts the report id first; this interface numbers none, so it is 0.
     let [0, entries @ ..] = report else {
         return None;
     };
-    let mut keys = Usages::default();
-    for &[_, usage, flags, _] in entries.as_chunks::<4>().0 {
-        let actuated = flags & 0x01 != 0;
-        let namespace = (flags >> 2) & 0x0F;
-        if actuated && namespace == 0 {
-            keys.insert(usage);
-        }
-    }
+    let entries = entries.as_chunks::<4>().0;
+    let plain = entries.iter().filter(|e| (e[2] >> 2) & 0x0F == 0);
+    // With every slot used there may be more keys moving than the report holds: a missing one is then not up.
+    let full = entries.get(SLOTS - 1).is_some_and(|e| *e != [0; 4]);
+    let mut keys = if full { before } else { Usages::default() };
+    plain.clone().for_each(|e| keys.remove(e[1]));
+    plain
+        .filter(|e| e[2] & 0x01 != 0)
+        .for_each(|e| keys.insert(e[1]));
     Some(keys)
 }
 
@@ -45,9 +49,16 @@ mod tests {
         out
     }
 
-    fn down(report: &[u8]) -> Vec<u8> {
-        let keys = keys_down(report).unwrap();
+    fn after(report: &[u8], before: Usages) -> Usages {
+        keys_down(report, before).unwrap()
+    }
+
+    fn list(keys: Usages) -> Vec<u8> {
         (0..=u8::MAX).filter(|&u| keys.contains(u)).collect()
+    }
+
+    fn down(report: &[u8]) -> Vec<u8> {
+        list(after(report, Usages::default()))
     }
 
     #[test]
@@ -69,8 +80,8 @@ mod tests {
 
     #[test]
     fn travel_alone_changes_nothing() {
-        let half = keys_down(&report(&[(W, ACTUATED, 100)])).unwrap();
-        let full = keys_down(&report(&[(W, ACTUATED | 0b1100_0000, 255)])).unwrap();
+        let half = after(&report(&[(W, ACTUATED, 100)]), Usages::default());
+        let full = after(&report(&[(W, ACTUATED | 0b1100_0000, 255)]), half);
         assert_eq!(half.changes(full).count(), 0);
         let none = Usages::default();
         assert_eq!(none.changes(half).collect::<Vec<_>>(), [(W, true)]);
@@ -78,9 +89,34 @@ mod tests {
     }
 
     #[test]
+    fn a_full_report_keeps_the_keys_it_has_no_room_for() {
+        let held = after(&report(&[(SPACE, ACTUATED, 200)]), Usages::default());
+        // Sixteen other keys move, the space bar is not among them.
+        let mut entries: Vec<(u8, u8, u8)> = (4..20).map(|u| (u, ACTUATED, 200)).collect();
+        assert_eq!(entries.len(), SLOTS);
+        let full = after(&report(&entries), held);
+        assert!(full.contains(SPACE) && full.contains(4) && full.contains(19));
+        // A key it does list as up is up.
+        entries[0] = (4, 0, 10);
+        let next = after(&report(&entries), full);
+        assert!(!next.contains(4) && next.contains(SPACE));
+        // The first report with room again says who is down: the one held over is released.
+        assert_eq!(list(after(&report(&entries[..15]), next)), list_of(5..19));
+    }
+
+    fn list_of(usages: std::ops::Range<u8>) -> Vec<u8> {
+        usages.collect()
+    }
+
+    #[test]
     fn garbage_and_short_reports() {
-        assert_eq!(keys_down(&[]), None);
-        assert_eq!(keys_down(&[1, 0, W, ACTUATED, 200]), None, "a report id");
+        let none = Usages::default();
+        assert_eq!(keys_down(&[], none), None);
+        assert_eq!(
+            keys_down(&[1, 0, W, ACTUATED, 200], none),
+            None,
+            "a report id"
+        );
         assert!(down(&[0]).is_empty());
         // An entry cut off is not read.
         assert!(down(&[0, 0, W, ACTUATED]).is_empty());

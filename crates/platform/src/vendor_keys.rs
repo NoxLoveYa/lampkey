@@ -377,7 +377,7 @@ pub(crate) mod imp {
         pub fn start(
             file: OwnedHandle,
             len: usize,
-            keys_down: fn(&[u8]) -> Option<Usages>,
+            keys_down: fn(&[u8], Usages) -> Option<Usages>,
             report: impl Fn(Report) + Send + 'static,
         ) -> io::Result<Self> {
             let stop = Arc::new(event()?);
@@ -415,7 +415,7 @@ pub(crate) mod imp {
         stop: &OwnedHandle,
         ready: &OwnedHandle,
         len: usize,
-        keys_down: fn(&[u8]) -> Option<Usages>,
+        keys_down: fn(&[u8], Usages) -> Option<Usages>,
         report: &impl Fn(Report),
     ) -> io::Result<()> {
         let mut buffer = vec![0u8; len];
@@ -464,7 +464,8 @@ pub(crate) mod imp {
             if unsafe { GetOverlappedResult(file, &overlapped, &mut read, 0) } == 0 {
                 return Err(io::Error::last_os_error());
             }
-            let Some(keys) = buffer.get(..read as usize).and_then(keys_down) else {
+            let report_read = buffer.get(..read as usize);
+            let Some(keys) = report_read.and_then(|bytes| keys_down(bytes, last)) else {
                 continue;
             };
             // Most reports differ only in travel.
@@ -489,7 +490,7 @@ pub(crate) mod imp {
         use super::*;
 
         /// Byte 1 is the usage that is down, 0 for none.
-        fn one_key(report: &[u8]) -> Option<Usages> {
+        fn one_key(report: &[u8], _: Usages) -> Option<Usages> {
             let mut keys = Usages::default();
             if report[1] != 0 {
                 keys.insert(report[1]);
