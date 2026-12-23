@@ -1,7 +1,7 @@
 //! Reactive: each press throws paint at the board: a blot, drops that fly off and land around it, a run that
 //! drips down. New paint covers old; it dries and flakes off key by key.
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::{
     super::lights::to_segment,
@@ -13,7 +13,7 @@ use super::{
     },
     glow::{cover, seconds},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Radius of the blot in key units, how much its edge varies, and what a held key adds a second, at most.
 const BLOT: f32 = 1.0;
@@ -138,7 +138,7 @@ pub(crate) struct PaintSplat {
 }
 
 impl PaintSplat {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

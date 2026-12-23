@@ -237,8 +237,11 @@ export component LayerCard inherits GroupCard {
     property <string> note: !Pile.flat ? ""
         : root.card.role.word + (root.card.mix != "" ? ", mix: " + root.card.mix : "");
     property <bool> held: LayersUi.lifted == root.index;
-    property <length> from-x;
-    property <length> from-y;
+    // Where in the card it was taken.
+    out property <length> from-x;
+    out property <length> from-y;
+    // The button that holds it is up again. Without it the pile carries the held card on.
+    property <bool> released;
     // The drag of this press is over: what the pointer still does means nothing.
     property <bool> spent;
     // The faces slide only during a drag; after the drop every card is at its own place at once.
@@ -270,13 +273,15 @@ export component LayerCard inherits GroupCard {
     clicked => {
         if (!root.spent && !root.held) { LayersUi.choose(root.index); }
     }
+    let-go => { root.released = true; }
     changed pressed => {
         if (root.pressed) {
+            root.released = false;
             root.spent = false;
             root.from-x = root.pointer-x;
             root.from-y = root.pointer-y;
         } else {
-            if (root.held) { LayersUi.drop(); }
+            if (root.held && root.released) { LayersUi.drop(); }
             root.spent = false;
         }
     }
@@ -306,6 +311,7 @@ export component LayerCard inherits GroupCard {
             card: root.card;
             tab-stop: LayersUi.stop == root.index;
             clicked => { LayersUi.eye(root.index); }
+            context(left, top, wide, high) => { return root.context(left, top, wide, high); }
         }
     }
 }

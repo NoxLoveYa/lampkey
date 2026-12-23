@@ -37,6 +37,7 @@ fn wave() -> Layer {
         speed: 1.0,
         direction: Direction::default(),
         colors: vec![RED, BLUE],
+        settings: Default::default(),
     })
 }
 
@@ -44,6 +45,7 @@ pub(super) fn ripple() -> Layer {
     Layer::new(EffectSpec::Ripple {
         colors: vec![RED],
         speed: 1.0,
+        settings: Default::default(),
     })
 }
 
@@ -223,6 +225,7 @@ fn fade() -> Layer {
     Layer::new(EffectSpec::Fade {
         colors: vec![RED],
         speed: 1.0,
+        settings: Default::default(),
     })
 }
 
@@ -572,6 +575,7 @@ fn fade_with_space_held(r: &Rig) {
         vec![Layer::new(EffectSpec::Fade {
             colors: vec![RED],
             speed: 1.0,
+            settings: Default::default(),
         })],
         None,
     );

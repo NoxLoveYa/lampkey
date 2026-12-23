@@ -3,7 +3,7 @@
 use led_core::{Direction, Rgb};
 
 use super::gradient;
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 pub(crate) struct Static {
     colors: Vec<Rgb>,
@@ -11,7 +11,11 @@ pub(crate) struct Static {
 }
 
 impl Static {
-    pub(crate) fn new(colors: Vec<Rgb>, direction: Direction) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors, direction, ..
+        }: Params,
+    ) -> Self {
         Self { colors, direction }
     }
 }
@@ -68,18 +72,18 @@ mod tests {
         let ctx = grid.ctx(Duration::from_secs(3), Duration::from_millis(33), &[]);
         let mut out = vec![Rgba::CLEAR; grid.len()];
         let color = Rgb::new(1, 2, 3);
-        let mut e = Static::new(vec![color], Direction::Right);
+        let mut e = Static::new(Params::new(vec![color], 1.0, Direction::Right));
         assert_eq!(e.render(&ctx, &mut out), Next::Static);
         assert!(out.iter().all(|px| *px == Rgba::opaque(color)));
         // The direction does not matter for one color.
-        let mut e = Static::new(vec![color], Direction::Up);
+        let mut e = Static::new(Params::new(vec![color], 1.0, Direction::Up));
         e.render(&ctx, &mut out);
         assert!(out.iter().all(|px| *px == Rgba::opaque(color)));
     }
 
     fn gradient_row(direction: Direction) -> Vec<Rgba> {
         let g = crate::testing::grid(1, 5);
-        let mut e = Static::new(vec![RED, GREEN, BLUE], direction);
+        let mut e = Static::new(Params::new(vec![RED, GREEN, BLUE], 1.0, direction));
         let (out, next) = render(&mut e, &g, Duration::ZERO, &[]);
         assert_eq!(next, Next::Static);
         out
@@ -105,7 +109,7 @@ mod tests {
         let g = crate::testing::grid(5, 2);
         let list = vec![RED, GREEN, BLUE];
         let (down, _) = render(
-            &mut Static::new(list.clone(), Direction::Down),
+            &mut Static::new(Params::new(list.clone(), 1.0, Direction::Down)),
             &g,
             Duration::ZERO,
             &[],
@@ -114,7 +118,7 @@ mod tests {
         assert_eq!(down[4], Rgba::opaque(GREEN));
         assert_eq!(down[9], Rgba::opaque(BLUE));
         let (up, _) = render(
-            &mut Static::new(list, Direction::Up),
+            &mut Static::new(Params::new(list, 1.0, Direction::Up)),
             &g,
             Duration::ZERO,
             &[],
@@ -125,7 +129,7 @@ mod tests {
     #[test]
     fn a_single_column_shows_the_first_color() {
         let g = crate::testing::grid(1, 1);
-        let mut e = Static::new(vec![RED, BLUE], Direction::Right);
+        let mut e = Static::new(Params::new(vec![RED, BLUE], 1.0, Direction::Right));
         assert_eq!(
             render(&mut e, &g, Duration::ZERO, &[]).0[0],
             Rgba::opaque(RED)

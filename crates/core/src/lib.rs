@@ -1,11 +1,12 @@
 //! Shared types: key model, layouts, frames, the `Provider` trait, device state, `devices.json`,
-//! effect parameters, profiles and settings (with their files), presets (files, online index,
+//! effect parameters and their dials, profiles and settings (with their files), presets (files, online index,
 //! key mapping), switch colour correction (`switches`, `switch_index`), and the IPC messages with their framing.
 //! The code that renders effects is in the `effects` crate, which depends on this one.
 
 pub mod color;
 pub mod device;
 pub mod devices_file;
+pub mod dial;
 pub mod effect;
 pub mod index_file;
 pub mod input;
@@ -26,6 +27,7 @@ pub mod switches;
 pub mod text;
 
 pub use color::{Frame, Rgb};
+pub use dial::{Dial, Dials, Unit};
 pub use effect::{BlendMode, Direction, EffectKind, EffectSpec, Layer, Role};
 pub use input::{KeyEvent, KeyState};
 pub use key::KeyId;

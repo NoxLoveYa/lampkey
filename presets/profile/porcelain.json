@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Porcelain",
+  "meta": { "author": "led-setter", "description": "Cobalt ink spreads from each key over white china.",
+            "tags": ["reactive", "cool", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "ink_bloom", "speed": 1, "direction": "right",
+                  "colors": ["#0018ff", "#0048ff"] }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "right",
+                  "colors": ["#fffcf8", "#f0f4ff"] }, "brightness": 0.92 }
+  ]
+}

@@ -1,7 +1,7 @@
 //! Reactive: every key you press becomes a star, and a thin line runs to it from the star before. The last few
 //! make a figure; stop typing and it goes out star by star.
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::super::{
     canvas::Canvas,
@@ -9,7 +9,7 @@ use super::super::{
     tone::gradient,
     touches::make_room,
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Stars in one figure: a new one lets go of the oldest.
 const FIGURE: usize = 7;
@@ -57,7 +57,7 @@ pub(crate) struct Constellation {
 }
 
 impl Constellation {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

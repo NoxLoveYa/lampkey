@@ -1,7 +1,7 @@
 //! Reactive: a six-armed ice crystal shoots out of the key you press. Held, its arms keep growing and branch;
 //! let go, it thaws from the tips back to the key.
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::{
     super::lights::to_segment,
@@ -9,7 +9,7 @@ use super::{
     super::touches::make_room,
     glow::{Glow, cover, seconds},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Arm length in key units: at once, after a tap, and after a long hold.
 const SPROUT: f32 = 0.8;
@@ -109,7 +109,7 @@ pub(crate) struct FrostCrystals {
 }
 
 impl FrostCrystals {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

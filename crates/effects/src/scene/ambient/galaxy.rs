@@ -2,7 +2,7 @@
 
 use std::{f32::consts::TAU, time::Duration};
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     lights::{Light, cycle, glow},
@@ -10,7 +10,7 @@ use super::super::{
     space::{positions, time},
     tone::{gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Seconds for one turn of the arms at speed 1.0.
 const TURN: f64 = 14.0;
@@ -26,7 +26,7 @@ pub(crate) struct Galaxy {
 }
 
 impl Galaxy {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self { colors, speed }
     }
 }

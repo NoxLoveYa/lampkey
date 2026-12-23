@@ -87,11 +87,18 @@ opacity on single items, and the reason is in the tooltip.
 | Search | 200 wide (narrow 150) | filters while typing; Esc empties it |
 | Small card | strip 164x84 (narrow 144, low 74); picker 5 columns, 92 high (78); name row 26 | hover: 7 % `ink` over the picture and name in `ink`. **Chosen: 2 px `ink` ring, 3 px off, check icon, name 600** |
 | Large card | 3 columns, 172 high (142), r 18; name 17, line 13, one button | the picture opens it, the button uses it |
-| Menu | 224 to 330 wide (464 with large pictures), rows 38, r 14, pad 6 | icon or picture, text, optional second line 13; check on the chosen row; 6 px gap instead of a line |
+| Menu | 224 to 330 wide (464 with large pictures), rows 38, r 14, pad 6 | icon or picture, text, optional second line 13; check on the chosen row; 6 px gap instead of a line; keys that do the same at the right in `soft` |
 | Dialog | 400 or 500 wide, pad 24, r 18, on `veil` | h2, text, content, buttons right: Cancel then main. Enter = main, Esc = cancel, focus returns to the opener |
 | Toast | 42 high, r 14, `ink` fill, 10 above the dock (24 from the bottom on pages) | one at a time; 5 s, 8 s with a button. An error about lost or unwritten work stays, behind newer messages, until **Close**. Clicks pass through except on its button |
 | Band | 48 high, r 12, `tone`, above page content | icon, sentence, one action. For offline, loading, a file that could not be read |
 | Empty state | centred h2, sentence, one or two buttons | |
+
+**The menu of a card.** A right click on the card of a layer, a look or a preset, on its words or its button, opens the Menu with
+a corner at the pointer; the Menu key and Shift+F10 open it on the card with the focus. It has all a card can do: what a click or
+its button does first, Delete last. It never chooses the card, changes the keyboard or starts a drag by itself, and a right press
+during a drag means nothing. While it is open the card keeps its hover and its ring. A click beside it, Esc, the wheel, another
+screen, or the end of the card closes it; a right click on another card opens that one's. Cards of the effect picker and colours
+have none: a click does it all, or opens the editor that does.
 
 **Roles.** Every layer has one role, said with the same word and mark on every screen: **Base** (solid tile; lights the whole
 keyboard), **Animated** (two waves; moves over the base), **Reactive** (a key with rays; answers to typing), **Painted** (brush;
@@ -123,7 +130,8 @@ the description; else the names of the first three layers.
 
 Dock: the strip. "My looks", then "Presets" (the preset in use if it is not listed, 12 chosen ones, and a card "All N presets").
 It scrolls sideways: wheel, two arrow buttons at the right, arrow keys. My looks are in the order of the daemon (by name). The
-scroll position is kept; the chosen card is brought into view. A look with edits says "Not saved" beside its name.
+scroll position is kept; the chosen card is brought into view. A look with edits says "Not saved" beside its name. Right click on a
+look: Use (not on the one in use), Customise, then the rows of the head's menu. On a preset: as in 5.7. "All N presets" has no menu.
 
 First run: the same screen with h1 "Pick a look", "Click a picture below. Your keyboard changes right away.", and only presets in
 the strip. No wizard. With no keyboard, a device error or no driver, the stage is unlit, the sub-line says it and offers the one
@@ -151,7 +159,7 @@ Dock, sheet, three columns 164 / rest / 316, gap 36 (narrow 136 / rest / 268, ga
 | Column | Content |
 |---|---|
 | Effect | its moving picture 82 high (72), a row with the effect's name and under it the role (opens the picker), a row "Layers 3" |
-| Colours | swatches 52 high (46) sharing the width, "+" to add one between; above 8 colours two rows of 8; at most 16. Below: "Ready-made colours", six blends and "More" (12, by name) that change the colours only |
+| Colours | swatches 52 high (46) sharing the width, "+" to add one between; above 8 colours two rows of 8; at most 16. Below: "Ready-made colours", six blends and "More" (8, by name) that change the colours only |
 | Motion | Speed 0.1x to 4.0x, Direction (four arrows), Brightness, "Keys: All keys" (opens Keys). Only rows the effect has |
 
 - **A swatch opens the colour editor in the same column**: swatches shrink to 32 with a bar under the open one; below a shade
@@ -162,8 +170,8 @@ Dock, sheet, three columns 164 / rest / 316, gap 36 (narrow 136 / rest / 268, ga
   after one use. Clear all can be undone from its toast.
 
 ### 5.4 Layers (`app-layers*`)
-Dock, sheet. Row: "Layers", "The first one lies on top", then for the chosen layer Strength, Mix, its keys, "..." (Rename,
-Duplicate, Save as a preset, Delete), and Add. The hint goes when long texts leave no room for all of it. Below: one card per
+Dock, sheet. Row: "Layers", "The first one lies on top", then for the chosen layer Strength, Mix, its keys, "..." (its menu),
+and Add. The hint goes when long texts leave no room for all of it. Below: one card per
 layer, top first, 6 columns, 110 high (100): picture, name, role, eye. 7 and 8 stand in one row of 8; from 9 on two rows of
 8, 52 high (46), with the mark of the role alone in a corner of the picture: all 16 fit without scrolling. Chosen = `ink`
 fill. Hidden = picture at 30 %, crossed eye.
@@ -174,6 +182,10 @@ fill. Hidden = picture at 30 %, crossed eye.
   base". It opens the picker on Base, and the new layer goes to the bottom. With 16 layers the hint of the row says "This look
   has no base".
 - Click chooses; a click on the chosen one, or "Edit layer", opens it in Customise.
+- The menu, the same with "..." for the chosen layer and with a right click for the one under the pointer: Edit layer, Change effect,
+  Keys of this layer; Hide or Show, Rename, Duplicate, Save as a preset; Move up, Move down; Delete. What can't be done is disabled
+  with the reason. Edit layer, Change effect and Keys choose the layer; the others leave the chosen one. A right click beside the
+  cards offers "Add a layer".
 - Drag: after 5 px the card follows the pointer, the others make room, the empty place shows a 2 px outline. The keyboard shows
   the new order while dragging.
 - Add opens the picker on the first role the look has none of: Base, Animated, Reactive. The new layer goes where
@@ -211,7 +223,8 @@ Page. Head: segments Built in / Yours / Online, search, filter menu (Mood: Any, 
 my keyboard), import. Filter row: chips All, Still, Moves, Reacts to typing, and the count. Large cards: on the picture a
 pill with the roles, "Base + Reactive" (marks alone from four on; the cards of the strip have marks only), then name, one
 line, **Use**. The line says, first match: "Needs led-setter 0.4 or newer" (Use disabled), "On your keyboard" (button becomes
-Customise), "7 keys need a place", "No base. It lies on your look", description or author. Badge "In My looks" when saved.
+Customise), "7 keys need a place", "No base. It lies on your look", description or author. Badge "In My looks" when saved. Right click: Use or Customise, See it (its page), Save to My looks; Add as a
+layer (presets of one layer), Export, Rename (own ones); Delete (own ones). A file that can't be read has Delete only.
 Online: nothing is loaded before "Show online presets" is pressed. Then loading cards with Stop, or the last list with a band
 "Can't reach GitHub. ..." and Try again. Consent, cache and download rules stay as in `PRESETS.md`.
 
@@ -231,7 +244,7 @@ place stay in the preset and do not light on this keyboard. Rules and limits of 
 
 ### 5.9 My looks (`app-looks*`)
 Page of large cards. Line: "On your keyboard", "Changes not saved", or the number of layers. Button Use or Customise, "..." as in
-Lighting. Head: Import, **New look** (asks a name, starts as one warm colour, opens Customise). A file that can't be read shows a
+Lighting; a right click has both. Head: Import, **New look** (asks a name, starts as one warm colour, opens Customise). A file that can't be read shows a
 band with its name and what may be wrong.
 
 ### 5.10 Keyboard setup (`app-keyboard*`, `app-check*`, `app-switch-keys*`, `app-calibrate*`)
@@ -297,6 +310,7 @@ keep `Profile`, `opacity`, `mask`: only the words on screen change.
 | Ctrl+S | everywhere | Save, or keep the preset in use |
 | Esc | everywhere | one step back: menu, dialog, open colour, then the screen's parent |
 | Alt+arrows, Delete | a layer | move it, delete it |
+| Menu, Shift+F10 | the card of a layer, look or preset | its menu; the focus comes back to the card |
 | Arrows, Space | the stage, when it chooses or paints keys | move between keys, apply the tool |
 | Letters | stage screens | typing plays on the picture, unless a text field has the focus |
 

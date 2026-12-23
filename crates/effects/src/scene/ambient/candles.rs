@@ -1,6 +1,6 @@
 //! A row of candles: each flame flickers by itself, and a draught bends them all.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     lights::{Light, glow},
@@ -8,7 +8,7 @@ use super::super::{
     space::{positions, time},
     tone::{gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Keys of width per candle.
 const SPACING: f32 = 4.8;
@@ -23,7 +23,7 @@ pub(crate) struct Candles {
 }
 
 impl Candles {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

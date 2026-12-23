@@ -280,7 +280,7 @@ impl IndexEntry {
     /// preset's layout (of `wooting/two-he-iso` without one), in layout key order. The result passes
     /// [`IndexEntry::check`], or the first problem is returned.
     ///
-    /// `schema` is written as [`schema_for`] the preset's layers (2, 3 when a key is `Space.n`, 4 with a scene or a mix mode):
+    /// `schema` is written as [`schema_for`] the preset's layers (2, 3 when a key is `Space.n`, 4 with a scene or a mix mode, 5 with settings):
     /// CI refuses files of any other schema.
     pub fn new(
         id: PresetId,
@@ -697,7 +697,7 @@ mod tests {
     #[test]
     fn newer_entries_are_flagged_but_valid() {
         let (mut e, _) = entry_of("profile/tactical-wasd", &tactical());
-        e.schema = 5;
+        e.schema = 6;
         e.check().unwrap();
         assert!(e.needs_newer_app());
         let (mut e, _) = entry_of("effect/ember", &ripple());
@@ -770,7 +770,7 @@ mod tests {
 
     #[test]
     fn a_newer_file_downloads_as_newer() {
-        let bytes = br#"{"schema":5,"name":"x","meta":{"app":"0.9.0"}}"#;
+        let bytes = br#"{"schema":6,"name":"x","meta":{"app":"0.9.0"}}"#;
         let (mut e, _) = entry_of("profile/tactical-wasd", &tactical());
         e.size = bytes.len();
         e.sha256 = sha256_hex(bytes);

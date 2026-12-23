@@ -12,8 +12,8 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 |---|---|
 | Kinds | **Profile preset**: a whole layer stack. **Effect preset**: one layer. |
 | Base layer | Every file of `presets/` stands on a base: its lowest layer has the role Base (`EffectKind::role()`), is visible and has no mask. It gives the keys their colour where the layers above are dark. On it lie none, one or two layers that move, react or are painted. `cargo xtask presets check` enforces the base. What users save is free: `Preset::validate` does not ask for one. |
-| Format | A preset is a profile file (schema 4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2) plus `kind`, `meta`, `layout`. One parser for both. |
-| Built-ins | The 171 files the project ships (48 effect presets, 123 profile presets) are embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 128 KiB in total (`BUILTIN_LIMIT`). A contributed file does not have to be one of them. |
+| Format | A preset is a profile file (schema 5 when a layer has `settings`, else 4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2) plus `kind`, `meta`, `layout`. One parser for both. |
+| Built-ins | The 186 files the project ships (48 effect presets, 138 profile presets) are embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 128 KiB in total (`BUILTIN_LIMIT`). A contributed file does not have to be one of them. |
 | Online | Files in the repo's `presets/` folder. The app reads an index from raw GitHub, then only the files the user opens. |
 | Sharing | Export a file, then open a pull request. No upload, no login. |
 | Trust | Data only: no code, no URLs, no paths. Value validation plus size limits. No signatures. |
@@ -26,7 +26,7 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 Author `led-setter`. The app lists them in the order of `preset_builtin.rs`: the looks, then the effect presets; in each,
 those of the plain effects first, then those of the scenes in the order of `Scene::ALL`, by the scene of the top layer.
 
-The tables list the plain-effect presets (33). The 138 with a scene (26 effect, 112 profile) are not listed here: read
+The tables list the plain-effect presets (34). The 152 with a scene (26 effect, 126 profile) are not listed here: read
 the files. Every scene has at least one that draws no other scene.
 
 One layer, in `presets/effect/`:
@@ -38,7 +38,7 @@ One layer, in `presets/effect/`:
 | Breathing (4) | `calm-blue`: Calm blue — #2f6bff — 0.6 · `heartbeat`: Heartbeat — #ff1744 — 1.8 · `pastel-breath`: Pastel breath — #ffb3c7 #b3e5ff #c8f7c5 — 0.8 · `glowing-coal`: Glowing coal — #ff5a00 #ff9e00 — 0.5 |
 | Spectrum (4) | `spectrum`: Spectrum — `spectrum_palette()` — 1.0 · `pastel-cycle`: Pastel cycle — #ffb3ba #ffdfba #ffffba #baffc9 #bae1ff — 0.6 · `neon-cycle`: Neon cycle — #ff00ff #00ffff #ffff00 — 1.5 · `deep-sea`: Deep sea — #0b3d91 #1e88e5 #4dd0e1 #26a69a — 0.4 |
 
-Whole looks, in `presets/profile/`. The ground is dim (brightness 0.34 to 0.38) and still or slow, so what lies on it stands out:
+Whole looks, in `presets/profile/`. The ground is dim (brightness 0.34 to 0.38, `quiet-desk` 0.12) and still or slow, so what lies on it stands out:
 
 | id: name | On top | Base |
 |---|---|---|
@@ -53,6 +53,7 @@ Whole looks, in `presets/profile/`. The ground is dim (brightness 0.34 to 0.38) 
 | `neon-trail`: Neon trail | Key fade #00e5ff #7a2cff, 0.8 | Still #ff00b0 #7100f5 |
 | `embers`: Embers | Key fade #ffd23f #ff3b1f, 0.6 | Wave #ff0000 #a90024 #ff3800 |
 | `frost`: Frost | Key fade #ffffff #1e6bff, 1.2 | Still #003eff #33bdff |
+| `quiet-desk`: Quiet desk | Key fade #ffe0b0 #ff8a2a, 0.5 | Still #ff8a30 |
 
 The two ripples at 0.7 are slower on purpose: faster rings over a lit base flash a key more than 3 times a second.
 
@@ -88,7 +89,8 @@ Old builds ignore unknown fields, so they import any preset as a plain profile. 
 | `meta.app` | The led-setter version that wrote the file. Informational only. |
 | `layout` | Required when any layer has Paint keys or a mask; absent otherwise. `id` is a layout id (§5 of ARCHITECTURE), `name` is for display when the id is unknown. |
 | `fps` | Dropped on import of an effect preset, before validation: any value is accepted there. |
-| `layers[].blend` | Optional: how the layer mixes with those below. `blend` (default, left out), `cover`, `add`, `brightest`, `tint`, `reveal`, `cut_out`, `contrast` (`ARCHITECTURE.md`, "Mix modes"). Any other value is a broken file. A file that names one is `"schema": 4`. |
+| `layers[].blend` | Optional: how the layer mixes with those below. `blend` (default, left out), `cover`, `add`, `brightest`, `tint`, `reveal`, `cut_out`, `contrast` (`ARCHITECTURE.md`, "Mix modes"). Any other value is a broken file. A file that names one is `"schema": 4` or higher. |
+| `layers[].effect.settings` | Optional: the effect's own settings that differ from their default, `{ "rest_low": 3.0 }` (ids and ranges: `crates/core/src/dial/`, `EFFECT-SETTINGS.md` 5). An unknown id or a value out of range is a broken file. A file with any is `"schema": 5`. |
 
 - No key list or layout hash in the file: the app gets the geometry from the layout id.
   Generic grid ids (`generic-6x21`) carry their own size.

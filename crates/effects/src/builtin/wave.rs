@@ -1,28 +1,72 @@
 //! The color list as a gradient sweeping across the board.
 
-use led_core::{Direction, Rgb};
+use led_core::{Direction, Rgb, dial::wave};
 
-use super::{gradient, timing::after_level_change};
-use crate::{Effect, FrameCtx, Next, Rgba};
+use super::{
+    gradient,
+    timing::{after_level_change, next_frame},
+};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, compositor::scale};
 
 /// Laps of the color list per second at speed 1.0 (about 3 s for the pattern to pass a point).
 const CYCLES_PER_S: f64 = 0.32;
 /// Vertical positions count this much of horizontal ones: a lap spans more than the board's height.
 const VERTICAL: f32 = 0.6;
 
+/// The part of a lap a colour band blends into the next, and the dark gap fades in over at most.
+const BAND_EDGE: f32 = 0.15;
+const GAP_EDGE: f32 = 0.1;
+
 pub(crate) struct Wave {
     speed: f32,
     direction: Direction,
     colors: Vec<Rgb>,
+    /// A lap of the colours, as a part of the board.
+    length: f32,
+    /// The part of a lap that is dark.
+    dark: f32,
+    /// How far the other axis pushes the pattern on.
+    tilt: f32,
+    bands: bool,
 }
 
 impl Wave {
-    pub(crate) fn new(speed: f32, direction: Direction, colors: Vec<Rgb>) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            direction,
+            dials,
+        }: Params,
+    ) -> Self {
         Self {
             speed,
             direction,
             colors,
+            length: dials.part(&wave::LENGTH),
+            dark: dials.part(&wave::DARK),
+            tilt: dials.part(&wave::TILT),
+            bands: dials.get(&wave::EDGES) == 1.0,
         }
+    }
+
+    /// The colour at `p` of a lap, `0.0..1.0`.
+    fn color(&self, p: f32) -> Rgb {
+        let lit = 1.0 - self.dark;
+        let mut q = p / lit;
+        if self.bands {
+            let n = self.colors.len() as f32;
+            let k = q * n;
+            let blend = ((k.fract() - (1.0 - BAND_EDGE)) / BAND_EDGE).max(0.0);
+            q = (k.floor() + blend) / n;
+        }
+        let color = gradient::looped(&self.colors, q);
+        if self.dark == 0.0 {
+            return color;
+        }
+        // Dark from `lit` to the end of the lap, fading at both edges.
+        let edge = self.dark.min(GAP_EDGE);
+        scale(color, (p.min(lit - p) / edge).clamp(0.0, 1.0))
     }
 }
 
@@ -37,16 +81,18 @@ impl Effect for Wave {
         let laps = ctx.t.as_secs_f64() * f64::from(self.speed) * CYCLES_PER_S;
         let phase = laps.fract() as f32;
         for (px, [x, y]) in out.iter_mut().zip(ctx.centers) {
-            let along = match self.direction {
-                Direction::Right => *x,
-                Direction::Left => -*x,
-                Direction::Down => *y * VERTICAL,
-                Direction::Up => -*y * VERTICAL,
+            let (main, cross) = match self.direction {
+                Direction::Right => (*x, *y),
+                Direction::Left => (-*x, *y),
+                Direction::Down => (*y * VERTICAL, *x),
+                Direction::Up => (-*y * VERTICAL, *x),
             };
-            *px = Rgba::opaque(gradient::looped(
-                &self.colors,
-                (along - phase).rem_euclid(1.0),
-            ));
+            let along = (main + self.tilt * cross * VERTICAL) / self.length;
+            *px = Rgba::opaque(self.color((along - phase).rem_euclid(1.0)));
+        }
+        // Edges change faster than a blend does.
+        if self.dark > 0.0 || self.bands {
+            return next_frame(ctx.t);
         }
         // One lap crosses `colors.len()` segments, each up to 255 levels on one channel.
         let levels_per_lap = 255.0 * self.colors.len() as f32;
@@ -68,7 +114,11 @@ mod tests {
     const BLUE: Rgb = Rgb::new(0, 0, 255);
 
     fn wave(direction: Direction) -> Wave {
-        Wave::new(1.0, direction, vec![RED, Rgb::new(0, 255, 0), BLUE])
+        Wave::new(Params::new(
+            vec![RED, Rgb::new(0, 255, 0), BLUE],
+            1.0,
+            direction,
+        ))
     }
 
     /// Time for the pattern to move `lap_fraction` of a lap at speed 1.
@@ -138,13 +188,13 @@ mod tests {
     fn speed_and_colors() {
         let g = grid(1, 4);
         let (fast, _) = render(
-            &mut Wave::new(2.0, Direction::Right, vec![RED, BLUE]),
+            &mut Wave::new(Params::new(vec![RED, BLUE], 2.0, Direction::Right)),
             &g,
             after(0.3),
             &[],
         );
         let (slow, _) = render(
-            &mut Wave::new(1.0, Direction::Right, vec![RED, BLUE]),
+            &mut Wave::new(Params::new(vec![RED, BLUE], 1.0, Direction::Right)),
             &g,
             after(0.6),
             &[],
@@ -159,7 +209,7 @@ mod tests {
         let g = grid(1, 4);
         for t in [ms(0), ms(900), ms(4100)] {
             let (out, _) = render(
-                &mut Wave::new(1.0, Direction::Right, vec![BLUE]),
+                &mut Wave::new(Params::new(vec![BLUE], 1.0, Direction::Right)),
                 &g,
                 t,
                 &[],
@@ -168,7 +218,7 @@ mod tests {
         }
         // Two stops, red at 0 and blue half a lap on, back to red a lap on.
         let (out, _) = render(
-            &mut Wave::new(1.0, Direction::Right, vec![RED, BLUE]),
+            &mut Wave::new(Params::new(vec![RED, BLUE], 1.0, Direction::Right)),
             &g,
             after(0.125),
             &[],
@@ -176,6 +226,41 @@ mod tests {
         // Key 0 (x = 0.125) is at lap position 0: red.
         assert_same(out[0], Rgba::opaque(RED));
         assert_same(out[2], Rgba::opaque(BLUE)); // x = 0.625, position 0.5
+    }
+
+    fn with(id: &str, value: f32, colors: Vec<Rgb>) -> Wave {
+        let mut params = Params::new(colors, 1.0, Direction::Right);
+        params.dials.set(wave::ALL, id, value);
+        Wave::new(params)
+    }
+
+    #[test]
+    fn a_dark_gap_takes_its_part_of_the_lap() {
+        let g = grid(1, 20);
+        let (out, _) = render(&mut with("dark", 40.0, vec![RED]), &g, ms(0), &[]);
+        let black = out.iter().filter(|px| px.rgb == Rgb::BLACK).count();
+        assert_eq!(black, 8);
+        assert_eq!(out[6], Rgba::opaque(RED));
+    }
+
+    #[test]
+    fn bands_are_solid_and_a_short_wave_repeats() {
+        // 20 keys: a generic grid holds no more than 32 a side.
+        let g = grid(1, 20);
+        let (out, _) = render(&mut with("edges", 1.0, vec![RED, BLUE]), &g, ms(0), &[]);
+        assert!(out[..8].iter().all(|px| *px == Rgba::opaque(RED)));
+        assert!(out[10..18].iter().all(|px| *px == Rgba::opaque(BLUE)));
+        let (out, _) = render(&mut with("length", 50.0, vec![RED, BLUE]), &g, ms(0), &[]);
+        assert_same(out[2], out[12]);
+    }
+
+    #[test]
+    fn tilt_leans_the_wave_across_the_rows() {
+        let g = grid(3, 4);
+        let (flat, _) = render(&mut with("tilt", 0.0, vec![RED, BLUE]), &g, ms(0), &[]);
+        assert_eq!(flat[0], flat[8]);
+        let (leaning, _) = render(&mut with("tilt", 100.0, vec![RED, BLUE]), &g, ms(0), &[]);
+        assert_ne!(leaning[0], leaning[8]);
     }
 
     #[test]

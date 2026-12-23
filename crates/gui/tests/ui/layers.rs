@@ -1,5 +1,6 @@
-//! Layers: the order of the layers of a look. How they mix is in `mix`.
+//! Layers: the order of the layers of a look. How they mix is in `mix`, the menu of a card in `menu`.
 
+mod menu;
 mod mix;
 
 use crate::support::{
@@ -16,10 +17,10 @@ use slint::{
 };
 
 // Rows of the menu of a layer.
-const RENAME: i32 = 0;
-const DUPLICATE: i32 = 1;
-const SAVE: i32 = 2;
-const DELETE: i32 = 3;
+const RENAME: i32 = 4;
+const DUPLICATE: i32 = 5;
+const SAVE: i32 = 6;
+const DELETE: i32 = 9;
 
 /// The look on the keyboard has these layers, and the screen Layers is on show.
 fn look(layers: Vec<Layer>) -> Ctx {

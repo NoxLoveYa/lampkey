@@ -47,6 +47,7 @@ fn wave(colors: &[Rgb]) -> Layer {
         speed: 1.0,
         direction: Direction::Right,
         colors: colors.to_vec(),
+        settings: Default::default(),
     })
 }
 
@@ -78,6 +79,7 @@ fn a_burst_of_edits_is_one_preview() {
         speed,
         direction,
         colors,
+        ..
     } = &previews[0].layers[1].effect
     else {
         panic!("{previews:?}")
@@ -383,9 +385,9 @@ fn ready_made_colours_can_be_undone() {
     let c = with_layers(vec![wave(&[RED, GREEN])], Screen::Customise);
     let (window, ui) = (&c.window, ui(&c));
     let before = c.draft();
-    assert_eq!(ui.get_blends().row_count(), 12);
+    assert_eq!(ui.get_blends().row_count(), 8);
     click(window, ColourPart::Blend(0).at(window, false));
-    assert_eq!(colours(&c, 0)[0], Rgb::new(0xc2, 0x18, 0x5b), "Sunset");
+    assert_eq!(colours(&c, 0)[0], Rgb::new(0x1f, 0xe0, 0xff), "Star Yume");
     let after = c.draft();
     let EffectSpec::Wave {
         speed, direction, ..
@@ -403,11 +405,11 @@ fn ready_made_colours_can_be_undone() {
     ui.invoke_blend_clicked(3);
     ui.invoke_blends_opening();
     let rows: Vec<_> = ui.get_blend_rows().iter().collect();
-    assert_eq!(rows.len(), 13);
+    assert_eq!(rows.len(), 9);
     assert!(rows[0].heading);
     let checked: Vec<_> = rows.iter().filter(|r| r.checked).collect();
     assert_eq!(checked.len(), 1);
-    assert_eq!(checked[0].text, "Synthwave");
+    assert_eq!(checked[0].text, "Absinthe");
     // The one the layer has already: nothing to undo.
     c.pump();
     shell(window).invoke_toast_clicked();

@@ -107,7 +107,7 @@ mod tests {
     use led_core::KeyId;
 
     use super::*;
-    use crate::testing::{bar_grid, named};
+    use crate::testing::{bar_grid, named, params};
 
     const fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
@@ -131,14 +131,14 @@ mod tests {
         assert_eq!(bar.len(), 4);
         let down = [named(KeyId::Space, KeyState::Down, ms(0))];
         assert_eq!(press(&mut KeyLight::new(1.0), &grid, &down), bar);
-        let fade: Box<dyn crate::Effect> = Box::new(crate::builtin::fade::Fade::new(
+        let fade: Box<dyn crate::Effect> = Box::new(crate::builtin::fade::Fade::new(params(
             vec![led_core::Rgb::WHITE],
             1.0,
-        ));
-        let ripple: Box<dyn crate::Effect> = Box::new(crate::builtin::ripple::Ripple::new(
+        )));
+        let ripple: Box<dyn crate::Effect> = Box::new(crate::builtin::ripple::Ripple::new(params(
             vec![led_core::Rgb::WHITE],
             1.0,
-        ));
+        )));
         for mut effect in [fade, ripple] {
             let (out, _) = crate::testing::render(effect.as_mut(), &grid, ms(0), &down);
             assert!(bar.iter().all(|&slot| out[slot].a == 255), "{out:?}");

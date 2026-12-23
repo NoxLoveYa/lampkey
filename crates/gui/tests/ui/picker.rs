@@ -421,7 +421,8 @@ fn a_scene_is_a_layer_like_any_other() {
     settle();
     let layers = c.window.global::<LayersUi<'_>>();
     layers.invoke_choose(scene.unwrap() as i32);
-    layers.invoke_picked(2);
+    // "Save as a preset".
+    layers.invoke_picked(6);
     layers.set_save_text("Night drive".into());
     settle();
     press_key(&c.window, Key::Return);

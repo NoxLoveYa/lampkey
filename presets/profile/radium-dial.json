@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Radium dial",
+  "meta": { "author": "led-setter", "description": "Keys charge up from green to pale lime and glow on in the dark.",
+            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "typing_heat", "speed": 0.5, "direction": "right",
+                  "colors": ["#00701a", "#20e020", "#c0ff00", "#ffffc0"] } },
+    { "effect": { "type": "static", "direction": "right",
+                  "colors": ["#20a000"] }, "brightness": 0.16 }
+  ]
+}

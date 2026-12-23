@@ -1,7 +1,7 @@
 //! Reactive: a pressed key is a star. It swells while held; let go, it falls in on itself and throws out a
 //! ragged shell, and a lumpy remnant cools where it stood.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     canvas::Canvas,
@@ -9,7 +9,7 @@ use super::super::{
     tone::{gradient, smoothstep},
     touches::Touches,
 };
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Seconds at speed 1.0: the fall inward after the release, and all that follows.
 const COLLAPSE: f32 = 0.08;
@@ -27,7 +27,7 @@ pub(crate) struct Supernova {
 }
 
 impl Supernova {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

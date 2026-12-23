@@ -1,6 +1,6 @@
 //! Drops of colour that bloom, curl and thin out.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     lights::cycle,
@@ -8,7 +8,7 @@ use super::super::{
     space::{positions, time},
     tone::{alpha, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Seconds from drop to drop at one place, and board width per place in key units.
 const PERIOD: f32 = 8.5;
@@ -38,7 +38,7 @@ struct Cloud {
 }
 
 impl InkInWater {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

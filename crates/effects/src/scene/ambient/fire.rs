@@ -1,6 +1,6 @@
 //! A log fire: flames from the bottom row that lick upward, sway together and tear off at the top.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     lights::Light,
@@ -8,7 +8,7 @@ use super::super::{
     space::{positions, time},
     tone::{gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Key units per second the flames rise at speed 1.0.
 const RISE: f64 = 3.4;
@@ -21,7 +21,7 @@ pub(crate) struct Fire {
 }
 
 impl Fire {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self { colors, speed }
     }
 }

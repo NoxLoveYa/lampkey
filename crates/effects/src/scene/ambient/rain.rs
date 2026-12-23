@@ -9,7 +9,7 @@ use super::super::{
     space::{heading, positions, time},
     tone::{alpha, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Key units between two lanes. A lane has one drop at a time, so drops never pile up on a key.
 const LANE: f32 = 1.0;
@@ -47,7 +47,14 @@ struct Drop {
 }
 
 impl Rain {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, direction: Direction) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            direction,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,

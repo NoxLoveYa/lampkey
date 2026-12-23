@@ -1,6 +1,7 @@
-//! Keeps a key from strobing, whatever a stack with a scene in it draws. It watches the value (the brightest
-//! channel) of the colour that goes to the keyboard. A flash is a rise of 0.4 of full or more after a fall as
-//! large, and a key has at most [`FLASHES`] of them in any [`WINDOW`]. Its own press always has one left.
+//! Keeps a key from strobing, whatever a stack draws that has a scene in it, or a plain effect with settings of its
+//! own. It watches the value (the brightest channel) of the colour that goes to the keyboard. A flash is a rise of
+//! 0.4 of full or more after a fall as large, and a key has at most [`FLASHES`] of them in any [`WINDOW`]. Its own
+//! press always has one left.
 
 use std::time::Duration;
 

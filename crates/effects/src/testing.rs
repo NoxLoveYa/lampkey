@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use led_core::{KeyDef, KeyEvent, KeyId, KeyState, Layout, LayoutVariant};
+use led_core::{Direction, KeyDef, KeyEvent, KeyId, KeyState, Layout, LayoutVariant, Rgb};
 
-use crate::{Effect, KeyGrid, Next, Rgba};
+use crate::{Effect, KeyGrid, Next, Params, Rgba};
 
 pub(crate) const fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
@@ -12,6 +12,11 @@ pub(crate) const fn ms(n: u64) -> Duration {
 
 pub(crate) fn secs(s: f32) -> Duration {
     Duration::from_secs_f32(s)
+}
+
+/// [`Params`] of an effect that has no direction.
+pub(crate) fn params(colors: Vec<Rgb>, speed: f32) -> Params {
+    Params::new(colors, speed, Direction::Right)
 }
 
 pub(crate) fn grid(rows: u8, cols: u8) -> KeyGrid {

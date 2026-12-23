@@ -1,7 +1,7 @@
 //! An arc of plasma that writhes from one side of the board to the other with a fork off it, thins out, and
 //! strikes again elsewhere.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     lights::{Light, cycle},
@@ -9,7 +9,7 @@ use super::super::{
     space::{positions, time},
     tone::{gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Seconds an arc holds before the next one strikes at speed 1.0, and key units per second it shoots across.
 const HOLD: f64 = 3.4;
@@ -27,7 +27,7 @@ pub(crate) struct PlasmaStorm {
 }
 
 impl PlasmaStorm {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self { colors, speed }
     }
 }

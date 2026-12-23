@@ -1,6 +1,6 @@
 //! One big soft body that crouches, leaps, lands flat and wobbles.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     noise::hash,
@@ -8,7 +8,7 @@ use super::super::{
     stepper::Stepper,
     tone::{alpha, dim, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Seconds per simulation step, and the most steps one frame takes (speed 4 at 30 fps needs 16).
 const STEP: f32 = 1.0 / 120.0;
@@ -52,7 +52,7 @@ struct Body {
 }
 
 impl Jelly {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,
@@ -190,7 +190,11 @@ mod tests {
     #[test]
     fn it_leaps_lands_and_stays_on_the_board() {
         for size in [[15.0, 5.0], [23.0, 6.5], [1.0, 1.0]] {
-            let mut scene = Jelly::new(vec![Rgb::WHITE], 1.0, Direction::Right);
+            let mut scene = Jelly::new(Params::new(
+                vec![Rgb::WHITE],
+                1.0,
+                led_core::Direction::Right,
+            ));
             scene.fit(size);
             let (mut left, mut right) = (f32::MAX, f32::MIN);
             for _ in 0..(120.0 / STEP) as usize {

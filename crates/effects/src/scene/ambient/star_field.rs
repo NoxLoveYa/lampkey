@@ -2,7 +2,7 @@
 
 use std::f32::consts::TAU;
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     lights::{Light, cycle, pick},
@@ -10,7 +10,7 @@ use super::super::{
     space::{positions, time},
     tone::smoothstep,
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Seconds between two stars on one way at speed 1.0. Each second takes a star e times as far out.
 const LIFE: f64 = 3.2;
@@ -31,7 +31,7 @@ pub(crate) struct StarField {
 }
 
 impl StarField {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,
@@ -149,7 +149,11 @@ mod tests {
     #[test]
     fn a_large_board_does_not_flash_at_top_speed() {
         let grid = KeyGrid::from_layout(&Layout::generic_grid(6, 21));
-        let mut scene = StarField::new(vec![Rgb::WHITE], 4.0, Direction::Right);
+        let mut scene = StarField::new(Params::new(
+            vec![Rgb::WHITE],
+            4.0,
+            led_core::Direction::Right,
+        ));
         let mut out = vec![Rgba::CLEAR; grid.len()];
         let mut bright = vec![false; grid.len()];
         let mut rises = vec![Vec::new(); grid.len()];

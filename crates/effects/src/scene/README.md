@@ -6,9 +6,12 @@ units): big shapes, motion, real black between them.
 ## Add one (`star_field`, ambient)
 
 1. `core/src/scene.rs`: an entry at the end of the `ambient` or `reactive` block (`StarField { label, ... }`).
-2. `ambient/star_field.rs` (or `reactive/`): a type with `new(colors, speed, direction)` and `impl Effect`,
+2. `ambient/star_field.rs` (or `reactive/`): a type with `new(p: Params)` and `impl Effect`,
    declared and re-exported in that folder's `mod.rs`.
 3. `mod.rs`: one arm in `build`, in the matching block.
+4. `core/src/dial/<block>.rs`: an empty `ALL` for it, and its arm in `EffectKind::dials` (`core/src/dial.rs`).
+5. `GOLDEN_RECORD=<folder> cargo test -p effects default_is_today` writes the golden files anew; take over only
+   the new scene's lines into `tests/golden/`.
 
 Then one or more presets: `presets/effect/<slug>.json` or `presets/profile/<slug>.json` (copy one), and a row in
 `core/src/preset_builtin.rs`. A test demands for every scene a preset that draws no other. A preset is not named
@@ -17,6 +20,23 @@ A scene with the role Base may stand alone (`kind: "effect"`). Any other needs a
 `kind: "profile"` of 2 or 3 layers, the top one first, the base last (`cargo xtask presets check`). Many Base
 scenes leave half the keys dark: put a dim Still or slow Wave below unless the dark is the point.
 A preset that mixes scenes does not count as the preset of one. Names are unique across `effect` and `profile`.
+
+## Give one a setting (a *dial*)
+
+The design and every planned dial: `docs/EFFECT-SETTINGS.md`. The plain effects do it the same way.
+
+1. `core/src/dial/<block>.rs`, in the module of the effect: one constant each, made with `percent`, `seconds`,
+   `keys`, `count` or `choice`, and listed in `ALL` in the order the screen shows them. `tide` is the example.
+2. In `new`, add `dials` to the `Params` pattern and read each once: `dials.part(&tide::LOW)` (percent) or
+   `dials.get(&tide::REST_LOW)`.
+3. Seconds are real: multiply them by `speed`. At the default the picture is bit for bit what it was: the golden
+   test compares it.
+4. A dial that changes a cycle must not make a key jump at its default, and a simulation stays stable at both ends.
+
+`tests/dials.rs` then checks it by itself: it can be seen, its ends do not strobe, go dark or break on odd boards
+(a reactive one still answers and sleeps; `Plankton`, `Jelly` and `PoolLight` hold the WCAG limit). A range that
+fails is narrowed, here and in the spec's tables. Once released, id, meaning, default and range are permanent
+(`core/src/dial/released.txt`).
 
 ## Rules, checked by `tests/` over every scene
 
@@ -71,11 +91,13 @@ motion twinkles slows or softens it instead of leaning on the limiter: `Plankton
 Contact sheet (PNG path printed; default board 60HE+, default folder `target/fx-sheets`):
 
 ```sh
-cargo run --release -p effects --example sheet -- <scene|preset.json|folder|all>
-    [--board <layout.json>] [--out <dir>] [--from <s>] [--span <s>]
+cargo run --release -p effects --example sheet -- <effect|preset.json|folder|all|dials>
+    [--set <setting>=<value>]... [--board <layout.json>] [--out <dir>] [--from <s>] [--span <s>]
 ```
 
-Reactive sheets play one press, a held key, a burst and the space bar, one row each.
+`dials` draws every effect with settings as it comes and with each at each end; `--set` one effect with settings
+changed, such as `tide --set rest_low=3 --set rest_high=3`. Reactive sheets play one press, a held key, a burst
+and the space bar, one row each. A push to an `fx*` branch draws them in the `effects` workflow.
 
 ```sh
 cargo test --release -p effects --lib -- --ignored bench_scenes --nocapture

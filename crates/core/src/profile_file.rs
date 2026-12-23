@@ -12,15 +12,21 @@ use crate::{
     index_file::schema_of,
     preset::used_keys,
     profile::{PROFILE_JSON_LIMIT, Profile, ProfileError, ProfileId},
+    scene::Scene,
     settings::{Settings, SettingsError},
 };
 
-/// The newest profile schema this build reads. 2: effects take a colors list (1 had one color, and the
+/// The newest profile schema this build reads. 5: a layer has `settings`, or a scene added after 1.0.0
+/// ([`SCENES_OF_5`]). 2: effects take a colors list (1 had one color, and the
 /// Wave a palette). 3: a paint key or mask names a `Space.n`. 4: a layer is a scene or names a mix mode. An older
 /// build cannot parse the first two and would drop the mode, so the number makes it skip the file instead of
 /// quarantining or rewriting it; see [`schema_for`].
 /// A scene added after a release that shipped scenes needs a new number, for the same reason.
-pub const PROFILE_SCHEMA: u32 = 4;
+pub const PROFILE_SCHEMA: u32 = 5;
+/// Schema of a profile with a scene of 1.0.0 or a mix mode, and no `settings`.
+pub const PROFILE_SCHEMA_SCENE: u32 = 4;
+/// The scenes added after 1.0.0: an older build cannot parse their names.
+const SCENES_OF_5: &[Scene] = &[];
 /// Schema of a profile that names a `Space.n` and holds no scene.
 pub const PROFILE_SCHEMA_SPACE: u32 = 3;
 /// Schema of a profile that names no `Space.n`: written as 2, so older builds keep reading it.
@@ -42,15 +48,21 @@ pub enum StoreError {
     InvalidSettings(#[from] SettingsError),
 }
 
-/// The schema to write for `layers`, the lowest that can hold them: [`PROFILE_SCHEMA`] with a scene or a
-/// layer whose mix mode is not the default, else
+/// The schema to write for `layers`, the lowest that can hold them: [`PROFILE_SCHEMA`] with `settings` or a scene
+/// of [`SCENES_OF_5`], else [`PROFILE_SCHEMA_SCENE`] with a scene or a layer whose mix mode is not the default, else
 /// [`PROFILE_SCHEMA_SPACE`] when a paint key or a mask names a `Space.n`, else [`PROFILE_SCHEMA_PLAIN`].
 pub fn schema_for(layers: &[Layer]) -> u32 {
-    if layers
+    let needs_5 = |effect: &EffectSpec| {
+        effect.settings().is_some_and(|s| !s.is_empty())
+            || matches!(effect, EffectSpec::Scene { scene, .. } if SCENES_OF_5.contains(scene))
+    };
+    if layers.iter().any(|l| needs_5(&l.effect)) {
+        PROFILE_SCHEMA
+    } else if layers
         .iter()
         .any(|l| matches!(l.effect, EffectSpec::Scene { .. }) || !l.blend.is_default())
     {
-        PROFILE_SCHEMA
+        PROFILE_SCHEMA_SCENE
     } else if used_keys(layers).iter().any(|k| k.is_space_led()) {
         PROFILE_SCHEMA_SPACE
     } else {
@@ -137,7 +149,7 @@ impl ProfileFile {
             migrate_v1(&mut value);
             return Ok(serde_json::from_value(value)?);
         }
-        // 2 to 4 have one shape; 3 and 4 only mark what an older build cannot parse.
+        // 2 to 5 have one shape; 3 to 5 only mark what an older build cannot parse or would drop.
         if !(PROFILE_SCHEMA_PLAIN..=PROFILE_SCHEMA).contains(&found) {
             return Err(StoreError::UnknownSchema {
                 found,
@@ -216,6 +228,7 @@ mod tests {
                 ..Layer::new(EffectSpec::Ripple {
                     colors: vec![Rgb::WHITE],
                     speed: 2.0,
+                    settings: Default::default(),
                 })
             },
             Layer::new(EffectSpec::Paint {
@@ -227,6 +240,7 @@ mod tests {
                     speed: 1.0,
                     direction: Direction::Left,
                     colors: vec![Rgb::new(255, 0, 0), Rgb::new(0, 0, 255)],
+                    settings: Default::default(),
                 })
             },
         ];
@@ -323,29 +337,35 @@ mod tests {
             [
                 EffectSpec::Static {
                     colors: vec![orange],
-                    direction: Direction::Right
+                    direction: Direction::Right,
+                    settings: Default::default()
                 },
                 EffectSpec::Breathing {
                     colors: vec![orange],
-                    speed: 2.0
+                    speed: 2.0,
+                    settings: Default::default()
                 },
                 EffectSpec::Wave {
                     speed: 1.5,
                     direction: Direction::Up,
-                    colors: vec![Rgb::new(255, 0, 0), Rgb::new(0, 0, 255)]
+                    colors: vec![Rgb::new(255, 0, 0), Rgb::new(0, 0, 255)],
+                    settings: Default::default()
                 },
                 EffectSpec::default_for(EffectKind::Wave),
                 EffectSpec::Spectrum {
                     speed: 3.0,
-                    colors: spectrum_palette()
+                    colors: spectrum_palette(),
+                    settings: Default::default()
                 },
                 EffectSpec::Ripple {
                     colors: vec![orange],
-                    speed: 1.0
+                    speed: 1.0,
+                    settings: Default::default()
                 },
                 EffectSpec::Fade {
                     colors: vec![orange],
-                    speed: 0.5
+                    speed: 0.5,
+                    settings: Default::default()
                 },
                 EffectSpec::Paint {
                     keys: [(KeyId::KeyW, Rgb::new(0, 255, 0))].into()
@@ -422,12 +442,39 @@ mod tests {
     }
 
     #[test]
+    fn a_setting_makes_a_schema_5_file_and_the_default_takes_it_back() {
+        let tide = EffectKind::Scene(crate::Scene::Tide);
+        let mut p = gaming();
+        p.layers[1] = Layer::new(EffectSpec::default_for(tide));
+        let plain = ProfileFile::from_profile(&p).to_json().unwrap();
+        assert!(plain.contains("\"schema\": 4") && !plain.contains("settings"));
+
+        let settings = p.layers[1].effect.settings_mut().unwrap();
+        settings.set(tide.dials(), "rest_low", 3.0);
+        let file = ProfileFile::from_profile(&p);
+        assert_eq!(file.schema, 5);
+        let json = file.to_json().unwrap();
+        assert!(json.contains("\"rest_low\": 3.0"), "{json}");
+        assert_eq!(ProfileFile::parse(id("p1"), &json).unwrap(), p);
+        // A value out of range is refused, not clamped.
+        let out = json.replace("\"rest_low\": 3.0", "\"rest_low\": 11.0");
+        assert!(matches!(
+            ProfileFile::parse(id("p1"), &out),
+            Err(StoreError::InvalidProfile(_))
+        ));
+
+        let settings = p.layers[1].effect.settings_mut().unwrap();
+        settings.set(tide.dials(), "rest_low", 0.0);
+        assert_eq!(ProfileFile::from_profile(&p).to_json().unwrap(), plain);
+    }
+
+    #[test]
     fn newer_schema_is_not_a_parse_error() {
         assert!(matches!(
-            ProfileFile::from_json(r#"{"schema": 5, "name": "x"}"#),
+            ProfileFile::from_json(r#"{"schema": 6, "name": "x"}"#),
             Err(StoreError::UnknownSchema {
-                found: 5,
-                supported: 4
+                found: 6,
+                supported: 5
             })
         ));
         // A newer file may have changed shape: still a schema error, so the daemon keeps it.

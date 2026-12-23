@@ -2,7 +2,7 @@
 
 use std::f32::consts::TAU;
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     laps::{mix, turn},
@@ -11,7 +11,7 @@ use super::super::{
     stepper::Stepper,
     tone::{alpha, dim, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Seconds per simulation step, and the most steps one frame takes (speed 4 at 30 fps needs 4).
 const STEP: f32 = 1.0 / 30.0;
@@ -53,7 +53,7 @@ pub(crate) struct Snowfall {
 }
 
 impl Snowfall {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,
@@ -175,7 +175,11 @@ mod tests {
 
     #[test]
     fn snow_builds_up_and_melts_again() {
-        let mut scene = Snowfall::new(vec![Rgb::WHITE], 1.0, Direction::Down);
+        let mut scene = Snowfall::new(Params::new(
+            vec![Rgb::WHITE],
+            1.0,
+            led_core::Direction::Down,
+        ));
         scene.fit([15.0, 5.0]);
         let (mut melts, mut deepest) = (0, 0.0_f32);
         for _ in 0..(300.0 / STEP) as usize {

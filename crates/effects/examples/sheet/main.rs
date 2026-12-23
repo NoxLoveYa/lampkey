@@ -1,9 +1,12 @@
-//! Contact sheets: 12 frames of a scene or preset on one board, as a PNG to look at.
+//! Contact sheets: 12 frames of an effect or preset on one board, as a PNG to look at.
 //!
 //! ```text
-//! cargo run --release -p effects --example sheet -- <scene|preset.json|folder|all>
-//!     [--board <layout.json>] [--out <dir>] [--from <s>] [--span <s>]
+//! cargo run --release -p effects --example sheet -- <effect|preset.json|folder|all|dials>
+//!     [--set <setting>=<value>]... [--board <layout.json>] [--out <dir>] [--from <s>] [--span <s>]
 //! ```
+//!
+//! `all` is every scene. `dials` is every effect with settings: as it comes, then each setting at each end (or each
+//! other choice). `--set` draws one effect with settings changed, as the screen would: `tide --set rest_low=3`.
 //!
 //! An ambient sheet is 12 moments evenly over the span (default 0 to 12 s). A reactive one plays the script
 //! in `script.rs` and shows one gesture per row; with `--from` or `--span` it is even moments of that script.
@@ -24,7 +27,7 @@ use led_core::{
     preset::{ONLINE_PRESET_LIMIT, Preset},
 };
 
-const USAGE: &str = "usage: sheet <scene|preset.json|folder|all> [--board <layout.json>] [--out <dir>] [--from <s>] [--span <s>]";
+const USAGE: &str = "usage: sheet <effect|preset.json|folder|all|dials> [--set <setting>=<value>]... [--board <layout.json>] [--out <dir>] [--from <s>] [--span <s>]";
 const DEFAULT_BOARD: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../provider-wooting/layouts/wooting/60he-plus-ansi.json"
@@ -37,6 +40,7 @@ const MAX_SECONDS: f64 = 600.0;
 
 struct Args {
     target: String,
+    set: Vec<(String, f32)>,
     board: PathBuf,
     out: PathBuf,
     from: Option<f64>,
@@ -69,7 +73,7 @@ fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
         .file_stem()
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
     fs::create_dir_all(&args.out).map_err(|e| format!("{}: {e}", args.out.display()))?;
-    for subject in subjects(&args.target)? {
+    for subject in subjects(&args.target, &args.set)? {
         let shots = play(&subject, &layout, args.from, args.span);
         let path = args.out.join(format!("{}-{board}.png", subject.name));
         draw::sheet(&layout, &shots)
@@ -83,6 +87,7 @@ fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
 
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut target, mut from, mut span) = (None, None, None);
+    let mut set = Vec::new();
     let (mut board, mut out) = (
         PathBuf::from(DEFAULT_BOARD),
         PathBuf::from("target/fx-sheets"),
@@ -99,6 +104,13 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
                 .ok_or_else(|| format!("`{v}` is not 0 to {MAX_SECONDS} seconds"))
         };
         match arg.as_str() {
+            "--set" => {
+                let pair = value()?;
+                let parsed = pair
+                    .split_once('=')
+                    .and_then(|(id, v)| Some((id.to_owned(), v.parse::<f32>().ok()?)));
+                set.push(parsed.ok_or_else(|| format!("`{pair}` is not <setting>=<number>"))?);
+            }
             "--board" => board = value()?.into(),
             "--out" => out = value()?.into(),
             "--from" => from = Some(seconds(value()?)?),
@@ -109,6 +121,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     }
     Ok(Args {
         target: target.ok_or(USAGE)?,
+        set,
         board,
         out,
         from,
@@ -120,19 +133,64 @@ fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn subjects(target: &str) -> Result<Vec<Subject>, String> {
-    let of_scene = |scene: Scene| Subject {
-        name: serde_json::to_value(scene)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_default(),
-        layers: vec![Layer::new(EffectSpec::default_for(EffectKind::Scene(
-            scene,
-        )))],
+fn kinds() -> impl Iterator<Item = EffectKind> {
+    let scenes = Scene::ALL.iter().map(|&s| EffectKind::Scene(s));
+    EffectKind::ALL.into_iter().chain(scenes)
+}
+
+/// The name in files.
+fn name_of(kind: EffectKind) -> String {
+    let spec = serde_json::to_value(EffectSpec::default_for(kind)).ok();
+    spec.and_then(|s| {
+        let name = s.get("scene").or_else(|| s.get("type"))?;
+        name.as_str().map(str::to_owned)
+    })
+    .unwrap_or_default()
+}
+
+/// The effect as one layer, with these of its settings changed.
+fn of_kind(kind: EffectKind, set: &[(String, f32)]) -> Result<Subject, String> {
+    let mut spec = EffectSpec::default_for(kind);
+    let mut name = name_of(kind);
+    for (id, value) in set {
+        let known = kind.dials().iter().any(|d| d.id == id);
+        let Some(settings) = spec.settings_mut().filter(|_| known) else {
+            return Err(format!("{} has no setting `{id}`", name_of(kind)));
+        };
+        settings.set(kind.dials(), id, *value);
+        name += &format!("-{id}={value}");
+    }
+    Ok(Subject {
+        name,
+        layers: vec![Layer::new(spec)],
         brightness: 1.0,
-    };
+    })
+}
+
+fn subjects(target: &str, set: &[(String, f32)]) -> Result<Vec<Subject>, String> {
+    if let Some(kind) = kinds().find(|&k| name_of(k) == target) {
+        return Ok(vec![of_kind(kind, set)?]);
+    }
+    if !set.is_empty() {
+        return Err(format!("--set needs an effect, not `{target}`\n{USAGE}"));
+    }
     if target == "all" {
-        return Ok(Scene::ALL.iter().map(|&s| of_scene(s)).collect());
+        return Scene::ALL
+            .iter()
+            .map(|&s| of_kind(EffectKind::Scene(s), &[]))
+            .collect();
+    }
+    if target == "dials" {
+        let mut all = Vec::new();
+        for kind in kinds().filter(|k| !k.dials().is_empty()) {
+            all.push(of_kind(kind, &[])?);
+            for dial in kind.dials() {
+                for value in dial.others() {
+                    all.push(of_kind(kind, &[(dial.id.to_owned(), value)])?);
+                }
+            }
+        }
+        return Ok(all);
     }
     let path = Path::new(target);
     if path.is_dir() {
@@ -147,9 +205,7 @@ fn subjects(target: &str) -> Result<Vec<Subject>, String> {
     if path.is_file() {
         return Ok(vec![of_file(path)?]);
     }
-    serde_json::from_value::<Scene>(target.into())
-        .map(|s| vec![of_scene(s)])
-        .map_err(|_| format!("`{target}` is no scene, file or folder\n{USAGE}"))
+    Err(format!("`{target}` is no effect, file or folder\n{USAGE}"))
 }
 
 fn of_file(path: &Path) -> Result<Subject, String> {
@@ -240,16 +296,42 @@ mod tests {
     #[test]
     fn a_scene_sheet_has_twelve_frames_and_shows_its_presses() {
         let layout = layout();
-        let ambient = &subjects("nebula").unwrap()[0];
+        let ambient = &subjects("nebula", &[]).unwrap()[0];
         let shots = play(ambient, &layout, None, Some(1.0));
         assert_eq!(shots.len(), FRAMES);
         assert_eq!(shots[11].at, 1.0);
 
-        let reactive = &subjects("water_drop").unwrap()[0];
+        let reactive = &subjects("water_drop", &[]).unwrap()[0];
         let shots = play(reactive, &layout, None, None);
         assert_eq!(shots.len(), FRAMES);
         assert!(shots.iter().any(|s| s.held.contains(&true)));
         assert!(shots.iter().all(|s| s.colors.len() == layout.keys.len()));
+    }
+
+    #[test]
+    fn settings_are_drawn_at_their_ends_or_as_set() {
+        let all = subjects("dials", &[]).unwrap();
+        let names: Vec<&str> = all.iter().map(|s| s.name.as_str()).collect();
+        for name in [
+            "wave",
+            "wave-edges=1",
+            "tide",
+            "tide-rest_low=10",
+            "tide-low=10",
+        ] {
+            assert!(names.contains(&name), "{name} in {names:?}");
+        }
+        let args = parse_args(
+            ["tide", "--set", "rest_low=3"]
+                .map(str::to_owned)
+                .into_iter(),
+        );
+        let args = args.unwrap();
+        let tide = &subjects(&args.target, &args.set).unwrap()[0];
+        assert_eq!(tide.name, "tide-rest_low=3");
+        assert!(!tide.layers[0].effect.settings().unwrap().is_empty());
+        assert!(subjects("tide", &[("dark".to_owned(), 1.0)]).is_err());
+        assert!(subjects("all", &args.set).is_err());
     }
 
     #[test]
@@ -265,6 +347,6 @@ mod tests {
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }
-        assert!(subjects("no_such_scene").is_err());
+        assert!(subjects("no_such_scene", &[]).is_err());
     }
 }

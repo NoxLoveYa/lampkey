@@ -26,7 +26,7 @@ fn typing(per_second: f32, count: usize, slot: impl Fn(usize) -> usize) -> Vec<S
         .collect()
 }
 
-fn gestures() -> Vec<(&'static str, Vec<Stroke>)> {
+pub(super) fn gestures() -> Vec<(&'static str, Vec<Stroke>)> {
     let held = |keys: usize| {
         (0..keys)
             .map(|i| (1 + i, 10 + i * 6, KeyState::Down))
@@ -77,7 +77,7 @@ const PALM: &str = "eight held";
 /// Plays `script` on the 60HE+. No key, pressed or not, may flash more than 3 times in any second: its
 /// brightest channel rising by 0.4 of full after a fall as large. Unless the gesture is `name`d a palm, the
 /// board as a whole may not jump from dark to bright within 100 ms.
-fn strobes(
+pub(super) fn strobes(
     effect: Box<dyn Effect>,
     name: &str,
     script: &[Stroke],
@@ -190,14 +190,7 @@ fn the_twinkling_scenes_hold_the_wcag_flash_limit_themselves() {
         let mut failed = Vec::new();
         for (shade, colors) in [("white", vec![Rgb::WHITE]), ("default", s.default_colors())] {
             for &speed in speeds {
-                let mut run = Run::new(scene_with(s, colors.clone(), speed), board_60());
-                let mut keys = vec![Vec::with_capacity(3600); run.grid.len()];
-                for _ in 0..3600 {
-                    for (series, px) in keys.iter_mut().zip(run.idle(FRAME).0) {
-                        series.push(luminance(px));
-                    }
-                }
-                let most = keys.iter().map(|k| flashes(k, 0.1)).max().unwrap_or(0);
+                let most = wcag_flashes(scene_with(s, colors.clone(), speed), 3600);
                 if most > 3 {
                     failed.push(format!("{s:?}, {shade}, speed {speed}: {most} a second"));
                 }
@@ -206,6 +199,18 @@ fn the_twinkling_scenes_hold_the_wcag_flash_limit_themselves() {
         failed
     });
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// The most WCAG general flashes within a second on any key of the 60HE+, over `frames` with nobody typing.
+pub(super) fn wcag_flashes(effect: Box<dyn Effect>, frames: usize) -> usize {
+    let mut run = Run::new(effect, board_60());
+    let mut keys = vec![Vec::with_capacity(frames); run.grid.len()];
+    for _ in 0..frames {
+        for (series, px) in keys.iter_mut().zip(run.idle(FRAME).0) {
+            series.push(luminance(px));
+        }
+    }
+    keys.iter().map(|k| flashes(k, 0.1)).max().unwrap_or(0)
 }
 
 /// The relative luminance of a pixel over black, from its sRGB channels.

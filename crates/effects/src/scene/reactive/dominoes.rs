@@ -1,10 +1,10 @@
 //! Reactive: the key tips over and takes its neighbours along, both ways down the row. At the end of the board
 //! the run turns the corner: up a row on the left, down a row on the right. Then they stand up again.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{canvas::Canvas, tone::gradient, touches::Touches};
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Seconds at speed 1.0 from one tile to the next, and for each of them to stand up again after a hold.
 const NEXT: f32 = 0.05;
@@ -25,7 +25,7 @@ pub(crate) struct Dominoes {
 }
 
 impl Dominoes {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use led_core::{Direction, KeyId, KeyState, Rgb};
+use led_core::{KeyId, KeyState, Rgb};
 
 use super::super::{
     field::Field,
@@ -12,7 +12,7 @@ use super::super::{
     tone::{alpha, gradient, smoothstep},
     touches::make_room,
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Spacing of the height field in key units.
 const CELL: f32 = 0.5;
@@ -54,7 +54,7 @@ pub(crate) struct WaterDrop {
 }
 
 impl WaterDrop {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

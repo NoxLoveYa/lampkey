@@ -1,7 +1,7 @@
 //! Reactive: the board is a window onto a sea just below its lower edge. A key pulls it like a moon: water
 //! runs in from both sides and piles up to the key; let go, the hill falls and sloshes between the walls.
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::{
     super::touches::make_room,
@@ -11,7 +11,7 @@ use super::{
     },
     glow::{Glow, cover},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Spacing of the water columns in key units, and the most of them.
 const CELL: f32 = 0.5;
@@ -64,7 +64,7 @@ pub(crate) struct TidalPull {
 }
 
 impl TidalPull {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

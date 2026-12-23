@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Lemon grove",
+  "meta": { "author": "led-setter", "description": "Fat lemons rise and sink among dark green leaves.",
+            "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "lava_lamp", "speed": 0.6, "direction": "right",
+                  "colors": ["#fff490", "#ffe600", "#ffd800", "#b8f000"] }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#00a83a", "#30a800"] }, "brightness": 0.3 }
+  ]
+}

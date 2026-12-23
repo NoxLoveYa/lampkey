@@ -37,6 +37,7 @@ use crate::{
 
 mod area;
 mod calibrate;
+mod card_menu;
 mod check;
 mod covers;
 mod customise;
@@ -199,6 +200,7 @@ pub(crate) struct State {
     /// The stage is frozen: the daemon's preview frames are ignored (the keyboard keeps its lighting).
     pub preview_paused: bool,
     pub shell: shell::ShellState,
+    pub card_menu: card_menu::CardMenuState,
 
     // What one area alone remembers.
     pub lighting: lighting::LightingState,
@@ -302,6 +304,7 @@ impl App {
                 preview_on: false,
                 preview_paused: false,
                 shell: shell::ShellState::default(),
+                card_menu: card_menu::CardMenuState::default(),
                 lighting: lighting::LightingState::default(),
                 customise: customise::CustomiseState::default(),
                 keys: keys::KeysState::default(),
@@ -331,6 +334,7 @@ impl App {
         app.refresh_reduced_motion();
         window.global::<RoleArt>().on_mask(draw::icon_masks());
         app.wire_shell(window);
+        app.wire_card_menu(window);
         // The layer list's menu shows presets: they are read first.
         area::ALL.iter().rev().for_each(|a| a.wire(&app, window));
         app.show_no_keyboard();

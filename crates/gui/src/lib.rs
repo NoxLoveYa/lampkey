@@ -191,6 +191,12 @@ fn hook_physical_keys(window: &MainWindow, app: &Rc<App>) {
             };
             app.check_physical_key(key);
         }
+        // An open menu takes the wheel from the page: the page scrolls, and the menu does not stay behind.
+        if let WindowEvent::MouseWheel { .. } = event
+            && let Some(app) = weak.upgrade()
+        {
+            app.close_card_menu();
+        }
         if let WindowEvent::Focused(true) = event
             && let Some(app) = weak.upgrade()
         {

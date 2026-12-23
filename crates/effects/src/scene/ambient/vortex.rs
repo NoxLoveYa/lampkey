@@ -10,7 +10,7 @@ use super::super::{
     space::{positions, time},
     tone::{dim, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Arms of the spiral, and how tightly they are wound (turns per e-fold of the radius).
 const ARMS: f32 = 2.0;
@@ -32,7 +32,14 @@ pub(crate) struct Vortex {
 }
 
 impl Vortex {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, direction: Direction) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            direction,
+            ..
+        }: Params,
+    ) -> Self {
         let way = match direction {
             Direction::Right | Direction::Down => 1.0,
             Direction::Left | Direction::Up => -1.0,

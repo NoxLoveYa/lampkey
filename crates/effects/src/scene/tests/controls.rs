@@ -1,14 +1,24 @@
 //! What the editor offers does something: every colour of a scene can be seen, every direction looks its own.
 
-use led_core::{Direction, KeyState, Rgb, Scene};
+use led_core::{Direction, EffectSpec, KeyState, Layer, Rgb, Scene};
 
-use super::{DIRECTIONS, FRAME, Run, in_parallel, on_keyboard};
+use super::{DIRECTIONS, FRAME, Run, in_parallel, stack};
 use crate::testing::board_60;
 
-/// Whether two settings of `s` ever differ by `by` of 255 on a channel of some key, in 40 s with 3 presses a
-/// second.
-fn differ(s: Scene, a: (Vec<Rgb>, Direction), b: (Vec<Rgb>, Direction), by: u8) -> bool {
-    let run = |(colors, direction)| Run::new(on_keyboard(s, colors, 1.0, direction), board_60());
+/// `s` as the one layer, at speed 1.
+fn of(s: Scene, colors: Vec<Rgb>, direction: Direction) -> [Layer; 1] {
+    [Layer::new(EffectSpec::Scene {
+        scene: s,
+        colors,
+        speed: 1.0,
+        direction,
+        settings: Default::default(),
+    })]
+}
+
+/// Whether two stacks ever differ by `by` of 255 on a channel of some key, in 40 s with 3 presses a second.
+pub(super) fn differ(a: &[Layer], b: &[Layer], by: u8) -> bool {
+    let run = |layers| Run::new(stack(layers), board_60());
     let (mut a, mut b) = (run(a), run(b));
     (0..2400).any(|frame| {
         let press = frame / 20;
@@ -39,9 +49,8 @@ fn every_default_colour_can_be_seen() {
             // A black entry changes nothing.
             colors[i] != Rgb::BLACK
                 && !differ(
-                    s,
-                    (colors.clone(), Direction::Right),
-                    (without, Direction::Right),
+                    &of(s, colors.clone(), Direction::Right),
+                    &of(s, without, Direction::Right),
                     40,
                 )
         });
@@ -70,9 +79,9 @@ fn portal_and_water_drop_show_every_colour_of_a_list() {
         for i in 0..n {
             let mut without = list[..n].to_vec();
             without[i] = Rgb::BLACK;
-            let with = (list[..n].to_vec(), Direction::Right);
+            let with = of(s, list[..n].to_vec(), Direction::Right);
             assert!(
-                differ(s, with, (without, Direction::Right), 40),
+                differ(&with, &of(s, without, Direction::Right), 40),
                 "{s:?}: colour {} of {n}",
                 i + 1
             );
@@ -90,9 +99,8 @@ fn every_offered_direction_looks_different() {
         for (i, &one) in DIRECTIONS.iter().enumerate() {
             for &other in &DIRECTIONS[i + 1..] {
                 if !differ(
-                    s,
-                    (s.default_colors(), one),
-                    (s.default_colors(), other),
+                    &of(s, s.default_colors(), one),
+                    &of(s, s.default_colors(), other),
                     40,
                 ) {
                     failed.push(format!("{s:?}: {one:?} and {other:?}"));

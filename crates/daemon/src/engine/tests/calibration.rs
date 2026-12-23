@@ -732,6 +732,7 @@ fn an_animated_profile_moves_again_after_the_calibration() {
         speed: 1.0,
         direction: Direction::default(),
         colors: vec![RED, BLUE],
+        settings: Default::default(),
     })];
     assert_eq!(r.req(Request::PreviewProfile(draft)), Response::Ok);
     let from = writes(&r);

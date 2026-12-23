@@ -9,7 +9,7 @@ use super::super::{
     space::{heading, positions, time},
     tone::{dim, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Key units per noise cell: a cloud is about this wide.
 const CLOUD: f64 = 4.0;
@@ -26,7 +26,14 @@ pub(crate) struct Nebula {
 }
 
 impl Nebula {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, direction: Direction) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            direction,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,

@@ -1,10 +1,10 @@
 //! Reactive: a press opens two linked rings, one at the key and one half a board away in the mirrored row. Bolts
 //! of light dive into the first and come out of the second, for as long as the key is down.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{canvas::Canvas, space::heading, tone::smoothstep, touches::Touches};
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Seconds at speed 1.0: a pair stays open this long at least, then closes.
 const OPEN: f32 = 0.85;
@@ -30,7 +30,14 @@ pub(crate) struct Portal {
 }
 
 impl Portal {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, direction: Direction) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            direction,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,

@@ -54,14 +54,17 @@ pub fn demo_layer(kind: EffectKind) -> Layer {
         EffectKind::Breathing => EffectSpec::Breathing {
             colors: vec![DEMO_BREATHING],
             speed: 1.0,
+            settings: Default::default(),
         },
         EffectKind::Ripple => EffectSpec::Ripple {
             colors: vec![DEMO_RIPPLE],
             speed: 1.0,
+            settings: Default::default(),
         },
         EffectKind::Fade => EffectSpec::Fade {
             colors: vec![DEMO_FADE],
             speed: 1.0,
+            settings: Default::default(),
         },
         EffectKind::Paint => EffectSpec::Paint {
             keys: PAINT_DEMO

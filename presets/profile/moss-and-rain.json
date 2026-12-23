@@ -1,0 +1,16 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Moss and rain",
+  "meta": { "author": "led-setter", "description": "Lime and green drops fall over dark moss.",
+            "tags": ["ambient", "cool", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "rain", "speed": 0.7, "direction": "down",
+                  "colors": ["#f4ff50", "#d0ff00", "#a0ff00"] }, "blend": "add" },
+    { "effect": { "type": "scene", "scene": "rain", "speed": 0.6, "direction": "right",
+                  "colors": ["#80ff10", "#50f000", "#20c800"] }, "blend": "add" },
+    { "effect": { "type": "static", "direction": "right",
+                  "colors": ["#00a040", "#109000"] }, "brightness": 0.22 }
+  ]
+}

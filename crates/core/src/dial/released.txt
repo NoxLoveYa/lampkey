@@ -1,0 +1,1 @@
+# Written at each release, one dial a line: effect id min default max. A line never changes, but for a range that grows.

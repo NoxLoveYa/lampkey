@@ -19,6 +19,7 @@ fn pile() -> Vec<Layer> {
         colors: vec![Rgb::new(20, 60, 160), Rgb::new(60, 20, 120)],
         speed: 1.0,
         direction: Direction::Right,
+        settings: Default::default(),
     });
     wave.name = "Night wave".into();
     let over = [EffectKind::Ripple, EffectKind::Scene(Scene::Fireflies)];

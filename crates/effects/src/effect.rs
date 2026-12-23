@@ -2,7 +2,28 @@
 
 use std::time::Duration;
 
-use led_core::{KeyEvent, KeyId, Layout, Rgb};
+use led_core::{Dials, Direction, KeyEvent, KeyId, Layout, Rgb};
+
+/// What an effect is made from: the fields of its [`led_core::EffectSpec`].
+pub(crate) struct Params {
+    pub colors: Vec<Rgb>,
+    pub speed: f32,
+    pub direction: Direction,
+    /// Its own settings, those of [`led_core::EffectKind::dials`].
+    pub dials: Dials,
+}
+
+impl Params {
+    /// With every dial at its default.
+    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, direction: Direction) -> Self {
+        Self {
+            colors,
+            speed,
+            direction,
+            dials: Dials::default(),
+        }
+    }
+}
 
 /// A color with coverage. An effect leaves keys it does not draw at [`Rgba::CLEAR`], so layers
 /// below show through (a paint layer covers only its keys).
