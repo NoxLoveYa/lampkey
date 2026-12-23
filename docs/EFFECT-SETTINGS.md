@@ -467,6 +467,31 @@ Scenes added after 1.0.0, with their settings from the start: "Today" is the con
 | | sun | Sun size | 2 / 3.5 / 5 keys | new |
 | | moon | Moon | On, Off | new |
 
+### 5.6 Bodies (`dial/bodies.rs`)
+
+Scenes added after 1.0.0, with their settings from the start. "Today" is the constant or field the setting feeds.
+
+| Effect | id | Label | Min / default / max | Today |
+|---|---|---|---|---|
+| Silk ribbon | thick | Thickness | 1 / 1.6 / 3 keys | `thick` |
+|  | swing | Rows it swings | 1 / 4 / 5 | `swing`; one row still sways by 0.3 |
+|  | twists | Twists | 0 / 2 / 4 | `twists` |
+|  | ribbons | Ribbons | 1 / 1 / 2 | `ribbons`; two make a braid |
+| Koi | fish | Fish | 1 / 2 / 4 | `count` |
+|  | length | Length | 3 / 4 / 6 keys | `length`, the width with it |
+|  | rests | Rests | 0 / 100 / 300% | 1 / `AWAKE` |
+|  | patches | Patches | 0 / 1 / 3 | `patches` |
+| Butterflies | count | Butterflies | 1 / 3 / 5 | `count` |
+|  | size | Wing size | 1.5 / 2 / 3 keys | `wing` |
+|  | beats | Beats a minute | 20 / 65 / 100 | `beats`, at most `FASTEST` |
+|  | sits | Sits down | 0 / 100 / 300% | 1 / `FLY` |
+| Pendulum | swing | Time of a swing | 50 / 100 / 250% | `SWING`, at least `FASTEST` |
+|  | size | Weight size | 1.5 / 2.5 / 4 keys | `radius` |
+|  | rod | Rod | 0 / 25 / 100% | `rod` |
+|  | trail | Trail | 0 / 100 / 300% | `TRAIL` |
+
+- `FASTEST` keeps a key at 3 flashes a second or fewer at speed 4: a pendulum is never quicker than one swing a real second.
+
 ## 6. Build plan
 
 Nothing is compiled on the owner's PC. GitHub runs the checks: `effects.yml` on every push to `fx*` (core and effects), and `ci.yml`

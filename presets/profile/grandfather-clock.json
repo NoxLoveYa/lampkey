@@ -1,0 +1,14 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Grandfather clock",
+  "meta": { "author": "led-setter", "description": "A brass weight swings in a walnut case.",
+            "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "pendulum", "speed": 1, "direction": "right",
+                  "colors": ["#ffe0a0", "#e09a20"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#9a3a10", "#5a1a08"] }, "brightness": 0.35 }
+  ]
+}

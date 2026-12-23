@@ -64,6 +64,11 @@ pub(crate) fn build(scene: Scene, p: Params) -> Box<dyn Effect> {
         Scene::Marble => Box::new(ambient::Marble::new(p)),
         Scene::Weave => Box::new(ambient::Weave::new(p)),
         Scene::Daybreak => Box::new(ambient::Daybreak::new(p)),
+        // Bodies that move over any base.
+        Scene::SilkRibbon => Box::new(ambient::SilkRibbon::new(p)),
+        Scene::Koi => Box::new(ambient::Koi::new(p)),
+        Scene::Butterflies => Box::new(ambient::Butterflies::new(p)),
+        Scene::Pendulum => Box::new(ambient::Pendulum::new(p)),
 
         // Reactive.
         Scene::WaterDrop => Box::new(reactive::WaterDrop::new(p)),

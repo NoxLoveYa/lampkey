@@ -34,6 +34,15 @@ pub(crate) fn pick(colors: &[Rgb], at: f32) -> Rgb {
         .unwrap_or(Rgb::BLACK)
 }
 
+/// The colours of body `i`: one of the list, and the one after it. With one colour, a darker shade of it.
+pub(crate) fn pair(colors: &[Rgb], i: usize) -> [Rgb; 2] {
+    match colors {
+        [] => [Rgb::BLACK; 2],
+        [one] => [*one, dim(*one, 0.45)],
+        _ => [colors[i % colors.len()], colors[(i + 1) % colors.len()]],
+    }
+}
+
 /// The brightest light seen so far at one key.
 pub(crate) struct Light {
     pub level: f32,

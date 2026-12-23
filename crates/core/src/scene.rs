@@ -320,6 +320,36 @@ scenes! {
             covers: true,
         },
 
+        // Bodies that move over any base.
+        SilkRibbon {
+            label: "Silk ribbon",
+            description: "A ribbon waves from edge to edge, twists and shows its back.",
+            colors: [0xff1f3c, 0xffc030],
+            direction: false,
+            covers: false,
+        },
+        Koi {
+            label: "Koi",
+            description: "Fish swim in wide curves, turn, rest and pass below each other.",
+            colors: [0xff5a1a, 0xffe6c8, 0xe02010],
+            direction: false,
+            covers: false,
+        },
+        Butterflies {
+            label: "Butterflies",
+            description: "Wings open and close in small hops across the board, and sit down.",
+            colors: [0xffb01a, 0xff3f7a, 0x7a2cff],
+            direction: false,
+            covers: false,
+        },
+        Pendulum {
+            label: "Pendulum",
+            description: "A round weight swings from edge to edge and leaves a fading arc.",
+            colors: [0xffe0a0, 0xe09a20],
+            direction: false,
+            covers: false,
+        },
+
         // End of the ambient scenes.
     }
     reactive {
