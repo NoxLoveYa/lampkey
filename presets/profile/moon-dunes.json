@@ -9,7 +9,7 @@
     { "effect": { "type": "scene", "scene": "footprints", "speed": 1, "direction": "right",
                   "colors": ["#ffffff", "#a8b4e0"] }, "blend": "cover" },
     { "effect": { "type": "scene", "scene": "dunes", "speed": 0.3, "direction": "right",
-                  "colors": ["#e6eeff", "#4a68e0", "#141a58"],
-                  "settings": { "gusts": 0 } }, "brightness": 0.7 }
+                  "colors": ["#c4d4ff", "#4a68e0", "#141a58"],
+                  "settings": { "gusts": 0 } }, "brightness": 0.75 }
   ]
 }
