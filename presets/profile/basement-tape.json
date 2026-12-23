@@ -1,0 +1,14 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Basement tape",
+  "meta": { "author": "led-setter", "description": "Lime columns jump on near black, like an old tape deck.",
+            "tags": ["ambient"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "equaliser", "speed": 1, "direction": "right",
+                  "colors": ["#e8ff3a", "#5ae020", "#0a8a3a"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#0a6a30"] }, "brightness": 0.15 }
+  ]
+}

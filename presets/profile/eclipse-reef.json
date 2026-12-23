@@ -1,0 +1,16 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Eclipse over the reef",
+  "meta": { "author": "led-setter", "description": "A black disc puts out a coral reef cell by cell and lets it light again.",
+            "tags": ["ambient", "colourful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "eclipse", "speed": 0.8, "direction": "right",
+                  "colors": ["#d8fff6", "#00c8b0"] }, "blend": "cover" },
+    { "effect": { "type": "scene", "scene": "slime_cells", "speed": 0.6, "direction": "right",
+                  "colors": ["#ff5a4a", "#ffb03a", "#00d0b0", "#ff4f9a"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#7a1a5a", "#2a1a7a"] }, "brightness": 0.5 }
+  ]
+}
