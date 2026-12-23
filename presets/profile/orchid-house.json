@@ -1,0 +1,16 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Orchid house",
+  "meta": { "author": "led-setter", "description": "Green stems follow your typing and open a magenta flower on every key.",
+            "tags": ["reactive", "colourful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "vines", "speed": 1, "direction": "right",
+                  "colors": ["#10f050", "#10f050", "#10f050", "#50f840", "#50f840", "#ff20c8", "#ff20c8", "#ff20c8"] }, "blend": "cover" },
+    { "effect": { "type": "scene", "scene": "vines", "speed": 1, "direction": "right",
+                  "colors": ["#10f050", "#10f050", "#10f050", "#50f840", "#50f840", "#ff20c8", "#ff20c8", "#ff20c8"] }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "right",
+                  "colors": ["#008038", "#006a30"] }, "brightness": 0.28 }
+  ]
+}

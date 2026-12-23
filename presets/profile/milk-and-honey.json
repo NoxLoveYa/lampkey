@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Milk and honey",
+  "meta": { "author": "led-setter", "description": "Amber honey drips down over warm milk.",
+            "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "dripping_goo", "speed": 0.8, "direction": "right",
+                  "colors": ["#ffb000", "#ff8000"] }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "right",
+                  "colors": ["#fff2e0", "#ffe8c8"] }, "brightness": 0.92 }
+  ]
+}

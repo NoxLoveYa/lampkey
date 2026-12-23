@@ -1,4 +1,4 @@
-//! The ready-made colours of Customise: well-known blends that change the colours of a layer and nothing else.
+//! The ready-made colours of Customise: a few blends that change the colours of a layer and nothing else.
 
 use led_core::Rgb;
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
@@ -15,39 +15,22 @@ const fn rgb(code: u32) -> Rgb {
     Rgb::new((code >> 16) as u8, (code >> 8) as u8, code as u8)
 }
 
-/// The first six stand on the screen, all of them in the menu "More".
-pub(super) const BLENDS: [(&str, &[Rgb]); 12] = [
-    ("Sunset", &[rgb(0xc2185b), rgb(0xff7043), rgb(0xffca28)]),
-    ("Glacier", &[rgb(0xffffff), rgb(0x7fdbff), rgb(0x1e6bff)]),
-    ("Aurora", &[rgb(0x00ffa3), rgb(0x00b3ff), rgb(0x7a5cff)]),
-    ("Synthwave", &[rgb(0xff2fb3), rgb(0x7a2cff), rgb(0x00e5ff)]),
-    ("Wildfire", &[rgb(0xff2a00), rgb(0xff7a00), rgb(0xffd000)]),
+/// The first six stand on the screen, all of them in the menu "More". Each has a hue or a contrast no other has.
+pub(super) const BLENDS: [(&str, &[Rgb]); 8] = [
     (
-        "Rainbow",
-        &[
-            rgb(0xff0000),
-            rgb(0xffff00),
-            rgb(0x00ff00),
-            rgb(0x00ffff),
-            rgb(0x0000ff),
-            rgb(0xff00ff),
-        ],
+        "Star Yume",
+        &[rgb(0x1fe0ff), rgb(0x0a28ff), rgb(0x6a18ff), rgb(0xff1f62)],
     ),
-    ("Candy", &[rgb(0xff6fb5), rgb(0xffd1f0), rgb(0x8fd3ff)]),
-    ("Lagoon", &[rgb(0x00c9a7), rgb(0xc4fcef)]),
-    ("Forest", &[rgb(0x0b6623), rgb(0x3cb043), rgb(0xb2ff59)]),
-    ("Ocean", &[rgb(0x0b3d91), rgb(0x1e88e5), rgb(0x4dd0e1)]),
+    ("Lacquer", &[rgb(0xffb08a), rgb(0xff1226), rgb(0x7a0018)]),
+    ("Kingfisher", &[rgb(0x0090ff), rgb(0xe8fff4), rgb(0xff6a1a)]),
+    ("Absinthe", &[rgb(0xd8ff1a), rgb(0x3ddc3a), rgb(0x008f6a)]),
+    ("Magnolia", &[rgb(0xffe9f2), rgb(0xff6fae), rgb(0xc4007a)]),
     (
-        "Pastel",
-        &[
-            rgb(0xffb3ba),
-            rgb(0xffdfba),
-            rgb(0xffffba),
-            rgb(0xbaffc9),
-            rgb(0xbae1ff),
-        ],
+        "Harlequin",
+        &[rgb(0xff2a3c), rgb(0xffb300), rgb(0x00c86e), rgb(0x1460ff)],
     ),
-    ("Cyber", &[rgb(0x00e5ff), rgb(0xff2fb3)]),
+    ("Beeswax", &[rgb(0xfff3d0), rgb(0xffc21a), rgb(0xa86400)]),
+    ("Tidepool", &[rgb(0x00ffd0), rgb(0x00b4c8), rgb(0x005a96)]),
 ];
 
 /// The colour `at` (0 to 1) of the way through `colors`.

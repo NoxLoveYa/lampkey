@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Magenta hour",
+  "meta": { "author": "led-setter", "description": "A pink sun blows magenta wind across a plum evening.",
+            "tags": ["ambient", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "solar_wind", "speed": 0.7, "direction": "right",
+                  "colors": ["#ffc8e8", "#ff10b0", "#f00090", "#c00090"] }, "blend": "brightest" },
+    { "effect": { "type": "static", "direction": "right",
+                  "colors": ["#e80068", "#5a0090"] }, "brightness": 0.24 }
+  ]
+}

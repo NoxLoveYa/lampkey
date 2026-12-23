@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Infrared",
+  "meta": { "author": "led-setter", "description": "Green waves roll on, and turn yellow, orange and red where you type.",
+            "tags": ["reactive", "colourful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "typing_heat", "speed": 0.8, "direction": "right",
+                  "colors": ["#e8ff00", "#ffb000", "#ff2000", "#ff0010"] }, "blend": "tint" },
+    { "effect": { "type": "wave", "speed": 0.6, "direction": "right",
+                  "colors": ["#70ff80", "#00f060", "#00b84c", "#00f060"] } }
+  ]
+}
