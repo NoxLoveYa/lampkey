@@ -443,6 +443,29 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 - Gravity well shades the layers below, so alone it shows little of `dark`: its check runs over a white Still.
 - Supernova, Fireworks and Meteor strike all end in a round glow. `torn`, `fall` and `trail` keep them apart in presets.
 
+### 5.6 Grounds (`dial/grounds.rs`)
+
+Scenes added after 1.0.0, with their settings from the start: "Today" is the constant that 100 % stands for.
+
+| Effect | id | Label | Min / default / max | Today |
+|---|---|---|---|---|
+| Dunes | ridges | Ridges | 2 / 3 / 5 | new |
+| | creep | Creep | 20 / 100 / 400% | `CREEP`: 1 key in 20 s to 1 key a second |
+| | shadow | Hard shadow | 0 / 100 / 100% | new: its edge is 3 to 0.4 keys wide |
+| | gusts | Gusts | 0 / 100 / 300% | 1 / `GUST` |
+| Marble | veins | Veins | 1 / 3 / 6 | new |
+| | width | Vein width | 0.5 / 1 / 2 keys | new |
+| | flow | Flow | 0 / 100 / 800% | `FLOW`: still to 1 key a second |
+| | polish | Polish | 0 / 100 / 300% | `SHINE` |
+| Weave | width | Band width | 1 / 3 / 5 keys | new: lying bands are two thirds as high, in whole rows |
+| | slide | Slide | 0 / 100 / 500% | `SLIDE`: still to 1 key a second |
+| | thread | Thread | On, Off | new |
+| | contrast | Over and under | 0 / 50 / 100% | new |
+| Daybreak | day | Length of a day | 35 / 100 / 1000% | `DAY`: 21 s to 10 min |
+| | night | Night | 0 / 33 / 60% | share of a day; at 0 a short dusk is left |
+| | sun | Sun size | 2 / 3.5 / 5 keys | new |
+| | moon | Moon | On, Off | new |
+
 ## 6. Build plan
 
 Nothing is compiled on the owner's PC. GitHub runs the checks: `effects.yml` on every push to `fx*` (core and effects), and `ci.yml`

@@ -26,7 +26,7 @@ pub const PROFILE_SCHEMA: u32 = 5;
 /// Schema of a profile with a scene of 1.0.0 or a mix mode, and no `settings`.
 pub const PROFILE_SCHEMA_SCENE: u32 = 4;
 /// The scenes added after 1.0.0: an older build cannot parse their names.
-const SCENES_OF_5: &[Scene] = &[];
+const SCENES_OF_5: &[Scene] = &[Scene::Dunes, Scene::Marble, Scene::Weave, Scene::Daybreak];
 /// Schema of a profile that names a `Space.n` and holds no scene.
 pub const PROFILE_SCHEMA_SPACE: u32 = 3;
 /// Schema of a profile that names no `Space.n`: written as 2, so older builds keep reading it.

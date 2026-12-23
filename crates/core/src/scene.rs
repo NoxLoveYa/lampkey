@@ -290,6 +290,35 @@ scenes! {
             direction: false,
             covers: false,
         },
+        // Grounds: sand, stone, cloth and sky.
+        Dunes {
+            label: "Dunes",
+            description: "Ridges of sand creep over the board, each with a hard shadow behind it.",
+            colors: [0xfff0b8, 0xffbe3a, 0x8a3a10],
+            direction: true,
+            covers: true,
+        },
+        Marble {
+            label: "Marble",
+            description: "Pale stone with a few veins, and light that slides over the polish.",
+            colors: [0xfff8ee, 0xffe0c0, 0xd09a30],
+            direction: true,
+            covers: true,
+        },
+        Weave {
+            label: "Weave",
+            description: "Broad bands of cloth go over and under each other, with a thin thread in it.",
+            colors: [0x0aa04a, 0x0a3a6a, 0xe8e03a],
+            direction: true,
+            covers: true,
+        },
+        Daybreak {
+            label: "Daybreak",
+            description: "The sun rises, crosses the board and sets, then the moon has its turn.",
+            colors: [0x10205a, 0xff6a5a, 0xffd08a, 0x6ac8ff],
+            direction: false,
+            covers: true,
+        },
 
         // End of the ambient scenes.
     }

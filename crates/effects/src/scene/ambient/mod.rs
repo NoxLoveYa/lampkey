@@ -63,4 +63,14 @@ pub(super) use fireflies::Fireflies;
 mod snake;
 pub(super) use snake::Snake;
 
+// Grounds: sand, stone, cloth and sky.
+mod dunes;
+pub(super) use dunes::Dunes;
+mod marble;
+pub(super) use marble::Marble;
+mod weave;
+pub(super) use weave::Weave;
+mod daybreak;
+pub(super) use daybreak::Daybreak;
+
 // End of the ambient scenes.
