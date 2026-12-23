@@ -189,7 +189,7 @@ numbers are multiples of 5, else 1; 0.5 for `s`; 0.1 for `keys`. No unit is a co
 | Breathing | rest_dark | Rest when dark | 0 / 0 / 4 s | new: longer looks switched off |
 | | rest_bright | Rest when bright | 0 / 0 / 10 s | new |
 | | low | Lowest light | 0 / 0 / 80% | `MIN_LEVEL` |
-| Wave | length | Wave length | 30 / 100 / 300% | board width per lap |
+| Wave | length | Wave length | 50 / 100 / 300% | board width per lap |
 | | dark | Dark gap | 0 / 0 / 80% | new |
 | | tilt | Tilt | -100 / 0 / 100% | new |
 | | edges | Colours | Blend, Bands | new |

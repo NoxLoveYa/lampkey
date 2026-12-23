@@ -19,7 +19,7 @@ pub mod breathing {
 pub mod wave {
     use crate::dial::{Dial, choice, percent};
 
-    pub const LENGTH: Dial = percent("length", "Wave length", 30.0, 100.0, 300.0);
+    pub const LENGTH: Dial = percent("length", "Wave length", 50.0, 100.0, 300.0);
     pub const DARK: Dial = percent("dark", "Dark gap", 0.0, 0.0, 80.0);
     pub const TILT: Dial = percent("tilt", "Tilt", -100.0, 0.0, 100.0);
     pub const EDGES: Dial = choice("edges", "Colours", &["Blend", "Bands"]);
