@@ -23,6 +23,9 @@ const GAP: f64 = 0.11;
 const WIDTH: [f32; 2] = [0.75, 1.7];
 /// Key units per second that wake the water fully.
 const FAST: f32 = 3.0;
+/// Seconds in which a key follows the light once a setting is changed: a longer or thinner wake would flash more often
+/// than the WCAG limit allows.
+const EASE: f32 = 0.15;
 /// How often a second a speck of the glow brightens, at any speed: faster would flicker.
 const TWINKLE: f64 = 0.9;
 
@@ -34,6 +37,9 @@ pub(crate) struct Plankton {
     /// Seconds between two points of a wake, and its radius, fresh and old.
     gap: f64,
     width: [f32; 2],
+    /// Whether keys follow slowly, and the light and age each has reached.
+    eased: bool,
+    seen: Vec<[f32; 2]>,
     wake: Vec<Glow>,
 }
 
@@ -61,6 +67,8 @@ impl Plankton {
             count: dials.part(&plankton::COUNT),
             gap: GAP * f64::from(dials.part(&plankton::WAKE)),
             width: WIDTH.map(|r| r * dials.part(&plankton::WIDTH)),
+            eased: !dials.is_empty(),
+            seen: Vec::new(),
             wake: Vec::new(),
         }
     }
@@ -98,6 +106,8 @@ impl Effect for Plankton {
                 pos = older;
             }
         }
+        self.seen.resize(out.len(), [0.0; 2]);
+        let follow = 1.0 - (-ctx.dt.as_secs_f32() / EASE).exp();
         for (i, (px, [x, y])) in out.iter_mut().zip(positions(ctx)).enumerate() {
             let (mut level, mut at) = (0.0, 0.0);
             for glow in &self.wake {
@@ -120,7 +130,16 @@ impl Effect for Plankton {
                 let speck = noise(f64::from(hash(i as i64, 0, 0)) * 900.0, 0.0, twinkle);
                 level *= 1.0 - (0.2 + 0.6 * at) * (1.0 - smoothstep(0.2, 0.75, speck));
             }
-            let a = alpha(smoothstep(0.02, 0.75, level));
+            let mut light = smoothstep(0.02, 0.75, level);
+            if self.eased {
+                let seen = &mut self.seen[i];
+                // A key that the wake has left keeps its colour while it goes out.
+                let age = if level > 0.0 { at } else { seen[1] };
+                *seen = [mix([seen[0], light], follow), age];
+                [light, at] = *seen;
+                level = light;
+            }
+            let a = alpha(light);
             if a > 0 {
                 let faint = 0.35 * (1.0 - level);
                 *px = Rgba::new(gradient::open(&self.colors, at + faint), a);

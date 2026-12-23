@@ -12,7 +12,7 @@ use super::super::{
 use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Key units from one band to the next: three keys of colour, the rest is dark film.
-const WIDTH: f32 = 4.6;
+const WIDTH: f32 = 5.0;
 /// Key units per noise cell, along the board and down it, and how far a bend carries a band.
 const CELL: [f64; 2] = [7.0, 3.6];
 const BEND: f32 = 5.6;

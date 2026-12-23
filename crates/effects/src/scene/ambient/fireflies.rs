@@ -19,7 +19,9 @@ const WANDER: f64 = 0.13;
 const BLINK: f32 = 3.6;
 const LIT: f32 = 1.9;
 /// Real seconds between two blinks at least: at high speeds they come no faster, or two that meet would flicker.
-const CALMEST: f32 = 0.7;
+const CALMEST: f32 = 1.0;
+/// Real seconds a blink takes to come at least, or all of them together would be a flash.
+const RISE: f32 = 0.25;
 /// Seconds from one time that they blink together to the next.
 const CHORUS: f32 = 34.0;
 /// Light of the halo around the core.
@@ -96,7 +98,8 @@ impl Effect for Fireflies {
         let [w, h] = ctx.size;
         let count = ((w * h / AREA * self.count).round() as usize).clamp(1, MAX_FLIES);
         let apart = apart(self.chorus, t);
-        let lit = LIT.min(self.blink * 0.75);
+        let lit = LIT.max(0.7 * self.speed).min(self.blink * 0.75);
+        let rise = (RISE * self.speed / lit).max(0.22);
         self.flies.clear();
         for i in 0..count {
             let id = i as i64;
@@ -116,7 +119,7 @@ impl Effect for Fireflies {
                     // Neighbours keep to different heights.
                     (0.33 + 0.34 * (i % 2) as f32 + place(1) * 0.75).clamp(0.08, 0.92) * h,
                 ],
-                light: smoothstep(0.0, 0.22, on) * (1.0 - smoothstep(0.45, 1.0, on)),
+                light: smoothstep(0.0, rise, on) * (1.0 - smoothstep(0.45, 1.0, on)),
                 hue: i as f32 / count as f32,
             });
         }

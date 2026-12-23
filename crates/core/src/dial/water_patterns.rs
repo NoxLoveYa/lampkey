@@ -5,7 +5,7 @@ pub mod pool_light {
 
     pub const MESH: Dial = percent("mesh", "Mesh size", 70.0, 100.0, 200.0);
     pub const LINE: Dial = percent("line", "Line width", 60.0, 100.0, 150.0);
-    pub const FLOOR: Dial = percent("floor", "Water light", 0.0, 12.0, 40.0);
+    pub const FLOOR: Dial = percent("floor", "Water light", 12.0, 12.0, 40.0);
     pub const DRIFT: Dial = percent("drift", "Drift", 0.0, 100.0, 200.0);
     pub const ALL: &[Dial] = &[MESH, LINE, FLOOR, DRIFT];
 }

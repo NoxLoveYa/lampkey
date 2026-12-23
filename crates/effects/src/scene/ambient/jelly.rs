@@ -3,6 +3,7 @@
 use led_core::{Rgb, dial::jelly};
 
 use super::super::{
+    laps::mix,
     noise::hash,
     space::positions,
     stepper::Stepper,
@@ -26,6 +27,9 @@ const FASTEST: f32 = 0.85;
 /// Seconds it sits after landing, and the last part of that when it crouches for the leap.
 const SIT: f32 = 1.7;
 const CROUCH: f32 = 0.45;
+/// Seconds in which a key follows the light once a setting is changed: away from the usual shape the edges would flash
+/// more often than the WCAG limit allows.
+const EASE: f32 = 0.15;
 /// How tall it may get, 1 being round. The width makes up for it.
 const TALL: [f32; 2] = [0.55, 1.5];
 
@@ -40,6 +44,9 @@ pub(crate) struct Jelly {
     sit: f32,
     /// What calms the spring.
     calm: f32,
+    /// Whether keys follow slowly, and the cover and shade each has reached.
+    eased: bool,
+    seen: Vec<[f32; 2]>,
     steps: Stepper,
     size: [f32; 2],
     body: Body,
@@ -75,6 +82,8 @@ impl Jelly {
             leap: dials.part(&jelly::LEAP),
             sit: SIT * dials.part(&jelly::SIT),
             calm: CALM / dials.part(&jelly::WOBBLE),
+            eased: !dials.is_empty(),
+            seen: Vec::new(),
             steps: Stepper::new(STEP, MAX_STEPS),
             size: [0.0; 2],
             body: Body {
@@ -184,18 +193,28 @@ impl Effect for Jelly {
         }
         let r = self.radius();
         let body = &self.body;
-        for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
+        self.seen.resize(out.len(), [0.0; 2]);
+        let follow = 1.0 - (-ctx.dt.as_secs_f32() / EASE).exp();
+        for ((px, [x, y]), seen) in out.iter_mut().zip(positions(ctx)).zip(&mut self.seen) {
             let v = (y - body.pos[1]) / (r * body.tall);
             let u = (x - body.pos[0] + v * r * body.lean) / (r / body.tall);
             // A little square: a soft body, not a ball.
             let d = (u.abs().powf(2.4) + v.abs().powf(2.4)).powf(1.0 / 2.4);
-            let a = alpha(1.0 - smoothstep(0.7, 1.35, d));
+            let shine = 1.0 - smoothstep(0.1, 1.0, (u + 0.4).hypot(v + 0.45));
+            let rim = smoothstep(0.5, 1.0, d);
+            let cover = 1.0 - smoothstep(0.7, 1.35, d);
+            let shade = (0.6 + 0.4 * shine.max(rim * 0.6)).min(1.0);
+            let now = [cover, shade];
+            if self.eased {
+                *seen = [0, 1].map(|i| mix([seen[i], now[i]], follow));
+            } else {
+                *seen = now;
+            }
+            let a = alpha(seen[0]);
             if a > 0 {
-                let shine = 1.0 - smoothstep(0.1, 1.0, (u + 0.4).hypot(v + 0.45));
-                let rim = smoothstep(0.5, 1.0, d);
                 let at = 0.45 + 0.3 * u + 0.35 * v - 0.6 * shine;
                 let color = gradient::open(&self.colors, at);
-                *px = Rgba::new(dim(color, (0.6 + 0.4 * shine.max(rim * 0.6)).min(1.0)), a);
+                *px = Rgba::new(dim(color, seen[1]), a);
             }
         }
         next_frame(ctx.t)

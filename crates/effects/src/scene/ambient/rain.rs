@@ -19,7 +19,7 @@ const PERIOD: [f32; 2] = [1.15, 1.8];
 const DENSEST: f32 = 1.2;
 /// Gusts a second, and the share of the drops that fall between two of them.
 const GUSTS: f64 = 1.0 / 6.0;
-const THIN: f32 = 0.45;
+const THIN: f32 = 0.55;
 /// Key units per second, for the slowest and the fastest drop.
 const FALL: [f32; 2] = [7.0, 10.0];
 /// Key units a drop is blown sideways per key it falls, when `direction` is left or right: one key over the board,
