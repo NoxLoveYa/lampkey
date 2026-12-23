@@ -26,13 +26,10 @@ pub(super) const BLENDS: [(&str, &[Rgb]); 8] = [
     ("Absinthe", &[rgb(0xd8ff1a), rgb(0x3ddc3a), rgb(0x008f6a)]),
     ("Magnolia", &[rgb(0xffe9f2), rgb(0xff6fae), rgb(0xc4007a)]),
     (
-        "Stained glass",
+        "Harlequin",
         &[rgb(0xff2a3c), rgb(0xffb300), rgb(0x00c86e), rgb(0x1460ff)],
     ),
-    (
-        "Candlelight",
-        &[rgb(0xfff3d0), rgb(0xffc21a), rgb(0xa86400)],
-    ),
+    ("Beeswax", &[rgb(0xfff3d0), rgb(0xffc21a), rgb(0xa86400)]),
     ("Tidepool", &[rgb(0x00ffd0), rgb(0x00b4c8), rgb(0x005a96)]),
 ];
 
