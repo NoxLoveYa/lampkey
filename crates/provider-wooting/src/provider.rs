@@ -8,7 +8,7 @@ use std::{
 };
 
 use led_core::{
-    DeviceId, DeviceInfo, Layout, LayoutStatus, Provider, ProviderError,
+    DeviceId, DeviceInfo, KeyInterface, Layout, LayoutStatus, Provider, ProviderError,
     color::Rgb,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
@@ -74,6 +74,10 @@ impl ProviderFactory for WootingFactory {
 
     fn usb_matches(&self) -> &'static [UsbMatch] {
         USB_MATCHES
+    }
+
+    fn key_interface(&self) -> Option<KeyInterface> {
+        Some(crate::keys::KEY_INTERFACE)
     }
 
     fn library_override(&self) -> Option<LibraryRef> {

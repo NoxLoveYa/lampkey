@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     color::Rgb,
+    input::KeyInterface,
     layout::{Layout, LayoutVariant},
 };
 
@@ -115,6 +116,10 @@ pub trait ProviderFactory: Sync {
     /// Later the catalog supplies these; until then every factory lists its own.
     fn usb_matches(&self) -> &'static [UsbMatch] {
         &[]
+    }
+    /// The interface of these boards ([`Self::usb_matches`]) that reports the keys down, if they have one.
+    fn key_interface(&self) -> Option<KeyInterface> {
+        None
     }
     /// A vendor library chosen outside the install state (a development env variable, a test double). The daemon
     /// uses it when there is one; otherwise it loads what `installed.json` lists for `id()`.
