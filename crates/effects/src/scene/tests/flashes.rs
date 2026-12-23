@@ -8,7 +8,7 @@ use led_core::{
 };
 
 use super::{FRAME, Run, Stack, in_parallel, on_keyboard, scene_with};
-use crate::{Compositor, Effect, Rgba, testing::board_60, testing::light};
+use crate::{Compositor, Effect, Rgba, limiter, testing::board_60, testing::light};
 
 /// A key event of a test script: the frame it happens in, the slot, down or up.
 type Stroke = (usize, usize, KeyState);
@@ -115,6 +115,10 @@ fn value(px: Rgba) -> u8 {
     px.rgb.r.max(px.rgb.g).max(px.rgb.b)
 }
 
+/// The most key frames the limiter may change in all the runs of a scene below; none for a scene not listed. It
+/// would hide any strobe from the check: a scene that leans on it more is to be calmed, or raised here on purpose.
+const LEANS: &[(Scene, usize)] = &[];
+
 #[test]
 fn no_scene_flashes_more_than_three_times_a_second() {
     let palettes = |s: Scene| {
@@ -127,6 +131,7 @@ fn no_scene_flashes_more_than_three_times_a_second() {
     };
     let failed = in_parallel(Scene::ALL, |&s| {
         let mut failed = Vec::new();
+        let before = limiter::CHANGED.get();
         for (shade, colors) in palettes(s) {
             for speed in [1.0, 4.0] {
                 let play = |name: &str, script: &[Stroke], frames| {
@@ -142,6 +147,11 @@ fn no_scene_flashes_more_than_three_times_a_second() {
                     failed.extend(play(name, &script, 240));
                 }
             }
+        }
+        let leant = limiter::CHANGED.get() - before;
+        let most = LEANS.iter().find(|l| l.0 == s).map_or(0, |l| l.1);
+        if leant > most {
+            failed.push(format!("LEANS (Scene::{s:?}, {leant}),"));
         }
         failed
     });

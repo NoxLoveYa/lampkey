@@ -125,21 +125,26 @@ fn a_dial_that_does_nothing_is_reported() {
 fn the_extremes_do_not_strobe() {
     let failed = in_parallel(&kinds(), |&kind| {
         let mut failed = Vec::new();
-        for run in 0..RUNS {
-            let (dials, speed) = extreme(kind, run);
-            let layer = Layer::new(spec(kind, &[Rgb::WHITE], speed, &dials));
-            let mut play = |name: &str, script: &[_], frames| {
-                let effect = stack(std::slice::from_ref(&layer));
-                let why = flashes::strobes(effect, name, script, frames);
-                failed.extend(why.map(|why| format!("{kind:?}, run {run}, {name}: {why}")));
-            };
-            if !kind.needs_input() {
-                play("nobody typing", &[], 900);
-                continue;
-            }
-            for (name, script) in flashes::gestures() {
-                if ["everywhere", "one key", "one held"].contains(&name) {
-                    play(name, &script, 240);
+        let own = EffectSpec::default_for(kind).colors().map(<[Rgb]>::to_vec);
+        let palettes = [("white", Some(vec![Rgb::WHITE])), ("default", own)];
+        for (shade, colors) in palettes.iter().filter_map(|(n, c)| Some((n, c.as_ref()?))) {
+            for run in 0..RUNS {
+                let (dials, speed) = extreme(kind, run);
+                let layer = Layer::new(spec(kind, colors, speed, &dials));
+                let mut play = |name: &str, script: &[_], frames| {
+                    let effect = stack(std::slice::from_ref(&layer));
+                    let why = flashes::strobes(effect, name, script, frames);
+                    let at = format!("{kind:?}, {shade}, run {run}, {name}");
+                    failed.extend(why.map(|why| format!("{at}: {why}")));
+                };
+                if !kind.needs_input() {
+                    play("nobody typing", &[], 900);
+                    continue;
+                }
+                for (name, script) in flashes::gestures() {
+                    if ["everywhere", "one key", "one held"].contains(&name) {
+                        play(name, &script, 240);
+                    }
                 }
             }
         }
