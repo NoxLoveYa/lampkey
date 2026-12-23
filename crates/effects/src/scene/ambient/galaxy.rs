@@ -1,8 +1,8 @@
-//! A spiral galaxy seen from the side: two arms turn around a bright core.
+//! A spiral galaxy seen from the side: its arms turn around a bright core.
 
 use std::{f32::consts::TAU, time::Duration};
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::galaxy};
 
 use super::super::{
     lights::{Light, cycle, glow},
@@ -23,11 +23,31 @@ const FRAME: Duration = Duration::from_millis(25);
 pub(crate) struct Galaxy {
     colors: Vec<Rgb>,
     speed: f32,
+    arms: f32,
+    wind: f32,
+    /// Key units.
+    core: f32,
+    /// 1.0 turns right, -1.0 left.
+    way: f32,
 }
 
 impl Galaxy {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
-        Self { colors, speed }
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
+        Self {
+            colors,
+            speed,
+            arms: dials.get(&galaxy::ARMS),
+            wind: WIND * dials.part(&galaxy::WIND),
+            core: dials.get(&galaxy::CORE),
+            way: 1.0 - 2.0 * dials.get(&galaxy::TURN),
+        }
     }
 }
 
@@ -40,11 +60,12 @@ impl Effect for Galaxy {
         let (mx, my) = (ctx.size[0].max(1.0) / 2.0, ctx.size[1].max(1.0) / 2.0);
         for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
             // The disc leans a little: its long axis is not a row of keys.
-            let (dx, dy) = ((x - mx) / mx, (y - my) / my);
+            let (dx, dy) = (self.way * (x - mx) / mx, (y - my) / my);
             let (u, v) = (dx * 0.98 + dy * 0.1, dy * 0.86 - dx * 0.24);
             let r = u.hypot(v);
             let angle = v.atan2(u);
-            let arm = 0.5 + 0.5 * (2.0 * (angle - turned + WIND * (r + 0.12).ln())).cos();
+            let arm =
+                0.5 + 0.5 * (self.arms * (angle - turned + self.wind * (r + 0.12).ln())).cos();
             let mut clouds = 0.0;
             for set in 0..2_i64 {
                 let (n, age) = cycle(t / SHEAR + set as f64 * 0.5);
@@ -62,7 +83,7 @@ impl Effect for Galaxy {
             let mut light = Light::DARK;
             light.brighten(arms, || gradient::open(&self.colors, 0.3 + r * 0.8));
             // The core is a ball, not part of the flat disc: round in key units.
-            let core = glow((x - mx).hypot(y - my), 2.6);
+            let core = glow((x - mx).hypot(y - my), self.core);
             light.brighten(core, || gradient::open(&self.colors, 0.35 * (1.0 - core)));
             *px = light.opaque();
         }

@@ -8,6 +8,7 @@ mod guard;
 mod laps;
 mod lights;
 mod noise;
+mod paint;
 mod reactive;
 mod space;
 mod stepper;
@@ -24,6 +25,7 @@ use crate::{Effect, Params};
 /// A fresh instance of `scene`.
 pub(crate) fn build(scene: Scene, p: Params) -> Box<dyn Effect> {
     let first = tone::gradient::open(&p.colors, 0.0);
+    let second = p.colors.get(1).copied();
     let speed = p.speed;
     let effect: Box<dyn Effect> = match scene {
         // Ambient.
@@ -59,6 +61,20 @@ pub(crate) fn build(scene: Scene, p: Params) -> Box<dyn Effect> {
         Scene::Kaleidoscope => Box::new(ambient::Kaleidoscope::new(p)),
         Scene::Fireflies => Box::new(ambient::Fireflies::new(p)),
         Scene::Snake => Box::new(ambient::Snake::new(p)),
+        // Grounds: sand, stone, cloth and sky.
+        Scene::Dunes => Box::new(ambient::Dunes::new(p)),
+        Scene::Marble => Box::new(ambient::Marble::new(p)),
+        Scene::Weave => Box::new(ambient::Weave::new(p)),
+        Scene::Daybreak => Box::new(ambient::Daybreak::new(p)),
+        // Bodies that move over any base.
+        Scene::SilkRibbon => Box::new(ambient::SilkRibbon::new(p)),
+        Scene::Koi => Box::new(ambient::Koi::new(p)),
+        Scene::Butterflies => Box::new(ambient::Butterflies::new(p)),
+        Scene::Pendulum => Box::new(ambient::Pendulum::new(p)),
+        Scene::Eclipse => Box::new(ambient::Eclipse::new(p)),
+        Scene::Searchlights => Box::new(ambient::Searchlights::new(p)),
+        Scene::Equaliser => Box::new(ambient::Equaliser::new(p)),
+        Scene::NightTrain => Box::new(ambient::NightTrain::new(p)),
 
         // Reactive.
         Scene::WaterDrop => Box::new(reactive::WaterDrop::new(p)),
@@ -87,10 +103,14 @@ pub(crate) fn build(scene: Scene, p: Params) -> Box<dyn Effect> {
         Scene::Portal => Box::new(reactive::Portal::new(p)),
         Scene::Dominoes => Box::new(reactive::Dominoes::new(p)),
         Scene::Echo => Box::new(reactive::Echo::new(p)),
+        Scene::Zip => Box::new(reactive::Zip::new(p)),
+        Scene::FallingBlocks => Box::new(reactive::FallingBlocks::new(p)),
+        Scene::PaperFan => Box::new(reactive::PaperFan::new(p)),
+        Scene::TugOfWar => Box::new(reactive::TugOfWar::new(p)),
         // End of the reactive scenes.
     };
     if scene.needs_input() {
-        Box::new(Guard::new(effect, speed, first))
+        Box::new(Guard::new(effect, speed, first, second))
     } else {
         effect
     }

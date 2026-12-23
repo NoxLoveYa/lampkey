@@ -1,5 +1,5 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Star Yume",
   "meta": { "author": "led-setter", "description": "Ultramarine and violet drift under small stars. Each key bursts into a star with hot pink points, now and then aqua.",
@@ -9,7 +9,8 @@
     { "effect": { "type": "scene", "scene": "frost_crystals", "speed": 1, "direction": "right",
                   "colors": ["#ffffff", "#ff1f62", "#ff1f62", "#1fe0ff"] }, "blend": "cover" },
     { "effect": { "type": "scene", "scene": "night_sky", "speed": 0.7, "direction": "right",
-                  "colors": ["#ffffff", "#ff1f62", "#0a20ff", "#0a20ff"] }, "blend": "brightest" },
+                  "colors": ["#8098ff", "#ff1f62", "#0a20ff", "#0a20ff"],
+                  "settings": { "size": 70, "twinkle": 20 } }, "blend": "brightest" },
     { "effect": { "type": "scene", "scene": "lava_lamp", "speed": 0.5, "direction": "right",
                   "colors": ["#0a20ff", "#5a18ff", "#1206a0"] }, "blend": "brightest" },
     { "effect": { "type": "static", "colors": ["#0a10a0", "#3000b0"], "direction": "right" }, "brightness": 0.35 }

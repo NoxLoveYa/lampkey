@@ -160,11 +160,16 @@ Dock, sheet, three columns 164 / rest / 316, gap 36 (narrow 136 / rest / 268, ga
 |---|---|
 | Effect | its moving picture 82 high (72), a row with the effect's name and under it the role (opens the picker), a row "Layers 3" |
 | Colours | swatches 52 high (46) sharing the width, "+" to add one between; above 8 colours two rows of 8; at most 16. Below: "Ready-made colours", six blends and "More" (8, by name) that change the colours only |
-| Motion | Speed 0.1x to 4.0x, Direction (four arrows), Brightness, "Keys: All keys" (opens Keys). Only rows the effect has |
+| Motion | Speed 0.1x to 4.0x, Direction (four arrows), Brightness, then "All keys" (opens Keys) and, for an effect with settings of its own, **More settings**. Only rows the effect has |
 
 - **A swatch opens the colour editor in the same column**: swatches shrink to 32 with a bar under the open one; below a shade
   field, hue slider, code field, remove and Close. It replaces the ready-made row, so nothing moves elsewhere.
 - An effect without colours says "This effect has no colours to choose."
+- **More settings opens the effect's own settings over Colours and Motion**: a head of 36 with "Settings of Tide", Reset all and
+  Close, then up to six rows of 36 in two columns (at most 440 wide, gap 24), so that a linked pair stands side by side. A row is
+  name 128 (116), slider or segments, value 64, and 28 kept for the icon button that sets a changed one back ("Back to 88%").
+  Reset all is disabled without a change and has Undo in its toast. Labels are at most 16 characters. The rows come from what the
+  effect declares ([EFFECT-SETTINGS.md](EFFECT-SETTINGS.md)). An open colour waits under the panel; another layer or screen closes it.
 - **Painted keys**: the colour editor is always open, and Motion becomes five labelled tools (Brush, Select, Pick, Fill, Erase, 54
   high) with the count of painted keys, "Clear all" and Brightness. A hint line says what the tool does. Pick returns to Brush
   after one use. Clear all can be undone from its toast.
@@ -308,7 +313,7 @@ keep `Profile`, `opacity`, `mask`: only the words on screen change.
 | Home | colour wheel | white, no correction |
 | Enter, Space | card, button | use it |
 | Ctrl+S | everywhere | Save, or keep the preset in use |
-| Esc | everywhere | one step back: menu, dialog, open colour, then the screen's parent |
+| Esc | everywhere | one step back: menu, dialog, settings of the effect, open colour, then the screen's parent |
 | Alt+arrows, Delete | a layer | move it, delete it |
 | Menu, Shift+F10 | the card of a layer, look or preset | its menu; the focus comes back to the card |
 | Arrows, Space | the stage, when it chooses or paints keys | move between keys, apply the tool |
@@ -316,6 +321,8 @@ keep `Profile`, `opacity`, `mask`: only the words on screen change.
 
 - A new screen puts the focus on its main content (chosen card, first swatch, chosen layer, search), with a ring only when keys
   were used. After a delete the next item has it; after a dialog the opener.
+- The settings of an effect open on their first control and give the focus back to "More settings". A reset button goes after its
+  use and leaves the focus on its control.
 - Roles: `radio-group` and `radio-button` for card groups, chips and segments; `switch`, `slider` with its value as words; the
   stage as a named group with one item per key. Toast and counts are polite live regions, errors assertive.
 - Contrast: text at least 4.5:1 on every surface and over every light. Measured in the mockup over all presets: text 4.82, legends

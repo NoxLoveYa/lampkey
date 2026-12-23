@@ -1,0 +1,15 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Silk road",
+  "meta": { "author": "led-setter", "description": "A red ribbon with a golden back blows over the dunes.",
+            "tags": ["ambient", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "silk_ribbon", "speed": 0.7, "direction": "right",
+                  "colors": ["#f00020", "#ffa800"],
+                  "settings": { "thick": 1.8 } }, "blend": "cover" },
+    { "effect": { "type": "scene", "scene": "dunes", "speed": 0.4, "direction": "right",
+                  "colors": ["#ffe0a0", "#ffa840", "#a83800"] }, "brightness": 0.9 }
+  ]
+}

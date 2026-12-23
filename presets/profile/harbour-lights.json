@@ -1,0 +1,14 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Harbour lights",
+  "meta": { "author": "led-setter", "description": "Two warm beams search a black-green harbour.",
+            "tags": ["ambient", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "searchlights", "speed": 0.7, "direction": "right",
+                  "colors": ["#ffd870", "#ff9a24"] }, "blend": "cover" },
+    { "effect": { "type": "static",
+                  "colors": ["#006a5c", "#00323a"] }, "brightness": 0.35 }
+  ]
+}

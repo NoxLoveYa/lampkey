@@ -1,12 +1,18 @@
 //! Every press shows, whatever the scene does with it: a key it leaves dark flashes in the first colour, and a
-//! key that is lit already dips. Where the scene answers as bright or brighter, the flash does not show.
+//! key that is lit already dips, or shows the second colour if dimmed it would look grey. Where the scene answers as
+//! bright or brighter, the flash does not show.
 
 use std::time::Duration;
 
 use led_core::{KeyState, Rgb};
 
 use super::value;
-use crate::{FrameCtx, Rgba, builtin::alpha, compositor::scale};
+use crate::{
+    FrameCtx, Rgba,
+    builtin::alpha,
+    compositor::scale,
+    limiter::{NEARLY_BLACK, at_value, value as brightest},
+};
 
 /// Seconds of scene time the flash takes to fade.
 const FADE: f32 = 0.15;
@@ -14,6 +20,12 @@ const FADE: f32 = 0.15;
 const LIT: f32 = 0.7;
 const DIP: f32 = 0.7;
 const DIP_FOR: Duration = Duration::from_millis(60);
+
+/// Channels so close together that the colour looks grey when dimmed.
+fn greyish(c: Rgb) -> bool {
+    let spread = brightest(c) - c.r.min(c.g).min(c.b);
+    u16::from(spread) * 4 < u16::from(brightest(c))
+}
 
 #[derive(Clone, Copy, Default)]
 struct Key {
@@ -25,13 +37,16 @@ struct Key {
 
 pub(super) struct Flash {
     color: Rgb,
+    /// The second colour, where it has a hue of its own.
+    other: Option<Rgb>,
     keys: Vec<Key>,
 }
 
 impl Flash {
-    pub(super) fn new(color: Rgb) -> Self {
+    pub(super) fn new(color: Rgb, second: Option<Rgb>) -> Self {
         Self {
             color,
+            other: second.filter(|&c| !greyish(c) && brightest(c) >= NEARLY_BLACK),
             keys: Vec::new(),
         }
     }
@@ -61,7 +76,10 @@ impl Flash {
             }
             let level = 1.0 - since.as_secs_f32() * speed / FADE;
             if dips && since < DIP_FOR {
-                px.a = (f32::from(px.a) * DIP).round() as u8;
+                match self.other.filter(|_| greyish(px.rgb)) {
+                    Some(other) => px.rgb = at_value(other, brightest(px.rgb)),
+                    None => px.a = (f32::from(px.a) * DIP).round() as u8,
+                }
             } else if !dips && level > 0.0 {
                 if level * value(Rgba::opaque(self.color)) > own {
                     let flash = alpha(level);
@@ -100,7 +118,7 @@ mod tests {
 
     #[test]
     fn a_dark_key_flashes_and_fades() {
-        let mut flash = Flash::new(BLUE);
+        let mut flash = Flash::new(BLUE, None);
         let clear = Rgba::CLEAR;
         assert_eq!(
             frame(&mut flash, 0, true, clear),
@@ -119,19 +137,36 @@ mod tests {
 
     #[test]
     fn a_brighter_answer_of_the_scene_is_left_alone() {
-        let mut flash = Flash::new(BLUE);
+        let mut flash = Flash::new(BLUE, None);
         assert_eq!(frame(&mut flash, 0, true, WHITE), (WHITE, true));
         assert_eq!(frame(&mut flash, 30, false, WHITE).0, WHITE);
     }
 
     #[test]
     fn a_lit_key_dips_unless_the_press_darkens_it() {
-        let mut flash = Flash::new(BLUE);
+        let mut flash = Flash::new(BLUE, None);
         frame(&mut flash, 0, false, WHITE);
         let (px, busy) = frame(&mut flash, 16, true, WHITE);
         assert_eq!((px.rgb, px.a, busy), (Rgb::WHITE, 179, true));
         assert_eq!(frame(&mut flash, 90, false, WHITE), (WHITE, false));
         let (px, _) = frame(&mut flash, 120, true, Rgba::CLEAR);
         assert_eq!(px, Rgba::opaque(BLUE));
+    }
+
+    #[test]
+    fn a_nearly_grey_key_shows_the_second_colour_instead_of_dimming() {
+        let pale = Rgba::new(Rgb::new(250, 240, 255), 240);
+        let dip = |second, scene| {
+            let mut flash = Flash::new(Rgb::WHITE, second);
+            frame(&mut flash, 0, false, scene);
+            frame(&mut flash, 16, true, scene).0
+        };
+        assert_eq!(dip(Some(BLUE), pale), Rgba::new(BLUE, 240));
+        // A key with a hue dims as ever, and so does one with no second colour that has a hue.
+        let red = Rgba::opaque(Rgb::new(255, 0, 0));
+        assert_eq!(dip(Some(BLUE), red).a, 179);
+        for second in [None, Some(Rgb::WHITE), Some(Rgb::BLACK)] {
+            assert_eq!(dip(second, pale), Rgba::new(pale.rgb, 168), "{second:?}");
+        }
     }
 }

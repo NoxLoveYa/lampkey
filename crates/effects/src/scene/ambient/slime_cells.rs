@@ -2,7 +2,7 @@
 
 use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::slime_cells};
 
 use super::super::{
     laps::mix,
@@ -44,6 +44,12 @@ struct Cell {
 pub(crate) struct SlimeCells {
     colors: Vec<Rgb>,
     speed: f32,
+    /// How many cells, of the usual. More of them are smaller.
+    count: f32,
+    /// Width of the walls in key units.
+    wall: f32,
+    /// How fast a cell grows, key units per second.
+    grow: [f32; 2],
     steps: Stepper,
     size: [f32; 2],
     /// Oldest first.
@@ -53,10 +59,20 @@ pub(crate) struct SlimeCells {
 }
 
 impl SlimeCells {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            count: dials.part(&slime_cells::CELLS),
+            wall: WALL * dials.part(&slime_cells::GAP),
+            grow: GROW.map(|rate| rate * dials.part(&slime_cells::GROW)),
             steps: Stepper::new(STEP, MAX_STEPS),
             size: [0.0; 2],
             cells: Vec::new(),
@@ -71,15 +87,15 @@ impl SlimeCells {
         }
         self.size = size;
         self.cells.clear();
-        let count = (size[0] / 3.6).ceil().clamp(1.0, 8.0);
+        let count = (size[0] / 3.6 * self.count).ceil().clamp(1.0, 8.0);
         for i in 0..count as i64 {
             self.cells.push(Cell {
                 pos: [
                     (i as f32 + 0.3 + 0.4 * hash(i, 0, 1)) * size[0] / count,
                     size[1] * (0.25 + 0.5 * hash(i, 1, 1)),
                 ],
-                radius: mix([1.1, 1.9], hash(i, 2, 1)),
-                grow: mix(GROW, hash(i, 3, 1)),
+                radius: mix([1.1, 1.9], hash(i, 2, 1)) / self.count.sqrt(),
+                grow: mix(self.grow, hash(i, 3, 1)),
                 hue: i as f32 / count,
                 life: 1.0,
                 dying: false,
@@ -89,7 +105,7 @@ impl SlimeCells {
 
     /// The most cells this board holds before old ones die.
     fn crowd(&self) -> usize {
-        ((self.size[0] * self.size[1] / AREA) as usize).clamp(2, MAX_CELLS - 1)
+        ((self.size[0] * self.size[1] / AREA * self.count) as usize).clamp(2, MAX_CELLS - 1)
     }
 
     fn step(&mut self) {
@@ -100,10 +116,11 @@ impl SlimeCells {
             cell.radius += if cell.dying { -0.5 } else { cell.grow } * STEP;
         }
         self.push_apart();
+        let ripe = RIPE / self.count.sqrt();
         if let Some(i) = self
             .cells
             .iter()
-            .position(|c| !c.dying && c.radius > RIPE)
+            .position(|c| !c.dying && c.radius > ripe)
             .filter(|_| self.cells.len() < MAX_CELLS)
         {
             self.divide(i);
@@ -156,7 +173,7 @@ impl SlimeCells {
                     mother.pos[1] + side * 0.45 * angle.sin(),
                 ],
                 radius: mother.radius * FRAC_1_SQRT_2,
-                grow: mix(GROW, hash(self.made, salt, 2)),
+                grow: mix(self.grow, hash(self.made, salt, 2)),
                 hue: mother.hue + side * 0.09,
                 ..mother
             });
@@ -183,7 +200,7 @@ impl Effect for SlimeCells {
                 }
             }
             *px = Rgba::opaque(nearest.map_or(Rgb::BLACK, |cell| {
-                let wall = smoothstep(0.1, WALL, second - first);
+                let wall = smoothstep(0.1, self.wall, second - first);
                 let skin = 1.0 - smoothstep(-0.45, 0.3, first);
                 // Bright in the middle, like light through a drop.
                 let core = (-first / cell.radius).clamp(0.0, 1.0);

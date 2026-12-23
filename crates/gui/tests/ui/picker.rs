@@ -403,10 +403,9 @@ fn a_scene_is_a_layer_like_any_other() {
         let mut one = saved.clone();
         one.layers = vec![of(scene.kind)];
         let json = ProfileFile::from_profile(&one).to_json().unwrap();
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&json).unwrap()["schema"],
-            4
-        );
+        let schema = serde_json::from_str::<serde_json::Value>(&json).unwrap()["schema"].as_u64();
+        // 5 for a scene made after 1.0.0.
+        assert!(matches!(schema, Some(4 | 5)), "{}: {schema:?}", scene.name);
         assert_eq!(ProfileFile::parse(id.clone(), &json).unwrap(), one);
     }
     c.app.handle(c.fake.borrow().active_event());

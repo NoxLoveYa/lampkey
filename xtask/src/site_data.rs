@@ -1,15 +1,17 @@
 //! What the project site says about effects and presets, read from the app's own types: `site/gen/effects.json` (the
-//! effects its Effects page offers beside the basics) and `site/gen/presets/index.json` (each preset with what it is
-//! made of). `presets/index.json`, which the app downloads, stays as it is.
+//! effects its Effects page offers beside the basics, and the settings of every effect) and
+//! `site/gen/presets/index.json` (each preset with what it is made of). `presets/index.json`, which the app downloads,
+//! stays as it is.
 
 use std::{error::Error, fs, path::Path};
 
 use led_core::{
     EffectKind, EffectSpec, Scene,
+    dial::{Dial, Unit},
     effect::Role,
     preset::{ONLINE_PRESET_LIMIT, Preset},
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::layer_roles::roles;
 
@@ -20,7 +22,8 @@ pub fn effect_count() -> usize {
     EffectKind::ALL.len() + Scene::ALL.len()
 }
 
-/// `effects.json`: the scenes with their words and their own settings. The page writes the basics itself.
+/// `effects.json`: `effects`, the scenes with their words, their default effect and their settings; `basics`, the
+/// settings of the other effects by type, whose words the page writes itself.
 pub fn effects() -> Value {
     let list: Vec<Value> = Scene::ALL
         .iter()
@@ -31,10 +34,47 @@ pub fn effects() -> Value {
                 "text": scene.description(),
                 "role": role_name(scene.role()),
                 "effect": EffectSpec::default_for(EffectKind::Scene(scene)),
+                "settings": settings(EffectKind::Scene(scene)),
             })
         })
         .collect();
-    json!({ "effects": list })
+    let basics: Map<String, Value> = EffectKind::ALL
+        .iter()
+        .map(|&kind| {
+            let spec = json!(EffectSpec::default_for(kind));
+            let name = spec["type"].as_str().unwrap_or_default().to_string();
+            (name, settings(kind).into())
+        })
+        .collect();
+    json!({ "effects": list, "basics": basics })
+}
+
+/// What the page draws the controls of an effect from, in the order of the screen.
+fn settings(kind: EffectKind) -> Vec<Value> {
+    kind.dials().iter().map(setting).collect()
+}
+
+fn setting(dial: &Dial) -> Value {
+    // as one would type it: 0.1, not the 0.10000000149 an f32 widens to
+    let n = |v: f32| (f64::from(v) * 1000.0).round() / 1000.0;
+    let (unit, choices) = match dial.unit {
+        Unit::Percent => ("percent", None),
+        Unit::Seconds => ("seconds", None),
+        Unit::Keys => ("keys", None),
+        Unit::Count => ("count", None),
+        Unit::Choice(names) => ("choice", Some(names)),
+    };
+    json!({
+        "id": dial.id,
+        "label": dial.label,
+        "unit": unit,
+        "min": n(dial.min),
+        "max": n(dial.max),
+        "step": n(dial.step),
+        "default": n(dial.default),
+        "choices": choices,
+        "above": dial.above.map(|(id, gap)| json!({ "id": id, "gap": n(gap) })),
+    })
 }
 
 fn role_name(role: Role) -> &'static str {
@@ -171,6 +211,30 @@ mod tests {
         for e in list {
             let spec: EffectSpec = serde_json::from_value(e["effect"].clone()).unwrap();
             assert_eq!(spec.kind().label(), e["name"]);
+        }
+    }
+
+    #[test]
+    fn every_effect_has_its_settings_for_the_page() {
+        let json = effects();
+        let list = json["effects"].as_array().unwrap();
+        let of = |id: &str| list.iter().find(|e| e["id"] == id).unwrap();
+        assert_eq!(
+            of("tide")["settings"][3],
+            json!({ "id": "high", "label": "Highest point", "unit": "percent", "min": 40.0, "max": 100.0,
+                "step": 1.0, "default": 88.0, "choices": null, "above": { "id": "low", "gap": 20.0 } })
+        );
+        assert_eq!(
+            json["basics"]["wave"][3]["choices"],
+            json!(["Blend", "Bands"])
+        );
+        assert_eq!(
+            json["basics"].as_object().unwrap().len(),
+            EffectKind::ALL.len()
+        );
+        for (&scene, e) in Scene::ALL.iter().zip(list) {
+            let dials = EffectKind::Scene(scene).dials();
+            assert_eq!(e["settings"].as_array().unwrap().len(), dials.len());
         }
     }
 

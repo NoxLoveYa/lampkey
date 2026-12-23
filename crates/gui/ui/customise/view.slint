@@ -1,5 +1,6 @@
 import { Tokens } from "../tokens.slint";
 import { Button } from "../parts/button.slint";
+import { FocusMode } from "../parts/focus.slint";
 import { Soft } from "../parts/text.slint";
 import { Dock } from "../shell/dock.slint";
 import { StageScreen } from "../shell/stage.slint";
@@ -8,12 +9,21 @@ import { ColourColumn } from "colours.slint";
 import { EffectColumn } from "effect.slint";
 import { CustomiseHead } from "head.slint";
 import { MotionColumn, PaintColumn } from "motion.slint";
+import { SettingsPanel } from "settings.slint";
 import { CustomiseUi } from "state.slint";
 
 // Customise: the effect, colours and motion of a layer.
 export component CustomiseScreen inherits StageScreen {
+    property <int> panel-entered;
+    property <bool> settings: CustomiseUi.settings-open;
+    changed settings => {
+        // The button that opened them is gone too, with an effect that has none.
+        if (!root.settings && CustomiseUi.settings.length == 0) { FocusMode.lost += 1; }
+    }
+
     entered => {
-        if (CustomiseUi.paints) { root.focus-stage(); }
+        if (CustomiseUi.settings-open) { root.panel-entered += 1; }
+        else if (CustomiseUi.paints) { root.focus-stage(); }
         else if (CustomiseUi.ready) { colours.focus-colours(); }
     }
 
@@ -56,12 +66,14 @@ export component CustomiseScreen inherits StageScreen {
             }
 
             colours := ColourColumn {
+                visible: !CustomiseUi.settings-open;
                 x: parent.first + parent.gap;
                 width: parent.width - parent.first - parent.third - 2 * parent.gap;
                 height: 100%;
             }
 
             if !CustomiseUi.paints: MotionColumn {
+                visible: !CustomiseUi.settings-open;
                 x: parent.width - self.width;
                 width: parent.third;
                 height: 100%;
@@ -71,6 +83,13 @@ export component CustomiseScreen inherits StageScreen {
                 x: parent.width - self.width;
                 width: parent.third;
                 height: 100%;
+            }
+
+            if CustomiseUi.settings-open: SettingsPanel {
+                x: parent.first + parent.gap;
+                width: parent.width - self.x;
+                height: 100%;
+                entered: root.panel-entered;
             }
         }
 

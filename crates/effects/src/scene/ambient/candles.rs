@@ -1,6 +1,6 @@
 //! A row of candles: each flame flickers by itself, and a draught bends them all.
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::candles};
 
 use super::super::{
     lights::{Light, glow},
@@ -18,18 +18,44 @@ const WICK: f32 = 0.9;
 pub(crate) struct Candles {
     colors: Vec<Rgb>,
     speed: f32,
+    row: Row,
     /// This frame's.
     flames: Vec<Flame>,
 }
 
 impl Candles {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            row: Row {
+                many: dials.part(&candles::COUNT),
+                height: 0.78 * dials.part(&candles::HEIGHT),
+                flicker: dials.part(&candles::FLICKER),
+                draught: 2.4 * dials.part(&candles::DRAUGHT),
+            },
             flames: Vec::new(),
         }
     }
+}
+
+/// What the settings change.
+#[derive(Clone, Copy)]
+struct Row {
+    /// Of the usual.
+    many: f32,
+    flicker: f32,
+    /// A flame's height, of the board above the wick.
+    height: f32,
+    /// Key units a gust bends a flame.
+    draught: f32,
 }
 
 struct Flame {
@@ -40,20 +66,22 @@ struct Flame {
     bright: f32,
 }
 
-fn flames(size: [f32; 2], t: f64) -> impl Iterator<Item = Flame> {
+fn flames(size: [f32; 2], t: f64, row: Row) -> impl Iterator<Item = Flame> {
     let [w, h] = size;
-    let count = (w / SPACING).round().clamp(1.0, 8.0) as usize;
+    let most = 8.0 * row.many.max(1.0);
+    let count = (w / SPACING * row.many).round().clamp(1.0, most) as usize;
     (0..count).map(move |i| {
         let foot = (i as f32 + 0.5) / count as f32 * w;
         let own = i as f64 * 13.7;
         // The draught travels along the row, so the flames bend one after the other.
         let draught = noise(t * 0.45 - f64::from(foot) / 14.0, 5.0, 0.0) - 0.5;
         let gust = smoothstep(0.18, 0.42, draught.abs()) * draught.signum();
-        let quiver = noise(own, t * 2.1, 3.0);
+        // Calm is halfway.
+        let quiver = 0.5 * (1.0 - row.flicker) + row.flicker * noise(own, t * 2.1, 3.0);
         Flame {
             foot,
-            lean: 2.4 * gust + 0.7 * (noise(own, t * 1.1, 0.0) - 0.5),
-            tall: ((h - WICK) * (0.78 + 0.4 * quiver - 0.22 * gust.abs())).max(0.5),
+            lean: row.draught * gust + 0.7 * (noise(own, t * 1.1, 0.0) - 0.5),
+            tall: ((h - WICK) * (row.height + 0.4 * quiver - 0.22 * gust.abs())).max(0.5),
             bright: 0.95 + 0.25 * quiver,
         }
     })
@@ -62,7 +90,8 @@ fn flames(size: [f32; 2], t: f64) -> impl Iterator<Item = Flame> {
 impl Effect for Candles {
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         self.flames.clear();
-        self.flames.extend(flames(ctx.size, time(ctx, self.speed)));
+        self.flames
+            .extend(flames(ctx.size, time(ctx, self.speed), self.row));
         for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
             let up = ctx.size[1] - y;
             let mut light = Light::DARK;

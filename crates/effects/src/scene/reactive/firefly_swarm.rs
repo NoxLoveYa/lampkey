@@ -1,7 +1,7 @@
 //! Reactive: a handful of fireflies. A press scares them apart and they gather again nearby; a held key is a
 //! lamp they circle, the newest one when several are held. When typing stops they fly off.
 
-use led_core::{KeyState, Rgb};
+use led_core::{KeyState, Rgb, dial::firefly_swarm};
 
 use super::super::{
     noise::{hash, noise},
@@ -14,7 +14,8 @@ use crate::{
     builtin::{alpha, next_frame},
 };
 
-const FLIES: usize = 7;
+/// The most the setting allows.
+const MAX_FLIES: usize = firefly_swarm::FLIES.max as usize;
 /// Seconds per simulation step, and the most steps one frame takes.
 const STEP: f32 = 1.0 / 60.0;
 const MAX_STEPS: u32 = 12;
@@ -28,8 +29,7 @@ const SCARE: f32 = 16.0;
 /// Seconds after a scare until they can be scared as much again, so fast typing does not chase them off.
 const SHAKEN: f32 = 0.45;
 const SCARE_REACH: f32 = 3.0;
-/// The ring around a held key: radius, turns a second, and seconds until a held key is a lamp.
-const RING: f32 = 1.75;
+/// The ring around a held key: turns a second, and seconds until a held key is a lamp.
 const RING_RATE: f32 = 0.5;
 const LAMP_AFTER: f32 = 0.3;
 /// Seconds without a key until they leave, and that they take.
@@ -62,8 +62,13 @@ struct Press {
 pub(crate) struct FireflySwarm {
     colors: Vec<Rgb>,
     speed: f32,
+    scare: f32,
+    /// Radius of the ring around a held key, key units.
+    ring: f32,
+    /// Seconds without a key until they leave.
+    stay: f32,
     steps: Stepper,
-    flies: [Fly; FLIES],
+    flies: Vec<Fly>,
     /// Seconds since the swarm came; `None` while it is away.
     age: Option<f32>,
     /// The last key, and seconds since it was pressed.
@@ -80,12 +85,22 @@ pub(crate) struct FireflySwarm {
 }
 
 impl FireflySwarm {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            scare: SCARE * dials.part(&firefly_swarm::SCARE),
+            ring: dials.get(&firefly_swarm::RING),
+            stay: STAY * dials.part(&firefly_swarm::STAY),
             steps: Stepper::new(STEP, MAX_STEPS),
-            flies: [Fly::default(); FLIES],
+            flies: vec![Fly::default(); dials.get(&firefly_swarm::FLIES) as usize],
             age: None,
             key: [0.0; 2],
             since: 0.0,
@@ -114,8 +129,9 @@ impl FireflySwarm {
             flare: 1.0,
             held: true,
         });
+        let count = self.flies.len() as f32;
         for (i, fly) in self.flies.iter_mut().enumerate() {
-            let turn = (i as f32 + hash(i as i64, 1, 1)) / FLIES as f32 * std::f32::consts::TAU;
+            let turn = (i as f32 + hash(i as i64, 1, 1)) / count * std::f32::consts::TAU;
             if fresh {
                 // They were asleep under the key.
                 *fly = Fly {
@@ -130,7 +146,7 @@ impl FireflySwarm {
                 [turn.cos(), turn.sin()]
             };
             let wild = 0.6 + 0.6 * hash(i as i64, 2, 1);
-            let scare = SCARE * (-d / SCARE_REACH).exp() * wild * calm;
+            let scare = self.scare * (-d / SCARE_REACH).exp() * wild * calm;
             fly.speed[0] += away[0] * scare;
             // The board is low: less up and down, so they stay on it.
             fly.speed[1] += away[1] * scare * 0.6;
@@ -164,16 +180,20 @@ impl FireflySwarm {
             press.flare += (rest - press.flare) * FLASH * STEP;
         }
         self.presses.retain(|p| p.held || p.flare > 0.004);
-        let leaving = self.since > STAY;
+        let leaving = self.since > self.stay;
         for (home, key) in self.home.iter_mut().zip(self.key) {
             *home += (key - *home) * 2.0 * STEP;
         }
+        let count = self.flies.len() as f32;
         for (i, fly) in self.flies.iter_mut().enumerate() {
             let n = i as i64;
             let place = if lamp {
-                let turn = i as f32 / FLIES as f32 + (age * RING_RATE).fract();
+                let turn = i as f32 / count + (age * RING_RATE).fract();
                 let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
-                [self.key[0] + cos * RING * 1.15, self.key[1] + sin * RING]
+                [
+                    self.key[0] + cos * self.ring * 1.15,
+                    self.key[1] + sin * self.ring,
+                ]
             } else if leaving {
                 // Off over the nearer side, each its own way.
                 let side = if self.home[0] < size[0] / 2.0 {
@@ -191,7 +211,7 @@ impl FireflySwarm {
                     2.0 * noise(f64::from(age) * 0.55, i as f64 * 3.7 + 0.5, salt + 0.5) - 1.0
                 };
                 let turn = (i as f32 * 0.618).fract() * std::f32::consts::TAU;
-                let out = ((i as f32 + 0.5) / FLIES as f32).sqrt();
+                let out = ((i as f32 + 0.5) / count).sqrt();
                 let middle = self.home[1].clamp(1.2, (size[1] - 1.2).max(1.2));
                 [
                     self.home[0] + (turn.cos() * out + drift(1.0) * 0.4) * REST[0],
@@ -205,7 +225,7 @@ impl FireflySwarm {
                 fly.pos[axis] += fly.speed[axis] * STEP;
             }
         }
-        if self.since > STAY + LEAVE {
+        if self.since > self.stay + LEAVE {
             self.age = None;
             self.glow.clear();
             self.presses.clear();
@@ -233,13 +253,15 @@ impl Effect for FireflySwarm {
         let Some(age) = self.age else {
             return Next::OnInput;
         };
-        let fade = 1.0 - smoothstep(STAY + LEAVE * 0.3, STAY + LEAVE, self.since);
-        let near: [f32; FLIES] = std::array::from_fn(|i| {
+        let fade = 1.0 - smoothstep(self.stay + LEAVE * 0.3, self.stay + LEAVE, self.since);
+        // Those beyond the number of flies stay unread.
+        let near: [f32; MAX_FLIES] = std::array::from_fn(|i| {
+            let fly = self.flies.get(i).copied().unwrap_or_default();
             positions(ctx)
-                .map(|pos| distance(pos, self.flies[i].pos))
+                .map(|pos| distance(pos, fly.pos))
                 .fold(f32::MAX, f32::min)
         });
-        let shine: [f32; FLIES] = std::array::from_fn(|i| {
+        let shine: [f32; MAX_FLIES] = std::array::from_fn(|i| {
             let phase = age * 0.45 + hash(i as i64, 7, 1);
             let pulse = 0.78 + 0.22 * (phase * std::f32::consts::TAU).sin();
             pulse * fade * (1.0 - smoothstep(OFF[0], OFF[1], near[i]))
@@ -253,7 +275,7 @@ impl Effect for FireflySwarm {
                 let further = distance(pos, fly.pos) - near[i];
                 let level = shine[i] * (1.0 - further / LIGHT).max(0.0);
                 if level > best.0 {
-                    best = (level, i as f32 / (FLIES - 1) as f32);
+                    best = (level, i as f32 / (self.flies.len() - 1) as f32);
                 }
             }
             if best.0 > glow.0 {

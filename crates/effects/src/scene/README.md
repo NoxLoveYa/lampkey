@@ -30,7 +30,7 @@ The design and every planned dial: `docs/EFFECT-SETTINGS.md`. The plain effects 
 2. In `new`, add `dials` to the `Params` pattern and read each once: `dials.part(&tide::LOW)` (percent) or
    `dials.get(&tide::REST_LOW)`.
 3. Seconds are real: multiply them by `speed`. At the default the picture is bit for bit what it was: the golden
-   test compares it.
+   test compares it. A redraw the owner asked for is the exception, listed in `docs/EFFECT-SETTINGS.md` 1.
 4. A dial that changes a cycle must not make a key jump at its default, and a simulation stays stable at both ends.
 
 `tests/dials.rs` then checks it by itself: it can be seen, its ends do not strobe, go dark or break on odd boards
@@ -47,7 +47,8 @@ fails is narrowed, here and in the spec's tables. Once released, id, meaning, de
   colours, at speeds 1 and 4, under typing and held keys. Every shipped preset too. The board does not jump from dark to bright within 100 ms while one types; eight keys at once may
   light it.
 - `covers: true` means every key is opaque. Else leave untouched keys at `Rgba::CLEAR`. In a stack, an opaque
-  dark key still shows what is below unless the layer's `blend` is `cover` (`../compositor.rs`).
+  dark key still shows what is below unless the layer's `blend` is `cover` (`../compositor.rs`). `Layer::new`
+  picks `cover` for a scene that is a shadow (`Eclipse`).
 - Reactive: transparent and `Next::OnInput` at rest, within 30 s of scene time. Keep position and time only. A
   full list drops released entries before held ones (`touches::make_room`). A release without a press does
   nothing.
@@ -82,6 +83,7 @@ motion twinkles slows or softens it instead of leaning on the limiter: `Plankton
 | `laps.rs` | `turn`, `mix`: loops that stay smooth after days |
 | `touches.rs` | `Touches`: the presses a reactive scene still draws, with hold time and crowding |
 | `canvas.rs` | `Canvas`: points, streaks and fields of light that add up per key |
+| `paint.rs` | `over`: paint that hides what is under it; `vivid`, `blend`; `Nearest`: lines one key wide |
 | `reactive/glow.rs` | `Glow`, `seconds`, soft shapes, for the slow reactive scenes |
 
 `crate::builtin::next_frame(ctx.t)` asks for the next frame. A slow scene asks `Next::At` later.

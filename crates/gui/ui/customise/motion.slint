@@ -38,6 +38,18 @@ component Row inherits HorizontalLayout {
     }
 }
 
+// Opens the settings the effect has of its own; when they close it takes the focus back.
+component MoreSettings inherits Button {
+    small: true;
+    on: Ground.sheet;
+    text: "More settings";
+    open: CustomiseUi.settings-open;
+    clicked => { CustomiseUi.settings-open = true; }
+    changed open => {
+        if (!self.open) { self.focus(); }
+    }
+}
+
 // The third column: only the rows the effect has.
 export component MotionColumn inherits Rectangle {
     VerticalLayout {
@@ -75,10 +87,11 @@ export component MotionColumn inherits Rectangle {
 
         Brightness { }
 
-        Row {
-            label: "Keys";
-            // The text of the button, not its fill, stands in line.
-            spacing: 4px;
+        HorizontalLayout {
+            height: 36px;
+            // The text of the quiet button, not its fill, stands on the edge of the column.
+            padding-left: -10px;
+            cross-axis-alignment: center;
 
             Button {
                 kind: ButtonKind.quiet;
@@ -89,6 +102,10 @@ export component MotionColumn inherits Rectangle {
                 name: "Keys: " + CustomiseUi.keys-text;
                 clicked => { Shell.go(Screen.keys); }
             }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            if CustomiseUi.settings.length > 0: MoreSettings { }
         }
     }
 }

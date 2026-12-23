@@ -1,0 +1,14 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Last train home",
+  "meta": { "author": "led-setter", "description": "Every twelve seconds a lit train passes under a violet evening.",
+            "tags": ["ambient", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "night_train", "speed": 1, "direction": "right",
+                  "colors": ["#fff6d8", "#ffc45a", "#ff3a2a"] }, "blend": "cover" },
+    { "effect": { "type": "static",
+                  "colors": ["#3a1a8a", "#10206a"] }, "brightness": 0.35 }
+  ]
+}

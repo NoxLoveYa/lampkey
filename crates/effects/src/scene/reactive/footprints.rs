@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 
-use led_core::{KeyState, Rgb};
+use led_core::{KeyState, Rgb, dial::footprints};
 
 use super::{
     super::space::{distance, events, mix, positions},
@@ -53,6 +53,11 @@ struct Walker {
 pub(crate) struct Footprints {
     colors: Vec<Rgb>,
     speed: f32,
+    stride: f32,
+    pace: f32,
+    /// Seconds a step glows, and a pressed key.
+    step_life: f32,
+    key_life: f32,
     walker: Option<Walker>,
     /// Keys it has yet to reach, next first.
     waiting: VecDeque<[f32; 2]>,
@@ -62,10 +67,21 @@ pub(crate) struct Footprints {
 }
 
 impl Footprints {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            stride: STRIDE * dials.part(&footprints::STRIDE),
+            pace: PACE / dials.part(&footprints::PACE),
+            step_life: STEP_LIFE * dials.part(&footprints::PRINTS),
+            key_life: KEY_LIFE * dials.part(&footprints::GLOW),
             walker: None,
             waiting: VecDeque::with_capacity(MAX_WAITING),
             prints: Vec::with_capacity(MAX_PRINTS),
@@ -84,7 +100,7 @@ impl Footprints {
             && self
                 .prints
                 .iter()
-                .any(|p| p.pos == near && p.age < STEP_LIFE * 0.4)
+                .any(|p| p.pos == near && p.age < self.step_life * 0.4)
         {
             return;
         }
@@ -127,16 +143,16 @@ impl Footprints {
         let walker = self.walker.as_mut()?;
         let off = |x: f32| !(-0.7..=ctx.size[0] + 0.7).contains(&x);
         if let Some(&goal) = self.waiting.front() {
-            walker.due = PACE / (1.0 + self.waiting.len() as f32 * 0.7).min(RUN);
+            walker.due = self.pace / (1.0 + self.waiting.len() as f32 * 0.7).min(RUN);
             (walker.idle, walker.around) = (0.0, 0.0);
             let d = distance(walker.pos, goal);
-            if d <= STRIDE {
+            if d <= self.stride {
                 walker.pos = goal;
                 self.waiting.pop_front();
                 return None;
             }
             let from = walker.pos;
-            walker.pos = mix(from, goal, STRIDE / d);
+            walker.pos = mix(from, goal, self.stride / d);
             walker.left = !walker.left;
             // The right foot is one row below on the way across, one column aside on the way up or down.
             let [dx, dy] = [(goal[0] - from[0]).abs() / d, (goal[1] - from[1]).abs() / d];
@@ -162,7 +178,7 @@ impl Footprints {
                 walker.left,
             ));
         }
-        walker.due = PACE * 1.5;
+        walker.due = self.pace * 1.5;
         walker.idle += walker.due;
         if walker.idle < WAIT {
             return None;
@@ -172,7 +188,7 @@ impl Footprints {
         } else {
             1.0
         };
-        walker.pos[0] += side * STRIDE;
+        walker.pos[0] += side * self.stride;
         walker.left = !walker.left;
         let row = if walker.left { 0.0 } else { GAIT };
         let down = if walker.pos[1] + GAIT > ctx.size[1] {
@@ -200,10 +216,10 @@ impl Effect for Footprints {
             }
         }
         self.prints
-            .retain(|p| p.age < if p.key { KEY_LIFE } else { STEP_LIFE });
+            .retain(|p| p.age < if p.key { self.key_life } else { self.step_life });
         if let Some(walker) = &mut self.walker {
             // After a long frame it takes one step, not a hundred.
-            walker.due = (walker.due - dt).max(-PACE);
+            walker.due = (walker.due - dt).max(-self.pace);
         }
         if self.walker.as_ref().is_some_and(|w| w.due <= 0.0)
             && let Some((pos, left)) = self.step(ctx)
@@ -220,10 +236,10 @@ impl Effect for Footprints {
             let mut glow = Glow::default();
             for print in self.prints.iter().filter(|p| distance(p.pos, pos) < 0.1) {
                 if print.key {
-                    let left = 1.0 - print.age / KEY_LIFE;
+                    let left = 1.0 - print.age / self.key_life;
                     glow.add(left.powf(0.8), 0.0);
                 } else {
-                    let left = 1.0 - print.age / STEP_LIFE;
+                    let left = 1.0 - print.age / self.step_life;
                     let hue = if print.left { 0.5 } else { 1.0 };
                     glow.add(left * left * 0.9, hue);
                 }

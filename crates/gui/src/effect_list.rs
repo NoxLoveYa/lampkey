@@ -91,6 +91,8 @@ const SCENES: [(Group, &[&str]); 4] = [
             "warp",
             "meteor_strike",
             "lightning",
+            "daybreak",
+            "eclipse",
         ],
     ),
     (
@@ -115,6 +117,7 @@ const SCENES: [(Group, &[&str]); 4] = [
             "snowfall",
             "plankton",
             "ink_in_water",
+            "koi",
             "water_drop",
             "ink_bloom",
             "bubble_blower",
@@ -133,6 +136,9 @@ const SCENES: [(Group, &[&str]); 4] = [
             "dripping_goo",
             "fireflies",
             "snake",
+            "silk_ribbon",
+            "butterflies",
+            "pendulum",
             "jelly_poke",
             "sticky_goo",
             "paint_splat",
@@ -143,6 +149,16 @@ const SCENES: [(Group, &[&str]); 4] = [
             "portal",
             "dominoes",
             "echo",
+            "dunes",
+            "marble",
+            "weave",
+            "searchlights",
+            "equaliser",
+            "night_train",
+            "zip",
+            "falling_blocks",
+            "paper_fan",
+            "tug_of_war",
         ],
     ),
 ];
@@ -161,16 +177,22 @@ const TYPING_SPEED: f32 = 0.25;
 /// One breath in a loop: it takes 2.6 seconds at speed 1.
 const BREATH: f32 = 2.6 / 3.0;
 /// The effects that need a speed of their own.
-const SPEEDS: [(&str, f32); 9] = [
+const SPEEDS: [(&str, f32); 13] = [
     ("ripple", 0.35),
     ("star_field", 1.5),
     ("comet", 0.35),
     ("tide", 1.5),
     ("fireflies", 0.35),
     ("snake", 3.0),
-    ("vines", 1.5),
+    // Any faster, its older vines are gone before the loop ends.
+    ("vines", 1.3),
     ("sparks", 0.2),
+    // At the typing speed all its fans are folded away before the loop ends.
+    ("paper_fan", 0.18),
     ("bubble_blower", 0.2),
+    ("daybreak", 4.0),
+    ("eclipse", 3.0),
+    ("night_train", 2.0),
 ];
 /// Shown from close up though they do not react to typing: single keys, or the same all over the board.
 const CLOSE: [&str; 13] = [
@@ -189,7 +211,7 @@ const CLOSE: [&str; 13] = [
     "fireflies",
 ];
 /// Shown whole though they react to typing: their answer to a key goes across the board.
-const WIDE: [&str; 9] = [
+const WIDE: [&str; 12] = [
     "ripple",
     "supernova",
     "gravity_well",
@@ -199,6 +221,9 @@ const WIDE: [&str; 9] = [
     "shockwave",
     "portal",
     "dominoes",
+    "zip",
+    "falling_blocks",
+    "tug_of_war",
 ];
 
 /// The card of an effect. One that no list here names has a rule: close up on the keys when it reacts to typing.

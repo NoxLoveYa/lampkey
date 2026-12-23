@@ -154,9 +154,9 @@ v1 effects (`EffectSpec` in `core`: `static`, `paint`, `breathing`, `wave`, `spe
 
 ### Scenes
 
-One more spec, `{ "type": "scene", "scene": "nebula", "colors", "speed", "direction", "settings"? }`: `core::Scene` names the scene and carries its metadata (`core/src/scene.rs`), `effects/src/scene/` draws it (`README.md` there). Scenes are not in `EffectKind::ALL`: the app's add-layer picker does not offer them. They come with their presets (`docs/PRESETS.md` A1.1).
+One more spec, `{ "type": "scene", "scene": "nebula", "colors", "speed", "direction", "settings"? }`: `core::Scene` names the scene and carries its metadata (`core/src/scene.rs`), `effects/src/scene/` draws it (`README.md` there). Scenes are not in `EffectKind::ALL`; the app's picker offers them with the other effects (`effect_list::all`), and they have presets of their own (`docs/PRESETS.md` A1.1).
 
-**Settings of an effect** (the screens' word; code says *dial*): each effect declares its own in `core/src/dial/`, and `EffectSpec` of every effect but paint holds in `settings` the values that differ from their default (`{ "rest_low": 3.0 }`), so they come and go with the effect. `EffectSpec::validate` rejects an unknown id, a value out of range and a crossed pair; only `Dials::set`, which a screen uses, clamps. An effect reads them once, in `new`. Today Wave and Tide have some; the screen for them is planned ([EFFECT-SETTINGS.md](EFFECT-SETTINGS.md)).
+**Settings of an effect** (the screens' word; code says *dial*): each effect declares its own in `core/src/dial/`, and `EffectSpec` of every effect but paint holds in `settings` the values that differ from their default (`{ "rest_low": 3.0 }`), so they come and go with the effect. `EffectSpec::validate` rejects an unknown id, a value out of range and a crossed pair; only `Dials::set`, which a screen uses, clamps. An effect reads them once, in `new`. "More settings" in Customise shows whatever an effect declares ([EFFECT-SETTINGS.md](EFFECT-SETTINGS.md)).
 
 Versions, because an older build cannot parse a scene:
 

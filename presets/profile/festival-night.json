@@ -1,16 +1,18 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Festival night",
-  "meta": { "author": "led-setter", "description": "Coloured bursts over a quiet, twinkling sky.",
-            "tags": ["reactive", "colourful"], "app": "0.1.0" },
+  "meta": { "author": "led-setter", "description": "Gold, pink and violet fireworks from your keys, under golden stars at dusk.",
+            "tags": ["reactive", "colourful", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "fireworks", "speed": 1, "direction": "right",
-                  "colors": ["#ffc83d", "#ff3d6e", "#3dd6ff", "#4dff88"] } },
+                  "colors": ["#fff0b0", "#ffc020", "#ff40c0", "#b060ff"],
+                  "settings": { "sparks": 14.0, "stay": 130.0 } }, "blend": "cover" },
     { "effect": { "type": "scene", "scene": "night_sky", "speed": 0.8, "direction": "right",
-                  "colors": ["#8fb8ff", "#4a5cff"] }, "brightness": 0.7 },
+                  "colors": ["#ffc040", "#ff9030"],
+                  "settings": { "stars": 60.0 } }, "blend": "cover" },
     { "effect": { "type": "static", "direction": "down",
-                  "colors": ["#3000ff", "#0019ff"] }, "brightness": 0.38 }
+                  "colors": ["#8a00a0", "#ff0a50"] }, "brightness": 0.38 }
   ]
 }

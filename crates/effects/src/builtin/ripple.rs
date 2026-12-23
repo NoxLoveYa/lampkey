@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::ripple};
 
 use super::{
     gradient,
@@ -13,8 +13,11 @@ use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Key units per second the ring grows at speed 1.0.
 const RING_SPEED: f32 = 9.0;
-/// Half the ring's width in key units: coverage falls off linearly to 0 this far from the ring.
-const HALF_WIDTH: f32 = 1.4;
+/// Of the ring's width, the way from one ring of a press to the next, and the least in key units: dark shows between.
+const APART: f32 = 1.3;
+const LEAST_APART: f32 = 2.5;
+/// The light each ring of a press has less than the one before it.
+const WEAKER: f32 = 0.25;
 /// Seconds a ring lives at speed 1.0; its coverage fades linearly over that time.
 const LIFETIME: f32 = 2.2;
 /// More presses than this in one lifetime drop the oldest ring (bounds the work and memory).
@@ -29,18 +32,37 @@ struct Ring {
 pub(crate) struct Ripple {
     colors: Vec<Rgb>,
     speed: f32,
+    /// Half the ring's width in key units: coverage falls off linearly to 0 this far from the ring.
+    half: f32,
+    /// Seconds a ring lives, and seconds from one ring of a press to the next.
+    life: f32,
+    apart: f32,
+    /// Rings per press.
+    per_press: u8,
     rings: Vec<Ring>,
     /// The pressed key itself: lit while held, fading after the release, as in `Fade`.
     light: KeyLight,
 }
 
 impl Ripple {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            half: dials.get(&ripple::WIDTH) / 2.0,
+            life: LIFETIME * dials.part(&ripple::REACH) / speed,
+            apart: (dials.get(&ripple::WIDTH) * APART).max(LEAST_APART) / RING_SPEED / speed,
+            per_press: dials.get(&ripple::RINGS) as u8,
             rings: Vec::with_capacity(MAX_RINGS),
-            light: KeyLight::new(speed),
+            // The fade is shorter the faster it is.
+            light: KeyLight::new(speed / dials.part(&ripple::GLOW)),
         }
     }
 }
@@ -70,8 +92,8 @@ impl Effect for Ripple {
                 started,
             });
         });
-        let life = LIFETIME / self.speed;
-        rings.retain(|r| ctx.t.saturating_sub(r.started).as_secs_f32() < life);
+        let last = f32::from(self.per_press - 1) * self.apart;
+        rings.retain(|r| ctx.t.saturating_sub(r.started).as_secs_f32() < self.life + last);
         let fading = self.light.settle(ctx.t);
 
         for (slot, (px, [x, y])) in out.iter_mut().zip(ctx.centers).enumerate() {
@@ -80,13 +102,22 @@ impl Effect for Ripple {
             // Where in the color list the strongest light of this key sits.
             let mut at = self.light.progress(slot, ctx.t);
             for ring in rings.iter() {
-                let age = ctx.t.saturating_sub(ring.started).as_secs_f32();
+                let first = ctx.t.saturating_sub(ring.started).as_secs_f32();
                 let d = (kx - ring.origin[0]).hypot(ky - ring.origin[1]);
-                let radius = age * RING_SPEED * self.speed;
-                let cover = (1.0 - (d - radius).abs() / HALF_WIDTH).max(0.0) * (1.0 - age / life);
-                if cover > level {
-                    level = cover;
-                    at = age / life;
+                for behind in 0..self.per_press {
+                    let behind = f32::from(behind);
+                    let age = first - behind * self.apart;
+                    if !(0.0..self.life).contains(&age) {
+                        continue;
+                    }
+                    let radius = age * RING_SPEED * self.speed;
+                    let cover = (1.0 - (d - radius).abs() / self.half).max(0.0)
+                        * (1.0 - age / self.life)
+                        * (1.0 - behind * WEAKER);
+                    if cover > level {
+                        level = cover;
+                        at = age / self.life;
+                    }
                 }
             }
             let a = alpha(level);
@@ -292,6 +323,25 @@ mod tests {
         let mut one = Ripple::new(params(vec![CYAN], 1.0));
         render(&mut one, &crate::testing::bar_grid(false), ms(0), &[press]);
         assert_eq!(one.rings.len(), 1);
+    }
+
+    #[test]
+    fn three_rings_follow_each_other_with_dark_between_and_all_end() {
+        let g = row();
+        let mut params = params(vec![CYAN], 1.0);
+        params.dials.set(ripple::ALL, "rings", 3.0);
+        params.dials.set(ripple::ALL, "width", 2.0);
+        let mut e = Ripple::new(params);
+        render(&mut e, &g, ms(0), &[down(0, ms(0)), up(0, ms(0))]);
+        // 2.6 keys apart: at 13, 10.4 and 7.8 keys, each weaker for its age and its place.
+        let (out, _) = render(&mut e, &g, secs(13.0 / RING_SPEED), &[]);
+        assert!([13, 10, 8].iter().all(|&i| out[i].a > 30), "{out:?}");
+        assert_eq!((out[15].a, out[6].a), (0, 0));
+        // The last one ends 2 x 2.6 / 9 s after the first.
+        let (_, next) = render(&mut e, &g, ms(2700), &[]);
+        assert!(matches!(next, Next::At(_)));
+        let (_, next) = render(&mut e, &g, ms(2800), &[]);
+        assert_eq!(next, Next::OnInput);
     }
 
     #[test]

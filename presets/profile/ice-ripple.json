@@ -1,14 +1,14 @@
 {
-  "schema": 2,
+  "schema": 4,
   "kind": "profile",
   "name": "Ice ripple",
-  "meta": { "author": "led-setter", "description": "Rings that chill from white to blue over a slow polar sea.",
+  "meta": { "author": "led-setter", "description": "Deep aqua rings spread through pale ice.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
-    { "effect": { "type": "ripple", "speed": 1,
-                  "colors": ["#ffffff", "#7fdbff", "#1e6bff"] } },
-    { "effect": { "type": "wave", "speed": 0.25, "direction": "right",
-                  "colors": ["#0003ff", "#00a3df"] }, "brightness": 0.36 }
+    { "effect": { "type": "ripple", "speed": 0.8,
+                  "colors": ["#006a98", "#00b0b8"] }, "blend": "cover" },
+    { "effect": { "type": "wave", "speed": 0.2, "direction": "right",
+                  "colors": ["#c0fff0", "#e8fbff", "#a0f4e8"] }, "brightness": 0.85 }
   ]
 }

@@ -8,7 +8,7 @@ use led_core::{
 };
 
 use super::{FRAME, Run, Stack, in_parallel, on_keyboard, scene_with};
-use crate::{Compositor, Effect, Rgba, testing::board_60, testing::light};
+use crate::{Compositor, Effect, Rgba, limiter, testing::board_60, testing::light};
 
 /// A key event of a test script: the frame it happens in, the slot, down or up.
 type Stroke = (usize, usize, KeyState);
@@ -115,6 +115,55 @@ fn value(px: Rgba) -> u8 {
     px.rgb.r.max(px.rgb.g).max(px.rgb.b)
 }
 
+/// The most key frames the limiter may change in all the runs of a scene below; none for a scene not listed. It
+/// would hide any strobe from the check: a scene that leans on it more is to be calmed, or raised here on purpose.
+const LEANS: &[(Scene, usize)] = &[
+    (Scene::BubbleBlower, 6192),
+    (Scene::Butterflies, 7797),
+    (Scene::Candles, 370),
+    (Scene::Dominoes, 4384),
+    (Scene::DrippingGoo, 85),
+    (Scene::Echo, 9994),
+    (Scene::Equaliser, 856),
+    (Scene::FallingBlocks, 1492),
+    (Scene::Fire, 81),
+    (Scene::FireflySwarm, 4223),
+    (Scene::Fireworks, 13937),
+    (Scene::Footprints, 1838),
+    (Scene::FrostCrystals, 4668),
+    (Scene::Galaxy, 12),
+    (Scene::GravityWell, 7124),
+    (Scene::InkBloom, 2190),
+    (Scene::InkInWater, 59),
+    (Scene::JellyPoke, 18971),
+    (Scene::Koi, 1161),
+    (Scene::Lightning, 3461),
+    (Scene::MeteorShower, 215),
+    (Scene::MeteorStrike, 7002),
+    (Scene::NightTrain, 1200),
+    (Scene::PaintSplat, 5704),
+    (Scene::PaperFan, 7714),
+    (Scene::Portal, 21023),
+    (Scene::Rain, 46),
+    (Scene::Shockwave, 28424),
+    (Scene::SilkRibbon, 347),
+    (Scene::SlimeCells, 910),
+    (Scene::Snake, 366),
+    (Scene::Snowfall, 592),
+    (Scene::SolarWind, 3),
+    (Scene::Sparks, 27318),
+    (Scene::StickyGoo, 6011),
+    (Scene::Supernova, 5470),
+    (Scene::TidalPull, 14008),
+    (Scene::TugOfWar, 5404),
+    (Scene::TypingHeat, 37),
+    (Scene::Vines, 120),
+    (Scene::Vortex, 804),
+    (Scene::Warp, 16748),
+    (Scene::WaterDrop, 54118),
+    (Scene::Zip, 10081),
+];
+
 #[test]
 fn no_scene_flashes_more_than_three_times_a_second() {
     let palettes = |s: Scene| {
@@ -127,6 +176,7 @@ fn no_scene_flashes_more_than_three_times_a_second() {
     };
     let failed = in_parallel(Scene::ALL, |&s| {
         let mut failed = Vec::new();
+        let before = limiter::CHANGED.get();
         for (shade, colors) in palettes(s) {
             for speed in [1.0, 4.0] {
                 let play = |name: &str, script: &[Stroke], frames| {
@@ -142,6 +192,11 @@ fn no_scene_flashes_more_than_three_times_a_second() {
                     failed.extend(play(name, &script, 240));
                 }
             }
+        }
+        let leant = limiter::CHANGED.get() - before;
+        let most = LEANS.iter().find(|l| l.0 == s).map_or(0, |l| l.1);
+        if leant > most {
+            failed.push(format!("LEANS (Scene::{s:?}, {leant}),"));
         }
         failed
     });

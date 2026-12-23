@@ -1,0 +1,13 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Carrara",
+  "meta": { "author": "led-setter", "description": "White stone with thin gold veins.",
+            "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "marble", "speed": 0.3, "direction": "right",
+                  "colors": ["#fff8ee", "#ffe0c0", "#e09a10"],
+                  "settings": { "veins": 2 } } }
+  ]
+}

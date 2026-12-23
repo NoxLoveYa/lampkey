@@ -8,16 +8,24 @@ use serde::{Deserialize, Serialize};
 
 use crate::{effect::EffectKind, scene::Scene};
 
+mod bodies;
+mod grounds;
 mod plain;
 mod reactive_energy;
 mod reactive_slow;
+mod shapes;
 mod space_fire;
+mod stage;
 mod water_patterns;
 
+pub use bodies::*;
+pub use grounds::*;
 pub use plain::*;
 pub use reactive_energy::*;
 pub use reactive_slow::*;
+pub use shapes::*;
 pub use space_fire::*;
+pub use stage::*;
 pub use water_patterns::*;
 
 /// What a value counts.
@@ -300,6 +308,14 @@ impl EffectKind {
                 Scene::Kaleidoscope => kaleidoscope::ALL,
                 Scene::Fireflies => fireflies::ALL,
                 Scene::Snake => snake::ALL,
+                Scene::SilkRibbon => silk_ribbon::ALL,
+                Scene::Koi => koi::ALL,
+                Scene::Butterflies => butterflies::ALL,
+                Scene::Pendulum => pendulum::ALL,
+                Scene::Eclipse => eclipse::ALL,
+                Scene::Searchlights => searchlights::ALL,
+                Scene::Equaliser => equaliser::ALL,
+                Scene::NightTrain => night_train::ALL,
                 Scene::WaterDrop => water_drop::ALL,
                 Scene::JellyPoke => jelly_poke::ALL,
                 Scene::StickyGoo => sticky_goo::ALL,
@@ -324,6 +340,14 @@ impl EffectKind {
                 Scene::Portal => portal::ALL,
                 Scene::Dominoes => dominoes::ALL,
                 Scene::Echo => echo::ALL,
+                Scene::Dunes => dunes::ALL,
+                Scene::Marble => marble::ALL,
+                Scene::Weave => weave::ALL,
+                Scene::Daybreak => daybreak::ALL,
+                Scene::Zip => zip::ALL,
+                Scene::FallingBlocks => falling_blocks::ALL,
+                Scene::PaperFan => paper_fan::ALL,
+                Scene::TugOfWar => tug_of_war::ALL,
             },
         }
     }

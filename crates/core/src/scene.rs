@@ -101,7 +101,7 @@ scenes! {
         },
         NightSky {
             label: "Night sky",
-            description: "Single keys twinkle like stars, and now and then one falls.",
+            description: "A few stars turn slowly together, and now and then one falls.",
             colors: [0xffe0a0, 0x8fb8ff, 0x4a5cff],
             direction: false,
             covers: false,
@@ -290,6 +290,93 @@ scenes! {
             direction: false,
             covers: false,
         },
+        // Grounds: sand, stone, cloth and sky.
+        Dunes {
+            label: "Dunes",
+            description: "Ridges of sand creep over the board, each with a hard shadow behind it.",
+            colors: [0xfff0b8, 0xffbe3a, 0x8a3a10],
+            direction: true,
+            covers: true,
+        },
+        Marble {
+            label: "Marble",
+            description: "Pale stone with a few veins, and light that slides over the polish.",
+            colors: [0xfff8ee, 0xffe0c0, 0xd09a30],
+            direction: true,
+            covers: true,
+        },
+        Weave {
+            label: "Weave",
+            description: "Broad bands of cloth go over and under each other, with a thin thread in it.",
+            colors: [0x0aa04a, 0x0a3a6a, 0xe8e03a],
+            direction: true,
+            covers: true,
+        },
+        Daybreak {
+            label: "Daybreak",
+            description: "The sun rises, crosses the board and sets, then the moon has its turn.",
+            colors: [0x10205a, 0xff6a5a, 0xffd08a, 0x6ac8ff],
+            direction: false,
+            covers: true,
+        },
+
+        // Bodies that move over any base.
+        SilkRibbon {
+            label: "Silk ribbon",
+            description: "A ribbon waves from edge to edge, twists and shows its back.",
+            colors: [0xff1f3c, 0xffc030],
+            direction: false,
+            covers: false,
+        },
+        Koi {
+            label: "Koi",
+            description: "Fish swim in wide curves, turn, rest and pass below each other.",
+            colors: [0xff5a1a, 0xffe6c8, 0xe02010],
+            direction: false,
+            covers: false,
+        },
+        Butterflies {
+            label: "Butterflies",
+            description: "Wings open and close in small hops across the board, and sit down.",
+            colors: [0xffb01a, 0xff3f7a, 0x7a2cff],
+            direction: false,
+            covers: false,
+        },
+        Pendulum {
+            label: "Pendulum",
+            description: "A round weight swings from edge to edge and leaves a fading arc.",
+            colors: [0xffe0a0, 0xe09a20],
+            direction: false,
+            covers: false,
+        },
+        Eclipse {
+            label: "Eclipse",
+            description: "A black disc with a burning rim crosses the board and puts out what lies below.",
+            colors: [0xfffbe0, 0xffb84a],
+            direction: false,
+            covers: false,
+        },
+        Searchlights {
+            label: "Searchlights",
+            description: "Beams stand on the bottom edge, lean across the board and cross.",
+            colors: [0xffe9a8, 0x5ad0ff],
+            direction: false,
+            covers: false,
+        },
+        Equaliser {
+            label: "Equaliser",
+            description: "Columns jump to a steady built-in beat, each with a cap that hangs and falls.",
+            colors: [0xe8ff3a, 0x2ad03a, 0x0a8a3a],
+            direction: false,
+            covers: false,
+        },
+        NightTrain {
+            label: "Night train",
+            description: "A lit train passes, window by window, and then the board waits for the next one.",
+            colors: [0xfff6d8, 0xffc45a, 0xff3a2a],
+            direction: false,
+            covers: false,
+        },
 
         // End of the ambient scenes.
     }
@@ -462,6 +549,36 @@ scenes! {
             label: "Echo",
             description: "The press and its mirror image step across the board, smaller and weaker each time.",
             colors: [0xffd6f2, 0xff3dbb, 0x5a2bff],
+            direction: false,
+            covers: false,
+        },
+
+        // Shapes that open, stack, unfold and take sides.
+        Zip {
+            label: "Zip",
+            description: "Each press unzips its row to the lining; let go and the sliders close it again.",
+            colors: [0x0a4aff, 0xc8e8ff],
+            direction: false,
+            covers: false,
+        },
+        FallingBlocks {
+            label: "Falling blocks",
+            description: "Each press drops a block; they pile up, and a full row glows and is gone.",
+            colors: [0xd8ff1a, 0xff2e88, 0x00d6c8, 0xff9a00],
+            direction: false,
+            covers: false,
+        },
+        PaperFan {
+            label: "Paper fan",
+            description: "A fan unfolds rib by rib from each key, sways while you hold it and folds up again.",
+            colors: [0xffd23a, 0x00e0a0, 0x0a6cff],
+            direction: false,
+            covers: false,
+        },
+        TugOfWar {
+            label: "Tug of war",
+            description: "Each key pushes the border to the other side; at the edge of the board one side wins.",
+            colors: [0xff3a1f, 0x00d0b0],
             direction: false,
             covers: false,
         },

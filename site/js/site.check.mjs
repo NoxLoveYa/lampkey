@@ -1,5 +1,5 @@
 // Run `cargo xtask site` first, then `node site/js/site.check.mjs [group] [chrome]`. Without a group all of it runs; the
-// groups (`pages`, `presets`, `presets-more`) share nothing, and CI runs them at once.
+// groups (`pages`, `effects`, `presets`, `presets-more`) share nothing, and CI runs them at once.
 // Serves site/ under /led-setter/ (as GitHub Pages does), loads the pages in headless Chrome with the
 // real engine and fails on: an address that opens on another page or without its own title; a change of page that loads a
 // document, the engine or the index; Back, Forward, a refresh or an old link that does not lead where it should; quick clicks
@@ -11,20 +11,25 @@
 // released under Ctrl that stays down; previews left behind by pause and play; a board that shows nothing under reduced
 // motion; an app window without keys; preload lists that are not what the pages import; the space bar of a 60 % board not pressed by the Space key;
 // an effects board that does not type by itself, or types on after a visitor's key, on pause, under reduced motion or once left;
+// settings of an effect that change nothing, do not push their pair, do not come back to the default, show for an effect without
+// them or push the page sideways on a phone;
 // a key of the visitor's on a card, in the detail or on the effects board let go by a press the page makes itself; cards that stay blank; a ground
 // that is flat, of one hue or without clean colour, on home or presets; a page whose board draws nothing, or lies over its text once WebGL is lost; an answer on the questions page that touches the board. A second view of the site holds
 // every real preset max(2, ceil(264 / count)) times over (copied under new ids, in memory) so that more cards than the live
 // limit are on screen.
 // No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
-// Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. A run takes about 140 s on a GPU and gives up after 540 s.
+// Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. A run gives up after 540 s: CI runs one group each (`pages` took about 6 minutes there with the effects in it).
 // SITE_CHECK_CPU_THROTTLE=<rate> runs every page <rate> times slower (a busy runner); 6 passes in about 260 s.
+// SITE_SHOTS=<folder>: also save pictures of the Effects page there.
 // The checks are in check/: harness.mjs (server, browser), router.mjs (addresses, navigation), boards.mjs (the
-// keyboard on each page), faults.mjs (what is late or fails), presets.mjs, ground.mjs and preloads.mjs.
+// keyboard on each page), effects.mjs (the settings of effects), faults.mjs (what is late or fails), presets.mjs, ground.mjs
+// and preloads.mjs.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { GROUPS, PAGES, check, done, siteDir } from './check/harness.mjs';
 import { boardChecks } from './check/boards.mjs';
+import { effectSettingsChecks } from './check/effects.mjs';
 import { faultChecks } from './check/faults.mjs';
 import { preloadChecks } from './check/preloads.mjs';
 import { presetsChecks, presetsMoreChecks } from './check/presets.mjs';
@@ -39,6 +44,7 @@ if (wanted('pages')) {
   await boardChecks();
   await faultChecks();
 }
+if (wanted('effects')) await effectSettingsChecks();
 if (wanted('presets')) await presetsChecks();
 if (wanted('presets-more')) await presetsMoreChecks();
 done();

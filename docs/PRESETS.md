@@ -13,7 +13,7 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 | Kinds | **Profile preset**: a whole layer stack. **Effect preset**: one layer. |
 | Base layer | Every file of `presets/` stands on a base: its lowest layer has the role Base (`EffectKind::role()`), is visible and has no mask. It gives the keys their colour where the layers above are dark. On it lie none, one or two layers that move, react or are painted. `cargo xtask presets check` enforces the base. What users save is free: `Preset::validate` does not ask for one. |
 | Format | A preset is a profile file (schema 5 when a layer has `settings`, else 4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2) plus `kind`, `meta`, `layout`. One parser for both. |
-| Built-ins | The 186 files the project ships (48 effect presets, 138 profile presets) are embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 128 KiB in total (`BUILTIN_LIMIT`). A contributed file does not have to be one of them. |
+| Built-ins | The 217 files the project ships (48 effect presets, 169 profile presets) are embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 128 KiB in total (`BUILTIN_LIMIT`). A contributed file does not have to be one of them. |
 | Online | Files in the repo's `presets/` folder. The app reads an index from raw GitHub, then only the files the user opens. |
 | Sharing | Export a file, then open a pull request. No upload, no login. |
 | Trust | Data only: no code, no URLs, no paths. Value validation plus size limits. No signatures. |
@@ -26,7 +26,7 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 Author `led-setter`. The app lists them in the order of `preset_builtin.rs`: the looks, then the effect presets; in each,
 those of the plain effects first, then those of the scenes in the order of `Scene::ALL`, by the scene of the top layer.
 
-The tables list the plain-effect presets (34). The 152 with a scene (26 effect, 126 profile) are not listed here: read
+The tables list the plain-effect presets (34). The 183 with a scene (26 effect, 157 profile) are not listed here: read
 the files. Every scene has at least one that draws no other scene.
 
 One layer, in `presets/effect/`:
@@ -36,9 +36,9 @@ One layer, in `presets/effect/`:
 | Wave (8) | `rainbow`: Rainbow — `rainbow_palette()` — 1.0, right · ★`ocean-wave`: Ocean wave — 0.8, right · `synthwave`: Synthwave — #ff2fb3 #7a2cff #00e5ff — 0.8, right · `aurora`: Aurora — #00ffa3 #00b3ff #7a5cff — 0.5, up · `wildfire`: Wildfire — #ff2a00 #ff7a00 #ffd000 — 1.6, up · `glacier`: Glacier — #ffffff #7fdbff #1e6bff — 0.6, left · `forest`: Forest — #0b6623 #3cb043 #b2ff59 — 0.7, right · `candy`: Candy — #ff6fb5 #ffd1f0 #8fd3ff — 1.2, right |
 | Static (6) | ★`sunset`: Sunset gradient · `warm-white`: Warm white — #ffd8a8 · `cool-white`: Cool white — #dfe9ff · `dusk`: Dusk — #1a1446 #5b2a86 #c2185b, right · `lagoon`: Lagoon — #00c9a7 #c4fcef, down · `cyber`: Cyber — #00e5ff #ff2fb3, right |
 | Breathing (4) | `calm-blue`: Calm blue — #2f6bff — 0.6 · `heartbeat`: Heartbeat — #ff1744 — 1.8 · `pastel-breath`: Pastel breath — #ffb3c7 #b3e5ff #c8f7c5 — 0.8 · `glowing-coal`: Glowing coal — #ff5a00 #ff9e00 — 0.5 |
-| Spectrum (4) | `spectrum`: Spectrum — `spectrum_palette()` — 1.0 · `pastel-cycle`: Pastel cycle — #ffb3ba #ffdfba #ffffba #baffc9 #bae1ff — 0.6 · `neon-cycle`: Neon cycle — #ff00ff #00ffff #ffff00 — 1.5 · `deep-sea`: Deep sea — #0b3d91 #1e88e5 #4dd0e1 #26a69a — 0.4 |
+| Spectrum (4) | `spectrum`: Spectrum — `spectrum_palette()` — 1.0 · `pastel-cycle`: Pastel cycle — #ffb3ba #ffdfba #ffffba #baffc9 #bae1ff — 0.6 · `neon-cycle`: Neon cycle — #ff00ff #00ffff #ffff00 — 1.5 · `deep-sea`: Deep sea — #00505a #00c8a0 #40f070 #008050 — 0.4 |
 
-Whole looks, in `presets/profile/`. The ground is dim (brightness 0.34 to 0.38, `quiet-desk` 0.12) and still or slow, so what lies on it stands out:
+Whole looks, in `presets/profile/`. The ground is dim (brightness 0.32 to 0.38, `quiet-desk` 0.12; only `ice-ripple` is bright, 0.85, under dark rings) and still or slow, so what lies on it stands out:
 
 | id: name | On top | Base |
 |---|---|---|
@@ -46,12 +46,12 @@ Whole looks, in `presets/profile/`. The ground is dim (brightness 0.34 to 0.38, 
 | `wasd-focus`: WASD focus | Painted keys, 8 | Still #0000ff #0063df |
 | `movement-keys`: Movement keys | Painted keys, 8 | Still #00c2c2 #004dff |
 | `ember-ripple`: Ember ripple | Ripple #ffd23f #ff8a3d #ff3b1f, 0.7 | Wave #5b00e5 #ff0030 |
-| `ice-ripple`: Ice ripple | Ripple #ffffff #7fdbff #1e6bff, 1.0 | Wave #0003ff #00a3df |
+| `ice-ripple`: Ice ripple | Ripple #006a98 #00b0b8, 0.8 | Wave #c0fff0 #e8fbff #a0f4e8 |
 | `toxic-ripple`: Toxic ripple | Ripple #ccff00 #00ff6a #003b1f, 0.7 | Still #5300ff #0085ca |
 | `plasma-ripple`: Plasma ripple | Ripple #ff2fb3 #7a2cff #00e5ff, 1.0 | Still #0000ff #0048df |
 | `afterglow`: Afterglow | Key fade #ffffff #ff8a3d, 1.0 | Still #1e02ea #ff334f |
 | `neon-trail`: Neon trail | Key fade #00e5ff #7a2cff, 0.8 | Still #ff00b0 #7100f5 |
-| `embers`: Embers | Key fade #ffd23f #ff3b1f, 0.6 | Wave #ff0000 #a90024 #ff3800 |
+| `embers`: Embers | Key fade #ff70d0 #ff0090, 0.6 | Wave #c80070 #400040 #e00048 |
 | `frost`: Frost | Key fade #ffffff #1e6bff, 1.2 | Still #003eff #33bdff |
 | `quiet-desk`: Quiet desk | Key fade #ffe0b0 #ff8a2a, 0.5 | Still #ff8a30 |
 

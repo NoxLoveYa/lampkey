@@ -162,6 +162,46 @@ fn a_held_key_keeps_its_light_while_others_are_typed() {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
+/// Typing fast, no key under a finger looks grey: a dim colour with its channels close together.
+#[test]
+fn a_held_key_is_not_grey_in_fast_typing() {
+    const HOLD: usize = 12;
+    let grey = |px: Rgba| {
+        let [r, g, b] = [px.rgb.r, px.rgb.g, px.rgb.b];
+        let (low, high) = (r.min(g).min(b), r.max(g).max(b));
+        (40..=215).contains(&high) && u16::from(high - low) * 5 < u16::from(high)
+    };
+    let mut failed = Vec::new();
+    for s in [Scene::Warp, Scene::Lightning, Scene::Shockwave] {
+        for per_second in [12, 20] {
+            let mut run = on_board(s, s.default_colors());
+            let keys = run.grid.len();
+            let slot = |i: usize| (i * 23 + 5) % keys;
+            let at = |i: usize| i * 60 / per_second;
+            let mut found = 0;
+            for frame in 0..at(60) {
+                let strokes: Vec<_> = (0..60)
+                    .flat_map(|i| {
+                        [
+                            (at(i), slot(i), KeyState::Down),
+                            (at(i) + HOLD, slot(i), KeyState::Up),
+                        ]
+                    })
+                    .filter(|e| e.0 == frame)
+                    .map(|e| (e.1, e.2))
+                    .collect();
+                let (out, _) = run.play(FRAME, &strokes);
+                let held = (0..60).filter(|&i| (at(i)..at(i) + HOLD).contains(&frame));
+                found += held.filter(|&i| grey(out[slot(i)])).count();
+            }
+            if found > 0 {
+                failed.push(format!("{s:?} at {per_second} a second: {found} grey"));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
 /// A scene made new while a key is down (a hotkey switched the profile) does nothing when it comes up.
 #[test]
 fn a_release_without_a_press_does_nothing() {

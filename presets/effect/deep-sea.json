@@ -1,12 +1,13 @@
 {
-  "schema": 2,
+  "schema": 5,
   "kind": "effect",
   "name": "Deep sea",
-  "meta": { "author": "led-setter", "description": "Slow blues and teals from the deep.",
+  "meta": { "author": "led-setter", "description": "Teal and green light drifts slowly through deep water.",
             "tags": ["animated", "calm", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "spectrum", "speed": 0.4,
-                  "colors": ["#0b3d91", "#1e88e5", "#4dd0e1", "#26a69a"] } }
+                  "colors": ["#00505a", "#00c8a0", "#40f070", "#008050"],
+                  "settings": { "spread": 50.0 } } }
   ]
 }

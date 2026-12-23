@@ -15,6 +15,8 @@ export component Slider inherits Rectangle {
     // Runs both ways from the middle (cool to warm): no fill.
     in property <bool> both;
     in property <bool> enabled: true;
+    // The pointer holds the knob.
+    out property <bool> held: touch.pressed;
     callback edited(float);
     callback released();
 
@@ -92,7 +94,10 @@ export component Slider inherits Rectangle {
                 root.set(root.minimum + (self.mouse-x - 8px) / max(1px, root.run) * (root.maximum - root.minimum));
             }
             pointer-event(event) => {
-                if (event.button == PointerEventButton.left) {
+                // A drag that is taken away ends too.
+                if (event.kind == PointerEventKind.cancel) {
+                    root.released();
+                } else if (event.button == PointerEventButton.left) {
                     if (event.kind == PointerEventKind.down) {
                         FocusMode.keyboard = false;
                         scope.focus();

@@ -1,6 +1,6 @@
 //! Reactive: a pressed key lights, holds while down, fades after release.
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::fade};
 
 use super::{
     gradient,
@@ -12,13 +12,24 @@ use crate::{Effect, FrameCtx, Next, Params, Rgba};
 pub(crate) struct Fade {
     colors: Vec<Rgb>,
     light: KeyLight,
+    /// Key units its light reaches past a key.
+    spread: f32,
 }
 
 impl Fade {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
-            light: KeyLight::new(speed),
+            // The fade is shorter the faster it is.
+            light: KeyLight::new(speed / dials.part(&fade::GLOW)),
+            spread: dials.get(&fade::SPREAD),
         }
     }
 }
@@ -26,17 +37,33 @@ impl Fade {
 impl Effect for Fade {
     /// Pressed keys are the first color at full coverage while held, then fade out (coverage, so
     /// lower layers show through) from the release while their color blends on to the last one,
-    /// evenly over the fade. Idle keys stay [`Rgba::CLEAR`].
+    /// evenly over the fade. With a spread, the keys around it light too, weaker the further away.
+    /// Idle keys stay [`Rgba::CLEAR`].
     ///
     /// `Next`: `At` while a key is fading, else `OnInput`. A held key is a finished picture
     /// (nothing changes until its release event), so it needs no timer either.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         self.light.apply(ctx, |_, _| {});
         let fading = self.light.settle(ctx.t);
-        for (slot, px) in out.iter_mut().enumerate() {
-            let a = alpha(self.light.level(slot, ctx.t));
+        let [w, h] = ctx.size;
+        for (slot, (px, [x, y])) in out.iter_mut().zip(ctx.centers).enumerate() {
+            // The key whose light is strongest here.
+            let (mut level, mut from) = (self.light.level(slot, ctx.t), slot);
+            if self.spread > 0.0 {
+                for (other, [ox, oy]) in ctx.centers.iter().enumerate() {
+                    let light = self.light.level(other, ctx.t);
+                    if light > level {
+                        let d = ((x - ox) * w).hypot((y - oy) * h);
+                        let here = light * (1.0 - d / (self.spread + 1.0));
+                        if here > level {
+                            (level, from) = (here, other);
+                        }
+                    }
+                }
+            }
+            let a = alpha(level);
             if a > 0 {
-                let color = gradient::open(&self.colors, self.light.progress(slot, ctx.t));
+                let color = gradient::open(&self.colors, self.light.progress(from, ctx.t));
                 *px = Rgba::new(color, a);
             }
         }
@@ -151,6 +178,22 @@ mod tests {
         let (out, next) = render(&mut e, &g, ms(500), &events);
         assert_eq!(out[0], Rgba::opaque(ORANGE));
         assert_eq!(out[1], Rgba::CLEAR);
+        assert_eq!(next, Next::OnInput);
+    }
+
+    #[test]
+    fn a_spread_lights_the_neighbours_and_they_fade_with_the_key() {
+        let g = grid(1, 7);
+        let mut params = params(vec![ORANGE], 1.0);
+        params.dials.set(fade::ALL, "spread", 1.0);
+        let mut e = Fade::new(params);
+        let (out, _) = render(&mut e, &g, ms(0), &[down(3, ms(0))]);
+        assert_eq!(out[3], Rgba::opaque(ORANGE));
+        assert_eq!((out[2].a, out[4].a), (128, 128));
+        assert_eq!((out[1], out[5]), (Rgba::CLEAR, Rgba::CLEAR));
+        render(&mut e, &g, ms(0), &[up(3, ms(0))]);
+        let (out, next) = render(&mut e, &g, ms(1200), &[]);
+        assert!(out.iter().all(|px| *px == Rgba::CLEAR));
         assert_eq!(next, Next::OnInput);
     }
 

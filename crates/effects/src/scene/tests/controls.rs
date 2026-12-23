@@ -16,16 +16,20 @@ fn of(s: Scene, colors: Vec<Rgb>, direction: Direction) -> [Layer; 1] {
     })]
 }
 
-/// Whether two stacks ever differ by `by` of 255 on a channel of some key, in 40 s with 3 presses a second.
+/// Whether two stacks ever differ by `by` of 255 on a channel of some key: in 40 s with 3 presses a second, then a key
+/// held for 2 s, a pause, a tap and a pause, for what shows only then.
 pub(super) fn differ(a: &[Layer], b: &[Layer], by: u8) -> bool {
     let run = |layers| Run::new(stack(layers), board_60());
     let (mut a, mut b) = (run(a), run(b));
-    (0..2400).any(|frame| {
+    (0..3240).any(|frame| {
         let press = frame / 20;
         let slot = (press * 23 + 5) % a.grid.len();
-        let strokes: &[(usize, KeyState)] = match frame % 20 {
-            0 => &[(slot, KeyState::Down)],
-            8 => &[(slot, KeyState::Up)],
+        let strokes: &[(usize, KeyState)] = match frame {
+            2400 | 2880 => &[(5, KeyState::Down)],
+            2520 | 2888 => &[(5, KeyState::Up)],
+            2401.. => &[],
+            _ if frame % 20 == 0 => &[(slot, KeyState::Down)],
+            _ if frame % 20 == 8 => &[(slot, KeyState::Up)],
             _ => &[],
         };
         let (x, y) = (a.play(FRAME, strokes).0, b.play(FRAME, strokes).0);

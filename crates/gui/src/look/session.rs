@@ -33,6 +33,9 @@ use super::{
     same_light,
 };
 
+/// The id of a profile that the daemon has not made yet.
+pub const NEW_ID: &str = "new";
+
 /// What the keyboard shows, as the screens name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnKeyboard<'a> {

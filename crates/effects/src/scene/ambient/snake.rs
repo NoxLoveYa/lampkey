@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::snake};
 
 use super::super::{
     laps::turn,
@@ -15,17 +15,17 @@ use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 /// Keys per second, and the most one frame moves.
 const PACE: f32 = 5.0;
 const MAX_STEPS: u32 = 4;
-/// Keys long at the start, and how many it grows per light.
-const SHORT: usize = 4;
-const GROWTH: usize = 2;
-/// It is done at this part of the board's keys.
-const FULL: f32 = 0.45;
 /// Seconds a finished snake takes to go out.
 const FADE: f32 = 1.6;
 
 pub(crate) struct Snake {
     colors: Vec<Rgb>,
     speed: f32,
+    /// Keys long at the start, and how many it grows per light.
+    short: usize,
+    growth: usize,
+    /// It is done at this part of the board's keys.
+    full: f32,
     /// The board the ways below are for.
     board: Vec<[f32; 2]>,
     /// For every key, the keys next to it.
@@ -44,10 +44,20 @@ pub(crate) struct Snake {
 }
 
 impl Snake {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            short: dials.get(&snake::SHORT) as usize,
+            growth: dials.get(&snake::GROW) as usize,
+            full: dials.part(&snake::FULL),
             board: Vec::new(),
             ways: Vec::new(),
             body: VecDeque::new(),
@@ -81,7 +91,7 @@ impl Snake {
         if !self.board.is_empty() {
             let slot = self.pick();
             self.body.push_front(slot);
-            self.hungry = SHORT - 1;
+            self.hungry = self.short - 1;
             self.feed();
         }
     }
@@ -100,8 +110,8 @@ impl Snake {
         let Some(&head) = self.body.front() else {
             return;
         };
-        let full = (self.board.len() as f32 * FULL) as usize;
-        let next = (self.body.len() < full.max(SHORT))
+        let full = (self.board.len() as f32 * self.full) as usize;
+        let next = (self.body.len() < full.max(self.short))
             .then(|| self.toward_food(head).or_else(|| self.any_way(head)))
             .flatten();
         let Some(next) = next else {
@@ -115,7 +125,7 @@ impl Snake {
             self.body.pop_back();
         }
         if self.food == Some(next) {
-            self.hungry += GROWTH;
+            self.hungry += self.growth;
             self.feed();
         }
     }

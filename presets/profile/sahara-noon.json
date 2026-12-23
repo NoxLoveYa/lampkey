@@ -1,0 +1,13 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Sahara noon",
+  "meta": { "author": "led-setter", "description": "Two great dunes in full sun. Wind blows sand off their crests.",
+            "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "dunes", "speed": 0.5, "direction": "right",
+                  "colors": ["#fff2b0", "#ffc81e", "#ff7a10"],
+                  "settings": { "ridges": 2, "gusts": 200 } } }
+  ]
+}

@@ -1,7 +1,7 @@
 //! Reactive: the key tips over and takes its neighbours along, both ways down the row. At the end of the board
 //! the run turns the corner: up a row on the left, down a row on the right. Then they stand up again.
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::dominoes};
 
 use super::super::{canvas::Canvas, tone::gradient, touches::Touches};
 use crate::{Effect, FrameCtx, Next, Params, Rgba};
@@ -12,23 +12,38 @@ const BACK: f32 = 0.028;
 /// Seconds a tile lies at least, and to stand up.
 const LIE: f32 = 0.42;
 const RISE: f32 = 0.22;
-/// Tiles a lone press takes down on each side.
-const RUN: f32 = 17.0;
 /// More than this many presses at once drop the oldest.
 const MAX_RUNS: usize = 10;
 
 pub(crate) struct Dominoes {
     colors: Vec<Rgb>,
     speed: f32,
+    /// Tiles a lone press takes down on each side.
+    run: f32,
+    next: f32,
+    /// Light of a tile that lies.
+    lying: f32,
+    lie: f32,
     runs: Touches,
     canvas: Canvas,
 }
 
 impl Dominoes {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            run: dials.get(&dominoes::RUN),
+            next: NEXT * dials.part(&dominoes::NEXT),
+            lying: dials.part(&dominoes::LYING),
+            lie: LIE * dials.part(&dominoes::STAY),
             runs: Touches::new(MAX_RUNS),
             canvas: Canvas::new(),
         }
@@ -55,29 +70,30 @@ fn along(from: [f32; 2], [x, y]: [f32; 2], width: f32) -> Option<f32> {
 impl Effect for Dominoes {
     /// A tile hits in the first colour and lies in the ones after it, the last at the end of the run.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
-        const LIFE: f32 = RUN * NEXT + LIE + RISE;
+        let (next, lie) = (self.next, self.lie);
+        let life = self.run * next + lie + RISE;
         self.runs.take(ctx);
         self.runs
-            .retain(ctx.t, self.speed, |n| n.gone.is_none_or(|g| g < LIFE));
+            .retain(ctx.t, self.speed, |n| n.gone.is_none_or(|g| g < life));
         self.canvas.begin(ctx);
         for run in self.runs.iter() {
             let n = run.times(ctx.t, self.speed);
-            let reach = RUN * run.room * run.room;
+            let reach = self.run * run.room * run.room;
             self.canvas.paint(|pos| {
                 let tile = along(run.pos, pos, ctx.size[0]).filter(|&d| d < reach)?;
-                let fell = n.age - tile * NEXT;
+                let fell = n.age - tile * next;
                 if fell < 0.0 {
                     return None;
                 }
                 // Held, they stay down; let go, they stand up from the far end back to the key.
                 let up = n.gone.map_or(0.0, |_| {
-                    let stand = (n.held + (reach - tile) * BACK).max(tile * NEXT + LIE);
+                    let stand = (n.held + (reach - tile) * BACK).max(tile * next + lie);
                     ((n.age - stand) / RISE).clamp(0.0, 1.0)
                 });
                 let far = tile / reach;
                 // It comes down hard: a hit, then it lies dim.
                 let hit = (-(fell - 0.03).max(0.0) / 0.07).exp() * (0.6 + fell / 0.05).min(1.0);
-                let lying = 0.34 * run.room * run.room;
+                let lying = self.lying * run.room * run.room;
                 let level = hit.max(lying) * (1.0 - far * far * 0.8) * (1.0 - up);
                 let hue = (1.0 - hit * hit) * (0.4 + 0.6 * far);
                 Some((level, gradient::open(&self.colors, hue)))
