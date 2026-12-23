@@ -78,7 +78,7 @@ impl Effect for Comet {
             let head = (pos[0] - points[0][0]).hypot(pos[1] - points[0][1]);
             if light.level > 0.0 && head > self.head {
                 let dust = noise(f64::from(pos[0]) * 1.9, f64::from(pos[1]) * 1.9, t * 2.2);
-                light.level *= (1.0 - self.dust) + self.dust * (0.55 + 0.6 * dust);
+                light.level *= ((1.0 - self.dust) + self.dust * (0.55 + 0.6 * dust)).max(0.0);
             }
             *px = light.pixel();
         }

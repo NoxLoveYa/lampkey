@@ -18,9 +18,9 @@ const STRIKE: f32 = 32.0;
 const FRONT: f32 = 2.5;
 const PATH: f32 = 1.0;
 /// How far from the arc's middle its glow ends, in key units.
-const HALO: f32 = 1.9;
+const HALO: f32 = 0.85;
 /// The fork: its length in key units, and how steeply it leaves the arc.
-const FORK: f32 = 5.0;
+const FORK: f32 = 4.0;
 const FORK_SLOPE: f32 = 0.6;
 
 pub(crate) struct PlasmaStorm {
@@ -106,14 +106,14 @@ impl Arc {
         let surge = noise(f64::from(run) / 2.6 - self.slow * 2.4, self.seed, 0.0);
         // One key wide at full light, and a little less where a surge has just passed.
         let bright = (0.96 + 0.5 * self.calm * (surge - 0.5)).min(1.0);
-        let mut level = (1.0 - smoothstep(0.45, 0.95, away)) * bright;
+        let mut level = (1.0 - smoothstep(0.4, 0.65, away)) * bright;
         let forked = run - self.fork_start;
         if (0.0..of.fork).contains(&forked) {
             let side = (y - here - self.fork_side * FORK_SLOPE * forked).abs() / thin;
-            let fork = (1.0 - smoothstep(0.35, 0.9, side)) * (0.85 - 0.6 * forked / of.fork);
+            let fork = (1.0 - smoothstep(0.3, 0.7, side)) * (0.85 - 0.6 * forked / of.fork);
             level = level.max(fork);
         }
-        let halo = 0.5 * (1.0 - away / of.halo);
+        let halo = 0.75 * (1.0 - away / of.halo.max(0.01));
         level.max(halo) * smoothstep(0.0, FRONT, front - run)
     }
 }

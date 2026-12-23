@@ -4,7 +4,7 @@ pub mod nebula {
     use crate::dial::{Dial, percent};
 
     pub const SIZE: Dial = percent("size", "Cloud size", 50.0, 100.0, 200.0);
-    pub const COVER: Dial = percent("cover", "Cloud cover", 20.0, 50.0, 80.0);
+    pub const COVER: Dial = percent("cover", "Cloud cover", 30.0, 50.0, 80.0);
     pub const DRIFT: Dial = percent("drift", "Drift", 0.0, 100.0, 300.0);
     pub const CHURN: Dial = percent("churn", "Change of shape", 0.0, 100.0, 300.0);
     pub const ALL: &[Dial] = &[SIZE, COVER, DRIFT, CHURN];
@@ -55,7 +55,7 @@ pub mod pulsar {
 pub mod meteor_shower {
     use crate::dial::{Dial, keys, percent};
 
-    pub const COUNT: Dial = percent("count", "Meteors", 30.0, 100.0, 250.0);
+    pub const COUNT: Dial = percent("count", "Meteors", 50.0, 100.0, 250.0);
     pub const TAIL: Dial = keys("tail", "Tail", 3.0, 8.0, 14.0);
     pub const SLANT: Dial = percent("slant", "Slant", 0.0, 100.0, 150.0);
     pub const ALL: &[Dial] = &[COUNT, TAIL, SLANT];
@@ -65,7 +65,7 @@ pub mod comet {
 
     pub const SIZE: Dial = keys("size", "Head size", 1.0, 1.7, 3.0);
     pub const TAIL: Dial = percent("tail", "Tail length", 40.0, 100.0, 200.0);
-    pub const DUST: Dial = percent("dust", "Dust", 0.0, 100.0, 150.0);
+    pub const DUST: Dial = percent("dust", "Dust", 0.0, 100.0, 250.0);
     pub const ALL: &[Dial] = &[SIZE, TAIL, DUST];
 }
 pub mod solar_wind {
@@ -73,7 +73,7 @@ pub mod solar_wind {
 
     pub const SUN: Dial = keys("sun", "Sun size", 0.0, 2.7, 5.0);
     pub const GUST: Dial = percent("gust", "Gust length", 50.0, 100.0, 200.0);
-    pub const DARK: Dial = percent("dark", "Dark between", 0.0, 100.0, 150.0);
+    pub const DARK: Dial = percent("dark", "Dark between", 40.0, 100.0, 150.0);
     pub const ALL: &[Dial] = &[SUN, GUST, DARK];
 }
 pub mod fire {
@@ -115,7 +115,7 @@ pub mod plasma_storm {
 
     pub const HOLD: Dial = percent("hold", "Between strikes", 60.0, 100.0, 300.0);
     pub const JAG: Dial = percent("jag", "Zigzag", 30.0, 100.0, 200.0);
-    pub const HALO: Dial = percent("halo", "Glow", 40.0, 100.0, 180.0);
+    pub const HALO: Dial = percent("halo", "Glow", 0.0, 100.0, 200.0);
     pub const FORK: Dial = percent("fork", "Forks", 0.0, 100.0, 200.0);
     pub const ALL: &[Dial] = &[HOLD, JAG, HALO, FORK];
 }
