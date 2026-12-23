@@ -36,8 +36,6 @@ jobs:
           "$sheet" dials --out sheets/dials
           "$sheet" tide --set rest_low=3 --set rest_high=3 --span 13 --out sheets/dials
           "$sheet" tide --set low=40 --set high=70 --out sheets/dials
-          for s in "snowfall --set deep=80" "snowfall --set deep=0" snowfall "snake --set full=70" snake; do "$sheet" $s --span 90 --out sheets/long; done
-          for s in rain fireflies oil_slick kaleidoscope; do "$sheet" $s --span 36 --out sheets/long; done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sheets
@@ -71,20 +69,3 @@ jobs:
       - run: cargo clippy -p core -p effects --all-targets --locked -- -D warnings
       - run: cargo test -p core -p effects --locked --no-fail-fast
       - run: cargo run --locked -p xtask -- presets check
-
-  golden:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: mkdir -p golden && GOLDEN_RECORD="$PWD/golden" cargo test -p effects --locked default_is_today
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: golden
-          path: golden/
-          retention-days: 5
-          if-no-files-found: error
