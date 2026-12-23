@@ -2,8 +2,8 @@
 //! ones included. There is no exception list: a range that fails is narrowed. Default is today is in `golden.rs`.
 
 use led_core::{
-    Dial, Dials, EffectKind, EffectSpec, KeyState, Layer, Layout, Rgb, Scene, dial::percent,
-    effect::rainbow_palette,
+    BlendMode, Dial, Dials, EffectKind, EffectSpec, KeyState, Layer, Layout, Rgb, Scene,
+    dial::percent, effect::rainbow_palette,
 };
 
 use super::{FRAME, Run, controls::differ, empty_board, flashes, in_parallel, stack, survive};
@@ -83,8 +83,9 @@ fn unseen(kind: EffectKind, dials: &[Dial]) -> Vec<String> {
     }
     let layers = |settings: &Dials| {
         let mut layers = vec![Layer::new(spec(kind, &colors, 1.0, settings))];
-        // It only shades what is below.
+        // It only shades what is below, and black hides that in this mode only.
         if kind == EffectKind::Scene(Scene::GravityWell) {
+            layers[0].blend = BlendMode::Cover;
             layers.push(Layer::new(EffectSpec::solid(Rgb::WHITE)));
         }
         layers

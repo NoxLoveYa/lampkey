@@ -1,7 +1,7 @@
 //! Reactive: every key you press becomes a star, and a thin line runs to it from the star before. The last few
 //! make a figure; stop typing and it goes out star by star.
 
-use led_core::{KeyState, Rgb};
+use led_core::{KeyState, Rgb, dial::constellation};
 
 use super::super::{
     canvas::Canvas,
@@ -11,15 +11,11 @@ use super::super::{
 };
 use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
-/// Stars in one figure: a new one lets go of the oldest.
-const FIGURE: usize = 7;
 /// Seconds at speed 1.0: how long a finished figure stands, and between its stars going out.
 const REST: f32 = 2.6;
 const ONE_BY_ONE: f32 = 0.22;
 /// Levels per second a star loses once it goes out.
 const FADE: f32 = 2.2;
-/// How bright a line is next to its stars.
-const LINE: f32 = 0.42;
 /// Key units per second a line grows, and the light that runs back along the lines from a held key.
 const DRAW: f32 = 40.0;
 const PULSE: f32 = 9.0;
@@ -28,8 +24,8 @@ const PAUSE: f32 = 0.5;
 const WALK: f32 = 15.0;
 /// Key units between two of the lights of a held key.
 const PULSE_GAP: f32 = 7.0;
-/// Stars kept, those going out included.
-const MAX_STARS: usize = 20;
+/// Stars kept beside those of the figure: they are going out.
+const GOING_OUT: usize = 13;
 
 struct Star {
     pos: [f32; 2],
@@ -48,6 +44,14 @@ struct Star {
 pub(crate) struct Constellation {
     colors: Vec<Rgb>,
     speed: f32,
+    /// Stars in one figure: a new one lets go of the oldest.
+    figure: usize,
+    /// How bright a line is next to its stars.
+    line: f32,
+    /// Whether a light walks the finished figure.
+    walk: bool,
+    /// Seconds it stands.
+    rest: f32,
     /// Oldest first.
     stars: Vec<Star>,
     /// Scene seconds since a key last went down, was held or came up.
@@ -57,11 +61,23 @@ pub(crate) struct Constellation {
 }
 
 impl Constellation {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
+        let figure = dials.get(&constellation::FIGURE) as usize;
         Self {
             colors,
             speed,
-            stars: Vec::with_capacity(MAX_STARS),
+            figure,
+            line: dials.part(&constellation::LINE),
+            walk: dials.get(&constellation::WALK) == 0.0,
+            rest: REST * dials.part(&constellation::STAY),
+            stars: Vec::with_capacity(figure + GOING_OUT),
             idle: 0.0,
             count: 0,
             canvas: Canvas::new(),
@@ -95,9 +111,9 @@ impl Constellation {
         let len = self.stars.len();
         for (i, star) in self.stars.iter_mut().enumerate() {
             let newer = len - 1 - i;
-            let turn = FIGURE.saturating_sub(newer + 1) as f32;
+            let turn = self.figure.saturating_sub(newer + 1) as f32;
             // A held star stays, however many come after it.
-            let done = newer >= FIGURE || self.idle > REST + turn * ONE_BY_ONE;
+            let done = newer >= self.figure || self.idle > self.rest + turn * ONE_BY_ONE;
             star.leaving |= star.held.is_none() && done;
         }
         self.stars.retain(|s| s.level > 0.0);
@@ -118,7 +134,9 @@ impl Constellation {
         let own = self.colors.len().saturating_sub(1).max(1);
         let color = self.colors.get(self.count % own);
         self.count = (self.count + 1) % own;
-        make_room(&mut self.stars, MAX_STARS, |s| s.held.is_some());
+        make_room(&mut self.stars, self.figure + GOING_OUT, |s| {
+            s.held.is_some()
+        });
         self.stars.push(Star {
             pos,
             age: 0.0,
@@ -153,14 +171,14 @@ impl Constellation {
             );
             if drawn > gap {
                 self.canvas
-                    .wire(from, to, [LINE * level, LINE * level], line);
+                    .wire(from, to, [self.line * level, self.line * level], line);
             }
             // A diagonal step to a neighbour has no key on its way: the two beside it glow instead.
             if len < 2.3 && (a.pos[1] - b.pos[1]).abs() > 0.5 {
                 self.canvas.dot(
                     mix(a.pos, b.pos, 0.5),
                     1.0,
-                    1.7 * LINE * level * drawn,
+                    1.7 * self.line * level * drawn,
                     line,
                 );
             }
@@ -224,7 +242,9 @@ impl Effect for Constellation {
         self.advance(ctx);
         self.canvas.begin(ctx);
         self.draw_lines();
-        self.draw_walk();
+        if self.walk {
+            self.draw_walk();
+        }
         self.draw_stars();
         self.canvas.show(out);
         if self.stars.is_empty() {

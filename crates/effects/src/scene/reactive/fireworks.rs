@@ -1,7 +1,7 @@
 //! Reactive: a shell climbs from the bottom row to the key you press and bursts; its sparks fly out, hang, and
 //! fall. Held, the show goes on.
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::fireworks};
 
 use super::super::{
     canvas::Canvas,
@@ -16,9 +16,6 @@ const MIN_CLIMB: f32 = 0.09;
 const CLIMB: f32 = 0.035;
 const BURN: f32 = 1.15;
 const AGAIN: f32 = 0.62;
-/// Sparks of a shell, and how far they fly in key units.
-const SPARKS: i64 = 11;
-const REACH: f32 = 3.5;
 /// Key units per second squared.
 const GRAVITY: f32 = 3.4;
 /// More than this many presses at once drop the oldest.
@@ -27,15 +24,31 @@ const MAX_SHOTS: usize = 10;
 pub(crate) struct Fireworks {
     colors: Vec<Rgb>,
     speed: f32,
+    /// Sparks of a shell, and how far they fly in key units.
+    sparks: i64,
+    reach: f32,
+    gravity: f32,
+    burn: f32,
     shots: Touches,
     canvas: Canvas,
 }
 
 impl Fireworks {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            sparks: dials.get(&fireworks::SPARKS) as i64,
+            reach: dials.get(&fireworks::REACH),
+            gravity: GRAVITY * dials.part(&fireworks::FALL),
+            burn: BURN * dials.part(&fireworks::STAY),
             shots: Touches::new(MAX_SHOTS),
             canvas: Canvas::new(),
         }
@@ -46,7 +59,7 @@ impl Effect for Fireworks {
     /// Each shell has the next colour of the list, and its sparks drift toward the one after.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         let climb = |y: f32| MIN_CLIMB + CLIMB * (ctx.size[1] - y).max(0.0);
-        let longest = climb(0.0) + BURN;
+        let longest = climb(0.0) + self.burn;
         self.shots.take(ctx);
         self.shots
             .retain(ctx.t, self.speed, |n| n.gone.is_none_or(|g| g < longest));
@@ -91,13 +104,13 @@ impl Effect for Fireworks {
                 let flash = (-t / 0.08).exp();
                 self.canvas
                     .dot(top, 1.0 + 0.9 * shot.room, 0.95 * flash, color);
-                let burn = (1.0 - t / BURN / (0.2 + 0.8 * shot.room)).max(0.0);
+                let burn = (1.0 - t / self.burn / (0.2 + 0.8 * shot.room)).max(0.0);
                 let level = 0.95 * burn.powf(0.9) * smoothstep(0.0, 0.05, t);
-                let reach = REACH * (0.2 + 0.8 * shot.room);
+                let reach = self.reach * (0.2 + 0.8 * shot.room);
                 let tint = gradient::looped(&self.colors, palette + 0.7 * share * (1.0 - burn));
-                for i in 0..SPARKS {
+                for i in 0..self.sparks {
                     let around =
-                        (i as f32 + 0.5 * r(10 + i)) / SPARKS as f32 * std::f32::consts::TAU;
+                        (i as f32 + 0.5 * r(10 + i)) / self.sparks as f32 * std::f32::consts::TAU;
                     let far = reach * (0.7 + 0.3 * r(30 + i));
                     let place = |t: f32| {
                         let t = t.max(0.0);
@@ -105,7 +118,7 @@ impl Effect for Fireworks {
                         let out = far * (1.0 - (-t / 0.17).exp());
                         [
                             top[0] + out * around.cos(),
-                            top[1] + 0.75 * out * around.sin() + 0.5 * GRAVITY * t * t,
+                            top[1] + 0.75 * out * around.sin() + 0.5 * self.gravity * t * t,
                         ]
                     };
                     self.canvas

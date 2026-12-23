@@ -155,7 +155,7 @@ not the check.
 | Check | Sampling |
 |---|---|
 | **Default is today** | `tests/golden/<file of dials>.txt`, recorded from the code before this work: 16 keys at 1, 4, 9 and 17 s, 3 presses a second, tolerance 3 of 255 (sine differs between systems). About 24 KB for all |
-| **Each dial shows** | `differ` of `controls.rs` (a key by 40 of 255 within 2400 frames, stops at the first), the default against each end that is not the default, each choice against the default. A dial that nothing reads is reported (tested) |
+| **Each dial shows** | `differ` of `controls.rs` (a key by 40 of 255 within 2400 frames of typing, a hold and two pauses, stops at the first), the default against each end that is not the default, each choice against the default. A dial that nothing reads is reported (tested) |
 | **Extremes do not strobe** | 8 runs per effect (below), white, 60HE+: ambient 900 frames; reactive "everywhere", "one key", "one held", 240 each |
 | **Extremes are not dark** | the same runs, ambient: no longer than 5 s without a key at 10 % light, or than the default if that is longer |
 | **WCAG scenes** | `Plankton`, `Jelly`, `PoolLight`: the 8 runs at speed 1, 1800 frames, limit 0.1 of luminance |
@@ -337,10 +337,10 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 
 | Effect | id | Label | Min / default / max | Today |
 |---|---|---|---|---|
-| Water drop | size | Drop size | 1 / 1.6 / 2.6 keys | `DROP_RADIUS` |
-| | life | Rings last | 40 / 100 / 200% | `DAMP`, `LEAK` |
+| Water drop | size | Drop size | 1 / 1.6 / 2.2 keys | `DROP_RADIUS` |
+| | life | Rings last | 40 / 100 / 160% | `DAMP`, `LEAK` |
 | | trough | Between rings | 0 / 35 / 80% | `TROUGH` |
-| Jelly press | size | Size | 1 / 1.9 / 3 keys | `RADIUS` |
+| Jelly press | size | Size | 1.3 / 1.9 / 3 keys | `RADIUS` |
 | | squash | Squash | 0 / 100 / 160% | `FLAT` |
 | | wobble | Wobble | 30 / 100 / 180% | 1 / `DRAG` |
 | | stay | Stays for | 50 / 100 / 250% | `LIFE` |
@@ -348,9 +348,9 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | thread | Thread width | 60 / 100 / 170% | `THREAD` |
 | | snap | Time to snap | 40 / 100 / 250% | 1 / `THIN*` |
 | | stay | Stays for | 30 / 100 / 400% | `SIT` |
-| Ink bloom | size | Drop size | 60 / 100 / 160% | `DROP_RADIUS`, `DROP` |
+| Ink bloom | size | Drop size | 75 / 100 / 140% | `DROP_RADIUS`, `DROP` |
 | | creep | Spread | 30 / 100 / 150% | `CREEP` |
-| | stay | Stays for | 40 / 100 / 250% | 1 / `FADE`, `DRY` |
+| | stay | Stays for | 40 / 100 / 200% | 1 / `FADE`, `DRY` |
 | Paint splat | size | Blot size | 0.6 / 1 / 2 keys | `BLOT` |
 | | drops | Flying drops | 0 / 6 / 10 | `DROPS` |
 | | drip | Drip length | 0 / 2.2 / 4 keys | `DRIP` |
@@ -367,8 +367,8 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | leaves | Leaves | 0 / 100 / 200% | 1 / `LEAF_EVERY` |
 | | wind | Winding | 0 / 100 / 180% | `WIND` |
 | | stay | Stays for | 40 / 100 / 300% | `GREEN`, `WITHER` |
-| Typing heat | size | Touch size | 1 / 2.1 / 3.2 keys | `TOUCH_RADIUS` |
-| | heat | Heat per press | 50 / 100 / 200% | `TOUCH` |
+| Typing heat | size | Touch size | 1.4 / 2.1 / 2.8 keys | `TOUCH_RADIUS` |
+| | heat | Heat per press | 60 / 100 / 200% | `TOUCH` |
 | | spread | Spread | 0 / 100 / 300% | `SPREAD` |
 | | stay | Stays warm | 40 / 100 / 180% | 1 / `COOL`, `RADIATE`, `DRAIN` |
 | Firefly swarm | flies | Fireflies | 3 / 7 / 12 | `FLIES` |
@@ -379,7 +379,7 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | pace | Haste | 50 / 100 / 200% | 1 / `PACE` |
 | | prints | Prints last | 40 / 100 / 300% | `STEP_LIFE` |
 | | glow | Key glow | 30 / 100 / 250% | `KEY_LIFE` |
-| Tidal pull | height | Hill height | 50 / 100 / 150% | `OVER`, `LEAST` |
+| Tidal pull | height | Hill height | 50 / 100 / 150% | the whole hill |
 | | width | Hill width | 60 / 100 / 180% | `HILL` |
 | | slosh | Slosh | 40 / 100 / 200% | 1 / `DRAG` |
 | | stay | Water stays | 40 / 100 / 300% | 1 / `EBB` |
@@ -396,7 +396,7 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | torn | Ragged edge | 0 / 100 / 150% | inline 0.7 |
 | | swell | Swell when held | 0 / 100 / 150% | inline 2.6 |
 | | stay | Cloud stays | 30 / 100 / 250% | `LIFE` |
-| Gravity well | size | Size | 60 / 100 / 160% | 2.5 + 3.0 |
+| Gravity well | size | Size | 60 / 100 / 140% | 2.5 + 3.0 |
 | | arms | Arms | 1 / 2 / 4 | inline 2 |
 | | wind | Winding | 0 / 100 / 200% | `WIND` |
 | | dark | Dark around it | 0 / 100 / 100% | veil |
@@ -404,7 +404,7 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | line | Line light | 0 / 42 / 80% | `LINE` |
 | | walk | Walking light | On, Off | `WALK` |
 | | stay | Stays for | 30 / 100 / 300% | `REST` |
-| Warp | stars | Stars | 6 / 15 / 28 | `STARS` |
+| Warp | stars | Stars | 6 / 15 / 22 | `STARS` |
 | | streak | Streaks | 0 / 100 / 200% | inline 0.26 |
 | | push | Push per press | 40 / 100 / 250% | `PUSH` |
 | | coast | Coasting | 40 / 100 / 300% | `COAST` |
@@ -428,7 +428,7 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | bend | Arrow shape | 0 / 100 / 200% | inline |
 | | wake | Wake | 0 / 100 / 200% | inline |
 | Portal | size | Ring size | 60 / 100 / 160% | inline |
-| | bolts | Bolts | 50 / 100 / 200% | 1 / `EVERY` |
+| | bolts | Bolts | 50 / 100 / 140% | 1 / `EVERY` |
 | | length | Bolt length | 1 / 2 / 4 keys | `LENGTH` |
 | | stay | Stays open | 50 / 100 / 300% | `OPEN` |
 | Dominoes | run | Keys that fall | 4 / 17 / 30 | `RUN` |
@@ -440,7 +440,8 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | keep | Size kept | 60 / 86 / 100% | `SMALLER` |
 | | gap | Between echoes | 50 / 100 / 250% | `HOP` |
 
-- Gravity well shades the layers below, so alone it shows little of `dark`: its check runs over a white Still.
+- Gravity well shades the layers below, and black hides them in the mode Cover only: `dark` does nothing in another mode or
+  alone. Its check runs in Cover over a white Still.
 - Supernova, Fireworks and Meteor strike all end in a round glow. `torn`, `fall` and `trail` keep them apart in presets.
 
 ## 6. Build plan
