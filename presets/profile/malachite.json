@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Malachite",
   "meta": { "author": "led-setter", "description": "Polished green stone with two dark bands.",
-            "tags": ["ambient", "cool"], "app": "0.1.0" },
+            "tags": ["ambient", "cool"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "marble", "speed": 0.4, "direction": "right",

@@ -3,7 +3,7 @@
   "kind": "effect",
   "name": "Deep sea",
   "meta": { "author": "led-setter", "description": "Teal and green light drifts slowly through deep water.",
-            "tags": ["animated", "calm", "cool"], "app": "0.1.0" },
+            "tags": ["animated", "calm", "cool"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "spectrum", "speed": 0.4,

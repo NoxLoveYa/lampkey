@@ -349,6 +349,16 @@ mod tests {
     }
 
     #[test]
+    fn built_ins_that_1_0_0_cannot_read_name_the_version_they_need() {
+        for (id, json) in builtin() {
+            let file: serde_json::Value = serde_json::from_str(json).unwrap();
+            if file["schema"] == 5 {
+                assert_eq!(file["meta"]["app"], "1.1.0", "{id}");
+            }
+        }
+    }
+
+    #[test]
     fn built_ins_fit_the_embedded_budget() {
         let total: usize = builtin().iter().map(|(_, json)| json.len()).sum();
         assert!(total <= BUILTIN_LIMIT, "{total} bytes");

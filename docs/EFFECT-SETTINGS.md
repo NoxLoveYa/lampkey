@@ -1,7 +1,7 @@
 # Settings of effects
 
 Design of the settings each effect has of its own ("Rest when low", "Foam"), beside colours, speed, direction and brightness.
-Status: all of section 6 is built, but for `dial/released.txt`, which comes with the release. When a part
+Status: all of section 6 is built and released with 1.1.0. When a part
 ships, its rules move to the docs named in section 6 and this file keeps the tables.
 
 ## 1. Data model

@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Sinkhole",
   "meta": { "author": "led-setter", "description": "An orange floor caves in under each key, and golden arms wind down into the black.",
-            "tags": ["reactive", "warm"], "app": "0.1.0" },
+            "tags": ["reactive", "warm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "gravity_well", "speed": 1, "direction": "right",

@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Toy bricks",
   "meta": { "author": "led-setter", "description": "Red, yellow and green bricks pile up on a cream floor.",
-            "tags": ["reactive", "colourful"], "app": "1.0.0" },
+            "tags": ["reactive", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "falling_blocks", "speed": 0.8, "direction": "right",

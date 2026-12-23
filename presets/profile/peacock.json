@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Peacock",
   "meta": { "author": "led-setter", "description": "Every press opens a feather fan of green and blue with a gold rim.",
-            "tags": ["reactive", "cool"], "app": "1.0.0" },
+            "tags": ["reactive", "cool"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "paper_fan", "speed": 0.8, "direction": "right",

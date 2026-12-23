@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Rainbow beacon",
   "meta": { "author": "led-setter", "description": "Three turning beams light up broad bands of red, yellow and blue.",
-            "tags": ["ambient", "colourful"], "app": "0.1.0" },
+            "tags": ["ambient", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "pulsar", "speed": 0.7, "direction": "right",

@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "First light",
   "meta": { "author": "led-setter", "description": "One whole day: a pink dawn, a big sun at noon, dusk and a short night.",
-            "tags": ["ambient", "calm"], "app": "0.1.0" },
+            "tags": ["ambient", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "daybreak", "speed": 0.7, "direction": "right",

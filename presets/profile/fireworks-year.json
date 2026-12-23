@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "New year",
   "meta": { "author": "led-setter", "description": "Big fireworks in five bright colours burst from your keys on black.",
-            "tags": ["reactive", "colourful", "dark"], "app": "0.1.0" },
+            "tags": ["reactive", "colourful", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "fireworks", "speed": 1, "direction": "right",

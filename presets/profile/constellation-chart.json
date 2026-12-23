@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Star chart",
   "meta": { "author": "led-setter", "description": "Your keys become pale stars, joined by amber lines on dark green.",
-            "tags": ["reactive", "warm", "dark"], "app": "0.1.0" },
+            "tags": ["reactive", "warm", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "constellation", "speed": 0.6, "direction": "right",

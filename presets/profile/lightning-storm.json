@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Night storm",
   "meta": { "author": "led-setter", "description": "White and blue lightning strikes each key out of a nearly black sky.",
-            "tags": ["reactive", "cool", "dark"], "app": "0.1.0" },
+            "tags": ["reactive", "cool", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "lightning", "speed": 1, "direction": "right",

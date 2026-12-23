@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Neon streaks",
   "meta": { "author": "led-setter", "description": "Lime sparks race over black on long green and blue tails.",
-            "tags": ["ambient", "cool", "neon"], "app": "0.1.0" },
+            "tags": ["ambient", "cool", "neon"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "meteor_shower", "speed": 1.7, "direction": "left",

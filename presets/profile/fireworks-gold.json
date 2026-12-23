@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Gold rain",
   "meta": { "author": "led-setter", "description": "Each key bursts into gold that rains down through the black.",
-            "tags": ["reactive", "warm", "dark"], "app": "0.1.0" },
+            "tags": ["reactive", "warm", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "fireworks", "speed": 0.6, "direction": "right",

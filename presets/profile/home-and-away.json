@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Home and away",
   "meta": { "author": "led-setter", "description": "Your left hand pushes red to the right, your right hand pushes teal back.",
-            "tags": ["reactive", "colourful"], "app": "1.0.0" },
+            "tags": ["reactive", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "tug_of_war", "speed": 1, "direction": "right",

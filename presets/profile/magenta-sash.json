@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Magenta sash",
   "meta": { "author": "led-setter", "description": "One magenta ribbon waves in the dark, and nothing else.",
-            "tags": ["ambient", "dark", "calm"], "app": "0.1.0" },
+            "tags": ["ambient", "dark", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "silk_ribbon", "speed": 0.6, "direction": "right",

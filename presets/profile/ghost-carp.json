@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Ghost carp",
   "meta": { "author": "led-setter", "description": "One pale lime fish glides through a nearly black pond.",
-            "tags": ["ambient", "dark", "calm"], "app": "0.1.0" },
+            "tags": ["ambient", "dark", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "koi", "speed": 0.5, "direction": "right",

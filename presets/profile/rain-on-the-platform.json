@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Rain on the platform",
   "meta": { "author": "led-setter", "description": "A lit train passes behind green city rain.",
-            "tags": ["ambient"], "app": "0.1.0" },
+            "tags": ["ambient"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "rain", "speed": 0.9, "direction": "right",

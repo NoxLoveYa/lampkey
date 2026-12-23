@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "August meteors",
   "meta": { "author": "led-setter", "description": "Golden meteors with long red tails cross a violet night.",
-            "tags": ["ambient", "warm"], "app": "0.1.0" },
+            "tags": ["ambient", "warm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "meteor_shower", "speed": 1, "direction": "right",

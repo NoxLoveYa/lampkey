@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Velvet lining",
   "meta": { "author": "led-setter", "description": "Dark plum opens slowly on a champagne lining.",
-            "tags": ["reactive", "warm"], "app": "1.0.0" },
+            "tags": ["reactive", "warm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "zip", "speed": 0.6, "direction": "right",

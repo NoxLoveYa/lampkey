@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Firebrand",
   "meta": { "author": "led-setter", "description": "A burning comet drags a long red tail through the black.",
-            "tags": ["ambient", "warm", "dark"], "app": "0.1.0" },
+            "tags": ["ambient", "warm", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "comet", "speed": 1.7, "direction": "right",

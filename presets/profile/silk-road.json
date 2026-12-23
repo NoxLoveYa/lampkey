@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Silk road",
   "meta": { "author": "led-setter", "description": "A red ribbon with a golden back blows over the dunes.",
-            "tags": ["ambient", "warm"], "app": "0.1.0" },
+            "tags": ["ambient", "warm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "silk_ribbon", "speed": 0.7, "direction": "right",

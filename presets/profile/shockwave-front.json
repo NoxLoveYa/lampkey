@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Cold front",
   "meta": { "author": "led-setter", "description": "Each press sends an icy front over a green meadow.",
-            "tags": ["reactive", "cool"], "app": "0.1.0" },
+            "tags": ["reactive", "cool"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "shockwave", "speed": 1, "direction": "right",

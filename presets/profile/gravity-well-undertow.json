@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Undertow",
   "meta": { "author": "led-setter", "description": "Mint green arms drag the dark sea down a hole under each key.",
-            "tags": ["reactive", "cool", "dark"], "app": "0.1.0" },
+            "tags": ["reactive", "cool", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "gravity_well", "speed": 0.6, "direction": "right",

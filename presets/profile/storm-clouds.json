@@ -3,7 +3,7 @@
   "kind": "profile",
   "name": "Storm clouds",
   "meta": { "author": "led-setter", "description": "Yellow lightning strikes through violet clouds.",
-            "tags": ["reactive", "colourful"], "app": "0.1.0" },
+            "tags": ["reactive", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "lightning", "speed": 1, "direction": "right",

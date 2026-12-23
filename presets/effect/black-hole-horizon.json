@@ -3,7 +3,7 @@
   "kind": "effect",
   "name": "Event horizon",
   "meta": { "author": "led-setter", "description": "A white ring burns around a black hole, and green light falls into it.",
-            "tags": ["ambient", "cool", "dark"], "app": "0.1.0" },
+            "tags": ["ambient", "cool", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "black_hole", "speed": 1, "direction": "right",
