@@ -1,0 +1,54 @@
+name: effects
+
+# For work on effects and presets on an `fx*` branch: the tests of the two crates they live in, and their contact sheets
+# as pictures to look at. Nothing here can publish.
+on:
+  push:
+    branches: ['fx*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: effects-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # The two jobs start together: a picture never waits for a test.
+  sheets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo build --release --locked -p effects --example sheet
+      - run: |
+          sheet=target/release/examples/sheet
+          "$sheet" all --out sheets/scenes
+          "$sheet" presets/effect --out sheets/presets
+          "$sheet" presets/profile --out sheets/presets
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sheets
+          path: sheets/
+          retention-days: 5
+          if-no-files-found: error
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy -p core -p effects --all-targets --locked -- -D warnings
+      - run: cargo test -p core -p effects --locked
+      - run: cargo run --locked -p xtask -- presets check
