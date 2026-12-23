@@ -27,6 +27,7 @@ const CELL = 128; // legend atlas pixels per key unit
 const PIXELS = [2.8e6, 1.3e6, 5.5e5];
 const SLOW_MS = 46;
 const SLOW_DRAWS = 14;
+const BAR = 5; // lights under a space bar at most (space-bar.js, scene/shaders.js)
 const LINEAR = Float32Array.from({ length: 256 }, (_, i) => ((i / 255) ** 2.2));
 /** The caps of a layout: every key is one, but the slots under a split space bar share a cap. `from`: its key indices. */
 function capsOf(layout) {
@@ -38,14 +39,16 @@ function capsOf(layout) {
       return;
     }
     if (!bar) {
-      bar = { id: 'Space', label: '', rect: k.rect.slice(), from: [] };
+      bar = { id: 'Space', label: '', rect: k.rect.slice(), from: [], lights: [] };
       caps.push(bar);
     }
     const right = Math.max(bar.rect[0] + bar.rect[2], k.rect[0] + k.rect[2]);
     bar.rect[0] = Math.min(bar.rect[0], k.rect[0]);
     bar.rect[2] = right - bar.rect[0];
     bar.from.push(i);
+    bar.lights.push({ key: i, x: k.rect[0] + k.rect[2] / 2 });
   });
+  bar?.lights.sort((a, b) => a.x - b.x);
   return caps;
 }
 
@@ -103,6 +106,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
   let lastDraw = 0;
   let gaps = [];
   const mouse = [0, 0];
+  const barLights = new Float32Array(BAR * 4); // the lights of a split space bar, left to right: rgb, x
 
   function attribute(prog, name, buffer, n, stride, offset, divisor) {
     const loc = prog.a(name);
@@ -167,7 +171,7 @@ export function createGLBoard(canvas, layout, opts = {}) {
       const [x, y, w, h] = c.rect;
       keys.set([x + w / 2 - size[0] / 2, y + h / 2 - size[1] / 2, w, h], i * 4);
       if (legends) uvs.set(legends.uv[i], i * 4);
-      tones[i] = isModifier(c.id) ? 1 : 0;
+      tones[i] = c.lights ? -1 : isModifier(c.id) ? 1 : 0;
     });
     if (vaos) {
       for (const v of Object.values(vaos)) gl.deleteVertexArray(v);
@@ -255,6 +259,10 @@ export function createGLBoard(canvas, layout, opts = {}) {
   }
 
   function setKeys(rgb, pressed) {
+    caps.find((c) => c.lights)?.lights.slice(0, BAR).forEach(({ key, x }, i) => {
+      for (let n = 0; n < 3; n++) barLights[i * 4 + n] = rgb ? LINEAR[rgb[key * 3 + n]] : 0;
+      barLights[i * 4 + 3] = x - size[0] / 2;
+    });
     caps.forEach((c, i) => {
       let r = 0;
       let g = 0;
@@ -354,7 +362,9 @@ export function createGLBoard(canvas, layout, opts = {}) {
     gl.uniform2f(body.u_half, size[0] / 2 + CASE.pad, size[1] / 2 + CASE.pad);
     gl.bindVertexArray(vaos.body);
     gl.drawElements(gl.TRIANGLES, buffers.body.n, gl.UNSIGNED_SHORT, 0);
-    use(progs.cap, cam);
+    const cap = use(progs.cap, cam);
+    gl.uniform4fv(cap['u_bar[0]'], barLights);
+    gl.uniform1i(cap.u_bars, Math.min(BAR, caps.find((c) => c.lights)?.lights.length ?? 0));
     gl.bindVertexArray(vaos.cap);
     gl.drawElementsInstanced(gl.TRIANGLES, buffers.cap.n, gl.UNSIGNED_SHORT, 0, counts.caps);
     gl.bindVertexArray(null);
