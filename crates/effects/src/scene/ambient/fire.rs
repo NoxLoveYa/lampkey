@@ -1,6 +1,6 @@
 //! A log fire: flames from the bottom row that lick upward, sway together and tear off at the top.
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::fire};
 
 use super::super::{
     lights::Light,
@@ -18,11 +18,32 @@ const TONGUE: [f64; 2] = [1.7, 2.9];
 pub(crate) struct Fire {
     colors: Vec<Rgb>,
     speed: f32,
+    /// How fast the heat falls off with the height.
+    cooling: f32,
+    /// Width of a tongue in key units.
+    width: f64,
+    /// Key units.
+    sway: f32,
+    flare: f32,
 }
 
 impl Fire {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
-        Self { colors, speed }
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
+        Self {
+            colors,
+            speed,
+            cooling: 0.95 / dials.part(&fire::HEIGHT),
+            width: TONGUE[0] * f64::from(dials.part(&fire::WIDTH)),
+            sway: 3.2 * dials.part(&fire::SWAY),
+            flare: 0.75 * dials.part(&fire::FLARE),
+        }
     }
 }
 
@@ -40,16 +61,16 @@ impl Effect for Fire {
             let height = (h - y) / h;
             // A draught that climbs through the flames and moves their tips more than their feet.
             let sway = noise(x / 6.0, (up - RISE * 0.8 * t) / 5.0, t * 0.25) - 0.5;
-            let u = x + f64::from(sway * 3.2 * height);
-            let tongue = noise(u / TONGUE[0], (up - RISE * t) / length, t * 0.35);
+            let u = x + f64::from(sway * self.sway * height);
+            let tongue = noise(u / self.width, (up - RISE * t) / length, t * 0.35);
             let lick = noise(u / 0.95 + 40.0, (up - RISE * 1.35 * t) / 1.7, t * 0.6);
             // Some places burn high for a while, others low.
             let fuel = noise(x / 3.1 + 80.0, 0.0, t * 0.42);
             // Never quite out at the bottom.
             let bed = 0.3 * (1.0 - height * 3.0).max(0.0);
             let heat =
-                0.6 + bed + 0.75 * (fuel - 0.5) + 1.25 * (tongue - 0.5) + fine * (lick - 0.5)
-                    - 0.95 * (height - 0.1);
+                0.6 + bed + self.flare * (fuel - 0.5) + 1.25 * (tongue - 0.5) + fine * (lick - 0.5)
+                    - self.cooling * (height - 0.1);
             let mut light = Light::DARK;
             let level = smoothstep(0.04, 0.56, heat);
             // The last colour is reached while the flame can still be seen.
