@@ -1,0 +1,16 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Rain on the platform",
+  "meta": { "author": "led-setter", "description": "A lit train passes behind green city rain.",
+            "tags": ["ambient"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "rain", "speed": 0.9, "direction": "right",
+                  "colors": ["#c8ffd8", "#1fc878", "#0a6a4a"] } },
+    { "effect": { "type": "scene", "scene": "night_train", "speed": 0.8, "direction": "right",
+                  "colors": ["#ffe6b0", "#ffa83a", "#ff3a1a"] }, "blend": "cover" },
+    { "effect": { "type": "static",
+                  "colors": ["#0a5a40", "#0a2a30"] }, "brightness": 0.25 }
+  ]
+}

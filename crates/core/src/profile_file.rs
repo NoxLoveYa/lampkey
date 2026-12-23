@@ -35,6 +35,10 @@ const SCENES_OF_5: &[Scene] = &[
     Scene::Koi,
     Scene::Butterflies,
     Scene::Pendulum,
+    Scene::Eclipse,
+    Scene::Searchlights,
+    Scene::Equaliser,
+    Scene::NightTrain,
 ];
 /// Schema of a profile that names a `Space.n` and holds no scene.
 pub const PROFILE_SCHEMA_SPACE: u32 = 3;

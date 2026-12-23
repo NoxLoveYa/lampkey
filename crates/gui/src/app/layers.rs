@@ -179,7 +179,7 @@ pub(super) fn cover_of(layer: &Layer, whole: bool, over: bool) -> CoverSpec {
     let mut shown = layer.clone();
     shown.enabled = true;
     shown.opacity = 1.0;
-    shown.blend = BlendMode::default();
+    shown.blend = Layer::new(shown.effect.clone()).blend;
     shown.name.clear();
     let card = effect_list::card(&layer.effect);
     if let Some(speed) = card.speed {

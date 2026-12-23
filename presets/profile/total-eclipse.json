@@ -1,0 +1,14 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Total eclipse",
+  "meta": { "author": "led-setter", "description": "A black disc with a burning rim crosses a bright yellow sky.",
+            "tags": ["ambient", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "eclipse", "speed": 0.6, "direction": "right",
+                  "colors": ["#fffbe0", "#ffd84a"] }, "blend": "cover" },
+    { "effect": { "type": "static",
+                  "colors": ["#ffd400", "#ff9a00"] } }
+  ]
+}

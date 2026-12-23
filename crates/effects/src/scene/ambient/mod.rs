@@ -62,6 +62,14 @@ mod fireflies;
 pub(super) use fireflies::Fireflies;
 mod snake;
 pub(super) use snake::Snake;
+mod eclipse;
+pub(super) use eclipse::Eclipse;
+mod searchlights;
+pub(super) use searchlights::Searchlights;
+mod equaliser;
+pub(super) use equaliser::Equaliser;
+mod night_train;
+pub(super) use night_train::NightTrain;
 
 // Grounds: sand, stone, cloth and sky.
 mod dunes;

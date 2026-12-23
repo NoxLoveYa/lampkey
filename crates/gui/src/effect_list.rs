@@ -92,6 +92,7 @@ const SCENES: [(Group, &[&str]); 4] = [
             "meteor_strike",
             "lightning",
             "daybreak",
+            "eclipse",
         ],
     ),
     (
@@ -151,6 +152,9 @@ const SCENES: [(Group, &[&str]); 4] = [
             "dunes",
             "marble",
             "weave",
+            "searchlights",
+            "equaliser",
+            "night_train",
         ],
     ),
 ];
@@ -170,6 +174,7 @@ const TYPING_SPEED: f32 = 0.25;
 const BREATH: f32 = 2.6 / 3.0;
 /// The effects that need a speed of their own.
 const SPEEDS: [(&str, f32); 10] = [
+const SPEEDS: [(&str, f32); 11] = [
     ("ripple", 0.35),
     ("star_field", 1.5),
     ("comet", 0.35),
@@ -180,6 +185,8 @@ const SPEEDS: [(&str, f32); 10] = [
     ("sparks", 0.2),
     ("bubble_blower", 0.2),
     ("daybreak", 4.0),
+    ("eclipse", 3.0),
+    ("night_train", 2.0),
 ];
 /// Shown from close up though they do not react to typing: single keys, or the same all over the board.
 const CLOSE: [&str; 13] = [

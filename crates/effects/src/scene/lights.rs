@@ -46,7 +46,7 @@ pub(crate) fn pair(colors: &[Rgb], i: usize) -> [Rgb; 2] {
 /// The brightest light seen so far at one key.
 pub(crate) struct Light {
     pub level: f32,
-    color: Rgb,
+    pub color: Rgb,
 }
 
 impl Light {

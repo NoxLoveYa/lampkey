@@ -1,0 +1,15 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Opening night",
+  "meta": { "author": "led-setter", "description": "Only where a beam passes does the magenta and gold stage show.",
+            "tags": ["ambient", "warm", "colourful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "searchlights", "speed": 1, "direction": "right",
+                  "colors": ["#ffffff"],
+                  "settings": { "width": 5.0 } }, "blend": "reveal" },
+    { "effect": { "type": "wave", "speed": 0.4, "direction": "right",
+                  "colors": ["#ff1fb4", "#ffb300", "#ff5a1f"] } }
+  ]
+}

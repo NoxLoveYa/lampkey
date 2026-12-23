@@ -69,6 +69,10 @@ pub(crate) fn build(scene: Scene, p: Params) -> Box<dyn Effect> {
         Scene::Koi => Box::new(ambient::Koi::new(p)),
         Scene::Butterflies => Box::new(ambient::Butterflies::new(p)),
         Scene::Pendulum => Box::new(ambient::Pendulum::new(p)),
+        Scene::Eclipse => Box::new(ambient::Eclipse::new(p)),
+        Scene::Searchlights => Box::new(ambient::Searchlights::new(p)),
+        Scene::Equaliser => Box::new(ambient::Equaliser::new(p)),
+        Scene::NightTrain => Box::new(ambient::NightTrain::new(p)),
 
         // Reactive.
         Scene::WaterDrop => Box::new(reactive::WaterDrop::new(p)),
