@@ -118,11 +118,11 @@ impl Effect for Warp {
                 let head = at.powf(1.5) * (long + length);
                 let tail = (head - length).max(0.0);
                 let level = seen * smoothstep(RISE[0], RISE[1], head) * (0.7 + 0.3 * self.throttle);
-                let hue = 1.0 - self.throttle * 1.1;
+                let hue = 0.85 - self.throttle;
                 let place = |d: f32| mix(middle, end, d / long);
                 // One solid stroke that fades at its end only, a step cooler than the head: a pale colour at a low
                 // level is grey.
-                let cool = gradient::open(&self.colors, hue + 0.4);
+                let cool = gradient::open(&self.colors, hue + 0.2 + 0.2 * self.throttle);
                 let fade = mix(place(tail), place(head), 0.35);
                 self.canvas
                     .wire(place(tail), fade, [0.0, level * 0.65], cool);

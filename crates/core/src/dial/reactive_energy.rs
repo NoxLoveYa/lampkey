@@ -30,7 +30,7 @@ pub mod constellation {
 pub mod warp {
     use crate::dial::{Dial, count, percent};
 
-    pub const STARS: Dial = count("stars", "Stars", 6.0, 15.0, 28.0);
+    pub const STARS: Dial = count("stars", "Stars", 6.0, 15.0, 22.0);
     pub const STREAK: Dial = percent("streak", "Streaks", 0.0, 100.0, 200.0);
     pub const PUSH: Dial = percent("push", "Push per press", 40.0, 100.0, 250.0);
     pub const COAST: Dial = percent("coast", "Coasting", 40.0, 100.0, 300.0);

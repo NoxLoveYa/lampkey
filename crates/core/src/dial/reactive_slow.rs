@@ -4,7 +4,7 @@ pub mod water_drop {
     use crate::dial::{Dial, keys, percent};
 
     pub const SIZE: Dial = keys("size", "Drop size", 1.0, 1.6, 2.2);
-    pub const LIFE: Dial = percent("life", "Rings last", 40.0, 100.0, 200.0);
+    pub const LIFE: Dial = percent("life", "Rings last", 40.0, 100.0, 160.0);
     pub const TROUGH: Dial = percent("trough", "Between rings", 0.0, 35.0, 80.0);
     pub const ALL: &[Dial] = &[SIZE, LIFE, TROUGH];
 }

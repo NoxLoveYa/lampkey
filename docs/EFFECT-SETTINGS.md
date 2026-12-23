@@ -338,7 +338,7 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | Effect | id | Label | Min / default / max | Today |
 |---|---|---|---|---|
 | Water drop | size | Drop size | 1 / 1.6 / 2.2 keys | `DROP_RADIUS` |
-| | life | Rings last | 40 / 100 / 200% | `DAMP`, `LEAK` |
+| | life | Rings last | 40 / 100 / 160% | `DAMP`, `LEAK` |
 | | trough | Between rings | 0 / 35 / 80% | `TROUGH` |
 | Jelly press | size | Size | 1.3 / 1.9 / 3 keys | `RADIUS` |
 | | squash | Squash | 0 / 100 / 160% | `FLAT` |
@@ -404,7 +404,7 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | line | Line light | 0 / 42 / 80% | `LINE` |
 | | walk | Walking light | On, Off | `WALK` |
 | | stay | Stays for | 30 / 100 / 300% | `REST` |
-| Warp | stars | Stars | 6 / 15 / 28 | `STARS` |
+| Warp | stars | Stars | 6 / 15 / 22 | `STARS` |
 | | streak | Streaks | 0 / 100 / 200% | inline 0.26 |
 | | push | Push per press | 40 / 100 / 250% | `PUSH` |
 | | coast | Coasting | 40 / 100 / 300% | `COAST` |
@@ -440,7 +440,8 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | keep | Size kept | 60 / 86 / 100% | `SMALLER` |
 | | gap | Between echoes | 50 / 100 / 250% | `HOP` |
 
-- Gravity well shades the layers below, so alone it shows little of `dark`: its check runs over a white Still.
+- Gravity well shades the layers below, and black hides them in the mode Cover only: `dark` does nothing in another mode or
+  alone. Its check runs in Cover over a white Still.
 - Supernova, Fireworks and Meteor strike all end in a round glow. `torn`, `fall` and `trail` keep them apart in presets.
 
 ## 6. Build plan
