@@ -21,9 +21,10 @@ pub mod night_sky {
     use crate::dial::{Dial, percent};
 
     pub const STARS: Dial = percent("stars", "Stars", 40.0, 100.0, 250.0);
+    pub const SIZE: Dial = percent("size", "Star size", 70.0, 100.0, 150.0);
     pub const FALLING: Dial = percent("falling", "Shooting stars", 0.0, 100.0, 400.0);
     pub const TWINKLE: Dial = percent("twinkle", "Twinkle", 0.0, 60.0, 100.0);
-    pub const ALL: &[Dial] = &[STARS, FALLING, TWINKLE];
+    pub const ALL: &[Dial] = &[STARS, SIZE, FALLING, TWINKLE];
 }
 pub mod galaxy {
     use crate::dial::{Dial, choice, count, keys, percent};

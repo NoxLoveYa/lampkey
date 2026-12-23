@@ -217,6 +217,7 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | trail | Trails | 0 / 100 / 300% | `BLUR` |
 | | surge | Surges | 0 / 100 / 125% | `CARRY` |
 | Night sky | stars | Stars | 40 / 100 / 250% | 1 / `STAR` |
+| | size | Star size | 70 / 100 / 150% | how far a star and its halo reach |
 | | falling | Shooting stars | 0 / 100 / 400% | 1 / `WAIT` |
 | | twinkle | Twinkle | 0 / 60 / 100% | light a star loses |
 | Galaxy | arms | Arms | 1 / 2 / 4 | inline 2 |

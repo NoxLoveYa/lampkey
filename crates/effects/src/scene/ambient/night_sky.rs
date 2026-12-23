@@ -32,6 +32,7 @@ pub(crate) struct NightSky {
     speed: f32,
     /// Of the usual.
     many: f32,
+    size: f32,
     falling: f32,
     /// How much of its light a star loses when it twinkles.
     twinkle: f32,
@@ -52,6 +53,7 @@ impl NightSky {
             colors,
             speed,
             many: dials.part(&night_sky::STARS),
+            size: dials.part(&night_sky::SIZE),
             falling: dials.part(&night_sky::FALLING),
             twinkle: dials.part(&night_sky::TWINKLE),
             stars: Vec::new(),
@@ -134,7 +136,7 @@ impl Effect for NightSky {
         for (px, pos) in out.iter_mut().zip(positions(ctx)) {
             let mut light = Light::DARK;
             for &(at, level, color) in &self.stars {
-                light.brighten(level * star(distance(pos, at)), || color);
+                light.brighten(level * star(distance(pos, at) / self.size), || color);
             }
             if let Some((tail, head, level)) = shooting {
                 let (d, along) = to_segment(pos, tail, head);
