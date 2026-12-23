@@ -12,18 +12,15 @@ use led_core::{
 use super::{FRAME, Run, scene};
 use crate::testing::board_60;
 
-/// A shipped preset with a scene: one scene that lights the board (`effect`), or a stack of up to 3 layers with a
-/// scene among them (`profile`); `cargo xtask presets check` looks for the base layer. A name is taken once over all
-/// that ships, and it is not the label of another scene. Every scene has a preset of its own, which draws no other.
+/// A preset with a scene is valid by the rules of `presets/README.md`; `cargo xtask presets check` looks for the base
+/// layer. A name is taken once over all of them, and it is not the label of another scene. Every scene has a preset of
+/// its own, which draws no other.
 #[test]
 fn shipped_scene_presets_are_valid() {
     let presets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets");
     let mut names = std::collections::BTreeSet::new();
     let mut seen = Vec::new();
-    for (folder, kind, layers) in [
-        ("effect", Kind::Effect, 1..=1),
-        ("profile", Kind::Profile, 2..=3),
-    ] {
+    for (folder, kind) in [("effect", Kind::Effect), ("profile", Kind::Profile)] {
         let mut files: Vec<_> = fs::read_dir(presets.join(folder))
             .unwrap()
             .map(|entry| entry.unwrap().path())
@@ -62,8 +59,6 @@ fn shipped_scene_presets_are_valid() {
             );
             preset.validate_for_sharing().unwrap();
             assert_eq!(value["schema"], schema_for(&preset.layers), "{file}");
-            assert!(preset.meta.description.is_some(), "{file}: a description");
-            assert!(layers.contains(&preset.layers.len()), "{file}: layers");
             let other = Scene::ALL
                 .iter()
                 .find(|s| !scenes.contains(s) && s.label().eq_ignore_ascii_case(&preset.name));

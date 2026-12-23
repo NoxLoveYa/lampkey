@@ -94,7 +94,7 @@ Old builds ignore unknown fields, so they import any preset as a plain profile. 
   Generic grid ids (`generic-6x21`) carry their own size.
 - **Validation** (`core::preset::Preset::validate`): `ProfileFile` validation (every
   `Layer::validate` and `Profile::validate` limit, including 16 layers, 256 paint keys, 1–16
-  colors, speed 0.1–4.0), then the table above. A preset that fails is rejected whole, with
+  colours, speed 0.1–4.0), then the table above. A preset that fails is rejected whole, with
   the first error in plain words.
 - **Size limits:** a local file ≤ `PROFILE_JSON_LIMIT` (256 KiB); an online file ≤ 64 KiB; the
   index ≤ 1 MiB. Limits are checked before parsing.
