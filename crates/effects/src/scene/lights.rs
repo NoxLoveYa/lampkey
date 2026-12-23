@@ -37,7 +37,7 @@ pub(crate) fn pick(colors: &[Rgb], at: f32) -> Rgb {
 /// The brightest light seen so far at one key.
 pub(crate) struct Light {
     pub level: f32,
-    color: Rgb,
+    pub color: Rgb,
 }
 
 impl Light {

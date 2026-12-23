@@ -443,6 +443,31 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 - Gravity well shades the layers below, so alone it shows little of `dark`: its check runs over a white Still.
 - Supernova, Fireworks and Meteor strike all end in a round glow. `torn`, `fall` and `trail` keep them apart in presets.
 
+### 5.6 Stories in light and shadow (`dial/stage.rs`)
+
+| Effect | id | Label | Min / default / max | Today |
+|---|---|---|---|---|
+| Eclipse | size | Disc size | 3 / 5 / 7 keys | |
+| | crossing | Time to cross | 45 / 100 / 285% | `CROSSING` |
+| | rim | Rim width | 0.4 / 1 / 2 keys | |
+| | wait | Wait between | 0 / 6 / 30 s | |
+| Searchlights | beams | Beams | 1 / 2 / 3 | |
+| | width | Width at the top | 1.5 / 3 / 5 keys | |
+| | lean | Widest lean | 40 / 100 / 140% | `LEAN` |
+| | pause | Pause at the end | 0 / 0.4 / 2 s | |
+| Equaliser | beat | Beats a minute | 50 / 100 / 140 | |
+| | columns | Columns | 3 / 5 / 6 | |
+| | bounce | Bounce | 0 / 50 / 100% | |
+| | cap | Cap | On, Off | |
+| | mirror | Mirrored | Off, On | |
+| Night train | wait | Wait between | 1 / 7 / 60 s | |
+| | coaches | Coaches | 2 / 5 / 10 | |
+| | shine | Ground shine | 0 / 50 / 100% | |
+| | ways | Both ways | On, Off | |
+
+- A long wait is not a dark board: from 3 s on, the light of the next disc or train shows at the edge it comes from.
+- `lean` above 100 also slows the swing, or three beams would pass a key too often. Seven columns are ragged on 15 keys.
+
 ## 6. Build plan
 
 Nothing is compiled on the owner's PC. GitHub runs the checks: `effects.yml` on every push to `fx*` (core and effects), and `ci.yml`

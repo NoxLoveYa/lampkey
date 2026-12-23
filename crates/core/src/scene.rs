@@ -290,6 +290,34 @@ scenes! {
             direction: false,
             covers: false,
         },
+        Eclipse {
+            label: "Eclipse",
+            description: "A black disc with a burning rim crosses the board and puts out what lies below.",
+            colors: [0xfffbe0, 0xffb84a],
+            direction: false,
+            covers: false,
+        },
+        Searchlights {
+            label: "Searchlights",
+            description: "Beams stand on the bottom edge, lean across the board and cross.",
+            colors: [0xffe9a8, 0x5ad0ff],
+            direction: false,
+            covers: false,
+        },
+        Equaliser {
+            label: "Equaliser",
+            description: "Columns jump to a steady built-in beat, each with a cap that hangs and falls.",
+            colors: [0xe8ff3a, 0x2ad03a, 0x0a8a3a],
+            direction: false,
+            covers: false,
+        },
+        NightTrain {
+            label: "Night train",
+            description: "A lit train passes, window by window, and then the board waits for the next one.",
+            colors: [0xfff6d8, 0xffc45a, 0xff3a2a],
+            direction: false,
+            covers: false,
+        },
 
         // End of the ambient scenes.
     }

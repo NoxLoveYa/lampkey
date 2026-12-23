@@ -12,12 +12,14 @@ mod plain;
 mod reactive_energy;
 mod reactive_slow;
 mod space_fire;
+mod stage;
 mod water_patterns;
 
 pub use plain::*;
 pub use reactive_energy::*;
 pub use reactive_slow::*;
 pub use space_fire::*;
+pub use stage::*;
 pub use water_patterns::*;
 
 /// What a value counts.
@@ -300,6 +302,10 @@ impl EffectKind {
                 Scene::Kaleidoscope => kaleidoscope::ALL,
                 Scene::Fireflies => fireflies::ALL,
                 Scene::Snake => snake::ALL,
+                Scene::Eclipse => eclipse::ALL,
+                Scene::Searchlights => searchlights::ALL,
+                Scene::Equaliser => equaliser::ALL,
+                Scene::NightTrain => night_train::ALL,
                 Scene::WaterDrop => water_drop::ALL,
                 Scene::JellyPoke => jelly_poke::ALL,
                 Scene::StickyGoo => sticky_goo::ALL,

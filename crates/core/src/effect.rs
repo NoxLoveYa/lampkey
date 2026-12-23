@@ -467,13 +467,18 @@ pub struct Layer {
 }
 
 impl Layer {
-    /// Full opacity and brightness, visible, no mask, no name.
+    /// Full opacity and brightness, visible, no mask, no name. An Eclipse covers, since its disc is a shadow: in
+    /// `Blend` a dark key shows what is below.
     pub fn new(effect: EffectSpec) -> Self {
+        let blend = match effect.kind() {
+            EffectKind::Scene(Scene::Eclipse) => BlendMode::Cover,
+            _ => BlendMode::default(),
+        };
         Self {
             name: String::new(),
             effect,
             opacity: 1.0,
-            blend: BlendMode::default(),
+            blend,
             brightness: 1.0,
             enabled: true,
             mask: None,
@@ -758,6 +763,13 @@ mod tests {
             Layer::new(spec).validate().unwrap_err().to_string(),
             "Wave: there is no setting \"foam\""
         );
+    }
+
+    #[test]
+    fn a_new_eclipse_covers() {
+        let new = |scene| Layer::new(EffectSpec::default_for(EffectKind::Scene(scene))).blend;
+        assert_eq!(new(Scene::Eclipse), BlendMode::Cover);
+        assert_eq!(new(Scene::NightTrain), BlendMode::Blend);
     }
 
     #[test]
