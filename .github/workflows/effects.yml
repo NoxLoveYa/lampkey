@@ -32,6 +32,10 @@ jobs:
           "$sheet" all --out sheets/scenes
           "$sheet" presets/effect --out sheets/presets
           "$sheet" presets/profile --out sheets/presets
+          # Every setting at both ends, then settings of Tide together: it rests, and its water has less room.
+          "$sheet" dials --out sheets/dials
+          "$sheet" tide --set rest_low=3 --set rest_high=3 --span 13 --out sheets/dials
+          "$sheet" tide --set low=40 --set high=70 --out sheets/dials
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sheets
