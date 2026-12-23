@@ -169,6 +169,7 @@ mod tests {
         let layout = test_layout("60he-plus-ansi");
         let ground = Rgb::new(44, 44, 48);
         let size = (190, 92);
+        let mut dark = Vec::new();
         for e in crate::effect_list::all() {
             if !e.kind.needs_input() {
                 continue;
@@ -199,6 +200,7 @@ mod tests {
                 Style::card(true, 1.0, 12.0),
             );
             // From the still picture, where a card starts, over two loops.
+            let mut silent = Vec::new();
             for t in (1100..7000).step_by(50) {
                 let colors = c.player.colors_at(Duration::from_millis(t));
                 let answers = (layout.keys.iter().zip(&colors))
@@ -215,8 +217,14 @@ mod tests {
                         seen && off.into_iter().max() > Some(40)
                     })
                     .count();
-                assert!(answers >= 2, "{} at {t} ms: {answers} keys", e.id);
+                if answers < 2 {
+                    silent.push((t, answers));
+                }
+            }
+            if !silent.is_empty() {
+                dark.push(format!("{}: (ms, keys) {silent:?}", e.id));
             }
         }
+        assert!(dark.is_empty(), "no answer: {dark:#?}");
     }
 }
