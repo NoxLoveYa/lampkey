@@ -1,37 +1,68 @@
 //! One color on every key, or a still gradient of several.
 
-use led_core::{Direction, Rgb};
+use led_core::{Direction, Rgb, dial::still};
 
 use super::gradient;
 use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
+/// The most of the board's other side a full tilt adds to the way.
+const LEAN: f32 = 0.6;
+
 pub(crate) struct Static {
     colors: Vec<Rgb>,
     direction: Direction,
+    bands: bool,
+    /// Where the middle of the list is, as a part of the board.
+    middle: f32,
+    /// How far the other axis pushes the colours on.
+    tilt: f32,
 }
 
 impl Static {
     pub(crate) fn new(
         Params {
-            colors, direction, ..
+            colors,
+            direction,
+            dials,
+            ..
         }: Params,
     ) -> Self {
-        Self { colors, direction }
+        Self {
+            colors,
+            direction,
+            bands: dials.get(&still::EDGES) == 1.0,
+            middle: dials.part(&still::MIDDLE),
+            tilt: dials.part(&still::TILT),
+        }
+    }
+
+    /// The colour at `p` of the way, `0.0..=1.0`.
+    fn color(&self, p: f32) -> Rgb {
+        let p = if p < self.middle {
+            p * (0.5 / self.middle)
+        } else {
+            0.5 + (p - self.middle) * (0.5 / (1.0 - self.middle))
+        };
+        if !self.bands {
+            return gradient::open(&self.colors, p);
+        }
+        let n = self.colors.len();
+        self.colors[((p * n as f32) as usize).min(n - 1)]
     }
 }
 
 impl Effect for Static {
     /// One color fills the board. Several run as an open gradient along `direction`: the first color
     /// on the keys at the start edge, the last on the keys at the far edge (the first and last key
-    /// centers along the axis, so the ends always show). Drawn once: `Static`.
+    /// centers along the axis, so the ends always show). `tilt` leans the axis. Drawn once: `Static`.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         if let [only] = self.colors.as_slice() {
             out.fill(Rgba::opaque(*only));
             return Next::Static;
         }
         let along = |[x, y]: &[f32; 2]| match self.direction {
-            Direction::Right | Direction::Left => *x,
-            Direction::Down | Direction::Up => *y,
+            Direction::Right | Direction::Left => *x + self.tilt * LEAN * *y,
+            Direction::Down | Direction::Up => *y + self.tilt * LEAN * *x,
         };
         let (lo, hi) = ctx
             .centers
@@ -47,7 +78,7 @@ impl Effect for Static {
                 0.0
             };
             let p = if reversed { 1.0 - p } else { p };
-            *px = Rgba::opaque(gradient::open(&self.colors, p));
+            *px = Rgba::opaque(self.color(p));
         }
         Next::Static
     }
@@ -124,6 +155,43 @@ mod tests {
             &[],
         );
         assert_eq!((up[0], up[9]), (Rgba::opaque(BLUE), Rgba::opaque(RED)));
+    }
+
+    fn with(id: &str, value: f32, colors: Vec<Rgb>, g: &KeyGrid) -> Vec<Rgba> {
+        let mut params = Params::new(colors, 1.0, Direction::Right);
+        params.dials.set(still::ALL, id, value);
+        render(&mut Static::new(params), g, Duration::ZERO, &[]).0
+    }
+
+    #[test]
+    fn bands_are_the_listed_colors_and_the_middle_moves() {
+        let g = crate::testing::grid(1, 12);
+        let bands = with("edges", 1.0, vec![RED, GREEN, BLUE], &g);
+        for (i, px) in bands.iter().enumerate() {
+            assert_eq!(*px, Rgba::opaque([RED, GREEN, BLUE][i / 4]), "{i}");
+        }
+        // The green of the middle sits on the third of eleven steps.
+        let g = crate::testing::grid(1, 11);
+        let moved = with("middle", 20.0, vec![RED, GREEN, BLUE], &g);
+        assert!(crate::testing::diff(moved[2], Rgba::opaque(GREEN)) <= 1);
+        assert_eq!(
+            (moved[0], moved[10]),
+            (Rgba::opaque(RED), Rgba::opaque(BLUE))
+        );
+    }
+
+    #[test]
+    fn a_tilt_leans_the_colors_across_the_rows() {
+        let g = crate::testing::grid(3, 5);
+        let flat = with("tilt", 0.0, vec![RED, BLUE], &g);
+        assert_eq!(flat[2], flat[12]);
+        let leaning = with("tilt", 100.0, vec![RED, BLUE], &g);
+        // Further on in the lower row, and the ends still show.
+        assert!(leaning[12].rgb.b > leaning[2].rgb.b);
+        assert_eq!(
+            (leaning[0], leaning[14]),
+            (Rgba::opaque(RED), Rgba::opaque(BLUE))
+        );
     }
 
     #[test]
