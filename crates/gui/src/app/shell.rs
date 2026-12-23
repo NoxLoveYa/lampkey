@@ -98,6 +98,7 @@ impl App {
             }
             from
         };
+        self.close_card_menu();
         area::of(from).closed(self, screen);
         area::of(screen).opened(self, from);
         self.forget_covers_off(screen);

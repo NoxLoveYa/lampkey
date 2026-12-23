@@ -51,6 +51,13 @@ pub(crate) struct LayersState {
     saving: Option<(Layer, Option<Preset>)>,
 }
 
+impl LayersState {
+    /// A layer is being dragged.
+    pub(super) fn held(&self) -> bool {
+        self.drag.is_some()
+    }
+}
+
 /// A layer that is held: where it was, and where it is now.
 #[derive(Debug, Clone, PartialEq)]
 struct Drag {
@@ -60,11 +67,34 @@ struct Drag {
     at: usize,
 }
 
-/// The rows of the menu of a layer.
-const RENAME: i32 = 0;
-const DUPLICATE: i32 = 1;
-const SAVE: i32 = 2;
-const DELETE: i32 = 3;
+/// What the menu of a layer can do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LayerAction {
+    Edit,
+    Effect,
+    Keys,
+    Eye,
+    Rename,
+    Duplicate,
+    Save,
+    Up,
+    Down,
+    Delete,
+}
+
+/// The menu of a layer: "..." for the chosen one, a right click for any.
+const OF_A_LAYER: [LayerAction; 10] = [
+    LayerAction::Edit,
+    LayerAction::Effect,
+    LayerAction::Keys,
+    LayerAction::Eye,
+    LayerAction::Rename,
+    LayerAction::Duplicate,
+    LayerAction::Save,
+    LayerAction::Up,
+    LayerAction::Down,
+    LayerAction::Delete,
+];
 
 pub(super) const FULL: &str = "A look has at most 16 layers";
 const LAST: &str = "A look needs one layer";
@@ -320,7 +350,7 @@ impl App {
         };
         let window = self.window.upgrade();
         if let Some(window) = &window {
-            self.sync_layer_menus(window, n);
+            self.sync_layer_menus(window);
         }
         self.with_layers(|ui| {
             ui.set_ready(true);
@@ -395,36 +425,66 @@ impl App {
         }
     }
 
-    fn sync_layer_menus(&self, window: &MainWindow, layers: usize) {
+    /// The menu of layer `i`: what each row does, and the row.
+    pub(super) fn layer_rows(&self, i: usize) -> Vec<(LayerAction, MenuRow)> {
+        let facts = self.with_draft(|d| {
+            let layers = &d.profile().layers;
+            Some((layers.get(i)?.enabled, layers.len()))
+        });
+        let (Some((shown, n)), Some(window)) = (facts.flatten(), self.window.upgrade()) else {
+            return Vec::new();
+        };
         let icons = window.global::<Icons<'_>>();
-        let (full, last) = (layers >= MAX_LAYERS, layers < 2);
-        let rows = vec![
-            MenuRow {
-                text: "Rename".into(),
-                icon: icons.get_edit(),
+        let row = |what: LayerAction| {
+            let (text, icon) = match what {
+                LayerAction::Edit => ("Edit layer", icons.get_sliders()),
+                LayerAction::Effect => ("Change effect", icons.get_role_animated()),
+                LayerAction::Keys => ("Keys of this layer", icons.get_kbd()),
+                LayerAction::Eye if shown => ("Hide", icons.get_eye_off()),
+                LayerAction::Eye => ("Show", icons.get_eye()),
+                LayerAction::Rename => ("Rename", icons.get_edit()),
+                LayerAction::Duplicate => ("Duplicate", icons.get_copy()),
+                LayerAction::Save => ("Save as a preset", icons.get_presets()),
+                LayerAction::Up => ("Move up", icons.get_up()),
+                LayerAction::Down => ("Move down", icons.get_down()),
+                LayerAction::Delete => ("Delete", icons.get_trash()),
+            };
+            let why_not = match what {
+                LayerAction::Duplicate if n >= MAX_LAYERS => FULL,
+                LayerAction::Up if i == 0 => "It lies on top already",
+                LayerAction::Down if i + 1 == n => "It is the lowest already",
+                LayerAction::Delete if n < 2 => LAST,
+                _ => "",
+            };
+            // The cards lie side by side, the first one on top.
+            let keys = match what {
+                LayerAction::Up => "Alt+Left",
+                LayerAction::Down => "Alt+Right",
+                LayerAction::Delete => "Del",
+                _ => "",
+            };
+            let row = MenuRow {
+                text: text.into(),
+                icon,
+                keys: keys.into(),
+                gap: matches!(
+                    what,
+                    LayerAction::Eye | LayerAction::Up | LayerAction::Delete
+                ),
+                disabled: !why_not.is_empty(),
+                tip: why_not.into(),
                 ..MenuRow::default()
-            },
-            MenuRow {
-                text: "Duplicate".into(),
-                icon: icons.get_copy(),
-                disabled: full,
-                tip: if full { FULL } else { "" }.into(),
-                ..MenuRow::default()
-            },
-            MenuRow {
-                text: "Save as a preset".into(),
-                icon: icons.get_presets(),
-                ..MenuRow::default()
-            },
-            MenuRow {
-                text: "Delete".into(),
-                icon: icons.get_trash(),
-                gap: true,
-                disabled: last,
-                tip: if last { LAST } else { "" }.into(),
-                ..MenuRow::default()
-            },
-        ];
+            };
+            (what, row)
+        };
+        OF_A_LAYER.map(row).into()
+    }
+
+    fn sync_layer_menus(&self, window: &MainWindow) {
+        let chosen = self.with_draft(|d| d.selected()).flatten();
+        let rows = chosen.map(|i| self.layer_rows(i)).unwrap_or_default();
+        let rows = rows.into_iter().map(|(_, row)| row).collect();
+        let icons = window.global::<Icons<'_>>();
         let s = self.state.borrow();
         let live = s.apply_live;
         let dirty = s.draft.as_ref().is_some_and(Draft::is_dirty);
@@ -505,12 +565,29 @@ impl App {
         let Some(i) = self.with_draft(|d| d.selected()).flatten() else {
             return;
         };
-        match row {
-            RENAME => self.ask_rename_layer(i),
-            DUPLICATE => self.duplicate_layer(i),
-            SAVE => self.ask_save_layer_preset(i),
-            DELETE => self.delete_layer_with_undo(i),
-            _ => {}
+        let action = usize::try_from(row).ok().and_then(|r| OF_A_LAYER.get(r));
+        if let Some(&action) = action {
+            self.layer_action(action, i);
+        }
+    }
+
+    pub(super) fn layer_action(&self, what: LayerAction, i: usize) {
+        // These screens are about the chosen layer.
+        let open = |screen| {
+            self.select_layer(i);
+            self.go(screen);
+        };
+        match what {
+            LayerAction::Edit => open(Screen::Customise),
+            LayerAction::Effect => open(Screen::Picker),
+            LayerAction::Keys => open(Screen::Keys),
+            LayerAction::Eye => self.toggle_layer(i),
+            LayerAction::Rename => self.ask_rename_layer(i),
+            LayerAction::Duplicate => self.duplicate_layer(i),
+            LayerAction::Save => self.ask_save_layer_preset(i),
+            LayerAction::Up => self.shift_layer(i, -1),
+            LayerAction::Down => self.shift_layer(i, 1),
+            LayerAction::Delete => self.delete_layer_with_undo(i),
         }
     }
 

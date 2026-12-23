@@ -11,6 +11,7 @@ import { LightingUi } from "state.slint";
 component AllCard inherits GroupCard {
     in property <string> text;
 
+    has-menu: false;
     accessible-role: button;
     name: root.text + ". By mood, colour or name";
     height: Tokens.card-height + 32px;

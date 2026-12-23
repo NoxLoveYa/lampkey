@@ -100,7 +100,9 @@ pub struct Head {
 
 /// What the menu of a look can do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LookAction {
+pub(super) enum LookAction {
+    Use,
+    Customise,
     Keep,
     /// The page of the preset in use.
     About,
@@ -314,6 +316,8 @@ impl App {
         let icons = window.global::<Icons<'_>>();
         let row = |action: &LookAction| {
             let (text, icon) = match action {
+                LookAction::Use => ("Use", icons.get_kbd()),
+                LookAction::Customise => ("Customise", icons.get_sliders()),
                 LookAction::Keep => ("Save to My looks", icons.get_bookmark()),
                 LookAction::About => ("About this preset", icons.get_info()),
                 LookAction::Rename => ("Rename", icons.get_edit()),
@@ -337,13 +341,36 @@ impl App {
         actions.iter().map(row).collect()
     }
 
-    fn look_action(&self, action: LookAction, id: Option<&ProfileId>) {
+    /// The menu of the card of a look: what each row does, and the row. The button of a card comes first, "..." is
+    /// beside it and has the rest.
+    pub(super) fn look_card_rows(&self, on_keyboard: bool) -> Vec<(LookAction, MenuRow)> {
+        let own: &[LookAction] = if on_keyboard {
+            &[LookAction::Customise]
+        } else {
+            &[LookAction::Use, LookAction::Customise]
+        };
+        let actions = [own, OF_A_LOOK].concat();
+        let mut rows = self.menu_rows(&actions);
+        if let Some(row) = rows.get_mut(own.len()) {
+            row.gap = true;
+        }
+        actions.into_iter().zip(rows).collect()
+    }
+
+    pub(super) fn look_action(&self, action: LookAction, id: Option<&ProfileId>) {
         if action == LookAction::Keep {
             return self.keep_preset();
         }
         let Some(id) = id else { return };
         match action {
             LookAction::Keep | LookAction::About => {}
+            LookAction::Use => self.use_look(id),
+            LookAction::Customise => {
+                if self.state.borrow().active.as_ref() != Some(id) {
+                    self.use_look(id);
+                }
+                self.go(Screen::Customise);
+            }
             LookAction::Rename => self.ask_rename_look(id),
             LookAction::Duplicate => self.duplicate_look(id),
             LookAction::SaveAsPreset => self.ask_save_preset(id),
@@ -661,14 +688,14 @@ impl App {
         self.with_looks(|ui| ui.set_refused(why.into()));
     }
 
-    fn card(&self, i: i32) -> Option<LookRow> {
+    pub(super) fn look_card(&self, i: i32) -> Option<LookRow> {
         let i = usize::try_from(i).ok()?;
         self.my_looks().into_iter().nth(i)
     }
 
     /// A click on the picture: the look goes on the keyboard; the one that is there opens.
     fn open_card(&self, i: i32) {
-        match self.card(i) {
+        match self.look_card(i) {
             Some(look) if look.on_keyboard => self.go(Screen::Lighting),
             Some(look) => self.use_look(&look.id),
             None => {}
@@ -677,7 +704,7 @@ impl App {
 
     /// "Use", or "Customise" on the look on the keyboard.
     fn use_card(&self, i: i32) {
-        match self.card(i) {
+        match self.look_card(i) {
             Some(look) if look.on_keyboard => self.go(Screen::Customise),
             Some(look) => self.use_look(&look.id),
             None => {}
@@ -686,7 +713,7 @@ impl App {
 
     fn card_menu_picked(&self, i: i32, row: i32) {
         let action = usize::try_from(row).ok().and_then(|r| OF_A_LOOK.get(r));
-        if let (Some(look), Some(action)) = (self.card(i), action) {
+        if let (Some(look), Some(action)) = (self.look_card(i), action) {
             self.look_action(*action, Some(&look.id));
         }
     }

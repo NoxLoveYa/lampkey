@@ -180,9 +180,15 @@ fn sub_of(entry: &Entry, card: Option<&Card>, offline: bool) -> Sub {
     }
 }
 
-fn detail(s: &mut State) -> Option<Detail> {
+/// The opened preset.
+fn opened(s: &mut State) -> Option<Detail> {
+    let key = s.presets.selected.clone()?;
+    detail(s, &key)
+}
+
+fn detail(s: &mut State, key: &str) -> Option<Detail> {
     let looks = Looks::of(s);
-    let entry = s.presets.entry(s.presets.selected.as_deref()?)?.clone();
+    let entry = s.presets.entry(key)?.clone();
     let layout = s.layout.as_ref();
     s.presets.shelf.for_layout(layout);
     let placed = s.presets.shelf.of(&entry, layout);
@@ -357,7 +363,7 @@ impl App {
         on!(self, ui, on_mood_picked, |a, i| {
             let mood = {
                 let mut s = a.state.borrow_mut();
-                let moods = detail(&mut s).map(|d| d.moods).unwrap_or_default();
+                let moods = opened(&mut s).map(|d| d.moods).unwrap_or_default();
                 usize::try_from(i).ok().and_then(|i| moods.get(i).copied())
             };
             if let Some(mood) = mood {
@@ -367,10 +373,61 @@ impl App {
         on!(self, ui, on_step, |a, by| a.step(by));
     }
 
+    /// The menu of the card of a preset: its name, what each row does, and the row. "Choose keys" is on its page, where
+    /// the keys are seen.
+    pub(in crate::app) fn preset_card_rows(
+        &self,
+        key: &str,
+    ) -> Option<(String, Vec<(Do, MenuRow)>)> {
+        let window = self.window.upgrade()?;
+        let icons = window.global::<Icons<'_>>();
+        let (view, here) = {
+            let mut s = self.state.borrow_mut();
+            let here = s.presets.entry(key)?.preset().is_some();
+            (detail(&mut s, key)?, here)
+        };
+        let row = |what: Do, enabled: bool, why_not: &str| {
+            let row = MenuRow {
+                disabled: !enabled,
+                tip: if enabled { "" } else { why_not }.into(),
+                ..what.row(&icons)
+            };
+            (what, row)
+        };
+        let mut rows = Vec::new();
+        if view.facts.is_some() {
+            let main = if view.on_keyboard {
+                Do::Customise
+            } else {
+                Do::Use
+            };
+            rows.push(row(main, view.usable, &view.main_tip));
+            rows.push(row(Do::See, true, ""));
+            let why_not = if view.saved {
+                "It is in My looks already"
+            } else {
+                view.save_tip
+            };
+            rows.push(row(Do::Keep, view.can_save && !view.saved, why_not));
+        }
+        let first = rows.len();
+        for (what, enabled, sub) in view.rows {
+            if what == Do::ChooseKeys {
+                continue;
+            }
+            let why_not = if here { "" } else { "Not on this computer yet" };
+            let (what, mut row) = row(what, enabled, why_not);
+            row.sub = sub.into();
+            row.gap |= rows.len() == first;
+            rows.push((what, row));
+        }
+        Some((view.title, rows))
+    }
+
     fn detail_picked(&self, i: i32) {
         let picked = {
             let mut s = self.state.borrow_mut();
-            let rows = detail(&mut s).map(|d| d.rows).unwrap_or_default();
+            let rows = opened(&mut s).map(|d| d.rows).unwrap_or_default();
             usize::try_from(i).ok().and_then(|i| rows.get(i).cloned())
         };
         let entry = {
@@ -387,7 +444,7 @@ impl App {
     fn detail_main(&self) {
         let main = {
             let mut s = self.state.borrow_mut();
-            detail(&mut s).filter(|d| d.usable).map(|d| d.main)
+            opened(&mut s).filter(|d| d.usable).map(|d| d.main)
         };
         match main {
             Some("Customise") => self.go(Screen::Customise),
@@ -447,7 +504,7 @@ impl App {
 
     /// Writes the page of the opened preset.
     pub(super) fn sync_detail(&self) {
-        let view = detail(&mut self.state.borrow_mut());
+        let view = opened(&mut self.state.borrow_mut());
         let (Some(view), Some(window)) = (view, self.window.upgrade()) else {
             return;
         };

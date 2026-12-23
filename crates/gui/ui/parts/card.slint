@@ -2,6 +2,8 @@ import { Tokens, Curve } from "../tokens.slint";
 import { Button } from "button.slint";
 import { Control } from "control.slint";
 import { CoverGroup, Covers } from "covers.slint";
+import { CardMenu, MenuArea } from "card-menu.slint";
+import { FocusMode } from "focus.slint";
 import { MenuButton, MenuRow } from "menu.slint";
 import { Icon, Icons } from "icon.slint";
 import { RolePill, RoleRow, RoleWord } from "role.slint";
@@ -168,6 +170,13 @@ export component GroupCard inherits Control {
     callback focus-moved(bool);
     // A key the card does not use itself (Delete, Alt with an arrow).
     callback other-key(KeyEvent) -> EventResult;
+    // False for a card that only stands beside a group: its place is another card's.
+    in property <bool> has-menu: true;
+
+    meant: root.has-menu && CardMenu.showing && CardMenu.group == root.group && CardMenu.index == root.index;
+    context(left, top, wide, high) => {
+        return root.has-menu && CardMenu.open(root.group, root.index, left, top, wide, high);
+    }
 
     property <bool> is-called: root.called == root.index;
     function answer() {
@@ -361,6 +370,18 @@ export component LargeCard inherits Rectangle {
         }
     }
 
+    // The words under the picture are the card too.
+    MenuArea {
+        y: Tokens.large-height;
+        height: 54px;
+        context(left, top) => {
+            if (face.context(left, top, 0px, 0px)) {
+                FocusMode.keyboard = false;
+                face.focus();
+            }
+        }
+    }
+
     HorizontalLayout {
         y: Tokens.large-height;
         height: 54px;
@@ -409,6 +430,7 @@ export component LargeCard inherits Rectangle {
             tip: root.action-tip;
             tab-stop: root.stop == root.index;
             clicked => { root.used(); }
+            context(left, top, wide, high) => { return face.context(left, top, wide, high); }
         }
 
         if root.rows.length > 0: MenuButton {

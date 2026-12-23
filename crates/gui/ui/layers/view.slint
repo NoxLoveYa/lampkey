@@ -1,6 +1,8 @@
 import { Tokens } from "../tokens.slint";
 import { Button, ButtonKind } from "../parts/button.slint";
+import { CardMenu, MenuArea } from "../parts/card-menu.slint";
 import { Ground } from "../parts/control.slint";
+import { CoverGroup } from "../parts/covers.slint";
 import { Icons } from "../parts/icon.slint";
 import { MenuButton } from "../parts/menu.slint";
 import { SliderRow } from "../parts/slider.slint";
@@ -19,12 +21,26 @@ component LayerPile inherits Rectangle {
     property <length> step-y: Pile.height + Pile.gap;
     property <length> held-x;
     property <length> held-y;
+    // Where in the held card the pointer is.
+    property <length> grip-x;
+    property <length> grip-y;
+
+    function carry(to-x: length, to-y: length) {
+        root.held-x = to-x;
+        root.held-y = to-y;
+        LayersUi.drag-to(root.held-x / root.step-x, root.held-y / root.step-y, Pile.columns);
+    }
 
     pure function left(i: int) -> length { mod(i, Pile.columns) * root.step-x }
     pure function top(i: int) -> length { floor(i / Pile.columns) * root.step-y }
 
     accessible-role: radio-group;
     accessible-label: "Layers, top first";
+
+    // Beside the cards a right click offers a new one.
+    MenuArea {
+        context(left, top) => { CardMenu.open(CoverGroup.layers, -1, left, top, 0px, 0px); }
+    }
 
     // The base goes on under the layers that lie on it.
     if Pile.based: Rectangle {
@@ -63,9 +79,9 @@ component LayerPile inherits Rectangle {
         columns: Pile.columns;
         called <=> LayersUi.called;
         dragged(dx, dy) => {
-            root.held-x = self.x + dx;
-            root.held-y = self.y + dy;
-            LayersUi.drag-to(root.held-x / root.step-x, root.held-y / root.step-y, Pile.columns);
+            root.grip-x = self.from-x;
+            root.grip-y = self.from-y;
+            root.carry(self.x + dx, self.y + dy);
         }
         other-key(event) => {
             if (event.modifiers.alt) {
@@ -85,6 +101,22 @@ component LayerPile inherits Rectangle {
         width: root.card;
         height: Pile.height;
         clicked => { LayersUi.add(); }
+    }
+
+    // A right click during a drag means nothing, but Slint takes the pointer from the card after it. The drag goes on
+    // here, over the whole window.
+    if LayersUi.lifted >= 0: TouchArea {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Tokens.window-width;
+        height: Tokens.window-height;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.move) {
+                root.carry(self.x + self.mouse-x - root.grip-x, self.y + self.mouse-y - root.grip-y);
+            } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
+                LayersUi.drop();
+            }
+        }
     }
 
     if LayersUi.lifted >= 0: LayerFace {

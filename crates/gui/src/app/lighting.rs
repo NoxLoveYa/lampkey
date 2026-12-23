@@ -321,15 +321,15 @@ impl App {
         }
     }
 
+    /// The key of preset `i` of the strip.
+    pub(super) fn strip_key(&self, i: i32) -> Option<String> {
+        let s = self.state.borrow();
+        s.lighting.keys.get(usize::try_from(i).ok()?).cloned()
+    }
+
     /// A click on a preset of the strip. The one in use from the Presets page is on the keyboard already.
     fn strip_preset(&self, i: i32) {
-        let key = {
-            let s = self.state.borrow();
-            usize::try_from(i)
-                .ok()
-                .and_then(|i| s.lighting.keys.get(i).cloned())
-        };
-        let Some(key) = key else { return };
+        let Some(key) = self.strip_key(i) else { return };
         if self.look_head().state == (LookState::Preset { key: key.clone() }) {
             return;
         }

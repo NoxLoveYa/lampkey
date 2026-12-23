@@ -23,6 +23,8 @@ export struct MenuRow {
     heading: bool,
     // 6 px of space above it, where another app has a line.
     gap: bool,
+    // The keys that do the same, at the right: "Alt+Left".
+    keys: string,
 }
 
 component MenuItem inherits Control {
@@ -116,6 +118,14 @@ component MenuItem inherits Control {
             }
         }
 
+        if root.item.keys != "": Label {
+            cross-axis-self-alignment: center;
+            horizontal-stretch: 0;
+            text: root.item.keys;
+            opacity: root.enabled ? 1 : 0.45;
+            accessible-role: none;
+        }
+
         if root.item.checked: Icon {
             cross-axis-self-alignment: center;
             glyph: Icons.check;
@@ -132,6 +142,8 @@ export component Menu inherits Rectangle {
     in property <string> name;
     in property <length> anchor-width;
     in property <length> anchor-height;
+    // How far off that it is.
+    in property <length> apart: 6px;
     // The row that has the focus first; -1: the first that can be chosen.
     in property <int> start: -1;
     in property <length> picture-width: 44px;
@@ -160,9 +172,10 @@ export component Menu inherits Rectangle {
     pure function can(i: int) -> bool {
         i >= 0 && i < root.rows.length && !root.rows[i].heading && !root.rows[i].disabled
     }
-    // The next row in a direction that can be chosen (at most two in a row can't), or -1.
+    // The next row in a direction that can be chosen (at most four in a row can't), or -1.
     pure function next(from: int, by: int) -> int {
-        root.can(from + by) ? from + by : root.can(from + 2 * by) ? from + 2 * by : root.can(from + 3 * by) ? from + 3 * by : -1
+        root.can(from + by) ? from + by : root.can(from + 2 * by) ? from + 2 * by : root.can(from + 3 * by) ? from + 3 * by
+            : root.can(from + 4 * by) ? from + 4 * by : root.can(from + 5 * by) ? from + 5 * by : -1
     }
 
     width: 0px;
@@ -175,8 +188,8 @@ export component Menu inherits Rectangle {
         width: max(224px, min(root.most, content.preferred-width + 12px));
         height: min(self.room, content.preferred-height + 12px);
         x: root.left + self.width > Tokens.window-width - 8px ? root.anchor-width - self.width : 0px;
-        y: root.top + root.anchor-height + 6px + self.height <= Tokens.window-height - 8px ? root.anchor-height + 6px
-            : max(8px, root.top - 6px - self.height) - root.top;
+        y: root.top + root.anchor-height + root.apart + self.height <= Tokens.window-height - 8px ? root.anchor-height + root.apart
+            : max(8px, root.top - root.apart - self.height) - root.top;
 
         Rectangle {
             accessible-role: list;

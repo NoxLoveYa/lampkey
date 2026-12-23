@@ -110,8 +110,9 @@ macro_rules! on {
 pub(crate) use on;
 
 impl App {
-    /// Tells every area.
+    /// Tells every area. A card whose menu is open can be gone after that.
     pub(crate) fn tell(&self, news: impl Fn(&'static dyn Area)) {
         ALL.iter().for_each(|&area| news(area));
+        self.check_card_menu();
     }
 }
