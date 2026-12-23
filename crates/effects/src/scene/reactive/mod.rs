@@ -65,4 +65,14 @@ pub(super) use sparks::Sparks;
 pub(super) use supernova::Supernova;
 pub(super) use warp::Warp;
 
+// Shapes that open, stack, unfold and take sides.
+mod falling_blocks;
+mod paper_fan;
+mod tug_of_war;
+mod zip;
+pub(super) use falling_blocks::FallingBlocks;
+pub(super) use paper_fan::PaperFan;
+pub(super) use tug_of_war::TugOfWar;
+pub(super) use zip::Zip;
+
 // End of the reactive scenes.

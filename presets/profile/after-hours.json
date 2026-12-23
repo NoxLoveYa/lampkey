@@ -1,0 +1,14 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "After hours",
+  "meta": { "author": "led-setter", "description": "Blocks in four loud colours fall from your keys and pile up on black.",
+            "tags": ["reactive", "colourful"], "app": "1.0.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "falling_blocks", "speed": 1, "direction": "right",
+                  "colors": ["#d8ff1a", "#ff2e88", "#00d6c8", "#ff9a00"] } },
+    { "effect": { "type": "static", "direction": "right",
+                  "colors": ["#1a1a4a"] }, "brightness": 0.15 }
+  ]
+}

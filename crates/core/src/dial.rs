@@ -11,12 +11,14 @@ use crate::{effect::EffectKind, scene::Scene};
 mod plain;
 mod reactive_energy;
 mod reactive_slow;
+mod shapes;
 mod space_fire;
 mod water_patterns;
 
 pub use plain::*;
 pub use reactive_energy::*;
 pub use reactive_slow::*;
+pub use shapes::*;
 pub use space_fire::*;
 pub use water_patterns::*;
 
@@ -324,6 +326,10 @@ impl EffectKind {
                 Scene::Portal => portal::ALL,
                 Scene::Dominoes => dominoes::ALL,
                 Scene::Echo => echo::ALL,
+                Scene::Zip => zip::ALL,
+                Scene::FallingBlocks => falling_blocks::ALL,
+                Scene::PaperFan => paper_fan::ALL,
+                Scene::TugOfWar => tug_of_war::ALL,
             },
         }
     }

@@ -1,0 +1,14 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Yellow raincoat",
+  "meta": { "author": "led-setter", "description": "Each press unzips a yellow board and shows its blue lining.",
+            "tags": ["reactive", "colourful"], "app": "1.0.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "zip", "speed": 1, "direction": "right",
+                  "colors": ["#0a4aff", "#8ad8ff"] }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "right",
+                  "colors": ["#ffd800", "#ffb800"] }, "brightness": 0.85 }
+  ]
+}

@@ -466,6 +466,36 @@ scenes! {
             covers: false,
         },
 
+        // Shapes that open, stack, unfold and take sides.
+        Zip {
+            label: "Zip",
+            description: "Each press unzips its row to the lining; let go and the sliders close it again.",
+            colors: [0x0a4aff, 0xc8e8ff],
+            direction: false,
+            covers: false,
+        },
+        FallingBlocks {
+            label: "Falling blocks",
+            description: "Each press drops a block; they pile up, and a full row glows and is gone.",
+            colors: [0xd8ff1a, 0xff2e88, 0x00d6c8, 0xff9a00],
+            direction: false,
+            covers: false,
+        },
+        PaperFan {
+            label: "Paper fan",
+            description: "A fan unfolds rib by rib from each key, sways while you hold it and folds up again.",
+            colors: [0xffd23a, 0x00e0a0, 0x0a6cff],
+            direction: false,
+            covers: false,
+        },
+        TugOfWar {
+            label: "Tug of war",
+            description: "Each key pushes the border to the other side; at the edge of the board one side wins.",
+            colors: [0xff3a1f, 0x00d0b0],
+            direction: false,
+            covers: false,
+        },
+
         // End of the reactive scenes.
     }
 }

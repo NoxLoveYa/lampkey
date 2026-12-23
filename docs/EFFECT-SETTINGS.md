@@ -443,6 +443,29 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 - Gravity well shades the layers below, so alone it shows little of `dark`: its check runs over a white Still.
 - Supernova, Fireworks and Meteor strike all end in a round glow. `torn`, `fall` and `trail` keep them apart in presets.
 
+### 5.6 Reactive, shapes (`dial/shapes.rs`)
+
+Scenes made after this spec, with their settings from the start.
+
+| Effect | id | Label | Min / default / max | What |
+|---|---|---|---|---|
+| Zip | reach | How far it opens | 3 / 15 / 15 keys | to each side; 15 is the whole row |
+| | close | Time to close | 0.2 / 0.7 / 3 s | after the key is let go |
+| | height | Rows that open | 1 / 3 / 5 | step 2: the row of the key is the middle one |
+| | slider | Slider | 0 / 100 / 100% | its light; 0 is hidden |
+| Falling blocks | width | Block width | 1 / 2 / 4 keys | step 0.5; whole columns that fill the board, so about |
+| | fall | Speed of fall | 2 / 6 / 15 | rows a second at speed 1 |
+| | stay | Blocks lie for | 1 / 6 / 20 s | from where they land to dark |
+| | highest | Highest pile | 1 / 3 / 4 | rows |
+| Paper fan | size | Size | 2 / 4 / 7 keys | step 0.5; from the key to the rim |
+| | opening | Opening angle | 60 / 120 / 240 | degrees, step 10 |
+| | ribs | Ribs | 3 / 5 / 9 | |
+| | fold | Time to fold | 0.2 / 0.5 / 2 s | after the key is let go |
+| Tug of war | push | Push of a key | 0.3 / 1 / 3 keys | |
+| | drift | Back to middle | 1 / 3 / 15 s | with nobody typing; dark 2 s later |
+| | glow | Glow of sides | 0 / 50 / 100% | 0 is the border alone, 100 two full halves |
+| | jagged | Jagged border | 0 / 100 / 100% | 0 is a straight line |
+
 ## 6. Build plan
 
 Nothing is compiled on the owner's PC. GitHub runs the checks: `effects.yml` on every push to `fx*` (core and effects), and `ci.yml`

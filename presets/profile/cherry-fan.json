@@ -1,0 +1,14 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Cherry fan",
+  "meta": { "author": "led-setter", "description": "Pink paper fans open and fold over sage green.",
+            "tags": ["reactive", "calm"], "app": "1.0.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "paper_fan", "speed": 0.5, "direction": "right",
+                  "colors": ["#fff0f4", "#ff8ab0", "#ff4f80"] }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "right",
+                  "colors": ["#6ab070", "#9ad08a"] }, "brightness": 0.5 }
+  ]
+}
