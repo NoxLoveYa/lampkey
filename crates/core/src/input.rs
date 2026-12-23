@@ -20,9 +20,9 @@ impl Usages {
 
     /// What differs in `now`: `(usage, down)` for each key that went down or up.
     pub fn changes(self, now: Self) -> impl Iterator<Item = (u8, bool)> {
-        (0..=u8::MAX).filter_map(move |u| {
-            (self.contains(u) != now.contains(u)).then(|| (u, now.contains(u)))
-        })
+        (0..=u8::MAX)
+            .filter(move |&u| self.contains(u) != now.contains(u))
+            .map(move |u| (u, now.contains(u)))
     }
 }
 
