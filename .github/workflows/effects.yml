@@ -36,6 +36,8 @@ jobs:
           "$sheet" dials --out sheets/dials
           "$sheet" tide --set rest_low=3 --set rest_high=3 --span 13 --out sheets/dials
           "$sheet" tide --set low=40 --set high=70 --out sheets/dials
+          for s in "snowfall --set deep=80" "snowfall --set deep=0" snowfall "snake --set full=70" snake; do "$sheet" $s --span 90 --out sheets/long; done
+          for s in rain fireflies oil_slick kaleidoscope; do "$sheet" $s --span 36 --out sheets/long; done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sheets
