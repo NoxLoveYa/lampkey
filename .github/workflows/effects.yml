@@ -17,16 +17,6 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Temporary: the window's tests of the reworked presets.
-  gui:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo test -p gui --locked --no-fail-fast
   # The two jobs start together: a picture never waits for a test.
   sheets:
     runs-on: ubuntu-latest
