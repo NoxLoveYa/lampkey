@@ -91,7 +91,8 @@ export async function effectSettingsChecks() {
       check(`effects: ${dial} back to its default leaves the file without settings`, (await tide.file()).schema === 4 && !(await tide.settings()) && await p.ev(`document.activeElement === document.querySelector('.dial[data-dial="${dial}"] input')`));
     }
 
-    await slide(p, 'low', 60);
+    await slide(p, 'high', 50);
+    await slide(p, 'low', 60); // 20 under the highest point at least
     const up = await tide.settings();
     check('effects: the lowest point pushes the highest along', up.low === 60 && up.high === 80 && (await shown(p, 'high')) === '80%', JSON.stringify(up));
     await slide(p, 'high', 40);
@@ -145,9 +146,10 @@ export async function effectSettingsChecks() {
     for (const width of [390, 320]) {
       await p.resize(width, 844);
       await p.ev(`${OPEN} || ${BUTTON}.click()`);
-      const out = await p.ev(`[...document.querySelectorAll('.dials button, .dials input, .dials output, .dial__name')].filter((e) => { const b = e.getBoundingClientRect(); return b.left < 0 || b.right > innerWidth; }).length`);
+      const out = await p.ev(`(() => { const sheet = document.querySelector('.tune').getBoundingClientRect(); return [...document.querySelectorAll('.dials button, .dials input, .dials output, .dial__name')].filter((e) => { const b = e.getBoundingClientRect(); return b.left < sheet.left || b.right > sheet.right || e.scrollWidth > e.clientWidth + 1; }).length; })()`);
+      const head = await p.ev(`[...document.querySelectorAll('.dials__head button')].map((b) => { const r = b.getBoundingClientRect(); return Math.round(r.top + r.height / 2); })`);
       const narrowest = await p.ev(`Math.min(...[...document.querySelectorAll('.dial input[type="range"]')].map((i) => i.getBoundingClientRect().width))`);
-      check(`effects: the settings fit a ${width} px wide phone`, (await p.ev(WIDE)) <= 0 && out === 0 && narrowest >= 64, `${await p.ev(WIDE)} px sideways, ${out} controls outside, narrowest slider ${narrowest} px`);
+      check(`effects: the settings fit a ${width} px wide phone`, (await p.ev(WIDE)) <= 0 && out === 0 && narrowest >= 64 && Math.abs(head[0] - head[1]) <= 2, `${await p.ev(WIDE)} px sideways, ${out} controls outside, narrowest slider ${narrowest} px`);
       await p.ev(`document.querySelector('.tune').scrollIntoView({ block: 'start', behavior: 'instant' })`);
       await shot(p, `phone-${width}-tide-settings`);
     }
