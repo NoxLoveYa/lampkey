@@ -328,7 +328,7 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | bend | Bends | 0 / 100 / 180% | `BEND` |
 | | dark | Dark film | 0 / 100 / 150% | gap 0.62, 0.21 |
 | Vortex | arms | Arms | 1 / 2 / 3 | `ARMS` |
-| | wind | Winding | 0 / 100 / 220% | `WIND` |
+| | wind | Winding | 0 / 100 / 220% | `WIND`; drawn at most 150% with 2 arms, 100% with 3 |
 | | hole | Hole size | 0.4 / 1 / 2.5 keys | `HOLE` |
 | Kaleidoscope | mirrors | Mirrors | 3 / 6 / 12 | `MIRRORS` |
 | | size | Shape size | 70 / 100 / 170% | `WIDTH` |

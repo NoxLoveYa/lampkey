@@ -56,7 +56,11 @@ impl Vortex {
             way,
             flow,
             arms: dials.get(&vortex::ARMS),
-            wind: WIND * dials.part(&vortex::WIND),
+            // More arms take less winding: beyond this the spiral is noise.
+            wind: WIND
+                * dials
+                    .part(&vortex::WIND)
+                    .min(3.0 / dials.get(&vortex::ARMS)),
             hole: dials.get(&vortex::HOLE),
         }
     }
@@ -87,5 +91,30 @@ impl Effect for Vortex {
             *px = Rgba::opaque(dim(gradient::looped(&self.colors, hue), level));
         }
         next_frame(ctx.t)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use led_core::{Dials, Scene};
+
+    use super::*;
+    use crate::testing::{board_60, ms, params, render};
+
+    #[test]
+    fn the_winding_is_capped_by_the_arms() {
+        let grid = crate::KeyGrid::from_layout(&board_60());
+        let frame = |arms: f32, wind: f32| {
+            let mut dials = Dials::default();
+            dials.set(vortex::ALL, "arms", arms);
+            dials.set(vortex::ALL, "wind", wind);
+            let mut p = params(Scene::Vortex.default_colors(), 1.0);
+            p.dials = dials;
+            render(&mut Vortex::new(p), &grid, ms(3000), &[]).0
+        };
+        for (arms, most) in [(1.0, 220.0), (2.0, 150.0), (3.0, 100.0)] {
+            assert_eq!(frame(arms, 220.0), frame(arms, most), "{arms} arms");
+            assert_ne!(frame(arms, most), frame(arms, most - 30.0), "{arms} arms");
+        }
     }
 }
