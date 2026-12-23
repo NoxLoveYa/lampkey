@@ -28,6 +28,7 @@ mod presets;
 pub mod preview;
 pub use presets::{ReadYours, Yours};
 mod reference_layout;
+pub mod roles;
 pub mod sample;
 pub mod sdk;
 mod selection;

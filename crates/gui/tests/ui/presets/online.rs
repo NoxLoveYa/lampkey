@@ -285,12 +285,12 @@ fn a_preset_that_stays_open_is_downloaded_and_one_passed_over_is_not() {
     settle();
     let picker = on.c.window.global::<PickerUi>();
     picker.invoke_pick_tab(1);
-    settle();
-    let offered: Vec<String> = picker
-        .get_cards()
-        .iter()
-        .map(|c| c.name.to_string())
-        .collect();
+    let mut offered: Vec<String> = Vec::new();
+    for role in 0..4 {
+        picker.invoke_pick_chip(role);
+        settle();
+        offered.extend(picker.get_cards().iter().map(|c| c.name.to_string()));
+    }
     assert!(offered.contains(&name) && !offered.contains(&"Tide".to_owned()));
 
     // It is downloaded once, also when the app starts again.

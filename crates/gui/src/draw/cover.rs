@@ -5,7 +5,7 @@ use std::time::Duration;
 use led_core::{Layer, Layout, Rgb};
 use slint::Image;
 
-use super::{Board, Crop, Place, Style};
+use super::{Board, Crop, Marks, Place, Style};
 use crate::thumbs::{self, Player, STILL};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,20 +59,31 @@ impl Cover {
 
     pub fn still(&mut self) -> Image {
         // A player of its own: an animated cover goes on where it was.
+        self.press(STILL);
         let colors = self
             .still
             .get_or_insert_with(|| Player::new(&self.stage, &self.layers).colors_at(STILL));
         self.board.draw(colors)
     }
 
-    /// The picture at `t`, the time since any fixed start. It loops every 2.5 seconds, and one at [`STILL`] is
+    /// The picture at `t`, the time since any fixed start. It loops every 2 to 3 seconds, and one at [`STILL`] is
     /// the still picture.
     pub fn frame(&mut self, t: Duration) -> Image {
         if !self.moves() {
             return self.still();
         }
         let colors = self.player.colors_at(t);
+        self.press(t);
         self.board.draw(&colors)
+    }
+
+    /// Shows the keys down that the lighting answers to at `t`.
+    fn press(&mut self, t: Duration) {
+        let down = thumbs::pressed(&self.stage, &self.layers, t);
+        self.board.set_marks(Marks {
+            down,
+            ..Marks::default()
+        });
     }
 
     /// Colours instead of a lighting, one per key: a profile that is not loaded yet.
@@ -150,6 +161,62 @@ mod tests {
             let middle = |r: [f32; 4]| r[0] + r[2] / 2.0;
             let (at, now) = (middle(key.rect), middle(moved.rect));
             assert!((now - (at / right).min(1.0) * layout.size[0]).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn a_typing_card_is_never_without_an_answer() {
+        let layout = test_layout("60he-plus-ansi");
+        let ground = Rgb::new(44, 44, 48);
+        let size = (190, 92);
+        for e in crate::effect_list::all() {
+            if !e.kind.needs_input() {
+                continue;
+            }
+            let mut layer = demo_layer(e.kind);
+            let card = crate::effect_list::card(&layer.effect);
+            if let Some(speed) = card.speed {
+                crate::layer_view::set_speed(&mut layer.effect, speed);
+            }
+            let framing = if card.close {
+                Framing::CloseUp(Crop::Letters)
+            } else {
+                Framing::Full
+            };
+            let place = match framing {
+                Framing::Full => Place::fit(layout.size, size, 8.0, f32::MAX),
+                Framing::CloseUp(crop) => Place::close_up(layout.size, size, crop),
+            };
+            let layers = [
+                layer,
+                led_core::Layer::new(led_core::EffectSpec::solid(ground)),
+            ];
+            let mut c = Cover::new(
+                &layout,
+                &layers,
+                size,
+                framing,
+                Style::card(true, 1.0, 12.0),
+            );
+            // From the still picture, where a card starts, over two loops.
+            for t in (1100..7000).step_by(50) {
+                let colors = c.player.colors_at(Duration::from_millis(t));
+                let answers = (layout.keys.iter().zip(&colors))
+                    .filter(|(key, color)| {
+                        let [x, y, w, h] = key.rect;
+                        let x = place.x as f32 + (x + w / 2.0) * place.unit as f32;
+                        let y = place.y as f32 + (y + h / 2.0) * place.unit as f32;
+                        let seen = (0.0..190.0).contains(&x) && (0.0..92.0).contains(&y);
+                        let off = [
+                            color.r.abs_diff(ground.r),
+                            color.g.abs_diff(ground.g),
+                            color.b.abs_diff(ground.b),
+                        ];
+                        seen && off.into_iter().max() > Some(40)
+                    })
+                    .count();
+                assert!(answers >= 2, "{} at {t} ms: {answers} keys", e.id);
+            }
         }
     }
 }

@@ -1,4 +1,5 @@
 import { MenuRow } from "../parts/menu.slint";
+import { RoleWord } from "../parts/role.slint";
 
 // Layers of a look.
 
@@ -7,8 +8,8 @@ export struct LayersCard {
     name: string,
     hidden: bool,
     chosen: bool,
-    // "Hidden under Candy wave": a full layer above it.
-    under: string,
+    // What it is at its place: the lowest one is the base, if its effect can be one.
+    role: RoleWord,
     // How it meets the layers below, when that is not Blend.
     mix: string,
 }
@@ -24,6 +25,8 @@ export global LayersUi {
     in property <string> sub;
     in property <[LayersCard]> cards;
     in property <[image]> pictures;
+    // The lowest layer is none that lights the whole keyboard.
+    in property <bool> no-base;
     in property <bool> can-add;
     in property <string> add-tip;
     // Of the chosen layer.

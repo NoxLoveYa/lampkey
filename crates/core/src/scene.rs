@@ -15,7 +15,7 @@ const FULL_ENOUGH: [Scene; 6] = [
     Scene::LavaLamp,
     Scene::Tide,
     Scene::AuroraCurtains,
-    Scene::InkInWater,
+    Scene::DrippingGoo,
 ];
 
 /// What a scene says about itself.

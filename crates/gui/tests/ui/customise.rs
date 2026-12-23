@@ -560,6 +560,7 @@ fn the_layer_stays_on_the_way_back() {
     go(window, Screen::Customise);
     c.pump();
     assert_eq!(ui(&c).get_effect(), "Wave");
+    assert_eq!(ui(&c).get_role().word, "Base");
 }
 
 #[test]

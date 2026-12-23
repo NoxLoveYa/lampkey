@@ -22,7 +22,7 @@ use crate::{
     draft::Draft,
     draw::Framing,
     layer_view::{self, DIRECTIONS},
-    picker,
+    picker, roles,
 };
 
 /// The area `customise`: `ui/customise`.
@@ -328,6 +328,7 @@ impl App {
             ui.set_sub_rest(format!(", layer {} of {}{unsaved}", i + 1, layers.len()).into());
             let effect = &layer.effect;
             ui.set_effect(layer_view::effect_name(layer).into());
+            ui.set_role(roles::marked(roles::in_place(layers)[i]));
 
             // Motion.
             let speed = layer_view::speed(effect);

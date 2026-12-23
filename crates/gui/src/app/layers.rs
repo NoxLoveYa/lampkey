@@ -5,7 +5,9 @@ mod mix;
 
 use std::rc::Rc;
 
-use led_core::{BlendMode, Layer, ProfileId, effect::MAX_LAYERS, preset::Preset};
+use led_core::{
+    BlendMode, EffectSpec, Layer, ProfileId, Rgb, Role, effect::MAX_LAYERS, preset::Preset,
+};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{
@@ -21,6 +23,7 @@ use crate::{
     draw::{Crop, Framing},
     effect_list, layer_view,
     presets::{self, Subject},
+    roles,
     sample::with_layout,
     stack, thumbs,
 };
@@ -132,8 +135,17 @@ impl Area for Layers {
     }
 }
 
+/// What a layer that lies on a base has under it in its picture: light enough to be keys that are on, and no colour of
+/// its own.
+const GROUND: Rgb = Rgb::new(44, 44, 48);
+
+pub(super) fn ground() -> Layer {
+    Layer::new(EffectSpec::solid(GROUND))
+}
+
 /// The picture of a layer: the layer alone, at full strength, also while it is hidden. `whole`: never from close up.
-pub(super) fn cover_of(layer: &Layer, whole: bool) -> CoverSpec {
+/// `over`: it lies on a base, which is there as a dim ground, so that it does not pass for all of the light.
+pub(super) fn cover_of(layer: &Layer, whole: bool, over: bool) -> CoverSpec {
     let mut shown = layer.clone();
     shown.enabled = true;
     shown.opacity = 1.0;
@@ -145,7 +157,7 @@ pub(super) fn cover_of(layer: &Layer, whole: bool) -> CoverSpec {
     }
     CoverSpec {
         layout: None,
-        art: Art::Layers(vec![shown]),
+        art: Art::Layers(std::iter::once(shown).chain(over.then(ground)).collect()),
         // Its own keys can be anywhere.
         framing: if card.close && !whole && layer.mask.is_none() {
             Framing::CloseUp(Crop::Letters)
@@ -154,22 +166,19 @@ pub(super) fn cover_of(layer: &Layer, whole: bool) -> CoverSpec {
         },
     }
 }
+
 fn cards(draft: &Draft) -> Vec<LayersCard> {
     let layers = &draft.profile().layers;
-    let covered = stack::covered_by(layers);
     layers
         .iter()
-        .zip(covered)
+        .zip(roles::in_place(layers))
         .enumerate()
-        .map(|(i, (layer, by))| LayersCard {
+        .map(|(i, (layer, role))| LayersCard {
             name: layer_view::title(layer).into(),
             hidden: !layer.enabled,
             chosen: draft.selected() == Some(i),
-            under: by
-                .map(|by| format!("Hidden under {}", layer_view::title(&layers[by])))
-                .unwrap_or_default()
-                .into(),
-            mix: if by.is_none() && !layer.blend.is_default() && mix::can(layers, i) {
+            role: roles::marked(role),
+            mix: if !layer.blend.is_default() && mix::can(layers, i) {
                 mix::name(layer.blend)
             } else {
                 ""
@@ -198,7 +207,7 @@ fn put_layers(draft: &mut Draft, layers: &[Layer], selected: Option<usize>) {
 /// The layers of a look before an edit, for its "Undo".
 pub(super) struct Before {
     look: ProfileId,
-    layers: Vec<Layer>,
+    pub(super) layers: Vec<Layer>,
     pub(super) selected: Option<usize>,
 }
 
@@ -272,6 +281,7 @@ impl App {
                 ui.set_title(self.look_name().into());
                 ui.set_sub(SharedString::new());
                 ui.set_moves(false);
+                ui.set_no_base(false);
             });
             sync_model(&self.state.borrow().layers.cards, Vec::new());
             sync_model(&self.state.borrow().layers.look_rows, Vec::new());
@@ -300,7 +310,12 @@ impl App {
             let held = s.layers.drag.is_some();
             let cards = (!held).then(|| cards(draft));
             // Side by side they are one stack, so all show the same keyboard.
-            let specs = layers.iter().map(|l| cover_of(l, true)).collect::<Vec<_>>();
+            let specs = layers
+                .iter()
+                .map(|l| cover_of(l, true, l.effect.kind().role() != Role::Base))
+                .collect::<Vec<_>>();
+            let no_base = !layers.is_empty() && !roles::has_base(layers);
+            let cards = cards.map(|cards| (cards, no_base));
             (cards, (!held).then_some(specs), chosen, layers.len())
         };
         let window = self.window.upgrade();
@@ -337,7 +352,8 @@ impl App {
                 ui.set_stop(0);
             }
         });
-        if let Some(cards) = cards {
+        if let Some((cards, no_base)) = cards {
+            self.with_layers(|ui| ui.set_no_base(no_base));
             let model = self.state.borrow().layers.cards.clone();
             sync_model(&model, cards);
         }

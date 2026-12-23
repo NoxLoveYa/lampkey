@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     CoverGroup, LightingCard, LightingState as HeadState, LightingUi, MainWindow, MenuRow, Screen,
-    draw::Framing, layer_view, preset_list, sample,
+    draw::Framing, layer_view, preset_list, roles, sample,
 };
 
 /// The area `lighting`: `ui/lighting`.
@@ -229,6 +229,7 @@ impl App {
             .map(|look| LightingCard {
                 name: look.name.as_str().into(),
                 note: if look.not_saved { "Not saved" } else { "" }.into(),
+                ..LightingCard::default()
             })
             .collect();
         sync_model(&self.state.borrow().lighting.looks, cards);
@@ -274,9 +275,12 @@ impl App {
                     continue;
                 }
                 keys.push(key.to_owned());
+                let parts = roles::made_of(&layers);
                 cards.push(LightingCard {
                     name: name.into(),
-                    note: Default::default(),
+                    made: roles::row(&parts),
+                    made_text: roles::words(&parts).into(),
+                    ..LightingCard::default()
                 });
                 covers.push(CoverSpec {
                     layout: None,

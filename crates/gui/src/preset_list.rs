@@ -2,10 +2,12 @@
 //! moods, and the line of its card.
 
 use led_core::{
-    Layer,
+    Layer, Role,
     preset::{Kind, Preset, effect_kind_of_type},
     preset_index::IndexEntry,
 };
+
+use crate::{LayerRole, roles};
 
 pub const WARM_WHITE: &str = "effect/warm-white";
 
@@ -45,7 +47,7 @@ pub fn warm_white() -> Preset {
 }
 
 /// What the page reads of a preset, on disk or only in the online index.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Card {
     pub kind: Kind,
     pub name: String,
@@ -55,6 +57,12 @@ pub struct Card {
     /// The effects of its layers, as the screens name them, each once.
     pub effects: Vec<String>,
     pub typing: bool,
+    /// Something in it moves without a key press.
+    pub moves: bool,
+    /// What it is made of, from the ground up; empty when the online list does not say.
+    pub parts: Vec<LayerRole>,
+    /// It has no base: it is made to lie on a look (`roles::lies_over`).
+    pub over: bool,
     /// The most colours one layer has.
     pub colors: usize,
     /// Made by a newer led-setter: its version, empty when unknown.
@@ -78,6 +86,9 @@ impl Card {
             tags: preset.meta.tags.clone(),
             effects,
             typing: preset.layers.iter().any(Layer::needs_input),
+            moves: roles::moves(&preset.layers),
+            parts: roles::made_of(&preset.layers),
+            over: roles::lies_over(&preset.layers),
             colors: preset
                 .layers
                 .iter()
@@ -88,9 +99,11 @@ impl Card {
         }
     }
 
-    /// An online preset that is not downloaded: the index has no layers, so typing is what its tags say.
+    /// An online preset that is not downloaded: the index has no layers, so typing and motion are what its tags say.
     pub fn of_index(entry: &IndexEntry) -> Self {
         let effect = entry.effect.as_deref().and_then(effect_kind_of_type);
+        let role = effect.map(|kind| kind.role());
+        let tagged = |tag: &str| entry.tags.iter().any(|t| t == tag);
         Self {
             kind: entry.kind,
             name: entry.name.clone(),
@@ -101,7 +114,10 @@ impl Card {
                 .map(|kind| kind.label().to_owned())
                 .into_iter()
                 .collect(),
-            typing: entry.tags.iter().any(|t| t == "reactive"),
+            typing: tagged("reactive"),
+            moves: tagged("animated"),
+            parts: role.map(roles::of).into_iter().collect(),
+            over: matches!(role, Some(Role::Animated | Role::Reactive)),
             colors: entry.colors.len(),
             needs: entry.needs_newer_app().then(|| {
                 let version = entry.app.as_deref().unwrap_or_default();
@@ -126,24 +142,17 @@ impl Card {
     }
 }
 
-/// The mood chips besides "All".
+/// The moods of the filter menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mood {
     Calm,
     Warm,
     Cool,
     Colourful,
-    Typing,
 }
 
 impl Mood {
-    pub const ALL: [Mood; 5] = [
-        Mood::Calm,
-        Mood::Warm,
-        Mood::Cool,
-        Mood::Colourful,
-        Mood::Typing,
-    ];
+    pub const ALL: [Mood; 4] = [Mood::Calm, Mood::Warm, Mood::Cool, Mood::Colourful];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -151,7 +160,6 @@ impl Mood {
             Mood::Warm => "Warm",
             Mood::Cool => "Cool",
             Mood::Colourful => "Colourful",
-            Mood::Typing => "Reacts to typing",
         }
     }
 
@@ -165,7 +173,6 @@ impl Mood {
             Mood::Colourful => {
                 tagged("neon") || tagged("pastel") || tagged("colorful") || card.colors >= 5
             }
-            Mood::Typing => card.typing,
         }
     }
 }
@@ -226,7 +233,7 @@ mod tests {
         assert!(candy.found("pastel") && candy.found("wave"), "tag, effect");
         assert!(Mood::Colourful.has(&candy) && Mood::Colourful.has(&card("effect/rainbow")));
         assert!(!Mood::Colourful.has(&card(WARM_WHITE)) && Mood::Warm.has(&card(WARM_WHITE)));
-        assert!(Mood::Typing.has(&card("profile/frost")) && !Mood::Typing.has(&candy));
+        assert!(card("profile/frost").typing && !candy.typing);
     }
 
     #[test]

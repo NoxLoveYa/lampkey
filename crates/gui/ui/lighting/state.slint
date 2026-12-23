@@ -1,4 +1,5 @@
 import { MenuRow } from "../parts/menu.slint";
+import { RoleWord } from "../parts/role.slint";
 
 // Lighting: the look on the keyboard and the strip.
 
@@ -10,6 +11,9 @@ export struct LightingCard {
     name: string,
     // "Not saved".
     note: string,
+    // What a preset is made of, from the ground up.
+    made: [RoleWord],
+    made-text: string,
 }
 
 // What the area shows and asks for; `src/app/lighting.rs` fills it. See `ui/README.md`.

@@ -7,13 +7,13 @@
 
 use std::time::{Duration, Instant};
 
-use gui::{Screen, client::Incoming};
+use gui::{PickerUi, Screen, client::Incoming};
 use led_core::{
     DeviceId, Frame, Layer, Layout,
     device::{Event, Topic},
     ipc::Request,
 };
-use slint::platform::software_renderer::PremultipliedRgbaColor;
+use slint::{ComponentHandle as _, platform::software_renderer::PremultipliedRgbaColor};
 
 use crate::support::{
     HEIGHT, WIDTH, advance,
@@ -29,16 +29,19 @@ const TICKS: usize = 300;
 #[ignore = "timing: run it in release, see the head of the file"]
 fn ticks() {
     for (size, scale) in [((WIDTH, HEIGHT), 1.0), ((1920, 1080), 1.5)] {
-        for (name, screen) in [
-            ("Lighting", Screen::Lighting),
-            ("Customise", Screen::Customise),
-            ("Layers", Screen::Layers),
-            ("Effect picker", Screen::Picker),
-            ("Presets", Screen::Presets),
+        // Of the picker every page that moves: it opens on the one of the chosen layer, here the still one of Painted.
+        for (name, screen, page) in [
+            ("Lighting", Screen::Lighting, None),
+            ("Customise", Screen::Customise, None),
+            ("Layers", Screen::Layers, None),
+            ("Picker, base", Screen::Picker, Some(0)),
+            ("Picker, animated", Screen::Picker, Some(1)),
+            ("Picker, reactive", Screen::Picker, Some(2)),
+            ("Presets", Screen::Presets, None),
         ] {
             report(
                 &format!("{}x{} x{scale} {name}", size.0, size.1),
-                screen,
+                (screen, page),
                 size,
                 scale,
             );
@@ -64,7 +67,12 @@ fn frames(layout: &Layout, layers: &[Layer]) -> Vec<Frame> {
         .collect()
 }
 
-fn report(name: &str, screen: Screen, (width, height): (u32, u32), scale: f32) {
+fn report(
+    name: &str,
+    (screen, page): (Screen, Option<i32>),
+    (width, height): (u32, u32),
+    scale: f32,
+) {
     let c = Ctx::new();
     let layout = provider_wooting::models::load_layout("wooting/60he-plus-ansi").unwrap();
     {
@@ -76,6 +84,9 @@ fn report(name: &str, screen: Screen, (width, height): (u32, u32), scale: f32) {
     set_scale(scale);
     let mut log = c.pump();
     go(&c.window, screen);
+    if let Some(page) = page {
+        c.window.global::<PickerUi>().invoke_pick_chip(page);
+    }
     log.extend(c.pump());
     // The daemon sends frames only while they are wanted.
     let live = log

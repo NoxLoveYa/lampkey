@@ -29,8 +29,9 @@ pub enum Direction {
     Down,
 }
 
-/// What an effect is for in a look. A look, and every preset, stands on one base layer; the others lie on top of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// What an effect is for in a look, from the ground up. A look, and every preset, stands on one base layer; the others
+/// lie on top of it, in this order when they are added.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Role {
     /// Lights the board on its own: the lowest layer.
     Base,

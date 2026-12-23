@@ -262,7 +262,7 @@ mod tests {
         assert_eq!(d.selected(), Some(0));
         assert_eq!(d.profile().layers[0].effect.kind(), EffectKind::Ripple);
         assert_eq!(d.profile().layers[1].effect.kind(), EffectKind::Static);
-        // A full-key effect goes under the reactive layer, just above the Static one.
+        // A base goes under the reactive layer, just above the Static one.
         assert!(add(&mut d, EffectKind::Breathing));
         assert_eq!(d.selected(), Some(1));
         let kinds: Vec<_> = d.profile().layers.iter().map(|l| l.effect.kind()).collect();

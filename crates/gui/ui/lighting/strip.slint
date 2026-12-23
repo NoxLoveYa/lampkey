@@ -248,6 +248,8 @@ export component Strip inherits Rectangle {
                     picture: LightingUi.preset-covers[i];
                     text: preset.name;
                     note: preset.note;
+                    made: preset.made;
+                    made-text: preset.made-text;
                     chosen: i == LightingUi.chosen-preset;
                     tab-stop: root.looks + i == root.stop;
                     called <=> root.called-preset;

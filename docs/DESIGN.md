@@ -23,6 +23,7 @@ the pictures of cards are `crates/gui/src/draw/` and `ui/board.slint`; they are 
 | `page` | `#171614` | `#f1eee9` | window; the light fades into it |
 | `sheet` | `#201e1c` | `#faf8f5` | dock with settings, ground of a picture |
 | `tone` / `tone-2` | `#2b2926` / `#3a3733` | `#e9e5de` / `#d8d3ca` | control at rest / under the pointer |
+| `lifted` / `lifted-2` | `#3a3733` / `#484540` | `#ffffff` / `#f4f1ec` | card that lies on `tone` / under the pointer |
 | `ink` / `on-ink` | `#f6f3ee` / `#171614` | `#1d1b19` / `#faf8f5` | text, main button, chosen state / text on it |
 | `soft` | `#bdb7af` | `#534d46` | second-level text |
 | `pop` / `pop-tone` | `#2b2926` / `#3a3733` | `#ffffff` / `#f0ede8` | menus and dialogs / control on them |
@@ -92,9 +93,18 @@ opacity on single items, and the reason is in the tooltip.
 | Band | 48 high, r 12, `tone`, above page content | icon, sentence, one action. For offline, loading, a file that could not be read |
 | Empty state | centred h2, sentence, one or two buttons | |
 
-**Pictures.** A small card always shows the whole board. Only large cards may come close to a corner, and only for Still,
-Breathing, Colour cycle and Key fade. A still picture of a pulsing effect uses the brightest of a few sampled moments, so no card
-is black. A picture is made when it scrolls into view; until then the card is `sheet`.
+**Roles.** Every layer has one role, said with the same word and mark on every screen: **Base** (solid tile; lights the whole
+keyboard), **Animated** (two waves; moves over the base), **Reactive** (a key with rays; answers to typing), **Painted** (brush;
+keys coloured by hand), always in this order, from the ground up. An effect has the role `EffectKind::role()`. In a look its
+place counts too: only the lowest layer can be the base. A base effect that lies higher is Animated, or **Colour** (a drop)
+when it stands still. Words, marks and places come from `src/roles.rs` and `parts/role.slint`. A mark is `soft` and never
+coloured; where it stands alone, the tooltip or the accessible name has the word.
+
+**Pictures.** A card of the strip always shows the whole board. Large cards come close for Still, Breathing, Colour cycle and
+Key fade, cards of the picker for effects of single keys (`effect_list::card`). A layer that lies on a base has a dim ground
+under it in its picture. One that answers to typing shows keys being pressed, slowed down so that an answer is always in
+sight; the real keyboard is not read. A still picture of a pulsing effect uses the brightest of a few sampled moments, so no
+card is black. A picture is made when it scrolls into view; until then the card is `sheet`.
 
 **Legends** on lit keys are pure black or white, whichever has more contrast on the cap (at least 4.5:1 on any colour).
 
@@ -140,7 +150,7 @@ Dock, sheet, three columns 164 / rest / 316, gap 36 (narrow 136 / rest / 268, ga
 
 | Column | Content |
 |---|---|
-| Effect | its moving picture 82 high (72), a row with the effect's name (opens the picker), a row "Layers 3" |
+| Effect | its moving picture 82 high (72), a row with the effect's name and under it the role (opens the picker), a row "Layers 3" |
 | Colours | swatches 52 high (46) sharing the width, "+" to add one between; above 8 colours two rows of 8; at most 16. Below: "Ready-made colours", six blends and "More" (12, by name) that change the colours only |
 | Motion | Speed 0.1x to 4.0x, Direction (four arrows), Brightness, "Keys: All keys" (opens Keys). Only rows the effect has |
 
@@ -152,18 +162,23 @@ Dock, sheet, three columns 164 / rest / 316, gap 36 (narrow 136 / rest / 268, ga
   after one use. Clear all can be undone from its toast.
 
 ### 5.4 Layers (`app-layers*`)
-Dock, sheet. Row: "Layers", "The first one lies on top", then for the chosen layer Strength, Mix, its keys, "..."
-(Rename, Duplicate, Save as a preset, Delete), and Add. The hint goes when long texts leave no room for all of it. Below: one card per layer, 6 columns, 112 high (102), picture, name, eye. From 7 layers on,
-two rows of 8, 52 high (48): all 16 fit without scrolling. Chosen = `ink` fill. Hidden = picture at 30 %, crossed eye.
+Dock, sheet. Row: "Layers", "The first one lies on top", then for the chosen layer Strength, Mix, its keys, "..." (Rename,
+Duplicate, Save as a preset, Delete), and Add. The hint goes when long texts leave no room for all of it. Below: one card per
+layer, top first, 6 columns, 110 high (100): picture, name, role, eye. 7 and 8 stand in one row of 8; from 9 on two rows of
+8, 52 high (46), with the mark of the role alone in a corner of the picture: all 16 fit without scrolling. Chosen = `ink`
+fill. Hidden = picture at 30 %, crossed eye.
 
+- **The base is the ground**: a `tone` plate, 6 px larger than the pile, lies under all cards. The card of the base is one with
+  it, those above are `lifted`. One layer alone has no plate.
+- **No base** (the lowest layer is not a base effect): no plate, and after the last card an outlined place "No base yet, Add a
+  base". It opens the picker on Base, and the new layer goes to the bottom. With 16 layers the hint of the row says "This look
+  has no base".
 - Click chooses; a click on the chosen one, or "Edit layer", opens it in Customise.
 - Drag: after 5 px the card follows the pointer, the others make room, the empty place shows a 2 px outline. The keyboard shows
   the new order while dragging.
-- Add opens the picker. The new layer goes where `stack::insert_index` says: painted keys and typing effects on top; a full-key
-  effect just above the topmost layer that lights every key, or at the bottom when there is none. At 16 layers Add is disabled with the reason. The last layer can't be deleted.
-- A layer hidden under a full one keeps today's hint (`stack::covered_by`), as its tooltip and accessible name: "Hidden under
-  Candy wave".
-
+- Add opens the picker on the first role the look has none of: Base, Animated, Reactive. The new layer goes where
+  `stack::insert_index` says: under every layer whose role lies further up, a first base to the bottom. Dragging is free. At 16
+  layers Add is disabled with the reason. The last layer can't be deleted.
 - **Mix** says how the layer meets the ones below it: a menu of eight modes, each with a picture (80x30), its name and one line of
   help. The pictures are the user's own layers from the chosen one down, drawn by the real compositor when the menu opens, with the
   chosen layer at full strength. The names and lines are in `app/layers/mix.rs`.
@@ -171,7 +186,7 @@ two rows of 8, 52 high (48): all 16 fit without scrolling. Chosen = `ink` fill. 
   choice, so closing the menu leaves nothing behind.
 - With no visible layer below, Mix is disabled: "Nothing below to mix with". With one layer it is not there, like Strength.
 - A card whose mode is not Blend says it in a corner of its picture; a low card has the sign of Mix there and the name in its
-  tooltip. Not on the lowest visible layer, where a mode does nothing, and not under "Hidden under ...".
+  tooltip. Not on the lowest visible layer, where a mode does nothing.
 
 ### 5.5 Keys of a layer (`app-keys*`)
 With all keys there is no ring. With a choice, chosen keys have a ring and the others dim. Click or drag on the stage; the first
@@ -180,26 +195,33 @@ Arrows, F keys, Modifiers (only sets the board has), Swap, None. Several lights 
 
 ### 5.6 Effect picker (`app-picker*`)
 Page. Head: back, "Choose an effect" or "Add a layer", "For Candy wave in Candy", segments Effects / Presets / Yours, search.
-Filter row: chips by kind (All, Basics, Sky, Fire, Water, Shapes, Reacts to typing) and "In my colours", which draws every card in
-the layer's colours; in the preset tabs, moods and "Take the colours only".
+Filter row: the four roles as chips with their marks, one open at a time, and "In my colours", which draws every card in the
+layer's colours; in the preset tabs "Take the colours only", which needs no roles. Under the row one line says what the role
+does.
 
-Cards in 5 columns under a heading per kind; an effect that reacts to typing appears in its kind and in the last group. Search
-looks at name, description and kind. Choosing returns to Customise, with a toast to undo it. Keys, strength, mix, brightness
-and visibility of the layer stay. The layer takes the name of the preset, or loses the name an effect gave it; a name the user typed
-stays. It holds 20 or 60 effects without a change: kinds with no effects have no chip and no heading.
+Cards in 5 columns, each effect once. Changing a layer opens on the role of its effect, with that one chosen; adding as in
+5.4. Search looks at name, description and words like "fire", through all roles, with a heading per role. Presets offers
+built-in and downloaded presets of one layer, and the layers above the base out of larger ones; Yours the same of your own.
+Equal ones appear once. A role with nothing says "No painted presets yet" and offers "Show effects". Choosing returns to
+Customise, with a toast to undo it. Keys, strength, mix, brightness and visibility of the layer stay. The layer takes the
+name of the preset, or loses the name an effect gave it; a name the user typed stays.
 
 ### 5.7 Presets (`app-presets*`)
-Page. Head: segments Built in / Yours / Online, search, filter menu (Everything, Whole looks, Single effects; Only what fits my
-keyboard), import. Filter row: mood chips (All, Calm, Warm, Cool, Colourful, Reacts to typing) and the count. Large cards: name,
-one line, **Use**. The line says, first match: "Needs led-setter 0.4 or newer" (Use disabled), "On your keyboard" (button becomes
-Customise), "7 keys need a place", description or author. Badge "In My looks" when saved. Online: nothing is loaded before "Show
-online presets" is pressed. Then loading cards with Stop, or the last list with a band "Can't reach GitHub. ..." and Try again.
-Consent, cache and download rules stay as in `PRESETS.md`.
+Page. Head: segments Built in / Yours / Online, search, filter menu (Mood: Any, Calm, Warm, Cool, Colourful; Only what fits
+my keyboard), import. Filter row: chips All, Still, Moves, Reacts to typing, and the count. Large cards: on the picture a
+pill with the roles, "Base + Reactive" (marks alone from four on; the cards of the strip have marks only), then name, one
+line, **Use**. The line says, first match: "Needs led-setter 0.4 or newer" (Use disabled), "On your keyboard" (button becomes
+Customise), "7 keys need a place", "No base. It lies on your look", description or author. Badge "In My looks" when saved.
+Online: nothing is loaded before "Show online presets" is pressed. Then loading cards with Stop, or the last list with a band
+"Can't reach GitHub. ..." and Try again. Consent, cache and download rules stay as in `PRESETS.md`.
 
 ### 5.8 One preset (`app-preset-*`) and Choose keys (`app-match*`)
 The stage shows the preset; **the real keyboard changes only with Use**. Head: back, name, description; "..." (Add as a layer,
-Choose keys, Export, and for own ones Rename, Delete), Save to My looks, **Use**. Dock, plain: four facts (effect or layers,
-colours, your keyboard, made by), then tags that lead to the list, and previous / next.
+Choose keys, Export, and for own ones Rename, Delete), Save to My looks, **Use**. Dock, plain: four facts (the roles over
+the names of the layers, colours, your keyboard, made by), then tags that lead to the list, and previous / next.
+
+**A preset without a base** (only animated or reactive layers) says so. The stage shows it over the look in use, and Use lays
+its layers on that look, with Undo in the toast.
 
 A preset with painted keys the keyboard lacks has **Choose keys** as its main button: the stage shows the result on your board;
 the dock a small picture "As it was made", the missing keys as chips with their colour and where they went. Choose opens with
@@ -250,6 +272,7 @@ typeface, source code, licences of others.
 | Ready-made lighting | **preset** | template, look |
 | Part of a look | **layer** | |
 | What a layer does | **effect** | scene, animation, mode |
+| What a layer is in its look | **Base**, **Animated**, **Reactive**, **Painted**, **Colour** | background, overlay, type, category |
 | Put it on the keyboard | **Use** | apply, activate, try |
 | Keep edits / drop them | **Save** / **Undo changes** | apply / revert, discard |
 | Change a look | **Customise** | edit, configure |
@@ -283,7 +306,7 @@ keep `Profile`, `opacity`, `mask`: only the words on screen change.
   stage as a named group with one item per key. Toast and counts are polite live regions, errors assertive.
 - Contrast: text at least 4.5:1 on every surface and over every light. Measured in the mockup over all presets: text 4.82, legends
   4.53 at the lowest.
-- Targets at least 28 high, except the eye of a compact layer card (22x20), which its menu and keys also reach. Names cut with
+- Targets at least 28 high, except the eye of a narrow layer card (22x20), which its menu and keys also reach. Names cut with
   dots have a tooltip.
 
 ## 8. Redraw budget
@@ -306,15 +329,19 @@ The cards' painting stops at 2 ms a tick, half of the budget, because Slint's co
 cards left over wait, never more than 200 ms. `gui` and `i-slint-core` are built at `opt-level = 3`: at `"s"` the large window is
 over budget.
 
-Measured 2026-12-22, median / p95 ms a tick, the middle of 5 runs on 16 logical cores with 28 to 57 % other load
-(`cargo test -p gui --release --test ui bench -- --ignored --nocapture`). On a fully loaded machine the p95 goes over the budget.
+Measured 2026-12-23, median / p95 ms a tick, the lowest of 6 runs each on 16 logical cores shared with other work
+(`cargo test -p gui --release --test ui bench -- --ignored --nocapture`). On a loaded machine the p95 goes over the budget.
+Presets in the large window is at the limit: it is over in this run and between 3.7 and 4.1 in others.
 
 | Screen | 1100x700 | 1920x1080 at 1.5 |
 |---|---|---|
-| Lighting | 0.7 / 1.1 | 2.8 / 3.4 |
-| Customise | 0.8 / 1.1 | 2.9 / 3.6 |
-| Effect picker | 0.8 / 1.1 | 3.0 / 3.7 |
-| Presets | 1.2 / 1.6 | 2.9 / 3.7 |
+| Lighting | 0.8 / 1.1 | 3.0 / 4.1 |
+| Customise | 0.9 / 1.2 | 3.1 / 4.1 |
+| Layers | 0.8 / 1.1 | 3.6 / 4.9 |
+| Picker, base | 0.8 / 1.2 | 2.3 / 3.8 |
+| Picker, animated | 0.7 / 0.9 | 1.9 / 2.8 |
+| Picker, reactive | 0.9 / 1.3 | 3.4 / 5.0 |
+| Presets | 1.5 / 2.2 | 4.4 / 6.1 |
 
 ## 9. Removed from the old UI
 

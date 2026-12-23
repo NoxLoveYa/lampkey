@@ -1,6 +1,7 @@
 // One preset.
 
 import { MenuRow } from "../parts/menu.slint";
+import { RoleWord } from "../parts/role.slint";
 
 // What the area shows and asks for; `src/app/presets/detail.rs` fills it. See `ui/README.md`.
 export global PresetUi {
@@ -21,6 +22,8 @@ export global PresetUi {
 
     // The file can be read, or the online list tells about it: there are facts.
     in property <bool> readable;
+    // "Base + Reactive" with its marks, over the names of the layers. No parts: only the label is known.
+    in property <[RoleWord]> parts;
     in property <string> made-label;
     in property <string> made;
     in property <[color]> dots;
@@ -33,7 +36,8 @@ export global PresetUi {
     in property <bool> on-keyboard;
     in property <bool> saved;
     in property <[string]> moods;
-    in property <bool> typing;
+    // What there is to know before it is used.
+    in property <string> note;
     // There is another preset to step to.
     in property <bool> steps;
 

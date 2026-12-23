@@ -3,17 +3,19 @@ import { Picture } from "../parts/card.slint";
 import { Control } from "../parts/control.slint";
 import { CoverGroup } from "../parts/covers.slint";
 import { Icon, Icons } from "../parts/icon.slint";
+import { RoleRow, RoleWord } from "../parts/role.slint";
 import { Soft, Words } from "../parts/text.slint";
 import { Screen, Shell } from "../shell/state.slint";
 import { CustomiseUi } from "state.slint";
 
-// A name that leads to another screen, with a value before its arrow.
+// A name that leads to another screen, with a value before its arrow or a role under it.
 component Lead inherits Control {
     in property <string> text;
     in property <string> value;
+    in property <[RoleWord]> role;
 
     accessible-role: button;
-    height: 32px;
+    height: root.role.length > 0 ? 44px : 32px;
     border-radius: Tokens.radius-control;
     background: root.hover ? Tokens.tone : transparent;
     animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
@@ -23,12 +25,24 @@ component Lead inherits Control {
         padding-right: Tokens.narrow ? 0px : 8px;
         spacing: 6px;
 
-        Words {
+        VerticalLayout {
             horizontal-stretch: 1;
-            text: root.text;
-            font-weight: Tokens.weight-title;
-            overflow: elide;
-            accessible-role: none;
+            alignment: center;
+
+            Words {
+                text: root.text;
+                font-weight: Tokens.weight-title;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            if root.role.length > 0: HorizontalLayout {
+                alignment: start;
+
+                RoleRow {
+                    parts: root.role;
+                }
+            }
         }
 
         if root.value != "": Soft {
@@ -51,7 +65,7 @@ export component EffectColumn inherits Rectangle {
         alignment: start;
 
         Control {
-            height: Tokens.low ? 72px : 82px;
+            height: Tokens.low ? 64px : 76px;
             border-radius: Tokens.radius-card;
             accessible-role: button;
             name: "Change effect";
@@ -71,15 +85,14 @@ export component EffectColumn inherits Rectangle {
             }
         }
 
-        Rectangle { height: 6px; }
+        Rectangle { height: 4px; }
 
         Lead {
             text: CustomiseUi.effect;
-            name: "Effect: " + CustomiseUi.effect + ". Change it";
+            role: [CustomiseUi.role];
+            name: "Effect: " + CustomiseUi.effect + ", " + CustomiseUi.role.word + ". Change it";
             clicked => { Shell.go(Screen.picker); }
         }
-
-        Rectangle { height: 2px; }
 
         Lead {
             text: "Layers";

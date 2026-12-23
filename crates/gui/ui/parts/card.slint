@@ -4,6 +4,7 @@ import { Control } from "control.slint";
 import { CoverGroup, Covers } from "covers.slint";
 import { MenuButton, MenuRow } from "menu.slint";
 import { Icon, Icons } from "icon.slint";
+import { RolePill, RoleRow, RoleWord } from "role.slint";
 import { Words, Label, H3 } from "text.slint";
 
 // The focus on a picture of lighting. It lies inside the picture, because the chosen one has its ring outside, and
@@ -205,13 +206,16 @@ export component Card inherits GroupCard {
     in property <string> text;
     // Second-level words right of the name: "Not saved".
     in property <string> note;
+    // What it is made of: its marks, and in words for assistive technology.
+    in property <[RoleWord]> made;
+    in property <string> made-text;
     in property <bool> chosen;
     in property <length> picture-height: Tokens.card-height;
 
     accessible-role: radio-button;
     accessible-checkable: true;
     accessible-checked: root.chosen;
-    name: root.note != "" ? root.text + ". " + root.note : root.text;
+    name: root.text + (root.made-text != "" ? ". " + root.made-text : "") + (root.note != "" ? ". " + root.note : "");
     tip: label.preferred-width > label.width + 0.5px ? root.text : "";
     height: root.picture-height + 32px;
     vertical-stretch: 0;
@@ -266,6 +270,13 @@ export component Card inherits GroupCard {
             text: root.note;
             accessible-role: none;
         }
+
+        if root.made.length > 0: RoleRow {
+            cross-axis-self-alignment: center;
+            parts: root.made;
+            marks-only: true;
+            tint: root.chosen || root.hover ? Tokens.ink : Tokens.soft;
+        }
     }
 }
 
@@ -282,6 +293,9 @@ export component LargeCard inherits Rectangle {
     in property <string> line;
     in property <string> line-icon;
     in property <string> badge;
+    // What it is made of, on the picture, and the same in words.
+    in property <[RoleWord]> made;
+    in property <string> made-text;
     in property <bool> chosen;
     in property <string> action;
     in property <bool> action-enabled: true;
@@ -307,7 +321,7 @@ export component LargeCard inherits Rectangle {
         y: 0px;
         height: Tokens.large-height;
         accessible-role: button;
-        name: root.open-name + " " + root.text + (root.line != "" ? ". " + root.line : "");
+        name: root.open-name + " " + root.text + (root.made-text != "" ? ". " + root.made-text : "") + (root.line != "" ? ". " + root.line : "");
         group: root.group;
         index: root.index;
         count: root.count;
@@ -338,6 +352,12 @@ export component LargeCard inherits Rectangle {
             x: parent.width - self.width - 8px;
             y: 8px;
             text: root.badge;
+        }
+
+        if root.made.length > 0: RolePill {
+            x: 8px;
+            y: parent.height - self.height - 8px;
+            parts: root.made;
         }
     }
 

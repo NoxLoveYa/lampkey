@@ -1,6 +1,7 @@
 // Customise: the effect, colours and motion of a layer.
 
 import { MenuRow } from "../parts/menu.slint";
+import { RoleWord } from "../parts/role.slint";
 
 // The tools of a painted layer. Fill acts at once, the others wait for a key.
 export enum CustomiseTool { brush, select, pick, fill, erase }
@@ -31,6 +32,8 @@ export global CustomiseUi {
 
     // The effect.
     in property <string> effect;
+    // What the layer is at its place in the look.
+    in property <RoleWord> role;
     in property <int> layers;
     in property <[image]> covers;
 

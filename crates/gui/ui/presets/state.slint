@@ -2,6 +2,7 @@
 
 import { Choice } from "../parts/choice.slint";
 import { MenuRow } from "../parts/menu.slint";
+import { RoleWord } from "../parts/role.slint";
 
 // One preset of the page. Its picture is at the same place of `PresetsUi.pictures`.
 export struct PresetCard {
@@ -9,6 +10,9 @@ export struct PresetCard {
     line: string,
     line-icon: string,
     badge: string,
+    // What it is made of, from the ground up; none when that is not known.
+    made: [RoleWord],
+    made-text: string,
     on-keyboard: bool,
     // "Use" or "Customise"; empty when the file can't be used.
     action: string,
@@ -35,12 +39,12 @@ export global PresetsUi {
     // 0 Built in, 1 Yours, 2 Online.
     in property <int> source;
     in-out property <string> search;
-    in property <[Choice]> moods;
-    // 0 is All.
-    in property <int> mood;
+    // All, Still, Moves, Reacts to typing.
+    in property <[Choice]> motions;
+    in property <int> motion;
     // "33 presets"; empty while there is no list.
     in property <string> count;
-    // The filter menu, and whether it leaves something out.
+    // The filter menu: moods, and what fits; and whether it leaves something out.
     in property <[MenuRow]> filters;
     in property <bool> filtered;
     // The filter row is there: not while led-setter still asks whether to go online.
@@ -66,7 +70,7 @@ export global PresetsUi {
 
     callback source-picked(int);
     callback searched(string);
-    callback mood-picked(int);
+    callback motion-picked(int);
     callback filter-picked(int);
     callback import();
     callback band-clicked();

@@ -41,7 +41,7 @@ const SLOWEST: Duration = Duration::from_millis(200);
 /// plays only under the pointer is not: it goes on from its still picture.
 fn phase(group: CoverGroup, i: usize) -> Duration {
     if plays_alone(group) {
-        Duration::from_millis(700) * i as u32
+        Duration::from_millis(800) * i as u32
     } else {
         Duration::ZERO
     }
@@ -530,11 +530,13 @@ mod tests {
 
     #[test]
     fn the_cards_of_a_page_are_each_at_another_place_of_the_loop() {
-        // The loop of a picture is 2.5 s long.
-        let places: BTreeSet<u128> = (0..12)
-            .map(|i| phase(CoverGroup::Picker, i).as_millis() % 2500)
-            .collect();
-        assert_eq!(places.len(), 12);
+        // The loop of a picture is 2.5 s long, 2.1 s when it answers to keys.
+        for length in [2500, 2100] {
+            let places: BTreeSet<u128> = (0..12)
+                .map(|i| phase(CoverGroup::Picker, i).as_millis() % length)
+                .collect();
+            assert_eq!(places.len(), 12);
+        }
     }
 
     #[test]

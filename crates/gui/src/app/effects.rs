@@ -2,23 +2,18 @@
 
 use std::rc::Rc;
 
-use led_core::{EffectKind, Layer, Rgb};
+use led_core::{EffectKind, Layer, Rgb, Role};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{
     App,
     area::{Area, on},
-    layer_presets::{layer_of, named_by_choice},
+    layer_presets::{layers_of, named_by_choice},
     layers, sync_model,
 };
 use crate::{
-    Choice, CoverGroup, MainWindow, PickerCard, PickerGroup, PickerUi, Screen,
-    draft::Draft,
-    effect_list::{self, Effect, Group},
-    layer_view,
-    preset_list::{self, Mood},
-    presets::Entry,
-    thumbs,
+    Choice, CoverGroup, MainWindow, PickerCard, PickerGroup, PickerUi, Screen, draft::Draft,
+    effect_list, layer_view, preset_list, presets::Entry, roles, thumbs,
 };
 
 /// The area `picker`: `ui/picker`.
@@ -46,24 +41,49 @@ enum Tab {
 }
 
 /// What of all there is to show.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct Filter {
     tab: Tab,
-    /// The chosen chip; 0 is "All".
-    chip: usize,
+    /// What the layer is to do in the look: the pages of the picker. A search looks on all of them.
+    role: Role,
     search: String,
     /// "In my colours" for the effects, "Take the colours only" for the presets.
     switched: bool,
 }
 
-impl Filter {
-    /// Every word of the search is in one of `texts`.
-    fn finds(&self, texts: &[&str]) -> bool {
-        self.search.split_whitespace().all(|word| {
-            let word = word.to_lowercase();
-            texts.iter().any(|t| t.to_lowercase().contains(&word))
-        })
+impl Default for Filter {
+    fn default() -> Self {
+        Self::of(Role::Base)
     }
+}
+
+impl Filter {
+    fn of(role: Role) -> Self {
+        Self {
+            tab: Tab::default(),
+            role,
+            search: String::new(),
+            switched: false,
+        }
+    }
+
+    fn searches(&self) -> bool {
+        !self.search.trim().is_empty()
+    }
+
+    /// Every preset is `layer` in other colours: there is one role on show, that of the layer.
+    fn colors_only(&self) -> bool {
+        self.switched && self.tab != Tab::Effects
+    }
+}
+
+/// `word` of a search means an effect of `kind`: its name, its theme, its role, or "typing".
+fn means(kind: EffectKind, word: &str) -> bool {
+    let role = kind.role();
+    let theme = effect_list::effect(kind).map_or("", |e| e.group.label());
+    let typing = if role == Role::Reactive { "typing" } else { "" };
+    let words = [kind.label(), theme, roles::word(roles::of(role)), typing];
+    words.iter().any(|t| t.to_lowercase().contains(word))
 }
 
 /// What a card is: a layer to add, or an effect to put into the layer.
@@ -76,98 +96,77 @@ struct Offer {
     layer: Layer,
 }
 
-/// The effects, kind by kind, those that react to typing once more at the end. `colors` instead of their own.
-fn effect_offers(
-    filter: &Filter,
-    colors: Option<&[Rgb]>,
-    now: Option<EffectKind>,
-) -> Vec<(&'static str, Vec<Offer>)> {
-    let offer = |e: &Effect| {
-        let mut layer = thumbs::demo_layer(e.kind);
-        if let (Some(own), Some(colors)) = (layer.effect.colors_mut(), colors) {
-            *own = colors.to_vec();
-        }
-        Offer {
-            name: e.name.to_owned(),
-            sentence: e.sentence.to_owned(),
-            chosen: now == Some(e.kind),
-            layer,
-        }
-    };
-    let all = kinds();
-    let chip = filter
-        .chip
-        .checked_sub(1)
-        .and_then(|i| all.get(i))
-        .map(|k| k.0);
-    all.into_iter()
-        .filter(|(label, _)| chip.is_none_or(|chip| chip == *label))
-        .map(|(label, effects)| {
-            let found = effects
-                .iter()
-                .filter(|e| filter.finds(&[e.name, e.sentence, label]));
-            (label, found.map(offer).collect::<Vec<_>>())
+impl Offer {
+    fn role(&self) -> Role {
+        self.layer.effect.kind().role()
+    }
+}
+
+/// Every effect the search finds, once. `colors` instead of their own.
+fn effect_offers(search: &str, colors: Option<&[Rgb]>, now: Option<EffectKind>) -> Vec<Offer> {
+    let search = search.to_lowercase();
+    let found = effect_list::all().into_iter().filter(|e| {
+        let mut words = search.split_whitespace();
+        words.all(|word| means(e.kind, word) || e.sentence.to_lowercase().contains(word))
+    });
+    found
+        .map(|e| {
+            let mut layer = thumbs::demo_layer(e.kind);
+            if let (Some(own), Some(colors)) = (layer.effect.colors_mut(), colors) {
+                *own = colors.to_vec();
+            }
+            Offer {
+                name: e.name.to_owned(),
+                sentence: e.sentence.to_owned(),
+                chosen: now == Some(e.kind),
+                layer,
+            }
         })
-        .filter(|(_, offers)| !offers.is_empty())
         .collect()
 }
 
-/// The groups of the effects with their names. One without effects is not there.
-fn kinds() -> Vec<(&'static str, Vec<Effect>)> {
-    let typing: Vec<Effect> = effect_list::all()
-        .into_iter()
-        .filter(|e| e.typing)
-        .collect();
-    effect_list::groups()
-        .into_iter()
-        .map(|(group, effects)| (Group::label(group), effects))
-        .chain((!typing.is_empty()).then(|| (Mood::Typing.label(), typing)))
-        .collect()
-}
-
-fn effect_chips() -> Vec<&'static str> {
-    std::iter::once("All")
-        .chain(kinds().into_iter().map(|(label, _)| label))
-        .collect()
-}
-
-/// The presets of one layer among `entries`. With "Take the colours only" they are `layer` in the colours of each.
+/// The layers of `entries` that the search finds. With "Take the colours only" they are `layer` in the colours of each.
 fn preset_offers<'a>(
     filter: &Filter,
     entries: impl Iterator<Item = &'a Entry>,
     layer: Option<&Layer>,
 ) -> Vec<Offer> {
-    let mood = filter
-        .chip
-        .checked_sub(1)
-        .and_then(|i| Mood::ALL.get(i).copied());
-    let mut offers: Vec<Offer> = entries
-        .filter_map(|entry| {
-            let preset = entry.preset()?;
-            let of_preset = layer_of(preset)?;
-            let card = preset_list::Card::of(preset);
-            let found = filter
-                .search
-                .split_whitespace()
-                .all(|word| card.found(word));
-            if !found || mood.is_some_and(|mood| !mood.has(&card)) {
-                return None;
+    let search = filter.search.to_lowercase();
+    let mut offers: Vec<Offer> = Vec::new();
+    for preset in entries.filter_map(Entry::preset) {
+        let card = preset_list::Card::of(preset);
+        for (name, of_preset) in layers_of(preset) {
+            let kind = of_preset.effect.kind();
+            let found = search.split_whitespace().all(|word| {
+                card.found(word) || name.to_lowercase().contains(word) || means(kind, word)
+            });
+            if !found {
+                continue;
             }
             let mut offered = of_preset.clone();
-            offered.name = preset.name.clone();
+            offered.name = name.to_owned();
             offered.enabled = true;
-            if filter.switched {
-                offered.effect = layer?.effect.clone();
-                *offered.effect.colors_mut()? = of_preset.effect.colors()?.to_vec();
+            if filter.colors_only() {
+                let (Some(layer), Some(colors)) = (layer, of_preset.effect.colors()) else {
+                    continue;
+                };
+                offered.effect = layer.effect.clone();
+                if let Some(own) = offered.effect.colors_mut() {
+                    *own = colors.to_vec();
+                }
             }
-            Some(Offer {
-                name: preset.name.clone(),
-                sentence: card.description.unwrap_or_default(),
+            // The same ripple can lie on two bases.
+            if offers.iter().any(|o| o.layer == offered) {
+                continue;
+            }
+            offers.push(Offer {
+                name: name.to_owned(),
+                sentence: card.description.clone().unwrap_or_default(),
                 chosen: layer.is_some_and(|l| l.effect == offered.effect),
                 layer: offered,
-            })
-        })
-        .collect();
+            });
+        }
+    }
     // Two presets can be the same but for their name: one card is the chosen one.
     let named = |o: &Offer| o.chosen && layer.is_some_and(|l| l.name == o.name);
     let now = offers
@@ -178,6 +177,33 @@ fn preset_offers<'a>(
         offer.chosen = Some(i) == now;
     }
     offers
+}
+
+/// What of `offers` is on show: the page of the chosen role, or with a search every role that has some.
+fn pages(filter: &Filter, offers: Vec<Offer>) -> Vec<(Option<Role>, Vec<Offer>)> {
+    if filter.colors_only() {
+        return vec![(None, offers)];
+    }
+    let shown = |role: &Role| filter.searches() || *role == filter.role;
+    roles::ALL
+        .into_iter()
+        .filter(shown)
+        .map(|role| {
+            let of_role = offers.iter().filter(|o| o.role() == role);
+            (Some(role), of_role.cloned().collect::<Vec<_>>())
+        })
+        .filter(|(_, offers)| !offers.is_empty())
+        .collect()
+}
+
+/// The page "Add a layer" opens on: the first role the look has nothing of, from the ground up.
+fn missing(layers: &[Layer]) -> Role {
+    if !roles::has_base(layers) {
+        return Role::Base;
+    }
+    let has = |role: Role| layers.iter().any(|l| l.effect.kind().role() == role);
+    let mut above = [Role::Animated, Role::Reactive].into_iter();
+    above.find(|&r| !has(r)).unwrap_or(Role::Animated)
 }
 
 /// Where the cards of groups of `sizes` stand, `columns` side by side: column, row through all groups, group, and the
@@ -234,7 +260,15 @@ impl Area for Picker {
     }
 
     fn opened(&self, app: &App, _: Screen) {
-        app.state.borrow_mut().effects.filter = Filter::default();
+        {
+            let mut s = app.state.borrow_mut();
+            let draft = s.draft.as_ref();
+            let role = match draft.and_then(Draft::selected_layer) {
+                Some(layer) if !s.effects.adds => layer.effect.kind().role(),
+                _ => missing(draft.map_or(&[], |d| &d.profile().layers)),
+            };
+            s.effects.filter = Filter::of(role);
+        }
         app.show_offers();
         app.with_picker(|ui| ui.set_called(ui.get_stop()));
     }
@@ -279,10 +313,13 @@ impl App {
         ui.set_pictures(self.cover_pictures(CoverGroup::Picker));
         on!(self, ui, on_pick_tab, |a, i| {
             let tab = [Tab::Effects, Tab::Presets, Tab::Yours][i.clamp(0, 2) as usize];
-            a.filter_offers(|f| (f.tab, f.chip, f.switched) = (tab, 0, false));
+            a.filter_offers(|f| (f.tab, f.switched) = (tab, false));
         });
-        on!(self, ui, on_pick_chip, |a, i| a
-            .filter_offers(|f| f.chip = i.max(0) as usize));
+        on!(self, ui, on_pick_chip, |a, i| {
+            // A role is a page, a search goes through all of them: it ends here.
+            let role = roles::ALL[i.clamp(0, 3) as usize];
+            a.filter_offers(|f| (f.role, f.search) = (role, String::new()));
+        });
         on!(self, ui, on_searched, |a| {
             let text = a.with_picker(|ui| ui.get_search().to_string());
             a.filter_offers(|f| f.search = text.unwrap_or_default());
@@ -290,7 +327,10 @@ impl App {
         on!(self, ui, on_toggle_switch, |a| a
             .filter_offers(|f| f.switched = !f.switched));
         on!(self, ui, on_show_all, |a| a.filter_offers(|f| {
-            f.chip = 0;
+            // Without a search it was the page that had nothing.
+            if !f.searches() {
+                f.tab = Tab::Effects;
+            }
             f.search.clear();
         }));
         on!(self, ui, on_choose, |a, i| a.choose_offer(i as usize));
@@ -339,18 +379,19 @@ impl App {
                 Tab::Yours => yours.iter().chain(&[]),
                 _ => builtin.iter().chain(downloaded),
             };
-            let (groups, any) = if filter.tab == Tab::Effects {
+            let (offers, any) = if filter.tab == Tab::Effects {
                 let mine = layer.as_ref().filter(|_| filter.switched);
                 let colors = mine.and_then(|l| l.effect.colors());
                 let kind = now.map(|l| l.effect.kind());
-                (effect_offers(&filter, colors, kind), true)
+                (effect_offers(&filter.search, colors, kind), true)
             } else {
-                let any = of_tab().any(|e| e.preset().and_then(layer_of).is_some());
-                (vec![("", preset_offers(&filter, of_tab(), now))], any)
+                let mut presets = of_tab().filter_map(Entry::preset);
+                let any = presets.any(|p| !layers_of(p).is_empty());
+                (preset_offers(&filter, of_tab(), now), any)
             };
+            let groups = pages(&filter, offers);
             (filter, layer, adds, groups, any)
         };
-        let effects = filter.tab == Tab::Effects;
         let sizes: Vec<usize> = groups.iter().map(|g| g.1.len()).collect();
         let columns = self.with_picker(|ui| ui.get_columns()).unwrap_or(1).max(1);
         let mut cards = places(&sizes, columns as usize);
@@ -358,39 +399,49 @@ impl App {
         let headings: Vec<PickerGroup> = groups
             .iter()
             .enumerate()
-            .filter(|(_, (label, _))| !label.is_empty())
-            .map(|(g, (label, _))| PickerGroup {
-                name: (*label).into(),
-                row: first_row(g).unwrap_or(0),
+            .filter_map(|(g, (role, _))| {
+                let role = (*role)?;
+                Some(PickerGroup {
+                    // The chip above says the word of the one that is open.
+                    named: filter.searches(),
+                    mark: roles::marked(roles::of(role)),
+                    sentence: roles::sentence(role).into(),
+                    row: first_row(g).unwrap_or(0),
+                })
             })
             .collect();
         let offers: Vec<Offer> = groups.into_iter().flat_map(|g| g.1).collect();
         for (card, offer) in cards.iter_mut().zip(&offers) {
             card.name = offer.name.as_str().into();
+            card.role = roles::word(roles::of(offer.role())).into();
             card.sentence = offer.sentence.as_str().into();
             card.chosen = offer.chosen;
         }
         let covers = offers
             .iter()
             .map(|offer| {
+                let over = offer.role() != Role::Base;
                 if adds {
-                    return layers::cover_of(&offer.layer, false);
+                    return layers::cover_of(&offer.layer, false, over);
                 }
                 // The layer takes the effect and keeps its own keys and brightness.
-                layers::cover_of(&Layer::new(offer.layer.effect.clone()), false)
+                layers::cover_of(&Layer::new(offer.layer.effect.clone()), false, over)
             })
             .collect();
-        let chips = match (effects, any) {
-            (true, _) => effect_chips(),
-            (false, true) => std::iter::once("All")
-                .chain(Mood::ALL.map(Mood::label))
-                .collect(),
-            (false, false) => Vec::new(),
-        };
-        let chips = chips.into_iter().map(|text| Choice {
-            text: text.into(),
-            ..Choice::default()
+        let chips = roles::ALL.map(|role| {
+            let mark = roles::marked(roles::of(role));
+            Choice {
+                text: mark.word,
+                marked: true,
+                role: mark.role,
+                ..Choice::default()
+            }
         });
+        let chips: Vec<Choice> = if any && !filter.colors_only() {
+            chips.into()
+        } else {
+            Vec::new()
+        };
         self.sync_offer_words(&filter, layer.as_ref(), adds, any, &look);
         let (groups_model, cards_model, chips_model) = {
             let mut s = self.state.borrow_mut();
@@ -404,7 +455,7 @@ impl App {
                 ui.set_stop(0);
             }
         });
-        sync_model(&chips_model, chips.collect());
+        sync_model(&chips_model, chips);
         sync_model(&groups_model, headings);
         sync_model(&cards_model, cards);
         self.set_covers(CoverGroup::Picker, covers);
@@ -430,17 +481,30 @@ impl App {
             let sub = format!("For {name} in {look}");
             ("Choose an effect", sub, "Back to Customise")
         };
-        let (none, hint) = if !any && filter.tab == Tab::Yours {
+        let role = roles::word(roles::of(filter.role)).to_lowercase();
+        let (none, hint, main) = if !any && filter.tab == Tab::Yours {
             (
                 "No presets of your own yet".to_owned(),
-                "Customise a layer, then save it as a preset.",
+                "Customise a layer, then save it as a preset.".to_owned(),
+                "",
             )
-        } else if search.is_empty() {
-            ("No presets here".to_owned(), "Try another mood.")
-        } else {
+        } else if !search.is_empty() {
             (
                 format!("Nothing called \u{201c}{search}\u{201d}"),
-                "Try a word like fire, water or typing.",
+                "Try a word like fire, water or typing.".to_owned(),
+                "Clear the search",
+            )
+        } else if filter.tab == Tab::Yours {
+            (
+                format!("No {role} presets of your own"),
+                format!("Customise a layer that is {role}, then save it as a preset."),
+                "Show effects",
+            )
+        } else {
+            (
+                format!("No {role} presets yet"),
+                "Choose an effect instead, and give it your colours.".to_owned(),
+                "Show effects",
             )
         };
         let switch = match (effects, has_colors, any && !adds) {
@@ -453,7 +517,9 @@ impl App {
             ui.set_sub(sub.into());
             ui.set_back_tip(back.into());
             ui.set_tab(filter.tab as i32);
-            ui.set_chip(filter.chip as i32);
+            let page = roles::ALL.iter().position(|r| *r == filter.role);
+            let page = page.filter(|_| !filter.searches());
+            ui.set_chip(page.map_or(-1, |i| i as i32));
             if ui.get_search().trim() != search {
                 ui.set_search(filter.search.as_str().into());
             }
@@ -469,7 +535,7 @@ impl App {
             ui.set_switched(filter.switched);
             ui.set_none_title(none.into());
             ui.set_none_text(hint.into());
-            ui.set_filtered(any);
+            ui.set_none_main(main.into());
         });
     }
 
@@ -542,52 +608,76 @@ mod tests {
         }
     }
 
-    fn labels(groups: &[(&'static str, Vec<Offer>)]) -> Vec<&'static str> {
-        groups.iter().map(|(label, _)| *label).collect()
+    /// The names on show, role by role.
+    fn shown(filter: &Filter) -> Vec<(Role, Vec<String>)> {
+        let pages = pages(filter, effect_offers(&filter.search, None, None));
+        let names = |offers: Vec<Offer>| offers.into_iter().map(|o| o.name).collect();
+        let pages = pages.into_iter();
+        pages.map(|(role, o)| (role.unwrap(), names(o))).collect()
     }
 
     #[test]
-    fn every_effect_is_offered_in_its_kind_and_typing_ones_once_more_at_the_end() {
-        let groups = effect_offers(&Filter::default(), None, None);
-        let (last, typing) = groups.last().unwrap();
-        assert_eq!(*last, "Reacts to typing");
-        let in_kinds: usize = groups[..groups.len() - 1].iter().map(|g| g.1.len()).sum();
-        assert_eq!(in_kinds, effect_list::all().len());
-        let reacting = effect_list::all().iter().filter(|e| e.typing).count();
-        assert_eq!(typing.len(), reacting);
-        assert_eq!(effect_chips().len(), groups.len() + 1, "and All");
-        // A chip leaves its own group.
-        for (chip, label) in effect_chips().into_iter().enumerate().skip(1) {
-            let of_chip = Filter {
-                chip,
-                ..Filter::default()
-            };
-            assert_eq!(labels(&effect_offers(&of_chip, None, None)), [label]);
+    fn every_effect_is_on_the_page_of_its_role_and_on_no_other() {
+        let mut seen: Vec<String> = Vec::new();
+        for role in roles::ALL {
+            let pages = shown(&Filter::of(role));
+            assert_eq!(pages.len(), 1);
+            assert_eq!(pages[0].0, role);
+            for name in &pages[0].1 {
+                let all = effect_list::all();
+                let effect = all.iter().find(|e| e.name == name).unwrap();
+                assert_eq!(effect.kind.role(), role, "{name}");
+            }
+            seen.extend(pages[0].1.clone());
         }
+        assert_eq!(seen.len(), effect_list::all().len());
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), effect_list::all().len(), "one is there twice");
     }
 
     #[test]
-    fn search_reads_the_name_the_sentence_and_the_kind() {
+    fn a_search_looks_on_every_page() {
         let first = effect_list::all()[0];
         for text in [first.name.to_uppercase(), format!("  {} ", first.sentence)] {
-            let found = effect_offers(&searching(&text), None, None);
-            let is_first = |o: &Offer| o.name == first.name;
-            assert!(found.iter().any(|g| g.1.iter().any(is_first)), "{text}");
+            let found = shown(&searching(&text));
+            let has = |p: &(Role, Vec<String>)| p.1.iter().any(|n| n == first.name);
+            assert!(found.iter().any(has), "{text}");
         }
-        let typing = effect_offers(&searching("typing"), None, None);
-        assert_eq!(labels(&typing).last(), Some(&"Reacts to typing"));
-        assert!(effect_offers(&searching("xyzzy"), None, None).is_empty());
+        let of =
+            |text: &str| -> Vec<Role> { shown(&searching(text)).iter().map(|p| p.0).collect() };
+        assert_eq!(of("fire water"), []);
+        assert!(of("water").len() > 1, "a theme goes through the roles");
+        let typing = shown(&searching("typing"));
+        let reactive = typing.iter().find(|p| p.0 == Role::Reactive).unwrap();
+        assert_eq!(reactive.1, shown(&Filter::of(Role::Reactive))[0].1);
+        assert_eq!(of("xyzzy"), []);
+    }
+
+    #[test]
+    fn a_new_layer_begins_with_what_the_look_lacks() {
+        use EffectKind::{Paint, Ripple, Static, Wave};
+        let drift = EffectKind::Scene(led_core::Scene::Fireflies);
+        for (kinds, page) in [
+            (&[][..], Role::Base),
+            (&[Ripple], Role::Base),
+            (&[Paint, Wave], Role::Animated),
+            (&[Ripple, Static], Role::Animated),
+            (&[drift, Static], Role::Reactive),
+            (&[Ripple, drift, Static], Role::Animated),
+        ] {
+            let layers: Vec<Layer> = kinds.iter().map(|&k| thumbs::demo_layer(k)).collect();
+            assert_eq!(missing(&layers), page, "{kinds:?}");
+        }
     }
 
     #[test]
     fn my_colours_are_on_every_effect_that_has_colours() {
         let mine = [Rgb::new(1, 2, 3), Rgb::new(4, 5, 6)];
-        for (_, offers) in effect_offers(&Filter::default(), Some(&mine), None) {
-            for offer in offers {
-                let colors = offer.layer.effect.colors();
-                assert!(colors.is_none_or(|c| c == mine), "{}", offer.name);
-                assert_eq!(offer.layer.validate(), Ok(()), "{}", offer.name);
-            }
+        for offer in effect_offers("", Some(&mine), None) {
+            let colors = offer.layer.effect.colors();
+            assert!(colors.is_none_or(|c| c == mine), "{}", offer.name);
+            assert_eq!(offer.layer.validate(), Ok(()), "{}", offer.name);
         }
     }
 
@@ -624,39 +714,48 @@ mod tests {
             .map(|&k| entry(&format!("{k:?}"), &thumbs::demo_layer(k)))
             .chain([entry("Masked", &masked)])
             .collect();
-        let all = preset_offers(&Filter::default(), entries.iter(), None);
+        let all = preset_offers(&searching(""), entries.iter(), None);
         assert_eq!(all.len(), kinds.len() + 1);
         assert_eq!(all.last().unwrap().layer.mask, masked.mask);
         // Only the colours: the effect of the layer stays, and painted keys have none to give.
         let layer = thumbs::demo_layer(EffectKind::Wave);
         let colours = Filter {
+            tab: Tab::Presets,
             switched: true,
-            ..Filter::default()
+            ..Filter::of(Role::Base)
         };
         let only = preset_offers(&colours, entries.iter(), Some(&layer));
         assert_eq!(only.len(), kinds.len());
         let of_wave = |o: &Offer| o.layer.effect.kind() == EffectKind::Wave;
         assert!(only.iter().all(of_wave));
+        assert_eq!(pages(&colours, only).len(), 1, "no roles to choose from");
     }
 
     #[test]
-    fn moods_and_search_filter_the_presets() {
+    fn the_presets_are_parted_by_role_and_searched() {
         let built = builtin();
-        let count = |f: &Filter| preset_offers(f, built.iter(), None).len();
-        let all = count(&Filter::default());
-        for (i, mood) in Mood::ALL.into_iter().enumerate() {
-            let n = count(&Filter {
-                chip: i + 1,
-                ..Filter::default()
-            });
-            // What reacts to typing needs a base below it: those built-ins are whole looks, not one layer.
-            assert!(
-                n < all && (n > 0) == (mood != Mood::Typing),
-                "{mood:?}: {n} of {all}"
-            );
-        }
-        assert_eq!(count(&searching("ocean wave")), 1);
-        assert_eq!(count(&searching("xyzzy")), 0);
+        let drift = thumbs::demo_layer(EffectKind::Scene(led_core::Scene::Fireflies));
+        let ripple = thumbs::demo_layer(EffectKind::Ripple);
+        let ground = thumbs::demo_layer(EffectKind::Static);
+        let mut stack = entry("Night", &ripple);
+        stack.item.as_mut().unwrap().layers = vec![ripple, drift, ground.clone()];
+        let entries = [entry("Plain", &ground), stack];
+        let offers = preset_offers(&searching(""), entries.iter(), None);
+        let names = |role: Role| -> Vec<String> {
+            let page = pages(&Filter::of(role), offers.clone()).pop();
+            page.map_or(Vec::new(), |p| p.1.into_iter().map(|o| o.name).collect())
+        };
+        assert_eq!(
+            names(Role::Base),
+            ["Plain"],
+            "a base alone is half of its preset"
+        );
+        assert_eq!(names(Role::Animated), ["Night"]);
+        assert_eq!(names(Role::Reactive), ["Night"]);
+        assert!(names(Role::Painted).is_empty());
+        let count = |text: &str| preset_offers(&searching(text), built.iter(), None).len();
+        assert_eq!(count("ocean wave"), 1);
+        assert_eq!(count("xyzzy"), 0);
     }
 
     #[test]
@@ -664,7 +763,7 @@ mod tests {
         let mut layer = thumbs::demo_layer(EffectKind::Wave);
         let same = [entry("A", &layer), entry("B", &layer)];
         let chosen = |layer: &Layer| -> Vec<bool> {
-            let offers = preset_offers(&Filter::default(), same.iter(), Some(layer));
+            let offers = preset_offers(&searching(""), same.iter(), Some(layer));
             offers.iter().map(|o| o.chosen).collect()
         };
         assert_eq!(chosen(&layer), [true, false]);
