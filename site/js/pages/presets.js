@@ -1,5 +1,6 @@
 // Presets: an opening with a line of playing keyboards (presets/shelf.js), a filter bar that stays in reach
-// (presets/filters.js) and a grid of live cards. A card plays its preset only while it is on screen (card-hub.js, one
+// (presets/filters.js) and a grid of live cards, in groups by what a preset is made of. With no group picked each shows its
+// first cards and a button for the rest. A card plays its preset only while it is on screen (card-hub.js, one
 // WebGL context for all cards); opening one shows it on a large keyboard (presets/detail.js).
 // Deep link: presets.html#<kind>/<slug>.
 
@@ -12,7 +13,14 @@ import { createFilters } from '../presets/filters.js';
 import { createShelf, shelfView } from '../presets/shelf.js';
 
 const $ = (s) => document.querySelector(s);
-const GROUPS = [['profile', 'Profiles'], ['effect', 'Effects']];
+const GROUPS = [
+  ['animated', 'Base + animated', 'A base with a layer that moves over it.'],
+  ['reactive', 'Base + reactive', 'A base with a layer that answers your typing.'],
+  ['painted', 'Base + painted', 'A base with keys coloured by hand.'],
+  ['base', 'Base only', 'One effect that lights the whole keyboard.'],
+];
+const FIRST = 6; // cards a group shows while no group is picked
+const FIRST_NARROW = 4; // and where they lie in one column
 
 let index;
 let hub;
@@ -25,7 +33,7 @@ let boards = new Set(); // ids of the boards on offer
 let boardPicker;
 let shown = false; // the page is the one shown
 const cards = new Map(); // preset id -> its list item
-const sections = new Map(); // kind -> { el, count }
+const sections = new Map(); // group -> { el, count, list, all }
 
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -37,6 +45,8 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 const byId = (id) => index.presets.find((p) => p.id === id);
+/** Where the focus goes when the detail of a preset closes: its card, or the button that brings the card up. */
+const openerOf = (id) => (cards.get(id).hidden ? sections.get(byId(id).made).all : cards.get(id).querySelector('button'));
 
 // ---- the grid ---------------------------------------------------------------------------------------------------
 function card(p) {
@@ -55,51 +65,56 @@ function card(p) {
 // Every card is built once; a search or a filter only hides cards (a hidden card gives its preview back).
 function buildGrid() {
   const nodes = [];
-  for (const [kind, title] of GROUPS) {
-    const items = index.presets.filter((p) => p.kind === kind);
+  for (const [made, title, words] of GROUPS) {
+    const items = index.presets.filter((p) => p.made === made);
     if (!items.length) continue;
     const count = el('span');
-    const heading = `pr-sec-${kind}`;
+    const heading = `pr-sec-${made}`;
+    const list = el('ul', { class: 'pr-cards' }, ...items.map(card));
+    const all = el('button', { type: 'button', class: 'cap' });
+    all.addEventListener('click', () => filters.pick(made));
     const section = el('section', { class: 'pr-sec', 'aria-labelledby': heading },
-      el('h2', { class: 'pr-sec__h', id: heading, 'data-calm': '0.13' }, title, count),
-      el('ul', { class: 'pr-cards', 'data-kind': kind }, ...items.map(card)));
-    sections.set(kind, { el: section, count, list: section.lastElementChild });
+      el('div', { class: 'pr-sec__top', 'data-calm': '0.1' }, el('h2', { class: 'pr-sec__h', id: heading }, title, count), el('p', { text: words })),
+      list);
+    list.append(el('li', { class: 'pr-sec__all' }, all));
+    sections.set(made, { el: section, count, list, all });
     nodes.push(section);
   }
-  nodes.at(-1)?.lastElementChild.append(share);
   $('#pr-grid').replaceChildren(...nodes);
-  new ResizeObserver(() => { if (shown) fillRows(); }).observe($('#pr-grid'));
+  new ResizeObserver(() => { if (shown) renderGrid(); }).observe($('#pr-grid'));
 }
 
-// No card stands alone beside an empty space: an odd profile takes a whole row, and the invitation at the end of the
-// last list takes the rest of its last row.
+// The invitation at the end of the last list takes the rest of its last row.
 const share = el('li', { class: 'share sheet' },
   el('div', {}, el('h3', { text: 'Share your own' }), el('p', { text: 'A preset is one JSON file under CC0. Send it as a pull request.' })),
   el('a', { class: 'cap cap--small', href: 'https://github.com/NoxLoveYa/led-setter/blob/main/presets/README.md', text: 'How to share' }));
 
-function fillRows() {
-  const profiles = [...document.querySelectorAll('[data-kind="profile"] > .pcard:not([hidden])')];
-  for (const li of document.querySelectorAll('.pcard--wide')) li.classList.toggle('pcard--wide', li === profiles[0] && profiles.length % 2 === 1);
-  if (profiles.length % 2) profiles[0].classList.add('pcard--wide');
-  const list = share.parentElement;
-  const columns = getComputedStyle(list).gridTemplateColumns.split(' ').length;
-  const cardsIn = list.querySelectorAll('.pcard:not([hidden])').length;
-  share.style.setProperty('--span', String(columns - (cardsIn % columns)));
-}
-
 function renderGrid() {
-  const count = { profile: 0, effect: 0 };
-  for (const p of index.presets) {
-    const show = filters.matches(p);
-    cards.get(p.id).hidden = !show;
-    if (show) count[p.kind]++;
+  const narrow = matchMedia('(max-width: 759px)').matches;
+  const most = filters.made === 'all' ? (narrow ? FIRST_NARROW : FIRST) : Infinity;
+  let total = 0;
+  let last = null;
+  for (const [made, s] of sections) {
+    const found = index.presets.filter((p) => p.made === made && filters.matches(p));
+    const seen = new Set(found.slice(0, most).map((p) => cards.get(p.id)));
+    for (const li of s.list.querySelectorAll('.pcard')) {
+      li.hidden = !seen.has(li);
+      li.classList.toggle('pcard--wide', seen.size === 1 && seen.has(li));
+    }
+    s.list.classList.toggle('pr-cards--two', [1, 2, 4].includes(seen.size));
+    s.el.hidden = !found.length;
+    s.count.textContent = String(found.length);
+    s.all.parentElement.hidden = seen.size === found.length;
+    s.all.textContent = `Show all ${found.length}`;
+    total += found.length;
+    if (found.length) last = s.list;
   }
-  for (const [kind, s] of sections) {
-    s.el.hidden = count[kind] === 0;
-    s.count.textContent = String(count[kind]);
+  if (last) {
+    last.append(share);
+    const columns = getComputedStyle(last).gridTemplateColumns.split(' ').length;
+    const cardsIn = last.querySelectorAll('.pcard:not([hidden])').length;
+    share.style.setProperty('--span', String(columns - (cardsIn % columns)));
   }
-  fillRows();
-  const total = count.profile + count.effect;
   $('#pr-empty').hidden = total > 0;
   $('#pr-count').textContent = total === index.presets.length ? `${total} presets` : `${total} of ${index.presets.length}`;
 }
@@ -219,13 +234,13 @@ async function build(site) {
     if (!shown) return;
     const id = fromHash();
     if (!id) detail.close();
-    else if (id !== detail.id) detail.open(id, false, cards.get(id).querySelector('button'));
+    else if (id !== detail.id) detail.open(id, false, openerOf(id));
   };
   addEventListener('hashchange', followHash);
 
   // the opening comes last: the grid works without it
   const opening = async () => {
-    shelf = await createShelf({ engine, index, host: $('#shelf'), label: $('#shelf-label'), open: (id, from) => detail.open(id, true, cards.get(id).querySelector('button'), from) }).catch((e) => {
+    shelf = await createShelf({ engine, index, host: $('#shelf'), label: $('#shelf-label'), open: (id, from) => detail.open(id, true, openerOf(id), from) }).catch((e) => {
       console.warn(e);
       return null;
     });

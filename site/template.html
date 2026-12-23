@@ -209,13 +209,13 @@
     <p class="effects__note" data-part data-calm="0.055">Reactive effects listen to presses through Raw Input. Presses are never stored or sent.</p>
   </section>
 
-  <section class="page presets" id="presets" data-title="Presets: lighting profiles and effects for led-setter" data-description="Browse the led-setter preset library. Every profile and effect plays live on a lit keyboard, and every preset is a plain JSON file you can download." aria-labelledby="opening-h" hidden>
+  <section class="page presets" id="presets" data-title="Presets: ready-made lighting for led-setter" data-description="Browse the led-setter preset library. Every preset plays live on a lit keyboard, and each one is a plain JSON file you can download." aria-labelledby="opening-h" hidden>
     <div class="opening" id="shelf">
       <canvas aria-hidden="true" data-part="board"></canvas>
       <p class="opening__label sheet" id="shelf-label" aria-hidden="true" hidden><b></b><span><span class="key">A</span>Press keys</span></p>
       <div class="opening__text" data-part>
         <h1 id="opening-h" data-calm="0.15"><span>Pick a preset. </span><span>Watch it play.</span></h1>
-        <p class="lead" data-calm="0.05">Every profile and effect in the library, running on the app's own effects code. Point at a keyboard and press keys.</p>
+        <p class="lead" data-calm="0.05">Ready-made lighting: a base alone, or a base with layers on top, running on the app's own effects code. Point at a keyboard and press keys.</p>
       </div>
     </div>
 
@@ -226,12 +226,14 @@
         <div class="field">
           <label class="sr-only" for="pr-search">Search presets</label>
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="m10.6 10.6 3.4 3.4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
-          <input id="pr-search" type="search" placeholder="Name, author or tag" autocomplete="off" spellcheck="false">
+          <input id="pr-search" type="search" placeholder="Name, effect or tag" autocomplete="off" spellcheck="false">
         </div>
-        <div class="seg" role="radiogroup" aria-label="Kind">
-          <label><input type="radio" name="kind" value="all" checked><span>All</span></label>
-          <label><input type="radio" name="kind" value="profile"><span>Profiles</span></label>
-          <label><input type="radio" name="kind" value="effect"><span>Effects</span></label>
+        <div class="seg" role="radiogroup" aria-label="On the base">
+          <label><input type="radio" name="made" value="all" checked><span>All</span></label>
+          <label><input type="radio" name="made" value="animated"><span>Animated</span></label>
+          <label><input type="radio" name="made" value="reactive"><span>Reactive</span></label>
+          <label><input type="radio" name="made" value="painted"><span>Painted</span></label>
+          <label><input type="radio" name="made" value="base"><span>Base only</span></label>
         </div>
         <div class="dock__tags" id="tag-filter" role="group" aria-label="Filter by tag"></div>
         <p class="dock__count"><span id="pr-count" role="status"></span><button class="cap cap--small" id="pr-clear" type="button" hidden>Clear</button></p>

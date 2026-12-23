@@ -5,9 +5,15 @@ import path from 'node:path';
 import { COPIES, base, check, entries, ids, manyBase, nameOf, none, openPage, opening, scenario, sleep } from './harness.mjs';
 import { backgroundOk, ground } from './ground.mjs';
 
-// a reactive preset of the library's own, a ripple if there is one: a merge that renames one, or gives it a base layer
-// and so another kind, cannot fail the check
-const reactive = entries.filter((e) => e.tags.includes('reactive'));
+// pages/presets.js: with no group picked, each group shows its first cards, fewer where they lie in one column
+const FIRST = 6;
+const FIRST_NARROW = 4;
+const inGroup = (made, list = entries) => list.filter((e) => e.made === made);
+/** How many of `list` the grid shows while no group is picked. */
+const firstOf = (list) => ['base', 'animated', 'reactive', 'painted'].reduce((n, made) => n + Math.min(FIRST, inGroup(made, list).length), 0);
+// a reactive preset whose card shows at once, a ripple of the library's own if there is one: a merge that renames one, or
+// gives it another kind, cannot fail the check
+const reactive = inGroup('reactive').slice(0, FIRST_NARROW);
 const REACTIVE = (reactive.find((e) => e.author === 'led-setter' && e.id.endsWith('-ripple')) ?? reactive[0]).id;
 // a profile with no effect of its name: its `effect/` id is what a link from before its move looks like
 const MOVED = entries.find((e) => e.kind === 'profile' && !ids.includes(e.id.replace('profile/', 'effect/'))).id;
@@ -29,6 +35,8 @@ export async function presetsChecks() {
     await backgroundOk(p, 'presets');
     check('presets: the opening plays a line of keyboards', await p.reaches('the opening', `${opening} > 0`), await p.ev('JSON.stringify(__presets.trail)'));
     const total = await p.ev(`document.querySelectorAll('.pcard').length`);
+    const shown = `[...document.querySelectorAll('.pcard')].filter((c) => !c.hidden).length`;
+    check('presets: each group shows its first cards, and its count the rest', await p.ev(shown) === firstOf(entries) && await p.ev(`[...document.querySelectorAll('.pr-sec__h span')].reduce((n, s) => n + Number(s.textContent), 0)`) === ids.length, `${await p.ev(shown)} of ${ids.length} shown`);
     check('presets: one card per preset', total === ids.length, `${total} cards, ${ids.length} presets`);
     check('presets: the grid has a count in each section header', await p.ev(`[...document.querySelectorAll('.pr-sec__h span')].every((s) => /^\\d+$/.test(s.textContent))`));
     check('presets: the cards near the screen (at most the live limit) hold a preview each, and nothing else does', await p.reaches('live cards', `${dataLive} === ${wantLive}`) && await p.liveIs(0), JSON.stringify(await p.stats()));
@@ -58,19 +66,25 @@ export async function presetsChecks() {
     await p.waitFor('the previews to be given back', `${dataLive} === 0`);
     check('presets: hidden cards give their previews back', await p.liveIs(0), JSON.stringify(await p.stats()));
     const needle = nameOf(REACTIVE).toLowerCase();
-    const hits = entries.filter((e) => [e.name, e.author, e.description, ...(e.tags || [])].join(' ').toLowerCase().includes(needle)).length;
+    const hits = firstOf(entries.filter((e) => [e.name, e.author, e.description, ...e.tags, ...e.layers.map((l) => l.effect)].join(' ').toLowerCase().includes(needle)));
     await type(needle);
-    const shown = `[...document.querySelectorAll('.pcard')].filter((c) => !c.hidden).length`;
-    check(`presets: a search for "${needle}" shows its ${hits} match(es) and live previews follow`, hits > 0 && await p.reaches('the matches live', `${shown} === ${hits} && ${dataLive} === ${wantLive}`) && await p.liveIs(0), `${await p.ev(shown)} shown, ${await p.ev(dataLive)} live`);
+    check(`presets: a search for "${needle}" shows ${hits} match(es) and live previews follow`, hits > 0 && await p.reaches('the matches live', `${shown} === ${hits} && ${dataLive} === ${wantLive}`) && await p.liveIs(0), `${await p.ev(shown)} shown, ${await p.ev(dataLive)} live`);
     await type('');
-    check('presets: clearing the search brings every card back, live equals the cards near the screen', await p.reaches('every card back', `${shown} === ${total} && ${dataLive} === ${wantLive}`) && await p.liveIs(0));
+    check('presets: clearing the search brings the cards back, live equals the cards near the screen', await p.reaches('the cards back', `${shown} === ${firstOf(entries)} && ${dataLive} === ${wantLive}`) && await p.liveIs(0));
     await p.ev(`scrollTo({ top: 0, behavior: 'instant' })`);
-    await p.clickAt('input[name="kind"][value="effect"]');
-    await p.waitFor('the effects only', `document.querySelector('#pr-sec-profile').closest('section').hidden`);
-    await p.waitFor('the profile previews given back', `${dataLive} === ${wantLive} && !${nearScreen}.some((c) => c.dataset.id.startsWith('profile/'))`);
-    check('presets: the kind filter leaves only the visible cards live', await p.liveIs(0));
-    await p.clickAt('input[name="kind"][value="all"]');
-    await p.waitFor('every card live again', `${dataLive} === ${wantLive}`);
+    await p.clickAt('input[name="made"][value="base"]');
+    await p.waitFor('one group only', `document.querySelector('#pr-sec-reactive').closest('section').hidden && ${shown} === ${inGroup('base').length}`);
+    await p.waitFor('the other previews given back', `${dataLive} === ${wantLive} && !${nearScreen}.some((c) => !c.closest('section').querySelector('#pr-sec-base'))`);
+    check('presets: picking a group shows all of it and leaves only the visible cards live', await p.liveIs(0));
+    await p.clickAt('input[name="made"][value="all"]');
+    await p.waitFor('the first cards live again', `${shown} === ${firstOf(entries)} && ${dataLive} === ${wantLive}`);
+    const long = ['animated', 'reactive', 'painted', 'base'].find((made) => inGroup(made).length > FIRST);
+    if (long) {
+      await p.ev(`document.querySelector('#pr-sec-${long}').closest('section').querySelector('.pr-sec__all button').click()`);
+      check('presets: "Show all" picks its group, shows every card of it and moves the focus there', await p.reaches('the whole group', `${shown} === ${inGroup(long).length} && document.activeElement.value === '${long}' && document.activeElement.checked`, 5000));
+      await p.clickAt('input[name="made"][value="all"]');
+      await p.waitFor('the first cards live again', `${shown} === ${firstOf(entries)} && ${dataLive} === ${wantLive}`);
+    }
 
     // pause the grid: nothing moves, the clock never goes back; play again
     // the click draws each card's still frame at once: count from the end of that task, no frame may follow
@@ -271,7 +285,7 @@ export async function presetsChecks() {
     await p.waitFor('the cards on screen', `${dataLive} > 0`);
     await p.settled();
     const total = await p.ev(`document.querySelectorAll('.pcard').length`);
-    const [firstId, lastId] = await p.ev(`(() => { const c = document.querySelectorAll('.pcard'); return [c[0].dataset.id, c[c.length - 1].dataset.id]; })()`);
+    const [firstId, lastId] = await p.ev(`(() => { const c = document.querySelectorAll('.pcard:not([hidden])'); return [c[0].dataset.id, c[c.length - 1].dataset.id]; })()`);
     const atTop = await p.ev(`${dataLive}`);
     check('presets: on a phone only the cards near the screen are live', atTop < total && atTop === (await p.ev(wantLive)), `${atTop} live, ${await p.ev(wantLive)} wanted, ${total} cards`);
     await p.ev(`document.querySelector('${CARD(lastId)}').scrollIntoView({ block: 'center' })`);
@@ -300,9 +314,9 @@ export async function presetsMoreChecks() {
     const g0 = await ground(p);
     await sleep(600);
     check('presets (reduced motion): the background is a still gradient', (await ground(p)).frames === g0.frames, `${g0.frames} -> ${(await ground(p)).frames}`);
-    await p.clickAt('input[name="kind"][value="effect"]');
+    await p.clickAt('input[name="made"][value="base"]');
     await p.waitFor('the radio button focused', `document.activeElement && document.activeElement.type === 'radio'`);
-    await p.clickAt('input[name="kind"][value="all"]');
+    await p.clickAt('input[name="made"][value="all"]');
     await p.waitFor('the cards live again', `${dataLive} === ${wantLive}`);
     // a still grid still answers a reactive card's keys: the press reaches the engine and is drawn
     await p.hover(`${CARD(REACTIVE)} .pcard__btn`);
@@ -382,8 +396,9 @@ export async function presetsMoreChecks() {
     await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
     await p.settled();
     const total = await p.ev(`document.querySelectorAll('.pcard').length`);
-    // the effects are the small cards: enough of them fit on this screen
-    await p.ev(`document.querySelector('#pr-sec-effect').scrollIntoView({ block: 'start', behavior: 'instant' })`);
+    // a whole group: enough cards for this screen
+    await p.ev(`document.querySelector('input[name="made"][value="base"]').click()`);
+    await p.ev(`document.querySelector('#pr-sec-base').scrollIntoView({ block: 'start', behavior: 'instant' })`);
     await p.settled();
     const near = await p.ev(`${nearScreen}.length`);
     check('presets (many): more cards are near the screen than the live limit', total === entries.length * COPIES && near > CAP, `${total} cards, ${near} near the screen`);
@@ -396,7 +411,7 @@ export async function presetsMoreChecks() {
     await p.settled();
     check('presets (many): a new board draws the cards beyond the live limit again', await p.reaches('no blank card', `${blankNear} === 0 && ${dataLive} === ${CAP}`), `${await p.ev(blankNear)} blank, ${await p.ev(dataLive)} live`);
     // by shape: where frames come slowly the drawn cards shrink and the others follow with their next picture
-    check('presets (many): the cards hold the new board\'s shape', await p.ev(`(() => { const [a, ...rest] = [...document.querySelectorAll('.pcard canvas')].map((c) => c.width / c.height); return rest.every((r) => Math.abs(r - a) < 0.02); })()`));
+    check('presets (many): the cards hold the new board\'s shape', await p.ev(`(() => { const [a, ...rest] = [...document.querySelectorAll('.pcard canvas')].filter((c) => c.width > 1).map((c) => c.width / c.height); return rest.every((r) => Math.abs(r - a) < 0.02); })()`));
     none(p);
     await p.close();
   });
