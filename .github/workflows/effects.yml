@@ -46,6 +46,24 @@ jobs:
           retention-days: 5
           if-no-files-found: error
 
+  # TEMPORARY
+  tmp-bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo test --release --locked -p effects --lib -- --ignored bench_scenes --nocapture
+
+  # TEMPORARY
+  tmp-window:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo test --locked -p gui --lib a_typing_card
+
   # Everything else in the workspace (window, daemon, xtask, tests and examples included) compiles.
   check:
     runs-on: ubuntu-latest
