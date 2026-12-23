@@ -23,11 +23,9 @@ fn main() {
         env!("CARGO_PKG_VERSION"),
         log::windows_build()
     ));
-    let wait = check(&mut log);
+    check(&mut log);
     console::quick_edit(true);
-    if wait {
-        close(&log);
-    }
+    close(&log);
 }
 
 #[cfg(not(windows))]
@@ -35,9 +33,9 @@ fn main() {
     eprintln!("redragon-check runs on Windows only.");
 }
 
-/// Runs the steps. `false` when the tester pressed Ctrl+C: then the window closes at once.
+/// Runs the steps.
 #[cfg(windows)]
-fn check(log: &mut log::Log) -> bool {
+fn check(log: &mut log::Log) {
     println!(
         "led-setter: Redragon keyboard check\n\
          \n\
@@ -49,7 +47,7 @@ fn check(log: &mut log::Log) -> bool {
     );
 
     let Some(interface) = find::keyboard(log) else {
-        return true;
+        return;
     };
 
     println!(
@@ -65,7 +63,7 @@ fn check(log: &mut log::Log) -> bool {
     log.line(format!("consent={}", if consent { "yes" } else { "no" }));
     if !consent {
         println!("Stopped. Nothing was sent to the keyboard.");
-        return true;
+        return;
     }
 
     let keyboard = match interface.open() {
@@ -76,38 +74,36 @@ fn check(log: &mut log::Log) -> bool {
                  Nothing was sent."
             );
             log.line(format!("open_error={}", e.raw_os_error().unwrap_or(0)));
-            return true;
+            return;
         }
     };
-    steps(&keyboard, log).unwrap_or_else(|e| {
+    if let Err(e) = steps(&keyboard, log) {
         // The only errors the steps pass up are from `Keyboard::send`.
         log.line(format!("send_error={}", e.raw_os_error().unwrap_or(0)));
         println!(
             "\n\nThe keyboard stopped answering, or Windows refused the command:\n  {e}\n\
              This check stops here. Unplug the keyboard and plug it back in."
         );
-        true
-    })
+    }
 }
 
 #[cfg(windows)]
-fn steps(keyboard: &provider_redragon::hid::Keyboard, log: &mut log::Log) -> std::io::Result<bool> {
+fn steps(keyboard: &provider_redragon::hid::Keyboard, log: &mut log::Log) -> std::io::Result<()> {
     if !light::first(keyboard, log)? {
         println!(
             "Then this check stops here.\n\
              Unplug the keyboard and plug it back in to get its own lighting back."
         );
-        return Ok(true);
+        return Ok(());
     }
     light::speed(keyboard, log)?;
     if map::run(keyboard, log)? == map::Flow::Quit {
         println!(
             "\nStopped. Unplug the keyboard and plug it back in to get its own lighting back."
         );
-        return Ok(false);
+        return Ok(());
     }
-    light::finish(keyboard, log)?;
-    Ok(true)
+    light::finish(keyboard, log)
 }
 
 /// A double-clicked window must not vanish before the tester has read it.
