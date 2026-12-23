@@ -48,10 +48,11 @@ Owners keep `current`, `checked`, `on-now` and `value` bound to their state and 
 | Widget | Notes |
 |---|---|
 | `Button` | `kind`: `plain`, `main` (one per screen), `quiet`; `small`, `icon`; an icon alone needs a `tip`. A `quiet` one at the edge of a column stands 10 px further out, so that its text is on the edge |
-| `MenuButton`, `Menu` | `rows: [MenuRow]`, `picked(i)`, `opening()` to fill the rows. For larger pictures `picture-width`, `picture-height` and `most` (the widest); `start` is the row with the first focus; `pointed(i)` to show what a row would do, -1 when it closes |
+| `MenuButton`, `Menu` | `rows: [MenuRow]`, `picked(i)`, `opening()` to fill the rows. For larger pictures `picture-width`, `picture-height` and `most` (the widest); `start` is the row with the first focus; `pointed(i)` to show what a row would do, -1 when it closes. `keys` of a row is only shown |
 | `Segments`, `Chips`, `ToggleChips` | one of a few; one filter; sets that can be on together |
 | `Switch`, `Slider`, `SliderRow`, `Field`, `Search` | |
 | `Card`, `LargeCard` | pictures of lighting, see Covers; `called <=> root.called` for the arrows, `LargeCard` also `stop <=> root.stop` |
+| `CardMenu` | the menu of a card, one for the window (`main.slint`). Every `GroupCard` asks for it on a right click with its `group` and `index`; `src/app/card_menu.rs` says which groups have one and fills it from the area's own list. `has-menu: false` for a card that is none of its group; `MenuArea` for a part of the screen that is no control |
 | `CardGrid` | `LargeCard`s in columns; only the rows near the view exist; see `parts/grid.slint` |
 | `Picture` | the picture alone; `corners` is the colour it lies on when that is not the page |
 | `Band`, `Empty`, `ScrollArea`, `Icon` | |
@@ -116,7 +117,7 @@ itself. Each call takes effect at once, says its own toasts and errors, and the 
 
 ```rust
 let c = Ctx::on(Screen::Keys);          // window, app and a daemon that answers
-click(&c.window, (80.0, 540.0));        // also move_to, drag, press_key, press_text
+click(&c.window, (80.0, 540.0));        // also move_to, drag, press_key, press_text, right_click and choose
 let requests = c.pump();                // what the app asked, answered
 advance(5_000);                         // time passes
 resize(900, 600);
