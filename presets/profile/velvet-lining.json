@@ -1,0 +1,15 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Velvet lining",
+  "meta": { "author": "led-setter", "description": "Dark plum opens slowly on a champagne lining.",
+            "tags": ["reactive", "warm"], "app": "1.0.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "zip", "speed": 0.6, "direction": "right",
+                  "colors": ["#ffb86a", "#ffe8c0"],
+                  "settings": { "close": 1.4 } }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "right",
+                  "colors": ["#9a0a6a", "#4a0a4a"] }, "brightness": 0.4 }
+  ]
+}

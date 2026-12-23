@@ -13,6 +13,7 @@ mod bodies;
 mod plain;
 mod reactive_energy;
 mod reactive_slow;
+mod shapes;
 mod space_fire;
 mod stage;
 mod water_patterns;
@@ -22,6 +23,7 @@ pub use bodies::*;
 pub use plain::*;
 pub use reactive_energy::*;
 pub use reactive_slow::*;
+pub use shapes::*;
 pub use space_fire::*;
 pub use stage::*;
 pub use water_patterns::*;
@@ -342,6 +344,10 @@ impl EffectKind {
                 Scene::Marble => marble::ALL,
                 Scene::Weave => weave::ALL,
                 Scene::Daybreak => daybreak::ALL,
+                Scene::Zip => zip::ALL,
+                Scene::FallingBlocks => falling_blocks::ALL,
+                Scene::PaperFan => paper_fan::ALL,
+                Scene::TugOfWar => tug_of_war::ALL,
             },
         }
     }

@@ -34,7 +34,7 @@ pub(crate) struct Touch {
     pub room: f32,
     /// Counts the presses: picks a colour or a side in turn.
     pub order: u32,
-    key: KeyId,
+    pub key: KeyId,
     at: Duration,
     released: Option<Duration>,
 }

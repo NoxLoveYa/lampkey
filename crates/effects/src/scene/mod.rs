@@ -8,6 +8,7 @@ mod guard;
 mod laps;
 mod lights;
 mod noise;
+mod paint;
 mod reactive;
 mod space;
 mod stepper;
@@ -101,6 +102,10 @@ pub(crate) fn build(scene: Scene, p: Params) -> Box<dyn Effect> {
         Scene::Portal => Box::new(reactive::Portal::new(p)),
         Scene::Dominoes => Box::new(reactive::Dominoes::new(p)),
         Scene::Echo => Box::new(reactive::Echo::new(p)),
+        Scene::Zip => Box::new(reactive::Zip::new(p)),
+        Scene::FallingBlocks => Box::new(reactive::FallingBlocks::new(p)),
+        Scene::PaperFan => Box::new(reactive::PaperFan::new(p)),
+        Scene::TugOfWar => Box::new(reactive::TugOfWar::new(p)),
         // End of the reactive scenes.
     };
     if scene.needs_input() {

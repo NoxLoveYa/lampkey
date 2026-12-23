@@ -155,6 +155,10 @@ const SCENES: [(Group, &[&str]); 4] = [
             "searchlights",
             "equaliser",
             "night_train",
+            "zip",
+            "falling_blocks",
+            "paper_fan",
+            "tug_of_war",
         ],
     ),
 ];
@@ -205,7 +209,7 @@ const CLOSE: [&str; 13] = [
     "fireflies",
 ];
 /// Shown whole though they react to typing: their answer to a key goes across the board.
-const WIDE: [&str; 9] = [
+const WIDE: [&str; 11] = [
     "ripple",
     "supernova",
     "gravity_well",
@@ -215,6 +219,8 @@ const WIDE: [&str; 9] = [
     "shockwave",
     "portal",
     "dominoes",
+    "zip",
+    "tug_of_war",
 ];
 
 /// The card of an effect. One that no list here names has a rule: close up on the keys when it reacts to typing.
