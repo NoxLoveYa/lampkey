@@ -1,6 +1,7 @@
 //! The tests of the window, one module per area of the app. `support` has what they share.
 
 mod bench;
+mod card_menu;
 mod customise;
 mod dialogs;
 mod keyboard;
