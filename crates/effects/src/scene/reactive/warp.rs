@@ -163,6 +163,7 @@ fn on_rim(turn: f32, [w, h]: [f32; 2]) -> [f32; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{down, grid, ms, params, up};
 
     #[test]
     fn the_lines_end_on_the_rim() {
@@ -174,5 +175,22 @@ mod tests {
             assert!((-1e-3..15.001).contains(&x) && (-1e-3..5.001).contains(&y));
         }
         assert_eq!(on_rim(0.0, size), [15.0, 2.5]);
+    }
+
+    #[test]
+    fn a_released_key_cools_into_the_next_colour() {
+        let grid = grid(1, 4);
+        let red = Rgb::new(255, 0, 0);
+        let mut warp = Warp::new(params(vec![Rgb::WHITE, red], 1.0));
+        warp.stars = 0; // the key alone
+        let mut at = |t: u64, input: &[_]| {
+            let mut out = vec![Rgba::CLEAR; 4];
+            warp.render(&grid.ctx(ms(t), ms(16), input), &mut out);
+            out[0].rgb
+        };
+        assert_eq!(at(100, &[down(0, ms(100))]), Rgb::WHITE);
+        at(150, &[up(0, ms(150))]);
+        let fading = at(350, &[]);
+        assert!(fading.g < fading.r, "{fading:?}");
     }
 }
