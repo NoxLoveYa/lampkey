@@ -3,8 +3,10 @@
 
 const rounded = (v) => Math.round(v * 1000) / 1000;
 const several = (v, word) => `${v} ${word}${v === 1 ? '' : 's'}`;
+/** One decimal, or as many as a finer step has. */
+const exact = (v, dial) => v.toFixed(Math.max(1, String(dial.step).split('.')[1]?.length ?? 0));
 /** The value on screen and as a screen reader says it, by unit. */
-const WRITTEN = { percent: (v) => `${v}%`, seconds: (v) => `${v.toFixed(1)} s`, keys: (v) => `${v.toFixed(1)} keys`, count: (v) => `${v}` };
+const WRITTEN = { percent: (v) => `${v}%`, seconds: (v, dial) => `${exact(v, dial)} s`, keys: (v, dial) => `${exact(v, dial)} keys`, count: (v) => `${v}` };
 const SAID = { percent: (v) => `${v} percent`, seconds: (v) => several(v, 'second'), keys: (v) => several(v, 'key'), count: (v) => `${v}` };
 
 const make = (tag, props) => Object.assign(document.createElement(tag), props);
@@ -78,6 +80,7 @@ export function createDials({ tune, onChange }) {
         return input;
       });
       el.append(name, seg);
+      el.classList.toggle('dial--wide', dial.choices.length > 2); // more than two names take a line of their own
       control = () => radios.find((r) => r.checked);
       show = (v) => { radios[v].checked = true; };
       reset.title = `Back to ${dial.choices[dial.default]}`;
@@ -86,6 +89,8 @@ export function createDials({ tune, onChange }) {
       const input = make('input', { type: 'range', id, className: 'slider', min: dial.min, max: dial.max, step: dial.step, value: dial.default });
       const out = make('output', {});
       out.htmlFor.add(id);
+      // room for its longest value, so that nothing moves while dragging
+      out.style.minWidth = `${Math.max(WRITTEN[dial.unit](dial.min, dial).length, WRITTEN[dial.unit](dial.max, dial).length)}ch`;
       input.addEventListener('input', () => change(dial, rounded(Number(input.value))));
       el.append(name, input, out);
       control = () => input;
@@ -93,9 +98,9 @@ export function createDials({ tune, onChange }) {
         input.value = v; // a pushed value may lie between two steps: the thumb takes the nearest, the number says it
         input.style.setProperty('--v', `${((v - dial.min) / (dial.max - dial.min)) * 100}%`);
         input.setAttribute('aria-valuetext', SAID[dial.unit](v));
-        out.textContent = WRITTEN[dial.unit](v);
+        out.textContent = WRITTEN[dial.unit](v, dial);
       };
-      reset.title = `Back to ${WRITTEN[dial.unit](dial.default)}`;
+      reset.title = `Back to ${WRITTEN[dial.unit](dial.default, dial)}`;
     }
     reset.addEventListener('click', () => {
       change(dial, dial.default);
