@@ -7,7 +7,7 @@
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "searchlights", "speed": 0.7, "direction": "right",
-                  "colors": ["#ffe9a8", "#ffb02e"] }, "blend": "cover" },
+                  "colors": ["#ffd870", "#ff9a24"] }, "blend": "cover" },
     { "effect": { "type": "static",
                   "colors": ["#006a5c", "#00323a"] }, "brightness": 0.35 }
   ]

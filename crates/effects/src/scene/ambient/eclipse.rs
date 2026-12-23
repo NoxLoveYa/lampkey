@@ -76,6 +76,14 @@ impl Eclipse {
     }
 }
 
+impl Eclipse {
+    /// The light of the next disc at the edge, `waited` real seconds into a wait: a long wait is not a dead board.
+    fn glow(&self, waited: f32) -> f32 {
+        let near = (waited / self.wait.max(GLIMMER)).clamp(0.0, 1.0);
+        mix([0.16, 0.4], near * near) * smoothstep(GLIMMER, GLIMMER + 1.0, waited)
+    }
+}
+
 /// How high the disc of crossing `n` flies, `0.0..1.0` of the board from the top: above the middle, then below it.
 fn height(n: i64) -> f32 {
     let side = if n % 2 == 0 { -1.0 } else { 1.0 };
@@ -90,27 +98,32 @@ impl Effect for Eclipse {
         let period = self.crossing + self.wait * self.speed;
         let (n, f) = cycle((t + START * f64::from(self.crossing)) / f64::from(period));
         let at = f * period / self.crossing;
-        if at < 1.0 {
-            let beside = self.radius + 0.4 * self.rim;
-            let (cx, cy) = (mix([-beside, w + beside], at), h * height(n));
-            let show = smoothstep(0.0, 0.05, at) * smoothstep(1.0, 0.95, at);
-            let turned = turn(t, 1.0 / RAY_TURN);
-            for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
-                *px = self.pixel([x - cx, y - cy], turned, show);
-            }
+        let crosses = at < 1.0;
+        // Between two crossings only the light of the next disc is there. It gives way to the rim that follows it.
+        let (glow, cy) = if crosses {
+            (
+                self.glow(self.wait) * smoothstep(0.05, 0.0, at),
+                h * height(n),
+            )
         } else {
-            // The next one is still off the board, but its light grows at the edge, so a long wait is not a dead board.
             let waited = (at - 1.0) * self.crossing / self.speed;
-            let near = (waited / self.wait).clamp(0.0, 1.0);
-            let glow = mix([0.16, 0.4], near * near) * smoothstep(GLIMMER, GLIMMER + 1.0, waited);
-            let cy = h * height(n + 1);
-            let first = gradient::open(&self.colors, 0.0);
-            for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
-                let level = glow * smoothstep(1.6, 0.4, x) * smoothstep(2.2, 0.8, (y - cy).abs());
-                *px = match alpha(level) {
-                    0 => Rgba::CLEAR,
-                    a => Rgba::new(first, a),
-                };
+            (self.glow(waited), h * height(n + 1))
+        };
+        let beside = self.radius + 0.4 * self.rim;
+        let cx = mix([-beside, w + beside], at);
+        let show = smoothstep(0.0, 0.05, at) * smoothstep(1.0, 0.95, at);
+        let turned = turn(t, 1.0 / RAY_TURN);
+        let first = gradient::open(&self.colors, 0.0);
+        for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
+            *px = if crosses {
+                self.pixel([x - cx, y - cy], turned, show)
+            } else {
+                Rgba::CLEAR
+            };
+            let edge = smoothstep(1.6, 0.4, x) * smoothstep(2.2, 0.8, (y - cy).abs());
+            let a = alpha(glow * edge);
+            if a > px.a {
+                *px = Rgba::new(first, a);
             }
         }
         next_frame(ctx.t)
@@ -125,6 +138,27 @@ mod tests {
 
     use super::*;
     use crate::testing::grid;
+
+    /// The light at the edge does not go out before the next disc brings its own.
+    #[test]
+    fn the_next_disc_enters_without_a_dark_moment() {
+        let mut scene = Eclipse::new(Params {
+            colors: vec![Rgb::WHITE],
+            speed: 1.0,
+            direction: Direction::Right,
+            dials: Dials::default(),
+        });
+        let g = grid(5, 15);
+        let mut out = vec![Rgba::CLEAR; 5 * 15];
+        // It enters after 18.3 seconds.
+        for frame in 17 * 60..20 * 60 {
+            let now = Duration::from_secs_f64(f64::from(frame) / 60.0);
+            scene.render(&g.ctx(now, Duration::ZERO, &[]), &mut out);
+            let light = |p: &Rgba| f32::from(p.r) / 255.0 * f32::from(p.a);
+            let most = out.iter().map(light).fold(0.0, f32::max);
+            assert!(most > 50.0, "{most} at {now:?}");
+        }
+    }
 
     /// The middle of the disc is opaque black, so Cover hides the base there, and the keys far from it are clear.
     #[test]

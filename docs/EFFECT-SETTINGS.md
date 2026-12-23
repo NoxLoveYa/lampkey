@@ -449,7 +449,7 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 |---|---|---|---|---|
 | Eclipse | size | Disc size | 3 / 5 / 7 keys | |
 | | crossing | Time to cross | 45 / 100 / 285% | `CROSSING` |
-| | rim | Rim width | 0.4 / 1 / 2 keys | |
+| | rim | Rim width | 0.6 / 1 / 2 keys | |
 | | wait | Wait between | 0 / 6 / 30 s | |
 | Searchlights | beams | Beams | 1 / 2 / 3 | |
 | | width | Width at the top | 1.5 / 3 / 5 keys | |
@@ -460,7 +460,7 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | bounce | Bounce | 0 / 50 / 100% | |
 | | cap | Cap | On, Off | |
 | | mirror | Mirrored | Off, On | |
-| Night train | wait | Wait between | 1 / 7 / 60 s | |
+| Night train | wait | Wait between | 1 / 6 / 60 s | |
 | | coaches | Coaches | 2 / 5 / 10 | |
 | | shine | Ground shine | 0 / 50 / 100% | |
 | | ways | Both ways | On, Off | |

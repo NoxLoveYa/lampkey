@@ -15,7 +15,7 @@ const PACE: f32 = 6.8;
 const ENTER: f32 = 0.45;
 const RAMP: f32 = 2.4;
 /// Seconds into the first run at which the effect starts, so the headlight is there at once.
-const START: f64 = 0.35;
+const START: f64 = 1.07;
 /// Key units from one coach to the next, and the most windows a second that pass a key. A fast train is a longer one.
 const PITCH: f32 = 3.0;
 const WINDOWS: f32 = 2.0;
@@ -131,17 +131,22 @@ impl Effect for NightTrain {
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         let t = time(ctx, self.speed);
         let [w, h] = ctx.size;
-        let run = when(w + self.length() + TRAIL + 1.0);
+        let run = when(BEAM + w + self.length() + TRAIL);
         let period = run + self.wait * self.speed;
         let (n, f) = cycle((t + START) / f64::from(period));
         let at = f * period;
         let left = self.both_ways && n.rem_euclid(2) == 1;
-        let front = way(at);
-        // Real seconds since the last train, and the headlight of the next one, far off where it will enter.
-        let waited = (at - run) / self.speed;
-        let from_right = self.both_ways && !left;
+        // A train starts as far off the board as its headlight reaches.
+        let front = way(at) - BEAM;
+        // Between two trains the headlight of the next one shows where it will enter, and stays until it is there.
+        let (from_right, waited, stays) = if at < run {
+            (left, self.wait, smoothstep(1.5, 0.0, front))
+        } else {
+            (self.both_ways && !left, (at - run) / self.speed, 1.0)
+        };
         let far = mix([0.2, 0.6], (waited / self.wait).clamp(0.0, 1.0).powi(3))
-            * smoothstep(FAR, FAR + 1.0, waited);
+            * smoothstep(FAR, FAR + 1.0, waited)
+            * stays;
         // The line between the two rows it runs along.
         let track = (h * 0.4).round();
         for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
@@ -158,11 +163,9 @@ impl Effect for NightTrain {
                     let part = self.part(ahead, 0.7);
                     light.brighten(part.light.level * self.shine, || part.light.color);
                 }
-            } else {
-                let inward = if from_right { w - x } else { x };
-                let level = far * smoothstep(1.9, 0.7, inward) * on;
-                light.brighten(level, || self.lamp());
             }
+            let inward = if from_right { w - x } else { x };
+            light.brighten(far * smoothstep(1.9, 0.7, inward) * on, || self.lamp());
             // A coach is there where it is dark too: with the mix mode Cover it hides what is below.
             let there = 1.0 - (1.0 - coach) * (1.0 - light.level.min(1.0));
             *px = match alpha(there) {
@@ -176,7 +179,38 @@ impl Effect for NightTrain {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use led_core::{Dials, Direction};
+
     use super::*;
+    use crate::testing::grid;
+
+    /// The far headlight grows into the near one: no dark moment and no jump.
+    #[test]
+    fn the_next_train_enters_smoothly() {
+        let mut scene = NightTrain::new(Params {
+            colors: vec![Rgb::WHITE],
+            speed: 1.0,
+            direction: Direction::Right,
+            dials: Dials::default(),
+        });
+        let g = grid(5, 15);
+        let mut out = vec![Rgba::CLEAR; 5 * 15];
+        let mut last: Option<Vec<f32>> = None;
+        // It starts after 10.8 seconds.
+        for frame in 600..690 {
+            let now = Duration::from_secs_f64(f64::from(frame) / 60.0);
+            scene.render(&g.ctx(now, Duration::ZERO, &[]), &mut out);
+            let light = |p: &Rgba| f32::from(p.r) / 255.0 * f32::from(p.a);
+            let lights: Vec<f32> = out.iter().map(light).collect();
+            assert!(lights.iter().any(|&l| l > 80.0), "dark at {now:?}");
+            for (now, last) in lights.iter().zip(last.iter().flatten()) {
+                assert!((now - last).abs() < 26.0, "a jump in frame {frame}");
+            }
+            last = Some(lights);
+        }
+    }
 
     #[test]
     fn a_train_gathers_way_without_a_jump_and_is_through_when_it_says() {

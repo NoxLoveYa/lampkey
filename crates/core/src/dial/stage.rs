@@ -5,7 +5,7 @@ pub mod eclipse {
 
     pub const SIZE: Dial = keys("size", "Disc size", 3.0, 5.0, 7.0).step(0.5);
     pub const CROSSING: Dial = percent("crossing", "Time to cross", 45.0, 100.0, 285.0);
-    pub const RIM: Dial = keys("rim", "Rim width", 0.4, 1.0, 2.0);
+    pub const RIM: Dial = keys("rim", "Rim width", 0.6, 1.0, 2.0);
     pub const WAIT: Dial = dial("wait", "Wait between", Unit::Seconds, [0.0, 6.0, 30.0], 0.5);
     pub const ALL: &[Dial] = &[SIZE, CROSSING, RIM, WAIT];
 }
@@ -37,7 +37,7 @@ pub mod equaliser {
 pub mod night_train {
     use crate::dial::{Dial, Unit, choice, count, dial, percent};
 
-    pub const WAIT: Dial = dial("wait", "Wait between", Unit::Seconds, [1.0, 7.0, 60.0], 0.5);
+    pub const WAIT: Dial = dial("wait", "Wait between", Unit::Seconds, [1.0, 6.0, 60.0], 0.5);
     pub const COACHES: Dial = count("coaches", "Coaches", 2.0, 5.0, 10.0);
     pub const SHINE: Dial = percent("shine", "Ground shine", 0.0, 50.0, 100.0);
     pub const WAYS: Dial = choice("ways", "Both ways", &["On", "Off"]);

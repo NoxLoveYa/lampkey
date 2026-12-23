@@ -57,7 +57,7 @@ impl Equaliser {
             columns: dials.get(&equaliser::COLUMNS) as usize,
             skip: ((beat * speed / 60.0 / JUMPS - 1e-4).ceil() as i64).max(1),
             rise: mix([0.24, 0.04], hard) / brisk,
-            sink: mix([1.2, 0.3], hard) / brisk,
+            sink: mix([1.2, 0.5], hard) / brisk,
             cap: dials.get(&equaliser::CAP) == 0.0,
             mirror: dials.get(&equaliser::MIRROR) == 1.0,
         }
