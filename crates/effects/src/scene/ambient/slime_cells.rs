@@ -2,7 +2,7 @@
 
 use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     laps::mix,
@@ -11,7 +11,7 @@ use super::super::{
     stepper::Stepper,
     tone::{dim, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Seconds per simulation step, and the most steps one frame takes (speed 4 at 30 fps needs 4).
 const STEP: f32 = 1.0 / 30.0;
@@ -53,7 +53,7 @@ pub(crate) struct SlimeCells {
 }
 
 impl SlimeCells {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,
@@ -205,7 +205,11 @@ mod tests {
     #[test]
     fn cells_divide_for_ever_and_never_overrun_the_board() {
         for size in [[15.0, 5.0], [23.0, 6.5], [1.0, 1.0]] {
-            let mut scene = SlimeCells::new(vec![Rgb::WHITE], 1.0, Direction::Right);
+            let mut scene = SlimeCells::new(Params::new(
+                vec![Rgb::WHITE],
+                1.0,
+                led_core::Direction::Right,
+            ));
             scene.fit(size);
             for _ in 0..(300.0 / STEP) as usize {
                 scene.step();

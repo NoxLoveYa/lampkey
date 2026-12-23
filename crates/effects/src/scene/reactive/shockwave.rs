@@ -1,14 +1,14 @@
 //! Reactive: the key splits the board. Its column breaks in two, and both halves race off along the row, bent
 //! into arrowheads by their own speed. A held key keeps the cross lit; let go, it fires once more.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     canvas::Canvas,
     tone::{gradient, smoothstep},
     touches::Touches,
 };
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Seconds at speed 1.0 a front lives, and a hold that is worth a second one.
 const LIFE: f32 = 1.0;
@@ -27,7 +27,7 @@ pub(crate) struct Shockwave {
 }
 
 impl Shockwave {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

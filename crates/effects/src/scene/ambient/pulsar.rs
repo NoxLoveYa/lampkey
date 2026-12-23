@@ -2,14 +2,14 @@
 
 use std::f32::consts::{PI, TAU};
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     lights::{Light, cycle, glow},
     space::{positions, time},
     tone::gradient,
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Seconds for one turn of the beams at speed 1.0. Two beams pass a key per turn.
 const TURN: f64 = 5.2;
@@ -25,7 +25,7 @@ pub(crate) struct Pulsar {
 }
 
 impl Pulsar {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self { colors, speed }
     }
 }

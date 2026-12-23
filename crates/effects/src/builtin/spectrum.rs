@@ -3,7 +3,7 @@
 use led_core::Rgb;
 
 use super::{gradient, timing::after_level_change};
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Laps of the whole list per second at speed 1.0: one lap per 9 s, however many colors it holds.
 const LAPS_PER_S: f64 = 1.0 / 9.0;
@@ -14,7 +14,7 @@ pub(crate) struct Spectrum {
 }
 
 impl Spectrum {
-    pub(crate) fn new(speed: f32, colors: Vec<Rgb>) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self { speed, colors }
     }
 }
@@ -43,7 +43,7 @@ mod tests {
     use led_core::effect::spectrum_palette;
 
     use super::*;
-    use crate::testing::{grid, ms, render, secs};
+    use crate::testing::{grid, ms, params, render, secs};
 
     const RED: Rgb = Rgb::new(255, 0, 0);
     const GREEN: Rgb = Rgb::new(0, 255, 0);
@@ -57,7 +57,7 @@ mod tests {
     #[test]
     fn the_default_list_keeps_the_old_hues_on_every_key() {
         let g = grid(2, 3);
-        let mut e = Spectrum::new(1.0, spectrum_palette());
+        let mut e = Spectrum::new(params(spectrum_palette(), 1.0));
         let at = |e: &mut Spectrum, t| first(&render(e, &g, t, &[]).0);
         assert_eq!(at(&mut e, ms(0)), Rgba::opaque(Rgb::new(255, 38, 38)));
         // 120 degrees after 3 s: green; a whole lap (9 s) is red again.
@@ -70,7 +70,7 @@ mod tests {
     #[test]
     fn blends_through_the_list_in_order_and_loops() {
         let g = grid(1, 2);
-        let mut e = Spectrum::new(1.0, vec![RED, GREEN, BLUE]);
+        let mut e = Spectrum::new(params(vec![RED, GREEN, BLUE], 1.0));
         let mut at = |s: f32| first(&render(&mut e, &g, secs(s), &[]).0);
         // A 9 s lap, 3 s per stop.
         assert_eq!(at(0.0), Rgba::opaque(RED));
@@ -85,7 +85,12 @@ mod tests {
     #[test]
     fn one_color_is_solid_and_needs_no_timer() {
         let g = grid(1, 2);
-        let (out, next) = render(&mut Spectrum::new(1.0, vec![BLUE]), &g, secs(4.0), &[]);
+        let (out, next) = render(
+            &mut Spectrum::new(params(vec![BLUE], 1.0)),
+            &g,
+            secs(4.0),
+            &[],
+        );
         assert_eq!(first(&out), Rgba::opaque(BLUE));
         assert_eq!(next, Next::Static);
     }
@@ -94,10 +99,20 @@ mod tests {
     fn speed_scales_the_lap_and_next_frame_is_close() {
         let g = grid(1, 1);
         let list = spectrum_palette();
-        let (fast, _) = render(&mut Spectrum::new(2.0, list.clone()), &g, secs(1.5), &[]);
-        let (slow, _) = render(&mut Spectrum::new(1.0, list.clone()), &g, secs(3.0), &[]);
+        let (fast, _) = render(
+            &mut Spectrum::new(params(list.clone(), 2.0)),
+            &g,
+            secs(1.5),
+            &[],
+        );
+        let (slow, _) = render(
+            &mut Spectrum::new(params(list.clone(), 1.0)),
+            &g,
+            secs(3.0),
+            &[],
+        );
         assert_eq!(fast, slow);
-        let (_, next) = render(&mut Spectrum::new(1.0, list), &g, ms(0), &[]);
+        let (_, next) = render(&mut Spectrum::new(params(list, 1.0)), &g, ms(0), &[]);
         match next {
             Next::At(at) => assert!(at > ms(0) && at <= ms(20), "{at:?}"),
             other => panic!("{other:?}"),

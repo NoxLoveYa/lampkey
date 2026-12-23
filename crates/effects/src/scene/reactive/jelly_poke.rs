@@ -1,7 +1,7 @@
 //! Reactive: a jelly under each key you press. Held, it is pushed flat and wide with a dent in the middle;
 //! let go, it springs up and wobbles wide and tall until it sinks away.
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::{
     super::touches::make_room,
@@ -12,7 +12,7 @@ use super::{
     },
     glow::{cover, seconds},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Seconds per simulation step, and the most steps one frame takes.
 const STEP: f32 = 1.0 / 120.0;
@@ -85,7 +85,7 @@ pub(crate) struct JellyPoke {
 }
 
 impl JellyPoke {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

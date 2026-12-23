@@ -1,10 +1,10 @@
 //! Reactive: the press and its mirror image in the other half of the board step across it together, each copy
 //! smaller and weaker than the last. Held, the call repeats.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{canvas::Canvas, tone::gradient, touches::Touches};
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Seconds at speed 1.0 between two echoes, for one to fade, and between two calls while held.
 const HOP: f32 = 0.17;
@@ -27,7 +27,7 @@ pub(crate) struct Echo {
 }
 
 impl Echo {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

@@ -25,7 +25,8 @@ pub struct Compositor {
     slots: Vec<Slot>,
     /// Whether the last render had a layer that reads keys and asked for a timed frame (a fade or ripple in flight).
     reactive_animating: bool,
-    /// For a stack with a scene in it: keeps the keys from strobing, on the colour that goes out.
+    /// For a stack with a scene in it, or a plain effect with settings of its own: keeps the keys from strobing, on
+    /// the colour that goes out.
     limiters: Option<Limiters>,
 }
 
@@ -40,9 +41,12 @@ impl Compositor {
         layers: &[Layer],
         mut make: impl FnMut(&EffectSpec) -> Box<dyn Effect>,
     ) -> Self {
-        let scene = layers
-            .iter()
-            .any(|l| l.is_active() && matches!(l.effect, EffectSpec::Scene { .. }));
+        // What the plain effects do at their defaults is known not to strobe.
+        let limited = layers.iter().any(|l| {
+            l.is_active()
+                && (matches!(l.effect, EffectSpec::Scene { .. })
+                    || l.effect.settings().is_some_and(|s| !s.is_empty()))
+        });
         let mut slots: Vec<Slot> = layers
             .iter()
             .filter(|l| l.is_active())
@@ -60,7 +64,7 @@ impl Compositor {
             lowest.blend = BlendMode::Blend;
         }
         Self {
-            limiters: scene.then(Limiters::default),
+            limiters: limited.then(Limiters::default),
             slots,
             reactive_animating: false,
         }
@@ -256,6 +260,7 @@ mod tests {
         let layers = [Layer::new(EffectSpec::Static {
             colors: vec![RED],
             direction: Direction::Right,
+            settings: Default::default(),
         })];
         let (frame, next) = render(&mut Compositor::new(&layers), &grid());
         assert!(frame.iter().all(|c| *c == RED));
@@ -546,6 +551,21 @@ mod tests {
     }
 
     #[test]
+    fn the_limiter_watches_scenes_and_plain_effects_with_settings() {
+        let wave = Layer::new(EffectSpec::default_for(EffectKind::Wave));
+        assert!(
+            Compositor::new(std::slice::from_ref(&wave))
+                .limiters
+                .is_none()
+        );
+        let mut set = wave;
+        *set.effect.settings_mut().unwrap() = serde_json::from_str(r#"{"dark":20}"#).unwrap();
+        assert!(Compositor::new(&[set.clone()]).limiters.is_some());
+        set.enabled = false;
+        assert!(Compositor::new(&[set]).limiters.is_none());
+    }
+
+    #[test]
     fn only_a_key_reading_layer_with_a_timer_is_a_reactive_animation() {
         let at = Next::At(Duration::from_secs(2));
         let layers = [layer(1.0), layer(1.0)];
@@ -595,6 +615,7 @@ mod tests {
         let mut c = Compositor::new(&[Layer::new(EffectSpec::Static {
             colors: vec![RED],
             direction: Direction::Right,
+            settings: Default::default(),
         })]);
         assert_eq!(render(&mut c, &big).0.len(), 126);
         assert_eq!(

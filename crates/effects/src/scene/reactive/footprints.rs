@@ -4,14 +4,14 @@
 
 use std::collections::VecDeque;
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::{
     super::space::{distance, events, mix, positions},
     super::touches::make_room,
     glow::{Glow, seconds},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Key units between two steps, and between the left and the right foot: one row.
 const STRIDE: f32 = 1.15;
@@ -62,7 +62,7 @@ pub(crate) struct Footprints {
 }
 
 impl Footprints {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

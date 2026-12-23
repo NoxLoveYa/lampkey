@@ -50,12 +50,14 @@ fn candy() -> Vec<Layer> {
         speed: 0.8,
         direction: Direction::Right,
         colors: vec![PINK, PALE, SKY],
+        settings: Default::default(),
     });
     wave.name = "Candy wave".into();
     vec![
         Layer::new(EffectSpec::Ripple {
             colors: vec![Rgb::WHITE],
             speed: 1.0,
+            settings: Default::default(),
         }),
         wave,
         Layer::new(EffectSpec::solid(PALE)),

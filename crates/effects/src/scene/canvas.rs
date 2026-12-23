@@ -166,7 +166,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        KeyGrid,
+        KeyGrid, Params,
         scene::build,
         testing::{board_60, grid, light, ms, named},
     };
@@ -226,7 +226,7 @@ mod tests {
         ];
         for scene in SCENES {
             for (gesture, script) in &scripts {
-                let mut effect = build(scene, vec![Rgb::WHITE], 1.0, Direction::Right);
+                let mut effect = build(scene, Params::new(vec![Rgb::WHITE], 1.0, Direction::Right));
                 let mut dark = 0.0;
                 for frame in 0..180 {
                     let t = ms(16) * frame as u32;

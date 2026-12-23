@@ -8,7 +8,7 @@ use super::super::{
     space::{heading, positions, time},
     tone::gradient,
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Seconds between two meteors of one lane, and lanes per key of width.
 const WAIT: f64 = 3.8;
@@ -29,7 +29,14 @@ pub(crate) struct MeteorShower {
 }
 
 impl MeteorShower {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, direction: Direction) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            direction,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,

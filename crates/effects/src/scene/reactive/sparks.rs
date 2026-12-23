@@ -1,10 +1,10 @@
 //! Reactive: the key is held to a grinding wheel. Hot sparks spray off to one side, fall, bounce on the edge of
 //! the board and cool.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{canvas::Canvas, space::heading, tone::gradient, touches::Touches};
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Sparks of one tap, the seconds they take to leave, and sparks per second while held.
 const TAP: i64 = 8;
@@ -32,7 +32,14 @@ pub(crate) struct Sparks {
 }
 
 impl Sparks {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, direction: Direction) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            direction,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,

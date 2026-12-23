@@ -3,7 +3,7 @@
 use led_core::{Direction, Rgb};
 
 use super::{gradient, timing::after_level_change};
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Laps of the color list per second at speed 1.0 (about 3 s for the pattern to pass a point).
 const CYCLES_PER_S: f64 = 0.32;
@@ -17,7 +17,14 @@ pub(crate) struct Wave {
 }
 
 impl Wave {
-    pub(crate) fn new(speed: f32, direction: Direction, colors: Vec<Rgb>) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            direction,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             speed,
             direction,
@@ -68,7 +75,11 @@ mod tests {
     const BLUE: Rgb = Rgb::new(0, 0, 255);
 
     fn wave(direction: Direction) -> Wave {
-        Wave::new(1.0, direction, vec![RED, Rgb::new(0, 255, 0), BLUE])
+        Wave::new(Params::new(
+            vec![RED, Rgb::new(0, 255, 0), BLUE],
+            1.0,
+            direction,
+        ))
     }
 
     /// Time for the pattern to move `lap_fraction` of a lap at speed 1.
@@ -138,13 +149,13 @@ mod tests {
     fn speed_and_colors() {
         let g = grid(1, 4);
         let (fast, _) = render(
-            &mut Wave::new(2.0, Direction::Right, vec![RED, BLUE]),
+            &mut Wave::new(Params::new(vec![RED, BLUE], 2.0, Direction::Right)),
             &g,
             after(0.3),
             &[],
         );
         let (slow, _) = render(
-            &mut Wave::new(1.0, Direction::Right, vec![RED, BLUE]),
+            &mut Wave::new(Params::new(vec![RED, BLUE], 1.0, Direction::Right)),
             &g,
             after(0.6),
             &[],
@@ -159,7 +170,7 @@ mod tests {
         let g = grid(1, 4);
         for t in [ms(0), ms(900), ms(4100)] {
             let (out, _) = render(
-                &mut Wave::new(1.0, Direction::Right, vec![BLUE]),
+                &mut Wave::new(Params::new(vec![BLUE], 1.0, Direction::Right)),
                 &g,
                 t,
                 &[],
@@ -168,7 +179,7 @@ mod tests {
         }
         // Two stops, red at 0 and blue half a lap on, back to red a lap on.
         let (out, _) = render(
-            &mut Wave::new(1.0, Direction::Right, vec![RED, BLUE]),
+            &mut Wave::new(Params::new(vec![RED, BLUE], 1.0, Direction::Right)),
             &g,
             after(0.125),
             &[],

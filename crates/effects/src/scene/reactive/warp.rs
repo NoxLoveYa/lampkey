@@ -1,7 +1,7 @@
 //! Reactive: typing is the throttle of a flight through stars. Points crawl out from the middle, stretch into
 //! streaks as the keys come faster, and coast to a stop.
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::super::{
     canvas::Canvas,
@@ -10,7 +10,7 @@ use super::super::{
     tone::{gradient, smoothstep},
     touches::Touches,
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Stars in flight.
 const STARS: i64 = 15;
@@ -37,7 +37,7 @@ pub(crate) struct Warp {
 }
 
 impl Warp {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

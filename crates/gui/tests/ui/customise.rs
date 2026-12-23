@@ -47,6 +47,7 @@ fn wave(colors: &[Rgb]) -> Layer {
         speed: 1.0,
         direction: Direction::Right,
         colors: colors.to_vec(),
+        settings: Default::default(),
     })
 }
 
@@ -78,6 +79,7 @@ fn a_burst_of_edits_is_one_preview() {
         speed,
         direction,
         colors,
+        ..
     } = &previews[0].layers[1].effect
     else {
         panic!("{previews:?}")

@@ -1,7 +1,7 @@
 //! Reactive: ink on wet paper. Each press drops one of the colours; it creeps outward unevenly, as the paper
 //! lets it, mixes where it meets another one, and thins out. A held key keeps bleeding.
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::{
     super::{
@@ -13,7 +13,7 @@ use super::{
     },
     glow::seconds,
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Spacing of the paper's cells in key units.
 const CELL: f32 = 0.5;
@@ -61,7 +61,7 @@ pub(crate) struct InkBloom {
 const MAX_HELD: usize = 10;
 
 impl InkBloom {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

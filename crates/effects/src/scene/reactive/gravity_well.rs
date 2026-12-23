@@ -1,14 +1,14 @@
 //! Reactive: a pressed key falls in and becomes a black hole. Bright arms wind into it, and the light of the
 //! layers below goes dark around it. Held, it grows.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     canvas::Canvas,
     tone::{gradient, smoothstep},
     touches::Touches,
 };
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Seconds at speed 1.0: the shortest a well stays open, and how long it takes to close.
 const OPEN: f32 = 0.55;
@@ -29,7 +29,7 @@ pub(crate) struct GravityWell {
 }
 
 impl GravityWell {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

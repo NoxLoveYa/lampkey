@@ -1,7 +1,7 @@
 //! Reactive: an arc jumps from the last key to this one, forks on the way and leaves a faint path. Held, it
 //! stands between them and writhes.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     canvas::Canvas,
@@ -10,7 +10,7 @@ use super::super::{
     tone::gradient,
     touches::Touches,
 };
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Seconds at speed 1.0: the path stays this long, and the second, weaker stroke comes this late.
 const PATH: f32 = 1.3;
@@ -30,7 +30,7 @@ pub(crate) struct Lightning {
 }
 
 impl Lightning {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     laps::turn,
@@ -10,7 +10,7 @@ use super::super::{
     space::{positions, time},
     tone::{alpha, dim, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Keys per second, and the most one frame moves.
 const PACE: f32 = 5.0;
@@ -44,7 +44,7 @@ pub(crate) struct Snake {
 }
 
 impl Snake {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,
@@ -241,7 +241,11 @@ mod tests {
     #[test]
     fn it_eats_grows_and_never_crosses_itself() {
         let g = grid(5, 14);
-        let mut snake = Snake::new(vec![Rgb::WHITE], 1.0, Direction::Right);
+        let mut snake = Snake::new(Params::new(
+            vec![Rgb::WHITE],
+            1.0,
+            led_core::Direction::Right,
+        ));
         snake.fit(&g.ctx(Duration::ZERO, Duration::ZERO, &[]));
         let (mut longest, mut lives) = (0, 0);
         for _ in 0..6000 {

@@ -131,6 +131,7 @@ pub fn run(s: &mut Session, device: &DeviceId) {
             EffectSpec::Fade {
                 colors: vec![ORANGE],
                 speed: 1.0,
+                settings: Default::default(),
             },
         ),
         (
@@ -138,6 +139,7 @@ pub fn run(s: &mut Session, device: &DeviceId) {
             EffectSpec::Ripple {
                 colors: vec![ORANGE],
                 speed: 1.0,
+                settings: Default::default(),
             },
         ),
     ] {

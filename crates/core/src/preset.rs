@@ -681,6 +681,7 @@ mod tests {
             &Layer::new(EffectSpec::Ripple {
                 colors: vec![Rgb::new(255, 210, 63), Rgb::new(255, 59, 31)],
                 speed: 1.2,
+                settings: Default::default(),
             }),
             "Ember ripple",
             Meta::default(),
@@ -950,7 +951,8 @@ mod tests {
         assert!(matches!(
             bad(&|p| p.layers = vec![Layer::new(EffectSpec::Ripple {
                 colors: vec![],
-                speed: 1.0
+                speed: 1.0,
+                settings: Default::default()
             })]),
             PresetError::Profile(ProfileError::Layer { index: 0, .. })
         ));
@@ -1104,7 +1106,7 @@ mod tests {
     #[test]
     fn newer_files_are_marked_not_broken() {
         let schema5 =
-            r#"{"schema":5,"kind":"profile","name":"x","meta":{"app":"0.9.1"},"layers":"changed"}"#;
+            r#"{"schema":6,"kind":"profile","name":"x","meta":{"app":"0.9.1"},"layers":"changed"}"#;
         assert!(matches!(
             Preset::parse(schema5, ONLINE_PRESET_LIMIT),
             Err(PresetError::Newer { app: Some(a) }) if a == "0.9.1"
@@ -1259,6 +1261,7 @@ mod tests {
             speed: 0.5,
             direction: Direction::Up,
             colors: vec![Rgb::WHITE, Rgb::BLACK],
+            settings: Default::default(),
         });
         let p = Preset::from_layer(&layer, "Up", Meta::default(), None);
         let back = Preset::parse(&p.to_json().unwrap(), PROFILE_JSON_LIMIT).unwrap();

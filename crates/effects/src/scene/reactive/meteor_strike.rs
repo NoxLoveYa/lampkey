@@ -9,7 +9,7 @@ use super::super::{
     tone::{gradient, smoothstep},
     touches::Touches,
 };
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Seconds at speed 1.0: the fall, the time the trail and the crater glow, and between strikes while held.
 const FALL: f32 = 0.2;
@@ -32,7 +32,14 @@ pub(crate) struct MeteorStrike {
 
 impl MeteorStrike {
     /// `direction` is where the meteors fly. A board is low, so sideways they come in flat.
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, direction: Direction) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            direction,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,

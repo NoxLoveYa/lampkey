@@ -24,6 +24,7 @@ fn wave() -> EffectSpec {
         speed: 1.0,
         direction: Direction::Right,
         colors: rainbow_palette(),
+        settings: Default::default(),
     }
 }
 
@@ -34,19 +35,23 @@ pub fn effect(name: &str) -> Option<EffectSpec> {
         "breathing" => EffectSpec::Breathing {
             colors: vec![ORANGE],
             speed: 1.0,
+            settings: Default::default(),
         },
         "wave" => wave(),
         "spectrum" => EffectSpec::Spectrum {
             speed: 1.0,
             colors: spectrum_palette(),
+            settings: Default::default(),
         },
         "ripple" => EffectSpec::Ripple {
             colors: vec![ORANGE],
             speed: 1.0,
+            settings: Default::default(),
         },
         "fade" => EffectSpec::Fade {
             colors: vec![ORANGE],
             speed: 1.0,
+            settings: Default::default(),
         },
         _ => return None,
     })
@@ -129,6 +134,7 @@ pub fn run(s: &mut Session, device: &DeviceId) {
         EffectSpec::Breathing {
             colors: vec![ORANGE],
             speed: 1.0,
+            settings: Default::default(),
         },
     );
     animates(
@@ -138,6 +144,7 @@ pub fn run(s: &mut Session, device: &DeviceId) {
         EffectSpec::Spectrum {
             speed: 1.0,
             colors: spectrum_palette(),
+            settings: Default::default(),
         },
     );
     animates(s, device, "wave", wave());

@@ -71,7 +71,9 @@ pub fn set_speed(spec: &mut EffectSpec, value: f32) -> bool {
 pub fn direction(spec: &EffectSpec) -> Option<Direction> {
     match spec {
         EffectSpec::Wave { direction, .. } => Some(*direction),
-        EffectSpec::Static { colors, direction } if colors.len() >= 2 => Some(*direction),
+        EffectSpec::Static {
+            colors, direction, ..
+        } if colors.len() >= 2 => Some(*direction),
         EffectSpec::Scene {
             scene, direction, ..
         } if scene.uses_direction() => Some(*direction),

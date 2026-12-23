@@ -1,7 +1,7 @@
 //! Reactive: a held key blows a bubble that grows; let go, it floats up, swaying, and pops into drops at the
 //! top. A tap makes a small one.
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::{
     super::touches::make_room,
@@ -13,7 +13,7 @@ use super::{
     glow::seconds,
 };
 use crate::{
-    Effect, FrameCtx, Next, Rgba,
+    Effect, FrameCtx, Next, Params, Rgba,
     builtin::{alpha, next_frame},
 };
 
@@ -122,7 +122,7 @@ pub(crate) struct BubbleBlower {
 }
 
 impl BubbleBlower {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

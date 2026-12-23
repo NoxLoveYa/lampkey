@@ -1,6 +1,6 @@
 //! A few soft lights that wander and blink, each in its own time, and now and then all together.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     lights::cycle,
@@ -8,7 +8,7 @@ use super::super::{
     space::{positions, time},
     tone::{alpha, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Keys per firefly, and the most of them.
 const AREA: f32 = 11.0;
@@ -35,7 +35,7 @@ struct Fly {
 }
 
 impl Fireflies {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

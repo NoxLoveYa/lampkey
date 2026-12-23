@@ -5,7 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{color::Rgb, key::KeyId, scene::Scene, text::valid_text};
+use crate::{
+    color::Rgb,
+    dial::{DialError, Dials},
+    key::KeyId,
+    scene::Scene,
+    text::valid_text,
+};
 
 pub const MAX_LAYERS: usize = 16;
 /// Per layer. A full board has about 126 keys; the rest is room for generic grids.
@@ -136,7 +142,8 @@ fn is_right(direction: &Direction) -> bool {
 /// their default. Colors are `#rrggbb`. Keys are keyboard-independent ([`KeyId`]); a keyboard ignores keys it lacks.
 ///
 /// Every effect but Paint takes `colors`, a list of [`MIN_COLORS`] to [`MAX_COLORS`] entries the user
-/// edits; the effect decides only how they move and blend.
+/// edits; the effect decides only how they move and blend. `settings` holds the effect's own dials
+/// ([EffectKind::dials]) that are not at their default, so they come and go with the effect.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EffectSpec {
@@ -146,6 +153,8 @@ pub enum EffectSpec {
         colors: Vec<Rgb>,
         #[serde(default, skip_serializing_if = "is_right")]
         direction: Direction,
+        #[serde(default, skip_serializing_if = "Dials::is_empty")]
+        settings: Dials,
     },
     /// Listed keys opaque, the others transparent, so lower layers show through.
     Paint {
@@ -157,6 +166,8 @@ pub enum EffectSpec {
         colors: Vec<Rgb>,
         #[serde(default = "default_speed")]
         speed: f32,
+        #[serde(default, skip_serializing_if = "Dials::is_empty")]
+        settings: Dials,
     },
     /// `colors` as a looping gradient (the last blends into the first) sweeping across the board in
     /// `direction`. Positions are normalized to the layout bounds, so a 60 % board and a full-size
@@ -168,6 +179,8 @@ pub enum EffectSpec {
         direction: Direction,
         #[serde(default = "rainbow_palette")]
         colors: Vec<Rgb>,
+        #[serde(default, skip_serializing_if = "Dials::is_empty")]
+        settings: Dials,
     },
     /// Every key the same color, blending through `colors` in order and looping.
     Spectrum {
@@ -175,6 +188,8 @@ pub enum EffectSpec {
         speed: f32,
         #[serde(default = "spectrum_palette")]
         colors: Vec<Rgb>,
+        #[serde(default, skip_serializing_if = "Dials::is_empty")]
+        settings: Dials,
     },
     /// Reactive: a ring leaves each pressed key, taking `colors` in order from the key (first) to
     /// the edge of its reach (last).
@@ -182,6 +197,8 @@ pub enum EffectSpec {
         colors: Vec<Rgb>,
         #[serde(default = "default_speed")]
         speed: f32,
+        #[serde(default, skip_serializing_if = "Dials::is_empty")]
+        settings: Dials,
     },
     /// Reactive: a pressed key lights in the first color, stays lit while held, then blends to the
     /// last color while it fades.
@@ -189,6 +206,8 @@ pub enum EffectSpec {
         colors: Vec<Rgb>,
         #[serde(default = "default_speed")]
         speed: f32,
+        #[serde(default, skip_serializing_if = "Dials::is_empty")]
+        settings: Dials,
     },
     /// A scene (`docs/ARCHITECTURE.md`, "Scenes"): the scene decides what `colors` and `direction`
     /// mean. A scene without a direction ignores it.
@@ -199,6 +218,8 @@ pub enum EffectSpec {
         speed: f32,
         #[serde(default)]
         direction: Direction,
+        #[serde(default, skip_serializing_if = "Dials::is_empty")]
+        settings: Dials,
     },
 }
 
@@ -223,27 +244,43 @@ impl EffectSpec {
             EffectKind::Static => EffectSpec::Static {
                 colors,
                 direction: Direction::Right,
+                settings: Default::default(),
             },
             EffectKind::Paint => EffectSpec::Paint {
                 keys: BTreeMap::new(),
             },
-            EffectKind::Breathing => EffectSpec::Breathing { colors, speed: 1.0 },
+            EffectKind::Breathing => EffectSpec::Breathing {
+                colors,
+                speed: 1.0,
+                settings: Default::default(),
+            },
             EffectKind::Wave => EffectSpec::Wave {
                 speed: 1.0,
                 direction: Direction::Right,
                 colors: rainbow_palette(),
+                settings: Default::default(),
             },
             EffectKind::Spectrum => EffectSpec::Spectrum {
                 speed: 1.0,
                 colors: spectrum_palette(),
+                settings: Default::default(),
             },
-            EffectKind::Ripple => EffectSpec::Ripple { colors, speed: 1.0 },
-            EffectKind::Fade => EffectSpec::Fade { colors, speed: 1.0 },
+            EffectKind::Ripple => EffectSpec::Ripple {
+                colors,
+                speed: 1.0,
+                settings: Default::default(),
+            },
+            EffectKind::Fade => EffectSpec::Fade {
+                colors,
+                speed: 1.0,
+                settings: Default::default(),
+            },
             EffectKind::Scene(scene) => EffectSpec::Scene {
                 scene,
                 colors: scene.default_colors(),
                 speed: 1.0,
                 direction: Direction::Right,
+                settings: Default::default(),
             },
         }
     }
@@ -253,6 +290,7 @@ impl EffectSpec {
         EffectSpec::Static {
             colors: vec![color],
             direction: Direction::Right,
+            settings: Default::default(),
         }
     }
 
@@ -283,6 +321,33 @@ impl EffectSpec {
         }
     }
 
+    /// The values of its dials that are not at their default; `None` for Paint, which has none.
+    pub fn settings(&self) -> Option<&Dials> {
+        match self {
+            EffectSpec::Static { settings, .. }
+            | EffectSpec::Breathing { settings, .. }
+            | EffectSpec::Wave { settings, .. }
+            | EffectSpec::Spectrum { settings, .. }
+            | EffectSpec::Ripple { settings, .. }
+            | EffectSpec::Fade { settings, .. }
+            | EffectSpec::Scene { settings, .. } => Some(settings),
+            EffectSpec::Paint { .. } => None,
+        }
+    }
+
+    pub fn settings_mut(&mut self) -> Option<&mut Dials> {
+        match self {
+            EffectSpec::Static { settings, .. }
+            | EffectSpec::Breathing { settings, .. }
+            | EffectSpec::Wave { settings, .. }
+            | EffectSpec::Spectrum { settings, .. }
+            | EffectSpec::Ripple { settings, .. }
+            | EffectSpec::Fade { settings, .. }
+            | EffectSpec::Scene { settings, .. } => Some(settings),
+            EffectSpec::Paint { .. } => None,
+        }
+    }
+
     pub fn needs_input(&self) -> bool {
         self.kind().needs_input()
     }
@@ -309,6 +374,14 @@ impl EffectSpec {
                 effect: self.kind().label(),
                 count: colors.len(),
             });
+        }
+        if let Some(settings) = self.settings() {
+            settings
+                .check(self.kind().dials())
+                .map_err(|error| LayerError::Setting {
+                    effect: self.kind().label(),
+                    error,
+                })?;
         }
         match self {
             EffectSpec::Paint { keys } if keys.len() > MAX_PAINT_KEYS => {
@@ -448,6 +521,11 @@ pub enum LayerError {
     PaintKeys(usize),
     #[error("a mask holds at most {MAX_MASK_KEYS} keys, got {0}")]
     MaskKeys(usize),
+    #[error("{effect}: {error}")]
+    Setting {
+        effect: &'static str,
+        error: DialError,
+    },
 }
 
 #[cfg(test)]
@@ -518,6 +596,7 @@ mod tests {
         let json = serde_json::to_string(&Layer::new(EffectSpec::Static {
             colors: vec![Rgb::WHITE],
             direction: Direction::Right,
+            settings: Default::default(),
         }))
         .unwrap();
         assert_eq!(
@@ -561,14 +640,16 @@ mod tests {
         assert_eq!(
             with(&|l| l.effect = EffectSpec::Spectrum {
                 speed: 0.0,
-                colors: vec![Rgb::WHITE]
+                colors: vec![Rgb::WHITE],
+                settings: Default::default()
             }),
             Err(LayerError::Speed(0.0))
         );
         assert_eq!(
             with(&|l| l.effect = EffectSpec::Spectrum {
                 speed: 4.5,
-                colors: vec![Rgb::WHITE]
+                colors: vec![Rgb::WHITE],
+                settings: Default::default()
             }),
             Err(LayerError::Speed(4.5))
         );
@@ -658,9 +739,25 @@ mod tests {
                 colors,
                 speed: 4.5,
                 direction: Direction::Right,
+                settings: Default::default(),
             };
             assert_eq!(Layer::new(fast).validate(), Err(LayerError::Speed(4.5)));
         }
+    }
+
+    #[test]
+    fn settings_are_written_only_when_set_and_checked_for_their_effect() {
+        let json = r##"{"type":"wave","speed":1.0,"direction":"right","colors":["#ff0000"],"settings":{"dark":20.0}}"##;
+        let spec: EffectSpec = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&spec).unwrap(), json);
+        assert!(Layer::new(spec).validate().is_ok());
+        // Another effect's setting.
+        let other = json.replace("\"dark\"", "\"foam\"");
+        let spec: EffectSpec = serde_json::from_str(&other).unwrap();
+        assert_eq!(
+            Layer::new(spec).validate().unwrap_err().to_string(),
+            "Wave: there is no setting \"foam\""
+        );
     }
 
     #[test]

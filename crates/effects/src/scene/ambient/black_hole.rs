@@ -2,14 +2,14 @@
 
 use std::f32::consts::TAU;
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     lights::{Light, cycle, glow},
     space::{positions, time},
     tone::{gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Seconds a piece of light takes from the edge to the ring at speed 1.0, and how many are on their way.
 const INFALL: f64 = 6.0;
@@ -26,7 +26,7 @@ pub(crate) struct BlackHole {
 }
 
 impl BlackHole {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self { colors, speed }
     }
 }

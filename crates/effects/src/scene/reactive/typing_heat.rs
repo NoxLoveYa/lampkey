@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::super::{
     field::Field,
@@ -11,7 +11,7 @@ use super::super::{
     stepper::Stepper,
     tone::{alpha, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Spacing of the plate's cells in key units.
 const CELL: f32 = 0.5;
@@ -51,7 +51,7 @@ pub(crate) struct TypingHeat {
 }
 
 impl TypingHeat {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

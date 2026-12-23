@@ -10,7 +10,7 @@ use super::super::{
     space::{heading, positions, time},
     tone::{gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Key units per second the wind blows at speed 1.0, and the length of a gust.
 const WIND: f64 = 3.2;
@@ -26,7 +26,14 @@ pub(crate) struct SolarWind {
 }
 
 impl SolarWind {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, direction: Direction) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            direction,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,

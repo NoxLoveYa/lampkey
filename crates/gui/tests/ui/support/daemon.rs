@@ -189,6 +189,7 @@ impl Fake {
                 Layer::new(EffectSpec::Breathing {
                     colors: vec![Rgb::new(120, 60, 200)],
                     speed: 0.5,
+                    settings: Default::default(),
                 }),
                 Layer::new(EffectSpec::solid(Rgb::new(20, 10, 40))),
             ],

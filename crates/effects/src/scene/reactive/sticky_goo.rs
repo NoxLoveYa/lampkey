@@ -1,7 +1,7 @@
 //! Reactive: a blob of goo sits on the key you press. The next key pulls it over: a thread stretches between
 //! the two, lumps slide along it, it sags, thins and snaps, and both ends whip back into their blobs.
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::{
     super::lights::to_segment,
@@ -9,7 +9,7 @@ use super::{
     super::touches::make_room,
     glow::{Glow, cover, seconds},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Radius of a blob in key units: `BLOB_MIN` when nearly empty, `BLOB_MIN + BLOB` at a mass of 1.
 const BLOB_MIN: f32 = 0.35;
@@ -168,7 +168,7 @@ pub(crate) struct StickyGoo {
 }
 
 impl StickyGoo {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

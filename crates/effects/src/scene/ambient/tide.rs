@@ -11,7 +11,7 @@ use super::super::{
     space::{positions, time},
     tone::{alpha, dim, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Seconds from one high water to the next.
 const SWELL: f32 = 7.0;
@@ -29,7 +29,14 @@ pub(crate) struct Tide {
 }
 
 impl Tide {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, direction: Direction) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            direction,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,

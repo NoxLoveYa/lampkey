@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     lights::{Light, cycle, glow, pick, to_segment},
@@ -10,7 +10,7 @@ use super::super::{
     space::{positions, time},
     tone::smoothstep,
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Seconds between two shooting stars, and seconds one takes, at speed 1.0.
 const WAIT: f64 = 7.0;
@@ -24,7 +24,7 @@ pub(crate) struct NightSky {
 }
 
 impl NightSky {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self { colors, speed }
     }
 }

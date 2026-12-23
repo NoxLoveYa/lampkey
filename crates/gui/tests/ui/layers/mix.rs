@@ -15,6 +15,7 @@ fn galaxy_over_candy() -> Vec<Layer> {
         colors: candy.map(|(r, g, b)| Rgb::new(r, g, b)).to_vec(),
         speed: 1.0,
         direction: Direction::Right,
+        settings: Default::default(),
     });
     wave.name = "Candy wave".into();
     let galaxy = EffectSpec::default_for(EffectKind::Scene(Scene::Galaxy));

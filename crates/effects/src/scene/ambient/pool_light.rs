@@ -10,7 +10,7 @@ use super::super::{
     space::{heading, positions, time},
     tone::{dim, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// A mesh of the net in key units: wide and low, like the board.
 const MESH: [f32; 2] = [4.0, 3.2];
@@ -34,7 +34,14 @@ pub(crate) struct PoolLight {
 }
 
 impl PoolLight {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, direction: Direction) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            direction,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,

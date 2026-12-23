@@ -1,7 +1,7 @@
 //! Reactive: a shell climbs from the bottom row to the key you press and bursts; its sparks fly out, hang, and
 //! fall. Held, the show goes on.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     canvas::Canvas,
@@ -9,7 +9,7 @@ use super::super::{
     tone::{gradient, smoothstep},
     touches::Touches,
 };
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Seconds at speed 1.0: the climb at least and per key unit, the sparks' life, and between shells while held.
 const MIN_CLIMB: f32 = 0.09;
@@ -32,7 +32,7 @@ pub(crate) struct Fireworks {
 }
 
 impl Fireworks {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

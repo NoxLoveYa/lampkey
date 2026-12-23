@@ -22,7 +22,7 @@ use led_core::{
 
 use super::build;
 use crate::{
-    Compositor, Effect, FrameCtx, KeyGrid, Next, Rgba,
+    Compositor, Effect, FrameCtx, KeyGrid, Next, Params, Rgba,
     testing::{board_60, light, ms},
 };
 
@@ -48,7 +48,7 @@ fn empty_board() -> Layout {
 }
 
 fn scene_with(scene: Scene, colors: Vec<Rgb>, speed: f32) -> Box<dyn Effect> {
-    build(scene, colors, speed, Direction::Right)
+    build(scene, Params::new(colors, speed, Direction::Right))
 }
 
 fn scene(scene: Scene) -> Box<dyn Effect> {
@@ -89,6 +89,7 @@ fn on_keyboard(
         colors,
         speed,
         direction,
+        settings: Default::default(),
     };
     Box::new(Stack(Compositor::new(&[Layer::new(effect)])))
 }
@@ -190,7 +191,7 @@ fn survives_odd_boards_colors_speeds_and_frame_times() {
                 ] {
                     for direction in DIRECTIONS {
                         let keys: Vec<usize> = (0..layout.keys.len()).collect();
-                        let effect = build(s, colors.clone(), speed, direction);
+                        let effect = build(s, Params::new(colors.clone(), speed, direction));
                         let mut run = Run::new(effect, layout.clone());
                         run.idle(Duration::ZERO);
                         run.frame(Duration::ZERO, &keys, KeyState::Down);

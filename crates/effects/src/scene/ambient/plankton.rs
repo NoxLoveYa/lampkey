@@ -1,6 +1,6 @@
 //! Dark water. Something unseen darts through it and leaves a glowing wake.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     laps::mix,
@@ -8,7 +8,7 @@ use super::super::{
     space::{positions, time},
     tone::{alpha, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Keys per swimmer, and the most swimmers.
 const AREA: f32 = 30.0;
@@ -42,7 +42,7 @@ struct Glow {
 }
 
 impl Plankton {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

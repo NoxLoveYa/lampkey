@@ -761,7 +761,7 @@ mod tests {
         let mut store = ProfileStore::load(None, None);
         for (json, why) in [
             ("not json", "JSON"),
-            (r#"{"schema":5,"name":"x"}"#, "schema"),
+            (r#"{"schema":6,"name":"x"}"#, "schema"),
             (
                 r#"{"schema":1,"name":"","brightness":1.0,"layers":[]}"#,
                 "name",

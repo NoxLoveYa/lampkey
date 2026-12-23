@@ -14,5 +14,6 @@ mod scene;
 mod testing;
 
 pub use compositor::{Compositor, scale_brightness};
+pub(crate) use effect::Params;
 pub use effect::{Effect, FrameCtx, KeyGrid, Next, Rgba};
 pub use factory::build;

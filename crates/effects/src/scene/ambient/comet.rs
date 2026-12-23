@@ -1,6 +1,6 @@
 //! One big comet that wanders over the board, leaves, and comes back, its tail along the way it came.
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     lights::{Light, glow, to_segment},
@@ -8,7 +8,7 @@ use super::super::{
     space::{positions, time},
     tone::gradient,
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// Straight pieces of the tail, and the seconds each one covers at speed 1.0.
 const PIECES: usize = 16;
@@ -23,7 +23,7 @@ pub(crate) struct Comet {
 }
 
 impl Comet {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self { colors, speed }
     }
 }

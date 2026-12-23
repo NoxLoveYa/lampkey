@@ -2,14 +2,14 @@
 
 use std::{f32::consts::TAU, time::Duration};
 
-use led_core::{Direction, Rgb};
+use led_core::Rgb;
 
 use super::super::{
     laps::turn,
     space::{positions, time},
     tone::{dim, gradient, smoothstep},
 };
-use crate::{Effect, FrameCtx, Next, Rgba};
+use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Mirrors around the middle.
 const MIRRORS: f32 = 6.0;
@@ -23,7 +23,7 @@ pub(crate) struct Kaleidoscope {
 }
 
 impl Kaleidoscope {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self { colors, speed }
     }
 }

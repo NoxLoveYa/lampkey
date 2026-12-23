@@ -1,7 +1,7 @@
 //! Reactive: a vine grows after your typing. It climbs from the edge to the first key, winds on to each next
 //! one with leaves on both sides, opens a flower on every key, and withers from its root.
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::{
     super::lights::to_segment,
@@ -13,7 +13,7 @@ use super::{
     },
     glow::{Glow, cover, seconds},
 };
-use crate::{Effect, FrameCtx, Next, Rgba, builtin::next_frame};
+use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
 /// How fast a stem grows, key units a second, and more for each newer one, so it keeps up with typing.
 const GROW: f32 = 9.0;
@@ -173,7 +173,7 @@ pub(crate) struct Vines {
 }
 
 impl Vines {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,

@@ -1,7 +1,7 @@
 //! Reactive: a handful of fireflies. A press scares them apart and they gather again nearby; a held key is a
 //! lamp they circle, the newest one when several are held. When typing stops they fly off.
 
-use led_core::{Direction, KeyState, Rgb};
+use led_core::{KeyState, Rgb};
 
 use super::super::{
     noise::{hash, noise},
@@ -10,7 +10,7 @@ use super::super::{
     tone::{gradient, smoothstep},
 };
 use crate::{
-    Effect, FrameCtx, Next, Rgba,
+    Effect, FrameCtx, Next, Params, Rgba,
     builtin::{alpha, next_frame},
 };
 
@@ -80,7 +80,7 @@ pub(crate) struct FireflySwarm {
 }
 
 impl FireflySwarm {
-    pub(crate) fn new(colors: Vec<Rgb>, speed: f32, _direction: Direction) -> Self {
+    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
         Self {
             colors,
             speed,
