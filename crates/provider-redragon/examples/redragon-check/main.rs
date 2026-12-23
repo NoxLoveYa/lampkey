@@ -23,7 +23,9 @@ fn main() {
         env!("CARGO_PKG_VERSION"),
         log::windows_build()
     ));
-    if check(&mut log) {
+    let wait = check(&mut log);
+    console::quick_edit(true);
+    if wait {
         close(&log);
     }
 }
@@ -111,7 +113,6 @@ fn steps(keyboard: &provider_redragon::hid::Keyboard, log: &mut log::Log) -> std
 /// A double-clicked window must not vanish before the tester has read it.
 #[cfg(windows)]
 fn close(log: &log::Log) {
-    console::quick_edit(true);
     match log.path() {
         Some(path) => println!(
             "\nThe log is here:\n  {}\nPlease send us that file.",
