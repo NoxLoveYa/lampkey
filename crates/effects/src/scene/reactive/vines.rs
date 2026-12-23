@@ -166,8 +166,16 @@ impl Stem {
             1.0
         };
         let mut near = (f32::MAX, 0.0);
+        // No light of the stem reaches past a piece's box: most keys are outside most of them.
+        let reach = kind.half_stem() + STEM_EDGE;
         for (i, ends) in self.points.windows(2).enumerate() {
-            let (d, along) = to_segment(pos, ends[0], ends[1]);
+            let [a, b] = [ends[0], ends[1]];
+            if (0..2).any(|axis| {
+                pos[axis] < a[axis].min(b[axis]) - reach || pos[axis] > a[axis].max(b[axis]) + reach
+            }) {
+                continue;
+            }
+            let (d, along) = to_segment(pos, a, b);
             let along = (i as f32 + along) / PIECES as f32;
             if d < near.0 && along <= front + 0.05 {
                 near = (d, along);
@@ -184,8 +192,12 @@ impl Stem {
         let stem = (cover(kind.half_stem() - d) * 1.3).min(1.0) * free;
         glow.add(stem * (0.85 + 0.15 * tip) * self.alive(kind, along), 0.0);
         for &(along, leaf) in &self.leaves {
+            let lit = cover(LEAF - distance(pos, leaf));
+            if lit == 0.0 {
+                continue;
+            }
             let open = ((front - along) * self.length / 1.5).clamp(0.0, 1.0);
-            let level = cover(LEAF - distance(pos, leaf)) * open * 0.85 * self.alive(kind, along);
+            let level = lit * open * 0.85 * self.alive(kind, along);
             glow.add(level * (1.0 - stem) * free, 0.4);
         }
     }
