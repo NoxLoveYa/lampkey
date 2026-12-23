@@ -23,7 +23,8 @@ const MAX_POUR: f32 = 1.3;
 const REFILL: f32 = 0.45;
 /// Seconds the drops fly.
 const FLIGHT: f32 = 0.2;
-/// The run: when it starts, and how fast it goes (key units a second).
+/// The run: when it starts, and how fast one of 2.2 keys goes (key units a second). A longer one goes faster, or
+/// it would dry on the way.
 const DRIP_AFTER: f32 = 0.35;
 const DRIP_SPEED: f32 = 1.5;
 /// Seconds until the first keys flake off, how much later the last ones do, and how long one takes.
@@ -101,7 +102,8 @@ impl Splat {
         }
         // Held, it runs further; without a run there is none to lengthen.
         let most = (paint.drip + self.poured * (paint.drip / 2.2).min(1.0)) * self.load;
-        let length = ((self.age - DRIP_AFTER) * DRIP_SPEED).clamp(0.0, most);
+        let length =
+            ((self.age - DRIP_AFTER) * DRIP_SPEED * (paint.drip / 2.2).max(1.0)).clamp(0.0, most);
         let x = self.pos[0] + (self.random(90) - 0.5) * 1.6;
         let run = to_segment(
             pos,

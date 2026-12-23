@@ -1,32 +1,41 @@
 //! Reactive: the key is held to a grinding wheel. Hot sparks spray off to one side, fall, bounce on the edge of
 //! the board and cool.
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::sparks};
 
 use super::super::{canvas::Canvas, space::heading, tone::gradient, touches::Touches};
 use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
-/// Sparks of one tap, the seconds they take to leave, and sparks per second while held.
-const TAP: i64 = 8;
+/// The seconds the sparks of one tap take to leave, and sparks per second while held for each of a tap.
 const BURST: f32 = 0.09;
-const RATE: f32 = 26.0;
+const RATE: f32 = 3.25;
 /// Seconds a spark glows at speed 1.0, and the key after its release.
 const LIFE: f32 = 0.85;
 const COOL: f32 = 0.5;
 /// Key units per second squared.
 const GRAVITY: f32 = 20.0;
-/// What a bounce keeps of the fall.
-const BOUNCE: f32 = 0.5;
 /// Seconds of flight a spark's streak covers.
 const TAIL: f32 = 0.05;
 /// More than this many presses at once drop the oldest.
 const MAX_KEYS: usize = 10;
+
+/// How a spark flies, from the settings.
+#[derive(Clone, Copy)]
+struct Metal {
+    gravity: f32,
+    /// What a bounce keeps of the fall.
+    bounce: f32,
+}
 
 pub(crate) struct Sparks {
     colors: Vec<Rgb>,
     speed: f32,
     /// Where the wheel throws them.
     side: [f32; 2],
+    /// Sparks of one tap.
+    tap: f32,
+    metal: Metal,
+    tail: f32,
     keys: Touches,
     canvas: Canvas,
 }
@@ -37,13 +46,19 @@ impl Sparks {
             colors,
             speed,
             direction,
-            ..
+            dials,
         }: Params,
     ) -> Self {
         Self {
             colors,
             speed,
             side: heading(direction),
+            tap: dials.get(&sparks::SPARKS),
+            metal: Metal {
+                gravity: GRAVITY * dials.part(&sparks::FALL),
+                bounce: dials.part(&sparks::BOUNCE),
+            },
+            tail: TAIL * dials.part(&sparks::TAIL),
             keys: Touches::new(MAX_KEYS),
             canvas: Canvas::new(),
         }
@@ -52,21 +67,22 @@ impl Sparks {
 
 /// Where a spark from `from` with velocity `v` is after `t` seconds, on a board of `size`: it bounces on the
 /// lower edge once, and on the sides.
-fn flight(from: [f32; 2], v: [f32; 2], t: f32, size: [f32; 2]) -> [f32; 2] {
+fn flight(metal: Metal, from: [f32; 2], v: [f32; 2], t: f32, size: [f32; 2]) -> [f32; 2] {
+    let Metal { gravity, bounce } = metal;
     let t = t.max(0.0);
     let floor = (size[1] - 0.4).max(from[1]);
-    let fall = |y: f32, v: f32, t: f32| y + v * t + 0.5 * GRAVITY * t * t;
-    let hit = (-v[1] + (v[1] * v[1] + 2.0 * GRAVITY * (floor - from[1])).sqrt()) / GRAVITY;
+    let fall = |y: f32, v: f32, t: f32| y + v * t + 0.5 * gravity * t * t;
+    let hit = (-v[1] + (v[1] * v[1] + 2.0 * gravity * (floor - from[1])).sqrt()) / gravity;
     let y = if t < hit {
         fall(from[1], v[1], t)
     } else {
-        fall(floor, -(v[1] + GRAVITY * hit) * BOUNCE, t - hit)
+        fall(floor, -(v[1] + gravity * hit) * bounce, t - hit)
     };
     let mut x = from[0] + v[0] * t;
     if x < 0.0 {
-        x = -x * BOUNCE;
+        x = -x * bounce;
     } else if x > size[0] {
-        x = size[0] - (x - size[0]) * BOUNCE;
+        x = size[0] - (x - size[0]) * bounce;
     }
     [x, y]
 }
@@ -81,22 +97,23 @@ impl Effect for Sparks {
             n.gone.is_none_or(|g| g < BURST + LIFE)
         });
         self.canvas.begin(ctx);
+        let rate = RATE * self.tap;
         let hue = |p: f32| gradient::open(&self.colors, p);
         for key in self.keys.iter() {
             let n = key.times(ctx.t, self.speed);
             // In fast typing fewer and dimmer ones, or sparks of many keys would flicker on one.
-            let tap = (TAP as f32 * (0.2 + 0.8 * key.room)) as i64;
+            let tap = (self.tap * (0.2 + 0.8 * key.room)) as i64;
             let power = 0.3 + 0.7 * key.room;
             // Spark `i` leaves at this age: a burst, then a steady stream while held.
             let leaves = |i: i64| {
                 if i < tap {
                     BURST * i as f32 / tap as f32
                 } else {
-                    STREAM + (i - tap) as f32 / RATE
+                    STREAM + (i - tap) as f32 / rate
                 }
             };
             // The last spark that has left the wheel at an age.
-            let left_by = |age: f32| tap + ((age - STREAM) * RATE).floor().max(-1.0) as i64;
+            let left_by = |age: f32| tap + ((age - STREAM) * rate).floor().max(-1.0) as i64;
             let first = if n.age > BURST + LIFE {
                 left_by(n.age - LIFE)
             } else {
@@ -117,8 +134,8 @@ impl Effect for Sparks {
                 ];
                 let left = 1.0 - age / LIFE;
                 self.canvas.streak(
-                    flight(key.pos, v, age - TAIL, ctx.size),
-                    flight(key.pos, v, age, ctx.size),
+                    flight(self.metal, key.pos, v, age - self.tail, ctx.size),
+                    flight(self.metal, key.pos, v, age, ctx.size),
                     0.78,
                     [0.35 * left * power, (1.5 * left).min(1.0) * power],
                     hue(1.15 * age / LIFE),
@@ -144,7 +161,11 @@ mod tests {
     #[test]
     fn a_spark_bounces_once_and_stays_between_the_sides() {
         let size = [15.0, 5.0];
-        let at = |t: f32| flight([14.0, 2.5], [8.0, -4.0], t, size);
+        let metal = Metal {
+            gravity: GRAVITY,
+            bounce: 0.5,
+        };
+        let at = |t: f32| flight(metal, [14.0, 2.5], [8.0, -4.0], t, size);
         assert_eq!(at(0.0), [14.0, 2.5]);
         let path: Vec<_> = (0..80).map(|i| at(i as f32 * 0.01)).collect();
         let hit = path.iter().position(|p| p[1] > 4.4).unwrap();
