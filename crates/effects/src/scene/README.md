@@ -30,7 +30,7 @@ The design and every planned dial: `docs/EFFECT-SETTINGS.md`. The plain effects 
 2. In `new`, add `dials` to the `Params` pattern and read each once: `dials.part(&tide::LOW)` (percent) or
    `dials.get(&tide::REST_LOW)`.
 3. Seconds are real: multiply them by `speed`. At the default the picture is bit for bit what it was: the golden
-   test compares it.
+   test compares it. A redraw the owner asked for is the exception, listed in `docs/EFFECT-SETTINGS.md` 1.
 4. A dial that changes a cycle must not make a key jump at its default, and a simulation stays stable at both ends.
 
 `tests/dials.rs` then checks it by itself: it can be seen, its ends do not strobe, go dark or break on odd boards

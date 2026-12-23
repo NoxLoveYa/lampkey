@@ -72,6 +72,10 @@ which the screen uses, clamps and snaps. A value off the step is valid.
 leave defaults out, so a changed default would change people's looks. A revised picture is therefore a new dial value, not a new
 default.
 
+**Deliberate exceptions**, redrawn at their defaults because the owner asked for it and saw them before and after (name them in
+the release notes): Gravity well, Lightning, Portal, Warp, Bubbles, Water drop, Night sky, Plasma storm, Star field, Fireflies,
+Kaleidoscope, Oil slick, Rain.
+
 ## 2. File format
 
 ```json
