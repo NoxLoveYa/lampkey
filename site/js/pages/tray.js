@@ -19,7 +19,7 @@ export function trayWindow() {
     button.setAttribute('aria-expanded', String(open));
     $('#tray-label').textContent = open ? 'Close the window' : 'Open the window';
     figure.textContent = open ? '50 MB' : '5 MB';
-    note.textContent = open ? 'or less: the target for the window while it is open.' : 'or less: the target for the daemon with a static profile.';
+    note.textContent = open ? 'or less: the target for the window while it is open.' : 'or less: the target for the daemon with a still look.';
   };
   button.addEventListener('click', () => show(!scene.hasAttribute('data-open')));
   show(false);

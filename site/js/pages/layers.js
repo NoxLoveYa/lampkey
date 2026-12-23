@@ -1,6 +1,6 @@
-// Layers: one profile of three layers, pulled apart. Every sheet over the board is that layer alone, rendered
+// Layers: one look of three layers, pulled apart. Every sheet over the board is that layer alone, rendered
 // by its own engine preview at the same moment; the board under them shows what the engine makes of the whole stack.
-// The rows beside it switch a layer, set its opacity, and are tied to their sheet by a line.
+// The rows beside it switch a layer, set its strength (`opacity` in files), and are tied to their sheet by a line.
 
 import { motion } from '../motion.js';
 import { NARROW } from '../scene/stage.js';
