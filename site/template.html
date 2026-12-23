@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- One document holds every page of the site. `cargo xtask site` writes index.html, layers.html and the others from it:
      one file per <section class="page">, with that section shown and its data-title and data-description in the head.
-     What stands in double braces is filled in for each page, and a line marked data-for goes to one page only.
+     What stands in double braces is filled in (`effects` is the number of effects the app has), and a line marked data-for goes to one page only.
      js/router.js moves between them. -->
 <html lang="en" data-page="{{page}}" data-first>
 <head>
@@ -36,6 +36,7 @@
 <link rel="modulepreload" href="js/engine.js">
 <link rel="modulepreload" href="js/fluid-shader.js">
 <link rel="modulepreload" href="js/fluid.js">
+<link rel="modulepreload" href="js/listbox.js">
 <link rel="modulepreload" href="js/motion.js">
 <link rel="modulepreload" href="js/nav.js">
 <link rel="modulepreload" href="js/pages/effects.js">
@@ -61,7 +62,6 @@
 <link rel="preload" href="gen/layouts/index.json" as="fetch" type="application/json" crossorigin data-for="presets">
 <link rel="preload" href="gen/layouts/generic/ansi-full.json" as="fetch" type="application/json" crossorigin data-for="presets">
 <link rel="modulepreload" href="js/card-hub.js" data-for="presets">
-<link rel="modulepreload" href="js/listbox.js" data-for="presets">
 <link rel="modulepreload" href="js/live.js" data-for="presets">
 <link rel="modulepreload" href="js/pages/presets.js" data-for="presets">
 <link rel="modulepreload" href="js/presets/detail.js" data-for="presets">
@@ -69,7 +69,7 @@
 <link rel="modulepreload" href="js/presets/shelf.js" data-for="presets">
 <!-- without JavaScript: the controls that would do nothing are not shown, and a narrow window has its links in the bar -->
 <noscript><style>
-#pr-loading, #motion-toggle, #menu-toggle, .hero__play, .rows :is(.switch, .opacity), .apart-row, .words, .tune, .steps .agree, #install-light, #tray-toggle { display: none !important; }
+#pr-loading, #motion-toggle, #menu-toggle, .hero__play, .rows :is(.switch, .opacity), .apart-row, .words, .more, .tune, .steps .agree, #install-light, #tray-toggle { display: none !important; }
 .code button { padding: 0; background: none; box-shadow: none; cursor: auto; }
 .code button::before { display: none; }
 @media (max-width: 999px) {
@@ -167,29 +167,37 @@
     </div>
   </section>
 
-  <section class="page effects" id="effects" data-title="Effects: the seven effects of led-setter" data-description="Ripple, paint, fade, wave, spectrum, breathing and static. Pick one, choose its colours and speed, and type on the keyboard." aria-labelledby="effects-h" hidden>
+  <section class="page effects" id="effects" data-title="Effects: the {{effects}} effects of led-setter" data-description="Bases that light the whole keyboard, effects that move over them, and effects that answer your typing. Pick one of {{effects}}, choose its colours and speed, and type." aria-labelledby="effects-h" hidden>
     <form id="effects-form" class="effects__top">
       <div data-part data-calm="0.055">
         <h1 id="effects-h">Pick an effect, then type.</h1>
         <fieldset class="words" aria-labelledby="effects-h">
-          <label><input type="radio" name="effect" value="ripple" checked><span>Ripple</span></label>
-          <label><input type="radio" name="effect" value="paint"><span>Paint</span></label>
-          <label><input type="radio" name="effect" value="fade"><span>Fade</span></label>
-          <label><input type="radio" name="effect" value="wave"><span>Wave</span></label>
-          <label><input type="radio" name="effect" value="spectrum"><span>Spectrum</span></label>
-          <label><input type="radio" name="effect" value="breathing"><span>Breathing</span></label>
-          <label><input type="radio" name="effect" value="static"><span>Static</span></label>
+          <div role="group" aria-labelledby="words-base"><small id="words-base">Base</small>
+            <label data-role="base"><input type="radio" name="effect" value="static"><span>Still</span></label>
+            <label data-role="base"><input type="radio" name="effect" value="breathing"><span>Breathing</span></label>
+            <label data-role="base"><input type="radio" name="effect" value="wave"><span>Wave</span></label>
+            <label data-role="base"><input type="radio" name="effect" value="spectrum"><span>Colour cycle</span></label>
+          </div>
+          <div role="group" aria-labelledby="words-reactive"><small id="words-reactive">Reactive</small>
+            <label data-role="reactive"><input type="radio" name="effect" value="ripple" checked><span>Ripple</span></label>
+            <label data-role="reactive"><input type="radio" name="effect" value="fade"><span>Key fade</span></label>
+          </div>
+          <div role="group" aria-labelledby="words-painted"><small id="words-painted">Painted</small>
+            <label data-role="painted"><input type="radio" name="effect" value="paint"><span>Painted keys</span></label>
+          </div>
         </fieldset>
+        <div class="more" id="effects-more" hidden></div>
       </div>
       <div class="tune sheet" data-part>
-        <p id="effects-text" aria-live="polite">Every press sends a ring across the board, through your colours in order.</p>
+        <p id="effects-text" aria-live="polite">Rings spread from each key you press, through your colours in order. Reactive effects lie over a base, here a still one.</p>
         <fieldset id="effects-sets"><legend>Colours</legend><div>
+          <input class="swatch swatch--wide" type="radio" name="set" value="own" aria-label="The effect's own colours" hidden>
           <input class="swatch swatch--wide" type="radio" name="set" value="0" aria-label="Cyan, blue, violet">
           <input class="swatch swatch--wide" type="radio" name="set" value="1" aria-label="Yellow, orange, red" checked>
           <input class="swatch swatch--wide" type="radio" name="set" value="2" aria-label="Lime, green, teal">
           <input class="swatch swatch--wide" type="radio" name="set" value="3" aria-label="White, pink, magenta">
         </div></fieldset>
-        <fieldset id="effects-brush" hidden><legend>Paint with</legend><div>
+        <fieldset id="effects-brush" hidden><legend>Brush</legend><div>
           <input class="swatch" type="radio" name="brush" value="0" aria-label="First colour" checked>
           <input class="swatch" type="radio" name="brush" value="1" aria-label="Second colour">
           <input class="swatch" type="radio" name="brush" value="2" aria-label="Third colour">
@@ -198,7 +206,7 @@
       </div>
     </form>
     <div class="slot effects__stage" aria-hidden="true"></div>
-    <p class="effects__note" data-part data-calm="0.055">Reactive effects listen to presses through Raw Input. Nothing is stored.</p>
+    <p class="effects__note" data-part data-calm="0.055">Reactive effects listen to presses through Raw Input. Presses are never stored or sent.</p>
   </section>
 
   <section class="page presets" id="presets" data-title="Presets: lighting profiles and effects for led-setter" data-description="Browse the led-setter preset library. Every profile and effect plays live on a lit keyboard, and every preset is a plain JSON file you can download." aria-labelledby="opening-h" hidden>

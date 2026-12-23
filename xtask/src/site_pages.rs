@@ -18,7 +18,7 @@ struct Page<'a> {
 
 /// Writes one HTML file per page of `site/template.html` into `site/` and returns their names.
 pub fn write_pages(site: &Path) -> Res<Vec<String>> {
-    let template = fs::read_to_string(site.join("template.html"))?.replace("\r\n", "\n");
+    let template = read_template(site)?;
     let mut written = Vec::new();
     for page in pages(&template)? {
         let file = file_name(page.id);
@@ -26,6 +26,13 @@ pub fn write_pages(site: &Path) -> Res<Vec<String>> {
         written.push(file);
     }
     Ok(written)
+}
+
+/// The template with `{{effects}}` filled in, the number of effects the app has: page titles use it too.
+fn read_template(site: &Path) -> Res<String> {
+    Ok(fs::read_to_string(site.join("template.html"))?
+        .replace("\r\n", "\n")
+        .replace("{{effects}}", &crate::site_data::effect_count().to_string()))
 }
 
 fn file_name(id: &str) -> String {
@@ -169,7 +176,7 @@ mod tests {
     #[test]
     fn the_real_template_gives_every_page_a_title_and_a_link() {
         let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("../site");
-        let template = fs::read_to_string(site.join("template.html")).unwrap();
+        let template = read_template(&site).unwrap();
         let list = pages(&template).unwrap();
         let ids: Vec<&str> = list.iter().map(|p| p.id).collect();
         assert_eq!(

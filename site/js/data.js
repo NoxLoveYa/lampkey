@@ -43,6 +43,7 @@ async function getText(url, limit = Infinity) {
 export const engineReady = () => loadEngine();
 
 const text = (v) => (typeof v === 'string' ? v : '');
+const MADE = ['base', 'animated', 'reactive', 'painted'];
 
 /** One index entry with every field in its expected type, or null when it cannot be listed. */
 function cleanEntry(e) {
@@ -57,6 +58,9 @@ function cleanEntry(e) {
     description: text(e.description),
     tags: Array.isArray(e.tags) ? e.tags.filter((t) => typeof t === 'string' && t) : [],
     layout: typeof e.layout === 'string' && LAYOUT_ID.test(e.layout) ? e.layout : '', // the board the preset was made on
+    // from the site's build (xtask/src/site_data.rs); the samples have neither
+    made: MADE.includes(e.made) ? e.made : 'base', // the group of the grid: what lies over its base
+    layers: (Array.isArray(e.layers) ? e.layers : []).map((l) => ({ effect: text(l?.effect), role: text(l?.role) })), // the top one first
   };
 }
 
@@ -90,6 +94,12 @@ export function presetText(base, id) {
     }));
   }
   return presetCache.get(url);
+}
+
+const ROLE = /^(base|animated|reactive)$/;
+/** The effects of the app beside the basics (gen/effects.json, made by `cargo xtask site`), in its order. */
+export async function loadEffects() {
+  return JSON.parse(await getText('gen/effects.json', INDEX_LIMIT)).effects.filter((e) => ROLE.test(e.role));
 }
 
 export async function loadLayoutList() {

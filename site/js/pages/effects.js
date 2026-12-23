@@ -1,48 +1,67 @@
-// Effects: the seven effects of the engine as one big list. The picked one plays on the board with the picked
-// colours and speed; with Paint the visitor colours the keys by hand. Every change is a new one-layer profile.
+// Effects: the basics as one big list by what they do in a look, and a list with all the others (gen/effects.json). The
+// picked one plays on the board with the picked colours and speed. A base plays alone; every other effect lies over a still
+// base, as in the app. With Painted keys the visitor colours the keys by hand. Every change is a new look.
+
+import { loadEffects } from '../data.js';
+import { createListbox } from '../listbox.js';
 
 const $ = (s) => document.querySelector(s);
 const PAINT_START = { KeyW: 0, KeyA: 0, KeyS: 0, KeyD: 0, Escape: 1, ArrowUp: 2, ArrowDown: 2, ArrowLeft: 2, ArrowRight: 2 };
-const PAINT_BASE = '#6b2a4a';
-// `speed`: the effect has one. `colors`: how many colours of the set it uses.
-const EFFECTS = {
-  paint: { text: 'Colour WASD, the arrows or any key you choose. Pick a colour, then click or type the keys.' },
-  ripple: { text: 'Every press sends a ring across the board, through your colours in order.', speed: 1.4, colors: 3 },
-  fade: { text: 'A pressed key lights up, stays lit while you hold it and fades when you let go.', speed: 0.8, colors: 3 },
-  wave: { text: 'Your colours sweep across the board as one looping gradient.', speed: 0.8, colors: 3 },
-  spectrum: { text: 'Every key shows the same colour, and the colour moves through your set.', speed: 1, colors: 3 },
-  breathing: { text: 'One breath of light per colour, with a fade through dark in between.', speed: 1, colors: 3 },
-  static: { text: 'One colour on every key, or a still gradient from the first colour to the last.', colors: 3 },
+const BASE_LIGHT = 0.24; // brightness of the still base under an effect: the effect stands out
+// `speed`: the effect has one. Names and roles are in the template.
+const BASICS = {
+  static: { text: 'One colour on every key, or a still blend from the first colour to the last.' },
+  breathing: { text: 'All keys swell and fade, one breath per colour.', speed: 1 },
+  wave: { text: 'Your colours roll across the board as one looping blend.', speed: 0.8 },
+  spectrum: { text: 'All keys change colour together, through your colours in order.', speed: 1 },
+  ripple: { text: 'Rings spread from each key you press, through your colours in order.', speed: 1.4 },
+  fade: { text: 'Keys you press light up, stay lit while you hold them and fade when you let go.', speed: 0.8 },
+  paint: { text: 'Pick a colour, then click or type the keys you want in it.' },
 };
+const ROLES = {
+  base: 'A base lights the whole keyboard on its own.',
+  animated: 'It moves over a base, here a still one.',
+  reactive: 'Reactive effects lie over a base, here a still one.',
+  painted: 'Painted keys lie over a base, here a still one.',
+};
+const LISTED = [['base', 'Base: lights the whole keyboard'], ['animated', 'Animated: moves over a base'], ['reactive', 'Reactive: answers your typing']];
 const SETS = [
   ['#2fe6ff', '#2f6bff', '#a04dff'],
   ['#ffd23f', '#ff7a1f', '#ff2f5e'],
   ['#e8ff5a', '#1fe08a', '#0aa3c2'],
   ['#ffffff', '#ff8fc7', '#ff2f8e'],
 ];
+const OWN = 'own'; // the set of a listed effect's own colours
+const blend = (colors) => `linear-gradient(90deg, ${colors.join(', ')})`;
 
 export async function effects({ stage }) {
   const form = $('#effects-form');
   const text = $('#effects-text');
-  const sets = $('#effects-sets');
   const speed = $('#effects-speed');
+  const words = [...form.querySelectorAll('input[name="effect"]')];
+  const sets = [...form.querySelectorAll('input[name="set"]')];
+  const own = sets.find((s) => s.value === OWN);
+  const all = Object.fromEntries(words.map((w) => [w.value, { ...BASICS[w.value], role: w.parentElement.dataset.role, type: w.value }]));
   const painted = new Map(Object.entries(PAINT_START).map(([key, i]) => [key, SETS[1][i]]));
   // read from the form: it may have been used while the engine was on its way
-  const picked = (name) => form.querySelector(`input[name="${name}"]:checked`).value;
-  let effect = picked('effect');
-  let set = Number(picked('set'));
+  let effect = words.find((w) => w.checked).value;
+  let set = sets.find((s) => s.checked).value;
+  let lastSet = set; // of the four: what a basic goes back to
 
+  const colours = () => (set === OWN ? all[effect].spec.colors : SETS[set]);
   const layersOf = () => {
-    const e = EFFECTS[effect];
-    if (effect === 'paint') {
-      return [{ name: 'Paint', effect: { type: 'paint', keys: Object.fromEntries(painted) } }, { name: 'Base', effect: { type: 'static', colors: [PAINT_BASE] } }];
-    }
-    return [{ name: effect, effect: { type: effect, colors: SETS[set], ...(e.speed ? { speed: e.speed * (Number(speed.value) / 100) } : {}) } }];
+    const { role, type, spec, speed: rate = spec?.speed } = all[effect];
+    const top = type === 'paint' ? { type, keys: Object.fromEntries(painted) } : { ...(spec ?? { type }), colors: colours(), ...(rate ? { speed: rate * (Number(speed.value) / 100) } : {}) };
+    return [{ name: effect, effect: top }, ...(role === 'base' ? [] : [{ name: 'Base', effect: { type: 'static', colors: [colours().at(-1)] }, brightness: BASE_LIGHT }])];
   };
 
   const brushes = document.querySelectorAll('#effects-brush input');
-  const brush = () => SETS[set][[...brushes].findIndex((b) => b.checked)] ?? SETS[set][0];
-  const scene = (await stage).scene({
+  const brush = () => colours()[[...brushes].findIndex((b) => b.checked)] ?? colours()[0];
+  const [stageNow, more] = await Promise.all([stage, loadEffects().catch((e) => {
+    console.warn(e); // the basics need none of it
+    return [];
+  })]);
+  const scene = stageNow.scene({
     slot: $('.effects__stage'), ghost: true, types: true,
     view: (narrow) => ({ yaw: 0, pitch: narrow ? 58 : 50, fov: 24, fit: 0.96, maxH: 0.96, anchor: [0, 0] }),
     onKey: (id, down) => {
@@ -55,27 +74,57 @@ export async function effects({ stage }) {
       return true;
     },
   });
-  const apply = () => scene.set(JSON.stringify({ schema: 2, kind: 'profile', name: effect, brightness: 1, layers: layersOf() }));
+  const apply = () => scene.set(JSON.stringify({ schema: 4, kind: 'profile', name: effect, brightness: 1, layers: layersOf() }));
 
   function show() {
-    const e = EFFECTS[effect];
-    text.textContent = e.text;
+    const e = all[effect];
+    const timed = !!(e.speed ?? e.spec?.speed);
+    text.textContent = `${e.text} ${ROLES[e.role]}`;
     form.dataset.effect = effect;
-    speed.disabled = !e.speed;
-    $('#effects-speed-row').hidden = !e.speed;
+    speed.disabled = !timed;
+    $('#effects-speed-row').hidden = !timed;
     $('#effects-brush').hidden = effect !== 'paint';
-    brushes.forEach((b, i) => b.style.setProperty('--c', SETS[set][i]));
+    own.hidden = !e.spec;
+    if (e.spec) own.style.setProperty('--c', blend(e.spec.colors));
+    for (const s of sets) s.checked = s.value === set;
+    brushes.forEach((b, i) => b.style.setProperty('--c', colours()[i]));
     apply();
+  }
+
+  let list = null;
+  if (more.length) {
+    for (const e of more) all[e.id] = { text: e.text, role: e.role, spec: e.effect };
+    list = createListbox({
+      root: $('#effects-more'),
+      label: `${more.length} more`,
+      placeholder: 'Choose an effect',
+      groups: LISTED.map(([role, title]) => ({ key: role, title, items: more.filter((e) => e.role === role).map((e) => ({ id: e.id, label: e.name })) })),
+      value: '',
+      onChange: (id) => {
+        effect = id;
+        for (const w of words) w.checked = false;
+        set = OWN; // an effect comes in the colours it was made with
+        show();
+      },
+    });
+    $('#effects-more').hidden = false;
   }
 
   form.addEventListener('submit', (e) => e.preventDefault());
   form.addEventListener('change', (e) => {
-    if (e.target.name === 'effect') effect = e.target.value;
-    if (e.target.name === 'set') set = Number(e.target.value);
+    if (e.target.name === 'effect') {
+      effect = e.target.value;
+      set = lastSet;
+      list?.setValue('');
+    }
+    if (e.target.name === 'set') {
+      set = e.target.value;
+      if (set !== OWN) lastSet = set;
+    }
     show();
   });
   speed.addEventListener('input', apply);
-  sets.querySelectorAll('input').forEach((input, i) => input.style.setProperty('--c', `linear-gradient(90deg, ${SETS[i].join(', ')})`));
+  for (const s of sets) if (s !== own) s.style.setProperty('--c', blend(SETS[s.value]));
   show();
   return { enter: (how) => scene.show(how), prepare: scene.study };
 }
