@@ -12,8 +12,9 @@ const HEADER: [u8; 4] = [REPORT_ID, 0x0A, 0x7A, 0x01];
 pub fn live(colours: &[Rgb; SLOTS]) -> [u8; REPORT_LEN] {
     let mut report = [0; REPORT_LEN];
     report[..HEADER.len()].copy_from_slice(&HEADER);
-    for (bytes, colour) in report[HEADER.len()..].chunks_exact_mut(3).zip(colours) {
-        bytes.copy_from_slice(&[colour.r, colour.g, colour.b]);
+    let (slots, _) = report[HEADER.len()..].as_chunks_mut::<3>();
+    for (bytes, colour) in slots.iter_mut().zip(colours) {
+        *bytes = [colour.r, colour.g, colour.b];
     }
     report
 }
