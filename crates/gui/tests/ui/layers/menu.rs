@@ -48,9 +48,11 @@ fn a_right_click_opens_the_menu_and_does_nothing_else() {
     // Its eye is a part of the card.
     right_click(&c.window, (181.0 + 172.0, 660.0));
     assert_eq!(menu_of(&c.window), Some(1));
-    // A click beside it only closes it.
-    click(&c.window, at(2));
-    assert_eq!((menu_of(&c.window), chosen(&c)), (None, 0));
+    // A click beside it only closes it, also on the chosen card.
+    click(&c.window, at(0));
+    assert_eq!(menu_of(&c.window), None);
+    assert_eq!(shell(&c.window).get_screen(), Screen::Layers);
+    assert_eq!(chosen(&c), 0);
     assert!(Ctx::previews(&c.pump()).is_empty());
     assert_eq!(kinds(&c.draft()), [Fade, Ripple, Wave]);
 }
