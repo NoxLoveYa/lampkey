@@ -449,7 +449,7 @@ Scenes added after 1.0.0, with their settings from the start. "Today" is the con
 
 | Effect | id | Label | Min / default / max | Today |
 |---|---|---|---|---|
-| Silk ribbon | thick | Thickness | 1 / 1.8 / 3 keys | `thick` |
+| Silk ribbon | thick | Thickness | 1 / 1.6 / 3 keys | `thick` |
 |  | swing | Rows it swings | 1 / 4 / 5 | `swing`; one row still sways by 0.3 |
 |  | twists | Twists | 0 / 2 / 4 | `twists` |
 |  | ribbons | Ribbons | 1 / 1 / 2 | `ribbons`; two make a braid |

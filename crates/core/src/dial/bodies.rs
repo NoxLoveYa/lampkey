@@ -3,7 +3,7 @@
 pub mod silk_ribbon {
     use crate::dial::{Dial, count, keys};
 
-    pub const THICK: Dial = keys("thick", "Thickness", 1.0, 1.8, 3.0);
+    pub const THICK: Dial = keys("thick", "Thickness", 1.0, 1.6, 3.0);
     pub const SWING: Dial = count("swing", "Rows it swings", 1.0, 4.0, 5.0);
     pub const TWISTS: Dial = count("twists", "Twists", 0.0, 2.0, 4.0);
     pub const RIBBONS: Dial = count("ribbons", "Ribbons", 1.0, 1.0, 2.0);

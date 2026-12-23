@@ -104,7 +104,7 @@ impl Butterflies {
             let seed = i as i64;
             Butterfly {
                 at: [
-                    (i as f32 + 0.75) / self.count as f32 * (w + 2.0 * beyond) - beyond,
+                    (0.25 + i as f32 / self.count as f32).fract() * (w + 2.0 * beyond) - beyond,
                     h * (0.35 + 0.3 * (i % 2) as f32),
                 ],
                 pace: [w / CROSS, 0.0],
@@ -129,7 +129,13 @@ impl Butterflies {
                 .map(|(_, o)| (o.at[0] - self.flock[i].at[0]).rem_euclid(path))
                 .fold(path, f32::min);
             let room = ahead / (path / self.count as f32);
-            let pace = w / CROSS * (0.2 + 0.8 * room).clamp(0.35, 1.5);
+            // Beyond an edge it hurries: one alone is soon back.
+            let hurry = if (0.0..w).contains(&self.flock[i].at[0]) {
+                1.0
+            } else {
+                1.8
+            };
+            let pace = w / CROSS * hurry * (0.2 + 0.8 * room).clamp(0.35, 1.5);
             let fly = &mut self.flock[i];
             fly.left -= STEP;
             fly.fresh -= STEP * self.sits / FLY;

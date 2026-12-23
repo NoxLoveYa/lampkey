@@ -26,7 +26,7 @@ const TWIST: f32 = 5.0;
 /// As many as the settings offer.
 const MAX_TWISTS: usize = silk_ribbon::TWISTS.max as usize;
 /// Half the width of a ribbon seen from the side.
-const EDGE_ON: f32 = 0.25;
+const EDGE_ON: f32 = 0.4;
 
 pub(crate) struct SilkRibbon {
     colors: Vec<Rgb>,
@@ -84,17 +84,22 @@ impl SilkRibbon {
         twists
     }
 
-    /// The back of `ribbon` at a twist: the colours after the first take turns.
+    fn front(&self, ribbon: usize) -> Rgb {
+        pair(&self.colors, ribbon)[0]
+    }
+
+    /// The colours that no front has take turns. With none left it is the front in the shade, so that two ribbons can
+    /// be told apart.
     fn back(&self, ribbon: usize, twist: i64) -> Rgb {
-        match self.colors.len() {
-            0 | 1 => pair(&self.colors, 0)[1],
-            n => self.colors[(1 + twist.rem_euclid(n as i64 - 1) as usize + ribbon) % n],
+        match self.colors.get(self.ribbons..) {
+            None | Some([]) => dim(self.front(ribbon), 0.45),
+            Some(rest) => rest[(twist + ribbon as i64).rem_euclid(rest.len() as i64) as usize],
         }
     }
 }
 
 impl Effect for SilkRibbon {
-    /// The front in the first colour, the back in the others. A second ribbon starts one colour later and lies behind.
+    /// The front in the first colour, the back in the others. A second ribbon lies behind, in the second colour.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         let t = time(ctx, self.speed);
         let [w, h] = ctx.size;
@@ -125,15 +130,14 @@ impl Effect for SilkRibbon {
                     }
                 }
                 let half = (self.thick / 2.0 * face.abs().sqrt()).max(EDGE_ON);
-                let cover = 1.0 - smoothstep(half - 0.15, half + 0.4, off.abs());
+                let cover = 1.0 - smoothstep(half - 0.15, half + 0.3, off.abs());
                 light.brighten(cover * open, || {
-                    let up = 0.5 - 0.5 * off / half.max(0.4);
+                    let up = 0.5 - 0.5 * off / half;
                     let edge = smoothstep(0.3, 0.85, up);
                     // Silk shines in bands that travel with the short wave.
                     let shine = 0.84 + 0.16 * (b + 0.9 + 1.3 * off).sin();
                     if face >= 0.0 {
-                        let front = pair(&self.colors, ribbon)[0];
-                        dim(front, (0.74 + 0.26 * edge) * shine)
+                        dim(self.front(ribbon), (0.74 + 0.26 * edge) * shine)
                     } else {
                         dim(self.back(ribbon, back), (0.88 + 0.12 * edge) * shine)
                     }
@@ -155,12 +159,16 @@ mod tests {
 
     #[test]
     fn a_back_never_has_the_colour_of_its_front() {
-        for n in 2..=16_usize {
-            let colors: Vec<Rgb> = (0..n).map(|i| Rgb::new(i as u8, 0, 0)).collect();
-            let ribbon = SilkRibbon::new(Params::new(colors.clone(), 1.0, Direction::Right));
-            for of in 0..2 {
-                for twist in -40..40 {
-                    assert_ne!(ribbon.back(of, twist), colors[of % n], "{n}, {of}, {twist}");
+        for n in 1..=16_usize {
+            let colors: Vec<Rgb> = (0..n).map(|i| Rgb::new(200, i as u8, 0)).collect();
+            let mut ribbon = SilkRibbon::new(Params::new(colors, 1.0, Direction::Right));
+            for ribbons in 1..=2 {
+                ribbon.ribbons = ribbons;
+                for of in 0..ribbons {
+                    for twist in -40..40 {
+                        let (front, back) = (ribbon.front(of), ribbon.back(of, twist));
+                        assert_ne!(front, back, "{n}, {of} of {ribbons}, {twist}");
+                    }
                 }
             }
         }
