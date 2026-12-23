@@ -11,6 +11,6 @@
     { "effect": { "type": "scene", "scene": "tide", "speed": 0.6, "direction": "right",
                   "colors": ["#f4e0ff", "#a040ff", "#7010ff"] }, "blend": "cover" },
     { "effect": { "type": "static", "direction": "down",
-                  "colors": ["#a0ffd8", "#60f0c0"] }, "brightness": 0.7 }
+                  "colors": ["#60ffd8", "#00f0b8"] }, "brightness": 0.85 }
   ]
 }
