@@ -13,7 +13,7 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 | Kinds | **Profile preset**: a whole layer stack. **Effect preset**: one layer. |
 | Base layer | Every file of `presets/` stands on a base: its lowest layer has the role Base (`EffectKind::role()`), is visible and has no mask. It gives the keys their colour where the layers above are dark. On it lie none, one or two layers that move, react or are painted. `cargo xtask presets check` enforces the base. What users save is free: `Preset::validate` does not ask for one. |
 | Format | A preset is a profile file (schema 4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2) plus `kind`, `meta`, `layout`. One parser for both. |
-| Built-ins | The 171 files the project ships (48 effect presets, 123 profile presets) are embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 128 KiB in total (`BUILTIN_LIMIT`). A contributed file does not have to be one of them. |
+| Built-ins | The 173 files the project ships (48 effect presets, 125 profile presets) are embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 128 KiB in total (`BUILTIN_LIMIT`). A contributed file does not have to be one of them. |
 | Online | Files in the repo's `presets/` folder. The app reads an index from raw GitHub, then only the files the user opens. |
 | Sharing | Export a file, then open a pull request. No upload, no login. |
 | Trust | Data only: no code, no URLs, no paths. Value validation plus size limits. No signatures. |
@@ -26,7 +26,7 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 Author `led-setter`. The app lists them in the order of `preset_builtin.rs`: the looks, then the effect presets; in each,
 those of the plain effects first, then those of the scenes in the order of `Scene::ALL`, by the scene of the top layer.
 
-The tables list the plain-effect presets (33). The 138 with a scene (26 effect, 112 profile) are not listed here: read
+The tables list the plain-effect presets (33). The 140 with a scene (26 effect, 114 profile) are not listed here: read
 the files. Every scene has at least one that draws no other scene.
 
 One layer, in `presets/effect/`:

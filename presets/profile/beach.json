@@ -1,0 +1,16 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Beach",
+  "meta": { "author": "led-setter", "description": "Waves run in over golden sand. Each key wobbles like a pink jellyfish in the surf.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "jelly_poke", "speed": 2.5, "direction": "right",
+                  "colors": ["#ffd0b8", "#ff3f7a", "#d4146e"] } },
+    { "effect": { "type": "scene", "scene": "tide", "speed": 1, "direction": "right",
+                  "colors": ["#e8fffb", "#12b5e8", "#1234c8"] }, "blend": "cover" },
+    { "effect": { "type": "scene", "scene": "dripping_goo", "speed": 4, "direction": "right",
+                  "colors": ["#ffc32c", "#ffb700"] }, "blend": "cover" }
+  ]
+}
