@@ -52,6 +52,8 @@ export global PickerUi {
     in property <[image]> pictures;
     in property <[PickerGroup]> groups;
     in property <int> rows;
+    // The place of the first card of every row, and then the number of cards.
+    in property <[int]> row-starts;
     // Nothing to choose from.
     in property <string> none-title;
     in property <string> none-text;

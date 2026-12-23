@@ -5,7 +5,7 @@ use crate::support::{
     daemon::{Ctx, devices, kinds},
     error, go, press_key, press_text, resize, settle, shell, shot, shot_both,
 };
-use gui::{LayersUi, PickerCard, PickerUi, Screen, effect_list, roles};
+use gui::{CoverGroup, LayersUi, PickerCard, PickerUi, Screen, effect_list, roles};
 use led_core::{
     EffectKind, EffectSpec, KeyId, Layer, Profile, Rgb, Role,
     device::Topic,
@@ -349,23 +349,15 @@ fn presets_and_only_their_colours() {
     assert_eq!(toast(&c), "Colours of Candy");
     assert_eq!((after.effect.kind(), after.name.as_str()), (Wave, "Desk"));
     assert_ne!(after.effect.colors(), layer.effect.colors());
-    // A page without presets leads to the effects of that role.
+    // Every role has a page of presets.
     go(&c.window, Screen::Picker);
     settle();
     ui(&c).invoke_pick_tab(PRESETS);
     settle();
-    let roles_on = ui(&c).get_chips().row_count();
-    assert_eq!(roles_on, 4);
+    assert_eq!(ui(&c).get_chips().row_count(), 4);
     for role in roles::ALL {
         page(&c, role);
-        if cards(&c).is_empty() {
-            shot_both("app-picker-presets-none", &c.window);
-            ui(&c).invoke_show_all();
-            settle();
-            assert_eq!(ui(&c).get_tab(), EFFECTS);
-            assert_eq!(cards(&c).len(), count(role));
-            ui(&c).invoke_pick_tab(PRESETS);
-        }
+        assert!(!cards(&c).is_empty(), "{role:?}: no preset");
     }
 }
 
@@ -478,6 +470,12 @@ fn yours() {
     page(&c, Role::Animated);
     assert_eq!(ui(&c).get_none_title(), "No animated presets of your own");
     shot_both("app-picker-yours-none", &c.window);
+    // It leads to the effects of that role.
+    ui(&c).invoke_show_all();
+    settle();
+    assert_eq!(ui(&c).get_tab(), EFFECTS);
+    assert_eq!(cards(&c).len(), count(Role::Animated));
+    ui(&c).invoke_pick_tab(YOURS);
     page(&c, Role::Base);
     choose(&c, "Movement keys");
     let layer = c.draft().layers[0].clone();
@@ -490,6 +488,32 @@ fn yours() {
     page(&c, Role::Base);
     choose(&c, "Movement keys");
     assert_eq!(c.draft().layers[0].mask, keys.mask);
+}
+
+/// The page stays quick with every preset in it: only the cards near the view exist, and the arrows still reach all.
+#[test]
+fn a_long_page_makes_only_the_cards_near_the_view() {
+    let c = look(vec![of(Ripple), of(Static)]);
+    ui(&c).invoke_pick_tab(PRESETS);
+    page(&c, Role::Reactive);
+    let all = cards(&c).len();
+    assert!(all > 40, "{all} cards");
+    let in_view = || c.app.covers_held(CoverGroup::Picker).0;
+    let near = 7 * 5;
+    assert!((1..=near).contains(&in_view()), "{} at the top", in_view());
+    shot("app-picker-long-dark");
+    // Far down, past cards that do not exist yet.
+    ui(&c).set_called(0);
+    settle();
+    press_key(&c.window, Key::End);
+    assert_eq!(ui(&c).get_stop(), all as i32 - 1);
+    assert!(ui(&c).get_place() < -500.0);
+    assert!((1..=near).contains(&in_view()), "{} at the end", in_view());
+    let held = c.app.covers_held(CoverGroup::Picker).1;
+    assert!(held <= near, "{held} pictures kept");
+    shot("app-picker-long-end-dark");
+    press_key(&c.window, Key::Home);
+    assert_eq!((ui(&c).get_stop(), ui(&c).get_place()), (0, 0.0));
 }
 
 #[test]

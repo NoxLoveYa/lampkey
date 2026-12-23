@@ -449,8 +449,11 @@ impl App {
             let p = &s.effects;
             (p.groups.clone(), p.cards.clone(), p.chips.clone())
         };
+        let starts = (0..).zip(&cards).filter(|(_, c)| c.column == 0);
+        let starts: Vec<i32> = starts.map(|(i, _)| i).chain([cards.len() as i32]).collect();
         self.with_picker(|ui| {
             ui.set_rows(cards.last().map_or(0, |c| c.row + 1));
+            ui.set_row_starts(ModelRc::new(VecModel::from(starts)));
             if ui.get_stop() >= cards.len() as i32 {
                 ui.set_stop(0);
             }
