@@ -1,7 +1,9 @@
-//! Customise: the effect, the colours and the motion of one layer. Painting is in `paint`, the pictures in `shots`.
+//! Customise: the effect, the colours and the motion of one layer. Painting is in `paint`, the settings of an
+//! effect in `settings`, the pictures in `shots`.
 
 pub mod board;
 mod paint;
+mod settings;
 pub mod shots;
 
 use gui::{CustomiseUi, LayersUi, Screen, host::Host as _};
@@ -210,6 +212,8 @@ fn only_the_settings_an_effect_has() {
             _ => json.get("direction").is_some() && !one_still,
         };
         assert_eq!(ui.get_direction() >= 0, direction, "{kind:?}");
+        let settings = if one_still { 0 } else { kind.dials().len() };
+        assert_eq!(ui.get_settings().row_count(), settings, "{kind:?}");
         if !paints {
             let count = effect.colors().map_or(0, <[Rgb]>::len);
             assert_eq!(ui.get_colours().row_count(), count, "{kind:?}");
