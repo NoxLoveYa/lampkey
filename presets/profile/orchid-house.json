@@ -7,9 +7,9 @@
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "vines", "speed": 1, "direction": "right",
-                  "colors": ["#10f050", "#ffb0f0", "#ff20c8"] }, "blend": "cover" },
+                  "colors": ["#10f050", "#10f050", "#10f050", "#50f840", "#50f840", "#ff20c8", "#ff20c8", "#ff20c8"] }, "blend": "cover" },
     { "effect": { "type": "scene", "scene": "vines", "speed": 1, "direction": "right",
-                  "colors": ["#10f050", "#10f050", "#ff20c8"] }, "blend": "cover" },
+                  "colors": ["#10f050", "#10f050", "#10f050", "#50f840", "#50f840", "#ff20c8", "#ff20c8", "#ff20c8"] }, "blend": "cover" },
     { "effect": { "type": "static", "direction": "right",
                   "colors": ["#008038", "#006a30"] }, "brightness": 0.28 }
   ]

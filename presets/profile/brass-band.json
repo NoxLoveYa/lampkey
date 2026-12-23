@@ -7,9 +7,9 @@
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "dominoes", "speed": 0.9, "direction": "right",
-                  "colors": ["#ffd090", "#ffb000", "#ff8800"] }, "blend": "add" },
+                  "colors": ["#ffc060", "#ffb000", "#ff8800"] }, "blend": "add" },
     { "effect": { "type": "scene", "scene": "dominoes", "speed": 0.9, "direction": "right",
-                  "colors": ["#ff2000", "#ff9000", "#ff7000"] }, "blend": "add" },
+                  "colors": ["#ff2600", "#ff9000", "#ff7000"] }, "blend": "add" },
     { "effect": { "type": "static", "direction": "right",
                   "colors": ["#ff6a00", "#c03000"] }, "brightness": 0.1 }
   ]
