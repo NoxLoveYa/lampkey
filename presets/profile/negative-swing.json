@@ -1,0 +1,15 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Negative swing",
+  "meta": { "author": "led-setter", "description": "A weight turns every colour it passes into its opposite.",
+            "tags": ["ambient", "colourful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "pendulum", "speed": 0.8, "direction": "right",
+                  "colors": ["#ffffff"],
+                  "settings": { "size": 3.2, "rod": 0, "trail": 0 } }, "blend": "contrast" },
+    { "effect": { "type": "wave", "speed": 0.3, "direction": "right",
+                  "colors": ["#ffd23a", "#ff8ab8", "#8affd0"] } }
+  ]
+}

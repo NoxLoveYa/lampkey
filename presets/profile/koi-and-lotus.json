@@ -1,0 +1,14 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Koi and lotus",
+  "meta": { "author": "led-setter", "description": "Orange and white fish swim under moving green light.",
+            "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "koi", "speed": 0.8, "direction": "right",
+                  "colors": ["#ff5a1a", "#ffe6c8"] }, "blend": "cover" },
+    { "effect": { "type": "scene", "scene": "pool_light", "speed": 0.4, "direction": "right",
+                  "colors": ["#9dffb0", "#00b86b", "#00583c"] }, "brightness": 0.55 }
+  ]
+}

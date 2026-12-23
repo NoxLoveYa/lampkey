@@ -1,0 +1,14 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Buttercup field",
+  "meta": { "author": "led-setter", "description": "Yellow wings flutter over a bright green meadow.",
+            "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "butterflies", "speed": 0.8, "direction": "right",
+                  "colors": ["#fff27a", "#ffc400"] }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#2ea81e", "#7ad030"] }, "brightness": 0.4 }
+  ]
+}
