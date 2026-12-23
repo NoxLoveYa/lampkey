@@ -1,7 +1,7 @@
 //! Reactive: each press throws paint at the board: a blot, drops that fly off and land around it, a run that
 //! drips down. New paint covers old; it dries and flakes off key by key.
 
-use led_core::{KeyState, Rgb};
+use led_core::{KeyState, Rgb, dial::paint_splat};
 
 use super::{
     super::lights::to_segment,
@@ -15,20 +15,17 @@ use super::{
 };
 use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
-/// Radius of the blot in key units, how much its edge varies, and what a held key adds a second, at most.
-const BLOT: f32 = 1.0;
+/// Key units: how much the edge of the blot varies, and what a held key adds a second, at most.
 const RAGGED: f32 = 0.55;
 const POUR: f32 = 0.7;
 const MAX_POUR: f32 = 1.3;
-const DROPS: usize = 6;
 /// Seconds after a splat until the next one is full again: fast typing throws less paint each time.
 const REFILL: f32 = 0.45;
 /// Seconds the drops fly.
 const FLIGHT: f32 = 0.2;
-/// The run: when it starts, how fast it goes (key units a second), and how far.
+/// The run: when it starts, and how fast it goes (key units a second).
 const DRIP_AFTER: f32 = 0.35;
 const DRIP_SPEED: f32 = 1.5;
-const DRIP: f32 = 2.2;
 /// Seconds until the first keys flake off, how much later the last ones do, and how long one takes.
 const DRY: f32 = 1.6;
 const DRY_SPREAD: f32 = 1.9;
@@ -36,6 +33,18 @@ const FLAKE: f32 = 0.45;
 /// Paint under newer paint dries faster, by this much per newer splat.
 const CROWD: f32 = 0.6;
 const MAX_SPLATS: usize = 12;
+
+/// The paint itself, from the settings.
+#[derive(Clone, Copy)]
+struct Mix {
+    /// Radius of a blot, key units.
+    blot: f32,
+    drops: f32,
+    /// How far a run goes, key units.
+    drip: f32,
+    /// `DRY` and `DRY_SPREAD`.
+    dry: [f32; 2],
+}
 
 struct Splat {
     pos: [f32; 2],
@@ -56,10 +65,11 @@ impl Splat {
     }
 
     /// How much of the key at `pos` this splat covers, drying left out.
-    fn cover(&self, pos: [f32; 2]) -> f32 {
+    fn cover(&self, paint: Mix, pos: [f32; 2]) -> f32 {
         let [dx, dy] = [pos[0] - self.pos[0], pos[1] - self.pos[1]];
         let d = dx.hypot(dy);
-        if d > 7.0 {
+        // Nothing of it gets further: the drops, or the run under a held key.
+        if d > 7.0 + 2.0 * (paint.blot - 1.0).max(0.0) + (paint.drip - 2.2).max(0.0) {
             return 0.0;
         }
         // A ragged edge: noise around the circle, another one for each splat.
@@ -74,11 +84,11 @@ impl Splat {
             self.number as f64 + 0.5,
         );
         let spread = 0.75 + 0.25 * (self.age / 0.08).min(1.0);
-        let blot = BLOT * (0.55 + 0.45 * self.load);
+        let blot = paint.blot * (0.55 + 0.45 * self.load);
         let radius = (blot + (edge - 0.35) * 2.0 * RAGGED * self.load) * spread + self.poured;
         let mut covered = cover(radius - d);
-        for i in 0..(DROPS as f32 * self.load) as usize {
-            let (end, size) = self.drop(i);
+        for i in 0..(paint.drops * self.load) as usize {
+            let (end, size) = self.drop(paint, i);
             // Thrown hard, stopped by the board.
             let f = 1.0 - (1.0 - (self.age / FLIGHT).min(1.0)).powi(2);
             let head = mix(self.pos, end, f);
@@ -89,7 +99,8 @@ impl Splat {
                 covered = covered.max(0.6 * cover(0.3 - to_segment(pos, tail, head).0));
             }
         }
-        let most = (DRIP + self.poured) * self.load;
+        // Held, it runs further; without a run there is none to lengthen.
+        let most = (paint.drip + self.poured * (paint.drip / 2.2).min(1.0)) * self.load;
         let length = ((self.age - DRIP_AFTER) * DRIP_SPEED).clamp(0.0, most);
         let x = self.pos[0] + (self.random(90) - 0.5) * 1.6;
         let run = to_segment(
@@ -105,9 +116,10 @@ impl Splat {
     }
 
     /// Where the drop `i` lands, and its radius.
-    fn drop(&self, i: usize) -> ([f32; 2], f32) {
-        let turn = (i as f32 + self.random(i) * 0.8) / DROPS as f32;
-        let reach = 2.0 + 2.4 * self.random(i + 20);
+    fn drop(&self, paint: Mix, i: usize) -> ([f32; 2], f32) {
+        let turn = (i as f32 + self.random(i) * 0.8) / paint.drops;
+        // A large blot must not cover them all.
+        let reach = 2.0 + 2.4 * self.random(i + 20) + (paint.blot - 1.0).max(0.0);
         let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
         (
             // Wider than high, like the board.
@@ -120,11 +132,11 @@ impl Splat {
     }
 
     /// Light of its paint at `pos`: wet paint shines, dry paint is matt and flakes off, the edge first.
-    fn paint(&self, pos: [f32; 2]) -> f32 {
+    fn paint(&self, [dry, spread]: [f32; 2], pos: [f32; 2]) -> f32 {
         let far = distance(pos, self.pos);
         let spot = hash((pos[0] * 8.0) as i64, (pos[1] * 8.0) as i64, 13);
-        let from = DRY + DRY_SPREAD * (0.65 * spot + 0.35 * (1.0 - far / 4.0).clamp(0.0, 1.0));
-        let matt = 1.0 - 0.5 * smoothstep(0.25, DRY, self.dried);
+        let from = dry + spread * (0.65 * spot + 0.35 * (1.0 - far / 4.0).clamp(0.0, 1.0));
+        let matt = 1.0 - 0.5 * smoothstep(0.25, dry, self.dried);
         matt * (1.0 - smoothstep(from, from + FLAKE, self.dried))
     }
 }
@@ -132,16 +144,31 @@ impl Splat {
 pub(crate) struct PaintSplat {
     colors: Vec<Rgb>,
     speed: f32,
+    paint: Mix,
     /// Oldest first.
     splats: Vec<Splat>,
     thrown: usize,
 }
 
 impl PaintSplat {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
+        let stay = dials.part(&paint_splat::STAY);
         Self {
             colors,
             speed,
+            paint: Mix {
+                blot: dials.get(&paint_splat::SIZE),
+                drops: dials.get(&paint_splat::DROPS),
+                drip: dials.get(&paint_splat::DRIP),
+                dry: [DRY * stay, DRY_SPREAD * stay],
+            },
             splats: Vec::with_capacity(MAX_SPLATS),
             thrown: 0,
         }
@@ -157,7 +184,8 @@ impl PaintSplat {
                 splat.dried += dt * (1.0 + CROWD * (last - i) as f32);
             }
         }
-        self.splats.retain(|s| s.dried < DRY + DRY_SPREAD + FLAKE);
+        let [dry, spread] = self.paint.dry;
+        self.splats.retain(|s| s.dried < dry + spread + FLAKE);
     }
 }
 
@@ -191,8 +219,8 @@ impl Effect for PaintSplat {
         for (px, pos) in out.iter_mut().zip(positions(ctx)) {
             let (mut level, mut top) = (0.0, 0);
             for splat in &self.splats {
-                let covered = splat.cover(pos);
-                let paint = splat.paint(pos);
+                let covered = splat.cover(self.paint, pos);
+                let paint = splat.paint(self.paint.dry, pos);
                 if covered <= 0.0 || paint <= 0.0 {
                     continue;
                 }

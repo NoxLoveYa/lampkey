@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use led_core::{KeyState, Rgb};
+use led_core::{KeyState, Rgb, dial::typing_heat};
 
 use super::super::{
     field::Field,
@@ -18,8 +18,7 @@ const CELL: f32 = 0.5;
 /// Seconds per simulation step, and the most steps one frame takes.
 const STEP: f32 = 1.0 / 30.0;
 const MAX_STEPS: u32 = 8;
-/// A press: its radius in key units and its heat; heat per second under a held key, and the hottest a cell gets.
-const TOUCH_RADIUS: f32 = 2.1;
+/// The heat of a press; heat per second under a held key, and the hottest a cell gets.
 const TOUCH: f32 = 0.48;
 const BURN: f32 = 1.5;
 const HOTTEST: f32 = 1.25;
@@ -41,6 +40,12 @@ const MAX_HELD: usize = 10;
 pub(crate) struct TypingHeat {
     colors: Vec<Rgb>,
     speed: f32,
+    /// A press: its radius in key units, and its heat of the usual.
+    size: f32,
+    touch: f32,
+    spread: f32,
+    /// How long it stays warm, of the usual.
+    stay: f32,
     heat: Field,
     /// The plate one step later, to swap in.
     after: Field,
@@ -51,10 +56,21 @@ pub(crate) struct TypingHeat {
 }
 
 impl TypingHeat {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            size: dials.get(&typing_heat::SIZE),
+            touch: dials.part(&typing_heat::HEAT),
+            spread: SPREAD * dials.part(&typing_heat::SPREAD),
+            stay: dials.part(&typing_heat::STAY),
             heat: Field::new(CELL),
             after: Field::new(CELL),
             steps: Stepper::new(STEP, MAX_STEPS),
@@ -65,7 +81,7 @@ impl TypingHeat {
 
     fn step(&mut self) {
         for &pos in &self.held {
-            self.heat.bump(pos, TOUCH_RADIUS * 0.8, BURN * STEP);
+            self.heat.bump(pos, self.size * 0.8, BURN * STEP);
         }
         let (cols, rows) = (self.heat.cols(), self.heat.rows());
         for y in 0..rows {
@@ -76,8 +92,8 @@ impl TypingHeat {
                     + self.heat.get(ix + 1, iy)
                     + self.heat.get(ix, iy - 1)
                     + self.heat.get(ix, iy + 1);
-                let lost = here * COOL + here * here * here * RADIATE + DRAIN;
-                let next = here + SPREAD * (around - 4.0 * here) - lost * STEP;
+                let lost = (here * COOL + here * here * here * RADIATE + DRAIN) / self.stay;
+                let next = here + self.spread * (around - 4.0 * here) - lost * STEP;
                 self.after.values_mut()[y * cols + x] = next.clamp(0.0, HOTTEST);
             }
         }
@@ -107,7 +123,7 @@ impl Effect for TypingHeat {
             if ev.state == KeyState::Down {
                 // Hot metal takes less.
                 let cold = 1.0 - 0.6 * (self.heat.sample(pos) / HOTTEST);
-                self.heat.bump(pos, TOUCH_RADIUS, TOUCH * cold);
+                self.heat.bump(pos, self.size, TOUCH * self.touch * cold);
                 if self.held.len() < MAX_HELD {
                     self.held.push(pos);
                 }
@@ -120,7 +136,8 @@ impl Effect for TypingHeat {
         let bright = if self.colors.len() > 1 {
             BRIGHT
         } else {
-            BRIGHT_PLAIN
+            // Little heat must still light the key that is pressed.
+            BRIGHT_PLAIN - (1.0 - self.touch).max(0.0)
         };
         for (px, pos) in out.iter_mut().zip(positions(ctx)) {
             let heat = self.heat.sample(pos);

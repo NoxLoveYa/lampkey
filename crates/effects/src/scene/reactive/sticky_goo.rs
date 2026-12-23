@@ -1,7 +1,7 @@
 //! Reactive: a blob of goo sits on the key you press. The next key pulls it over: a thread stretches between
 //! the two, lumps slide along it, it sags, thins and snaps, and both ends whip back into their blobs.
 
-use led_core::{KeyState, Rgb};
+use led_core::{KeyState, Rgb, dial::sticky_goo};
 
 use super::{
     super::lights::to_segment,
@@ -37,6 +37,16 @@ const PIECES: usize = 8;
 const MAX_BLOBS: usize = 8;
 const MAX_THREADS: usize = 7;
 
+/// The goo itself, from the settings: shares of the usual.
+#[derive(Clone, Copy)]
+struct Goo {
+    size: f32,
+    thread: f32,
+    snap: f32,
+    /// Seconds.
+    sit: f32,
+}
+
 struct Blob {
     pos: [f32; 2],
     held: bool,
@@ -61,7 +71,7 @@ struct Thread {
 }
 
 impl Blob {
-    fn advance(&mut self, dt: f32, newest: bool) {
+    fn advance(&mut self, dt: f32, sit: f32, newest: bool) {
         self.idle += dt;
         self.phase += dt * 17.0;
         self.shiver *= (-3.2 * dt).exp();
@@ -69,7 +79,7 @@ impl Blob {
             self.mass += (SWOLLEN - self.mass) * (1.0 - (-1.1 * dt).exp());
         } else if !newest {
             self.mass -= DRAINED * dt;
-        } else if self.idle < SIT {
+        } else if self.idle < sit {
             self.mass += (FULL - self.mass) * (1.0 - (-7.0 * dt).exp());
         } else {
             self.mass -= MELT * dt;
@@ -77,11 +87,11 @@ impl Blob {
     }
 
     /// Light and place in the colour list at `pos`.
-    fn light(&self, pos: [f32; 2]) -> (f32, f32) {
+    fn light(&self, goo: Goo, pos: [f32; 2]) -> (f32, f32) {
         let wide = 1.0 + self.shiver * 0.35 * self.phase.sin();
         // It droops as it melts.
-        let droop = (FULL - self.mass).clamp(0.0, 1.0) * 0.35 * (self.idle / SIT).min(1.0);
-        let radius = BLOB_MIN + BLOB * self.mass.max(0.0).sqrt();
+        let droop = (FULL - self.mass).clamp(0.0, 1.0) * 0.35 * (self.idle / goo.sit).min(1.0);
+        let radius = (BLOB_MIN + BLOB * self.mass.max(0.0).sqrt()) * goo.size;
         let d = ((pos[0] - self.pos[0]) / wide).hypot((pos[1] - self.pos[1] - droop) * wide);
         let thin = (self.mass * 4.0).clamp(0.0, 1.0);
         (cover(radius - d) * thin, d / radius * 0.55)
@@ -109,10 +119,10 @@ impl Thread {
         Some((0.5 - 0.5 * back, 0.5 + 0.5 * back))
     }
 
-    /// The thread as a line of points, sagging and still swinging from the pull.
-    fn points(&self, floor: f32) -> [[f32; 2]; PIECES + 1] {
+    /// The thread as a line of points, sagging and still swinging from the pull. `wide`: its width, of the usual.
+    fn points(&self, wide: f32, floor: f32) -> [[f32; 2]; PIECES + 1] {
         let len = distance(self.from, self.to);
-        let slack = 1.0 - (self.neck / THREAD).min(1.0);
+        let slack = 1.0 - (self.neck / (THREAD * wide)).min(1.0);
         let swing = 0.35 * (-3.0 * self.age).exp() * (self.age * 15.0).sin();
         let sag = (0.2 + 0.13 * len).min(1.15) * slack + swing;
         std::array::from_fn(|i| {
@@ -162,16 +172,30 @@ impl Thread {
 pub(crate) struct StickyGoo {
     colors: Vec<Rgb>,
     speed: f32,
+    goo: Goo,
     /// Oldest first: the last one is where the goo sits now.
     blobs: Vec<Blob>,
     threads: Vec<Thread>,
 }
 
 impl StickyGoo {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            goo: Goo {
+                size: dials.part(&sticky_goo::SIZE),
+                thread: dials.part(&sticky_goo::THREAD),
+                snap: dials.part(&sticky_goo::SNAP),
+                sit: SIT * dials.part(&sticky_goo::STAY),
+            },
             blobs: Vec::with_capacity(MAX_BLOBS),
             threads: Vec::with_capacity(MAX_THREADS),
         }
@@ -180,7 +204,7 @@ impl StickyGoo {
     fn advance(&mut self, dt: f32) {
         let last = self.blobs.len().saturating_sub(1);
         for (i, blob) in self.blobs.iter_mut().enumerate() {
-            blob.advance(dt, i == last);
+            blob.advance(dt, self.goo.sit, i == last);
         }
         let threads = self.threads.len();
         for (i, thread) in self.threads.iter_mut().enumerate() {
@@ -191,8 +215,10 @@ impl StickyGoo {
             }
             let len = distance(thread.from, thread.to);
             let newer = (threads - 1 - i) as f32;
-            thread.neck *= (-(THIN + THIN_LONG * len + THIN_CROWD * newer) * dt).exp();
-            if thread.neck < SNAP {
+            let thin = (THIN + THIN_LONG * len + THIN_CROWD * newer) / self.goo.snap;
+            thread.neck *= (-thin * dt).exp();
+            // A wide thread snaps while it is wider, so the width does not change when.
+            if thread.neck < SNAP * self.goo.thread {
                 thread.broken = Some(0.0);
                 // The ends hit their blobs.
                 for blob in &mut self.blobs {
@@ -222,7 +248,7 @@ impl StickyGoo {
                 from: from.pos,
                 to: pos,
                 age: 0.0,
-                neck: THREAD / (1.0 + 0.3 * busy as f32),
+                neck: THREAD * self.goo.thread / (1.0 + 0.3 * busy as f32),
                 broken: None,
                 line: [from.pos; PIECES + 1],
             });
@@ -263,12 +289,12 @@ impl Effect for StickyGoo {
         }
         let floor = ctx.size[1] - 0.5;
         for thread in &mut self.threads {
-            thread.line = thread.points(floor);
+            thread.line = thread.points(self.goo.thread, floor);
         }
         for (px, pos) in out.iter_mut().zip(positions(ctx)) {
             let mut glow = Glow::default();
             for blob in &self.blobs {
-                let (level, at) = blob.light(pos);
+                let (level, at) = blob.light(self.goo, pos);
                 glow.add(level, at);
             }
             for thread in &self.threads {

@@ -1,7 +1,7 @@
 //! Reactive: the board is a window onto a sea just below its lower edge. A key pulls it like a moon: water
 //! runs in from both sides and piles up to the key; let go, the hill falls and sloshes between the walls.
 
-use led_core::{KeyState, Rgb};
+use led_core::{KeyState, Rgb, dial::tidal_pull};
 
 use super::{
     super::touches::make_room,
@@ -51,6 +51,12 @@ struct Pull {
 pub(crate) struct TidalPull {
     colors: Vec<Rgb>,
     speed: f32,
+    /// Of the usual.
+    high: f32,
+    /// Half the width of the hill, key units.
+    wide: f32,
+    drag: f32,
+    ebb: f32,
     steps: Stepper,
     /// Where the sea level is between `LOW_TIDE` and `HIGH_TIDE`.
     tide: f32,
@@ -64,10 +70,21 @@ pub(crate) struct TidalPull {
 }
 
 impl TidalPull {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            high: dials.part(&tidal_pull::HEIGHT),
+            wide: HILL * dials.part(&tidal_pull::WIDTH),
+            drag: DRAG / dials.part(&tidal_pull::SLOSH),
+            ebb: EBB / dials.part(&tidal_pull::STAY),
             steps: Stepper::new(STEP, MAX_STEPS),
             tide: LOW_TIDE,
             height: Vec::new(),
@@ -88,13 +105,14 @@ impl TidalPull {
                 let d = pull.pos[0] - x;
                 // A fresh pull is a jerk, so quick taps move water too.
                 let jerk = 1.0 + 0.9 * (1.0 - pull.age / PULL).max(0.0);
-                let hill = (rows - pull.pos[1] + OVER).max(LEAST) * jerk;
-                // At rest under this pull the water stands `hill` high, falling off over `HILL`.
-                force +=
-                    GRAVITY * hill / HILL * (-d.abs() / HILL).exp() * (d / 0.4).clamp(-1.0, 1.0)
-                        / count.sqrt();
+                let hill = (rows - pull.pos[1] + OVER).max(LEAST) * jerk * self.high;
+                // At rest under this pull the water stands `hill` high, falling off over `wide`.
+                force += GRAVITY * hill / self.wide
+                    * (-d.abs() / self.wide).exp()
+                    * (d / 0.4).clamp(-1.0, 1.0)
+                    / count.sqrt();
             }
-            *flow += (force - *flow * DRAG) * STEP;
+            *flow += (force - *flow * self.drag) * STEP;
         }
         for i in 0..self.height.len() {
             let left = if i > 0 { self.flow[i - 1] } else { 0.0 };
@@ -102,7 +120,7 @@ impl TidalPull {
             self.height[i] += DEPTH * (left - right) / CELL * STEP;
         }
         let (to, rate) = if self.pulls.is_empty() {
-            (LOW_TIDE - 0.1, EBB)
+            (LOW_TIDE - 0.1, self.ebb)
         } else {
             (HIGH_TIDE, FLOOD)
         };

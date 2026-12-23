@@ -1,7 +1,7 @@
 //! Reactive: a vine grows after your typing. It climbs from the edge to the first key, winds on to each next
 //! one with leaves on both sides, opens a flower on every key, and withers from its root.
 
-use led_core::{KeyState, Rgb};
+use led_core::{KeyState, Rgb, dial::vines};
 
 use super::{
     super::lights::to_segment,
@@ -38,6 +38,19 @@ const OPEN: f32 = 4.0;
 const PIECES: usize = 10;
 const MAX_STEMS: usize = 9;
 
+/// How the vines grow, from the settings.
+#[derive(Clone, Copy)]
+struct Kind {
+    /// Radius of an open flower, key units.
+    flower: f32,
+    /// Leaves and winding, of the usual.
+    leaves: f32,
+    wind: f32,
+    /// Seconds.
+    green: f32,
+    wither: f32,
+}
+
 /// A stem and the flower at its end.
 struct Stem {
     points: [[f32; 2]; PIECES + 1],
@@ -55,7 +68,7 @@ struct Stem {
 }
 
 impl Stem {
-    fn new(from: [f32; 2], to: [f32; 2], number: i64) -> Self {
+    fn new(kind: Kind, from: [f32; 2], to: [f32; 2], number: i64) -> Self {
         let length = distance(from, to);
         let mut side = if hash(number, 3, 8) < 0.5 { -1.0 } else { 1.0 };
         // To the side of the way, as a unit vector.
@@ -65,17 +78,19 @@ impl Stem {
             [0.0, 0.0]
         };
         let windings = (length / WINDING).ceil().max(1.0);
-        let wind = WIND.min(length * 0.2) * side;
+        let wind = WIND.min(length * 0.2) * side * kind.wind;
         let place = |along: f32, out: f32| {
             let [x, y] = mix(from, to, along);
             let out = out + wind * (along * windings * std::f32::consts::PI).sin();
             [x + aside[0] * out, y + aside[1] * out]
         };
-        let count = ((length - 0.8) / LEAF_EVERY).clamp(0.0, 12.0) as usize;
+        // No leaves: endlessly far apart, so none has room.
+        let every = LEAF_EVERY / kind.leaves;
+        let count = ((length - 0.8) / every).clamp(0.0, 12.0 * kind.leaves) as usize;
         let leaves: Vec<_> = (0..count)
             .map(|i| {
                 side = -side;
-                let along = (0.9 + i as f32 * LEAF_EVERY) / length;
+                let along = (0.9 + i as f32 * every) / length;
                 (along, place(along, side * LEAF_OUT))
             })
             .collect();
@@ -104,9 +119,9 @@ impl Stem {
         self.points[PIECES]
     }
 
-    fn advance(&mut self, dt: f32, newer: usize) {
+    fn advance(&mut self, kind: Kind, dt: f32, newer: usize) {
         self.grown = (self.grown + GROW * (1.0 + HURRY * newer as f32) * dt).min(self.length);
-        let goal = if self.held { FULL_FLOWER } else { FLOWER };
+        let goal = if self.held { FULL_FLOWER } else { kind.flower };
         // A bud until the stem is there; a held one opens slowly to its full size.
         if self.grown >= self.length {
             let rate = if self.held { OPEN * 0.3 } else { OPEN };
@@ -118,17 +133,17 @@ impl Stem {
     }
 
     /// How alive it is `along` its length: from the root on, a dark end creeps after the green.
-    fn alive(&self, along: f32) -> f32 {
-        let withered = ((self.age - GREEN) / WITHER).clamp(0.0, 1.0);
+    fn alive(&self, kind: Kind, along: f32) -> f32 {
+        let withered = ((self.age - kind.green) / kind.wither).clamp(0.0, 1.0);
         1.0 - smoothstep(along * 0.6, along * 0.6 + 0.4, withered)
     }
 
-    fn flower(&self, pos: [f32; 2]) -> f32 {
-        cover(self.flower - distance(pos, self.end())) * self.alive(1.0)
+    fn flower(&self, kind: Kind, pos: [f32; 2]) -> f32 {
+        cover(self.flower - distance(pos, self.end())) * self.alive(kind, 1.0)
     }
 
     /// The light of the stem and its leaves at `pos`, where `free` of the key is not under a flower.
-    fn light(&self, pos: [f32; 2], free: f32, glow: &mut Glow) {
+    fn light(&self, kind: Kind, pos: [f32; 2], free: f32, glow: &mut Glow) {
         let [low, high] = self.corners;
         if (0..2).any(|axis| pos[axis] < low[axis] || pos[axis] > high[axis]) {
             return;
@@ -155,10 +170,10 @@ impl Stem {
         };
         // Full on the stem itself, though it is thinner than a key.
         let stem = (cover(0.25 - d) * 1.3).min(1.0) * free;
-        glow.add(stem * (0.85 + 0.15 * tip) * self.alive(along), 0.0);
+        glow.add(stem * (0.85 + 0.15 * tip) * self.alive(kind, along), 0.0);
         for &(along, leaf) in &self.leaves {
             let open = ((front - along) * self.length / 1.5).clamp(0.0, 1.0);
-            let level = cover(LEAF - distance(pos, leaf)) * open * 0.85 * self.alive(along);
+            let level = cover(LEAF - distance(pos, leaf)) * open * 0.85 * self.alive(kind, along);
             glow.add(level * (1.0 - stem) * free, 0.4);
         }
     }
@@ -167,16 +182,32 @@ impl Stem {
 pub(crate) struct Vines {
     colors: Vec<Rgb>,
     speed: f32,
+    kind: Kind,
     /// Oldest first.
     stems: Vec<Stem>,
     grown: i64,
 }
 
 impl Vines {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
+        let stay = dials.part(&vines::STAY);
         Self {
             colors,
             speed,
+            kind: Kind {
+                flower: FLOWER * dials.part(&vines::FLOWER),
+                leaves: dials.part(&vines::LEAVES),
+                wind: dials.part(&vines::WIND),
+                green: GREEN * stay,
+                wither: WITHER * stay,
+            },
             stems: Vec::with_capacity(MAX_STEMS),
             grown: 0,
         }
@@ -196,7 +227,7 @@ impl Vines {
             }
         };
         make_room(&mut self.stems, MAX_STEMS, |s| s.held);
-        self.stems.push(Stem::new(from, pos, self.grown));
+        self.stems.push(Stem::new(self.kind, from, pos, self.grown));
         self.grown += 1;
     }
 }
@@ -208,9 +239,10 @@ impl Effect for Vines {
         let dt = seconds(ctx, self.speed);
         let last = self.stems.len().saturating_sub(1);
         for (i, stem) in self.stems.iter_mut().enumerate() {
-            stem.advance(dt, last - i);
+            stem.advance(self.kind, dt, last - i);
         }
-        self.stems.retain(|s| s.age < GREEN + WITHER);
+        let life = self.kind.green + self.kind.wither;
+        self.stems.retain(|s| s.age < life);
         for (ev, pos) in events(ctx) {
             match ev.state {
                 KeyState::Down => self.press(pos, ctx.size),
@@ -224,10 +256,14 @@ impl Effect for Vines {
         for (px, pos) in out.iter_mut().zip(positions(ctx)) {
             let mut glow = Glow::default();
             // Flowers lie over all stems: the colours do not mix.
-            let flower = self.stems.iter().map(|s| s.flower(pos)).fold(0.0, f32::max);
+            let flower = self
+                .stems
+                .iter()
+                .map(|s| s.flower(self.kind, pos))
+                .fold(0.0, f32::max);
             glow.add(flower, 1.0);
             for stem in &self.stems {
-                stem.light(pos, 1.0 - flower, &mut glow);
+                stem.light(self.kind, pos, 1.0 - flower, &mut glow);
             }
             glow.put(&self.colors, px);
         }

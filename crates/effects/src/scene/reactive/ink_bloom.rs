@@ -1,7 +1,7 @@
 //! Reactive: ink on wet paper. Each press drops one of the colours; it creeps outward unevenly, as the paper
 //! lets it, mixes where it meets another one, and thins out. A held key keeps bleeding.
 
-use led_core::{KeyState, Rgb};
+use led_core::{KeyState, Rgb, dial::ink_bloom};
 
 use super::{
     super::{
@@ -42,6 +42,11 @@ const LEAST: f32 = 0.28;
 pub(crate) struct InkBloom {
     colors: Vec<Rgb>,
     speed: f32,
+    /// Of the usual.
+    size: f32,
+    creep: f32,
+    fade: f32,
+    dry: f32,
     ink: Field,
     /// Ink times its place in the colour list, so inks mix by amount.
     tint: Field,
@@ -61,10 +66,22 @@ pub(crate) struct InkBloom {
 const MAX_HELD: usize = 10;
 
 impl InkBloom {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
+        let stay = dials.part(&ink_bloom::STAY);
         Self {
             colors,
             speed,
+            size: dials.part(&ink_bloom::SIZE),
+            creep: CREEP * dials.part(&ink_bloom::CREEP),
+            fade: FADE / stay,
+            dry: DRY / stay,
             ink: Field::new(CELL),
             tint: Field::new(CELL),
             paper: Vec::new(),
@@ -77,8 +94,9 @@ impl InkBloom {
     }
 
     fn drop_ink(&mut self, pos: [f32; 2], hue: f32, amount: f32) {
-        self.ink.bump(pos, DROP_RADIUS, amount);
-        self.tint.bump(pos, DROP_RADIUS, amount * hue);
+        let radius = DROP_RADIUS * self.size;
+        self.ink.bump(pos, radius, amount);
+        self.tint.bump(pos, radius, amount * hue);
     }
 
     /// Ink flows to each neighbour with less of it, its colour with it; then all of it dries a little.
@@ -100,9 +118,9 @@ impl InkBloom {
                 }
             }
         }
-        let keep = 1.0 - FADE * STEP;
+        let keep = 1.0 - self.fade * STEP;
         for (ink, tint) in self.ink.values_mut().iter_mut().zip(self.tint.values_mut()) {
-            let left = (*ink * keep - DRY * STEP).max(0.0);
+            let left = (*ink * keep - self.dry * STEP).max(0.0);
             *tint = if *ink > 0.0 { *tint * left / *ink } else { 0.0 };
             *ink = left;
         }
@@ -115,7 +133,7 @@ impl InkBloom {
         if high <= 0.0 {
             return;
         }
-        let through = CREEP * self.paper[to];
+        let through = self.creep * self.paper[to];
         // A fifth at most: a cell has four neighbours and must not go below empty.
         let moved = (through * (high * high - low * low)).min(high * 0.2);
         ink[from] -= moved;
@@ -166,7 +184,7 @@ impl Effect for InkBloom {
                 // There and back again along the list, so it never jumps.
                 let hue = 1.0 - (1.0 - self.turn * 2.0).abs();
                 self.turn = (self.turn + NEXT_INK / 2.0) % 1.0;
-                self.drop_ink(pos, hue, DROP * self.load);
+                self.drop_ink(pos, hue, DROP * self.size * self.load);
                 self.load = LEAST;
                 if self.held.len() < MAX_HELD {
                     self.held.push((pos, hue));
