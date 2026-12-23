@@ -1,14 +1,15 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Neon streaks",
-  "meta": { "author": "led-setter", "description": "Fast cyan and pink streaks over violet that slides the same way.",
-            "tags": ["ambient", "neon"], "app": "0.1.0" },
+  "meta": { "author": "led-setter", "description": "Lime sparks race over black on long green and blue tails.",
+            "tags": ["ambient", "cool", "neon"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "meteor_shower", "speed": 1.7, "direction": "left",
-                  "colors": ["#c8fff8", "#00d5ff", "#ff1fa8"] } },
-    { "effect": { "type": "wave", "speed": 0.25, "direction": "left",
-                  "colors": ["#3300ff", "#b700b7"] }, "brightness": 0.38 }
+                  "colors": ["#ffffd0", "#d0ff00", "#00ffb0", "#0090ff"],
+                  "settings": { "count": 150.0, "tail": 12.0 } } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#00206a", "#100040"] }, "brightness": 0.12 }
   ]
 }

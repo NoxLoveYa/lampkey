@@ -1,14 +1,15 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Sinkhole",
-  "meta": { "author": "led-setter", "description": "Hot arms wind into a black hole and bend a calm blue-green board.",
+  "meta": { "author": "led-setter", "description": "An orange floor caves in under each key, and golden arms wind down into the black.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "gravity_well", "speed": 1, "direction": "right",
-                  "colors": ["#ffd08a", "#ff5a1a", "#c01f8a"] } },
-    { "effect": { "type": "static",
-                  "colors": ["#003bff", "#00caca"] }, "brightness": 0.34 }
+                  "colors": ["#fff0c0", "#ffa818", "#ff2a00"],
+                  "settings": { "size": 115.0 } }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#ff8400", "#ff5a00"] }, "brightness": 0.7 }
   ]
 }

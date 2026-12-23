@@ -84,6 +84,8 @@ const FILES: &[(&str, &str)] = files![
     "profile/highland",
     "profile/first-light",
     "profile/magenta-sash",
+    "profile/silk-road",
+    "profile/two-sashes",
     "profile/ghost-carp",
     "profile/koi-and-lotus",
     "profile/buttercup-field",

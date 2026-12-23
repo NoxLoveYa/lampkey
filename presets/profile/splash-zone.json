@@ -2,15 +2,15 @@
   "schema": 4,
   "kind": "profile",
   "name": "Splash zone",
-  "meta": { "author": "led-setter", "description": "Every key splashes white light on top of a slow tide.",
-            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "meta": { "author": "led-setter", "description": "A violet tide rolls over mint, and every key throws a white splash.",
+            "tags": ["reactive", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "water_drop", "speed": 1.6, "direction": "right",
-                  "colors": ["#c8f4ff"] }, "blend": "add" },
+                  "colors": ["#ffffff", "#f0d0ff"] }, "blend": "cover" },
     { "effect": { "type": "scene", "scene": "tide", "speed": 0.6, "direction": "right",
-                  "colors": ["#40d0f8", "#12a5d8", "#1234c8"] }, "brightness": 0.5 },
-    { "effect": { "type": "static",
-                  "colors": ["#000eff", "#006ec8"] }, "brightness": 0.36 }
+                  "colors": ["#f4e0ff", "#a040ff", "#7010ff"] }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#60ffd8", "#00f0b8"] }, "brightness": 0.85 }
   ]
 }

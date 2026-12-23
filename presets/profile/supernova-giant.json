@@ -1,14 +1,15 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Red giant",
-  "meta": { "author": "led-setter", "description": "Old stars that swell and burst slowly in a cold blue sky.",
+  "meta": { "author": "led-setter", "description": "The board glows like a red star, and each key bursts in white and gold.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "supernova", "speed": 0.65, "direction": "right",
-                  "colors": ["#ffd9a0", "#ff5a1f", "#c2141f", "#4a0f3a"] } },
-    { "effect": { "type": "static",
-                  "colors": ["#0019ff", "#00a0e5"] }, "brightness": 0.36 }
+                  "colors": ["#ffffff", "#ffd860", "#ff8a20"],
+                  "settings": { "reach": 6.0, "torn": 40.0 } }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#ff1808", "#d80018"] }, "brightness": 0.7 }
   ]
 }

@@ -1,0 +1,15 @@
+{
+  "schema": 5,
+  "kind": "profile",
+  "name": "Two sashes",
+  "meta": { "author": "led-setter", "description": "A coral and a teal ribbon braid over dark navy.",
+            "tags": ["ambient", "colourful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "silk_ribbon", "speed": 0.7, "direction": "right",
+                  "colors": ["#ff5a40", "#00d8b8"],
+                  "settings": { "thick": 1.5, "ribbons": 2.0 } }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#1830c0", "#0a1470"] }, "brightness": 0.2 }
+  ]
+}

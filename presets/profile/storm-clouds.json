@@ -1,16 +1,18 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Storm clouds",
-  "meta": { "author": "led-setter", "description": "White arcs from key to key over moving clouds and a dark green sky.",
-            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "meta": { "author": "led-setter", "description": "Yellow lightning strikes through violet clouds.",
+            "tags": ["reactive", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "lightning", "speed": 1, "direction": "right",
-                  "colors": ["#f2f0ff", "#8f9cff", "#4a22d0"] } },
+                  "colors": ["#ffffd0", "#ffe000", "#ffa000"],
+                  "settings": { "stay": 160.0 } }, "blend": "cover" },
     { "effect": { "type": "scene", "scene": "nebula", "speed": 0.5, "direction": "right",
-                  "colors": ["#5a6ae0", "#7a50c0"] }, "brightness": 0.45 },
+                  "colors": ["#7a20ff", "#c030ff"],
+                  "settings": { "cover": 45.0 } }, "brightness": 0.55 },
     { "effect": { "type": "static", "direction": "down",
-                  "colors": ["#0051ff", "#00deb2"] }, "brightness": 0.32 }
+                  "colors": ["#30008a", "#180050"] }, "brightness": 0.25 }
   ]
 }

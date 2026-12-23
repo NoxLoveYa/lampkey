@@ -1,14 +1,15 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Cold front",
-  "meta": { "author": "led-setter", "description": "White arrowheads race to both edges and cool a warm red board.",
+  "meta": { "author": "led-setter", "description": "Each press sends an icy front over a green meadow.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "shockwave", "speed": 1, "direction": "right",
-                  "colors": ["#ffffff", "#2fe6ff", "#1450ff"] } },
-    { "effect": { "type": "static",
-                  "colors": ["#ff2103", "#c8006e"] }, "brightness": 0.36 }
+                  "colors": ["#ffffff", "#b0fff0", "#30e8c8"],
+                  "settings": { "wake": 170.0 } }, "blend": "cover" },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#60c800", "#00903a"] }, "brightness": 0.42 }
   ]
 }
