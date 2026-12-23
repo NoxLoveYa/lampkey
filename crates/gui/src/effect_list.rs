@@ -184,7 +184,8 @@ const SPEEDS: [(&str, f32); 13] = [
     ("tide", 1.5),
     ("fireflies", 0.35),
     ("snake", 3.0),
-    ("vines", 1.5),
+    // Any faster, its older vines are gone before the loop ends.
+    ("vines", 1.3),
     ("sparks", 0.2),
     // At the typing speed all its fans are folded away before the loop ends.
     ("paper_fan", 0.18),
