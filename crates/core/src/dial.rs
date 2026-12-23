@@ -8,12 +8,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::{effect::EffectKind, scene::Scene};
 
+mod bodies;
 mod plain;
 mod reactive_energy;
 mod reactive_slow;
 mod space_fire;
 mod water_patterns;
 
+pub use bodies::*;
 pub use plain::*;
 pub use reactive_energy::*;
 pub use reactive_slow::*;
@@ -300,6 +302,10 @@ impl EffectKind {
                 Scene::Kaleidoscope => kaleidoscope::ALL,
                 Scene::Fireflies => fireflies::ALL,
                 Scene::Snake => snake::ALL,
+                Scene::SilkRibbon => silk_ribbon::ALL,
+                Scene::Koi => koi::ALL,
+                Scene::Butterflies => butterflies::ALL,
+                Scene::Pendulum => pendulum::ALL,
                 Scene::WaterDrop => water_drop::ALL,
                 Scene::JellyPoke => jelly_poke::ALL,
                 Scene::StickyGoo => sticky_goo::ALL,

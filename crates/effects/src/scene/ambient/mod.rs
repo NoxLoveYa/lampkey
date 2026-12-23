@@ -63,4 +63,14 @@ pub(super) use fireflies::Fireflies;
 mod snake;
 pub(super) use snake::Snake;
 
+// Bodies that move over any base.
+mod silk_ribbon;
+pub(super) use silk_ribbon::SilkRibbon;
+mod koi;
+pub(super) use koi::Koi;
+mod butterflies;
+pub(super) use butterflies::Butterflies;
+mod pendulum;
+pub(super) use pendulum::Pendulum;
+
 // End of the ambient scenes.
