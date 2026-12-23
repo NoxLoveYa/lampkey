@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Gold over dusk",
+  "meta": { "author": "led-setter", "description": "Slow golden bursts that hang and sink over a rose dusk.",
+            "tags": ["reactive", "calm", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "fireworks", "speed": 0.6, "direction": "right",
+                  "colors": ["#ffd27a", "#ff9a1f"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0303ff", "#f3247f"] }, "brightness": 0.38 }
+  ]
+}

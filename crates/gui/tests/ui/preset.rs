@@ -11,7 +11,7 @@ use crate::{
 use std::rc::Rc;
 
 use gui::{PresetUi, PresetsUi, Screen, app::LookState};
-use led_core::{ipc::Request, preset::Preset};
+use led_core::{ipc::Request, preset::Preset, profile::PROFILE_JSON_LIMIT};
 use slint::{ComponentHandle, Model as _, platform::Key};
 
 fn menu(c: &Ctx) -> Vec<(String, bool)> {
@@ -235,7 +235,9 @@ fn previous_and_next_go_round_the_list_that_was_open() {
     page.invoke_open(0);
     c.pump();
     assert_eq!(ui.get_title(), "Aurora");
-    assert_eq!(step(-1), "Deep sea", "before the first comes the last");
+    let (_, last) = led_core::preset_builtin::builtin().pop().unwrap();
+    let last = Preset::parse(last, PROFILE_JSON_LIMIT).unwrap().name;
+    assert_eq!(step(-1), last, "before the first comes the last");
     assert_eq!(step(1), "Aurora");
     assert_eq!(step(1), "WASD focus");
 
@@ -286,7 +288,10 @@ fn without_a_keyboard_a_preset_shows_on_the_sample_one() {
     settle();
     shot("preset-no-keyboard-dark");
     go_to(&c, Screen::Presets);
-    assert_eq!(c.app.preset_card_names().len(), 33);
+    assert_eq!(
+        c.app.preset_card_names().len(),
+        led_core::preset_builtin::BUILTIN_COUNT
+    );
 }
 
 #[test]

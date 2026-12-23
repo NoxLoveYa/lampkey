@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Copper film",
+  "meta": { "author": "led-setter", "description": "Copper and teal bands that hardly move.",
+            "tags": ["ambient", "calm", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "oil_slick", "speed": 0.4, "direction": "down",
+                  "colors": ["#ff7a30", "#ffc080", "#00a59a"] } }
+  ]
+}

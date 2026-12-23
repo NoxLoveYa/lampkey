@@ -1,6 +1,6 @@
 //! Lighting (`docs/DESIGN.md` 5.1): the look on the keyboard, its state, and the strip of looks and presets.
 
-use std::{cell::OnceCell, rc::Rc};
+use std::rc::Rc;
 
 use led_core::{Layer, preset::Preset};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     CoverGroup, LightingCard, LightingState as HeadState, LightingUi, MainWindow, MenuRow, Screen,
-    draw::Framing, layer_view, preset_list, roles, sample,
+    draw::Framing, layer_view, preset_list, presets::Entry, roles, sample,
 };
 
 /// The area `lighting`: `ui/lighting`.
@@ -32,8 +32,6 @@ pub(crate) struct LightingState {
     keys: Vec<String>,
     /// The listed presets with their keys placed on the keyboard shown; made again for another keyboard.
     placed: Vec<(&'static str, Preset)>,
-    /// The sentence of every built-in, to tell what a look made from one is.
-    described: OnceCell<Vec<(Vec<Layer>, String)>>,
 }
 
 impl Area for Lighting {
@@ -299,23 +297,18 @@ impl App {
 
     /// What the Presets page lists.
     fn preset_total(&self) -> usize {
-        led_core::preset_builtin::builtin().len() + self.state.borrow().presets.online.entries.len()
+        led_core::preset_builtin::BUILTIN_COUNT + self.state.borrow().presets.online.entries.len()
     }
 
     /// The sentence of the built-in preset that lights like `layers`.
     fn description(&self, layers: &[Layer]) -> Option<String> {
         let s = self.state.borrow();
-        let described = s.lighting.described.get_or_init(|| {
-            led_core::preset_builtin::builtin()
-                .into_iter()
-                .filter_map(|(_, json)| {
-                    let preset = Preset::parse(json, led_core::preset::ONLINE_PRESET_LIMIT).ok()?;
-                    Some((preset.layers, preset.meta.description?))
-                })
-                .collect()
-        });
-        let found = described.iter().find(|(of, _)| of == layers);
-        found.map(|(_, text)| text.clone())
+        let [built_in, ..] = s.presets.local();
+        built_in
+            .iter()
+            .filter_map(Entry::preset)
+            .filter(|p| p.layers == layers)
+            .find_map(|p| p.meta.description.clone())
     }
 
     /// A click on a look of the strip.

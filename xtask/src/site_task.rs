@@ -217,13 +217,12 @@ fn presets_source(root: &Path) -> PathBuf {
 
 /// Copies the `.json` files below `src`, keeping the folders. Symlinks and every other kind of
 /// file are skipped: preset folders take community pull requests, and the output is published.
-/// So is a `lab` folder: candidates for `mockup/fx-lab`, not presets yet.
 fn copy_dir(src: &Path, dst: &Path, shown: &str, written: &mut Vec<String>) -> Res<()> {
     fs::create_dir_all(dst)?;
     for path in sorted_entries(src)? {
         let kind = fs::symlink_metadata(&path)?.file_type();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if kind.is_dir() && name != "lab" {
+        if kind.is_dir() {
             copy_dir(&path, &dst.join(&name), &format!("{shown}/{name}"), written)?;
         } else if kind.is_file() && path.extension().is_some_and(|e| e == "json") {
             fs::copy(&path, dst.join(&name))?;
@@ -304,8 +303,6 @@ mod tests {
         fs::write(src.join("README.md"), "text").unwrap();
         fs::write(src.join("profile/a.json"), "{}").unwrap();
         fs::write(src.join("profile/a.json.bak"), "{}").unwrap();
-        fs::create_dir_all(src.join("lab")).unwrap();
-        fs::write(src.join("lab/candidate.json"), "{}").unwrap();
         #[cfg(unix)]
         {
             let secret = dir.path().join("secret.json");
@@ -317,7 +314,7 @@ mod tests {
         copy_dir(&src, &dst, "presets", &mut written).unwrap();
         assert_eq!(written, ["presets/index.json", "presets/profile/a.json"]);
         assert!(dst.join("profile/a.json").is_file());
-        assert!(!dst.join("README.md").exists() && !dst.join("lab").exists());
+        assert!(!dst.join("README.md").exists());
         assert!(!dst.join("link.json").exists() && !dst.join("link-dir").exists());
     }
 

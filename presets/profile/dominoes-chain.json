@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Chain reaction",
+  "meta": { "author": "led-setter", "description": "A fast run from yellow to pink across indigo and violet.",
+            "tags": ["reactive", "colourful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "dominoes", "speed": 1.5, "direction": "right",
+                  "colors": ["#ffe600", "#ff5a1f", "#ff1f7a", "#7a2bff"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#0000ff", "#8600ff"] }, "brightness": 0.38 }
+  ]
+}

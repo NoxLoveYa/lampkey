@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Retro lamp",
+  "meta": { "author": "led-setter", "description": "Orange blobs turning pink as they cool in glowing violet liquid.",
+            "tags": ["ambient", "colourful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "lava_lamp", "speed": 1, "direction": "right",
+                  "colors": ["#ff7a00", "#ff1f5b", "#7a1fd8"] } },
+    { "effect": { "type": "static", "direction": "up",
+                  "colors": ["#4f00ff", "#0900d5"] }, "brightness": 0.4 }
+  ]
+}

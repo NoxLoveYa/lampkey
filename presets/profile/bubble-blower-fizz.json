@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Golden fizz",
+  "meta": { "author": "led-setter", "description": "Small golden bubbles that rise fast through dark cherry.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "bubble_blower", "speed": 2.4, "direction": "right",
+                  "colors": ["#fff0a0", "#ffb81f"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#ff0038", "#a90073"] }, "brightness": 0.38 }
+  ]
+}

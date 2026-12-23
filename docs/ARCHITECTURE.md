@@ -154,7 +154,7 @@ v1 effects (`EffectSpec` in `core`: `static`, `paint`, `breathing`, `wave`, `spe
 
 ### Scenes
 
-One more spec, `{ "type": "scene", "scene": "nebula", "colors", "speed", "direction" }`: `core::Scene` names the scene and carries its metadata (`core/src/scene.rs`), `effects/src/scene/` draws it (`README.md` there). Scenes are not in `EffectKind::ALL`: the app's add-layer picker does not offer them, and their candidate presets live in `presets/lab/` (not indexed, not embedded, not published) until the owner has picked.
+One more spec, `{ "type": "scene", "scene": "nebula", "colors", "speed", "direction" }`: `core::Scene` names the scene and carries its metadata (`core/src/scene.rs`), `effects/src/scene/` draws it (`README.md` there). Scenes are not in `EffectKind::ALL`: the app's add-layer picker does not offer them. They come with their presets (`docs/PRESETS.md` A1.1).
 
 Versions, because an older build cannot parse a scene:
 

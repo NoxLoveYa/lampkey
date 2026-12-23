@@ -12,7 +12,13 @@ import { motion } from '../motion.js';
 import { operates, typing } from '../player.js';
 import { studyPreset } from '../showcase.js';
 
-const FEATURED = ['effect/candy', 'effect/ember-ripple', 'effect/pastel-cycle', 'effect/wildfire', 'effect/lagoon', 'profile/wasd-focus', 'effect/aurora', 'effect/afterglow', 'effect/dusk', 'effect/sunset'];
+// The app strip first (crates/gui/src/preset_list.rs), then fill for an index that lacks some of it.
+const FEATURED = [
+  'profile/lava-lamp-retro', 'profile/aurora', 'profile/water-drop-ink', 'profile/candles-vigil', 'effect/ice-ripple', 'profile/galaxy-tide',
+  'profile/typing-heat-thermal', 'effect/sunset', 'profile/plankton-bay', 'profile/festival-night', 'profile/wasd-focus', 'effect/warm-white',
+  'effect/candy', 'effect/pastel-cycle', 'effect/wildfire', 'effect/lagoon', 'effect/dusk',
+];
+const BOARDS = 10;
 const FPS = 30;
 const SPEED = 0.55; // key units per second
 const GAP = 1.5; // key units between two boards
@@ -31,8 +37,8 @@ export async function createShelf({ engine, index, host, label, open }) {
   const flat = () => { host.dataset.flat = ''; };
   const canvas = host.querySelector('canvas');
   const { layout, text: layoutText } = await loadLayout(innerWidth < NARROW ? 'generic/ansi-60' : 'generic/ansi-75');
-  const wanted = FEATURED.map((id) => findPreset(index.presets, id)).filter(Boolean);
-  const chosen = wanted.length ? wanted : index.presets.slice(0, FEATURED.length);
+  const wanted = FEATURED.map((id) => findPreset(index.presets, id)).filter(Boolean).slice(0, BOARDS);
+  const chosen = wanted.length ? wanted : index.presets.slice(0, BOARDS);
   const files = await Promise.allSettled(chosen.map((p) => presetText(index.base, p.id)));
   const list = chosen.flatMap((p, i) => (files[i].status === 'fulfilled' && engine.validate(files[i].value) === null ? [{ id: p.id, name: p.name, text: files[i].value }] : []));
 

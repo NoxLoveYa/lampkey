@@ -51,19 +51,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
 /// Loads and checks the folder; every problem is printed, and any is an error.
 fn checked_files(dir: &Path) -> Result<Vec<Checked>, String> {
-    let mut files = folder::load(dir, "presets")?;
-    // `lab/` holds candidates (`mockup/fx-lab`): not listed, not shipped. Only their base layer is checked here.
-    let lab: Vec<_> = files
-        .extract_if(.., |f| f.path.starts_with("lab/"))
-        .collect();
+    let files = folder::load(dir, "presets")?;
     let builtin = led_core::preset::builtin();
-    let (good, mut problems) = check::check(&files, &builtin);
-    problems.extend(lab.iter().filter_map(|file| {
-        Some(check::Problem {
-            path: file.path.clone(),
-            reason: check::check_lab(file).err()?,
-        })
-    }));
+    let (good, problems) = check::check(&files, &builtin);
     if problems.is_empty() {
         return Ok(good);
     }
@@ -195,6 +185,8 @@ mod tests {
     #[test]
     fn the_presets_folder_passes_and_has_its_built_ins() {
         let files = checked_files(&repo_dir()).unwrap();
+        // Every file ships in the app.
+        assert_eq!(files.len(), builtin().len());
         for (id, json) in builtin() {
             let file = files
                 .iter()
@@ -221,10 +213,10 @@ mod tests {
         let tmp = copy_of_repo_dir();
         fs::write(tmp.path().join("effect/broken.json"), "{ not json").unwrap();
         fs::write(tmp.path().join("notes.json"), "{}").unwrap();
-        // A candidate without a base layer: the lab has the rule too.
+        // A preset without a base layer.
         let comet = r##"{ "schema": 4, "kind": "effect", "name": "Bare", "brightness": 1.0,
             "layers": [ { "effect": { "type": "scene", "scene": "comet", "colors": ["#ffffff"] } } ] }"##;
-        fs::write(tmp.path().join("lab/bare.json"), comet).unwrap();
+        fs::write(tmp.path().join("effect/bare.json"), comet).unwrap();
         let err = checked_files(tmp.path()).unwrap_err();
         assert_eq!(err, "presets: 3 problem(s)");
         let dir = tmp.path().to_str().unwrap();

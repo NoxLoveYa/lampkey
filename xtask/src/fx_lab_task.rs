@@ -1,7 +1,6 @@
-//! `cargo xtask fx-lab`: writes `mockup/fx-lab/index.html`, the page on which the candidate presets of
-//! `presets/lab/` are watched and judged, with the layered ones the app ships beside them. One file with
-//! everything inside (the effects as WebAssembly, the boards, the presets), so it opens from disk and asks the
-//! network for nothing. Never committed.
+//! `cargo xtask fx-lab`: writes `mockup/fx-lab/index.html`, the page on which the presets of `presets/` that
+//! have a scene are watched and judged. One file with everything inside (the effects as WebAssembly, the boards,
+//! the presets), so it opens from disk and asks the network for nothing. Never committed.
 
 use std::{collections::HashSet, error::Error, fs, path::Path};
 
@@ -98,19 +97,20 @@ fn scenes() -> Vec<Value> {
         .collect()
 }
 
-/// The shipped looks of more than one layer, then the candidates. A shipped one is `profile/<slug>`, so its
-/// verdict never meets that of a candidate of the same name.
+/// The presets with a scene: the effect ones, then the looks.
 fn all_presets(root: &Path) -> Res<Vec<Value>> {
     let dir = root.join("presets");
-    let mut all = presets(&dir.join("profile"), true)?;
-    all.retain(|p| p["layers"].as_array().is_some_and(|l| l.len() > 1));
-    all.extend(presets(&dir.join("lab"), false)?);
+    let mut all = presets(&dir, "effect")?;
+    all.extend(presets(&dir, "profile")?);
+    all.retain(|p| !p["scene"].is_null());
     Ok(all)
 }
 
-/// Every `.json` of `dir`, sorted by file name, checked with the app's own parser.
-fn presets(dir: &Path, shipped: bool) -> Res<Vec<Value>> {
-    let mut files = fs::read_dir(dir)
+/// Every `.json` of `dir/folder`, sorted by file name, checked with the app's own parser. `file` is the preset's
+/// id, which its verdict is kept under; `own` says that no layer draws another scene than `scene`.
+fn presets(dir: &Path, folder: &str) -> Res<Vec<Value>> {
+    let dir = dir.join(folder);
+    let mut files = fs::read_dir(&dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .map(|entry| entry.map(|e| e.path()))
         .collect::<Result<Vec<_>, _>>()?;
@@ -122,22 +122,19 @@ fn presets(dir: &Path, shipped: bool) -> Res<Vec<Value>> {
             let at = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
             let text = fs::read_to_string(path).map_err(|e| at(&e))?;
             let preset = Preset::parse(&text, ONLINE_PRESET_LIMIT).map_err(|e| at(&e))?;
-            let scene = preset.layers.iter().find_map(|l| match l.effect {
+            let mut scenes = preset.layers.iter().filter_map(|l| match l.effect {
                 EffectSpec::Scene { scene, .. } => Some(scene),
                 _ => None,
             });
+            let scene = scenes.next();
+            let own = scenes.all(|s| Some(s) == scene);
             let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-            let file = if shipped {
-                format!("profile/{stem}")
-            } else {
-                stem.into_owned()
-            };
             Ok(json!({
-                "file": file,
+                "file": format!("{folder}/{stem}"),
                 "name": preset.name,
                 "description": preset.meta.description,
                 "scene": scene,
-                "shipped": shipped,
+                "own": own,
                 "layers": layers(&preset.layers),
                 "text": text,
             }))
@@ -249,8 +246,20 @@ mod tests {
         let root = root();
         assert_eq!(boards(&root).unwrap().len(), BOARDS.len());
         let presets = all_presets(&root).unwrap();
-        for shipped in [true, false] {
-            assert!(presets.iter().any(|p| p["shipped"] == shipped));
+        for folder in ["effect/", "profile/"] {
+            assert!(
+                presets
+                    .iter()
+                    .any(|p| p["file"].as_str().unwrap().starts_with(folder))
+            );
+        }
+        for scene in Scene::ALL {
+            assert!(
+                presets
+                    .iter()
+                    .any(|p| p["own"] == true && p["scene"] == json!(scene)),
+                "{scene:?}"
+            );
         }
         for preset in &presets {
             let layers = preset["layers"].as_array().unwrap();
