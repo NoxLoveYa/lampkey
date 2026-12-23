@@ -3,7 +3,7 @@
 pub mod water_drop {
     use crate::dial::{Dial, keys, percent};
 
-    pub const SIZE: Dial = keys("size", "Drop size", 1.0, 1.6, 2.6);
+    pub const SIZE: Dial = keys("size", "Drop size", 1.0, 1.6, 2.2);
     pub const LIFE: Dial = percent("life", "Rings last", 40.0, 100.0, 200.0);
     pub const TROUGH: Dial = percent("trough", "Between rings", 0.0, 35.0, 80.0);
     pub const ALL: &[Dial] = &[SIZE, LIFE, TROUGH];
@@ -11,7 +11,7 @@ pub mod water_drop {
 pub mod jelly_poke {
     use crate::dial::{Dial, keys, percent};
 
-    pub const SIZE: Dial = keys("size", "Size", 1.0, 1.9, 3.0);
+    pub const SIZE: Dial = keys("size", "Size", 1.3, 1.9, 3.0);
     pub const SQUASH: Dial = percent("squash", "Squash", 0.0, 100.0, 160.0);
     pub const WOBBLE: Dial = percent("wobble", "Wobble", 30.0, 100.0, 180.0);
     pub const STAY: Dial = percent("stay", "Stays for", 50.0, 100.0, 250.0);
@@ -29,9 +29,9 @@ pub mod sticky_goo {
 pub mod ink_bloom {
     use crate::dial::{Dial, percent};
 
-    pub const SIZE: Dial = percent("size", "Drop size", 60.0, 100.0, 160.0);
+    pub const SIZE: Dial = percent("size", "Drop size", 75.0, 100.0, 140.0);
     pub const CREEP: Dial = percent("creep", "Spread", 30.0, 100.0, 150.0);
-    pub const STAY: Dial = percent("stay", "Stays for", 40.0, 100.0, 250.0);
+    pub const STAY: Dial = percent("stay", "Stays for", 40.0, 100.0, 200.0);
     pub const ALL: &[Dial] = &[SIZE, CREEP, STAY];
 }
 pub mod paint_splat {
@@ -73,7 +73,7 @@ pub mod vines {
 pub mod typing_heat {
     use crate::dial::{Dial, keys, percent};
 
-    pub const SIZE: Dial = keys("size", "Touch size", 1.0, 2.1, 3.2);
+    pub const SIZE: Dial = keys("size", "Touch size", 1.4, 2.1, 2.8);
     pub const HEAT: Dial = percent("heat", "Heat per press", 60.0, 100.0, 200.0);
     pub const SPREAD: Dial = percent("spread", "Spread", 0.0, 100.0, 300.0);
     pub const STAY: Dial = percent("stay", "Stays warm", 40.0, 100.0, 180.0);

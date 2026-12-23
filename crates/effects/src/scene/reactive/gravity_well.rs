@@ -71,13 +71,13 @@ impl Effect for GravityWell {
         for well in self.wells.iter() {
             let n = well.times(ctx.t, self.speed);
             let mass = 1.0 - (-n.held / 1.1).exp();
+            // In fast typing a well stays small and shuts sooner, or they would fill the board.
             let shut = match n.gone {
-                Some(_) => smoothstep(0.0, CLOSE, n.age - n.held.max(OPEN)),
+                Some(_) => smoothstep(0.0, CLOSE, n.age - n.held.max(OPEN * well.room)),
                 None => 0.0,
             };
             let open = (1.0 - (-n.age / 0.07).exp()) * (1.0 - shut);
-            let reach =
-                (2.6 + 2.9 * mass) * self.size * (0.25 + 0.75 * well.room) * (0.35 + 0.65 * open);
+            let reach = (2.6 + 2.9 * mass) * self.size * well.room * (0.35 + 0.65 * open);
             let hole = 0.4 + 0.75 * mass * open;
             let place = |[x, y]: [f32; 2]| {
                 let (dx, dy) = ((x - well.pos[0]) / TILT, y - well.pos[1]);

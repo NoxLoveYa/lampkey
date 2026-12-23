@@ -24,7 +24,9 @@ const HALO: f32 = 1.75;
 const HALO_LIGHT: f32 = 0.6;
 /// Key units a fork is long, and at most this much of its arc.
 const FORK: f32 = 2.7;
-const FORK_MOST: f32 = 0.45;
+const FORK_MOST: f32 = 0.6;
+/// The light of its path, of the arc's.
+const FORK_AFTER: f32 = 0.7;
 /// Key units between two bends, and how far a bend goes off the straight line.
 const BEND: f32 = 1.5;
 const AMP: f32 = 1.35;
@@ -133,7 +135,9 @@ impl Effect for Lightning {
             let [hold, end] = PATH.map(|s| (s * self.stay * arc.room * arc.room).max(0.01));
             let path = AFTER * smoothstep(end, hold, n.gone.unwrap_or(0.0));
             let halo = HALO_LIGHT * arc.room * arc.room * path.max(0.5 * level);
-            let fork = 1 + (arc.random(2) * 2.9) as usize;
+            // One of the bends between the ends, and every third after it.
+            let fork =
+                1 + (arc.random(2) * (distance(from, arc.pos) / BEND).clamp(1.0, 2.9)) as usize;
             // Never longer than its arc, so the way to the key stays the main one.
             let most = FORK_MOST * self.fork * distance(from, arc.pos) / FORK;
             let long = self.fork.min(most);
@@ -160,6 +164,9 @@ impl Effect for Lightning {
                     let dim = level * 0.6;
                     self.canvas.wire(bend, knee, [dim, dim], hue(0.5));
                     self.canvas.wire(knee, end, [dim, 0.1 * dim], hue(0.7));
+                    let after = path * FORK_AFTER;
+                    self.canvas.wire(bend, knee, [after, after], hue(1.0));
+                    self.canvas.wire(knee, end, [after, 0.4 * after], hue(1.0));
                 }
                 last = bend;
             }

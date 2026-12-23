@@ -25,8 +25,9 @@ const WINDING: f32 = 5.0;
 const LEAF_EVERY: f32 = 1.7;
 const LEAF_OUT: f32 = 0.95;
 const LEAF: f32 = 0.28;
-/// No light of a stem or a leaf reaches further than this.
+/// No light of a leaf reaches further than this, and none of a stem further than its half width and this much.
 const REACH: f32 = 0.7;
+const STEM_EDGE: f32 = 0.4;
 /// Seconds a grown stem stays green, and withers for. Newer ones hurry it by `CROWD` each.
 const GREEN: f32 = 2.4;
 const WITHER: f32 = 1.5;
@@ -49,6 +50,13 @@ struct Kind {
     /// Seconds.
     green: f32,
     wither: f32,
+}
+
+impl Kind {
+    /// Half the width of a stem, key units. A straight one may run between two rows: it is wider, or neither would show it.
+    fn half_stem(self) -> f32 {
+        0.25 + 0.3 * (1.0 - self.wind).max(0.0)
+    }
 }
 
 /// A stem and the flower at its end.
@@ -96,11 +104,12 @@ impl Stem {
             .collect();
         let points: [[f32; 2]; PIECES + 1] =
             std::array::from_fn(|i| place(i as f32 / PIECES as f32, 0.0));
+        let reach = REACH.max(kind.half_stem() + STEM_EDGE);
         let mut corners = [[f32::MAX; 2], [f32::MIN; 2]];
         for p in points.iter().chain(leaves.iter().map(|(_, leaf)| leaf)) {
             for axis in 0..2 {
-                corners[0][axis] = corners[0][axis].min(p[axis] - REACH);
-                corners[1][axis] = corners[1][axis].max(p[axis] + REACH);
+                corners[0][axis] = corners[0][axis].min(p[axis] - reach);
+                corners[1][axis] = corners[1][axis].max(p[axis] + reach);
             }
         }
         Self {
@@ -169,7 +178,7 @@ impl Stem {
             0.0
         };
         // Full on the stem itself, though it is thinner than a key.
-        let stem = (cover(0.25 - d) * 1.3).min(1.0) * free;
+        let stem = (cover(kind.half_stem() - d) * 1.3).min(1.0) * free;
         glow.add(stem * (0.85 + 0.15 * tip) * self.alive(kind, along), 0.0);
         for &(along, leaf) in &self.leaves {
             let open = ((front - along) * self.length / 1.5).clamp(0.0, 1.0);

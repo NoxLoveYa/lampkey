@@ -12,7 +12,7 @@ pub mod supernova {
 pub mod gravity_well {
     use crate::dial::{Dial, count, percent};
 
-    pub const SIZE: Dial = percent("size", "Size", 60.0, 100.0, 160.0);
+    pub const SIZE: Dial = percent("size", "Size", 60.0, 100.0, 140.0);
     pub const ARMS: Dial = count("arms", "Arms", 1.0, 2.0, 4.0);
     pub const WIND: Dial = percent("wind", "Winding", 0.0, 100.0, 200.0);
     pub const DARK: Dial = percent("dark", "Dark around it", 0.0, 100.0, 100.0);
