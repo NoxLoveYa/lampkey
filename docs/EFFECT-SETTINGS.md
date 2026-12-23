@@ -1,7 +1,7 @@
 # Settings of effects
 
 Design of the settings each effect has of its own ("Rest when low", "Foam"), beside colours, speed, direction and brightness.
-Status: A1 to A5 of section 6 are built (the model, the files, Wave and Tide, the checks); the screen, the site and parts B and C are not. When a part
+Status: A1 to A6 of section 6 are built (the model, the files, Wave and Tide, the checks, the screen); the site and parts B and C are not. When a part
 ships, its rules move to the docs named in section 6 and this file keeps the tables.
 
 ## 1. Data model
@@ -126,8 +126,8 @@ no such button. Not "Fine-tune": that word belongs to the calibration.
 | Part of a row | 900 | 1100 | Made of |
 |---|---|---|---|
 | name | 116 | 128 | `Words`, 500 |
-| control | about 108 | about 160 | `Slider`; `Segments` with `low: true` for a choice |
-| value | 56 | 56 | `Words`, right: "3.0 s", "88%", "2.6 keys", "4"; empty for a choice |
+| control | about 104 | about 162 | `Slider`; `Segments` with `low: true` for a choice |
+| value | 64 | 64 | `Words`, right: "3.0 s", "88%", "14.0 keys", "4"; a choice has none and may take its place |
 | reset | 28 | 28 | icon button `Icons.undo`; its place is always kept, so nothing moves |
 
 - A column is at most 440 wide; a larger window leaves space at the right. Dials fill row by row, so a pair stands side by
@@ -135,6 +135,7 @@ no such button. Not "Fine-tune": that word belongs to the calibration.
 - 0 dials: no button, no panel. 3 dials: two rows. 5 or 6: three rows.
 - **Reset one** appears when the value is not the default; tooltip "Back to 88%". **Reset all** is disabled without a change, and
   its toast "Settings of Tide are back to normal" has Undo (`edit_with_undo`). "Undo changes" of the look covers the rest.
+- An open colour stays open under the panel and is there again when it closes.
 - **Another effect** brings its own values: defaults from Effects, the preset's from Presets. The toast's Undo restores the whole
   layer, dials included. "Take the colours only" leaves dials alone. The panel closes with the screen or the layer.
 - Still has its dials only with two or more colours, like its direction.

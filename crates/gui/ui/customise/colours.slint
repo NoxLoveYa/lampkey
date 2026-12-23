@@ -88,7 +88,7 @@ export component ColourColumn inherits Rectangle {
     property <int> shown: CustomiseUi.open;
     changed shown => {
         if (root.shown >= 0) { root.edited = root.shown; }
-        else if (root.any) { swatches.called = min(root.edited, CustomiseUi.colours.length - 1); }
+        else if (root.any && !CustomiseUi.settings-open) { swatches.called = min(root.edited, CustomiseUi.colours.length - 1); }
     }
 
     if !root.any: Soft {

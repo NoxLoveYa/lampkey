@@ -6,6 +6,7 @@
 
 pub mod catalog;
 pub mod daemon;
+pub mod spoken;
 
 use std::{
     cell::{Cell, RefCell},

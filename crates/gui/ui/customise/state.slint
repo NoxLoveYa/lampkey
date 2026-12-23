@@ -1,5 +1,6 @@
 // Customise: the effect, colours and motion of a layer.
 
+import { Choice } from "../parts/choice.slint";
 import { MenuRow } from "../parts/menu.slint";
 import { RoleWord } from "../parts/role.slint";
 
@@ -10,6 +11,27 @@ export enum CustomiseTool { brush, select, pick, fill, erase }
 export struct CustomiseBlend {
     name: string,
     stops: [color],
+}
+
+// A setting the effect has of its own: a slider, or a choice when it has names.
+export struct CustomiseSetting {
+    name: string,
+    minimum: float,
+    maximum: float,
+    step: float,
+    choices: [Choice],
+}
+
+// What that setting is now. A row of its own, so that a new value never builds a control again.
+export struct CustomiseSettingNow {
+    // The value, or the place of the choice.
+    value: float,
+    text: string,
+    // "3 seconds" where the text is "3.0 s".
+    said: string,
+    // It is not the usual one; "Back to 88%".
+    differs: bool,
+    back: string,
 }
 
 // What the area shows and asks for; `src/app/customise.rs` and `paint.rs` fill it. See `ui/README.md`.
@@ -65,6 +87,12 @@ export global CustomiseUi {
     in property <string> brightness-text;
     in property <string> keys-text;
 
+    // The settings of the effect alone, none for many. Their panel lies over the colours and the motion.
+    in property <[CustomiseSetting]> settings;
+    in property <[CustomiseSettingNow]> settings-now;
+    in property <bool> settings-differ;
+    in-out property <bool> settings-open;
+
     // Painting.
     in property <bool> paints;
     in property <bool> can-paint;
@@ -104,6 +132,10 @@ export global CustomiseUi {
     callback speed-edited(float);
     callback direction-picked(int);
     callback brightness-edited(float);
+
+    callback setting-edited(int, float);
+    callback setting-reset(int);
+    callback settings-reset();
 
     callback tool-picked(CustomiseTool);
     // "Clear all", or "Select none" while keys are selected.

@@ -1,0 +1,197 @@
+import { Tokens } from "../tokens.slint";
+import { Button, ButtonKind } from "../parts/button.slint";
+import { Ground } from "../parts/control.slint";
+import { Icons } from "../parts/icon.slint";
+import { Segments } from "../parts/segments.slint";
+import { Slider } from "../parts/slider.slint";
+import { H3, Words } from "../parts/text.slint";
+import { CustomiseSetting, CustomiseSettingNow, CustomiseUi } from "state.slint";
+
+// It shows `now`, but not while it is held: the knob stays under the pointer then, also between two steps.
+component SettingSlider inherits Slider {
+    in property <float> now;
+    in property <bool> asked;
+    callback arrived();
+
+    function answer() {
+        if (root.asked) {
+            root.focus();
+            root.arrived();
+        }
+    }
+    changed asked => { root.answer(); }
+    changed now => {
+        if (!root.held) { root.value = root.now; }
+    }
+    released => { root.value = root.now; }
+    init => {
+        root.value = root.now;
+        root.answer();
+    }
+}
+
+component SettingChoice inherits Segments {
+    in property <bool> asked;
+    callback arrived();
+
+    function answer() {
+        if (root.asked) {
+            root.focus-chosen();
+            root.arrived();
+        }
+    }
+    changed asked => { root.answer(); }
+    init => { root.answer(); }
+}
+
+// The name, the control, the value, and the way back to normal. The place of the last is always kept.
+component SettingRow inherits Rectangle {
+    in property <CustomiseSetting> setting;
+    in property <CustomiseSettingNow> now;
+    // The control takes the focus.
+    in property <bool> asked;
+    callback arrived();
+    callback edited(float);
+    callback reset();
+
+    property <length> control: (Tokens.narrow ? 116px : 128px) + 4px;
+    property <length> back: root.width - 28px;
+    // The focus ring of the button needs 5px of the 8.
+    property <length> end: root.back - 8px;
+    property <length> text: root.end - 64px;
+
+    height: 36px;
+
+    Words {
+        x: 0px;
+        width: root.control - 4px;
+        height: 100%;
+        text: root.setting.name;
+        font-weight: Tokens.weight-strong;
+        accessible-role: none;
+    }
+
+    if root.setting.choices.length == 0: SettingSlider {
+        x: root.control;
+        y: (parent.height - self.height) / 2;
+        width: root.text - 4px - self.x;
+        name: root.setting.name;
+        said: root.now.said;
+        minimum: root.setting.minimum;
+        maximum: root.setting.maximum;
+        step: root.setting.step;
+        both: root.setting.minimum < 0;
+        now: root.now.value;
+        asked: root.asked;
+        arrived => { root.arrived(); }
+        edited(v) => { root.edited(v); }
+    }
+
+    if root.setting.choices.length == 0: Words {
+        x: root.text;
+        width: 64px;
+        height: 100%;
+        horizontal-alignment: right;
+        text: root.now.text;
+        font-weight: Tokens.weight-strong;
+        accessible-role: none;
+    }
+
+    if root.setting.choices.length > 0: SettingChoice {
+        // Three long names need more than the place of a slider and its value: they begin nearer to the name.
+        x: min(root.control, root.end - self.width);
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        name: root.setting.name;
+        low: true;
+        on: Ground.sheet;
+        choices: root.setting.choices;
+        current: round(root.now.value);
+        asked: root.asked;
+        arrived => { root.arrived(); }
+        picked(i) => { root.edited(i); }
+    }
+
+    if root.now.differs: Button {
+        x: root.back;
+        y: (parent.height - self.height) / 2;
+        width: 28px;
+        height: 28px;
+        kind: ButtonKind.quiet;
+        small: true;
+        on: Ground.sheet;
+        icon: Icons.undo;
+        name: "Reset " + root.setting.name;
+        tip: root.now.back;
+        clicked => { root.reset(); }
+    }
+}
+
+// The settings an effect has of its own, in the place of the colours and the motion. Up to six, two in a row, so that a
+// pair stands side by side.
+export component SettingsPanel inherits Rectangle {
+    // Counted up by the screen: the first control takes the focus, as it does when the panel opens.
+    in property <int> entered;
+    changed entered => { root.asked = 0; }
+
+    // The row whose control takes the focus.
+    property <int> asked: 0;
+    property <length> gap: 24px;
+    property <length> column: min(440px, (root.width - root.gap) / 2);
+    property <string> title: "Settings of " + CustomiseUi.effect;
+
+    accessible-role: groupbox;
+    accessible-label: root.title;
+
+    HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        width: 2 * root.column + root.gap;
+        height: 36px;
+        spacing: Tokens.gap;
+        cross-axis-alignment: center;
+
+        H3 {
+            horizontal-stretch: 1;
+            text: root.title;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        Button {
+            kind: ButtonKind.quiet;
+            small: true;
+            on: Ground.sheet;
+            text: "Reset all";
+            tip: self.enabled ? "" : "Nothing to reset";
+            enabled: CustomiseUi.settings-differ;
+            clicked => {
+                CustomiseUi.settings-reset();
+                // It has nothing more to do and lets go of the focus.
+                root.asked = 0;
+            }
+        }
+
+        Button {
+            small: true;
+            text: "Close";
+            clicked => { CustomiseUi.settings-open = false; }
+        }
+    }
+
+    for setting[i] in CustomiseUi.settings: SettingRow {
+        x: mod(i, 2) * (root.column + root.gap);
+        y: (floor(i / 2) + 1) * (self.height + (Tokens.low ? 0px : 4px));
+        width: root.column;
+        setting: setting;
+        now: CustomiseUi.settings-now[i];
+        asked: i == root.asked;
+        arrived => { root.asked = -1; }
+        edited(v) => { CustomiseUi.setting-edited(i, v); }
+        reset => {
+            CustomiseUi.setting-reset(i);
+            // The button goes with the change.
+            root.asked = i;
+        }
+    }
+}
