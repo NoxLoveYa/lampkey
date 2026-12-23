@@ -1,0 +1,14 @@
+{
+  "schema": 2,
+  "kind": "profile",
+  "name": "Quiet desk",
+  "meta": { "author": "led-setter", "description": "Each key glows like a small lamp on a desk that is hardly lit, then goes out.",
+            "tags": ["reactive", "warm", "calm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "fade", "speed": 0.5,
+                  "colors": ["#ffe0b0", "#ff8a2a"] } },
+    { "effect": { "type": "static", "direction": "right",
+                  "colors": ["#ff8a30"] }, "brightness": 0.12 }
+  ]
+}

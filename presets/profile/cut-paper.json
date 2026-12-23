@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Cut paper",
+  "meta": { "author": "led-setter", "description": "Each press cuts a black shape out of coral, apricot and pink paper.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "paint_splat", "speed": 1.1, "direction": "right",
+                  "colors": ["#ffffff"] }, "blend": "cut_out" },
+    { "effect": { "type": "wave", "speed": 0.2, "direction": "right",
+                  "colors": ["#ff7050", "#ffb45c", "#ff7e98"] } }
+  ]
+}
