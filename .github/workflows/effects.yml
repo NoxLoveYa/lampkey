@@ -46,20 +46,6 @@ jobs:
           retention-days: 5
           if-no-files-found: error
 
-  # TEMPORARY
-  tmp-failfirst-warp:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: |
-          f=crates/effects/src/scene/reactive/warp.rs
-          sed -i 's/0\.6 \* (1\.0 - level)/0.0/' $f
-          git diff --stat
-          if cargo test --locked -p effects --lib a_released_key_cools > out.txt 2>&1; then echo "it passed"; exit 1; fi
-          grep -E "^test |test result|panicked|fading|Rgb" out.txt
-
   # Everything else in the workspace (window, daemon, xtask, tests and examples included) compiles.
   check:
     runs-on: ubuntu-latest
