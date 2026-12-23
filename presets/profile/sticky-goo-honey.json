@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Wild honey",
+  "meta": { "author": "led-setter", "description": "Thick honey that pulls long, slow threads through the leaves.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "sticky_goo", "speed": 0.5, "direction": "right",
+                  "colors": ["#ffcf3a", "#ff9000", "#b84a00"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#33ff00", "#00bc65"] }, "brightness": 0.3 }
+  ]
+}

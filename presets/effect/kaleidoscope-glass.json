@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "kind": "effect",
+  "name": "Stained glass",
+  "meta": { "author": "led-setter", "description": "Red, gold, teal and violet pieces fold and turn.",
+            "tags": ["ambient", "colourful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "kaleidoscope", "speed": 1, "direction": "right",
+                  "colors": ["#ff2e63", "#ffb400", "#00c2d1", "#6a2cff"] } }
+  ]
+}

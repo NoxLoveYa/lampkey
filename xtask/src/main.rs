@@ -4,7 +4,7 @@
 //! - `catalog-sign [--bump] [--check-artifacts] [--key-file <file>]`: sign `catalog/catalog.json`.
 //! - `catalog-verify`: check `catalog/catalog.json` against its `.minisig` and the key compiled into the app.
 //! - `presets check|index [options]`: validate `presets/` and regenerate `presets/index.json`.
-//! - `fx-lab`: write `mockup/fx-lab/index.html`, the page to judge the candidate presets of `presets/lab/`.
+//! - `fx-lab`: write `mockup/fx-lab/index.html`, the page to judge the presets with scenes.
 //! - `site`: build the effects as WebAssembly and gather layouts and presets into `site/gen/` for the project site.
 //! - `switches check|index [options]`: check the `switches/` files, and write `switches/index.json` (`switches/README.md`).
 

@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Red lacquer",
+  "meta": { "author": "led-setter", "description": "One heavy red that drips and dries slowly on jade.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "paint_splat", "speed": 0.5, "direction": "right",
+                  "colors": ["#ff1430"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#00ffd4", "#00b2de"] }, "brightness": 0.3 }
+  ]
+}

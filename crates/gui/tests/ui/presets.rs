@@ -10,49 +10,23 @@ use crate::support::{
     error, expire_error, move_to, press_key, press_text, resize, settle, shell, shot, shot_both,
 };
 use gui::{MenuRow, PresetCard, PresetsShow, PresetsUi, Screen, app::LookState};
-use led_core::{EffectKind, ipc::Request, preset::Preset, profile::PROFILE_JSON_LIMIT};
+use led_core::{
+    EffectKind, ipc::Request, preset::Preset, preset_builtin::BUILTIN_COUNT,
+    profile::PROFILE_JSON_LIMIT,
+};
 use samples::{FUTURE, JUNK, LONG, SPARK, STACK, STUDIO, card, card_line, go_to, on_board, open};
 use slint::{
     ComponentHandle, LogicalPosition, Model as _,
     platform::{Key, PointerEventButton, WindowEvent},
 };
 
-/// The presets compiled into the app, in list order: whole looks, then single effects.
-const BUILT_IN: [&str; 33] = [
-    "Aurora",
-    "WASD focus",
-    "Movement keys",
-    "Ember ripple",
-    "Ice ripple",
-    "Toxic ripple",
-    "Plasma ripple",
-    "Afterglow",
-    "Neon trail",
-    "Embers",
-    "Frost",
-    "Rainbow",
-    "Ocean wave",
-    "Synthwave",
-    "Aurora wave",
-    "Wildfire",
-    "Glacier",
-    "Forest",
-    "Candy",
-    "Sunset gradient",
-    "Warm white",
-    "Cool white",
-    "Dusk",
-    "Lagoon",
-    "Cyber",
-    "Calm blue",
-    "Heartbeat",
-    "Pastel breath",
-    "Glowing coal",
-    "Spectrum",
-    "Pastel cycle",
-    "Neon cycle",
-    "Deep sea",
-];
+/// The names of the presets compiled into the app, in list order: `core::preset_builtin` sets and checks the order.
+fn built_in_names() -> Vec<String> {
+    led_core::preset_builtin::builtin()
+        .into_iter()
+        .map(|(_, json)| Preset::parse(json, PROFILE_JSON_LIMIT).unwrap().name)
+        .collect()
+}
 
 const YOURS: i32 = 1;
 
@@ -83,9 +57,9 @@ fn every_preset_is_a_picture_with_one_button() {
     let c = on_board("60he-plus-ansi", &[]);
     let ui = c.window.global::<PresetsUi>();
     go_to(&c, Screen::Presets);
-    assert_eq!(c.app.preset_card_names(), BUILT_IN);
+    assert_eq!(c.app.preset_card_names(), built_in_names());
     assert_eq!(ui.get_show(), PresetsShow::Cards);
-    assert_eq!(ui.get_count(), "33 presets");
+    assert_eq!(ui.get_count(), format!("{BUILTIN_COUNT} presets").as_str());
     let aurora = card_of(&c, "Aurora");
     assert_eq!(
         (aurora.action.as_str(), aurora.action_enabled),
@@ -96,7 +70,7 @@ fn every_preset_is_a_picture_with_one_button() {
         "A slow teal-to-violet wave. Works on every keyboard."
     );
     assert!(!aurora.own && aurora.badge.is_empty());
-    assert_eq!(ui.get_pictures().row_count(), 33);
+    assert_eq!(ui.get_pictures().row_count(), BUILTIN_COUNT);
     assert!(ui.get_pictures().row_data(0).unwrap().size().width > 100);
     shot_both("presets-built-in", &c.window);
     resize(900, 600);
@@ -269,9 +243,9 @@ fn the_chips_the_search_and_the_filter_narrow_the_page_together() {
     });
     let has = |names: &[String], name: &str| names.iter().any(|n| n == name);
     assert!(has(&still, "Dusk") && has(&moves, "Rainbow") && has(&typing, "Ember ripple"));
-    for name in BUILT_IN {
-        let lit = has(&moves, name) || has(&typing, name);
-        assert!(lit != has(&still, name), "{name}");
+    for name in built_in_names() {
+        let lit = has(&moves, &name) || has(&typing, &name);
+        assert!(lit != has(&still, &name), "{name}");
     }
 
     ui.invoke_motion_picked(2);
@@ -292,7 +266,7 @@ fn the_chips_the_search_and_the_filter_narrow_the_page_together() {
     ui.invoke_empty_clicked();
     assert_eq!(
         (shown().len(), ui.get_motion(), ui.get_search().as_str()),
-        (33, 0, "")
+        (BUILTIN_COUNT, 0, "")
     );
 
     // A mood, then only what fits: both show on the button.
@@ -308,7 +282,7 @@ fn the_chips_the_search_and_the_filter_narrow_the_page_together() {
     assert_eq!(rows(&ui.get_filters()), wanted);
     ui.invoke_filter_picked(2);
     let calm = shown();
-    assert!(calm.len() > 3 && calm.len() < 33, "{calm:?}");
+    assert!(calm.len() > 3 && calm.len() < BUILTIN_COUNT, "{calm:?}");
     assert!(ui.get_filtered());
     ui.invoke_filter_picked(1);
     assert!(!ui.get_filtered());
@@ -325,9 +299,9 @@ fn the_chips_the_search_and_the_filter_narrow_the_page_together() {
     assert_eq!(shown(), ["Studio keys"]);
     ui.invoke_source_picked(0);
     search("led-setter");
-    assert_eq!(shown().len(), 33);
+    assert_eq!(shown().len(), BUILTIN_COUNT);
     search("reactive");
-    assert!(shown().contains(&"Ember ripple".to_owned()) && shown().len() < 33);
+    assert!(shown().contains(&"Ember ripple".to_owned()) && shown().len() < BUILTIN_COUNT);
     search("");
 
     // Esc in the search empties it before it leaves the page.
@@ -338,7 +312,10 @@ fn the_chips_the_search_and_the_filter_narrow_the_page_together() {
     settle();
     assert_eq!(shown(), ["Candy"]);
     press_key(&c.window, Key::Escape);
-    assert_eq!((shown().len(), ui.get_search().as_str()), (33, ""));
+    assert_eq!(
+        (shown().len(), ui.get_search().as_str()),
+        (BUILTIN_COUNT, "")
+    );
     assert_eq!(shell(&c.window).get_screen(), Screen::Presets);
 }
 
@@ -410,7 +387,7 @@ fn the_keyboard_alone_browses_opens_and_comes_back_to_the_card() {
     press_key(&c.window, Key::Return);
     c.pump();
     assert_eq!(shell(&c.window).get_screen(), Screen::Preset);
-    assert_eq!(title(), BUILT_IN[4]);
+    assert_eq!(title(), built_in_names()[4].as_str());
     press_key(&c.window, Key::Escape);
     c.pump();
     assert_eq!(shell(&c.window).get_screen(), Screen::Presets);
@@ -425,7 +402,7 @@ fn the_keyboard_alone_browses_opens_and_comes_back_to_the_card() {
     settle();
     press_key(&c.window, Key::Return);
     c.pump();
-    assert_eq!(title(), BUILT_IN[32]);
+    assert_eq!(title(), built_in_names()[BUILTIN_COUNT - 1].as_str());
 }
 
 #[test]

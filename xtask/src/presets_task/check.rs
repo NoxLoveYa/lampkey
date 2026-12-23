@@ -181,13 +181,6 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
     })
 }
 
-/// A candidate of `lab/`: only the base layer. The tests of `effects` check the rest.
-pub fn check_lab(file: &SourceFile) -> Result<(), String> {
-    let text = std::str::from_utf8(&file.bytes).map_err(|_| "the file is not UTF-8 text")?;
-    let preset = Preset::parse(text, ONLINE_PRESET_LIMIT).map_err(|e| e.to_string())?;
-    stands_on_a_base(&preset.layers)
-}
-
 /// The lowest layer (the last of the file) lights the whole board. A rule for the files of this folder, not for
 /// what users save, so it is not in `Preset::validate`.
 fn stands_on_a_base(layers: &[Layer]) -> Result<(), String> {
@@ -410,7 +403,6 @@ mod tests {
             let text = preset(&layers);
             let said = reason("profile/stack.json", &text);
             assert!(said.contains(why), "{layers:?}: {said}");
-            assert_eq!(check_lab(&file("lab/stack.json", &text)), Err(said));
         }
         // A base may lie higher too, and a base alone is a preset.
         for layers in [
@@ -422,7 +414,6 @@ mod tests {
             let text = preset(&layers);
             let (_, problems) = check(&[file("profile/stack.json", &text)], &[]);
             assert!(problems.is_empty(), "{layers:?}: {problems:?}");
-            assert_eq!(check_lab(&file("lab/stack.json", &text)), Ok(()));
         }
         // One painted layer passes everything else, and still needs its base.
         let paint = PAINT.replace(
@@ -472,7 +463,7 @@ mod tests {
         assert!(
             problems
                 .iter()
-                .any(|p| p.reason.contains("over the 16384 byte limit"))
+                .any(|p| p.reason.contains("over the 131072 byte limit"))
         );
     }
 }

@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Lava tide",
+  "meta": { "author": "led-setter", "description": "Slow lava that heaves up under your hands out of violet rock.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "tidal_pull", "speed": 0.45, "direction": "right",
+                  "colors": ["#ffc21a", "#ff3c00", "#c40a00"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#3000ff", "#e500a0"] }, "brightness": 0.38 }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Lantern walk",
+  "meta": { "author": "led-setter", "description": "Someone with a warm light walks through a blue-green wood after your fingers.",
+            "tags": ["reactive", "warm"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "footprints", "speed": 1, "direction": "right",
+                  "colors": ["#fff3d6", "#ffa03c", "#b0381e"] } },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#0024ff", "#00a680"] }, "brightness": 0.36 }
+  ]
+}

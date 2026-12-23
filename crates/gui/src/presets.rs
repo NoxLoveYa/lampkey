@@ -784,7 +784,7 @@ mod tests {
     fn built_ins_are_the_files_of_the_repo_and_are_shareable() {
         let entries = builtin();
         assert_eq!(entries.len(), builtin_ids().len());
-        assert_eq!(entries.len(), 33);
+        assert_eq!(entries.len(), led_core::preset_builtin::BUILTIN_COUNT);
         assert_eq!(entries[0].key, "builtin/profile/aurora");
         assert!(entries.iter().all(|e| e.source == Source::BuiltIn));
         for e in &entries {

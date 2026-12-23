@@ -1,5 +1,5 @@
 //! What every scene must do, over `Scene::ALL` (no exception list): the harness here, with the checks of the
-//! flash limit, of the key presses, of the controls, and of `presets/lab/` with the bench in the files beside.
+//! flash limit, of the key presses, of the controls, and of the shipped presets with the bench in the files beside.
 
 mod controls;
 mod flashes;

@@ -13,17 +13,17 @@ pub const WARM_WHITE: &str = "effect/warm-white";
 
 /// The presets of the strip, by their id in `presets/index.json`. All are built in, so they need no network.
 pub const STRIP: [&str; 12] = [
-    "effect/candy",
+    "profile/lava-lamp-retro",
     "profile/aurora",
-    "effect/wildfire",
-    "effect/glacier",
-    "effect/synthwave",
-    "profile/wasd-focus",
-    "effect/ocean-wave",
-    "effect/rainbow",
+    "profile/water-drop-ink",
+    "profile/candles-vigil",
+    "profile/ice-ripple",
+    "profile/galaxy-tide",
+    "profile/typing-heat-thermal",
     "effect/sunset",
-    "effect/deep-sea",
-    "profile/ember-ripple",
+    "profile/plankton-bay",
+    "profile/festival-night",
+    "profile/wasd-focus",
     WARM_WHITE,
 ];
 
@@ -35,10 +35,8 @@ pub fn strip(in_use: Option<&str>) -> Vec<&str> {
 
 /// A built-in preset by its index id.
 pub fn built_in(id: &str) -> Option<Preset> {
-    led_core::preset_builtin::builtin()
-        .into_iter()
-        .find(|(found, _)| found.to_string() == id)
-        .and_then(|(_, json)| Preset::parse(json, led_core::preset::ONLINE_PRESET_LIMIT).ok())
+    let json = led_core::preset_builtin::builtin_text(id)?;
+    Preset::parse(json, led_core::preset::ONLINE_PRESET_LIMIT).ok()
 }
 
 /// "Warm white": in use after the last look is deleted, and the start of a new look.
@@ -171,7 +169,7 @@ impl Mood {
             Mood::Cool => tagged("cool"),
             // No tag says it: the bright categories, or a layer of many colours (the rainbows).
             Mood::Colourful => {
-                tagged("neon") || tagged("pastel") || tagged("colorful") || card.colors >= 5
+                tagged("neon") || tagged("pastel") || tagged("colourful") || card.colors >= 5
             }
         }
     }

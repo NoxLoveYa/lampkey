@@ -10,13 +10,13 @@ units): big shapes, motion, real black between them.
    declared and re-exported in that folder's `mod.rs`.
 3. `mod.rs`: one arm in `build`, in the matching block.
 
-Then one or more `presets/lab/<slug>.json` (copy one; a test demands at least one per scene). A preset is not
-named like another scene.
+Then one or more presets: `presets/effect/<slug>.json` or `presets/profile/<slug>.json` (copy one), and a row in
+`core/src/preset_builtin.rs`. A test demands for every scene a preset that draws no other. A preset is not named
+like another scene.
 A scene with the role Base may stand alone (`kind: "effect"`). Any other needs a base below it: a
 `kind: "profile"` of 2 or 3 layers, the top one first, the base last (`cargo xtask presets check`). Many Base
 scenes leave half the keys dark: put a dim Still or slow Wave below unless the dark is the point.
-`stack-<name>.json` mixes scenes and does not count as the preset of one. Names are unique across `presets/lab`,
-`effect` and `profile`.
+A preset that mixes scenes does not count as the preset of one. Names are unique across `effect` and `profile`.
 
 ## Rules, checked by `tests/` over every scene
 
@@ -24,8 +24,7 @@ scenes leave half the keys dark: put a dim Still or slow Wave below unless the d
 - Right with 1, 2 and 16 colours, speed 0.1 and 4, `dt` 0 and days, an empty and a one-key board.
 - Every default colour can be seen, and every offered direction looks different.
 - At most 3 flashes a second per key (the limiter's measure, below), with white, red, blue and the default
-  colours, at speeds 1 and 4, under typing and held keys. Lab presets and the shipped
-  stacks too. The board does not jump from dark to bright within 100 ms while one types; eight keys at once may
+  colours, at speeds 1 and 4, under typing and held keys. Every shipped preset too. The board does not jump from dark to bright within 100 ms while one types; eight keys at once may
   light it.
 - `covers: true` means every key is opaque. Else leave untouched keys at `Rgba::CLEAR`. In a stack, an opaque
   dark key still shows what is below unless the layer's `blend` is `cover` (`../compositor.rs`).

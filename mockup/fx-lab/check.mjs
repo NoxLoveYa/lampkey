@@ -137,7 +137,7 @@ try {
   // Picks name a scene whose own presets all have one verdict; one taken back and it is no longer whole.
   const [scene, own] = await page.evaluate(() => {
     const { id } = DATA.scenes[1];
-    return [id, DATA.presets.filter((p) => p.scene === id && !p.shipped && !p.file.startsWith('stack-')).map((p) => p.file)];
+    return [id, DATA.presets.filter((p) => p.scene === id && p.own).map((p) => p.file)];
   });
   for (const file of own) if (!(await pressed(file)).includes('remove')) await mark(file, 'remove');
   assert.equal((await copied())[5], `Scenes removed: ${scene}`);

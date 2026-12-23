@@ -70,9 +70,9 @@ function showVerdicts() {
   $('counter').textContent = [...VERDICTS, ['undecided', 'Undecided']].map(([v, label]) => `${label} ${count(v)}`).join(' · ');
 }
 
-// A scene is kept or removed as a whole when every one of its own presets is: not a `stack-`, nor what the app ships.
+// A scene is kept or removed as a whole when every one of its own presets is: those that draw no other scene.
 const wholeScenes = (verdict) => DATA.scenes.filter((scene) => {
-  const own = cards.filter(({ preset: p }) => p.scene === scene.id && !p.shipped && !p.file.startsWith('stack-'));
+  const own = cards.filter(({ preset: p }) => p.scene === scene.id && p.own);
   return own.length && own.every((c) => verdictOf(c.preset.file) === verdict);
 }).map((scene) => scene.id);
 
@@ -248,7 +248,6 @@ function createCard(preset) {
   const player = createPlayer(preset, false);
   const open = el('button', { type: 'button', textContent: preset.name, title: 'Open large', onclick: () => openLarge(card) });
   const title = el('div', { className: 'title' }, el('h3', {}, open));
-  if (preset.shipped) title.append(el('span', { textContent: 'In the app today' }));
   const node = el('article', { className: 'card', tabIndex: -1 },
     player.board.canvas,
     title,
@@ -270,8 +269,8 @@ function build() {
     onScreen.unobserve(card.node);
     card.player.free();
   }
-  // In a group: what the app ships, then scene by scene, so the looks of one scene stand side by side.
-  const place = (p) => (p.shipped ? -1 : DATA.scenes.findIndex((s) => s.id === p.scene));
+  // In a group: scene by scene, so the looks of one scene stand side by side.
+  const place = (p) => DATA.scenes.findIndex((s) => s.id === p.scene);
   const presets = [...DATA.presets].sort((a, b) => place(a) - place(b));
   $('cards').replaceChildren(...KINDS.map(([id, name, does]) => {
     const made = presets.filter((p) => kindOf(p) === id).map(createCard);

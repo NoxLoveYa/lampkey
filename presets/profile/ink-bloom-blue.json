@@ -1,0 +1,14 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Blue ink",
+  "meta": { "author": "led-setter", "description": "One blue ink that creeps through rose paper and thins out.",
+            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "ink_bloom", "speed": 0.85, "direction": "right",
+                  "colors": ["#2f55ff"] } },
+    { "effect": { "type": "static",
+                  "colors": ["#ff5a80", "#ff806a"] }, "brightness": 0.4 }
+  ]
+}

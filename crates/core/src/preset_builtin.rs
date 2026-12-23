@@ -6,144 +6,203 @@
 use crate::preset::PresetId;
 
 /// All built-ins together, in bytes.
-pub const BUILTIN_LIMIT: usize = 16 * 1024;
+pub const BUILTIN_LIMIT: usize = 128 * 1024;
 
-/// `(id, file)`, in the order the app lists them (the effect presets by effect, as `docs/PRESETS.md` §1.1). To add
-/// one, add the file under `presets/` and a row here.
-const FILES: [(&str, &str); 33] = [
-    (
-        "profile/aurora",
-        include_str!("../../../presets/profile/aurora.json"),
-    ),
-    (
-        "profile/wasd-focus",
-        include_str!("../../../presets/profile/wasd-focus.json"),
-    ),
-    (
-        "profile/movement-keys",
-        include_str!("../../../presets/profile/movement-keys.json"),
-    ),
-    (
-        "profile/ember-ripple",
-        include_str!("../../../presets/profile/ember-ripple.json"),
-    ),
-    (
-        "profile/ice-ripple",
-        include_str!("../../../presets/profile/ice-ripple.json"),
-    ),
-    (
-        "profile/toxic-ripple",
-        include_str!("../../../presets/profile/toxic-ripple.json"),
-    ),
-    (
-        "profile/plasma-ripple",
-        include_str!("../../../presets/profile/plasma-ripple.json"),
-    ),
-    (
-        "profile/afterglow",
-        include_str!("../../../presets/profile/afterglow.json"),
-    ),
-    (
-        "profile/neon-trail",
-        include_str!("../../../presets/profile/neon-trail.json"),
-    ),
-    (
-        "profile/embers",
-        include_str!("../../../presets/profile/embers.json"),
-    ),
-    (
-        "profile/frost",
-        include_str!("../../../presets/profile/frost.json"),
-    ),
-    (
-        "effect/rainbow",
-        include_str!("../../../presets/effect/rainbow.json"),
-    ),
-    (
-        "effect/ocean-wave",
-        include_str!("../../../presets/effect/ocean-wave.json"),
-    ),
-    (
-        "effect/synthwave",
-        include_str!("../../../presets/effect/synthwave.json"),
-    ),
-    (
-        "effect/aurora",
-        include_str!("../../../presets/effect/aurora.json"),
-    ),
-    (
-        "effect/wildfire",
-        include_str!("../../../presets/effect/wildfire.json"),
-    ),
-    (
-        "effect/glacier",
-        include_str!("../../../presets/effect/glacier.json"),
-    ),
-    (
-        "effect/forest",
-        include_str!("../../../presets/effect/forest.json"),
-    ),
-    (
-        "effect/candy",
-        include_str!("../../../presets/effect/candy.json"),
-    ),
-    (
-        "effect/sunset",
-        include_str!("../../../presets/effect/sunset.json"),
-    ),
-    (
-        "effect/warm-white",
-        include_str!("../../../presets/effect/warm-white.json"),
-    ),
-    (
-        "effect/cool-white",
-        include_str!("../../../presets/effect/cool-white.json"),
-    ),
-    (
-        "effect/dusk",
-        include_str!("../../../presets/effect/dusk.json"),
-    ),
-    (
-        "effect/lagoon",
-        include_str!("../../../presets/effect/lagoon.json"),
-    ),
-    (
-        "effect/cyber",
-        include_str!("../../../presets/effect/cyber.json"),
-    ),
-    (
-        "effect/calm-blue",
-        include_str!("../../../presets/effect/calm-blue.json"),
-    ),
-    (
-        "effect/heartbeat",
-        include_str!("../../../presets/effect/heartbeat.json"),
-    ),
-    (
-        "effect/pastel-breath",
-        include_str!("../../../presets/effect/pastel-breath.json"),
-    ),
-    (
-        "effect/glowing-coal",
-        include_str!("../../../presets/effect/glowing-coal.json"),
-    ),
-    (
-        "effect/spectrum",
-        include_str!("../../../presets/effect/spectrum.json"),
-    ),
-    (
-        "effect/pastel-cycle",
-        include_str!("../../../presets/effect/pastel-cycle.json"),
-    ),
-    (
-        "effect/neon-cycle",
-        include_str!("../../../presets/effect/neon-cycle.json"),
-    ),
-    (
-        "effect/deep-sea",
-        include_str!("../../../presets/effect/deep-sea.json"),
-    ),
+/// Each id with the text of its file.
+macro_rules! files {
+    ($($id:literal),+ $(,)?) => {
+        &[$(($id, include_str!(concat!("../../../presets/", $id, ".json")))),+]
+    };
+}
+
+/// `(id, file)`, in the order the app lists them: the looks, then the effect presets. In each, the presets of the
+/// plain effects first (`docs/PRESETS.md` §1.1), then those of the scenes in the order of `Scene::ALL`, by the scene
+/// of the top layer. To add one, add the file under `presets/` and a row here.
+const FILES: &[(&str, &str)] = files![
+    "profile/aurora",
+    "profile/wasd-focus",
+    "profile/movement-keys",
+    "profile/ember-ripple",
+    "profile/ice-ripple",
+    "profile/toxic-ripple",
+    "profile/plasma-ripple",
+    "profile/afterglow",
+    "profile/neon-trail",
+    "profile/embers",
+    "profile/frost",
+    "profile/star-field-drift",
+    "profile/star-field-prism",
+    "profile/star-field-warp",
+    "profile/night-sky-clear",
+    "profile/night-sky-fireflies",
+    "profile/galaxy-tide",
+    "profile/pulsar-beacon",
+    "profile/pulsar-lighthouse",
+    "profile/rainbow-beacon",
+    "profile/meteor-shower-august",
+    "profile/meteor-shower-neon",
+    "profile/comet-firebrand",
+    "profile/comet-ice",
+    "profile/comet-in-cloud",
+    "profile/lava-lamp-mint",
+    "profile/lava-lamp-retro",
+    "profile/candles-seance",
+    "profile/candles-vigil",
+    "profile/plasma-storm-sprite",
+    "profile/plasma-storm-voltage",
+    "profile/tide-lava",
+    "profile/tide-shore",
+    "profile/rain-neon",
+    "profile/rain-window",
+    "profile/rainy-shore",
+    "profile/stained-rain",
+    "profile/snowfall-petals",
+    "profile/snowfall-quiet",
+    "profile/winter-window",
+    "profile/plankton-bay",
+    "profile/plankton-koi",
+    "profile/dripping-goo-honey",
+    "profile/dripping-goo-ooze",
+    "profile/dripping-goo-slime",
+    "profile/jelly-berry",
+    "profile/jelly-lime",
+    "profile/ink-in-water-red",
+    "profile/ink-in-water-three",
+    "profile/fireflies-fairy",
+    "profile/fireflies-meadow",
+    "profile/snake-comet",
+    "profile/snake-garden",
+    "profile/water-drop-ink",
+    "profile/water-drop-oil",
+    "profile/water-drop-still",
+    "profile/splash-zone",
+    "profile/jelly-poke-midnight",
+    "profile/jelly-poke-raspberry",
+    "profile/jelly-plate",
+    "profile/sticky-goo-bubblegum",
+    "profile/sticky-goo-honey",
+    "profile/sticky-goo-slime",
+    "profile/slime-lab",
+    "profile/ink-bloom-blue",
+    "profile/ink-bloom-marbled",
+    "profile/rainbow-ink",
+    "profile/paint-splat-fight",
+    "profile/paint-splat-lacquer",
+    "profile/bubble-blower-fizz",
+    "profile/bubble-blower-soap",
+    "profile/frost-crystals-amethyst",
+    "profile/frost-crystals-window",
+    "profile/vines-night",
+    "profile/vines-rose",
+    "profile/typing-heat-iron",
+    "profile/typing-heat-thermal",
+    "profile/firefly-swarm-marsh",
+    "profile/firefly-swarm-summer",
+    "profile/footprints-lantern",
+    "profile/footprints-snow",
+    "profile/negative-steps",
+    "profile/tidal-pull-lava",
+    "profile/tidal-pull-spring",
+    "profile/dwarf-over-blue",
+    "profile/supernova-dwarf",
+    "profile/supernova-giant",
+    "profile/gravity-well-horizon",
+    "profile/gravity-well-undertow",
+    "profile/violet-sinkhole",
+    "profile/constellation-chart",
+    "profile/constellation-city",
+    "profile/constellation-night",
+    "profile/stars-at-last-light",
+    "profile/deep-sky",
+    "profile/warp-drive",
+    "profile/warp-light",
+    "profile/meteor-strike-ice",
+    "profile/meteor-strike-lava",
+    "profile/scorched-ground",
+    "profile/impact-on-ash",
+    "profile/fireworks-gold",
+    "profile/fireworks-year",
+    "profile/gold-over-dusk",
+    "profile/festival-night",
+    "profile/sparks-fountain",
+    "profile/sparks-grinder",
+    "profile/poke-the-fire",
+    "profile/lightning-coil",
+    "profile/lightning-storm",
+    "profile/storm-clouds",
+    "profile/bass-cut",
+    "profile/bass-floor",
+    "profile/shockwave-bass",
+    "profile/shockwave-front",
+    "profile/portal-gates",
+    "profile/portal-well",
+    "profile/trapdoor-floor",
+    "profile/dominoes-chain",
+    "profile/dominoes-ivory",
+    "profile/canyon-at-dawn",
+    "profile/echo-canyon",
+    "profile/echo-sonar",
+    "effect/rainbow",
+    "effect/ocean-wave",
+    "effect/synthwave",
+    "effect/aurora",
+    "effect/wildfire",
+    "effect/glacier",
+    "effect/forest",
+    "effect/candy",
+    "effect/sunset",
+    "effect/warm-white",
+    "effect/cool-white",
+    "effect/dusk",
+    "effect/lagoon",
+    "effect/cyber",
+    "effect/calm-blue",
+    "effect/heartbeat",
+    "effect/pastel-breath",
+    "effect/glowing-coal",
+    "effect/spectrum",
+    "effect/pastel-cycle",
+    "effect/neon-cycle",
+    "effect/deep-sea",
+    "effect/nebula-abyss",
+    "effect/nebula-ember",
+    "effect/nebula-orion",
+    "effect/galaxy-andromeda",
+    "effect/galaxy-rose",
+    "effect/black-hole-cold",
+    "effect/black-hole-horizon",
+    "effect/solar-wind-gale",
+    "effect/solar-wind-polar",
+    "effect/fire-gas",
+    "effect/fire-hearth",
+    "effect/fire-witch",
+    "effect/embers-campfire",
+    "effect/embers-forge",
+    "effect/pool-light-lantern",
+    "effect/pool-light-noon",
+    "effect/aurora-curtains-north",
+    "effect/aurora-curtains-red",
+    "effect/slime-cells-coral",
+    "effect/slime-cells-culture",
+    "effect/oil-slick-copper",
+    "effect/oil-slick-street",
+    "effect/vortex-deep",
+    "effect/vortex-drain",
+    "effect/kaleidoscope-glass",
+    "effect/kaleidoscope-ice",
 ];
+
+/// How many presets are built in.
+pub const BUILTIN_COUNT: usize = FILES.len();
+
+/// The file text of the built-in preset `id`, such as `effect/rainbow`.
+pub fn builtin_text(id: &str) -> Option<&'static str> {
+    FILES
+        .iter()
+        .find(|(of, _)| *of == id)
+        .map(|(_, json)| *json)
+}
+
 /// The built-in presets: their ids and file text, ready for `Preset::parse`.
 pub fn builtin() -> Vec<(PresetId, &'static str)> {
     FILES
@@ -223,6 +282,24 @@ mod tests {
             );
             assert!(p.meta.description.is_some(), "{}", p.name);
         }
+    }
+
+    #[test]
+    fn built_ins_are_listed_looks_first_then_by_scene() {
+        use crate::{Scene, effect::EffectSpec};
+
+        let order: Vec<(bool, usize)> = builtin()
+            .iter()
+            .map(|(id, json)| {
+                let preset = Preset::parse(json, ONLINE_PRESET_LIMIT).unwrap();
+                let top = preset.layers.iter().find_map(|l| match l.effect {
+                    EffectSpec::Scene { scene, .. } => Scene::ALL.iter().position(|&s| s == scene),
+                    _ => None,
+                });
+                (id.kind() == Kind::Effect, top.map_or(0, |i| i + 1))
+            })
+            .collect();
+        assert!(order.is_sorted(), "{order:?}");
     }
 
     #[test]

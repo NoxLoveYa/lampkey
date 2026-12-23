@@ -1,0 +1,16 @@
+{
+  "schema": 4,
+  "kind": "profile",
+  "name": "Festival night",
+  "meta": { "author": "led-setter", "description": "Coloured bursts over a quiet, twinkling sky.",
+            "tags": ["reactive", "colourful"], "app": "0.1.0" },
+  "brightness": 1.0,
+  "layers": [
+    { "effect": { "type": "scene", "scene": "fireworks", "speed": 1, "direction": "right",
+                  "colors": ["#ffc83d", "#ff3d6e", "#3dd6ff", "#4dff88"] } },
+    { "effect": { "type": "scene", "scene": "night_sky", "speed": 0.8, "direction": "right",
+                  "colors": ["#8fb8ff", "#4a5cff"] }, "brightness": 0.7 },
+    { "effect": { "type": "static", "direction": "down",
+                  "colors": ["#3000ff", "#0019ff"] }, "brightness": 0.38 }
+  ]
+}
