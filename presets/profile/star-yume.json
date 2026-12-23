@@ -2,15 +2,16 @@
   "schema": 4,
   "kind": "profile",
   "name": "Star Yume",
-  "meta": { "author": "led-setter", "description": "Ultramarine turns to violet under a few white stars. Keys splash hot pink, now and then aqua.",
+  "meta": { "author": "led-setter", "description": "Ultramarine and violet drift under small stars. Each key bursts into a star with hot pink points, now and then aqua.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
-    { "effect": { "type": "scene", "scene": "paint_splat", "speed": 1, "direction": "right",
-                  "colors": ["#ff1f62", "#ff1448", "#ff1f62", "#1fe0ff"] }, "blend": "cover" },
+    { "effect": { "type": "scene", "scene": "frost_crystals", "speed": 1, "direction": "right",
+                  "colors": ["#ffffff", "#ff1f62", "#ff1f62", "#1fe0ff"] }, "blend": "cover" },
     { "effect": { "type": "scene", "scene": "night_sky", "speed": 0.7, "direction": "right",
-                  "colors": ["#ffffff", "#ffffff", "#ff1f62", "#0a20ff", "#5a18ff"] }, "blend": "brightest" },
-    { "effect": { "type": "wave", "speed": 0.25, "direction": "right",
-                  "colors": ["#0a20ff", "#2a08ff", "#6a18ff", "#1206b0", "#050338"] }, "brightness": 0.85 }
+                  "colors": ["#ffffff", "#ff1f62", "#0a20ff", "#0a20ff"] }, "blend": "brightest" },
+    { "effect": { "type": "scene", "scene": "lava_lamp", "speed": 0.5, "direction": "right",
+                  "colors": ["#0a20ff", "#5a18ff", "#1206a0"] }, "blend": "brightest" },
+    { "effect": { "type": "static", "colors": ["#0a10a0", "#3000b0"], "direction": "right" }, "brightness": 0.35 }
   ]
 }

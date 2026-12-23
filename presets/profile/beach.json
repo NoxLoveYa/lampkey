@@ -11,6 +11,7 @@
     { "effect": { "type": "scene", "scene": "tide", "speed": 1, "direction": "right",
                   "colors": ["#e8fffb", "#12b5e8", "#1234c8"] }, "blend": "cover" },
     { "effect": { "type": "scene", "scene": "dripping_goo", "speed": 4, "direction": "right",
-                  "colors": ["#ffc32c", "#ffb700"] }, "blend": "cover" }
+                  "colors": ["#ffc32c", "#ffb700"] }, "blend": "cover" },
+    { "effect": { "type": "static", "colors": ["#ff8a10", "#e05a10"], "direction": "down" }, "brightness": 0.4 }
   ]
 }
