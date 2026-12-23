@@ -1,5 +1,5 @@
 // Run `cargo xtask site` first, then `node site/js/site.check.mjs [group] [chrome]`. Without a group all of it runs; the
-// groups (`pages`, `presets`, `presets-more`) share nothing, and CI runs them at once.
+// groups (`pages`, `effects`, `presets`, `presets-more`) share nothing, and CI runs them at once.
 // Serves site/ under /led-setter/ (as GitHub Pages does), loads the pages in headless Chrome with the
 // real engine and fails on: an address that opens on another page or without its own title; a change of page that loads a
 // document, the engine or the index; Back, Forward, a refresh or an old link that does not lead where it should; quick clicks
@@ -18,7 +18,7 @@
 // every real preset max(2, ceil(264 / count)) times over (copied under new ids, in memory) so that more cards than the live
 // limit are on screen.
 // No dependencies: it talks to Chrome over the DevTools protocol (Node 22 has WebSocket).
-// Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. A run takes about 140 s on a GPU and gives up after 540 s.
+// Chrome: the argument, else $CHROME_PATH, else the usual install of the OS. A run gives up after 540 s: CI runs one group each (`pages` took about 6 minutes there with the effects in it).
 // SITE_CHECK_CPU_THROTTLE=<rate> runs every page <rate> times slower (a busy runner); 6 passes in about 260 s.
 // SITE_SHOTS=<folder>: also save pictures of the Effects page there.
 // The checks are in check/: harness.mjs (server, browser), router.mjs (addresses, navigation), boards.mjs (the
@@ -42,9 +42,9 @@ if (wanted('pages')) {
   for (const { file } of PAGES) check(`${file} names no vendor (what is said of vendors comes from the catalog)`, !/wooting/i.test(fs.readFileSync(path.join(siteDir, file), 'utf8')));
   await routerChecks();
   await boardChecks();
-  await effectSettingsChecks();
   await faultChecks();
 }
+if (wanted('effects')) await effectSettingsChecks();
 if (wanted('presets')) await presetsChecks();
 if (wanted('presets-more')) await presetsMoreChecks();
 done();

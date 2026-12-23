@@ -48,6 +48,17 @@ pub(crate) struct CustomiseState {
     settings_now: Rc<VecModel<CustomiseSettingNow>>,
 }
 
+impl CustomiseState {
+    /// The look on show, `from`, is called `to` now: it is still the same one, so nothing on it closes.
+    pub(super) fn renamed(&mut self, from: &str, to: &ProfileId) {
+        if let Some((look, _)) = &mut self.layer
+            && look.as_str() == from
+        {
+            *look = to.clone();
+        }
+    }
+}
+
 impl Area for Customise {
     fn wire(&self, app: &App, window: &MainWindow) {
         let ui = window.global::<CustomiseUi<'_>>();
@@ -318,6 +329,7 @@ impl App {
                 ui.set_sub(SharedString::new());
                 ui.set_sub_rest(SharedString::new());
                 ui.set_missing("One moment...".into());
+                ui.set_settings_open(false);
                 return;
             };
             let layers = &draft.profile().layers;
@@ -625,7 +637,10 @@ impl App {
             })
             .unwrap_or(false);
         if done {
-            self.state.borrow_mut().paint.color_index = 0;
+            {
+                let mut s = self.state.borrow_mut();
+                s.paint.color_index = s.customise.open.unwrap_or(0);
+            }
             self.pull_picker_from_layer();
             self.edited(true);
         }

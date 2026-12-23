@@ -3,11 +3,10 @@
 
 use std::ops::ControlFlow;
 
+pub use slint::private_unstable_api::re_exports::AccessibleRole;
 use slint::{
     ComponentHandle,
-    private_unstable_api::re_exports::{
-        AccessibleRole, AccessibleStringProperty, ItemRc, WindowInner,
-    },
+    private_unstable_api::re_exports::{AccessibleStringProperty, ItemRc, WindowInner},
 };
 
 #[derive(Debug, Clone, PartialEq)]

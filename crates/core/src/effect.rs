@@ -224,6 +224,15 @@ pub enum EffectSpec {
 }
 
 impl EffectSpec {
+    /// How a new layer of this effect lies on the ones under it. An Eclipse covers, since its disc is a shadow: in
+    /// `Blend` a dark key shows what is below.
+    pub fn default_blend(&self) -> BlendMode {
+        match self.kind() {
+            EffectKind::Scene(Scene::Eclipse) => BlendMode::Cover,
+            _ => BlendMode::default(),
+        }
+    }
+
     pub fn kind(&self) -> EffectKind {
         match self {
             EffectSpec::Static { .. } => EffectKind::Static,
@@ -467,13 +476,9 @@ pub struct Layer {
 }
 
 impl Layer {
-    /// Full opacity and brightness, visible, no mask, no name. An Eclipse covers, since its disc is a shadow: in
-    /// `Blend` a dark key shows what is below.
+    /// Full opacity and brightness, visible, no mask, no name, the effect's own blend.
     pub fn new(effect: EffectSpec) -> Self {
-        let blend = match effect.kind() {
-            EffectKind::Scene(Scene::Eclipse) => BlendMode::Cover,
-            _ => BlendMode::default(),
-        };
+        let blend = effect.default_blend();
         Self {
             name: String::new(),
             effect,

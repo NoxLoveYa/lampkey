@@ -104,11 +104,12 @@ impl App {
             return;
         };
         let dials = dials_of(layer);
-        // Only for another effect: new rows would take the focus from the old ones.
+        // Only for another effect: new rows would take the focus from the old ones. The panel was that effect's.
         if s.customise.dials != dials {
             s.customise.dials = dials;
             let rows: Vec<CustomiseSetting> = dials.iter().map(row).collect();
             ui.set_settings(rows.as_slice().into());
+            ui.set_settings_open(false);
         }
         let now: Vec<_> = match layer.effect.settings() {
             Some(held) => dials.iter().map(|d| row_now(d, held)).collect(),
@@ -116,9 +117,6 @@ impl App {
         };
         ui.set_settings_differ(now.iter().any(|row| row.differs));
         sync_model(&s.customise.settings_now, now);
-        if dials.is_empty() {
-            ui.set_settings_open(false);
-        }
     }
 
     /// Edits the settings of the selected layer. `sliders` is false while one is dragged.

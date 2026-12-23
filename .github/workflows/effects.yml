@@ -17,7 +17,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # The two jobs start together: a picture never waits for a test.
+  # The jobs start together: a picture never waits for a test.
   sheets:
     runs-on: ubuntu-latest
     timeout-minutes: 30

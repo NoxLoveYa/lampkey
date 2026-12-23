@@ -14,7 +14,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The groups of site.check.mjs; any other argument is the Chrome to use. */
-export const GROUPS = ['pages', 'presets', 'presets-more'];
+export const GROUPS = ['pages', 'effects', 'presets', 'presets-more'];
 
 function findChrome() {
   const given = process.argv.slice(2).find((a) => !GROUPS.includes(a)) || process.env.CHROME_PATH;

@@ -2,7 +2,7 @@ name: site-check
 
 # What pages.yml proves before it publishes, asked of a pull request: the site's data and wasm build, the engine in them
 # renders what the native tests saved (the "never dark" rule among it), and the pages work in Chrome (the `pages` group of
-# site/js/site.check.mjs; pictures of the Effects page are uploaded to look at). Nothing here can publish.
+# site/js/site.check.mjs, then `effects`; pictures of the Effects page are uploaded to look at). Nothing here can publish.
 on:
   pull_request:
     paths: ['presets/**', 'site/**', 'xtask/**', 'crates/**', '.github/workflows/site-check.yml']
@@ -31,6 +31,9 @@ jobs:
       - run: cargo xtask site
       - run: node site/js/engine.check.mjs
       - run: node site/js/site.check.mjs pages
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - run: node site/js/site.check.mjs effects
         env:
           CHROME_PATH: /usr/bin/google-chrome
           SITE_SHOTS: shots

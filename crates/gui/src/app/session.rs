@@ -9,7 +9,7 @@ use slint::TimerMode;
 use super::{App, Tag, shell::Lasting};
 use crate::{
     draft::Draft,
-    look::{self, Notice, OnKeyboard, Out, Session, same_light},
+    look::{self, Notice, OnKeyboard, Out, Session, same_light, session::NEW_ID},
 };
 
 /// What the areas were last told in `profiles_changed`.
@@ -129,7 +129,16 @@ impl App {
                 s.active = seen.on_keyboard.clone();
                 s.looks.seen = seen;
             }
+            let unmade = (s.draft.as_ref())
+                .filter(|d| d.profile().id.as_str() == NEW_ID)
+                .map(|d| d.profile().layers.clone());
             let draft = follow(&mut s.draft, s.session.editing());
+            // The daemon has made the look and given it its id: it is the one that was on show.
+            if let (Some(layers), Some(d)) = (unmade, &s.draft)
+                && d.profile().layers == layers
+            {
+                s.customise.renamed(NEW_ID, &d.profile().id);
+            }
             (draft, listed, s.selected.clone())
         };
         if let Some(other) = draft {

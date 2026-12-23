@@ -1,25 +1,30 @@
 //! "More settings": the panel with the settings an effect has of its own.
 
-use gui::{LayersUi, Screen};
-use led_core::{Dials, EffectKind, EffectSpec, Layer, Scene, Unit, dial::tide};
+use gui::{LayersUi, PickerUi, PresetsUi, Screen, client::Incoming};
+use led_core::{
+    Dials, EffectKind, EffectSpec, Layer, Scene, Unit,
+    dial::tide,
+    ipc::{Request, Response},
+};
 use slint::{
     ComponentHandle as _, Model as _,
-    platform::Key,
-    private_unstable_api::re_exports::AccessibleRole::{
-        self, Button, Groupbox, RadioButton, Slider,
-    },
+    platform::{Key, PointerEventButton, WindowEvent},
 };
 
 use super::{
     board::board_place,
+    colours,
     shots::{assert_fits, boards, on_board, shots},
     ui, with_layers,
 };
 use crate::support::{
     HEIGHT, WIDTH, advance, click,
     daemon::Ctx,
-    drag, go, move_to, press_key, press_text, resize, settle, shell, shot_both,
-    spoken::{Spoken, find, focused, spoken},
+    drag, go, move_to, press_key, press_text, render, resize, settle, shell, shot_both,
+    spoken::{
+        AccessibleRole::{self, Button, Groupbox, RadioButton, Slider},
+        Spoken, find, focused, spoken,
+    },
 };
 
 fn tide() -> Layer {
@@ -130,6 +135,132 @@ fn an_open_colour_waits_under_the_panel() {
     press_key(&c.window, Key::Escape);
     assert_eq!(ui(&c).get_open(), 1);
     assert!(find(&c.window, Slider, "Hue").is_some());
+
+    // After an Undo the editor still changes the colour it says is open.
+    click_on(&c, Button, "More settings");
+    slide(&c, "Foam", 1.0);
+    click_on(&c, Button, "Reset all");
+    shell(&c.window).invoke_toast_clicked();
+    c.pump();
+    press_key(&c.window, Key::Escape);
+    assert_eq!(ui(&c).get_open(), 1);
+    let before = colours(&c, 0);
+    ui(&c).invoke_colour_edited(120.0, 1.0, 1.0);
+    c.pump();
+    let after = colours(&c, 0);
+    assert_ne!(after[1], before[1]);
+    assert_eq!((after[0], &after[2..]), (before[0], &before[2..]));
+}
+
+/// The panel is that of one effect: it closes when an Undo brings back another one on the same layer.
+#[test]
+fn an_undo_that_changes_the_effect_closes_the_panel() {
+    let c = with_layers(vec![wave()], Screen::Picker);
+    let picker = c.window.global::<PickerUi>();
+    let chip = gui::roles::ALL
+        .iter()
+        .position(|role| *role == EffectKind::Scene(Scene::Tide).role())
+        .unwrap();
+    picker.invoke_pick_chip(chip as i32);
+    settle();
+    let mut cards = picker.get_cards().iter();
+    let at = cards.position(|card| card.name == "Tide").unwrap();
+    picker.invoke_choose(at as i32);
+    settle();
+    click_on(&c, Button, "More settings");
+    assert!(ui(&c).get_settings_open());
+    shell(&c.window).invoke_toast_clicked();
+    c.pump();
+    assert_eq!(c.draft().layers[0], wave());
+    assert!(!ui(&c).get_settings_open());
+    assert_ne!(focused(&c.window), "");
+}
+
+/// A look made from a preset gets its id a moment later: that is not another look.
+#[test]
+fn a_look_that_gets_its_id_keeps_what_is_open() {
+    let c = Ctx::on(Screen::Presets);
+    let presets = c.window.global::<PresetsUi>();
+    let mut cards = presets.get_cards().iter();
+    let at = cards.position(|card| card.name == "Wildfire").unwrap();
+    presets.invoke_use(at as i32);
+    // Nothing was answered: the look is still being made.
+    go(&c.window, Screen::Customise);
+    settle();
+    assert_eq!(c.draft().id.as_str(), "new");
+    ui(&c).invoke_colour_clicked(1);
+    settle();
+    click_on(&c, Button, "More settings");
+    c.pump();
+    assert_ne!(c.draft().id.as_str(), "new");
+    assert!(ui(&c).get_settings_open());
+    assert_eq!(ui(&c).get_open(), 1);
+}
+
+/// Without a look there is no panel, so none takes the next Esc.
+#[test]
+fn a_look_that_goes_away_takes_the_panel_with_it() {
+    let c = Ctx::on(Screen::Presets);
+    let presets = c.window.global::<PresetsUi>();
+    let mut cards = presets.get_cards().iter();
+    let at = cards.position(|card| card.name == "Wildfire").unwrap();
+    presets.invoke_use(at as i32);
+    go(&c.window, Screen::Customise);
+    settle();
+    click_on(&c, Button, "More settings");
+    assert!(ui(&c).get_settings_open());
+    // The daemon does not make it.
+    let (_, tag) = (c.take().into_iter())
+        .find(|(request, _)| matches!(request, Request::ImportProfile { .. }))
+        .expect("the look is asked for");
+    let refused = Response::Error("no".into());
+    c.app.handle(Incoming::Reply(tag, refused));
+    settle();
+    assert!(!ui(&c).get_settings_open());
+}
+
+/// A drag that the window loses ends as one that was let go: the knob goes to a step.
+#[test]
+fn a_cancelled_drag_leaves_the_knob_on_a_step() {
+    let picture = |let_go: bool| {
+        let c = opened(tide());
+        let window = c.window.window();
+        let slider = the(&c, Slider, "Rest when low");
+        let [left, _, right, _] = slider.place;
+        // Between two steps of the slider.
+        let to = slint::LogicalPosition::new(
+            left + 8.0 + 0.32 * (right - left - 16.0),
+            slider.middle().1,
+        );
+        let button = PointerEventButton::Left;
+        let from = slint::LogicalPosition::new(slider.middle().0, slider.middle().1);
+        window.dispatch_event(WindowEvent::PointerMoved { position: from });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: from,
+            button,
+        });
+        window.dispatch_event(WindowEvent::PointerMoved { position: to });
+        if let_go {
+            window.dispatch_event(WindowEvent::PointerReleased {
+                position: to,
+                button,
+            });
+        }
+        window.dispatch_event(WindowEvent::PointerExited);
+        settle();
+        assert_eq!(held(&c)["rest_low"], 3.0);
+        // The slider alone: what is around it moves with the clock.
+        let shown = render();
+        let width = shown.width() as usize;
+        let [l, t, r, b] = slider.place.map(|v| (v * window.scale_factor()) as usize);
+        (t..b)
+            .flat_map(|y| shown.as_slice()[y * width + l..y * width + r].to_vec())
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        picture(false) == picture(true),
+        "the knob is between two steps"
+    );
 }
 
 #[test]

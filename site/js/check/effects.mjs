@@ -70,6 +70,10 @@ export async function effectSettingsChecks() {
       && JSON.stringify(await p.ev(`[...document.querySelectorAll('.dial__name')].map((n) => n.textContent)`)) === JSON.stringify(tides.map((d) => d.label)));
     check('effects: nothing scrolls with the settings open', (await p.ev(TALL)) <= 0 && (await p.ev(WIDE)) <= 0, `${await p.ev(TALL)} px`);
     await shot(p, 'desktop-tide-settings');
+    check('effects: no rest is written without decimals', (await shown(p, 'rest_low')) === '0 s', await shown(p, 'rest_low'));
+    await pick(p, 'zip');
+    check('effects: whole steps are written without decimals', (await shown(p, 'reach')) === '15 keys', await shown(p, 'reach'));
+    await pick(p, 'tide');
 
     // what the file the page sends draws over 20 s: a rest does not show in the first still picture
     const engine = await loadEngine(path.join(siteDir, 'gen/effects.wasm'));

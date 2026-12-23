@@ -87,7 +87,7 @@ pub(super) fn draft_of(
     brightness: f32,
 ) -> Profile {
     Profile {
-        id: ProfileId::new("new").expect("a valid id"),
+        id: ProfileId::new(super::NEW_ID).expect("a valid id"),
         name: name.to_owned(),
         layers,
         fps,

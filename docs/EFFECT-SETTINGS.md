@@ -54,7 +54,7 @@ the covers and "Save this layer as a preset". The price is about 60 struct liter
 // core/src/dial/water_patterns.rs
 pub mod tide {
     pub const REST_LOW: Dial = seconds("rest_low", "Rest when low", 10.0);
-    pub const LOW: Dial = percent("low", "Lowest point", 0.0, 12.0, 60.0);
+    pub const LOW: Dial = percent("low", "Lowest point", 10.0, 12.0, 60.0);
     pub const HIGH: Dial = percent("high", "Highest point", 40.0, 88.0, 100.0).above("low", 20.0);
     pub const ALL: &[Dial] = &[REST_LOW, /* ... */ LOW, HIGH];
 }
@@ -78,7 +78,7 @@ default.
 { "schema": 5, "name": "Slow shore", "brightness": 1.0,
   "layers": [ { "effect": { "type": "scene", "scene": "tide", "speed": 0.6, "direction": "up",
       "colors": ["#e8fffb", "#12b5e8", "#1234c8"],
-      "settings": { "rest_low": 3.0, "low": 5.0, "high": 95.0, "foam": 150.0 } } } ] }
+      "settings": { "rest_low": 3.0, "low": 12.0, "high": 95.0, "foam": 150.0 } } } ] }
 ```
 
 - **Schema 5** marks a layer with a non-empty `settings`, or a scene added after 1.0.0 (a list `SCENES_OF_5` in
@@ -114,7 +114,7 @@ no such button. Not "Fine-tune": that word belongs to the calibration.
 +--------------+ +-------------------------------------------------------------------+
 | picture  64  | | Settings of Tide                             [Reset all]  [Close] | 36
 |              | | Rest when low  --o------  3.0 s <  Rest when high o--------   0 s | 36
-| Tide       > | | Lowest point   o--------    5%  <  Highest point  -------o-   95% < 36
+| Tide       > | | Lowest point   o--------   18%  <  Highest point  -------o-   95% < 36
 | Animated     | | Uneven waves   ----o----  100%     Foam           ------o--  150% < 36
 | Layers   3 > | |                                                                   |
 +--------------+ +-------------------------------------------------------------------+

@@ -3,8 +3,8 @@
 
 const rounded = (v) => Math.round(v * 1000) / 1000;
 const several = (v, word) => `${v} ${word}${v === 1 ? '' : 's'}`;
-/** One decimal, or as many as a finer step has. */
-const exact = (v, dial) => v.toFixed(Math.max(1, String(dial.step).split('.')[1]?.length ?? 0));
+/** As many decimals as the step has. */
+const exact = (v, dial) => v.toFixed(String(dial.step).split('.')[1]?.length ?? 0);
 /** The value on screen and as a screen reader says it, by unit. */
 const WRITTEN = { percent: (v) => `${v}%`, seconds: (v, dial) => (v === 0 ? '0 s' : `${exact(v, dial)} s`), keys: (v, dial) => `${exact(v, dial)} keys`, count: (v) => `${v}` };
 const SAID = { percent: (v) => `${v} percent`, seconds: (v) => several(v, 'second'), keys: (v) => several(v, 'key'), count: (v) => `${v}` };

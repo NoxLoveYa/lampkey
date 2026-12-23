@@ -179,7 +179,7 @@ pub(super) fn cover_of(layer: &Layer, whole: bool, over: bool) -> CoverSpec {
     let mut shown = layer.clone();
     shown.enabled = true;
     shown.opacity = 1.0;
-    shown.blend = Layer::new(shown.effect.clone()).blend;
+    shown.blend = shown.effect.default_blend();
     shown.name.clear();
     let card = effect_list::card(&layer.effect);
     if let Some(speed) = card.speed {
@@ -617,7 +617,10 @@ impl App {
 
     /// Other layers, or another one is chosen: what hangs on the chosen one follows.
     pub(super) fn layers_edited(&self) {
-        self.state.borrow_mut().paint.color_index = 0;
+        {
+            let mut s = self.state.borrow_mut();
+            s.paint.color_index = s.customise.open.unwrap_or(0);
+        }
         self.pull_picker_from_layer();
         self.edited(true);
     }
