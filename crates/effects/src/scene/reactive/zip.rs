@@ -73,16 +73,21 @@ impl Gap {
     }
 }
 
-/// Key units a zip with this much `room` wants to open to each side, and the part of that still open.
-fn opening(n: Times, room: f32, reach: f32, close: f32) -> (f32, f32) {
-    let tap = (TAP * room * room * room).clamp(1.5, reach);
-    // Held, it has the whole row, whatever was typed around it.
-    let wants = tap + (reach - tap) * smoothstep(0.2, 0.45, n.held);
+/// Of a zip with this much `room`: the key units it wants to open to each side, the part of that still open, and the
+/// light left on the key.
+fn opening(n: Times, room: f32, reach: f32, close: f32) -> (f32, f32, f32) {
+    let tap = (TAP * room * room).clamp(2.0, reach);
+    // Held, it has the whole row and all its time, whatever was typed around it.
+    let grown = smoothstep(0.2, 0.45, n.held);
+    let wants = tap + (reach - tap) * grown;
+    let pace = room * room + (1.0 - room * room) * grown;
     let open = n.held.max(TAPPED);
-    let shut = ((n.age - open) / close).clamp(0.0, 1.0);
+    let shut = (n.age - open) / (close * pace);
+    let glint = (n.age - open - close * pace) / (GLINT * pace);
     (
         (RUN * n.age.min(open)).min(wants),
         1.0 - smoothstep(0.0, 1.0, shut),
+        1.0 - glint.clamp(0.0, 1.0),
     )
 }
 
@@ -90,6 +95,7 @@ impl Effect for Zip {
     /// The last colour is the sliders'; the linings take the others in turn.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         self.zips.take(ctx);
+        // At most: among many it is gone sooner.
         let life = self.close + GLINT;
         self.zips
             .retain(ctx.t, self.speed, |n| n.age < n.held.max(TAPPED) + life);
@@ -98,7 +104,7 @@ impl Effect for Zip {
         let gaps: Vec<Gap> = (self.zips.iter())
             .map(|zip| {
                 let n = zip.times(ctx.t, self.speed);
-                let (full, open) = opening(n, zip.room, self.reach, self.close);
+                let (full, open, there) = opening(n, zip.room, self.reach, self.close);
                 // The sliders stop at the ends of the row, and both start back from there at the same time.
                 let [x0, y0] = zip.pos;
                 let mut ends = [0.0f32; 2];
@@ -116,8 +122,7 @@ impl Effect for Zip {
                         _ => self.colors[zip.order as usize % last],
                     },
                     age: n.age,
-                    there: 1.0
-                        - ((n.age - n.held.max(TAPPED) - self.close) / GLINT).clamp(0.0, 1.0),
+                    there,
                 }
             })
             .collect();
@@ -189,7 +194,7 @@ mod tests {
     #[test]
     fn a_held_zip_opens_all_the_way_and_closes_after_the_key() {
         let wide = |n: Times, room: f32| {
-            let (full, open) = opening(n, room, 15.0, 0.7);
+            let (full, open, _) = opening(n, room, 15.0, 0.7);
             full * open
         };
         assert_eq!(wide(at(0.0, 0.0), 1.0), 0.0);
@@ -199,6 +204,7 @@ mod tests {
         assert!(wide(at(2.71, 2.0), 1.0) < 0.001);
         // A tap opens it far enough to be seen, less among many.
         assert!(wide(at(0.3, 0.05), 1.0) > 7.0);
-        assert!(wide(at(0.3, 0.05), 0.5) < 2.0);
+        assert_eq!(wide(at(0.3, 0.05), 0.5), 2.0);
+        assert!(wide(at(0.5, 0.05), 0.5) < 0.001, "and shuts sooner");
     }
 }

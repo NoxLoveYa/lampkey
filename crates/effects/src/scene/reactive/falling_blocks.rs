@@ -17,7 +17,7 @@ use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 /// Seconds a full row glows.
 const CLEAR: f32 = 0.4;
 /// Columns a second a block slides off a tower.
-const SLIDE: f32 = 7.0;
+const SLIDE: f32 = 9.0;
 /// Seconds a block takes to fade at the end.
 const FADE: f32 = 0.6;
 /// More columns than any board has.
@@ -136,7 +136,7 @@ impl Pile {
             let (top, firm) = tops[b.column];
             if b.held.is_none() {
                 b.level = (b.level - fall).max(top.min(b.level));
-                if firm && b.level <= top + 0.001 {
+                if firm && b.off == 0.0 && b.level <= top + 0.001 {
                     b.landed.get_or_insert(0.0);
                 }
             }
@@ -153,7 +153,8 @@ impl Pile {
         }
     }
 
-    /// A block that just landed on a tower slides down a lower side of it; on the highest pile it pushes the lowest out.
+    /// A block that just landed on a tower slides down a lower side of it. On the highest pile it rolls to the nearest
+    /// gap, so rows get full; without one it pushes the lowest out.
     fn settle(&mut self) {
         // Where piles may be high, towers may be steep.
         let steep = self.highest.saturating_sub(1).max(1) as f32;
@@ -164,16 +165,25 @@ impl Pile {
             }
             // Where both sides are low, columns take turns.
             let sides = if column % 2 == 0 { [1, -1] } else { [-1, 1] };
-            let lower = sides
+            let lower = |side: isize, far: usize, by: f32| {
+                let to = column.checked_add_signed(side * far as isize);
+                to.is_some_and(|to| to < self.columns && self.top(to) <= level - by + 0.5)
+            };
+            let over = self.height(column) > self.highest;
+            let side = sides
                 .into_iter()
-                .filter_map(|side| Some((side, column.checked_add_signed(side)?)))
-                .filter(|&(_, to)| to < self.columns)
-                .find(|&(_, to)| self.top(to) <= level - steep + 0.5);
-            if let Some((side, to)) = lower {
+                .find(|&side| lower(side, 1, steep))
+                .or_else(|| {
+                    let mut all = (1..self.columns).flat_map(|far| sides.map(|side| (side, far)));
+                    let gap = all.find(|&(side, far)| over && lower(side, far, 1.0));
+                    gap.map(|(side, _)| side)
+                });
+            if let Some(side) = side {
                 let mut b = self.blocks.remove(i);
-                (b.column, b.off, b.landed) = (to, -side as f32, None);
+                b.column = b.column.saturating_add_signed(side);
+                (b.off, b.landed) = (-side as f32, None);
                 self.insert(b);
-            } else if self.height(column) > self.highest {
+            } else if over {
                 self.sink(column);
             }
         }
@@ -344,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tower_tips_over_and_a_wall_sinks() {
+    fn a_tower_tips_over() {
         let mut p = pile(8);
         for _ in 0..3 {
             drop_in(&mut p, 0);
@@ -354,7 +364,10 @@ mod tests {
             [(0, 0), (0, 10), (1, 0)],
             "the third slides off"
         );
-        // Between walls nothing slides: the pile stays as high as it may be.
+    }
+
+    /// Seven of eight columns, three blocks high.
+    fn wall() -> Pile {
         let mut p = pile(8);
         for level in 0..3 {
             for column in 0..7 {
@@ -370,9 +383,30 @@ mod tests {
                 });
             }
         }
+        p
+    }
+
+    #[test]
+    fn on_the_highest_pile_a_block_rolls_to_the_gap() {
+        let mut p = wall();
         drop_in(&mut p, 3);
-        assert_eq!(p.blocks.len(), 21);
-        assert_eq!(p.top(3), 3.0);
+        wait(&mut p, 1.0);
+        // It filled the lowest row, that row went, and the wall came down by one.
+        assert_eq!(p.blocks.len(), 14);
+        assert_eq!((p.top(3), p.top(7)), (2.0, 0.0));
+    }
+
+    #[test]
+    fn without_a_gap_the_lowest_one_leaves() {
+        let mut p = wall();
+        // A held key hangs its block over the only gap.
+        p.hang(7, 4.0, Rgb::WHITE, KeyId::Grid(1));
+        p.hang(3, 4.0, Rgb::WHITE, KEY);
+        p.blocks
+            .iter_mut()
+            .for_each(|b| b.held = b.held.filter(|&k| k != KEY));
+        wait(&mut p, 2.0);
+        assert_eq!((p.blocks.len(), p.top(3)), (22, 3.0));
     }
 
     #[test]

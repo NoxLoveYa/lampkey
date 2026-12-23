@@ -17,7 +17,7 @@ use crate::{Effect, FrameCtx, Next, Params, Rgba};
 const OPEN: f32 = 0.25;
 const SHOWN: f32 = 0.12;
 /// Real seconds it takes at least, at any speed: a wide one lights half the board, and that must not be a flash.
-const SOFT: f32 = 0.17;
+const SOFT: f32 = 0.25;
 /// Seconds of one sway, and how far, in radians.
 const SWAY: f32 = 2.0;
 const SWING: f32 = 0.13;
