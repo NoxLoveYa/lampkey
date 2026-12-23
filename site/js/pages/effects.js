@@ -1,8 +1,10 @@
 // Effects: the basics as one big list by what they do in a look, and a list with all the others (gen/effects.json). The
-// picked one plays on the board with the picked colours and speed. A base plays alone; every other effect lies over a still
-// base, as in the app. With Painted keys the visitor colours the keys by hand. Every change is a new look.
+// picked one plays on the board with the picked colours, speed and its own settings (effects/dials.js). A base plays alone;
+// every other effect lies over a still base, as in the app. With Painted keys the visitor colours the keys by hand. Every
+// change is a new look.
 
 import { loadEffects } from '../data.js';
+import { createDials } from '../effects/dials.js';
 import { createListbox } from '../listbox.js';
 
 const $ = (s) => document.querySelector(s);
@@ -41,17 +43,20 @@ export async function effects({ stage }) {
   const words = [...form.querySelectorAll('input[name="effect"]')];
   const sets = [...form.querySelectorAll('input[name="set"]')];
   const own = sets.find((s) => s.value === OWN);
-  const all = Object.fromEntries(words.map((w) => [w.value, { ...BASICS[w.value], role: w.parentElement.dataset.role, type: w.value }]));
+  const all = Object.fromEntries(words.map((w) => [w.value, { ...BASICS[w.value], name: w.nextElementSibling.textContent, role: w.parentElement.dataset.role, type: w.value }]));
   const painted = new Map(Object.entries(PAINT_START).map(([key, i]) => [key, SETS[1][i]]));
   // read from the form: it may have been used while the engine was on its way
   let effect = words.find((w) => w.checked).value;
   let set = sets.find((s) => s.checked).value;
   let lastSet = set; // of the four: what a basic goes back to
+  let tuned = null; // the effect whose settings the panel holds
+  const dials = createDials({ tune: $('#effects .tune'), onChange: () => apply() });
 
   const colours = () => (set === OWN ? all[effect].spec.colors : SETS[set]);
   const layersOf = () => {
     const { role, type, spec, speed: rate = spec?.speed } = all[effect];
-    const top = type === 'paint' ? { type, keys: Object.fromEntries(painted) } : { ...(spec ?? { type }), colors: colours(), ...(rate ? { speed: rate * (Number(speed.value) / 100) } : {}) };
+    const settings = dials.changed;
+    const top = type === 'paint' ? { type, keys: Object.fromEntries(painted) } : { ...(spec ?? { type }), colors: colours(), ...(rate ? { speed: rate * (Number(speed.value) / 100) } : {}), ...(settings ? { settings } : {}) };
     return [{ name: effect, effect: top }, ...(role === 'base' ? [] : [{ name: 'Base', effect: { type: 'static', colors: [colours().at(-1)] }, brightness: BASE_LIGHT }])];
   };
 
@@ -59,7 +64,7 @@ export async function effects({ stage }) {
   const brush = () => colours()[[...brushes].findIndex((b) => b.checked)] ?? colours()[0];
   const [stageNow, more] = await Promise.all([stage, loadEffects().catch((e) => {
     console.warn(e); // the basics need none of it
-    return [];
+    return { effects: [], basics: {} };
   })]);
   const scene = stageNow.scene({
     slot: $('.effects__stage'), ghost: true, types: true,
@@ -74,7 +79,11 @@ export async function effects({ stage }) {
       return true;
     },
   });
-  const apply = () => scene.set(JSON.stringify({ schema: 4, kind: 'profile', name: effect, brightness: 1, layers: layersOf() }));
+  const apply = () => {
+    const layers = layersOf();
+    // a file with settings is of schema 5
+    scene.set(JSON.stringify({ schema: layers[0].effect.settings ? 5 : 4, kind: 'profile', name: effect, brightness: 1, layers }));
+  };
 
   function show() {
     const e = all[effect];
@@ -88,17 +97,23 @@ export async function effects({ stage }) {
     if (e.spec) own.style.setProperty('--c', blend(e.spec.colors));
     for (const s of sets) s.checked = s.value === set;
     brushes.forEach((b, i) => b.style.setProperty('--c', colours()[i]));
+    if (tuned !== effect) {
+      tuned = effect;
+      dials.use(e.name, e.dials);
+    }
     apply();
   }
 
   let list = null;
-  if (more.length) {
-    for (const e of more) all[e.id] = { text: e.text, role: e.role, spec: e.effect };
+  for (const w of words) all[w.value].dials = more.basics[w.value] ?? [];
+  const listed = more.effects;
+  if (listed.length) {
+    for (const e of listed) all[e.id] = { name: e.name, text: e.text, role: e.role, spec: e.effect, dials: e.settings };
     list = createListbox({
       root: $('#effects-more'),
-      label: `${more.length} more`,
+      label: `${listed.length} more`,
       placeholder: 'Choose an effect',
-      groups: LISTED.map(([role, title]) => ({ key: role, title, items: more.filter((e) => e.role === role).map((e) => ({ id: e.id, label: e.name })) })),
+      groups: LISTED.map(([role, title]) => ({ key: role, title, items: listed.filter((e) => e.role === role).map((e) => ({ id: e.id, label: e.name })) })),
       value: '',
       onChange: (id) => {
         effect = id;
@@ -112,6 +127,7 @@ export async function effects({ stage }) {
 
   form.addEventListener('submit', (e) => e.preventDefault());
   form.addEventListener('change', (e) => {
+    if (e.target.closest('.dials')) return; // a setting: effects/dials.js
     if (e.target.name === 'effect') {
       effect = e.target.value;
       set = lastSet;

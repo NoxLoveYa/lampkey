@@ -78,6 +78,19 @@ html:has(#board [data-flat]) .apart-row { display: none; }
 #effects-sets > div { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 92px); }
 #effects-sets .swatch { width: 100%; }
 .tune .speed { display: grid; grid-template-columns: auto 1fr 4.2em; align-items: center; gap: 14px; }
+/* the settings of an effect: open, they stand in place of the words, the colours and the speed */
+.tune__more { justify-self: start; }
+.tune:not([data-settings]) .dials, .tune[data-settings] > :not(.dials) { display: none !important; }
+.dials { display: grid; gap: clamp(8px, 1.2vh, 14px); min-width: 0; }
+.dials__head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; }
+.dials__title { flex: 1; min-width: 8em; font-weight: 600; line-height: 1.25; }
+.dials__rows { display: grid; grid-template-columns: fit-content(7.6em) minmax(80px, 1fr) 4.6em 30px; gap: 4px 10px; font-size: 14.5px; line-height: 1.2; color: var(--soft); }
+.dial { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 35px; }
+.dial output { font-size: 12px; }
+.dial .seg { grid-column: 2 / 4; justify-self: start; flex-wrap: wrap; height: auto; }
+.dial .seg span { min-height: 30px; padding: 0 12px; font-size: 14.5px; }
+.dial__reset { grid-column: 4; }
+.dial__reset[data-idle] { visibility: hidden; }
 .effects__stage { margin: clamp(0px, 1vh, 20px) calc(var(--edge) * -1) 0; }
 html:has(#board [data-flat]) .effects__stage { margin-top: clamp(14px, 3vh, 40px); } /* a flat board fills its slot: clear of the words' tails */
 .effects__note { position: relative; justify-self: center; text-align: center; }
@@ -247,6 +260,8 @@ p.well { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items:
   .more .lb__btn { flex: 1; min-width: 0; }
   .more .lb__pop { left: 10px; right: 10px; }
   .tune p { min-height: 0; }
+  .dials__rows { grid-template-columns: fit-content(5.8em) minmax(80px, 1fr) 4.6em 30px; font-size: 14px; }
+  .dial .seg span { padding: 0 8px; }
   .file { display: flex; flex-direction: column; align-items: stretch; }
   .file__stage { align-self: stretch; order: 2; height: 80vw; margin: 0 calc(var(--edge) * -1); }
   .file__text { display: contents; }
