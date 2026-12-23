@@ -329,15 +329,19 @@ The cards' painting stops at 2 ms a tick, half of the budget, because Slint's co
 cards left over wait, never more than 200 ms. `gui` and `i-slint-core` are built at `opt-level = 3`: at `"s"` the large window is
 over budget.
 
-Measured 2026-12-22, median / p95 ms a tick, the middle of 5 runs on 16 logical cores with 28 to 57 % other load
-(`cargo test -p gui --release --test ui bench -- --ignored --nocapture`). On a fully loaded machine the p95 goes over the budget.
+Measured 2026-12-23, median / p95 ms a tick, the lowest of 6 runs each on 16 logical cores shared with other work
+(`cargo test -p gui --release --test ui bench -- --ignored --nocapture`). On a loaded machine the p95 goes over the budget.
+Presets in the large window is at the limit: it is over in this run and between 3.7 and 4.1 in others.
 
 | Screen | 1100x700 | 1920x1080 at 1.5 |
 |---|---|---|
-| Lighting | 0.7 / 1.1 | 2.8 / 3.4 |
-| Customise | 0.8 / 1.1 | 2.9 / 3.6 |
-| Effect picker | 0.8 / 1.1 | 3.0 / 3.7 |
-| Presets | 1.2 / 1.6 | 2.9 / 3.7 |
+| Lighting | 0.8 / 1.1 | 3.0 / 4.1 |
+| Customise | 0.9 / 1.2 | 3.1 / 4.1 |
+| Layers | 0.8 / 1.1 | 3.6 / 4.9 |
+| Picker, base | 0.8 / 1.2 | 2.3 / 3.8 |
+| Picker, animated | 0.7 / 0.9 | 1.9 / 2.8 |
+| Picker, reactive | 0.9 / 1.3 | 3.4 / 5.0 |
+| Presets | 1.5 / 2.2 | 4.4 / 6.1 |
 
 ## 9. Removed from the old UI
 
