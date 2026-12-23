@@ -97,9 +97,13 @@ export function presetText(base, id) {
 }
 
 const ROLE = /^(base|animated|reactive)$/;
-/** The effects of the app beside the basics (gen/effects.json, made by `cargo xtask site`), in its order. */
+/**
+ * gen/effects.json, made by `cargo xtask site`: `effects`, those of the app beside the basics, in its order, each with its
+ * own `settings`; `basics`, the settings of the basics by type.
+ */
 export async function loadEffects() {
-  return JSON.parse(await getText('gen/effects.json', INDEX_LIMIT)).effects.filter((e) => ROLE.test(e.role));
+  const { effects, basics } = JSON.parse(await getText('gen/effects.json', INDEX_LIMIT));
+  return { effects: effects.filter((e) => ROLE.test(e.role)), basics };
 }
 
 export async function loadLayoutList() {

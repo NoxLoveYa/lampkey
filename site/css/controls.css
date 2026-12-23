@@ -89,6 +89,9 @@
 .chip:hover { background: var(--tone-2); }
 .chip:is(:active, [aria-pressed="true"]) { translate: 0 2px; box-shadow: 0 1px 0 var(--wall); }
 .chip[aria-pressed="true"] { background: var(--ink); box-shadow: 0 1px 0 var(--ink-wall); color: var(--on-ink); }
+.chip:disabled { opacity: .35; cursor: default; translate: none; background: var(--tone); box-shadow: 0 3px 0 var(--wall); }
+.chip--icon { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 9px; }
+.chip--icon svg { width: 15px; height: 15px; }
 
 /* the listbox of listbox.js: a cap that opens a list; on a phone the list comes up from the bottom edge */
 .lb { position: relative; display: flex; align-items: center; gap: 12px; }

@@ -1,7 +1,7 @@
 # Settings of effects
 
 Design of the settings each effect has of its own ("Rest when low", "Foam"), beside colours, speed, direction and brightness.
-Status: A1 to A6 of section 6 are built (the model, the files, Wave and Tide, the checks, the screen); the site and parts B and C are not. When a part
+Status: all of section 6 is built, but for `dial/released.txt`, which comes with the release. When a part
 ships, its rules move to the docs named in section 6 and this file keeps the tables.
 
 ## 1. Data model
@@ -146,6 +146,19 @@ no such button. Not "Fine-tune": that word belongs to the calibration.
 - **Dragging** takes the path of Speed: at most one draft per 16 ms, and the engine rebuilds the effect. Redrawn are the row (and
   its partner when pushed), the effect picture and the stage, which moves anyway, so the budget of DESIGN.md section 8 stands. The
   row under the pointer is not written back; the other rows are. A rebuilt effect starts over or jumps in its cycle, as with Speed.
+
+### The website
+
+The Effects page offers the same settings, drawn from `site/gen/effects.json` alone: `cargo xtask site` writes it from the
+declarations. `effects` lists the scenes, each with its `settings`; `basics` has those of the other effects by type. A
+setting is `{ id, label, unit, min, max, step, default, choices, above }`: `unit` is `percent`, `seconds`, `keys`, `count`
+or `choice`, `choices` is null or the names, `above` is null or `{ id, gap }`.
+
+- **More settings** (only for an effect that has some) puts them where the description, colours and speed stand; Close and
+  Esc bring those back. Pairs push, each changed row has its reset, and there is **Reset all** (`site/js/effects/dials.js`).
+- The preview gets a schema 5 file only while a value differs from its default. Picking another effect starts at its
+  defaults.
+- Checked by `site/js/check/effects.mjs`, which `site-check.yml` runs with the other page checks.
 
 ## 4. Checks
 
