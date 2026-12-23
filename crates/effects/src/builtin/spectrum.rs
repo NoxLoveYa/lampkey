@@ -1,6 +1,6 @@
 //! Every key one color, blending through the list.
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::spectrum};
 
 use super::{gradient, timing::after_level_change};
 use crate::{Effect, FrameCtx, Next, Params, Rgba};
@@ -11,18 +11,48 @@ const LAPS_PER_S: f64 = 1.0 / 9.0;
 pub(crate) struct Spectrum {
     speed: f32,
     colors: Vec<Rgb>,
+    /// Seconds at speed 1.0 it stands still on each color.
+    rest: f64,
+    /// Seconds at speed 1.0 the last key is behind the first.
+    spread: f64,
 }
 
 impl Spectrum {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
-        Self { speed, colors }
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
+        Self {
+            speed,
+            colors,
+            // Real seconds, at any speed.
+            rest: f64::from(dials.get(&spectrum::REST) * speed),
+            spread: f64::from(dials.part(&spectrum::SPREAD)) / LAPS_PER_S,
+        }
+    }
+
+    /// The color at `t` seconds at speed 1.0.
+    fn color(&self, t: f64) -> Rgb {
+        let mut laps = t * LAPS_PER_S;
+        if self.rest > 0.0 {
+            let n = self.colors.len() as f64;
+            let blend = 1.0 / (LAPS_PER_S * n);
+            let turns = t / (blend + self.rest);
+            let at = (turns - turns.floor()) * (blend + self.rest);
+            laps = (turns.floor() + (at - self.rest).max(0.0) / blend) / n;
+        }
+        gradient::looped(&self.colors, laps.rem_euclid(1.0) as f32)
     }
 }
 
 impl Effect for Spectrum {
     /// The first color at t = 0, then each next one after `1 / n` of a lap, the last blending back
-    /// into the first; every key alike. One color never changes: `Static`. Otherwise `At(t + step)`,
-    /// one color level of the fastest channel.
+    /// into the first; every key alike, or the further right the later. One color never changes: `Static`.
+    /// Otherwise `At(t + step)`, one color level of the fastest channel.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         let n = self.colors.len();
         if n < 2 {
@@ -30,8 +60,14 @@ impl Effect for Spectrum {
             out.fill(Rgba::opaque(color));
             return Next::Static;
         }
-        let lap = (ctx.t.as_secs_f64() * f64::from(self.speed) * LAPS_PER_S).fract() as f32;
-        out.fill(Rgba::opaque(gradient::looped(&self.colors, lap)));
+        let t = ctx.t.as_secs_f64() * f64::from(self.speed);
+        if self.spread == 0.0 {
+            out.fill(Rgba::opaque(self.color(t)));
+        } else {
+            for (px, [x, _]) in out.iter_mut().zip(ctx.centers) {
+                *px = Rgba::opaque(self.color(t - self.spread * f64::from(*x)));
+            }
+        }
         // A lap crosses `n` segments of up to 255 levels on one channel.
         let levels_per_s = LAPS_PER_S as f32 * self.speed * 255.0 * n as f32;
         after_level_change(ctx.t, levels_per_s)

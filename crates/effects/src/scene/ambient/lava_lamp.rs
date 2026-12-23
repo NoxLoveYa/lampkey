@@ -2,7 +2,7 @@
 
 use std::{f64::consts::TAU, time::Duration};
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::lava_lamp};
 
 use super::super::{
     lights::Light,
@@ -22,18 +22,41 @@ const FRAME: Duration = Duration::from_millis(33);
 pub(crate) struct LavaLamp {
     colors: Vec<Rgb>,
     speed: f32,
+    wax: Wax,
     /// This frame's.
     blobs: Vec<Blob>,
 }
 
 impl LavaLamp {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            wax: Wax {
+                many: dials.part(&lava_lamp::BLOBS),
+                size: dials.part(&lava_lamp::SIZE),
+                lazy: LAZY * f64::from(dials.part(&lava_lamp::LAZY)),
+            },
             blobs: Vec::new(),
         }
     }
+}
+
+/// What the settings change.
+#[derive(Clone, Copy)]
+struct Wax {
+    /// Of the usual.
+    many: f32,
+    size: f32,
+    /// Seconds the laziest blob takes longer than the quickest.
+    lazy: f64,
 }
 
 struct Blob {
@@ -45,11 +68,12 @@ struct Blob {
     cool: f32,
 }
 
-fn blobs(size: [f32; 2], t: f64) -> impl Iterator<Item = Blob> {
+fn blobs(size: [f32; 2], t: f64, wax: Wax) -> impl Iterator<Item = Blob> {
     let [w, h] = size;
-    let count = (w / SPACING).round().clamp(1.0, 10.0) as i64;
+    let most = 10.0 * wax.many.max(1.0);
+    let count = (w / SPACING * wax.many).round().clamp(1.0, most) as i64;
     (0..count).map(move |i| {
-        let trip = TRIP + LAZY * f64::from(hash(i, 0, 0));
+        let trip = TRIP + wax.lazy * f64::from(hash(i, 0, 0));
         let a = (t / trip + i as f64 * 0.381_966) * TAU;
         let (sin, cos) = (a.sin() as f32, a.cos() as f32);
         let wander = (t * 0.21 + f64::from(hash(i, 0, 1)) * TAU).sin() as f32;
@@ -59,7 +83,7 @@ fn blobs(size: [f32; 2], t: f64) -> impl Iterator<Item = Blob> {
                 // It rests at both ends and hurries through the middle.
                 h / 2.0 + h * 0.44 * cos * (1.5 - 0.5 * cos * cos),
             ],
-            radius: 1.35 + 0.6 * hash(i, 0, 2),
+            radius: (1.35 + 0.6 * hash(i, 0, 2)) * wax.size,
             stretch: 1.0 + 0.35 * sin.abs(),
             cool: smoothstep(-0.9, 0.9, -sin),
         }
@@ -70,7 +94,8 @@ impl Effect for LavaLamp {
     /// The blobs' pull adds up, and the wax is where it is strong: two close ones grow a bridge and merge.
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         self.blobs.clear();
-        self.blobs.extend(blobs(ctx.size, time(ctx, self.speed)));
+        self.blobs
+            .extend(blobs(ctx.size, time(ctx, self.speed), self.wax));
         for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
             let (mut pull, mut cool) = (0.0, 0.0);
             for blob in &self.blobs {

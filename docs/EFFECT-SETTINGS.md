@@ -186,10 +186,10 @@ numbers are multiples of 5, else 1; 0.5 for `s`; 0.1 for `keys`. No unit is a co
 | Still | edges | Colours | Blend, Bands | new |
 | | middle | Middle | 10 / 50 / 90% | new |
 | | tilt | Tilt | -100 / 0 / 100% | new |
-| Breathing | rest_dark | Rest when dark | 0 / 0 / 10 s | new |
+| Breathing | rest_dark | Rest when dark | 0 / 0 / 4 s | new: longer looks switched off |
 | | rest_bright | Rest when bright | 0 / 0 / 10 s | new |
 | | low | Lowest light | 0 / 0 / 80% | `MIN_LEVEL` |
-| Wave | length | Wave length | 30 / 100 / 300% | board width per lap |
+| Wave | length | Wave length | 50 / 100 / 300% | board width per lap |
 | | dark | Dark gap | 0 / 0 / 80% | new |
 | | tilt | Tilt | -100 / 0 / 100% | new |
 | | edges | Colours | Blend, Bands | new |
@@ -210,15 +210,16 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | Effect | id | Label | Min / default / max | Today |
 |---|---|---|---|---|
 | Nebula | size | Cloud size | 50 / 100 / 200% | `CLOUD` |
-| | cover | Cloud cover | 20 / 50 / 80% | thresholds 0.34, 0.66 |
+| | cover | Cloud cover | 30 / 50 / 80% | thresholds 0.34, 0.66 |
 | | drift | Drift | 0 / 100 / 300% | `DRIFT` |
 | | churn | Change of shape | 0 / 100 / 300% | `CHURN` |
-| Star field | stars | Stars | 40 / 100 / 200% | pairs, 0.35 of the width |
+| Star field | stars | Stars | 50 / 100 / 170% | pairs, 0.5 of the width |
 | | trail | Trails | 0 / 100 / 300% | `BLUR` |
-| | surge | Surges | 0 / 100 / 150% | `SURGE` |
-| Night sky | stars | Stars | 10 / 30 / 70% | share 0.3 |
+| | surge | Surges | 0 / 100 / 125% | `CARRY` |
+| Night sky | stars | Stars | 40 / 100 / 250% | 1 / `STAR` |
+| | size | Star size | 70 / 100 / 150% | how far a star and its halo reach |
 | | falling | Shooting stars | 0 / 100 / 400% | 1 / `WAIT` |
-| | twinkle | Twinkle | 0 / 75 / 100% | shimmer 0.75 |
+| | twinkle | Twinkle | 0 / 60 / 100% | light a star loses |
 | Galaxy | arms | Arms | 1 / 2 / 4 | inline 2 |
 | | wind | Winding | 40 / 100 / 180% | `WIND` |
 | | core | Core size | 1 / 2.6 / 4 keys | inline 2.6 |
@@ -231,15 +232,15 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | width | Beam width | 50 / 100 / 250% | `WIDTH` |
 | | after | Afterglow | 0 / 100 / 250% | `AFTERGLOW` |
 | | core | Core size | 0 / 100 / 200% | 1.5 + 0.5 |
-| Meteor shower | count | Meteors | 30 / 100 / 250% | `LANES` |
+| Meteor shower | count | Meteors | 50 / 100 / 250% | `LANES` |
 | | tail | Tail | 3 / 8 / 14 keys | `TAIL` |
 | | slant | Slant | 0 / 100 / 150% | `SLANT` |
 | Comet | size | Head size | 1 / 1.7 / 3 keys | `HEAD` |
 | | tail | Tail length | 40 / 100 / 200% | `PIECE` |
-| | dust | Dust | 0 / 100 / 150% | 0.55 + 0.6 |
+| | dust | Dust | 0 / 100 / 250% | 0.55 + 0.6 |
 | Solar wind | sun | Sun size | 0 / 2.7 / 5 keys | `SUN` |
 | | gust | Gust length | 50 / 100 / 200% | `GUST` |
-| | dark | Dark between | 0 / 100 / 150% | inline |
+| | dark | Dark between | 40 / 100 / 150% | inline |
 | Fire | height | Flame height | 40 / 100 / 180% | 1 / falloff 0.95 |
 | | width | Flame width | 60 / 100 / 200% | `TONGUE[0]` |
 | | sway | Sway | 0 / 100 / 250% | 3.2 |
@@ -255,10 +256,11 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | flicker | Flicker | 0 / 100 / 150% | quiver 0.4 |
 | | draught | Draught | 0 / 100 / 250% | 2.4 |
 | Plasma storm | hold | Between strikes | 60 / 100 / 300% | `HOLD` |
-| | jag | Zigzag | 0 / 100 / 200% | bend 1.1, jag 1.1 |
-| | halo | Glow | 40 / 100 / 180% | `HALO` |
+| | jag | Zigzag | 30 / 100 / 200% | bend 1.1, jag 1.1 |
+| | halo | Glow | 0 / 100 / 200% | `HALO` |
 | | fork | Forks | 0 / 100 / 200% | `FORK` |
 
+- Many or surging stars make Star field rarer again, so no key flashes: hence its narrow `stars` and `surge`.
 - Pulsar stops at 3 beams (4 would pass a key 3.1 times a second at speed 4), and Vortex at 3 arms.
 - Galaxy and Vortex are close on 5 rows: presets should pull them apart (one wide arm here, tight winding there).
 - Nebula, Ink in water and Oil slick are all soft patches. Low `cover` gives Nebula real black between its clouds.
