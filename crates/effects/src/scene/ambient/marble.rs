@@ -90,7 +90,8 @@ impl Veins {
     /// Where vein `i` runs in row `y`: `x + LEAN * y` of its middle.
     fn line(&self, i: i64, y: f64) -> f64 {
         let place = i as f64 + 0.4 * f64::from(hash(i, 3, 0) - 0.5);
-        let bow = BOW * (self.space / 6.0).min(1.0);
+        // Close together they hold a straighter line, or they would read as speckles.
+        let bow = BOW * (self.space / 6.0).min(1.0).powi(2);
         let bend = noise(i as f64 * 3.7 + 0.5, y * 0.42, self.bend) - 0.5;
         place * f64::from(self.space) + f64::from(bow * bend)
     }
