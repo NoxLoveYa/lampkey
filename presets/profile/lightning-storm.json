@@ -1,14 +1,15 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Night storm",
-  "meta": { "author": "led-setter", "description": "White arcs from key to key under grey-blue rolling clouds.",
-            "tags": ["reactive", "cool"], "app": "0.1.0" },
+  "meta": { "author": "led-setter", "description": "White and blue lightning strikes each key out of a nearly black sky.",
+            "tags": ["reactive", "cool", "dark"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "lightning", "speed": 1, "direction": "right",
-                  "colors": ["#f2f0ff", "#8f9cff", "#4a22d0"] } },
+                  "colors": ["#ffffff", "#60d0ff", "#0060ff"],
+                  "settings": { "fork": 150.0, "stay": 220.0 } }, "blend": "brightest" },
     { "effect": { "type": "wave", "speed": 0.3, "direction": "right",
-                  "colors": ["#4664e8", "#7b7bff", "#2141b9"] }, "brightness": 0.34 }
+                  "colors": ["#1828c0", "#000030", "#0a1890"] }, "brightness": 0.25 }
   ]
 }

@@ -1,14 +1,16 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "Rainbow beacon",
-  "meta": { "author": "led-setter", "description": "A turning beam that wakes up a sleeping rainbow.",
+  "meta": { "author": "led-setter", "description": "Three turning beams light up broad bands of red, yellow and blue.",
             "tags": ["ambient", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "pulsar", "speed": 0.7, "direction": "right",
-                  "colors": ["#ffffff"] }, "blend": "reveal", "opacity": 0.75 },
-    { "effect": { "type": "wave", "speed": 0.4, "direction": "right",
-                  "colors": ["#ff0000", "#ffc000", "#20ff20", "#00c8ff", "#3040ff", "#c000ff"] } }
+                  "colors": ["#ffffff"],
+                  "settings": { "beams": 3.0, "width": 160.0 } }, "blend": "reveal", "opacity": 0.85 },
+    { "effect": { "type": "wave", "speed": 0.3, "direction": "right",
+                  "colors": ["#ff0018", "#ffd000", "#0050ff"],
+                  "settings": { "edges": 1.0 } } }
   ]
 }

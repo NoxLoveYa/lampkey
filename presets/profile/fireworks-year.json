@@ -1,14 +1,15 @@
 {
-  "schema": 4,
+  "schema": 5,
   "kind": "profile",
   "name": "New year",
-  "meta": { "author": "led-setter", "description": "Every key a shell in another colour over a clear blue midnight.",
-            "tags": ["reactive", "colourful"], "app": "0.1.0" },
+  "meta": { "author": "led-setter", "description": "Big fireworks in five bright colours burst from your keys on black.",
+            "tags": ["reactive", "colourful", "dark"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
     { "effect": { "type": "scene", "scene": "fireworks", "speed": 1, "direction": "right",
-                  "colors": ["#ffc83d", "#ff3d6e", "#3dd6ff", "#9a5cff", "#4dff88"] } },
+                  "colors": ["#ffc020", "#ff1f50", "#10c8ff", "#a030ff", "#20ff60"],
+                  "settings": { "sparks": 18.0, "reach": 4.5, "stay": 200.0 } }, "blend": "cover" },
     { "effect": { "type": "static", "direction": "down",
-                  "colors": ["#0000d5", "#0033ff"] }, "brightness": 0.38 }
+                  "colors": ["#2030a0", "#101850"] }, "brightness": 0.1 }
   ]
 }
