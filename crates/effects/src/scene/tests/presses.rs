@@ -175,7 +175,8 @@ fn a_held_key_is_not_grey_in_fast_typing() {
     for s in [Scene::Warp, Scene::Lightning, Scene::Shockwave] {
         for per_second in [12, 20] {
             let mut run = on_board(s, s.default_colors());
-            let slot = |i: usize| (i * 23 + 5) % 65;
+            let keys = run.grid.len();
+            let slot = |i: usize| (i * 23 + 5) % keys;
             let at = |i: usize| i * 60 / per_second;
             let mut found = 0;
             for frame in 0..at(60) {
