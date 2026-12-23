@@ -39,7 +39,8 @@ pub(crate) struct Daybreak {
     dark: f32,
     /// Keys.
     radius: f32,
-    moon: bool,
+    /// How much of the moon shows, `0.0..=1.0`.
+    moon: f32,
 }
 
 impl Daybreak {
@@ -76,7 +77,12 @@ impl Daybreak {
             length: DAY * dials.part(&daybreak::DAY),
             dark: part.max(SHORTEST),
             radius: dials.get(&daybreak::SUN) / 2.0,
-            moon: dials.get(&daybreak::MOON) == 0.0 && part > 0.0,
+            // In a very short night it would race over the board.
+            moon: if dials.get(&daybreak::MOON) == 0.0 {
+                smoothstep(0.0, 0.15, part)
+            } else {
+                0.0
+            },
         }
     }
 
@@ -178,15 +184,15 @@ impl Effect for Daybreak {
                 gradient::open(&[sky, red], glow),
                 0.8 * smoothstep(0.0, 0.25, glow) * (1.0 - glow),
             );
-            if up || self.moon {
-                let hot = if up {
-                    0.45 * (1.0 - smoothstep(0.0, radius, off))
-                } else {
-                    0.0
-                };
+            let cover = 1.0 - smoothstep(radius - 0.25, radius + 0.2, off);
+            if up {
+                let hot = 0.45 * (1.0 - smoothstep(0.0, radius, off));
                 let body = gradient::open(&[disc, Rgb::WHITE], hot);
-                let cover = 1.0 - smoothstep(radius - 0.25, radius + 0.2, off);
                 color = gradient::open(&[color, body], cover);
+                // By day its rim glares: gold half over blue would be a dirty green.
+                color = gradient::open(&[color, Rgb::WHITE], 2.0 * cover * (1.0 - cover) * light);
+            } else {
+                color = gradient::open(&[color, disc], cover * self.moon);
             }
             *px = Rgba::opaque(color);
         }

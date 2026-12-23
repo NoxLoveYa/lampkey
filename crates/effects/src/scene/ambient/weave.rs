@@ -13,8 +13,8 @@ use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
 /// Keys per second that the bands slide.
 const SLIDE: f32 = 0.2;
-/// Every which band has a thread.
-const THREADS: i64 = 3;
+/// Keys from one thread to the next, at least: of narrow bands every third would be more thread than cloth.
+const APART: f32 = 7.0;
 /// The light that runs along the lying bands: keys from one to the next, and keys per second.
 const SHEEN: f64 = 9.0;
 const RUN: f64 = 1.0 / 3.0;
@@ -85,12 +85,14 @@ fn band(cloth: &[Rgb], at: f64, size: f32) -> Band {
     let own = 0.5 + 0.5 * smoothstep(0.0, EDGE, into.min(size - into));
     let color = |i: i64| cloth[i.rem_euclid(cloth.len() as i64) as usize];
     let turn = if i.rem_euclid(2) == 0 { 1.0 } else { -1.0 };
+    // Every third band has one. An odd number, so both kinds of band get theirs.
+    let every = ((APART / size).ceil() as i64 | 1).max(3);
     // In the middle of a wide band, else on its first key: on a line between two rows it would light neither.
     let middle = if size > 2.5 { size / 2.0 } else { 0.5 };
     Band {
         color: gradient::open(&[color(beside), color(i)], own),
         turn: turn * (2.0 * own - 1.0),
-        thread: if i.rem_euclid(THREADS) == 1 {
+        thread: if i.rem_euclid(every) == 1 {
             1.0 - smoothstep(0.35, 0.75, (into - middle).abs())
         } else {
             0.0
@@ -115,11 +117,11 @@ impl Effect for Weave {
             let below = 0.5 - 0.5 * over;
             let color = gradient::open(
                 &[upright.color, lying.color],
-                0.5 - 0.2 * self.contrast * over,
+                0.5 - 0.5 * self.contrast * over,
             );
             let along = (f64::from(x) * TAU / SHEEN) as f32;
             let sheen = 1.0 - 0.09 * (1.0 + (along - run).cos());
-            let mut color = dim(color, sheen * (1.0 - 0.5 * self.contrast * below));
+            let mut color = dim(color, sheen * (1.0 - 0.7 * self.contrast * below));
             if let Some(thread) = self.thread {
                 // The lying thread dives under the upright bands.
                 color = gradient::open(&[color, thread], lying.thread * below);

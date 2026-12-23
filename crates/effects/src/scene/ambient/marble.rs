@@ -13,9 +13,8 @@ use super::super::{
 };
 use crate::{Effect, FrameCtx, Next, Params, Rgba};
 
-/// How steep a vein lies: keys to the left for each key down. Measured across it, a key is this much shorter.
+/// How steep a vein lies: keys to the left for each key down.
 const LEAN: f64 = 1.5;
-const ACROSS: f32 = 1.3;
 /// Keys per second that the stone drifts, and changes of a vein's bend per second.
 const FLOW: f32 = 0.12;
 const BEND: f32 = 0.05;
@@ -25,7 +24,7 @@ const BOW: f32 = 3.0;
 const BRANCH: f64 = 5.0;
 const REACH: f32 = 3.4;
 /// Of 1: how many veins branch. Closer together than this, in keys, none does: it would be a net.
-const BRANCHING: f32 = 0.7;
+const BRANCHING: f32 = 0.45;
 const ROOM: f32 = 4.5;
 /// The light of the stone away from the band, which adds this much of it. Seconds from one band to the next.
 const LIGHT: f32 = 0.88;
@@ -100,7 +99,7 @@ impl Veins {
     fn cover(&self, x: f64, y: f64) -> f32 {
         // A clear edge: it does not blur into the stone.
         let ink = |keys: f64, width: f32| {
-            let off = keys.abs() as f32 / ACROSS;
+            let off = keys.abs() as f32;
             1.0 - smoothstep(width * 0.5 - 0.1, width * 0.5 + 0.2, off)
         };
         let along = x + LEAN * y;
@@ -114,7 +113,7 @@ impl Veins {
                 let root = y - down;
                 let middle = self.line(i, root) - LEAN * root + 1.2 * down;
                 let end = 1.0 - smoothstep(REACH - 0.8, REACH, down as f32);
-                cover = cover.max(0.9 * end * ink(x - middle, self.width * 0.7));
+                cover = cover.max(0.9 * end * ink(x - middle, self.width * 0.8));
             }
         }
         cover
