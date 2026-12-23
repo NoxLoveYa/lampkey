@@ -49,7 +49,8 @@ export async function presetsChecks() {
     // a reactive card answers keys while the pointer is on it
     await p.hover(`${CARD(REACTIVE)} .pcard__btn`);
     await p.waitFor('the reactive card hovered', `document.querySelector('${CARD(REACTIVE)}').matches(':hover')`);
-    check('presets: a reactive card shows its hint', await p.ev(`getComputedStyle(document.querySelector('${CARD(REACTIVE)} .pcard__hint')).display !== 'none'`));
+    // the hint comes with the card's own file, which a card scrolled to only now has still to load
+    check('presets: a reactive card shows its hint', await p.reaches('the hint', `getComputedStyle(document.querySelector('${CARD(REACTIVE)} .pcard__hint')).display !== 'none'`, 20000));
     // the page lets go of its own presses within 140 ms: a key still down 400 ms later is the visitor's
     const board = await p.ev(`fetch('gen/layouts/generic/ansi-full.json').then((r) => r.json()).then((l) => ({ w: l.keys.findIndex((k) => k.id === 'KeyW'), count: l.keys.length }))`);
     await p.key('KeyW', 'w', false);
@@ -215,7 +216,8 @@ export async function presetsChecks() {
     // Esc closes the detail, the focus goes back to its card and the preview is given back
     await p.named('Escape');
     check('presets: Esc closes the detail', await p.reaches('the detail closed', `!document.querySelector('#pr-dialog').open`));
-    await p.waitFor('the close handler', `location.hash === ''`, 3000).catch(() => {});
+    // the close event comes with a frame, and a runner without a GPU can take seconds for the one that brings the grid back
+    await p.waitFor('the close handler', `location.hash === ''`).catch(() => {});
     check('presets: the focus returns to the card that opened it', await p.ev(`document.activeElement && document.activeElement.closest('.pcard') && document.activeElement.closest('.pcard').dataset.id === ${JSON.stringify(REACTIVE)}`));
     check('presets: closing the detail clears the hash', (await p.ev('location.hash')) === '');
     await p.settled();
