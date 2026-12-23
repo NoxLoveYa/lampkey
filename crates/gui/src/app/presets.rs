@@ -9,7 +9,7 @@ mod list;
 
 use std::rc::Rc;
 
-use led_core::{Layout, Profile, effect::MAX_LAYERS, ipc::Request, preset::Preset};
+use led_core::{Layout, Profile, ipc::Request, preset::Preset};
 use slint::VecModel;
 
 pub(super) use self::card::{board_name, use_key};
@@ -324,16 +324,7 @@ impl App {
             let text = format!("{} is on {} already", placed.name, self.look_name());
             return self.toast(&text);
         }
-        let laid = self.with_draft(|d| {
-            let room = d.profile().layers.len() + placed.layers.len() <= MAX_LAYERS;
-            // From the lowest up: a new layer goes on top of its role.
-            room && placed
-                .layers
-                .iter()
-                .rev()
-                .all(|l| d.add_preset_layer(l.clone()))
-        });
-        if laid != Some(true) {
+        if self.with_draft(|d| d.lay_over(&placed.layers)) != Some(true) {
             return self.show_error("A look has at most 16 layers. Remove one to add another.");
         }
         let text = format!("{} lies on {} now", placed.name, self.look_name());

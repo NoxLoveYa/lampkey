@@ -21,6 +21,7 @@ use crate::{
     presets::{Entry, Fetch, Source},
     roles,
     sample::with_layout,
+    stack,
 };
 
 /// This many colours have a dot, and this many effects a name; the rest is a number.
@@ -432,10 +433,7 @@ impl App {
         };
         // What "Use" would make of it.
         if roles::lies_over(&layers) {
-            let look = layers_in_use(s);
-            let new = |l: &&Layer| !layers.contains(l);
-            let below: Vec<Layer> = look.iter().filter(new).cloned().collect();
-            layers.extend(below);
+            layers = stack::lay_over(layers_in_use(s), &layers).0;
         }
         StageView {
             source: Shows::Layers {

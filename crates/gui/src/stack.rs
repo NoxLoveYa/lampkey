@@ -19,6 +19,20 @@ pub fn insert_index(layers: &[Layer], kind: EffectKind) -> usize {
         .unwrap_or(layers.len())
 }
 
+/// `look` with the layers of `preset` that it lacks, each where its role belongs (`layers[0]` on top), and the place
+/// of the one laid last. "Use" of a preset without a base does this, and the preview of one shows it.
+pub fn lay_over(look: &[Layer], preset: &[Layer]) -> (Vec<Layer>, Option<usize>) {
+    let mut merged = look.to_vec();
+    let mut last = None;
+    // From the lowest up: a new layer goes on top of its role.
+    for layer in preset.iter().rev().filter(|l| !look.contains(l)) {
+        let at = insert_index(&merged, layer.effect.kind());
+        merged.insert(at, layer.clone());
+        last = Some(at);
+    }
+    (merged, last)
+}
+
 /// The layer whose place a card held at `(x, y)` takes: `x` and `y` count cards from the first one, `columns` are side
 /// by side. Past an end of a row it is the last one there. `None`: it is held away from the pile.
 pub fn pile_index((x, y): (f32, f32), columns: usize, len: usize) -> Option<usize> {
@@ -82,6 +96,17 @@ mod tests {
         // A base that was dragged over a reactive layer is not what the look stands on.
         assert_eq!(insert_index(&stack(&[Static, PRESS]), Wave), 2);
         assert_eq!(insert_index(&stack(&[PRESS]), DRIFT), 1);
+    }
+
+    #[test]
+    fn a_preset_is_laid_with_only_the_layers_the_look_lacks() {
+        use EffectKind::*;
+        let look = stack(&[PRESS, Static]);
+        let (merged, last) = lay_over(&look, &stack(&[Paint, PRESS, Wave]));
+        assert_eq!(merged, stack(&[Paint, PRESS, Wave, Static]));
+        assert_eq!(last, Some(0));
+        // All there already: nothing changes.
+        assert_eq!(lay_over(&merged, &look), (merged.clone(), None));
     }
 
     #[test]
