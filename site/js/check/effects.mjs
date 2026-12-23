@@ -122,6 +122,9 @@ export async function effectSettingsChecks() {
       await pick(p, id);
       const look = looking(p, id);
       if (JSON.stringify(await p.ev(ROWS)) !== JSON.stringify(settings.map((d) => d.id)) || (await look.settings())) wrong.push(`${id}: rows`);
+      const written = await p.ev(`[...document.querySelectorAll('.dial output')].map((o) => parseFloat(o.textContent))`);
+      const defaults = settings.filter((d) => d.unit !== 'choice').map((d) => d.default);
+      if (JSON.stringify(written) !== JSON.stringify(defaults)) wrong.push(`${id}: ${written} shown for the defaults ${defaults}`);
       for (const end of ['max', 'min']) {
         for (const dial of settings) {
           if (dial.unit === 'choice') await p.ev(`document.querySelector('.dial[data-dial="${dial.id}"] input[value="${end === 'max' ? dial.max : dial.min}"]').click()`);
