@@ -1,8 +1,9 @@
 //! One big soft body that crouches, leaps, lands flat and wobbles.
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::jelly};
 
 use super::super::{
+    laps::mix,
     noise::hash,
     space::positions,
     stepper::Stepper,
@@ -26,12 +27,26 @@ const FASTEST: f32 = 0.85;
 /// Seconds it sits after landing, and the last part of that when it crouches for the leap.
 const SIT: f32 = 1.7;
 const CROUCH: f32 = 0.45;
+/// Seconds in which a key follows the light once a setting is changed: away from the usual shape the edges would flash
+/// more often than the WCAG limit allows.
+const EASE: f32 = 0.15;
 /// How tall it may get, 1 being round. The width makes up for it.
 const TALL: [f32; 2] = [0.55, 1.5];
 
 pub(crate) struct Jelly {
     colors: Vec<Rgb>,
     speed: f32,
+    /// Its radius at rest, as a part of the board's height.
+    round: f32,
+    /// How high it leaps, of the usual.
+    leap: f32,
+    /// Seconds it sits after landing.
+    sit: f32,
+    /// What calms the spring.
+    calm: f32,
+    /// Whether keys follow slowly, and the cover and shade each has reached.
+    eased: bool,
+    seen: Vec<[f32; 2]>,
     steps: Stepper,
     size: [f32; 2],
     body: Body,
@@ -52,10 +67,23 @@ struct Body {
 }
 
 impl Jelly {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            round: SIZE * dials.part(&jelly::SIZE),
+            leap: dials.part(&jelly::LEAP),
+            sit: SIT * dials.part(&jelly::SIT),
+            calm: CALM / dials.part(&jelly::WOBBLE),
+            eased: !dials.is_empty(),
+            seen: Vec::new(),
             steps: Stepper::new(STEP, MAX_STEPS),
             size: [0.0; 2],
             body: Body {
@@ -72,7 +100,7 @@ impl Jelly {
     }
 
     fn radius(&self) -> f32 {
-        (self.size[1] * SIZE).min(self.size[0] * 0.4).max(0.3)
+        (self.size[1] * self.round).min(self.size[0] * 0.4).max(0.3)
     }
 
     /// Drops it in from the top when the board is new or another size.
@@ -107,10 +135,10 @@ impl Jelly {
             }
             Some(sat) => {
                 *sat += wobble;
-                if *sat > SIT - CROUCH {
+                if *sat > self.sit - CROUCH {
                     shape = 0.62;
                 }
-                if *sat > SIT {
+                if *sat > self.sit {
                     body.leaps += 1;
                     // To another part of the board: far enough to be a leap.
                     let goal = w * (0.15 + 0.7 * hash(body.leaps, 1, 0));
@@ -120,14 +148,14 @@ impl Jelly {
                     }
                     // Just under the top edge at the highest point.
                     let rise = (h - 2.2 * r).max(0.3) * (0.75 + 0.25 * hash(body.leaps, 2, 0));
-                    let up = (2.0 * GRAVITY * rise).sqrt();
+                    let up = (2.0 * GRAVITY * rise * self.leap).sqrt();
                     body.vel = [way / (2.0 * up / GRAVITY), -up];
                     body.stretch += 6.0;
                     body.sat = None;
                 }
             }
         }
-        body.stretch += ((shape - body.tall) * SPRING - body.stretch * CALM) * wobble;
+        body.stretch += ((shape - body.tall) * SPRING - body.stretch * self.calm) * wobble;
         body.tall += body.stretch * wobble;
         if !(TALL[0]..=TALL[1]).contains(&body.tall) {
             body.tall = body.tall.clamp(TALL[0], TALL[1]);
@@ -138,7 +166,7 @@ impl Jelly {
         } else {
             0.0
         };
-        body.tip += ((pull - body.lean) * SPRING * 0.6 - body.tip * CALM) * wobble;
+        body.tip += ((pull - body.lean) * SPRING * 0.6 - body.tip * self.calm) * wobble;
         body.lean = (body.lean + body.tip * wobble).clamp(-0.5, 0.5);
         // The walls push it narrow.
         let wide = r / body.tall;
@@ -165,18 +193,33 @@ impl Effect for Jelly {
         }
         let r = self.radius();
         let body = &self.body;
-        for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
+        // The first picture is there at once.
+        let follow = if self.seen.len() == out.len() {
+            1.0 - (-ctx.dt.as_secs_f32() / EASE).exp()
+        } else {
+            1.0
+        };
+        self.seen.resize(out.len(), [0.0; 2]);
+        for ((px, [x, y]), seen) in out.iter_mut().zip(positions(ctx)).zip(&mut self.seen) {
             let v = (y - body.pos[1]) / (r * body.tall);
             let u = (x - body.pos[0] + v * r * body.lean) / (r / body.tall);
             // A little square: a soft body, not a ball.
             let d = (u.abs().powf(2.4) + v.abs().powf(2.4)).powf(1.0 / 2.4);
-            let a = alpha(1.0 - smoothstep(0.7, 1.35, d));
+            let shine = 1.0 - smoothstep(0.1, 1.0, (u + 0.4).hypot(v + 0.45));
+            let rim = smoothstep(0.5, 1.0, d);
+            let cover = 1.0 - smoothstep(0.7, 1.35, d);
+            let shade = (0.6 + 0.4 * shine.max(rim * 0.6)).min(1.0);
+            let now = [cover, shade];
+            if self.eased {
+                *seen = [0, 1].map(|i| mix([seen[i], now[i]], follow));
+            } else {
+                *seen = now;
+            }
+            let a = alpha(seen[0]);
             if a > 0 {
-                let shine = 1.0 - smoothstep(0.1, 1.0, (u + 0.4).hypot(v + 0.45));
-                let rim = smoothstep(0.5, 1.0, d);
                 let at = 0.45 + 0.3 * u + 0.35 * v - 0.6 * shine;
                 let color = gradient::open(&self.colors, at);
-                *px = Rgba::new(dim(color, (0.6 + 0.4 * shine.max(rim * 0.6)).min(1.0)), a);
+                *px = Rgba::new(dim(color, seen[1]), a);
             }
         }
         next_frame(ctx.t)

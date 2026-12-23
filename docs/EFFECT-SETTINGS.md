@@ -277,12 +277,12 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | | foam | Foam | 0 / 100 / 200% | width 0.13, traces 0.45 |
 | Pool light | mesh | Mesh size | 70 / 100 / 200% | `MESH` |
 | | line | Line width | 60 / 100 / 150% | `LINE` |
-| | floor | Water light | 0 / 12 / 40% | `FLOOR` |
+| | floor | Water light | 12 / 12 / 40% | inline 0.12 |
 | | drift | Drift | 0 / 100 / 200% | `DRIFT` |
 | Rain | drops | Drops | 30 / 100 / 140% | 1 / `PERIOD`, `DENSEST` |
 | | tail | Drop length | 1 / 2.6 / 5 keys | `TAIL` |
-| | wind | Wind | 0 / 100 / 300% | `WIND` |
-| | splash | Splash | 0 / 100 / 200% | `SPREAD`, `SPRAY` |
+| | wind | Wind | 0 / 100 / 400% | `WIND` |
+| | splash | Splash | 0 / 100 / 200% | reach 1.7 keys, `SPRAY` |
 | Snowfall | flakes | Flakes | 30 / 100 / 250% | 1 / `AREA` |
 | | size | Flake size | 70 / 100 / 160% | radius 1.05 |
 | | deep | Snow depth | 0 / 42 / 80% | `DEEP` |
@@ -310,29 +310,31 @@ Painted keys has none. Breathing changes colour in the dark, so above `low` 0 it
 | Ink in water | drops | Drops | 50 / 100 / 160% | 1 / `LANE` |
 | | size | Spread | 60 / 100 / 150% | `END` |
 | | curl | Curl | 0 / 100 / 220% | `CURL` |
-| Oil slick | bands | Band width | 50 / 100 / 200% | 1 / `BANDS` |
+| Oil slick | bands | Band width | 60 / 100 / 200% | `WIDTH` |
 | | bend | Bends | 0 / 100 / 180% | `BEND` |
-| | dark | Dark film | 0 / 97 / 100% | depth 0.97 |
+| | dark | Dark film | 0 / 100 / 150% | gap 0.62, 0.21 |
 | Vortex | arms | Arms | 1 / 2 / 3 | `ARMS` |
 | | wind | Winding | 0 / 100 / 220% | `WIND` |
 | | hole | Hole size | 0.4 / 1 / 2.5 keys | `HOLE` |
 | Kaleidoscope | mirrors | Mirrors | 3 / 6 / 12 | `MIRRORS` |
-| | size | Shape size | 60 / 100 / 180% | 1 / zoom |
-| | breathe | In and out | 0 / 100 / 170% | 0.28, 0.12 |
-| | dark | Dark between | 40 / 100 / 160% | inline 0.05, 1.3 |
+| | size | Shape size | 70 / 100 / 170% | `WIDTH` |
+| | breathe | In and out | 0 / 100 / 170% | `BREATH` |
+| | dark | Dark between | 40 / 100 / 160% | gap 0.5, 0.12 |
 | Fireflies | count | Fireflies | 40 / 100 / 200% | 1 / `AREA` |
-| | size | Glow size | 1 / 1.6 / 2.6 keys | `GLOW` |
-| | blink | Between blinks | 60 / 100 / 300% | `BLINK` |
+| | size | Glow size | 1.4 / 1.8 / 3 keys | halo radius |
+| | blink | Between blinks | 60 / 100 / 180% | `BLINK` |
 | | chorus | All together | At times, Never, Always | `CHORUS` |
 | Snake | short | Start length | 2 / 4 / 12 | `SHORT` |
 | | grow | Growth | 1 / 2 / 6 | `GROWTH` |
-| | full | Longest | 15 / 45 / 70% | `FULL` |
+| | full | Longest | 25 / 45 / 70% | `FULL` |
 
 - **Tide**: the cycle becomes `SWELL + (rest_low + rest_high) * speed` scene seconds. While it rests the shore keeps its small chop,
   so it looks alive. The height a wave loses to `uneven` is a share of the way from `low` to `high`, so both hold on a narrow
   range too, and no wave falls below `low` + 10 %. `low` stops at 10: at 0 a long rest without foam leaves the board black.
-- Plankton, Jelly and Pool light hold the WCAG limit themselves, so their ranges are narrow and may have to shrink. Pool light at
-  `mesh` 70 is the likeliest to fail. The rate of Plankton's darts and twinkle is not offered: faster would flicker.
+- Plankton, Jelly and Pool light hold the WCAG limit themselves, so their ranges are narrow. Plankton and Jelly pass it only just
+  as they come: once one of their settings is changed, each key follows the light within 0.15 s (`EASE`), and the whole range
+  holds. The rate of Plankton's darts and twinkle is not offered: faster would flicker.
+- Pool light's `floor` starts at its default: nobody can see the way from 12 to 0.
 - Snowfall's snow is hard to see while it is thin; `deep` and `size` are its remedy.
 
 ### 5.4 Reactive, liquid and slow (`dial/reactive_slow.rs`)

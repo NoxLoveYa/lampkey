@@ -2,7 +2,7 @@
 
 use std::f32::consts::TAU;
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::snowfall};
 
 use super::super::{
     laps::{mix, turn},
@@ -18,14 +18,19 @@ const STEP: f32 = 1.0 / 30.0;
 const MAX_STEPS: u32 = 8;
 /// Keys per flake, and the most flakes.
 const AREA: f32 = 9.0;
-const MAX_FLAKES: usize = 24;
+const MAX_FLAKES: usize = 60;
+/// Radius of a flake in key units: its full light, and where it ends.
+const FLAKE: [f32; 2] = [0.25, 1.05];
+/// Key units a flake is blown sideways per key it falls in full wind. It leaves the board this far beside it, out of
+/// sight, and comes back at the other side.
+const WIND: f32 = 1.2;
+const BESIDE: f32 = 2.5;
 /// Key units per second, for the slowest and the fastest flake.
 const FALL: [f32; 2] = [0.8, 1.5];
 /// The snow a flake leaves: rows high and key units wide to each side.
 const PILE: f32 = 0.42;
 const PILE_RADIUS: f32 = 1.7;
-/// It melts once it is this part of the board deep on average, down to `BARE` rows, at `MELT` rows a second.
-const DEEP: f32 = 0.42;
+/// It melts once it is deep enough, down to `BARE` rows, at `MELT` rows a second.
 const BARE: f32 = 0.06;
 const MELT: f32 = 0.4;
 /// Columns of snow per key unit, and the most of them.
@@ -42,6 +47,13 @@ struct Flake {
 pub(crate) struct Snowfall {
     colors: Vec<Rgb>,
     speed: f32,
+    /// How many flakes, of the usual, and their radius.
+    count: f32,
+    flake: [f32; 2],
+    /// The snow melts once it is this part of the board deep on average.
+    deep: f32,
+    /// Key units sideways per key a flake falls.
+    wind: f32,
     steps: Stepper,
     size: [f32; 2],
     flakes: Vec<Flake>,
@@ -53,10 +65,21 @@ pub(crate) struct Snowfall {
 }
 
 impl Snowfall {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            count: dials.part(&snowfall::FLAKES),
+            flake: FLAKE.map(|r| r * dials.part(&snowfall::SIZE)),
+            deep: dials.part(&snowfall::DEEP),
+            wind: WIND * dials.part(&snowfall::WIND),
             steps: Stepper::new(STEP, MAX_STEPS),
             size: [0.0; 2],
             flakes: Vec::new(),
@@ -67,7 +90,7 @@ impl Snowfall {
     }
 
     /// A new flake at `y`.
-    fn flake(&mut self, y: f32) -> Flake {
+    fn make(&mut self, y: f32) -> Flake {
         self.made += 1;
         let r = |salt| hash(self.made, salt, 0);
         Flake {
@@ -87,10 +110,10 @@ impl Snowfall {
         let columns = (size[0] * COLUMNS).ceil() as usize + 1;
         self.snow = vec![0.0; columns.clamp(1, MAX_COLUMNS)];
         self.flakes.clear();
-        let count = ((size[0] * size[1] / AREA).ceil() as usize).clamp(1, MAX_FLAKES);
+        let count = ((size[0] * size[1] / AREA * self.count).ceil() as usize).clamp(1, MAX_FLAKES);
         for i in 0..count {
             let y = size[1] * (i as f32 / count as f32 * 1.3 - 0.4);
-            let flake = self.flake(y);
+            let flake = self.make(y);
             self.flakes.push(flake);
         }
     }
@@ -107,9 +130,15 @@ impl Snowfall {
     }
 
     fn step(&mut self) {
-        let h = self.size[1];
+        let [w, h] = self.size;
+        // Deeper than it lies on average, or it would never melt.
+        let heap = h * 0.7_f32.max(self.deep + 0.15);
         for i in 0..self.flakes.len() {
             self.flakes[i].y += self.flakes[i].fall * STEP;
+            if self.wind != 0.0 {
+                let x = self.flakes[i].x + self.flakes[i].fall * self.wind * STEP;
+                self.flakes[i].x = (x + BESIDE).rem_euclid(w + 2.0 * BESIDE) - BESIDE;
+            }
             let (x, y) = (self.flakes[i].x, self.flakes[i].y);
             if y < h - self.depth(x) - 0.3 {
                 continue;
@@ -117,11 +146,11 @@ impl Snowfall {
             if !self.melting {
                 for (c, snow) in self.snow.iter_mut().enumerate() {
                     let d = ((c as f32 / COLUMNS - x) / PILE_RADIUS).abs().min(1.0);
-                    *snow = (*snow + PILE * (1.0 - d * d).powi(2)).min(h * 0.7);
+                    *snow = (*snow + PILE * (1.0 - d * d).powi(2)).min(heap);
                 }
             }
             let above = -0.6 - 1.5 * hash(self.made, 9, 0);
-            self.flakes[i] = self.flake(above);
+            self.flakes[i] = self.make(above);
         }
         let mean = self.snow.iter().sum::<f32>() / self.snow.len() as f32;
         if self.melting {
@@ -131,7 +160,7 @@ impl Snowfall {
             }
             self.melting = mean > BARE;
         } else {
-            self.melting = mean > h * DEEP;
+            self.melting = mean > h * self.deep;
         }
     }
 }
@@ -154,7 +183,7 @@ impl Effect for Snowfall {
             let mut at = 0.25 + 0.75 * deep;
             for flake in &self.flakes {
                 let dx = x - flake.x - 0.7 * (sway + flake.phase).sin();
-                let light = 1.0 - smoothstep(0.25, 1.05, dx.hypot(y - flake.y));
+                let light = 1.0 - smoothstep(self.flake[0], self.flake[1], dx.hypot(y - flake.y));
                 if light > level {
                     (level, at) = (light, 0.4 * (1.0 - light));
                 }
@@ -190,5 +219,25 @@ mod tests {
         }
         assert!((3..=15).contains(&melts), "{melts} thaws in 5 minutes");
         assert!((2.0..=3.5).contains(&deepest), "{deepest}");
+    }
+
+    /// However deep it may lie, it melts at some time, also while the wind blows flakes past the edges.
+    #[test]
+    fn snow_melts_at_both_ends_of_its_depth() {
+        for deep in [0.0, 80.0] {
+            let mut p = Params::new(vec![Rgb::WHITE], 1.0, led_core::Direction::Down);
+            p.dials.set(snowfall::ALL, "deep", deep);
+            p.dials.set(snowfall::ALL, "wind", -100.0);
+            let mut scene = Snowfall::new(p);
+            scene.fit([15.0, 5.0]);
+            let mut melted = false;
+            for _ in 0..(300.0 / STEP) as usize {
+                scene.step();
+                melted |= scene.melting;
+                let beside = -BESIDE..=15.0 + BESIDE;
+                assert!(scene.flakes.iter().all(|f| beside.contains(&f.x)));
+            }
+            assert!(melted, "{deep}");
+        }
     }
 }
