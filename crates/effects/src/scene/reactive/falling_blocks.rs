@@ -155,6 +155,8 @@ impl Pile {
 
     /// A block that just landed on a tower slides down a lower side of it; on the highest pile it pushes the lowest out.
     fn settle(&mut self) {
+        // Where piles may be high, towers may be steep.
+        let steep = self.highest.saturating_sub(1).max(1) as f32;
         for i in (0..self.blocks.len()).rev() {
             let Block { column, level, .. } = self.blocks[i];
             if self.blocks[i].landed != Some(0.0) || self.blocks[i].sinks {
@@ -166,7 +168,7 @@ impl Pile {
                 .into_iter()
                 .filter_map(|side| Some((side, column.checked_add_signed(side)?)))
                 .filter(|&(_, to)| to < self.columns)
-                .find(|&(_, to)| self.top(to) <= level - 1.5);
+                .find(|&(_, to)| self.top(to) <= level - steep + 0.5);
             if let Some((side, to)) = lower {
                 let mut b = self.blocks.remove(i);
                 (b.column, b.off, b.landed) = (to, -side as f32, None);

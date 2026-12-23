@@ -26,6 +26,8 @@ const DARK: f32 = 0.7;
 const DARKER: f32 = 0.42;
 /// How much a fan darkens what it lies on, one key around it.
 const SHADOW: f32 = 0.35;
+/// With less room than this a fan has one paper and no rim: small ones are told apart by their colour.
+const CROWDED: f32 = 0.6;
 /// More than this many presses at once drop the oldest.
 const MAX_FANS: usize = 24;
 
@@ -58,26 +60,28 @@ impl PaperFan {
     /// How far a fan is open, `0.0..=1.0`, and whether it is folding. `None` when it is gone.
     fn unfolded(&self, n: Times, room: f32) -> Option<(f32, bool)> {
         let opens = OPEN.max(SOFT * self.speed);
-        let shown = n.held.max(opens + SHOWN);
-        if n.age < shown {
+        let shown = n.held.max(opens + SHOWN * room);
+        if n.age <= shown {
             return Some(((n.age / opens).min(1.0), false));
         }
         // Among many it folds sooner, to make room for the next.
-        let left = 1.0 - (n.age - shown) / (self.fold * room);
+        let left = 1.0 - (n.age - shown) / (self.fold * room * room);
         (left > 0.0).then_some((left, true))
     }
 
-    /// The colour of the rib `i`.
-    fn rib(&self, i: usize) -> Rgb {
+    /// The colour of the rib `i`, on a fan of `one` paper or of all.
+    fn rib(&self, i: usize, one: Option<u32>) -> Rgb {
         let paper = match self.colors.len() {
             1 => &self.colors[..],
             _ => &self.colors[1..],
         };
-        let dark = if paper.len() < 2 { DARKER } else { DARK };
-        dim(
-            paper[i % paper.len()],
-            if i.is_multiple_of(2) { 1.0 } else { dark },
-        )
+        let dark = if paper.len() < 2 || one.is_some() {
+            DARKER
+        } else {
+            DARK
+        };
+        let color = paper[one.map_or(i, |n| n as usize) % paper.len()];
+        dim(color, if i.is_multiple_of(2) { 1.0 } else { dark })
     }
 }
 
@@ -109,6 +113,7 @@ impl Effect for PaperFan {
             };
             let small = self.size * (0.35 + 0.65 * fan.room);
             let size = small + (self.size - small) * smoothstep(0.25, 0.6, n.held);
+            let one = (fan.room < CROWDED).then_some(fan.order);
             let swing = SWING * smoothstep(0.3, 1.0, n.held) * open;
             let sway = swing * (n.age * TAU / SWAY).sin();
             let shown = snapped(open, self.ribs) * self.opening;
@@ -125,11 +130,14 @@ impl Effect for PaperFan {
                 // Key units inside the edge.
                 let sides = (from_left * r).min((shown - from_left) * r);
                 let inside = sides.min(size + 0.15 - r);
-                if inside > -0.3 {
+                if inside > -0.2 {
                     let rib = (from_left / self.opening * self.ribs).max(0.0) as usize;
-                    let edge = smoothstep(size - 0.95, size - 0.6, r);
-                    let there = (inside / 0.6 + 0.5).min(1.0) * (open * self.ribs).min(1.0);
-                    let mut paint = Rgba::opaque(self.rib(rib.min(self.ribs as usize - 1)));
+                    let edge = match one {
+                        Some(_) => 0.0,
+                        None => smoothstep(size - 0.95, size - 0.6, r),
+                    };
+                    let there = (inside / 0.4 + 0.5).min(1.0) * (open * self.ribs).min(1.0);
+                    let mut paint = Rgba::opaque(self.rib(rib.min(self.ribs as usize - 1), one));
                     over(&mut paint, rim, edge);
                     over(px, paint.rgb, there);
                 } else if px.a > 0 {

@@ -1,5 +1,5 @@
 //! Reactive: a zip in the row of the key. Two sliders run off to both sides and the lining shows between them, a
-//! long lens that is widest at the key. Held, it stays open; let go, the sliders come back and meet on the key.
+//! long lens that is widest at the key. Held, it stays open; let go, the sliders come back and meet on the key. Openings that meet are one.
 
 use led_core::{Rgb, dial::zip};
 
@@ -53,6 +53,26 @@ impl Zip {
     }
 }
 
+/// One opening as it is now.
+struct Gap {
+    x: f32,
+    y: f32,
+    /// Key units to the left and right slider.
+    tips: [f32; 2],
+    lining: Rgb,
+    age: f32,
+    /// 1, and down to 0 after the sliders met.
+    there: f32,
+}
+
+impl Gap {
+    /// `x` in the row at `y` is between its sliders.
+    fn holds(&self, x: f32, y: f32) -> bool {
+        let inside = x > self.x - self.tips[0] + 0.05 && x < self.x + self.tips[1] - 0.05;
+        inside && (y - self.y).abs() < 0.5
+    }
+}
+
 /// Key units a zip with this much `room` wants to open to each side, and the part of that still open.
 fn opening(n: Times, room: f32, reach: f32, close: f32) -> (f32, f32) {
     let tap = (TAP * room * room * room).clamp(1.5, reach);
@@ -75,48 +95,76 @@ impl Effect for Zip {
             .retain(ctx.t, self.speed, |n| n.age < n.held.max(TAPPED) + life);
         let last = self.colors.len().saturating_sub(1);
         let metal = self.colors.get(last).copied().unwrap_or_default();
-        for zip in self.zips.iter() {
-            let n = zip.times(ctx.t, self.speed);
-            let (full, open) = opening(n, zip.room, self.reach, self.close);
-            let lining = match last {
-                0 => dim(metal, PLAIN),
-                _ => self.colors[zip.order as usize % last],
-            };
-            // The sliders stop at the ends of the row, and both start back from there at the same time.
-            let [x0, y0] = zip.pos;
-            let mut ends = [0.0f32; 2];
-            for [x, y] in positions(ctx) {
-                if (y - y0).abs() < 0.5 {
-                    ends = [ends[0].max(x0 - x), ends[1].max(x - x0)];
+        let gaps: Vec<Gap> = (self.zips.iter())
+            .map(|zip| {
+                let n = zip.times(ctx.t, self.speed);
+                let (full, open) = opening(n, zip.room, self.reach, self.close);
+                // The sliders stop at the ends of the row, and both start back from there at the same time.
+                let [x0, y0] = zip.pos;
+                let mut ends = [0.0f32; 2];
+                for [x, y] in positions(ctx) {
+                    if (y - y0).abs() < 0.5 {
+                        ends = [ends[0].max(x0 - x), ends[1].max(x - x0)];
+                    }
+                }
+                Gap {
+                    x: x0,
+                    y: y0,
+                    tips: ends.map(|end| full.min(end) * open),
+                    lining: match last {
+                        0 => dim(metal, PLAIN),
+                        _ => self.colors[zip.order as usize % last],
+                    },
+                    age: n.age,
+                    there: 1.0
+                        - ((n.age - n.held.max(TAPPED) - self.close) / GLINT).clamp(0.0, 1.0),
+                }
+            })
+            .collect();
+        // First what shows beside the rows, so no row in front is darkened by it.
+        for gap in &gaps {
+            for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
+                let (dx, dy) = (x - gap.x, (y - gap.y).abs());
+                // 1 in the outermost row that opens, more in the ones between.
+                let deep = 1.0 + self.beside - dy;
+                let wide = (LENS * deep).min(gap.tips[usize::from(dx >= 0.0)]);
+                if dy >= 0.5 && deep > 0.0 && wide > dx.abs() {
+                    let light = (0.55 * deep).min(0.85) * (1.0 - 0.6 * dx.abs() / wide);
+                    over(px, dim(gap.lining, light), (wide - dx.abs()) / 0.8);
                 }
             }
-            let tips = ends.map(|end| full.min(end) * open);
-            let sliders = [x0 - tips[0], x0 + tips[1]];
-            let near = sliders.map(|x| Nearest::to(ctx, |_| x));
-            let glint = ((n.age - n.held.max(TAPPED) - self.close) / GLINT).clamp(0.0, 1.0);
+        }
+        for gap in &gaps {
             for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
-                let (dx, dy) = (x - x0, (y - y0).abs());
-                let tip = tips[usize::from(dx >= 0.0)];
-                let inside = tip - dx.abs();
-                if dy < 0.5 {
-                    if open > 0.0 {
-                        over(px, lining, inside / 0.8 + 0.5);
-                    }
-                    let slider = (0..2)
-                        .map(|i| near[i].line(y, (x - sliders[i]).abs()))
-                        .fold(0.0, f32::max);
-                    over(px, metal, slider * self.slider * (1.0 - glint));
-                    // Without a slider the key itself still answers, and lets go softly.
-                    if dx == 0.0 {
-                        over(px, lining, (1.0 - self.slider) * (1.0 - glint));
-                    }
+                let dx = x - gap.x;
+                if (y - gap.y).abs() >= 0.5 {
+                    continue;
+                }
+                let tip = gap.tips[usize::from(dx >= 0.0)];
+                if tip > 0.0 {
+                    over(px, gap.lining, (tip - dx.abs()) / 0.8 + 0.5);
+                }
+                // Without a slider the key itself still answers, and lets go softly.
+                if dx == 0.0 {
+                    over(px, gap.lining, (1.0 - self.slider) * gap.there);
+                }
+            }
+        }
+        for (i, gap) in gaps.iter().enumerate() {
+            // Two openings that meet are one: only its outer ends have a slider. A new one shows its own first.
+            let young = 1.0 - smoothstep(0.06, 0.16, gap.age / self.speed);
+            for x0 in [gap.x - gap.tips[0], gap.x + gap.tips[1]] {
+                let inside = |(j, other): (usize, &Gap)| j != i && other.holds(x0, gap.y);
+                let shown = if gaps.iter().enumerate().any(inside) {
+                    young
                 } else {
-                    // 1 in the outermost row that opens, more in the ones between.
-                    let deep = 1.0 + self.beside - dy;
-                    let wide = (LENS * deep).min(tip);
-                    if deep > 0.0 && wide > dx.abs() {
-                        let light = (0.55 * deep).min(0.85) * (1.0 - 0.6 * dx.abs() / wide);
-                        over(px, dim(lining, light), (wide - dx.abs()) / 0.8);
+                    1.0
+                };
+                let near = Nearest::to(ctx, |_| x0);
+                for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
+                    if (y - gap.y).abs() < 0.5 {
+                        let line = near.line(y, (x - x0).abs());
+                        over(px, metal, line * self.slider * gap.there * shown);
                     }
                 }
             }

@@ -15,9 +15,10 @@ use super::{
 };
 use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
-/// Seconds at speed 1.0 the sides take to spread from the border at the first press, and real seconds at least.
-const SPREAD: f32 = 0.3;
-const SOFT: f32 = 0.2;
+/// Seconds at speed 1.0 the sides take to spread over a whole board from the border at the first press, and real
+/// seconds at least.
+const SPREAD: f32 = 0.6;
+const SOFT: f32 = 0.4;
 /// The spring that pulls the border to its place, per second: there within 0.15 s and a little too far.
 const PULL: f32 = 24.0;
 const DAMP: f32 = 0.42;
@@ -27,7 +28,7 @@ const REST: f32 = 2.0;
 const FADE: f32 = 1.0;
 /// Seconds the winner glows, and real seconds at least.
 const WIN: f32 = 0.6;
-const WIN_SOFT: f32 = 0.5;
+const WIN_SOFT: f32 = 0.8;
 /// The light of a side next to the border, and its share left at the edge of the board.
 const SIDE: f32 = 0.68;
 const EDGE: f32 = 0.2;
@@ -166,15 +167,16 @@ impl Effect for TugOfWar {
 
         let n = self.colors.len();
         let (left, right) = (self.colors[0], self.colors[n - 1]);
+        let ahead = self.round.as_ref().map_or(0.0, |(border, _)| border.at);
+        let line = if n > 2 {
+            self.colors[n / 2]
+        } else {
+            // Of the side that is ahead.
+            let pale = |c| blend(vivid(c), Rgb::WHITE, PALE);
+            blend(pale(right), pale(left), 0.5 + ahead / 2.0)
+        };
         if let Some((border, spread)) = &self.round {
             let middle = half + border.at;
-            let line = if n > 2 {
-                self.colors[n / 2]
-            } else {
-                // Of the side that is ahead.
-                let pale = |c| blend(vivid(c), Rgb::WHITE, PALE);
-                blend(pale(right), pale(left), 0.5 + border.at / 2.0)
-            };
             let across = |y: f32| {
                 let side = if (y as usize).is_multiple_of(2) {
                     0.5
@@ -189,7 +191,7 @@ impl Effect for TugOfWar {
             let flood = border.won.map(|(left_won, age)| {
                 let t = age / WIN.max(WIN_SOFT * self.speed);
                 let color = if left_won { left } else { right };
-                (color, smoothstep(0.0, 0.4, t), smoothstep(1.0, 0.6, t))
+                (color, smoothstep(0.0, 0.45, t), smoothstep(1.0, 0.65, t))
             });
             let beside = SIDE * (2.0 * self.glow).min(1.0);
             let far = EDGE + (1.0 - EDGE) * (2.0 * self.glow - 1.0).max(0.0);
@@ -199,7 +201,7 @@ impl Effect for TugOfWar {
                 let room = if d < 0.0 { middle } else { 2.0 * half - middle };
                 let close = (1.0 - d.abs() / room.max(1.0)).clamp(0.0, 1.0).powf(1.7);
                 let light = beside * (far + (1.0 - far) * close);
-                let shown = (spread * (half + 2.0) - d.abs()).clamp(0.0, 1.0) * there;
+                let shown = (spread * (2.0 * half + 2.0) - d.abs()).clamp(0.0, 1.0) * there;
                 over(px, dim(if d < 0.0 { left } else { right }, light), shown);
                 over(px, line, near.line(y, d.abs()) * there);
                 if let Some((color, rises, stays)) = flood {
@@ -210,7 +212,11 @@ impl Effect for TugOfWar {
         }
         for key in self.keys.iter() {
             let glow = 1.0 - key.times(ctx.t, self.speed).gone.unwrap_or(0.0) / KEY;
-            let color = vivid(if key.pos[0] < half { left } else { right });
+            let color = match key.key {
+                KeyId::Space => line,
+                _ if key.pos[0] < half => vivid(left),
+                _ => vivid(right),
+            };
             for (px, pos) in out.iter_mut().zip(positions(ctx)) {
                 let level = smoothstep(1.25, 0.35, distance(pos, key.pos)) * glow;
                 if level > 0.0 {
