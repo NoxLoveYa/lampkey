@@ -10,6 +10,6 @@
                   "colors": ["#ffffff"],
                   "settings": { "size": 3.2, "rod": 0, "trail": 0 } }, "blend": "contrast" },
     { "effect": { "type": "wave", "speed": 0.3, "direction": "right",
-                  "colors": ["#ffd23a", "#ff8ab8", "#8affd0"] } }
+                  "colors": ["#ffd020", "#ff6aa8", "#b48aff", "#6affc8"] } }
   ]
 }

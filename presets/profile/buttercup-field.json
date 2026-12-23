@@ -9,6 +9,6 @@
     { "effect": { "type": "scene", "scene": "butterflies", "speed": 0.8, "direction": "right",
                   "colors": ["#fff27a", "#ffc400"] }, "blend": "cover" },
     { "effect": { "type": "static", "direction": "down",
-                  "colors": ["#2ea81e", "#7ad030"] }, "brightness": 0.4 }
+                  "colors": ["#10a030", "#4cd020"] }, "brightness": 0.5 }
   ]
 }
