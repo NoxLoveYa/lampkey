@@ -208,7 +208,7 @@ const CLOSE: [&str; 13] = [
     "fireflies",
 ];
 /// Shown whole though they react to typing: their answer to a key goes across the board.
-const WIDE: [&str; 11] = [
+const WIDE: [&str; 12] = [
     "ripple",
     "supernova",
     "gravity_well",
@@ -219,6 +219,7 @@ const WIDE: [&str; 11] = [
     "portal",
     "dominoes",
     "zip",
+    "falling_blocks",
     "tug_of_war",
 ];
 
