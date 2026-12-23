@@ -218,7 +218,7 @@ impl Effect for TugOfWar {
                 _ => vivid(right),
             };
             for (px, pos) in out.iter_mut().zip(positions(ctx)) {
-                let level = smoothstep(1.25, 0.35, distance(pos, key.pos)) * glow;
+                let level = smoothstep(0.95, 0.35, distance(pos, key.pos)) * glow;
                 if level > 0.0 {
                     over(px, color, level);
                 }
