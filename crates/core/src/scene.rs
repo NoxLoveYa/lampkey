@@ -101,7 +101,7 @@ scenes! {
         },
         NightSky {
             label: "Night sky",
-            description: "Single keys twinkle like stars, and now and then one falls.",
+            description: "A few stars turn slowly together, and now and then one falls.",
             colors: [0xffe0a0, 0x8fb8ff, 0x4a5cff],
             direction: false,
             covers: false,
