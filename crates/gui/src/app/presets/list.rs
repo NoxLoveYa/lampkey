@@ -329,7 +329,7 @@ impl App {
     }
 
     /// The preset of card `i`.
-    fn card_key(&self, i: i32) -> Option<String> {
+    pub(in crate::app) fn card_key(&self, i: i32) -> Option<String> {
         let s = self.state.borrow();
         let i = usize::try_from(i).ok()?;
         s.presets.page.keys.get(i).cloned()

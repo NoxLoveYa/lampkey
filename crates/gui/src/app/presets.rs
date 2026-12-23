@@ -70,7 +70,7 @@ impl PresetsState {
     }
 
     /// The key an entry has, for one as the screens name it.
-    fn key_of(&self, name: &str) -> Option<String> {
+    pub(super) fn key_of(&self, name: &str) -> Option<String> {
         let built_in = format!("builtin/{name}");
         [name, &built_in]
             .into_iter()
@@ -258,6 +258,7 @@ impl App {
             // Choose keys holds the preset it began with: nothing to write there either.
             _ => {}
         }
+        self.check_card_menu();
     }
 
     /// Opens the page of the preset `key` (`builtin/<id>`, `yours/<file>`, `online/<id>`, or the bare id of a built-in

@@ -12,9 +12,13 @@ use crate::{
     presets::{self, Entry, Source},
 };
 
-/// What a "..." menu of a preset does.
+/// What a menu of a preset does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Do {
+pub(in crate::app) enum Do {
+    Use,
+    Customise,
+    See,
+    Keep,
     AddLayer,
     ChooseKeys,
     Export,
@@ -26,6 +30,10 @@ impl Do {
     /// The row of the menu, enabled and with nothing said below its name.
     pub(super) fn row(self, icons: &Icons<'_>) -> MenuRow {
         let (text, icon) = match self {
+            Do::Use => ("Use", icons.get_kbd()),
+            Do::Customise => ("Customise", icons.get_sliders()),
+            Do::See => ("See it", icons.get_eye()),
+            Do::Keep => ("Save to My looks", icons.get_bookmark()),
             Do::AddLayer => ("Add as a layer", icons.get_layers()),
             Do::ChooseKeys => ("Choose keys", icons.get_kbd()),
             Do::Export => ("Export", icons.get_download()),
@@ -81,8 +89,27 @@ impl App {
         }
     }
 
+    pub(in crate::app) fn do_with_key(&self, what: Do, key: &str) {
+        if let Some(entry) = self.preset_entry(key) {
+            self.do_with(what, &entry);
+        }
+    }
+
     pub(super) fn do_with(&self, what: Do, entry: &Entry) {
+        let choose = || self.state.borrow_mut().presets.selected = Some(entry.key.clone());
         match (what, entry.preset()) {
+            (Do::Use, _) => {
+                choose();
+                self.use_selected();
+            }
+            (Do::Customise, _) => self.go(Screen::Customise),
+            (Do::See, _) => {
+                self.open_preset(&entry.key);
+            }
+            (Do::Keep, _) => {
+                choose();
+                self.save_selected();
+            }
             (Do::AddLayer, Some(preset)) => self.add_as_layer(preset),
             (Do::ChooseKeys, _) => self.choose_keys(),
             (Do::Export, Some(preset)) => {

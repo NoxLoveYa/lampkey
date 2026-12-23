@@ -15,10 +15,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gui::{MainWindow, ReadYours, Screen, Shell, Tokens, Yours, app::Tag, host::Host};
+use gui::{
+    CardMenu, MainWindow, MenuRow, ReadYours, Screen, Shell, Tokens, Yours, app::Tag, host::Host,
+};
 use led_core::ipc::Request;
 use slint::{
-    ComponentHandle, LogicalPosition, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, SharedString,
+    ComponentHandle, LogicalPosition, Model as _, PhysicalSize, Rgb8Pixel, SharedPixelBuffer,
+    SharedString,
     platform::{
         Key, Platform, PlatformError, PointerEventButton, WindowAdapter, WindowEvent,
         software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType},
@@ -255,6 +258,48 @@ pub fn ctrl(window: &MainWindow, text: &str) {
 
 pub fn press_alt(window: &MainWindow, text: &str) {
     press_with(window, Key::Alt, text);
+}
+
+// ---- The menu of a card ----
+
+pub fn right_click(window: &MainWindow, (x, y): (f32, f32)) {
+    let position = LogicalPosition::new(x, y);
+    let button = PointerEventButton::Right;
+    let w = window.window();
+    w.dispatch_event(WindowEvent::PointerMoved { position });
+    w.dispatch_event(WindowEvent::PointerPressed { position, button });
+    settle();
+    w.dispatch_event(WindowEvent::PointerReleased { position, button });
+    settle();
+}
+
+/// The card whose menu is open, by its place.
+pub fn menu_of(window: &MainWindow) -> Option<i32> {
+    let menu = window.global::<CardMenu<'_>>();
+    menu.get_showing().then(|| menu.get_index())
+}
+
+pub fn menu_rows(window: &MainWindow) -> Vec<MenuRow> {
+    window.global::<CardMenu<'_>>().get_rows().iter().collect()
+}
+
+pub fn menu_texts(window: &MainWindow) -> Vec<String> {
+    let rows = menu_rows(window).into_iter();
+    rows.map(|row| row.text.to_string()).collect()
+}
+
+/// Goes to a row of the open menu with the arrow keys and takes it.
+pub fn choose(window: &MainWindow, text: &str) {
+    assert!(menu_of(window).is_some(), "no menu is open");
+    let rows = menu_rows(window);
+    let at = rows.iter().position(|row| row.text == text);
+    let at = at.unwrap_or_else(|| panic!("no row {text}: {:?}", menu_texts(window)));
+    assert!(!rows[at].disabled, "{text}: {}", rows[at].tip);
+    for _ in rows[..at].iter().filter(|row| !row.disabled) {
+        press_key(window, Key::DownArrow);
+    }
+    press_key(window, Key::Return);
+    assert_eq!(menu_of(window), None, "it closes");
 }
 
 // ---- The shell ----

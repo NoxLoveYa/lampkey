@@ -6,11 +6,8 @@ use crate::CatalogError;
 
 /// The minisign public key (base64, the second line of a `.pub` file) that signs `catalog/catalog.json`.
 ///
-/// TODO(owner): replace with the production key (`catalog/README.md`, "Key ceremony"). This one is a development
-/// key. Its secret half is unencrypted in `%LOCALAPPDATA%\Temp\opencode\led-setter-dev-key` on the dev machine, and
-/// it must never sign a published catalog; the committed catalog carries its signature only so the build works end to
-/// end. Until the owner swaps it the catalog is not a trust root, and `release.yml` fails while this marker stays.
-pub const PUBLIC_KEY: &str = "RWTj8XGxkTFizWJPwYWBoZ3ryi/LqAIw9MUwL2etEWJRa3+PperEdHxJ";
+/// The secret half is the owner's (`catalog/README.md`, "The signing key").
+pub const PUBLIC_KEY: &str = "RWTRPM4U0GfxnBIqucneags0YIeOb15vBe6/KhFycm/Uq2brvPOz2ESV";
 
 /// `Ok` only when `minisig` (the text of a `.minisig` file) is a valid signature of exactly `data` by `public_key`.
 /// Legacy (non pre-hashed) signatures are refused.

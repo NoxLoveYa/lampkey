@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "serial": 1,
+  "serial": 2,
   "providers": [
     {
       "id": "wooting-rgb",
