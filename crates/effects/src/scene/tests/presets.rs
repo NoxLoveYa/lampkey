@@ -50,7 +50,7 @@ fn shipped_scene_presets_are_valid() {
                 continue;
             };
             let value: serde_json::Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(preset.kind, Some(kind), "{file}: kind");
+            assert_eq!(preset.kind, kind, "{file}: kind");
             let slug = file
                 .strip_suffix(".json")
                 .and_then(|f| f.split_once('/'))
