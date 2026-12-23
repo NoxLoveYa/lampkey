@@ -124,6 +124,11 @@ main:focus { outline: 0; }
   .nav__links a:not([aria-current]):hover, .nav__mark { background: var(--pop-tone); }
 }
 @media (max-width: 479px) { .nav .cap--light { padding-inline: 14px; } }
+/* forced colours paint no mark: the current page's link says it itself */
+@media (forced-colors: active) {
+  .nav__links a[aria-current], .nav__links[data-marked] a[aria-current] { forced-color-adjust: none; color: HighlightText; background: Highlight; }
+  .nav__mark { display: none; }
+}
 /* phones: the brand is its mark, its name still read out */
 @media (max-width: 439px) {
   .nav { gap: 6px; padding: 0 8px 0 15px; }

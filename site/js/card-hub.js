@@ -10,7 +10,7 @@ import { createBoard2D } from './board-2d.js';
 import { presetText } from './data.js';
 import { ambient } from './ambient.js';
 import { createLive, keyIndex } from './live.js';
-import { operates, typing } from './player.js';
+import { elsewhere } from './player.js';
 
 const CAP = 12; // cards that hold a preview (and move) at once; the other cards on screen get one still frame
 const PICTURES = 36; // cards off screen that keep their last picture; one seen longer ago is drawn again when it comes back
@@ -344,7 +344,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
 
   const keyed = new Map(); // event.code -> [card, key]: its keyup goes where the press went
   addEventListener('keydown', (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || operates(e) || e.target.closest?.('[role=listbox]') || suspended) return;
+    if (elsewhere(e) || suspended) return;
     const card = target();
     const key = index.get(e.code);
     if (!card || key === undefined) return;

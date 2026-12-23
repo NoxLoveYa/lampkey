@@ -33,7 +33,7 @@ const indexJson = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
 export const entries = indexJson.presets;
 export const ids = entries.map((e) => e.id);
 export const nameOf = (id) => entries.find((e) => e.id === id).name;
-// about 260 cards whatever the size of the library
+// at least 264 cards (and at least 2 of each preset): many times the live limit, whatever the size of the library
 export const COPIES = Math.max(2, Math.ceil(264 / entries.length));
 // The many-presets view, under /many/led-setter/: the same site with `COPIES` copies of every preset (ids `<id>-<n>`).
 // Nothing is written: the index is made in memory and a copy's file is the original's.
@@ -213,7 +213,7 @@ export async function openPage(url, { reduced = false, viewport = null, hold = n
             if (c) new IntersectionObserver((es) => { out.io = es[0].isIntersecting; }).observe(c);
             setTimeout(() => res(out), 1500);
           })`).catch((e) => e.message);
-          const state = await ev(`JSON.stringify({ page: document.documentElement.dataset.page, made: document.documentElement.dataset.ready !== undefined, probe: ${JSON.stringify(probe)}, loading: document.querySelector('#pr-loading')?.textContent, toolHidden: document.querySelector('#pr-tool')?.hidden, steps: window.__presets?.trail.join('>'), hub: window.__presets?.hub(), cards: document.querySelectorAll('.pcard').length, live: document.querySelectorAll('.pcard[data-live]').length, w: innerWidth, ready: document.readyState, visible: document.visibilityState })`).catch((e) => e.message);
+          const state = await ev(`JSON.stringify({ page: document.documentElement.dataset.page, made: document.documentElement.dataset.ready !== undefined, probe: ${JSON.stringify(probe)}, loading: document.querySelector('#pr-loading')?.textContent, toolHidden: document.querySelector('#pr-tool')?.hidden, steps: window.__presets?.trail.join('>'), hub: window.__presets?.hub(), ground: { ...document.querySelector('#ground-canvas')?.dataset, draws: window.__site?.ground }, cards: document.querySelectorAll('.pcard').length, live: document.querySelectorAll('.pcard[data-live]').length, w: innerWidth, ready: document.readyState, visible: document.visibilityState })`).catch((e) => e.message);
           throw new Error(`timed out waiting for ${what}: ${state}${problems.length ? ` (page: ${problems.join(' | ')})` : ''}`);
         }
         await sleep(50);

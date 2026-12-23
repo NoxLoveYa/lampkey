@@ -53,7 +53,9 @@ export async function backgroundOk(p, label) {
   // the canvas writes its frame count every 30 frames (and once at the first)
   await p.waitFor('the ground to draw', `(document.querySelector('#ground-canvas').dataset.frames || 0) >= 30`, 25000);
   const a = await ground(p);
-  await p.waitFor('the ground to go on drawing', `+document.querySelector('#ground-canvas').dataset.frames > ${a.frames}`, 25000);
+  // one more picture, counted as it is drawn: without a GPU the next 30 can take longer than any sensible wait
+  const drawn = await p.ev(`__site.ground`);
+  await p.waitFor('the ground to go on drawing', `__site.ground > ${drawn}`, 25000);
   check(`${label}: the background canvas draws (WebGL, not the CSS fallback)`, a.state === 'live' && a.sample > 0, JSON.stringify(a));
   const s = await p.stats();
   check(`${label}: at most 4 live WebGL contexts`, s.contexts >= 1 && s.contexts <= 4, `${s.contexts}`);

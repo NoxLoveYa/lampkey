@@ -29,14 +29,16 @@ const TICKS: usize = 300;
 #[ignore = "timing: run it in release, see the head of the file"]
 fn ticks() {
     for (size, scale) in [((WIDTH, HEIGHT), 1.0), ((1920, 1080), 1.5)] {
-        // Of the picker every page that moves: it opens on the one of the chosen layer, here the still one of Painted.
+        // Of the picker every page that moves, as (tab, chip): it opens on the one of the chosen layer, here the still
+        // one of Painted. The Presets tab is timed on its largest page.
         for (name, screen, page) in [
             ("Lighting", Screen::Lighting, None),
             ("Customise", Screen::Customise, None),
             ("Layers", Screen::Layers, None),
-            ("Picker, base", Screen::Picker, Some(0)),
-            ("Picker, animated", Screen::Picker, Some(1)),
-            ("Picker, reactive", Screen::Picker, Some(2)),
+            ("Picker, base", Screen::Picker, Some((0, 0))),
+            ("Picker, animated", Screen::Picker, Some((0, 1))),
+            ("Picker, reactive", Screen::Picker, Some((0, 2))),
+            ("Picker, presets", Screen::Picker, Some((1, 2))),
             ("Presets", Screen::Presets, None),
         ] {
             report(
@@ -69,7 +71,7 @@ fn frames(layout: &Layout, layers: &[Layer]) -> Vec<Frame> {
 
 fn report(
     name: &str,
-    (screen, page): (Screen, Option<i32>),
+    (screen, page): (Screen, Option<(i32, i32)>),
     (width, height): (u32, u32),
     scale: f32,
 ) {
@@ -84,8 +86,9 @@ fn report(
     set_scale(scale);
     let mut log = c.pump();
     go(&c.window, screen);
-    if let Some(page) = page {
-        c.window.global::<PickerUi>().invoke_pick_chip(page);
+    if let Some((tab, chip)) = page {
+        c.window.global::<PickerUi>().invoke_pick_tab(tab);
+        c.window.global::<PickerUi>().invoke_pick_chip(chip);
     }
     log.extend(c.pump());
     // The daemon sends frames only while they are wanted.

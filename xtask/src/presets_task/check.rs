@@ -128,7 +128,7 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
     let schema = schema_for(&preset.layers);
     if json.get("schema").and_then(serde_json::Value::as_u64) != Some(u64::from(schema)) {
         return Err(format!(
-            "`schema` must be {schema} (4 with a scene layer, 3 when a paint key or mask names a `Space.n`, else 2)"
+            "`schema` must be {schema} (4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2)"
         ));
     }
     if json.get("kind").is_none() {

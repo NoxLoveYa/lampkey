@@ -113,7 +113,7 @@ impl Card {
                 .into_iter()
                 .collect(),
             typing: tagged("reactive"),
-            moves: tagged("animated"),
+            moves: tagged("animated") || tagged("ambient"),
             parts: role.map(roles::of).into_iter().collect(),
             over: matches!(role, Some(Role::Animated | Role::Reactive)),
             colors: entry.colors.len(),
@@ -167,7 +167,7 @@ impl Mood {
             Mood::Calm => tagged("calm"),
             Mood::Warm => tagged("warm"),
             Mood::Cool => tagged("cool"),
-            // No tag says it: the bright categories, or a layer of many colours (the rainbows).
+            // Besides the tag, the bright categories and a layer of many colours (the rainbows) count.
             Mood::Colourful => {
                 tagged("neon") || tagged("pastel") || tagged("colourful") || card.colors >= 5
             }
@@ -232,6 +232,20 @@ mod tests {
         assert!(Mood::Colourful.has(&candy) && Mood::Colourful.has(&card("effect/rainbow")));
         assert!(!Mood::Colourful.has(&card(WARM_WHITE)) && Mood::Warm.has(&card(WARM_WHITE)));
         assert!(card("profile/frost").typing && !candy.typing);
+    }
+
+    #[test]
+    fn an_index_entry_moves_by_its_tags() {
+        let moves = |tag: &str| {
+            let entry: IndexEntry = serde_json::from_value(serde_json::json!({
+                "id": "effect/x", "kind": "effect", "name": "X", "tags": [tag], "schema": 2,
+                "size": 1, "sha256": "", "colors": [], "frame": ""
+            }))
+            .unwrap();
+            Card::of_index(&entry).moves
+        };
+        assert!(moves("animated") && moves("ambient"));
+        assert!(!moves("calm"));
     }
 
     #[test]

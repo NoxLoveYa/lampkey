@@ -100,7 +100,7 @@ async function copyPicks() {
 
 function createPlayer(preset, legends) {
   const board = createBoard(layout, `${preset.name} on ${boardData.name}`, legends);
-  const typist = createTypist(layout);
+  let typist = createTypist(layout);
   const down = new Set();
   const file = JSON.parse(preset.text);
   // Painted keys name the keys of the board they were made on.
@@ -125,6 +125,7 @@ function createPlayer(preset, legends) {
       alone = null;
       down.clear();
       ms = handUntil = 0;
+      typist = createTypist(layout); // the old one waits for the old clock
       mix.render(0);
     }
     if (only !== null && !alone) {
@@ -208,6 +209,7 @@ function createPlayer(preset, legends) {
       alone?.free();
       mix = alone = null;
       ms = handUntil = 0;
+      typist = createTypist(layout); // the old one waits for the old clock
       down.clear();
     },
   };

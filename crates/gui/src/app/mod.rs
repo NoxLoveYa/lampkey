@@ -25,9 +25,10 @@ use led_core::{
 use slint::{ComponentHandle, Model as _, Timer, VecModel};
 
 use crate::{
-    MainWindow, Screen,
+    MainWindow, RoleArt, Screen,
     client::Incoming,
     draft::Draft,
+    draw,
     host::Host,
     look::{self, Session},
     preview::{FrameGate, Outbox},
@@ -328,6 +329,7 @@ impl App {
             ticks: Cell::default(),
         });
         app.refresh_reduced_motion();
+        window.global::<RoleArt>().on_mask(draw::icon_masks());
         app.wire_shell(window);
         // The layer list's menu shows presets: they are read first.
         area::ALL.iter().rev().for_each(|a| a.wire(&app, window));

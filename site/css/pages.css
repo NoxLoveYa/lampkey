@@ -69,6 +69,7 @@ html:has(#board [data-flat]) .apart-row { display: none; }
 [data-ground="css"] .words span { color: rgb(246 243 238 / .68); } /* the still ground does not dim behind text */
 .words input:hover + span { color: rgb(246 243 238 / .82); }
 .words input:checked + span { color: var(--ink); }
+@media (forced-colors: active) { .words input:checked + span { forced-color-adjust: none; color: HighlightText; background: Highlight; } }
 .tune { display: grid; gap: clamp(10px, 1.7vh, 20px); padding: clamp(16px, 2.3vh, 28px) 24px clamp(12px, 1.9vh, 24px); }
 .tune p { min-height: 4.7em; }
 .tune fieldset { border: 0; padding: 0; min-width: 0; }

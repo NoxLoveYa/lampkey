@@ -105,6 +105,18 @@ impl Draft {
         true
     }
 
+    /// Lays the layers of a preset that the profile lacks onto it (`stack::lay_over`) and selects the last one laid.
+    /// False, and nothing changes, when they would pass the layer limit.
+    pub fn lay_over(&mut self, preset: &[Layer]) -> bool {
+        let (merged, last) = stack::lay_over(&self.profile.layers, preset);
+        if merged.len() > MAX_LAYERS {
+            return false;
+        }
+        self.profile.layers = merged;
+        self.selected = last.or(self.selected);
+        true
+    }
+
     /// Moves layer `from` to row `to`, the rows between shifting by one. The selection stays on the same layer.
     pub fn move_to(&mut self, from: usize, to: usize) -> bool {
         let n = self.profile.layers.len();
@@ -281,6 +293,23 @@ mod tests {
         assert!(!add(&mut d, EffectKind::Wave));
         assert_eq!(d.profile().layers.len(), MAX_LAYERS);
         assert_eq!(d.profile().validate(), Ok(()));
+    }
+
+    #[test]
+    fn the_layer_limit_counts_only_the_layers_that_are_laid() {
+        let held = Layer::new(EffectSpec::default_for(EffectKind::Ripple));
+        let new = Layer::new(EffectSpec::default_for(EffectKind::Fade));
+        let preset = [new, held.clone()];
+        let mut d = Draft::new(profile(&[EffectKind::Static; MAX_LAYERS - 2]));
+        assert!(d.add_preset_layer(held));
+        assert!(d.lay_over(&preset), "one layer to lay, room for one");
+        assert_eq!(d.profile().layers.len(), MAX_LAYERS);
+        assert_eq!(d.selected(), Some(0));
+        assert!(d.lay_over(&preset), "nothing to lay");
+        assert_eq!(d.profile().layers.len(), MAX_LAYERS);
+        let before = d.profile().clone();
+        assert!(!d.lay_over(&[Layer::new(EffectSpec::default_for(EffectKind::Wave))]));
+        assert_eq!(d.profile(), &before);
     }
 
     #[test]

@@ -14,10 +14,10 @@ const PLATE = '#8f8981';
 const CAP = [240, 237, 231];
 const CAP_MODIFIER = [230, 224, 214];
 
-function fitBoard(layout, cw, ch, margin = 0, lift = 0) {
+function fitBoard(layout, cw, ch, margin = 0) {
   const [W, H] = layout.size;
   const s = Math.min((cw - 2 * margin) / (W + 2 * EDGE), (ch - 2 * margin) / (H + 2 * EDGE));
-  return { s, ox: (cw - W * s) / 2, oy: (ch - H * s) / 2 + lift * ch };
+  return { s, ox: (cw - W * s) / 2, oy: (ch - H * s) / 2 };
 }
 
 // Black or white print, whichever stands out more from the cap.
@@ -40,7 +40,8 @@ function tinted(cap, c) {
 
 export function createBoard2D(canvas, layout, opts = {}) {
   const ctx = canvas.getContext('2d');
-  const o = { legends: false, margin: 0, lift: 0, ...opts };
+  const o = { legends: false, margin: 0, ...opts };
+  let joins = barJoins(layout);
   let cw = 0;
   let ch = 0;
   let dpr = 1;
@@ -76,13 +77,12 @@ export function createBoard2D(canvas, layout, opts = {}) {
 
   function draw(rgb, pressed) {
     if (!cw) resize();
-    const f = fitBoard(layout, cw, ch, o.margin, o.lift);
+    const f = fitBoard(layout, cw, ch, o.margin);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
     body(f);
     const gap = Math.max(1, GAP * f.s);
     const rad = Math.max(1.5, 0.16 * f.s);
-    const joins = barJoins(layout);
     layout.keys.forEach((k, i) => {
       // The slots of the space bar touch: no gap and a square corner on a joined side.
       const [jl, jr] = joins[i];
@@ -112,5 +112,5 @@ export function createBoard2D(canvas, layout, opts = {}) {
     });
   }
 
-  return { kind: '2d', resize, draw, setLayout(l) { layout = l; }, destroy() {} };
+  return { kind: '2d', resize, draw, setLayout(l) { layout = l; joins = barJoins(l); }, destroy() {} };
 }

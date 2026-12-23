@@ -26,6 +26,13 @@ export const INSTRUMENT = `(() => {
     return c;
   };
   s.contexts = () => [...gl].filter((c) => !c.isContextLost()).length;
+  // every picture of the ground: its own data-frames is written only every 30th
+  s.ground = 0;
+  const drawArrays = WebGL2RenderingContext.prototype.drawArrays;
+  WebGL2RenderingContext.prototype.drawArrays = function (...a) {
+    if (this.canvas.id === 'ground-canvas') s.ground++;
+    return drawArrays.apply(this, a);
+  };
   const inst = WebAssembly.instantiate;
   WebAssembly.instantiate = async function (...a) {
     const r = await inst.apply(this, a);

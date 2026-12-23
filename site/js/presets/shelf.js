@@ -9,7 +9,7 @@ import { createGLBoard } from '../board-gl.js';
 import { findPreset, loadLayout, presetText } from '../data.js';
 import { createLive, keyIndex } from '../live.js';
 import { motion } from '../motion.js';
-import { operates, typing } from '../player.js';
+import { elsewhere } from '../player.js';
 import { studyPreset } from '../showcase.js';
 
 // The app strip first (crates/gui/src/preset_list.rs), then fill for an index that lacks some of it.
@@ -30,10 +30,11 @@ export const shelfView = (narrow) => (narrow
   ? { yaw: 17, pitch: 44, fov: 24, fit: 0.72, anchor: [0.1, -0.1] }
   : { yaw: 20, pitch: 42, fov: 24, fit: 0.47, anchor: [0.3, -0.1] });
 
-const idle = (work) => new Promise((done) => (window.requestIdleCallback ?? setTimeout)(() => done(work())));
-
-/** host: holds the canvas and the label. open(id, from): shows a preset; `from`: where its board stands now (scene/stage.js restAt). */
-export async function createShelf({ engine, index, host, label, open }) {
+/**
+ * host: holds the canvas and the label. open(id, from): shows a preset; `from`: where its board stands now (scene/stage.js
+ * restAt). idle(): resolves when the browser has nothing better to do, or after a while (app.js).
+ */
+export async function createShelf({ engine, index, host, label, open, idle }) {
   const flat = () => { host.dataset.flat = ''; };
   const canvas = host.querySelector('canvas');
   const { layout, text: layoutText } = await loadLayout(innerWidth < NARROW ? 'generic/ansi-60' : 'generic/ansi-75');
@@ -211,7 +212,7 @@ export async function createShelf({ engine, index, host, label, open }) {
     if (motion.paused) frame(0);
   };
   addEventListener('keydown', (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || operates(e) || !slots.has(over)) return;
+    if (elsewhere(e) || !slots.has(over)) return;
     const key = keys.get(e.code);
     if (key === undefined) return;
     const { live } = slots.get(over);
@@ -236,7 +237,10 @@ export async function createShelf({ engine, index, host, label, open }) {
   document.addEventListener('visibilitychange', follow);
   motion.subscribe(follow);
   board.resize();
-  for (const { text } of list) await idle(() => studyPreset(() => engine.preview(text, layoutText, null), layout, text)); // so that the line shows at once
+  for (const { text } of list) { // so that the line shows at once
+    await idle();
+    studyPreset(() => engine.preview(text, layoutText, null), layout, text);
+  }
   return {
     /** The page is covered or left: no preview is held. */
     suspend(v) {

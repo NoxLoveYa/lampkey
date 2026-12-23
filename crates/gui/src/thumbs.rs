@@ -164,19 +164,19 @@ impl Player {
         self.last = Some(cycle);
         frame.iter().copied().collect()
     }
-}
 
-/// The keys that are drawn pressed at `t`: none when no layer answers to them.
-pub fn pressed(layout: &Layout, layers: &[Layer], t: Duration) -> Vec<KeyId> {
-    if !typing(layers) {
-        return Vec::new();
+    /// The keys that are drawn pressed at `t`: none when no layer answers to them.
+    pub fn pressed(&self, t: Duration) -> Vec<KeyId> {
+        if !typing(&self.layers) {
+            return Vec::new();
+        }
+        let now = cycle(t, TYPING_FROM);
+        self.script
+            .iter()
+            .filter(|e| e.state == KeyState::Down && (e.t..e.t + HELD).contains(&now))
+            .map(|e| e.key.base())
+            .collect()
     }
-    let now = cycle(t, TYPING_FROM);
-    script(layout)
-        .iter()
-        .filter(|e| e.state == KeyState::Down && (e.t..e.t + HELD).contains(&now))
-        .map(|e| e.key.base())
-        .collect()
 }
 
 fn typing(layers: &[Layer]) -> bool {
@@ -290,19 +290,29 @@ mod tests {
             demo_layer(EffectKind::Static),
         ];
         assert_eq!(
-            pressed(&layout, &ripple, STILL).len(),
+            Player::new(&layout, &ripple).pressed(STILL).len(),
             2,
             "also in the still"
         );
         assert_eq!(
-            pressed(&layout, &ripple, STILL + CYCLE - TYPING_FROM).len(),
+            Player::new(&layout, &ripple)
+                .pressed(STILL + CYCLE - TYPING_FROM)
+                .len(),
             2
         );
-        assert!(pressed(&layout, &ripple, Duration::from_secs(2)).is_empty());
-        assert!(pressed(&layout, &[demo_layer(EffectKind::Wave)], STILL).is_empty());
+        assert!(
+            Player::new(&layout, &ripple)
+                .pressed(Duration::from_secs(2))
+                .is_empty()
+        );
+        assert!(
+            Player::new(&layout, &[demo_layer(EffectKind::Wave)])
+                .pressed(STILL)
+                .is_empty()
+        );
         let mut off = ripple;
         off[0].enabled = false;
-        assert!(pressed(&layout, &off, STILL).is_empty());
+        assert!(Player::new(&layout, &off).pressed(STILL).is_empty());
     }
 
     #[test]

@@ -79,7 +79,7 @@ impl Cover {
 
     /// Shows the keys down that the lighting answers to at `t`.
     fn press(&mut self, t: Duration) {
-        let down = thumbs::pressed(&self.stage, &self.layers, t);
+        let down = self.player.pressed(t);
         self.board.set_marks(Marks {
             down,
             ..Marks::default()
