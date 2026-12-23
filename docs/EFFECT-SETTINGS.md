@@ -454,7 +454,7 @@ Scenes added after 1.0.0, with their settings from the start: "Today" is the con
 | | creep | Creep | 20 / 100 / 400% | `CREEP`: 1 key in 20 s to 1 key a second |
 | | shadow | Hard shadow | 0 / 100 / 100% | new: its edge is 3 to 0.4 keys wide |
 | | gusts | Gusts | 0 / 100 / 300% | 1 / `GUST` |
-| Marble | veins | Veins | 1 / 3 / 6 | new |
+| Marble | veins | Veins | 1 / 3 / 5 | new |
 | | width | Vein width | 0.5 / 1 / 2 keys | new |
 | | flow | Flow | 0 / 100 / 800% | `FLOW`: still to 1 key a second |
 | | polish | Polish | 0 / 100 / 300% | `SHINE` |
@@ -467,7 +467,7 @@ Scenes added after 1.0.0, with their settings from the start: "Today" is the con
 | | sun | Sun size | 2 / 3.5 / 5 keys | new |
 | | moon | Moon | On, Off | new |
 
-### 5.6 Bodies (`dial/bodies.rs`)
+### 5.7 Bodies (`dial/bodies.rs`)
 
 Scenes added after 1.0.0, with their settings from the start. "Today" is the constant or field the setting feeds.
 
@@ -492,7 +492,7 @@ Scenes added after 1.0.0, with their settings from the start. "Today" is the con
 
 - `FASTEST` keeps a key at 3 flashes a second or fewer at speed 4: a pendulum is never quicker than one swing a real second.
 
-### 5.6 Stories in light and shadow (`dial/stage.rs`)
+### 5.8 Stories in light and shadow (`dial/stage.rs`)
 
 | Effect | id | Label | Min / default / max | Today |
 |---|---|---|---|---|
@@ -517,7 +517,7 @@ Scenes added after 1.0.0, with their settings from the start. "Today" is the con
 - A long wait is not a dark board: from 3 s on, the light of the next disc or train shows at the edge it comes from.
 - `lean` above 100 also slows the swing, or three beams would pass a key too often. Seven columns are ragged on 15 keys.
 
-### 5.6 Reactive, shapes (`dial/shapes.rs`)
+### 5.9 Reactive, shapes (`dial/shapes.rs`)
 
 Scenes made after this spec, with their settings from the start.
 

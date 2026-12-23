@@ -12,7 +12,7 @@ pub mod dunes {
 pub mod marble {
     use crate::dial::{Dial, count, keys, percent};
 
-    pub const VEINS: Dial = count("veins", "Veins", 1.0, 3.0, 6.0);
+    pub const VEINS: Dial = count("veins", "Veins", 1.0, 3.0, 5.0);
     pub const WIDTH: Dial = keys("width", "Vein width", 0.5, 1.0, 2.0);
     pub const FLOW: Dial = percent("flow", "Flow", 0.0, 100.0, 800.0);
     pub const POLISH: Dial = percent("polish", "Polish", 0.0, 100.0, 300.0);

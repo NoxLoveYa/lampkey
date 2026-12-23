@@ -346,6 +346,9 @@ scenes! {
             label: "Pendulum",
             description: "A round weight swings from edge to edge and leaves a fading arc.",
             colors: [0xffe0a0, 0xe09a20],
+            direction: false,
+            covers: false,
+        },
         Eclipse {
             label: "Eclipse",
             description: "A black disc with a burning rim crosses the board and puts out what lies below.",

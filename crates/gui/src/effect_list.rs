@@ -177,8 +177,7 @@ const TYPING_SPEED: f32 = 0.25;
 /// One breath in a loop: it takes 2.6 seconds at speed 1.
 const BREATH: f32 = 2.6 / 3.0;
 /// The effects that need a speed of their own.
-const SPEEDS: [(&str, f32); 10] = [
-const SPEEDS: [(&str, f32); 11] = [
+const SPEEDS: [(&str, f32); 12] = [
     ("ripple", 0.35),
     ("star_field", 1.5),
     ("comet", 0.35),

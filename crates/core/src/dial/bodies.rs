@@ -1,4 +1,4 @@
-//! The settings of the scenes with a body that moves over any base (`docs/EFFECT-SETTINGS.md` 5.6).
+//! The settings of the scenes with a body that moves over any base (`docs/EFFECT-SETTINGS.md` 5.7).
 
 pub mod silk_ribbon {
     use crate::dial::{Dial, count, keys};

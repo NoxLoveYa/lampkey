@@ -1,4 +1,4 @@
-//! The settings of the scenes that tell a small story in light and shadow (`docs/EFFECT-SETTINGS.md` 5.6).
+//! The settings of the scenes that tell a small story in light and shadow (`docs/EFFECT-SETTINGS.md` 5.8).
 
 pub mod eclipse {
     use crate::dial::{Dial, Unit, dial, keys, percent};

@@ -1,4 +1,4 @@
-//! The settings of the scenes that open, stack, unfold and take sides (`docs/EFFECT-SETTINGS.md` 5.6).
+//! The settings of the scenes that open, stack, unfold and take sides (`docs/EFFECT-SETTINGS.md` 5.9).
 
 pub mod zip {
     use crate::dial::{Dial, Unit, count, dial, keys, percent};
