@@ -1,6 +1,6 @@
 //! Thick slime hangs from the top, stretches, drops and pools.
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::dripping_goo};
 
 use super::super::{
     laps::mix,
@@ -35,7 +35,26 @@ const BLEND: f32 = 0.7;
 pub(crate) struct DrippingGoo {
     colors: Vec<Rgb>,
     speed: f32,
+    /// How many drips, of the usual, and the radius of a drop.
+    count: f32,
+    drop: [f32; 2],
+    /// Seconds a drop stretches until the neck snaps.
+    stretch: f32,
+    /// How thick the slime on the ceiling is, and the pool, of the usual.
+    top: f32,
+    pool: f32,
     drips: Vec<Drip>,
+}
+
+/// What all drips of a board share.
+struct Slime {
+    /// Rows of the board, and rows down to the middle of the slime on the ceiling.
+    h: f32,
+    ceiling: f32,
+    /// Seconds a drop stretches.
+    stretch: f32,
+    /// Rows of the pool.
+    pool: f32,
 }
 
 /// One drip this frame. A part that is not there has radius or height 0.
@@ -57,10 +76,22 @@ struct Drip {
 }
 
 impl DrippingGoo {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            count: dials.part(&dripping_goo::DRIPS),
+            drop: DROP.map(|r| r * dials.part(&dripping_goo::SIZE)),
+            stretch: STRETCH * dials.part(&dripping_goo::STRETCH),
+            top: dials.part(&dripping_goo::TOP),
+            pool: dials.part(&dripping_goo::POOL),
             drips: Vec::new(),
         }
     }
@@ -72,20 +103,25 @@ fn join(a: f32, b: f32) -> f32 {
     a.min(b) - k * k * BLEND * 0.25
 }
 
-/// The drip that started `s` seconds ago at `x`, on a board `h` rows high.
-fn drip(x: f32, radius: f32, s: f32, h: f32) -> Drip {
+/// The drip that started `s` seconds ago at `x`.
+fn drip(x: f32, radius: f32, s: f32, slime: &Slime) -> Drip {
+    let &Slime {
+        h,
+        ceiling,
+        stretch: seconds,
+        pool,
+    } = slime;
     let mut drip = Drip {
         x,
         ..Drip::default()
     };
-    let ceiling = h * CEILING;
     let start = ceiling * 0.6;
     // The neck snaps when the drop has come this far.
     let low = h * 0.54;
-    let snap = GATHER + STRETCH;
+    let snap = GATHER + seconds;
     if s < snap {
         let gather = smoothstep(0.0, GATHER, s);
-        let stretch = ((s - GATHER) / STRETCH).clamp(0.0, 1.0);
+        let stretch = ((s - GATHER) / seconds).clamp(0.0, 1.0);
         // Slow at first, then its own weight wins.
         let way = 0.55 * stretch + 0.45 * stretch.powi(4);
         drip.tip = start * gather + (low - start) * way;
@@ -100,8 +136,8 @@ fn drip(x: f32, radius: f32, s: f32, h: f32) -> Drip {
     drip.tip = rest + (low - radius - rest).max(0.0) * back * (s * 9.0).cos().abs();
     drip.neck = radius * 0.45 * back.sqrt();
     drip.head = drip.neck;
-    let ground = (h - POOL).max(low);
-    let v0 = 2.3 * (low - start) / STRETCH;
+    let ground = (h - pool).max(low);
+    let v0 = 2.3 * (low - start) / seconds;
     let hit = ((v0 * v0 + 2.0 * GRAVITY * (ground - low)).sqrt() - v0) / GRAVITY;
     if s < hit {
         drip.fall = low + v0 * s + 0.5 * GRAVITY * s * s;
@@ -123,22 +159,31 @@ impl Effect for DrippingGoo {
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         let t = time(ctx, self.speed);
         let [w, h] = ctx.size;
-        let ceiling = h * CEILING;
-        let lanes = (w / LANE).round().max(1.0) as i64;
+        let slime = Slime {
+            h,
+            ceiling: h * CEILING * self.top,
+            stretch: self.stretch,
+            pool: POOL * self.pool,
+        };
+        let ceiling = slime.ceiling;
+        // Without a pool there is nothing that could swell.
+        let swell = 0.35 * self.pool.min(1.0);
+        let lanes = (w / LANE * self.count).round().max(1.0) as i64;
         self.drips.clear();
         for lane in 0..lanes {
-            let period = mix(PERIOD, hash(lane, 1, 7));
+            // A longer stretch takes its time, or the next drip would cut the drop off.
+            let period = mix(PERIOD, hash(lane, 1, 7)) + (self.stretch - STRETCH);
             // Neighbours are never in step.
             let offset = lane as f32 * 0.382 + 0.2 * hash(lane, 2, 7);
             let (n, f) = cycle(t / f64::from(period) + f64::from(offset));
             let x = (lane as f32 + 0.25 + 0.5 * hash(lane, n, 3)) * w / lanes as f32;
-            let radius = mix(DROP, hash(lane, n, 4));
-            self.drips.push(drip(x, radius, f * period, h));
+            let radius = mix(self.drop, hash(lane, n, 4));
+            self.drips.push(drip(x, radius, f * period, &slime));
         }
         for (px, [x, y]) in out.iter_mut().zip(positions(ctx)) {
             let sag = noise(f64::from(x) * 0.4, 2.0, t * 0.11) - 0.45;
-            let mut goo = y - ceiling - sag * SAG;
-            let mut pool = POOL + 0.35 * (noise(f64::from(x) * 0.4, 9.0, t * 0.3) - 0.5);
+            let mut goo = y - ceiling - sag * (SAG * self.top);
+            let mut pool = slime.pool + swell * (noise(f64::from(x) * 0.4, 9.0, t * 0.3) - 0.5);
             // A wet shine creeps down through the slime.
             let wet = noise(f64::from(x) * 0.5, f64::from(y) * 0.7 - t * 0.35, t * 0.1);
             let mut light = 0.35 * smoothstep(0.45, 0.8, wet);
@@ -180,10 +225,22 @@ mod tests {
 
     #[test]
     fn a_drip_gathers_stretches_falls_and_pools_once() {
+        for part in [dripping_goo::STRETCH.min, 100.0, dripping_goo::STRETCH.max] {
+            one_drip(STRETCH * part / 100.0);
+        }
+    }
+
+    fn one_drip(stretch: f32) {
         let h = 5.0;
-        let at = |s: f32| drip(3.0, 0.9, s, h);
+        let slime = Slime {
+            h,
+            ceiling: h * CEILING,
+            stretch,
+            pool: POOL,
+        };
+        let at = |s: f32| drip(3.0, 0.9, s, &slime);
         assert!(at(0.5).tip < h * CEILING, "still in the ceiling");
-        let snap = GATHER + STRETCH;
+        let snap = GATHER + stretch;
         let (before, after) = (at(snap - 0.01), at(snap + 0.01));
         assert!(
             before.drop == 0.0 && after.drop > 0.0,
@@ -191,7 +248,8 @@ mod tests {
         );
         assert!((before.tip - after.fall).abs() < 0.2, "at the tip");
         let (mut fell, mut pooled) = (0.0, false);
-        for i in 0..650 {
+        let period = PERIOD[0] + stretch - STRETCH;
+        for i in 0..(period * 100.0) as i32 {
             let d = at(i as f32 * 0.01);
             assert!(d.drop == 0.0 || !pooled, "one drop");
             if d.drop > 0.0 {
@@ -202,6 +260,6 @@ mod tests {
             assert!(d.tip <= h);
         }
         assert!(pooled);
-        assert!(at(PERIOD[0]).heap < 0.3, "flat again by the next drip");
+        assert!(at(period).heap < 0.3, "flat again by the next drip");
     }
 }

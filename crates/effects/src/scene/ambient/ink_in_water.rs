@@ -1,6 +1,6 @@
 //! Drops of colour that bloom, curl and thin out.
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::ink_in_water};
 
 use super::super::{
     lights::cycle,
@@ -23,6 +23,11 @@ const CURL: f32 = 0.45;
 pub(crate) struct InkInWater {
     colors: Vec<Rgb>,
     speed: f32,
+    /// How many drops, of the usual.
+    drops: f32,
+    /// Radius of a cloud at its end, in key units, and turns that it winds up.
+    end: f32,
+    curl: f32,
     clouds: Vec<Cloud>,
 }
 
@@ -38,10 +43,20 @@ struct Cloud {
 }
 
 impl InkInWater {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            drops: dials.part(&ink_in_water::DROPS),
+            end: END * dials.part(&ink_in_water::SIZE),
+            curl: CURL * dials.part(&ink_in_water::CURL),
             clouds: Vec::new(),
         }
     }
@@ -84,7 +99,7 @@ impl Effect for InkInWater {
     fn render(&mut self, ctx: &FrameCtx, out: &mut [Rgba]) -> Next {
         let t = time(ctx, self.speed);
         let [w, h] = ctx.size;
-        let lanes = (w / LANE).round().clamp(1.0, 8.0) as i64;
+        let lanes = (w / LANE * self.drops).round().clamp(1.0, 8.0) as i64;
         self.clouds.clear();
         for lane in 0..lanes {
             // 0.618: drops come one by one, and far from the last.
@@ -97,11 +112,11 @@ impl Effect for InkInWater {
                     h * (0.2 + 0.45 * r(1)) + age * h * 0.2,
                 ],
                 age,
-                radius: START + (END - START) * age.powf(0.6),
+                radius: START + (self.end - START) * age.powf(0.6),
                 hue: (lane + n * lanes).rem_euclid(self.colors.len().max(1) as i64) as f32
                     / self.colors.len().max(1) as f32,
                 seed: f64::from(r(2)) * 900.0,
-                spin: CURL * std::f32::consts::TAU * if r(3) < 0.5 { 2.0 } else { -2.0 },
+                spin: self.curl * std::f32::consts::TAU * if r(3) < 0.5 { 2.0 } else { -2.0 },
             });
         }
         // The youngest on top.

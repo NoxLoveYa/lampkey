@@ -1,6 +1,6 @@
 //! Dark water. Something unseen darts through it and leaves a glowing wake.
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::plankton};
 
 use super::super::{
     laps::mix,
@@ -10,9 +10,9 @@ use super::super::{
 };
 use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
-/// Keys per swimmer, and the most swimmers.
+/// Keys per swimmer, and the most swimmers as it comes.
 const AREA: f32 = 30.0;
-const MAX_SWIMMERS: usize = 5;
+const MAX_SWIMMERS: f32 = 5.0;
 /// How often a second a swimmer picks a new place. It darts there, slows down and turns. Darting more often
 /// sweeps a key too many times a second.
 const TURNS: f64 = 0.33;
@@ -29,6 +29,11 @@ const TWINKLE: f64 = 0.9;
 pub(crate) struct Plankton {
     colors: Vec<Rgb>,
     speed: f32,
+    /// How many swimmers, of the usual.
+    count: f32,
+    /// Seconds between two points of a wake, and its radius, fresh and old.
+    gap: f64,
+    width: [f32; 2],
     wake: Vec<Glow>,
 }
 
@@ -42,10 +47,20 @@ struct Glow {
 }
 
 impl Plankton {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            count: dials.part(&plankton::COUNT),
+            gap: GAP * f64::from(dials.part(&plankton::WAKE)),
+            width: WIDTH.map(|r| r * dials.part(&plankton::WIDTH)),
             wake: Vec::new(),
         }
     }
@@ -66,17 +81,18 @@ impl Effect for Plankton {
         let t = time(ctx, self.speed);
         let twinkle = time(ctx, 1.0) * TWINKLE;
         let [w, h] = ctx.size;
-        let swimmers = ((w * h / AREA).round() as usize).clamp(1, MAX_SWIMMERS);
+        let swimmers = (w * h / AREA).min(MAX_SWIMMERS) * self.count;
+        let swimmers = (swimmers.round() as usize).max(1);
         self.wake.clear();
         for i in 0..swimmers {
             let mut pos = swim(i, t, ctx.size);
             for p in 0..POINTS {
-                let older = swim(i, t - (p + 1) as f64 * GAP, ctx.size);
+                let older = swim(i, t - (p + 1) as f64 * self.gap, ctx.size);
                 let way = [older[0] - pos[0], older[1] - pos[1]];
                 self.wake.push(Glow {
                     pos,
                     way,
-                    light: smoothstep(0.1, FAST, way[0].hypot(way[1]) / GAP as f32),
+                    light: smoothstep(0.1, FAST, way[0].hypot(way[1]) / self.gap as f32),
                     age: p as f32 / POINTS as f32,
                 });
                 pos = older;
@@ -90,7 +106,7 @@ impl Effect for Plankton {
                 // The nearest place on the piece, so a fast wake is a line and not a row of dots.
                 let along = ((dx * wx + dy * wy) / (wx * wx + wy * wy).max(1e-6)).clamp(0.0, 1.0);
                 let age = glow.age + along / POINTS as f32;
-                let width = mix(WIDTH, age);
+                let width = mix(self.width, age);
                 let d2 = ((dx - along * wx).powi(2) + (dy - along * wy).powi(2)) / (width * width);
                 if d2 < 1.0 {
                     let light = glow.light * (1.0 - d2) * (1.0 - age).max(0.0).powf(1.3);

@@ -1,6 +1,6 @@
 //! One big soft body that crouches, leaps, lands flat and wobbles.
 
-use led_core::Rgb;
+use led_core::{Rgb, dial::jelly};
 
 use super::super::{
     noise::hash,
@@ -32,6 +32,14 @@ const TALL: [f32; 2] = [0.55, 1.5];
 pub(crate) struct Jelly {
     colors: Vec<Rgb>,
     speed: f32,
+    /// Its radius at rest, as a part of the board's height.
+    round: f32,
+    /// How high it leaps, of the usual.
+    leap: f32,
+    /// Seconds it sits after landing.
+    sit: f32,
+    /// What calms the spring.
+    calm: f32,
     steps: Stepper,
     size: [f32; 2],
     body: Body,
@@ -52,10 +60,21 @@ struct Body {
 }
 
 impl Jelly {
-    pub(crate) fn new(Params { colors, speed, .. }: Params) -> Self {
+    pub(crate) fn new(
+        Params {
+            colors,
+            speed,
+            dials,
+            ..
+        }: Params,
+    ) -> Self {
         Self {
             colors,
             speed,
+            round: SIZE * dials.part(&jelly::SIZE),
+            leap: dials.part(&jelly::LEAP),
+            sit: SIT * dials.part(&jelly::SIT),
+            calm: CALM / dials.part(&jelly::WOBBLE),
             steps: Stepper::new(STEP, MAX_STEPS),
             size: [0.0; 2],
             body: Body {
@@ -72,7 +91,7 @@ impl Jelly {
     }
 
     fn radius(&self) -> f32 {
-        (self.size[1] * SIZE).min(self.size[0] * 0.4).max(0.3)
+        (self.size[1] * self.round).min(self.size[0] * 0.4).max(0.3)
     }
 
     /// Drops it in from the top when the board is new or another size.
@@ -107,10 +126,10 @@ impl Jelly {
             }
             Some(sat) => {
                 *sat += wobble;
-                if *sat > SIT - CROUCH {
+                if *sat > self.sit - CROUCH {
                     shape = 0.62;
                 }
-                if *sat > SIT {
+                if *sat > self.sit {
                     body.leaps += 1;
                     // To another part of the board: far enough to be a leap.
                     let goal = w * (0.15 + 0.7 * hash(body.leaps, 1, 0));
@@ -120,14 +139,14 @@ impl Jelly {
                     }
                     // Just under the top edge at the highest point.
                     let rise = (h - 2.2 * r).max(0.3) * (0.75 + 0.25 * hash(body.leaps, 2, 0));
-                    let up = (2.0 * GRAVITY * rise).sqrt();
+                    let up = (2.0 * GRAVITY * rise * self.leap).sqrt();
                     body.vel = [way / (2.0 * up / GRAVITY), -up];
                     body.stretch += 6.0;
                     body.sat = None;
                 }
             }
         }
-        body.stretch += ((shape - body.tall) * SPRING - body.stretch * CALM) * wobble;
+        body.stretch += ((shape - body.tall) * SPRING - body.stretch * self.calm) * wobble;
         body.tall += body.stretch * wobble;
         if !(TALL[0]..=TALL[1]).contains(&body.tall) {
             body.tall = body.tall.clamp(TALL[0], TALL[1]);
@@ -138,7 +157,7 @@ impl Jelly {
         } else {
             0.0
         };
-        body.tip += ((pull - body.lean) * SPRING * 0.6 - body.tip * CALM) * wobble;
+        body.tip += ((pull - body.lean) * SPRING * 0.6 - body.tip * self.calm) * wobble;
         body.lean = (body.lean + body.tip * wobble).clamp(-0.5, 0.5);
         // The walls push it narrow.
         let wide = r / body.tall;
