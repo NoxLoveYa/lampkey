@@ -13,7 +13,8 @@ const el = (tag, className, ...kids) => {
   n.append(...kids);
   return n;
 };
-const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
+/** An id of a file in words: `cut_out` is "Cut out". */
+const words = (id) => (typeof id === 'string' && id ? id[0].toUpperCase() + id.slice(1).replaceAll('_', ' ') : '');
 
 /** The colours an effect names, each once. */
 function coloursOf(effect) {
@@ -75,20 +76,21 @@ export function createDetail({ engine, index, stage, board, source, title, onOpe
   // `data`: the parsed file, or null while it is on its way or when it is refused: then the index alone speaks.
   function fill(p, data) {
     $('#pr-name').textContent = p.name;
-    $('#pr-by').textContent = `${capital(p.kind)} by ${p.author || 'unknown'}`;
+    $('#pr-by').textContent = `By ${p.author || 'unknown'}`;
     $('#pr-desc').textContent = p.description;
     $('#pr-tags').replaceChildren(...p.tags.map((t) => el('li', '', t)));
     $('#pr-hint').hidden = !(text && onStage?.player.reactive);
 
     const layers = data && Array.isArray(data.layers) ? data.layers.filter((l) => l && typeof l === 'object') : [];
     $('#pr-layers').replaceChildren(...layers.map((l, i) => {
-      const type = l.effect && typeof l.effect.type === 'string' ? capital(l.effect.type) : '';
+      const { effect = '', role = '' } = p.layers[i] ?? {};
       const name = typeof l.name === 'string' ? l.name : '';
-      const opacity = typeof l.opacity === 'number' && l.opacity < 1 ? `${Math.round(l.opacity * 100)}% opacity` : '';
+      const strength = typeof l.opacity === 'number' && l.opacity < 1 ? `strength ${Math.round(l.opacity * 100)}%` : '';
+      const mix = l.blend && l.blend !== 'blend' ? `mix ${words(l.blend)}` : '';
       return el('li', '',
         el('span', 'detail__colours', ...coloursOf(l.effect).slice(0, 5).map(swatch)),
-        el('b', '', name || type || `Layer ${i + 1}`),
-        el('small', '', [name ? type : '', opacity].filter(Boolean).join(', ')));
+        el('b', '', name || effect || `Layer ${i + 1}`),
+        el('small', '', [words(role), name === effect ? '' : name && effect, strength, mix].filter(Boolean).join(', ')));
     }));
     const colours = [...new Set(layers.flatMap((l) => coloursOf(l.effect)))].slice(0, MOST_COLOURS);
     $('#pr-colours').replaceChildren(...colours.map((c) => el('li', '', swatch(c), c)));

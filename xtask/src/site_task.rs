@@ -1,7 +1,8 @@
 //! `cargo xtask site`: builds the effects as WebAssembly and gathers what the project site loads
 //! into `site/gen/` (never committed): `effects.wasm`, the keyboard layouts (the generic boards of
 //! `site/layouts` first, then the vendors') with an index, the provider `catalog.json`, and the
-//! repo's `presets/` folder when it has one. It also writes the pages of the site, one HTML file per
+//! repo's `presets/` folder when it has one, its index with what each preset is made of, and the
+//! list of effects (`site_data.rs`). It also writes the pages of the site, one HTML file per
 //! section of `site/template.html` (`site_pages.rs`), next to the template; they are not committed
 //! either.
 
@@ -48,6 +49,15 @@ pub fn run() -> Res<()> {
         "presets",
         &mut written,
     )?;
+    fs::write(
+        gen_dir.join("presets").join("index.json"),
+        crate::site_data::preset_index(&presets_source(&root))?.to_string(),
+    )?;
+    fs::write(
+        gen_dir.join("effects.json"),
+        crate::site_data::effects().to_string(),
+    )?;
+    written.push("effects.json".to_string());
 
     let pages = crate::site_pages::write_pages(&root.join("site"))?;
 

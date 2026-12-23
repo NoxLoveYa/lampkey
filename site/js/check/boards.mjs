@@ -6,7 +6,7 @@ import path from 'node:path';
 import { PAGES, base, check, none, openPage, scenario, siteDir, sleep } from './harness.mjs';
 import { backgroundOk, ground } from './ground.mjs';
 
-// lit keys of the effects board: its layer is named after the effect, the layers section's sheets are capitalised
+// lit keys of the effects board: the effect's layer is the first and named after it, the layers section's sheets are capitalised
 const effectLit = (type) => `__site.litOf('"layers":[{"name":"${type}"').some((n) => n > 0)`;
 // longer than the page rests between two of the keys it types by itself: a page that still types is caught
 const REST = 2000;
@@ -57,6 +57,15 @@ export async function boardChecks() {
     check('home (reduced motion): the effects board shows its effect on arrival', await h.reaches('the lit board', effectLit('ripple'), 5000));
     await h.ev(`document.querySelector('input[name="effect"][value="fade"]').click()`);
     check('home (reduced motion): an effect picked on a still board shows', await h.reaches('the lit board', effectLit('fade'), 5000));
+    // the effects beside the basics: all of them in one list, each in its own colours; a basic gives the list back
+    const { effects } = JSON.parse(fs.readFileSync(path.join(siteDir, 'gen/effects.json'), 'utf8'));
+    const { id } = effects.find((e) => e.role === 'base');
+    await h.waitFor('the list', `!document.querySelector('#effects-more').hidden`);
+    check('effects: the list offers every effect beside the basics', (await h.ev(`document.querySelectorAll('#effects-more [role=option]').length`)) === effects.length);
+    await h.ev(`document.querySelector('#effects-more .lb__opt[data-id="${id}"]').click()`);
+    check('effects: an effect of the list plays in its own colours', await h.reaches('the lit board', effectLit(id), 5000) && await h.ev(`document.querySelector('input[name="set"]:checked').value === 'own' && !document.querySelector('input[name="effect"]:checked')`));
+    await h.ev(`document.querySelector('input[name="effect"][value="wave"]').click()`);
+    check('effects: a basic takes the board back from the list', await h.reaches('the lit board', effectLit('wave'), 5000) && await h.ev(`document.querySelector('input[name="set"]:checked').value !== 'own' && document.querySelector('#effects-more .lb__btn').dataset.value === ''`));
     const typed = await untouched(h);
     check('effects (reduced motion): the page types no key by itself', typed === 0, `${typed} presses`);
     none(h);

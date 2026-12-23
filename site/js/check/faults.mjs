@@ -127,7 +127,7 @@ export async function faultChecks() {
     p.name = 'faults (places)';
     await p.ready();
     await p.go('presets');
-    await p.waitFor('the grid', 'document.documentElement.scrollHeight > 3000');
+    await p.waitFor('the grid', 'document.documentElement.scrollHeight > 2400');
     // Back in the frame of the scroll, before the place is written to the history
     await p.ev(`(async () => { scrollTo({ top: 1500, behavior: 'instant' }); await new Promise((r) => requestAnimationFrame(r)); history.back(); })()`);
     await p.waitFor('home', onPage('home'));
@@ -160,7 +160,7 @@ export async function faultChecks() {
     p.name = 'faults (places, preload first)';
     await p.ready();
     await p.go('presets');
-    await p.waitFor('the grid', 'document.documentElement.scrollHeight > 3000');
+    await p.waitFor('the grid', 'document.documentElement.scrollHeight > 2400');
     // leaves the presets at `y` and loads home anew; returns when the preload has asked for the presets (held, or failed)
     const leaveAndReload = async (y = 1400, how = () => { late = true; }) => {
       await p.ev(`scrollTo({ top: ${y}, behavior: 'instant' })`);
@@ -227,7 +227,7 @@ export async function faultChecks() {
     let late = false;
     const p = await openPage(`${base}presets.html`, { viewport: [1280, 720], hold: (url) => late && ends('/js/pages/presets.js')(url) });
     p.name = 'faults (first page)';
-    await p.waitFor('the grid', `${GRID} && document.documentElement.scrollHeight > 3000`);
+    await p.waitFor('the grid', `${GRID} && document.documentElement.scrollHeight > 2400`);
     await p.ev(`scrollTo({ top: 1400, behavior: 'instant' })`);
     await p.waitFor('the place written down', written(1400));
     late = true;

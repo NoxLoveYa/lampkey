@@ -90,19 +90,26 @@ void main() {
   gl_Position = u_vp * vec4(p, 1.0);
 }`;
 export const CAP_FS = HEAD + COMMON + LIGHTS + `
-uniform sampler2D u_atlas;
+uniform sampler2D u_atlas; uniform vec4 u_bar[5]; uniform int u_bars;
 in vec3 v_pos; in vec3 v_n; in vec2 v_p; in vec2 v_h; in vec3 v_col; in float v_press; in vec2 v_cell; in float v_part; in float v_tone; in float v_up; flat in vec2 v_mid;
 out vec4 o;
 const vec3 UNLIT = vec3(0.941, 0.929, 0.906);          // #f0ede7, as the screen shows it
 const vec3 UNLIT_MODIFIER = vec3(0.902, 0.878, 0.839); // the keys around the letters, a shade deeper
+// The light in the cap at this point: the key's own, or under a split space bar (tone -1) a blend from light to light.
+vec3 keyLight() {
+  if (v_tone > -0.5) return v_col;
+  vec3 c = u_bar[0].rgb;
+  for (int i = 1; i < u_bars; i++) c = mix(c, u_bar[i].rgb, smoothstep(u_bar[i - 1].w, u_bar[i].w, v_mid.x + v_p.x));
+  return c;
+}
 // The colour of a cap: the key's own, lifted where it is dim. A dim blue or red stays deep; a dim orange or white, which
 // would be brown or grey, fades into the porcelain.
-vec3 capColour() {
-  vec3 led = pow(v_col, vec3(1.0 / 2.2));
+vec3 capColour(vec3 key) {
+  vec3 led = pow(key, vec3(1.0 / 2.2));
   float m = top3(led);
-  float pale = smoothstep(0.20, 0.42, dot(v_col / max(top3(v_col), 1e-4), vec3(0.2126, 0.7152, 0.0722)));
+  float pale = smoothstep(0.20, 0.42, dot(key / max(top3(key), 1e-4), vec3(0.2126, 0.7152, 0.0722)));
   vec3 own = led / max(m, 0.004) * pow(m, mix(0.6, 0.35, pale));
-  return pow(mix(mix(UNLIT, UNLIT_MODIFIER, v_tone), own, mix(smoothstep(0.0, 0.25, m), pow(m, 0.65), pale)), vec3(2.2));
+  return pow(mix(mix(UNLIT, UNLIT_MODIFIER, max(v_tone, 0.0)), own, mix(smoothstep(0.0, 0.25, m), pow(m, 0.65), pale)), vec3(2.2));
 }
 void main() {
   vec3 n = normalize(v_n);
@@ -112,8 +119,9 @@ void main() {
   if (top > 0.5) n = normalize(vec3(-0.07 * at.x, 1.0, -0.06 * at.y));
   vec3 v = normalize(u_eye - v_pos);
   float up = clamp(v_up, 0.0, 1.0);
-  vec3 cap = capColour();
-  float lit = pow(top3(v_col), 1.0 / 2.2) * u_glow;
+  vec3 key = keyLight();
+  vec3 cap = capColour(key);
+  float lit = pow(top3(key), 1.0 / 2.2) * u_glow;
   float rim = top > 0.5 ? smoothstep(0.30, 1.0, pow(dot(at * at * at * at, vec2(1.0)), 0.25)) : 1.0;
 
   // soft light, darker toward the foot where the neighbours stand; a lit cap is a lamp shade: it has its own even light,

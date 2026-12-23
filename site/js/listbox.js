@@ -6,13 +6,14 @@
 let uid = 0;
 
 /**
- * @param {{ root: HTMLElement, label: string, groups: { key: string, title: string, items: { id: string, label: string }[] }[], value: string, onChange: (id: string) => void }} o
+ * @param {{ root: HTMLElement, label: string, groups: { key: string, title: string, items: { id: string, label: string }[] }[], value: string, placeholder?: string, onChange: (id: string) => void }} o
+ * `placeholder` is the text of the button while no item is chosen (`value` '').
  * `root` is an empty element; the button and the popover are made inside it. Returns { setValue, value, button, open, close }.
  */
-export function createListbox({ root, label, groups, value, onChange }) {
+export function createListbox({ root, label, groups, value, placeholder = '', onChange }) {
   const n = ++uid;
   const items = groups.flatMap((g) => g.items);
-  const labelOf = (id) => (items.find((i) => i.id === id) || items[0] || { label: '' }).label;
+  const labelOf = (id) => items.find((i) => i.id === id)?.label ?? placeholder;
   root.classList.add('lb');
 
   const lab = document.createElement('span');
@@ -92,7 +93,10 @@ export function createListbox({ root, label, groups, value, onChange }) {
     if (isOpen() || !opts.length) return;
     // up when there is more room above the button than below it (a bottom sheet on a phone ignores this)
     const r = button.getBoundingClientRect();
-    root.classList.toggle('lb--up', innerHeight - r.bottom < 320 && r.top > innerHeight - r.bottom);
+    const below = innerHeight - r.bottom;
+    const up = below < 320 && r.top > below;
+    root.classList.toggle('lb--up', up);
+    root.style.setProperty('--room', `${Math.max(160, (up ? r.top : below) - 44)}px`); // the list ends on the screen
     pop.hidden = false;
     button.setAttribute('aria-expanded', 'true');
     activate(Math.max(0, opts.findIndex((o) => o.dataset.id === current)));

@@ -145,22 +145,33 @@ fn presets(dir: &Path, shipped: bool) -> Res<Vec<Value>> {
         .collect()
 }
 
-/// What the page says about each layer, the top one first as in the file. Only the lowest is the base: an
+/// What each layer does in its pile, the top one first as in the file. Only the lowest is the base: an
 /// effect of that role lying higher adds its movement, or its colour when it is still, as the app words it.
-fn layers(layers: &[Layer]) -> Vec<Value> {
+pub(crate) fn roles(layers: &[Layer]) -> Vec<&'static str> {
     let lowest = layers.len().saturating_sub(1);
     layers
         .iter()
         .enumerate()
         .map(|(i, layer)| {
             let kind = layer.effect.kind();
-            let role = match kind.role() {
+            match kind.role() {
                 Role::Base if i == lowest => "base",
                 Role::Base if kind == EffectKind::Static => "colour",
                 Role::Base | Role::Animated => "animated",
                 Role::Reactive => "reactive",
                 Role::Painted => "painted",
-            };
+            }
+        })
+        .collect()
+}
+
+/// What the page says about each layer, the top one first.
+fn layers(layers: &[Layer]) -> Vec<Value> {
+    layers
+        .iter()
+        .zip(roles(layers))
+        .map(|(layer, role)| {
+            let kind = layer.effect.kind();
             let mut colors = match &layer.effect {
                 EffectSpec::Paint { keys } => keys.values().copied().collect(),
                 effect => effect.colors().unwrap_or_default().to_vec(),

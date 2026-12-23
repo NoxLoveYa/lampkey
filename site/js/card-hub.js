@@ -13,6 +13,7 @@ import { createLive, keyIndex } from './live.js';
 import { operates, typing } from './player.js';
 
 const CAP = 12; // cards that hold a preview (and move) at once; the other cards on screen get one still frame
+const PICTURES = 36; // cards off screen that keep their last picture; one seen longer ago is drawn again when it comes back
 const TRIES = 3; // times a card asks for a file that does not come
 const FRAME_MS = 1000 / 30;
 const WIDTHS = [840, 520]; // pixels of a card's picture; the second where the first is too slow
@@ -72,9 +73,28 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
       if (!card) continue;
       if (e.isIntersecting) visible.add(card);
       else visible.delete(card);
+      card.seen = e.time;
     }
     rebalance();
+    forget();
   }, { rootMargin: '60px 0px' });
+
+  /** The canvas of a card that has no picture: next to no memory, and the room of one. */
+  function blank(card) {
+    card.drawn = false;
+    card.flat = null;
+    card.canvas.width = 1;
+    card.canvas.height = 1;
+    card.canvas.style.setProperty('--picture', `${size.w} / ${size.h}`);
+  }
+
+  function forget() {
+    const away = [...cards.values()].filter((c) => c.drawn && !visible.has(c)).sort((a, b) => b.seen - a.seen);
+    for (const c of away.slice(PICTURES)) {
+      c.gen++; // a still picture on its way is dropped
+      blank(c);
+    }
+  }
 
   const middle = (c) => {
     const r = c.el.getBoundingClientRect();
@@ -370,9 +390,8 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     stats: () => ({ cards: cards.size, observed, visible: visible.size, live: live.size, suspended, paused, width: size.w, gl: !!board && !board.lost, errors: [...errors] }),
     /** A card: its element (hover and focus are read from it), its canvas and the preset id. */
     add(el, canvas, id) {
-      canvas.width = size.w;
-      canvas.height = size.h;
-      const card = { el, canvas, ctx: canvas.getContext('2d'), id, text: null, src: null, live: null, drawn: false, gen: 0, fails: 0, note: null, flat: null, under: -1, lean: { x: 0, y: 0, tx: 0, ty: 0, k: 0 } };
+      const card = { el, canvas, ctx: canvas.getContext('2d'), id, text: null, src: null, live: null, drawn: false, gen: 0, fails: 0, note: null, flat: null, seen: 0, under: -1, lean: { x: 0, y: 0, tx: 0, ty: 0, k: 0 } };
+      blank(card);
       cards.set(el, card);
       el.addEventListener('pointerenter', () => { hovered = card; setHeld(); });
       el.addEventListener('pointermove', (e) => point(card, e));
@@ -392,11 +411,8 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
         board.setSize(size.w, size.h);
       }
       for (const c of cards.values()) {
-        c.canvas.width = size.w; // clears the picture
-        c.canvas.height = size.h;
-        c.flat = null;
+        blank(c);
         c.src = null;
-        c.drawn = false;
         mend(c);
         c.under = -1;
         c.gen++; // answers still on their way were for the old board
@@ -429,7 +445,7 @@ export function createCardHub({ engine, base, layout, layoutText, paused, source
     },
     /** Draws the still picture of the first cards one by one while nobody looks, so that none is blank when the page is shown. */
     async prepare(idle) {
-      for (const c of [...cards.values()].slice(0, CAP)) {
+      for (const c of [...cards.values()].filter((c) => !c.el.hidden).slice(0, CAP)) {
         await idle();
         if (!suspended) return;
         if (!c.drawn) await drawStill(c);

@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- One document holds every page of the site. `cargo xtask site` writes index.html, layers.html and the others from it:
      one file per <section class="page">, with that section shown and its data-title and data-description in the head.
-     What stands in double braces is filled in for each page, and a line marked data-for goes to one page only.
+     What stands in double braces is filled in (`effects` is the number of effects the app has), and a line marked data-for goes to one page only.
      js/router.js moves between them. -->
 <html lang="en" data-page="{{page}}" data-first>
 <head>
@@ -36,6 +36,7 @@
 <link rel="modulepreload" href="js/engine.js">
 <link rel="modulepreload" href="js/fluid-shader.js">
 <link rel="modulepreload" href="js/fluid.js">
+<link rel="modulepreload" href="js/listbox.js">
 <link rel="modulepreload" href="js/motion.js">
 <link rel="modulepreload" href="js/nav.js">
 <link rel="modulepreload" href="js/pages/effects.js">
@@ -61,7 +62,6 @@
 <link rel="preload" href="gen/layouts/index.json" as="fetch" type="application/json" crossorigin data-for="presets">
 <link rel="preload" href="gen/layouts/generic/ansi-full.json" as="fetch" type="application/json" crossorigin data-for="presets">
 <link rel="modulepreload" href="js/card-hub.js" data-for="presets">
-<link rel="modulepreload" href="js/listbox.js" data-for="presets">
 <link rel="modulepreload" href="js/live.js" data-for="presets">
 <link rel="modulepreload" href="js/pages/presets.js" data-for="presets">
 <link rel="modulepreload" href="js/presets/detail.js" data-for="presets">
@@ -69,7 +69,7 @@
 <link rel="modulepreload" href="js/presets/shelf.js" data-for="presets">
 <!-- without JavaScript: the controls that would do nothing are not shown, and a narrow window has its links in the bar -->
 <noscript><style>
-#pr-loading, #motion-toggle, #menu-toggle, .hero__play, .rows :is(.switch, .opacity), .apart-row, .words, .tune, .steps .agree, #install-light, #tray-toggle { display: none !important; }
+#pr-loading, #motion-toggle, #menu-toggle, .hero__play, .rows :is(.switch, .opacity), .apart-row, .words, .more, .tune, .steps .agree, #install-light, #tray-toggle { display: none !important; }
 .code button { padding: 0; background: none; box-shadow: none; cursor: auto; }
 .code button::before { display: none; }
 @media (max-width: 999px) {
@@ -118,11 +118,11 @@
 <div class="board" id="board" aria-hidden="true"><canvas></canvas></div>
 
 <main id="top" tabindex="-1">
-  <section class="page hero" id="home" data-title="led-setter: layered RGB lighting for your keyboard" data-description="A free Windows app for RGB keyboards. Paint keys, add waves and ripples, stack them into profiles and share them as plain files." aria-labelledby="hero-h" hidden>
+  <section class="page hero" id="home" data-title="led-setter: layered RGB lighting for your keyboard" data-description="A free Windows app for RGB keyboards. Colour keys by hand, add waves and ripples, stack them into looks and share them as plain files." aria-labelledby="hero-h" hidden>
     <div class="slot hero__stage" aria-hidden="true"></div>
     <div class="hero__text">
       <h1 id="hero-h" data-part data-calm="0.15"><span>Light your </span><span>keyboard </span><span>in layers.</span></h1>
-      <p class="lead" data-part data-calm="0.05">led-setter is a small Windows app. Paint keys, add waves and ripples, stack them into profiles and share them as plain files.</p>
+      <p class="lead" data-part data-calm="0.05">led-setter is a small Windows app. Colour keys by hand, add waves and ripples, stack them into looks and share them as plain files.</p>
       <div class="row" data-part>
         <a class="cap cap--light" href="https://github.com/NoxLoveYa/led-setter/releases/latest"><svg aria-hidden="true"><use href="#down"/></svg>Download for Windows</a>
         <a class="cap" href="presets.html">Browse presets</a>
@@ -135,61 +135,69 @@
     </div>
   </section>
 
-  <section class="page layers" id="layers" data-title="Layers: how a led-setter profile is built" data-description="A led-setter profile is a stack of layers. Switch each one on or off, fade it, and watch what the keyboard makes of the stack." aria-labelledby="layers-h" hidden>
-    <h1 class="title" id="layers-h" data-part data-calm="0.15">A profile is a stack of light.</h1>
+  <section class="page layers" id="layers" data-title="Layers: how a led-setter look is built" data-description="A led-setter look is a base with layers on top. Switch each layer on or off, change its strength, and watch what the keyboard makes of the stack." aria-labelledby="layers-h" hidden>
+    <h1 class="title" id="layers-h" data-part data-calm="0.15">A look is a stack of light.</h1>
     <div class="slot layers__stage" aria-hidden="true"></div>
     <i class="tie" data-line="ripple" aria-hidden="true"></i>
     <i class="tie" data-line="keys" aria-hidden="true"></i>
     <i class="tie" data-line="wave" aria-hidden="true"></i>
     <div class="layers__side">
       <div class="layers__text" data-part data-calm="0.055">
-        <p>Paint a few keys, add a wave, let ripples run on top. Each layer has its own opacity and mask, and the keyboard answers as you edit. This is the app's own effects code: switch a layer off and watch the board below the stack.</p>
-        <p><a class="link" href="https://github.com/NoxLoveYa/led-setter/blob/main/docs/DESIGN.md">How the Lighting screen works</a></p>
+        <p>Every look starts with a base that lights the whole keyboard. Layers on top move, answer your typing or colour single keys. A dark key shows the layer below, a dim one mixes with it. This is the app's own effects code: switch a layer off and watch the board.</p>
+        <p><a class="link" href="https://github.com/NoxLoveYa/led-setter/blob/main/docs/DESIGN.md">How layers work in the app</a></p>
       </div>
-      <ul class="rows" aria-label="Layers of this profile, top first">
+      <ul class="rows" aria-label="Layers of this look, top first">
         <li class="sheet" data-part data-layer="ripple">
-          <span><b id="l-ripple">Ripple</b><small>Runs from every key you press</small></span>
+          <span><b id="l-ripple">Ripple</b><small>Reactive: rings spread from each key you press</small></span>
           <input class="switch" type="checkbox" role="switch" checked aria-labelledby="l-ripple">
-          <label class="opacity">Opacity<input class="slider" type="range" min="0" max="100" value="100" aria-label="Opacity of the Ripple layer"><output></output></label>
+          <label class="opacity">Strength<input class="slider" type="range" min="0" max="100" value="100" aria-label="Strength of the Ripple layer"><output></output></label>
         </li>
         <li class="sheet" data-part data-layer="keys">
-          <span><b id="l-keys">WASD and Esc</b><small>Paint</small></span>
+          <span><b id="l-keys">WASD and Esc</b><small>Painted: five keys coloured by hand</small></span>
           <input class="switch" type="checkbox" role="switch" checked aria-labelledby="l-keys">
-          <label class="opacity">Opacity<input class="slider" type="range" min="0" max="100" value="100" aria-label="Opacity of the WASD and Esc layer"><output></output></label>
+          <label class="opacity">Strength<input class="slider" type="range" min="0" max="100" value="100" aria-label="Strength of the WASD and Esc layer"><output></output></label>
         </li>
         <li class="sheet" data-part data-layer="wave">
-          <span><b id="l-wave">Wave</b><small>Moves right</small></span>
+          <span><b id="l-wave">Wave</b><small>Base: lights the whole keyboard</small></span>
           <input class="switch" type="checkbox" role="switch" checked aria-labelledby="l-wave">
-          <label class="opacity">Opacity<input class="slider" type="range" min="0" max="100" value="100" aria-label="Opacity of the Wave layer"><output></output></label>
+          <label class="opacity">Strength<input class="slider" type="range" min="0" max="100" value="100" aria-label="Strength of the Wave layer"><output></output></label>
         </li>
         <li class="apart-row" data-part><label class="apart sheet">Pull the stack apart<input class="switch" id="layers-apart" type="checkbox" role="switch" checked></label></li>
       </ul>
     </div>
   </section>
 
-  <section class="page effects" id="effects" data-title="Effects: the seven effects of led-setter" data-description="Ripple, paint, fade, wave, spectrum, breathing and static. Pick one, choose its colours and speed, and type on the keyboard." aria-labelledby="effects-h" hidden>
+  <section class="page effects" id="effects" data-title="Effects: the {{effects}} effects of led-setter" data-description="Bases that light the whole keyboard, effects that move over them, and effects that answer your typing. Pick one of {{effects}}, choose its colours and speed, and type." aria-labelledby="effects-h" hidden>
     <form id="effects-form" class="effects__top">
       <div data-part data-calm="0.055">
         <h1 id="effects-h">Pick an effect, then type.</h1>
         <fieldset class="words" aria-labelledby="effects-h">
-          <label><input type="radio" name="effect" value="ripple" checked><span>Ripple</span></label>
-          <label><input type="radio" name="effect" value="paint"><span>Paint</span></label>
-          <label><input type="radio" name="effect" value="fade"><span>Fade</span></label>
-          <label><input type="radio" name="effect" value="wave"><span>Wave</span></label>
-          <label><input type="radio" name="effect" value="spectrum"><span>Spectrum</span></label>
-          <label><input type="radio" name="effect" value="breathing"><span>Breathing</span></label>
-          <label><input type="radio" name="effect" value="static"><span>Static</span></label>
+          <div role="group" aria-labelledby="words-base"><small id="words-base">Base</small>
+            <label data-role="base"><input type="radio" name="effect" value="static"><span>Still</span></label>
+            <label data-role="base"><input type="radio" name="effect" value="breathing"><span>Breathing</span></label>
+            <label data-role="base"><input type="radio" name="effect" value="wave"><span>Wave</span></label>
+            <label data-role="base"><input type="radio" name="effect" value="spectrum"><span>Colour cycle</span></label>
+          </div>
+          <div role="group" aria-labelledby="words-reactive"><small id="words-reactive">Reactive</small>
+            <label data-role="reactive"><input type="radio" name="effect" value="ripple" checked><span>Ripple</span></label>
+            <label data-role="reactive"><input type="radio" name="effect" value="fade"><span>Key fade</span></label>
+          </div>
+          <div role="group" aria-labelledby="words-painted"><small id="words-painted">Painted</small>
+            <label data-role="painted"><input type="radio" name="effect" value="paint"><span>Painted keys</span></label>
+          </div>
         </fieldset>
+        <div class="more" id="effects-more" hidden></div>
       </div>
       <div class="tune sheet" data-part>
-        <p id="effects-text" aria-live="polite">Every press sends a ring across the board, through your colours in order.</p>
+        <p id="effects-text" aria-live="polite">Rings spread from each key you press, through your colours in order. Reactive effects lie over a base, here a still one.</p>
         <fieldset id="effects-sets"><legend>Colours</legend><div>
+          <input class="swatch swatch--wide" type="radio" name="set" value="own" aria-label="The effect's own colours" hidden>
           <input class="swatch swatch--wide" type="radio" name="set" value="0" aria-label="Cyan, blue, violet">
           <input class="swatch swatch--wide" type="radio" name="set" value="1" aria-label="Yellow, orange, red" checked>
           <input class="swatch swatch--wide" type="radio" name="set" value="2" aria-label="Lime, green, teal">
           <input class="swatch swatch--wide" type="radio" name="set" value="3" aria-label="White, pink, magenta">
         </div></fieldset>
-        <fieldset id="effects-brush" hidden><legend>Paint with</legend><div>
+        <fieldset id="effects-brush" hidden><legend>Brush</legend><div>
           <input class="swatch" type="radio" name="brush" value="0" aria-label="First colour" checked>
           <input class="swatch" type="radio" name="brush" value="1" aria-label="Second colour">
           <input class="swatch" type="radio" name="brush" value="2" aria-label="Third colour">
@@ -198,16 +206,16 @@
       </div>
     </form>
     <div class="slot effects__stage" aria-hidden="true"></div>
-    <p class="effects__note" data-part data-calm="0.055">Reactive effects listen to presses through Raw Input. Nothing is stored.</p>
+    <p class="effects__note" data-part data-calm="0.055">Reactive effects listen to presses through Raw Input. Presses are never stored or sent.</p>
   </section>
 
-  <section class="page presets" id="presets" data-title="Presets: lighting profiles and effects for led-setter" data-description="Browse the led-setter preset library. Every profile and effect plays live on a lit keyboard, and every preset is a plain JSON file you can download." aria-labelledby="opening-h" hidden>
+  <section class="page presets" id="presets" data-title="Presets: ready-made lighting for led-setter" data-description="Browse the led-setter preset library. Every preset plays live on a lit keyboard, and each one is a plain JSON file you can download." aria-labelledby="opening-h" hidden>
     <div class="opening" id="shelf">
       <canvas aria-hidden="true" data-part="board"></canvas>
       <p class="opening__label sheet" id="shelf-label" aria-hidden="true" hidden><b></b><span><span class="key">A</span>Press keys</span></p>
       <div class="opening__text" data-part>
         <h1 id="opening-h" data-calm="0.15"><span>Pick a preset. </span><span>Watch it play.</span></h1>
-        <p class="lead" data-calm="0.05">Every profile and effect in the library, running on the app's own effects code. Point at a keyboard and press keys.</p>
+        <p class="lead" data-calm="0.05">Ready-made lighting: a base alone, or a base with layers on top, running on the app's own effects code. Point at a keyboard and press keys.</p>
       </div>
     </div>
 
@@ -218,12 +226,14 @@
         <div class="field">
           <label class="sr-only" for="pr-search">Search presets</label>
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="m10.6 10.6 3.4 3.4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
-          <input id="pr-search" type="search" placeholder="Name, author or tag" autocomplete="off" spellcheck="false">
+          <input id="pr-search" type="search" placeholder="Name, effect or tag" autocomplete="off" spellcheck="false">
         </div>
-        <div class="seg" role="radiogroup" aria-label="Kind">
-          <label><input type="radio" name="kind" value="all" checked><span>All</span></label>
-          <label><input type="radio" name="kind" value="profile"><span>Profiles</span></label>
-          <label><input type="radio" name="kind" value="effect"><span>Effects</span></label>
+        <div class="seg" role="radiogroup" aria-label="On the base">
+          <label><input type="radio" name="made" value="all" checked><span>All</span></label>
+          <label><input type="radio" name="made" value="animated"><span>Animated</span></label>
+          <label><input type="radio" name="made" value="reactive"><span>Reactive</span></label>
+          <label><input type="radio" name="made" value="painted"><span>Painted</span></label>
+          <label><input type="radio" name="made" value="base"><span>Base only</span></label>
         </div>
         <div class="dock__tags" id="tag-filter" role="group" aria-label="Filter by tag"></div>
         <p class="dock__count"><span id="pr-count" role="status"></span><button class="cap cap--small" id="pr-clear" type="button" hidden>Clear</button></p>
@@ -288,12 +298,12 @@
     </div>
     <div class="scene" id="tray-scene">
       <div class="slot tray__stage" aria-hidden="true"></div>
-      <p class="figure" data-part data-calm="0.09" aria-live="polite"><strong id="tray-figure">5 MB</strong><span class="lead" id="tray-note">or less: the target for the daemon with a static profile.</span></p>
+      <p class="figure" data-part data-calm="0.09" aria-live="polite"><strong id="tray-figure">5 MB</strong><span class="lead" id="tray-note">or less: the target for the daemon with a still look.</span></p>
       <div class="window sheet" data-part="fade" aria-hidden="true">
         <div class="window__bar"><svg><use href="#mark"/></svg>led-setter<span><i></i><i></i><i></i></span></div>
         <div class="window__body">
           <div class="window__keys" id="window-keys"></div>
-          <div class="window__list"><span><i style="--c:#ffffff"></i>Ripple</span><span><i style="--c:#ffca28"></i>Paint</span><span><i style="--c:#ff7043"></i>Wave</span></div>
+          <div class="window__list"><span><i style="--c:#ffffff"></i>Ripple</span><span><i style="--c:#ffca28"></i>Painted keys</span><span><i style="--c:#ff7043"></i>Wave</span></div>
         </div>
       </div>
       <div class="taskbar" data-part="fade">
@@ -304,10 +314,10 @@
     </div>
   </section>
 
-  <section class="page install" id="install" data-title="Install led-setter on Windows" data-description="Three steps, for your Windows user alone and without admin rights: run the installer, allow the lighting SDK, plug in your keyboard." aria-labelledby="install-h" hidden>
+  <section class="page install" id="install" data-title="Install led-setter on Windows" data-description="Three steps, for your Windows user alone and without admin rights: run the installer, allow the driver, plug in your keyboard." aria-labelledby="install-h" hidden>
     <div class="install__top">
       <h1 class="title" id="install-h" data-part data-calm="0.15"><span>Installed for you alone. </span><span>No admin rights.</span></h1>
-      <p class="lead" data-part data-calm="0.055">The vendor's lighting SDK is not bundled. led-setter downloads it when you agree, and checks its hash first.</p>
+      <p class="lead" data-part data-calm="0.055">The driver is the vendor's own lighting SDK and is not bundled. led-setter downloads it when you agree, and checks its hash first.</p>
     </div>
     <div class="slot install__stage" aria-hidden="true"></div>
     <ol class="steps">
@@ -317,7 +327,7 @@
         <a class="cap cap--light" href="https://github.com/NoxLoveYa/led-setter/releases/latest"><svg aria-hidden="true"><use href="#down"/></svg>Get the latest release</a>
       </li>
       <li class="sheet" data-part>
-        <div><h2>Allow the vendor's lighting SDK</h2><p>Nothing is downloaded until you agree. It is fetched once and hash-checked.</p></div>
+        <div><h2>Allow the vendor's driver</h2><p>Nothing is downloaded until you agree. It is fetched once and hash-checked.</p></div>
         <div class="well agree"><label>Try it: agree to the download<input class="switch" id="install-agree" type="checkbox" role="switch"></label><p id="install-status" aria-live="polite">Nothing downloaded.</p></div>
       </li>
       <li class="sheet" data-part>
@@ -331,11 +341,11 @@
     <h1 class="faq__title" id="faq-h" data-part data-calm="0.1">Questions</h1>
     <div class="slot faq__stage" aria-hidden="true"></div>
     <div class="faq__list" data-part>
-      <details name="faq" data-board="vendors" open><summary>Which keyboards work?</summary><div class="answer" data-calm="0.1"><p id="vendors">The vendors listed in the signed provider catalog.</p><p class="lead">More vendors arrive as providers in the signed catalog.</p></div></details>
+      <details name="faq" data-board="vendors" open><summary>Which keyboards work?</summary><div class="answer" data-calm="0.1"><p id="vendors">The vendors listed in the signed driver catalog.</p><p class="lead">More vendors arrive as drivers in the signed catalog.</p></div></details>
       <details name="faq" data-board="free"><summary>Does it cost anything?</summary><div class="answer" data-calm="0.1"><p>No. It is open source under MIT or Apache-2.0.</p><div class="row"><a class="cap" href="https://github.com/NoxLoveYa/led-setter/releases/latest">Get the latest release</a></div></div></details>
       <details name="faq" data-board="warning"><summary>Why does Windows warn me?</summary><div class="answer" data-calm="0.1"><p>Releases are unsigned until SignPath signing is set up, so SmartScreen warns.</p></div></details>
       <details name="faq" data-board="windows"><summary>Does it run on Mac or Linux?</summary><div class="answer" data-calm="0.1"><p>No. led-setter is a Windows app.</p></div></details>
-      <details name="faq" data-board="keys"><summary>What does reactive lighting read from my keys?</summary><div class="answer" data-calm="0.1"><p>Reactive effects listen to presses through Raw Input. Nothing is stored.</p></div></details>
+      <details name="faq" data-board="keys"><summary>What does reactive lighting read from my keys?</summary><div class="answer" data-calm="0.1"><p>Reactive effects listen to presses through Raw Input. Presses are never stored or sent.</p></div></details>
       <details name="faq" data-board="share"><summary>Can I share my own preset?</summary><div class="answer" data-calm="0.1"><p>Yes. Send the JSON file as a pull request.</p><div class="row"><a class="cap" href="https://github.com/NoxLoveYa/led-setter/blob/main/presets/README.md">Share a preset</a></div></div></details>
       <a class="cap cap--small faq__ask" href="https://github.com/NoxLoveYa/led-setter/issues">Ask on GitHub</a>
     </div>
