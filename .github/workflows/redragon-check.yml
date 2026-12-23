@@ -1,0 +1,52 @@
+name: redragon-check
+
+# The Redragon crate and the check program a tester runs, on the `redragon` branch. Nothing here can publish.
+on:
+  push:
+    branches: [redragon]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: redragon-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # The two jobs start together.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy -p provider-redragon --all-targets --locked -- -D warnings
+      - run: cargo test -p provider-redragon --locked --no-fail-fast
+      # The C runtime inside the exe: a clean Windows has no vcruntime140.dll. `--target` keeps the flag away from
+      # the build's own host programs.
+      - run: cargo build --release --locked -p provider-redragon --example redragon-check --target x86_64-pc-windows-msvc
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: redragon-check
+          path: target/x86_64-pc-windows-msvc/release/examples/redragon-check.exe
+          if-no-files-found: error
+
+  # The workspace must still build where there is no Win32.
+  ubuntu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo check -p provider-redragon --all-targets --locked
