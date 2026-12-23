@@ -47,9 +47,11 @@ pub(crate) struct Plankton {
     swimmers: Vec<(Range<usize>, [[f32; 2]; 2])>,
 }
 
-/// A piece of a wake: its newer end, the way to its older end, how strongly it was stirred, and its age
-/// from 0 (now) to 1 (dark).
+/// A piece of a wake: its newer end, the way to its older end, how strongly it was stirred, its age from 0
+/// (now) to 1 (dark), and the box that holds its light.
 struct Glow {
+    low: [f32; 2],
+    high: [f32; 2],
     pos: [f32; 2],
     way: [f32; 2],
     light: f32,
@@ -109,12 +111,16 @@ impl Effect for Plankton {
                 let light = smoothstep(0.1, FAST, way[0].hypot(way[1]) / self.gap as f32);
                 // Water that was not stirred stays dark: no key has to look at it.
                 if light > 0.0 {
+                    let low = [0, 1].map(|axis| pos[axis].min(older[axis]) - reach);
+                    let high = [0, 1].map(|axis| pos[axis].max(older[axis]) + reach);
                     for axis in 0..2 {
-                        lit[0][axis] = lit[0][axis].min(pos[axis].min(older[axis]) - reach);
-                        lit[1][axis] = lit[1][axis].max(pos[axis].max(older[axis]) + reach);
+                        lit[0][axis] = lit[0][axis].min(low[axis]);
+                        lit[1][axis] = lit[1][axis].max(high[axis]);
                     }
                     let age = p as f32 / POINTS as f32;
                     self.wake.push(Glow {
+                        low,
+                        high,
                         pos,
                         way,
                         light,
@@ -137,7 +143,10 @@ impl Effect for Plankton {
             let near = self.swimmers.iter().filter(|(_, [low, high])| {
                 x >= low[0] && x <= high[0] && y >= low[1] && y <= high[1]
             });
-            for glow in near.flat_map(|(pieces, _)| &self.wake[pieces.clone()]) {
+            let pieces = near.flat_map(|(pieces, _)| &self.wake[pieces.clone()]);
+            for glow in pieces
+                .filter(|g| x >= g.low[0] && x <= g.high[0] && y >= g.low[1] && y <= g.high[1])
+            {
                 let [dx, dy] = [x - glow.pos[0], y - glow.pos[1]];
                 let [wx, wy] = glow.way;
                 // The nearest place on the piece, so a fast wake is a line and not a row of dots.

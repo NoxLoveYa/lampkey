@@ -7,7 +7,7 @@ use super::super::tone::{alpha, gradient};
 use crate::{FrameCtx, Rgba};
 
 /// Key units over which the edge of a shape fades: about one key, so slow motion glides over the keys.
-const EDGE: f32 = 0.8;
+pub(super) const EDGE: f32 = 0.8;
 
 /// Seconds of scene time since the last frame. Age what is alive by it before taking new presses: after a
 /// rest it is long.

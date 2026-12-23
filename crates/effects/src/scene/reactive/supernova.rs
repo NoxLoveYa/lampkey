@@ -16,8 +16,6 @@ const COLLAPSE: f32 = 0.08;
 const LIFE: f32 = 2.6;
 /// More than this many stars at once drop the oldest.
 const MAX_STARS: usize = 12;
-/// A part of the burst this faint changes no key, and is not worked out.
-const FAINT: f32 = 0.002;
 
 pub(crate) struct Supernova {
     colors: Vec<Rgb>,
@@ -92,6 +90,9 @@ impl Effect for Supernova {
             let core = (-burst / 0.22).exp();
             // What is not torn is even: all directions fly as far as they do on average.
             let even = 1.0 - self.torn;
+            // The torn front lies between these, so only a key near them has to look for it.
+            let [near, far] =
+                [0.0, 1.0].map(|torn| reach * (0.7 + 0.35 * even + 0.7 * self.torn * torn));
             self.canvas.paint(|[x, y]| {
                 let (dx, dy) = (x - star.pos[0], y - star.pos[1]);
                 let r = dx.hypot(dy);
@@ -100,7 +101,7 @@ impl Effect for Supernova {
                 }
                 let (cx, cy) = (f64::from(dx / r.max(0.1)), f64::from(dy / r.max(0.1)));
                 // Torn: some directions fly further and brighter than others.
-                let edge = if shell > FAINT {
+                let edge = if r > near - 1.15 && r < far + 1.15 {
                     let torn = noise(cx * 1.6 + seed, cy * 1.6, 0.0);
                     let front = reach * (0.7 + 0.35 * even + 0.7 * self.torn * torn);
                     smoothstep(1.15, 0.0, (r - front).abs())
@@ -110,7 +111,7 @@ impl Effect for Supernova {
                     0.0
                 };
                 let size = 2.4 * power;
-                let dust = if r < size && cloud * cloud > FAINT {
+                let dust = if r < size && cloud > 0.0 {
                     let lumps = noise(
                         f64::from(x) * 0.8 + seed,
                         f64::from(y) * 0.8,

@@ -11,7 +11,7 @@ use super::{
         space::{distance, events, mix, positions},
         tone::{alpha, gradient, smoothstep},
     },
-    glow::{cover, seconds},
+    glow::{EDGE, cover, seconds},
 };
 use crate::{Effect, FrameCtx, Next, Params, Rgba, builtin::next_frame};
 
@@ -83,35 +83,47 @@ impl Splat {
         if d > 7.0 + 2.0 * (paint.blot - 1.0).max(0.0) + (paint.drip - 2.2).max(0.0) {
             return 0.0;
         }
-        // A ragged edge: noise around the circle, another one for each splat.
-        let (sin, cos) = if d > 0.0 {
-            (dy / d, dx / d)
-        } else {
-            (0.0, 1.0)
-        };
-        let edge = noise(
-            f64::from(cos) * 1.4 + 9.0,
-            f64::from(sin) * 1.4 + 9.0,
-            self.number as f64 + 0.5,
-        );
         let spread = 0.75 + 0.25 * (self.age / 0.08).min(1.0);
         let blot = paint.blot * (0.55 + 0.45 * self.load);
-        let radius = (blot + (edge - 0.35) * 2.0 * RAGGED * self.load) * spread + self.poured;
-        let mut covered = cover(radius - d);
+        let [x, length] = self.run;
+        // The ragged edge is worked out only for a key it can reach, or one the run below it can.
+        let widest = (blot + 1.3 * RAGGED * self.load) * spread + self.poured;
+        let by_run = length > 0.0 && (pos[0] - x).abs() < 0.35 + EDGE;
+        let mut covered = 0.0_f32;
+        if d < widest + EDGE || by_run {
+            // A ragged edge: noise around the circle, another one for each splat.
+            let (sin, cos) = if d > 0.0 {
+                (dy / d, dx / d)
+            } else {
+                (0.0, 1.0)
+            };
+            let edge = noise(
+                f64::from(cos) * 1.4 + 9.0,
+                f64::from(sin) * 1.4 + 9.0,
+                self.number as f64 + 0.5,
+            );
+            let radius = (blot + (edge - 0.35) * 2.0 * RAGGED * self.load) * spread + self.poured;
+            covered = cover(radius - d);
+            if by_run {
+                let end = [x, self.pos[1] + radius.max(0.4) + length];
+                covered = covered.max(cover(0.35 - to_segment(pos, [x, self.pos[1]], end).0));
+            }
+        }
         for drop in &self.drops {
+            // A drop and its tail are small: most keys are outside the box around them.
+            let from = drop.tail.unwrap_or(drop.head);
+            let reach = drop.size.max(0.3) + EDGE;
+            let outside = |a: usize| {
+                pos[a] < from[a].min(drop.head[a]) - reach
+                    || pos[a] > from[a].max(drop.head[a]) + reach
+            };
+            if outside(0) || outside(1) {
+                continue;
+            }
             covered = covered.max(cover(drop.size - distance(pos, drop.head)));
             if let Some(tail) = drop.tail {
                 covered = covered.max(0.6 * cover(0.3 - to_segment(pos, tail, drop.head).0));
             }
-        }
-        let [x, length] = self.run;
-        let run = to_segment(
-            pos,
-            [x, self.pos[1]],
-            [x, self.pos[1] + radius.max(0.4) + length],
-        );
-        if length > 0.0 {
-            covered = covered.max(cover(0.35 - run.0));
         }
         // Paint has a hard edge.
         smoothstep(0.2, 0.62, covered)
