@@ -17,8 +17,7 @@ fn keys_down(report: &[u8]) -> Option<Usages> {
         return None;
     };
     let mut keys = Usages::default();
-    for entry in entries.chunks_exact(4) {
-        let (usage, flags) = (entry[1], entry[2]);
+    for &[_, usage, flags, _] in entries.as_chunks::<4>().0 {
         let actuated = flags & 0x01 != 0;
         let namespace = (flags >> 2) & 0x0F;
         if actuated && namespace == 0 {
@@ -39,8 +38,9 @@ mod tests {
     /// A report as `ReadFile` gives it: id 0, then `(usage, flags, travel)` entries, zero filled.
     fn report(entries: &[(u8, u8, u8)]) -> [u8; 65] {
         let mut out = [0; 65];
-        for (slot, &(usage, flags, travel)) in out[1..].chunks_exact_mut(4).zip(entries) {
-            slot.copy_from_slice(&[0x42, usage, flags, travel]);
+        let slots = out[1..].as_chunks_mut::<4>().0;
+        for (slot, &(usage, flags, travel)) in slots.iter_mut().zip(entries) {
+            *slot = [0x42, usage, flags, travel];
         }
         out
     }
