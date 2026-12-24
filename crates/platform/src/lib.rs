@@ -11,7 +11,8 @@ pub mod system_events;
 pub mod timer;
 pub mod tray;
 pub mod url;
-pub mod window;
+
+pub use nuk_desktop::window;
 
 #[cfg(windows)]
 mod user_sid;

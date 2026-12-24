@@ -11,6 +11,7 @@ rust-version.workspace = true
 auto-launch = "0.6"
 dirs.workspace = true
 led-core.workspace = true
+nuk-desktop.workspace = true
 
 # Win32 only for now: Linux and macOS modules return `Unsupported` until ported.
 [target.'cfg(windows)'.dependencies]
