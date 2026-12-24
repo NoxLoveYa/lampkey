@@ -3962,7 +3962,6 @@ dependencies = [
  "log",
  "nuk-desktop",
  "tempfile",
- "tray-icon",
  "widestring",
  "windows-sys 0.101.0",
 ]

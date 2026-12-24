@@ -125,9 +125,10 @@ impl Daemon {
         // Ending the session also ends the tray loop, or the process would outlive its session's shutdown.
         let _system_events = watch_system(&engine, {
             let quit = quit.clone();
+            let tray = tray_handle.clone();
             move || {
                 quit();
-                tray::request_quit();
+                tray.quit();
             }
         });
         if open_gui && let Err(e) = launcher.open() {
