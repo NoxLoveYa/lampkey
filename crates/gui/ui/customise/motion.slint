@@ -1,6 +1,6 @@
 import { Tokens, Curve } from "../tokens.slint";
 import { Button, ButtonKind, Control, Ground, Icon, Icons, Segments, SliderRow, Soft, Words } from "@nuk/nuk.slint";
-import { Screen, Shell } from "../shell/state.slint";
+import { Screen, Nav } from "../shell/state.slint";
 import { CustomiseTool, CustomiseUi } from "state.slint";
 
 component Brightness inherits SliderRow {
@@ -95,7 +95,7 @@ export component MotionColumn inherits Rectangle {
                 text: CustomiseUi.keys-text;
                 icon-after: Icons.chevron-right;
                 name: "Keys: " + CustomiseUi.keys-text;
-                clicked => { Shell.go(Screen.keys); }
+                clicked => { Nav.go(Screen.keys); }
             }
 
             Rectangle { horizontal-stretch: 1; }

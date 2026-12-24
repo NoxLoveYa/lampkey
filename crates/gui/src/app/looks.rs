@@ -15,8 +15,8 @@ use led_core::{
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::{CoverGroup, 
-    App, Tag,
+use super::{
+    App, CoverGroup, Tag,
     area::{Area, on},
     covers::{Art, CoverSpec},
     presets::on_keyboard,

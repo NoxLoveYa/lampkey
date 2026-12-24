@@ -3,7 +3,7 @@
 use crate::support::{
     click, ctrl,
     daemon::{Ctx, devices, kinds},
-    error, go, press_key, press_text, resize, settle, shell, shot, shot_both,
+    error, go, nav, press_key, press_text, resize, settle, shell, shot, shot_both,
 };
 use gui::{CoverGroup, LayersUi, PickerCard, PickerUi, Screen, effect_list, roles};
 use led_core::{
@@ -67,7 +67,7 @@ fn count(role: Role) -> usize {
 }
 
 fn screen(c: &Ctx) -> Screen {
-    shell(&c.window).get_screen()
+    nav(&c.window).get_screen()
 }
 
 fn toast(c: &Ctx) -> String {

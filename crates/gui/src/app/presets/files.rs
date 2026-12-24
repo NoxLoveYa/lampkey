@@ -73,7 +73,10 @@ impl App {
         };
         let icons = window.global::<Icons<'_>>();
         let own = window.global::<LedIcons<'_>>();
-        own_menu(&entry).iter().map(|d| d.row(&icons, &own)).collect()
+        own_menu(&entry)
+            .iter()
+            .map(|d| d.row(&icons, &own))
+            .collect()
     }
 
     /// A row of the menu of the card whose menu opened last.

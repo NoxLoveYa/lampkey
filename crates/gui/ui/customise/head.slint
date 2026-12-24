@@ -1,6 +1,5 @@
-import { Button, ButtonKind, Icons, MenuButton } from "@nuk/nuk.slint";
-import { Head } from "../shell/head.slint";
-import { Screen, Shell } from "../shell/state.slint";
+import { Button, ButtonKind, Icons, MenuButton, Head } from "@nuk/nuk.slint";
+import { Screen, Nav } from "../shell/state.slint";
 import { CustomiseUi } from "state.slint";
 import { LedIcons } from "../parts/icons.slint";
 
@@ -24,7 +23,7 @@ export component CustomiseHead inherits Head {
     sub: CustomiseUi.sub;
     sub-rest: CustomiseUi.sub-rest;
     sub-leads: CustomiseUi.ready;
-    sub-clicked => { Shell.go(Screen.layers); }
+    sub-clicked => { Nav.go(Screen.layers); }
 
     // Without a layer the keyboard is dark: nothing to pause.
     if CustomiseUi.ready: Button {

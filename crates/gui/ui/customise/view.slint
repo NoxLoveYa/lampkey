@@ -1,8 +1,7 @@
 import { Tokens } from "../tokens.slint";
-import { Button, FocusMode, Soft } from "@nuk/nuk.slint";
-import { Dock } from "../shell/dock.slint";
+import { Button, FocusMode, Soft, Dock } from "@nuk/nuk.slint";
 import { StageScreen } from "../shell/stage.slint";
-import { Screen, Shell } from "../shell/state.slint";
+import { Screen, Nav } from "../shell/state.slint";
 import { ColourColumn } from "colours.slint";
 import { EffectColumn } from "effect.slint";
 import { CustomiseHead } from "head.slint";
@@ -29,7 +28,7 @@ export component CustomiseScreen inherits StageScreen {
         alignment: start;
 
         CustomiseHead {
-            done => { Shell.go(Screen.lighting); }
+            done => { Nav.go(Screen.lighting); }
         }
     }
 
@@ -107,7 +106,7 @@ export component CustomiseScreen inherits StageScreen {
 
                 Button {
                     text: "Choose an effect";
-                    clicked => { Shell.go(Screen.picker); }
+                    clicked => { Nav.go(Screen.picker); }
                 }
             }
         }

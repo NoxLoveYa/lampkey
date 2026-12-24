@@ -10,15 +10,15 @@ use led_core::{
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{CoverGroup, 
-    App,
+use super::{
+    App, CoverGroup,
     area::{Area, on},
     covers::{Art, CoverSpec},
     stage::{Source, StageView},
     sync_model,
 };
 use crate::{
-    Icons, LayersCard, LedIcons, LayersUi, MainWindow, MenuRow, Screen, Tokens,
+    Icons, LayersCard, LayersUi, LedIcons, MainWindow, MenuRow, Screen, Tokens,
     draft::Draft,
     draw::{Crop, Framing},
     effect_list, layer_view,

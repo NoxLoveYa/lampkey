@@ -6,7 +6,7 @@ use gui::{LayersUi, Screen};
 use slint::{ComponentHandle as _, platform::Key};
 
 use crate::support::{
-    StubHost, daemon::Ctx, error, go, press_key, resize, set_scale, settle, shell, shot_both,
+    StubHost, daemon::Ctx, error, go, nav, press_key, resize, set_scale, settle, shell, shot_both,
 };
 
 const SCREENS: [(Screen, &str, Option<Screen>); 12] = [
@@ -27,25 +27,25 @@ const SCREENS: [(Screen, &str, Option<Screen>); 12] = [
 #[test]
 fn esc_and_back_lead_to_the_parent_of_a_screen() {
     let c = Ctx::on(Screen::Lighting);
-    let shell = shell(&c.window);
+    let (shell, nav) = (shell(&c.window), nav(&c.window));
     for (screen, name, parent) in SCREENS {
         for back in [false, true] {
             go(&c.window, screen);
             settle();
-            assert_eq!(shell.get_screen(), screen);
+            assert_eq!(nav.get_screen(), screen);
             if back {
                 shell.invoke_back();
             } else {
                 shell.invoke_escape();
             }
-            assert_eq!(shell.get_screen(), parent.unwrap_or(screen), "{name}");
+            assert_eq!(nav.get_screen(), parent.unwrap_or(screen), "{name}");
         }
     }
     // The real key, with nothing on the screen in focus.
     go(&c.window, Screen::About);
     settle();
     press_key(&c.window, Key::Escape);
-    assert_eq!(shell.get_screen(), Screen::Settings);
+    assert_eq!(nav.get_screen(), Screen::Settings);
 }
 
 #[test]

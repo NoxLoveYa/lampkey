@@ -3,7 +3,7 @@
 use crate::support::{
     click, ctrl,
     daemon::{Ctx, devices, entry, kinds, pid, profile},
-    go, move_to, press_key, resize, settle, shell, shot, shot_both,
+    go, move_to, nav, press_key, resize, settle, shell, shot, shot_both,
 };
 use gui::{
     CustomiseUi, KeyboardUi, LayersUi, LightingCard, LightingState, LightingUi, LookDialog,
@@ -287,7 +287,7 @@ fn apply_live_save_and_switching() {
     );
     assert_eq!(ui(&c).get_state(), LightingState::Saved);
     click(window, (1005.0, 88.0));
-    assert_eq!(shell(window).get_screen(), Screen::Customise);
+    assert_eq!(nav(window).get_screen(), Screen::Customise);
 }
 
 /// The last keystroke is on disk when the window goes, and the next window starts from it.
@@ -388,7 +388,7 @@ fn the_title_menu_does_what_the_cards_of_my_looks_do() {
     c.app.look_menu_picked(-1);
     assert!(c.pump().is_empty());
     *c.host.save_to.borrow_mut() = Some(c.files().join("out.json"));
-    shell(window).invoke_go(Screen::Customise);
+    nav(window).invoke_go(Screen::Customise);
     c.pump();
     c.app.look_menu_picked(3);
     assert!(c.files().join("out.json").exists());
@@ -436,7 +436,7 @@ fn trouble_is_told_with_one_way_out() {
     assert_eq!(ui(&c).get_title(), "Work");
     assert!(ui(&c).get_trouble());
     ui(&c).invoke_sub_action_clicked();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Keyboard);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Keyboard);
 
     // The keyboard failed: ask again.
     let c = with_keyboard(DeviceStatus::Error("The keyboard stopped answering".into()));
@@ -497,25 +497,25 @@ fn the_strip_scrolls_by_wheel_buttons_and_keys() {
     click(window, (1008.0, 530.0));
     assert_eq!(place(), 0.0);
 
-    shell(window).invoke_go(Screen::Looks);
+    nav(window).invoke_go(Screen::Looks);
     settle();
-    shell(window).invoke_go(Screen::Lighting);
+    nav(window).invoke_go(Screen::Lighting);
     settle();
     press_key(window, Key::End);
     let end = place();
     assert!(end > 100.0 * 178.0, "{end}");
     shot_both("lighting-strip-end", window);
     press_key(window, Key::Return);
-    assert_eq!(shell(window).get_screen(), Screen::Presets);
+    assert_eq!(nav(window).get_screen(), Screen::Presets);
 
     // The place is kept for the way back; another choice since then moves it.
-    shell(window).invoke_go(Screen::Lighting);
+    nav(window).invoke_go(Screen::Lighting);
     settle();
     assert_eq!(place(), end);
-    shell(window).invoke_go(Screen::Looks);
+    nav(window).invoke_go(Screen::Looks);
     c.app.use_look(&pid("l50"));
     c.pump();
-    shell(window).invoke_go(Screen::Lighting);
+    nav(window).invoke_go(Screen::Lighting);
     c.pump();
     let x = 40.0 + 178.0 * 50.0 - place();
     assert!(
@@ -662,7 +662,7 @@ fn a_press_let_go_elsewhere_does_nothing() {
     shot_both("lighting-pressed-button", &c.window);
     let_go_away(&c);
     assert_eq!(ui(&c).get_title(), title);
-    assert_eq!(shell(&c.window).get_screen(), Screen::Lighting);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Lighting);
 }
 
 /// The screens that change a look have the same title menu, and it does the same.
@@ -708,6 +708,6 @@ fn the_title_menu_is_on_customise_and_layers_too() {
     c.pump();
     customise().invoke_title_picked(1);
     c.pump();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Preset);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Preset);
     assert_eq!(c.window.global::<PresetUi>().get_title(), title);
 }

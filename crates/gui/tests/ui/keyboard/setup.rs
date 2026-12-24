@@ -19,7 +19,7 @@ use super::{
 use crate::support::{
     click,
     daemon::{Ctx, devices, entry},
-    error, go, press_key, press_text, settle, shell, shot,
+    error, go, nav, press_key, press_text, settle, shot,
 };
 
 /// name, icon, line of each column.
@@ -333,12 +333,12 @@ fn the_menu_in_the_bar_changes_the_keyboard() {
     ui.invoke_button_picked(1);
     d.c.pump();
     assert_eq!(selected(), "Wooting Two HE");
-    assert_eq!(shell(window).get_screen(), Screen::Lighting);
+    assert_eq!(nav(window).get_screen(), Screen::Lighting);
 
     // One that needs a driver: its setup opens, the light stays on the other one.
     ui.invoke_button_picked(2);
     d.c.pump();
-    assert_eq!(shell(window).get_screen(), Screen::Keyboard);
+    assert_eq!(nav(window).get_screen(), Screen::Keyboard);
     assert_eq!(d.c.app.setup_shows(), Some(id("d3")));
     assert_eq!(ui.get_name(), "Wooting UwU RGB");
     assert_eq!(selected(), "Wooting Two HE");
@@ -348,7 +348,7 @@ fn the_menu_in_the_bar_changes_the_keyboard() {
     shot("kb-several-menu-dark");
     press_key(window, Key::Escape);
     assert_eq!(
-        shell(window).get_screen(),
+        nav(window).get_screen(),
         Screen::Keyboard,
         "Esc closed the menu only"
     );
@@ -468,7 +468,7 @@ fn the_setup_works_without_a_mouse() {
     press_key(window, Key::Escape);
     assert_eq!(d.sdk().get_phase(), SdkPhase::None);
     press_key(window, Key::Escape);
-    assert_eq!(shell(window).get_screen(), Screen::Lighting);
+    assert_eq!(nav(window).get_screen(), Screen::Lighting);
 }
 
 /// The other boards of the design: the 80HE and a full-size one.

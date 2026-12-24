@@ -1,9 +1,8 @@
-import { Button, ButtonKind, ToggleChips, Ground, H3, Soft, Words } from "@nuk/nuk.slint";
+import { Button, ButtonKind, ToggleChips, Ground, H3, Soft, Words, Dock } from "@nuk/nuk.slint";
 import { Tokens } from "../tokens.slint";
 import { CustomiseHead } from "../customise/head.slint";
-import { Dock } from "../shell/dock.slint";
 import { StageScreen } from "../shell/stage.slint";
-import { Screen, Shell } from "../shell/state.slint";
+import { Screen, Nav } from "../shell/state.slint";
 import { KeysUi } from "state.slint";
 
 // Keys of a layer: the keyboard is the control, the dock has the sets.
@@ -14,7 +13,7 @@ export component KeysScreen inherits StageScreen {
         alignment: start;
 
         CustomiseHead {
-            done => { Shell.go(Screen.customise); }
+            done => { Nav.go(Screen.customise); }
         }
     }
 

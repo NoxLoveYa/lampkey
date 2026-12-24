@@ -3,7 +3,7 @@
 use crate::support::{
     click,
     daemon::{Ctx, pid, profile},
-    go, move_to, press_key, press_text, resize, settle, shell, shot, shot_both, wheel,
+    go, move_to, nav, press_key, press_text, resize, settle, shell, shot, shot_both, wheel,
 };
 use gui::{CoverGroup, LookDialog, LooksUi, Screen, app::LookState};
 use led_core::{
@@ -61,7 +61,7 @@ fn the_list_of_looks() {
     let files = c.files();
     let ui = ui(&c);
     go(window, Screen::Looks);
-    assert_eq!(shell(window).get_screen(), Screen::Looks);
+    assert_eq!(nav(window).get_screen(), Screen::Looks);
     c.pump();
     assert_eq!(app.profile_names(), ["Gaming", "Night", "Work"]);
     let expected = [
@@ -196,15 +196,15 @@ fn the_list_of_looks() {
     ui.invoke_opened(at(&c, "Work"));
     let log = c.pump();
     assert!(log.contains(&Request::SetActiveProfile { id: pid("work") }));
-    assert_eq!(shell(window).get_screen(), Screen::Looks);
+    assert_eq!(nav(window).get_screen(), Screen::Looks);
     assert_eq!(cards(&c)[at(&c, "Work") as usize].1, "On your keyboard");
     ui.invoke_used(at(&c, "Work"));
-    assert_eq!(shell(window).get_screen(), Screen::Customise);
+    assert_eq!(nav(window).get_screen(), Screen::Customise);
     assert_eq!(app.look_head().name, "Work");
     go(window, Screen::Looks);
     c.pump();
     ui.invoke_opened(at(&c, "Work"));
-    assert_eq!(shell(window).get_screen(), Screen::Lighting);
+    assert_eq!(nav(window).get_screen(), Screen::Lighting);
 }
 
 #[test]
@@ -225,7 +225,7 @@ fn a_new_look_asks_for_a_name_and_opens_customise() {
         log.iter()
             .any(|r| matches!(r, Request::SetActiveProfile { .. }))
     );
-    assert_eq!(shell(&c.window).get_screen(), Screen::Customise);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Customise);
     let look = c.draft();
     assert_eq!(look.name, "My look");
     let kinds: Vec<EffectKind> = look.layers.iter().map(|l| l.effect.kind()).collect();
@@ -379,6 +379,8 @@ fn many_looks_scroll_and_keep_their_place() {
     shot("looks-hover-dark");
     resize(900, 600);
     shot_both("looks-900x600", &c.window);
+    // The screen has the new height at once, so the focused card is brought into view against it.
+    assert_eq!(ui.get_place(), -717.0);
 }
 
 /// Only the rows near the view exist, and what was scrolled far away gives its picture back.

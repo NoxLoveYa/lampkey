@@ -7,7 +7,7 @@ use crate::{
     support::{
         HEIGHT, WIDTH, click,
         daemon::{Ctx, devices, paint_keys},
-        press_key, resize, settle, shell, shot, shot_both,
+        nav, press_key, resize, settle, shot, shot_both,
     },
 };
 use gui::{MainWindow, MatchUi, Screen, app::LookState, client::Incoming};
@@ -129,7 +129,7 @@ fn choose(on: &str, json: &str) -> Ctx {
     let c = on_board(on, &[("it.json", json)]);
     open(&c, "yours/it.json");
     go_to(&c, Screen::Match);
-    assert_eq!(shell(&c.window).get_screen(), Screen::Match);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Match);
     settle();
     c
 }
@@ -241,7 +241,7 @@ fn a_key_is_chosen_and_placed_with_the_mouse() {
     let log = c.pump();
     let sent = |r: &Request| matches!(r, Request::SetActiveProfile { .. });
     assert!(log.iter().any(sent), "{log:?}");
-    assert_eq!(shell(&c.window).get_screen(), Screen::Lighting);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Lighting);
     let key = "yours/it.json".to_owned();
     assert_eq!(c.app.look_head().state, LookState::Preset { key });
     // Its 18 painted keys stay for another board, each place is one more.
@@ -272,10 +272,10 @@ fn the_keyboard_alone_places_a_key() {
     assert!(chosen(&c).is_some());
     hold_key(&c.window, Key::Escape, 3);
     assert_eq!(chosen(&c), None);
-    assert_eq!(shell(&c.window).get_screen(), Screen::Match);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Match);
     press_key(&c.window, Key::Escape);
     c.pump();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Preset);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Preset);
     assert_eq!(
         c.app.look_head().state,
         LookState::Saved,
@@ -394,7 +394,7 @@ fn another_keyboard_starts_its_own_plan_and_the_first_one_keeps_its_edits() {
     click(&c.window, FIVE);
     assert_eq!(note(&c, "F5"), "on 5");
     connect("80he-ansi");
-    assert_eq!(shell(&c.window).get_screen(), Screen::Match);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Match);
     assert_eq!(
         ui(&c).get_sub(),
         "Made on a Wooting Two HE. Every painted key is on your 80HE."

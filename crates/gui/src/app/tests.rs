@@ -419,7 +419,16 @@ fn a_message_keeps_its_button_until_it_is_too_late() {
     assert!(shell.get_toast_error());
     app.dismiss_error();
     assert_eq!(shown(), (true, "Deleted Work".into()));
-    // News does not hide an error.
+    // News does not hide an error, nor take away the Undo that waits behind it.
+    app.show_error("Can't write to the disk");
+    app.toast("Copied");
+    assert!(shell.get_toast_error());
+    pass(8_100);
+    assert_eq!(shown(), (true, "Deleted Work".into()));
+    assert_eq!(shell.get_toast_action(), "Undo");
+    pass(8_100);
+    assert!(!shell.get_toast_open());
+    // With no Undo waiting, the news comes after the error.
     app.show_error("Can't write to the disk");
     app.toast("Copied");
     assert!(shell.get_toast_error());
@@ -457,4 +466,22 @@ fn a_message_keeps_its_button_until_it_is_too_late() {
     assert_eq!(shell.get_toast_action(), "Close");
     shell.invoke_toast_clicked();
     assert!(!shell.get_toast_open());
+}
+
+#[test]
+fn the_lines_above_the_screens_keep_their_order_and_the_update_line_comes_and_goes() {
+    let (window, app, _) = open();
+    let texts = || -> Vec<String> {
+        let lines = window.get_lines();
+        lines.iter().map(|line| line.text.into()).collect()
+    };
+
+    app.notices.update(&window, "2 updates".into());
+    app.notice_restart("Restart");
+    assert_eq!(texts(), ["Restart", "2 updates"]);
+    app.notices.update(&window, "1 update".into());
+    assert_eq!(texts(), ["Restart", "1 update"]);
+    app.notices.update(&window, "".into());
+    app.notices.update(&window, "".into());
+    assert_eq!(texts(), ["Restart"]);
 }

@@ -5,9 +5,13 @@
 use std::{cell::RefCell, rc::Rc};
 
 use led_core::{EffectKind, Layer, Role};
-use slint::{ComponentHandle as _, Image, Model as _, ModelExt as _, ModelRc, SharedString, VecModel};
+use slint::{
+    ComponentHandle as _, Image, Model as _, ModelExt as _, ModelRc, SharedString, VecModel,
+};
 
-use crate::{Choice, Icons, LayerRole, LedIcons, MainWindow, Mark, RoleArt, RoleWord, draw, thumbs};
+use crate::{
+    Choice, Icons, LayerRole, LedIcons, MainWindow, Mark, RoleArt, RoleWord, draw, thumbs,
+};
 
 /// The roles an effect can have, from the ground up.
 pub const ALL: [Role; 4] = [Role::Base, Role::Animated, Role::Reactive, Role::Painted];
@@ -141,7 +145,11 @@ pub(crate) fn wire_art(window: &MainWindow) {
         };
         let mark_of = |part: &RoleWord| Mark {
             text: part.word.clone(),
-            picture: mask(glyph(&window, part.role), size, part.role == LayerRole::Base),
+            picture: mask(
+                glyph(&window, part.role),
+                size,
+                part.role == LayerRole::Base,
+            ),
             ..Mark::default()
         };
         let marks: Vec<Mark> = parts.iter().map(mark_of).collect();

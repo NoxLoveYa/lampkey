@@ -5,8 +5,8 @@ use std::rc::Rc;
 use led_core::{Layer, preset::Preset};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::{CoverGroup, 
-    App,
+use super::{
+    App, CoverGroup,
     area::{Area, on},
     covers::{Art, CoverSpec},
     looks::{Head, LookState, Trouble, look_covers},

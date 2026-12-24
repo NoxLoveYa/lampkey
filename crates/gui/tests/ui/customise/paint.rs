@@ -16,7 +16,7 @@ use super::{
     board::{ColourPart, key_at},
     ui, with_layers,
 };
-use crate::support::{click, daemon::Ctx, drag, press_key, press_text, settle, shell};
+use crate::support::{click, daemon::Ctx, drag, nav, press_key, press_text, settle, shell};
 
 const RED: Rgb = Rgb::new(255, 0, 0);
 const BLUE: Rgb = Rgb::new(0, 0, 255);
@@ -178,7 +178,7 @@ fn select_then_choose_a_colour() {
     // One undo of the selection, then of the screen.
     press_key(window, Key::Escape);
     assert_eq!(ui.get_selected_keys(), 0);
-    assert_eq!(shell(window).get_screen(), Screen::Customise);
+    assert_eq!(nav(window).get_screen(), Screen::Customise);
 
     // By keys, the space bar with all its lights is one key.
     cursor_on(&c, KeyId::KeyV);

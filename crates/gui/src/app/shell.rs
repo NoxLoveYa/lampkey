@@ -1,17 +1,9 @@
-//! The shell of the window: which screen is on show, back and Esc, and the one message at the bottom.
+//! The shell of the window: which screen is on show, back and Esc, and the one message at the bottom (the kit's).
 
-use std::{cell::RefMut, time::Duration};
+use slint::ComponentHandle;
 
-use slint::{ComponentHandle, SharedString, TimerMode};
-
-use super::{App, State, area, area::on, stage};
-use crate::{MainWindow, Screen, Shell, Tokens};
-
-/// How long a message stays; one with a button or an error longer, so there is time to read it and decide.
-const TOAST_TIME: Duration = Duration::from_secs(5);
-const TOAST_LONG: Duration = Duration::from_secs(8);
-
-type Action = Box<dyn FnOnce(&App)>;
+use super::{App, area, area::on, stage};
+use crate::{MainWindow, Nav, Screen, Shell, Tokens};
 
 /// What a message that stays is about; a newer one of the same replaces it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,13 +12,13 @@ pub(crate) enum Lasting {
     DraftsUnreadable,
 }
 
-pub(crate) struct Toast {
-    text: String,
-    /// The button and what it does.
-    action: Option<(&'static str, Action)>,
-    error: bool,
-    /// Its button undoes the last edit of the draft: the next edit ends it.
-    undoes_edit: bool,
+impl Lasting {
+    fn id(self) -> &'static str {
+        match self {
+            Lasting::DraftsNotWritten => "drafts-not-written",
+            Lasting::DraftsUnreadable => "drafts-unreadable",
+        }
+    }
 }
 
 #[derive(Default)]
@@ -34,24 +26,19 @@ pub(crate) struct ShellState {
     /// A dialog is open.
     pub veiled: bool,
     pub reduced_motion: bool,
-    toast: Option<Toast>,
-    /// Shown when `toast` ends.
-    waiting: Option<Toast>,
-    /// Errors about lost or unwritten work: on screen whenever no other message is, until closed or ended.
-    lasting: Vec<(Lasting, String)>,
 }
 
 impl App {
     pub(super) fn wire_shell(&self, window: &MainWindow) {
+        let nav = window.global::<Nav<'_>>();
+        on!(self, nav, on_go, |a, screen| a.go(screen));
+        on!(self, nav, on_opened, |a, screen| a.screen_changed(screen));
         let shell = window.global::<Shell<'_>>();
-        on!(self, shell, on_go, |a, screen| a.go(screen));
         on!(self, shell, on_back, |a| a.back_clicked());
         on!(self, shell, on_escape, |a| a.escape());
         on!(self, shell, on_save, |a| a.save_profile());
-        on!(self, shell, on_opened, |a, screen| a.screen_changed(screen));
         on!(self, shell, on_veiled, |a, on| a.set_veiled(on));
         on!(self, shell, on_theme_changed, |a| a.theme_changed());
-        on!(self, shell, on_toast_clicked, |a| a.toast_clicked());
         stage::wire(self, window);
         self.wire_covers(window);
     }
@@ -61,7 +48,7 @@ impl App {
     /// Shows `screen`.
     pub(crate) fn go(&self, screen: Screen) {
         if let Some(window) = self.window.upgrade() {
-            window.global::<Shell<'_>>().set_screen(screen);
+            window.global::<Nav<'_>>().set_screen(screen);
         }
         self.screen_changed(screen);
     }
@@ -141,177 +128,59 @@ impl App {
 
     /// Says that something is done.
     pub(crate) fn toast(&self, text: &str) {
-        self.show_toast(text, None, false, false);
+        self.kit.toast(text);
     }
 
     /// The same with a button: `self.toast_with("Deleted Work", "Undo", move |app| app.restore(work))`.
-    pub(crate) fn toast_with(
-        &self,
-        text: &str,
-        label: &'static str,
-        action: impl FnOnce(&App) + 'static,
-    ) {
-        self.show_toast(text, Some((label, Box::new(action))), false, false);
+    pub(crate) fn toast_with(&self, text: &str, label: &str, action: impl FnOnce(&App) + 'static) {
+        self.kit.toast_with(text, label, self.later(action));
     }
 
     /// "Undo" for an edit of the draft. Call it after [`App::edited`]: it ends with the next edit, a save, a revert or
     /// another look, so `undo` always finds the draft as the edit left it.
     pub(crate) fn toast_undo_edit(&self, text: &str, undo: impl FnOnce(&App) + 'static) {
-        self.show_toast(text, Some(("Undo", Box::new(undo))), false, true);
+        self.kit.toast_undo(text, self.later(undo));
+    }
+
+    /// A button of a message holds no `App`: the window keeps the message, and the app may be gone before it.
+    fn later(&self, action: impl FnOnce(&App) + 'static) -> impl FnOnce() + 'static {
+        let weak = self.me.clone();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                action(&app);
+            }
+        }
     }
 
     /// Says calmly what went wrong. It goes after a while, or with the next request that works.
     pub(crate) fn show_error(&self, text: &str) {
-        self.show_toast(text, None, true, false);
+        self.kit.error(text);
     }
 
     /// An error that stays until its "Close" button, or [`App::end_lasting`].
     pub(crate) fn show_lasting(&self, about: Lasting, text: &str) {
-        {
-            let mut shell = self.shell();
-            shell.lasting.retain(|(a, _)| *a != about);
-            shell.lasting.push((about, text.to_owned()));
-        }
-        self.sync_lasting();
+        self.kit.show_lasting(about.id(), text);
     }
 
     pub(crate) fn end_lasting(&self, about: Lasting) {
-        self.shell().lasting.retain(|(a, _)| *a != about);
-        self.sync_lasting();
-    }
-
-    /// Without touching the time of another message that is on screen.
-    fn sync_lasting(&self) {
-        if self.shell().toast.is_none() {
-            self.sync_toast();
-        }
-    }
-
-    /// The newest message is shown; only an error on screen keeps its time, and one message waits behind it.
-    fn show_toast(
-        &self,
-        text: &str,
-        action: Option<(&'static str, Action)>,
-        error: bool,
-        undoes_edit: bool,
-    ) {
-        let new = Toast {
-            text: text.to_owned(),
-            action,
-            error,
-            undoes_edit,
-        };
-        {
-            let mut shell = self.shell();
-            match shell.toast.take() {
-                Some(old) if old.error && !new.error => {
-                    shell.toast = Some(old);
-                    shell.waiting = Some(new);
-                    return;
-                }
-                // The Undo of an edit goes first; what the edit itself said waits behind it.
-                Some(old) if new.undoes_edit && !old.error && old.action.is_none() => {
-                    shell.waiting = Some(old);
-                }
-                // An error must not take an Undo away.
-                Some(old) if new.error && old.action.is_some() => shell.waiting = Some(old),
-                _ => {}
-            }
-            shell.toast = Some(new);
-        }
-        self.sync_toast();
-    }
-
-    fn shell(&self) -> RefMut<'_, ShellState> {
-        RefMut::map(self.state.borrow_mut(), |s: &mut State| &mut s.shell)
-    }
-
-    /// Writes the message into the window and starts its time.
-    fn sync_toast(&self) {
-        let Some(window) = self.window.upgrade() else {
-            return;
-        };
-        let global = window.global::<Shell<'_>>();
-        let shell = self.shell();
-        let (text, label, error, time) = match (&shell.toast, shell.lasting.first()) {
-            (Some(toast), _) => {
-                let label = toast.action.as_ref().map_or("", |(label, _)| label);
-                let long = toast.error || toast.action.is_some();
-                let time = if long { TOAST_LONG } else { TOAST_TIME };
-                (&toast.text, label, toast.error, Some(time))
-            }
-            (None, Some((_, text))) => (text, "Close", true, None),
-            (None, None) => {
-                // Its text stays while it fades.
-                global.set_toast_open(false);
-                self.toast_timer.stop();
-                return;
-            }
-        };
-        global.set_toast_text(text.as_str().into());
-        global.set_toast_action(SharedString::from(label));
-        global.set_toast_error(error);
-        global.set_toast_open(true);
-        let Some(time) = time else {
-            self.toast_timer.stop();
-            return;
-        };
-        let weak = self.me.clone();
-        self.toast_timer
-            .start(TimerMode::SingleShot, time, move || {
-                if let Some(app) = weak.upgrade() {
-                    app.end_toast();
-                }
-            });
-    }
-
-    /// The message goes; the one that waits comes.
-    fn end_toast(&self) -> Option<Toast> {
-        let ended = {
-            let mut shell = self.shell();
-            let next = shell.waiting.take();
-            std::mem::replace(&mut shell.toast, next)
-        };
-        self.sync_toast();
-        ended
-    }
-
-    fn toast_clicked(&self) {
-        // "Close" of a message that stays.
-        if self.shell().toast.is_none() {
-            let mut shell = self.shell();
-            if !shell.lasting.is_empty() {
-                shell.lasting.remove(0);
-            }
-            drop(shell);
-            self.sync_toast();
-            return;
-        }
-        if self
-            .shell()
-            .toast
-            .as_ref()
-            .is_none_or(|t| t.action.is_none())
-        {
-            return;
-        }
-        if let Some((_, action)) = self.end_toast().and_then(|t| t.action) {
-            action(self);
-        }
+        self.kit.end_lasting(about.id());
     }
 
     pub(crate) fn dismiss_error(&self) {
-        if self.shell().toast.as_ref().is_some_and(|t| t.error) {
-            self.end_toast();
-        }
+        self.kit.dismiss_error();
     }
 
     /// The draft is another one now: the "Undo" of an edit has nothing to undo any more.
     pub(crate) fn drop_edit_undo(&self) {
-        let undoes = |t: &Toast| t.undoes_edit;
-        self.shell().waiting.take_if(|t| undoes(t));
-        if self.shell().toast.as_ref().is_some_and(undoes) {
-            self.end_toast();
+        self.kit.drop_undo();
+    }
+
+    // ---- Lines above the screens ----
+
+    /// The tray app that runs is another version.
+    pub(crate) fn notice_restart(&self, text: &str) {
+        if let Some(window) = self.window.upgrade() {
+            self.notices.restart(&window, text);
         }
     }
 }

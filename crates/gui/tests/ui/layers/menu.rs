@@ -39,19 +39,19 @@ fn a_right_click_opens_the_menu_and_does_nothing_else() {
     assert_eq!(menu.get_name(), "More for Ripple");
     assert!(why_not(&c).is_empty());
     assert_eq!(chosen(&c), 0, "it does not choose the card");
-    assert_eq!(shell(&c.window).get_screen(), Screen::Layers);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Layers);
     // Nor on the chosen one, where a click opens Customise. The menu goes from one card to the other.
     right_click(&c.window, at(0));
     assert_eq!(menu_of(&c.window), Some(0));
     assert_eq!(menu.get_name(), "More for Key fade");
-    assert_eq!(shell(&c.window).get_screen(), Screen::Layers);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Layers);
     // Its eye is a part of the card.
     right_click(&c.window, (181.0 + 172.0, 660.0));
     assert_eq!(menu_of(&c.window), Some(1));
     // A click beside it only closes it, also on the chosen card.
     click(&c.window, at(0));
     assert_eq!(menu_of(&c.window), None);
-    assert_eq!(shell(&c.window).get_screen(), Screen::Layers);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Layers);
     assert_eq!(chosen(&c), 0);
     assert!(Ctx::previews(&c.pump()).is_empty());
     assert_eq!(kinds(&c.draft()), [Fade, Ripple, Wave]);
@@ -67,10 +67,10 @@ fn every_row_is_about_the_card_under_the_pointer() {
         c
     };
     let c = after("Edit layer");
-    assert_eq!(shell(&c.window).get_screen(), Screen::Customise);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Customise);
     assert_eq!(c.window.global::<CustomiseUi>().get_sub(), "Breathing");
     let c = after("Change effect");
-    assert_eq!(shell(&c.window).get_screen(), Screen::Picker);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Picker);
     let picker = c.window.global::<gui::PickerUi>();
     let spectrum = picker
         .get_cards()
@@ -80,7 +80,7 @@ fn every_row_is_about_the_card_under_the_pointer() {
     settle();
     assert_eq!(kinds(&c.draft()), [Fade, Ripple, Spectrum, Wave]);
     let c = after("Keys of this layer");
-    assert_eq!(shell(&c.window).get_screen(), Screen::Keys);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Keys);
     assert_eq!(c.window.global::<KeysUi>().get_title(), "Keys of Breathing");
 
     let c = after("Hide");
@@ -152,7 +152,7 @@ fn the_keys_open_it_and_the_focus_comes_back() {
     assert_eq!(menu_of(&c.window), Some(1));
     press_key(&c.window, Key::Escape);
     assert_eq!(menu_of(&c.window), None);
-    assert_eq!(shell(&c.window).get_screen(), Screen::Layers);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Layers);
     press_key(&c.window, Key::RightArrow);
     press_with(&c.window, Key::Shift, &key(Key::F10));
     assert_eq!(
@@ -212,7 +212,7 @@ fn beside_the_cards_it_adds_a_layer() {
     assert_eq!(menu_of(&c.window), Some(-1));
     assert_eq!(menu_texts(&c.window), ["Add a layer"]);
     choose(&c.window, "Add a layer");
-    assert_eq!(shell(&c.window).get_screen(), Screen::Picker);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Picker);
 }
 
 #[test]

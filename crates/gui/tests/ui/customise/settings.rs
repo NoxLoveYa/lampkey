@@ -20,7 +20,7 @@ use super::{
 use crate::support::{
     HEIGHT, WIDTH, advance, click,
     daemon::Ctx,
-    drag, go, move_to, press_key, press_text, render, resize, settle, shell, shot_both,
+    drag, go, move_to, nav, press_key, press_text, render, resize, settle, shell, shot_both,
     spoken::{
         AccessibleRole::{self, Button, Groupbox, RadioButton, Slider},
         Spoken, find, focused, spoken,
@@ -107,9 +107,9 @@ fn the_panel_opens_and_closes() {
     click_on(&c, Button, "More settings");
     press_key(window, Key::Escape);
     assert!(!ui.get_settings_open());
-    assert_eq!(shell(window).get_screen(), Screen::Customise);
+    assert_eq!(nav(window).get_screen(), Screen::Customise);
     press_key(window, Key::Escape);
-    assert_eq!(shell(window).get_screen(), Screen::Lighting);
+    assert_eq!(nav(window).get_screen(), Screen::Lighting);
 
     // It goes with the screen.
     go(window, Screen::Customise);
@@ -379,7 +379,7 @@ fn the_focus_is_not_lost_with_the_panel() {
     assert!(!ui(&c).get_settings_open() && !there(&c, "More settings"));
     assert_ne!(focused(&c.window), "");
     press_key(&c.window, Key::Escape);
-    assert_eq!(shell(&c.window).get_screen(), Screen::Lighting);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Lighting);
 }
 
 #[test]

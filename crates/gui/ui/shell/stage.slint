@@ -1,7 +1,7 @@
 import { Tokens } from "../tokens.slint";
 import { BoardKey, BoardView } from "../board.slint";
-import { FocusMode } from "@nuk/nuk.slint";
-import { Screen, Shell } from "state.slint";
+import { StageScreen as KitStage } from "@nuk/nuk.slint";
+import { Nav, Screen } from "state.slint";
 
 // The keyboard of the stage screens. Rust (`src/app/stage.rs`) draws what the area's `stage` hook says and passes
 // the pointer and the keys on to the area.
@@ -29,47 +29,25 @@ export global Stage {
     callback key-activated(int);
 }
 
-// A screen with the keyboard: `Head`, the keyboard in the free area, `Dock`. The children lie over the keyboard;
+// A screen with the keyboard: the kit's screen with the keyboard as its stage. The children lie over the keyboard;
 // `at-x`, `at-y` and `unit` place them on its keys.
-export component StageScreen inherits Rectangle {
+export component StageScreen inherits KitStage {
     public pure function at-x(units: float) -> length { board.origin-x + units * board.unit }
-    public pure function at-y(units: float) -> length { board.y - Tokens.bar + board.origin-y + units * board.unit }
+    // Like `stage-top` it counts from the bottom of the bar, where the children begin.
+    public pure function at-y(units: float) -> length { board.y + board.origin-y + units * board.unit }
     out property <length> unit: board.unit;
-    // The free area between head and dock. Like `at-y` it counts from the bottom of the bar, where the children begin.
-    out property <length> stage-top: Tokens.head;
-    out property <length> stage-height: root.height - Tokens.bar - Tokens.head - Tokens.dock;
     public function focus-stage() { board.focus(); }
-    // The screen is there: put the focus on its main content here. An `init` of the view runs before the one below,
-    // which would take the focus away again.
-    callback entered();
-
-    property <int> lost: FocusMode.lost;
-    changed lost => {
-        rest.focus();
-        root.entered();
-    }
 
     // The light begins under the head and is gone just below the edge of the dock.
     property <length> over: Tokens.low ? 36px : 90px;
     property <length> under: 8px;
-
-    init => {
-        Shell.docked = true;
-        rest.focus();
-        root.entered();
-    }
-
-    // Has the focus until something on the screen takes it, so that Esc and Ctrl+S always work.
-    rest := FocusScope {
-        focus-on-tab-navigation: false;
-    }
 
     board := BoardView {
         property <int> px-over: round(root.over / 1phx);
         property <int> px-under: round(root.under / 1phx);
 
         x: 0px;
-        y: Tokens.bar + root.stage-top - self.px-over * 1phx;
+        y: root.stage-top - self.px-over * 1phx;
         width: parent.width;
         height: root.stage-height + (self.px-over + self.px-under) * 1phx;
         picture: Stage.picture;
@@ -80,7 +58,7 @@ export component StageScreen inherits Rectangle {
         keys: Stage.keys;
         interactive: Stage.interactive;
         name: Stage.name;
-        resized(w, h) => { Stage.resized(Shell.screen, w, h, self.px-over, self.px-under); }
+        resized(w, h) => { Stage.resized(Nav.screen, w, h, self.px-over, self.px-under); }
         ring-changed(on) => { Stage.ring-changed(on); }
         pointer-down(x, y, shift, ctrl) => { Stage.pointer-down(x, y, shift, ctrl); }
         pointer-move(x, y, pressed) => { Stage.pointer-move(x, y, pressed); }
@@ -91,10 +69,5 @@ export component StageScreen inherits Rectangle {
         key-activated(i) => { Stage.key-activated(i); }
     }
 
-    Rectangle {
-        y: Tokens.bar;
-        height: parent.height - Tokens.bar;
-
-        @children
-    }
+    @children
 }

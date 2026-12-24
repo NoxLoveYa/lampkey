@@ -7,7 +7,8 @@ mod scrolled;
 use crate::support::{
     HEIGHT, WIDTH, click,
     daemon::{Ctx, kinds, pid},
-    error, expire_error, move_to, press_key, press_text, resize, settle, shell, shot, shot_both,
+    error, expire_error, move_to, nav, press_key, press_text, resize, settle, shell, shot,
+    shot_both,
 };
 use gui::{MenuRow, PresetCard, PresetsShow, PresetsUi, Screen, app::LookState};
 use led_core::{
@@ -101,7 +102,7 @@ fn using_a_preset_is_one_press_and_browsing_changes_nothing() {
     let on = |key: &str| LookState::Preset { key: key.into() };
     assert_eq!(app.look_head().state, on("profile/aurora"));
     assert_eq!(
-        shell(&c.window).get_screen(),
+        nav(&c.window).get_screen(),
         Screen::Presets,
         "the page stays"
     );
@@ -139,7 +140,7 @@ fn using_a_preset_is_one_press_and_browsing_changes_nothing() {
     // The button of the one on the keyboard leads to Customise.
     ui.invoke_use(card(&c, "Wildfire"));
     c.pump();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Customise);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Customise);
 }
 
 /// One that only answers to typing would leave the keyboard dark: it goes on the look that is there.
@@ -316,7 +317,7 @@ fn the_chips_the_search_and_the_filter_narrow_the_page_together() {
         (shown().len(), ui.get_search().as_str()),
         (BUILTIN_COUNT, "")
     );
-    assert_eq!(shell(&c.window).get_screen(), Screen::Presets);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Presets);
 }
 
 /// The picture opens the preset when the button is let go on it; the filter opens its menu.
@@ -332,7 +333,7 @@ fn the_mouse_opens_a_card_and_the_filter() {
     let window = c.window.window();
     window.dispatch_event(WindowEvent::PointerPressed { position, button });
     shot("presets-pressed-dark");
-    assert_eq!(shell(&c.window).get_screen(), Screen::Presets);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Presets);
     window.dispatch_event(WindowEvent::PointerReleased { position, button });
     c.pump();
     let title = c.window.global::<gui::PresetUi>().get_title();
@@ -386,11 +387,11 @@ fn the_keyboard_alone_browses_opens_and_comes_back_to_the_card() {
     shot("presets-focus-dark");
     press_key(&c.window, Key::Return);
     c.pump();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Preset);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Preset);
     assert_eq!(title(), built_in_names()[4].as_str());
     press_key(&c.window, Key::Escape);
     c.pump();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Presets);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Presets);
     assert_eq!(
         ui.get_first(),
         4,

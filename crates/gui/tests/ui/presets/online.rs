@@ -32,7 +32,7 @@ use crate::support::{
         file_url,
     },
     daemon::{Ctx, paint_keys},
-    go, press_key, render, settle, shell, shot, shot_both,
+    go, nav, press_key, render, settle, shot, shot_both,
 };
 
 type Jobs = Rc<RefCell<VecDeque<Box<dyn FnOnce() + Send>>>>;
@@ -335,7 +335,7 @@ fn use_downloads_first_and_choose_keys_waits_for_the_file() {
     page.invoke_main_clicked();
     assert!(!page.get_main_enabled());
     on.run();
-    assert_eq!(shell(&on.c.window).get_screen(), Screen::Match);
+    assert_eq!(nav(&on.c.window).get_screen(), Screen::Match);
     let keys = on.c.window.global::<MatchUi>();
     assert_eq!(keys.get_title(), "Choose keys for Numpad glow");
     assert_eq!(keys.get_heading(), "2 keys without a place");
@@ -344,7 +344,7 @@ fn use_downloads_first_and_choose_keys_waits_for_the_file() {
     press_key(&on.c.window, Key::Escape);
     press_key(&on.c.window, Key::Escape);
     assert!(!changes_the_keyboard(&on.c.pump()));
-    assert_eq!(shell(&on.c.window).get_screen(), Screen::Preset);
+    assert_eq!(nav(&on.c.window).get_screen(), Screen::Preset);
     assert_eq!(on.c.draft(), before);
 
     on.detail().invoke_main_clicked();

@@ -17,7 +17,7 @@ use slint::{ComponentHandle, Model as _, platform::Key};
 use crate::support::{
     HEIGHT, WIDTH, advance, click, ctrl,
     daemon::{Ctx, pid, profile},
-    drag, go, press_alt, press_key, press_text, render, resize, settle, shell,
+    drag, go, nav, press_alt, press_key, press_text, render, resize, settle, shell,
 };
 use board::{ColourPart, board_place};
 
@@ -321,7 +321,7 @@ fn the_colour_editor_by_mouse_by_arrows_and_by_code() {
 fn esc_closes_one_step_at_a_time() {
     let c = with_layers(vec![wave(&[RED, GREEN])], Screen::Customise);
     let (window, ui) = (&c.window, ui(&c));
-    let screen = || shell(window).get_screen();
+    let screen = || nav(window).get_screen();
     ui.invoke_colour_clicked(1);
     settle();
     click(window, ColourPart::Code.at(window, true));

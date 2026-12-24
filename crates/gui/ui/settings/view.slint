@@ -1,33 +1,17 @@
 import { AboutSlint, Palette } from "std-widgets.slint";
 import { Tokens } from "../tokens.slint";
 import {
-    Button, ButtonKind, Icons, MenuButton, ScrollArea, Segments, Slider, Switch, GroupTitle, Label, Soft, Words
+    Button, ButtonKind, Icons, MenuButton, ScrollArea, Segments, Slider, Switch, GroupTitle, Label, Soft, Words, Head,
+    PageBody, PageScreen, Columns
 } from "@nuk/nuk.slint";
-import { Head } from "../shell/head.slint";
-import { PageBody, PageScreen } from "../shell/page.slint";
-import { Screen, Shell } from "../shell/state.slint";
+import { Screen, Nav } from "../shell/state.slint";
 import { LicenceLine, SettingsDialog, SettingsUi } from "state.slint";
 
 // Settings and About are two sides of one page.
 component Pages inherits Segments {
     name: "Pages";
     choices: [{ text: "Settings" }, { text: "About" }];
-    picked(i) => { Shell.go(i == 0 ? Screen.settings : Screen.about); }
-}
-
-// Two columns beside each other, on a narrow window one under the other. The owner makes them and tells their heights.
-component Columns inherits Rectangle {
-    in property <length> left-height;
-    in property <length> right-height;
-    // Between the columns when they lie under each other.
-    in property <length> between: 20px;
-    out property <bool> two: !Tokens.narrow;
-    out property <length> left-width: root.two ? round((min(1120px, root.width) - 64px) * 0.57 / 1px) * 1px : root.width;
-    out property <length> right-x: root.two ? root.left-width + 64px : 0px;
-    out property <length> right-y: root.two ? 0px : root.left-height + root.between;
-    out property <length> right-width: root.two ? min(1120px, root.width) - root.right-x : root.left-width;
-
-    height: root.two ? max(root.left-height, root.right-height) : root.right-y + root.right-height;
+    picked(i) => { Nav.go(i == 0 ? Screen.settings : Screen.about); }
 }
 
 // A setting: its name and a line of help at the left, its control at the right.
@@ -365,7 +349,7 @@ export component AboutScreen inherits PageScreen {
                         cross-axis-self-alignment: center;
                         text: "Read them";
                         small: true;
-                        clicked => { Shell.go(Screen.licences); }
+                        clicked => { Nav.go(Screen.licences); }
                     }
                 }
 

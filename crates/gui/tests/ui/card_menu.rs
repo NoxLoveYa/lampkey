@@ -5,8 +5,8 @@ use crate::{
     support::{
         choose, click,
         daemon::{Ctx, pid},
-        go, menu_of, menu_rows, menu_texts, press_key, press_text, resize, right_click, settle,
-        shell, shot_both,
+        go, menu_of, menu_rows, menu_texts, nav, press_key, press_text, resize, right_click,
+        settle, shell, shot_both, wheel,
     },
 };
 use gui::{CardMenu, LookDialog, LooksUi, PresetUi, PresetsUi, Screen, app::LookState};
@@ -100,7 +100,7 @@ fn the_strip_has_the_same_menus() {
     right_click(&c.window, strip(1));
     choose(&c.window, "Customise");
     c.pump();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Customise);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Customise);
     assert_eq!(c.app.look_head().name, "Night");
 }
 
@@ -118,11 +118,11 @@ fn a_preset_of_the_strip() {
     assert_eq!(menu_texts(&c.window), built_in);
     shot_both("card-menu-preset-strip", &c.window);
     choose(&c.window, "See it");
-    assert_eq!(shell(&c.window).get_screen(), Screen::Preset);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Preset);
     assert_eq!(c.window.global::<PresetUi>().get_title(), "Aurora");
     press_key(&c.window, Key::Escape);
     c.pump();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Lighting);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Lighting);
 
     right_click(&c.window, strip(4));
     choose(&c.window, "Save to My looks");
@@ -156,7 +156,7 @@ fn a_preset_of_the_page() {
     c.pump();
     assert!(matches!(c.app.look_head().state, LookState::Preset { .. }));
     assert_eq!(c.app.look_head().name, c.app.preset_card_names()[1]);
-    assert_eq!(shell(&c.window).get_screen(), Screen::Presets);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Presets);
     right_click(&c.window, large(1, PRESETS));
     assert_eq!(menu_texts(&c.window)[0], "Customise");
     press_key(&c.window, Key::Escape);
@@ -184,6 +184,24 @@ fn a_preset_of_the_page() {
     assert_eq!(c.app.preset_card_names(), ["junk.json"]);
 }
 
+/// The two steps of a turn in the app: the kit's hook counts it, then Slint hands it to the window.
+#[test]
+fn a_turn_of_the_wheel_closes_the_menu_and_scrolls_the_page() {
+    let c = Ctx::on(Screen::Looks);
+    resize(900, 600);
+    go(&c.window, Screen::Presets);
+    c.pump();
+    let at = large(1, PRESETS);
+    right_click(&c.window, at);
+    let before = menu_of(&c.window).expect("a card is there");
+    let shell = shell(&c.window);
+    shell.set_wheels(shell.get_wheels() + 1);
+    wheel(&c.window, -600.0);
+    assert_eq!(menu_of(&c.window), None);
+    right_click(&c.window, at);
+    let after = menu_of(&c.window).expect("another card is there");
+    assert!(after > before, "the same turn scrolls: {before} {after}");
+}
 #[test]
 fn a_menu_low_on_the_page_opens_upwards() {
     let c = Ctx::on(Screen::Looks);

@@ -10,7 +10,7 @@ use slint::{ComponentHandle, SharedPixelBuffer};
 
 use crate::{
     keyboard::desk::{Desk, he60_plus, he60_plus_iso, keyboard, lekker, with_switch},
-    support::{daemon::Ctx, press_key, press_text, render, resize, settle, shell},
+    support::{daemon::Ctx, nav, press_key, press_text, render, resize, settle},
 };
 
 /// Presses keys and looks for the focus after each.
@@ -31,23 +31,23 @@ impl<'a> Walk<'a> {
     fn press(&self, keys: &[Key], screen: Screen) -> Vec<Request> {
         let mut log = Vec::new();
         for (i, &k) in keys.iter().enumerate() {
-            let before = shell(&self.c.window).get_screen();
+            let before = nav(&self.c.window).get_screen();
             press_key(&self.c.window, k);
             log.extend(self.c.pump());
             settle();
             // A field that went with its screen must not leave `typing` behind: every check below would pass.
             assert!(
-                before == shell(&self.c.window).get_screen()
+                before == nav(&self.c.window).get_screen()
                     || !self.c.window.global::<FocusMode>().get_typing(),
                 "still typing after key {i} on the way to {screen:?}"
             );
             assert!(
                 self.focus_shows(),
                 "no focus on {:?} after key {i} on the way to {screen:?}",
-                shell(&self.c.window).get_screen()
+                nav(&self.c.window).get_screen()
             );
         }
-        assert_eq!(shell(&self.c.window).get_screen(), screen);
+        assert_eq!(nav(&self.c.window).get_screen(), screen);
         log
     }
 

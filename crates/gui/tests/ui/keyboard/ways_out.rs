@@ -7,7 +7,7 @@ use led_core::{KeyId, device::DeviceStatus, ipc::Request};
 use slint::platform::Key;
 
 use super::desk::{Desk, he60_plus, he60_plus_iso, id, keyboard, lekker, with_switch};
-use crate::support::{click, error, go, press_key, settle, shell};
+use crate::support::{click, error, go, nav, press_key, settle, shell};
 
 /// The back button at the left of the head.
 const BACK_AT: (f32, f32) = (50.0, 82.0);
@@ -117,7 +117,7 @@ fn what_was_asked_before_leaving_opens_nothing() {
         Tag::SwitchLayout(id("d1")),
         Response::Layout(he60_plus()),
     ));
-    assert_eq!(shell(&d.c.window).get_screen(), Screen::Settings);
+    assert_eq!(nav(&d.c.window).get_screen(), Screen::Settings);
     assert_eq!(d.ui().get_page(), KeyboardPage::Setup);
 }
 

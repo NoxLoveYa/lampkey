@@ -78,7 +78,8 @@ Power: animation pauses while the session is locked or the display is off (setti
 ## 4. Slint setup
 
 - Features: `default-features = false`, `features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-winit-030"]`.
-- Window frame (Windows): the window is frameless (`no-frame`) and draws its own title bar. `unstable-winit-030` gives access to the winit window: it is created with `undecorated_shadow` and round corners, and a drag on the title bar or on a 5 px border grip calls winit's `drag_window` / `drag_resize_window`, so the OS runs move, resize and Aero Snap. Other OSes keep the native frame (`crates/gui/src/frame.rs`).
+- UI kit: widgets, window shell, tokens, font, message and frame are `native-ui-kit` (crate `nuk`, a git tag in the root `Cargo.toml`); `crates/gui` keeps what only led-setter has. It reads the theme and reduced motion itself: the theme is its own setting.
+- Window frame (Windows, the kit's): the window is frameless (`no-frame`) and draws its own title bar. `unstable-winit-030` gives access to the winit window: it is created with `undecorated_shadow` and round corners, and a drag on the title bar or on a 5 px border grip calls winit's `drag_window` / `drag_resize_window`, so the OS runs move, resize and Aero Snap. Other OSes keep the native frame.
 
 ### Drawing core
 
@@ -379,7 +380,7 @@ crates/provider-wooting/   Wooting FFI + Provider impl, layout JSON             
 crates/catalog/            catalog types, minisign verify, download, unzip, install state    deps: core, minisign-verify, sha2, ureq, zip
 crates/platform/           traits + per-OS impls                                              deps: core, windows-sys, tray-icon, auto-launch, dirs, interprocess, nusb
 crates/daemon/             engine thread, provider manager, profile store, IPC server         deps: core, effects, platform, provider-*, log
-crates/gui/                .slint files, IPC client, install dialog                           deps: core, effects, catalog, platform, slint
+crates/gui/                .slint files, IPC client, install dialog                           deps: core, effects, catalog, platform, slint, nuk
 xtask/                     sign-catalog, size check, release packaging
 scripts/measure-idle.ps1
 ```
@@ -420,7 +421,7 @@ scripts/measure-idle.ps1
 - Our code: MIT OR Apache-2.0.
 - Wooting SDK, MPL-2.0 (file-level copyleft): not redistributed, the user downloads it from Wooting's GitHub release. FFI declarations derived from its headers live only in `crates/provider-wooting/src/ffi.rs` under an MPL-2.0 header; that crate's license is `(MIT OR Apache-2.0) AND MPL-2.0`. Bundling the DLL later is allowed with the MPL-2.0 text and a link to the source of that tag.
 - Slint: royalty-free license 2.0, which needs the `AboutSlint` widget in About.
-- Hanken Grotesk (the font in the exe): SIL OFL 1.1, `crates/gui/ui/fonts/OFL.txt`. The installer and the zip ship that text as `LICENSE-HankenGrotesk-OFL.txt`.
+- Hanken Grotesk (the font in the exe, from the kit): SIL OFL 1.1, `crates/gui/ui/fonts/OFL.txt`. The installer and the zip ship that text as `LICENSE-HankenGrotesk-OFL.txt`.
 
 ## 11. UI screens
 

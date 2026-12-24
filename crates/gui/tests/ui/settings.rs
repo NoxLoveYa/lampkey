@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use crate::support::{
-    click, daemon::Ctx, go, press_key, render, resize, settle, shell, shot, shot_both,
+    click, daemon::Ctx, go, nav, press_key, render, resize, settle, shell, shot, shot_both,
 };
 use gui::{Screen, SettingsDialog, SettingsUi};
 use led_core::{
@@ -134,12 +134,12 @@ fn about_is_beside_settings() {
     let window = &c.window;
     press_key(window, Key::RightArrow);
     press_key(window, Key::Return);
-    assert_eq!(shell(window).get_screen(), Screen::About);
+    assert_eq!(nav(window).get_screen(), Screen::About);
     settle();
     shot_both("about", window);
     press_key(window, Key::LeftArrow);
     press_key(window, Key::Return);
-    assert_eq!(shell(window).get_screen(), Screen::Settings);
+    assert_eq!(nav(window).get_screen(), Screen::Settings);
 }
 
 #[test]
@@ -149,11 +149,11 @@ fn the_licences_are_a_page_of_about() {
     settle();
     press_key(window, Key::Tab);
     press_key(window, Key::Return);
-    assert_eq!(shell(window).get_screen(), Screen::Licences);
+    assert_eq!(nav(window).get_screen(), Screen::Licences);
     settle();
     shot_both("licences", window);
     press_key(window, Key::Escape);
-    assert_eq!(shell(window).get_screen(), Screen::About);
+    assert_eq!(nav(window).get_screen(), Screen::About);
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn the_licences_are_read_with_the_keys() {
     settle();
     same("a page down and up again");
     shell(window).invoke_back();
-    assert_eq!(shell(window).get_screen(), Screen::About);
+    assert_eq!(nav(window).get_screen(), Screen::About);
 }
 
 #[test]

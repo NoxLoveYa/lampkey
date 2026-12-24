@@ -6,7 +6,7 @@ mod mix;
 use crate::support::{
     click,
     daemon::{Ctx, devices, kinds},
-    drag, error, go, key, move_to, press_alt, press_key, press_text, resize, set_dark, settle,
+    drag, error, go, key, move_to, nav, press_alt, press_key, press_text, resize, set_dark, settle,
     shell, shot, shot_both,
 };
 use gui::{LayersCard, LayersUi, Screen, effect_list};
@@ -148,7 +148,7 @@ fn a_drag_moves_a_layer_and_the_keyboard_shows_it_on_the_way() {
     assert_eq!(ui(&c).get_lifted(), -1);
     assert_eq!(ui(&c).get_stop(), 2, "Tab goes to the card that was held");
     // The click that ends a drag is no click: Customise did not open.
-    assert_eq!(shell(&c.window).get_screen(), Screen::Layers);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Layers);
     // To the left, and over the end of the row: it is the last one there.
     drag(&c.window, at(3), at(0));
     settle();
@@ -179,7 +179,7 @@ fn a_drag_that_ends_nowhere_changes_nothing() {
     settle();
     let_go(&c, at(0));
     assert_eq!(kinds(&c.draft()), layers);
-    assert_eq!(shell(&c.window).get_screen(), Screen::Layers);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Layers);
     // Another look comes while a card is held.
     hold(&c, &[at(0), at(1)]);
     c.fake.borrow_mut().active = crate::support::daemon::pid("night");
@@ -230,7 +230,7 @@ fn keys_alone_do_it() {
     // Enter on the chosen one opens it.
     assert_eq!(chosen(&c), 1);
     press_key(&c.window, Key::Return);
-    assert_eq!(shell(&c.window).get_screen(), Screen::Customise);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Customise);
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn a_click_chooses_and_the_eye_hides() {
     // Strength is the chosen one's.
     click(&c.window, at(2));
     assert_eq!(
-        shell(&c.window).get_screen(),
+        nav(&c.window).get_screen(),
         Screen::Customise,
         "a click on the chosen one opens it"
     );
@@ -312,7 +312,7 @@ fn rename_and_duplicate_up_to_the_limit() {
     assert!(row.disabled);
     ui(&c).invoke_add();
     settle();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Layers);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Layers);
     assert_eq!(toast(&c), "A look has at most 16 layers");
     // Esc leaves the name as it is.
     ui(&c).invoke_picked(RENAME);
@@ -379,7 +379,7 @@ fn no_look_and_no_layers() {
     shot_both("app-layers-empty", &c.window);
     ui(&c).invoke_add();
     settle();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Picker);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Picker);
 }
 
 /// "Reactive, Animated, Base".
@@ -407,7 +407,7 @@ fn a_look_without_a_base_says_so_and_gets_one_at_the_bottom() {
     assert_eq!(said(&c), "Reactive, Reactive");
     // The card after the last one.
     click(&c.window, at(2));
-    assert_eq!(shell(&c.window).get_screen(), Screen::Picker);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Picker);
     let picker = c.window.global::<gui::PickerUi>();
     let wave = picker.get_cards().iter().position(|k| k.name == "Wave");
     picker.invoke_choose(wave.expect("it opens on the bases") as i32);

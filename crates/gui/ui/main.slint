@@ -1,15 +1,16 @@
-import { Tokens } from "tokens.slint";
+import { Tokens, KitTokens } from "tokens.slint";
 import { Sdk, SdkPhase, SdkFact } from "keyboard/sdk.slint";
 import { Switches } from "keyboard/switches.slint";
 import { SwitchBadge, PickKind, PickRow, CalPhase, CalCell } from "keyboard/switch-types.slint";
 import { BoardKey } from "board.slint";
-import { Band, CardMenu, Covers, FocusMode, Icons, Menu, MenuRow, Toast } from "@nuk/nuk.slint";
+import {
+    AppWindow, CardMenu, Covers, FocusMode, Frame, Icons, MenuRow, Notice, ResizeEdge, Shell
+} from "@nuk/nuk.slint";
 import { LayerRole, RoleArt, RoleWord } from "parts/role.slint";
 import { LedIcons } from "parts/icons.slint";
 import { Bar } from "shell/bar.slint";
-import { ResizeEdge, ResizeEdges } from "resize-edges.slint";
 import { Stage } from "shell/stage.slint";
-import { Screen, Shell } from "shell/state.slint";
+import { Nav, Screen } from "shell/state.slint";
 
 import { LightingUi } from "lighting/state.slint";
 import { LightingScreen } from "lighting/view.slint";
@@ -44,201 +45,65 @@ import { MatchDialogs } from "match/dialogs.slint";
 import { KeyboardUi } from "keyboard/state.slint";
 import { KeyboardScreen } from "keyboard/view.slint";
 import { KeyboardDialogs } from "keyboard/dialogs.slint";
-import { KeyboardNotice } from "keyboard/notice.slint";
 
 // The structs and enums an exported global uses are exported with it.
 export { LightingUi, LooksUi, SettingsUi, CustomiseUi, KeysUi, LayersUi, PickerUi, PresetsUi, PresetUi, MatchUi, KeyboardUi }
-export { Tokens, Icons, LedIcons, Shell, Screen, Stage, BoardKey, Covers, CardMenu, FocusMode, MenuRow, ResizeEdge, LayerRole, RoleArt, RoleWord }
+export { Tokens, Icons, LedIcons, Shell, Nav, Screen, Stage, BoardKey, Covers, CardMenu, FocusMode, MenuRow }
+export { LayerRole, RoleArt, RoleWord }
+// What `nuk::glue!` and the lines above every screen need.
+export { Frame, ResizeEdge, KitTokens, Notice }
 
 // The keyboard setup's controllers.
 export { Sdk, SdkPhase, SdkFact }
 export { Switches, SwitchBadge, PickKind, PickRow, CalPhase, CalCell }
 
-export component MainWindow inherits Window {
-    // Non-empty text shows a band above the screen, e.g. "Restart led-setter".
-    in property <string> notice;
-    // True when the app draws the frame of the window itself. Set before the window shows.
-    in property <bool> custom-frame;
-    // The frame callbacks are only emitted when `custom-frame` is true.
-    callback title-drag();
-    callback title-menu(length, length);
-    callback resize-edge-pressed(ResizeEdge);
-    callback minimize();
-    callback toggle-maximize();
-    callback close-window();
-
-    property <bool> dialog-open: FocusMode.dialogs > 0;
-    changed dialog-open => { Shell.veiled(self.dialog-open); }
-    property <Screen> screen: Shell.screen;
+export component MainWindow inherits AppWindow {
+    property <Screen> screen: Nav.screen;
     changed screen => {
         // The field that had the focus went with its screen, without a word.
         FocusMode.typing = false;
-        Shell.opened(self.screen);
+        Nav.opened(self.screen);
     }
-    property <bool> dark: Tokens.dark;
-    changed dark => { Shell.theme-changed(); }
 
-    property <int> menu-opens: CardMenu.opens;
-    changed menu-opens => { card-menu.show(); }
-    property <bool> menu-showing: card-menu.showing;
-    changed menu-showing => { CardMenu.showing = self.menu-showing; }
-    property <int> menu-closes: CardMenu.closes;
-    changed menu-closes => { card-menu.close(); }
-
-    function set-size() {
-        Tokens.window-width = root.width;
-        Tokens.window-height = root.height;
-        Tokens.notices-height = root.notices-height;
-    }
-    property <length> notices-height: notices.height;
-    changed notices-height => { root.set-size(); }
+    // Written by `src/app/notices.rs`: a property of the kit's window is not one of this component for Rust.
+    in property <[Notice]> lines;
 
     title: "led-setter";
-    no-frame: root.custom-frame;
-    background: Tokens.page;
-    default-font-family: Tokens.font;
-    min-width: 900px;
-    min-height: 600px;
-    preferred-width: 1100px;
-    preferred-height: 700px;
-    init => { root.set-size(); }
-    changed width => { root.set-size(); }
-    changed height => { root.set-size(); }
+    notices: root.lines;
+    // The only line with buttons is the update of a driver (`src/app/notices.rs`).
+    notice-clicked => { Sdk.update-all(); }
+    notice-other-clicked => { Sdk.later(); }
 
-    // Keys that work on every screen. What a screen, its controls or its text fields use never gets here, but
-    // Ctrl+S does before them.
-    FocusScope {
-        focus-on-click: false;
-        focus-on-tab-navigation: false;
-        capture-key-pressed(event) => {
-            if (event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift
-                && (event.text == "s" || event.text == "S" || event.text == "\u{13}")) {
-                if (!event.repeat) { Shell.save(); }
-                return accept;
-            }
-            return reject;
-        }
-        key-pressed(event) => {
-            if (event.text == Key.Escape) {
-                // A held Esc goes one step back only.
-                if (!event.repeat) { Shell.escape(); }
-                return accept;
-            }
-            return reject;
-        }
+    // Over the screens, and last for Tab. Here too: the `z` inside the kit's `Bar` does not count for a component that
+    // inherits it and is used without children.
+    Bar { z: 1; }
 
-        // Tab goes from the bar to the screen.
-        Rectangle {
-            z: 1;
-            y: 0px;
-            height: Tokens.bar;
-
-            Bar {
-                framed: root.custom-frame;
-                maximised: root.maximized;
-                drag-requested => { root.title-drag(); }
-                menu-requested(x, y) => { root.title-menu(x, y); }
-                minimise => { root.minimize(); }
-                toggle-maximise => { root.toggle-maximize(); }
-                close-window => { root.close-window(); }
-            }
-        }
-
-        notices := VerticalLayout {
-            y: Tokens.bar;
-            width: root.width;
-            height: self.preferred-height;
-
-            if root.notice != "": VerticalLayout {
-                padding-left: Tokens.gutter;
-                padding-right: Tokens.gutter;
-                padding-bottom: 8px;
-
-                Band {
-                    icon: Icons.alert;
-                    text: root.notice;
-                }
-            }
-
-            KeyboardNotice { }
-        }
-
-        // Only the screen on show exists; what it keeps for the next visit is in the global of its area. It lies
-        // under the bar too: the light of the keyboard begins there.
-        Rectangle {
-            y: notices.height;
-            height: root.height - notices.height;
-
-            if Shell.screen == Screen.lighting: LightingScreen { }
-            if Shell.screen == Screen.looks: LooksScreen { }
-            if Shell.screen == Screen.settings: SettingsScreen { }
-            if Shell.screen == Screen.about: AboutScreen { }
-            if Shell.screen == Screen.licences: LicencesScreen { }
-            if Shell.screen == Screen.customise: CustomiseScreen { }
-            if Shell.screen == Screen.keys: KeysScreen { }
-            if Shell.screen == Screen.layers: LayersScreen { }
-            if Shell.screen == Screen.picker: PickerScreen { }
-            if Shell.screen == Screen.presets: PresetsScreen { }
-            if Shell.screen == Screen.preset: PresetScreen { }
-            if Shell.screen == Screen.match: MatchScreen { }
-            if Shell.screen == Screen.keyboard: KeyboardScreen { }
-        }
-
-        // Here, because Tab goes from the screen to its button before it goes to the bar.
-        Toast {
-            x: (root.width - self.width) / 2;
-            y: root.height - self.height - (Shell.docked ? Tokens.dock + 10px : 24px);
-            most: root.width - 2 * Tokens.gutter;
-            open: Shell.toast-open;
-            text: Shell.toast-text;
-            action: Shell.toast-action;
-            error: Shell.toast-error;
-            clicked => { Shell.toast-clicked(); }
-        }
-    }
-
-    card-menu := Menu {
-        x: CardMenu.at-x;
-        y: CardMenu.at-y;
-        name: CardMenu.name;
-        rows: CardMenu.rows;
-        anchor-width: CardMenu.at-width;
-        anchor-height: CardMenu.at-height;
-        apart: CardMenu.at-height > 0px ? 6px : 0px;
-        picked(i) => { CardMenu.picked(i); }
-    }
+    // Only the screen on show exists; what it keeps for the next visit is in the global of its area.
+    // Their height is bound here: the kit's comes one step after a resize, and a scrolled page is then clamped to a
+    // height that no longer holds.
+    if Nav.screen == Screen.lighting: LightingScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.looks: LooksScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.settings: SettingsScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.about: AboutScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.licences: LicencesScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.customise: CustomiseScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.keys: KeysScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.layers: LayersScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.picker: PickerScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.presets: PresetsScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.preset: PresetScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.match: MatchScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.keyboard: KeyboardScreen { }
 
     LightingDialogs { }
-
     KeyboardDialogs { }
-
     LooksDialogs { }
-
     SettingsDialogs { }
-
     CustomiseDialogs { }
-
     KeysDialogs { }
-
     LayersDialogs { }
-
     PickerDialogs { }
-
     PresetsDialogs { }
-
     PresetDialogs { }
-
     MatchDialogs { }
-
-    // Without a native frame the window has this line; the OS rounds the corners. Maximised, it would sit off the
-    // edge.
-    if root.custom-frame && !root.maximized: Rectangle {
-        border-width: 1px;
-        border-color: Tokens.tone;
-        border-radius: 8px;
-    }
-
-    if root.custom-frame && !root.maximized: ResizeEdges {
-        start(edge) => { root.resize-edge-pressed(edge); }
-    }
 }

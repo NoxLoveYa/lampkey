@@ -7,8 +7,8 @@ import { KeyboardPage, KeyboardUi } from "state.slint";
 // The setup of the keyboard and the tasks that start there. Each one is a stage screen of its own, so it places the
 // focus when it comes.
 export component KeyboardScreen inherits Rectangle {
-    if KeyboardUi.page == KeyboardPage.setup: SetupView { }
-    if KeyboardUi.page == KeyboardPage.check: CheckView { }
-    if KeyboardUi.page == KeyboardPage.keys: KeysView { }
-    if KeyboardUi.page == KeyboardPage.calibrate: CalibrateView { }
+    if KeyboardUi.page == KeyboardPage.setup: SetupView { height: parent.height - self.y; }
+    if KeyboardUi.page == KeyboardPage.check: CheckView { height: parent.height - self.y; }
+    if KeyboardUi.page == KeyboardPage.keys: KeysView { height: parent.height - self.y; }
+    if KeyboardUi.page == KeyboardPage.calibrate: CalibrateView { height: parent.height - self.y; }
 }

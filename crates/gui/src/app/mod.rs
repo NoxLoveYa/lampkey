@@ -53,6 +53,7 @@ pub use looks::{Head, LookRow, LookState, Trouble};
 mod mapping;
 pub use mapping::{Fitted, MapRequest, Target as MapTarget};
 mod motion;
+mod notices;
 mod online;
 mod paint;
 mod presets;
@@ -224,6 +225,9 @@ pub struct App {
     pub(crate) send: SendFn,
     pub(crate) host: Rc<dyn Host>,
     pub(crate) state: RefCell<State>,
+    /// The kit at work in the window: the frame and the message at the bottom.
+    kit: nuk::Kit,
+    notices: notices::Notices,
     /// The vendor SDK flow; `None` until `enable_sdk`.
     pub(crate) sdk: RefCell<Option<sdk::SdkCtl>>,
     /// The switch picker and per-key dialog; `None` until `enable_switches`.
@@ -234,7 +238,6 @@ pub struct App {
     pub(crate) preview_timer: Timer,
     pub(crate) draft_timer: Timer,
     pub(crate) settings_timer: Timer,
-    pub(crate) toast_timer: Timer,
     pub(crate) stage: RefCell<stage::StageState>,
     pub(crate) covers: RefCell<covers::CoverState>,
     pub(crate) motion_timer: Timer,
@@ -267,6 +270,11 @@ impl Screen {
 }
 
 impl App {
+    /// The kit's hold on the window, for the events `src/lib.rs` watches.
+    pub(crate) fn kit(&self) -> &nuk::Kit {
+        &self.kit
+    }
+
     /// Builds the controller for `window`, lets every area wire its callbacks and asks the daemon for
     /// the keyboards, the profiles and the settings.
     pub fn new(window: &MainWindow, send: SendFn, host: Rc<dyn Host>) -> Rc<App> {
@@ -279,6 +287,8 @@ impl App {
             window: window.as_weak(),
             send,
             host,
+            kit: nuk::attach(window),
+            notices: notices::Notices::new(window),
             state: RefCell::new(State {
                 devices: Vec::new(),
                 selected: None,
@@ -323,7 +333,6 @@ impl App {
             preview_timer: Timer::default(),
             draft_timer: Timer::default(),
             settings_timer: Timer::default(),
-            toast_timer: Timer::default(),
             stage: RefCell::default(),
             covers: RefCell::default(),
             motion_timer: Timer::default(),

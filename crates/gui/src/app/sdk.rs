@@ -425,7 +425,9 @@ impl App {
         } else {
             view::update_banner(&ctl.library, &ctl.machine)
         };
-        sdk.set_update_text(banner.into());
+        let banner = slint::SharedString::from(banner);
+        sdk.set_update_text(banner.clone());
+        self.notices.update(&window, banner);
         drop(guard);
         self.sync_setup();
     }

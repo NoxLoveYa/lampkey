@@ -1,10 +1,10 @@
 //! The GUI process: connects to the daemon, shows the window, and ends when the window closes.
 
-use std::{cell::RefCell, error::Error, rc::Rc, time::Duration};
+use std::{cell::RefCell, error::Error, rc::Rc};
 
 use led_core::{APP_VERSION, ipc::handshake};
 use platform::ipc;
-use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
+use slint::winit_030::winit;
 
 pub mod app;
 mod author;
@@ -14,7 +14,6 @@ mod devices;
 pub mod draft;
 pub mod draw;
 pub mod effect_list;
-mod frame;
 mod geometry;
 pub mod host;
 mod keymap;
@@ -39,6 +38,14 @@ mod worker;
 
 slint::include_modules!();
 pub use app::CoverGroup;
+
+/// The window as the kit sees it (`nuk::Glue`).
+mod glue {
+    // The theme and reduced motion the kit reads go to a global nothing reads: `ui/tokens.slint`.
+    use crate::{Frame, KitTokens as Tokens, MainWindow, ResizeEdge, Shell};
+
+    nuk::glue!(MainWindow);
+}
 
 use app::{App, Tag};
 use client::{Client, Incoming};
@@ -77,11 +84,9 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
     let daemon = handshake(&mut stream, APP_VERSION)?;
     let (reader, writer) = client::split(stream)?;
 
-    let custom_frame = frame::install_backend();
+    // Without the frameless window the native frame stays.
+    let _ = nuk::install_backend();
     let window = MainWindow::new()?;
-    if custom_frame {
-        frame::connect(&window);
-    }
     let about = window.global::<SettingsUi>();
     about.set_version(APP_VERSION.into());
     about.set_licence(LICENSE.into());
@@ -92,7 +97,6 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
             daemon.app_version,
             daemon.protocol
         );
-        window.set_notice("Restart led-setter: the running tray app is a different version".into());
     }
     about.on_open_repo(|| {
         if let Err(e) = platform::url::open(REPO_URL) {
@@ -115,7 +119,10 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
         Rc::new(move |request, tag| client.send(request, tag)),
         Rc::new(host::Native),
     );
-    hook_physical_keys(&window, &app);
+    if !daemon.is_compatible(APP_VERSION) {
+        app.notice_restart("Restart led-setter: the running tray app is a different version");
+    }
+    hook_window_events(&app);
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
     // The GUI owns every download: the daemon code path never builds `Http`. Workers report back to the UI thread.
@@ -171,20 +178,19 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
 }
 
 /// The layout check needs the key a person pressed by its position, not by what it types: winit reports
-/// that as the physical key code (see `keymap`).
-fn hook_physical_keys(window: &MainWindow, app: &Rc<App>) {
+/// that as the physical key code (see `keymap`). A minimised window needs no frames.
+fn hook_window_events(app: &Rc<App>) {
     use winit::{
         event::{ElementState, WindowEvent},
         keyboard::PhysicalKey,
     };
 
     let weak = Rc::downgrade(app);
-    let main = window.as_weak();
-    window.window().on_winit_window_event(move |_, event| {
+    app.kit().on_window_event(move |event| {
+        let Some(app) = weak.upgrade() else { return };
         if let WindowEvent::KeyboardInput { event, .. } = event
             && event.state == ElementState::Pressed
             && !event.repeat
-            && let Some(app) = weak.upgrade()
         {
             let key = match event.physical_key {
                 PhysicalKey::Code(code) => keymap::from_physical(code),
@@ -192,31 +198,15 @@ fn hook_physical_keys(window: &MainWindow, app: &Rc<App>) {
             };
             app.check_physical_key(key);
         }
-        // An open menu takes the wheel from the page: the page scrolls, and the menu does not stay behind.
-        if let WindowEvent::MouseWheel { .. } = event
-            && let Some(app) = weak.upgrade()
-        {
-            app.close_card_menu();
-        }
-        if let WindowEvent::Focused(true) = event
-            && let Some(app) = weak.upgrade()
-        {
+        if let WindowEvent::Focused(true) = event {
             app.refresh_reduced_motion();
         }
-        // Windows does not shrink a minimized window to zero: it moves it off screen and sizes it to its icon.
-        // Slint learns that from this same event, after this hook, so the check waits for the next loop turn.
-        if let WindowEvent::Resized(_) = event {
-            let (weak, main) = (weak.clone(), main.clone());
-            slint::Timer::single_shot(Duration::ZERO, move || {
-                if let (Some(app), Some(main)) = (weak.upgrade(), main.upgrade()) {
-                    let size = main.window().size();
-                    app.set_window_visible(
-                        size.width > 0 && size.height > 0 && !main.window().is_minimized(),
-                    );
-                }
-            });
+    });
+    let weak = Rc::downgrade(app);
+    app.kit().on_visible(move |visible| {
+        if let Some(app) = weak.upgrade() {
+            app.set_window_visible(visible);
         }
-        EventResult::Propagate
     });
     app.use_physical_keys();
 }

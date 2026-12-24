@@ -1,7 +1,7 @@
 import { Tokens, Curve } from "../tokens.slint";
 import { Picture, Control, Icon, Icons, MarkRow, Soft, Words } from "@nuk/nuk.slint";
 import { RoleArt, RoleWord } from "../parts/role.slint";
-import { Screen, Shell } from "../shell/state.slint";
+import { Screen, Nav } from "../shell/state.slint";
 import { CustomiseUi } from "state.slint";
 
 // A name that leads to another screen, with a value before its arrow or a role under it.
@@ -68,7 +68,7 @@ export component EffectColumn inherits Rectangle {
             tip: "Change effect";
             // The row below does the same: one stop for Tab.
             tab-stop: false;
-            clicked => { Shell.go(Screen.picker); }
+            clicked => { Nav.go(Screen.picker); }
 
             Picture {
                 width: 100%;
@@ -87,14 +87,14 @@ export component EffectColumn inherits Rectangle {
             text: CustomiseUi.effect;
             role: [CustomiseUi.role];
             name: "Effect: " + CustomiseUi.effect + ", " + CustomiseUi.role.word + ". Change it";
-            clicked => { Shell.go(Screen.picker); }
+            clicked => { Nav.go(Screen.picker); }
         }
 
         Lead {
             text: "Layers";
             value: CustomiseUi.layers;
             name: CustomiseUi.layers == 1 ? "Layers, 1" : "Layers, " + CustomiseUi.layers;
-            clicked => { Shell.go(Screen.layers); }
+            clicked => { Nav.go(Screen.layers); }
         }
     }
 }

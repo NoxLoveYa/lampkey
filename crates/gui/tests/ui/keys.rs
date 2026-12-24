@@ -12,7 +12,7 @@ use crate::{
         shots::{assert_fits, boards, candy_on, shots},
     },
     support::{
-        HEIGHT, WIDTH, click, daemon::Ctx, drag, go, press_key, press_text, resize, settle, shell,
+        HEIGHT, WIDTH, click, daemon::Ctx, drag, go, nav, press_key, press_text, resize, settle,
         shot,
     },
 };
@@ -103,7 +103,7 @@ fn keys_by_the_keyboard() {
     assert_eq!(ui.get_count(), "60 of 61 keys");
     // Esc leads back to the layer.
     press_key(window, Key::Escape);
-    assert_eq!(shell(window).get_screen(), Screen::Customise);
+    assert_eq!(nav(window).get_screen(), Screen::Customise);
     let custom = window.global::<gui::CustomiseUi>();
     assert_eq!(custom.get_keys_text(), "60 keys");
     assert_eq!(custom.get_effect(), "Wave");

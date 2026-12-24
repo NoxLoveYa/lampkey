@@ -5,15 +5,15 @@ use std::rc::Rc;
 use led_core::{EffectKind, Layer, Rgb, Role};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{CoverGroup, 
-    App,
+use super::{
+    App, CoverGroup,
     area::{Area, on},
     layer_presets::{layers_of, named_by_choice},
     layers, sync_model,
 };
 use crate::{
-    Choice, MainWindow, PickerCard, PickerGroup, PickerUi, Screen, draft::Draft,
-    effect_list, layer_view, preset_list, presets::Entry, roles, thumbs,
+    Choice, MainWindow, PickerCard, PickerGroup, PickerUi, Screen, draft::Draft, effect_list,
+    layer_view, preset_list, presets::Entry, roles, thumbs,
 };
 
 /// The area `picker`: `ui/picker`.
@@ -434,7 +434,10 @@ impl App {
             Choice {
                 text: mark.word,
                 // The view draws the picture of it (`RoleArt.choices`).
-                mark: window.as_ref().map(|w| roles::glyph(w, mark.role)).unwrap_or_default(),
+                mark: window
+                    .as_ref()
+                    .map(|w| roles::glyph(w, mark.role))
+                    .unwrap_or_default(),
                 ..Choice::default()
             }
         });

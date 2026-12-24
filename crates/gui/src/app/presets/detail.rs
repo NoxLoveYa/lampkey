@@ -514,7 +514,12 @@ impl App {
         let ui = window.global::<PresetUi<'_>>();
         ui.set_title(view.title.into());
         ui.set_sub(view.sub.text.into());
-        ui.set_sub_icon(view.sub.mark.map(|m| m.glyph(&icons, &own)).unwrap_or_default());
+        ui.set_sub_icon(
+            view.sub
+                .mark
+                .map(|m| m.glyph(&icons, &own))
+                .unwrap_or_default(),
+        );
         ui.set_sub_strong(view.sub.strong);
         ui.set_sub_action(if view.sub.again { "Try again" } else { "" }.into());
         let rows = view.rows.into_iter().map(|(what, enabled, sub)| MenuRow {

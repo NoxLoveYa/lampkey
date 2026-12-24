@@ -1,29 +1,12 @@
-// What the window shows, and its one message. Rust: `src/app/shell.rs`.
+// Which screen is on show. Rust: `src/app/shell.rs`. The message and the back button are `Shell` of the kit.
 
 // Every screen. `src/app/area.rs` says which area it belongs to.
 export enum Screen { lighting, looks, settings, about, licences, customise, keys, layers, picker, presets, preset, match, keyboard }
 
-export global Shell {
+export global Nav {
     // The screen on show. Change it with `go`.
     in-out property <Screen> screen: Screen.lighting;
-    // The screen has a dock: the toast stands on it. `StageScreen` and `PageScreen` set it.
-    in-out property <bool> docked;
-
     callback go(Screen);
-    // The back button: out of a task inside the screen, else to the parent of the screen.
-    callback back();
-    // Esc that nothing on the screen used: the area may close something of its own, else it is `back`.
-    callback escape();
-    // Ctrl+S, on every screen.
-    callback save();
-    // Told by the window: `screen` is another one, a dialog is open or closed, the theme changed.
+    // Told by the window: `screen` is another one.
     callback opened(Screen);
-    callback veiled(bool);
-    callback theme-changed();
-
-    in property <bool> toast-open;
-    in property <string> toast-text;
-    in property <string> toast-action;
-    in property <bool> toast-error;
-    callback toast-clicked();
 }

@@ -47,8 +47,8 @@ Focus: 2 px `ink` ring, 3 px off the control (inside by 2 px in menus and lists)
 px. A dock may not fade as a group (Slint fades per item): it rises only. Nothing scales. With "reduce motion" all durations are
 0, pictures and stage stand still, and the strip jumps instead of scrolling.
 
-`ui/tokens.slint` exists. The foundation adds `veil`, changes light `soft` to `#534d46` (and in `draw/material.rs`), and replaces
-the text sizes by the ones above, with the narrow and low values as properties that follow the window.
+The tokens are `native-ui-kit`'s; `crates/gui/ui/tokens.slint` adds the one size only led-setter has. `draw/material.rs` holds the
+colours the drawn keyboard shares with them.
 
 ## 3. Frame
 

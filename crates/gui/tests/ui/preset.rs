@@ -5,7 +5,7 @@ use crate::{
     support::{
         HEIGHT, StubHost, WIDTH,
         daemon::{Ctx, pid},
-        press_key, resize, settle, shell, shot, shot_both,
+        nav, press_key, resize, settle, shell, shot, shot_both,
     },
 };
 use std::rc::Rc;
@@ -110,7 +110,7 @@ fn the_page_tells_what_a_preset_is() {
     shot_both("preset-misfit", &c.window);
     ui.invoke_main_clicked();
     c.pump();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Match);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Match);
 
     // A long name, more colours than dots, no author.
     open(&c, "yours/long.json");
@@ -138,7 +138,7 @@ fn a_file_that_cannot_be_used_has_a_page_that_says_why() {
     assert!(page.get_delete_open());
     page.invoke_delete_done();
     c.pump();
-    let screen = shell(&c.window).get_screen();
+    let screen = nav(&c.window).get_screen();
     assert_eq!(screen, Screen::Presets, "its page has nothing to show");
 }
 
@@ -192,7 +192,7 @@ fn use_keep_and_customise() {
     open(&c, "effect/candy");
     ui.invoke_main_clicked();
     c.pump();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Customise);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Customise);
 }
 
 #[test]
@@ -206,7 +206,7 @@ fn an_effect_joins_the_look_on_the_keyboard_as_a_layer() {
     assert_eq!(rows.row_data(0).unwrap().sub, "To Work");
     pick(&c, "Add as a layer");
     c.pump();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Customise);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Customise);
     let after = c.draft();
     assert_eq!(after.layers.len(), before.layers.len() + 1);
     assert_eq!(
@@ -266,13 +266,13 @@ fn a_preset_leads_back_to_where_it_was_opened_and_to_more_of_its_mood() {
     open(&c, "effect/candy");
     press_key(&c.window, Key::Escape);
     c.pump();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Lighting);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Lighting);
     open(&c, "profile/aurora");
     let ui = c.window.global::<PresetUi>();
     assert_eq!(moods(&ui), ["Calm"]);
     ui.invoke_mood_picked(0);
     c.pump();
-    assert_eq!(shell(&c.window).get_screen(), Screen::Presets);
+    assert_eq!(nav(&c.window).get_screen(), Screen::Presets);
     let page = c.window.global::<PresetsUi>();
     assert!(page.get_filtered());
     assert!(page.get_filters().row_data(2).unwrap().checked, "Calm");

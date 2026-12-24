@@ -8,3 +8,10 @@ export global Sizes {
     // A picture of the effect picker, between `Tokens.card-height` and `Tokens.large-height`.
     out property <length> effect-height: Tokens.low ? 78px : 92px;
 }
+
+// Where the kit writes the theme and the reduced motion it reads from the system (`glue` in `src/lib.rs`). Nothing
+// reads them: led-setter has its own setting for the theme, and `src/app/shell.rs` writes both into `Tokens`.
+export global KitTokens {
+    in property <bool> dark;
+    in property <bool> reduced-motion;
+}

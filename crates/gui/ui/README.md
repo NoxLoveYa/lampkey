@@ -18,6 +18,10 @@ Rust files: lighting, looks, settings, customise, keys, layers and presets have 
 `PresetPage` in `presets.rs`, match is `mapping.rs`, keyboard is `devices.rs`. In `State` the fields are named like the areas,
 except `settings_area`, `effects` (picker), `presets` (also preset) and `mapping` (match, while it is open).
 
+The widgets, the window, the bar, the head, the dock and the tokens are `native-ui-kit`'s (`import { ... } from
+"@nuk/nuk.slint";`, the tag in the root `Cargo.toml`). `ui/shell/` holds `Screen` and the global `Nav` (`Nav.go` changes the
+screen), led-setter's bar and its screen with the keyboard; `ui/parts/` what the kit lacks.
+
 An area does not edit `main.slint`, `app/mod.rs`, `app/area.rs`, `app/shell.rs`, `ui/shell/`, `ui/parts/` or another area. To
 Rust go only the globals that `main.slint` exports, so keep to the one global. Its structs and enums are exported with it, all
 into one name space: start their names with the area (`LooksCard`, not `Card`).
@@ -39,9 +43,9 @@ it has filters, and a `PageBody`. Children of both begin under the bar.
   The owner closes it. The stage and the covers rest meanwhile. The focus goes to the main button, or to Cancel when that one
   is missing or disabled; a dialog with steps calls `focus-button()` at each. `own-focus: true` with a
   `Field { first: true; }` inside. `far` is a third, quiet button at the left.
-- **Message:** `Shell` shows it (`app.toast`). Its button is the next Tab stop after the screen, before the bar.
+- **Message:** the kit's window shows it (`app.toast`). Its button is the next Tab stop after the screen, before the bar.
 
-## Widgets (`ui/parts/`)
+## Widgets (the kit's, `@nuk/nuk.slint`)
 
 Owners keep `current`, `checked`, `on-now` and `value` bound to their state and change the state in the callback.
 
@@ -52,14 +56,15 @@ Owners keep `current`, `checked`, `on-now` and `value` bound to their state and 
 | `Segments`, `Chips`, `ToggleChips` | one of a few; one filter; sets that can be on together |
 | `Switch`, `Slider`, `SliderRow`, `Field`, `Search` | |
 | `Card`, `LargeCard` | pictures of lighting, see Covers; `called <=> root.called` for the arrows, `LargeCard` also `stop <=> root.stop` |
-| `CardMenu` | the menu of a card, one for the window (`main.slint`). Every `GroupCard` asks for it on a right click with its `group` and `index`; `src/app/card_menu.rs` says which groups have one and fills it from the area's own list. `has-menu: false` for a card that is none of its group; `MenuArea` for a part of the screen that is no control |
-| `CardGrid` | `LargeCard`s in columns; only the rows near the view exist; see `parts/grid.slint` |
+| `CardMenu` | the menu of a card, one for the window (the kit's `AppWindow`). Every `GroupCard` asks for it on a right click with its `group` and `index`; `src/app/card_menu.rs` says which groups have one and fills it from the area's own list. `has-menu: false` for a card that is none of its group; `MenuArea` for a part of the screen that is no control |
+| `CardGrid` | `LargeCard`s in columns; only the rows near the view exist. led-setter's own, `ui/parts/grid.slint` |
+| `RoleMark`, `RoleArt` | the marks of the roles of a layer, `ui/parts/role.slint`; `RoleArt.marks(...)` and `choices(...)` give their pictures to the kit's `MarkRow`, `Card`, `Chips` |
 | `Picture` | the picture alone; `corners` is the colour it lies on when that is not the page |
 | `Band`, `Empty`, `ScrollArea`, `Icon` | |
 | `Words`, `Soft`, `Label`, `H1`, `H2`, `GroupTitle`, `H3` | text; no other sizes |
 
 `on: Ground.sheet` (or `pop`) tells a widget what it lies on. Colours, sizes and times come from `Tokens`; `Tokens.low` and
-`Tokens.narrow` are the small window. Every `animate` takes `Tokens.dur-fast` or `Tokens.dur`: they are 0 with "reduce motion".
+`Tokens.narrow` are the small window (`Sizes` of `ui/tokens.slint` has the one size the kit lacks). Every `animate` takes `Tokens.dur-fast` or `Tokens.dur`: they are 0 with "reduce motion".
 
 Slint traps: `opacity` works per item, not per group; an element with a fixed size and no `x`/`y` outside a layout is centred;
 images are not smoothed, so draw them at their size in physical pixels.
@@ -82,7 +87,7 @@ Hooks of `Area`, all optional: `wire`, `opened`, `closed`, `escape` (true: somet
 are dimmed), `interactive`, `paused`, `name`. Call `app.refresh_stage()` when the answer changed. An interactive one sends
 `StageInput` (`Down`, `Move`, `Up`, `Leave`, `Cursor`, `Act`) to `stage_input`. Nothing else draws the keyboard.
 
-**Covers.** Give cards their `group: CoverGroup.x`, `index`, `count` and `picture: XUi.covers[i]`. In `wire`:
+**Covers.** Give cards their `group: "x"` (the names are in `src/app/covers.rs`), `index`, `count` and `picture: XUi.covers[i]`. In `wire`:
 `ui.set_covers(app.cover_pictures(CoverGroup::X))`; whenever the list changes:
 `app.set_covers(CoverGroup::X, vec![CoverSpec { layout, art, framing }])`, in the order of the cards. Only cards in view are
 drawn, within the budget of section 8 of the design.

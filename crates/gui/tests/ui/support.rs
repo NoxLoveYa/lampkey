@@ -17,7 +17,8 @@ use std::{
 };
 
 use gui::{
-    CardMenu, MainWindow, MenuRow, ReadYours, Screen, Shell, Tokens, Yours, app::Tag, host::Host,
+    CardMenu, Frame, MainWindow, MenuRow, Nav, ReadYours, Screen, Shell, Tokens, Yours, app::Tag,
+    host::Host,
 };
 use led_core::ipc::Request;
 use slint::{
@@ -64,7 +65,7 @@ fn start_platform() {
 pub fn open_window() -> MainWindow {
     start_platform();
     let window = MainWindow::new().unwrap();
-    window.set_custom_frame(true);
+    window.global::<Frame>().set_custom(true);
     window.show().unwrap();
     resize(WIDTH, HEIGHT);
     window
@@ -309,8 +310,12 @@ pub fn shell(window: &MainWindow) -> Shell<'_> {
     window.global()
 }
 
+pub fn nav(window: &MainWindow) -> Nav<'_> {
+    window.global()
+}
+
 pub fn go(window: &MainWindow, screen: Screen) {
-    shell(window).invoke_go(screen);
+    nav(window).invoke_go(screen);
 }
 
 /// The error on screen, or nothing.
