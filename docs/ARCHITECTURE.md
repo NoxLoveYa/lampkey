@@ -2,7 +2,7 @@
 
 Rust desktop app that drives keyboard RGB lighting. It lives in the system tray, opens a Slint GUI on demand, and talks to keyboards through vendor SDKs that it installs at runtime.
 
-Status: built (the v3 window and daemon). Facts checked 2026-12-19: Wooting RGB SDK v1.8.0, Slint 1.19.1, tray-icon 0.28, auto-launch 0.6, nusb 0.2.9, libloading 0.9, ureq 3.6, minisign-verify 0.3.
+Status: built (the v3 window and daemon). Facts checked 2026-12-19: Wooting RGB SDK v1.8.0, Slint 1.19.1, nuk-desktop 2.0.0 (with tray-icon 0.28), nusb 0.2.9, libloading 0.9, ureq 3.6, minisign-verify 0.3.
 
 ## 1. Decisions at a glance
 
@@ -43,11 +43,11 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 
 - `led-setter` (no argument, also the autostart command `led-setter --tray`): if a daemon runs, ask it to open the GUI and exit. Otherwise become the daemon. `--tray` skips opening the GUI.
 - `led-setter --gui [--install <provider-id>]`: spawned by the daemon (`std::env::current_exe()`). It connects to the daemon's pipe, and exits if it cannot connect. `--install <provider-id>` opens the GUI on that vendor SDK's consent dialog; the tray's "SDK missing" notification starts it that way (the id is a plain name, anything else is a usage error).
-- Single instance: per-session named mutex (`Local\led-setter`) on Windows. A Unix socket lock file later. `LED_SETTER_INSTANCE=<label>` (tests and measurements) gives a daemon its own mutex, pipe and window classes (`led-setter-system-events-<label>`, `-raw-input-<label>`, `-tray-control-<label>`) and turns its autostart off, so it never touches the owner's real `Run` value.
+- Single instance: per-session named mutex (`Local\led-setter`) on Windows. A Unix socket lock file later. `LED_SETTER_INSTANCE=<label>` (tests and measurements) gives a daemon its own mutex, pipe and window classes (`led-setter-system-events-<label>`, `-raw-input-<label>`) and turns its autostart off, so it never touches the owner's real `Run` value. The tray's message-only window has one class for every instance (`nuk-desktop-tray-control`); nothing looks it up.
 
 ### Daemon threads (all block, none poll)
 
-- **main**, on Win32 `GetMessageW`: tray icon and menu (`tray-icon` needs a message loop, and the Profiles submenu), the Raw Input message-only window (`platform::raw_input`), and a hidden top-level window for session lock, display-off, USB and end-of-session messages (`platform::system_events`; message-only windows get no `WM_ENDSESSION`). Both feed the engine through its command channel.
+- **main**, on Win32 `GetMessageW`: the tray icon and menu (`nuk_desktop::tray`, which runs this loop; `platform::tray` makes the menu lines and turns clicks into commands), the Raw Input message-only window (`platform::raw_input`), and a hidden top-level window for session lock, display-off, USB and end-of-session messages (`platform::system_events`; message-only windows get no `WM_ENDSESSION`). Both feed the engine through its command channel.
 - **engine** (`crates/daemon/src/engine`), on `mpsc` `recv()` or, only while something is due, `recv_timeout(next due time)`: owns providers, profiles, drafts, scenes and effects. All vendor SDK calls run here, because the Wooting SDK is global and not thread-safe. The engine reaches the rest of the process only through the `Host` trait (`input_registered(bool)`, `check_held_keys()`, `fine_timer(bool)`, `tray(TrayModel)`, `settings(&Settings)`); `SystemHost` implements it for the real process and tests use a fake, so the engine has no Win32 code.
 - **ipc**, on the named pipe: forwards GUI requests to engine, sends state back.
 - **hotplug**, on `nusb::watch_devices()`: USB arrival and removal, sent to engine.
@@ -360,11 +360,12 @@ The screens say *look*. Files, protocol and code still say *profile* for the sam
 
 Traits with a `windows` module now. `linux` and `macos` modules return `Unsupported` until ported. Later port notes in brackets.
 
-- `Autostart`: `auto-launch` (HKCU Run key) [.desktop, LaunchAgent].
-- `Tray`: `tray-icon` + Win32 message loop [Linux `ksni` feature, macOS main thread].
+- `Autostart`: `nuk_desktop::autostart` (HKCU Run key) [.desktop, LaunchAgent].
+- `Tray`: `nuk_desktop::tray` (`tray-icon` + Win32 message loop) [Linux `ksni` feature, macOS main thread].
 - `InputSource`: Raw Input [evdev with `input` group, macOS `CGEventTap` with Input Monitoring permission].
 - `SessionEvents`: WTS and power notifications [logind D-Bus, NSWorkspace].
-- `SingleInstance`, `IpcTransport`: named mutex, user-only named pipe [lock file, Unix socket].
+- `SingleInstance`, `IpcTransport`: `nuk_desktop::single_instance` (named mutex; a second launch then talks over the pipe), user-only named pipe [lock file, Unix socket].
+- Raising the GUI's window from the daemon: `nuk_desktop::window`.
 - `LibLoader`: `libloading` + safe search flags + `WinVerifyTrust` [codesign check on macOS].
 - Paths via `dirs`, USB via `nusb`: already cross-platform.
 
@@ -377,7 +378,7 @@ crates/core/               key model, layouts, profile types, Provider trait, IP
 crates/effects/            Effect trait, built-in effects, compositor                         deps: core
 crates/provider-wooting/   Wooting FFI + Provider impl, layout JSON                           deps: core, libloading
 crates/catalog/            catalog types, minisign verify, download, unzip, install state    deps: core, minisign-verify, sha2, ureq, zip
-crates/platform/           traits + per-OS impls                                              deps: core, windows-sys, tray-icon, auto-launch, dirs, interprocess, nusb
+crates/platform/           traits + per-OS impls                                              deps: core, windows-sys, nuk-desktop, dirs, interprocess, nusb
 crates/daemon/             engine thread, provider manager, profile store, IPC server         deps: core, effects, platform, provider-*, log
 crates/gui/                .slint files, IPC client, install dialog                           deps: core, effects, catalog, platform, slint
 xtask/                     sign-catalog, size check, release packaging
@@ -386,8 +387,7 @@ scripts/measure-idle.ps1
 
 ### Dependencies
 
-- `tray-icon` 0.28: maintained (Tauri), all three OSes, `ksni` backend avoids GTK on Linux.
-- `auto-launch` 0.6: small, all three OSes, per-user (no admin).
+- `nuk-desktop` 2.0.0 (git tag `v2.0.0` of `native-ui-kit`, made from this app's code): tray icon and menu, start with Windows (per user, no admin), single instance, window raising. Windows only; needs Rust 1.95. It brings `tray-icon` 0.28 (Tauri, all three OSes, `ksni` backend avoids GTK on Linux).
 - `ureq` 3 with `native-tls`: blocking, no async runtime. SChannel on Windows adds the least size and gets OS root updates. GUI process only.
 - `minisign-verify` (no deps), `sha2`, `zip` with only `deflate`.
 - `serde` + `serde_json`: one format for config, catalog and IPC.
@@ -426,7 +426,7 @@ scripts/measure-idle.ps1
 
 The window is specified in [DESIGN.md](DESIGN.md): the screens in §5, the parts in §4, tokens and motion in §2, keys and focus in §7. Colour tokens for the mockup are in `mockup/COLORS.md`.
 
-Tray menu: a status line, Open, Profiles (a submenu with one check item per profile), an autostart item, Quit. Left click opens the window.
+Tray menu: a status line, an install item per missing SDK (with "Don't ask again"), Looks (a submenu with one check item per profile), Open, an autostart item, Quit. Left click opens the window.
 
 ## 12. Roadmap
 
