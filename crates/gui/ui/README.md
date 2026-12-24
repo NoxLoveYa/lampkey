@@ -29,7 +29,8 @@ into one name space: start their names with the area (`LooksCard`, not `Card`).
 ## View
 
 `StageScreen` (keyboard in the middle) takes a `Head` and a `Dock`; `PageScreen` takes a `Head { page: true; }`, a `FilterRow` if
-it has filters, and a `PageBody`. Children of both begin under the bar.
+it has filters, and a `PageBody`. Children of both begin under the bar. Where a screen is used it gets
+`height: root.height - self.y;` (`main.slint`): without it the screen has its new height one step after a resize.
 
 - **First focus:** `entered => { ... }` on the screen. Not `init`: it runs too early and the focus is lost.
   Rows of chips and segments have `focus-chosen()`; cards take `called = i`.

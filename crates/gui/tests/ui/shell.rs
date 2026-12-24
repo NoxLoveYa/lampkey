@@ -1,12 +1,13 @@
 //! The shell: every screen opens at its place, and Esc and the back button lead to the right one.
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gui::{LayersUi, Screen};
-use slint::{ComponentHandle as _, platform::Key};
+use slint::{CloseRequestResponse, ComponentHandle as _, platform::Key};
 
 use crate::support::{
-    StubHost, daemon::Ctx, error, go, nav, press_key, resize, set_scale, settle, shell, shot_both,
+    StubHost, click, daemon::Ctx, error, go, nav, press_key, resize, set_scale, settle, shell,
+    shot_both,
 };
 
 const SCREENS: [(Screen, &str, Option<Screen>); 12] = [
@@ -91,4 +92,18 @@ fn a_broken_draft_is_told_until_it_is_closed() {
     assert_eq!(shell(&c.window).get_toast_action(), "Close");
     shell(&c.window).invoke_toast_clicked();
     assert_eq!(error(&c.window), "");
+}
+
+/// The close button of the window asks like Alt+F4 does, so whoever wants a say in it has one.
+#[test]
+fn the_close_button_asks_the_window_to_close() {
+    let c = Ctx::on(Screen::Lighting);
+    let asked = Rc::new(Cell::new(0));
+    let count = asked.clone();
+    c.window.window().on_close_requested(move || {
+        count.set(count.get() + 1);
+        CloseRequestResponse::KeepWindowShown
+    });
+    click(&c.window, (1078.0, 26.0));
+    assert_eq!(asked.get(), 1);
 }
