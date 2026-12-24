@@ -30,7 +30,7 @@ into one name space: start their names with the area (`LooksCard`, not `Card`).
 
 `StageScreen` (keyboard in the middle) takes a `Head` and a `Dock`; `PageScreen` takes a `Head { page: true; }`, a `FilterRow` if
 it has filters, and a `PageBody`. Children of both begin under the bar. Where a screen is used it gets
-`height: root.height - self.y;` (`main.slint`): without it the screen has its new height one step after a resize.
+`height: root.height - self.y;` (`main.slint`; `KeyboardScreen` is no kit screen, so its views have the line): without it the screen has its new height one step after a resize.
 
 - **First focus:** `entered => { ... }` on the screen. Not `init`: it runs too early and the focus is lost.
   Rows of chips and segments have `focus-chosen()`; cards take `called = i`.
@@ -80,7 +80,7 @@ Hooks of `Area`, all optional: `wire`, `opened`, `closed`, `escape` (true: somet
 | answer a callback | `on!(app, ui, on_picked, \|a, i\| a.picked(i));` in `wire` |
 | change the screen | `app.go(Screen::Keys)`, `app.back()` |
 | say something | `app.toast("Copied")`, `app.show_error("...")` |
-| offer Undo | `app.toast_with("Deleted Work", "Undo", move \|app\| ...)`; for an edit of the draft call `edited` first, then `app.toast_undo_edit("Removed a colour", ...)`: the next edit ends it |
+| offer Undo | `app.toast_with("Deleted Work", "Undo", move \|app\| ...)`; for an edit of the draft call `edited` first, then `app.toast_undo_edit("Removed a colour", ...)`: the next edit ends it. For a switch change `app.toast_undo_switch(device, ...)` after the send: a refused or newer switch of that board ends it |
 | edit the draft | `app.with_draft(\|d\| ...)` then `app.edited(true)`; `false` while a slider is dragged |
 | ask the daemon | `app.send(request, Tag::Ask(Screen::Keys, id))`; the answer or its error comes to `replied` |
 

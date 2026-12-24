@@ -2,7 +2,7 @@
 
 Rust desktop app that drives keyboard RGB lighting. It lives in the system tray, opens a Slint GUI on demand, and talks to keyboards through vendor SDKs that it installs at runtime.
 
-Status: built (the v3 window and daemon). Facts checked 2026-12-19: Wooting RGB SDK v1.8.0, Slint 1.19.1, nuk-desktop 2.0.0 (with tray-icon 0.28), nusb 0.2.9, libloading 0.9, ureq 3.6, minisign-verify 0.3.
+Status: built (the v3 window and daemon). Facts checked 2026-12-19: Wooting RGB SDK v1.8.0, Slint 1.19.1, nuk and nuk-desktop 2.1.0 (with tray-icon 0.28), nusb 0.2.9, libloading 0.9, ureq 3.6, minisign-verify 0.3.
 
 ## 1. Decisions at a glance
 
@@ -388,7 +388,7 @@ scripts/measure-idle.ps1
 
 ### Dependencies
 
-- `nuk-desktop` 2.0.0 (git tag `v2.0.0` of `native-ui-kit`, made from this app's code): tray icon and menu, start with Windows (per user, no admin), single instance, window raising. Windows only; needs Rust 1.95. It brings `tray-icon` 0.28 (Tauri, all three OSes, `ksni` backend avoids GTK on Linux).
+- `nuk-desktop` 2.1.0 (git tag `v2.1.0` of `native-ui-kit`, made from this app's code): tray icon and menu, start with Windows (per user, no admin), single instance, window raising. Windows only; needs Rust 1.95. It brings `tray-icon` 0.28 (Tauri, all three OSes, `ksni` backend avoids GTK on Linux).
 - `ureq` 3 with `native-tls`: blocking, no async runtime. SChannel on Windows adds the least size and gets OS root updates. GUI process only.
 - `minisign-verify` (no deps), `sha2`, `zip` with only `deflate`.
 - `serde` + `serde_json`: one format for config, catalog and IPC.

@@ -264,7 +264,7 @@ Opened from the keyboard name in the bar, whose menu also switches between keybo
 - **Layout check**: stage dark, one key lit; "Press the lit key", steps 1 to 3, Skip this key, Choose myself. Ends with the result
   and "Use this layout", or "No layout fits".
 - **Switches**: a dialog with search and groups (Yours, then by maker). "Some keys differ" goes to the stage: choose keys, then
-  their switch. A switch chosen for keys applies at once; the toast's Undo reverts it.
+  their switch. A switch chosen for keys applies at once; the toast's Undo reverts it. That Undo, like the one of a calibration save, goes when the background app refuses the change or another switch is sent to the board.
 - **Calibration**: "Which block is plain white?", three rounds with nine blocks on the keyboard, the stage and as buttons 74 high
   in the dock; None look white, Back a round, Adjust by hand. Method and numbers are in `SWITCHES.md`.
 - **Fine-tune**: the colour wheel fills the height of the dock at the left (156, or 144 in a low window): white in the middle, a
