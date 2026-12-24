@@ -38,7 +38,7 @@ Reactive effects read key presses while they run. Nothing you type is stored or 
 
 ## Build from source
 
-You need Windows, and Rust 1.88 or newer.
+You need Windows, and Rust 1.95 or newer.
 
 ```
 cargo build --release -p led-setter

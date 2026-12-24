@@ -8,7 +8,7 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/NoxLoveYa/led-setter"
 publish = false
-rust-version = "1.88" # let-chains
+rust-version = "1.95" # the UI kit
 
 [workspace.dependencies]
 # The package is named `core` (as in the architecture doc); its lib is `led_core` so it never shadows std's `core`.
@@ -19,6 +19,9 @@ gui = { path = "crates/gui" }
 provider-wooting = { path = "crates/provider-wooting" }
 catalog = { path = "crates/catalog" }
 effects = { path = "crates/effects" }
+# The UI kit: the widgets and the window of the app (crates/gui).
+nuk = { git = "https://github.com/NoxLoveYa/native-ui-kit", tag = "v2.0.0" }
+nuk-build = { git = "https://github.com/NoxLoveYa/native-ui-kit", tag = "v2.0.0" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

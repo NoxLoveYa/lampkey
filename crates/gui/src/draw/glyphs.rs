@@ -11,7 +11,7 @@ use swash::{
     zeno::Vector,
 };
 
-static FONT: &[u8] = include_bytes!("../../ui/fonts/HankenGrotesk.ttf");
+static FONT: &[u8] = include_bytes!(concat!(env!("NUK_UI_DIR"), "/fonts/HankenGrotesk.ttf"));
 
 /// The scripts a legend can be in when the embedded font doesn't have it.
 const SCRIPTS: [&[u8; 4]; 8] = [

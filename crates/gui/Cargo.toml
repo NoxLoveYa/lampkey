@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "gui"
 version.workspace = true
 edition.workspace = true
@@ -16,6 +16,7 @@ platform.workspace = true
 # The layouts of the Wooting boards as data (no SDK is loaded): the source of a key mapping.
 provider-wooting.workspace = true
 log.workspace = true
+nuk.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -52,4 +53,5 @@ tempfile.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
+nuk-build.workspace = true
 slint-build = "1.19"

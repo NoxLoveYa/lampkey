@@ -9,9 +9,9 @@ use crate::support::{
     click, move_to, open_other, press_key, press_text, render, set_scale, settle, shot,
 };
 
-slint::slint! {
-    #[edition = "1.19"]
+include!(concat!(env!("OUT_DIR"), "/nuk_slint.rs"));
 
+nuk_slint! {
     export { Sheet } from "sheet.slint";
     export { StageSample, PageSample } from "samples.slint";
 }

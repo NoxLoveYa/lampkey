@@ -1,5 +1,5 @@
 //! What the drawn keyboard is made of, in both themes, and the page colours its light falls on. The page and text
-//! colours are the ones of `ui/tokens.slint` (a test holds them together).
+//! colours are the ones of the UI kit's `tokens.slint` (a test holds them together).
 
 use led_core::Rgb;
 
@@ -87,9 +87,9 @@ impl Material {
 mod tests {
     use super::*;
 
-    /// `out property <color> name: root.dark ? #dark : #light;` of `tokens.slint`.
+    /// `out property <color> name: root.dark ? #dark : #light;` of the kit's `tokens.slint`.
     fn token(name: &str) -> [Rgb; 2] {
-        let source = include_str!("../../ui/tokens.slint");
+        let source = include_str!(concat!(env!("NUK_UI_DIR"), "/tokens.slint"));
         let line = source
             .lines()
             .find(|l| l.contains(&format!("<color> {name}:")))

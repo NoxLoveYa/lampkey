@@ -1,4 +1,4 @@
-import { Tokens } from "../tokens.slint";
+import { Tokens, Sizes } from "../tokens.slint";
 import { Card } from "../parts/card.slint";
 import { Chips } from "../parts/chip.slint";
 import { CoverGroup, Covers } from "../parts/covers.slint";
@@ -45,7 +45,7 @@ component Grid inherits Rectangle {
     property <length> gap-y: Tokens.narrow ? 12px : 14px;
     // Whole physical pixels: a picture is drawn pixel for pixel.
     property <length> card: floor((self.width - (PickerUi.columns - 1) * self.gap-x) / PickerUi.columns / 1phx) * 1phx;
-    property <length> step: Tokens.effect-height + 32px + self.gap-y;
+    property <length> step: Sizes.effect-height + 32px + self.gap-y;
     // A name with the space under it, and what is between two groups besides the gap of the rows.
     property <length> heading: PickerUi.groups.length > 0 ? 24px + self.gap-y : 0px;
     property <length> between: 24px - self.gap-y;
@@ -70,7 +70,7 @@ component Grid inherits Rectangle {
     }
     // With the name over it, for the first row.
     function show(i: int) {
-        root.reveal(root.top(PickerUi.cards[i].row, PickerUi.cards[i].group) - 4px, Tokens.effect-height + 32px + root.heading + 12px);
+        root.reveal(root.top(PickerUi.cards[i].row, PickerUi.cards[i].group) - 4px, Sizes.effect-height + 32px + root.heading + 12px);
     }
     // The called card is made by the scroll when it is not there yet, and then takes the focus.
     property <int> called: PickerUi.called;
@@ -93,13 +93,13 @@ component Grid inherits Rectangle {
         x: card.column * (root.card + root.gap-x);
         y: root.top(card.row, card.group) + root.heading;
         width: root.card;
-        height: Tokens.effect-height + 32px;
+        height: Sizes.effect-height + 32px;
 
         if root.shows(i, card.row): Card {
             x: 0px;
             y: 0px;
             width: root.card;
-            picture-height: Tokens.effect-height;
+            picture-height: Sizes.effect-height;
             picture: PickerUi.pictures[i];
             group: CoverGroup.picker;
             index: i;

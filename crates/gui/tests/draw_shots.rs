@@ -24,9 +24,9 @@ use slint::{
     },
 };
 
-slint::slint! {
-    #[edition = "1.19"]
+include!(concat!(env!("OUT_DIR"), "/nuk_slint.rs"));
 
+nuk_slint! {
     import { BoardView, BoardKey } from "../ui/board.slint";
     import { Tokens } from "../ui/tokens.slint";
 
