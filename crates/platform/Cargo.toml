@@ -8,7 +8,6 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-auto-launch = "0.6"
 dirs.workspace = true
 led-core.workspace = true
 nuk-desktop.workspace = true

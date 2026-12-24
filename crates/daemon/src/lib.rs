@@ -16,7 +16,7 @@ use led_core::{
     provider::ProviderFactory,
 };
 use platform::{
-    autostart::Autostart,
+    autostart::{self, Autostart},
     ipc,
     paths::Paths,
     raw_input::RawInput,
@@ -220,7 +220,7 @@ fn autostart_for(label: Option<&str>, exe: &Path) -> Option<Autostart> {
     if label.is_some() {
         return None;
     }
-    Autostart::new(exe)
+    autostart::entry(exe)
         .map_err(|e| log::warn!("autostart is unavailable: {e}"))
         .ok()
 }
