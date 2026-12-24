@@ -74,25 +74,21 @@ export component MainWindow inherits AppWindow {
     notice-clicked => { Sdk.update-all(); }
     notice-other-clicked => { Sdk.later(); }
 
-    // Over the screens, and last for Tab. Here too: the `z` inside the kit's `Bar` does not count for a component that
-    // inherits it and is used without children.
-    Bar { z: 1; }
+    Bar { }
 
     // Only the screen on show exists; what it keeps for the next visit is in the global of its area.
-    // Their height is bound here: the kit's comes one step after a resize, and a scrolled page is then clamped to a
-    // height that no longer holds.
-    if Nav.screen == Screen.lighting: LightingScreen { height: root.height - self.y; }
-    if Nav.screen == Screen.looks: LooksScreen { height: root.height - self.y; }
-    if Nav.screen == Screen.settings: SettingsScreen { height: root.height - self.y; }
-    if Nav.screen == Screen.about: AboutScreen { height: root.height - self.y; }
-    if Nav.screen == Screen.licences: LicencesScreen { height: root.height - self.y; }
-    if Nav.screen == Screen.customise: CustomiseScreen { height: root.height - self.y; }
-    if Nav.screen == Screen.keys: KeysScreen { height: root.height - self.y; }
-    if Nav.screen == Screen.layers: LayersScreen { height: root.height - self.y; }
-    if Nav.screen == Screen.picker: PickerScreen { height: root.height - self.y; }
-    if Nav.screen == Screen.presets: PresetsScreen { height: root.height - self.y; }
-    if Nav.screen == Screen.preset: PresetScreen { height: root.height - self.y; }
-    if Nav.screen == Screen.match: MatchScreen { height: root.height - self.y; }
+    if Nav.screen == Screen.lighting: LightingScreen { }
+    if Nav.screen == Screen.looks: LooksScreen { }
+    if Nav.screen == Screen.settings: SettingsScreen { }
+    if Nav.screen == Screen.about: AboutScreen { }
+    if Nav.screen == Screen.licences: LicencesScreen { }
+    if Nav.screen == Screen.customise: CustomiseScreen { }
+    if Nav.screen == Screen.keys: KeysScreen { }
+    if Nav.screen == Screen.layers: LayersScreen { }
+    if Nav.screen == Screen.picker: PickerScreen { }
+    if Nav.screen == Screen.presets: PresetsScreen { }
+    if Nav.screen == Screen.preset: PresetScreen { }
+    if Nav.screen == Screen.match: MatchScreen { }
     if Nav.screen == Screen.keyboard: KeyboardScreen { }
 
     LightingDialogs { }
