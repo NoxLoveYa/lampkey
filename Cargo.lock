@@ -3284,8 +3284,8 @@ dependencies = [
 
 [[package]]
 name = "nuk"
-version = "2.0.0"
-source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.0.0#10a9f08c1b816750d47eda61926eff025a9dfadd"
+version = "2.1.0"
+source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.1.0#7acd62b96fba19b70013d4e338b8eb39dcded124"
 dependencies = [
  "log",
  "slint",
@@ -3294,16 +3294,16 @@ dependencies = [
 
 [[package]]
 name = "nuk-build"
-version = "2.0.0"
-source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.0.0#10a9f08c1b816750d47eda61926eff025a9dfadd"
+version = "2.1.0"
+source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.1.0#7acd62b96fba19b70013d4e338b8eb39dcded124"
 dependencies = [
  "slint-build",
 ]
 
 [[package]]
 name = "nuk-desktop"
-version = "2.0.0"
-source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.0.0#10a9f08c1b816750d47eda61926eff025a9dfadd"
+version = "2.1.0"
+source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.1.0#7acd62b96fba19b70013d4e338b8eb39dcded124"
 dependencies = [
  "log",
  "tray-icon",

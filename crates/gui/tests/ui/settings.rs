@@ -229,7 +229,8 @@ fn both_pages_fit_the_smallest_window() {
         press_key(&c.window, Key::Backtab);
     }
     settle();
-    assert_eq!(place(), 0.0);
+    // The first row is 47 px down the page, and `above` keeps 40 px over it for the title of its group.
+    assert_eq!(place(), -7.0);
     go(&c.window, Screen::About);
     shot_both("about-900x600", &c.window);
 }

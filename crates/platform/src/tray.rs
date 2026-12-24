@@ -120,16 +120,9 @@ impl TrayHandle {
         self.tray.notify(notice.provider, notice.title, notice.text);
     }
 
-    /// Ends the message loop of [`run`], as "Quit" does. Call it on the thread that runs the loop (from a callback
-    /// there, such as the end-of-session handler).
+    /// Ends the message loop of [`run`], as "Quit" does, and closes an open menu.
     pub fn quit(&self) {
         self.tray.quit();
-        // An open menu runs a loop of its own, which would keep the process until it closes.
-        #[cfg(windows)]
-        // SAFETY: no arguments; ends the calling thread's menu, if it has one.
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::EndMenu()
-        };
     }
 
     fn view(&self) -> MutexGuard<'_, View> {
