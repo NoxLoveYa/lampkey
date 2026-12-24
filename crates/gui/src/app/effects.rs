@@ -5,14 +5,14 @@ use std::rc::Rc;
 use led_core::{EffectKind, Layer, Rgb, Role};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{
+use super::{CoverGroup, 
     App,
     area::{Area, on},
     layer_presets::{layers_of, named_by_choice},
     layers, sync_model,
 };
 use crate::{
-    Choice, CoverGroup, MainWindow, PickerCard, PickerGroup, PickerUi, Screen, draft::Draft,
+    Choice, MainWindow, PickerCard, PickerGroup, PickerUi, Screen, draft::Draft,
     effect_list, layer_view, preset_list, presets::Entry, roles, thumbs,
 };
 
@@ -428,12 +428,13 @@ impl App {
                 layers::cover_of(&Layer::new(offer.layer.effect.clone()), false, over)
             })
             .collect();
+        let window = self.window.upgrade();
         let chips = roles::ALL.map(|role| {
             let mark = roles::marked(roles::of(role));
             Choice {
                 text: mark.word,
-                marked: true,
-                role: mark.role,
+                // The view draws the picture of it (`RoleArt.choices`).
+                mark: window.as_ref().map(|w| roles::glyph(w, mark.role)).unwrap_or_default(),
                 ..Choice::default()
             }
         });

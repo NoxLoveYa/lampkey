@@ -1,10 +1,6 @@
 import { Tokens, Curve } from "../tokens.slint";
-import { Button } from "../parts/button.slint";
-import { Card, GroupCard, PictureRing } from "../parts/card.slint";
-import { CoverGroup } from "../parts/covers.slint";
-import { FocusMode } from "../parts/focus.slint";
-import { Icons } from "../parts/icon.slint";
-import { Label, Words } from "../parts/text.slint";
+import { Button, Card, GroupCard, PictureRing, FocusMode, Icons, Label, Words } from "@nuk/nuk.slint";
+import { RoleArt } from "../parts/role.slint";
 import { LightingUi } from "state.slint";
 
 // The last card: every preset, on its own page.
@@ -225,7 +221,7 @@ export component Strip inherits Rectangle {
                     x: root.card-x(i);
                     y: root.cards-top;
                     width: Tokens.card-width;
-                    group: CoverGroup.strip-looks;
+                    group: "strip-looks";
                     index: i;
                     count: root.looks;
                     picture: LightingUi.look-covers[i];
@@ -243,13 +239,13 @@ export component Strip inherits Rectangle {
                     x: root.card-x(root.looks + i);
                     y: root.cards-top;
                     width: Tokens.card-width;
-                    group: CoverGroup.strip-presets;
+                    group: "strip-presets";
                     index: i;
                     count: LightingUi.presets.length;
                     picture: LightingUi.preset-covers[i];
                     text: preset.name;
                     note: preset.note;
-                    made: preset.made;
+                    made: RoleArt.marks(preset.made, 14px / 1phx);
                     made-text: preset.made-text;
                     chosen: i == LightingUi.chosen-preset;
                     tab-stop: root.looks + i == root.stop;

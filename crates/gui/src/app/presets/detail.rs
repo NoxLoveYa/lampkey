@@ -15,7 +15,7 @@ use super::{
     files::Do,
 };
 use crate::{
-    Icons, LayerRole, MainWindow, MenuRow, PresetUi, Screen, layer_view,
+    Icons, LayerRole, LedIcons, MainWindow, MenuRow, PresetUi, Screen, layer_view,
     online::Failure,
     preset_list::{Card, Mood},
     presets::{Entry, Fetch, Source},
@@ -381,6 +381,7 @@ impl App {
     ) -> Option<(String, Vec<(Do, MenuRow)>)> {
         let window = self.window.upgrade()?;
         let icons = window.global::<Icons<'_>>();
+        let own = window.global::<LedIcons<'_>>();
         let (view, here) = {
             let mut s = self.state.borrow_mut();
             let here = s.presets.entry(key)?.preset().is_some();
@@ -390,7 +391,7 @@ impl App {
             let row = MenuRow {
                 disabled: !enabled,
                 tip: if enabled { "" } else { why_not }.into(),
-                ..what.row(&icons)
+                ..what.row(&icons, &own)
             };
             (what, row)
         };
@@ -509,16 +510,17 @@ impl App {
             return;
         };
         let icons = window.global::<Icons<'_>>();
+        let own = window.global::<LedIcons<'_>>();
         let ui = window.global::<PresetUi<'_>>();
         ui.set_title(view.title.into());
         ui.set_sub(view.sub.text.into());
-        ui.set_sub_icon(view.sub.mark.map(|m| m.glyph(&icons)).unwrap_or_default());
+        ui.set_sub_icon(view.sub.mark.map(|m| m.glyph(&icons, &own)).unwrap_or_default());
         ui.set_sub_strong(view.sub.strong);
         ui.set_sub_action(if view.sub.again { "Try again" } else { "" }.into());
         let rows = view.rows.into_iter().map(|(what, enabled, sub)| MenuRow {
             sub: sub.into(),
             disabled: !enabled,
-            ..what.row(&icons)
+            ..what.row(&icons, &own)
         });
         ui.set_rows(ModelRc::new(VecModel::from_iter(rows)));
         ui.set_save_shown(!view.saved && view.facts.is_some());
@@ -537,7 +539,7 @@ impl App {
             let more = (facts.more > 0).then(|| format!("+{}", facts.more));
             ui.set_more(more.unwrap_or_default().into());
             ui.set_fit(facts.fit.into());
-            ui.set_fit_icon(facts.fit_mark.glyph(&icons));
+            ui.set_fit_icon(facts.fit_mark.glyph(&icons, &own));
             ui.set_by(facts.by.into());
         }
         ui.set_on_keyboard(view.on_keyboard);

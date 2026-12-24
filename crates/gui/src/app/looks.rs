@@ -15,7 +15,7 @@ use led_core::{
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::{
+use super::{CoverGroup, 
     App, Tag,
     area::{Area, on},
     covers::{Art, CoverSpec},
@@ -24,7 +24,7 @@ use super::{
     sync_model,
 };
 use crate::{
-    CoverGroup, Icons, LookCard, LookDialog, LooksUi, MainWindow, MenuRow, Screen,
+    Icons, LedIcons, LookCard, LookDialog, LooksUi, MainWindow, MenuRow, Screen,
     draft::Draft,
     draw::{Crop, Framing},
     host::export_file_name,
@@ -314,9 +314,10 @@ impl App {
             return Vec::new();
         };
         let icons = window.global::<Icons<'_>>();
+        let own = window.global::<LedIcons<'_>>();
         let row = |action: &LookAction| {
             let (text, icon) = match action {
-                LookAction::Use => ("Use", icons.get_kbd()),
+                LookAction::Use => ("Use", own.get_kbd()),
                 LookAction::Customise => ("Customise", icons.get_sliders()),
                 LookAction::Keep => ("Save to My looks", icons.get_bookmark()),
                 LookAction::About => ("About this preset", icons.get_info()),

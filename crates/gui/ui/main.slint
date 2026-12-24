@@ -3,14 +3,9 @@ import { Sdk, SdkPhase, SdkFact } from "keyboard/sdk.slint";
 import { Switches } from "keyboard/switches.slint";
 import { SwitchBadge, PickKind, PickRow, CalPhase, CalCell } from "keyboard/switch-types.slint";
 import { BoardKey } from "board.slint";
-import { Band } from "parts/band.slint";
-import { CardMenu } from "parts/card-menu.slint";
-import { CoverGroup, Covers } from "parts/covers.slint";
-import { FocusMode } from "parts/focus.slint";
-import { Icons } from "parts/icon.slint";
-import { Menu, MenuRow } from "parts/menu.slint";
+import { Band, CardMenu, Covers, FocusMode, Icons, Menu, MenuRow, Toast } from "@nuk/nuk.slint";
 import { LayerRole, RoleArt, RoleWord } from "parts/role.slint";
-import { Toast } from "parts/toast.slint";
+import { LedIcons } from "parts/icons.slint";
 import { Bar } from "shell/bar.slint";
 import { ResizeEdge, ResizeEdges } from "resize-edges.slint";
 import { Stage } from "shell/stage.slint";
@@ -53,7 +48,7 @@ import { KeyboardNotice } from "keyboard/notice.slint";
 
 // The structs and enums an exported global uses are exported with it.
 export { LightingUi, LooksUi, SettingsUi, CustomiseUi, KeysUi, LayersUi, PickerUi, PresetsUi, PresetUi, MatchUi, KeyboardUi }
-export { Tokens, Icons, Shell, Screen, Stage, BoardKey, Covers, CoverGroup, CardMenu, FocusMode, MenuRow, ResizeEdge, LayerRole, RoleArt, RoleWord }
+export { Tokens, Icons, LedIcons, Shell, Screen, Stage, BoardKey, Covers, CardMenu, FocusMode, MenuRow, ResizeEdge, LayerRole, RoleArt, RoleWord }
 
 // The keyboard setup's controllers.
 export { Sdk, SdkPhase, SdkFact }
@@ -87,7 +82,8 @@ export component MainWindow inherits Window {
     changed menu-opens => { card-menu.show(); }
     property <bool> menu-showing: card-menu.showing;
     changed menu-showing => { CardMenu.showing = self.menu-showing; }
-    public function close-card-menu() { card-menu.close(); }
+    property <int> menu-closes: CardMenu.closes;
+    changed menu-closes => { card-menu.close(); }
 
     function set-size() {
         Tokens.window-width = root.width;

@@ -1,12 +1,12 @@
 import { Tokens } from "../tokens.slint";
-import { Icons } from "../parts/icon.slint";
-import { MenuButton } from "../parts/menu.slint";
+import { Icons, MenuButton } from "@nuk/nuk.slint";
 import { KeyboardUi } from "state.slint";
+import { LedIcons } from "../parts/icons.slint";
 
 // The keyboard in the bar: which one the light goes to, and the way to its setup.
 export component KeyboardButton inherits MenuButton {
     max-width: Tokens.narrow ? 220px : 300px;
-    icon: KeyboardUi.trouble ? Icons.alert : Icons.kbd;
+    icon: KeyboardUi.trouble ? Icons.alert : LedIcons.kbd;
     text: KeyboardUi.button-text;
     strong: true;
     rows: KeyboardUi.button-rows;

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use led_core::{Layer, preset::Preset};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::{
+use super::{CoverGroup, 
     App,
     area::{Area, on},
     covers::{Art, CoverSpec},
@@ -15,7 +15,7 @@ use super::{
     sync_model,
 };
 use crate::{
-    CoverGroup, LightingCard, LightingState as HeadState, LightingUi, MainWindow, MenuRow, Screen,
+    LightingCard, LightingState as HeadState, LightingUi, MainWindow, MenuRow, Screen,
     draw::Framing, layer_view, preset_list, presets::Entry, roles, sample,
 };
 

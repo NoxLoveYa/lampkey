@@ -1,12 +1,6 @@
 import { Tokens } from "../tokens.slint";
-import { Band } from "../parts/band.slint";
-import { Button, ButtonKind } from "../parts/button.slint";
-import { LargeCard } from "../parts/card.slint";
-import { CoverGroup } from "../parts/covers.slint";
-import { Empty } from "../parts/empty.slint";
-import { FocusMode } from "../parts/focus.slint";
+import { Band, Button, ButtonKind, LargeCard, Empty, FocusMode, Icons } from "@nuk/nuk.slint";
 import { CardGrid } from "../parts/grid.slint";
-import { Icons } from "../parts/icon.slint";
 import { Head } from "../shell/head.slint";
 import { PageBody, PageScreen } from "../shell/page.slint";
 import { LooksUi } from "state.slint";
@@ -75,7 +69,7 @@ export component LooksScreen inherits PageScreen {
         }
 
         grid := CardGrid {
-            group: CoverGroup.looks;
+            group: "looks";
             count: LooksUi.cards.length;
             narrowest: 380px;
             accessible-label: "My looks";
@@ -93,7 +87,7 @@ export component LooksScreen inherits PageScreen {
                 height: Tokens.large-height + 54px;
 
                 if grid.shows(i): LargeCard {
-                    group: CoverGroup.looks;
+                    group: "looks";
                     index: i;
                     count: LooksUi.cards.length;
                     columns: grid.columns;

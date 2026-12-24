@@ -1,11 +1,5 @@
 import { Tokens } from "../../ui/tokens.slint";
-import { Button, ButtonKind } from "../../ui/parts/button.slint";
-import { LargeCard } from "../../ui/parts/card.slint";
-import { Chips, ToggleChips } from "../../ui/parts/chip.slint";
-import { Ground } from "../../ui/parts/control.slint";
-import { CoverGroup } from "../../ui/parts/covers.slint";
-import { Icons } from "../../ui/parts/icon.slint";
-import { H3 } from "../../ui/parts/text.slint";
+import { Button, ButtonKind, LargeCard, Chips, ToggleChips, Ground, Icons, H3 } from "@nuk/nuk.slint";
 import { Dock } from "../../ui/shell/dock.slint";
 import { Head } from "../../ui/shell/head.slint";
 import { FilterRow, PageBody, PageScreen } from "../../ui/shell/page.slint";
@@ -139,7 +133,7 @@ export component PageSample inherits Window {
                     x: mod(i, cards.columns) * (cards.card + 20px);
                     y: floor(i / cards.columns) * cards.step;
                     width: cards.card;
-                    group: CoverGroup.presets;
+                    group: "presets";
                     index: i;
                     count: root.count;
                     columns: cards.columns;

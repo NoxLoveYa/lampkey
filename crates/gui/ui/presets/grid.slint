@@ -1,12 +1,12 @@
 import { Tokens } from "../tokens.slint";
-import { LargeCard } from "../parts/card.slint";
-import { CoverGroup } from "../parts/covers.slint";
+import { LargeCard } from "@nuk/nuk.slint";
 import { CardGrid } from "../parts/grid.slint";
+import { RoleArt } from "../parts/role.slint";
 import { PresetsUi } from "state.slint";
 
 // The cards of the page.
 export component PresetGrid inherits CardGrid {
-    group: CoverGroup.presets;
+    group: "presets";
     count: PresetsUi.cards.length;
     narrowest: 340px;
     accessible-label: "Presets";
@@ -28,7 +28,7 @@ export component PresetGrid inherits CardGrid {
 
         if root.shows(i): LargeCard {
             init => { PresetsUi.made += 1; }
-            group: CoverGroup.presets;
+            group: "presets";
             index: i;
             count: root.count;
             columns: root.columns;
@@ -37,7 +37,7 @@ export component PresetGrid inherits CardGrid {
             line: card.line;
             line-icon: card.line-icon;
             badge: card.badge;
-            made: card.made;
+            made: RoleArt.marks(card.made, 14px / 1phx);
             made-text: card.made-text;
             chosen: card.on-keyboard;
             action: card.action;

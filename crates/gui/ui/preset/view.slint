@@ -1,11 +1,6 @@
 import { Tokens, Curve } from "../tokens.slint";
-import { Button, ButtonKind } from "../parts/button.slint";
-import { Control } from "../parts/control.slint";
-import { FocusMode } from "../parts/focus.slint";
-import { Icon, Icons } from "../parts/icon.slint";
-import { MenuButton } from "../parts/menu.slint";
-import { RoleRow, RoleWord } from "../parts/role.slint";
-import { Label, Soft, Words } from "../parts/text.slint";
+import { Button, ButtonKind, Control, FocusMode, Icon, Icons, MenuButton, Label, MarkRow, Soft, Words } from "@nuk/nuk.slint";
+import { RoleArt, RoleWord } from "../parts/role.slint";
 import { Dock } from "../shell/dock.slint";
 import { Head } from "../shell/head.slint";
 import { StageScreen } from "../shell/stage.slint";
@@ -26,13 +21,13 @@ component Fact inherits Rectangle {
     accessible-role: AccessibleRole.text;
     accessible-label: root.label + ": " + (root.dots.length > 0 ? root.dots.length + " " : "") + root.text;
 
-    if root.parts.length > 0: RoleRow {
+    if root.parts.length > 0: MarkRow {
         x: 0px;
         y: 0px;
         width: self.preferred-width;
         height: 17px;
-        parts: root.parts;
-        marks-only: root.parts.length > (Tokens.narrow ? 2 : 3);
+        marks: RoleArt.marks(root.parts, 14px / 1phx);
+        icons-only: root.parts.length > (Tokens.narrow ? 2 : 3);
     }
 
     if root.parts.length == 0: Label {

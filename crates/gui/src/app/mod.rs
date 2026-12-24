@@ -25,10 +25,9 @@ use led_core::{
 use slint::{ComponentHandle, Model as _, Timer, VecModel};
 
 use crate::{
-    MainWindow, RoleArt, Screen,
+    MainWindow, Screen,
     client::Incoming,
     draft::Draft,
-    draw,
     host::Host,
     look::{self, Session},
     preview::{FrameGate, Outbox},
@@ -40,6 +39,7 @@ mod calibrate;
 mod card_menu;
 mod check;
 mod covers;
+pub use covers::CoverGroup;
 mod customise;
 mod devices;
 mod edit;
@@ -332,7 +332,7 @@ impl App {
             ticks: Cell::default(),
         });
         app.refresh_reduced_motion();
-        window.global::<RoleArt>().on_mask(draw::icon_masks());
+        crate::roles::wire_art(window);
         app.wire_shell(window);
         app.wire_card_menu(window);
         // The layer list's menu shows presets: they are read first.

@@ -1,17 +1,13 @@
 import { Tokens } from "../tokens.slint";
-import { Button, ButtonKind } from "../parts/button.slint";
-import { CardMenu, MenuArea } from "../parts/card-menu.slint";
-import { Ground } from "../parts/control.slint";
-import { CoverGroup } from "../parts/covers.slint";
-import { Icons } from "../parts/icon.slint";
-import { MenuButton } from "../parts/menu.slint";
-import { SliderRow } from "../parts/slider.slint";
-import { H3, Label, Soft } from "../parts/text.slint";
+import {
+    Button, ButtonKind, CardMenu, MenuArea, Ground, Icons, MenuButton, SliderRow, H3, Label, Soft
+} from "@nuk/nuk.slint";
 import { Dock } from "../shell/dock.slint";
 import { Head } from "../shell/head.slint";
 import { StageScreen } from "../shell/stage.slint";
 import { LayerCard, LayerFace, NoBase, Pile } from "card.slint";
 import { LayersUi } from "state.slint";
+import { LedIcons } from "../parts/icons.slint";
 
 // The cards, and the one that is held over them.
 component LayerPile inherits Rectangle {
@@ -39,7 +35,7 @@ component LayerPile inherits Rectangle {
 
     // Beside the cards a right click offers a new one.
     MenuArea {
-        context(left, top) => { CardMenu.open(CoverGroup.layers, -1, left, top, 0px, 0px); }
+        context(left, top) => { CardMenu.open("layers", -1, left, top, 0px, 0px); }
     }
 
     // The base goes on under the layers that lie on it.
@@ -235,7 +231,7 @@ export component LayersScreen inherits StageScreen {
             if LayersUi.cards.length > 0: Button {
                 kind: ButtonKind.quiet;
                 on: Ground.sheet;
-                icon: Icons.kbd;
+                icon: LedIcons.kbd;
                 text: LayersUi.keys;
                 clicked => { LayersUi.choose-keys(); }
             }

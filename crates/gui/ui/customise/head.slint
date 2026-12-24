@@ -1,9 +1,8 @@
-import { Button, ButtonKind } from "../parts/button.slint";
-import { Icons } from "../parts/icon.slint";
-import { MenuButton } from "../parts/menu.slint";
+import { Button, ButtonKind, Icons, MenuButton } from "@nuk/nuk.slint";
 import { Head } from "../shell/head.slint";
 import { Screen, Shell } from "../shell/state.slint";
 import { CustomiseUi } from "state.slint";
+import { LedIcons } from "../parts/icons.slint";
 
 // The top of the screens that edit a layer: the look, the layer (it leads to the layers), and what one can do.
 export component CustomiseHead inherits Head {
@@ -42,7 +41,7 @@ export component CustomiseHead inherits Head {
             {
                 text: "Show changes on the keyboard",
                 sub: CustomiseUi.live ? "As you make them" : "Off: the keyboard keeps the saved look",
-                icon: Icons.kbd,
+                icon: LedIcons.kbd,
                 checked: CustomiseUi.live,
             },
             {

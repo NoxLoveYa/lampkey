@@ -1,10 +1,6 @@
 import { Tokens, Curve } from "../tokens.slint";
-import { GroupCard, Picture } from "../parts/card.slint";
-import { Control } from "../parts/control.slint";
-import { CoverGroup } from "../parts/covers.slint";
-import { Icon, Icons } from "../parts/icon.slint";
+import { GroupCard, Picture, Control, Icon, Icons, Words } from "@nuk/nuk.slint";
 import { LayerRole, RoleMark } from "../parts/role.slint";
-import { Words } from "../parts/text.slint";
 import { LayersCard, LayersUi } from "state.slint";
 
 // The sizes of the pile. From 7 places on the cards are narrow, 8 side by side, and from 9 on low, in two rows, so
@@ -71,7 +67,7 @@ export component LayerFace inherits Rectangle {
             width: parent.width + 2 * Pile.hidden-x;
             height: parent.height + 2 * Pile.hidden-y;
             picture: root.picture;
-            group: CoverGroup.layers;
+            group: "layers";
             index: root.index;
         }
     }
@@ -257,7 +253,7 @@ export component LayerCard inherits GroupCard {
         }
     }
 
-    group: CoverGroup.layers;
+    group: "layers";
     accessible-role: radio-button;
     accessible-checkable: true;
     accessible-checked: root.card.chosen;

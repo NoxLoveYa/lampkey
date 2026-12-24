@@ -17,7 +17,7 @@ use super::{
     on_keyboard,
 };
 use crate::{
-    Icons, PresetCard,
+    Icons, LedIcons, PresetCard,
     draw::{Crop, Framing},
     effect_list, layer_view,
     look::OnKeyboard,
@@ -274,7 +274,7 @@ fn framing(layers: &[Layer]) -> Framing {
     }
 }
 
-/// The icon of a line, from `Icons`.
+/// The icon of a line, from `Icons` and `LedIcons`.
 pub(super) enum Mark {
     None,
     Clock,
@@ -285,12 +285,12 @@ pub(super) enum Mark {
 }
 
 impl Mark {
-    pub(super) fn glyph(&self, icons: &Icons<'_>) -> slint::SharedString {
+    pub(super) fn glyph(&self, icons: &Icons<'_>, own: &LedIcons<'_>) -> slint::SharedString {
         match self {
             Mark::None => slint::SharedString::new(),
             Mark::Clock => icons.get_clock(),
             Mark::Check => icons.get_check(),
-            Mark::Keyboard => icons.get_kbd(),
+            Mark::Keyboard => own.get_kbd(),
             Mark::Alert => icons.get_alert(),
             Mark::Download => icons.get_download(),
         }

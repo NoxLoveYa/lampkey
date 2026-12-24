@@ -1,23 +1,12 @@
 // Every shared widget in every state it can be in without a pointer. `sheet.rs` takes pictures of it.
 
 import { Tokens } from "../../ui/tokens.slint";
-import { Band } from "../../ui/parts/band.slint";
-import { Button, ButtonKind, Link } from "../../ui/parts/button.slint";
-import { Badge, Card, LargeCard } from "../../ui/parts/card.slint";
-import { Chips } from "../../ui/parts/chip.slint";
-import { Ground } from "../../ui/parts/control.slint";
-import { CoverGroup } from "../../ui/parts/covers.slint";
-import { Dialog } from "../../ui/parts/dialog.slint";
-import { Empty } from "../../ui/parts/empty.slint";
-import { Field, Search } from "../../ui/parts/field.slint";
-import { Icon, Icons } from "../../ui/parts/icon.slint";
-import { Menu, MenuButton, MenuRow } from "../../ui/parts/menu.slint";
-import { ScrollArea } from "../../ui/parts/scroll.slint";
-import { Segments } from "../../ui/parts/segments.slint";
-import { Slider, SliderRow } from "../../ui/parts/slider.slint";
-import { Switch } from "../../ui/parts/switch.slint";
-import { Words, Soft, Label, H1, H2, GroupTitle, H3 } from "../../ui/parts/text.slint";
-import { Toast } from "../../ui/parts/toast.slint";
+import {
+    Band, Button, ButtonKind, Link, Badge, Card, LargeCard, Chips, Ground, Dialog, Empty, Field, Search, Icon, Icons,
+    Menu, MenuButton, MenuRow, ScrollArea, Segments, Slider, SliderRow, Switch, Words, Soft, Label, H1, H2, GroupTitle,
+    H3, Toast
+} from "@nuk/nuk.slint";
+import { LedIcons } from "../../ui/parts/icons.slint";
 
 component Row inherits HorizontalLayout {
     spacing: 8px;
@@ -143,7 +132,7 @@ export component Sheet inherits Window {
             Row {
                 MenuButton {
                     text: "60HE+";
-                    icon: Icons.kbd;
+                    icon: LedIcons.kbd;
                     strong: true;
                     rows: root.rows;
                     picked(i) => { root.log += "menu" + i + ";"; }
@@ -176,6 +165,7 @@ export component Sheet inherits Window {
                 spacing: Tokens.gap-card;
                 for name[i] in ["Midnight rain", "A look with a name that is too long", "Tide"]: Card {
                     width: Tokens.card-width;
+                    group: "strip-looks";
                     index: i;
                     count: 3;
                     text: name;
@@ -191,7 +181,7 @@ export component Sheet inherits Window {
                 spacing: Tokens.gap-large;
                 for name[i] in ["Aurora", "Embers"]: LargeCard {
                     width: 270px;
-                    group: CoverGroup.presets;
+                    group: "presets";
                     index: i;
                     count: 2;
                     columns: 2;
@@ -244,7 +234,7 @@ export component Sheet inherits Window {
             }
 
             for line in [
-                [Icons.kbd, Icons.sliders, Icons.layers, Icons.search, Icons.edit, Icons.copy, Icons.trash, Icons.upload],
+                [LedIcons.kbd, Icons.sliders, Icons.layers, Icons.search, Icons.edit, Icons.copy, Icons.trash, Icons.upload],
                 [Icons.plus, Icons.check, Icons.close, Icons.alert, Icons.clock, Icons.dots, Icons.undo, Icons.eye],
                 [Icons.chevron-down, Icons.chevron-right, Icons.left, Icons.right, Icons.minimise, Icons.maximise, Icons.restore],
             ]: Row {

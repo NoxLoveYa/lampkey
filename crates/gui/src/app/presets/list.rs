@@ -7,7 +7,8 @@ use super::{
     card::{self, Looks, Mark},
 };
 use crate::{
-    Choice, CoverGroup, Icons, MainWindow, MenuRow, PresetCard, PresetsShow, PresetsUi, Screen,
+    Choice, CoverGroup, Icons, LedIcons, MainWindow, MenuRow, PresetCard, PresetsShow, PresetsUi,
+    Screen,
     app::online::{Band, Standing},
     preset_list::{Card, Mood},
     presets::{Source, count},
@@ -373,8 +374,9 @@ impl App {
             return;
         };
         let icons = window.global::<Icons<'_>>();
+        let own = window.global::<LedIcons<'_>>();
         let cards = view.cards.into_iter().map(|(mut card, mark)| {
-            card.line_icon = mark.glyph(&icons);
+            card.line_icon = mark.glyph(&icons, &own);
             card
         });
         sync_model(&self.preset_models.cards, cards.collect::<Vec<_>>());

@@ -38,6 +38,7 @@ mod thumbs;
 mod worker;
 
 slint::include_modules!();
+pub use app::CoverGroup;
 
 use app::{App, Tag};
 use client::{Client, Incoming};

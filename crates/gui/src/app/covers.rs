@@ -15,11 +15,51 @@ use slint::{ComponentHandle, Image, Model as _, ModelRc, VecModel};
 
 use super::{App, area::on};
 use crate::{
-    CoverGroup, Covers, MainWindow, Screen,
+    Covers, MainWindow, Screen,
     draw::{Cover, Framing, Style},
     sample::with_layout,
     thumbs,
 };
+
+/// The groups of pictures of lighting, named in the views (`group: "looks"` of a card).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoverGroup {
+    /// Lighting: "My looks" of the strip.
+    StripLooks,
+    /// Lighting: "Presets" of the strip.
+    StripPresets,
+    /// My looks.
+    Looks,
+    /// Customise: the effect of the layer.
+    Effect,
+    /// Layers.
+    Layers,
+    /// The effect picker.
+    Picker,
+    /// Presets.
+    Presets,
+    /// Choose keys: the preset as it was made.
+    Original,
+}
+
+impl CoverGroup {
+    pub(super) fn of(name: &str) -> Option<CoverGroup> {
+        GROUPS.into_iter().find(|group| group.name() == name)
+    }
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            CoverGroup::StripLooks => "strip-looks",
+            CoverGroup::StripPresets => "strip-presets",
+            CoverGroup::Looks => "looks",
+            CoverGroup::Effect => "effect",
+            CoverGroup::Layers => "layers",
+            CoverGroup::Picker => "picker",
+            CoverGroup::Presets => "presets",
+            CoverGroup::Original => "original",
+        }
+    }
+}
 
 const GROUPS: [CoverGroup; 8] = [
     CoverGroup::StripLooks,
@@ -60,7 +100,7 @@ fn screen_of(group: CoverGroup) -> Screen {
     }
 }
 
-/// The radius of its corners, as in `ui/parts/card.slint`: the large cards have `Tokens.radius-sheet`.
+/// The radius of its corners, as in the kit's `Card`: the large cards have `Tokens.radius-sheet`.
 fn radius(group: CoverGroup) -> f32 {
     match group {
         CoverGroup::Looks | CoverGroup::Presets => 18.0,
@@ -211,21 +251,25 @@ impl App {
     pub(super) fn wire_covers(&self, window: &MainWindow) {
         let covers = window.global::<Covers<'_>>();
         on!(self, covers, on_sized, |a, group, w, h| {
-            a.covers_sized(group, (w.max(0) as u32, h.max(0) as u32));
+            if let Some(group) = CoverGroup::of(&group) {
+                a.covers_sized(group, (w.max(0) as u32, h.max(0) as u32));
+            }
         });
         on!(self, covers, on_seen, |a, group, i, on| {
-            if let Ok(i) = usize::try_from(i) {
+            if let (Some(group), Ok(i)) = (CoverGroup::of(&group), usize::try_from(i)) {
                 a.cover_seen(group, i, on);
             }
         });
         on!(self, covers, on_kept, |a, group, from, to| {
-            a.covers_kept(
-                group,
-                from.max(0) as usize..to.max(-1).saturating_add(1) as usize,
-            );
+            if let Some(group) = CoverGroup::of(&group) {
+                a.covers_kept(
+                    group,
+                    from.max(0) as usize..to.max(-1).saturating_add(1) as usize,
+                );
+            }
         });
         on!(self, covers, on_hovered, |a, group, i, on| {
-            if let Ok(i) = usize::try_from(i) {
+            if let (Some(group), Ok(i)) = (CoverGroup::of(&group), usize::try_from(i)) {
                 a.cover_hovered(group, i, on);
             }
         });

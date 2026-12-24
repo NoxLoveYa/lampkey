@@ -7,7 +7,7 @@ use slint::{ComponentHandle, SharedString};
 
 use super::super::{App, looks::file_name};
 use crate::{
-    Icons, MenuRow, PresetsUi, Screen,
+    Icons, LedIcons, MenuRow, PresetsUi, Screen,
     host::export_file_name,
     presets::{self, Entry, Source},
 };
@@ -28,14 +28,14 @@ pub(in crate::app) enum Do {
 
 impl Do {
     /// The row of the menu, enabled and with nothing said below its name.
-    pub(super) fn row(self, icons: &Icons<'_>) -> MenuRow {
+    pub(super) fn row(self, icons: &Icons<'_>, own: &LedIcons<'_>) -> MenuRow {
         let (text, icon) = match self {
-            Do::Use => ("Use", icons.get_kbd()),
+            Do::Use => ("Use", own.get_kbd()),
             Do::Customise => ("Customise", icons.get_sliders()),
             Do::See => ("See it", icons.get_eye()),
             Do::Keep => ("Save to My looks", icons.get_bookmark()),
             Do::AddLayer => ("Add as a layer", icons.get_layers()),
-            Do::ChooseKeys => ("Choose keys", icons.get_kbd()),
+            Do::ChooseKeys => ("Choose keys", own.get_kbd()),
             Do::Export => ("Export", icons.get_download()),
             Do::Rename => ("Rename", icons.get_edit()),
             Do::Delete => ("Delete", icons.get_trash()),
@@ -72,7 +72,8 @@ impl App {
             return Vec::new();
         };
         let icons = window.global::<Icons<'_>>();
-        own_menu(&entry).iter().map(|d| d.row(&icons)).collect()
+        let own = window.global::<LedIcons<'_>>();
+        own_menu(&entry).iter().map(|d| d.row(&icons, &own)).collect()
     }
 
     /// A row of the menu of the card whose menu opened last.

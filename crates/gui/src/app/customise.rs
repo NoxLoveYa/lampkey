@@ -9,7 +9,7 @@ use std::rc::Rc;
 use led_core::{Dial, EffectSpec, Layer, ProfileId, Rgb, ipc::Response};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{
+use super::{CoverGroup, 
     App,
     area::{Area, on},
     covers::{Art, CoverSpec},
@@ -18,7 +18,7 @@ use super::{
     sync_model,
 };
 use crate::{
-    CoverGroup, CustomiseBlend, CustomiseSettingNow, CustomiseTool, CustomiseUi, MainWindow,
+    CustomiseBlend, CustomiseSettingNow, CustomiseTool, CustomiseUi, MainWindow,
     MenuRow, Screen, color_list,
     draft::Draft,
     draw::Framing,

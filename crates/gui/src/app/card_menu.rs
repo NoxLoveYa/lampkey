@@ -1,4 +1,4 @@
-//! The menu of a card (`ui/parts/card-menu.slint`): a right click on it, the Menu key or Shift+F10. The areas say what
+//! The menu of a card (the kit's `CardMenu`): a right click on it, the Menu key or Shift+F10. The areas say what
 //! their cards can do; here is which card is meant, and that the menu goes when that card does.
 
 use std::rc::Rc;
@@ -6,8 +6,8 @@ use std::rc::Rc;
 use led_core::{Layer, ProfileId};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::{App, area::on, layers, sync_model};
-use crate::{CardMenu, CoverGroup, Icons, MainWindow, MenuRow, layer_view};
+use super::{App, CoverGroup, area::on, layers, sync_model};
+use crate::{CardMenu, Icons, MainWindow, MenuRow, layer_view};
 
 /// What a row does.
 type Act = Box<dyn FnOnce(&App)>;
@@ -42,8 +42,9 @@ impl App {
         ui.set_rows(ModelRc::from(self.state.borrow().card_menu.rows.clone()));
         let weak = self.me.clone();
         ui.on_asked(move |group, i| {
-            weak.upgrade()
-                .is_some_and(|a| a.open_card_menu(group, i).is_some())
+            let group = CoverGroup::of(&group);
+            let asked = group.zip(weak.upgrade());
+            asked.is_some_and(|(group, a)| a.open_card_menu(group, i).is_some())
         });
         on!(self, ui, on_picked, |a, row| a.card_row_picked(row));
     }
@@ -164,7 +165,7 @@ impl App {
     pub(crate) fn close_card_menu(&self) {
         let open = self.state.borrow_mut().card_menu.open.take();
         if let (Some(_), Some(window)) = (open, self.window.upgrade()) {
-            window.invoke_close_card_menu();
+            window.global::<CardMenu<'_>>().invoke_close();
         }
     }
 }

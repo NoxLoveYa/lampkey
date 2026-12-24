@@ -10,7 +10,7 @@ use led_core::{
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{
+use super::{CoverGroup, 
     App,
     area::{Area, on},
     covers::{Art, CoverSpec},
@@ -18,7 +18,7 @@ use super::{
     sync_model,
 };
 use crate::{
-    CoverGroup, Icons, LayersCard, LayersUi, MainWindow, MenuRow, Screen, Tokens,
+    Icons, LayersCard, LedIcons, LayersUi, MainWindow, MenuRow, Screen, Tokens,
     draft::Draft,
     draw::{Crop, Framing},
     effect_list, layer_view,
@@ -435,11 +435,12 @@ impl App {
             return Vec::new();
         };
         let icons = window.global::<Icons<'_>>();
+        let own = window.global::<LedIcons<'_>>();
         let row = |what: LayerAction| {
             let (text, icon) = match what {
                 LayerAction::Edit => ("Edit layer", icons.get_sliders()),
-                LayerAction::Effect => ("Change effect", icons.get_role_animated()),
-                LayerAction::Keys => ("Keys of this layer", icons.get_kbd()),
+                LayerAction::Effect => ("Change effect", own.get_role_animated()),
+                LayerAction::Keys => ("Keys of this layer", own.get_kbd()),
                 LayerAction::Eye if shown => ("Hide", icons.get_eye_off()),
                 LayerAction::Eye => ("Show", icons.get_eye()),
                 LayerAction::Rename => ("Rename", icons.get_edit()),
@@ -485,6 +486,7 @@ impl App {
         let rows = chosen.map(|i| self.layer_rows(i)).unwrap_or_default();
         let rows = rows.into_iter().map(|(_, row)| row).collect();
         let icons = window.global::<Icons<'_>>();
+        let own = window.global::<LedIcons<'_>>();
         let s = self.state.borrow();
         let live = s.apply_live;
         let dirty = s.draft.as_ref().is_some_and(Draft::is_dirty);
@@ -497,7 +499,7 @@ impl App {
                     "Off: the keyboard keeps the saved look"
                 }
                 .into(),
-                icon: icons.get_kbd(),
+                icon: own.get_kbd(),
                 checked: live,
                 ..MenuRow::default()
             },

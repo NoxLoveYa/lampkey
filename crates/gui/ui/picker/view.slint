@@ -1,13 +1,6 @@
 import { Tokens, Sizes } from "../tokens.slint";
-import { Card } from "../parts/card.slint";
-import { Chips } from "../parts/chip.slint";
-import { CoverGroup, Covers } from "../parts/covers.slint";
-import { Empty } from "../parts/empty.slint";
-import { Search } from "../parts/field.slint";
-import { Segments } from "../parts/segments.slint";
-import { Switch } from "../parts/switch.slint";
-import { RoleMark } from "../parts/role.slint";
-import { GroupTitle, Soft } from "../parts/text.slint";
+import { Card, Chips, Covers, Empty, Search, Segments, Switch, GroupTitle, Soft } from "@nuk/nuk.slint";
+import { RoleArt, RoleMark } from "../parts/role.slint";
 import { Head } from "../shell/head.slint";
 import { FilterRow, PageBody, PageScreen } from "../shell/page.slint";
 import { PickerGroup, PickerUi } from "state.slint";
@@ -61,8 +54,8 @@ component Grid inherits Rectangle {
     // The places of the first and the last card of those rows. A card that is destroyed cannot say that it left.
     property <int> first: PickerUi.row-starts[root.first-row];
     property <int> last: PickerUi.row-starts[root.last-row + 1] - 1;
-    changed first => { Covers.kept(CoverGroup.picker, root.first, root.last); }
-    changed last => { Covers.kept(CoverGroup.picker, root.first, root.last); }
+    changed first => { Covers.kept("picker", root.first, root.last); }
+    changed last => { Covers.kept("picker", root.first, root.last); }
 
     // Also the card Tab goes to when it is scrolled away, and the first one, which tells the size of the pictures.
     pure function shows(i: int, row: int) -> bool {
@@ -101,7 +94,7 @@ component Grid inherits Rectangle {
             width: root.card;
             picture-height: Sizes.effect-height;
             picture: PickerUi.pictures[i];
-            group: CoverGroup.picker;
+            group: "picker";
             index: i;
             count: PickerUi.cards.length;
             text: card.name;
@@ -155,7 +148,7 @@ export component PickerScreen inherits PageScreen {
     FilterRow {
         Chips {
             name: "What it does in the look";
-            choices: PickerUi.chips;
+            choices: RoleArt.choices(PickerUi.chips, 16px / 1phx);
             current: PickerUi.chip;
             picked(i) => { PickerUi.pick-chip(i); }
         }

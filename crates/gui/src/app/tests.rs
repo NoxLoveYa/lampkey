@@ -204,20 +204,20 @@ fn a_cover_is_drawn_when_it_is_seen_and_moves_only_when_it_may() {
     let pictures = app.cover_pictures(group);
     let drawn = |i| pictures.row_data(i).unwrap().size().width > 0;
     assert_eq!(pictures.row_count(), 2);
-    covers.invoke_sized(group, 270, 172);
+    covers.invoke_sized(group.name().into(), 270, 172);
     assert!(
         !app.covers_wait() && !app.covers_move(),
         "no card is in view"
     );
 
-    covers.invoke_seen(group, 1, true);
+    covers.invoke_seen(group.name().into(), 1, true);
     pass(100);
     assert!(drawn(1) && !drawn(0), "only the one in view");
     assert!(
         !app.covers_wait() && !app.covers_move(),
         "a still cover rests"
     );
-    covers.invoke_seen(group, 0, true);
+    covers.invoke_seen(group.name().into(), 0, true);
     pass(100);
     assert!(drawn(0));
     assert!(app.covers_move() && app.is_moving());
@@ -243,13 +243,13 @@ fn a_cover_is_drawn_when_it_is_seen_and_moves_only_when_it_may() {
     app.go(Screen::Lighting);
     let strip = CoverGroup::StripPresets;
     app.set_covers(strip, vec![card(EffectKind::Wave)]);
-    covers.invoke_sized(strip, 164, 84);
-    covers.invoke_seen(strip, 0, true);
+    covers.invoke_sized(strip.name().into(), 164, 84);
+    covers.invoke_seen(strip.name().into(), 0, true);
     pass(100);
     assert!(!app.covers_move());
-    covers.invoke_hovered(strip, 0, true);
+    covers.invoke_hovered(strip.name().into(), 0, true);
     assert!(app.covers_move());
-    covers.invoke_hovered(strip, 0, false);
+    covers.invoke_hovered(strip.name().into(), 0, false);
     assert!(!app.covers_move());
 }
 
@@ -265,9 +265,9 @@ fn over_budget_the_cards_get_fewer_frames_but_at_least_five_a_second() {
         framing: Framing::Full,
     };
     app.set_covers(group, (0..9).map(|_| card()).collect());
-    covers.invoke_sized(group, 270, 172);
+    covers.invoke_sized(group.name().into(), 270, 172);
     for i in 0..9 {
-        covers.invoke_seen(group, i, true);
+        covers.invoke_seen(group.name().into(), i, true);
     }
     pass(500);
     let pictures = app.cover_pictures(group);

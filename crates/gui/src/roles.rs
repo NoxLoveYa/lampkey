@@ -5,9 +5,9 @@
 use std::{cell::RefCell, rc::Rc};
 
 use led_core::{EffectKind, Layer, Role};
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle as _, Image, Model as _, ModelExt as _, ModelRc, SharedString, VecModel};
 
-use crate::{LayerRole, RoleWord, thumbs};
+use crate::{Choice, Icons, LayerRole, LedIcons, MainWindow, Mark, RoleArt, RoleWord, draw, thumbs};
 
 /// The roles an effect can have, from the ground up.
 pub const ALL: [Role; 4] = [Role::Base, Role::Animated, Role::Reactive, Role::Painted];
@@ -104,6 +104,78 @@ pub fn row(parts: &[LayerRole]) -> ModelRc<RoleWord> {
         rows.push((parts.to_vec(), row.clone()));
         row
     })
+}
+
+/// The icon of a role, as `RoleMark` of `ui/parts/role.slint` shows it.
+pub(crate) fn glyph(window: &MainWindow, role: LayerRole) -> SharedString {
+    let icons = window.global::<LedIcons<'_>>();
+    match role {
+        LayerRole::Base => icons.get_role_base(),
+        LayerRole::Animated => icons.get_role_animated(),
+        LayerRole::Colour => icons.get_role_colour(),
+        LayerRole::Reactive => icons.get_role_reactive(),
+        LayerRole::Painted => window.global::<Icons<'_>>().get_brush(),
+    }
+}
+
+/// The pictures of the role marks (`RoleArt` of `ui/parts/role.slint`), also for the rows and choices of the kit. The
+/// same question gets the same model, so a binding that runs again makes no card and no chip anew.
+pub(crate) fn wire_art(window: &MainWindow) {
+    let masks = Rc::new(draw::icon_masks());
+    let art = window.global::<RoleArt<'_>>();
+
+    let mask = masks.clone();
+    art.on_mask(move |glyph, size, filled| mask(glyph, size, filled));
+
+    let (mask, weak) = (masks.clone(), window.as_weak());
+    let kept = RefCell::new(Vec::<(Vec<RoleWord>, u32, ModelRc<Mark>)>::new());
+    art.on_marks(move |parts, size| {
+        let parts: Vec<RoleWord> = parts.iter().collect();
+        let mut kept = kept.borrow_mut();
+        let known = kept.iter().find(|k| k.0 == parts && k.1 == size.to_bits());
+        if let Some((.., marks)) = known {
+            return marks.clone();
+        }
+        let Some(window) = weak.upgrade() else {
+            return ModelRc::default();
+        };
+        let mark_of = |part: &RoleWord| Mark {
+            text: part.word.clone(),
+            picture: mask(glyph(&window, part.role), size, part.role == LayerRole::Base),
+            ..Mark::default()
+        };
+        let marks: Vec<Mark> = parts.iter().map(mark_of).collect();
+        let marks = ModelRc::from(Rc::new(VecModel::from(marks)));
+        kept.push((parts, size.to_bits(), marks.clone()));
+        marks
+    });
+
+    let weak = window.as_weak();
+    // One row of choices asks, at one size: the last answer is all there is to keep. It follows the rows it came from.
+    let kept = RefCell::new(None::<(ModelRc<Choice>, u32, ModelRc<Choice>)>);
+    art.on_choices(move |choices, size| {
+        let mut kept = kept.borrow_mut();
+        if let Some((from, at, answer)) = &*kept
+            && *from == choices
+            && *at == size.to_bits()
+        {
+            return answer.clone();
+        }
+        let Some(window) = weak.upgrade() else {
+            return choices;
+        };
+        let (mask, base) = (masks.clone(), glyph(&window, LayerRole::Base));
+        let drawn = choices.clone().map(move |mut choice: Choice| {
+            if !choice.mark.is_empty() {
+                let picture: Image = mask(choice.mark.clone(), size, choice.mark == base);
+                choice.picture = picture;
+            }
+            choice
+        });
+        let drawn = ModelRc::new(drawn);
+        *kept = Some((choices, size.to_bits(), drawn.clone()));
+        drawn
+    });
 }
 
 /// The keyboard would be dark but for what moves or for the keys pressed: these layers are made to lie on a look, not

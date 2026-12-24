@@ -1,5 +1,5 @@
 import { Tokens } from "../tokens.slint";
-import { CoverGroup, Covers } from "covers.slint";
+import { Covers } from "@nuk/nuk.slint";
 
 // Large cards, `columns` beside each other. The owner makes a card only where `shows` says so, so that a long list
 // opens as fast as a short one:
@@ -10,7 +10,7 @@ import { CoverGroup, Covers } from "covers.slint";
 //     }
 export component CardGrid inherits Rectangle {
     // Whose covers these are.
-    in property <CoverGroup> group;
+    in property <string> group;
     in property <int> count;
     // Narrower than this less the gap, and there is one column less.
     in property <length> narrowest;
