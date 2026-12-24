@@ -8,15 +8,14 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-auto-launch = "0.6"
 dirs.workspace = true
 led-core.workspace = true
+log.workspace = true
+nuk-desktop.workspace = true
 
 # Win32 only for now: Linux and macOS modules return `Unsupported` until ported.
 [target.'cfg(windows)'.dependencies]
 interprocess = "2"
-log.workspace = true
-tray-icon = "0.28"
 widestring = "1"
 windows-sys = { version = "0.101", features = [
     "Win32_Devices_DeviceAndDriverInstallation",

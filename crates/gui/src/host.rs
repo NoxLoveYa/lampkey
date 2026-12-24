@@ -106,14 +106,11 @@ impl Host for Native {
 
     fn autostart(&self) -> Option<bool> {
         let exe = std::env::current_exe().ok()?;
-        platform::autostart::Autostart::new(&exe)
-            .ok()?
-            .is_enabled()
-            .ok()
+        platform::autostart::entry(&exe).ok()?.is_enabled().ok()
     }
 
     fn set_autostart(&self, on: bool) -> io::Result<()> {
-        platform::autostart::Autostart::new(&std::env::current_exe()?)?.set_enabled(on)
+        platform::autostart::entry(&std::env::current_exe()?)?.set_enabled(on)
     }
 
     fn reduced_motion(&self) -> bool {

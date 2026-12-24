@@ -1,59 +1,22 @@
-//! Start with the user's session: HKCU Run key on Windows (no admin), via `auto-launch`.
+//! Start with the user's session: this app's value in the HKCU Run key (`nuk_desktop::autostart`, no admin).
 
 use std::{io, path::Path};
 
-use auto_launch::{AutoLaunch, AutoLaunchBuilder, WindowsEnableMode};
+pub use nuk_desktop::autostart::Autostart;
 
+/// The value name. The installer writes and removes it too (installer/led-setter.iss).
 const APP_NAME: &str = "led-setter";
 /// Autostart starts the daemon tray-only.
 const ARGS: [&str; 1] = ["--tray"];
 
-pub struct Autostart(AutoLaunch);
+/// The entry of this app. `exe` is the command the OS runs at login, normally `current_exe()`. Writes nothing.
+pub fn entry(exe: &Path) -> io::Result<Autostart> {
+    named(APP_NAME, exe)
+}
 
-impl Autostart {
-    /// `exe` is the command the OS runs at login, normally `current_exe()`.
-    pub fn new(exe: &Path) -> io::Result<Self> {
-        Self::with_name(APP_NAME, exe)
-    }
-
-    /// Like [`Autostart::new`] under another entry name, so tests never touch the real entry.
-    pub fn with_name(app_name: &str, exe: &Path) -> io::Result<Self> {
-        let exe = exe
-            .to_str()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "exe path is not UTF-8"))?;
-        AutoLaunchBuilder::new()
-            .set_app_name(app_name)
-            .set_app_path(exe)
-            .set_args(&ARGS)
-            // The default tries HKLM first.
-            .set_windows_enable_mode(WindowsEnableMode::CurrentUser)
-            .build()
-            .map(Self)
-            .map_err(io::Error::other)
-    }
-
-    pub fn is_enabled(&self) -> io::Result<bool> {
-        self.0.is_enabled().map_err(io::Error::other)
-    }
-
-    pub fn set_enabled(&self, enabled: bool) -> io::Result<()> {
-        let result = if enabled {
-            self.0.enable()
-        } else {
-            self.0.disable()
-        };
-        result.map_err(io::Error::other)
-    }
-
-    /// When autostart is on, writes the entry again with this exe path, so a moved portable exe keeps starting.
-    /// Returns whether autostart is on. An entry the user turned off in Task Manager stays off.
-    pub fn refresh(&self) -> io::Result<bool> {
-        let enabled = self.is_enabled()?;
-        if enabled {
-            self.set_enabled(true)?;
-        }
-        Ok(enabled)
-    }
+/// [`entry`] under another name, so tests never touch the real entry.
+fn named(name: &str, exe: &Path) -> io::Result<Autostart> {
+    Autostart::new(name, exe, &ARGS)
 }
 
 #[cfg(all(test, windows))]
@@ -61,6 +24,10 @@ mod tests {
     use std::process::Command;
 
     use super::*;
+
+    const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    const APPROVED: &str =
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
     /// Removes the test entry even when an assert fails.
     struct Cleanup(Autostart);
@@ -71,18 +38,14 @@ mod tests {
         }
     }
 
-    fn run_key_value(name: &str) -> String {
-        let out = Command::new("reg")
-            .args([
-                "query",
-                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-                "/v",
-                name,
-            ])
-            .output()
-            .unwrap();
-        // Empty (apart from blank lines) when the value does not exist.
+    fn reg(args: &[&str]) -> String {
+        let out = Command::new("reg").args(args).output().unwrap();
         String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    }
+
+    fn run_key_value(name: &str) -> String {
+        // Empty (apart from blank lines) when the value does not exist.
+        reg(&["query", RUN, "/v", name])
     }
 
     fn test_name() -> String {
@@ -93,7 +56,7 @@ mod tests {
     fn enable_then_disable_round_trip() {
         let name = test_name();
         let exe = Path::new(r"C:\led-setter-test\led-setter.exe");
-        let auto = Cleanup(Autostart::with_name(&name, exe).unwrap());
+        let auto = Cleanup(named(&name, exe).unwrap());
         assert!(!auto.0.is_enabled().unwrap());
 
         auto.0.set_enabled(true).unwrap();
@@ -112,7 +75,7 @@ mod tests {
         let name = test_name() + "-refresh";
         let stale = Path::new(r"C:\old-place\led-setter.exe");
         let moved = Path::new(r"C:\new-place\led-setter.exe");
-        let cleanup = Cleanup(Autostart::with_name(&name, stale).unwrap());
+        let cleanup = Cleanup(named(&name, stale).unwrap());
 
         assert!(!cleanup.0.refresh().unwrap(), "off stays off");
         assert_eq!(run_key_value(&name), "", "no entry was written");
@@ -120,10 +83,50 @@ mod tests {
         cleanup.0.set_enabled(true).unwrap();
         assert!(run_key_value(&name).contains("old-place"));
 
-        let now = Autostart::with_name(&name, moved).unwrap();
+        let now = named(&name, moved).unwrap();
         assert!(now.refresh().unwrap());
         let value = run_key_value(&name);
         assert!(value.contains("new-place"), "{value}");
         assert!(!value.contains("old-place"), "{value}");
+    }
+
+    /// The installer and releases up to 1.1.0 (`auto-launch` 0.6) wrote the same two values: the quoted exe with
+    /// `--tray`, and Task Manager's "enabled".
+    #[test]
+    fn what_the_installer_and_older_versions_wrote_is_ours() {
+        assert_eq!(APP_NAME, "led-setter");
+        let name = test_name() + "-old";
+        let exe = r"C:\Users\Some One\AppData\Local\Programs\led-setter\led-setter.exe";
+        let written = format!(r#""{exe}" --tray"#);
+        let auto = Cleanup(named(&name, Path::new(exe)).unwrap());
+        reg(&[
+            "add", RUN, "/v", &name, "/t", "REG_SZ", "/d", &written, "/f",
+        ]);
+        let approve = |hex: &str| {
+            reg(&[
+                "add",
+                APPROVED,
+                "/v",
+                &name,
+                "/t",
+                "REG_BINARY",
+                "/d",
+                hex,
+                "/f",
+            ]);
+        };
+        let line = format!("REG_SZ    {written}");
+
+        approve("020000000000000000000000");
+        assert!(auto.0.is_enabled().unwrap());
+        assert!(auto.0.refresh().unwrap());
+        assert!(run_key_value(&name).ends_with(&line), "same command");
+
+        // Turned off in Task Manager: 3, then the time.
+        approve("030000000102030405060708");
+        assert!(!auto.0.is_enabled().unwrap());
+        assert!(!auto.0.refresh().unwrap());
+        assert!(run_key_value(&name).ends_with(&line), "left alone");
+        assert!(!auto.0.is_enabled().unwrap(), "stays off");
     }
 }

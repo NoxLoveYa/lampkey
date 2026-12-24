@@ -16,7 +16,7 @@ use led_core::{
     provider::ProviderFactory,
 };
 use platform::{
-    autostart::Autostart,
+    autostart::{self, Autostart},
     ipc,
     paths::Paths,
     raw_input::RawInput,
@@ -125,9 +125,10 @@ impl Daemon {
         // Ending the session also ends the tray loop, or the process would outlive its session's shutdown.
         let _system_events = watch_system(&engine, {
             let quit = quit.clone();
+            let tray = tray_handle.clone();
             move || {
                 quit();
-                tray::request_quit();
+                tray.quit();
             }
         });
         if open_gui && let Err(e) = launcher.open() {
@@ -220,7 +221,7 @@ fn autostart_for(label: Option<&str>, exe: &Path) -> Option<Autostart> {
     if label.is_some() {
         return None;
     }
-    Autostart::new(exe)
+    autostart::entry(exe)
         .map_err(|e| log::warn!("autostart is unavailable: {e}"))
         .ok()
 }
