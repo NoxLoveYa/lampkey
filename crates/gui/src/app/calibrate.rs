@@ -940,9 +940,9 @@ impl App {
         let device_name = self.entry(&device).map_or_else(String::new, |e| e.name);
         self.cal_close();
         self.sync_device_rows();
-        self.toast_with(
+        self.toast_undo_switch(
+            device.clone(),
             &format!("Saved. {device_name} now uses {}.", entry.name),
-            "Undo",
             move |app| app.undo_switch(device, before),
         );
     }

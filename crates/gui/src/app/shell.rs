@@ -1,5 +1,6 @@
 //! The shell of the window: which screen is on show, back and Esc, and the one message at the bottom (the kit's).
 
+use led_core::DeviceId;
 use slint::ComponentHandle;
 
 use super::{App, area, area::on, stage};
@@ -133,13 +134,42 @@ impl App {
 
     /// The same with a button: `self.toast_with("Deleted Work", "Undo", move |app| app.restore(work))`.
     pub(crate) fn toast_with(&self, text: &str, label: &str, action: impl FnOnce(&App) + 'static) {
+        self.switch_undo.take();
         self.kit.toast_with(text, label, self.later(action));
     }
 
     /// "Undo" for an edit of the draft. Call it after [`App::edited`]: it ends with the next edit, a save, a revert or
     /// another look, so `undo` always finds the draft as the edit left it.
     pub(crate) fn toast_undo_edit(&self, text: &str, undo: impl FnOnce(&App) + 'static) {
+        self.switch_undo.take();
         self.kit.toast_undo(text, self.later(undo));
+    }
+
+    /// "Undo" for a switch change of `device`: it ends when the daemon refuses a switch of that board, or another one
+    /// is sent to it.
+    pub(crate) fn toast_undo_switch(
+        &self,
+        device: DeviceId,
+        text: &str,
+        undo: impl FnOnce(&App) + 'static,
+    ) {
+        // `toast_undo` alone would keep a plain message on screen to come back after this one.
+        self.kit.toast_with(text, "Undo", || {});
+        self.kit.toast_undo(text, self.later(undo));
+        self.switch_undo.replace(Some(device));
+    }
+
+    /// The kit has one mark for every Undo, but only the newest button of a message lives on: `switch_undo` says
+    /// whose it is, so that a switch change and an edit of the draft end only their own.
+    pub(crate) fn drop_switch_undo(&self, device: &DeviceId) {
+        if self
+            .switch_undo
+            .borrow_mut()
+            .take_if(|d| d == device)
+            .is_some()
+        {
+            self.kit.drop_undo();
+        }
     }
 
     /// A button of a message holds no `App`: the window keeps the message, and the app may be gone before it.
@@ -172,7 +202,9 @@ impl App {
 
     /// The draft is another one now: the "Undo" of an edit has nothing to undo any more.
     pub(crate) fn drop_edit_undo(&self) {
-        self.kit.drop_undo();
+        if self.switch_undo.borrow().is_none() {
+            self.kit.drop_undo();
+        }
     }
 
     // ---- Lines above the screens ----

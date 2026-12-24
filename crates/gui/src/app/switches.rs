@@ -472,6 +472,8 @@ impl App {
     }
 
     pub(super) fn send_switch(&self, device: DeviceId, switch: Option<SwitchSetting>) {
+        // It offers to go back to a setting from before this one.
+        self.drop_switch_undo(&device);
         self.send(
             Request::SetSwitch {
                 device: device.clone(),

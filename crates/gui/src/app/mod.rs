@@ -227,6 +227,8 @@ pub struct App {
     pub(crate) state: RefCell<State>,
     /// The kit at work in the window: the frame and the message at the bottom.
     kit: nuk::Kit,
+    /// The board whose switch change the newest button of a message undoes, if it is one of those.
+    switch_undo: RefCell<Option<DeviceId>>,
     notices: notices::Notices,
     /// The vendor SDK flow; `None` until `enable_sdk`.
     pub(crate) sdk: RefCell<Option<sdk::SdkCtl>>,
@@ -288,6 +290,7 @@ impl App {
             send,
             host,
             kit: nuk::attach(window),
+            switch_undo: RefCell::default(),
             notices: notices::Notices::new(window),
             state: RefCell::new(State {
                 devices: Vec::new(),
@@ -449,7 +452,10 @@ impl App {
             self.sdk_daemon_replied(job, step, Err(message.to_owned()));
             return;
         }
-        if let Tag::SetSwitch(_) = tag {
+        if let Tag::SetSwitch(device) = &tag {
+            // shortcut: a reply names no request, so the refusal of an older one also ends the Undo of a newer one that
+            // is still on its way; number the requests if the daemon ever answers slowly.
+            self.drop_switch_undo(device);
             self.switch_refused(message);
             return;
         }

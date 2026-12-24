@@ -484,3 +484,89 @@ fn single_keys_without_a_mouse() {
     assert_eq!(sent.keys.len(), 2);
     assert!(sent.keys.values().all(|k| k.id == "wooting/lekker-l60"));
 }
+
+/// The page of single keys, where G just got another switch: its "Undo" is on screen. The tag of the request.
+fn change_one_key(rig: &Rig) -> Tag {
+    let jade = SwitchSetting::new("gateron/magnetic-jade", "Magnetic Jade", NEUTRAL);
+    rig.set_device(device(
+        "d1",
+        "Wooting 60HE",
+        DeviceStatus::Ready,
+        Some(jade),
+    ));
+    go(&rig.window, Screen::Keyboard);
+    open_keys(rig);
+    let layout = sample::ansi_60(false);
+    click(&rig.window, key_at(&rig.window, &layout, KeyId::KeyG));
+    rig.ui().invoke_keys_choose_switch();
+    rig.sw().invoke_pick("wooting/lekker-l60".into());
+    let (_, tag) = rig.take().remove(0);
+    assert_eq!(shell(&rig.window).get_toast_action(), "Undo");
+    tag
+}
+
+/// Another switch for the whole board, picked in the setup, and the daemon takes it.
+fn pick_for_the_board(rig: &Rig) {
+    press_key(&rig.window, Key::Escape);
+    rig.ui().invoke_choose_switch();
+    rig.sw().invoke_pick("wooting/lekker-l60".into());
+    rig.sent_switch("d1").expect("the board has a switch");
+}
+
+/// The message on screen and its button.
+fn message(rig: &Rig) -> (bool, String, String) {
+    let shell = shell(&rig.window);
+    let open = shell.get_toast_open();
+    let shown = |text: SharedString| if open { text.into() } else { String::new() };
+    (
+        open,
+        shown(shell.get_toast_text()),
+        shown(shell.get_toast_action()),
+    )
+}
+
+fn refuse(rig: &Rig, tag: Tag) {
+    rig.app.handle(Incoming::Reply(
+        tag,
+        Response::Error("device is busy".into()),
+    ));
+    assert!(error(&rig.window).contains("device is busy"));
+}
+
+#[test]
+fn a_refused_switch_takes_its_undo_along() {
+    let rig = Rig::new(None);
+    let tag = change_one_key(&rig);
+    refuse(&rig, tag);
+    advance(9_000);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(message(&rig), (false, String::new(), String::new()));
+}
+
+#[test]
+fn a_refused_switch_leaves_no_undo_before_a_change_of_the_board() {
+    let rig = Rig::new(None);
+    let tag = change_one_key(&rig);
+    refuse(&rig, tag);
+    pick_for_the_board(&rig);
+    assert_eq!(
+        message(&rig),
+        (true, "Corrected for Lekker L60".into(), String::new())
+    );
+}
+
+#[test]
+fn a_newer_switch_ends_an_undo_that_waits_behind_an_error() {
+    let rig = Rig::new(None);
+    change_one_key(&rig);
+    rig.app.handle(Incoming::Reply(
+        Tag::SetSettings,
+        Response::Error("disk full".into()),
+    ));
+    assert!(error(&rig.window).contains("disk full"));
+    pick_for_the_board(&rig);
+    assert_eq!(
+        message(&rig),
+        (true, "Corrected for Lekker L60".into(), String::new())
+    );
+}

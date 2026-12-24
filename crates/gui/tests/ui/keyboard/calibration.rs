@@ -697,3 +697,29 @@ fn a_calibration_with_the_keys_alone() {
     press_text(w, "\n");
     let _ = saved(&rig);
 }
+
+/// The "Undo" of a save goes with a refused `SetSwitch`, like that of single keys.
+#[test]
+fn a_refused_save_offers_no_undo() {
+    let rig = Rig::new(None);
+    rig.set_device(rig::device(
+        D1,
+        "Wooting 60HE",
+        DeviceStatus::Ready,
+        Some(jade()),
+    ));
+    go(&rig.window, Screen::Keyboard);
+    open(&rig);
+    rig.sw().invoke_cal_by_hand();
+    rig.sw().invoke_cal_nudge(0, 0.25);
+    settle();
+    rig.sw().invoke_cal_save();
+    assert_eq!(shell(&rig.window).get_toast_action(), "Undo");
+    rig.app.handle(Incoming::Reply(
+        Tag::SetSwitch(id()),
+        Response::Error("device is busy".into()),
+    ));
+    advance(9_000);
+    slint::platform::update_timers_and_animations();
+    assert!(!shell(&rig.window).get_toast_open());
+}

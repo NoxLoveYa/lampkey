@@ -347,7 +347,7 @@ impl App {
         };
         self.sync_switch_keys();
         self.send_switch(device.clone(), after);
-        self.toast_with(&said(keys), "Undo", move |app| {
+        self.toast_undo_switch(device.clone(), &said(keys), move |app| {
             app.on_keys(|k| {
                 if k.device == device {
                     k.draft = assign::draft_of(before.as_ref());

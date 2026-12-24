@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use led_core::{EffectKind, KeyId, Layer};
+use led_core::{DeviceId, EffectKind, KeyId, Layer};
 use slint::{
     ComponentHandle, Model as _, PhysicalSize,
     platform::{
@@ -444,6 +444,22 @@ fn a_message_keeps_its_button_until_it_is_too_late() {
     app.toast_with("Deleted Work", "Undo", count());
     app.edited(true);
     assert!(shell.get_toast_open());
+
+    // The "Undo" of a switch change and that of an edit end only their own.
+    let (board, other) = (DeviceId("d1".into()), DeviceId("d2".into()));
+    app.toast_undo_edit("Removed a colour", count());
+    app.drop_switch_undo(&board);
+    assert_eq!(shown(), (true, "Removed a colour".into()));
+    app.toast("Copied");
+    app.toast_undo_switch(board.clone(), "G: Lekker L60", count());
+    app.edited(true);
+    app.drop_switch_undo(&other);
+    assert_eq!(shown(), (true, "G: Lekker L60".into()));
+    app.drop_switch_undo(&board);
+    assert!(!shell.get_toast_open(), "the plain message does not return");
+    app.toast_with("Deleted Work", "Undo", count());
+    app.drop_switch_undo(&board);
+    assert_eq!(shown(), (true, "Deleted Work".into()));
 
     // A message that stays: others go over it and it comes back, until its cause is gone or "Close".
     app.show_lasting(Lasting::DraftsNotWritten, "Not on disk");
