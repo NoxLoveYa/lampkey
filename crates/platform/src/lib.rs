@@ -1,6 +1,7 @@
 //! OS services behind one API. Windows implementations today; other OSes return `Unsupported` until ported.
 
 pub mod autostart;
+pub mod carry_over;
 pub mod dialog;
 pub mod instance;
 pub mod ipc;

@@ -15,7 +15,7 @@ pub fn scoped(base: &str) -> String {
     scoped_with(base, label().as_deref())
 }
 
-fn scoped_with(base: &str, label: Option<&str>) -> String {
+pub(crate) fn scoped_with(base: &str, label: Option<&str>) -> String {
     match label {
         Some(label) => format!("{base}-{label}"),
         None => base.to_owned(),

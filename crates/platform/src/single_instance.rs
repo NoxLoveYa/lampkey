@@ -7,6 +7,7 @@ use std::io;
 pub use nuk_desktop::single_instance::{Instance, InstanceGuard};
 
 /// The mutex is `Local\` and this, with the label of a test instance.
+/// The old name on purpose: an old and a new version must never drive the keyboard together.
 const APP_ID: &str = "led-setter";
 
 pub fn acquire() -> io::Result<Instance> {

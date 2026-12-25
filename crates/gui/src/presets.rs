@@ -386,6 +386,7 @@ pub fn build(
         author: Some(author.trim().to_owned()).filter(|a| !a.is_empty()),
         description: None,
         tags: Vec::new(),
+        // The old name on purpose: an identifier in saved files, which every release strips to get the version.
         app: Some(format!("led-setter-{APP_VERSION}")),
     };
     match meta.validate() {

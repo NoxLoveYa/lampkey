@@ -2,17 +2,21 @@
 
 use std::path::{Path, PathBuf};
 
-const APP_DIR: &str = "led-setter";
+use crate::carry_over;
+
+pub(crate) const APP_DIR: &str = "lampkey";
 
 /// Roaming config dir (settings, profiles) and local data dir (SDKs, catalog cache, logs).
 ///
 /// With an instance label (`LED_SETTER_INSTANCE`, see `instance`) the state a running daemon writes (settings,
-/// `devices.json`, profiles, logs) lives in `led-setter-<label>` dirs, so a build under test never touches the
+/// `devices.json`, profiles, logs) lives in `lampkey-<label>` dirs, so a build under test never touches the
 /// main instance's files. SDKs and the catalog cache are not state of an instance and stay shared.
 ///
 /// `LED_SETTER_SDK_DIR=<dir>` (a test aid, like the label) moves exactly those two: `providers_dir` becomes
 /// `<dir>\providers` and `catalog_dir` becomes `<dir>\catalog`, so a run can start as a user with no SDK installed
 /// without touching the real one. It is independent of the label.
+///
+/// A dir that still has the name of an older release is used while the new one does not exist (`carry_over`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
     config: PathBuf,
@@ -28,7 +32,7 @@ pub struct Paths {
 pub const SDK_DIR_ENV: &str = "LED_SETTER_SDK_DIR";
 
 impl Paths {
-    /// `%APPDATA%\led-setter` and `%LOCALAPPDATA%\led-setter` on Windows. `None` if the OS gives no home.
+    /// `%APPDATA%\lampkey` and `%LOCALAPPDATA%\lampkey` on Windows. `None` if the OS gives no home.
     pub fn discover() -> Option<Self> {
         let paths = Self::from_bases_labeled(
             &dirs::config_dir()?,
@@ -54,16 +58,13 @@ impl Paths {
     }
 
     pub fn from_bases_labeled(config_base: &Path, local_base: &Path, label: Option<&str>) -> Self {
-        let state_dir = match label {
-            Some(label) => format!("{APP_DIR}-{label}"),
-            None => APP_DIR.to_owned(),
-        };
+        let shared_local = carry_over::dir_in_use(local_base, None);
         Self {
-            config: config_base.join(APP_DIR),
-            sdk: local_base.join(APP_DIR),
-            local: local_base.join(APP_DIR),
-            state_config: config_base.join(&state_dir),
-            state_local: local_base.join(state_dir),
+            config: carry_over::dir_in_use(config_base, None),
+            sdk: shared_local.clone(),
+            local: shared_local,
+            state_config: carry_over::dir_in_use(config_base, label),
+            state_local: carry_over::dir_in_use(local_base, label),
         }
     }
 
@@ -120,8 +121,8 @@ mod tests {
     #[test]
     fn layout_matches_the_architecture_doc() {
         let p = Paths::from_bases(Path::new("cfg"), Path::new("loc"));
-        let cfg = Path::new("cfg").join("led-setter");
-        let loc = Path::new("loc").join("led-setter");
+        let cfg = Path::new("cfg").join("lampkey");
+        let loc = Path::new("loc").join("lampkey");
         assert_eq!(p.settings_file(), cfg.join("settings.json"));
         assert_eq!(p.devices_file(), cfg.join("devices.json"));
         assert_eq!(p.profiles_dir(), cfg.join("profiles"));
@@ -150,13 +151,11 @@ mod tests {
         assert_ne!(dev.logs_dir(), plain.logs_dir());
         assert_eq!(
             dev.devices_file(),
-            Path::new("cfg")
-                .join("led-setter-m1it")
-                .join("devices.json")
+            Path::new("cfg").join("lampkey-m1it").join("devices.json")
         );
         assert_eq!(
             dev.logs_dir(),
-            Path::new("loc").join("led-setter-m1it").join("logs")
+            Path::new("loc").join("lampkey-m1it").join("logs")
         );
         assert_eq!(dev.providers_dir(), plain.providers_dir());
         assert_eq!(dev.catalog_dir(), plain.catalog_dir());
@@ -175,6 +174,9 @@ mod tests {
     #[test]
     fn discover_uses_the_os_dirs() {
         let p = Paths::discover().expect("test host has a home dir");
-        assert!(p.logs_dir().ends_with(Path::new("led-setter").join("logs")));
+        // The folder of an older release counts while this host has no new one.
+        let base = dirs::data_local_dir().unwrap();
+        let dir = carry_over::dir_in_use(&base, crate::instance::label().as_deref());
+        assert_eq!(p.logs_dir(), dir.join("logs"));
     }
 }

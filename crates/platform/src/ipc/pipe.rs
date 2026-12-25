@@ -74,6 +74,7 @@ const BUSY_WAIT_MS: u32 = 1000;
 /// Pipe names are machine-wide, but the instance mutex is per session, so the name carries the user SID and
 /// the session id: one daemon per user and session, and no clash between two logged-in users. A `label` (debug
 /// aid, see `instance`) adds a suffix so a second daemon can run beside the first.
+/// The old name on purpose: an old and a new version must never drive the keyboard together.
 pub fn pipe_name(sid: &str, label: Option<&str>) -> io::Result<String> {
     let mut session = 0u32;
     // SAFETY: `session` is a valid out pointer.

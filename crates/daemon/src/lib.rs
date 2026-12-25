@@ -17,7 +17,7 @@ use led_core::{
 };
 use platform::{
     autostart::{self, Autostart},
-    ipc,
+    carry_over, ipc,
     paths::Paths,
     raw_input::{RawInput, RawInputHandle},
     single_instance::{self, Instance, InstanceGuard},
@@ -64,6 +64,12 @@ impl Daemon {
         let exe = std::env::current_exe()?;
         // Without autostart the daemon still works: the tray shows the item unchecked and disabled.
         let autostart = autostart_for(platform::instance::label().as_deref(), &exe);
+        // The entry an older release wrote under its own name. A labelled instance leaves both alone.
+        if autostart.is_some()
+            && let Err(e) = carry_over::autostart(&exe)
+        {
+            log::warn!("cannot carry autostart over: {e}");
+        }
         // Also rewrites the entry with this exe's path, so a portable exe that moved keeps starting at login.
         let initial = autostart.as_ref().map(|a| {
             a.refresh().unwrap_or_else(|e| {

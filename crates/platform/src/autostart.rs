@@ -4,8 +4,8 @@ use std::{io, path::Path};
 
 pub use nuk_desktop::autostart::Autostart;
 
-/// The value name. The installer writes and removes it too (installer/led-setter.iss).
-const APP_NAME: &str = "led-setter";
+/// The value name; an installer writes and removes it too. Releases up to 1.1.0 used another (`carry_over`).
+const APP_NAME: &str = "Lampkey";
 /// Autostart starts the daemon tray-only.
 const ARGS: [&str; 1] = ["--tray"];
 
@@ -15,22 +15,22 @@ pub fn entry(exe: &Path) -> io::Result<Autostart> {
 }
 
 /// [`entry`] under another name, so tests never touch the real entry.
-fn named(name: &str, exe: &Path) -> io::Result<Autostart> {
+pub(crate) fn named(name: &str, exe: &Path) -> io::Result<Autostart> {
     Autostart::new(name, exe, &ARGS)
 }
 
 #[cfg(all(test, windows))]
-mod tests {
+pub(crate) mod tests {
     use std::process::Command;
 
     use super::*;
 
-    const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    const APPROVED: &str =
+    pub(crate) const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    pub(crate) const APPROVED: &str =
         r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
     /// Removes the test entry even when an assert fails.
-    struct Cleanup(Autostart);
+    pub(crate) struct Cleanup(pub(crate) Autostart);
 
     impl Drop for Cleanup {
         fn drop(&mut self) {
@@ -38,31 +38,31 @@ mod tests {
         }
     }
 
-    fn reg(args: &[&str]) -> String {
+    pub(crate) fn reg(args: &[&str]) -> String {
         let out = Command::new("reg").args(args).output().unwrap();
         String::from_utf8_lossy(&out.stdout).trim().to_owned()
     }
 
-    fn run_key_value(name: &str) -> String {
+    pub(crate) fn run_key_value(name: &str) -> String {
         // Empty (apart from blank lines) when the value does not exist.
         reg(&["query", RUN, "/v", name])
     }
 
     fn test_name() -> String {
-        format!("led-setter-test-{}", std::process::id())
+        format!("lampkey-test-{}", std::process::id())
     }
 
     #[test]
     fn enable_then_disable_round_trip() {
         let name = test_name();
-        let exe = Path::new(r"C:\led-setter-test\led-setter.exe");
+        let exe = Path::new(r"C:\lampkey-test\lampkey.exe");
         let auto = Cleanup(named(&name, exe).unwrap());
         assert!(!auto.0.is_enabled().unwrap());
 
         auto.0.set_enabled(true).unwrap();
         assert!(auto.0.is_enabled().unwrap());
         let value = run_key_value(&name);
-        assert!(value.contains("led-setter-test"), "{value}");
+        assert!(value.contains("lampkey-test"), "{value}");
         assert!(value.contains("--tray"), "{value}");
 
         auto.0.set_enabled(false).unwrap();
@@ -73,8 +73,8 @@ mod tests {
     #[test]
     fn refresh_rewrites_a_stale_path_and_leaves_off_alone() {
         let name = test_name() + "-refresh";
-        let stale = Path::new(r"C:\old-place\led-setter.exe");
-        let moved = Path::new(r"C:\new-place\led-setter.exe");
+        let stale = Path::new(r"C:\old-place\lampkey.exe");
+        let moved = Path::new(r"C:\new-place\lampkey.exe");
         let cleanup = Cleanup(named(&name, stale).unwrap());
 
         assert!(!cleanup.0.refresh().unwrap(), "off stays off");
@@ -94,9 +94,8 @@ mod tests {
     /// `--tray`, and Task Manager's "enabled".
     #[test]
     fn what_the_installer_and_older_versions_wrote_is_ours() {
-        assert_eq!(APP_NAME, "led-setter");
         let name = test_name() + "-old";
-        let exe = r"C:\Users\Some One\AppData\Local\Programs\led-setter\led-setter.exe";
+        let exe = r"C:\Users\Some One\AppData\Local\Programs\lampkey\lampkey.exe";
         let written = format!(r#""{exe}" --tray"#);
         let auto = Cleanup(named(&name, Path::new(exe)).unwrap());
         reg(&[

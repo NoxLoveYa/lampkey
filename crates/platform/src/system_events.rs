@@ -203,6 +203,7 @@ mod imp {
     /// `GUID_CONSOLE_DISPLAY_STATE`: sent when the display turns off or on (and once on registering).
     const DISPLAY_STATE: GUID = GUID::from_u128(0x6FE69556_704A_47A0_8F24_C28D936FDA47);
     /// The installer finds the real daemon by this class (unlabelled name); a labelled test daemon gets a suffix.
+    /// Both classes keep the old name on purpose: old and new versions and installers must find each other.
     const CLASS_NAME: &str = "led-setter-system-events";
     const GUI_CLASS_NAME: &str = "led-setter-gui-end-session";
 
