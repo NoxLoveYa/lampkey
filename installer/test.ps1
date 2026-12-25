@@ -490,6 +490,25 @@ try {
     Uninstall '/DELETEDATA'
     Assert (-not (Test-Path $data) -and -not (Test-Path $local)) '/DELETEDATA deletes both folders'
     Install $new
+    New-Item -ItemType Directory -Force "$data\deeper", $local, "$root\outside" | Out-Null
+    Set-Content "$root\outside\keep.txt" 'not data'
+    foreach ($link in "$data\link", "$data\deeper\link") {
+        New-Item -ItemType Junction $link -Target "$root\outside" | Out-Null
+    }
+    Uninstall '/DELETEDATA'
+    Assert (-not (Test-Path $data) -and (Test-Path "$root\outside\keep.txt")) `
+        'a link in the data folder goes, what is behind it stays'
+    # As when Windows redirects both folders to one directory, which has a folder of the old name too: that is not in use.
+    Install $new
+    Remove-Item "$root\local" -Recurse
+    New-Item -ItemType Junction "$root\local" -Target "$root\roaming" | Out-Null
+    New-Item -ItemType Directory -Force $data, "$data-old" | Out-Null
+    Uninstall '/DELETEDATA'
+    Assert (-not (Test-Path $data) -and (Test-Path "$data-old")) `
+        'one directory for both: only the folder in use is deleted'
+    [IO.Directory]::Delete("$root\local") # The junction alone.
+    Remove-Item "$data-old"
+    Install $new
     New-Item -ItemType Directory -Force $data, $local | Out-Null
     Set-Content "$data\settings.json" 'mine'
     Set-Content "$local\held.log" 'mine'
@@ -528,7 +547,7 @@ try {
         $former = "$oldApp\$oldExe"
         $installed = "$oldApp\lampkey.exe" # An update stays in the folder.
         $daemonClass = 'led-setter-system-events'
-        $log = "$env:LOCALAPPDATA\lampkey\logs\daemon.log"
+        $log = "$($oldData[1])\logs\daemon.log" # The data folders keep the old name.
         $real = $true
         $ours.Add("$oldApp\")
         $ours.Add("$newApp\")
@@ -538,10 +557,13 @@ try {
             $ended = Invoke-Silent "`"$setup`" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=autostart"
             Assert ($ended -eq 0 -and (Test-Path "$oldApp\unins000.exe") -and (Get-Autostart $oldName)) '1.1.0 is installed'
         }
-        function Set-OldData {
-            New-Item -ItemType Directory -Force $oldData | Out-Null
-            $oldData | ForEach-Object { Set-Content "$_\mine.txt" 'mine' }
+        function Set-Data([string[]]$Folders) {
+            New-Item -ItemType Directory -Force $Folders | Out-Null
+            $Folders | ForEach-Object { Set-Content "$_\mine.txt" 'mine' }
         }
+        function Test-OldData { (Test-Path "$($oldData[0])\mine.txt") -and (Test-Path "$($oldData[1])\mine.txt") }
+        function Test-NoOldData { -not (Test-Path $oldData[0]) -and -not (Test-Path $oldData[1]) }
+        function Test-NoNewData { -not (Test-Path $newData[0]) -and -not (Test-Path $newData[1]) }
         # Every one of them, under either name.
         function Get-Entries {
             Get-ChildItem $uninstallKeys | Get-ItemProperty |
@@ -570,7 +592,7 @@ try {
         Install-Released
         $null = Start-Daemon $former
         # The user's own data, in both folders: the daemon writes the first one only once something is changed.
-        Set-OldData
+        Set-Data $oldData
 
         Write-Host 'A failed update'
         # A folder where the last file goes: setup fails after it has copied the others.
@@ -586,7 +608,7 @@ try {
         Assert ($entries.Count -eq 1 -and $entries[0] -match "^$oldName .*1\.1\.0") "its entry in the list of apps: $entries"
         Assert ((Get-Links) -eq "$oldName.lnk" -and (Get-Values) -eq $oldName -and
             (Get-Autostart $oldName) -eq "`"$former`" --tray") 'its shortcut and autostart entry are as they were'
-        Assert (-not (Test-Path $newData[0]) -and -not (Test-Path $newData[1])) 'and no new data folder'
+        Assert (Test-NoNewData) 'and no new data folder'
         Remove-Item "$oldApp\uninstall.exe"
         Stop-Daemon
         $daemon = Start-Daemon $former
@@ -605,11 +627,9 @@ try {
         Assert $true 'the new one is started, with --tray'
         Picture 'update-done'
         Close-Window
-        Assert ((Test-Path "$($newData[0])\mine.txt") -and (Test-Path "$($newData[1])\mine.txt") -and
-            -not (Test-Path $oldData[0]) -and -not (Test-Path $oldData[1])) `
-            'it found the data of both old folders and has it in the new ones'
-        Assert ([bool](Select-String -Path $log -Pattern 'daemon quit') -and
-            [bool](Select-String -Path $log -Pattern 'moved the data folder')) 'its log says so'
+        Assert ((Test-OldData) -and (Test-NoNewData)) 'the old data folders are as they were, and no new one is made'
+        Assert ([bool](Select-String -Path $log -Pattern 'Lampkey .+ daemon starting')) `
+            'the new one writes its log in the old folder'
         Assert-Updated
         Assert ((Get-Links) -ceq 'Lampkey.lnk') "one shortcut in the Start menu: $(Get-Links)"
         Assert ((Get-ShortcutId $newLink) -ceq '') 'with no AppUserModelID, as 1.0.0 and 1.1.0 made it'
@@ -632,7 +652,7 @@ try {
         Close-Window
         Assert ((Test-Nothing) -and -not (Test-Path $oldApp) -and -not (Test-Path $realEntry) -and
             -not (Get-Links) -and -not (Get-Values)) 'removed, and not started again'
-        Assert ((Test-Path "$($newData[0])\mine.txt") -and (Test-Path "$($newData[1])\mine.txt")) 'both data folders stay'
+        Assert ((Test-OldData) -and (Test-NoNewData)) 'both data folders stay, under the old name'
 
         Write-Host 'A first installation of the new one, with the window'
         foreach ($dark in $true, $false) {
@@ -648,8 +668,7 @@ try {
             -not (Get-Values)) "installed in $newApp, nothing started"
         $uninstall = (Get-ItemProperty $realEntry).UninstallString
 
-        Write-Host 'Remove it and delete the data, with old folders beside the new ones'
-        Set-OldData
+        Write-Host 'Remove it and delete the data of the old folders, with the window'
         foreach ($dark in $true, $false) {
             Set-Theme $dark
             $null = [Desk]::Start("$uninstall /DELETEDATA")
@@ -660,23 +679,27 @@ try {
         Start-Work
         Picture 'removed-data-deleted'
         Close-Window
-        Assert (-not (Test-Path $newApp) -and -not (Test-Path $newData[0]) -and -not (Test-Path $newData[1])) `
-            'removed, with both data folders'
-        Assert ((Test-Path "$($oldData[0])\mine.txt") -and (Test-Path "$($oldData[1])\mine.txt")) `
-            'the old ones, which the app no longer uses, stay'
+        Assert (-not (Test-Path $newApp) -and (Test-NoOldData) -and (Test-NoNewData)) `
+            'removed, with both data folders, which were the old ones'
+
+        Write-Host 'Delete the data with folders of both names there'
+        Install $new
+        Set-Data $oldData
+        Set-Data $newData
+        $ended = Invoke-Silent "$new /REMOVE /SILENT /DELETEDATA"
+        Assert ($ended -eq 0 -and -not (Test-Path $newApp) -and (Test-NoNewData)) 'the folders in use are deleted'
+        Assert (Test-OldData) 'the old ones, which the app does not use then, stay'
         Remove-Item $oldData -Recurse
 
         Write-Host 'Update it without the window, autostart on, nothing running'
         Install-Released
-        Set-OldData
+        Set-Data $oldData
         Install $new
         Assert-Updated
         Assert ((Get-Links) -ceq 'Lampkey.lnk' -and (Test-Nothing)) "one shortcut, nothing started: $(Get-Links)"
-        Assert (-not (Test-Path $newData[0]) -and -not (Test-Path $newData[1]) -and
-            (Test-Path "$($oldData[0])\mine.txt")) 'setup leaves the data where it is'
+        Assert ((Test-OldData) -and (Test-NoNewData)) 'setup leaves the data where it is'
         Remove-Silently '/DELETEDATA'
-        Assert (-not (Test-Path $oldData[0]) -and -not (Test-Path $oldData[1]) -and -not (Test-Path $newData[0]) -and
-            -not (Test-Path $newData[1])) 'while only the old folders are there, /DELETEDATA deletes those'
+        Assert ((Test-NoOldData) -and (Test-NoNewData)) 'while only the old folders are there, /DELETEDATA deletes those'
 
         Write-Host 'Update it, turned off in Task Manager, the old shortcut leading elsewhere'
         Install-Released

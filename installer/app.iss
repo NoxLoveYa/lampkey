@@ -11,7 +11,8 @@
 ; Never change it: a new one would install beside the old version. 1.0.0 and 1.1.0 have it too.
 #define AppId "{E49F58C8-9759-4AE8-81D6-D6BA733A6670}"
 #define AppExe "lampkey.exe"
-; The old name of the app, up to 1.1.0. An update brings its autostart entry, shortcut, exe and data folders along.
+; The old name of the app, up to 1.1.0. An update brings its autostart entry, shortcut and exe along. Its data folders
+; keep the name and stay in use.
 #define OldName "led-setter"
 #define OldAppExe "led-setter.exe"
 #define OldDataDir "{userappdata}\led-setter"

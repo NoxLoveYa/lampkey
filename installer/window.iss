@@ -287,13 +287,18 @@ begin
     Result := Old;
 end;
 
-{ A link stays, with what is behind it: the folder itself or one in it. So does a folder that can't be looked at. }
+{ No link or junction is followed. One in the folder goes, at any depth: DelTree removes it and leaves what is behind it.
+  The folder itself stays when it is a link, with what is behind it, and so does one that can't be looked at. }
 procedure DeleteData(const Data: String);
 var
   Found: TFindRec;
   Path: String;
   IsDir, Kept: Boolean;
 begin
+  { Not DirExists: it takes a folder it can't look at for none. }
+  if Look(Data) = ThereNothing then
+    Exit;
+  TellWindow('step data');
   Kept := Look(Data) <> ThereFolder;
   if not Kept and FindFirst(Data + '\*', Found) then
     try
@@ -302,7 +307,7 @@ begin
         IsDir := Found.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0;
         if (Found.Name = '.') or (Found.Name = '..') then
           Continue;
-        if (IsDir and (Found.Attributes and ReparsePoint <> 0)) or not DelTree(Path, IsDir, True, True) then
+        if not DelTree(Path, IsDir, True, True) then
         begin
           Log('Not deleted: ' + Path);
           Kept := True;
@@ -318,7 +323,7 @@ end;
 <event('CurUninstallStepChanged')>
 procedure WindowUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Data: String;
+  Data, LocalData: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
@@ -331,12 +336,12 @@ begin
   { Lampkey: not under a running daemon, which writes there (DaemonRunning of setup.iss). }
   else if (CurUninstallStep = usPostUninstall) and DeletesData and ('{#DataDir}' <> '') and not DaemonRunning then
   begin
+    { Lampkey: two folders, both looked up before either goes. Windows may redirect both to one directory, where, with
+      the new one gone, the old one would pass for the folder in use. }
     Data := DataFolder(ExpandConstant('{#DataDir}'), ExpandConstant('{#OldDataDir}'));
-    { Not DirExists: it takes a folder it can't look at for none. }
-    if Look(Data) <> ThereNothing then
-    begin
-      TellWindow('step data');
-      DeleteData(Data);
-    end;
+    LocalData := DataFolder(ExpandConstant('{#LocalDataDir}'), ExpandConstant('{#OldLocalDataDir}'));
+    DeleteData(Data);
+    if CompareText(Data, LocalData) <> 0 then
+      DeleteData(LocalData);
   end;
 end;
