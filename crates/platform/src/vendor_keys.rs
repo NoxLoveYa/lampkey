@@ -4,6 +4,9 @@
 //! The interface is opened to read only and shared, so the vendor's own programs keep working, and **nothing is ever
 //! written to it**. One thread per open board waits for reports (no polling: it sleeps while no key moves) and passes
 //! on only the keys that went down or up. A change its owner could not take is told again until it is.
+//!
+//! The reader asks, as soon as it has a report with a change, whether its owner may use it: one made at a UAC prompt
+//! or a lock screen must not be handled later, when the user is back. A reader that was told no is done.
 
 use led_core::{KeyId, KeyInterface, provider::UsbMatch};
 
@@ -182,8 +185,8 @@ pub(crate) mod imp {
     use widestring::U16CString;
     use windows_sys::Win32::{
         Devices::HumanInterfaceDevice::{
-            GUID_DEVINTERFACE_HID, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FreePreparsedData,
-            HidD_GetPreparsedData, HidP_GetCaps,
+            GUID_DEVINTERFACE_HID, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FlushQueue,
+            HidD_FreePreparsedData, HidD_GetPreparsedData, HidP_GetCaps,
         },
         Foundation::{
             ERROR_DEVICE_NOT_CONNECTED, ERROR_IO_PENDING, GENERIC_READ, INVALID_HANDLE_VALUE,
@@ -206,6 +209,9 @@ pub(crate) mod imp {
 
     /// The wait before a change nobody took is told again.
     const RETRY_MS: u32 = 20;
+
+    /// How often a path is opened or read without success before it is left alone until it is plugged in again.
+    pub const MAX_TRIES: u32 = 5;
 
     /// The paths of the HID interfaces present right now.
     pub fn present_hid() -> io::Result<Vec<String>> {
@@ -233,6 +239,8 @@ pub(crate) mod imp {
         },
         /// The read failed with this OS error; the thread ends.
         Lost(i32),
+        /// A change was read while it may not be used. It is dropped and the thread ends.
+        Refused,
     }
 
     /// The open interfaces.
@@ -240,9 +248,16 @@ pub(crate) mod imp {
     pub struct Boards {
         interfaces: Interfaces,
         open: Vec<Open>,
-        /// Paths not to try again until they are plugged in anew: no retry loop, one log line.
-        failed: Vec<String>,
+        /// Paths that did not work, until they are plugged in anew or a reader of theirs is closed still reading.
+        failed: Vec<Failed>,
         next_id: u32,
+    }
+
+    struct Failed {
+        path: String,
+        tries: u32,
+        /// Not to be tried: until [`Boards::retry`], and for good after [`MAX_TRIES`].
+        waiting: bool,
     }
 
     struct Open {
@@ -281,7 +296,31 @@ pub(crate) mod imp {
 
         /// The path was plugged in: it is worth a new try.
         pub fn arrived(&mut self, path: &str) {
-            self.failed.retain(|p| !p.eq_ignore_ascii_case(path));
+            self.failed.retain(|f| !f.path.eq_ignore_ascii_case(path));
+        }
+
+        /// The interfaces are about to be opened again after having been shut (resume, unlock, the desktop is
+        /// back): what did not work gets one more try. No retry loop: only this asks for one.
+        pub fn retry(&mut self) {
+            for failed in &mut self.failed {
+                failed.waiting = failed.tries >= MAX_TRIES;
+            }
+        }
+
+        /// `path` did not work. `true` the first time, the one worth a log line.
+        fn fail(&mut self, path: String) -> bool {
+            let known = |f: &&mut Failed| f.path.eq_ignore_ascii_case(&path);
+            if let Some(failed) = self.failed.iter_mut().find(known) {
+                failed.tries += 1;
+                failed.waiting = true;
+                return false;
+            }
+            self.failed.push(Failed {
+                path,
+                tries: 1,
+                waiting: true,
+            });
+            true
         }
 
         /// The path was unplugged, also when it is back already: its reader is dead. Returns that reader's id.
@@ -294,18 +333,27 @@ pub(crate) mod imp {
             Some(self.open.remove(at).id)
         }
 
-        /// The read of `id` failed. `false`: it was closed already.
-        pub fn lost(&mut self, id: u32) -> bool {
-            let Some(at) = self.open.iter().position(|o| o.id == id) else {
-                return false;
-            };
-            self.failed.push(self.open.remove(at).path);
-            true
+        /// The read of `id` failed. `None`: it was closed already. `Some(true)`: the first failure of its path.
+        pub fn lost(&mut self, id: u32) -> Option<bool> {
+            let at = self.open.iter().position(|o| o.id == id)?;
+            let path = self.open.remove(at).path;
+            Some(self.fail(path))
         }
 
-        /// Ends every reader. Returns their ids.
+        /// Whether `id` is open.
+        pub fn holds(&self, id: u32) -> bool {
+            self.open.iter().any(|o| o.id == id)
+        }
+
+        /// Ends every reader. Returns their ids. A path that was still being read has worked: its failures are
+        /// forgotten.
         pub fn close(&mut self) -> Vec<u32> {
-            self.open.drain(..).map(|o| o.id).collect()
+            let failed = &mut self.failed;
+            let ended = self.open.drain(..).map(|o| {
+                failed.retain(|f| !f.path.eq_ignore_ascii_case(&o.path));
+                o.id
+            });
+            ended.collect()
         }
 
         #[cfg(test)]
@@ -313,12 +361,13 @@ pub(crate) mod imp {
             self.open.iter().map(|o| o.id).collect()
         }
 
-        /// Makes what is open match what `present` says is plugged in. `report` makes the callback of a new reader
-        /// from its id.
+        /// Makes what is open match what `present` says is plugged in. A new reader uses what it reads only while
+        /// `allowed` says so, asked on its thread; `report` makes its callback from its id.
         pub fn sync<F: Fn(Report) -> bool + Send + 'static>(
             &mut self,
             present: fn() -> io::Result<Vec<String>>,
             open: Opener,
+            allowed: impl Fn() -> bool + Clone + Send + 'static,
             report: impl Fn(u32) -> F,
         ) -> Changes {
             let mut changes = Changes::default();
@@ -340,10 +389,11 @@ pub(crate) mod imp {
                 }
                 keep
             });
-            self.failed.retain(|p| there(p));
+            self.failed.retain(|f| there(&f.path));
             for path in &present {
+                let waits = |f: &Failed| f.waiting && f.path.eq_ignore_ascii_case(path);
                 let known = self.open.iter().any(|o| o.path.eq_ignore_ascii_case(path))
-                    || self.failed.iter().any(|p| p.eq_ignore_ascii_case(path));
+                    || self.failed.iter().any(waits);
                 let Some(usb) = parse_hid_path(path).filter(|_| !known) else {
                     continue;
                 };
@@ -353,7 +403,8 @@ pub(crate) mod imp {
                 let id = self.next_id;
                 let started = open(path, interface.usage_page).and_then(|found| match found {
                     Some((file, len)) => {
-                        Reader::start(file, len, interface.keys_down, report(id)).map(Some)
+                        let (keys_down, allowed) = (interface.keys_down, allowed.clone());
+                        Reader::start(file, len, keys_down, allowed, report(id)).map(Some)
                     }
                     None => Ok(None), // another collection of the board
                 });
@@ -374,13 +425,17 @@ pub(crate) mod imp {
                     }
                     Ok(None) => {}
                     Err(e) => {
+                        let level = if self.fail(path.clone()) {
+                            failure_level(&e)
+                        } else {
+                            log::Level::Debug
+                        };
                         log::log!(
-                            failure_level(&e),
+                            level,
                             "cannot open the key interface of {:04x}:{:04x}, its keys come from Raw Input: {e}",
                             usb.vid,
                             usb.pid
                         );
-                        self.failed.push(path.clone());
                     }
                 }
             }
@@ -421,6 +476,12 @@ pub(crate) mod imp {
             }
         };
         let file = create_file(&path, GENERIC_READ, FILE_FLAG_OVERLAPPED)?;
+        // Nothing the driver may hold from before now is read: it could be from a time when nobody may listen. This
+        // empties the queue of this handle in Windows; nothing goes to the keyboard.
+        // SAFETY: an open HID handle.
+        if unsafe { HidD_FlushQueue(file.as_raw_handle()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
         Ok(Some((file, len)))
     }
 
@@ -465,11 +526,13 @@ pub(crate) mod imp {
     }
 
     impl Reader {
-        /// `file` must be open for overlapped reads; `len` is the longest report.
+        /// `file` must be open for overlapped reads; `len` is the longest report. `allowed` is asked on the new
+        /// thread about each change as soon as it is read.
         pub fn start(
             file: OwnedHandle,
             len: usize,
             keys_down: fn(&[u8], Usages) -> Option<Usages>,
+            allowed: impl Fn() -> bool + Send + 'static,
             report: impl Fn(Report) -> bool + Send + 'static,
         ) -> io::Result<Self> {
             let stop = Arc::new(event()?);
@@ -477,15 +540,17 @@ pub(crate) mod imp {
             let thread = thread::Builder::new().name("lampkey-keys".into()).spawn({
                 let stop = Arc::clone(&stop);
                 move || {
-                    if let Err(e) = read(&file, &stop, &ready, len, keys_down, &report) {
-                        let lost = Report::Lost(e.raw_os_error().unwrap_or(0));
-                        // Untold, the keys of this board would stay down.
-                        // SAFETY: the event is open as long as `stop`.
-                        while !report(lost)
-                            && unsafe { WaitForSingleObject(stop.as_raw_handle(), RETRY_MS) }
-                                == WAIT_TIMEOUT
-                        {}
-                    }
+                    let end = match read(&file, &stop, &ready, len, keys_down, &allowed, &report) {
+                        Ok(End::Stopped) => return,
+                        Ok(End::Refused) => Report::Refused,
+                        Err(e) => Report::Lost(e.raw_os_error().unwrap_or(0)),
+                    };
+                    // Untold, the keys of this board would stay down.
+                    // SAFETY: the event is open as long as `stop`.
+                    while !report(end)
+                        && unsafe { WaitForSingleObject(stop.as_raw_handle(), RETRY_MS) }
+                            == WAIT_TIMEOUT
+                    {}
                 }
             })?;
             Ok(Self {
@@ -521,15 +586,24 @@ pub(crate) mod imp {
         true
     }
 
-    /// Reads until `stop` is signalled (`Ok`) or a read fails.
+    /// Why [`read`] ended, short of a failed read.
+    enum End {
+        /// `stop` was signalled.
+        Stopped,
+        /// A change may not be used.
+        Refused,
+    }
+
+    /// Reads until `stop` is signalled, a change is not `allowed` or a read fails.
     fn read(
         file: &OwnedHandle,
         stop: &OwnedHandle,
         ready: &OwnedHandle,
         len: usize,
         keys_down: fn(&[u8], Usages) -> Option<Usages>,
+        allowed: &impl Fn() -> bool,
         report: &impl Fn(Report) -> bool,
-    ) -> io::Result<()> {
+    ) -> io::Result<End> {
         let mut buffer = vec![0u8; len];
         // The keys down as the board last said, and as the owner has taken them.
         let mut last = Usages::default();
@@ -581,7 +655,7 @@ pub(crate) mod imp {
                     GetOverlappedResult(file, &overlapped, &mut read, 1);
                 }
                 return if woke == WAIT_OBJECT_0 {
-                    Ok(())
+                    Ok(End::Stopped)
                 } else {
                     Err(failed)
                 };
@@ -594,6 +668,11 @@ pub(crate) mod imp {
             let Some(keys) = report_read.and_then(|bytes| keys_down(bytes, last)) else {
                 continue;
             };
+            // Asked now, not only when it is handled. Reports that change nothing are never used, so for them (a
+            // key's travel, many times a second) Windows is not asked.
+            if keys != last && !allowed() {
+                return Ok(End::Refused);
+            }
             last = keys;
         }
     }
@@ -618,7 +697,7 @@ pub(crate) mod imp {
         use super::*;
 
         /// Byte 1 is the usage that is down, 0 for none.
-        fn one_key(report: &[u8], _: Usages) -> Option<Usages> {
+        pub(crate) fn one_key(report: &[u8], _: Usages) -> Option<Usages> {
             let mut keys = Usages::default();
             if report[1] != 0 {
                 keys.insert(report[1]);
@@ -657,13 +736,19 @@ pub(crate) mod imp {
             let start = || {
                 let (server, client) = pipe();
                 let (tx, rx) = mpsc::channel();
-                let reader = Reader::start(client, 2, one_key, move |r| {
-                    tx.send(match r {
-                        Report::Key { usage, down } => Some((usage, down)),
-                        Report::Lost(_) => None,
-                    })
-                    .is_ok()
-                })
+                let reader = Reader::start(
+                    client,
+                    2,
+                    one_key,
+                    || true,
+                    move |r| {
+                        tx.send(match r {
+                            Report::Key { usage, down } => Some((usage, down)),
+                            Report::Lost(_) | Report::Refused => None,
+                        })
+                        .is_ok()
+                    },
+                )
                 .unwrap();
                 (server, reader, rx)
             };
@@ -689,14 +774,20 @@ pub(crate) mod imp {
             let (tx, rx) = mpsc::channel();
             let (releases, losses) = (AtomicU32::new(0), AtomicU32::new(0));
             // The first release and the first loss are not taken, as when a message queue is full.
-            let _reader = Reader::start(client, 2, one_key, move |r| {
-                let (told, tries) = match r {
-                    Report::Key { usage, down: true } => return tx.send(Some(usage)).is_ok(),
-                    Report::Key { .. } => (Some(0), &releases),
-                    Report::Lost(_) => (None, &losses),
-                };
-                tries.fetch_add(1, Ordering::Relaxed) > 0 && tx.send(told).is_ok()
-            })
+            let _reader = Reader::start(
+                client,
+                2,
+                one_key,
+                || true,
+                move |r| {
+                    let (told, tries) = match r {
+                        Report::Key { usage, down: true } => return tx.send(Some(usage)).is_ok(),
+                        Report::Key { .. } => (Some(0), &releases),
+                        Report::Lost(_) | Report::Refused => (None, &losses),
+                    };
+                    tries.fetch_add(1, Ordering::Relaxed) > 0 && tx.send(told).is_ok()
+                },
+            )
             .unwrap();
             device.write_all(&[0, 4]).unwrap();
             assert_eq!(rx.recv_timeout(wait), Ok(Some(4)));

@@ -115,8 +115,8 @@ pub fn present_usb() -> io::Result<Vec<UsbId>> {
 
 #[cfg(windows)]
 pub(crate) use imp::{
-    interface_path, on_console, present_interfaces, session_locked, unwatch_session,
-    watch_interfaces, watch_session,
+    display_change, interface_path, on_console, present_interfaces, session_locked,
+    unwatch_display, unwatch_session, watch_display, watch_interfaces, watch_session,
 };
 
 /// Whether `own`, the session of this process, is `console`, the one attached to the PC's own screen and keyboard
@@ -169,7 +169,7 @@ fn hex4(text: &str) -> Option<u16> {
 
 #[cfg(windows)]
 mod imp {
-    use std::{cell::RefCell, io, mem, ptr};
+    use std::{cell::RefCell, io, mem, ptr, sync::OnceLock};
 
     use widestring::{U16CStr, U16CString};
     use windows_sys::{
@@ -312,17 +312,9 @@ mod imp {
             }
             // Both registrations may fail (a remote session, an old system): not fatal.
             let session = watch_session(hwnd);
-            // SAFETY: `hwnd` is our window and `DISPLAY_STATE` a valid GUID; the handle is a window recipient.
-            let power = unsafe {
-                RegisterPowerSettingNotification(hwnd, &DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE)
-            };
-            let power = (power != 0).then_some(power);
-            if power.is_none() {
-                log::warn!(
-                    "no display power notifications: {}",
-                    io::Error::last_os_error()
-                );
-            }
+            let power = watch_display(hwnd)
+                .inspect_err(|e| log::warn!("no display power notifications: {e}"))
+                .ok();
             window.notification = notification;
             window.session = session;
             window.power = power;
@@ -353,6 +345,24 @@ mod imp {
         unsafe { WTSUnRegisterSessionNotification(hwnd) };
     }
 
+    /// Asks for `WM_POWERBROADCAST` on `hwnd` when the display turns off or on; Windows sends the current state right
+    /// away. The caller ends it with [`unwatch_display`].
+    pub(crate) fn watch_display(hwnd: HWND) -> io::Result<HPOWERNOTIFY> {
+        // SAFETY: `hwnd` is the caller's window and `DISPLAY_STATE` a valid GUID; the handle is a window recipient.
+        let power = unsafe {
+            RegisterPowerSettingNotification(hwnd, &DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE)
+        };
+        if power == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(power)
+    }
+
+    pub(crate) fn unwatch_display(power: HPOWERNOTIFY) {
+        // SAFETY: a registration made by `watch_display`, ended once.
+        unsafe { UnregisterPowerSettingNotification(power) };
+    }
+
     /// Whether this session is locked right now; `None` when Windows does not say.
     pub(crate) fn session_locked() -> Option<bool> {
         match session_flags() {
@@ -367,15 +377,21 @@ mod imp {
     /// Whether this process's session is the one at the PC's own screen and keyboard: not switched away from, not a
     /// remote one. Unknown: no.
     pub(crate) fn on_console() -> bool {
+        // SAFETY: takes no argument.
+        let console = unsafe { WTSGetActiveConsoleSessionId() };
+        is_console(own_session(), console)
+    }
+
+    /// The session of this process. A process never changes its session, so it is asked until Windows has said it.
+    fn own_session() -> Option<u32> {
+        static OWN: OnceLock<u32> = OnceLock::new();
+        if let Some(&own) = OWN.get() {
+            return Some(own);
+        }
         let mut own = 0;
-        // SAFETY: the id of this process and a valid out pointer; the console's id takes no argument.
-        let (known, console) = unsafe {
-            (
-                ProcessIdToSessionId(GetCurrentProcessId(), &mut own) != 0,
-                WTSGetActiveConsoleSessionId(),
-            )
-        };
-        is_console(known.then_some(own), console)
+        // SAFETY: the id of this process and a valid out pointer.
+        let known = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut own) } != 0;
+        known.then(|| *OWN.get_or_init(|| own))
     }
 
     /// Asks for `WM_DEVICECHANGE` on `hwnd` about the interfaces of `class`. Null when Windows refuses (the last
@@ -439,7 +455,7 @@ mod imp {
             // SAFETY: every handle came from `new` and is released once, on its thread.
             unsafe {
                 if let Some(power) = self.power {
-                    UnregisterPowerSettingNotification(power);
+                    unwatch_display(power);
                 }
                 if self.session {
                     unwatch_session(self.hwnd);
@@ -477,9 +493,7 @@ mod imp {
                 0
             }
             WM_POWERBROADCAST => {
-                if wparam == PBT_POWERSETTINGCHANGE as usize
-                    && let Some(event) = display_state(lparam)
-                {
+                if let Some(event) = display_change(wparam, lparam) {
                     emit_power(event);
                 }
                 1 // TRUE
@@ -509,10 +523,11 @@ mod imp {
         });
     }
 
-    /// The display event in the `POWERBROADCAST_SETTING` a `PBT_POWERSETTINGCHANGE` points to.
-    fn display_state(lparam: LPARAM) -> Option<PowerEvent> {
+    /// The display event in a `WM_POWERBROADCAST`: the `POWERBROADCAST_SETTING` a `PBT_POWERSETTINGCHANGE` points
+    /// to.
+    pub(crate) fn display_change(wparam: WPARAM, lparam: LPARAM) -> Option<PowerEvent> {
         let setting = lparam as *const POWERBROADCAST_SETTING;
-        if setting.is_null() {
+        if wparam != PBT_POWERSETTINGCHANGE as usize || setting.is_null() {
             return None;
         }
         // SAFETY: for this message Windows passes a POWERBROADCAST_SETTING followed by `DataLength` bytes of
