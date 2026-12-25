@@ -13,8 +13,8 @@ use crate::private;
 
 /// Gives the running `exe` another name, in the temporary folder or beside `folder` where that one is on another disk,
 /// and puts a copy of it, which does not run, in its place. Returns the other name, to be deleted once this program has
-/// ended; `None`: there is none to delete. An error: nothing could be put back at the path, and the exe is where the
-/// error says.
+/// ended; `None`: there is none to delete. An error: nothing could be put back at the path, and a whole exe is where
+/// the error says.
 pub fn swap(exe: &Path, folder: &Path) -> Result<Option<PathBuf>, PathBuf> {
     let Ok(name) = private::random() else {
         return Ok(None);
@@ -66,12 +66,12 @@ fn swap_with(
                     || rename(&other, exe).is_ok()
                     || copy_new(&other, exe).is_ok()
             });
+        if !there {
+            // Both stay: a virus scanner that took the one may have left the other.
+            return Err(if copy.exists() { copy } else { other });
+        }
         let _ = fs::remove_file(&copy);
-        return if there {
-            Ok(Some(other).filter(|other| other.exists()))
-        } else {
-            Err(other)
-        };
+        return Ok(Some(other).filter(|other| other.exists()));
     }
     Ok(None)
 }
@@ -275,9 +275,36 @@ mod tests {
             },
         );
         drop(held);
-        assert_eq!(other, Err(out.clone()));
+        let copy = other.unwrap_err();
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "the exe");
         assert_eq!(fs::read_to_string(&out).unwrap(), "the exe");
-        assert_eq!(left(&out), ["out.exe"]);
         assert!(names(exe.parent().unwrap()).is_empty());
+
+        // The renamed exe is taken away: the copy is named. Or the copy is: the exe is copied back, as nothing holds it.
+        for lose_copy in [false, true] {
+            let (_scratch, exe, out) = folders(&format!("swap-taken-{lose_copy}"));
+            let other = swap_with(
+                &exe,
+                [out.clone()],
+                |_, _| no(),
+                |from, to| {
+                    if from == exe {
+                        return fs::rename(from, to);
+                    }
+                    if lose_copy && from != out {
+                        let _ = fs::remove_file(from);
+                    } else if !lose_copy {
+                        let _ = fs::remove_file(&out);
+                    }
+                    no()
+                },
+            );
+            if lose_copy {
+                assert_eq!(other, Ok(Some(out)));
+                assert_eq!(fs::read_to_string(&exe).unwrap(), "the exe");
+            } else {
+                assert_eq!(fs::read_to_string(other.unwrap_err()).unwrap(), "the exe");
+            }
+        }
     }
 }
