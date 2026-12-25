@@ -299,9 +299,6 @@ impl RawInputHandle {
         #[cfg(windows)]
         imp::post_check_held(self.hwnd);
     }
-
-    /// Does nothing: the window hears of the display itself. Kept for the daemon, which still calls it.
-    pub fn set_display_off(&self, _off: bool) {}
 }
 
 #[cfg(windows)]
