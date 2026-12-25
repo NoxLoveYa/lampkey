@@ -451,6 +451,33 @@ mod tests {
         assert_eq!(fake.mode(), 5);
     }
 
+    /// Command 7 saves the selected set too, and after our pages that is ours: dark after the next replug.
+    #[test]
+    fn a_board_in_its_custom_mode_keeps_its_own_set_selected() {
+        let fake = FakeKeyboard::default();
+        fake.set_mode(crate::packet::CUSTOM_MODE);
+        let (mut provider, dev, layout) = open(&fake);
+        let asked = fake.written().len();
+        for way in [0, 1] {
+            provider.test_board().unwrap().set_way(&dev, way).unwrap();
+            provider
+                .write_frame(&dev, &layout, &frame(&layout, KeyId::Escape))
+                .unwrap();
+            assert_eq!(fake.lit(), [(22, Rgb::new(255, 0, 0))]);
+        }
+        provider.restore(&dev).unwrap();
+        let writes = fake.written();
+        assert!(
+            writes[asked..]
+                .iter()
+                .all(|r| r[1] != CMD_LIGHTING || r[2] == 1),
+            "command 7 only ever read"
+        );
+        assert_eq!(fake.saved_selection(), 0);
+        // The stand-in's set 0 counts up byte by byte.
+        assert_eq!(fake.lit()[1], (1, Rgb::new(3, 4, 5)));
+    }
+
     #[test]
     fn a_replugged_board_gets_the_whole_frame_again() {
         let fake = FakeKeyboard::default();

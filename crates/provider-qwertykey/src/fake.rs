@@ -150,6 +150,20 @@ impl FakeKeyboard {
         self.state().pages_reach_flash = on;
     }
 
+    /// The user had chosen this lighting mode before.
+    #[cfg(test)]
+    pub fn set_mode(&self, mode: u8) {
+        let mut state = self.state();
+        state.lighting[0] = mode;
+        state.saved.0[0] = mode;
+    }
+
+    /// The colour set its custom mode shows after a replug.
+    #[cfg(test)]
+    pub fn saved_selection(&self) -> u8 {
+        self.state().saved.1
+    }
+
     /// The lighting mode it is in.
     pub fn mode(&self) -> u8 {
         self.state().lighting[0]

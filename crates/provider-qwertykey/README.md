@@ -37,10 +37,12 @@ from it.
 
 - **Two ways to send.** Colour pages only; or command 7 to mode 10 first, for a board that shows nothing with pages
   alone. The keyboard test tries the second when the first shows nothing, and the one that worked is kept.
-- **Putting the lighting back** is one command 7 with what was read before the first change. A board that was in mode
-  10 before and got no command 7 gets none now either.
-- **Which custom set was selected** (0 or 1) cannot be chosen again if command 7 was sent while set 2 was selected.
-  The user picks their set on the keyboard.
+- **Putting the lighting back** is one command 7 with what was read before the first change.
+- **A board in its custom mode (10) never gets command 7.** That command also saves which set is selected, and after
+  our pages that is set 2, which is empty after a replug. Its own set is read before the first change and shown again
+  as live colours; a replug selects it again.
+- **A board in another mode** ends with set 2 saved as the selected one. Nothing shows that until its custom mode is
+  chosen, which may then be dark. The keyboard's own key for the custom mode selects set 0 again (firmware).
 - **Never sent:** the serial number command, anything to the bootloader (`2E3C:2F00`), and any write to sets 0 or 1.
 
 ## Without the keyboard

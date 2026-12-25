@@ -50,6 +50,8 @@ type Data = [u8; REPORT_LEN - 1];
 pub struct Changes {
     /// Read before the first change; `None` while nothing changed, or when the board did not say.
     original: Option<Lighting>,
+    /// The colours of the saved set a board in its custom mode was showing.
+    custom: Option<[Rgb; SLOTS]>,
     changed: bool,
     /// Command 7 was sent, so what we set is saved in the board and survives a replug.
     saved: bool,
@@ -210,16 +212,37 @@ impl Board {
         Ok(None)
     }
 
+    /// What the custom mode shows, when that is a saved set.
+    fn custom_colours(&mut self, trace: &mut Trace) -> io::Result<Option<[Rgb; SLOTS]>> {
+        let set = match self.current_set(trace)? {
+            Some(0) => SavedSet::Zero,
+            Some(1) => SavedSet::One,
+            _ => return Ok(None),
+        };
+        Ok(self.saved_set(trace, set)?.map(|bytes| {
+            let mut colours = [Rgb::BLACK; SLOTS];
+            for (to, c) in colours.iter_mut().zip(bytes.as_chunks::<3>().0) {
+                *to = Rgb::new(c[0], c[1], c[2]);
+            }
+            colours
+        }))
+    }
+
     /// Before the first change: remembers the lighting, and for [`Way::SwitchFirst`] switches the mode.
     fn prepare(&mut self, trace: &mut Trace) -> io::Result<()> {
         if !self.changes.changed {
             self.changes.original = self.lighting(trace)?;
+            if self.changes.original.is_some_and(|l| l.mode == CUSTOM_MODE) {
+                self.changes.custom = self.custom_colours(trace)?;
+            }
             self.changes.changed = true;
         }
-        // Without the original there would be nothing to put back, and command 7 is saved in the board.
+        // Without the original there would be nothing to put back, and command 7 is saved in the board. One in its
+        // custom mode started that mode itself, and command 7 would save our colour set as the selected one.
         if self.way == Way::SwitchFirst
             && !self.switched
             && let Some(original) = self.changes.original
+            && original.mode != CUSTOM_MODE
         {
             let custom = Lighting {
                 mode: CUSTOM_MODE,
@@ -291,16 +314,18 @@ impl Board {
     }
 
     /// Gives the board its own lighting back with one command 7, if we changed anything. A board that was in its
-    /// custom mode before and got no command 7 from us gets none now either: writing it would save our colour set as
-    /// the selected one, and a replug brings its own back.
+    /// custom mode never gets command 7, which would save our colour set as the selected one: it is shown the colours
+    /// of its own set as live colours, and a replug selects that set again.
     pub fn restore(&mut self, trace: &mut Trace) -> io::Result<()> {
         if !self.changes.changed {
             return Ok(());
         }
-        if let Some(original) = self.changes.original
-            && (original.mode != CUSTOM_MODE || self.changes.saved)
-        {
-            self.send(trace, Kind::SetLighting, &Report::set_lighting(&original))?;
+        match (self.changes.original, self.changes.custom) {
+            (Some(original), _) if original.mode != CUSTOM_MODE => {
+                self.send(trace, Kind::SetLighting, &Report::set_lighting(&original))?;
+            }
+            (_, Some(colours)) => self.show(trace, &colours)?,
+            _ => {}
         }
         self.changes = Changes::default();
         self.forget_shown();
