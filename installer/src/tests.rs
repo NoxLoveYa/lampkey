@@ -242,7 +242,7 @@ fn pictures() {
     shot(&dir, "7-longer-failed-150");
 }
 
-// led-setter: a picture drawn half a pixel off has its border on the left and above, and none on the other two sides.
+// Lampkey: a picture drawn half a pixel off has its border on the left and above, and none on the other two sides.
 // 64 px at 100 % to 200 %.
 #[test]
 fn the_icon_is_whole() {
