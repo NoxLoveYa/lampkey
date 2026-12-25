@@ -1,7 +1,11 @@
 //! Hardware smoke checks of the profile requests, the effects and the key source against a running daemon.
 //!
 //! Start the daemon (`LAMPKEY_INSTANCE=<label> lampkey.exe --tray`) with a keyboard plugged in, then run this
-//! with the same `LAMPKEY_INSTANCE`:
+//! with the same `LAMPKEY_INSTANCE`.
+//!
+//! The static checks (the default), `animate`, `react` and `watch` read frames, which the daemon gives to Lampkey's
+//! own window only: for them build it with `cargo build -p lampkey --release --features smoke-clients`. That build
+//! is never shipped: build again without the feature before `scripts\installer.ps1` packages `target\release`.
 //!
 //! ```text
 //! cargo run -p daemon --example profile_smoke --release                  # static profiles, draft, preview

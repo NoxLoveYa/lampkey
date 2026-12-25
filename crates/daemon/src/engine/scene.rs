@@ -51,7 +51,8 @@ pub struct Scene {
     pub layout_id: String,
     grid: KeyGrid,
     renderer: Box<dyn Renderer>,
-    listens: bool,
+    /// Whether an effect of this scene reads keys.
+    pub listens: bool,
     last_t: Option<Duration>,
     next: Next,
     /// A reactive effect was animating at the last render: the scene runs at the reactive rate until it stops.

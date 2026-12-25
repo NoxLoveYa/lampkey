@@ -1,7 +1,11 @@
 //! Hardware smoke check of a running daemon through its real pipe: no window, no input.
 //!
 //! Start the daemon first (`LAMPKEY_INSTANCE=<label> lampkey.exe --tray`, `LAMPKEY_LOG=debug` to see the
-//! provider write times), then run this with the same `LAMPKEY_INSTANCE`:
+//! provider write times), then run this with the same `LAMPKEY_INSTANCE`.
+//!
+//! It reads frames, which the daemon gives to Lampkey's own window only, so build the daemon with
+//! `cargo build -p lampkey --release --features smoke-clients`. That build is never shipped: build again without the
+//! feature before `scripts\installer.ps1` packages `target\release`.
 //!
 //! ```text
 //! cargo run -p daemon --example ipc_smoke --release            # a board is plugged in

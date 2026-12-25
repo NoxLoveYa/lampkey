@@ -296,7 +296,7 @@ impl Engine {
     }
 
     /// Ends every key the engine thinks is down, in every scene: after a lock the releases went to another
-    /// desktop and never arrive.
+    /// desktop and never arrive, and after key reading ends none is heard.
     fn release_keys(&mut self) {
         let down = std::mem::take(&mut self.input.down);
         if down.is_empty() {
@@ -368,15 +368,20 @@ impl Engine {
         self.scenes.keys().cloned().collect()
     }
 
-    /// Raw Input is registered only while an effect reads keys or someone watches the preview.
+    /// Raw Input is registered only while an effect on a connected keyboard reads keys or someone watches the preview.
     fn update_input(&mut self) {
-        let want = should_register(self.profile().needs_input(), self.preview.has_clients());
+        let effect_needs = self
+            .devices
+            .iter()
+            .any(|d| d.connected() && self.scenes.get(&d.id).is_some_and(|scene| scene.listens));
+        let want = should_register(effect_needs, self.preview.has_clients());
         if want == self.input.registered {
             return;
         }
         self.input.registered = want;
         if !want {
-            self.input.down.clear();
+            // No release will be heard any more: a key held now must not stay lit when its board comes back.
+            self.release_keys();
             self.push_previews();
         }
         self.host.input_registered(want);
