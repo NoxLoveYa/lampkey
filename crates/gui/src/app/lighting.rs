@@ -115,6 +115,7 @@ fn sub_line(head: &Head, layers: &[Layer], description: Option<&str>) -> (String
                 "",
             ),
             Trouble::Device(why) => (sentence(why), "Try again"),
+            Trouble::Untested(why, action) => ((*why).to_owned(), action),
         };
     }
     let line = if head.first_run {
@@ -349,6 +350,12 @@ impl App {
                 }
             }
             Some(Trouble::Device(_)) => self.retry_devices(),
+            Some(Trouble::Untested(..)) => {
+                let device = self.state.borrow().selected.clone();
+                if let Some(device) = device {
+                    self.start_test(&device);
+                }
+            }
             None => {}
         }
     }

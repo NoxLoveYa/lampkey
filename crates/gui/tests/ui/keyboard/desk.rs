@@ -161,6 +161,9 @@ impl Desk {
                         | Tag::CalLayout(_)
                         | Tag::CalShow(_)
                         | Tag::CalEnd(_)
+                        | Tag::TestStart(_)
+                        | Tag::TestAnswer(_)
+                        | Tag::TestEnd
                 )
             })
             .map(|(request, _)| request)

@@ -3,6 +3,7 @@
 
 use led_core::{
     DeviceId, LayoutStatus, LayoutVariant,
+    board_test::TestStatus,
     device::{DeviceEntry, DeviceStatus, SdkOffer},
 };
 
@@ -20,6 +21,9 @@ pub enum StateAction {
     Retry,
     /// Opens the consent dialog of the driver the keyboard needs.
     InstallSdk,
+    /// Opens the keyboard test.
+    Test,
+    TestAgain,
 }
 
 impl StateAction {
@@ -27,6 +31,8 @@ impl StateAction {
         match self {
             StateAction::Retry => "Try again",
             StateAction::InstallSdk => "Install driver",
+            StateAction::Test => "Test it",
+            StateAction::TestAgain => "Test again",
         }
     }
 }
@@ -57,13 +63,41 @@ pub fn install_offer(entry: &DeviceEntry) -> Option<&SdkOffer> {
     }
 }
 
-/// Lighting can draw and paint this device: it has a layout and the board answers.
+/// The board is there and answers.
+fn answers(entry: &DeviceEntry) -> bool {
+    matches!(
+        entry.status,
+        DeviceStatus::Ready | DeviceStatus::LayoutGuessed | DeviceStatus::UnknownModel
+    )
+}
+
+/// Lighting can draw and paint this device: it has a layout, the board answers, and it needs no test first.
 pub fn is_usable(entry: &DeviceEntry) -> bool {
-    entry.layout.is_some()
-        && matches!(
-            entry.status,
-            DeviceStatus::Ready | DeviceStatus::LayoutGuessed | DeviceStatus::UnknownModel
-        )
+    entry.layout.is_some() && answers(entry) && entry.test.is_none_or(TestStatus::may_light)
+}
+
+/// The keyboard test can run on it now.
+pub fn can_test(entry: &DeviceEntry) -> bool {
+    entry.test.is_some() && answers(entry)
+}
+
+/// Why led-setter leaves the light of a board alone until its test went well, and what the button to the test says.
+/// `None` for a board that may be lit.
+pub fn needs_test(entry: &DeviceEntry) -> Option<(&'static str, StateAction)> {
+    if !answers(entry) {
+        return None;
+    }
+    match entry.test? {
+        TestStatus::New | TestStatus::Later => Some((
+            "Not tested yet, so led-setter leaves its light alone.",
+            StateAction::Test,
+        )),
+        TestStatus::Failed => Some((
+            "The test found a problem, so led-setter leaves its light alone.",
+            StateAction::TestAgain,
+        )),
+        TestStatus::Passed => None,
+    }
 }
 
 /// The state in a word or two, for a row of a menu.
@@ -85,11 +119,20 @@ pub fn state(entry: &DeviceEntry) -> State {
         trouble: true,
         action,
     };
+    if let Some((text, action)) = needs_test(entry) {
+        return trouble(text, Some(action));
+    }
+    // A board that was tested can be tested again: with a new version of led-setter, or of the keyboard.
+    let again = entry.test.is_some().then_some(StateAction::TestAgain);
     match &entry.status {
         DeviceStatus::Ready | DeviceStatus::LayoutGuessed => State {
-            text: "Connected".into(),
+            text: if again.is_some() {
+                "Connected. Its test went well.".into()
+            } else {
+                "Connected".into()
+            },
             trouble: false,
-            action: None,
+            action: again,
         },
         DeviceStatus::SdkMissing if entry.sdk_offer.is_some() => trouble(
             "This keyboard needs a driver before led-setter can light it.",
@@ -103,7 +146,7 @@ pub fn state(entry: &DeviceEntry) -> State {
             text: "Connected. The driver does not know this model, so its keys are a plain grid."
                 .into(),
             trouble: false,
-            action: None,
+            action: again,
         },
         DeviceStatus::Disconnected => trouble(
             "Unplugged. Its light comes back when you plug it in.",

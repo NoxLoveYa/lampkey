@@ -12,6 +12,7 @@ use gui::{
 use led_core::{
     DeviceId, EffectKind, EffectSpec, Frame, KeyId, Layer, Layout, LayoutStatus, LayoutVariant,
     Profile, ProfileId, Rgb, Settings,
+    board_test::{BoardTestState, TestStep},
     device::{DeviceEntry, DeviceLayout, DeviceStatus, Event},
     ipc::{Request, Response},
     profile::{ActiveProfile, ProfileList},
@@ -347,6 +348,16 @@ impl Fake {
                 self.settings = s.clone();
                 (Response::Ok, vec![])
             }
+            // The introduction; the tests say the steps after it.
+            Request::StartBoardTest { .. } => (
+                Response::BoardTest(BoardTestState::Step {
+                    step: TestStep::Intro,
+                    step_no: 1,
+                    steps: 10,
+                    seq: 1,
+                }),
+                vec![],
+            ),
             _ => (Response::Ok, vec![]),
         }
     }

@@ -10,6 +10,7 @@ use super::{
     assign::{self, NONE_ID, NONE_NAME},
     lists::Lists,
 };
+use crate::devices;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
@@ -52,6 +53,7 @@ pub fn line(entry: &DeviceEntry, lists: &Lists) -> Line {
     let why_not = match entry.status {
         DeviceStatus::SdkMissing => "Install the driver first",
         DeviceStatus::Error(_) | DeviceStatus::Disconnected => "Connect the keyboard first",
+        _ if devices::needs_test(entry).is_some() => "Test the keyboard first",
         _ => "",
     };
     if entry.switch.is_none() && matches!(entry.status, DeviceStatus::SdkMissing) {

@@ -36,6 +36,7 @@ impl Area for Keyboard {
         on!(app, ui, on_leave, |a| a.leave_task());
         app.wire_setup(&ui);
         app.wire_check(&ui);
+        app.wire_test(&ui);
         app.wire_switch_keys(&ui);
     }
 
@@ -56,6 +57,10 @@ impl Area for Keyboard {
         if app.cal_choosing_done() {
             return true;
         }
+        if matches!(app.page(), KeyboardPage::Test | KeyboardPage::Report) {
+            app.test_escape();
+            return true;
+        }
         let in_task = app.page() != KeyboardPage::Setup;
         if in_task {
             app.leave_task();
@@ -73,6 +78,7 @@ impl Area for Keyboard {
             KeyboardPage::Check => app.check_stage(),
             KeyboardPage::Keys => app.keys_stage(),
             KeyboardPage::Calibrate => app.cal_stage(),
+            KeyboardPage::Test | KeyboardPage::Report => app.test_stage(),
         }
     }
 
@@ -80,7 +86,10 @@ impl Area for Keyboard {
         match app.page() {
             KeyboardPage::Keys => app.keys_input(input),
             KeyboardPage::Calibrate => app.cal_input(input),
-            KeyboardPage::Setup | KeyboardPage::Check => {}
+            KeyboardPage::Setup
+            | KeyboardPage::Check
+            | KeyboardPage::Test
+            | KeyboardPage::Report => {}
         }
     }
 
@@ -103,6 +112,7 @@ impl App {
     pub(crate) fn devices_listed(&self, list: Vec<DeviceEntry>) {
         self.state.borrow_mut().devices = list;
         self.devices_changed();
+        self.offer_test();
     }
 
     pub(crate) fn device_changed(&self, entry: DeviceEntry) {
@@ -127,6 +137,7 @@ impl App {
             }
         }
         self.devices_changed();
+        self.offer_test();
     }
 
     pub(crate) fn device_removed(&self, id: &DeviceId) {
@@ -300,7 +311,8 @@ impl App {
         }
         self.with_keyboard_ui(|ui| {
             match page {
-                KeyboardPage::Setup => {}
+                KeyboardPage::Setup | KeyboardPage::Report => {}
+                KeyboardPage::Test => ui.set_spot(KeyboardSpot::Test),
                 KeyboardPage::Check => ui.set_spot(KeyboardSpot::Check),
                 KeyboardPage::Keys => ui.set_spot(KeyboardSpot::Switches),
                 KeyboardPage::Calibrate => ui.set_spot(KeyboardSpot::Calibrate),
@@ -326,8 +338,9 @@ impl App {
     }
 
     /// Ends every task and what waits to become one. The daemon gives the keyboard its lighting back.
-    fn end_tasks(&self) {
+    pub(super) fn end_tasks(&self) {
         self.close_check(true);
+        self.close_test();
         self.close_switch_picker();
         self.close_switch_keys();
         self.cal_close();

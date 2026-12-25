@@ -1,0 +1,171 @@
+import { Tokens } from "../tokens.slint";
+import {
+    Button, ButtonKind, Columns, GroupTitle, Head, Icon, Icons, PageBody, PageScreen, ReadText, ScrollArea, Soft,
+    Words
+} from "@nuk/nuk.slint";
+import { KeyboardUi } from "state.slint";
+
+// A line with an icon before it. It breaks where it must.
+component Line inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> strong;
+    in property <bool> live;
+
+    spacing: 8px;
+
+    VerticalLayout {
+        alignment: start;
+        padding-top: 2px;
+
+        Icon {
+            size: 16px;
+            glyph: root.icon;
+            tint: root.strong ? Tokens.ink : Tokens.soft;
+        }
+    }
+
+    Words {
+        horizontal-stretch: 1;
+        min-width: 0px;
+        text: root.text;
+        color: root.strong ? Tokens.ink : Tokens.soft;
+        font-weight: root.strong ? Tokens.weight-strong : Tokens.weight-text;
+        wrap: word-wrap;
+        accessible-role: AccessibleRole.text;
+        accessible-live-region: root.live ? AccessibleLiveness.polite : AccessibleLiveness.off;
+    }
+}
+
+// The end of the keyboard test: how it went, and sending the report to the person who asked for it.
+export component ReportView inherits PageScreen {
+    entered => { copy.focus(); }
+
+    Head {
+        page: true;
+        title: KeyboardUi.report-title;
+        sub: KeyboardUi.report-sub;
+
+        Button {
+            text: KeyboardUi.report-next;
+            clicked => { KeyboardUi.report-leave(); }
+        }
+    }
+
+    PageBody {
+        columns := Columns {
+            left-height: left.preferred-height;
+            right-height: right.preferred-height;
+
+            left := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: columns.left-width;
+                height: self.preferred-height;
+                alignment: start;
+                spacing: 32px;
+
+                if KeyboardUi.report-findings.length > 0: VerticalLayout {
+                    spacing: 10px;
+
+                    GroupTitle { text: "What the test found"; }
+
+                    for finding in KeyboardUi.report-findings: Line {
+                        icon: Icons.info;
+                        text: finding;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 10px;
+
+                    GroupTitle { text: "Thank you. Now send the report"; }
+
+                    Line {
+                        icon: KeyboardUi.report-copied ? Icons.check-circle : Icons.copy;
+                        strong: KeyboardUi.report-copied;
+                        live: true;
+                        text: KeyboardUi.report-copied
+                            ? "Copied. Now paste it in the chat with the person who asked you to test."
+                            : "Copy it, then paste it in the chat with the person who asked you to test.";
+                    }
+
+                    HorizontalLayout {
+                        padding-top: 8px;
+                        spacing: Tokens.gap;
+                        alignment: start;
+
+                        copy := Button {
+                            text: KeyboardUi.report-copied ? "Copy it again" : "Copy the report";
+                            icon: Icons.copy;
+                            kind: ButtonKind.main;
+                            clicked => { KeyboardUi.report-copy(); }
+                        }
+
+                        if KeyboardUi.report-has-file: Button {
+                            text: "Show the file";
+                            clicked => { KeyboardUi.report-show-file(); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 6px;
+
+                    Soft {
+                        text: "No chat with them? GitHub takes reports too. Everyone can read what you post there.";
+                        font-size: Tokens.text-small;
+                        wrap: word-wrap;
+                        accessible-role: AccessibleRole.text;
+                    }
+
+                    // Its text, not its fill, stands on the edge of the others.
+                    Rectangle {
+                        height: 32px;
+
+                        github := Button {
+                            x: -10px;
+                            width: self.preferred-width;
+                            text: "Report on GitHub";
+                            icon: Icons.link-out;
+                            kind: ButtonKind.quiet;
+                            clicked => { KeyboardUi.report-on-github(); }
+                        }
+                    }
+                }
+            }
+
+            right := VerticalLayout {
+                x: columns.right-x;
+                y: columns.right-y;
+                width: columns.right-width;
+                height: self.preferred-height;
+                spacing: 10px;
+
+                GroupTitle { text: "This is what you send"; }
+
+                Rectangle {
+                    height: Tokens.narrow ? 260px : max(260px, Tokens.window-height - 320px);
+                    border-radius: Tokens.radius-card;
+                    background: Tokens.sheet;
+
+                    ScrollArea {
+                        y: 14px;
+                        height: parent.height - 28px;
+
+                        VerticalLayout {
+                            padding-left: 18px;
+                            padding-right: 18px;
+
+                            ReadText {
+                                name: "The report";
+                                text: KeyboardUi.report-text;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
