@@ -33,15 +33,15 @@ mod tests {
 
     #[test]
     fn only_a_command_of_this_program_counts() {
-        let exe = Path::new(r"C:\Users\me\AppData\Local\Programs\led-setter\led-setter.exe");
+        let exe = Path::new(r"C:\Users\me\AppData\Local\Programs\Lampkey\lampkey.exe");
         for (value, ours) in [
             (
-                r#""c:\users\me\appdata\local\programs\led-setter\LED-SETTER.exe" --tray"#,
+                r#""c:\users\me\appdata\local\programs\lampkey\LAMPKEY.exe" --tray"#,
                 true,
             ),
-            (r#""E:\Tools\led-setter\led-setter.exe" --tray"#, false),
+            (r#""E:\Tools\lampkey\lampkey.exe" --tray"#, false),
             (
-                r#""C:\Users\me\AppData\Local\Programs\led-setter\led-setter.exe.old" --tray"#,
+                r#""C:\Users\me\AppData\Local\Programs\Lampkey\lampkey.exe.old" --tray"#,
                 false,
             ),
         ] {

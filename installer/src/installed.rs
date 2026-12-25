@@ -68,7 +68,7 @@ pub fn in_use(file: &Path) -> bool {
 }
 
 /// The folders the app writes to, those that are there. One that can't be looked at counts: window.iss keeps it, and
-/// that has to be told. led-setter: it writes to two, where the kit's app has one.
+/// that has to be told. Lampkey: it writes to two, where the kit's app has one.
 pub fn data() -> Vec<PathBuf> {
     let there = |folder: &PathBuf| {
         fs::metadata(folder).map_or_else(

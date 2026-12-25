@@ -1,4 +1,4 @@
-; What Inno Setup installs: the part of led-setter. build.ps1 compiles it and passes:
+; What Inno Setup installs: the part of Lampkey. build.ps1 compiles it and passes:
 ;   /DApp=<app.iss>  /DStage=<folder with exactly the files to install>  /DRemover=<the window without a package>
 ;   /DFolders=<the folders in it, each ended with |>
 ; People never see its pages: the window runs it silently.
@@ -15,8 +15,8 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
-AppPublisherURL=https://github.com/NoxLoveYa/led-setter
-AppSupportURL=https://github.com/NoxLoveYa/led-setter/issues
+AppPublisherURL=https://github.com/NoxLoveYa/lampkey
+AppSupportURL=https://github.com/NoxLoveYa/lampkey/issues
 DefaultDirName={#AppDir}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible

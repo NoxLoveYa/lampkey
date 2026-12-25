@@ -163,7 +163,7 @@ impl Ui {
         if !about.remove {
             let on = |switch: &Switch| match (&about.tasks, &about.installed) {
                 (Some(tasks), _) => tasks.split(',').any(|task| task == switch.task),
-                // led-setter: its own settings turn this one on and off too.
+                // Lampkey: its own settings turn this one on and off too.
                 (None, Some(there)) if switch.task == autostart::TASK => {
                     autostart::is_on(&there.exe())
                 }
@@ -182,7 +182,7 @@ impl Ui {
     fn refresh(&self) {
         let about = &self.about;
         let there = about.installed.as_ref();
-        // led-setter: a portable copy is closed too.
+        // Lampkey: a portable copy is closed too.
         let running = there.is_some_and(|there| installed::in_use(&there.exe())) || daemon::runs();
         self.show(if about.remove {
             words::remove(!about.data.is_empty(), self.deletes(), running)

@@ -20,8 +20,8 @@ try {
             ForEach-Object { $_ -replace ' \(.*\)', '' }
         if ($LASTEXITCODE -ne 0) { throw "cargo tree failed with exit code $LASTEXITCODE" }
     }
-    $app = & $linked 'led-setter'
-    $extra = & $linked 'led-setter-setup' | Where-Object { $_ -notin $app -and $_ -notmatch '^led-setter-setup ' }
+    $app = & $linked 'lampkey'
+    $extra = & $linked 'lampkey-setup' | Where-Object { $_ -notin $app -and $_ -notmatch '^lampkey-setup ' }
     if ($extra) { throw "the installer links crates that about.toml's run of app/ does not list: $($extra -join ', ')" }
     # cargo-about finds no licence file for the licence of Slint we take: it comes from the crate.
     $meta = cargo metadata --frozen --format-version 1 --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json

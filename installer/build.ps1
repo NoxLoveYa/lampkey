@@ -94,7 +94,7 @@ $folders = Get-ChildItem $base -Directory -Recurse -Force | ForEach-Object { $_.
 $defines += "/DFolders=$($folders -join '')"
 if ($Version) { $defines += "/DAppVersion=$Version" }
 if ($Icon) { $defines += "/DAppIcon=$((Resolve-Path $Icon).Path)" }
-# led-setter: not quiet (/Q hides warnings), and a warning ends the build.
+# Lampkey: not quiet (/Q hides warnings), and a warning ends the build.
 $ErrorActionPreference = 'Continue'
 $log = & $Iscc "/O$work" @defines (Resolve-Path $Script).Path 2>&1 | ForEach-Object { "$_" }
 $exit = $LASTEXITCODE

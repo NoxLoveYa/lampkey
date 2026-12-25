@@ -71,7 +71,7 @@ cargo fmt --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked --no-fail-fast
 cargo check -p daemon --all-targets --locked
-cargo build --release --locked -p led-setter
+cargo build --release --locked -p lampkey
 ./scripts/third-party.ps1 -Check
 ```
 

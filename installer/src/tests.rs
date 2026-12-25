@@ -46,10 +46,10 @@ fn version(version: &str) -> About {
 fn with_data() -> About {
     About {
         remove: true,
-        // led-setter: its two folders.
+        // Lampkey: its two folders.
         data: vec![
-            r"C:\Users\me\AppData\Roaming\led-setter".into(),
-            r"C:\Users\me\AppData\Local\led-setter".into(),
+            r"C:\Users\me\AppData\Roaming\lampkey".into(),
+            r"C:\Users\me\AppData\Local\lampkey".into(),
         ],
         ..version(APP_VERSION)
     }

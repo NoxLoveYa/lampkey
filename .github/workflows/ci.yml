@@ -34,7 +34,7 @@ jobs:
       # the daemon's `no_network` test only read the dependency graph; this compiles it.)
       - run: cargo check -p daemon --all-targets --locked
       # The app alone: the installer's step builds its own window.
-      - run: cargo build --release --locked -p led-setter
+      - run: cargo build --release --locked -p lampkey
       # rust-cache keeps the installed tool, so only the first run builds it.
       - run: cargo install cargo-about --locked --version 0.9.3 --features cli
       - name: THIRD-PARTY.md is up to date
@@ -80,7 +80,7 @@ jobs:
             exit 1
           fi
       # The installer's window is Windows only.
-      - run: cargo check --workspace --exclude led-setter-setup --locked
+      - run: cargo check --workspace --exclude lampkey-setup --locked
       # Every switch file must be valid and the index must parse. A missing index entry only warns here: the
       # bot (index-bot.yml) writes the entry after the merge, and the release build refuses a stale index.
       - run: cargo run --locked -p xtask -- switches check

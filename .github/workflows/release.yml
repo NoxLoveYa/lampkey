@@ -31,7 +31,7 @@ jobs:
           }
       # The app embeds switches/index.json: a release with a stale list would ship missing switches.
       - run: cargo run --locked -p xtask -- switches index --check
-      - run: cargo build --release --locked -p led-setter
+      - run: cargo build --release --locked -p lampkey
       # rust-cache keeps the installed tool, so only the first run builds it.
       - run: cargo install cargo-about --locked --version 0.9.3 --features cli
       - name: THIRD-PARTY.md is up to date

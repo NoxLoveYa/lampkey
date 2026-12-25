@@ -86,7 +86,7 @@ pub enum News {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Job {
     Install {
-        /// The switches that are on, for `/TASKS=`. led-setter: without them none is passed.
+        /// The switches that are on, for `/TASKS=`. Lampkey: without them none is passed.
         tasks: Option<String>,
     },
     Remove {

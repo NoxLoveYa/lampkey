@@ -163,7 +163,7 @@ pub fn not_started(error: &std::io::Error) -> String {
     format!("{APP_NAME} did not start: {}", reason(error))
 }
 
-/// `left` are the folders of the app that are still there, `asked` that they were to go. led-setter: two folders.
+/// `left` are the folders of the app that are still there, `asked` that they were to go. Lampkey: two folders.
 pub fn removed(left: &[PathBuf], asked: bool) -> Screen {
     let names: Vec<String> = left
         .iter()

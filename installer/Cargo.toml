@@ -1,12 +1,12 @@
 [package]
-name = "led-setter-setup"
+name = "lampkey-setup"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
-description = "The installer of led-setter: a small window, with Inno Setup at work behind it"
+description = "The installer of Lampkey: a small window, with Inno Setup at work behind it"
 
 # The installer of native-ui-kit (the kit's README, "An installer"). Windows only: the Linux job of CI leaves it out.
 [dependencies]

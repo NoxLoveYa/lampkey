@@ -11,7 +11,7 @@ const TEXTS: [&str; 13] = [
     "AppExe",
     "AppDir",
     "DataDir",
-    // led-setter: it writes to two folders, and its running daemon is known by a mutex.
+    // Lampkey: it writes to two folders, and its running daemon is known by a mutex.
     "LocalDataDir",
     "DaemonMutex",
     "WaitText",
@@ -42,7 +42,7 @@ fn main() {
             .and_then(|(_, value)| value.clone());
         given
             .or_else(|| define(&source, name))
-            // led-setter: app.iss has no version; this crate has the one of the workspace.
+            // Lampkey: app.iss has no version; this crate has the one of the workspace.
             .or_else(|| (name == "AppVersion").then(|| env!("CARGO_PKG_VERSION").to_owned()))
             .unwrap_or_else(|| panic!("{app} has no line `#define {name} \"...\"`"))
     };

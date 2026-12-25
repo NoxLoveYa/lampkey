@@ -1,14 +1,14 @@
 <#
 .SYNOPSIS
-Installs, updates and removes led-setter for real, with the window and without, around a running led-setter.
+Installs, updates and removes Lampkey for real, with the window and without, around a running Lampkey.
 
 The windows open on a desktop of their own, never on yours, and get their keys as messages. Never run it on a PC
-where led-setter is in use: it is meant for a test machine. It needs a signed-in desktop session: without one (ssh,
+where Lampkey is in use: it is meant for a test machine. It needs a signed-in desktop session: without one (ssh,
 a service) the windows are never shown. With machine-queue: mq remote -Machine <pc> -Interactive -- <this script>.
 
-The first part uses a test copy of app.iss: another name, AppId, folders, mutex and window classes, and led-setter
-started with LED_SETTER_INSTANCE, so nothing of a real led-setter is touched. The second part updates the released
-1.1.0 under the real names. It runs only where led-setter is not installed, not running and has no data.
+The first part uses a test copy of app.iss: another name, AppId, folders, mutex and window classes, and Lampkey
+started with LAMPKEY_INSTANCE, so nothing of a real Lampkey is touched. The second part updates the released
+1.1.0 under the real names. It runs only where Lampkey is not installed, not running and has no data.
 
 .EXAMPLE
 .\installer\test.ps1 -Shots target\shots
@@ -53,7 +53,7 @@ public static class Desk {
     [DllImport("kernel32")] static extern uint WaitForSingleObject(IntPtr handle, uint ms);
     [DllImport("kernel32")] static extern bool GetExitCodeProcess(IntPtr handle, out int code);
 
-    static readonly string Name = "led-setter-setup-test-" + Process.GetCurrentProcess().Id;
+    static readonly string Name = "lampkey-setup-test-" + Process.GetCurrentProcess().Id;
     static IntPtr desk;
 
     public static void Open() {
@@ -96,10 +96,10 @@ public static class Desk {
         GetClassNameW(window, name, 256);
         return name.ToString();
     }
-    // Of led-setter itself, not of its setup.
+    // Of Lampkey itself, not of its setup.
     static bool OfApp(IntPtr window) {
         int pid; GetWindowThreadProcessId(window, out pid);
-        try { return Process.GetProcessById(pid).ProcessName == "led-setter"; }
+        try { return Process.GetProcessById(pid).ProcessName == "lampkey"; }
         catch (ArgumentException) { return false; }
     }
     static IntPtr Find(Func<IntPtr, bool> wanted) {
@@ -164,7 +164,7 @@ public static class Desk {
 
 $repo = Split-Path $PSScriptRoot
 # The long path, not what TEMP may say: Windows writes it like that into a shortcut.
-$root = "$env:LOCALAPPDATA\Temp\led-setter-setup-test-$PID"
+$root = "$env:LOCALAPPDATA\Temp\lampkey-setup-test-$PID"
 $temp = "$root\temp"
 $label = "setup$PID"
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -172,7 +172,7 @@ $approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApp
 $uninstallKeys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 $themes = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 $programs = [Environment]::GetFolderPath('Programs')
-$files = 'led-setter.exe', 'LICENSE-APACHE', 'LICENSE-HankenGrotesk-OFL.txt', 'LICENSE-MIT', 'THIRD-PARTY.txt',
+$files = 'lampkey.exe', 'LICENSE-APACHE', 'LICENSE-HankenGrotesk-OFL.txt', 'LICENSE-MIT', 'THIRD-PARTY.txt',
     'unins000.dat', 'unins000.exe', 'uninstall.exe'
 
 function Assert([bool]$Ok, [string]$What) {
@@ -212,7 +212,7 @@ function Open([string]$Line) {
 # And until its process has ended: a second one would only bring it to the front.
 function Close-Window {
     Press Esc 'the window closes' { -not [Desk]::HasWindow($false) }
-    Wait-For 'its process ends' { -not (Get-Running | Where-Object ProcessName -ne 'led-setter') }
+    Wait-For 'its process ends' { -not (Get-Running | Where-Object ProcessName -ne 'lampkey') }
 }
 function Test-Working { [bool](Get-ChildItem $temp -Directory | Where-Object Name -match '^[0-9a-f]{32}$' | Where-Object { Test-Path "$($_.FullName)\said" }) }
 function Wait-Work { Wait-For 'the work ends' { -not (Test-Working) } 120 }
@@ -229,7 +229,7 @@ function Invoke-Silent([string]$Line, [string]$Said) {
     Wait-For "$Line ends" { $null -ne [Desk]::Ended($process) } 180
     [Desk]::Ended($process)
 }
-# What runs from the folders of this test, and from the folder of led-setter once the second part installs there.
+# What runs from the folders of this test, and from the folder of Lampkey once the second part installs there.
 $ours = [Collections.Generic.List[string]]@("$root\")
 function Get-Running {
     Get-Process | Where-Object {
@@ -239,10 +239,10 @@ function Get-Running {
 }
 # The daemon among them: its command line, too.
 function Get-Daemon([string]$Exe) {
-    Get-CimInstance Win32_Process -Filter "Name = 'led-setter.exe'" |
+    Get-CimInstance Win32_Process -Filter "Name = 'lampkey.exe'" |
         Where-Object { $_.ExecutablePath -eq $Exe -and $_.CommandLine -match '--tray\s*$' }
 }
-function Test-Nothing { -not (Get-Running | Where-Object ProcessName -eq 'led-setter') }
+function Test-Nothing { -not (Get-Running | Where-Object ProcessName -eq 'lampkey') }
 function Get-Autostart([string]$Name) {
     $item = Get-ItemProperty $run
     if ($item.PSObject.Properties[$Name]) { $item.$Name }
@@ -261,11 +261,11 @@ if ($Shots) {
     $Shots = (Resolve-Path $Shots).Path
 }
 New-Item -ItemType Directory $root, $temp, "$root\downloads", "$root\portable", "$root\real", "$root\old" | Out-Null
-$name = 'led-setter setup test'
-$id = 'led-setter.setup.test'
+$name = 'Lampkey setup test'
+$id = 'Lampkey.setup.test'
 $app = "$root\app"
-$data = "$root\roaming\led-setter"
-$local = "$root\local\led-setter"
+$data = "$root\roaming\lampkey"
+$local = "$root\local\lampkey"
 $entry = "$uninstallKeys\${id}_is1"
 $startMenu = "$programs\$name.lnk"
 $mutex = "Local\led-setter-$label"
@@ -273,17 +273,17 @@ $daemonClass = "led-setter-system-events-$label"
 $appClass = "led-setter-gui-end-session-$label"
 if (Test-Path $entry) { throw "$name is installed already: remove it first." }
 
-# The real led-setter: the second part runs only where there is no trace of it.
+# The real Lampkey: the second part runs only where there is no trace of it.
 $realId = '{E49F58C8-9759-4AE8-81D6-D6BA733A6670}'
-$realApp = "$env:LOCALAPPDATA\Programs\led-setter"
-$realData = "$env:APPDATA\led-setter", "$env:LOCALAPPDATA\led-setter"
+$realApp = "$env:LOCALAPPDATA\Programs\Lampkey"
+$realData = "$env:APPDATA\lampkey", "$env:LOCALAPPDATA\lampkey"
 $realEntry = "$uninstallKeys\${realId}_is1"
-$realLink = "$programs\led-setter.lnk"
+$realLink = "$programs\lampkey.lnk"
 $inUse = @($realEntry, $realApp, $realLink) + $realData | Where-Object { Test-Path $_ }
-if (Get-Process led-setter -ErrorAction SilentlyContinue) { $inUse = @($inUse) + 'a running led-setter' }
-if (Get-Autostart 'led-setter') { $inUse = @($inUse) + 'its Run value' }
+if (Get-Process lampkey -ErrorAction SilentlyContinue) { $inUse = @($inUse) + 'a running Lampkey' }
+if (Get-Autostart 'Lampkey') { $inUse = @($inUse) + 'its Run value' }
 
-$before = $env:TEMP, $env:TMP, $env:LED_SETTER_INSTANCE, $env:LED_SETTER_SDK_DIR
+$before = $env:TEMP, $env:TMP, $env:LAMPKEY_INSTANCE, $env:LAMPKEY_SDK_DIR
 $light = (Get-ItemProperty $themes).PSObject.Properties['AppsUseLightTheme']
 if ($light) { $light = $light.Value }
 $held = $null
@@ -291,10 +291,10 @@ $holder = $null
 $real = $false
 try {
     # ---- The builds ----
-    cargo build --release --locked -p led-setter --manifest-path "$repo\Cargo.toml"
-    if ($LASTEXITCODE) { throw 'led-setter did not build' }
+    cargo build --release --locked -p lampkey --manifest-path "$repo\Cargo.toml"
+    if ($LASTEXITCODE) { throw 'Lampkey did not build' }
     $built = & "$repo\scripts\installer.ps1" -OutDir "$root\real" -Iscc $Iscc
-    Assert ((Split-Path $built.Setup -Leaf) -eq "led-setter-$($built.Version)-windows-x64-setup.exe" -and
+    Assert ((Split-Path $built.Setup -Leaf) -eq "lampkey-$($built.Version)-windows-x64-setup.exe" -and
         (Test-Path $built.Setup)) "scripts\installer.ps1 makes $(Split-Path $built.Setup -Leaf), $((Get-Item $built.Setup).Length) bytes"
     $stage = "$repo\target\setup-stage"
 
@@ -312,10 +312,10 @@ try {
     foreach ($version in '1.0.0', '1.1.0') {
         & "$PSScriptRoot\build.ps1" -App "$root\app.iss" -Stage $stage -Version $version -Out "$root\downloads" -Iscc $Iscc
     }
-    $old, $new = '1.0.0', '1.1.0' | ForEach-Object { "`"$root\downloads\led-setter-setup-test-Setup-$_.exe`"" }
-    $installed = "$app\led-setter.exe"
-    $portable = "$root\portable\led-setter.exe"
-    Copy-Item "$stage\led-setter.exe" $portable
+    $old, $new = '1.0.0', '1.1.0' | ForEach-Object { "`"$root\downloads\lampkey-setup-test-Setup-$_.exe`"" }
+    $installed = "$app\lampkey.exe"
+    $portable = "$root\portable\lampkey.exe"
+    Copy-Item "$stage\lampkey.exe" $portable
     function Get-Version { (Get-ItemProperty $entry).DisplayVersion }
     function Install([string]$Setup, [string]$Arguments) {
         $ended = Invoke-Silent "$Setup /SILENT $Arguments"
@@ -332,13 +332,13 @@ try {
     }
     function Stop-Daemon {
         [Desk]::EndSession($daemonClass)
-        Wait-For 'led-setter has quit' { Test-Nothing }
+        Wait-For 'Lampkey has quit' { Test-Nothing }
     }
 
     [Desk]::Open()
     $env:TEMP = $env:TMP = $temp
-    $env:LED_SETTER_INSTANCE = $label
-    $env:LED_SETTER_SDK_DIR = "$root\sdk"
+    $env:LAMPKEY_INSTANCE = $label
+    $env:LAMPKEY_SDK_DIR = "$root\sdk"
     Set-Theme $true
 
     Write-Host 'A first installation, nothing running'
@@ -356,15 +356,15 @@ try {
     Assert ((Get-Version) -eq '1.1.0') 'it is updated'
     Wait-For 'the portable copy ends' { $null -ne [Desk]::Ended($daemon) }
     Assert ([Desk]::Ended($daemon) -eq 0) 'the portable copy quit by itself'
-    Assert ([bool](Select-String -Path "$env:LOCALAPPDATA\led-setter-$label\logs\daemon.log" -Pattern 'daemon quit')) `
+    Assert ([bool](Select-String -Path "$env:LOCALAPPDATA\lampkey-$label\logs\daemon.log" -Pattern 'daemon quit')) `
         'the way Windows ends a session: its log says it quit'
-    Wait-For 'led-setter runs again' { (Get-Daemon $installed) -and [Desk]::HasClass($daemonClass) }
+    Wait-For 'Lampkey runs again' { (Get-Daemon $installed) -and [Desk]::HasClass($daemonClass) }
     Assert $true 'the installed one is started, with --tray'
     Picture 'test-update-done'
 
-    Write-Host '"Start led-setter" right after that'
+    Write-Host '"Start Lampkey" right after that'
     Press Enter 'the window closes' { $null -ne [Desk]::Ended($window) }
-    Wait-For 'the window of led-setter opens' { [Desk]::HasWindow($true) }
+    Wait-For 'the window of Lampkey opens' { [Desk]::HasWindow($true) }
     Start-Sleep -Seconds 2
     Assert (-not [Desk]::HasDialog() -and @(Get-Daemon $installed).Count -eq 1) 'its window opens, without an error'
     Picture 'test-app-after-update' -OfApp
@@ -372,7 +372,7 @@ try {
     Write-Host 'Update without the window while it runs with its window'
     $pids = @(Get-Running | ForEach-Object Id)
     Install $new
-    Wait-For 'led-setter runs again' { (Get-Daemon $installed) -and [Desk]::HasClass($daemonClass) }
+    Wait-For 'Lampkey runs again' { (Get-Daemon $installed) -and [Desk]::HasClass($daemonClass) }
     Assert (-not (Get-Running | Where-Object Id -in $pids) -and -not [Desk]::HasWindow($true)) `
         'both closed, and only the tray one came back'
 
@@ -380,7 +380,7 @@ try {
     $held = [IO.File]::Open("$app\THIRD-PARTY.txt", 'Open', 'Read', 'Read')
     $first = (Get-Daemon $installed).ProcessId
     Assert ((Invoke-Silent "$new /SILENT") -eq 1) 'another program holds a file: exit 1'
-    Wait-For 'led-setter runs again' { (Get-Daemon $installed) -and (Get-Daemon $installed).ProcessId -ne $first }
+    Wait-For 'Lampkey runs again' { (Get-Daemon $installed) -and (Get-Daemon $installed).ProcessId -ne $first }
     Assert $true 'the installed one runs again'
     Wait-For 'its window is there' { [Desk]::HasClass($daemonClass) }
     Stop-Daemon
@@ -391,11 +391,11 @@ try {
     Stop-Daemon
     $held.Close()
 
-    Write-Host 'A led-setter that does not quit'
+    Write-Host 'A Lampkey that does not quit'
     Install $old
     New-Item -ItemType Directory -Force $data, $local | Out-Null
     Set-Content "$data\settings.json" 'mine'
-    Set-Content "$local\led-setter.log" 'mine'
+    Set-Content "$local\lampkey.log" 'mine'
     # Its mutex without its window: nothing to ask.
     $holder = [Threading.Mutex]::new($false, $mutex)
     Assert ((Invoke-Silent "$new /SILENT" -Said "$root\said.txt") -eq 1) 'an update stops, exit 1'
@@ -409,7 +409,7 @@ try {
     Close-Window
     Assert ((Invoke-Silent "$new /REMOVE /SILENT /DELETEDATA") -eq 1) 'a removal stops, exit 1'
     Assert ((Test-Path $installed) -and (Test-Path $entry) -and (Test-Path "$data\settings.json") -and
-        (Test-Path "$local\led-setter.log")) 'the app and its data are still there'
+        (Test-Path "$local\lampkey.log")) 'the app and its data are still there'
     $holder.Dispose()
     $holder = $null
 
@@ -459,7 +459,7 @@ try {
     Uninstall
     Assert ((Test-Nothing) -and -not (Get-Autostart $name)) 'it is closed and not started again, its entry is gone'
     Assert (-not (Test-Path $startMenu)) 'and so is its shortcut'
-    Assert ((Test-Path "$data\settings.json") -and (Test-Path "$local\led-setter.log")) 'both data folders stay'
+    Assert ((Test-Path "$data\settings.json") -and (Test-Path "$local\lampkey.log")) 'both data folders stay'
 
     Write-Host 'The data'
     Install $new
@@ -486,13 +486,13 @@ try {
     $held.Close()
 
     # ---- The released 1.1.0, under the real names ----
-    Remove-Item Env:\LED_SETTER_INSTANCE, Env:\LED_SETTER_SDK_DIR
+    Remove-Item Env:\LAMPKEY_INSTANCE, Env:\LAMPKEY_SDK_DIR
     if ($inUse) {
         Write-Warning "NOT TESTED, the update from 1.1.0: this PC has $($inUse -join ', ')."
     }
     else {
         Write-Host 'The released 1.1.0'
-        $setup = "$root\old\led-setter-1.1.0-windows-x64-setup.exe"
+        $setup = "$root\old\lampkey-1.1.0-windows-x64-setup.exe"
         [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
         $ProgressPreference = 'SilentlyContinue'
         Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -OutFile $setup `
@@ -500,16 +500,16 @@ try {
         Assert ((Get-FileHash $setup).Hash -eq 'c29ca017727a3a071a5cac73cd8da7c80b3e42b27b41986dcabf1504c2584c4a') `
             'it is the file of the release'
         & "$PSScriptRoot\build.ps1" -Stage $stage -Version 1.2.0 -Out "$root\real" -Iscc $Iscc
-        $new = "`"$root\real\led-setter-Setup-1.2.0.exe`""
-        $installed = "$realApp\led-setter.exe"
+        $new = "`"$root\real\lampkey-Setup-1.2.0.exe`""
+        $installed = "$realApp\lampkey.exe"
         $daemonClass = 'led-setter-system-events'
-        $log = "$env:LOCALAPPDATA\led-setter\logs\daemon.log"
+        $log = "$env:LOCALAPPDATA\lampkey\logs\daemon.log"
         $real = $true
         $ours.Add("$realApp\")
         Set-Theme $false
 
         $ended = Invoke-Silent "`"$setup`" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=autostart"
-        Assert ($ended -eq 0 -and (Test-Path "$realApp\unins000.exe") -and (Get-Autostart 'led-setter')) '1.1.0 is installed'
+        Assert ($ended -eq 0 -and (Test-Path "$realApp\unins000.exe") -and (Get-Autostart 'Lampkey')) '1.1.0 is installed'
         $daemon = Start-Daemon $installed
         # The user's own data, in both folders: the daemon writes the first one only once something is changed.
         $mine = $realData | ForEach-Object { "$_\mine.txt" }
@@ -527,19 +527,19 @@ try {
         Wait-For '1.1.0 has ended' { $null -ne [Desk]::Ended($daemon) }
         Assert ([Desk]::Ended($daemon) -eq 0 -and [bool](Select-String -Path $log -Pattern 'daemon quit')) `
             '1.1.0 quit by itself'
-        Wait-For 'led-setter runs again' { (Get-Daemon $installed) -and [Desk]::HasClass($daemonClass) }
+        Wait-For 'Lampkey runs again' { (Get-Daemon $installed) -and [Desk]::HasClass($daemonClass) }
         Assert $true 'the new one is started, with --tray'
         Picture 'update-done'
         Close-Window
         $entries = @(Get-ChildItem $uninstallKeys | Get-ItemProperty | Where-Object {
-                $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'led-setter*' })
+                $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'lampkey*' })
         Assert ($entries.Count -eq 1 -and $entries[0].DisplayVersion -eq '1.2.0') 'one entry in the list of apps, 1.2.0'
-        $links = @(Get-ChildItem $programs -Recurse -Filter '*led-setter*')
+        $links = @(Get-ChildItem $programs -Recurse -Filter '*lampkey*')
         Assert ($links.Count -eq 1) "one shortcut in the Start menu: $links"
         # On: no word from Task Manager, or 02. The daemon drops the word as it writes its entry at each start.
-        $approval = Get-Approved 'led-setter'
-        Assert ((Get-Autostart 'led-setter') -eq "`"$installed`" --tray" -and ($null -eq $approval -or $approval -eq 2)) `
-            "it still starts with Windows: $(Get-Autostart 'led-setter'), Task Manager $approval"
+        $approval = Get-Approved 'Lampkey'
+        Assert ((Get-Autostart 'Lampkey') -eq "`"$installed`" --tray" -and ($null -eq $approval -or $approval -eq 2)) `
+            "it still starts with Windows: $(Get-Autostart 'Lampkey'), Task Manager $approval"
         $uninstall = (Get-ItemProperty $realEntry).UninstallString
         Assert ($uninstall -eq "`"$realApp\uninstall.exe`" /REMOVE") 'Windows removes it with the new window'
 
@@ -555,7 +555,7 @@ try {
         Picture 'removed-data-kept'
         Close-Window
         Assert ((Test-Nothing) -and -not (Test-Path $realApp) -and -not (Test-Path $realEntry) -and
-            -not (Test-Path $realLink) -and -not (Get-Autostart 'led-setter')) 'removed, and not started again'
+            -not (Test-Path $realLink) -and -not (Get-Autostart 'Lampkey')) 'removed, and not started again'
         Assert ((Test-Path $mine[0]) -and (Test-Path $mine[1])) 'both data folders stay'
 
         Write-Host 'A first installation of the new one, with the window'
@@ -568,7 +568,7 @@ try {
         Start-Work
         Picture 'install-done'
         Close-Window
-        Assert ((Test-Path $installed) -and (Test-Nothing) -and -not (Get-Autostart 'led-setter')) `
+        Assert ((Test-Path $installed) -and (Test-Nothing) -and -not (Get-Autostart 'Lampkey')) `
             'installed, nothing started'
 
         Write-Host 'Remove it and delete the data'
@@ -592,7 +592,7 @@ catch {
     throw
 }
 finally {
-    $env:TEMP, $env:TMP, $env:LED_SETTER_INSTANCE, $env:LED_SETTER_SDK_DIR = $before
+    $env:TEMP, $env:TMP, $env:LAMPKEY_INSTANCE, $env:LAMPKEY_SDK_DIR = $before
     if ($null -ne $light) { Set-ItemProperty $themes AppsUseLightTheme $light -Type DWord }
     else { Remove-ItemProperty $themes AppsUseLightTheme -ErrorAction SilentlyContinue }
     if ($held) { $held.Close() }
@@ -603,10 +603,10 @@ finally {
     Remove-Item $entry -Recurse -ErrorAction SilentlyContinue
     Remove-Item $startMenu -ErrorAction SilentlyContinue
     Remove-Autostart $name
-    Remove-Item "$env:APPDATA\led-setter-$label", "$env:LOCALAPPDATA\led-setter-$label" -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item "$env:APPDATA\lampkey-$label", "$env:LOCALAPPDATA\lampkey-$label" -Recurse -Force -ErrorAction SilentlyContinue
     if ($real) {
         Remove-Item (@($realEntry, $realApp, $realLink) + $realData) -Recurse -Force -ErrorAction SilentlyContinue
-        Remove-Autostart 'led-setter'
+        Remove-Autostart 'Lampkey'
     }
     Get-ChildItem $temp -Filter '* setup log.txt' -ErrorAction SilentlyContinue |
         ForEach-Object { Write-Host "---- $($_.Name)"; Get-Content $_.FullName -Tail 30 }

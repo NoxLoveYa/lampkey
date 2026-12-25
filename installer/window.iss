@@ -318,7 +318,7 @@ begin
       Abort;
     TellWindow('step remove');
   end
-  { led-setter: not under a running daemon, which writes there (DaemonRunning of setup.iss). }
+  { Lampkey: not under a running daemon, which writes there (DaemonRunning of setup.iss). }
   else if (CurUninstallStep = usPostUninstall) and DeletesData and ('{#DataDir}' <> '') and not DaemonRunning then
   begin
     Data := ExpandConstant('{#DataDir}');

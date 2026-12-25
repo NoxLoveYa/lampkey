@@ -109,7 +109,7 @@ fn silent(remove: bool, args: Args) -> i32 {
             delete_data: args.delete_data,
         }
     } else {
-        // led-setter: without /TASKS none is passed. Inno Setup keeps its tasks itself, and setup.iss then leaves
+        // Lampkey: without /TASKS none is passed. Inno Setup keeps its tasks itself, and setup.iss then leaves
         // "start with Windows" as the app's own setting has it.
         Job::Install { tasks: args.tasks }
     };
@@ -155,7 +155,7 @@ fn open(
         });
     };
     let ui = Ui::new(SetupWindow::new()?, about, Box::new(work));
-    // led-setter: the size of both folders.
+    // Lampkey: the size of both folders.
     if remove && !data.is_empty() {
         let (tell, size) = channel();
         thread::spawn(move || {
