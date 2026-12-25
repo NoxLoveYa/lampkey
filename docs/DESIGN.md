@@ -47,6 +47,12 @@ Focus: 2 px `ink` ring, 3 px off the control (inside by 2 px in menus and lists)
 px. A dock may not fade as a group (Slint fades per item): it rises only. Nothing scales. With "reduce motion" all durations are
 0, pictures and stage stand still, and the strip jumps instead of scrolling.
 
+**App icon.** A key in `ink` on two layers of light, rose `#ff4d6a` over amber `#ffb52e`, whose glow is gone before the edge of a
+warm black tile: the neutral control, the lit keyboard and the layers of a look in one sign. `scripts/make-icon.ps1` draws each
+frame of `app/assets/icon.ico` by itself, 16 to 256 px, in whole pixels: up to 24 px flat, from 32 px with the shading of the
+drawn caps. The exe, the tray and the setup window take it from there. `site/favicon.svg` and the symbol `mark` in
+`site/template.html` are the same key, drawn by hand without the shading: they change together. No text, no other colours.
+
 The tokens are `native-ui-kit`'s; `crates/gui/ui/tokens.slint` adds the one size only led-setter has. `draw/material.rs` holds the
 colours the drawn keyboard shares with them.
 
