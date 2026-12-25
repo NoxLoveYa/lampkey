@@ -9,17 +9,24 @@ use windows_sys::Win32::{
         DeleteObject, GetDIBits,
     },
     System::LibraryLoader::GetModuleHandleW,
-    UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO, IMAGE_ICON, LoadImageW},
+    UI::{
+        Controls::LoadIconWithScaleDown,
+        WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO},
+    },
 };
 
 /// `size` in pixels. Empty when the exe has no icon.
 pub fn load(size: u32) -> Image {
+    // Not `LoadImageW`: for a size without a frame it filters roughly, may scale a smaller frame up and leaves the whole
+    // icon a little see-through. This takes the frame of this size, or scales the largest one down. setup.manifest asks
+    // for the common controls that have it.
+    let mut icon = ptr::null_mut();
     // SAFETY: small numbers stand for ids, and build.rs gives the icon this one. It is destroyed below.
-    let icon = unsafe {
+    let result = unsafe {
         let exe = GetModuleHandleW(ptr::null());
-        LoadImageW(exe, 1 as _, IMAGE_ICON, size as i32, size as i32, 0)
+        LoadIconWithScaleDown(exe, 1 as _, size as i32, size as i32, &mut icon)
     };
-    if icon.is_null() {
+    if result < 0 {
         return Image::default();
     }
     let mut parts = ICONINFO::default();

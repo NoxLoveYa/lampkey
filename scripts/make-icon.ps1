@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 
 $out = Join-Path $PSScriptRoot '..\app\assets\icon.ico'
 # 16 to 48: tray, Explorer and taskbar at 100 % to 200 %. 64 to 224 by 16 and 32: what the setup window shows from
-# 100 % to 350 %, which Windows would else scale from 64.
+# 100 % to 350 %, which it would else scale down from a larger frame.
 $sizes = 16, 20, 24, 32, 40, 48, 64, 80, 96, 112, 128, 144, 160, 192, 224, 256
 
 # C# 5: Windows PowerShell compiles it.
