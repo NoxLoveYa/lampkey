@@ -3,7 +3,8 @@
 Add-Type -AssemblyName System.Drawing
 
 $out = Join-Path $PSScriptRoot '..\app\assets\icon.ico'
-$sizes = 16, 24, 32, 48, 64, 256
+# 64 to 224 by 16 and 32: what the setup window shows from 100 % to 350 %, which Windows would else scale from 64.
+$sizes = 16, 24, 32, 48, 64, 80, 96, 112, 128, 144, 160, 192, 224, 256
 
 # Dark navy tile (theme card) with a 3 x 2 block of RGB keys.
 $tile = [System.Drawing.ColorTranslator]::FromHtml('#131b2e')
@@ -26,11 +27,15 @@ function New-IconPng([int]$s) {
     $bmp = New-Object System.Drawing.Bitmap $s, $s, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.SmoothingMode = 'AntiAlias'
+    # A coordinate is the edge of a pixel. By default it is the middle, and the right and bottom edges fall outside.
+    $g.PixelOffsetMode = 'Half'
     $g.Clear([System.Drawing.Color]::Transparent)
 
-    $path = New-RoundRect 0 0 $s $s ($s * 0.22)
+    # The border is what stays of its colour around the tile, whole pixels wide.
+    $line = if ($s -ge 32) { [Math]::Max(1, [Math]::Floor($s / 64)) } else { 0 }
+    if ($line) { $g.FillPath((New-Object System.Drawing.SolidBrush $edge), (New-RoundRect 0 0 $s $s ($s * 0.22))) }
+    $path = New-RoundRect $line $line ($s - 2 * $line) ($s - 2 * $line) ($s * 0.22 - $line)
     $g.FillPath((New-Object System.Drawing.SolidBrush $tile), $path)
-    if ($s -ge 32) { $g.DrawPath((New-Object System.Drawing.Pen $edge, ([Math]::Max(1, $s / 64))), $path) }
 
     $pad = $s * 0.14
     $gap = [Math]::Max(1, $s * 0.07)
