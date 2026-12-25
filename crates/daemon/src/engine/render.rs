@@ -394,7 +394,6 @@ impl Engine {
         // Win+L, Ctrl+Alt+Del and the like: key releases are not delivered while the other desktop has the keyboard.
         if matches!(event, SessionLocked | SessionUnlocked) {
             self.release_keys();
-            self.host.input_reset();
         }
     }
 }

@@ -29,7 +29,7 @@ pub mod text;
 pub use color::{Frame, Rgb};
 pub use dial::{Dial, Dials, Unit};
 pub use effect::{BlendMode, Direction, EffectKind, EffectSpec, Layer, Role};
-pub use input::{KeyEvent, KeyState};
+pub use input::{KeyEvent, KeyInterface, KeyState, Usages};
 pub use key::KeyId;
 pub use layout::{KeyDef, Layout, LayoutVariant};
 pub use profile::{Profile, ProfileId};

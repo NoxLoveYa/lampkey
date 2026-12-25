@@ -57,7 +57,21 @@ pub struct Handlers {
 /// Keeps the notification window alive; dropping it stops the callbacks.
 pub struct SystemEvents {
     #[cfg(windows)]
-    _window: imp::Window,
+    window: imp::Window,
+}
+
+impl SystemEvents {
+    /// Whether the session is locked right now. `None` when nobody can say: Windows would not send lock
+    /// notifications, or does not answer. Asked after those are registered, so no change in between is lost.
+    #[cfg(windows)]
+    pub fn session_locked(&self) -> Option<bool> {
+        self.window.session_locked()
+    }
+
+    #[cfg(not(windows))]
+    pub fn session_locked(&self) -> Option<bool> {
+        None
+    }
 }
 
 /// Creates a hidden window on the calling thread. The thread must run a message loop for callbacks to arrive.
@@ -65,7 +79,7 @@ pub struct SystemEvents {
 #[cfg(windows)]
 pub fn install(handlers: Handlers) -> io::Result<SystemEvents> {
     Ok(SystemEvents {
-        _window: imp::Window::new(handlers)?,
+        window: imp::Window::new(handlers)?,
     })
 }
 
@@ -79,7 +93,7 @@ pub fn install(_handlers: Handlers) -> io::Result<SystemEvents> {
 #[cfg(windows)]
 pub fn install_end_session(on_end_session: Box<dyn Fn()>) -> io::Result<SystemEvents> {
     Ok(SystemEvents {
-        _window: imp::Window::end_session(on_end_session)?,
+        window: imp::Window::end_session(on_end_session)?,
     })
 }
 
@@ -99,12 +113,24 @@ pub fn present_usb() -> io::Result<Vec<UsbId>> {
     crate::unsupported()
 }
 
+#[cfg(windows)]
+pub(crate) use imp::{interface_path, present_interfaces, watch_interfaces};
+
 /// Reads the ids out of a USB device interface path such as
 /// `\\?\USB#VID_31E3&PID_1400#6&2a1d3b0&0&3#{a5dcbf10-6530-11d2-901f-00c04fb951ed}`.
 /// `None` for any other bus or a malformed path.
 pub fn parse_usb_path(path: &str) -> Option<UsbId> {
+    parse_path(path, r"\\?\USB")
+}
+
+/// The same for a HID interface path, such as `\\?\HID#VID_31E3&PID_1322&MI_02#8&1f2e3d4&0&0000#{...}`.
+pub fn parse_hid_path(path: &str) -> Option<UsbId> {
+    parse_path(path, r"\\?\HID")
+}
+
+fn parse_path(path: &str, bus: &str) -> Option<UsbId> {
     let mut parts = path.split('#');
-    if !parts.next()?.eq_ignore_ascii_case(r"\\?\USB") {
+    if !parts.next()?.eq_ignore_ascii_case(bus) {
         return None;
     }
     let mut ids = parts.next()?.split('&');
@@ -150,7 +176,9 @@ mod imp {
                     UnregisterPowerSettingNotification,
                 },
                 RemoteDesktop::{
-                    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
+                    NOTIFY_FOR_THIS_SESSION, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION,
+                    WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK, WTSFreeMemory, WTSINFOEXW,
+                    WTSQuerySessionInformationW, WTSRegisterSessionNotification, WTSSessionInfoEx,
                     WTSUnRegisterSessionNotification,
                 },
             },
@@ -264,21 +292,7 @@ mod imp {
         pub fn new(handlers: Handlers) -> io::Result<Self> {
             let mut window = Self::hidden(CLASS_NAME, handlers)?;
             let hwnd = window.hwnd;
-            let filter = DEV_BROADCAST_DEVICEINTERFACE_W {
-                dbcc_size: mem::size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32,
-                dbcc_devicetype: DBT_DEVTYP_DEVICEINTERFACE,
-                dbcc_reserved: 0,
-                dbcc_classguid: USB_DEVICE,
-                dbcc_name: [0],
-            };
-            // SAFETY: `hwnd` is our window; `filter` is a valid DEV_BROADCAST_DEVICEINTERFACE_W.
-            let notification = unsafe {
-                RegisterDeviceNotificationW(
-                    hwnd,
-                    ptr::from_ref(&filter).cast(),
-                    DEVICE_NOTIFY_WINDOW_HANDLE,
-                )
-            };
+            let notification = watch_interfaces(hwnd, USB_DEVICE);
             if notification.is_null() {
                 return Err(io::Error::last_os_error());
             }
@@ -306,6 +320,75 @@ mod imp {
             window.session = session;
             window.power = power;
             Ok(window)
+        }
+
+        pub fn session_locked(&self) -> Option<bool> {
+            if !self.session {
+                return None;
+            }
+            match session_flags() {
+                Ok(flags) => locked_by(flags),
+                Err(e) => {
+                    log::warn!("cannot ask whether the session is locked: {e}");
+                    None
+                }
+            }
+        }
+    }
+
+    /// Asks for `WM_DEVICECHANGE` on `hwnd` about the interfaces of `class`. Null when Windows refuses (the last
+    /// OS error says why); else the caller ends it with `UnregisterDeviceNotification`.
+    pub(crate) fn watch_interfaces(hwnd: HWND, class: GUID) -> HDEVNOTIFY {
+        let filter = DEV_BROADCAST_DEVICEINTERFACE_W {
+            dbcc_size: mem::size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32,
+            dbcc_devicetype: DBT_DEVTYP_DEVICEINTERFACE,
+            dbcc_reserved: 0,
+            dbcc_classguid: class,
+            dbcc_name: [0],
+        };
+        // SAFETY: `hwnd` is the caller's window; `filter` is a valid DEV_BROADCAST_DEVICEINTERFACE_W.
+        unsafe {
+            RegisterDeviceNotificationW(
+                hwnd,
+                ptr::from_ref(&filter).cast(),
+                DEVICE_NOTIFY_WINDOW_HANDLE,
+            )
+        }
+    }
+
+    /// The `SessionFlags` of this process's session.
+    fn session_flags() -> io::Result<i32> {
+        let mut buffer = ptr::null_mut();
+        let mut len = 0u32;
+        // SAFETY: valid out pointers; on success `buffer` holds `len` bytes, freed below.
+        let ok = unsafe {
+            WTSQuerySessionInformationW(
+                WTS_CURRENT_SERVER_HANDLE,
+                WTS_CURRENT_SESSION,
+                WTSSessionInfoEx,
+                &mut buffer,
+                &mut len,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let info = buffer.cast::<WTSINFOEXW>();
+        // SAFETY: the length is checked first; level 1 says the union holds `WTSInfoExLevel1`.
+        let flags = unsafe {
+            (len as usize >= mem::size_of::<WTSINFOEXW>() && (*info).Level == 1)
+                .then(|| (*info).Data.WTSInfoExLevel1.SessionFlags)
+        };
+        // SAFETY: `buffer` came from WTSQuerySessionInformationW and is freed once.
+        unsafe { WTSFreeMemory(buffer.cast()) };
+        flags.ok_or_else(|| io::Error::other("unknown session information"))
+    }
+
+    fn locked_by(flags: i32) -> Option<bool> {
+        match flags as u32 {
+            WTS_SESSIONSTATE_LOCK => Some(true),
+            WTS_SESSIONSTATE_UNLOCK => Some(false),
+            _ => None,
         }
     }
 
@@ -408,6 +491,16 @@ mod imp {
 
     /// The USB event in a `WM_DEVICECHANGE`, if it is an arrival or removal of a USB device interface.
     fn usb_event(kind: u32, lparam: LPARAM) -> Option<UsbEvent> {
+        let id = parse_usb_path(&interface_path(kind, lparam)?)?;
+        Some(if kind == DBT_DEVICEARRIVAL {
+            UsbEvent::Arrived(id)
+        } else {
+            UsbEvent::Removed(id)
+        })
+    }
+
+    /// The path in a `WM_DEVICECHANGE` for the arrival or removal of a device interface.
+    pub(crate) fn interface_path(kind: u32, lparam: LPARAM) -> Option<String> {
         if kind != DBT_DEVICEARRIVAL && kind != DBT_DEVICEREMOVECOMPLETE {
             return None;
         }
@@ -417,22 +510,23 @@ mod imp {
         }
         // SAFETY: for these two events Windows passes a DEV_BROADCAST_HDR; when it says "device interface",
         // the block is a DEV_BROADCAST_DEVICEINTERFACE_W whose name is NUL-terminated inside `dbch_size`.
-        let path = unsafe {
+        unsafe {
             if (*header).dbch_devicetype != DBT_DEVTYP_DEVICEINTERFACE {
                 return None;
             }
             let info = lparam as *const DEV_BROADCAST_DEVICEINTERFACE_W;
-            U16CStr::from_ptr_str(ptr::addr_of!((*info).dbcc_name).cast::<u16>()).to_string_lossy()
-        };
-        let id = parse_usb_path(&path)?;
-        Some(if kind == DBT_DEVICEARRIVAL {
-            UsbEvent::Arrived(id)
-        } else {
-            UsbEvent::Removed(id)
-        })
+            let name = ptr::addr_of!((*info).dbcc_name).cast::<u16>();
+            Some(U16CStr::from_ptr_str(name).to_string_lossy())
+        }
     }
 
     pub fn present_usb() -> io::Result<Vec<UsbId>> {
+        let paths = present_interfaces(&USB_DEVICE)?;
+        Ok(paths.iter().filter_map(|p| parse_usb_path(p)).collect())
+    }
+
+    /// The paths of the device interfaces of `class` that are present.
+    pub(crate) fn present_interfaces(class: &GUID) -> io::Result<Vec<String>> {
         // The list can grow between the size query and the read: ask again when the buffer was too small.
         for _ in 0..3 {
             let mut len = 0u32;
@@ -440,7 +534,7 @@ mod imp {
             let cr = unsafe {
                 CM_Get_Device_Interface_List_SizeW(
                     &mut len,
-                    &USB_DEVICE,
+                    class,
                     ptr::null(),
                     CM_GET_DEVICE_INTERFACE_LIST_PRESENT,
                 )
@@ -454,7 +548,7 @@ mod imp {
             // SAFETY: `buffer` has `len` u16 slots, as passed.
             let cr = unsafe {
                 CM_Get_Device_Interface_ListW(
-                    &USB_DEVICE,
+                    class,
                     ptr::null(),
                     buffer.as_mut_ptr(),
                     len,
@@ -462,7 +556,7 @@ mod imp {
                 )
             };
             match cr {
-                CR_SUCCESS => return Ok(parse_list(&buffer)),
+                CR_SUCCESS => return Ok(split_list(&buffer)),
                 CR_BUFFER_SMALL => continue,
                 _ => {
                     return Err(io::Error::other(format!(
@@ -471,15 +565,15 @@ mod imp {
                 }
             }
         }
-        Err(io::Error::other("the USB device list kept changing"))
+        Err(io::Error::other("the device list kept changing"))
     }
 
     /// A multi-string: paths separated by NUL, ended by an empty one.
-    fn parse_list(buffer: &[u16]) -> Vec<UsbId> {
+    fn split_list(buffer: &[u16]) -> Vec<String> {
         buffer
             .split(|&c| c == 0)
             .filter(|s| !s.is_empty())
-            .filter_map(|s| parse_usb_path(&String::from_utf16_lossy(s)))
+            .map(String::from_utf16_lossy)
             .collect()
     }
 
@@ -491,8 +585,12 @@ mod imp {
         fn multi_string_is_split_and_foreign_paths_are_skipped() {
             let text = "\\\\?\\USB#VID_31E3&PID_1400#a#{x}\0\\\\?\\HID#VID_0001&PID_0002#b#{x}\0\\\\?\\USB#VID_03EB&PID_FF01#c#{x}\0\0";
             let buffer: Vec<u16> = text.encode_utf16().collect();
+            let ids: Vec<UsbId> = split_list(&buffer)
+                .iter()
+                .filter_map(|p| parse_usb_path(p))
+                .collect();
             assert_eq!(
-                parse_list(&buffer),
+                ids,
                 [
                     UsbId {
                         vid: 0x31E3,
@@ -550,6 +648,15 @@ mod imp {
         }
 
         #[test]
+        fn only_a_session_said_to_be_unlocked_counts_as_unlocked() {
+            assert_eq!(locked_by(1), Some(false));
+            assert_eq!(locked_by(0), Some(true));
+            assert_eq!(locked_by(-1), None, "unknown");
+            // Whatever the runner's session is, the question itself is answered.
+            session_flags().unwrap();
+        }
+
+        #[test]
         fn the_usb_list_can_be_read() {
             // Any machine has at least a root hub; the point is that the call chain works.
             present_usb().unwrap();
@@ -600,6 +707,18 @@ mod tests {
                 pid: 0xFF01
             })
         );
+    }
+
+    #[test]
+    fn a_hid_path_gives_the_ids_of_its_board() {
+        let id = UsbId {
+            vid: 0x31E3,
+            pid: 0x1322,
+        };
+        let path = r"\\?\HID#VID_31E3&PID_1322&MI_02&Col01#8&1f2e&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        assert_eq!(parse_hid_path(path), Some(id));
+        assert_eq!(parse_usb_path(path), None);
+        assert_eq!(parse_hid_path(r"\\?\HID#{00001812}_Dev_VID&02046d#x"), None);
     }
 
     #[test]

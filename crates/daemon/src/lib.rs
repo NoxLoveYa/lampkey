@@ -19,9 +19,9 @@ use platform::{
     autostart::{self, Autostart},
     ipc,
     paths::Paths,
-    raw_input::RawInput,
+    raw_input::{RawInput, RawInputHandle},
     single_instance::{self, Instance, InstanceGuard},
-    system_events::{self, Handlers, SystemEvents},
+    system_events::{self, Handlers, PowerEvent, SystemEvents},
     tray::{self, TrayCommand, TrayConfig, TrayHandle},
 };
 
@@ -95,7 +95,11 @@ impl Daemon {
         })?;
         // The key window lives on this thread, whose message loop (the tray's) delivers the keys. Without it
         // reactive effects and the key preview see nothing, and everything else works.
-        let _raw_input = RawInput::install({
+        let key_interfaces = factories
+            .iter()
+            .filter_map(|f| Some((f.usb_matches(), f.key_interface()?)))
+            .collect();
+        let raw_input = RawInput::install(key_interfaces, {
             let engine = engine.clone();
             move |key, state| engine.key(key, state)
         })
@@ -123,7 +127,8 @@ impl Daemon {
         };
         // Kept alive until the tray loop ends: its window is what hears about USB changes and the end of the session.
         // Ending the session also ends the tray loop, or the process would outlive its session's shutdown.
-        let _system_events = watch_system(&engine, {
+        let keys = raw_input.as_ref().map(RawInput::handle);
+        let _system_events = watch_system(&engine, keys, {
             let quit = quit.clone();
             let tray = tray_handle.clone();
             move || {
@@ -239,22 +244,47 @@ fn dont_ask_sdk_install(engine: &EngineHandle, client: &Client) -> Result<(), St
     }
 }
 
-/// Feeds USB changes to the engine and runs `on_end_session` when Windows ends the session.
-/// Without it the daemon still works, only without hotplug.
+/// Feeds USB changes to the engine, lock and display changes to the engine and the key window, and runs
+/// `on_end_session` when Windows ends the session. Without it the daemon still works, only without hotplug, and the
+/// keyboards' key interfaces stay closed: nothing would say when the session locks.
 fn watch_system(
     engine: &EngineHandle,
+    keys: Option<RawInputHandle>,
     on_end_session: impl Fn() + 'static,
 ) -> Option<SystemEvents> {
     let usb = engine.clone();
     let power = engine.clone();
+    let direct = keys.clone();
     let installed = system_events::install(Handlers {
         // The list is read anew after every event, so the engine's board count never drifts.
         on_usb: Box::new(move |event| usb.usb(event, system_events::present_usb().ok())),
-        on_power: Box::new(move |event| power.power(event)),
+        on_power: Box::new(move |event| {
+            // The key window is told from here, its own thread: by way of the engine it would close its
+            // interfaces late while a vendor call runs.
+            if let Some(keys) = &direct {
+                match event {
+                    PowerEvent::SessionLocked => keys.set_locked(true),
+                    PowerEvent::SessionUnlocked => keys.set_locked(false),
+                    PowerEvent::DisplayOff => keys.set_display_off(true),
+                    PowerEvent::DisplayOn => keys.set_display_off(false),
+                }
+            }
+            power.power(event);
+        }),
         on_end_session: Box::new(on_end_session),
     })
     .map_err(|e| log::warn!("cannot watch USB changes: {e}"))
     .ok()?;
+    // The key window starts out locked, the engine unlocked: an unknown state reads no interface and pauses nothing.
+    match installed.session_locked() {
+        Some(true) => engine.power(PowerEvent::SessionLocked),
+        Some(false) => {
+            if let Some(keys) = &keys {
+                keys.set_locked(false);
+            }
+        }
+        None => {}
+    }
     // After the window exists, so a board plugged in between is not missed; events queue until the loop runs.
     match system_events::present_usb() {
         Ok(present) => engine.usb_snapshot(present),

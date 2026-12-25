@@ -5,6 +5,41 @@ use std::time::Duration;
 
 use crate::key::KeyId;
 
+/// Keys as USB HID usages of the keyboard page, one bit each.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usages([u64; 4]);
+
+impl Usages {
+    pub fn insert(&mut self, usage: u8) {
+        self.0[usize::from(usage / 64)] |= 1 << (usage % 64);
+    }
+
+    pub fn remove(&mut self, usage: u8) {
+        self.0[usize::from(usage / 64)] &= !(1 << (usage % 64));
+    }
+
+    pub fn contains(&self, usage: u8) -> bool {
+        self.0[usize::from(usage / 64)] & (1 << (usage % 64)) != 0
+    }
+
+    /// What differs in `now`: `(usage, down)` for each key that went down or up.
+    pub fn changes(self, now: Self) -> impl Iterator<Item = (u8, bool)> {
+        (0..=u8::MAX)
+            .filter(move |&u| self.contains(u) != now.contains(u))
+            .map(move |u| (u, now.contains(u)))
+    }
+}
+
+/// A HID interface of a vendor on which a keyboard reports, by itself, the keys that are down. It is only read.
+#[derive(Debug, Clone, Copy)]
+pub struct KeyInterface {
+    /// Usage page of its top-level collection.
+    pub usage_page: u16,
+    /// The keys down after an input report as `ReadFile` returns it (the report id in front), given those down
+    /// before it. `None`: not such a report.
+    pub keys_down: fn(&[u8], Usages) -> Option<Usages>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyState {
     Down,

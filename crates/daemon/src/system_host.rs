@@ -61,12 +61,6 @@ impl Host for SystemHost {
         }
     }
 
-    fn input_reset(&self) {
-        if let Some(handle) = &self.input.lock().unwrap_or_else(|e| e.into_inner()).handle {
-            handle.reset();
-        }
-    }
-
     fn check_held_keys(&self) {
         if let Some(handle) = &self.input.lock().unwrap_or_else(|e| e.into_inner()).handle {
             handle.check_held();

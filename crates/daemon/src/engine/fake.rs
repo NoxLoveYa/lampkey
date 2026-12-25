@@ -456,7 +456,6 @@ impl Host for NoHost {}
 #[derive(Default)]
 pub struct RecordingHost {
     pub input: Mutex<Vec<bool>>,
-    pub input_resets: Mutex<usize>,
     pub held_checks: Mutex<usize>,
     pub fine_timer: Mutex<Vec<bool>>,
     pub tray: Mutex<Vec<TrayModel>>,
@@ -467,10 +466,6 @@ pub struct RecordingHost {
 impl Host for RecordingHost {
     fn input_registered(&self, on: bool) {
         self.input.lock().unwrap().push(on);
-    }
-
-    fn input_reset(&self) {
-        *self.input_resets.lock().unwrap() += 1;
     }
 
     fn check_held_keys(&self) {

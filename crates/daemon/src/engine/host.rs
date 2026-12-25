@@ -8,10 +8,6 @@ pub trait Host: Send + Sync {
     /// Key events are wanted (`true`) or not (`false`). Called only when the answer changes.
     fn input_registered(&self, _on: bool) {}
 
-    /// The session locked or unlocked: key releases may have gone to another desktop, so the input source forgets
-    /// which keys it saw go down.
-    fn input_reset(&self) {}
-
     /// Asked once a second while a key is down: the input source reports `Up` for each key it saw go down that the OS
     /// no longer holds. A release that goes to an elevated window never arrives.
     fn check_held_keys(&self) {}
