@@ -39,7 +39,8 @@ pub const CAL_OTHER_WINDOW: &str = "Calibration is already running from another 
 pub const CAL_NO_LETTERS: &str = "This keyboard has no letter keys to calibrate on.";
 
 /// One connection per GUI. The first request must be `Hello`; the daemon refuses anything else
-/// with `Response::Error` until then. Each request gets one reply, except `Hello` (a `Hello` reply)
+/// with `Response::Error` until then. After a `Hello` of another [`PROTOCOL`] it refuses everything but `Hello` and
+/// `OpenGui` the same way. Each request gets one reply, except `Hello` (a `Hello` reply)
 /// and that `Event`s may arrive at any time after `Subscribe`.
 ///
 /// # Profiles and drafts (protocol 3)

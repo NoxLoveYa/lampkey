@@ -4,8 +4,11 @@ import { Nav, Screen } from "state.slint";
 
 // The top of the window: the three places, the keyboard and settings.
 export component Bar inherits KitBar {
+    // The name and the buttons of the window alone.
+    in property <bool> bare;
+
     name: "Lampkey";
-    places: ["Lighting", "Presets", "My looks"];
+    places: root.bare ? [] : ["Lighting", "Presets", "My looks"];
     current: Nav.screen == Screen.lighting || Nav.screen == Screen.customise || Nav.screen == Screen.layers
             || Nav.screen == Screen.keys || Nav.screen == Screen.picker ? 0
         : Nav.screen == Screen.presets || Nav.screen == Screen.preset || Nav.screen == Screen.match ? 1
@@ -13,9 +16,9 @@ export component Bar inherits KitBar {
         : -1;
     picked(i) => { Nav.go(i == 0 ? Screen.lighting : i == 1 ? Screen.presets : Screen.looks); }
 
-    KeyboardButton { cross-axis-self-alignment: center; }
+    if !root.bare: KeyboardButton { cross-axis-self-alignment: center; }
 
-    Button {
+    if !root.bare: Button {
         cross-axis-self-alignment: center;
         kind: ButtonKind.quiet;
         strong: true;

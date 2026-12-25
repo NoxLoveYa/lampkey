@@ -511,6 +511,8 @@ impl Engine {
         self.reconcile();
         self.render_due();
         self.run_calibrations();
+        // A calibration that just ended hands its board back to the effect, which may read keys.
+        self.update_input();
         self.check_held_keys();
         self.retry_new_disconnects(&down);
         self.publish_changes();

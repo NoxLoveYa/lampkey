@@ -68,16 +68,21 @@ export component MainWindow inherits AppWindow {
     // Written by `src/app/notices.rs`: a property of the kit's window is not one of this component for Rust.
     in property <[Notice]> lines;
 
+    // The tray app speaks another protocol: only the restart notice and the buttons of the window are left
+    // (`only_restart`).
+    in property <bool> outdated;
+
     title: "Lampkey";
     notices: root.lines;
     // The only line with buttons is the update of a driver (`src/app/notices.rs`).
     notice-clicked => { Sdk.update-all(); }
     notice-other-clicked => { Sdk.later(); }
 
-    Bar { }
+    Bar { bare: root.outdated; }
 
     // Only the screen on show exists; what it keeps for the next visit is in the global of its area.
-    if Nav.screen == Screen.lighting: LightingScreen { }
+    // An outdated window starts on this one and has nothing that leads to another.
+    if Nav.screen == Screen.lighting && !root.outdated: LightingScreen { }
     if Nav.screen == Screen.looks: LooksScreen { }
     if Nav.screen == Screen.settings: SettingsScreen { }
     if Nav.screen == Screen.about: AboutScreen { }

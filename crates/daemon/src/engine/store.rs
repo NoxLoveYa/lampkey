@@ -16,6 +16,9 @@ pub struct DevicesStore {
     file: DevicesFile,
     /// False after a file from a newer version: it is kept as it is, never overwritten.
     writable: bool,
+    /// The last save failed, so memory holds what the file does not: the next request saves even if it changes
+    /// nothing.
+    dirty: bool,
 }
 
 impl DevicesStore {
@@ -25,6 +28,7 @@ impl DevicesStore {
         let mut store = Self {
             file: DevicesFile::default(),
             writable: true,
+            dirty: false,
             path,
         };
         let Some(path) = store.path.clone() else {
@@ -80,30 +84,36 @@ impl DevicesStore {
         self.save()
     }
 
-    /// Forgets `key` and saves (nothing is written when it was not remembered).
+    /// Forgets `key` and saves (nothing is written when it was not remembered and the last save worked).
     pub fn forget(&mut self, key: &DeviceKey) -> Result<(), String> {
-        if self.file.forget(key) {
+        if self.file.forget(key) || self.dirty {
             self.save()
         } else {
             Ok(())
         }
     }
 
-    /// Sets or clears the colour correction of `key` and saves (nothing is written when it did not change). The
-    /// caller validates the setting. The choice holds for this run even when saving fails.
+    /// Sets or clears the colour correction of `key` and saves (nothing is written when it did not change and the
+    /// last save worked). The caller validates the setting. The choice holds for this run even when saving fails.
     pub fn set_switch(
         &mut self,
         key: &DeviceKey,
         switch: Option<SwitchSetting>,
     ) -> Result<(), String> {
-        if self.file.set_switch(key, switch) {
+        if self.file.set_switch(key, switch) || self.dirty {
             self.save()
         } else {
             Ok(())
         }
     }
 
-    fn save(&self) -> Result<(), String> {
+    fn save(&mut self) -> Result<(), String> {
+        let saved = self.write();
+        self.dirty = saved.is_err();
+        saved
+    }
+
+    fn write(&self) -> Result<(), String> {
         let Some(path) = &self.path else {
             return Ok(());
         };
@@ -348,6 +358,38 @@ mod tests {
         assert!(store.set_switch(&key(), Some(jade.clone())).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
         assert_eq!(store.file().switch_of(&key()), Some(&jade));
+    }
+
+    #[test]
+    fn a_failed_save_is_made_again_by_a_request_that_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let mut store = DevicesStore::load(Some(path.clone()));
+        let jade = SwitchSetting::new("gateron/magnetic-jade", "Magnetic Jade", [1.0, 0.78, 0.76]);
+        let on_disk = || DevicesStore::load(Some(path.clone()));
+        // A folder where the file goes: it cannot be written.
+        fs::create_dir(&path).unwrap();
+        assert!(store.set_switch(&key(), Some(jade.clone())).is_err());
+        assert!(
+            store.set_switch(&key(), Some(jade.clone())).is_err(),
+            "the retry fails too, and says so"
+        );
+        fs::remove_dir(&path).unwrap();
+        store.set_switch(&key(), Some(jade.clone())).unwrap();
+        assert_eq!(on_disk().file().switch_of(&key()), Some(&jade));
+
+        // The same for a layout that is forgotten.
+        store
+            .remember(key(), "iso".into(), LayoutSource::Manual)
+            .unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(store.forget(&key()).is_err());
+        assert!(store.forget(&key()).is_err());
+        fs::remove_dir(&path).unwrap();
+        store.forget(&key()).unwrap();
+        assert!(on_disk().file().devices.is_empty());
+        assert_eq!(on_disk().file().switch_of(&key()), Some(&jade), "written");
     }
 
     #[test]

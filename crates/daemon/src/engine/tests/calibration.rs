@@ -12,7 +12,10 @@ use led_core::{
     },
 };
 
-use super::*;
+use super::{
+    scheduler::{ripple, show as show_layers},
+    *,
+};
 use crate::engine::{fake::qwerty_layout, test_renderer::wave_time};
 
 const PROFILE: Rgb = Rgb::new(200, 40, 40);
@@ -523,9 +526,11 @@ fn idle_rig(idle: Duration) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("cfg");
     let fake = fake_board();
+    let host = Arc::new(RecordingHost::default());
     let (engine, factory) = spawn_engine_with(&fake, true, |config| {
         config.devices_file = Some(cfg.join("devices.json"));
         config.calibration_idle = idle;
+        config.host = host.clone();
     });
     let r = Rig {
         engine,
@@ -533,7 +538,7 @@ fn idle_rig(idle: Duration) -> Rig {
         factory,
         client: Client::new(),
         dir,
-        host: Arc::new(RecordingHost::default()),
+        host,
     };
     r.plug("A");
     let start = Request::SetStaticColor {
@@ -557,6 +562,93 @@ fn assert_none_runs(r: &Rig) {
         plain: vec![],
     };
     assert_eq!(r.engine.request(&other, show_other), Response::Ok);
+}
+
+/// Whether keys are read, each time the engine changed its mind.
+fn reading_keys(r: &Rig) -> Vec<bool> {
+    r.host.input.lock().unwrap().clone()
+}
+
+/// A board that shows a test pattern or a lit check key shows no effect, so no key is read for it.
+#[test]
+fn a_board_in_a_calibration_or_a_layout_check_reads_no_keys_until_that_ends() {
+    let r = qwerty_rig();
+    show_layers(&r, vec![ripple()], None);
+    let mut want = vec![true];
+    assert_eq!(reading_keys(&r), want);
+    let mut then = |read: bool, when: &str| {
+        want.push(read);
+        assert_eq!(reading_keys(&r), want, "{when}");
+    };
+    let device = || Rig::id("A");
+    let start_check = || r.req(Request::StartLayoutCheck { device: device() });
+
+    start_check();
+    then(false, "a layout check");
+    r.req(Request::CancelLayoutCheck { device: device() });
+    then(true, "cancelled");
+
+    start_check();
+    then(false, "a layout check");
+    let done = r.req(Request::LayoutCheckAnswer {
+        device: device(),
+        pressed: Some(KeyId::IntlBackslash),
+    });
+    assert!(matches!(
+        done,
+        Response::LayoutCheck(LayoutCheckState::Done { .. })
+    ));
+    then(true, "finished");
+
+    show(&r, grid([0.0, 0.0]));
+    then(false, "a calibration");
+    end(&r);
+    then(true, "ended");
+
+    let gui = Client::new();
+    r.engine.request(
+        &gui,
+        Request::ShowCalibration {
+            device: device(),
+            pattern: grid([0.0, 0.0]),
+            plain: vec![],
+        },
+    );
+    then(false, "a calibration of another window");
+    r.engine.client_gone(gui.id);
+    r.devices();
+    then(true, "that window gone");
+
+    start_check();
+    then(false, "a layout check");
+    r.unplug("A");
+    r.plug("A");
+    then(true, "replugged");
+}
+
+#[test]
+fn keys_are_still_read_for_the_board_beside_the_one_in_calibration() {
+    let fake = Fake::new(vec![
+        board("A", "qwerty", LayoutStatus::Exact),
+        board("B", "qwerty", LayoutStatus::Exact),
+    ]);
+    fake.state().layouts = layouts();
+    let r = Rig::start(fake, tempfile::tempdir().unwrap(), true);
+    r.plug("A");
+    r.plug("B");
+    show_layers(&r, vec![ripple()], None);
+    assert_eq!(show(&r, grid([0.0, 0.0])), Response::Ok);
+    assert_eq!(reading_keys(&r), [true]);
+}
+
+#[test]
+fn keys_are_read_again_when_a_calibration_times_out() {
+    let r = idle_rig(Duration::from_millis(60));
+    show_layers(&r, vec![ripple()], None);
+    assert_eq!(show(&r, grid([0.0, 0.0])), Response::Ok);
+    // Nothing is asked of the engine meanwhile: its own timer ends the calibration.
+    r.wait_for("keys to be read again", |r| reading_keys(r).len() >= 3);
+    assert_eq!(reading_keys(&r), [true, false, true]);
 }
 
 #[test]

@@ -369,11 +369,15 @@ impl Engine {
     }
 
     /// Raw Input is registered only while an effect on a connected keyboard reads keys or someone watches the preview.
-    fn update_input(&mut self) {
-        let effect_needs = self
-            .devices
-            .iter()
-            .any(|d| d.connected() && self.scenes.get(&d.id).is_some_and(|scene| scene.listens));
+    /// A board in a layout check or a calibration shows no effect, so it needs none.
+    pub(super) fn update_input(&mut self) {
+        let effect_needs = self.devices.iter().any(|d| {
+            d.connected()
+                && d.live
+                    .as_ref()
+                    .is_some_and(|live| live.check.is_none() && live.calibration.is_none())
+                && self.scenes.get(&d.id).is_some_and(|scene| scene.listens)
+        });
         let want = should_register(effect_needs, self.preview.has_clients());
         if want == self.input.registered {
             return;
