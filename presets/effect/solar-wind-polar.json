@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Polar glow",
-  "meta": { "author": "led-setter", "description": "Soft green light rising from the bottom row.",
+  "meta": { "author": "Lampkey", "description": "Soft green light rising from the bottom row.",
             "tags": ["ambient", "calm", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

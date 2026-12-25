@@ -39,7 +39,7 @@ pub fn serve_headless(label: &str, dir: &Path) -> io::Result<()> {
         host: Arc::new(NoHost),
     })?;
     thread::Builder::new()
-        .name("led-setter-ipc".into())
+        .name("lampkey-ipc".into())
         .spawn(move || server::serve(listener, Arc::new(NoGui), engine))?;
     Ok(())
 }

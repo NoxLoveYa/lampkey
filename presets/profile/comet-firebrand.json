@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Firebrand",
-  "meta": { "author": "led-setter", "description": "A burning comet drags a long red tail through the black.",
+  "meta": { "author": "Lampkey", "description": "A burning comet drags a long red tail through the black.",
             "tags": ["ambient", "warm", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

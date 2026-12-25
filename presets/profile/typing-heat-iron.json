@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Hot iron",
-  "meta": { "author": "led-setter", "description": "Cold blue iron that glows where you type and cools slowly.",
+  "meta": { "author": "Lampkey", "description": "Cold blue iron that glows where you type and cools slowly.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

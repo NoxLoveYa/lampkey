@@ -1,4 +1,4 @@
-//! File logging (architecture section 7): `logs\daemon.log` or `logs\gui.log`, level `info`, `LED_SETTER_LOG=debug`
+//! File logging (architecture section 7): `logs\daemon.log` or `logs\gui.log`, level `info`, `LAMPKEY_LOG=debug`
 //! to change. A log over 1 MB is renamed `.old` at start (one generation). Panics are written to the log.
 
 use std::{
@@ -39,7 +39,7 @@ pub fn init(file: LogFile, rotate: bool) {
         return;
     };
 
-    let level = std::env::var("LED_SETTER_LOG")
+    let level = std::env::var("LAMPKEY_LOG")
         .ok()
         .and_then(|v| LevelFilter::from_str(&v).ok())
         .unwrap_or(LevelFilter::Info);

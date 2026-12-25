@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Night storm",
-  "meta": { "author": "led-setter", "description": "White and blue lightning strikes each key out of a nearly black sky.",
+  "meta": { "author": "Lampkey", "description": "White and blue lightning strikes each key out of a nearly black sky.",
             "tags": ["reactive", "cool", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

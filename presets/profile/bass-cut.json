@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Bass cut",
-  "meta": { "author": "led-setter", "description": "A warm wave. Every key sends a ring that cuts it out.",
+  "meta": { "author": "Lampkey", "description": "A warm wave. Every key sends a ring that cuts it out.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

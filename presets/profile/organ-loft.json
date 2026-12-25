@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Organ loft",
-  "meta": { "author": "led-setter", "description": "Broad gold pipes rise and sink slowly on dark red.",
+  "meta": { "author": "Lampkey", "description": "Broad gold pipes rise and sink slowly on dark red.",
             "tags": ["ambient", "warm", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

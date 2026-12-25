@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Candlelight",
-  "meta": { "author": "led-setter", "description": "Warm flames that lean together, their glow on dark wine red.",
+  "meta": { "author": "Lampkey", "description": "Warm flames that lean together, their glow on dark wine red.",
             "tags": ["ambient", "calm", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

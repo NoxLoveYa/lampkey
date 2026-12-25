@@ -79,7 +79,7 @@ impl OnlineState {
         }
     }
 
-    /// What is not downloaded cannot be had now: the last refresh or download found no network, or led-setter was not
+    /// What is not downloaded cannot be had now: the last refresh or download found no network, or Lampkey was not
     /// asked to go online.
     pub(crate) fn offline(&self) -> bool {
         !self.asked || self.status == Status::Offline
@@ -167,7 +167,7 @@ pub(crate) struct Band {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Standing {
-    /// led-setter was not asked to go online yet.
+    /// Lampkey was not asked to go online yet.
     Ask,
     /// The first list is on its way.
     Waiting(Band),
@@ -320,7 +320,7 @@ impl App {
         self.sync_presets_ui();
     }
 
-    /// Try again and F5: fetches the list now. Nothing before led-setter was asked to go online.
+    /// Try again and F5: fetches the list now. Nothing before Lampkey was asked to go online.
     pub(crate) fn online_refresh(&self) {
         let job = self
             .online
@@ -495,7 +495,7 @@ impl App {
         if remote.index.needs_newer_app()
             || matches!(remote.fetch, Fetch::Failed(Failure::Newer(_)))
         {
-            self.show_error("This preset needs a newer led-setter. Update the app to use it.");
+            self.show_error("This preset needs a newer Lampkey. Update the app to use it.");
             return true;
         }
         let id = remote.index.id.clone();

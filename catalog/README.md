@@ -3,7 +3,7 @@
 `catalog.json` lists the vendor SDKs the app can offer to install: which USB boards each one drives and where to
 download it, with the SHA-256 of the archive and of the DLL inside. `catalog.json.minisig` is its minisign signature.
 The app embeds a copy at build time (trusted without a signature) and refreshes a signed copy from
-`https://raw.githubusercontent.com/NoxLoveYa/led-setter/main/catalog/catalog.json` (code: `crates/catalog`, design:
+`https://raw.githubusercontent.com/NoxLoveYa/lampkey/main/catalog/catalog.json` (code: `crates/catalog`, design:
 `docs/ARCHITECTURE.md`, "Provider catalog").
 
 ## Editing the catalog
@@ -33,8 +33,8 @@ workflow fails if a `TODO(owner)` marker for a development key ever comes back t
    required reviewer, then:
 
    ```powershell
-   gh secret set CATALOG_SIGNING_KEY --env catalog-signing --repo NoxLoveYa/led-setter < <dir>\catalog.key
-   gh secret set CATALOG_SIGNING_PASSWORD --env catalog-signing --repo NoxLoveYa/led-setter
+   gh secret set CATALOG_SIGNING_KEY --env catalog-signing --repo NoxLoveYa/lampkey < <dir>\catalog.key
+   gh secret set CATALOG_SIGNING_PASSWORD --env catalog-signing --repo NoxLoveYa/lampkey
    ```
 
    (the second prompts for the passphrase). Delete the files in `<dir>` afterwards.

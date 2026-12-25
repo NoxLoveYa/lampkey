@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "New year",
-  "meta": { "author": "led-setter", "description": "Big fireworks in five bright colours burst from your keys on black.",
+  "meta": { "author": "Lampkey", "description": "Big fireworks in five bright colours burst from your keys on black.",
             "tags": ["reactive", "colourful", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

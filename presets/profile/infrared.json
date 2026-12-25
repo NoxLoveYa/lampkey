@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Infrared",
-  "meta": { "author": "led-setter", "description": "Green waves roll on, and turn yellow, orange and red where you type.",
+  "meta": { "author": "Lampkey", "description": "Green waves roll on, and turn yellow, orange and red where you type.",
             "tags": ["reactive", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

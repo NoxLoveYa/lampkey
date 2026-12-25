@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Night rain",
-  "meta": { "author": "led-setter", "description": "Blue drops run down the glass of a lamplit room.",
+  "meta": { "author": "Lampkey", "description": "Blue drops run down the glass of a lamplit room.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

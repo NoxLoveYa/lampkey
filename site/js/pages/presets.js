@@ -91,7 +91,7 @@ function buildGrid() {
 // The invitation at the end of the last list takes the rest of its last row.
 const share = el('li', { class: 'share sheet' },
   el('div', {}, el('h3', { text: 'Share your own' }), el('p', { text: 'A preset is one JSON file under CC0. Send it as a pull request.' })),
-  el('a', { class: 'cap cap--small', href: 'https://github.com/NoxLoveYa/led-setter/blob/main/presets/README.md', text: 'How to share' }));
+  el('a', { class: 'cap cap--small', href: 'https://github.com/NoxLoveYa/lampkey/blob/main/presets/README.md', text: 'How to share' }));
 
 function renderGrid() {
   const narrow = matchMedia('(max-width: 759px)').matches;

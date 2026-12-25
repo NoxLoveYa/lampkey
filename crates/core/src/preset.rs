@@ -32,7 +32,7 @@ pub const MAX_AUTHOR_CHARS: usize = 64;
 pub const MAX_DESCRIPTION_CHARS: usize = 280;
 pub const MAX_TAGS: usize = 8;
 pub const MAX_TAG_CHARS: usize = 24;
-/// `meta.app` is shown in "Needs led-setter X", so it is short and plain.
+/// `meta.app` is shown in "Needs Lampkey X", so it is short and plain.
 pub const MAX_APP_CHARS: usize = 32;
 pub const MAX_SLUG_CHARS: usize = 48;
 pub const MAX_LAYOUT_ID_CHARS: usize = 64;
@@ -71,7 +71,7 @@ pub struct Meta {
     /// At most [`MAX_TAGS`] tags of `[a-z0-9-]{1,24}`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
-    /// The led-setter version that wrote the file. Informational only.
+    /// The Lampkey version that wrote the file. Informational only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
 }
@@ -221,7 +221,7 @@ pub enum PresetError {
     #[error("not a valid preset file: {0}")]
     Json(#[from] serde_json::Error),
     /// A newer `schema`, or an effect type this build does not know. Listed greyed, never added.
-    #[error("this preset needs a newer led-setter{}", .app.as_deref().map(|a| format!(" ({a})")).unwrap_or_default())]
+    #[error("this preset needs a newer Lampkey{}", .app.as_deref().map(|a| format!(" ({a})")).unwrap_or_default())]
     Newer { app: Option<String> },
     #[error(
         "the name must have 1 to {} characters and no control characters",
@@ -580,7 +580,7 @@ pub fn is_known_effect_type(name: &str) -> bool {
 }
 
 /// A file with a layer effect `type`, a scene, or a Paint or mask key name, that this build lacks:
-/// written by a newer led-setter.
+/// written by a newer Lampkey.
 fn has_newer_content(json: &str) -> bool {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
         return false;
@@ -1116,10 +1116,7 @@ mod tests {
             {"effect":{"type":"plasma","colors":["#000000"]}}]}"##;
         let err = Preset::parse(unknown_type, ONLINE_PRESET_LIMIT).unwrap_err();
         assert!(matches!(err, PresetError::Newer { app: Some(ref a) } if a == "0.7.0"));
-        assert_eq!(
-            err.to_string(),
-            "this preset needs a newer led-setter (0.7.0)"
-        );
+        assert_eq!(err.to_string(), "this preset needs a newer Lampkey (0.7.0)");
         let unknown_scene = r##"{"schema":4,"name":"x","meta":{"app":"0.8.0"},"brightness":1,"layers":[
             {"effect":{"type":"scene","scene":"no_such_scene","colors":["#000000"]}}]}"##;
         assert!(matches!(

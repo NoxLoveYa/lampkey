@@ -314,12 +314,12 @@ mod tests {
 
     #[test]
     fn the_menu_before_the_engine_says_anything() {
-        let shown = menu(&TrayModel::default(), "led-setter", Some(false));
-        assert_eq!(shown.tooltip, "led-setter");
+        let shown = menu(&TrayModel::default(), "Lampkey", Some(false));
+        assert_eq!(shown.tooltip, "Lampkey");
         assert_eq!(
             lines(&shown.menu),
             [
-                "item status led-setter off",
+                "item status Lampkey off",
                 "-",
                 // The kit greys a submenu without entries.
                 "sub Looks",
@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn the_menu_with_looks_a_missing_sdk_and_autostart_on() {
-        let shown = menu(&full_model(), "led-setter", Some(true));
+        let shown = menu(&full_model(), "Lampkey", Some(true));
         assert_eq!(shown.tooltip, "Board · Default");
         assert_eq!(
             lines(&shown.menu),
@@ -360,9 +360,9 @@ mod tests {
             ..TrayModel::default()
         };
         assert_eq!(
-            lines(&menu(&model, "led-setter", None).menu),
+            lines(&menu(&model, "Lampkey", None).menu),
             [
-                "item status led-setter off",
+                "item status Lampkey off",
                 "item install:wooting-rgb Install Wooting support\u{2026}",
                 "-",
                 "sub Looks",
@@ -447,7 +447,7 @@ mod tests {
         // Before the loop, so it returns at once.
         handle.quit();
         let config = TrayConfig {
-            tooltip: "led-setter test",
+            tooltip: "Lampkey test",
             autostart: Some(false),
         };
         run(config, &handle, |_| true).unwrap();

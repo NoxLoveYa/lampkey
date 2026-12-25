@@ -1,7 +1,7 @@
 //! Hardware smoke checks of the profile requests, the effects and the key source against a running daemon.
 //!
-//! Start the daemon (`LED_SETTER_INSTANCE=<label> led-setter.exe --tray`) with a keyboard plugged in, then run this
-//! with the same `LED_SETTER_INSTANCE`:
+//! Start the daemon (`LAMPKEY_INSTANCE=<label> lampkey.exe --tray`) with a keyboard plugged in, then run this
+//! with the same `LAMPKEY_INSTANCE`:
 //!
 //! ```text
 //! cargo run -p daemon --example profile_smoke --release                  # static profiles, draft, preview

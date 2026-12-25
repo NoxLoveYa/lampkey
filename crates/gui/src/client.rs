@@ -58,7 +58,7 @@ impl<T: Send + 'static> Client<T> {
         let (read_sink, read_waiting) = (sink.clone(), waiting.clone());
         let read_closed = closed.clone();
         thread::Builder::new()
-            .name("led-setter-gui-read".into())
+            .name("lampkey-gui-read".into())
             .spawn(move || {
                 let why = loop {
                     match read_frame::<_, Response>(&mut reader) {
@@ -84,7 +84,7 @@ impl<T: Send + 'static> Client<T> {
             })?;
 
         thread::Builder::new()
-            .name("led-setter-gui-write".into())
+            .name("lampkey-gui-write".into())
             .spawn(move || {
                 // Ends when the `Client` is dropped (the channel closes) or the pipe breaks.
                 while let Ok((request, tag)) = queue.recv() {

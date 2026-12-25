@@ -105,7 +105,7 @@ export function createDetail({ engine, index, stage, board, source, title, onOpe
     a.href = downloadUrl || '#';
     a.download = file;
     $('#pr-file').textContent = text ? `${file}, ${(new Blob([text]).size / 1024).toFixed(1)} KB` : '';
-    document.title = `${p.name}: presets for led-setter`;
+    document.title = `${p.name}: presets for Lampkey`;
   }
 
   // `from`: the button that opened it; `origin`: where the preset's board stands on the page.

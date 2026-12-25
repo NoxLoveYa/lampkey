@@ -5,7 +5,7 @@
       "id": "profile/aurora",
       "kind": "profile",
       "name": "Aurora",
-      "author": "led-setter",
+      "author": "Lampkey",
       "description": "A slow teal-to-violet wave. Works on every keyboard.",
       "tags": [
         "calm",
@@ -24,7 +24,7 @@
       "id": "profile/wasd-focus",
       "kind": "profile",
       "name": "WASD focus",
-      "author": "led-setter",
+      "author": "Lampkey",
       "description": "Movement keys in white over a deep blue board.",
       "tags": [
         "gaming"
@@ -54,7 +54,7 @@
       "id": "effect/ember-ripple",
       "kind": "effect",
       "name": "Ember ripple",
-      "author": "led-setter",
+      "author": "Lampkey",
       "description": "Rings that cool from yellow to red as they spread.",
       "tags": [
         "reactive",
@@ -73,7 +73,7 @@
       "id": "effect/movement-keys",
       "kind": "effect",
       "name": "Movement keys",
-      "author": "led-setter",
+      "author": "Lampkey",
       "description": "WASD and the arrow keys in amber; the layers below show on every other key.",
       "tags": [
         "gaming",
@@ -101,7 +101,7 @@
       "id": "effect/ocean-wave",
       "kind": "effect",
       "name": "Ocean wave",
-      "author": "led-setter",
+      "author": "Lampkey",
       "description": "Three blues rolling left to right.",
       "tags": [
         "calm",
@@ -120,7 +120,7 @@
       "id": "effect/sunset",
       "kind": "effect",
       "name": "Sunset gradient",
-      "author": "led-setter",
+      "author": "Lampkey",
       "description": "A still gradient from magenta to orange.",
       "tags": [
         "still",

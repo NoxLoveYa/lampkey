@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Jelly plate",
-  "meta": { "author": "led-setter", "description": "Press a yellow jelly into a wobbling berry one, on a blue-violet plate.",
+  "meta": { "author": "Lampkey", "description": "Press a yellow jelly into a wobbling berry one, on a blue-violet plate.",
             "tags": ["reactive", "warm", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -1,4 +1,4 @@
-//! The lines above every screen (`notices` of the kit's window): led-setter has to start again, an update of a driver
+//! The lines above every screen (`notices` of the kit's window): Lampkey has to start again, an update of a driver
 //! is out. The rows are changed where they are, so a button keeps the focus while its line says something new.
 
 use std::rc::Rc;

@@ -68,7 +68,7 @@ export component MainWindow inherits AppWindow {
     // Written by `src/app/notices.rs`: a property of the kit's window is not one of this component for Rust.
     in property <[Notice]> lines;
 
-    title: "led-setter";
+    title: "Lampkey";
     notices: root.lines;
     // The only line with buttons is the update of a driver (`src/app/notices.rs`).
     notice-clicked => { Sdk.update-all(); }

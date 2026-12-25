@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Spring tide",
-  "meta": { "author": "led-setter", "description": "The sea climbs over a pink beach to your key and rolls back.",
+  "meta": { "author": "Lampkey", "description": "The sea climbs over a pink beach to your key and rolls back.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

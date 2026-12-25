@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Grinder",
-  "meta": { "author": "led-setter", "description": "Yellow-hot sparks fly off to the right over blue steel.",
+  "meta": { "author": "Lampkey", "description": "Yellow-hot sparks fly off to the right over blue steel.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

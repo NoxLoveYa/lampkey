@@ -259,7 +259,7 @@ fn a_file_that_is_not_a_look_is_told_on_the_page() {
     ui.invoke_import();
     assert!(c.pump().is_empty());
     let refused = ui.get_refused();
-    assert!(refused.contains("needs a newer led-setter"), "{refused}");
+    assert!(refused.contains("needs a newer Lampkey"), "{refused}");
 
     // Over the daemon's limit: refused before it is read whole.
     let big = c.files().join("big.json");

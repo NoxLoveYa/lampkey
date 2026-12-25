@@ -77,7 +77,7 @@ pub struct DeviceEntry {
 /// The GUI shows it before anything downloads, then fetches a fresh catalog itself and installs what that says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SdkOffer {
-    /// Catalog and factory id, e.g. `wooting-rgb`. Also the argument of `led-setter --gui --install <id>`.
+    /// Catalog and factory id, e.g. `wooting-rgb`. Also the argument of `lampkey --gui --install <id>`.
     pub provider: String,
     /// SDK name, e.g. `Wooting RGB SDK`.
     pub name: String,
@@ -129,7 +129,7 @@ pub enum Event {
     /// a second GUI window learns about an install the first one made.
     ProviderChanged { provider: String },
     /// `Topic::Devices`. The user chose "Install <vendor> support…" in the tray while this GUI is open: show the
-    /// consent dialog for provider `provider` (the same one `led-setter --gui --install <provider>` opens).
+    /// consent dialog for provider `provider` (the same one `lampkey --gui --install <provider>` opens).
     OpenInstall { provider: String },
 
     /// `Topic::Preview`. What the profile renders on `device` now, before brightness (the colors the

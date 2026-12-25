@@ -1,4 +1,4 @@
-# led-setter architecture
+# Lampkey architecture
 
 Rust desktop app that drives keyboard RGB lighting. It lives in the system tray, opens a Slint GUI on demand, and talks to keyboards through vendor SDKs that it installs at runtime.
 
@@ -24,7 +24,7 @@ Status: built (the v3 window and daemon). Facts checked 2026-12-19: Wooting RGB 
 - Windows first. Every OS call sits behind the `platform` crate for later Linux and macOS ports.
 - Not v1: per-app profiles, audio or screen reactive. Only their extension points exist.
 - Accessibility: keyboard-navigable, screen-reader readable (Slint `accessibility` feature). Status is never shown by color alone.
-- Security: no native code runs without user consent plus hash and signature checks. The daemon code path never builds the HTTP client (`Http`); it is behind the `catalog` crate's `download` feature, which only the GUI turns on. CI compiles `cargo check -p daemon --all-targets` alone to keep that true. `led-setter.exe` holds both halves, so the claim is about the daemon's code, not the file.
+- Security: no native code runs without user consent plus hash and signature checks. The daemon code path never builds the HTTP client (`Http`); it is behind the `catalog` crate's `download` feature, which only the GUI turns on. CI compiles `cargo check -p daemon --all-targets` alone to keep that true. `lampkey.exe` holds both halves, so the claim is about the daemon's code, not the file.
 
 ## 3. Process model
 
@@ -41,9 +41,9 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 
 ### Launch rules
 
-- `led-setter` (no argument, also the autostart command `led-setter --tray`): if a daemon runs, ask it to open the GUI and exit. Otherwise become the daemon. `--tray` skips opening the GUI.
-- `led-setter --gui [--install <provider-id>]`: spawned by the daemon (`std::env::current_exe()`). It connects to the daemon's pipe, and exits if it cannot connect. `--install <provider-id>` opens the GUI on that vendor SDK's consent dialog; the tray's "SDK missing" notification starts it that way (the id is a plain name, anything else is a usage error).
-- Single instance: per-session named mutex (`Local\led-setter`) on Windows. A Unix socket lock file later. `LED_SETTER_INSTANCE=<label>` (tests and measurements) gives a daemon its own mutex, pipe and window classes (`led-setter-system-events-<label>`, `-raw-input-<label>`) and turns its autostart off, so it never touches the owner's real `Run` value. The tray's message-only window has one class for every instance (`nuk-desktop-tray-control`); nothing looks it up.
+- `lampkey` (no argument, also the autostart command `lampkey --tray`): if a daemon runs, ask it to open the GUI and exit. Otherwise become the daemon. `--tray` skips opening the GUI.
+- `lampkey --gui [--install <provider-id>]`: spawned by the daemon (`std::env::current_exe()`). It connects to the daemon's pipe, and exits if it cannot connect. `--install <provider-id>` opens the GUI on that vendor SDK's consent dialog; the tray's "SDK missing" notification starts it that way (the id is a plain name, anything else is a usage error).
+- Single instance: per-session named mutex (`Local\led-setter`) on Windows. A Unix socket lock file later. `LAMPKEY_INSTANCE=<label>` (tests and measurements) gives a daemon its own mutex, pipe and window classes (`led-setter-system-events-<label>`, `lampkey-raw-input-<label>`) and turns its autostart off, so it never touches the owner's real `Run` value. The tray's message-only window has one class for every instance (`nuk-desktop-tray-control`); nothing looks it up.
 
 ### Daemon threads (all block, none poll)
 
@@ -55,7 +55,7 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 ### IPC
 
 - Transport: `interprocess` named pipe with a current-user-only DACL (the default pipe DACL grants Everyone read). Unix later: socket in `$XDG_RUNTIME_DIR`, mode 0700.
-- Framing: `u32` LE length + JSON serde enum, frames over 1 MB rejected. First message `Hello { protocol, app_version }`; on mismatch the GUI shows "Restart led-setter".
+- Framing: `u32` LE length + JSON serde enum, frames over 1 MB rejected. First message `Hello { protocol, app_version }`; on mismatch the GUI shows "Restart Lampkey".
 - Messages are `ipc::Request` / `ipc::Response` in `core` (protocol 10; the doc comment on `Request` defines profiles, drafts and how M1 painting maps onto them). Profiles: `ListProfiles`, `GetProfile`, `RenameProfile`, `DeleteProfile`, `SetActiveProfile`, `ImportProfile` (JSON payload, also how a new look is made), `PreviewProfile(draft)` (live, unsaved), `SaveProfile`, `RevertProfile`, `GetSettings`/`SetSettings`. Pushes after `Subscribe(Topic::{Devices, Preview, Profiles})`: `DeviceChanged`, `DeviceRemoved`, `Preview { device, frame, keys_down }`, `ProfilesChanged`, `ActiveProfile`. SDK install (protocol 4): a `DeviceEntry` in status `SdkMissing` carries `sdk_offer` (provider, vendor, version, license and its URL, download host, size, hash, from the catalog); `ReloadProvider{id}` / `UnloadProvider{id}` (the daemon half answers "not supported yet" until the install flow lands); push `ProviderChanged{provider}`. Switch colour correction (protocol 7, `docs/SWITCHES.md`): `DeviceEntry.switch`, `SetSwitch{device, switch}`, `ShowCalibration{device, pattern, plain}`, `EndCalibration{device}`. Planned, not in the protocol yet: `Quit`.
 - The daemon is the only writer of profiles and settings. The GUI writes only SDK files during install, then sends `ReloadProvider{id}`.
 
@@ -69,7 +69,7 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 | GUI open, nothing animating | ≤ 50 MB | 0 % | 0 (Slint timer only while a preview animates) |
 | GUI closed | process gone | 0 | 0 |
 
-`scripts/measure-idle.ps1` samples `PrivateMemorySize64` and CPU time from `Get-Process`, and the `\Thread(led-setter*)\Context Switches/sec` counter. `-Effect <wave|fade|ripple|...> -Fps <n> [-Tap]` sets that profile through `profile_smoke` first (and removes it after); `-Tap` presses a key before sampling.
+`scripts/measure-idle.ps1` samples `PrivateMemorySize64` and CPU time from `Get-Process`, and the `\Thread(lampkey*)\Context Switches/sec` counter. `-Effect <wave|fade|ripple|...> -Fps <n> [-Tap]` sets that profile through `profile_smoke` first (and removes it after); `-Tap` presses a key before sampling.
 
 `scripts/measure-motion.ps1 -Mode rate|press` (starts its own daemon, instance `motion`, with the debug log) times frame writes on the board: `rate -Effect wave -From 15 -To 60` the time from `SetSettings` to the new cadence, `press -Effect fade|ripple -Fps n` the first frame after a key press and the gaps while it fades. It lines the daemon's `frame write took` log lines up with marks from `profile_smoke motion`. Measured (60HE+): a cap change reaches the board in one new interval (first write 16 to 35 ms after the request); first reactive frame 16 ms after the press (one SDK write); fade gaps equal the cap's interval (68, 34, 18 ms).
 
@@ -78,7 +78,7 @@ Power: animation pauses while the session is locked or the display is off (setti
 ## 4. Slint setup
 
 - Features: `default-features = false`, `features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-winit-030"]`.
-- UI kit: widgets, window shell, tokens, font, message and frame are `native-ui-kit` (crate `nuk`, a git tag in the root `Cargo.toml`); `crates/gui` keeps what only led-setter has. It reads the theme and reduced motion itself: the theme is its own setting.
+- UI kit: widgets, window shell, tokens, font, message and frame are `native-ui-kit` (crate `nuk`, a git tag in the root `Cargo.toml`); `crates/gui` keeps what only Lampkey has. It reads the theme and reduced motion itself: the theme is its own setting.
 - Window frame (Windows, the kit's): the window is frameless (`no-frame`) and draws its own title bar. `unstable-winit-030` gives access to the winit window: it is created with `undecorated_shadow` and round corners, and a drag on the title bar or on a 5 px border grip calls winit's `drag_window` / `drag_resize_window`, so the OS runs move, resize and Aero Snap. Other OSes keep the native frame.
 
 ### Drawing core
@@ -89,7 +89,7 @@ Power: animation pauses while the session is locked or the display is off (setti
 
 `crates/gui/src/look` holds what the window shows of a look:
 
-- **Drafts:** unsaved edits, one file per look in `drafts/` of the data folder, written atomically. A damaged file is renamed `<name>.bad`, never deleted. One that cannot be read now, or that a newer led-setter wrote, stays where it is; a message about unreadable or unwritten drafts stays until it is closed.
+- **Drafts:** unsaved edits, one file per look in `drafts/` of the data folder, written atomically. A damaged file is renamed `<name>.bad`, never deleted. One that cannot be read now, or that a newer Lampkey wrote, stays where it is; a message about unreadable or unwritten drafts stays until it is closed.
 - **Saved look and preset in use:** a preset the user has not touched is a profile in `in-use.json`; it is left out of My looks until it is saved or edited.
 - **Timing:** an edit is written to its draft 500 ms after the last change. When the window closes, a draft waits and the keyboard shows the saved look; opening the window again shows the draft.
 - **Preset files:** the Yours folder and the cached online presets are read on a worker. The old list stays until the new one is there, the app's own changes show at once, and an older reading is dropped. Yours holds at most 500 files: one more is refused, and a message says how many are not listed.
@@ -162,7 +162,7 @@ One more spec, `{ "type": "scene", "scene": "nebula", "colors", "speed", "direct
 Versions, because an older build cannot parse a scene:
 
 - A layer with a non-empty `settings`, or a scene added after 1.0.0, makes the file **schema 5** (see Profile file in section 7).
-- A profile or preset with a scene layer, or a layer whose `blend` is not the default, is otherwise **schema 4**. An older build skips the file as `UnknownSchema` (never renamed `.bad`) and lists such a preset as "Needs led-setter X". With schema 3 it would have failed to parse the file and quarantined it.
+- A profile or preset with a scene layer, or a layer whose `blend` is not the default, is otherwise **schema 4**. An older build skips the file as `UnknownSchema` (never renamed `.bad`) and lists such a preset as "Needs Lampkey X". With schema 3 it would have failed to parse the file and quarantined it.
 - This build lists a file naming a scene it lacks as needing a newer app. A scene added **after a release that shipped scenes** needs a new schema number, or that release quarantines a saved profile that holds it.
 - **IPC protocol 10**: messages carry the spec with its `settings`, so an older GUI or daemon is told to restart. (9 brought the scenes.)
 - Code: `EffectSpec::Scene` in `crates/core/src/effect.rs`. How to add a scene: [crates/effects/src/scene/README.md](../crates/effects/src/scene/README.md).
@@ -306,7 +306,7 @@ One signed file `catalog.json` plus `catalog.json.minisig`, hosted in this GitHu
 3. Consent: the dialog shows vendor, SDK, version, license, download host, size and hash. Nothing downloads before Install.
 4. Download, in the GUI process so the daemon code path never builds `Http`: fresh catalog, verify signature, then the artifact. A fresh catalog that cannot be had (server down, signature or schema not accepted, serial too low) is logged and the cached or embedded list stands; the artifact is still checked against its hashes. The catalog request and the download both stop on Cancel and have timeouts (resolve 15 s, connect 15 s, first response byte 30 s, body 120 s, whole request 180 s). A catalog with the serial already known must have the same content, and the cache is one file holding catalog and signature. Non-`https://` URLs are rejected before any request. Size limit = `size` + 10 %.
 5. Verify: SHA-256 of archive and extracted entry. On Windows also `WinVerifyTrust` and the expected signer. Any mismatch deletes the files and shows the reason.
-6. Store in `%LOCALAPPDATA%\led-setter\providers\<id>\<version>\`, record in `providers\installed.json`.
+6. Store in `%LOCALAPPDATA%\lampkey\providers\<id>\<version>\`, record in `providers\installed.json`.
 7. Load: the GUI sends `ReloadProvider{id}`. The daemon re-checks the entry hash on every load (the dir is user-writable), and loads by absolute path with `LOAD_LIBRARY_SEARCH_SYSTEM32`, holding the hashed file open (share-read only) until the load returns. At start it calls `SetDefaultDllDirectories` against DLL hijacking.
 
 Updates: the GUI checks the catalog at most daily while open (setting, default on). The user confirms. The new version installs beside the old one, which is deleted only after the new one loads. The daemon never checks.
@@ -315,7 +315,7 @@ Uninstall: keyboard setup → Driver → Remove. The daemon calls `release()` an
 
 `installed.json` (schema 1, next to the SDK folders): `{ "schema": 1, "providers": [{ "id", "version", "path" (relative: `<id>/<version>/<entry>`), "sha256" (of the entry), "previous"?: { "version", "path", "sha256" } }] }`. The daemon loads the path in this entry and checks the file against this hash (no hash is compiled in). `previous` exists between an update and its `commit` (or `rollback`). A schema newer than the build is left untouched and counts as nothing installed. An SDK found at `<id>/<version>/<entry>` with the catalog's `entry_sha256` and no entry (an install from before `installed.json`) is adopted on first lookup.
 
-`LED_SETTER_SDK_DIR=<dir>` (test aid) moves `providers\` and `catalog\` to `<dir>\providers` and `<dir>\catalog`, so a run can act as a user with no SDK installed. `LED_SETTER_WOOTING_DLL` still loads one DLL by path, hashing it as found.
+`LAMPKEY_SDK_DIR=<dir>` (test aid) moves `providers\` and `catalog\` to `<dir>\providers` and `<dir>\catalog`, so a run can act as a user with no SDK installed. `LAMPKEY_WOOTING_DLL` still loads one DLL by path, hashing it as found.
 
 ### OpenRGB
 
@@ -325,8 +325,8 @@ The OpenRGB SDK server (TCP 6742, `openrgb2` crate) covers many keyboards. It fi
 
 ### Locations (Windows; `dirs` gives the XDG and macOS equivalents)
 
-- `%APPDATA%\led-setter\`: `settings.json` (the Settings fields plus the active profile), `profiles\<uuid>.json`.
-- `%LOCALAPPDATA%\led-setter\`: `providers\` (SDKs, `installed.json`), `catalog\` (cache + `.minisig`), `logs\` (`daemon.log`, `gui.log`).
+- `%APPDATA%\lampkey\`: `settings.json` (the Settings fields plus the active profile), `profiles\<uuid>.json`.
+- `%LOCALAPPDATA%\lampkey\`: `providers\` (SDKs, `installed.json`), `catalog\` (cache + `.minisig`), `logs\` (`daemon.log`, `gui.log`).
 
 ### Profile file
 
@@ -344,14 +344,14 @@ The screens say *look*. Files, protocol and code still say *profile* for the sam
 
 - The file holds no id: the file name is the id (`ProfileId`: 1 to 64 of `A-Za-z0-9-_`). `settings.json` is `{ schema, active_profile, settings: {...} }`. Profile list order: by name, case-insensitive. Limits: 16 layers, 256 keys per paint layer or mask, 1 to 16 colors per effect (`MIN_COLORS`/`MAX_COLORS`; every effect but paint), file at most 256 KiB (`core::profile`, `core::effect`).
 - Writes are atomic: write `<file>.<pid>-<n>.tmp` (unique per write), then rename.
-- `schema` gates migrations. An unknown or newer schema is skipped with a log entry and a GUI warning, never overwritten. Profile schema 2 turned the single `color` and the wave `palette` into `colors`; schema-1 files migrate on load (`color` becomes `[color]`, `palette` becomes `colors`) and are written as schema 2 on the next save. Profile schema 3 only adds the keys `Space.n` to paint keys and masks: a file is written as 3 when it names one, else as 2 (`profile_file::schema_for`), so older builds keep reading every file that does not. Profile schema 4 marks a scene layer (see Scenes in section 5) or a mix mode: a file with no `blend` reads as `blend`, and the field is written only when it is something else. So a look saved before the mix modes can look different now: its black or dim painted keys let the layer below show. Mix > Cover on that layer brings the old result back. Profile schema 5 marks a layer with `settings`, or a scene added after 1.0.0 (`profile_file::SCENES_OF_5`): 1.0.0 would drop the settings silently under a 4, and instead skips the file and lists such a preset as "Needs led-setter X". A value back at its default is not written, so the file goes back down. A build reads 1 to 5; `presets check` requires exactly the schema the file would be written with.
+- `schema` gates migrations. An unknown or newer schema is skipped with a log entry and a GUI warning, never overwritten. Profile schema 2 turned the single `color` and the wave `palette` into `colors`; schema-1 files migrate on load (`color` becomes `[color]`, `palette` becomes `colors`) and are written as schema 2 on the next save. Profile schema 3 only adds the keys `Space.n` to paint keys and masks: a file is written as 3 when it names one, else as 2 (`profile_file::schema_for`), so older builds keep reading every file that does not. Profile schema 4 marks a scene layer (see Scenes in section 5) or a mix mode: a file with no `blend` reads as `blend`, and the field is written only when it is something else. So a look saved before the mix modes can look different now: its black or dim painted keys let the layer below show. Mix > Cover on that layer brings the old result back. Profile schema 5 marks a layer with `settings`, or a scene added after 1.0.0 (`profile_file::SCENES_OF_5`): 1.0.0 would drop the settings silently under a 4, and instead skips the file and lists such a preset as "Needs Lampkey X". A value back at its default is not written, so the file goes back down. A build reads 1 to 5; `presets check` requires exactly the schema the file would be written with.
 - A corrupt file is renamed `<file>.bad`. The other profiles still load.
 - A file that cannot be read now (another program holds it) is skipped like a newer one: never written over, never treated as deleted, and a choice that names it is kept. `settings.json` is read again before it is written; only the changed settings go on top of what it holds.
 - Files edited by hand take effect at the next start. No file watcher.
 
 ### Logging
 
-`log` facade with `simplelog`'s `WriteLogger`. Level `info`, changed by the setting or `LED_SETTER_LOG=debug`. At start a log over 1 MB is renamed `.old` (one generation). A panic hook writes the panic to the log. Key events are never logged.
+`log` facade with `simplelog`'s `WriteLogger`. Level `info`, changed by the setting or `LAMPKEY_LOG=debug`. At start a log over 1 MB is renamed `.old` (one generation). A panic hook writes the panic to the log. Key events are never logged.
 
 ### Errors and hotplug
 
@@ -379,7 +379,7 @@ Traits with a `windows` module now. `linux` and `macos` modules return `Unsuppor
 
 ```
 Cargo.toml                 workspace, shared release profile
-app/                       bin "led-setter": arg dispatch, wires daemon or gui
+app/                       bin "lampkey": arg dispatch, wires daemon or gui
 crates/core/               key model, layouts, profile types, Provider trait, IPC messages   deps: serde, serde_json, thiserror
 crates/effects/            Effect trait, built-in effects, compositor                         deps: core
 crates/provider-wooting/   Wooting FFI + Provider impl, layout JSON                           deps: core, libloading
@@ -413,7 +413,7 @@ scripts/measure-idle.ps1
   - `ubuntu-latest`: `cargo test -p core -p effects -p catalog` plus `cargo check --workspace`, which keeps the code cross-ready.
   - Both jobs start together.
   - The windows job also compiles the installer (`installer/build.ps1`), so a broken script fails CI.
-- Release (`.github/workflows/release.yml`): tag `v*` (the tag must equal the workspace version) builds on `windows-latest` and creates a draft GitHub Release with `led-setter-<ver>-windows-x64.zip` (portable), `led-setter-<ver>-windows-x64-setup.exe` and `SHA256SUMS`. "Run workflow" is a dry run that keeps the files as a workflow artifact only. It runs no tests, CI does: publish the draft only when `ci` is green for the tagged code. Not code signed yet (SignPath later), so SmartScreen warns.
+- Release (`.github/workflows/release.yml`): tag `v*` (the tag must equal the workspace version) builds on `windows-latest` and creates a draft GitHub Release with `lampkey-<ver>-windows-x64.zip` (portable), `led-setter-<ver>-windows-x64-setup.exe` and `SHA256SUMS`. "Run workflow" is a dry run that keeps the files as a workflow artifact only. It runs no tests, CI does: publish the draft only when `ci` is green for the tagged code. Not code signed yet (SignPath later), so SmartScreen warns.
 - Installer (M3, `installer/led-setter.iss`, Inno Setup 6): per-user, no admin, into `%LOCALAPPDATA%\Programs\led-setter`.
   - Start menu shortcut; optional task "Start led-setter when I sign in" (off by default; silent: `/TASKS=autostart`). It writes the same Run value as the app's own toggle (`"<exe>" --tray`), so the two agree.
   - Install over a running daemon: Setup posts `WM_ENDSESSION` to the daemon's hidden window (the end-of-session path: `release()`, then exit) and waits for the `Local\led-setter` mutex to go. The GUI exits when the daemon's pipe closes; Restart Manager is the fallback. No force kill: if the daemon stays up, Setup stops with a message. If the daemon was running, Setup starts `led-setter.exe --tray` again as the original user when it is done, in silent and interactive installs alike (tray only, no window). When the finish page's "Launch led-setter" box is ticked, that plain launch (daemon plus window) replaces the `--tray` start, so one process starts. A fresh install starts nothing; uninstall never restarts.

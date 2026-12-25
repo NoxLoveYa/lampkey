@@ -114,7 +114,7 @@ export component SettingsScreen inherits PageScreen {
 
                     Setting {
                         title: "Start with Windows";
-                        help: SettingsUi.login-available ? "Sits in the tray and uses about 5 MB." : "Only when led-setter is installed.";
+                        help: SettingsUi.login-available ? "Sits in the tray and uses about 5 MB." : "Only when Lampkey is installed.";
 
                         Switch {
                             cross-axis-self-alignment: center;
@@ -126,12 +126,12 @@ export component SettingsScreen inherits PageScreen {
                     }
 
                     Setting {
-                        title: "When led-setter closes";
+                        title: "When Lampkey closes";
                         help: "What your keyboard shows afterwards.";
 
                         Segments {
                             cross-axis-self-alignment: center;
-                            name: "When led-setter closes";
+                            name: "When Lampkey closes";
                             choices: [{ text: "Keyboard's own light" }, { text: "Last colours" }];
                             current: SettingsUi.exit;
                             picked(i) => { SettingsUi.exit-picked(i); }
@@ -292,7 +292,7 @@ export component AboutScreen inherits PageScreen {
 
     Head {
         page: true;
-        title: "led-setter";
+        title: "Lampkey";
         sub: "Lighting for your keyboard.";
 
         pages := Pages {
@@ -343,7 +343,7 @@ export component AboutScreen inherits PageScreen {
 
                 Setting {
                     title: "Licences";
-                    help: "The work of others in led-setter.";
+                    help: "The work of others in Lampkey.";
 
                     Button {
                         cross-axis-self-alignment: center;
@@ -372,7 +372,7 @@ export component AboutScreen inherits PageScreen {
     }
 }
 
-// The licences of everything in led-setter: a text to read. The keys scroll it from wherever the focus is.
+// The licences of everything in Lampkey: a text to read. The keys scroll it from wherever the focus is.
 export component LicencesScreen inherits PageScreen {
     property <length> line: 21px;
     // A page of the keys: whole lines, so that none is cut under the title.
@@ -407,7 +407,7 @@ export component LicencesScreen inherits PageScreen {
                 back: true;
                 back-tip: "Back to About";
                 title: "Licences";
-                sub: "led-setter is built on the work of others.";
+                sub: "Lampkey is built on the work of others.";
             }
 
             text := ScrollArea {

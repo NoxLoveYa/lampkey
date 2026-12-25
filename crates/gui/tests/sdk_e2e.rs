@@ -3,13 +3,13 @@
 //! only runs on request. Drive it from a shell script that starts a daemon first:
 //!
 //! ```text
-//! $env:LED_SETTER_SDK_DIR = '<empty temp dir>'; $env:LED_SETTER_INSTANCE = 'm3it'
-//! led-setter.exe --tray                      # in the background, same two variables
+//! $env:LAMPKEY_SDK_DIR = '<empty temp dir>'; $env:LAMPKEY_INSTANCE = 'm3it'
+//! lampkey.exe --tray                      # in the background, same two variables
 //! $env:SDK_E2E = 'install'                   # install | offline | update | tamper | uninstall
 //! cargo test -p gui --test sdk_e2e --release -- --ignored --nocapture
 //! ```
 //!
-//! It acts on `LED_SETTER_SDK_DIR` and `LED_SETTER_INSTANCE`, so both must be set (it refuses to run against the
+//! It acts on `LAMPKEY_SDK_DIR` and `LAMPKEY_INSTANCE`, so both must be set (it refuses to run against the
 //! user's own SDK folder or daemon). Phases run in this order: `install`, `update`, `tamper`, `uninstall`;
 //! `offline` runs on an empty folder with `HTTPS_PROXY=http://127.0.0.1:9` set.
 
@@ -37,7 +37,7 @@ struct Daemon {
 
 impl Daemon {
     fn connect() -> Self {
-        let mut pipe = ipc::connect().expect("the daemon runs with the same LED_SETTER_INSTANCE");
+        let mut pipe = ipc::connect().expect("the daemon runs with the same LAMPKEY_INSTANCE");
         handshake(&mut pipe, led_core::APP_VERSION).expect("handshake");
         Self { pipe }
     }
@@ -94,9 +94,9 @@ fn ms(d: Duration) -> String {
 
 fn backend() -> Backend {
     assert!(
-        std::env::var_os("LED_SETTER_SDK_DIR").is_some()
-            && std::env::var_os("LED_SETTER_INSTANCE").is_some(),
-        "set LED_SETTER_SDK_DIR and LED_SETTER_INSTANCE: this test must never touch the user's own SDK or daemon"
+        std::env::var_os("LAMPKEY_SDK_DIR").is_some()
+            && std::env::var_os("LAMPKEY_INSTANCE").is_some(),
+        "set LAMPKEY_SDK_DIR and LAMPKEY_INSTANCE: this test must never touch the user's own SDK or daemon"
     );
     Backend::native().expect("home folder")
 }

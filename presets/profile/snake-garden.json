@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Garden snake",
-  "meta": { "author": "led-setter", "description": "A green line hunts for lights over warm terracotta.",
+  "meta": { "author": "Lampkey", "description": "A green line hunts for lights over warm terracotta.",
             "tags": ["ambient"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

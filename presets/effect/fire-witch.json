@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Witchfire",
-  "meta": { "author": "led-setter", "description": "Slow green flames with violet tips.",
+  "meta": { "author": "Lampkey", "description": "Slow green flames with violet tips.",
             "tags": ["ambient", "neon"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

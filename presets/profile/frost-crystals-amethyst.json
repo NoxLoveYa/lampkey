@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Amethyst",
-  "meta": { "author": "led-setter", "description": "Violet crystals that shoot out of warm rose and copper.",
+  "meta": { "author": "Lampkey", "description": "Violet crystals that shoot out of warm rose and copper.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

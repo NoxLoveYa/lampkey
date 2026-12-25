@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Eclipse over the reef",
-  "meta": { "author": "led-setter", "description": "A black disc puts out a coral reef cell by cell and lets it light again.",
+  "meta": { "author": "Lampkey", "description": "A black disc puts out a coral reef cell by cell and lets it light again.",
             "tags": ["ambient", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

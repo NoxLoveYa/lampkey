@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Festival night",
-  "meta": { "author": "led-setter", "description": "Gold, pink and violet fireworks from your keys, under golden stars at dusk.",
+  "meta": { "author": "Lampkey", "description": "Gold, pink and violet fireworks from your keys, under golden stars at dusk.",
             "tags": ["reactive", "colourful", "warm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

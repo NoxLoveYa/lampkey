@@ -7,9 +7,9 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon("assets/icon.ico")
-        .set_manifest_file("assets/led-setter.manifest")
-        .set("ProductName", "led-setter")
-        .set("FileDescription", "led-setter keyboard RGB lighting");
+        .set_manifest_file("assets/lampkey.manifest")
+        .set("ProductName", "Lampkey")
+        .set("FileDescription", "Lampkey keyboard RGB lighting");
     res.compile()
         .expect("cannot embed Windows resources (needs the Windows SDK rc.exe)");
 }

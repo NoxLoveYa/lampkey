@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Oil on water",
-  "meta": { "author": "led-setter", "description": "A rainbow sheen over dark, slow colour: the height of the wave picks the hue.",
+  "meta": { "author": "Lampkey", "description": "A rainbow sheen over dark, slow colour: the height of the wave picks the hue.",
             "tags": ["reactive", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

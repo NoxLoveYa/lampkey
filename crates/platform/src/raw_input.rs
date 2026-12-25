@@ -356,7 +356,7 @@ mod imp {
         },
     };
 
-    const CLASS_NAME: &str = "led-setter-raw-input";
+    const CLASS_NAME: &str = "lampkey-raw-input";
     /// `wParam`: 1 registers, 0 removes.
     const WM_SET_REGISTERED: u32 = WM_APP + 1;
     /// `wParam`: 1 the session locked, 0 it unlocked.

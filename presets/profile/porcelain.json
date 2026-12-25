@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Porcelain",
-  "meta": { "author": "led-setter", "description": "Cobalt ink spreads from each key over white china.",
+  "meta": { "author": "Lampkey", "description": "Cobalt ink spreads from each key over white china.",
             "tags": ["reactive", "cool", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

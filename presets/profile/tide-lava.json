@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Molten tide",
-  "meta": { "author": "led-setter", "description": "Glowing metal rises from the bottom row over violet rock and sinks back.",
+  "meta": { "author": "Lampkey", "description": "Glowing metal rises from the bottom row over violet rock and sinks back.",
             "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

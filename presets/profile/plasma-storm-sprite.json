@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Red sprites",
-  "meta": { "author": "led-setter", "description": "Slow red arcs that fade like far lightning over a blue night.",
+  "meta": { "author": "Lampkey", "description": "Slow red arcs that fade like far lightning over a blue night.",
             "tags": ["ambient", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Soap bubbles",
-  "meta": { "author": "led-setter", "description": "Hold a key to blow one, let go and it floats off over pale lilac.",
+  "meta": { "author": "Lampkey", "description": "Hold a key to blow one, let go and it floats off over pale lilac.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

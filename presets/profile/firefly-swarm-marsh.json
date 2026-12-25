@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Marsh lights",
-  "meta": { "author": "led-setter", "description": "Pale lights that dart away from every key over wet moss.",
+  "meta": { "author": "Lampkey", "description": "Pale lights that dart away from every key over wet moss.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

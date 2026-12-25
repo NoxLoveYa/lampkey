@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Summer night",
-  "meta": { "author": "led-setter", "description": "A few warm fireflies that take their time in a violet evening.",
+  "meta": { "author": "Lampkey", "description": "A few warm fireflies that take their time in a violet evening.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

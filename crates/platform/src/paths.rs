@@ -1,4 +1,4 @@
-//! Where led-setter keeps its files (architecture section 7).
+//! Where Lampkey keeps its files (architecture section 7).
 
 use std::path::{Path, PathBuf};
 
@@ -8,11 +8,11 @@ pub(crate) const APP_DIR: &str = "lampkey";
 
 /// Roaming config dir (settings, profiles) and local data dir (SDKs, catalog cache, logs).
 ///
-/// With an instance label (`LED_SETTER_INSTANCE`, see `instance`) the state a running daemon writes (settings,
+/// With an instance label (`LAMPKEY_INSTANCE`, see `instance`) the state a running daemon writes (settings,
 /// `devices.json`, profiles, logs) lives in `lampkey-<label>` dirs, so a build under test never touches the
 /// main instance's files. SDKs and the catalog cache are not state of an instance and stay shared.
 ///
-/// `LED_SETTER_SDK_DIR=<dir>` (a test aid, like the label) moves exactly those two: `providers_dir` becomes
+/// `LAMPKEY_SDK_DIR=<dir>` (a test aid, like the label) moves exactly those two: `providers_dir` becomes
 /// `<dir>\providers` and `catalog_dir` becomes `<dir>\catalog`, so a run can start as a user with no SDK installed
 /// without touching the real one. It is independent of the label.
 ///
@@ -29,7 +29,7 @@ pub struct Paths {
 }
 
 /// Debug aid, see [`Paths`].
-pub const SDK_DIR_ENV: &str = "LED_SETTER_SDK_DIR";
+pub const SDK_DIR_ENV: &str = "LAMPKEY_SDK_DIR";
 
 impl Paths {
     /// `%APPDATA%\lampkey` and `%LOCALAPPDATA%\lampkey` on Windows. `None` if the OS gives no home.

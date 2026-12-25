@@ -45,7 +45,7 @@ export component CheckView inherits StageScreen {
                 title: root.asking ? "Press the lit key"
                     : KeyboardUi.check-phase == KeyboardCheck.done ? KeyboardUi.check-result + " it is"
                     : "No layout fits";
-                sub: root.asking ? "One key on your keyboard is lit. Press it, so led-setter knows which keys you have."
+                sub: root.asking ? "One key on your keyboard is lit. Press it, so Lampkey knows which keys you have."
                     : KeyboardUi.check-phase == KeyboardCheck.done ? "Your answers fit this layout."
                     : "Your answers belong to no layout we know. Try again, or choose one yourself.";
             }

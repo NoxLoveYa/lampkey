@@ -4,7 +4,7 @@
 //! as [`Msg`]s through [`App::sdk_msg`]; the daemon's replies come back through `Tag::Sdk`.
 //!
 //! Wiring for a daemon "open the install dialog" event: call [`App::open_install`] with the provider id from
-//! `App::handle`. `led-setter --gui --install <id>` calls it once at start.
+//! `App::handle`. `lampkey --gui --install <id>` calls it once at start.
 
 use std::{rc::Rc, time::Duration};
 
@@ -125,7 +125,7 @@ impl App {
             let Some(ctl) = guard.as_mut() else {
                 drop(guard);
                 self.show_error(
-                    "Can't install a driver: led-setter could not find its data folder on this computer.",
+                    "Can't install a driver: Lampkey could not find its data folder on this computer.",
                 );
                 return;
             };

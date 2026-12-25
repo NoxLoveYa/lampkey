@@ -4,9 +4,9 @@
   after a key press of a reactive effect.
 
 .DESCRIPTION
-  Starts a daemon of its own (LED_SETTER_INSTANCE=motion, LED_SETTER_LOG=debug), runs `profile_smoke motion ...`
+  Starts a daemon of its own (LAMPKEY_INSTANCE=motion, LAMPKEY_LOG=debug), runs `profile_smoke motion ...`
   against it, stops the daemon with WM_ENDSESSION and lines up the "frame write took" lines of its log with the
-  marks the smoke tool printed (both use the wall clock). Close any other led-setter daemon first: two daemons
+  marks the smoke tool printed (both use the wall clock). Close any other Lampkey daemon first: two daemons
   fight over the board. The press mode sends Left Ctrl through SendInput (harmless alone).
 
 .EXAMPLE
@@ -20,7 +20,7 @@ param(
     [int]$To = 60,
     [int]$Fps = 30,
     [int]$HoldMs = 30,
-    # LED_SETTER_INSTANCE of the daemon this script starts (its own lock, pipe and log folder).
+    # LAMPKEY_INSTANCE of the daemon this script starts (its own lock, pipe and log folder).
     [string]$Instance = 'motion',
     [string]$Exe,
     [string]$Smoke
@@ -28,11 +28,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 # Not parameter defaults: Windows PowerShell 5.1 leaves $PSScriptRoot empty there when a parameter is Mandatory.
-if (-not $Exe) { $Exe = Join-Path $PSScriptRoot '..\target\release\led-setter.exe' }
+if (-not $Exe) { $Exe = Join-Path $PSScriptRoot '..\target\release\lampkey.exe' }
 if (-not $Smoke) { $Smoke = Join-Path $PSScriptRoot '..\target\release\examples\profile_smoke.exe' }
-$env:LED_SETTER_INSTANCE = $Instance
-$env:LED_SETTER_LOG = 'debug'
-$log = Join-Path $env:LOCALAPPDATA "led-setter-$Instance\logs\daemon.log"
+$env:LAMPKEY_INSTANCE = $Instance
+$env:LAMPKEY_LOG = 'debug'
+$log = Join-Path $env:LOCALAPPDATA "lampkey-$Instance\logs\daemon.log"
 $epoch = [datetime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc).Ticks
 
 $daemon = Start-Process -FilePath (Resolve-Path $Exe) -ArgumentList '--tray' -PassThru

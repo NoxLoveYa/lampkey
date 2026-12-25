@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Honey",
-  "meta": { "author": "led-setter", "description": "Slow gold that takes its time to fall over dark berries.",
+  "meta": { "author": "Lampkey", "description": "Slow gold that takes its time to fall over dark berries.",
             "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -88,7 +88,7 @@ mod http {
                 .timeout_recv_response(Some(Duration::from_secs(30)))
                 .timeout_recv_body(Some(Duration::from_secs(120)))
                 .timeout_global(Some(Duration::from_secs(180)))
-                .user_agent(concat!("led-setter/", env!("CARGO_PKG_VERSION")))
+                .user_agent(concat!("lampkey/", env!("CARGO_PKG_VERSION")))
                 .build()
                 .into();
             Self { agent }

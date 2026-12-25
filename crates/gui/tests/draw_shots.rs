@@ -68,7 +68,7 @@ nuk_slint! {
             activate() => { root.event("activate", 0, 0); }
             ring-changed(on) => { root.event("ring", on ? 1 : 0, 0); }
         }
-        Words { x: 40px; y: 20px; text: "led-setter"; font-weight: 600; }
+        Words { x: 40px; y: 20px; text: "Lampkey"; font-weight: 600; }
         Words { x: 40px; y: 70px; text: "Candy"; font-size: Tokens.text-h1; font-weight: 600; letter-spacing: -1px; }
         Words { x: 40px; y: 138px; text: "Pink, cream and sky blue."; font-size: Tokens.text-sub; color: Tokens.soft; }
         for fact[i] in [["Effect", "Wave"], ["Speed", "0.8×"], ["Direction", "Right"], ["Layers", "3"]]: VerticalLayout {

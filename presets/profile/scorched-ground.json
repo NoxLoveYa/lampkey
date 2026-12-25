@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Scorched ground",
-  "meta": { "author": "led-setter", "description": "Molten rock drops on a crust that still flows and glows.",
+  "meta": { "author": "Lampkey", "description": "Molten rock drops on a crust that still flows and glows.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

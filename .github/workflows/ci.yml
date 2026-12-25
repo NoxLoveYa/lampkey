@@ -42,13 +42,13 @@ jobs:
       - name: Size check
         shell: pwsh
         run: |
-          $size = (Get-Item target/release/led-setter.exe).Length
-          "led-setter.exe is $size bytes (limit $env:MAX_EXE_BYTES)"
+          $size = (Get-Item target/release/lampkey.exe).Length
+          "lampkey.exe is $size bytes (limit $env:MAX_EXE_BYTES)"
           if ($size -gt [int]$env:MAX_EXE_BYTES) { throw 'exe is over the size limit' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: led-setter-windows-x64
-          path: target/release/led-setter.exe
+          name: lampkey-windows-x64
+          path: target/release/lampkey.exe
           if-no-files-found: error
       # A broken installer script fails CI, not the first tag. Inno Setup 6 is preinstalled on the runner.
       - name: Installer compiles

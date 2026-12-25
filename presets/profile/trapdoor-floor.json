@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Trapdoor floor",
-  "meta": { "author": "led-setter", "description": "Light drops into a blue ring and falls out of an amber one, on a floor split the same way.",
+  "meta": { "author": "Lampkey", "description": "Light drops into a blue ring and falls out of an amber one, on a floor split the same way.",
             "tags": ["reactive", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

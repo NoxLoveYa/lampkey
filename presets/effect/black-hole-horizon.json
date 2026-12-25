@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "effect",
   "name": "Event horizon",
-  "meta": { "author": "led-setter", "description": "A white ring burns around a black hole, and green light falls into it.",
+  "meta": { "author": "Lampkey", "description": "A white ring burns around a black hole, and green light falls into it.",
             "tags": ["ambient", "cool", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

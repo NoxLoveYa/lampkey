@@ -1,6 +1,6 @@
-# led-setter
+# Lampkey
 
-led-setter sets the colour of each key on your RGB keyboard. It runs in the system tray, opens its window when you ask, and can start with Windows.
+Lampkey sets the colour of each key on your RGB keyboard. It runs in the system tray, opens its window when you ask, and can start with Windows.
 
 ## What it does
 
@@ -17,17 +17,17 @@ The app does not include the Wooting SDK. When it finds a Wooting keyboard witho
 
 ## Help us support your keyboard
 
-Today led-setter works with Wooting keyboards only. If you have another one, there are two ways to help:
+Today Lampkey works with Wooting keyboards only. If you have another one, there are two ways to help:
 
-- **Test:** [tell us about your keyboard](https://github.com/NoxLoveYa/led-setter/issues/new?template=test-my-keyboard.yml) and whether you can try test builds. The form takes about a minute and needs a GitHub account.
+- **Test:** [tell us about your keyboard](https://github.com/NoxLoveYa/lampkey/issues/new?template=test-my-keyboard.yml) and whether you can try test builds. The form takes about a minute and needs a GitHub account.
 - **Build:** if you write Rust, [the contributing guide](CONTRIBUTING.md) shows how to add a brand.
 
 ## Install
 
-Windows only. Get it from the [latest release](https://github.com/NoxLoveYa/led-setter/releases/latest):
+Windows only. Get it from the [latest release](https://github.com/NoxLoveYa/lampkey/releases/latest):
 
 - **Installer:** per user, no administrator rights, installed to `%LOCALAPPDATA%\Programs\led-setter`. Not code signed yet.
-- **Portable zip:** `led-setter-<version>-windows-x64.zip`, with the program, the licence files and this README.
+- **Portable zip:** `lampkey-<version>-windows-x64.zip`, with the program, the licence files and this README.
 
 Both are built by the release workflow ([release.yml](.github/workflows/release.yml)).
 
@@ -48,10 +48,10 @@ Reactive effects read key presses while they run. Nothing you type is stored or 
 You need Windows, and Rust 1.95 or newer.
 
 ```
-cargo build --release -p led-setter
+cargo build --release -p lampkey
 ```
 
-The program is `target\release\led-setter.exe`. The installer also needs Inno Setup 6 (`installer/build.ps1`).
+The program is `target\release\lampkey.exe`. The installer also needs Inno Setup 6 (`installer/build.ps1`).
 
 The design and the code layout are in [docs/DESIGN.md](docs/DESIGN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Neon streaks",
-  "meta": { "author": "led-setter", "description": "Lime sparks race over black on long green and blue tails.",
+  "meta": { "author": "Lampkey", "description": "Lime sparks race over black on long green and blue tails.",
             "tags": ["ambient", "cool", "neon"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

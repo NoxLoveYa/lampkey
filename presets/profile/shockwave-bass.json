@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Bass hit",
-  "meta": { "author": "led-setter", "description": "Each press hits like a drum: a red shock on a nearly black board.",
+  "meta": { "author": "Lampkey", "description": "Each press hits like a drum: a red shock on a nearly black board.",
             "tags": ["reactive", "warm", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Rainbow ink",
-  "meta": { "author": "led-setter", "description": "A rainbow in low light. Each key opens a bloom that turns it up.",
+  "meta": { "author": "Lampkey", "description": "A rainbow in low light. Each key opens a bloom that turns it up.",
             "tags": ["reactive", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

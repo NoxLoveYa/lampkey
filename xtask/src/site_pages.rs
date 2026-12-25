@@ -116,7 +116,7 @@ mod tests {
 <title>{{title}}</title>
 <link rel="canonical" href="https://x/{{file}}">
 <script data-for="home">old()</script>
-<a href="./" data-nav="home">led-setter</a>
+<a href="./" data-nav="home">Lampkey</a>
 <a href="tray.html" data-nav="tray">Tray</a>
 <section class="page" id="home" data-title="Home &amp; hearth" data-description="H" hidden>
 </section>

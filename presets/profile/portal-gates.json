@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Twin gates",
-  "meta": { "author": "led-setter", "description": "In through mint, out through magenta, on a quiet indigo floor.",
+  "meta": { "author": "Lampkey", "description": "In through mint, out through magenta, on a quiet indigo floor.",
             "tags": ["reactive", "neon"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

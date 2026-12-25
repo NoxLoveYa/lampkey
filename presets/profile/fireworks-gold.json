@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Gold rain",
-  "meta": { "author": "led-setter", "description": "Each key bursts into gold that rains down through the black.",
+  "meta": { "author": "Lampkey", "description": "Each key bursts into gold that rains down through the black.",
             "tags": ["reactive", "warm", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

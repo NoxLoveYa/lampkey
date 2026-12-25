@@ -1,6 +1,6 @@
 //! The page Licences: a long text as lines, one row each.
 
-/// Everything led-setter is built on, written by `scripts/third-party.ps1`.
+/// Everything Lampkey is built on, written by `scripts/third-party.ps1`.
 pub(super) const NOTICES: &str = include_str!("../../../../../THIRD-PARTY.md");
 
 /// Characters in a line. As many wide capitals as a licence has in a row fit the smallest window.

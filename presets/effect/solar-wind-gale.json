@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Solar gale",
-  "meta": { "author": "led-setter", "description": "Gusts from gold through pink to violet, off a sun on the left.",
+  "meta": { "author": "Lampkey", "description": "Gusts from gold through pink to violet, off a sun on the left.",
             "tags": ["ambient", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

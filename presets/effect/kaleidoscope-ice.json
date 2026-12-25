@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Ice crystal",
-  "meta": { "author": "led-setter", "description": "Pale blue facets, opening and closing slowly.",
+  "meta": { "author": "Lampkey", "description": "Pale blue facets, opening and closing slowly.",
             "tags": ["ambient", "cool", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

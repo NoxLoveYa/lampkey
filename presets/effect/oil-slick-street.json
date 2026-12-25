@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Wet asphalt",
-  "meta": { "author": "led-setter", "description": "Rainbow bands slide over a dark film.",
+  "meta": { "author": "Lampkey", "description": "Rainbow bands slide over a dark film.",
             "tags": ["ambient", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

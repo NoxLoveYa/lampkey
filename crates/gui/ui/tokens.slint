@@ -1,4 +1,4 @@
-// Design tokens: the kit's (`@nuk`), and what only led-setter's screens have. `src/draw/material.rs` holds the same page
+// Design tokens: the kit's (`@nuk`), and what only Lampkey's screens have. `src/draw/material.rs` holds the same page
 // and text colours for the drawn keyboard (a test compares them).
 
 import { Tokens, Curve } from "@nuk/nuk.slint";
@@ -10,7 +10,7 @@ export global Sizes {
 }
 
 // Where the kit writes the theme and the reduced motion it reads from the system (`glue` in `src/lib.rs`). Nothing
-// reads them: led-setter has its own setting for the theme, and `src/app/shell.rs` writes both into `Tokens`.
+// reads them: Lampkey has its own setting for the theme, and `src/app/shell.rs` writes both into `Tokens`.
 export global KitTokens {
     in property <bool> dark;
     in property <bool> reduced-motion;

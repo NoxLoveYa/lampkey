@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Poke the fire",
-  "meta": { "author": "led-setter", "description": "Every key throws bright sparks out of a low fire.",
+  "meta": { "author": "Lampkey", "description": "Every key throws bright sparks out of a low fire.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

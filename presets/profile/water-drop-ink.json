@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Gold in ink",
-  "meta": { "author": "led-setter", "description": "Quick gold rings on deep indigo ink.",
+  "meta": { "author": "Lampkey", "description": "Quick gold rings on deep indigo ink.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

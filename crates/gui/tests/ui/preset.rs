@@ -60,7 +60,7 @@ fn the_page_tells_what_a_preset_is() {
     c.app.refresh_reduced_motion();
     open(&c, "effect/ocean-wave");
     assert_eq!(ui.get_sub(), "Three blues rolling left to right.");
-    assert_eq!(facts(&ui), "Base | Wave | 3 | Fits the 60HE+ | led-setter");
+    assert_eq!(facts(&ui), "Base | Wave | 3 | Fits the 60HE+ | Lampkey");
     assert_eq!(
         (ui.get_main().as_str(), ui.get_main_enabled()),
         ("Use", true)
@@ -73,7 +73,7 @@ fn the_page_tells_what_a_preset_is() {
     shot_both("preset-effect", &c.window);
 
     open(&c, "profile/wasd-focus");
-    let wasd = "Base + Painted | Board, Keys | 5 | Fits the 60HE+ | led-setter";
+    let wasd = "Base + Painted | Board, Keys | 5 | Fits the 60HE+ | Lampkey";
     assert_eq!(facts(&ui), wasd);
     assert_eq!(menu(&c), [on("Choose keys"), on("Export")]);
 
@@ -132,7 +132,7 @@ fn a_file_that_cannot_be_used_has_a_page_that_says_why() {
     assert_eq!(menu(&c), [on("Delete")]);
     shot_both("preset-unreadable", &c.window);
     open(&c, "yours/future.json");
-    assert_eq!(ui.get_sub(), "Needs a newer led-setter.");
+    assert_eq!(ui.get_sub(), "Needs a newer Lampkey.");
     pick(&c, "Delete");
     let page = c.window.global::<PresetsUi>();
     assert!(page.get_delete_open());

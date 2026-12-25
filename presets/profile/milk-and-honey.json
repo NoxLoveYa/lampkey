@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Milk and honey",
-  "meta": { "author": "led-setter", "description": "Amber honey drips down over warm milk.",
+  "meta": { "author": "Lampkey", "description": "Amber honey drips down over warm milk.",
             "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

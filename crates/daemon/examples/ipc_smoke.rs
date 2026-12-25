@@ -1,7 +1,7 @@
 //! Hardware smoke check of a running daemon through its real pipe: no window, no input.
 //!
-//! Start the daemon first (`LED_SETTER_INSTANCE=<label> led-setter.exe --tray`, `LED_SETTER_LOG=debug` to see the
-//! provider write times), then run this with the same `LED_SETTER_INSTANCE`:
+//! Start the daemon first (`LAMPKEY_INSTANCE=<label> lampkey.exe --tray`, `LAMPKEY_LOG=debug` to see the
+//! provider write times), then run this with the same `LAMPKEY_INSTANCE`:
 //!
 //! ```text
 //! cargo run -p daemon --example ipc_smoke --release            # a board is plugged in
@@ -124,7 +124,7 @@ fn main() {
         Ok(pipe) => pipe,
         Err(e) => {
             eprintln!(
-                "cannot reach the daemon (is it running with the same LED_SETTER_INSTANCE?): {e}"
+                "cannot reach the daemon (is it running with the same LAMPKEY_INSTANCE?): {e}"
             );
             std::process::exit(2);
         }

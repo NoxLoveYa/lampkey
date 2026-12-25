@@ -92,7 +92,7 @@ pub fn state(entry: &DeviceEntry) -> State {
             action: None,
         },
         DeviceStatus::SdkMissing if entry.sdk_offer.is_some() => trouble(
-            "This keyboard needs a driver before led-setter can light it.",
+            "This keyboard needs a driver before Lampkey can light it.",
             Some(StateAction::InstallSdk),
         ),
         DeviceStatus::SdkMissing => trouble(
@@ -321,7 +321,7 @@ mod tests {
         assert_eq!(state(&e).action, Some(StateAction::InstallSdk));
         assert_eq!(
             state(&e).text,
-            "This keyboard needs a driver before led-setter can light it."
+            "This keyboard needs a driver before Lampkey can light it."
         );
         assert_eq!(StateAction::InstallSdk.label(), "Install driver");
         // A ready keyboard never offers it, even with a stale offer.

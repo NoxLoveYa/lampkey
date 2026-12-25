@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>led-setter presets mockup</title>
-<meta name="description" content="Static mockup of the led-setter preset library, the gallery Presets tab, Save as preset and the key mapping window. Spec: docs/PRESETS.md.">
+<title>Lampkey presets mockup</title>
+<meta name="description" content="Static mockup of the Lampkey preset library, the gallery Presets tab, Save as preset and the key mapping window. Spec: docs/PRESETS.md.">
 <style>
 /* Copied from mockup/index.html (main f648fa2): tokens, controls, window chrome, Lighting, Profiles, dialogs.
    Do not edit these rules here; change index.html and copy again. New rules for presets follow after this block. */
 /* =====================================================================
-   led-setter UI mockup. One design system: Dark (default) and Light, plus two alternative dark directions to compare.
+   Lampkey UI mockup. One design system: Dark (default) and Light, plus two alternative dark directions to compare.
    Slint mapping (software renderer, see docs/ARCHITECTURE.md section 4):
    - Fills, borders, radii, linear and radial gradients, text, SVG-path icons: native.
    - Shadows: only small ones (popover, dialog, window). Slint drop-shadow-blur <= 16px.
@@ -842,9 +842,9 @@ textarea{font:inherit;color:var(--tx);width:100%;min-height:64px;resize:none;pad
 </svg>
 
 <div class="page">
-  <div class="win" id="win" role="region" aria-label="led-setter window (mockup)">
+  <div class="win" id="win" role="region" aria-label="Lampkey window (mockup)">
     <header class="titlebar">
-      <span class="appid"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>led-setter</span>
+      <span class="appid"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Lampkey</span>
       <button class="devsw" id="devsw" aria-haspopup="menu" aria-expanded="false"></button>
       <span class="wc" aria-hidden="true"><span><svg class="ic"><use href="#i-min"/></svg></span><span><svg class="ic"><use href="#i-max"/></svg></span><span><svg class="ic"><use href="#i-x"/></svg></span></span>
     </header>
@@ -970,17 +970,17 @@ const spread = (keys, cols) => Object.fromEntries(keys.map((k, i) => [k, hex(gra
 const fill = (keys, c) => Object.fromEntries(keys.map(k => [k, c]));
 const layer = (effect, o = {}) => ({ effect, opacity: 1, ...o });
 const P = [
-  { id: "profile/aurora", kind: "profile", src: "builtin", name: "Aurora", author: "led-setter", tags: ["calm", "animated"], desc: "A slow teal-to-violet wave. Works on every keyboard.",
+  { id: "profile/aurora", kind: "profile", src: "builtin", name: "Aurora", author: "Lampkey", tags: ["calm", "animated"], desc: "A slow teal-to-violet wave. Works on every keyboard.",
     layers: [layer({ type: "wave", speed: .6, direction: "right", colors: ["#1de9b6", "#2f6bff", "#9b5cff"] })] },
-  { id: "profile/wasd-focus", kind: "profile", src: "builtin", name: "WASD focus", author: "led-setter", tags: ["gaming"], layout: "wooting/80he-ansi", desc: "Movement keys in white over a deep blue board.",
+  { id: "profile/wasd-focus", kind: "profile", src: "builtin", name: "WASD focus", author: "Lampkey", tags: ["gaming"], layout: "wooting/80he-ansi", desc: "Movement keys in white over a deep blue board.",
     layers: [layer({ type: "paint", keys: { ...fill(["KeyW", "KeyA", "KeyS", "KeyD"], "#ffffff"), Escape: "#ff3b3b", ...fill(["ShiftLeft", "Space", "ControlLeft"], "#35c4f0") } }), layer({ type: "static", colors: ["#0b1a3a"] })] },
-  { id: "effect/ember-ripple", kind: "effect", src: "builtin", name: "Ember ripple", author: "led-setter", tags: ["reactive", "warm"], desc: "Rings that cool from yellow to red as they spread.",
+  { id: "effect/ember-ripple", kind: "effect", src: "builtin", name: "Ember ripple", author: "Lampkey", tags: ["reactive", "warm"], desc: "Rings that cool from yellow to red as they spread.",
     layers: [layer({ type: "ripple", speed: 1.2, colors: ["#ffd23f", "#ff8a3d", "#ff3b1f"] })] },
-  { id: "effect/ocean-wave", kind: "effect", src: "builtin", name: "Ocean wave", author: "led-setter", tags: ["calm", "animated"], desc: "Three blues rolling left to right.",
+  { id: "effect/ocean-wave", kind: "effect", src: "builtin", name: "Ocean wave", author: "Lampkey", tags: ["calm", "animated"], desc: "Three blues rolling left to right.",
     layers: [layer({ type: "wave", speed: .8, direction: "right", colors: ["#0b3d91", "#1e88e5", "#4dd0e1"] })] },
-  { id: "effect/sunset", kind: "effect", src: "builtin", name: "Sunset gradient", author: "led-setter", tags: ["still", "warm"], desc: "A still gradient from magenta to orange.",
+  { id: "effect/sunset", kind: "effect", src: "builtin", name: "Sunset gradient", author: "Lampkey", tags: ["still", "warm"], desc: "A still gradient from magenta to orange.",
     layers: [layer({ type: "static", colors: ["#c2185b", "#ff7043", "#ffca28"] })] },
-  { id: "effect/two-tone-breath", kind: "effect", src: "builtin", name: "Two-tone breathing", author: "led-setter", tags: ["calm"], desc: "Breathes in blue, then in violet.",
+  { id: "effect/two-tone-breath", kind: "effect", src: "builtin", name: "Two-tone breathing", author: "Lampkey", tags: ["calm"], desc: "Breathes in blue, then in violet.",
     layers: [layer({ type: "breathing", speed: .8, colors: ["#2f6bff", "#9b5cff"] })] },
   { id: "yours/night-shift", kind: "profile", src: "yours", name: "Night shift", author: "You", tags: ["calm", "reactive"], layout: "wooting/60he-ansi", desc: "Dim amber board; pressed keys glow and fade.",
     layers: [layer({ type: "fade", speed: 1, colors: ["#ffe0a3", "#ff8a3d"] }), layer({ type: "static", colors: ["#3a2306"] })] },
@@ -1177,7 +1177,7 @@ function saveDlgHTML() {
       <span class="fl" style="color:var(--tx-2);font-size:var(--t-sm);padding-top:8px">Tags</span><div class="chipin"><span class="tag">reactive<button aria-label="Remove tag reactive">${ic("x")}</button></span><span class="tag">warm<button aria-label="Remove tag warm">${ic("x")}</button></span><input type="text" aria-label="Add a tag" placeholder="Add a tag"></div>
     </div>
     <div class="svpv"><span class="pv">${kbd(dev.lid, compose([L], dev.lid), { mini: true })}</span><span><b>Works on any keyboard.</b> This layer paints no keys and has no mask.</span></div>
-  </div><div class="dlg-f"><a class="btn subtle left" href="https://github.com/NoxLoveYa/led-setter/blob/main/presets/README.md">${ic("share")}How to share${ic("ext")}</a>
+  </div><div class="dlg-f"><a class="btn subtle left" href="https://github.com/NoxLoveYa/lampkey/blob/main/presets/README.md">${ic("share")}How to share${ic("ext")}</a>
     <button class="btn">Cancel</button><button class="btn">${ic("down")}Export file…</button><button class="btn primary">${ic("save")}Save preset</button></div></div>`;
 }
 

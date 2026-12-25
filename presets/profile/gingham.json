@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Gingham",
-  "meta": { "author": "led-setter", "description": "A red and white tablecloth. Each key you press spills cherry juice on it.",
+  "meta": { "author": "Lampkey", "description": "A red and white tablecloth. Each key you press spills cherry juice on it.",
             "tags": ["reactive", "warm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

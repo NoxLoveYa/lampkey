@@ -254,7 +254,7 @@ impl App {
                 None => KeyboardFact {
                     name: "None installed".into(),
                     icon: SharedString::new(),
-                    line: "led-setter asks when a keyboard needs one".into(),
+                    line: "Lampkey asks when a keyboard needs one".into(),
                 },
                 Some(DeviceStatus::SdkMissing) => KeyboardFact {
                     name: "Not available".into(),

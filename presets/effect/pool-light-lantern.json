@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Lantern pool",
-  "meta": { "author": "led-setter", "description": "Amber light on dark red water, hardly moving.",
+  "meta": { "author": "Lampkey", "description": "Amber light on dark red water, hardly moving.",
             "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

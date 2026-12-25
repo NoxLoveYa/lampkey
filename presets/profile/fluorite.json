@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Fluorite",
-  "meta": { "author": "led-setter", "description": "Mint crystals shoot out of each key through violet stone.",
+  "meta": { "author": "Lampkey", "description": "Mint crystals shoot out of each key through violet stone.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

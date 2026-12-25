@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Neon storm",
-  "meta": { "author": "led-setter", "description": "Pink and violet rain, driven sideways over a teal city.",
+  "meta": { "author": "Lampkey", "description": "Pink and violet rain, driven sideways over a teal city.",
             "tags": ["ambient", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

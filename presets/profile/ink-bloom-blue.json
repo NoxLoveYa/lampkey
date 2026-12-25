@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Blue ink",
-  "meta": { "author": "led-setter", "description": "One blue ink that creeps through rose paper and thins out.",
+  "meta": { "author": "Lampkey", "description": "One blue ink that creeps through rose paper and thins out.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

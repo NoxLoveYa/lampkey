@@ -1,4 +1,4 @@
-//! Yours: the user's own switch files in `%APPDATA%\led-setter\switches\<slug>.json` (`docs/SWITCHES.md` §4.2).
+//! Yours: the user's own switch files in `%APPDATA%\lampkey\switches\<slug>.json` (`docs/SWITCHES.md` §4.2).
 //! One file per switch, id `yours/<slug>`, written whole (temp file, then rename). Every file read here is
 //! untrusted: it is limited in size, parsed and validated like a file from the internet.
 

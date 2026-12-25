@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Carrara",
-  "meta": { "author": "led-setter", "description": "White stone with thin gold veins.",
+  "meta": { "author": "Lampkey", "description": "White stone with thin gold veins.",
             "tags": ["ambient", "warm", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

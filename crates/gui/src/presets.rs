@@ -67,7 +67,7 @@ pub struct Remote {
 #[derive(Debug, Clone)]
 pub struct Unreadable {
     pub why: String,
-    /// Made by a newer led-setter: greyed with "Needs a newer led-setter", not a damaged file.
+    /// Made by a newer Lampkey: greyed with "Needs a newer Lampkey", not a damaged file.
     pub newer: bool,
 }
 
@@ -427,7 +427,7 @@ mod tests {
 
     fn temp(name: &str) -> PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("led-setter-presets-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("lampkey-presets-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
     }
@@ -791,7 +791,7 @@ mod tests {
         for e in &entries {
             let p = e.preset().unwrap();
             p.validate_for_sharing().unwrap();
-            assert_eq!(p.meta.author.as_deref(), Some("led-setter"));
+            assert_eq!(p.meta.author.as_deref(), Some("Lampkey"));
         }
     }
 }

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Lantern walk",
-  "meta": { "author": "led-setter", "description": "Someone with a warm light walks through a blue-green wood after your fingers.",
+  "meta": { "author": "Lampkey", "description": "Someone with a warm light walks through a blue-green wood after your fingers.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -91,7 +91,7 @@ Kaleidoscope, Oil slick, Rain.
   hand-written default is valid and stays until that dial is moved.
 - **Migration:** none. Schema 1 to 4 have no `settings`, and none means today's picture.
 - **An older app** (1.0.0) sees schema 5 as `UnknownSchema`: it skips a look with a warning and never renames or overwrites it, and
-  lists a preset as "Needs led-setter X". With a 4 it would drop the settings silently.
+  lists a preset as "Needs Lampkey X". With a 4 it would drop the settings silently.
 - **Later:** a release that adds dials, choices or scenes, or widens a range, takes one new schema number.
 - **IPC protocol 9 becomes 10.** Release versions must match already, but a development daemon of the same version would lose the
   values silently. No message changes.

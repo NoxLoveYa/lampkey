@@ -1,6 +1,6 @@
-# led-setter switches
+# Lampkey switches
 
-Some switch housings tint the LED light (a turquoise one turns white into cyan). led-setter can
+Some switch housings tint the LED light (a turquoise one turns white into cyan). Lampkey can
 scale the red, green and blue of every frame by three gains so white looks white again. This folder
 lists switches and the gains people measured for them. The app shows the list in the switch picker
 of each keyboard on the **Devices** page; anyone can add a switch or a calibration with a pull
@@ -22,7 +22,7 @@ invited to calibrate it.
 
 ## 2. Calibrate a switch
 
-1. Open led-setter with your keyboard connected. On the **Devices** page, pick your switch in
+1. Open Lampkey with your keyboard connected. On the **Devices** page, pick your switch in
    the keyboard's row, then **Calibrate…**.
 2. Pick the block that looks most like plain white, three rounds; fine-tune with the sliders.
    Use a dark room, the keyboard at your usual angle, and look at the keys, not the screen.

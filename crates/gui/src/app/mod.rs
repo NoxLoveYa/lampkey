@@ -283,7 +283,7 @@ impl App {
         // Every desktop has a data folder; without one the drafts must still not land in the working folder.
         let data = host
             .data_dir()
-            .unwrap_or_else(|| std::env::temp_dir().join("led-setter"));
+            .unwrap_or_else(|| std::env::temp_dir().join("lampkey"));
         let app = Rc::new_cyclic(|me| App {
             me: me.clone(),
             window: window.as_weak(),

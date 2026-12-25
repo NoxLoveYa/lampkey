@@ -320,7 +320,7 @@ mod tests {
             assert_eq!(first.layers[0].effect, fresh, "{kind:?}");
         }
         for p in &effects {
-            assert_eq!(p.meta.author.as_deref(), Some("led-setter"), "{}", p.name);
+            assert_eq!(p.meta.author.as_deref(), Some("Lampkey"), "{}", p.name);
             assert!(
                 !p.meta.tags.is_empty() && p.meta.tags.len() <= 3,
                 "{}",

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Lime jelly",
-  "meta": { "author": "led-setter", "description": "A lazy lime jelly that takes slow, heavy leaps over blueberry.",
+  "meta": { "author": "Lampkey", "description": "A lazy lime jelly that takes slow, heavy leaps over blueberry.",
             "tags": ["ambient", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

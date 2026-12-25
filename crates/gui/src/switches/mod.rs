@@ -8,7 +8,7 @@
 //! | [`online`] | the online list: fetch, check, cache |
 //! | [`calibrate`] | the calibration's flow: rounds, the result step, the file it saves |
 //! | [`wheel`] | the colour wheel of the result step: places, corrections, words, its picture |
-//! | [`yours`] | `%APPDATA%\led-setter\switches\`: the user's own files, import |
+//! | [`yours`] | `%APPDATA%\lampkey\switches\`: the user's own files, import |
 //! | [`line`] | what a board's row says about its switch |
 //! | [`assign`] | building the `SwitchSetting` a pick or a per-key choice sends |
 

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Red lacquer",
-  "meta": { "author": "led-setter", "description": "One heavy red that drips and dries slowly on jade.",
+  "meta": { "author": "Lampkey", "description": "One heavy red that drips and dries slowly on jade.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

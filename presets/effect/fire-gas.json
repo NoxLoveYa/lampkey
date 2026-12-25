@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Gas flame",
-  "meta": { "author": "led-setter", "description": "Quick blue flames with pale feet.",
+  "meta": { "author": "Lampkey", "description": "Quick blue flames with pale feet.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

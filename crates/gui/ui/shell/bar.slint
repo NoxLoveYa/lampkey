@@ -4,7 +4,7 @@ import { Nav, Screen } from "state.slint";
 
 // The top of the window: the three places, the keyboard and settings.
 export component Bar inherits KitBar {
-    name: "led-setter";
+    name: "Lampkey";
     places: ["Lighting", "Presets", "My looks"];
     current: Nav.screen == Screen.lighting || Nav.screen == Screen.customise || Nav.screen == Screen.layers
             || Nav.screen == Screen.keys || Nav.screen == Screen.picker ? 0

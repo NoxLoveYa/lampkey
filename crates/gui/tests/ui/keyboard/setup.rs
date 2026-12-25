@@ -180,7 +180,7 @@ fn a_keyboard_without_its_driver_offers_it() {
     d.c.pump();
     assert_eq!(
         ui.get_state(),
-        "This keyboard needs a driver before led-setter can light it."
+        "This keyboard needs a driver before Lampkey can light it."
     );
     says(
         &d,

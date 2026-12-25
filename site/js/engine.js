@@ -1,4 +1,4 @@
-// The led-setter effects engine (Rust compiled to WebAssembly by `cargo xtask site`) for the site.
+// The Lampkey effects engine (Rust compiled to WebAssembly by `cargo xtask site`) for the site.
 // ES module, no dependencies; runs in browsers and in Node 22.
 //
 //   const engine = await loadEngine();                       // site/gen/effects.wasm next to the page

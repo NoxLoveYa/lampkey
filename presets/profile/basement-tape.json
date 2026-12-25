@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Basement tape",
-  "meta": { "author": "led-setter", "description": "Green columns with lime caps jump on near black, like an old tape deck.",
+  "meta": { "author": "Lampkey", "description": "Green columns with lime caps jump on near black, like an old tape deck.",
             "tags": ["ambient"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

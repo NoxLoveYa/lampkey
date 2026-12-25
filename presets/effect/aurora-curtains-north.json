@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Polar night",
-  "meta": { "author": "led-setter", "description": "Green folds of light with violet tops.",
+  "meta": { "author": "Lampkey", "description": "Green folds of light with violet tops.",
             "tags": ["ambient", "cool", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -57,7 +57,7 @@ impl GuiLauncher {
     fn start(&self, args: &[String]) -> io::Result<Option<u32>> {
         let mut slot = self.child.lock().unwrap_or_else(|e| e.into_inner());
         if self.quitting.load(Ordering::SeqCst) {
-            return Err(io::Error::other("led-setter is quitting"));
+            return Err(io::Error::other("Lampkey is quitting"));
         }
         let running = match slot.as_mut() {
             Some(child) => child.try_wait()?.is_none().then(|| child.id()),
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn open_fails_once_quitting_and_does_not_spawn() {
         // A spawn of this path would fail with NotFound instead.
-        let launcher = GuiLauncher::new(PathBuf::from("does-not-exist-led-setter.exe"));
+        let launcher = GuiLauncher::new(PathBuf::from("does-not-exist-lampkey.exe"));
         launcher.begin_quit();
         let err = launcher.open().unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::Other);
@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn a_bad_provider_id_starts_nothing() {
-        let launcher = GuiLauncher::new(PathBuf::from("does-not-exist-led-setter.exe"));
+        let launcher = GuiLauncher::new(PathBuf::from("does-not-exist-lampkey.exe"));
         // A spawn of this path would fail with NotFound instead.
         let err = launcher.open_install("a b", || true).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn install_before_quit_tries_to_spawn_and_tells_nobody() {
-        let launcher = GuiLauncher::new(PathBuf::from("does-not-exist-led-setter.exe"));
+        let launcher = GuiLauncher::new(PathBuf::from("does-not-exist-lampkey.exe"));
         let err = launcher
             .open_install("wooting-rgb", || panic!("no GUI runs"))
             .unwrap_err();
@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn open_before_quit_tries_to_spawn() {
-        let launcher = GuiLauncher::new(PathBuf::from("does-not-exist-led-setter.exe"));
+        let launcher = GuiLauncher::new(PathBuf::from("does-not-exist-lampkey.exe"));
         assert_eq!(launcher.open().unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 }

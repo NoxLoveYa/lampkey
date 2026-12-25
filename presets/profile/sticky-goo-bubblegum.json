@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Bubblegum",
-  "meta": { "author": "led-setter", "description": "Quick pink threads on baby blue that snap back in no time.",
+  "meta": { "author": "Lampkey", "description": "Quick pink threads on baby blue that snap back in no time.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

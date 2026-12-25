@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Total eclipse",
-  "meta": { "author": "led-setter", "description": "A black disc with a burning rim crosses a bright yellow sky.",
+  "meta": { "author": "Lampkey", "description": "A black disc with a burning rim crosses a bright yellow sky.",
             "tags": ["ambient", "warm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Two sashes",
-  "meta": { "author": "led-setter", "description": "A coral and a teal ribbon braid over dark navy.",
+  "meta": { "author": "Lampkey", "description": "A coral and a teal ribbon braid over dark navy.",
             "tags": ["ambient", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

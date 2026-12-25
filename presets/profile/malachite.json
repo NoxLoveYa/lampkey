@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Malachite",
-  "meta": { "author": "led-setter", "description": "Polished green stone with two dark bands.",
+  "meta": { "author": "Lampkey", "description": "Polished green stone with two dark bands.",
             "tags": ["ambient", "cool"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

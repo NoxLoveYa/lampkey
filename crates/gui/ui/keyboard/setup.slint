@@ -58,7 +58,7 @@ component Column inherits VerticalLayout {
     }
 }
 
-// The keyboard with what led-setter knows of it: layout, switches, driver.
+// The keyboard with what Lampkey knows of it: layout, switches, driver.
 export component SetupView inherits StageScreen {
     entered => {
         if (KeyboardUi.spot == KeyboardSpot.layout) { change.focus(); }

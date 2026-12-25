@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Midnight stars",
-  "meta": { "author": "led-setter", "description": "White and gold stars joined by thin lines over a slow midnight.",
+  "meta": { "author": "Lampkey", "description": "White and gold stars joined by thin lines over a slow midnight.",
             "tags": ["reactive", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

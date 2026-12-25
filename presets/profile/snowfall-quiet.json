@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Quiet snow",
-  "meta": { "author": "led-setter", "description": "White flakes settle on dark pines, then melt.",
+  "meta": { "author": "Lampkey", "description": "White flakes settle on dark pines, then melt.",
             "tags": ["ambient", "cool", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

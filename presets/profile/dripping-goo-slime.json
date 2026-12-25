@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Green slime",
-  "meta": { "author": "led-setter", "description": "Thick green drops stretch, fall and pool on purple.",
+  "meta": { "author": "Lampkey", "description": "Thick green drops stretch, fall and pool on purple.",
             "tags": ["ambient"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

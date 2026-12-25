@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Storm clouds",
-  "meta": { "author": "led-setter", "description": "Yellow lightning strikes through violet clouds.",
+  "meta": { "author": "Lampkey", "description": "Yellow lightning strikes through violet clouds.",
             "tags": ["reactive", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

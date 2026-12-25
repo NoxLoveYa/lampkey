@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Rainbow beacon",
-  "meta": { "author": "led-setter", "description": "Three turning beams light up broad bands of red, yellow and blue.",
+  "meta": { "author": "Lampkey", "description": "Three turning beams light up broad bands of red, yellow and blue.",
             "tags": ["ambient", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

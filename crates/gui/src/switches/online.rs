@@ -16,7 +16,7 @@ use led_core::switch_index::{INDEX_LIMIT, Index};
 use crate::worker;
 
 pub const URL: &str =
-    "https://raw.githubusercontent.com/NoxLoveYa/led-setter/main/switches/index.json";
+    "https://raw.githubusercontent.com/NoxLoveYa/lampkey/main/switches/index.json";
 
 /// A cache younger than this is not asked again.
 pub const CACHE_FRESH: Duration = Duration::from_secs(24 * 60 * 60);

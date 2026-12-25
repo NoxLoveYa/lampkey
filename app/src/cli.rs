@@ -1,4 +1,4 @@
-//! Command line: `led-setter [--tray | --gui [--install <provider-id>]]`. No `clap` for a few flags.
+//! Command line: `lampkey [--tray | --gui [--install <provider-id>]]`. No `clap` for a few flags.
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -24,7 +24,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Mode, String> {
             install: Some((*id).to_owned()),
         }),
         _ => Err(format!(
-            "unknown arguments {args:?}; usage: led-setter [--tray | --gui [--install <provider-id>]]"
+            "unknown arguments {args:?}; usage: lampkey [--tray | --gui [--install <provider-id>]]"
         )),
     }
 }

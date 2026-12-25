@@ -51,7 +51,7 @@ use app::{App, Tag};
 use client::{Client, Incoming};
 pub use switches::online::{Fetched, Fetcher, SwitchSetup};
 
-const REPO_URL: &str = "https://github.com/NoxLoveYa/led-setter";
+const REPO_URL: &str = "https://github.com/NoxLoveYa/lampkey";
 const LICENSE: &str = "MIT OR Apache-2.0";
 
 thread_local! {
@@ -79,8 +79,7 @@ pub struct Launch {
 
 /// Runs until the window closes or the daemon goes away. Fails if no daemon answers.
 pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
-    let mut stream =
-        ipc::connect().map_err(|e| format!("cannot reach the led-setter daemon: {e}"))?;
+    let mut stream = ipc::connect().map_err(|e| format!("cannot reach the Lampkey daemon: {e}"))?;
     let daemon = handshake(&mut stream, APP_VERSION)?;
     let (reader, writer) = client::split(stream)?;
 
@@ -120,7 +119,7 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
         Rc::new(host::Native),
     );
     if !daemon.is_compatible(APP_VERSION) {
-        app.notice_restart("Restart led-setter: the running tray app is a different version");
+        app.notice_restart("Restart Lampkey: the running tray app is a different version");
     }
     hook_window_events(&app);
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));

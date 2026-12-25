@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Whirlpool",
-  "meta": { "author": "led-setter", "description": "Blue and violet arms wind into a dark hole.",
+  "meta": { "author": "Lampkey", "description": "Blue and violet arms wind into a dark hole.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

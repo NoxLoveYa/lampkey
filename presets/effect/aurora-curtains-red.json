@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Red veil",
-  "meta": { "author": "led-setter", "description": "Slow crimson folds that fade into blue.",
+  "meta": { "author": "Lampkey", "description": "Slow crimson folds that fade into blue.",
             "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

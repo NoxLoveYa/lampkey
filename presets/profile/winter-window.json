@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Winter window",
-  "meta": { "author": "led-setter", "description": "Snow falls past a blue evening onto a sill lit from inside.",
+  "meta": { "author": "Lampkey", "description": "Snow falls past a blue evening onto a sill lit from inside.",
             "tags": ["ambient", "cool", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

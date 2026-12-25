@@ -14,7 +14,7 @@ const firstOf = (list) => ['base', 'animated', 'reactive', 'painted'].reduce((n,
 // a reactive preset whose card shows at once, a ripple of the library's own if there is one: a merge that renames one, or
 // gives it another kind, cannot fail the check
 const reactive = inGroup('reactive').slice(0, FIRST_NARROW);
-const REACTIVE = (reactive.find((e) => e.author === 'led-setter' && e.id.endsWith('-ripple')) ?? reactive[0]).id;
+const REACTIVE = (reactive.find((e) => e.author === 'Lampkey' && e.id.endsWith('-ripple')) ?? reactive[0]).id;
 // a profile with no effect of its name: its `effect/` id is what a link from before its move looks like
 const MOVED = entries.find((e) => e.kind === 'profile' && !ids.includes(e.id.replace('profile/', 'effect/'))).id;
 const CARD = (id) => `.pcard[data-id="${id}"]`;

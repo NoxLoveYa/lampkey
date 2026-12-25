@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Radium dial",
-  "meta": { "author": "led-setter", "description": "Keys charge up from green to pale lime and glow on in the dark.",
+  "meta": { "author": "Lampkey", "description": "Keys charge up from green to pale lime and glow on in the dark.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

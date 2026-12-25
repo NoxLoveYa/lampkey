@@ -17,7 +17,7 @@ use crate::{
 
 /// Where the signed catalog is published (the repository's raw files); the signature is this URL plus `.minisig`.
 pub const CATALOG_URL: &str =
-    "https://raw.githubusercontent.com/NoxLoveYa/led-setter/main/catalog/catalog.json";
+    "https://raw.githubusercontent.com/NoxLoveYa/lampkey/main/catalog/catalog.json";
 const SIGNATURE_LIMIT: u64 = 32 * 1024;
 
 const EMBEDDED_JSON: &str = include_str!("../../../catalog/catalog.json");

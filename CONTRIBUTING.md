@@ -1,6 +1,6 @@
 # Adding a keyboard brand
 
-led-setter works with Wooting keyboards only. This page is for developers who want to add another brand. You are welcome to open an issue before you write code: say which keyboard, which SDK or protocol you have in mind, and whether you own the board.
+Lampkey works with Wooting keyboards only. This page is for developers who want to add another brand. You are welcome to open an issue before you write code: say which keyboard, which SDK or protocol you have in mind, and whether you own the board.
 
 ## How much work it is
 
@@ -58,7 +58,7 @@ One JSON file per model and variant (ANSI, ISO, JIS, split space bar), for examp
 
 You need Windows and Rust 1.95 or newer.
 
-With the keyboard, write a small `examples/hw.rs` like [Wooting's](crates/provider-wooting/examples/hw.rs) and run `cargo run -p provider-<brand> --example hw`. For the whole app, quit any running led-setter, then `cargo run -p led-setter`.
+With the keyboard, write a small `examples/hw.rs` like [Wooting's](crates/provider-wooting/examples/hw.rs) and run `cargo run -p provider-<brand> --example hw`. For the whole app, quit any running Lampkey, then `cargo run -p lampkey`.
 
 Without the keyboard, you can test everything that does not call the SDK: the model table, the layouts, the frame-to-buffer code. The Wooting tests do this. The daemon has its own fake provider for its tests ([`fake.rs`](crates/daemon/src/engine/fake.rs)).
 
@@ -79,4 +79,4 @@ It also checks the size of the program and builds the installer. A Linux job run
 
 ## Licence
 
-led-setter is licensed under [Apache 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), and contributions are accepted under both. If you copy declarations from a vendor's header, that file keeps the header's licence, as [`ffi.rs`](crates/provider-wooting/src/ffi.rs) does (MPL-2.0); say so in your crate's `license` field. Do not commit the vendor's library.
+Lampkey is licensed under [Apache 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), and contributions are accepted under both. If you copy declarations from a vendor's header, that file keeps the header's licence, as [`ffi.rs`](crates/provider-wooting/src/ffi.rs) does (MPL-2.0); say so in your crate's `license` field. Do not commit the vendor's library.

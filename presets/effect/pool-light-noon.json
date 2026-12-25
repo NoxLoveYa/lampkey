@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Noon pool",
-  "meta": { "author": "led-setter", "description": "White light nets over clear blue tiles.",
+  "meta": { "author": "Lampkey", "description": "White light nets over clear blue tiles.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

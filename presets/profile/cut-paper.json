@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Cut paper",
-  "meta": { "author": "led-setter", "description": "Each press cuts a black shape out of coral, apricot and pink paper.",
+  "meta": { "author": "Lampkey", "description": "Each press cuts a black shape out of coral, apricot and pink paper.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

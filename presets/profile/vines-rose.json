@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Rose vine",
-  "meta": { "author": "led-setter", "description": "A green vine on a warm brick wall, with a pink flower on every key.",
+  "meta": { "author": "Lampkey", "description": "A green vine on a warm brick wall, with a pink flower on every key.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

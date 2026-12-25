@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Lava bombs",
-  "meta": { "author": "led-setter", "description": "Molten rock drops out of a blue night onto dark ground.",
+  "meta": { "author": "Lampkey", "description": "Molten rock drops out of a blue night onto dark ground.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

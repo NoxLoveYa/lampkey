@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        led-setter is a Windows app, and today it works with Wooting keyboards only. This form tells us which other keyboards people have and who could try one. It does not mean your keyboard will be supported.
+        Lampkey is a Windows app, and today it works with Wooting keyboards only. This form tells us which other keyboards people have and who could try one. It does not mean your keyboard will be supported.
 
         Issues are public. Please do not post serial numbers.
   - type: input

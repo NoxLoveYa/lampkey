@@ -2,7 +2,7 @@
   "schema": 2,
   "kind": "effect",
   "name": "Lagoon",
-  "meta": { "author": "led-setter", "description": "Teal fading to mint, top to bottom.",
+  "meta": { "author": "Lampkey", "description": "Teal fading to mint, top to bottom.",
             "tags": ["still", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

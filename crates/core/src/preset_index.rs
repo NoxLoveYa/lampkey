@@ -76,9 +76,9 @@ pub struct IndexEntry {
     /// shows "N keys to map" without a download.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<KeyId>,
-    /// `schema` of the preset file. Above `PROFILE_SCHEMA`: "Needs led-setter X".
+    /// `schema` of the preset file. Above `PROFILE_SCHEMA`: "Needs Lampkey X".
     pub schema: u32,
-    /// `meta.app` of the preset file (not in the spec's example; the list needs it for "Needs led-setter X").
+    /// `meta.app` of the preset file (not in the spec's example; the list needs it for "Needs Lampkey X").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
     /// Bytes of the file, 1 to 64 KiB.
@@ -384,7 +384,7 @@ impl IndexEntry {
     }
 
     /// True when this build cannot add the preset: its file has a newer `schema`, or an effect type
-    /// this build lacks. Listed greyed, "Needs led-setter `app`". (A profile preset with a newer
+    /// this build lacks. Listed greyed, "Needs Lampkey `app`". (A profile preset with a newer
     /// effect type inside is caught by the download: [`PresetError::Newer`].)
     pub fn needs_newer_app(&self) -> bool {
         self.schema > PROFILE_SCHEMA

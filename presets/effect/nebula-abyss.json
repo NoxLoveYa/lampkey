@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Abyss",
-  "meta": { "author": "led-setter", "description": "A single teal in slow clouds over black.",
+  "meta": { "author": "Lampkey", "description": "A single teal in slow clouds over black.",
             "tags": ["ambient", "calm", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Retro lamp",
-  "meta": { "author": "led-setter", "description": "Orange blobs turning pink as they cool in glowing violet liquid.",
+  "meta": { "author": "Lampkey", "description": "Orange blobs turning pink as they cool in glowing violet liquid.",
             "tags": ["ambient", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

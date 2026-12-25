@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Measures the tray-only led-setter daemon at idle: private bytes, CPU time and thread context switches/s.
+  Measures the tray-only Lampkey daemon at idle: private bytes, CPU time and thread context switches/s.
 
 .DESCRIPTION
   Uses a daemon that already runs, or starts one from -Exe (and stops only that one at the end).
   Samples PrivateMemorySize64 and CPU time from Get-Process, and the per-thread counter
-  \Thread(led-setter*)\Context Switches/sec once a second, keeping only threads of the daemon's pid.
+  \Thread(lampkey*)\Context Switches/sec once a second, keeping only threads of the daemon's pid.
   Targets (docs/ARCHITECTURE.md section 3): private bytes <= 5 MB, 0 context switches/s, 0 % CPU.
   Counter names are English; on a localized Windows run `lodctr /R` or adapt the paths below.
 
@@ -13,14 +13,14 @@
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\measure-idle.ps1
 #>
 param(
-    [string]$Exe = (Join-Path $PSScriptRoot '..\target\release\led-setter.exe'),
+    [string]$Exe = (Join-Path $PSScriptRoot '..\target\release\lampkey.exe'),
     [int]$Seconds = 60,
     [double]$MaxPrivateMB = 5,
-    # Start a daemon of its own even when another one runs (set LED_SETTER_INSTANCE so it has its own lock and pipe).
+    # Start a daemon of its own even when another one runs (set LAMPKEY_INSTANCE so it has its own lock and pipe).
     [switch]$Fresh,
     # Measure a profile with this effect instead of the active one: static, breathing, wave, spectrum, ripple or fade.
     # Needs the profile_smoke example (cargo build --release -p daemon --example profile_smoke) and the same
-    # LED_SETTER_INSTANCE as the daemon. The profile is deleted again at the end.
+    # LAMPKEY_INSTANCE as the daemon. The profile is deleted again at the end.
     [string]$Effect,
     [int]$Fps = 30,
     # With a reactive -Effect: press a key once before sampling, so the sample covers the time after the fade.
@@ -34,8 +34,8 @@ $ErrorActionPreference = 'Stop'
 $animated = $Effect -in 'breathing', 'wave', 'spectrum'
 
 function Get-Daemon {
-    # The daemon is the led-setter process without --gui.
-    Get-CimInstance Win32_Process -Filter "Name = 'led-setter.exe'" |
+    # The daemon is the Lampkey process without --gui.
+    Get-CimInstance Win32_Process -Filter "Name = 'lampkey.exe'" |
         Where-Object { $_.CommandLine -notmatch '--gui' } | Select-Object -First 1
 }
 
@@ -63,7 +63,7 @@ try {
 
     $proc = Get-Process -Id $daemonPid
     $cpuBefore = $proc.TotalProcessorTime.TotalSeconds
-    $paths = '\Thread(led-setter*)\Context Switches/sec', '\Thread(led-setter*)\ID Process'
+    $paths = '\Thread(lampkey*)\Context Switches/sec', '\Thread(lampkey*)\ID Process'
     "Sampling pid $daemonPid for $Seconds s..."
     # One call per second: a thread that exits mid-run makes a multi-sample call fail as a whole.
     $samples = @()

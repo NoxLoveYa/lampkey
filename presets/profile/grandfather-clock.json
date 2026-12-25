@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Grandfather clock",
-  "meta": { "author": "led-setter", "description": "A brass weight swings in a walnut case.",
+  "meta": { "author": "Lampkey", "description": "A brass weight swings in a walnut case.",
             "tags": ["ambient", "warm", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

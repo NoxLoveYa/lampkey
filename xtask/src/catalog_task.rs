@@ -51,7 +51,7 @@ pub fn keygen(dir: &str) -> Res<()> {
             KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519)?
         }
     };
-    let comment = "led-setter catalog signing key";
+    let comment = "Lampkey catalog signing key";
     fs::write(&key_file, pair.sk.to_box(Some(comment))?.into_string())?;
     fs::write(&pub_file, pair.pk.to_box()?.into_string())?;
     println!("secret key: {}", key_file.display());

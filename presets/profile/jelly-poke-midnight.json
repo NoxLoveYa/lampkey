@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Midnight jelly",
-  "meta": { "author": "led-setter", "description": "Heavy jelly that takes its time, blue on dark plum.",
+  "meta": { "author": "Lampkey", "description": "Heavy jelly that takes its time, blue on dark plum.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

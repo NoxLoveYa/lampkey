@@ -295,7 +295,7 @@ fn detail(s: &mut State, key: &str) -> Option<Detail> {
     };
     let (dots, more) = dots(&all);
     let (fit, fit_mark) = match (&card.needs, layout) {
-        (Some(_), _) => ("Needs a newer led-setter".to_owned(), Mark::Clock),
+        (Some(_), _) => ("Needs a newer Lampkey".to_owned(), Mark::Clock),
         (None, None) => ("Not connected".to_owned(), Mark::None),
         (None, Some(_)) if placed.homeless > 0 => (places_text(placed.homeless), Mark::Alert),
         (None, Some(l)) => (format!("Fits the {}", board_name(l)), Mark::Check),

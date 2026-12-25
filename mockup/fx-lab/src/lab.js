@@ -2,7 +2,7 @@
 // The page: cards grouped by what they are made of, the large view, verdicts.
 
 const DATA = JSON.parse(document.getElementById('data').textContent);
-const STORE = 'led-setter-fx-lab';
+const STORE = 'lampkey-fx-lab';
 const VERDICTS = [['keep', 'Keep'], ['maybe', 'Maybe'], ['remove', 'Remove']];
 /** After a press by hand a card stops typing by itself this long, and a paused card runs this long. */
 const HAND_MS = 4000;

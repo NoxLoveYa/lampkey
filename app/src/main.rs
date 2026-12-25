@@ -34,7 +34,7 @@ fn main() -> ExitCode {
 /// The exe has no console, so an error must reach the user as a box as well as the log.
 fn fail(message: &str) -> ExitCode {
     log::error!("{message}");
-    platform::dialog::error("led-setter", message);
+    platform::dialog::error("Lampkey", message);
     ExitCode::FAILURE
 }
 
@@ -47,7 +47,7 @@ fn run_daemon(open_gui: bool) -> Result<(), Box<dyn std::error::Error>> {
             // Before anything opens a file in the data folders, the log included.
             let moves = platform::carry_over::data_dirs();
             logging::init(LogFile::Daemon, true);
-            log::info!("led-setter {} daemon starting", led_core::APP_VERSION);
+            log::info!("Lampkey {} daemon starting", led_core::APP_VERSION);
             moves.iter().for_each(platform::carry_over::Move::log);
             daemon.run(open_gui, FACTORIES)
         }

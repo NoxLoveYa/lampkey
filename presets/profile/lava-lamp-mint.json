@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Mint wax",
-  "meta": { "author": "led-setter", "description": "Slow mint blobs that cool to blue in plum liquid.",
+  "meta": { "author": "Lampkey", "description": "Slow mint blobs that cool to blue in plum liquid.",
             "tags": ["ambient", "calm", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

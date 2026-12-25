@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Splash zone",
-  "meta": { "author": "led-setter", "description": "A violet tide rolls over mint, and every key throws a white splash.",
+  "meta": { "author": "Lampkey", "description": "A violet tide rolls over mint, and every key throws a white splash.",
             "tags": ["reactive", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

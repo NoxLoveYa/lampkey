@@ -22,9 +22,9 @@ use super::{
 use crate::{sdk::backend::Cancel, worker};
 
 /// The repository the presets are read from, and the index in it (`docs/PRESETS.md` §3).
-pub const FILES_URL: &str = "https://raw.githubusercontent.com/NoxLoveYa/led-setter";
+pub const FILES_URL: &str = "https://raw.githubusercontent.com/NoxLoveYa/lampkey";
 pub const INDEX_URL: &str =
-    "https://raw.githubusercontent.com/NoxLoveYa/led-setter/main/presets/index.json";
+    "https://raw.githubusercontent.com/NoxLoveYa/lampkey/main/presets/index.json";
 
 /// A worker's report. Every job ends with exactly one result message, even when it panics.
 #[derive(Debug)]

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Orchid house",
-  "meta": { "author": "led-setter", "description": "Green stems follow your typing and open a magenta flower on every key.",
+  "meta": { "author": "Lampkey", "description": "Green stems follow your typing and open a magenta flower on every key.",
             "tags": ["reactive", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

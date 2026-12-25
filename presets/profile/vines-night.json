@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Night garden",
-  "meta": { "author": "led-setter", "description": "Teal tendrils and pale flowers in a purple night, slow to wither.",
+  "meta": { "author": "Lampkey", "description": "Teal tendrils and pale flowers in a purple night, slow to wither.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

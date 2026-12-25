@@ -116,12 +116,12 @@ pub(super) fn facts(entry: &Entry) -> Option<Card> {
     Some(card)
 }
 
-/// "Needs led-setter 0.4 or newer".
+/// "Needs Lampkey 0.4 or newer".
 pub(super) fn needs_text(version: &str) -> String {
     if version.is_empty() {
-        "Needs a newer led-setter".to_owned()
+        "Needs a newer Lampkey".to_owned()
     } else {
-        format!("Needs led-setter {version} or newer")
+        format!("Needs Lampkey {version} or newer")
     }
 }
 
@@ -332,7 +332,7 @@ pub(super) fn card(
     let (text, mark) = match line {
         CardLine::Needs(version) => {
             card.action_enabled = false;
-            card.action_tip = "Update led-setter to use it".into();
+            card.action_tip = "Update Lampkey to use it".into();
             (needs_text(&version), Mark::Clock)
         }
         CardLine::OnKeyboard => ("On your keyboard".to_owned(), Mark::Check),

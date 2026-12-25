@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Harbour lights",
-  "meta": { "author": "led-setter", "description": "Two warm beams search a black-green harbour.",
+  "meta": { "author": "Lampkey", "description": "Two warm beams search a black-green harbour.",
             "tags": ["ambient", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

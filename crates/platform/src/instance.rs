@@ -1,7 +1,7 @@
-//! Debug aid: `LED_SETTER_INSTANCE=name` gives the daemon its own instance lock, pipe and state dirs (`paths`),
+//! Debug aid: `LAMPKEY_INSTANCE=name` gives the daemon its own instance lock, pipe and state dirs (`paths`),
 //! so a build under test can run beside an installed one. Unset, there is one daemon per user session.
 
-const VAR: &str = "LED_SETTER_INSTANCE";
+const VAR: &str = "LAMPKEY_INSTANCE";
 const MAX_CHARS: usize = 32;
 
 /// The instance label from the environment; `None` when unset, empty or not `[A-Za-z0-9_-]`.
@@ -37,8 +37,8 @@ mod tests {
 
     #[test]
     fn scoped_names_gain_the_label_only_when_there_is_one() {
-        assert_eq!(scoped_with("led-setter-x", None), "led-setter-x");
-        assert_eq!(scoped_with("led-setter-x", Some("dev")), "led-setter-x-dev");
+        assert_eq!(scoped_with("lampkey-x", None), "lampkey-x");
+        assert_eq!(scoped_with("lampkey-x", Some("dev")), "lampkey-x-dev");
     }
 
     #[test]

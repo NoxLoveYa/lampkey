@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Comet in cloud",
-  "meta": { "author": "led-setter", "description": "A white comet crosses violet clouds, each keeping its own light, over a deep blue sky.",
+  "meta": { "author": "Lampkey", "description": "A white comet crosses violet clouds, each keeping its own light, over a deep blue sky.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

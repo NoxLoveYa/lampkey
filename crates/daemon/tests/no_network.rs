@@ -1,7 +1,7 @@
 //! The daemon code path never builds `Http`: `catalog` is linked without its `download` feature, so the dependency
 //! tree of `-p daemon` has no HTTP client. This reads the graph only; CI compiles it with
 //! `cargo check -p daemon --all-targets` (run alone, so no other crate switches the feature on).
-//! The `led-setter` exe also contains the GUI, which has `Http`: the claim is about the daemon's code, not the file.
+//! The `lampkey` exe also contains the GUI, which has `Http`: the claim is about the daemon's code, not the file.
 
 use std::process::Command;
 

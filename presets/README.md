@@ -1,6 +1,6 @@
-# led-setter presets
+# Lampkey presets
 
-Ready-made lighting for [led-setter](../README.md). The app lists the files in this folder under
+Ready-made lighting for [Lampkey](../README.md). The app lists the files in this folder under
 **Presets → Online**; anyone can add one with a pull request.
 
 ![The Presets view](../mockup/shots/presets-library.png)
@@ -22,7 +22,7 @@ A preset is that base alone, or the base with one or two layers on it that move,
 
 ## 2. Make one
 
-1. Build the lighting in led-setter.
+1. Build the lighting in Lampkey.
 2. For a whole look, open the menu beside its name and pick **Save as a preset**. For one layer, use the
    menu of that layer under **Layers**. Give it a name.
 3. Open the preset under **Presets**, **Yours**, pick **Export** in its menu and save the `.json` file.
@@ -55,7 +55,7 @@ cargo xtask presets check
 - **Names.** `name` is 1 to 64 characters, unique in this folder (ignoring case).
 - **Meta.** `author` up to 64 characters. `description` up to 280 characters of plain text. At most
   8 `tags`, each `a-z`, `0-9` or `-`, 1 to 24 characters (`gaming`, `calm`, `reactive`). `app` is the
-  led-setter version that wrote the file.
+  Lampkey version that wrote the file.
 - **Layers.** At most 16 layers; 1 to 16 colours per effect; speed 0.1 to 4.0; at most 256 painted
   keys per layer. An effect preset has exactly one layer.
 - **Base layer.** The last layer in the file is the lowest. It must be one that lights the whole board: Still,
@@ -81,7 +81,7 @@ CI prints one line per problem: `presets/<folder>/<file>: <what is wrong>`.
 | `a preset goes in profile/<slug>.json or effect/<slug>.json` | Move the file straight into one of the two folders. |
 | `the slug "…" must be 1 to 48 characters of a-z, 0-9 and '-'` | Rename the file: lower case, no spaces or underscores. |
 | `` `kind` is "effect" but the file is in `profile/` `` | Move the file to the folder named by `kind`. |
-| `` `kind` is missing `` / `` `schema` must be N `` | Export again from a current led-setter. |
+| `` `kind` is missing `` / `` `schema` must be N `` | Export again from a current Lampkey. |
 | `the file is N bytes, over the 65536 byte limit` | Remove layers, or paint fewer keys. |
 | `not a valid preset file: …` | The JSON is broken or a value is wrong: a colour is not `#rrggbb`, a key name is unknown, a number is missing. The message gives the line and column. |
 | `the lowest layer (…) …: a preset stands on a base layer that lights the whole board` | Add a base as the last layer, such as Still in dim colours. An effect preset that needs one becomes a profile preset. |
@@ -92,5 +92,5 @@ CI prints one line per problem: `presets/<folder>/<file>: <what is wrong>`.
 | `` `layout.id` "…" is not a known layout `` | Use an id from the app's layout list, e.g. `wooting/80he-ansi`. |
 | `the name "…" is already used by …` | Choose another `name`. |
 | `the tag "…" must be 1 to 24 characters of a-z, 0-9 and '-'` | Lower case, no spaces; split `fps shooter` into `fps` and `shooter`. |
-| `this preset needs a newer led-setter` | Update led-setter and export again. |
+| `this preset needs a newer Lampkey` | Update Lampkey and export again. |
 | `presets/index.json: …` | You edited `index.json`. Undo it: the bot writes that file. |

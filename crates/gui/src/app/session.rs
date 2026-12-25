@@ -200,7 +200,7 @@ impl App {
                 self.show_lasting(Lasting::DraftsUnreadable, &unreadable(&files))
             }
             Notice::NotConnected => {
-                self.show_error("led-setter is not running. Start it, then try again.")
+                self.show_error("Lampkey is not running. Start it, then try again.")
             }
             Notice::Failed(why) => {
                 log::warn!("{why}");

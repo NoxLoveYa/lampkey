@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Sahara noon",
-  "meta": { "author": "led-setter", "description": "Two great dunes in full sun. Wind blows sand off their crests.",
+  "meta": { "author": "Lampkey", "description": "Two great dunes in full sun. Wind blows sand off their crests.",
             "tags": ["ambient", "warm", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

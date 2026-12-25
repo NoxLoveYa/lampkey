@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Rain on the platform",
-  "meta": { "author": "led-setter", "description": "A lit train passes behind green city rain.",
+  "meta": { "author": "Lampkey", "description": "A lit train passes behind green city rain.",
             "tags": ["ambient"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

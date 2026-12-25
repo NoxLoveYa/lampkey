@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Deep sky",
-  "meta": { "author": "led-setter", "description": "Your keys draw white star charts across dim clouds in a violet sky.",
+  "meta": { "author": "Lampkey", "description": "Your keys draw white star charts across dim clouds in a violet sky.",
             "tags": ["reactive", "cool", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

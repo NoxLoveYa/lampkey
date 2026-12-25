@@ -12,9 +12,9 @@ use sha2::{Digest, Sha256};
 
 /// Env var that overrides the DLL location (development, tests). Whatever file it names loads: there is no install
 /// entry to check it against, so the hash passed to `verify` is the file's own.
-pub const DLL_ENV: &str = "LED_SETTER_WOOTING_DLL";
+pub const DLL_ENV: &str = "LAMPKEY_WOOTING_DLL";
 
-/// The library `LED_SETTER_WOOTING_DLL` names, with its current hash. An unreadable file gets an empty hash, which
+/// The library `LAMPKEY_WOOTING_DLL` names, with its current hash. An unreadable file gets an empty hash, which
 /// `verify` then reports as `NotInstalled` (missing) or a mismatch.
 pub fn env_override() -> Option<LibraryRef> {
     library_from_env(std::env::var_os(DLL_ENV))

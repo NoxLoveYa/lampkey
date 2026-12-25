@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Seance",
-  "meta": { "author": "led-setter", "description": "Restless, ghostly green flames in a violet room.",
+  "meta": { "author": "Lampkey", "description": "Restless, ghostly green flames in a violet room.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

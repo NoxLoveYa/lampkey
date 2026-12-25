@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Embers",
-  "meta": { "author": "led-setter", "description": "Each press blows on a bed of magenta coals, and the glow dies slowly.",
+  "meta": { "author": "Lampkey", "description": "Each press blows on a bed of magenta coals, and the glow dies slowly.",
             "tags": ["reactive", "warm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

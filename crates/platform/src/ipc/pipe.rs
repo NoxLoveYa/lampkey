@@ -199,7 +199,7 @@ mod tests {
     use super::*;
 
     fn test_name(what: &str) -> String {
-        format!("led-setter-test-{what}-{}", std::process::id())
+        format!("lampkey-test-{what}-{}", std::process::id())
     }
 
     fn me() -> String {

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "X-ray",
-  "meta": { "author": "led-setter", "description": "Each press flips the aqua board to hot pink, its negative.",
+  "meta": { "author": "Lampkey", "description": "Each press flips the aqua board to hot pink, its negative.",
             "tags": ["reactive", "cool", "neon"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

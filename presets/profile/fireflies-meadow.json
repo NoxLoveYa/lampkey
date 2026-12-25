@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Summer meadow",
-  "meta": { "author": "led-setter", "description": "Yellow lights that now and then blink as one, between green grass and blue dusk.",
+  "meta": { "author": "Lampkey", "description": "Yellow lights that now and then blink as one, between green grass and blue dusk.",
             "tags": ["ambient", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

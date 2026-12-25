@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Star Yume",
-  "meta": { "author": "led-setter", "description": "Ultramarine and violet drift under small stars. Each key bursts into a star with hot pink points, now and then aqua.",
+  "meta": { "author": "Lampkey", "description": "Ultramarine and violet drift under small stars. Each key bursts into a star with hot pink points, now and then aqua.",
             "tags": ["reactive", "cool"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

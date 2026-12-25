@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Impact on ash",
-  "meta": { "author": "led-setter", "description": "Icy meteors hit a bed of glowing embers.",
+  "meta": { "author": "Lampkey", "description": "Icy meteors hit a bed of glowing embers.",
             "tags": ["reactive", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

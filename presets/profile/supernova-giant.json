@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Red giant",
-  "meta": { "author": "led-setter", "description": "The board glows like a red star, and each key bursts in white and gold.",
+  "meta": { "author": "Lampkey", "description": "The board glows like a red star, and each key bursts in white and gold.",
             "tags": ["reactive", "warm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

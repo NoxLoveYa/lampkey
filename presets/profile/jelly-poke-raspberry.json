@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Raspberry jelly",
-  "meta": { "author": "led-setter", "description": "A soft pink jelly on pistachio cream that wobbles under every key.",
+  "meta": { "author": "Lampkey", "description": "A soft pink jelly on pistachio cream that wobbles under every key.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -2,7 +2,7 @@
   "schema": 2,
   "kind": "profile",
   "name": "Frost",
-  "meta": { "author": "led-setter", "description": "Pressed keys flash white, then fade to blue on a clear winter morning.",
+  "meta": { "author": "Lampkey", "description": "Pressed keys flash white, then fade to blue on a clear winter morning.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

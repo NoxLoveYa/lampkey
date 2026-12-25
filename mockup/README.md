@@ -1,11 +1,11 @@
-# led-setter style mockup
+# Lampkey style mockup
 
 Open `index.html` in any modern browser (double-click, no server or build step). This is a clickable **style mockup**, not the app: the real app is Rust + Slint, and nothing here talks to a keyboard. One self-contained file: inline CSS, vanilla JS, inline SVG icons, system fonts (Segoe UI Variable).
 
 ## What is on the page
 
 - **The window** (1100×700, or 900×600 minimum): custom title bar with the device switcher, icon nav rail, and the five screens from `docs/ARCHITECTURE.md` section 11 (Lighting, Profiles, Devices, Settings, About) plus the install, layout-check and confirm dialogs.
-- **Mockup controls** (right, not part of the app): theme, accent, density, window size, motion, a "No keyboard" switch, buttons that open the install and layout-check dialogs, and the open dialog's state. Choices are kept in localStorage under `led-setter-mockup-v2`; "Reset" restores the demo data.
+- **Mockup controls** (right, not part of the app): theme, accent, density, window size, motion, a "No keyboard" switch, buttons that open the install and layout-check dialogs, and the open dialog's state. Choices are kept in localStorage under `lampkey-mockup-v2`; "Reset" restores the demo data.
 - **Tray (Windows)**: the tray menu with its Profiles submenu, the taskbar strip, and the "new keyboard" toast.
 
 ## Themes

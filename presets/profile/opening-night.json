@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Opening night",
-  "meta": { "author": "led-setter", "description": "Only where a beam passes does the magenta and gold stage show.",
+  "meta": { "author": "Lampkey", "description": "Only where a beam passes does the magenta and gold stage show.",
             "tags": ["ambient", "warm", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Clear night",
-  "meta": { "author": "led-setter", "description": "Gold and blue stars twinkle over the last pink light of the day.",
+  "meta": { "author": "Lampkey", "description": "Gold and blue stars twinkle over the last pink light of the day.",
             "tags": ["ambient", "calm", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

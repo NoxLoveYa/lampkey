@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Koi and lotus",
-  "meta": { "author": "led-setter", "description": "Orange and white fish swim under moving green light.",
+  "meta": { "author": "Lampkey", "description": "Orange and white fish swim under moving green light.",
             "tags": ["ambient", "warm", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

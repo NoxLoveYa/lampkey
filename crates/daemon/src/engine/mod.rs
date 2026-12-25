@@ -143,7 +143,7 @@ impl EngineHandle {
         let (tx, rx) = mpsc::channel();
         let engine = Engine::new(config);
         let join = thread::Builder::new()
-            .name("led-setter-engine".into())
+            .name("lampkey-engine".into())
             .spawn(move || engine.run(rx))?;
         Ok(Self {
             tx,
@@ -228,7 +228,7 @@ fn wait_until(due: Instant) -> Duration {
 }
 
 fn stopped() -> Response {
-    Response::Error("led-setter is shutting down".into())
+    Response::Error("Lampkey is shutting down".into())
 }
 
 enum SlotState {

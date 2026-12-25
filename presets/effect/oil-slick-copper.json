@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Copper film",
-  "meta": { "author": "led-setter", "description": "Copper and teal bands that hardly move.",
+  "meta": { "author": "Lampkey", "description": "Copper and teal bands that hardly move.",
             "tags": ["ambient", "calm", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

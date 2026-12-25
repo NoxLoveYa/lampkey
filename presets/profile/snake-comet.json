@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Ember snake",
-  "meta": { "author": "led-setter", "description": "A slow glowing coal that draws a long red tail through moss.",
+  "meta": { "author": "Lampkey", "description": "A slow glowing coal that draws a long red tail through moss.",
             "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

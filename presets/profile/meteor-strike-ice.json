@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Falling ice",
-  "meta": { "author": "led-setter", "description": "Pale blue streaks from the right, cold craters in a violet plain.",
+  "meta": { "author": "Lampkey", "description": "Pale blue streaks from the right, cold craters in a violet plain.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

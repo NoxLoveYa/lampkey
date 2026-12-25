@@ -4,7 +4,7 @@
 //! else (tray, second window) is noticed. Such a draft never overwrites the newer saved look: Save makes a new look
 //! of it ("Name 2"), and Undo changes shows the newer one. A draft whose look was deleted elsewhere becomes a look
 //! of its own. A damaged file is renamed `<name>.bad`, never deleted. One that cannot be read now, or that a newer
-//! led-setter wrote, stays where it is; it is moved aside the same way only when new changes need its name.
+//! Lampkey wrote, stays where it is; it is moved aside the same way only when new changes need its name.
 
 use std::{
     collections::HashSet,
@@ -138,7 +138,7 @@ fn set_aside(path: &Path) -> io::Result<()> {
     fs::rename(path, free)
 }
 
-/// `InvalidData`: damaged. Any other error: it cannot be read now, or a newer led-setter wrote it.
+/// `InvalidData`: damaged. Any other error: it cannot be read now, or a newer Lampkey wrote it.
 fn read(path: &Path) -> io::Result<Unsaved> {
     #[derive(Deserialize)]
     struct Head {

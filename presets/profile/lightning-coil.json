@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Hot wire",
-  "meta": { "author": "led-setter", "description": "Pink arcs that die fast and leave a red trace on cold blue.",
+  "meta": { "author": "Lampkey", "description": "Pink arcs that die fast and leave a red trace on cold blue.",
             "tags": ["reactive", "neon"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

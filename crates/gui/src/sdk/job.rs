@@ -68,9 +68,9 @@ impl Failure {
                 format!("The list of drivers could not be checked ({why}); nothing was installed.")
             }
             Failure::Load(why) => format!(
-                "The driver was downloaded, but led-setter could not start it: {why}. Everything was put back as it was."
+                "The driver was downloaded, but Lampkey could not start it: {why}. Everything was put back as it was."
             ),
-            Failure::Daemon(why) => format!("The led-setter background app refused: {why}"),
+            Failure::Daemon(why) => format!("The Lampkey background app refused: {why}"),
         }
     }
 }

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Canyon at dawn",
-  "meta": { "author": "led-setter", "description": "A warm voice that walks away under a blue sky, down to the red rock.",
+  "meta": { "author": "Lampkey", "description": "A warm voice that walks away under a blue sky, down to the red rock.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

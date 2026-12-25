@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Dying campfire",
-  "meta": { "author": "led-setter", "description": "Coals breathing in the dark, a few sparks rising.",
+  "meta": { "author": "Lampkey", "description": "Coals breathing in the dark, a few sparks rising.",
             "tags": ["ambient", "calm", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

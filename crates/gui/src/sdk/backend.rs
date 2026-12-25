@@ -49,7 +49,7 @@ pub struct Backend {
 }
 
 impl Backend {
-    /// The user's folders (`LED_SETTER_SDK_DIR` moves them) and the real HTTP client. `None` when the OS tells no
+    /// The user's folders (`LAMPKEY_SDK_DIR` moves them) and the real HTTP client. `None` when the OS tells no
     /// home folder.
     pub fn native() -> Option<Self> {
         let paths = platform::paths::Paths::discover()?;

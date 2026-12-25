@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Ivory tiles",
-  "meta": { "author": "led-setter", "description": "Warm white tiles tip over on green felt.",
+  "meta": { "author": "Lampkey", "description": "Warm white tiles tip over on green felt.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

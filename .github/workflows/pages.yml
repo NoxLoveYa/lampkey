@@ -1,6 +1,6 @@
 name: pages
 
-# Publishes `site/` to https://noxloveya.github.io/led-setter/. The effects run in the page as the
+# Publishes `site/` to https://noxloveya.github.io/lampkey/. The effects run in the page as the
 # same Rust code the app uses, compiled to WebAssembly by `cargo xtask site` into `site/gen/`. The same command writes
 # the pages (index.html, layers.html and so on) from `site/template.html`, one file per address.
 on:

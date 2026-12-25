@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Negative steps",
-  "meta": { "author": "led-setter", "description": "Your steps turn the lamp's colours inside out, so they stand out on all of them.",
+  "meta": { "author": "Lampkey", "description": "Your steps turn the lamp's colours inside out, so they stand out on all of them.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

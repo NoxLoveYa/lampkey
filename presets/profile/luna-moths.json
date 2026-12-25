@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Luna moths",
-  "meta": { "author": "led-setter", "description": "Two pale green moths drift through a plum night.",
+  "meta": { "author": "Lampkey", "description": "Two pale green moths drift through a plum night.",
             "tags": ["ambient", "dark", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -2,7 +2,7 @@
   "schema": 2,
   "kind": "effect",
   "name": "Movement keys",
-  "meta": { "author": "led-setter", "description": "WASD and the arrow keys in amber; the layers below show on every other key.",
+  "meta": { "author": "Lampkey", "description": "WASD and the arrow keys in amber; the layers below show on every other key.",
             "tags": ["gaming", "still"], "app": "0.1.0" },
   "layout": { "id": "wooting/80he-ansi", "name": "Wooting 80HE (ANSI)" },
   "brightness": 1.0,

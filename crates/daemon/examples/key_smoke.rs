@@ -2,8 +2,8 @@
 //! are down whenever they change, for 10 seconds (or the number of seconds given). Press keys while it runs.
 //!
 //! ```text
-//! LED_SETTER_INSTANCE=<label> led-setter.exe --tray
-//! LED_SETTER_INSTANCE=<label> cargo run -p daemon --example key_smoke --release [-- <seconds>]
+//! LAMPKEY_INSTANCE=<label> lampkey.exe --tray
+//! LAMPKEY_INSTANCE=<label> cargo run -p daemon --example key_smoke --release [-- <seconds>]
 //! ```
 //!
 //! Exit code 0 when at least one key was seen down. The daemon reads keys only while someone watches the preview
@@ -27,7 +27,7 @@ fn main() {
         Ok(pipe) => pipe,
         Err(e) => {
             eprintln!(
-                "cannot reach the daemon (is it running with the same LED_SETTER_INSTANCE?): {e}"
+                "cannot reach the daemon (is it running with the same LAMPKEY_INSTANCE?): {e}"
             );
             std::process::exit(2);
         }

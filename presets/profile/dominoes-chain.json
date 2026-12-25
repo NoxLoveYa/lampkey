@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Chain reaction",
-  "meta": { "author": "led-setter", "description": "A fast run from yellow to pink across indigo and violet.",
+  "meta": { "author": "Lampkey", "description": "A fast run from yellow to pink across indigo and violet.",
             "tags": ["reactive", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

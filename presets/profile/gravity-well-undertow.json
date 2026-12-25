@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Undertow",
-  "meta": { "author": "led-setter", "description": "Mint green arms drag the dark sea down a hole under each key.",
+  "meta": { "author": "Lampkey", "description": "Mint green arms drag the dark sea down a hole under each key.",
             "tags": ["reactive", "cool", "dark"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

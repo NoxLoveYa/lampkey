@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "White dwarf",
-  "meta": { "author": "led-setter", "description": "Quick blue-white bursts among the red dust of older stars.",
+  "meta": { "author": "Lampkey", "description": "Quick blue-white bursts among the red dust of older stars.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

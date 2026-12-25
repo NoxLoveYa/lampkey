@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Light speed",
-  "meta": { "author": "led-setter", "description": "Violet space turns to white lines as you type faster.",
+  "meta": { "author": "Lampkey", "description": "Violet space turns to white lines as you type faster.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

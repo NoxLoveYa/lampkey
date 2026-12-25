@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Beach",
-  "meta": { "author": "led-setter", "description": "Waves run in over golden sand. Each key wobbles like a pink jellyfish in the surf.",
+  "meta": { "author": "Lampkey", "description": "Waves run in over golden sand. Each key wobbles like a pink jellyfish in the surf.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

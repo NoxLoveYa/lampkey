@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Orion nebula",
-  "meta": { "author": "led-setter", "description": "Violet, blue and pink clouds drifting to the right.",
+  "meta": { "author": "Lampkey", "description": "Violet, blue and pink clouds drifting to the right.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

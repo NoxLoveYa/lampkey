@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Brass band",
-  "meta": { "author": "led-setter", "description": "Keys topple along the row in bright gold on near black.",
+  "meta": { "author": "Lampkey", "description": "Keys topple along the row in bright gold on near black.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

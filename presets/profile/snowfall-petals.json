@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Falling petals",
-  "meta": { "author": "led-setter", "description": "Pink petals drift down a pale spring sky and gather.",
+  "meta": { "author": "Lampkey", "description": "Pink petals drift down a pale spring sky and gather.",
             "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

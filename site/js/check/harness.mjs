@@ -35,15 +35,15 @@ export const ids = entries.map((e) => e.id);
 export const nameOf = (id) => entries.find((e) => e.id === id).name;
 // at least 264 cards (and at least 2 of each preset): many times the live limit, whatever the size of the library
 export const COPIES = Math.max(2, Math.ceil(264 / entries.length));
-// The many-presets view, under /many/led-setter/: the same site with `COPIES` copies of every preset (ids `<id>-<n>`).
+// The many-presets view, under /many/lampkey/: the same site with `COPIES` copies of every preset (ids `<id>-<n>`).
 // Nothing is written: the index is made in memory and a copy's file is the original's.
 const manyIndex = JSON.stringify({ ...indexJson, presets: entries.flatMap((e) => Array.from({ length: COPIES }, (_, n) => ({ ...e, id: `${e.id}-${n}`, name: `${e.name} ${n}` }))) });
 const server = http.createServer((req, res) => {
   let rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   const many = rel.startsWith('/many/');
   if (many) rel = rel.slice('/many'.length);
-  if (!rel.startsWith('/led-setter/')) { res.writeHead(404).end(); return; }
-  rel = rel.slice('/led-setter'.length);
+  if (!rel.startsWith('/lampkey/')) { res.writeHead(404).end(); return; }
+  rel = rel.slice('/lampkey'.length);
   if (many && rel === `/${path.relative(siteDir, indexPath).split(path.sep).join('/')}`) { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(manyIndex); return; }
   if (many) rel = rel.replace(/^(\/(?:gen\/presets|samples)\/(?:profile|effect)\/[a-z0-9-]+)-\d+\.json$/, '$1.json');
   let file = path.resolve(siteDir, '.' + rel);
@@ -56,10 +56,10 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 export const origin = `http://127.0.0.1:${server.address().port}`;
-export const base = `${origin}/led-setter/`;
+export const base = `${origin}/lampkey/`;
 /** The pages in the order of the navigation: the id of the section, and its file. */
 export const PAGES = ['home', 'layers', 'effects', 'presets', 'share', 'tray', 'install', 'questions'].map((id) => ({ id, file: id === 'home' ? 'index.html' : `${id}.html` }));
-export const manyBase = `${origin}/many/led-setter/`;
+export const manyBase = `${origin}/many/lampkey/`;
 
 // ---- Chrome -------------------------------------------------------------------------------------------------------
 const chromeExe = findChrome();

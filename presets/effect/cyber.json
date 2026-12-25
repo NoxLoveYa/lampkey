@@ -2,7 +2,7 @@
   "schema": 2,
   "kind": "effect",
   "name": "Cyber",
-  "meta": { "author": "led-setter", "description": "Cyan to hot pink across the board.",
+  "meta": { "author": "Lampkey", "description": "Cyan to hot pink across the board.",
             "tags": ["still", "neon"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -13,7 +13,7 @@ use platform::{
 use crate::engine::Host;
 
 /// The environment's log level, when set, wins over the setting (it is for debugging a run).
-const LOG_ENV: &str = "LED_SETTER_LOG";
+const LOG_ENV: &str = "LAMPKEY_LOG";
 
 pub struct SystemHost {
     tray: TrayHandle,

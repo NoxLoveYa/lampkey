@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Trapdoor",
-  "meta": { "author": "led-setter", "description": "Light drops into a blue ring and falls out of an amber one, on dark green.",
+  "meta": { "author": "Lampkey", "description": "Light drops into a blue ring and falls out of an amber one, on dark green.",
             "tags": ["reactive", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

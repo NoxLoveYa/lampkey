@@ -85,7 +85,7 @@ fn consent(
         None => (
             format!("Install the {} driver?", offer.vendor),
             format!(
-                "led-setter needs {}'s own lighting driver to reach your keyboard. It is not part of the app, so it is downloaded once.",
+                "Lampkey needs {}'s own lighting driver to reach your keyboard. It is not part of the app, so it is downloaded once.",
                 offer.vendor
             ),
             "Install",
@@ -228,7 +228,7 @@ pub fn dialog(machine: &Machine, library: &Library, providers_dir: &Path) -> Dia
             phase: Phase::ConfirmRemove,
             title: format!("Remove the {} driver?", vendor(library, provider)),
             body: format!(
-                "led-setter cannot light your {} keyboards until you install it again. Your looks stay.",
+                "Lampkey cannot light your {} keyboards until you install it again. Your looks stay.",
                 vendor(library, provider)
             ),
             primary: "Remove".into(),

@@ -3,7 +3,7 @@
 //! The one on the keyboard is the preset in use; any other is left over and is deleted at the next card. Each entry
 //! keeps the profile as it was made, and only a profile that still equals it is ever deleted: an edited, renamed or
 //! saved one is the user's. Losing this file (or an entry) only makes a profile show up in My looks. A file that
-//! cannot be read now, or that a newer led-setter wrote, is never written over.
+//! cannot be read now, or that a newer Lampkey wrote, is never written over.
 
 use std::{
     io,
@@ -57,7 +57,7 @@ impl InUse {
                 SCHEMA => Ok(file.made),
                 newer if newer > SCHEMA => Err(io::Error::new(
                     io::ErrorKind::Unsupported,
-                    "a newer led-setter wrote it",
+                    "a newer Lampkey wrote it",
                 )),
                 _ => Err(io::Error::new(io::ErrorKind::InvalidData, "unknown schema")),
             }

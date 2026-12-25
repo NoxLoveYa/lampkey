@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Cold front",
-  "meta": { "author": "led-setter", "description": "Each press sends an icy front over a green meadow.",
+  "meta": { "author": "Lampkey", "description": "Each press sends an icy front over a green meadow.",
             "tags": ["reactive", "cool"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -19,7 +19,7 @@ function fileChecks() {
   const heads = PAGES.map(({ id, file }) => {
     const html = read(file);
     const shown = [...html.matchAll(/<section class="page[^>]* id="[^>]*>/g)].map((m) => m[0]).filter((tag) => !/\shidden[\s>]/.test(tag)).map((tag) => attribute(tag, / id="([^"]+)"/));
-    const address = `https://noxloveya.github.io/led-setter/${id === 'home' ? '' : file}`;
+    const address = `https://noxloveya.github.io/lampkey/${id === 'home' ? '' : file}`;
     const head = { title: attribute(html, /<title>([^<]+)</), description: attribute(html, /<meta name="description" content="([^"]+)"/) };
     titles.set(id, head.title);
     const right = shown.join() === id && head.title && head.description && !html.includes('{{')

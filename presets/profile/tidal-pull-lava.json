@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Lava tide",
-  "meta": { "author": "led-setter", "description": "Slow lava that heaves up under your hands out of violet rock.",
+  "meta": { "author": "Lampkey", "description": "Slow lava that heaves up under your hands out of violet rock.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

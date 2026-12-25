@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Hyperspace",
-  "meta": { "author": "led-setter", "description": "Icy lines of light rush off both ends of a magenta sky.",
+  "meta": { "author": "Lampkey", "description": "Icy lines of light rush off both ends of a magenta sky.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

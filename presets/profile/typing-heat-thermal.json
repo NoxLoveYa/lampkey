@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Thermal camera",
-  "meta": { "author": "led-setter", "description": "Warm fingers seen through a heat camera, from cold blue to white.",
+  "meta": { "author": "Lampkey", "description": "Warm fingers seen through a heat camera, from cold blue to white.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -1,7 +1,7 @@
 # Switches and colour correction
 
 Some switch housings tint the LED light. Gateron magnetic switches with a turquoise bottom
-housing absorb red, so white comes out cyan. led-setter corrects this on the keyboard only.
+housing absorb red, so white comes out cyan. Lampkey corrects this on the keyboard only.
 The preview, the editor and every colour in the GUI stay as authored.
 
 ## 1. Decisions
@@ -111,12 +111,12 @@ scenes round to nearest. Accepted: boosting channels above 1.0 instead would cli
 ### 4.2 Hosting (as PRESETS §3)
 
 - **Embedded:** `include_str!` of `switches/index.json` at build time.
-- **Online:** `https://raw.githubusercontent.com/NoxLoveYa/led-setter/main/switches/index.json`.
+- **Online:** `https://raw.githubusercontent.com/NoxLoveYa/lampkey/main/switches/index.json`.
   One file holds every entry, so no per-entry download or commit pin. Limit 256 KiB; invalid
   entries are dropped and logged; used only if `generated` is newer than the embedded one.
-- **Cache:** `%LOCALAPPDATA%\led-setter\switches\index.json`, refreshed on the first picker open
+- **Cache:** `%LOCALAPPDATA%\lampkey\switches\index.json`, refreshed on the first picker open
   of each run, when the cache is older than 24 h. No polling, no request at start.
-- **Yours:** `%APPDATA%\led-setter\switches\<slug>.json`, one calibration, id `yours/<slug>`,
+- **Yours:** `%APPDATA%\lampkey\switches\<slug>.json`, one calibration, id `yours/<slug>`,
   written atomically (temp file + rename).
 - **CI:** `cargo xtask switches check` on PRs (schema, limits, path = id, gains, unique ids,
   the maker `yours` reserved, the index parses and fits the 256 KiB limit; a stale index only

@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Moon dunes",
-  "meta": { "author": "led-setter", "description": "Blue dunes with silver crests under the moon. Each key you press leaves white steps in the sand.",
+  "meta": { "author": "Lampkey", "description": "Blue dunes with silver crests under the moon. Each key you press leaves white steps in the sand.",
             "tags": ["reactive", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

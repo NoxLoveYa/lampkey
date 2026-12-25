@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Marbled paper",
-  "meta": { "author": "led-setter", "description": "Six inks that run into each other on lilac and rose paper as you type.",
+  "meta": { "author": "Lampkey", "description": "Six inks that run into each other on lilac and rose paper as you type.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

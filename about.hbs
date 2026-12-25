@@ -1,6 +1,6 @@
-# Third-party software in led-setter
+# Third-party software in Lampkey
 
-led-setter is built on the work of others.
+Lampkey is built on the work of others.
 
 - [Slint](https://slint.dev), under the Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0.
 - [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk), under the SIL Open Font License 1.1.

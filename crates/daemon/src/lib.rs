@@ -115,13 +115,11 @@ impl Daemon {
         // Tray menu choices go through the same request path as the GUI's.
         let tray_client = Client::new();
         let launcher = Arc::new(GuiLauncher::new(exe));
-        thread::Builder::new()
-            .name("led-setter-ipc".into())
-            .spawn({
-                let launcher = Arc::clone(&launcher);
-                let engine = engine.clone();
-                move || server::serve(listener, launcher, engine)
-            })?;
+        thread::Builder::new().name("lampkey-ipc".into()).spawn({
+            let launcher = Arc::clone(&launcher);
+            let engine = engine.clone();
+            move || server::serve(listener, launcher, engine)
+        })?;
         // Quit from the tray menu and the end of the Windows session share this; both may run, in any order.
         let quit = {
             let launcher = Arc::clone(&launcher);
@@ -156,7 +154,7 @@ impl Daemon {
         );
         let ran = tray::run(
             TrayConfig {
-                tooltip: "led-setter",
+                tooltip: "Lampkey",
                 autostart: initial,
             },
             &tray_handle,
@@ -226,7 +224,7 @@ impl Daemon {
     }
 }
 
-/// The autostart switch of this daemon. A labelled test instance (`LED_SETTER_INSTANCE`) has none: the one Run entry
+/// The autostart switch of this daemon. A labelled test instance (`LAMPKEY_INSTANCE`) has none: the one Run entry
 /// belongs to the real install, and a test daemon must neither rewrite nor toggle it.
 fn autostart_for(label: Option<&str>, exe: &Path) -> Option<Autostart> {
     if label.is_some() {
@@ -305,7 +303,7 @@ mod tests {
 
     #[test]
     fn a_labelled_test_instance_has_no_autostart() {
-        let exe = Path::new(r"C:\led-setter-test\led-setter.exe");
+        let exe = Path::new(r"C:\lampkey-test\lampkey.exe");
         assert!(autostart_for(Some("m3fix"), exe).is_none());
         // Building the switch writes nothing; only `set_enabled` and `refresh` touch the Run key.
         assert!(autostart_for(None, exe).is_some());

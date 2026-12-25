@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Highland",
-  "meta": { "author": "led-setter", "description": "Green and blue tartan with a yellow thread.",
+  "meta": { "author": "Lampkey", "description": "Green and blue tartan with a yellow thread.",
             "tags": ["ambient", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

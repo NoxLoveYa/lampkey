@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Stars at last light",
-  "meta": { "author": "led-setter", "description": "White and gold stars joined by thin blue lines, over a sky that still glows orange at the horizon.",
+  "meta": { "author": "Lampkey", "description": "White and gold stars joined by thin blue lines, over a sky that still glows orange at the horizon.",
             "tags": ["reactive", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

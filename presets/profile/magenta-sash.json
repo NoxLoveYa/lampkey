@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Magenta sash",
-  "meta": { "author": "led-setter", "description": "One magenta ribbon waves in the dark, and nothing else.",
+  "meta": { "author": "Lampkey", "description": "One magenta ribbon waves in the dark, and nothing else.",
             "tags": ["ambient", "dark", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Tracks in snow",
-  "meta": { "author": "led-setter", "description": "Slow blue steps across moonlit snow.",
+  "meta": { "author": "Lampkey", "description": "Slow blue steps across moonlit snow.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

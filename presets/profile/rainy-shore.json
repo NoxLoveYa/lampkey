@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Rainy shore",
-  "meta": { "author": "led-setter", "description": "White rain over a slow tide and a blue-green sea.",
+  "meta": { "author": "Lampkey", "description": "White rain over a slow tide and a blue-green sea.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

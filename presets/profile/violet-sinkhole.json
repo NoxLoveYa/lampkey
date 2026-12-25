@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Violet sinkhole",
-  "meta": { "author": "led-setter", "description": "Keys tear black holes into a dim violet board.",
+  "meta": { "author": "Lampkey", "description": "Keys tear black holes into a dim violet board.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

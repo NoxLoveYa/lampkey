@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Ember cloud",
-  "meta": { "author": "led-setter", "description": "Red and gold dust rolling upward like smoke over coals.",
+  "meta": { "author": "Lampkey", "description": "Red and gold dust rolling upward like smoke over coals.",
             "tags": ["ambient", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

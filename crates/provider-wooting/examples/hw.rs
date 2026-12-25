@@ -1,6 +1,6 @@
 //! Hardware check for a plugged-in Wooting: `cargo run -p provider-wooting --example hw`.
 //! Lists boards, writes solid red and a per-key gradient, times full-board writes, tests `rescan`,
-//! then restores the board's own lighting. The DLL comes from `LED_SETTER_WOOTING_DLL` or the
+//! then restores the board's own lighting. The DLL comes from `LAMPKEY_WOOTING_DLL` or the
 //! per-user providers dir. Changes the board's LEDs only; sends no input.
 //!
 //! `-- space-order` writes the layout's `Space.n` (1 red, 2 orange, 3 yellow, 4 green, 5 blue) and everything else
@@ -101,7 +101,7 @@ fn space_order(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Er
     sleep(Duration::from_secs(5));
     Ok(())
 }
-/// `LED_SETTER_WOOTING_DLL`, else the SDK `installed.json` lists, as the daemon resolves it.
+/// `LAMPKEY_WOOTING_DLL`, else the SDK `installed.json` lists, as the daemon resolves it.
 fn installed_library() -> Result<LibraryRef, Box<dyn std::error::Error>> {
     let factory = provider_wooting::factory();
     let paths = platform::paths::Paths::discover().ok_or("no home directory")?;

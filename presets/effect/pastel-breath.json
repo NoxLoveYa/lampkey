@@ -2,7 +2,7 @@
   "schema": 2,
   "kind": "effect",
   "name": "Pastel breath",
-  "meta": { "author": "led-setter", "description": "Pink, blue and green, one breath each.",
+  "meta": { "author": "Lampkey", "description": "Pink, blue and green, one breath each.",
             "tags": ["animated", "pastel", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

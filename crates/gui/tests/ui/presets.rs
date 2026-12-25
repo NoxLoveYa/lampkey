@@ -299,7 +299,7 @@ fn the_chips_the_search_and_the_filter_narrow_the_page_together() {
     search("studio");
     assert_eq!(shown(), ["Studio keys"]);
     ui.invoke_source_picked(0);
-    search("led-setter");
+    search("Lampkey");
     assert_eq!(shown().len(), BUILTIN_COUNT);
     search("reactive");
     assert!(shown().contains(&"Ember ripple".to_owned()) && shown().len() < BUILTIN_COUNT);
@@ -519,7 +519,7 @@ fn a_file_that_cannot_be_used_says_so_and_can_be_deleted() {
     let junk = card_of(&c, "junk.json");
     assert!(junk.own && junk.action.is_empty());
     assert_eq!(junk.line, "This file can't be read");
-    assert_eq!(card_of(&c, "future.json").line, "Needs a newer led-setter");
+    assert_eq!(card_of(&c, "future.json").line, "Needs a newer Lampkey");
     shot_both("presets-yours", &c.window);
     resize(900, 600);
     shot_both("presets-yours-900x600", &c.window);

@@ -467,16 +467,14 @@ pub(crate) mod imp {
         ) -> io::Result<Self> {
             let stop = Arc::new(event()?);
             let ready = event()?;
-            let thread = thread::Builder::new()
-                .name("led-setter-keys".into())
-                .spawn({
-                    let stop = Arc::clone(&stop);
-                    move || {
-                        if let Err(e) = read(&file, &stop, &ready, len, keys_down, &report) {
-                            report(Report::Lost(e.raw_os_error().unwrap_or(0)));
-                        }
+            let thread = thread::Builder::new().name("lampkey-keys".into()).spawn({
+                let stop = Arc::clone(&stop);
+                move || {
+                    if let Err(e) = read(&file, &stop, &ready, len, keys_down, &report) {
+                        report(Report::Lost(e.raw_os_error().unwrap_or(0)));
                     }
-                })?;
+                }
+            })?;
             Ok(Self {
                 stop,
                 thread: Some(thread),
@@ -595,7 +593,7 @@ pub(crate) mod imp {
         pub(crate) fn pipe() -> (File, OwnedHandle) {
             static PIPES: AtomicU32 = AtomicU32::new(0);
             let n = PIPES.fetch_add(1, Ordering::Relaxed);
-            let path = format!(r"\\.\pipe\led-setter-test-{}-{n}", std::process::id());
+            let path = format!(r"\\.\pipe\lampkey-test-{}-{n}", std::process::id());
             let path = U16CString::from_str(path).unwrap();
             // SAFETY: `path` is NUL-terminated; default security.
             let server = unsafe {

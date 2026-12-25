@@ -107,7 +107,7 @@ fn sub_line(head: &Head, layers: &[Layer], description: Option<&str>) -> (String
                 "Keyboard setup",
             ),
             Trouble::NoDriver { offered: true } => (
-                "This keyboard needs a driver before led-setter can light it.".to_owned(),
+                "This keyboard needs a driver before Lampkey can light it.".to_owned(),
                 "Install driver",
             ),
             Trouble::NoDriver { offered: false } => (

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Still water",
-  "meta": { "author": "led-setter", "description": "Pale crests and deep blue troughs on a green pond.",
+  "meta": { "author": "Lampkey", "description": "Pale crests and deep blue troughs on a green pond.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

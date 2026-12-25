@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Gold over dusk",
-  "meta": { "author": "led-setter", "description": "Slow golden bursts that hang and sink over a rose dusk.",
+  "meta": { "author": "Lampkey", "description": "Slow golden bursts that hang and sink over a rose dusk.",
             "tags": ["reactive", "calm", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -1,5 +1,5 @@
 [package]
-name = "led-setter"
+name = "lampkey"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,7 @@ rust-version.workspace = true
 description = "Keyboard RGB lighting control"
 
 [[bin]]
-name = "led-setter"
+name = "lampkey"
 path = "src/main.rs"
 
 [dependencies]

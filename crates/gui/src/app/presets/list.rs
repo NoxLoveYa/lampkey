@@ -171,7 +171,7 @@ const NONE_YET: Nothing = Nothing {
 };
 const ASK: Nothing = Nothing {
     title: "Presets other people made",
-    text: "led-setter goes online only when you ask it to. The list comes from GitHub.",
+    text: "Lampkey goes online only when you ask it to. The list comes from GitHub.",
     main: "Show online presets",
     way: Way::GoOnline,
 };

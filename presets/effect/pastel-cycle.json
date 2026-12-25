@@ -2,7 +2,7 @@
   "schema": 2,
   "kind": "effect",
   "name": "Pastel cycle",
-  "meta": { "author": "led-setter", "description": "Soft pastel hues, one colour at a time.",
+  "meta": { "author": "Lampkey", "description": "Soft pastel hues, one colour at a time.",
             "tags": ["animated", "pastel"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "High voltage",
-  "meta": { "author": "led-setter", "description": "White and violet arcs striking from side to side over hot copper.",
+  "meta": { "author": "Lampkey", "description": "White and violet arcs striking from side to side over hot copper.",
             "tags": ["ambient", "neon"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

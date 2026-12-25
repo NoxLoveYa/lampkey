@@ -1,6 +1,6 @@
 # Design of the desktop app (v3)
 
-The binding design of led-setter's window: what it looks like, how it behaves, and how to build it. Where any other file
+The binding design of Lampkey's window: what it looks like, how it behaves, and how to build it. Where any other file
 differs from this one, this file wins.
 
 Sizes are logical px. The smallest window is 900x600. "Narrow" is a window up to 1000 wide, "low" one up to
@@ -47,7 +47,7 @@ Focus: 2 px `ink` ring, 3 px off the control (inside by 2 px in menus and lists)
 px. A dock may not fade as a group (Slint fades per item): it rises only. Nothing scales. With "reduce motion" all durations are
 0, pictures and stage stand still, and the strip jumps instead of scrolling.
 
-The tokens are `native-ui-kit`'s; `crates/gui/ui/tokens.slint` adds the one size only led-setter has. `draw/material.rs` holds the
+The tokens are `native-ui-kit`'s; `crates/gui/ui/tokens.slint` adds the one size only Lampkey has. `draw/material.rs` holds the
 colours the drawn keyboard shares with them.
 
 ## 3. Frame
@@ -227,7 +227,7 @@ name of the preset, or loses the name an effect gave it; a name the user typed s
 Page. Head: segments Built in / Yours / Online, search, filter menu (Mood: Any, Calm, Warm, Cool, Colourful; Only what fits
 my keyboard), import. Filter row: chips All, Still, Moves, Reacts to typing, and the count. Large cards: on the picture a
 pill with the roles, "Base + Reactive" (marks alone from four on; the cards of the strip have marks only), then name, one
-line, **Use**. The line says, first match: "Needs led-setter 0.4 or newer" (Use disabled), "On your keyboard" (button becomes
+line, **Use**. The line says, first match: "Needs Lampkey 0.4 or newer" (Use disabled), "On your keyboard" (button becomes
 Customise), "7 keys need a place", "No base. It lies on your look", description or author. Badge "In My looks" when saved. Right click: Use or Customise, See it (its page), Save to My looks; Add as a
 layer (presets of one layer), Export, Rename (own ones); Delete (own ones). A file that can't be read has Delete only.
 Online: nothing is loaded before "Show online presets" is pressed. Then loading cards with Stop, or the last list with a band
@@ -277,7 +277,7 @@ Opened from the keyboard name in the bar, whose menu also switches between keybo
   until you choose Install." Progress has Stop. An update keeps the old version until the new one works.
 
 ### 5.11 Settings and About (`app-settings*`, `app-about*`)
-Two columns, one under the other in a narrow window; rows 60 high with a line of help each. Licences: names in H3, text in small, lines of 21; Page Up/Down moves by whole lines. App: Theme, Start with Windows, When led-setter closes
+Two columns, one under the other in a narrow window; rows 60 high with a line of help each. Licences: names in H3, text in small, lines of 21; Page Up/Down moves by whole lines. App: Theme, Start with Windows, When Lampkey closes
 (Keyboard's own light / Last colours). Light: Brightness of everything, Smoothness (15 / 30 / 60), Rest while you are away.
 Driver: Look for driver updates. Help: Log detail, Data folder, Reset settings. Changes apply at once. About: version, licence,
 typeface, source code, licences of others.

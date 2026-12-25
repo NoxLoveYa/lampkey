@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Fairy lights",
-  "meta": { "author": "led-setter", "description": "Small lights in every colour that blink over a slow lilac dusk.",
+  "meta": { "author": "Lampkey", "description": "Small lights in every colour that blink over a slow lilac dusk.",
             "tags": ["ambient", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

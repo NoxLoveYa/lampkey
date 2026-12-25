@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Shoreline",
-  "meta": { "author": "led-setter", "description": "Waves run in from the left over a sunset beach and leave their foam.",
+  "meta": { "author": "Lampkey", "description": "Waves run in from the left over a sunset beach and leave their foam.",
             "tags": ["ambient", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

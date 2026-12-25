@@ -14,7 +14,7 @@ accepted = [
     "0BSD",
     "CC0-1.0",
     "CDLA-Permissive-2.0",
-    # Slint also offers GPL-3.0; led-setter takes the royalty-free licence.
+    # Slint also offers GPL-3.0; Lampkey takes the royalty-free licence.
     "LicenseRef-Slint-Royalty-free-2.0",
 ]
 

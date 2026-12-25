@@ -15,9 +15,9 @@ pub trait Host {
     /// Where to write a profile file, with `file_name` suggested; `None` when the user cancels.
     fn pick_save(&self, file_name: &str) -> Option<PathBuf>;
     fn open_folder(&self, dir: &Path) -> io::Result<()>;
-    /// The folder with settings and profiles (`%APPDATA%\led-setter`), when the OS tells.
+    /// The folder with settings and profiles (`%APPDATA%\lampkey`), when the OS tells.
     fn data_dir(&self) -> Option<PathBuf>;
-    /// Where the preset files of "Yours" live (`%APPDATA%\led-setter\presets`, per instance).
+    /// Where the preset files of "Yours" live (`%APPDATA%\lampkey\presets`, per instance).
     fn presets_dir(&self) -> Option<PathBuf>;
     /// Reads the presets folder. The real app does it on a thread of its own and hands the result to
     /// [`crate::app::App::presets_read`] on the UI thread; a host that reads at once gives it back.

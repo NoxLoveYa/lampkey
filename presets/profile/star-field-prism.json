@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Prism stars",
-  "meta": { "author": "led-setter", "description": "Pairs of stars fly apart over a clear blue, each pair in its own colour.",
+  "meta": { "author": "Lampkey", "description": "Pairs of stars fly apart over a clear blue, each pair in its own colour.",
             "tags": ["ambient", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

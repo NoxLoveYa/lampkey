@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Koi pond",
-  "meta": { "author": "led-setter", "description": "Orange and red shapes glide through a green pond.",
+  "meta": { "author": "Lampkey", "description": "Orange and red shapes glide through a green pond.",
             "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

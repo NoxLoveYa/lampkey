@@ -23,7 +23,7 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 
 ### 1.1 Built-in presets
 
-Author `led-setter`. The app lists them in the order of `preset_builtin.rs`: the looks, then the effect presets; in each,
+Author `Lampkey`. The app lists them in the order of `preset_builtin.rs`: the looks, then the effect presets; in each,
 those of the plain effects first, then those of the scenes in the order of `Scene::ALL`, by the scene of the top layer.
 
 The tables list the plain-effect presets (34). The 183 with a scene (26 effect, 157 profile) are not listed here: read
@@ -86,7 +86,7 @@ Old builds ignore unknown fields, so they import any preset as a plain profile. 
 | `meta.author` | Optional; when present, `valid_text` (1–64 characters, not blank). |
 | `meta.description` | Optional, ≤ 280 characters, plain text, no markup; line breaks allowed, no other control or text-direction characters. |
 | `meta.tags` | ≤ 8 tags, each `[a-z0-9-]{1,24}`. |
-| `meta.app` | The led-setter version that wrote the file. An older app shows it in "Needs led-setter X", so a built-in preset with schema 5 says 1.1.0. |
+| `meta.app` | The Lampkey version that wrote the file. An older app shows it in "Needs Lampkey X", so a built-in preset with schema 5 says 1.1.0. |
 | `layout` | Required when any layer has Paint keys or a mask; absent otherwise. `id` is a layout id (§5 of ARCHITECTURE), `name` is for display when the id is unknown. |
 | `fps` | Dropped on import of an effect preset, before validation: any value is accepted there. |
 | `layers[].blend` | Optional: how the layer mixes with those below. `blend` (default, left out), `cover`, `add`, `brightest`, `tint`, `reveal`, `cut_out`, `contrast` (`ARCHITECTURE.md`, "Mix modes"). Any other value is a broken file. A file that names one is `"schema": 4` or higher. |
@@ -101,7 +101,7 @@ Old builds ignore unknown fields, so they import any preset as a plain profile. 
 - **Size limits:** a local file ≤ `PROFILE_JSON_LIMIT` (256 KiB); an online file ≤ 64 KiB; the
   index ≤ 1 MiB. Limits are checked before parsing.
 - **Newer files:** a `schema` above `PROFILE_SCHEMA`, an unknown effect `type` or scene, or a Paint or
-  mask key name this build lacks marks the preset "Needs led-setter X" (X from `meta.app`). It
+  mask key name this build lacks marks the preset "Needs Lampkey X" (X from `meta.app`). It
   is listed, greyed, and cannot be used.
 
 ## 3. Hosting and the index
@@ -139,7 +139,7 @@ online list hides a built-in id.
 - `effect` replaces `layers` for an effect preset (the effect `type`). `keys` lists the
   Paint and mask keys and is absent when there are none: the list can show "N keys to map"
   without downloading the file. `app` is the file's `meta.app` (absent when it has none), for
-  "Needs led-setter X" without a download.
+  "Needs Lampkey X" without a download.
 - **Size:** the file is compact JSON (one line), ≤ 1 MiB (`INDEX_LIMIT`), at most 2048 entries.
   One entry is ≤ 16 KiB of compact JSON (`MAX_ENTRY_JSON`). `xtask presets check` and `index`
   build the index in memory and fail on any of these, so CI never publishes an index the app refuses.
@@ -150,17 +150,17 @@ online list hides a built-in id.
   is no layout), in layout key order, rendered by CI with the `effects` crate at t = 1.1 s.
   Reactive effects get one simulated press of the centre key at t = 0.5 s. The thumbnail is
   drawn from it, so the list needs no download.
-- **Fetch:** the index from `https://raw.githubusercontent.com/NoxLoveYa/led-setter/main/presets/index.json`;
-  a file from `…/led-setter/<commit>/presets/<id>.json`. The commit pin makes files immutable
+- **Fetch:** the index from `https://raw.githubusercontent.com/NoxLoveYa/lampkey/main/presets/index.json`;
+  a file from `…/lampkey/<commit>/presets/<id>.json`. The commit pin makes files immutable
   and avoids CDN races between index and file.
 - **Download check:** limit = min(entry `size`, 64 KiB); then sha256 must match; then
   `validate`. Any failure shows "This preset is damaged. Try again later." and keeps nothing.
-- **Cache:** `%LOCALAPPDATA%\led-setter\presets\index.json` and `files\<sha256>.json`. Files
+- **Cache:** `%LOCALAPPDATA%\lampkey\presets\index.json` and `files\<sha256>.json`. Files
   not in the current index are deleted after a successful refresh.
 - **Refresh:** only after the user presses "Show online presets". The cached list shows at once;
   the index is fetched when there is none or it is older than 1 h. Consent lasts for one run of
   the app, so the next run asks again. No background polling, no request at app start.
-- **Yours:** the GUI writes user presets to `%APPDATA%\led-setter\presets\<slug>.json`,
+- **Yours:** the GUI writes user presets to `%APPDATA%\lampkey\presets\<slug>.json`,
   atomically (temp file + rename), as the daemon writes profiles.
 
 ### CI
@@ -183,7 +183,7 @@ online list hides a built-in id.
 ### `presets/README.md` outline
 
 1. What a preset is (profile vs effect), with one screenshot.
-2. Make one: build it in led-setter, Save as preset, Export file.
+2. Make one: build it in Lampkey, Save as preset, Export file.
 3. Share it: fork, add the file to `profile/` or `effect/`, open a PR. CI checks it; a
    maintainer merges; the app shows it within an hour.
 4. Rules: limits, slug, tags, one preset per PR, licence of contributions.

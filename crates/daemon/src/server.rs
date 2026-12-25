@@ -47,7 +47,7 @@ pub fn serve(
                 let opener = Arc::clone(&opener);
                 let engine = engine.clone();
                 let spawned = thread::Builder::new()
-                    .name("led-setter-ipc-client".into())
+                    .name("lampkey-ipc-client".into())
                     .spawn(move || {
                         let (reader, writer) = platform::ipc::split(stream);
                         match run_client(reader, writer, opener.as_ref(), &engine) {
@@ -83,7 +83,7 @@ fn run_client<R: Read, W: Write + Send + 'static>(
     let client = Client::new();
     let outbox = Arc::clone(&client.outbox);
     thread::Builder::new()
-        .name("led-setter-ipc-writer".into())
+        .name("lampkey-ipc-writer".into())
         .spawn(move || write_loop(&outbox, writer))?;
     let result = handle_client(&mut reader, &client, opener, engine);
     client.outbox.close();

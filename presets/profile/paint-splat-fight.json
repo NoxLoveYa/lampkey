@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Paint fight",
-  "meta": { "author": "led-setter", "description": "Loud paint thrown at a cool blue wall.",
+  "meta": { "author": "Lampkey", "description": "Loud paint thrown at a cool blue wall.",
             "tags": ["reactive"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

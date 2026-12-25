@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Ice ripple",
-  "meta": { "author": "led-setter", "description": "Deep aqua rings spread through pale ice.",
+  "meta": { "author": "Lampkey", "description": "Deep aqua rings spread through pale ice.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

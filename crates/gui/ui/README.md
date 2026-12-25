@@ -20,7 +20,7 @@ except `settings_area`, `effects` (picker), `presets` (also preset) and `mapping
 
 The widgets, the window, the bar, the head, the dock and the tokens are `native-ui-kit`'s (`import { ... } from
 "@nuk/nuk.slint";`, the tag in the root `Cargo.toml`). `ui/shell/` holds `Screen` and the global `Nav` (`Nav.go` changes the
-screen), led-setter's bar and its screen with the keyboard; `ui/parts/` what the kit lacks.
+screen), Lampkey's bar and its screen with the keyboard; `ui/parts/` what the kit lacks.
 
 An area does not edit `main.slint`, `app/mod.rs`, `app/area.rs`, `app/shell.rs`, `ui/shell/`, `ui/parts/` or another area. To
 Rust go only the globals that `main.slint` exports, so keep to the one global. Its structs and enums are exported with it, all
@@ -57,7 +57,7 @@ Owners keep `current`, `checked`, `on-now` and `value` bound to their state and 
 | `Switch`, `Slider`, `SliderRow`, `Field`, `Search` | |
 | `Card`, `LargeCard` | pictures of lighting, see Covers; `called <=> root.called` for the arrows, `LargeCard` also `stop <=> root.stop` |
 | `CardMenu` | the menu of a card, one for the window (the kit's `AppWindow`). Every `GroupCard` asks for it on a right click with its `group` and `index`; `src/app/card_menu.rs` says which groups have one and fills it from the area's own list. `has-menu: false` for a card that is none of its group; `MenuArea` for a part of the screen that is no control |
-| `CardGrid` | `LargeCard`s in columns; only the rows near the view exist. led-setter's own, `ui/parts/grid.slint` |
+| `CardGrid` | `LargeCard`s in columns; only the rows near the view exist. Lampkey's own, `ui/parts/grid.slint` |
 | `RoleMark`, `RoleArt` | the marks of the roles of a layer, `ui/parts/role.slint`; `RoleArt.marks(...)` and `choices(...)` give their pictures to the kit's `MarkRow`, `Card`, `Chips` |
 | `Picture` | the picture alone; `corners` is the colour it lies on when that is not the page |
 | `Band`, `Empty`, `ScrollArea`, `Icon` | |

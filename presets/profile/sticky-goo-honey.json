@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Wild honey",
-  "meta": { "author": "led-setter", "description": "Thick honey that pulls long, slow threads through the leaves.",
+  "meta": { "author": "Lampkey", "description": "Thick honey that pulls long, slow threads through the leaves.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

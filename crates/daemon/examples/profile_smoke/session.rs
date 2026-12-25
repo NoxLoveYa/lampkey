@@ -25,7 +25,7 @@ impl Session {
             Ok(pipe) => pipe,
             Err(e) => {
                 eprintln!(
-                    "cannot reach the daemon (is it running with the same LED_SETTER_INSTANCE?): {e}"
+                    "cannot reach the daemon (is it running with the same LAMPKEY_INSTANCE?): {e}"
                 );
                 std::process::exit(2);
             }

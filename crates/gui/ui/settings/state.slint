@@ -49,11 +49,11 @@ export global SettingsUi {
 
     // Licences: the lines of `licence-text`, asked for when the page opens the first time.
     in property <[LicenceLine]> licence-lines;
-    // The licences of everything in led-setter, in the Markdown of `THIRD-PARTY.md`, which the program answers with.
+    // The licences of everything in Lampkey, in the Markdown of `THIRD-PARTY.md`, which the program answers with.
     // This sample stands in a preview of the page.
     pure callback licence-text() -> string;
     licence-text => {
-        "# Slint\nSlint Royalty-free Desktop, Mobile, and Web Applications License 2.0\n\n# Hanken Grotesk\nSIL Open Font License 1.1. The text comes with led-setter.\n\n# Wooting RGB SDK\nMPL-2.0. Not part of led-setter: it is downloaded from Wooting when you install the driver.\n\n# Rust libraries\nMIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar. The source code lists each one in Cargo.lock."
+        "# Slint\nSlint Royalty-free Desktop, Mobile, and Web Applications License 2.0\n\n# Hanken Grotesk\nSIL Open Font License 1.1. The text comes with Lampkey.\n\n# Wooting RGB SDK\nMPL-2.0. Not part of Lampkey: it is downloaded from Wooting when you install the driver.\n\n# Rust libraries\nMIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar. The source code lists each one in Cargo.lock."
     }
 
     in-out property <SettingsDialog> dialog;

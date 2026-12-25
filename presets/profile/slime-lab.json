@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Slime lab",
-  "meta": { "author": "led-setter", "description": "Pink goo stretches from key to key while green goo drips down a blue wall.",
+  "meta": { "author": "Lampkey", "description": "Pink goo stretches from key to key while green goo drips down a blue wall.",
             "tags": ["reactive", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

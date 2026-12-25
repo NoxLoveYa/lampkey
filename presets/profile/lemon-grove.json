@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Lemon grove",
-  "meta": { "author": "led-setter", "description": "Fat lemons rise and sink among dark green leaves.",
+  "meta": { "author": "Lampkey", "description": "Fat lemons rise and sink among dark green leaves.",
             "tags": ["ambient", "warm", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

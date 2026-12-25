@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Night drive",
-  "meta": { "author": "led-setter", "description": "Amber and red lights stream past a cool blue road.",
+  "meta": { "author": "Lampkey", "description": "Amber and red lights stream past a cool blue road.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

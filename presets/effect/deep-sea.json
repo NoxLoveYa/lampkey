@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "effect",
   "name": "Deep sea",
-  "meta": { "author": "led-setter", "description": "Teal and green light drifts slowly through deep water.",
+  "meta": { "author": "Lampkey", "description": "Teal and green light drifts slowly through deep water.",
             "tags": ["animated", "calm", "cool"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

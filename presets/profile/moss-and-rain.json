@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Moss and rain",
-  "meta": { "author": "led-setter", "description": "Lime and green drops fall over dark moss.",
+  "meta": { "author": "Lampkey", "description": "Lime and green drops fall over dark moss.",
             "tags": ["ambient", "cool", "calm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

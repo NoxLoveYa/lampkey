@@ -542,7 +542,7 @@ impl App {
                     self.send(Request::ImportProfile { json }, Tag::Import);
                 }
                 Err(StoreError::UnknownSchema { .. }) => self.set_refused(&format!(
-                    "\u{201c}{name}\u{201d} needs a newer led-setter."
+                    "\u{201c}{name}\u{201d} needs a newer Lampkey."
                 )),
                 Err(_) => self.set_refused(&format!(
                     "\u{201c}{name}\u{201d} is not a look. It may be damaged, or made by another app."
@@ -781,7 +781,7 @@ mod tests {
 
     #[test]
     fn a_profile_file_over_the_limit_is_refused() {
-        let dir = std::env::temp_dir().join(format!("led-setter-import-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("lampkey-import-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let ok = dir.join("ok.json");
         std::fs::write(&ok, vec![b' '; PROFILE_JSON_LIMIT]).unwrap();

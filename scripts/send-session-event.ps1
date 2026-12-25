@@ -1,13 +1,13 @@
 <#
 .SYNOPSIS
-  Sends a session message to a running led-setter daemon's system-events window, as Windows would.
+  Sends a session message to a running Lampkey daemon's system-events window, as Windows would.
 
 .DESCRIPTION
   For checks that cannot lock the real session: `lock` and `unlock` are WM_WTSSESSION_CHANGE (the daemon then pauses and
   resumes its animation), `endsession` is WM_QUERYENDSESSION followed by WM_ENDSESSION with wParam TRUE (the daemon
   releases or keeps the boards by its on_exit setting and exits). Display on/off cannot be sent from another process
   (the message carries a pointer); the unit tests inject those.
-  Only for a daemon you started yourself: pass its pid. A daemon with LED_SETTER_INSTANCE has the class name
+  Only for a daemon you started yourself: pass its pid. A daemon with LAMPKEY_INSTANCE has the class name
   `led-setter-system-events-<label>`, so the window is found by the class prefix and the pid.
 
 .EXAMPLE

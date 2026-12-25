@@ -20,11 +20,11 @@ pub fn open_gui_in_running_daemon() -> Result<(), Box<dyn Error>> {
 
 fn exchange() -> Result<(), String> {
     let mut stream = connect_with(ipc::connect, CONNECT_TRIES, CONNECT_PAUSE)
-        .map_err(|e| format!("cannot reach the running led-setter: {e}"))?;
+        .map_err(|e| format!("cannot reach the running Lampkey: {e}"))?;
     let daemon = handshake(&mut stream, APP_VERSION).map_err(|e| e.to_string())?;
     if !daemon.is_compatible(APP_VERSION) {
         return Err(format!(
-            "the running led-setter is version {} (protocol {}); quit it from the tray and start again",
+            "the running Lampkey is version {} (protocol {}); quit it from the tray and start again",
             daemon.app_version, daemon.protocol
         ));
     }
@@ -47,7 +47,7 @@ fn within<T: Send + 'static>(
 ) -> Result<T, String> {
     let (tx, rx) = mpsc::channel();
     thread::Builder::new()
-        .name("led-setter-remote".into())
+        .name("lampkey-remote".into())
         .spawn(move || {
             let _ = tx.send(work()); // the receiver is gone after a timeout
         })
@@ -55,7 +55,7 @@ fn within<T: Send + 'static>(
     match rx.recv_timeout(timeout) {
         Ok(result) => result,
         Err(mpsc::RecvTimeoutError::Timeout) => Err(format!(
-            "the running led-setter did not answer within {} s",
+            "the running Lampkey did not answer within {} s",
             timeout.as_secs()
         )),
         Err(mpsc::RecvTimeoutError::Disconnected) => {

@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Toy bricks",
-  "meta": { "author": "led-setter", "description": "Red, yellow and green bricks pile up on a cream floor.",
+  "meta": { "author": "Lampkey", "description": "Red, yellow and green bricks pile up on a cream floor.",
             "tags": ["reactive", "colourful"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

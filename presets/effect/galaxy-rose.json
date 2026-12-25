@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "effect",
   "name": "Rose spiral",
-  "meta": { "author": "led-setter", "description": "Pink and ember arms, very slow.",
+  "meta": { "author": "Lampkey", "description": "Pink and ember arms, very slow.",
             "tags": ["ambient", "calm", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

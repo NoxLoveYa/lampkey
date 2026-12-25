@@ -63,7 +63,7 @@ pub struct Card {
     pub over: bool,
     /// The most colours one layer has.
     pub colors: usize,
-    /// Made by a newer led-setter: its version, empty when unknown.
+    /// Made by a newer Lampkey: its version, empty when unknown.
     pub needs: Option<String>,
 }
 
@@ -178,7 +178,7 @@ impl Mood {
 /// The line under a card's name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CardLine {
-    /// "Needs led-setter 0.4 or newer" (empty: "a newer led-setter"); Use is disabled.
+    /// "Needs Lampkey 0.4 or newer" (empty: "a newer Lampkey"); Use is disabled.
     Needs(String),
     /// The button becomes Customise.
     OnKeyboard,
@@ -226,7 +226,7 @@ mod tests {
     #[test]
     fn search_and_moods() {
         let candy = card("effect/candy");
-        assert!(candy.found(" CAND") && candy.found("led-setter") && candy.found(""));
+        assert!(candy.found(" CAND") && candy.found("Lampkey") && candy.found(""));
         assert!(!candy.found("zzz"));
         assert!(candy.found("pastel") && candy.found("wave"), "tag, effect");
         assert!(Mood::Colourful.has(&candy) && Mood::Colourful.has(&card("effect/rainbow")));
@@ -261,7 +261,7 @@ mod tests {
         card.description = None;
         assert_eq!(
             card_line(&card, false, 0),
-            CardLine::Text("By led-setter".into())
+            CardLine::Text("By Lampkey".into())
         );
     }
 }

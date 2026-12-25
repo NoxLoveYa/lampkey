@@ -2,7 +2,7 @@
   "schema": 5,
   "kind": "profile",
   "name": "Ghost carp",
-  "meta": { "author": "led-setter", "description": "One pale lime fish glides through a nearly black pond.",
+  "meta": { "author": "Lampkey", "description": "One pale lime fish glides through a nearly black pond.",
             "tags": ["ambient", "dark", "calm"], "app": "1.1.0" },
   "brightness": 1.0,
   "layers": [

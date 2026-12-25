@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Violet ooze",
-  "meta": { "author": "led-setter", "description": "Hot pink drops out of purple slime over swamp green.",
+  "meta": { "author": "Lampkey", "description": "Hot pink drops out of purple slime over swamp green.",
             "tags": ["ambient", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

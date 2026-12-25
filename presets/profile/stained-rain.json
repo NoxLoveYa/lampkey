@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Stained rain",
-  "meta": { "author": "led-setter", "description": "Raindrops light up the stained glass behind them.",
+  "meta": { "author": "Lampkey", "description": "Raindrops light up the stained glass behind them.",
             "tags": ["ambient", "colourful"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Deep call",
-  "meta": { "author": "led-setter", "description": "Quick sea-green echoes that sink into violet water.",
+  "meta": { "author": "Lampkey", "description": "Quick sea-green echoes that sink into violet water.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

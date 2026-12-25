@@ -20,7 +20,7 @@ pub enum Failure {
     /// Wrong size, hash, text or content: nothing was kept.
     Damaged,
     TooLarge,
-    /// The file needs a newer led-setter (`app` is the version it names, when it names one).
+    /// The file needs a newer Lampkey (`app` is the version it names, when it names one).
     Newer(Option<String>),
 }
 
@@ -31,8 +31,8 @@ impl Failure {
             Failure::Offline => "Not downloaded yet".into(),
             Failure::Damaged => "This preset is damaged. Try again later.".into(),
             Failure::TooLarge => "This preset is too large to use.".into(),
-            Failure::Newer(Some(app)) => format!("Needs a newer led-setter ({app})."),
-            Failure::Newer(None) => "Needs a newer led-setter.".into(),
+            Failure::Newer(Some(app)) => format!("Needs a newer Lampkey ({app})."),
+            Failure::Newer(None) => "Needs a newer Lampkey.".into(),
         }
     }
 
@@ -42,7 +42,7 @@ impl Failure {
             Failure::Offline => "Not downloaded",
             Failure::Damaged => "Damaged",
             Failure::TooLarge => "Too large",
-            Failure::Newer(_) => "Needs a newer led-setter",
+            Failure::Newer(_) => "Needs a newer Lampkey",
         }
     }
 }
@@ -93,7 +93,7 @@ pub fn refresh_index(backend: &Backend, cancel: &Cancel, now: u64) -> IndexOutco
         return IndexOutcome::Unreadable;
     };
     if skipped > 0 {
-        log::warn!("{skipped} online presets need a newer led-setter");
+        log::warn!("{skipped} online presets need a newer Lampkey");
     }
     if let Err(e) = backend.cache.store_index(&text, now) {
         // The list still shows; the next start fetches again.

@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Slow voyage",
-  "meta": { "author": "led-setter", "description": "Amber stars drift out of the violet one by one, with hardly a trail.",
+  "meta": { "author": "Lampkey", "description": "Amber stars drift out of the violet one by one, with hardly a trail.",
             "tags": ["ambient", "calm", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

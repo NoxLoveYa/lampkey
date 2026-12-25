@@ -1,6 +1,6 @@
 // Run `cargo xtask site` first, then `node site/js/site.check.mjs [group] [chrome]`. Without a group all of it runs; the
 // groups (`pages`, `effects`, `presets`, `presets-more`) share nothing, and CI runs them at once.
-// Serves site/ under /led-setter/ (as GitHub Pages does), loads the pages in headless Chrome with the
+// Serves site/ under /lampkey/ (as GitHub Pages does), loads the pages in headless Chrome with the
 // real engine and fails on: an address that opens on another page or without its own title; a change of page that loads a
 // document, the engine or the index; Back, Forward, a refresh or an old link that does not lead where it should; quick clicks
 // that end on two pages; a key still held on a page that is gone; a page that scrolls on a desktop window; rounds of all pages

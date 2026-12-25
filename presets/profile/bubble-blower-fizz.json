@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Golden fizz",
-  "meta": { "author": "led-setter", "description": "Small golden bubbles that rise fast through dark cherry.",
+  "meta": { "author": "Lampkey", "description": "Small golden bubbles that rise fast through dark cherry.",
             "tags": ["reactive", "warm"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [

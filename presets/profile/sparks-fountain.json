@@ -2,7 +2,7 @@
   "schema": 4,
   "kind": "profile",
   "name": "Cold fountain",
-  "meta": { "author": "led-setter", "description": "Blue-white sparks jump up and rain back into a green garden.",
+  "meta": { "author": "Lampkey", "description": "Blue-white sparks jump up and rain back into a green garden.",
             "tags": ["reactive", "cool"], "app": "0.1.0" },
   "brightness": 1.0,
   "layers": [
