@@ -2882,6 +2882,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "led-setter-setup"
+version = "1.1.0"
+dependencies = [
+ "nuk",
+ "nuk-build",
+ "nuk-desktop",
+ "slint",
+ "windows-registry",
+ "windows-sys 0.61.2",
+ "winresource",
+]
+
+[[package]]
 name = "libappindicator"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3288,6 +3301,7 @@ version = "2.5.0"
 source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.5.0#17676daea0d2402fdbe0f811a4aeb7446e8854a4"
 dependencies = [
  "log",
+ "png 0.18.1",
  "slint",
  "windows-sys 0.61.2",
 ]

@@ -33,7 +33,8 @@ jobs:
       # Alone, so `catalog/download` stays off: the daemon's code path must never build `Http`. (`cargo tree` and
       # the daemon's `no_network` test only read the dependency graph; this compiles it.)
       - run: cargo check -p daemon --all-targets --locked
-      - run: cargo build --release --locked
+      # The app alone: the installer's step builds its own window.
+      - run: cargo build --release --locked -p led-setter
       # rust-cache keeps the installed tool, so only the first run builds it.
       - run: cargo install cargo-about --locked --version 0.9.3 --features cli
       - name: THIRD-PARTY.md is up to date
@@ -53,7 +54,7 @@ jobs:
       # A broken installer script fails CI, not the first tag. Inno Setup 6 is preinstalled on the runner.
       - name: Installer compiles
         shell: pwsh
-        run: ./installer/build.ps1 -OutDir "$env:RUNNER_TEMP/installer" | Out-Null
+        run: ./scripts/installer.ps1 -OutDir "$env:RUNNER_TEMP/installer" | Out-Null
 
   # Keeps the code cross-ready: platform code must cfg-gate so this builds on Linux.
   ubuntu:
@@ -78,7 +79,8 @@ jobs:
             echo "::error file=presets/index.json::presets/index.json is written by CI after the merge: leave it out of the pull request"
             exit 1
           fi
-      - run: cargo check --workspace --locked
+      # The installer's window is Windows only.
+      - run: cargo check --workspace --exclude led-setter-setup --locked
       # Every switch file must be valid and the index must parse. A missing index entry only warns here: the
       # bot (index-bot.yml) writes the entry after the merge, and the release build refuses a stale index.
       - run: cargo run --locked -p xtask -- switches check
