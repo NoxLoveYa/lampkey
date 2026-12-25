@@ -11,6 +11,7 @@
 //! what they report is used, only while this session is unlocked and the one at the PC's own screen and keyboard, the
 //! user's own desktop has the input and the display is on. All but the display is asked when a report is read, on its
 //! reader's thread, and again when it is handled. The window hears of locks, session switches and the display itself.
+//! When a refused report leaves them shut, it asks a few times more, as no notice may follow.
 
 use std::{collections::BTreeMap, io};
 
@@ -336,17 +337,18 @@ mod imp {
             Input::{
                 GetRawInputData, GetRawInputDeviceInfoW, HRAWINPUT,
                 KeyboardAndMouse::GetAsyncKeyState, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER,
-                RID_INPUT, RIDEV_INPUTSINK, RIDEV_REMOVE, RIDI_DEVICENAME, RIM_TYPEKEYBOARD,
-                RegisterRawInputDevices,
+                RID_INPUT, RIDEV_DEVNOTIFY, RIDEV_INPUTSINK, RIDEV_REMOVE, RIDI_DEVICENAME,
+                RIM_TYPEKEYBOARD, RegisterRawInputDevices,
             },
             WindowsAndMessaging::{
                 CreateWindowExW, DBT_DEVICEREMOVECOMPLETE, DefWindowProcW, DestroyWindow,
-                DispatchMessageW, EVENT_SYSTEM_DESKTOPSWITCH, HDEVNOTIFY, HWND_MESSAGE, MSG,
-                MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW, QS_ALLINPUT,
-                RegisterClassExW, UnregisterDeviceNotification, WINEVENT_OUTOFCONTEXT, WM_APP,
-                WM_DEVICECHANGE, WM_INPUT, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSEXW,
-                WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
-                WTS_SESSION_UNLOCK,
+                DispatchMessageW, EVENT_SYSTEM_DESKTOPSWITCH, GIDC_REMOVAL, HDEVNOTIFY,
+                HWND_MESSAGE, KillTimer, MSG, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW,
+                PostMessageW, QS_ALLINPUT, RegisterClassExW, SetTimer,
+                UnregisterDeviceNotification, WINEVENT_OUTOFCONTEXT, WM_APP, WM_DEVICECHANGE,
+                WM_INPUT, WM_INPUT_DEVICE_CHANGE, WM_POWERBROADCAST, WM_TIMER,
+                WM_WTSSESSION_CHANGE, WNDCLASSEXW, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT,
+                WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
             },
         },
     };
@@ -358,7 +360,7 @@ mod imp {
         system_events::{self, PowerEvent},
         vendor_keys::{
             Interfaces,
-            imp::{Boards, Opener, Report, failure_level, open_device, present_hid},
+            imp::{Boards, Opener, Report, log_lost, open_device, present_hid},
             key_from_usage,
         },
     };
@@ -373,6 +375,9 @@ mod imp {
     /// From a reader that ends because a change may not be used: `wParam` is its id.
     const WM_BOARD_REFUSED: u32 = WM_APP + 4;
     const BOARD_DOWN: LPARAM = 0x100;
+    /// The waits before the key interfaces are tried again after a refused report left them shut: under 8 s in all.
+    const RECHECK_MS: [u32; 5] = [250, 500, 1000, 2000, 4000];
+    const RECHECK_TIMER: usize = 1;
     const USAGE_PAGE_GENERIC: u16 = 0x01;
     const USAGE_KEYBOARD: u16 = 0x06;
     const RI_KEY_BREAK: u16 = 1;
@@ -411,6 +416,8 @@ mod imp {
         lit: Option<bool>,
         /// The key interfaces were closed. No notice may say that the user is back, so the next key asks again.
         shut: bool,
+        /// While the timer of a recheck runs: how many were made before it.
+        recheck: Option<usize>,
         asks: Asks,
         /// The physical device of each Raw Input handle asked about, until a HID device comes or goes. `None`:
         /// nothing would say that one did, so each press asks.
@@ -454,6 +461,9 @@ mod imp {
         fn sync(&mut self) {
             let was_shut = self.shut;
             self.shut = !self.allowed();
+            if !self.shut || !self.worth_a_recheck() {
+                self.stop_rechecks();
+            }
             if self.shut {
                 for id in self.boards.close() {
                     self.closed(id);
@@ -478,6 +488,48 @@ mod imp {
             }
         }
 
+        /// Whether keys are wanted, the display is known to be on and no notice says locked: what else keeps the
+        /// interfaces shut may pass without a notice.
+        fn worth_a_recheck(&self) -> bool {
+            self.registered && !self.locked && self.lit == Some(true)
+        }
+
+        /// After a refused report: when the interfaces are shut and no notice may ever say that they can open, asks
+        /// a few times more, with growing waits. No timer runs otherwise.
+        fn recheck_later(&mut self) {
+            if self.shut && self.worth_a_recheck() && self.recheck.is_none() {
+                self.start_recheck(0);
+            }
+        }
+
+        /// Starts the timer of the recheck after `made` others; none after the last.
+        fn start_recheck(&mut self, made: usize) {
+            self.recheck = RECHECK_MS.get(made).and_then(|&wait| {
+                // SAFETY: a window of this thread, which gets the WM_TIMER.
+                let started = unsafe { SetTimer(self.hwnd, RECHECK_TIMER, wait, None) } != 0;
+                started.then_some(made)
+            });
+        }
+
+        fn stop_rechecks(&mut self) {
+            if self.recheck.take().is_some() {
+                // SAFETY: a timer of a window of this thread.
+                unsafe { KillTimer(self.hwnd, RECHECK_TIMER) };
+            }
+        }
+
+        /// `WM_TIMER`: a recheck is due.
+        fn recheck(&mut self) {
+            let Some(made) = self.recheck else {
+                return;
+            };
+            self.stop_rechecks();
+            self.sync();
+            if self.shut && self.worth_a_recheck() {
+                self.start_recheck(made + 1);
+            }
+        }
+
         /// `WM_WTSSESSION_CHANGE`: this session locked, unlocked, or moved to or from a screen. Whatever it was, the
         /// interfaces are closed, so nothing they reported before it is used after it.
         fn session_changed(&mut self, code: u32) {
@@ -488,7 +540,9 @@ mod imp {
             }
             self.forget();
             // After a disconnect Windows may still name this session: nothing is opened on this notice.
-            if !matches!(code, WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT) {
+            if matches!(code, WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT) {
+                self.stop_rechecks();
+            } else {
                 self.sync();
             }
         }
@@ -496,7 +550,12 @@ mod imp {
         /// A key on a board's interface. Asked again here: the report may have waited while the user left.
         fn board_key(&mut self, id: u32, usage: u8, down: bool) {
             if !self.allowed() {
+                // One of a reader closed since is old news: no reason to ask again.
+                let open = self.boards.holds(id);
                 self.forget();
+                if open {
+                    self.recheck_later();
+                }
                 return;
             }
             if let Some(key) = key_from_usage(usage)
@@ -513,7 +572,18 @@ mod imp {
             if self.boards.holds(id) {
                 self.forget();
                 self.sync();
+                self.recheck_later();
             }
+        }
+
+        /// The Raw Input keyboard with the handle `device` is gone, and Windows may give the handle to another: what
+        /// is known of it is forgotten.
+        fn raw_removed(&mut self, device: usize) {
+            if let Some(devices) = &mut self.devices {
+                devices.remove(&device);
+            }
+            let up = self.merge.remove(device);
+            self.release(up);
         }
 
         /// A make or break from Raw Input, of the device with the handle `device`.
@@ -855,6 +925,7 @@ mod imp {
                     locked,
                     lit: None,
                     shut: true,
+                    recheck: None,
                     asks: Asks {
                         session_locked: system_events::session_locked,
                         on_console: system_events::on_console,
@@ -945,7 +1016,12 @@ mod imp {
         let device = RAWINPUTDEVICE {
             usUsagePage: USAGE_PAGE_GENERIC,
             usUsage: USAGE_KEYBOARD,
-            dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE },
+            // RIDEV_DEVNOTIFY: WM_INPUT_DEVICE_CHANGE says which handle is gone. RIDEV_REMOVE stands alone.
+            dwFlags: if on {
+                RIDEV_INPUTSINK | RIDEV_DEVNOTIFY
+            } else {
+                RIDEV_REMOVE
+            },
             // RIDEV_REMOVE requires a null target.
             hwndTarget: if on { hwnd } else { ptr::null_mut() },
         };
@@ -998,16 +1074,7 @@ mod imp {
                 with_state(|state| {
                     let id = wparam as u32;
                     if let Some(first) = state.boards.lost(id) {
-                        let error = io::Error::from_raw_os_error(lparam as i32);
-                        let level = if first {
-                            failure_level(&error)
-                        } else {
-                            log::Level::Debug
-                        };
-                        log::log!(
-                            level,
-                            "cannot read the key interface of a keyboard, its keys come from Raw Input: {error}"
-                        );
+                        log_lost(first, lparam as i32);
                         state.closed(id);
                     }
                 });
@@ -1015,6 +1082,17 @@ mod imp {
             }
             WM_BOARD_REFUSED => {
                 with_state(|state| state.refused(wparam as u32));
+                0
+            }
+            WM_TIMER if wparam == RECHECK_TIMER => {
+                with_state(State::recheck);
+                0
+            }
+            // The arrivals, one for each keyboard at the registration, say nothing that is needed.
+            WM_INPUT_DEVICE_CHANGE => {
+                if wparam as u32 == GIDC_REMOVAL {
+                    with_state(|state| state.raw_removed(lparam as usize));
+                }
                 0
             }
             WM_DEVICECHANGE => {
@@ -1111,14 +1189,13 @@ mod imp {
 
         use led_core::{KeyInterface, provider::UsbMatch};
         use windows_sys::{
-            Win32::{
-                Foundation::WAIT_TIMEOUT,
-                UI::{
-                    Input::GetRegisteredRawInputDevices,
-                    WindowsAndMessaging::{
-                        DBT_DEVICEARRIVAL, IsWindow, MWMO_INPUTAVAILABLE, PBT_POWERSETTINGCHANGE,
-                        PM_NOREMOVE, QS_POSTMESSAGE, SendMessageW, WM_NULL, WTS_CONSOLE_CONNECT,
-                    },
+            Win32::UI::{
+                Input::GetRegisteredRawInputDevices,
+                WindowsAndMessaging::{
+                    DBT_DEVICEARRIVAL, GIDC_ARRIVAL, GIDC_REMOVAL, IsWindow, KillTimer,
+                    MWMO_INPUTAVAILABLE, PBT_POWERSETTINGCHANGE, PM_NOREMOVE, SMTO_NORMAL,
+                    SendMessageTimeoutW, SendMessageW, WM_INPUT_DEVICE_CHANGE, WM_NULL, WM_TIMER,
+                    WTS_CONSOLE_CONNECT,
                 },
             },
             core::GUID,
@@ -1496,8 +1573,12 @@ mod imp {
 
         /// Returns once the window's thread has taken what was asked of it and runs its loop.
         fn settle(thread: &Thread) {
-            // SAFETY: sending to a window of another thread of this process.
-            unsafe { SendMessageW(thread.hwnd() as HWND, WM_NULL, 0, 0) };
+            let (hwnd, mut result) = (thread.hwnd() as HWND, 0);
+            // SAFETY: sending to a window of another thread of this process; a valid out pointer.
+            let answered = unsafe {
+                SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_NORMAL, 30_000, &mut result)
+            };
+            assert_ne!(answered, 0, "the window's thread does not answer");
         }
 
         /// A window on its own thread whose loop does not run until told: its queue is then filled, so that
@@ -1598,24 +1679,31 @@ mod imp {
             DEVICES.with_borrow_mut(|d| d.last_mut().unwrap().write_all(bytes).unwrap());
         }
 
-        /// Waits for a reader's message and handles it.
-        fn deliver(window: &Window) {
+        /// Waits, 30 s at most, until a message from `first` to `last` is queued for the window. It stays there.
+        fn wait_for(window: &Window, first: u32, last: u32) {
+            wait_until("no message", || {
+                // SAFETY: MSG is plain data; zero is a valid value.
+                let mut msg: MSG = unsafe { mem::zeroed() };
+                // SAFETY: a valid out pointer and a window of this thread.
+                unsafe { PeekMessageW(&mut msg, window.hwnd, first, last, PM_NOREMOVE) != 0 }
+            });
+        }
+
+        /// Waits for a message from `first` to `last` and handles it.
+        fn handle_next(window: &Window, first: u32, last: u32) {
+            wait_for(window, first, last);
             // SAFETY: MSG is plain data; zero is a valid value.
             let mut msg: MSG = unsafe { mem::zeroed() };
-            let (first, last) = (WM_BOARD_KEY, WM_BOARD_REFUSED);
             // SAFETY: a valid out pointer and a window of this thread.
-            while unsafe { PeekMessageW(&mut msg, window.hwnd, first, last, PM_NOREMOVE) } == 0 {
-                // SAFETY: no handles to wait on, only the queue.
-                let woke = unsafe {
-                    MsgWaitForMultipleObjectsEx(0, ptr::null(), 30_000, QS_POSTMESSAGE, 0)
-                };
-                assert_ne!(woke, WAIT_TIMEOUT, "no report");
-            }
-            // SAFETY: as above.
             unsafe {
                 PeekMessageW(&mut msg, window.hwnd, first, last, PM_REMOVE);
                 DispatchMessageW(&msg);
             }
+        }
+
+        /// Waits for a reader's message and handles it.
+        fn deliver(window: &Window) {
+            handle_next(window, WM_BOARD_KEY, WM_BOARD_REFUSED);
         }
 
         #[test]
@@ -1628,30 +1716,18 @@ mod imp {
             apply(window.hwnd, true);
             session(&window, WTS_SESSION_UNLOCK);
             let first = open_ids();
+            report(&[0, 0]);
             report(&[0, 0x04]);
             deliver(&window);
 
             SECURE.store(true, Ordering::SeqCst);
             report(&[0, 0x2C]); // lets A go and presses Space
-            // SAFETY: MSG is plain data; zero is a valid value.
-            let mut msg: MSG = unsafe { mem::zeroed() };
             // Until the reader has posted what it makes of it. The window hears of no switch.
-            // SAFETY: a valid out pointer and a window of this thread.
-            while unsafe {
-                PeekMessageW(
-                    &mut msg,
-                    window.hwnd,
-                    WM_BOARD_KEY,
-                    WM_BOARD_REFUSED,
-                    PM_NOREMOVE,
-                )
-            } == 0
-            {
-                thread::yield_now();
-            }
+            wait_for(&window, WM_BOARD_KEY, WM_BOARD_REFUSED);
             SECURE.store(false, Ordering::SeqCst); // back before the window gets to it
             deliver(&window);
 
+            report(&[0, 0]);
             report(&[0, 0x05]); // B, for the new reader
             deliver(&window);
 
@@ -1784,6 +1860,168 @@ mod imp {
             assert_eq!(*seen.borrow(), [(KeyId::KeyA, Down), (KeyId::KeyA, Up)]);
             assert_eq!(opened(), (2, 1));
             assert_ne!(open_ids()[0], old);
+        }
+
+        #[test]
+        fn a_key_held_over_a_reopening_is_never_shown_and_its_next_press_is() {
+            let _one = registration();
+            let (window, seen) = board_window();
+            // Raw Input's keys are the board's own.
+            with_state(|s| s.device_path = |_| Some(PATH.to_owned()));
+            apply(window.hwnd, true);
+            session(&window, WTS_SESSION_UNLOCK);
+            let raw = |is_break| {
+                with_state(|s| s.raw_key(KeyId::KeyA, 0, is_break, ptr::null_mut()));
+            };
+            report(&[0, 0x04]); // the end of a password, still down as the reader starts
+            raw(false); // Raw Input has it as well, as a repeat of it would arrive
+            raw(true);
+            report(&[0, 0]);
+            report(&[0, 0x05]);
+            deliver(&window);
+            report(&[0, 0]);
+            report(&[0, 0x04]);
+            deliver(&window);
+            deliver(&window);
+
+            use KeyState::{Down, Up};
+            assert_eq!(
+                *seen.borrow(),
+                [
+                    (KeyId::KeyA, Down),
+                    (KeyId::KeyA, Up),
+                    (KeyId::KeyB, Down),
+                    (KeyId::KeyB, Up),
+                    (KeyId::KeyA, Down),
+                ]
+            );
+        }
+
+        /// Whether the window has no recheck timer. Ends one that it has.
+        fn no_timer(window: &Window) -> bool {
+            // SAFETY: a window of this thread; ending a timer that is not there fails.
+            unsafe { KillTimer(window.hwnd, RECHECK_TIMER) == 0 }
+        }
+
+        #[test]
+        fn a_refused_report_that_leaves_the_interfaces_shut_is_followed_by_a_few_rechecks() {
+            let _one = registration();
+            let (window, _seen) = board_window();
+            apply(window.hwnd, true);
+            session(&window, WTS_SESSION_UNLOCK);
+            assert!(no_timer(&window), "none while all is well");
+            // The session state is unknown as the report is refused, and no notice follows.
+            let refuse = || {
+                LOCKED.set(None);
+                let id = open_ids()[0] as usize;
+                send(&window, WM_BOARD_REFUSED, id, 0);
+                assert!(open_ids().is_empty());
+            };
+            let recheck = || send(&window, WM_TIMER, RECHECK_TIMER, 0);
+
+            refuse();
+            LOCKED.set(Some(false));
+            handle_next(&window, WM_TIMER, WM_TIMER);
+            assert_eq!(open_ids().len(), 1, "back without a notice or a key");
+            assert!(no_timer(&window), "it worked");
+
+            refuse();
+            for _ in 1..RECHECK_MS.len() {
+                recheck();
+            }
+            LOCKED.set(Some(false));
+            recheck();
+            assert_eq!(open_ids().len(), 1, "the last one");
+
+            refuse();
+            for _ in 0..RECHECK_MS.len() {
+                recheck();
+            }
+            assert!(no_timer(&window), "they end");
+            LOCKED.set(Some(false));
+            recheck();
+            assert!(open_ids().is_empty(), "over");
+            with_state(State::sync); // as a key would
+            assert_eq!(open_ids().len(), 1);
+
+            let notices: [Named<fn(&Window)>; 4] = [
+                ("lock", |w| session(w, WTS_SESSION_LOCK)),
+                ("disconnect", |w| session(w, WTS_CONSOLE_DISCONNECT)),
+                ("display off", |w| display(w, 0)),
+                ("unregistered", |w| apply(w.hwnd, false)),
+            ];
+            for (name, notice) in notices {
+                refuse();
+                notice(&window);
+                assert!(no_timer(&window), "{name}");
+                LOCKED.set(Some(false));
+                apply(window.hwnd, true);
+                display(&window, 1);
+                session(&window, WTS_SESSION_UNLOCK);
+                assert_eq!(open_ids().len(), 1, "{name}: open again");
+            }
+            refuse();
+            LOCKED.set(Some(false));
+            switch_desktop();
+            assert_eq!(open_ids().len(), 1, "a notice that opens them");
+            assert!(no_timer(&window), "a notice that opens them");
+
+            // Refused when it is handled, not when it was read.
+            AT_DESKTOP.set(false);
+            let id = open_ids()[0] as usize;
+            send(&window, WM_BOARD_KEY, id, 0x04 | BOARD_DOWN);
+            AT_DESKTOP.set(true);
+            handle_next(&window, WM_TIMER, WM_TIMER);
+            assert_eq!(open_ids().len(), 1, "handled");
+        }
+
+        #[test]
+        fn a_loss_that_a_notice_overtakes_still_counts() {
+            let _one = registration();
+            let (window, _seen) = board_window();
+            apply(window.hwnd, true);
+            session(&window, WTS_SESSION_UNLOCK);
+            for _ in 0..MAX_TRIES {
+                DEVICES.with_borrow_mut(Vec::clear); // the read fails
+                wait_for(&window, WM_BOARD_LOST, WM_BOARD_LOST);
+                session(&window, WTS_SESSION_LOCK);
+                session(&window, WTS_SESSION_UNLOCK);
+                deliver(&window); // old news by now
+            }
+            assert_eq!(opened(), (MAX_TRIES as usize, 0));
+        }
+
+        #[test]
+        fn a_removed_raw_input_keyboard_lets_go_and_its_handle_starts_afresh() {
+            let _one = registration();
+            let (window, seen) = board_window();
+            with_state(|s| {
+                s.device_path = |_| Some(MOUSE.to_owned());
+                s.physical = |_| {
+                    ASKED.set(ASKED.get() + 1);
+                    Some(9)
+                };
+            });
+            apply(window.hwnd, true);
+            session(&window, WTS_SESSION_UNLOCK);
+            let asked = ASKED.get();
+            let press = || with_state(|s| s.raw_key(KeyId::KeyZ, 0, false, 5 as HANDLE));
+            let notice = |kind: u32, handle| {
+                send(&window, WM_INPUT_DEVICE_CHANGE, kind as usize, handle);
+            };
+            press();
+            notice(GIDC_ARRIVAL, 5); // as Windows reports each keyboard at the registration
+            notice(GIDC_REMOVAL, 6);
+            press(); // still held: a repeat
+            notice(GIDC_REMOVAL, 5);
+            press(); // another keyboard under the same handle
+
+            use KeyState::{Down, Up};
+            assert_eq!(
+                *seen.borrow(),
+                [(KeyId::KeyZ, Down), (KeyId::KeyZ, Up), (KeyId::KeyZ, Down)]
+            );
+            assert_eq!(ASKED.get(), asked + 2, "asked about the new keyboard");
         }
 
         #[test]

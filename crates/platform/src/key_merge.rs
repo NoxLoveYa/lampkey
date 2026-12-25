@@ -75,6 +75,18 @@ impl KeyMerge {
             .collect()
     }
 
+    /// The Raw Input device `source` is gone: what it held is forgotten, so another with its handle starts afresh.
+    /// Returns the keys that are up now because of it.
+    pub fn remove(&mut self, source: usize) -> Vec<KeyId> {
+        for board in &mut self.boards {
+            board.swallowed.retain(|&(s, _)| s != source);
+        }
+        let Some(keyboard) = self.raw.remove(&source) else {
+            return Vec::new();
+        };
+        keyboard.keys.keys().filter(|&k| !self.is_down(k)).collect()
+    }
+
     /// A Raw Input make or break of the Raw Input device `source`. `from` gives the physical device it came from,
     /// and is asked only for a new press while a board is open.
     pub fn raw(
@@ -295,6 +307,21 @@ mod tests {
         m.board(1, W, true);
         assert_eq!(m.close(1), []);
         assert_eq!(brk(&mut m, OTHER), Some(Up));
+    }
+
+    #[test]
+    fn a_removed_keyboard_releases_only_its_own_keys_and_its_handle_starts_afresh() {
+        let mut m = open();
+        make(&mut m, OTHER);
+        make(&mut m, TWIN);
+        assert_eq!(m.remove(OTHER as usize), [], "the other one holds it");
+        assert_eq!(m.remove(TWIN as usize), [W]);
+        // A press that was dropped as the board's copy, its release never seen.
+        m.board(1, W, true);
+        assert_eq!(make(&mut m, WOOTING), None);
+        assert_eq!(m.remove(WOOTING as usize), [], "the board holds it");
+        m.board(1, W, false);
+        assert_eq!(make(&mut m, WOOTING), Some(Down));
     }
 
     #[test]

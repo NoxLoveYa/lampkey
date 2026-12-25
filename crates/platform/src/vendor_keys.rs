@@ -7,6 +7,9 @@
 //!
 //! The reader asks, as soon as it has a report with a change, whether its owner may use it: one made at a UAC prompt
 //! or a lock screen must not be handled later, when the user is back. A reader that was told no is done.
+//!
+//! A new reader passes on no press before the board has said that no key is down: a key still held from a password
+//! typed where nothing may listen would be taken for a new press.
 
 use led_core::{KeyId, KeyInterface, provider::UsbMatch};
 
@@ -177,7 +180,7 @@ pub(crate) mod imp {
         io, mem,
         os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
         ptr,
-        sync::Arc,
+        sync::{Arc, OnceLock},
         thread::{self, JoinHandle},
     };
 
@@ -230,6 +233,20 @@ pub(crate) mod imp {
         }
     }
 
+    /// The log line for a read that failed; `first`: the first failure of its path, the one worth reading.
+    pub fn log_lost(first: bool, error: i32) {
+        let error = io::Error::from_raw_os_error(error);
+        let level = if first {
+            failure_level(&error)
+        } else {
+            log::Level::Debug
+        };
+        log::log!(
+            level,
+            "cannot read the key interface of a keyboard, its keys come from Raw Input: {error}"
+        );
+    }
+
     /// What a reader tells its owner, on the reader's thread. The owner answers whether it took it.
     #[derive(Debug, Clone, Copy)]
     pub enum Report {
@@ -248,7 +265,8 @@ pub(crate) mod imp {
     pub struct Boards {
         interfaces: Interfaces,
         open: Vec<Open>,
-        /// Paths that did not work, until they are plugged in anew or a reader of theirs is closed still reading.
+        /// Paths that did not work, until they are plugged in anew or a reader of theirs that had not failed is
+        /// closed.
         failed: Vec<Failed>,
         next_id: u32,
     }
@@ -263,7 +281,7 @@ pub(crate) mod imp {
     struct Open {
         id: u32,
         path: String,
-        _reader: Reader,
+        reader: Reader,
     }
 
     /// What [`Boards::sync`] changed.
@@ -345,15 +363,18 @@ pub(crate) mod imp {
             self.open.iter().any(|o| o.id == id)
         }
 
-        /// Ends every reader. Returns their ids. A path that was still being read has worked: its failures are
-        /// forgotten.
+        /// Ends every reader. Returns their ids. A path whose read had not failed has worked: its failures are
+        /// forgotten. A failed one counts, also while its [`Report::Lost`] is still on the way.
         pub fn close(&mut self) -> Vec<u32> {
-            let failed = &mut self.failed;
-            let ended = self.open.drain(..).map(|o| {
-                failed.retain(|f| !f.path.eq_ignore_ascii_case(&o.path));
-                o.id
-            });
-            ended.collect()
+            let mut closed = Vec::new();
+            for Open { id, path, reader } in mem::take(&mut self.open) {
+                match reader.end() {
+                    Some(error) => log_lost(self.fail(path), error),
+                    None => self.arrived(&path),
+                }
+                closed.push(id);
+            }
+            closed
         }
 
         #[cfg(test)]
@@ -420,7 +441,7 @@ pub(crate) mod imp {
                         self.open.push(Open {
                             id,
                             path: path.clone(),
-                            _reader: reader,
+                            reader,
                         });
                     }
                     Ok(None) => {}
@@ -523,6 +544,8 @@ pub(crate) mod imp {
     pub struct Reader {
         stop: Arc<OwnedHandle>,
         thread: Option<JoinHandle<()>>,
+        /// The OS error of its read, once one has failed.
+        failed: Arc<OnceLock<i32>>,
     }
 
     impl Reader {
@@ -537,13 +560,20 @@ pub(crate) mod imp {
         ) -> io::Result<Self> {
             let stop = Arc::new(event()?);
             let ready = event()?;
+            let failed = Arc::new(OnceLock::new());
             let thread = thread::Builder::new().name("lampkey-keys".into()).spawn({
                 let stop = Arc::clone(&stop);
+                let failed = Arc::clone(&failed);
                 move || {
                     let end = match read(&file, &stop, &ready, len, keys_down, &allowed, &report) {
                         Ok(End::Stopped) => return,
                         Ok(End::Refused) => Report::Refused,
-                        Err(e) => Report::Lost(e.raw_os_error().unwrap_or(0)),
+                        Err(e) => {
+                            let error = e.raw_os_error().unwrap_or(0);
+                            // Kept before it is told: the owner may close the reader before it has heard.
+                            let _ = failed.set(error);
+                            Report::Lost(error)
+                        }
                     };
                     // Untold, the keys of this board would stay down.
                     // SAFETY: the event is open as long as `stop`.
@@ -556,17 +586,28 @@ pub(crate) mod imp {
             Ok(Self {
                 stop,
                 thread: Some(thread),
+                failed,
             })
         }
-    }
 
-    impl Drop for Reader {
-        fn drop(&mut self) {
+        /// Ends the reader and gives the OS error its read had failed with, if it had.
+        pub fn end(mut self) -> Option<i32> {
+            self.join();
+            self.failed.get().copied()
+        }
+
+        fn join(&mut self) {
             // SAFETY: the event is open as long as `self.stop`.
             unsafe { SetEvent(self.stop.as_raw_handle()) };
             if let Some(thread) = self.thread.take() {
                 let _ = thread.join();
             }
+        }
+    }
+
+    impl Drop for Reader {
+        fn drop(&mut self) {
+            self.join();
         }
     }
 
@@ -594,6 +635,14 @@ pub(crate) mod imp {
         Refused,
     }
 
+    /// Whether `report` says that no key is down, whatever was down before it. One with no room for more keys does
+    /// not say so: what it does not name stays down.
+    fn says_all_up(report: &[u8], keys_down: fn(&[u8], Usages) -> Option<Usages>) -> bool {
+        let mut all = Usages::default();
+        (0..=u8::MAX).for_each(|usage| all.insert(usage));
+        keys_down(report, all) == Some(Usages::default())
+    }
+
     /// Reads until `stop` is signalled, a change is not `allowed` or a read fails.
     fn read(
         file: &OwnedHandle,
@@ -608,6 +657,9 @@ pub(crate) mod imp {
         // The keys down as the board last said, and as the owner has taken them.
         let mut last = Usages::default();
         let mut told = Usages::default();
+        // Whether the board has said that no key is down. Until then a key it names may be held since before the
+        // reader was there, so nothing is passed on.
+        let mut seen_all_up = false;
         let file = file.as_raw_handle();
         // `stop` first: it wins when both are signalled.
         let handles = [stop.as_raw_handle(), ready.as_raw_handle()];
@@ -665,6 +717,10 @@ pub(crate) mod imp {
                 return Err(io::Error::last_os_error());
             }
             let report_read = buffer.get(..read as usize);
+            if !seen_all_up {
+                seen_all_up = report_read.is_some_and(|bytes| says_all_up(bytes, keys_down));
+                continue;
+            }
             let Some(keys) = report_read.and_then(|bytes| keys_down(bytes, last)) else {
                 continue;
             };
@@ -754,6 +810,7 @@ pub(crate) mod imp {
             };
 
             let (mut device, reader, seen) = start();
+            device.write_all(&[0, 0]).unwrap(); // no key is down
             device.write_all(&[0, 4]).unwrap();
             assert_eq!(seen.recv_timeout(wait), Ok(Some((4, true))));
             device.write_all(&[0, 4]).unwrap(); // the same keys: nothing
@@ -789,12 +846,49 @@ pub(crate) mod imp {
                 },
             )
             .unwrap();
+            device.write_all(&[0, 0]).unwrap();
             device.write_all(&[0, 4]).unwrap();
             assert_eq!(rx.recv_timeout(wait), Ok(Some(4)));
             device.write_all(&[0, 0]).unwrap(); // the board says no more
             assert_eq!(rx.recv_timeout(wait), Ok(Some(0)), "the release");
             drop(device);
             assert_eq!(rx.recv_timeout(wait), Ok(None), "the loss");
+        }
+
+        /// [`one_key`], but a report with 1 in byte 0 is a full one: the keys before it stay down.
+        fn some_full(report: &[u8], before: Usages) -> Option<Usages> {
+            let mut keys = if report[0] == 1 {
+                before
+            } else {
+                Usages::default()
+            };
+            if report[1] != 0 {
+                keys.insert(report[1]);
+            }
+            Some(keys)
+        }
+
+        #[test]
+        fn no_press_is_told_until_a_complete_report_has_no_key_down() {
+            let (mut device, client) = pipe();
+            let (tx, rx) = mpsc::channel();
+            let _reader = Reader::start(
+                client,
+                2,
+                some_full,
+                || true,
+                move |r| match r {
+                    Report::Key { usage, down } => tx.send((usage, down)).is_ok(),
+                    Report::Lost(_) | Report::Refused => true,
+                },
+            )
+            .unwrap();
+            device.write_all(&[0, 4]).unwrap(); // held since before the reader was there
+            device.write_all(&[1, 0]).unwrap(); // full: the others may still be down
+            device.write_all(&[0, 4]).unwrap();
+            device.write_all(&[0, 0]).unwrap(); // all up
+            device.write_all(&[0, 5]).unwrap();
+            assert_eq!(rx.recv_timeout(Duration::from_secs(30)), Ok((5, true)));
         }
 
         #[test]
