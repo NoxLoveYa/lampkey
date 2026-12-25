@@ -19,6 +19,7 @@ daemon.workspace = true
 gui.workspace = true
 platform.workspace = true
 provider-wooting.workspace = true
+provider-qwertykey.workspace = true
 log.workspace = true
 simplelog.workspace = true
 

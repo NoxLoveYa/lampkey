@@ -1,5 +1,5 @@
-//! Layouts as data, with no keyboard connected: the Wooting files embedded in `provider-wooting` and the generic
-//! grids. The source of a key mapping and the picture of an online preset that is not downloaded use them.
+//! Layouts as data, with no keyboard connected: the files embedded in the provider crates and the generic grids.
+//! The source of a key mapping and the picture of an online preset that is not downloaded use them.
 
 use led_core::Layout;
 
@@ -8,7 +8,8 @@ pub const REFERENCE: &str = "wooting/two-he-iso";
 
 /// The layout with this id, or `None` when no build knows it.
 pub fn load(id: &str) -> Option<Layout> {
-    provider_wooting::models::load_layout_or_generic(id)
+    provider_qwertykey::load_layout_or_generic(id)
+        .or_else(|| provider_wooting::models::load_layout_or_generic(id))
 }
 
 #[cfg(test)]

@@ -39,7 +39,8 @@ fn fail(message: &str) -> ExitCode {
 }
 
 /// Every lighting backend the daemon drives.
-static FACTORIES: &[&dyn led_core::provider::ProviderFactory] = &[provider_wooting::factory()];
+static FACTORIES: &[&dyn led_core::provider::ProviderFactory] =
+    &[provider_wooting::factory(), provider_qwertykey::factory()];
 
 fn run_daemon(open_gui: bool) -> Result<(), Box<dyn std::error::Error>> {
     match daemon::claim() {

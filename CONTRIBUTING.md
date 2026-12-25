@@ -1,18 +1,20 @@
 # Adding a keyboard brand
 
-led-setter works with Wooting keyboards only. This page is for developers who want to add another brand. You are welcome to open an issue before you write code: say which keyboard, which SDK or protocol you have in mind, and whether you own the board.
+led-setter works with Wooting keyboards, and support for one QwertyKey board is waiting to be confirmed on hardware. This page is for developers who want to add another brand. You are welcome to open an issue before you write code: say which keyboard, which SDK or protocol you have in mind, and whether you own the board.
 
 ## How much work it is
 
-You write one crate (a provider and its layouts), add it to the app and list the vendor SDK in the catalog. [`crates/provider-wooting`](crates/provider-wooting/README.md) is the model to copy: about 1,200 lines of Rust without its tests, plus the layout files.
+You write one crate (a provider and its layouts) and add it to the app; a keyboard with a vendor SDK also gets the SDK listed in the catalog. [`crates/provider-wooting`](crates/provider-wooting/README.md) is the model to copy for an SDK, about 1,200 lines of Rust without its tests, plus the layout files. [`crates/provider-qwertykey`](crates/provider-qwertykey/README.md) is the model for a keyboard driven over HID.
 
 It is harder than that in two places.
 
-**The keyboard needs a vendor DLL.** The daemon loads a provider only when it has a library file: the one `library_override()` names, or the one the app installed from the catalog. The app installs one file, taken from a zip download (`"kind": "download"`). A library that comes with the vendor's own software (`"kind": "system"` in the architecture notes) is not built yet, and a keyboard driven directly over HID, with no DLL, was not planned for. Open an issue first in both cases.
+**Where the code that drives it comes from.** A vendor DLL is loaded from a file: the one `library_override()` names, or the one the app installed from the catalog. The app installs one file, taken from a zip download (`"kind": "download"`). A library that comes with the vendor's own software (`"kind": "system"` in the architecture notes) is not built yet; open an issue first. A keyboard driven directly over HID needs none: `needs_library` returns false, `load_builtin` makes the provider, and there is no catalog entry.
+
+**A protocol nobody could try.** When nobody who writes the code owns the board, the provider gives the app's keyboard test what it asks ([`test_board.rs`](crates/core/src/test_board.rs)): its profile is not written until a user has answered what the keyboard shows, and the test ends in a report to send back. Write only what cannot damage the keyboard, and let nothing else be sent.
 
 **Some code outside the provider still assumes Wooting:**
 
-- [`crates/gui/src/reference_layout.rs`](crates/gui/src/reference_layout.rs) and [`xtask/src/presets_task/layouts.rs`](xtask/src/presets_task/layouts.rs) load layouts from `provider_wooting` (and generic grids) only. The app uses the first to draw presets and key mappings, and the second checks presets. Neither knows your layouts until you change them.
+- [`crates/gui/src/reference_layout.rs`](crates/gui/src/reference_layout.rs) asks each provider crate in turn for a layout; add yours. The app draws presets and key mappings from it. [`xtask/src/presets_task/layouts.rs`](xtask/src/presets_task/layouts.rs), which checks presets, still knows `provider_wooting` (and generic grids) only.
 - [`xtask/src/site_task.rs`](xtask/src/site_task.rs), [`xtask/src/fx_lab_task.rs`](xtask/src/fx_lab_task.rs) and [`index-bot.yml`](.github/workflows/index-bot.yml) point at `crates/provider-wooting/layouts`.
 - [`crates/gui/src/app/presets/card.rs`](crates/gui/src/app/presets/card.rs) removes "Wooting " from model names.
 - The licence text in [`crates/gui/ui/settings/state.slint`](crates/gui/ui/settings/state.slint) names the Wooting SDK. Add yours.
@@ -28,6 +30,7 @@ The two traits are in [`crates/core/src/provider.rs`](crates/core/src/provider.r
 - `id`: the same id as in the catalog.
 - `usb_matches`: the USB ids of your boards. The daemon starts the provider when one is plugged in. Keep them equal to the catalog's `match`.
 - `load`: check the file's SHA-256, then load the library.
+- With no library: `needs_library` and `load_builtin`, and `virtual_usb` for a stand-in keyboard in debug builds.
 - Optional: `library_override` (a local DLL while you develop), `base_usb` (one board with several product ids), `key_interface` (a HID interface of the vendor that reports the keys down).
 
 `Provider` drives the boards: `devices`, `layout`, `layout_choices`, `write_frame`, `write_still`, `rescan`, `restore` and `release`.
@@ -45,7 +48,7 @@ Then touch:
 
 - [`Cargo.toml`](Cargo.toml) (`[workspace.dependencies]`) and [`app/Cargo.toml`](app/Cargo.toml).
 - [`app/src/main.rs`](app/src/main.rs): add your `factory()` to `FACTORIES`.
-- [`catalog/catalog.json`](catalog/catalog.json): the format is in [catalog/README.md](catalog/README.md). The file is signed with the owner's key, so the test `the_embedded_catalog_parses_and_is_signed_by_the_compiled_in_key` fails on your pull request. That is expected; say so in the pull request.
+- For a vendor SDK, [`catalog/catalog.json`](catalog/catalog.json): the format is in [catalog/README.md](catalog/README.md). The file is signed with the owner's key, so the test `the_embedded_catalog_parses_and_is_signed_by_the_compiled_in_key` fails on your pull request. That is expected; say so in the pull request.
 - `THIRD-PARTY.md` if you add dependencies: run `scripts/third-party.ps1` (needs `cargo install cargo-about --locked --version 0.9.3 --features cli`).
 
 ## Layouts
