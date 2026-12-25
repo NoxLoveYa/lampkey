@@ -51,7 +51,7 @@ You need Windows, and Rust 1.95 or newer.
 cargo build --release -p led-setter
 ```
 
-The program is `target\release\led-setter.exe`. The installer also needs Inno Setup 6 (`installer/build.ps1`).
+The program is `target\release\led-setter.exe`. The installer also needs Inno Setup 6 (`scripts\installer.ps1`).
 
 The design and the code layout are in [docs/DESIGN.md](docs/DESIGN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

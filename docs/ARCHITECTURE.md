@@ -387,6 +387,7 @@ crates/catalog/            catalog types, minisign verify, download, unzip, inst
 crates/platform/           traits + per-OS impls                                              deps: core, windows-sys, nuk-desktop, dirs, interprocess, nusb
 crates/daemon/             engine thread, provider manager, profile store, IPC server         deps: core, effects, platform, provider-*, log
 crates/gui/                .slint files, IPC client, install dialog                           deps: core, effects, catalog, platform, slint, nuk
+installer/                 bin "led-setter-setup": the installer's window and its Inno Setup scripts     deps: nuk, nuk-desktop, slint
 xtask/                     sign-catalog, size check, release packaging
 scripts/measure-idle.ps1
 ```
@@ -409,15 +410,17 @@ scripts/measure-idle.ps1
 - `#![windows_subsystem = "windows"]`. The app manifest declares PerMonitorV2 DPI awareness and common controls v6 (needed by `muda` menus). Icon and manifest are embedded with `winresource`.
 - Size: no hard target (owner decision 2026-12-20); keep it reasonable. CI fails above 25 MB only to catch egregious growth. Runtime RAM/CPU targets still apply.
 - CI (GitHub Actions):
-  - `windows-latest`: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace`, release build, size check, upload artifact.
-  - `ubuntu-latest`: `cargo test -p core -p effects -p catalog` plus `cargo check --workspace`, which keeps the code cross-ready.
+  - `windows-latest`: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace`, release build of the app, size check, upload artifact.
+  - `ubuntu-latest`: `cargo test -p core -p effects -p catalog` plus `cargo check --workspace` without the installer's window (Windows only), which keeps the code cross-ready.
   - Both jobs start together.
-  - The windows job also compiles the installer (`installer/build.ps1`), so a broken script fails CI.
+  - The windows job also builds the installer (`scripts/installer.ps1`), so a broken script fails CI.
 - Release (`.github/workflows/release.yml`): tag `v*` (the tag must equal the workspace version) builds on `windows-latest` and creates a draft GitHub Release with `led-setter-<ver>-windows-x64.zip` (portable), `led-setter-<ver>-windows-x64-setup.exe` and `SHA256SUMS`. "Run workflow" is a dry run that keeps the files as a workflow artifact only. It runs no tests, CI does: publish the draft only when `ci` is green for the tagged code. Not code signed yet (SignPath later), so SmartScreen warns.
-- Installer (M3, `installer/led-setter.iss`, Inno Setup 6): per-user, no admin, into `%LOCALAPPDATA%\Programs\led-setter`.
-  - Start menu shortcut; optional task "Start led-setter when I sign in" (off by default; silent: `/TASKS=autostart`). It writes the same Run value as the app's own toggle (`"<exe>" --tray`), so the two agree.
-  - Install over a running daemon: Setup posts `WM_ENDSESSION` to the daemon's hidden window (the end-of-session path: `release()`, then exit) and waits for the `Local\led-setter` mutex to go. The GUI exits when the daemon's pipe closes; Restart Manager is the fallback. No force kill: if the daemon stays up, Setup stops with a message. If the daemon was running, Setup starts `led-setter.exe --tray` again as the original user when it is done, in silent and interactive installs alike (tray only, no window). When the finish page's "Launch led-setter" box is ticked, that plain launch (daemon plus window) replaces the `--tray` start, so one process starts. A fresh install starts nothing; uninstall never restarts.
-  - Uninstall: stops the daemon the same way, removes files, shortcut and the Run value (only when it points at this install's exe). It asks, default No, whether to delete settings, profiles, SDKs and logs (`%APPDATA%\led-setter`, `%LOCALAPPDATA%\led-setter`). Silent uninstall keeps them unless `/DELETEDATA`. A daemon that is still running after the quit request leaves the data folders alone (logged, with a message unless silent), because it holds the loaded SDK and writes its settings.
+- Installer (`installer/`, the installer of `native-ui-kit` in a copy of its own): a small window in place of a wizard, with a package of Inno Setup 6 in it that does the work silently. Per user, no admin, into `%LOCALAPPDATA%\Programs\led-setter`. `scripts/installer.ps1` builds it. `app.iss` holds what it knows about led-setter and `setup.iss` what is installed and what happens to a running led-setter; the other files stay close to the kit's, with a `led-setter:` comment where they differ.
+  - Its AppId is the one of 1.0.0 and 1.1.0, so it updates them. It takes `/SILENT` or `/VERYSILENT`, `/TASKS=`, `/LOG=`, `/REMOVE`, `/DELETEDATA`; an argument it does not know ends it with 2.
+  - Start menu shortcut; one switch, "Start led-setter when I sign in" (off at the first installation; silent: `/TASKS=autostart`). It writes the same Run value as the app's own toggle (`"<exe>" --tray`). On an update the switch shows what Windows will do, and a silent update without `/TASKS` leaves the entry alone. Off removes only an entry that starts this installation.
+  - Install over a running daemon, also a portable copy: it posts `WM_ENDSESSION` to the daemon's hidden window (the end-of-session path: `release()`, then exit) and waits for the `Local\led-setter` mutex to go. The window of the app exits when the daemon's pipe closes. No force kill: if the daemon stays up, setup stops before it changes anything, and says why. If it closed a daemon, it starts the installed `led-setter.exe --tray` again when it is done (the former one when the installation failed). A fresh install starts nothing; uninstall never restarts.
+  - Uninstall (Windows' list of apps opens the window): stops the daemon the same way, removes files, shortcut and the Run value (only when it starts this install's exe). Settings, profiles, SDKs and logs (`%APPDATA%\led-setter`, `%LOCALAPPDATA%\led-setter`) stay unless "Delete my data" is chosen, or `/DELETEDATA`. Exit code 4: some of it could not be deleted.
+  - `installer/test.ps1` installs, updates (also from the released 1.1.0) and removes it for real. It is for a test PC with a signed-in desktop session; CI does not run it.
 - The portable zip stays available. Autostart points at wherever the exe lives.
 - Third-party notices: `scripts/third-party.ps1` writes `THIRD-PARTY.md` with `cargo-about`, and CI checks it. The installer ships it as `THIRD-PARTY.txt`; the app's Licences page shows it.
 
