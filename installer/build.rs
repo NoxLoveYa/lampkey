@@ -52,6 +52,13 @@ fn main() {
             .unwrap_or_else(|| panic!("{app} has no line `#define {name} \"...\"`"))
     };
 
+    // Inno Setup shortens a longer one in the name of its uninstall key, where window.iss and installed.rs would then not
+    // find it.
+    assert!(
+        text("AppId").len() <= 57,
+        "{app}: AppId has at most 57 characters"
+    );
+
     let mut out = String::new();
     for name in TEXTS {
         writeln!(

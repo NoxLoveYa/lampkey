@@ -2,9 +2,11 @@
 .SYNOPSIS
 Installs, updates and removes Lampkey for real, with the window and without, around a running Lampkey.
 
+It needs a signed-in desktop session. In a session of ssh, of a service or of a build queue no window is ever shown,
+and it stops at the start. With machine-queue: mq remote -Machine <pc> -Interactive -- <this script>.
+
 The windows open on a desktop of their own, never on yours, and get their keys as messages. Never run it on a PC
-where Lampkey is in use: it is meant for a test machine. It needs a signed-in desktop session: without one (ssh,
-a service) the windows are never shown. With machine-queue: mq remote -Machine <pc> -Interactive -- <this script>.
+where Lampkey is in use: it is meant for a test machine.
 
 The first part uses a test copy of app.iss: other names, AppId, folders, mutex and window classes, and Lampkey
 started with LAMPKEY_INSTANCE, so nothing of a real Lampkey is touched. The second part updates the released
@@ -22,6 +24,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
+if (-not [Environment]::UserInteractive) {
+    throw 'test.ps1 needs a signed-in desktop session. This one shows no window, as in ssh, a service or a build queue.'
+}
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Diagnostics;
@@ -258,6 +263,11 @@ function Get-Approved([string]$Name) {
     $item = Get-ItemProperty $approved -ErrorAction SilentlyContinue
     if ($item -and $item.PSObject.Properties[$Name]) { $item.$Name[0] }
 }
+# The AppUserModelID of a shortcut, or ''.
+function Get-ShortcutId([string]$Link) {
+    $folder = (New-Object -ComObject Shell.Application).NameSpace((Split-Path $Link))
+    [string]$folder.ParseName((Split-Path $Link -Leaf)).ExtendedProperty('System.AppUserModel.ID')
+}
 function Set-Autostart([string]$Name, [string]$Exe) { Set-ItemProperty $run $Name "`"$Exe`" --tray" }
 function Remove-Autostart([string]$Name) {
     foreach ($key in $run, $approved) { Remove-ItemProperty $key $Name -ErrorAction SilentlyContinue }
@@ -359,6 +369,8 @@ try {
     Assert ((Test-Nothing) -and -not (Get-Autostart $name)) 'nothing is started, and it does not start with Windows'
     Assert ((Test-Path $startMenu) -and (Get-ItemProperty $entry).UninstallString -eq "`"$app\uninstall.exe`" /REMOVE") `
         'it is in the Start menu, and Windows removes it with the window'
+    # An AppId without braces, as here, is the AppUserModelID: the real one below, with braces, has none.
+    Assert ((Get-ShortcutId $startMenu) -ceq $id) 'its shortcut has the AppId as its AppUserModelID'
 
     Write-Host 'Update while a portable copy runs, with the window'
     $daemon = Start-Daemon $portable
@@ -600,6 +612,7 @@ try {
             [bool](Select-String -Path $log -Pattern 'moved the data folder')) 'its log says so'
         Assert-Updated
         Assert ((Get-Links) -ceq 'Lampkey.lnk') "one shortcut in the Start menu: $(Get-Links)"
+        Assert ((Get-ShortcutId $newLink) -ceq '') 'with no AppUserModelID, as 1.0.0 and 1.1.0 made it'
         # On: no word from Task Manager, or 02. The daemon drops the word as it writes its entry at each start.
         $approval = Get-Approved 'Lampkey'
         Assert ($null -eq $approval -or $approval -eq 2) "it still starts with Windows, Task Manager $approval"

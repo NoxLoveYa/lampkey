@@ -16,7 +16,8 @@ try {
     # The installer links no crate the app does not, so one list is for both. One that did would be missing from it.
     $linked = {
         param($package)
-        cargo tree --frozen -p $package -e normal --target x86_64-pc-windows-msvc --prefix none --format '{p}' |
+        # GitHub's runs ask for colours, which would be taken for a part of the names.
+        cargo tree --frozen --color never -p $package -e normal --target x86_64-pc-windows-msvc --prefix none --format '{p}' |
             ForEach-Object { $_ -replace ' \(.*\)', '' }
         if ($LASTEXITCODE -ne 0) { throw "cargo tree failed with exit code $LASTEXITCODE" }
     }
