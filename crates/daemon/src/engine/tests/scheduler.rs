@@ -433,6 +433,46 @@ fn a_closed_connection_ends_its_preview_and_the_registration() {
     assert_eq!(registrations(&r), [true, false]);
 }
 
+#[test]
+fn a_reactive_look_reads_keys_only_while_a_board_is_connected() {
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact)]);
+    show(&r, vec![ripple()], None);
+    assert!(registrations(&r).is_empty(), "no board can show it");
+
+    r.plug("A");
+    assert_eq!(registrations(&r), [true]);
+    r.unplug("A");
+    assert_eq!(registrations(&r), [true, false]);
+    r.plug("A");
+    assert_eq!(registrations(&r), [true, false, true]);
+
+    // The preview is a reason of its own.
+    r.unplug("A");
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    assert_eq!(registrations(&r), [true, false, true, false, true]);
+}
+
+#[test]
+fn a_reactive_look_reads_keys_only_while_the_provider_is_loaded() {
+    let r = Rig::start(
+        Fake::new(vec![board("A", "ansi", LayoutStatus::Exact)]),
+        tempfile::tempdir().unwrap(),
+        false,
+    );
+    r.plug("A");
+    show(&r, vec![ripple()], None);
+    assert!(registrations(&r).is_empty(), "the SDK is missing");
+
+    let id = || "fake-rgb".to_owned();
+    r.factory
+        .installed
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(r.req(Request::ReloadProvider { id: id() }), Response::Ok);
+    assert_eq!(registrations(&r), [true]);
+    assert_eq!(r.req(Request::UnloadProvider { id: id() }), Response::Ok);
+    assert_eq!(registrations(&r), [true, false]);
+}
+
 // --- the preview ------------------------------------------------------------------------------------------------------
 
 fn previews(r: &Rig) -> Vec<(Vec<Rgb>, Vec<KeyId>)> {
@@ -616,6 +656,16 @@ fn the_keys_down_are_asked_about_only_while_one_is_down() {
     let done = checks(&r);
     r.wait_for("the key to fade", nothing_held);
     assert_eq!(checks(&r), done, "no key is down: nothing is armed");
+}
+
+/// Key reading ends with the board, so the release is never heard.
+#[test]
+fn a_key_held_when_the_board_goes_away_is_not_lit_when_it_returns() {
+    let r = one_board();
+    fade_with_space_held(&r);
+    r.unplug("A");
+    r.plug("A");
+    r.wait_for("the key to fade", nothing_held);
 }
 
 #[test]
