@@ -88,7 +88,7 @@ pub(super) fn page(step: &TestStep, name: &str, again: bool) -> Page {
             page(
                 KeyboardTest::Press,
                 "Press the lit key",
-                "Only one key on your keyboard is lit. Press that one, even if the picture shows another.",
+                "Look at your keyboard: one key is lit. The picture stays dark, so it can't give it away.",
                 if left <= 5 {
                     "Only a few keys left."
                 } else if left <= of / 2 {

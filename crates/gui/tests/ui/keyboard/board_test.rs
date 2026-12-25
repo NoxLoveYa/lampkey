@@ -318,7 +318,8 @@ fn every_key_of_the_walk_is_an_answer() {
     }
     // Another key than the lit one is an answer too, and so is the next after a click on a button.
     b.replies(key(KeyId::KeyA, 30, KeyAsk::Press));
-    assert_eq!(chosen_on_stage(window), ["A"]);
+    // The picture must not tell which one it is.
+    assert!(chosen_on_stage(window).is_empty());
     press_text(window, "s");
     assert_eq!(b.answers(), [TestAnswer::Pressed(KeyId::KeyS)]);
     b.replies(key(KeyId::KeyD, 32, KeyAsk::Press));

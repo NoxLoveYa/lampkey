@@ -278,7 +278,8 @@ Opened from the keyboard name in the bar, whose menu also switches between keybo
   someone in a task or a dialog gets a toast with "Test it" instead. Until it went well the board is not lit, and the head of
   Lighting and of the setup says so with "Test it" or "Test again". One question a page: the question is the h1, the stage shows
   what the real board should show, the dock has the step, the answers side by side and equal in weight, and a quiet "Stop here".
-  While a key is lit every key is an answer, also Esc and Tab. Between the first page and the report Esc does nothing. The end
+  While a key is lit every key is an answer, also Esc and Tab,
+  and the stage stays dark so that it does not give the key away. Between the first page and the report Esc does nothing. The end
   is a page: how it went, what was found, **Copy the report**, Show the file, a quieter Report on GitHub (public, it says), and
   the whole report to read. Nothing is sent by the app.
 - **Driver**: the install dialog shows name, version, size, host, licence, source link and folder, and "Nothing is downloaded

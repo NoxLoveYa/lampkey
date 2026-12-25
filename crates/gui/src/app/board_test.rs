@@ -452,7 +452,7 @@ impl App {
 
     // ---- What is on show ----
 
-    /// The board as the real one is lit now.
+    /// The board as the real one should be lit now, except where that would give the answer away.
     pub(super) fn test_stage(&self) -> StageView {
         let s = self.state.borrow();
         let test = s.test.running.as_ref();
@@ -481,6 +481,11 @@ impl App {
                 all(*color),
                 format!("Keyboard, all keys {}", words::color(*color)),
             ),
+            // The picture of a key to press stays dark: it would tell the user which one to press, and a wrong key map
+            // would go unnoticed.
+            Some(TestStep::Key {
+                ask: KeyAsk::Press, ..
+            }) => (Vec::new(), "Keyboard, dark on purpose".into()),
             Some(TestStep::Key { key, .. }) => {
                 selected.push(*key);
                 let lit = |k: KeyId| if k == *key { Rgb::WHITE } else { Rgb::BLACK };
