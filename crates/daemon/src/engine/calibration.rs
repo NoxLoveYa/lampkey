@@ -218,6 +218,9 @@ impl Engine {
         if !dev.connected() {
             return Response::Error(format!("{} is not connected", dev.name));
         }
+        if let Some(message) = dev.lights_refusal() {
+            return Response::Error(message.into());
+        }
         let live = dev.live.as_mut().expect("checked by live_index");
         if live.check.is_some() {
             return Response::Error(CAL_CHECK_RUNNING.into());

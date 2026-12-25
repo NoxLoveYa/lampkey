@@ -439,6 +439,8 @@ pub fn spawn_engine_with(
             max: 20,
         },
         calibration_idle: super::CALIBRATION_IDLE,
+        logs_dir: None,
+        test_hold: Duration::ZERO,
         held_check: super::HELD_CHECK,
         renderer: super::test_renderer::renderer,
         host: Arc::new(NoHost),

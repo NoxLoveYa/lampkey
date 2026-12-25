@@ -6,7 +6,7 @@ use std::{
 };
 
 use led_core::{
-    devices_file::{DeviceKey, DevicesFile, DevicesFileError, LayoutSource},
+    devices_file::{DeviceKey, DevicesFile, DevicesFileError, LayoutSource, RememberedTest},
     switches::SwitchSetting,
 };
 
@@ -97,6 +97,16 @@ impl DevicesStore {
         switch: Option<SwitchSetting>,
     ) -> Result<(), String> {
         if self.file.set_switch(key, switch) {
+            self.save()
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Keeps the keyboard test's result and saves (nothing is written when it did not change). It holds for this run
+    /// even when saving fails.
+    pub fn set_test(&mut self, test: RememberedTest) -> Result<(), String> {
+        if self.file.set_test(test) {
             self.save()
         } else {
             Ok(())

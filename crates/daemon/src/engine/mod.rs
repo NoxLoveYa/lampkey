@@ -4,6 +4,7 @@
 //! channel and wakes only for a GUI request, a USB event or the end of the daemon. The one timer is a short, bounded
 //! retry after a USB event, for a board the SDK does not list yet.
 
+mod board_test;
 mod calibration;
 mod devices;
 mod host;
@@ -49,6 +50,7 @@ use platform::{
 };
 
 use crate::client::Client;
+pub use board_test::HOLD as TEST_HOLD;
 pub use calibration::IDLE as CALIBRATION_IDLE;
 /// How often the keys down are asked about: a release lost to an elevated window ends their light within this.
 pub const HELD_CHECK: Duration = Duration::from_secs(1);
@@ -59,6 +61,9 @@ use profiles::Draft;
 pub use scene::compositor;
 use scene::{RendererFactory, Scene};
 use store::DevicesStore;
+
+/// How often a factory with boards that exist only in software is asked which are plugged in.
+const VIRTUAL_POLL: Duration = Duration::from_millis(500);
 
 /// After a USB event the SDK may not list the board yet (or still lists an unplugged one). The engine asks again
 /// `max` times, `delay` apart, and then stops.
@@ -93,6 +98,10 @@ pub struct EngineConfig {
     pub retry: Retry,
     /// How long a calibration may go without a request: `calibration::IDLE` outside tests.
     pub calibration_idle: Duration,
+    /// Where the keyboard test writes its report. `None`: it is only shown.
+    pub logs_dir: Option<PathBuf>,
+    /// How long the keyboard test holds a still colour: [`TEST_HOLD`] outside tests.
+    pub test_hold: Duration,
     /// How often the keys down are asked about ([`Host::check_held_keys`]): [`HELD_CHECK`] outside tests.
     pub held_check: Duration,
     /// Builds the renderer of a profile's layers: `scene::compositor` outside tests.
@@ -244,6 +253,8 @@ struct Slot {
     /// The connection that unloaded this provider and has not loaded it again: its library is being replaced, so
     /// nothing loads it meanwhile. Ends with `ReloadProvider` or when that connection closes.
     held: Option<u64>,
+    /// The software boards of the factory ([`ProviderFactory::virtual_usb`]) as last seen.
+    virtual_seen: Vec<(u16, u16)>,
 }
 
 impl Slot {
@@ -364,6 +375,14 @@ struct Engine {
     write_error: Option<String>,
     /// The host was told a timer is armed.
     fine_timer: bool,
+    /// Running keyboard tests; see `board_test.rs`.
+    tests: Vec<board_test::Running>,
+    /// Counts the states of the tests, see `BoardTestState::Step::seq`.
+    test_seq: u32,
+    test_hold: Duration,
+    logs_dir: Option<PathBuf>,
+    /// When the software boards are asked about next; `None` when no factory has any.
+    virtual_due: Option<Instant>,
 }
 
 impl Engine {
@@ -386,6 +405,15 @@ impl Engine {
             factor_sent: f32::NAN,
             write_error: None,
             fine_timer: false,
+            tests: Vec::new(),
+            test_seq: 0,
+            test_hold: config.test_hold,
+            logs_dir: config.logs_dir,
+            virtual_due: config
+                .factories
+                .iter()
+                .any(|f| f.virtual_usb().is_some())
+                .then(Instant::now),
             slots: config
                 .factories
                 .iter()
@@ -393,6 +421,7 @@ impl Engine {
                     factory,
                     state: SlotState::Unloaded,
                     held: None,
+                    virtual_seen: Vec::new(),
                 })
                 .collect(),
             devices: Vec::new(),
@@ -499,6 +528,8 @@ impl Engine {
     fn run_due(&mut self) {
         let down = self.disconnected();
         self.retry_due();
+        self.poll_virtual();
+        self.run_tests();
         self.reconcile();
         self.render_due();
         self.run_calibrations();
@@ -513,6 +544,8 @@ impl Engine {
             self.next_wake(),
             self.next_calibration_deadline(),
             self.next_held_check(),
+            self.next_test_due(),
+            self.virtual_due,
         ]
         .into_iter()
         .flatten()
@@ -529,6 +562,7 @@ impl Engine {
     /// Ends the engine. `Restore` hands every board back to its own lighting; `Keep` leaves what is shown, which
     /// means dropping the providers without their `release` (the Wooting one resets the SDK when dropped).
     fn finish(&mut self) {
+        self.end_all_tests();
         // A test pattern or a lit check key must not outlive the daemon, `Keep` or not.
         for idx in 0..self.devices.len() {
             requests::end_check(&mut self.slots, &mut self.devices, idx);
@@ -561,6 +595,7 @@ impl Engine {
         self.preview.unsubscribe(id);
         self.profile_bus.unsubscribe(id);
         self.release_holds(id);
+        self.end_tests_of(id);
         if self.draft.as_ref().is_some_and(|d| d.owner == id) {
             self.draft = None;
         }
@@ -599,13 +634,41 @@ impl Engine {
             .collect()
     }
 
-    /// Plugged-in boards that `slot`'s factory drives.
-    fn present(&self, slot: usize) -> usize {
+    /// Plugged-in boards that `slot`'s factory drives: what USB shows, or the factory's software boards in its place.
+    fn usb_of(&self, slot: usize) -> Vec<UsbId> {
         let factory = self.slots[slot].factory;
-        self.usb
-            .iter()
-            .filter(|&&u| matches_usb(factory, u))
-            .count()
+        let present = match factory.virtual_usb() {
+            Some(ids) => ids
+                .into_iter()
+                .map(|(vid, pid)| UsbId { vid, pid })
+                .collect(),
+            None => self.usb.clone(),
+        };
+        present
+            .into_iter()
+            .filter(|&u| matches_usb(factory, u))
+            .collect()
+    }
+
+    fn present(&self, slot: usize) -> usize {
+        self.usb_of(slot).len()
+    }
+
+    /// Software boards send no USB event: ask which are there.
+    fn poll_virtual(&mut self) {
+        if self.virtual_due.is_none_or(|due| due > Instant::now()) {
+            return;
+        }
+        self.virtual_due = Some(Instant::now() + VIRTUAL_POLL);
+        for slot in 0..self.slots.len() {
+            let Some(seen) = self.slots[slot].factory.virtual_usb() else {
+                continue;
+            };
+            if seen != self.slots[slot].virtual_seen {
+                self.slots[slot].virtual_seen = seen;
+                self.refresh_slot(slot, 0);
+            }
+        }
     }
 
     fn on_usb(&mut self, event: UsbEvent, present: Option<Vec<UsbId>>) {
@@ -743,7 +806,7 @@ impl Engine {
         // One entry per board type, under the id a ready board of it would report.
         let mut wanted: Vec<(u16, u16)> = Vec::new();
         if unavailable.is_some() {
-            for u in self.usb.iter().filter(|&&u| matches_usb(factory, u)) {
+            for u in self.usb_of(slot) {
                 let usb = factory.base_usb(u.vid, u.pid);
                 if !wanted.contains(&usb) {
                     wanted.push(usb);
@@ -778,6 +841,7 @@ impl Engine {
                     placeholder: true,
                     published: None,
                     offer: offer_for(&status, &offer),
+                    testing: false,
                 }),
             }
         }
@@ -803,7 +867,9 @@ fn offer_for(status: &DeviceStatus, offer: &Option<SdkOffer>) -> Option<SdkOffer
 fn load(factory: &dyn ProviderFactory, installs: Option<&catalog::Installs>) -> SlotState {
     match load_provider(factory, installs) {
         Ok(provider) => SlotState::Loaded(provider),
-        Err(ProviderError::NotInstalled) => SlotState::Unavailable(DeviceStatus::SdkMissing),
+        Err(ProviderError::NotInstalled) if factory.needs_library() => {
+            SlotState::Unavailable(DeviceStatus::SdkMissing)
+        }
         Err(e) => SlotState::Unavailable(DeviceStatus::Error(e.to_string())),
     }
 }
@@ -813,6 +879,13 @@ fn load_provider(
     factory: &dyn ProviderFactory,
     installs: Option<&catalog::Installs>,
 ) -> Result<Box<dyn Provider>, ProviderError> {
+    if !factory.needs_library() {
+        let provider = factory
+            .load_builtin()
+            .inspect_err(|e| log::error!("{}: {e}", factory.id()))?;
+        log::info!("{}: loaded", factory.id());
+        return Ok(provider);
+    }
     let library = factory
         .library_override()
         .or_else(|| installs.and_then(|i| i.resolve(factory.id())));

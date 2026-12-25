@@ -19,6 +19,8 @@ log.workspace = true
 tempfile.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+# Its stand-in keyboard, for the tests of the keyboard test.
+provider-qwertykey.workspace = true
 
 # Key injection in examples/profile_smoke.
 [target.'cfg(windows)'.dev-dependencies]

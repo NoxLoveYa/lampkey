@@ -89,6 +89,8 @@ impl Daemon {
             ),
             retry: Retry::default(),
             calibration_idle: engine::CALIBRATION_IDLE,
+            logs_dir: paths.as_ref().map(Paths::logs_dir),
+            test_hold: engine::TEST_HOLD,
             held_check: engine::HELD_CHECK,
             renderer: engine::compositor,
             host: host.clone(),

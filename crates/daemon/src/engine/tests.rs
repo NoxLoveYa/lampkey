@@ -199,6 +199,7 @@ fn step_key(response: &Response) -> KeyId {
     }
 }
 
+mod board_test;
 mod calibration;
 mod profiles;
 mod providers;

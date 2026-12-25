@@ -48,6 +48,10 @@ impl Engine {
             Ok(slot) => slot,
             Err(message) => return Response::Error(message),
         };
+        // It holds no library, so no file waits for it and its boards can stay as they are.
+        if !self.slots[slot].factory.needs_library() {
+            return Response::Ok;
+        }
         if let Some(message) = self.held_by_other(slot, client) {
             return Response::Error(message);
         }
@@ -69,6 +73,11 @@ impl Engine {
             Ok(slot) => slot,
             Err(message) => return Response::Error(message),
         };
+        // Nothing was installed or replaced: list its boards again.
+        if !self.slots[slot].factory.needs_library() {
+            self.refresh_slot(slot, 0);
+            return Response::Ok;
+        }
         if let Some(message) = self.held_by_other(slot, client) {
             return Response::Error(message);
         }

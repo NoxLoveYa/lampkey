@@ -56,6 +56,8 @@ impl Engine {
     /// Brings scenes, brightness, pausing and Raw Input in line with the profile, settings and devices as they are now.
     /// Called after every command that may have changed any of them.
     pub(super) fn reconcile(&mut self) {
+        // First: a test that ends hands its board back to the scene below.
+        self.watch_tests();
         let layers = self.profile().layers.clone();
         if self.built.as_ref() != Some(&layers) {
             // The effects hold state (ripples in flight): a changed profile starts them afresh.
@@ -86,6 +88,7 @@ impl Engine {
                 continue;
             };
             if !live.unsent
+                || !dev.may_light()
                 || !dev.connected()
                 || live.check.is_some()
                 || live.calibration.is_some()
@@ -223,10 +226,15 @@ impl Engine {
                 .min()
                 .map(|t| self.epoch + t)
         };
-        [retry, scenes, self.next_calibration_frame()]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            retry,
+            scenes,
+            self.next_calibration_frame(),
+            self.next_test_frame(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     /// Renders every scene whose time has come.

@@ -4,6 +4,7 @@ use std::{sync::Arc, time::Instant};
 
 use led_core::{
     DeviceId, DeviceInfo, Frame, Layout, LayoutStatus, Provider, ProviderError, Rgb,
+    board_test::TestStatus,
     device::{DeviceEntry, DeviceLayout, DeviceStatus, SdkOffer},
     devices_file::{DeviceKey, DevicesFile},
     provider::LayoutChoice,
@@ -27,6 +28,8 @@ pub struct Device {
     pub published: Option<DeviceEntry>,
     /// The SDK a placeholder waits for, from the catalog.
     pub offer: Option<SdkOffer>,
+    /// A keyboard test runs on it: only the test writes to it.
+    pub testing: bool,
 }
 
 pub struct Live {
@@ -53,6 +56,8 @@ pub struct Live {
     pub correction: Correction,
     /// The calibration test pattern, while one runs: nothing else is written to the board meanwhile.
     pub calibration: Option<Calibration>,
+    /// What the keyboard test said, for a board of a provider that asks for one.
+    pub test: Option<TestStatus>,
 }
 
 impl Live {
@@ -91,7 +96,7 @@ impl Device {
             caps: self.live.as_ref().map(|l| l.info.caps),
             sdk_offer: self.offer.clone().map(Box::new),
             switch: self.live.as_ref().and_then(|l| l.switch.clone()),
-            test: None,
+            test: self.live.as_ref().and_then(|l| l.test),
         }
     }
 
@@ -154,14 +159,15 @@ pub fn write(
     }
 }
 
-/// Sends the device's frame when there is one and the board is up and not in a layout check or a calibration.
-/// `Disconnected` marks the device; the frame stays and goes out again on replug. A frame that did not go out
-/// stays `unsent` until one does.
+/// Sends the device's frame when there is one and the board is up, not in a layout check or a calibration, and
+/// allowed to show it ([`Device::may_light`]). `Disconnected` marks the device; the frame stays and goes out again on
+/// replug. A frame that did not go out stays `unsent` until one does.
 pub fn send_frame(
     provider: &mut dyn Provider,
     dev: &mut Device,
     still: bool,
 ) -> Result<(), String> {
+    let may_light = dev.may_light();
     let Device {
         id, status, live, ..
     } = dev;
@@ -169,7 +175,8 @@ pub fn send_frame(
     let Some(frame) = &live.frame else {
         return Ok(());
     };
-    if *status == DeviceStatus::Disconnected || live.check.is_some() || live.calibration.is_some() {
+    let held = !may_light || live.check.is_some() || live.calibration.is_some();
+    if *status == DeviceStatus::Disconnected || held {
         live.unsent = true;
         return Ok(());
     }
@@ -283,8 +290,14 @@ fn upsert(
     provider: &dyn Provider,
     info: DeviceInfo,
     remembered: &DevicesFile,
+    tested: bool,
 ) {
     let key = key_of(&info);
+    let test = tested.then(|| {
+        remembered
+            .test_of(&key)
+            .map_or(TestStatus::New, |t| t.status)
+    });
     let switch = remembered.switch_of(&key);
     let remembered = remembered.find(&key).map(|r| r.layout_id.as_str());
     let resolved = resolve_layout(provider, &info, remembered);
@@ -305,6 +318,7 @@ fn upsert(
                 placeholder: false,
                 published: existing.and_then(|i| devices[i].published.take()),
                 offer: None,
+                testing: false,
             };
             match existing {
                 Some(i) => devices[i] = dev,
@@ -343,6 +357,7 @@ fn upsert(
         check,
         last_check_result,
         calibration,
+        test,
         info,
     };
     let status = DeviceStatus::from_layout(live.layout_status);
@@ -366,6 +381,7 @@ fn upsert(
             placeholder: false,
             published: None,
             offer: None,
+            testing: false,
         }),
     }
 }
@@ -386,8 +402,31 @@ pub fn sync_provider(
         Err(e) => return Err(format!("cannot list devices: {e}")),
     };
     let listed: Vec<DeviceId> = list.iter().map(|i| i.id.clone()).collect();
+    let tested = provider.test_board().is_some();
     for info in list {
-        upsert(devices, slot, factory, provider, info, remembered);
+        // The way of sending colours that worked in the test; a running test chooses its own.
+        let passed = remembered
+            .test_of(&key_of(&info))
+            .filter(|t| t.status.may_light());
+        let way = passed.map(|t| t.way);
+        let id = info.id.clone();
+        upsert(devices, slot, factory, provider, info, remembered, tested);
+        let testing = devices.iter().any(|d| d.id == id && d.testing);
+        if let Some(way) = way.filter(|_| !testing)
+            && let Some(board) = provider.test_board()
+            && let Err(e) = board.set_way(&id, way)
+        {
+            log::warn!("{id}: {e}");
+        }
+        // A board that left in the middle of its test may have our mode saved in it: give its lighting back now that
+        // it is here again. Sends nothing when nothing was changed.
+        if let Some(dev) = devices.iter_mut().find(|d| d.id == id)
+            && !testing
+            && !dev.may_light()
+            && dev.connected()
+        {
+            hand_back(provider, dev);
+        }
     }
     for dev in devices.iter_mut() {
         let Some(live) = &mut dev.live else { continue };

@@ -94,11 +94,11 @@ impl Engine {
                 plain,
             } => self.show_calibration(client, &device, pattern, &plain),
             Request::EndCalibration { device } => self.end_calibration_request(client, &device),
-            Request::StartBoardTest { .. }
-            | Request::BoardTestAnswer { .. }
-            | Request::PutOffBoardTest { .. } => {
-                Response::Error("the keyboard test is not supported yet".into())
+            Request::StartBoardTest { device } => self.start_board_test(client, &device),
+            Request::BoardTestAnswer { device, answer } => {
+                self.answer_board_test(client, &device, answer)
             }
+            Request::PutOffBoardTest { device } => self.put_off_board_test(client, &device),
             // Answered by the IPC server before it reaches the engine.
             Request::Hello { .. } | Request::OpenGui => {
                 Response::Error("not a device request".into())
@@ -222,6 +222,9 @@ impl Engine {
             Err(message) => return Response::Error(message),
         };
         let dev = &mut self.devices[idx];
+        if let Some(message) = dev.lights_refusal() {
+            return Response::Error(message.into());
+        }
         if !dev.connected() {
             return Response::Error(format!("{} is not connected", dev.name));
         }
