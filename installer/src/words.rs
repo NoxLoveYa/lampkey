@@ -7,7 +7,10 @@ use std::{
 
 use crate::{
     ChoiceCard, Page, Screen,
-    app::{APP_NAME, APP_PUBLISHER, APP_VERSION, DELETE_TEXT, DONE_TEXT, KEEP_TEXT, WAIT_TEXT},
+    app::{
+        APP_NAME, APP_PUBLISHER, APP_VERSION, DELETE_TEXT, DONE_TEXT, KEEP_TEXT, OLD_NAME,
+        WAIT_TEXT,
+    },
     engine::{Failure, Step, Why, reason},
     installed::Installed,
 };
@@ -27,6 +30,7 @@ pub fn bar(remove: bool) -> String {
 
 pub fn install(installed: Option<&Installed>, running: bool, bytes: u64) -> Screen {
     let was = installed.map(|installed| installed.version.as_str());
+    let old_name = installed.is_some_and(Installed::has_old_name);
     let (text, main) = match was.map(|was| (was, by_number(was, APP_VERSION))) {
         None => (
             format!(
@@ -34,6 +38,11 @@ pub fn install(installed: Option<&Installed>, running: bool, bytes: u64) -> Scre
                 size(bytes)
             ),
             "Install",
+        ),
+        // Lampkey: who knows it by the old name is told that it is the same app.
+        Some((was, Ordering::Less)) if old_name => (
+            format!("{OLD_NAME} is now {APP_NAME}. This updates {was} to {APP_VERSION}."),
+            "Update",
         ),
         Some((was, Ordering::Less)) => (
             format!("Version {was} is installed. This updates it to {APP_VERSION}."),
@@ -53,7 +62,8 @@ pub fn install(installed: Option<&Installed>, running: bool, bytes: u64) -> Scre
         title: APP_NAME.into(),
         text: text.into(),
         note: if running {
-            format!("{APP_NAME} is open. It closes first.").into()
+            let name = if old_name { OLD_NAME } else { APP_NAME };
+            format!("{name} is open. It closes first.").into()
         } else if was.is_some() {
             format!("By {APP_PUBLISHER}").into()
         } else {

@@ -8,7 +8,7 @@ use slint::{ComponentHandle as _, platform::Key};
 
 use crate::{
     Frame, Page, Setup, SetupWindow, Tokens,
-    app::{APP_NAME, APP_VERSION},
+    app::{APP_NAME, APP_VERSION, OLD_APP_EXE},
     engine::{Failure, Job, News, Step, Why},
     icon,
     installed::Installed,
@@ -172,6 +172,13 @@ fn pictures() {
     };
     on_page("1-install", new(), &[]);
     on_page("1-update", version("1.3.2"), &[]);
+    // Lampkey: an update from a release with the old name.
+    let old = dir.join("old-name");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join(OLD_APP_EXE), "").unwrap();
+    let mut about = version("1.0.0");
+    about.installed.as_mut().unwrap().dir = old;
+    on_page("1-update-old-name", about, &[]);
     on_page("1-again", version(APP_VERSION), &[]);
     let at = |step| News::Step(step);
     let ui = on_page("2-waiting", version("1.3.2"), &[at(Step::Wait)]);

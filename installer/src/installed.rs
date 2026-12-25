@@ -57,6 +57,11 @@ impl Installed {
         self.dir.join(app::APP_EXE)
     }
 
+    /// Lampkey: an old release, which its user knows by the old name.
+    pub fn has_old_name(&self) -> bool {
+        !self.exe().exists() && self.dir.join(app::OLD_APP_EXE).exists()
+    }
+
     /// The app of this folder runs. Lampkey: an old release has its exe under the old name.
     pub fn runs(&self) -> bool {
         in_use(&self.exe()) || in_use(&self.dir.join(app::OLD_APP_EXE))
