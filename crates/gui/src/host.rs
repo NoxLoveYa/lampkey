@@ -24,6 +24,10 @@ pub trait Host {
     fn read_presets(&self, _round: u64, read: ReadYours) -> Option<Yours> {
         Some(read())
     }
+    /// Puts `text` on the clipboard.
+    fn copy_text(&self, text: &str) -> io::Result<()>;
+    /// Shows `file` in its folder, chosen.
+    fn show_file(&self, file: &Path) -> io::Result<()>;
     /// Opens an https link in the browser.
     fn open_url(&self, url: &str) -> io::Result<()>;
     /// Whether the app starts at login; `None` when it can't be told here.
@@ -100,6 +104,14 @@ impl Host for Native {
         None
     }
 
+    fn copy_text(&self, text: &str) -> io::Result<()> {
+        win::copy_text(text)
+    }
+
+    fn show_file(&self, file: &Path) -> io::Result<()> {
+        win::show_file(file)
+    }
+
     fn open_url(&self, url: &str) -> io::Result<()> {
         platform::url::open(url)
     }
@@ -128,6 +140,12 @@ mod win {
         ptr,
     };
 
+    use windows_sys::Win32::Foundation::GlobalFree;
+    use windows_sys::Win32::System::{
+        DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
+        Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
+        Ole::CF_UNICODETEXT,
+    };
     use windows_sys::Win32::UI::{
         Controls::Dialogs::{
             GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
@@ -209,6 +227,79 @@ mod win {
         Some(PathBuf::from(OsString::from_wide(&file[..len])))
     }
 
+    /// Closes the clipboard again, also after an error.
+    struct Clipboard;
+
+    impl Clipboard {
+        /// Another program can hold it for a moment: a few tries, well under what a click may take.
+        fn open() -> io::Result<Self> {
+            for attempt in 0.. {
+                // The window owns what is put there. Without an owner `EmptyClipboard` makes `SetClipboardData` fail.
+                // SAFETY: both take no pointers; `GetActiveWindow` is null when the thread has no active window.
+                if unsafe { OpenClipboard(GetActiveWindow()) } != 0 {
+                    return Ok(Self);
+                }
+                if attempt == 8 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+            Err(io::Error::last_os_error())
+        }
+    }
+
+    impl Drop for Clipboard {
+        fn drop(&mut self) {
+            // SAFETY: this thread opened it.
+            unsafe { CloseClipboard() };
+        }
+    }
+
+    pub fn copy_text(text: &str) -> io::Result<()> {
+        // Programs on Windows expect their own line ends.
+        let lines = text.replace("\r\n", "\n").replace('\n', "\r\n");
+        let text = wide(lines);
+        let _open = Clipboard::open()?;
+        // SAFETY: the block is as large as `text`, it is written between lock and unlock, and it belongs to the
+        // clipboard once `SetClipboardData` took it; until then it is freed here.
+        unsafe {
+            if EmptyClipboard() == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let block = GlobalAlloc(GMEM_MOVEABLE, mem::size_of_val(&text[..]));
+            if block.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let to = GlobalLock(block).cast::<u16>();
+            if !to.is_null() {
+                ptr::copy_nonoverlapping(text.as_ptr(), to, text.len());
+                GlobalUnlock(block);
+                if !SetClipboardData(u32::from(CF_UNICODETEXT), block).is_null() {
+                    return Ok(());
+                }
+            }
+            let error = io::Error::last_os_error();
+            GlobalFree(block);
+            Err(error)
+        }
+    }
+
+    pub fn show_file(file: &Path) -> io::Result<()> {
+        use std::os::windows::process::CommandExt;
+
+        if !file.is_file() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        // Explorer reads its own command line: the quotes go around the path alone.
+        let mut select = OsString::from("/select,\"");
+        select.push(file);
+        select.push("\"");
+        std::process::Command::new("explorer.exe")
+            .raw_arg(select)
+            .spawn()
+            .map(drop)
+    }
+
     pub fn open_folder(dir: &Path) -> io::Result<()> {
         let (verb, dir) = (wide("open"), wide(dir));
         // SAFETY: both strings are NUL-terminated and outlive the call.
@@ -240,6 +331,14 @@ mod win {
 
     pub fn file_dialog(_: Option<&str>) -> Option<PathBuf> {
         None
+    }
+
+    pub fn copy_text(_: &str) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn show_file(_: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
     }
 
     pub fn open_folder(_: &Path) -> io::Result<()> {
