@@ -1,0 +1,619 @@
+<#
+.SYNOPSIS
+Installs, updates and removes led-setter for real, with the window and without, around a running led-setter.
+
+The windows open on a desktop of their own, never on yours, and get their keys as messages. Never run it on a PC
+where led-setter is in use: it is meant for a test machine. It needs a signed-in desktop session: without one (ssh,
+a service) the windows are never shown. With machine-queue: mq remote -Machine <pc> -Interactive -- <this script>.
+
+The first part uses a test copy of app.iss: another name, AppId, folders, mutex and window classes, and led-setter
+started with LED_SETTER_INSTANCE, so nothing of a real led-setter is touched. The second part updates the released
+1.1.0 under the real names. It runs only where led-setter is not installed, not running and has no data.
+
+.EXAMPLE
+.\installer\test.ps1 -Shots target\shots
+#>
+param(
+    # Pictures of the real windows go there.
+    [string]$Shots,
+    [string]$Iscc
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 3
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+public static class Desk {
+    delegate bool Each(IntPtr window, IntPtr data);
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Startup {
+        public int cb; public string reserved, desktop, title; public int x, y, w, h, cx, cy, fill, flags;
+        public short show, reserved2; public IntPtr p, i, o, e;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Info { public IntPtr process, thread; public int pid, tid; }
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr mode, int flags, uint access, IntPtr security);
+    [DllImport("user32")] static extern bool CloseDesktop(IntPtr desk);
+    [DllImport("user32")] static extern bool SetThreadDesktop(IntPtr desk);
+    [DllImport("user32")] static extern bool SetProcessDPIAware();
+    [DllImport("user32")] static extern bool EnumDesktopWindows(IntPtr desk, Each each, IntPtr data);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder name, int length);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+    [DllImport("user32")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32")] static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessW(string app, StringBuilder line, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string folder, ref Startup startup, out Info info);
+    [DllImport("kernel32")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32")] static extern uint WaitForSingleObject(IntPtr handle, uint ms);
+    [DllImport("kernel32")] static extern bool GetExitCodeProcess(IntPtr handle, out int code);
+
+    static readonly string Name = "led-setter-setup-test-" + Process.GetCurrentProcess().Id;
+    static IntPtr desk;
+
+    public static void Open() {
+        SetProcessDPIAware();
+        desk = CreateDesktopW(Name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+        if (desk == IntPtr.Zero) throw new Exception("no desktop");
+    }
+    public static void Close() { CloseDesktop(desk); }
+
+    // The handle of the process: Ended needs it.
+    public static IntPtr Start(string line) {
+        var startup = new Startup { desktop = Name };
+        startup.cb = Marshal.SizeOf(startup);
+        Info info;
+        if (!CreateProcessW(null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref startup, out info))
+            throw new Exception(line + " did not start: " + Marshal.GetLastWin32Error());
+        CloseHandle(info.thread);
+        return info.process;
+    }
+    // The exit code, or null while it runs.
+    public static int? Ended(IntPtr process) {
+        if (WaitForSingleObject(process, 0) != 0) return null;
+        int code; GetExitCodeProcess(process, out code);
+        return code;
+    }
+
+    // Windows are only reachable from a thread on their desktop.
+    static T On<T>(Func<T> work) {
+        T result = default(T); Exception failed = null;
+        var thread = new Thread(() => {
+            try { if (!SetThreadDesktop(desk)) throw new Exception("no access to the desktop"); result = work(); }
+            catch (Exception e) { failed = e; }
+        });
+        thread.Start(); thread.Join();
+        if (failed != null) throw failed;
+        return result;
+    }
+    static string Class(IntPtr window) {
+        var name = new StringBuilder(256);
+        GetClassNameW(window, name, 256);
+        return name.ToString();
+    }
+    // Of led-setter itself, not of its setup.
+    static bool OfApp(IntPtr window) {
+        int pid; GetWindowThreadProcessId(window, out pid);
+        try { return Process.GetProcessById(pid).ProcessName == "led-setter"; }
+        catch (ArgumentException) { return false; }
+    }
+    static IntPtr Find(Func<IntPtr, bool> wanted) {
+        var found = IntPtr.Zero;
+        EnumDesktopWindows(desk, (w, d) => {
+            if (!wanted(w)) return true;
+            found = w;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+    static IntPtr Window(bool app) {
+        return Find(w => {
+            Rect r; GetWindowRect(w, out r);
+            return IsWindowVisible(w) && r.R - r.L >= 300 && OfApp(w) == app;
+        });
+    }
+    public static bool HasWindow(bool app) { return On(() => Window(app) != IntPtr.Zero); }
+    // Every window there, for the message when one does not come.
+    public static string List() {
+        return On(() => {
+            var all = new StringBuilder();
+            EnumDesktopWindows(desk, (w, d) => {
+                Rect r; GetWindowRect(w, out r); int pid; GetWindowThreadProcessId(w, out pid);
+                all.AppendFormat("{0} pid {1} {2}x{3} visible {4}\n", Class(w), pid, r.R - r.L, r.B - r.T, IsWindowVisible(w));
+                return true;
+            }, IntPtr.Zero);
+            return all.ToString();
+        });
+    }
+    public static bool HasClass(string name) { return On(() => Find(w => Class(w) == name) != IntPtr.Zero); }
+    // A message box: an error of the app, say.
+    public static bool HasDialog() { return On(() => Find(w => IsWindowVisible(w) && Class(w) == "#32770") != IntPtr.Zero); }
+    // What Windows tells a program when the session ends.
+    public static void EndSession(string name) {
+        On(() => { PostMessageW(Find(w => Class(w) == name), 0x16, (IntPtr)1, (IntPtr)1); return 0; });
+    }
+    public static void Press(int key, int scan) {
+        On(() => {
+            var w = Window(false);
+            PostMessageW(w, 0x100, (IntPtr)key, (IntPtr)(1 | scan << 16));
+            PostMessageW(w, 0x101, (IntPtr)key, (IntPtr)(1 | scan << 16 | 3 << 30));
+            return 0;
+        });
+    }
+    public static void Picture(string file, bool app) {
+        On(() => {
+            var w = Window(app); Rect r;
+            if (!GetWindowRect(w, out r)) return 0;
+            using (var bitmap = new Bitmap(r.R - r.L, r.B - r.T))
+            using (var g = Graphics.FromImage(bitmap)) {
+                var dc = g.GetHdc();
+                PrintWindow(w, dc, 2);
+                g.ReleaseHdc(dc);
+                bitmap.Save(file);
+            }
+            return 0;
+        });
+    }
+}
+'@
+
+$repo = Split-Path $PSScriptRoot
+# The long path, not what TEMP may say: Windows writes it like that into a shortcut.
+$root = "$env:LOCALAPPDATA\Temp\led-setter-setup-test-$PID"
+$temp = "$root\temp"
+$label = "setup$PID"
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+$uninstallKeys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+$themes = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+$programs = [Environment]::GetFolderPath('Programs')
+$files = 'led-setter.exe', 'LICENSE-APACHE', 'LICENSE-HankenGrotesk-OFL.txt', 'LICENSE-MIT', 'THIRD-PARTY.txt',
+    'unins000.dat', 'unins000.exe', 'uninstall.exe'
+
+function Assert([bool]$Ok, [string]$What) {
+    if (-not $Ok) { throw "Not so: $What" }
+    Write-Host "  ok  $What"
+}
+function Wait-For([string]$What, [scriptblock]$Until, [int]$Seconds = 60) {
+    $end = [DateTime]::Now.AddSeconds($Seconds)
+    while (-not (& $Until)) {
+        if ([DateTime]::Now -gt $end) { throw "Waited $Seconds s: $What" }
+        Start-Sleep -Milliseconds 50
+    }
+}
+# Until it has its effect: a window that has just opened may not listen yet.
+function Press([ValidateSet('Enter', 'Esc')][string]$Key, [string]$What, [scriptblock]$Effect) {
+    $script:again = [DateTime]::MinValue
+    Wait-For $What {
+        if (& $Effect) { return $true }
+        if ([DateTime]::Now -gt $script:again) {
+            if ($Key -eq 'Enter') { [Desk]::Press(0x0D, 0x1C) } else { [Desk]::Press(0x1B, 0x01) }
+            $script:again = [DateTime]::Now.AddSeconds(1)
+        }
+        $false
+    }
+}
+function Picture([string]$Name, [switch]$OfApp) {
+    if (-not $Shots) { return }
+    Start-Sleep -Milliseconds 700 # Until it is drawn.
+    [Desk]::Picture("$Shots\$Name.png", [bool]$OfApp)
+}
+function Set-Theme([bool]$Dark) { Set-ItemProperty $themes AppsUseLightTheme ([int](-not $Dark)) -Type DWord }
+function Open([string]$Line) {
+    $process = [Desk]::Start($Line)
+    Wait-For 'the window opens' { [Desk]::HasWindow($false) }
+    $process
+}
+# And until its process has ended: a second one would only bring it to the front.
+function Close-Window {
+    Press Esc 'the window closes' { -not [Desk]::HasWindow($false) }
+    Wait-For 'its process ends' { -not (Get-Running | Where-Object ProcessName -ne 'led-setter') }
+}
+function Test-Working { [bool](Get-ChildItem $temp -Directory | Where-Object Name -match '^[0-9a-f]{32}$' | Where-Object { Test-Path "$($_.FullName)\said" }) }
+function Wait-Work { Wait-For 'the work ends' { -not (Test-Working) } 120 }
+# Enter on the first page, and until the work has ended.
+function Start-Work([string]$During) {
+    Press Enter 'the work begins' { Test-Working }
+    if ($During) { Start-Sleep -Milliseconds 1500; [Desk]::Picture("$Shots\$During.png", $false) }
+    Wait-Work
+}
+# -Said: the file for what it writes about why it failed.
+function Invoke-Silent([string]$Line, [string]$Said) {
+    if ($Said) { $Line = "cmd /s /c `"$Line 2> `"$Said`"`"" }
+    $process = [Desk]::Start($Line)
+    Wait-For "$Line ends" { $null -ne [Desk]::Ended($process) } 180
+    [Desk]::Ended($process)
+}
+# What runs from the folders of this test, and from the folder of led-setter once the second part installs there.
+$ours = [Collections.Generic.List[string]]@("$root\")
+function Get-Running {
+    Get-Process | Where-Object {
+        $path = $_.Path
+        $path -and @($ours | Where-Object { $path.StartsWith($_, 'OrdinalIgnoreCase') }).Count
+    }
+}
+# The daemon among them: its command line, too.
+function Get-Daemon([string]$Exe) {
+    Get-CimInstance Win32_Process -Filter "Name = 'led-setter.exe'" |
+        Where-Object { $_.ExecutablePath -eq $Exe -and $_.CommandLine -match '--tray\s*$' }
+}
+function Test-Nothing { -not (Get-Running | Where-Object ProcessName -eq 'led-setter') }
+function Get-Autostart([string]$Name) {
+    $item = Get-ItemProperty $run
+    if ($item.PSObject.Properties[$Name]) { $item.$Name }
+}
+function Get-Approved([string]$Name) {
+    $item = Get-ItemProperty $approved -ErrorAction SilentlyContinue
+    if ($item -and $item.PSObject.Properties[$Name]) { $item.$Name[0] }
+}
+function Set-Autostart([string]$Name, [string]$Exe) { Set-ItemProperty $run $Name "`"$Exe`" --tray" }
+function Remove-Autostart([string]$Name) {
+    foreach ($key in $run, $approved) { Remove-ItemProperty $key $Name -ErrorAction SilentlyContinue }
+}
+
+if ($Shots) {
+    New-Item -ItemType Directory -Force $Shots | Out-Null
+    $Shots = (Resolve-Path $Shots).Path
+}
+New-Item -ItemType Directory $root, $temp, "$root\downloads", "$root\portable", "$root\real", "$root\old" | Out-Null
+$name = 'led-setter setup test'
+$id = 'led-setter.setup.test'
+$app = "$root\app"
+$data = "$root\roaming\led-setter"
+$local = "$root\local\led-setter"
+$entry = "$uninstallKeys\${id}_is1"
+$startMenu = "$programs\$name.lnk"
+$mutex = "Local\led-setter-$label"
+$daemonClass = "led-setter-system-events-$label"
+$appClass = "led-setter-gui-end-session-$label"
+if (Test-Path $entry) { throw "$name is installed already: remove it first." }
+
+# The real led-setter: the second part runs only where there is no trace of it.
+$realId = '{E49F58C8-9759-4AE8-81D6-D6BA733A6670}'
+$realApp = "$env:LOCALAPPDATA\Programs\led-setter"
+$realData = "$env:APPDATA\led-setter", "$env:LOCALAPPDATA\led-setter"
+$realEntry = "$uninstallKeys\${realId}_is1"
+$realLink = "$programs\led-setter.lnk"
+$inUse = @($realEntry, $realApp, $realLink) + $realData | Where-Object { Test-Path $_ }
+if (Get-Process led-setter -ErrorAction SilentlyContinue) { $inUse = @($inUse) + 'a running led-setter' }
+if (Get-Autostart 'led-setter') { $inUse = @($inUse) + 'its Run value' }
+
+$before = $env:TEMP, $env:TMP, $env:LED_SETTER_INSTANCE, $env:LED_SETTER_SDK_DIR
+$light = (Get-ItemProperty $themes).PSObject.Properties['AppsUseLightTheme']
+if ($light) { $light = $light.Value }
+$held = $null
+$holder = $null
+$real = $false
+try {
+    # ---- The builds ----
+    cargo build --release --locked -p led-setter --manifest-path "$repo\Cargo.toml"
+    if ($LASTEXITCODE) { throw 'led-setter did not build' }
+    $built = & "$repo\scripts\installer.ps1" -OutDir "$root\real" -Iscc $Iscc
+    Assert ((Split-Path $built.Setup -Leaf) -eq "led-setter-$($built.Version)-windows-x64-setup.exe" -and
+        (Test-Path $built.Setup)) "scripts\installer.ps1 makes $(Split-Path $built.Setup -Leaf), $((Get-Item $built.Setup).Length) bytes"
+    $stage = "$repo\target\setup-stage"
+
+    $iss = [IO.File]::ReadAllText("$PSScriptRoot\app.iss")
+    $test = @{
+        AppName = $name; AppId = $id; AppDir = $app; DataDir = $data; LocalDataDir = $local
+        DaemonMutex = $mutex; DaemonWindow = $daemonClass; GuiWindow = $appClass
+    }
+    foreach ($define in $test.GetEnumerator()) {
+        $pattern = "(?m)^#define $($define.Key) `".*?`""
+        if ($iss -notmatch $pattern) { throw "app.iss has no $($define.Key)" }
+        $iss = [regex]::Replace($iss, $pattern, "#define $($define.Key) `"$($define.Value)`"".Replace('$', '$$'))
+    }
+    [IO.File]::WriteAllText("$root\app.iss", $iss, [Text.UTF8Encoding]::new($true))
+    foreach ($version in '1.0.0', '1.1.0') {
+        & "$PSScriptRoot\build.ps1" -App "$root\app.iss" -Stage $stage -Version $version -Out "$root\downloads" -Iscc $Iscc
+    }
+    $old, $new = '1.0.0', '1.1.0' | ForEach-Object { "`"$root\downloads\led-setter-setup-test-Setup-$_.exe`"" }
+    $installed = "$app\led-setter.exe"
+    $portable = "$root\portable\led-setter.exe"
+    Copy-Item "$stage\led-setter.exe" $portable
+    function Get-Version { (Get-ItemProperty $entry).DisplayVersion }
+    function Install([string]$Setup, [string]$Arguments) {
+        $ended = Invoke-Silent "$Setup /SILENT $Arguments"
+        Assert ($ended -eq 0) "installed $Arguments, exit $ended"
+    }
+    function Uninstall([string]$Arguments, [int]$Code = 0) {
+        $ended = Invoke-Silent "$new /REMOVE /SILENT $Arguments"
+        Assert ($ended -eq $Code -and -not (Test-Path $app) -and -not (Test-Path $entry)) "removed $Arguments, exit $ended"
+    }
+    function Start-Daemon([string]$Exe) {
+        $process = [Desk]::Start("`"$Exe`" --tray")
+        Wait-For "$Exe runs" { [Desk]::HasClass($daemonClass) }
+        $process
+    }
+    function Stop-Daemon {
+        [Desk]::EndSession($daemonClass)
+        Wait-For 'led-setter has quit' { Test-Nothing }
+    }
+
+    [Desk]::Open()
+    $env:TEMP = $env:TMP = $temp
+    $env:LED_SETTER_INSTANCE = $label
+    $env:LED_SETTER_SDK_DIR = "$root\sdk"
+    Set-Theme $true
+
+    Write-Host 'A first installation, nothing running'
+    Install $old
+    Assert (((Get-ChildItem $app -Name | Sort-Object) -join ' ') -eq (($files | Sort-Object) -join ' ')) "installed: $(Get-ChildItem $app -Name)"
+    Assert ((Test-Nothing) -and -not (Get-Autostart $name)) 'nothing is started, and it does not start with Windows'
+    Assert ((Test-Path $startMenu) -and (Get-ItemProperty $entry).UninstallString -eq "`"$app\uninstall.exe`" /REMOVE") `
+        'it is in the Start menu, and Windows removes it with the window'
+
+    Write-Host 'Update while a portable copy runs, with the window'
+    $daemon = Start-Daemon $portable
+    $window = Open $new
+    Picture 'test-update-portable-open'
+    Start-Work
+    Assert ((Get-Version) -eq '1.1.0') 'it is updated'
+    Wait-For 'the portable copy ends' { $null -ne [Desk]::Ended($daemon) }
+    Assert ([Desk]::Ended($daemon) -eq 0) 'the portable copy quit by itself'
+    Assert ([bool](Select-String -Path "$env:LOCALAPPDATA\led-setter-$label\logs\daemon.log" -Pattern 'daemon quit')) `
+        'the way Windows ends a session: its log says it quit'
+    Wait-For 'led-setter runs again' { (Get-Daemon $installed) -and [Desk]::HasClass($daemonClass) }
+    Assert $true 'the installed one is started, with --tray'
+    Picture 'test-update-done'
+
+    Write-Host '"Start led-setter" right after that'
+    Press Enter 'the window closes' { $null -ne [Desk]::Ended($window) }
+    Wait-For 'the window of led-setter opens' { [Desk]::HasWindow($true) }
+    Start-Sleep -Seconds 2
+    Assert (-not [Desk]::HasDialog() -and @(Get-Daemon $installed).Count -eq 1) 'its window opens, without an error'
+    Picture 'test-app-after-update' -OfApp
+
+    Write-Host 'Update without the window while it runs with its window'
+    $pids = @(Get-Running | ForEach-Object Id)
+    Install $new
+    Wait-For 'led-setter runs again' { (Get-Daemon $installed) -and [Desk]::HasClass($daemonClass) }
+    Assert (-not (Get-Running | Where-Object Id -in $pids) -and -not [Desk]::HasWindow($true)) `
+        'both closed, and only the tray one came back'
+
+    Write-Host 'A failed update brings back what ran'
+    $held = [IO.File]::Open("$app\THIRD-PARTY.txt", 'Open', 'Read', 'Read')
+    $first = (Get-Daemon $installed).ProcessId
+    Assert ((Invoke-Silent "$new /SILENT") -eq 1) 'another program holds a file: exit 1'
+    Wait-For 'led-setter runs again' { (Get-Daemon $installed) -and (Get-Daemon $installed).ProcessId -ne $first }
+    Assert $true 'the installed one runs again'
+    Wait-For 'its window is there' { [Desk]::HasClass($daemonClass) }
+    Stop-Daemon
+    $null = Start-Daemon $portable
+    Assert ((Invoke-Silent "$new /SILENT") -eq 1) 'again, with the portable copy running'
+    Wait-For 'the portable copy runs again' { (Get-Daemon $portable) -and [Desk]::HasClass($daemonClass) }
+    Assert (-not (Get-Daemon $installed)) 'the portable copy runs again, not the installed one'
+    Stop-Daemon
+    $held.Close()
+
+    Write-Host 'A led-setter that does not quit'
+    Install $old
+    New-Item -ItemType Directory -Force $data, $local | Out-Null
+    Set-Content "$data\settings.json" 'mine'
+    Set-Content "$local\led-setter.log" 'mine'
+    # Its mutex without its window: nothing to ask.
+    $holder = [Threading.Mutex]::new($false, $mutex)
+    Assert ((Invoke-Silent "$new /SILENT" -Said "$root\said.txt") -eq 1) 'an update stops, exit 1'
+    Assert ((Get-Version) -eq '1.0.0' -and (Get-Content "$root\said.txt" -Raw) -match 'still running') `
+        'before anything is changed, and says why'
+    $window = Open $new
+    Picture 'test-update-open'
+    Start-Work 'test-waiting'
+    Assert ((Get-Version) -eq '1.0.0') 'nothing was changed with the window either'
+    Picture 'test-failed'
+    Close-Window
+    Assert ((Invoke-Silent "$new /REMOVE /SILENT /DELETEDATA") -eq 1) 'a removal stops, exit 1'
+    Assert ((Test-Path $installed) -and (Test-Path $entry) -and (Test-Path "$data\settings.json") -and
+        (Test-Path "$local\led-setter.log")) 'the app and its data are still there'
+    $holder.Dispose()
+    $holder = $null
+
+    Write-Host 'Start with Windows'
+    Install $new '/TASKS=autostart'
+    Assert ((Get-Autostart $name) -eq "`"$installed`" --tray" -and (Get-Approved $name) -eq 2) 'the switch writes it'
+    Set-ItemProperty $approved $name ([byte[]](3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8)) -Type Binary
+    $window = Open $new
+    Picture 'test-switch-off-in-task-manager'
+    Start-Work
+    Close-Window
+    Assert ((Get-Autostart $name) -and (Get-Approved $name) -eq 3) `
+        'turned off in Task Manager: the switch is off, and it stays as it is'
+    Remove-Autostart $name # The app's own setting turned it off.
+    Install $new
+    Assert (-not (Get-Autostart $name)) 'an update without /TASKS does not bring it back'
+    $window = Open $new
+    Start-Work
+    Close-Window
+    Assert (-not (Get-Autostart $name)) 'nor does the window: its switch is off'
+    Set-Autostart $name $installed # The app's own setting turned it on.
+    Install $new
+    Assert ([bool](Get-Autostart $name)) 'an update without /TASKS keeps it'
+    $window = Open $new
+    Picture 'test-switch-on'
+    Start-Work
+    Close-Window
+    Assert ((Get-Autostart $name) -eq "`"$installed`" --tray") 'so does the window: its switch is on'
+    Install $new '/TASKS='
+    Assert (-not (Get-Autostart $name)) 'the switch off removes it'
+    Set-Autostart $name $portable
+    Install $new '/TASKS='
+    $window = Open $new
+    Start-Work
+    Close-Window
+    Assert ((Get-Autostart $name) -eq "`"$portable`" --tray") 'the entry of a portable copy stays'
+    Uninstall
+    Assert ((Get-Autostart $name) -eq "`"$portable`" --tray") 'also when the installed one is removed'
+    Install $new '/TASKS=autostart'
+    Assert ((Get-Autostart $name) -eq "`"$installed`" --tray") 'the switch turned on replaces it'
+    Remove-Autostart $name
+    Install $new '/TASKS='
+    Set-Autostart $name $installed
+    $null = Start-Daemon $installed
+
+    Write-Host 'Remove while it runs'
+    Uninstall
+    Assert ((Test-Nothing) -and -not (Get-Autostart $name)) 'it is closed and not started again, its entry is gone'
+    Assert (-not (Test-Path $startMenu)) 'and so is its shortcut'
+    Assert ((Test-Path "$data\settings.json") -and (Test-Path "$local\led-setter.log")) 'both data folders stay'
+
+    Write-Host 'The data'
+    Install $new
+    Uninstall '/DELETEDATA'
+    Assert (-not (Test-Path $data) -and -not (Test-Path $local)) '/DELETEDATA deletes both folders'
+    Install $new
+    New-Item -ItemType Directory -Force $data, $local | Out-Null
+    Set-Content "$data\settings.json" 'mine'
+    Set-Content "$local\held.log" 'mine'
+    $held = [IO.File]::Open("$local\held.log", 'Open', 'Read', 'None')
+    Uninstall '/DELETEDATA' 4
+    Assert (-not (Test-Path $data) -and (Test-Path "$local\held.log")) 'a held file in the second folder: exit 4'
+    Install $new
+    New-Item -ItemType Directory -Force $data | Out-Null
+    Set-Content "$data\settings.json" 'mine'
+    $null = [Desk]::Start("`"$app\uninstall.exe`" /REMOVE /DELETEDATA")
+    Wait-For 'the window opens' { [Desk]::HasWindow($false) }
+    Picture 'test-remove-delete'
+    Start-Work
+    Assert (-not (Test-Path $entry) -and -not (Test-Path $data) -and (Test-Path "$local\held.log")) `
+        'with the window too, and it names what stays'
+    Picture 'test-removed-left'
+    Close-Window
+    $held.Close()
+
+    # ---- The released 1.1.0, under the real names ----
+    Remove-Item Env:\LED_SETTER_INSTANCE, Env:\LED_SETTER_SDK_DIR
+    if ($inUse) {
+        Write-Warning "NOT TESTED, the update from 1.1.0: this PC has $($inUse -join ', ')."
+    }
+    else {
+        Write-Host 'The released 1.1.0'
+        $setup = "$root\old\led-setter-1.1.0-windows-x64-setup.exe"
+        [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -OutFile $setup `
+            'https://github.com/NoxLoveYa/led-setter/releases/download/v1.1.0/led-setter-1.1.0-windows-x64-setup.exe'
+        Assert ((Get-FileHash $setup).Hash -eq 'c29ca017727a3a071a5cac73cd8da7c80b3e42b27b41986dcabf1504c2584c4a') `
+            'it is the file of the release'
+        & "$PSScriptRoot\build.ps1" -Stage $stage -Version 1.2.0 -Out "$root\real" -Iscc $Iscc
+        $new = "`"$root\real\led-setter-Setup-1.2.0.exe`""
+        $installed = "$realApp\led-setter.exe"
+        $daemonClass = 'led-setter-system-events'
+        $log = "$env:LOCALAPPDATA\led-setter\logs\daemon.log"
+        $real = $true
+        $ours.Add("$realApp\")
+        Set-Theme $false
+
+        $ended = Invoke-Silent "`"$setup`" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=autostart"
+        Assert ($ended -eq 0 -and (Test-Path "$realApp\unins000.exe") -and (Get-Autostart 'led-setter')) '1.1.0 is installed'
+        $daemon = Start-Daemon $installed
+        # The user's own data, in both folders: the daemon writes the first one only once something is changed.
+        $mine = $realData | ForEach-Object { "$_\mine.txt" }
+        New-Item -ItemType Directory -Force $realData | Out-Null
+        Set-Content $mine 'mine'
+
+        Write-Host 'Update it, with the window'
+        foreach ($dark in $true, $false) {
+            Set-Theme $dark
+            $window = Open $new
+            Picture "update-from-1.1.0-$(if ($dark) { 'dark' } else { 'light' })"
+            if ($dark) { Close-Window }
+        }
+        Start-Work
+        Wait-For '1.1.0 has ended' { $null -ne [Desk]::Ended($daemon) }
+        Assert ([Desk]::Ended($daemon) -eq 0 -and [bool](Select-String -Path $log -Pattern 'daemon quit')) `
+            '1.1.0 quit by itself'
+        Wait-For 'led-setter runs again' { (Get-Daemon $installed) -and [Desk]::HasClass($daemonClass) }
+        Assert $true 'the new one is started, with --tray'
+        Picture 'update-done'
+        Close-Window
+        $entries = @(Get-ChildItem $uninstallKeys | Get-ItemProperty | Where-Object {
+                $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'led-setter*' })
+        Assert ($entries.Count -eq 1 -and $entries[0].DisplayVersion -eq '1.2.0') 'one entry in the list of apps, 1.2.0'
+        $links = @(Get-ChildItem $programs -Recurse -Filter '*led-setter*')
+        Assert ($links.Count -eq 1) "one shortcut in the Start menu: $links"
+        # On: no word from Task Manager, or 02. The daemon drops the word as it writes its entry at each start.
+        $approval = Get-Approved 'led-setter'
+        Assert ((Get-Autostart 'led-setter') -eq "`"$installed`" --tray" -and ($null -eq $approval -or $approval -eq 2)) `
+            "it still starts with Windows: $(Get-Autostart 'led-setter'), Task Manager $approval"
+        $uninstall = (Get-ItemProperty $realEntry).UninstallString
+        Assert ($uninstall -eq "`"$realApp\uninstall.exe`" /REMOVE") 'Windows removes it with the new window'
+
+        Write-Host 'Remove it as Windows does, keeping the data'
+        foreach ($dark in $true, $false) {
+            Set-Theme $dark
+            $null = [Desk]::Start($uninstall)
+            Wait-For 'the window opens' { [Desk]::HasWindow($false) }
+            Picture "remove-keep-$(if ($dark) { 'dark' } else { 'light' })"
+            if ($dark) { Close-Window }
+        }
+        Start-Work
+        Picture 'removed-data-kept'
+        Close-Window
+        Assert ((Test-Nothing) -and -not (Test-Path $realApp) -and -not (Test-Path $realEntry) -and
+            -not (Test-Path $realLink) -and -not (Get-Autostart 'led-setter')) 'removed, and not started again'
+        Assert ((Test-Path $mine[0]) -and (Test-Path $mine[1])) 'both data folders stay'
+
+        Write-Host 'A first installation of the new one, with the window'
+        foreach ($dark in $true, $false) {
+            Set-Theme $dark
+            $window = Open $new
+            Picture "install-first-$(if ($dark) { 'dark' } else { 'light' })"
+            if ($dark) { Close-Window }
+        }
+        Start-Work
+        Picture 'install-done'
+        Close-Window
+        Assert ((Test-Path $installed) -and (Test-Nothing) -and -not (Get-Autostart 'led-setter')) `
+            'installed, nothing started'
+
+        Write-Host 'Remove it and delete the data'
+        foreach ($dark in $true, $false) {
+            Set-Theme $dark
+            $null = [Desk]::Start("$uninstall /DELETEDATA")
+            Wait-For 'the window opens' { [Desk]::HasWindow($false) }
+            Picture "remove-delete-$(if ($dark) { 'dark' } else { 'light' })"
+            if ($dark) { Close-Window }
+        }
+        Start-Work
+        Picture 'removed-data-deleted'
+        Close-Window
+        Assert (-not (Test-Path $realApp) -and -not (Test-Path $realData[0]) -and -not (Test-Path $realData[1])) `
+            'removed, with both data folders'
+    }
+    Write-Host 'All of it works.'
+}
+catch {
+    Write-Host "---- The windows there:`n$([Desk]::List())"
+    throw
+}
+finally {
+    $env:TEMP, $env:TMP, $env:LED_SETTER_INSTANCE, $env:LED_SETTER_SDK_DIR = $before
+    if ($null -ne $light) { Set-ItemProperty $themes AppsUseLightTheme $light -Type DWord }
+    else { Remove-ItemProperty $themes AppsUseLightTheme -ErrorAction SilentlyContinue }
+    if ($held) { $held.Close() }
+    if ($holder) { $holder.Dispose() }
+    # Only what this run started and wrote, after a failure too.
+    Get-Running | ForEach-Object { Stop-Process -Id $_.Id -Force; $_.WaitForExit(5000) | Out-Null }
+    [Desk]::Close()
+    Remove-Item $entry -Recurse -ErrorAction SilentlyContinue
+    Remove-Item $startMenu -ErrorAction SilentlyContinue
+    Remove-Autostart $name
+    Remove-Item "$env:APPDATA\led-setter-$label", "$env:LOCALAPPDATA\led-setter-$label" -Recurse -Force -ErrorAction SilentlyContinue
+    if ($real) {
+        Remove-Item (@($realEntry, $realApp, $realLink) + $realData) -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Autostart 'led-setter'
+    }
+    Get-ChildItem $temp -Filter '* setup log.txt' -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Host "---- $($_.Name)"; Get-Content $_.FullName -Tail 30 }
+    # The window deletes its moved copy through a ping.exe, which sits in the temporary folder for two more seconds.
+    for ($i = 0; $i -lt 50 -and (Test-Path $root); $i++) {
+        Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path $root) { Start-Sleep -Milliseconds 200 }
+    }
+    if (Test-Path $root) { Write-Warning "$root is still there." }
+}

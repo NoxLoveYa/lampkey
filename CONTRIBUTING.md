@@ -71,11 +71,11 @@ cargo fmt --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked --no-fail-fast
 cargo check -p daemon --all-targets --locked
-cargo build --release --locked
+cargo build --release --locked -p led-setter
 ./scripts/third-party.ps1 -Check
 ```
 
-It also checks the size of the program and builds the installer. A Linux job runs `cargo check --workspace --locked`, so your crate has to compile there too, plus some tests and the preset and switch checks. Commit the updated `Cargo.lock`.
+It also checks the size of the program and builds the installer. A Linux job runs `cargo check` on the workspace, without the installer's window, so your crate has to compile there too, plus some tests and the preset and switch checks. Commit the updated `Cargo.lock`.
 
 ## Licence
 

@@ -2882,6 +2882,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
+name = "led-setter-setup"
+version = "1.1.0"
+dependencies = [
+ "nuk",
+ "nuk-build",
+ "nuk-desktop",
+ "slint",
+ "windows-registry",
+ "windows-sys 0.61.2",
+ "winresource",
+]
+
+[[package]]
 name = "libappindicator"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3284,26 +3297,27 @@ dependencies = [
 
 [[package]]
 name = "nuk"
-version = "2.2.0"
-source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.2.0#ccfe83e3fa3cbfda7e60d751e8fe110d29e89146"
+version = "2.5.0"
+source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.5.0#17676daea0d2402fdbe0f811a4aeb7446e8854a4"
 dependencies = [
  "log",
+ "png 0.18.1",
  "slint",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "nuk-build"
-version = "2.2.0"
-source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.2.0#ccfe83e3fa3cbfda7e60d751e8fe110d29e89146"
+version = "2.5.0"
+source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.5.0#17676daea0d2402fdbe0f811a4aeb7446e8854a4"
 dependencies = [
  "slint-build",
 ]
 
 [[package]]
 name = "nuk-desktop"
-version = "2.2.0"
-source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.2.0#ccfe83e3fa3cbfda7e60d751e8fe110d29e89146"
+version = "2.5.0"
+source = "git+https://github.com/NoxLoveYa/native-ui-kit?tag=v2.5.0#17676daea0d2402fdbe0f811a4aeb7446e8854a4"
 dependencies = [
  "log",
  "tray-icon",

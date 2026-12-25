@@ -13,6 +13,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "cargo fetch failed with exit code $LASTEXITCODE" }
     cargo about generate --frozen --fail -m app/Cargo.toml -c about.toml -o $tmp about.hbs
     if ($LASTEXITCODE -ne 0) { throw "cargo about failed with exit code $LASTEXITCODE" }
+    # The installer links no crate the app does not, so one list is for both. One that did would be missing from it.
+    $linked = {
+        param($package)
+        cargo tree --frozen -p $package -e normal --target x86_64-pc-windows-msvc --prefix none --format '{p}' |
+            ForEach-Object { $_ -replace ' \(.*\)', '' }
+        if ($LASTEXITCODE -ne 0) { throw "cargo tree failed with exit code $LASTEXITCODE" }
+    }
+    $app = & $linked 'led-setter'
+    $extra = & $linked 'led-setter-setup' | Where-Object { $_ -notin $app -and $_ -notmatch '^led-setter-setup ' }
+    if ($extra) { throw "the installer links crates that about.toml's run of app/ does not list: $($extra -join ', ')" }
     # cargo-about finds no licence file for the licence of Slint we take: it comes from the crate.
     $meta = cargo metadata --frozen --format-version 1 --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
     $slint = Split-Path ($meta.packages | Where-Object { $_.name -eq 'slint' }).manifest_path

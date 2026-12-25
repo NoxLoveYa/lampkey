@@ -4,7 +4,8 @@ use std::{io, path::Path};
 
 pub use nuk_desktop::autostart::Autostart;
 
-/// The value name; an installer writes and removes it too. Releases up to 1.1.0 used another (`carry_over`).
+/// The value name; the installer writes and removes it too (installer/setup.iss). Releases up to 1.1.0 used another
+/// (`carry_over`).
 const APP_NAME: &str = "Lampkey";
 /// Autostart starts the daemon tray-only.
 const ARGS: [&str; 1] = ["--tray"];
