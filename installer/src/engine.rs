@@ -58,6 +58,10 @@ pub enum Why {
     Stopped,
     /// There is nothing to remove.
     Missing,
+    /// Lampkey: started as administrator beside a normal user.
+    Elevated,
+    /// Lampkey: started with `/DIR=`.
+    DirArgument,
 }
 
 impl From<io::Error> for Why {

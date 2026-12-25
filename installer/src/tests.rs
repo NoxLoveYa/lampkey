@@ -118,6 +118,21 @@ fn enter_tries_again_after_a_failure() {
     assert_eq!(jobs.borrow().len(), 2);
 }
 
+// Lampkey: an installation that failed is tried again by Enter; one that was refused must not be.
+#[test]
+fn a_refused_start_only_closes() {
+    for why in [Why::Elevated, Why::DirArgument] {
+        let (ui, jobs) = open(About {
+            refused: Some(why),
+            ..Default::default()
+        });
+        assert_eq!(page(&ui), Page::Failed);
+        press(Key::Return);
+        assert!(!ui.window.window().is_visible());
+        assert!(jobs.borrow().is_empty());
+    }
+}
+
 #[test]
 fn data_goes_only_when_it_is_chosen() {
     let (ui, jobs) = open(with_data());

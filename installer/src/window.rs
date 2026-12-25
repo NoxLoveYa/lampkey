@@ -19,7 +19,7 @@ use crate::{
     Page, Screen, Setup, SetupSwitch, SetupWindow, Shell,
     app::{APP_VERSION, SWITCHES, Switch},
     autostart, daemon,
-    engine::{self, Job, News, Step},
+    engine::{self, Failure, Job, News, Step, Why},
     installed::{self, Installed},
     words::{self, Task},
 };
@@ -36,6 +36,8 @@ pub struct About {
     /// The folders of the app, those that are there.
     pub data: Vec<PathBuf>,
     pub delete_data: bool,
+    /// Lampkey: nothing is to be done, and this is why: the window only says so.
+    pub refused: Option<Why>,
 }
 
 /// Does a job somewhere else and tells its news, the end last.
@@ -159,6 +161,11 @@ impl Ui {
     fn ask(&self) {
         let (about, setup) = (&self.about, self.setup());
         setup.set_bar(words::bar(about.remove).into());
+        if let Some(why) = &about.refused {
+            let why = why.clone();
+            self.show(words::failed(self.task, &Failure { why, log: None }));
+            return;
+        }
         if about.remove && !about.data.is_empty() {
             setup.set_choices(ModelRc::from(words::choices(None)));
             setup.set_choice(about.delete_data.into());
@@ -202,7 +209,12 @@ impl Ui {
     fn main(&self) {
         match self.page() {
             Page::Ask => self.begin(),
-            Page::Failed if self.log.borrow().is_some() || !self.about.remove => self.begin(),
+            Page::Failed
+                if self.about.refused.is_none()
+                    && (self.log.borrow().is_some() || !self.about.remove) =>
+            {
+                self.begin()
+            }
             Page::Done if self.task != Task::Remove => self.start_app(),
             Page::Failed | Page::Done => self.leave(),
             Page::Work => {}

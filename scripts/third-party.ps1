@@ -1,4 +1,4 @@
-# Writes THIRD-PARTY.md from about.toml, about.hbs and the licences of Slint and of the font.
+# Writes THIRD-PARTY.md from about.toml, about.hbs and the licences of Slint, of the font and of native-ui-kit.
 #   scripts\third-party.ps1 [-Check]     -Check fails when the file in the repo is out of date (CI).
 # Needs: cargo install cargo-about --locked --version 0.9.3 --features cli
 param([switch]$Check)
@@ -27,10 +27,14 @@ try {
     # cargo-about finds no licence file for the licence of Slint we take: it comes from the crate.
     $meta = cargo metadata --frozen --format-version 1 --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
     $slint = Split-Path ($meta.packages | Where-Object { $_.name -eq 'slint' }).manifest_path
+    # cargo-about leaves out native-ui-kit, whose crates are not published (`private` in about.toml). Its notice comes
+    # from the source Cargo.lock pins: <kit>/crates/nuk/Cargo.toml.
+    $kit = Split-Path (Split-Path (Split-Path ($meta.packages | Where-Object { $_.name -eq 'nuk' }).manifest_path))
     $text = [IO.File]::ReadAllText($tmp)
     foreach ($part in @(
             @('Slint', (Join-Path $slint 'LICENSES/LicenseRef-Slint-Royalty-free-2.0.md')),
-            @('Hanken Grotesk', (Join-Path $root 'crates/gui/ui/fonts/OFL.txt')))) {
+            @('Hanken Grotesk', (Join-Path $root 'crates/gui/ui/fonts/OFL.txt')),
+            @('native-ui-kit', (Join-Path $kit 'LICENSE-MIT')))) {
         $licence = [IO.File]::ReadAllText($part[1]).TrimEnd()
         $text += "## $($part[0])`n`n" + '```text' + "`n" + $licence + "`n" + '```' + "`n`n"
     }

@@ -1,7 +1,9 @@
 //! What only this program may touch: a temporary folder nobody can guess or write to, and the package in the exe.
 
 use std::{
-    env, fs, io,
+    env,
+    ffi::OsStr,
+    fs, io,
     ops::Deref,
     os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle, process::CommandExt},
     path::{Path, PathBuf},
@@ -118,11 +120,11 @@ fn resource(id: usize) -> Option<&'static [u8]> {
     }
 }
 
-/// Starts a copy of this program from the temporary folder, so that its own can be deleted. The copy gets the handle
-/// that deletes it, for `delete_copy`.
-pub fn start_copy(args: impl IntoIterator<Item = String>) -> io::Result<()> {
+/// Starts a copy of this program, whose exe is `own`, from the temporary folder, so that its own can be deleted. The
+/// copy gets the handle that deletes it, for `delete_copy`.
+pub fn start_copy(own: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> io::Result<()> {
     let exe = env::temp_dir().join(format!("{}.exe", random()?));
-    fs::copy(env::current_exe()?, &exe)?;
+    fs::copy(own, &exe)?;
     let deletes = fs::OpenOptions::new()
         .access_mode(DELETE)
         .share_mode(SHARE_ALL)
@@ -137,6 +139,29 @@ pub fn start_copy(args: impl IntoIterator<Item = String>) -> io::Result<()> {
         .current_dir(env::temp_dir())
         .spawn()
         .map(drop)
+}
+
+/// Renames the running `exe` out of the folder of the app, which can then be removed: Windows lets a program that runs
+/// be renamed on its disk, not deleted. Into the temporary folder, or beside the folder of the app where that one is on
+/// another disk. `None` where neither works: the removal then finds the exe in use and says so.
+pub fn move_out(exe: &Path, folder: &Path) -> Option<PathBuf> {
+    let name = format!("{}.exe", random().ok()?);
+    let places = [Some(env::temp_dir()), folder.parent().map(Path::to_owned)];
+    places
+        .into_iter()
+        .flatten()
+        .map(|place| place.join(&name))
+        .find(|to| fs::rename(exe, to).is_ok())
+}
+
+/// Deletes the exe `move_out` moved, as soon as the program that ran from it has ended: within a minute.
+pub fn delete_moved(file: &Path) {
+    for _ in 0..600 {
+        if fs::remove_file(file).is_ok() || !file.exists() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// In the copy, first: what it starts must not hold the handle too.

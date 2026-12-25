@@ -92,6 +92,9 @@ $defines = "/DApp=$App", "/DStage=$Stage", "/DRemover=$remover"
 $base = (Get-Item $Stage).FullName.TrimEnd('\')
 $folders = Get-ChildItem $base -Directory -Recurse -Force | ForEach-Object { $_.FullName.Substring($base.Length + 1) + '|' }
 $defines += "/DFolders=$($folders -join '')"
+# Its files, the same way: window.iss looks only whether these are in use.
+$files = Get-ChildItem $base -File -Recurse -Force | ForEach-Object { $_.FullName.Substring($base.Length + 1) + '|' }
+$defines += "/DFiles=$($files -join '')"
 if ($Version) { $defines += "/DAppVersion=$Version" }
 if ($Icon) { $defines += "/DAppIcon=$((Resolve-Path $Icon).Path)" }
 # Without /Q, which hides warnings: a warning ends the build.

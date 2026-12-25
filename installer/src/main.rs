@@ -6,7 +6,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::{
-    env,
+    env, fs,
+    path::Path,
     process::exit,
     sync::mpsc::{Sender, channel},
     thread,
@@ -26,6 +27,7 @@ mod app;
 mod args;
 mod autostart;
 mod daemon;
+mod elevation;
 mod engine;
 mod icon;
 mod installed;
@@ -36,22 +38,25 @@ mod window;
 mod words;
 
 use args::Args;
-use engine::{Job, News};
+use engine::{Failure, Job, News, Why};
 use installed::Installed;
 use window::{About, Ui};
 
 slint::include_modules!();
 nuk::glue!(SetupWindow);
 
-/// What the program returns; the kit's README.md lists them for scripts.
+/// What the program returns; docs/ARCHITECTURE.md lists them for scripts.
 mod code {
     pub const DONE: i32 = 0;
     pub const FAILED: i32 = 1;
+    /// Also `/DIR=`, which the old installer took.
     pub const UNKNOWN_ARGUMENT: i32 = 2;
     /// The window for this app is open already.
     pub const BUSY: i32 = 3;
     /// Removed, but some of the data is still there.
     pub const DATA_LEFT: i32 = 4;
+    /// Started as administrator beside a normal user: nothing was done.
+    pub const ELEVATED: i32 = 5;
 }
 
 fn main() {
@@ -66,25 +71,79 @@ fn main() {
         eprintln!("{unknown} is not an argument of this program");
         exit(code::UNKNOWN_ARGUMENT);
     });
+    // Lampkey: before any path is read, and before anything is unpacked or started.
+    if elevation::refused() {
+        exit(refuse(&args, Why::Elevated, code::ELEVATED));
+    }
+    if args.dir {
+        exit(refuse(&args, Why::DirArgument, code::UNKNOWN_ARGUMENT));
+    }
     exit(run(given, args));
 }
 
+/// Nothing is done, and why is said: in the window, or on stderr and in the file of `/LOG=`.
+fn refuse(args: &Args, why: Why, code: i32) -> i32 {
+    let remove = args.remove || private::package().is_none();
+    if !args.silent {
+        let about = About {
+            remove,
+            refused: Some(why),
+            ..Default::default()
+        };
+        if let Err(error) = show_refusal(about) {
+            eprintln!("{error}");
+        }
+        return code;
+    }
+    let task = if remove {
+        words::Task::Remove
+    } else {
+        words::Task::Install
+    };
+    let sentence = words::failed(task, &Failure { why, log: None }).text;
+    eprintln!("{sentence}");
+    if let Some(log) = &args.log
+        && let Err(error) = fs::write(log, format!("{sentence}\r\n"))
+    {
+        eprintln!("{error}");
+    }
+    code
+}
+
 fn run(given: Vec<String>, args: Args) -> i32 {
+    // Lampkey: the copy that deletes what a silent run moved out of the folder of the app.
+    if let Some(file) = &args.clean {
+        args.moved.inspect(|handle| private::keep(*handle));
+        private::delete_moved(file);
+        args.moved.inspect(|handle| private::delete_copy(*handle));
+        return code::DONE;
+    }
     let remove = args.remove || private::package().is_none();
     let installed = installed::find();
-    // In the folder that is to go, however that is written: with other capitals or a short name.
-    let inside = installed.as_ref().is_some_and(|there| {
-        let own = env::current_exe().and_then(|exe| exe.canonicalize());
-        let folder = there.dir.canonicalize();
-        own.is_ok_and(|exe| folder.is_ok_and(|folder| exe.parent() == Some(&folder)))
+    // This exe, when it is in the folder that is to go, however that is written: with other capitals or a short name.
+    let inside = installed.as_ref().and_then(|there| {
+        let exe = env::current_exe().ok()?;
+        let own = exe.canonicalize().ok()?;
+        let folder = there.dir.canonicalize().ok()?;
+        (own.parent() == Some(&folder)).then_some((exe, folder))
     });
-    if inside && private::start_copy(given).is_ok() {
+    if !args.silent
+        && let Some((exe, _)) = &inside
+        && private::start_copy(exe, &given).is_ok()
+    {
         return code::DONE;
     }
     let moved = args.moved;
     moved.inspect(|handle| private::keep(*handle));
     let code = if args.silent {
-        silent(remove, args)
+        // Lampkey: whoever started it waits for the exit code, so this program does the work itself. Meanwhile its
+        // exe is out of the way of the folder.
+        let out = inside.and_then(|(exe, folder)| Some((private::move_out(&exe, &folder)?, exe)));
+        let code = silent(remove, args);
+        if let Some((out, exe)) = out {
+            put_back_or_delete(&out, &exe);
+        }
+        code
     } else if let Err(error) = open(remove, args, installed) {
         eprintln!("{error}");
         code::FAILED
@@ -93,6 +152,15 @@ fn run(given: Vec<String>, args: Args) -> i32 {
     };
     moved.inspect(|handle| private::delete_copy(*handle));
     code
+}
+
+/// Lampkey: after a silent run from the folder of the app. The exe goes back while the app is still installed, after a
+/// failure say; otherwise it is deleted once this program has ended.
+fn put_back_or_delete(out: &Path, exe: &Path) {
+    let back = installed::find().is_some() && !exe.exists() && fs::rename(out, exe).is_ok();
+    if !back && let Err(error) = private::start_copy(out, [format!("/CLEAN={}", out.display())]) {
+        eprintln!("{} stays: {error}", out.display());
+    }
 }
 
 /// One window for an app, whether it installs or removes.
@@ -146,6 +214,7 @@ fn open(
         tasks: args.tasks,
         data: installed::data(),
         delete_data: args.delete_data,
+        refused: None,
     };
     let data = about.data.clone();
     let log = args.log;
@@ -171,7 +240,21 @@ fn open(
         });
         ui.count_data(size);
     }
+    show(&ui)
+}
 
+/// The page that says why nothing is done.
+fn show_refusal(about: About) -> Result<(), Box<dyn std::error::Error>> {
+    nuk::install_backend();
+    show(&Ui::new(
+        SetupWindow::new()?,
+        about,
+        Box::new(|_: Job, _: Sender<News>| {}),
+    ))
+}
+
+/// Until the window is closed.
+fn show(ui: &Ui) -> Result<(), Box<dyn std::error::Error>> {
     // SAFETY: only reads.
     let dpi = unsafe { GetDpiForSystem() };
     set_icon(&ui.window, f64::from(dpi) / 96.0);

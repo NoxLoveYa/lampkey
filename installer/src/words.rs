@@ -218,7 +218,15 @@ pub fn failed(task: Task, failure: &Failure) -> Screen {
         }
         Why::Stopped => "The setup stopped before it was done. Try again.".into(),
         Why::Missing => format!("{APP_NAME} is not installed on this PC."),
+        Why::Elevated => format!(
+            "Start it again without 'Run as administrator'. {APP_NAME} installs for your account only."
+        ),
+        Why::DirArgument => format!(
+            "/DIR= is no longer taken: {APP_NAME} installs into its own folder, or stays where it is. Start it again without /DIR=."
+        ),
     };
+    // Trying again would end the same way.
+    let last = matches!(failure.why, Why::Missing | Why::Elevated | Why::DirArgument);
     let log = failure.log.as_ref();
     Screen {
         page: Page::Failed,
@@ -231,18 +239,8 @@ pub fn failed(task: Task, failure: &Failure) -> Screen {
         }
         .into(),
         link: if log.is_some() { "Show the log" } else { "" }.into(),
-        main: if failure.why == Why::Missing {
-            "Close"
-        } else {
-            "Try again"
-        }
-        .into(),
-        other: if failure.why == Why::Missing {
-            ""
-        } else {
-            "Close"
-        }
-        .into(),
+        main: if last { "Close" } else { "Try again" }.into(),
+        other: if last { "" } else { "Close" }.into(),
     }
 }
 

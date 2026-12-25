@@ -19,8 +19,8 @@ pub fn open_gui_in_running_daemon() -> Result<(), Box<dyn Error>> {
 }
 
 fn exchange() -> Result<(), String> {
-    let mut stream = connect_with(ipc::connect, CONNECT_TRIES, CONNECT_PAUSE)
-        .map_err(|e| format!("cannot reach the running Lampkey: {e}"))?;
+    let mut stream =
+        connect_with(ipc::connect, CONNECT_TRIES, CONNECT_PAUSE).map_err(|e| unreachable(&e))?;
     let daemon = handshake(&mut stream, APP_VERSION).map_err(|e| e.to_string())?;
     if !daemon.is_compatible(APP_VERSION) {
         return Err(format!(
@@ -36,6 +36,16 @@ fn exchange() -> Result<(), String> {
         Ok(Response::Error(message)) => Err(message),
         Ok(other) => Err(IpcError::Unexpected(Box::new(other)).to_string()),
         Err(e) => Err(e.to_string()),
+    }
+}
+
+/// No pipe at all, though the lock is taken: the installer holds it while it replaces or removes the files.
+fn unreachable(error: &io::Error) -> String {
+    if error.kind() == io::ErrorKind::NotFound {
+        "Lampkey is not answering. If it is being installed or removed, wait until that is done, then start it again."
+            .into()
+    } else {
+        format!("cannot reach the running Lampkey: {error}")
     }
 }
 

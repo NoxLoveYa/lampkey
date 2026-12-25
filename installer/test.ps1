@@ -363,6 +363,11 @@ try {
     $env:LAMPKEY_SDK_DIR = "$root\sdk"
     Set-Theme $true
 
+    Write-Host '/DIR=, which the old installer took'
+    $ended = Invoke-Silent "$new /SILENT /DIR=`"$root\elsewhere`"" -Said "$root\dir.txt"
+    Assert ($ended -eq 2 -and (Get-Content "$root\dir.txt" -Raw) -match 'no longer taken' -and
+        -not (Test-Path $entry) -and -not (Test-Path "$root\elsewhere")) "refused with a sentence, exit $ended"
+
     Write-Host 'A first installation, nothing running'
     Install $old
     Assert (((Get-ChildItem $app -Name | Sort-Object) -join ' ') -eq (($files | Sort-Object) -join ' ')) "installed: $(Get-ChildItem $app -Name)"
@@ -415,6 +420,23 @@ try {
     Stop-Daemon
     $held.Close()
 
+    Write-Host 'Lampkey started while it is updated'
+    $null = Start-Daemon $installed
+    $held = [IO.File]::Open("$app\THIRD-PARTY.txt", 'Open', 'Read', 'Read')
+    $update = [Desk]::Start("$new /SILENT /LOG=`"$root\during.txt`"")
+    # Setup has the mutex by this line, and waits 5 s for a held file.
+    Wait-For 'setup waits for the file' {
+        (Get-Content "$root\during.txt" -Raw -ErrorAction SilentlyContinue) -match 'Waiting for a file'
+    }
+    $started = [Desk]::Start("`"$installed`" --tray")
+    Wait-For 'the one started now ends' { $null -ne [Desk]::Ended($started) } 5
+    Assert ([Desk]::Ended($started) -eq 0 -and $null -eq [Desk]::Ended($update)) 'it ends by itself, while setup works'
+    $held.Close()
+    Wait-For 'setup ends' { $null -ne [Desk]::Ended($update) } 180
+    Assert ([Desk]::Ended($update) -eq 0) 'the update goes on, exit 0'
+    Wait-For 'Lampkey runs again' { (Get-Daemon $installed) -and [Desk]::HasClass($daemonClass) }
+    Stop-Daemon
+
     Write-Host 'A Lampkey that does not quit'
     Install $old
     New-Item -ItemType Directory -Force $data, $local | Out-Null
@@ -432,8 +454,9 @@ try {
     Picture 'test-failed'
     Close-Window
     Assert ((Invoke-Silent "$new /REMOVE /SILENT /DELETEDATA") -eq 1) 'a removal stops, exit 1'
-    Assert ((Test-Path $installed) -and (Test-Path $entry) -and (Test-Path "$data\settings.json") -and
-        (Test-Path "$local\lampkey.log")) 'the app and its data are still there'
+    Assert ((Invoke-Silent "`"$app\uninstall.exe`" /REMOVE /SILENT") -eq 1) 'so does the installed uninstall.exe, exit 1'
+    Assert ((Test-Path $installed) -and (Test-Path "$app\uninstall.exe") -and (Test-Path $entry) -and
+        (Test-Path "$data\settings.json") -and (Test-Path "$local\lampkey.log")) 'the app and its data are still there'
     $holder.Dispose()
     $holder = $null
 
@@ -484,6 +507,26 @@ try {
     Assert ((Test-Nothing) -and -not (Get-Autostart $name)) 'it is closed and not started again, its entry is gone'
     Assert (-not (Test-Path $startMenu)) 'and so is its shortcut'
     Assert ((Test-Path "$data\settings.json") -and (Test-Path "$local\lampkey.log")) 'both data folders stay'
+
+    Write-Host 'The installed uninstall.exe, without the window'
+    Install $new
+    $null = Start-Daemon $installed
+    $ended = Invoke-Silent "`"$app\uninstall.exe`" /REMOVE /SILENT"
+    Assert ($ended -eq 0 -and -not (Test-Path $app) -and -not (Test-Path $entry) -and (Test-Nothing)) `
+        "all is gone when it returns, exit $ended"
+    Wait-For 'the exe it moved out goes too' { -not (Get-ChildItem $temp -Filter '*.exe') }
+
+    Write-Host 'Somebody else''s file in the folder, held by their program'
+    Install $new
+    New-Item -ItemType Directory "$app\theirs" | Out-Null
+    Set-Content "$app\theirs\held.txt" 'theirs'
+    $held = [IO.File]::Open("$app\theirs\held.txt", 'Open', 'Read', 'None')
+    Install $new
+    $ended = Invoke-Silent "$new /REMOVE /SILENT"
+    Assert ($ended -eq 0 -and -not (Test-Path $entry) -and -not (Test-Path $installed) -and
+        (Test-Path "$app\theirs\held.txt")) "removed, and their file stays: exit $ended"
+    $held.Close()
+    Remove-Item $app -Recurse
 
     Write-Host 'The data'
     Install $new
@@ -694,7 +737,19 @@ try {
         Write-Host 'Update it without the window, autostart on, nothing running'
         Install-Released
         Set-Data $oldData
-        Install $new
+        # 1.1.0 is started while setup works: a held file keeps setup waiting.
+        $held = [IO.File]::Open("$oldApp\THIRD-PARTY.txt", 'Open', 'Read', 'Read')
+        $update = [Desk]::Start("$new /SILENT /LOG=`"$root\during-1.1.0.txt`"")
+        Wait-For 'setup waits for the file' {
+            (Get-Content "$root\during-1.1.0.txt" -Raw -ErrorAction SilentlyContinue) -match 'Waiting for a file'
+        }
+        $started = [Desk]::Start("`"$former`" --tray")
+        Wait-For '1.1.0 started now ends' { $null -ne [Desk]::Ended($started) } 5
+        Assert ([Desk]::Ended($started) -eq 0 -and $null -eq [Desk]::Ended($update)) `
+            '1.1.0 started during the update ends by itself'
+        $held.Close()
+        Wait-For 'setup ends' { $null -ne [Desk]::Ended($update) } 180
+        Assert ([Desk]::Ended($update) -eq 0) 'the update goes on, exit 0'
         Assert-Updated
         Assert ((Get-Links) -ceq 'Lampkey.lnk' -and (Test-Nothing)) "one shortcut, nothing started: $(Get-Links)"
         Assert ((Test-OldData) -and (Test-NoNewData)) 'setup leaves the data where it is'

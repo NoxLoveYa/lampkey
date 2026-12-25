@@ -16,6 +16,10 @@ pub struct Args {
     pub log: Option<PathBuf>,
     /// `/MOVED=8`: this is the copy that removes the app, with the handle that deletes it.
     pub moved: Option<usize>,
+    /// `/CLEAN=file`, with `/MOVED=`: this is the copy that deletes the exe a silent run moved there.
+    pub clean: Option<PathBuf>,
+    /// `/DIR=`: the old installer took it. Refused with a sentence of its own.
+    pub dir: bool,
 }
 
 impl Args {
@@ -36,6 +40,8 @@ impl Args {
                 ("/MOVED", Some(handle)) => {
                     read.moved = Some(handle.parse().map_err(|_| arg.clone())?);
                 }
+                ("/CLEAN", Some(file)) if !file.is_empty() => read.clean = Some(file.into()),
+                ("/DIR", Some(_)) => read.dir = true,
                 // True anyway. Scripts for programs made with Inno Setup pass them.
                 ("/SUPPRESSMSGBOXES" | "/NORESTART" | "/CURRENTUSER" | "/SP-", None) => {}
                 _ => return Err(arg),
@@ -61,6 +67,8 @@ mod tests {
         assert_eq!(args.log, Some(r"C:\a.log".into()));
         assert_eq!(read("/TASKS=").unwrap().tasks.as_deref(), Some(""));
         assert_eq!(read("/MOVED=8").unwrap().moved, Some(8));
+        // Known, so that it can be refused with a sentence of its own.
+        assert!(read(r"/silent /Dir=C:\x").unwrap().dir);
     }
 
     #[test]
