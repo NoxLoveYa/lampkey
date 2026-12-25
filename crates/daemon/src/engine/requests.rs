@@ -207,7 +207,11 @@ impl Engine {
         }
         match (saved, sent) {
             (Ok(()), Ok(())) => Response::Ok,
-            (Err(message), _) | (_, Err(message)) => Response::Error(message),
+            // The layout holds for this run either way: only a refusal is an `Error`.
+            (Err(message), _) => Response::Applied(format!("it was not saved: {message}")),
+            (_, Err(message)) => {
+                Response::Applied(format!("the keyboard did not get it: {message}"))
+            }
         }
     }
 
@@ -249,8 +253,8 @@ impl Engine {
         present(&mut self.slots, &mut self.devices, idx, outcome)
     }
 
-    /// `SetSwitch`: validates, saves to `devices.json` (the choice holds for this run even when saving fails),
-    /// rebuilds the board's correction and sends its frame again. A board that is unplugged keeps the new frame and
+    /// `SetSwitch`: validates, saves to `devices.json` (the choice holds for this run even when saving fails: the
+    /// reply is `Applied` then, `Error` only for a refusal), rebuilds the board's correction and sends its frame again. A board that is unplugged keeps the new frame and
     /// shows it on replug.
     fn set_switch(&mut self, device: &DeviceId, switch: Option<SwitchSetting>) -> Response {
         if let Some(setting) = &switch
@@ -271,7 +275,7 @@ impl Engine {
         self.send_scene(device);
         match saved {
             Ok(()) => Response::Ok,
-            Err(message) => Response::Error(message),
+            Err(message) => Response::Applied(format!("it was not saved: {message}")),
         }
     }
 }

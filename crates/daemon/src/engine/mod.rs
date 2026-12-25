@@ -447,11 +447,20 @@ impl Engine {
                 } => {
                     let down = self.disconnected();
                     self.write_error = None;
+                    // The GUI offers "Undo" for a switch change and shows the layout, so it must hear that these hold.
+                    let holds = matches!(
+                        request,
+                        Request::SetSwitch { .. } | Request::SetLayoutOverride { .. }
+                    );
                     let mut response = self.handle(&client, request);
                     self.reconcile();
                     // The change holds and goes out again when the board answers; the caller still hears why not now.
                     if let (Response::Ok, Some(error)) = (&response, self.write_error.take()) {
-                        response = Response::Error(error);
+                        response = if holds {
+                            Response::Applied(format!("the keyboard did not get it: {error}"))
+                        } else {
+                            Response::Error(error)
+                        };
                     }
                     self.retry_new_disconnects(&down);
                     self.publish_changes();

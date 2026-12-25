@@ -27,7 +27,8 @@ use crate::{
 /// 8: the space bar is five slots `Space.1..5` on 60 / 80 % boards: frames grow by 4 and messages carry `Space.n` key text.
 /// 9: `EffectSpec::Scene`, `Layer::blend`; `ShowCalibration::plain`, the keys left out of the correction (left out when empty).
 /// 10: `settings` in `EffectSpec`.
-pub const PROTOCOL: u32 = 10;
+/// 11: `Response::Applied`.
+pub const PROTOCOL: u32 = 11;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
@@ -112,7 +113,8 @@ pub enum Request {
     },
 
     /// `Some(id)` makes the user's choice and remembers it in `devices.json`; `None` clears it
-    /// and returns to the detected layout. Reply: `Ok`; the new state arrives as `Event::DeviceChanged`.
+    /// and returns to the detected layout. Reply: `Ok`, `Applied` or `Error` as for `SetSwitch`; the new state arrives
+    /// as `Event::DeviceChanged`.
     SetLayoutOverride {
         device: DeviceId,
         layout_id: Option<String>,
@@ -204,7 +206,9 @@ pub enum Request {
     /// `Some(setting)` sets the board's correction, `None` clears it. The daemon calls `SwitchSetting::validate`
     /// (gains finite, `0.25..=1.0`, largest 1.0, id and name formats, at most `MAX_OVERRIDE_KEYS` per-key entries)
     /// and answers `Error` for an invalid one. It is saved in `devices.json` and applies from the next frame, also
-    /// while the board is unplugged (it applies on replug). Reply: `Ok`; `Event::DeviceChanged` follows.
+    /// while the board is unplugged (it applies on replug). Reply: `Ok`, `Applied` when it holds but was not saved or
+    /// did not reach the board, or `Error` when it is refused and nothing changed; `Event::DeviceChanged` follows a
+    /// change.
     SetSwitch {
         device: DeviceId,
         switch: Option<SwitchSetting>,
@@ -238,6 +242,8 @@ pub enum Response {
     },
     Ok,
     Error(String),
+    /// The change holds, but something after it failed: the words say what, as the end of "..., but {words}".
+    Applied(String),
     Devices(Vec<DeviceEntry>),
     Layout(Layout),
     Frame(Frame),
@@ -688,9 +694,9 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_9() {
+    fn protocol_is_11() {
         // A GUI built for protocol 3, or 7 (before the space bar slots), must be told to restart.
-        assert_eq!(PROTOCOL, 10);
+        assert_eq!(PROTOCOL, 11);
         let seven = DaemonInfo {
             protocol: 7,
             app_version: "0.1.0".into(),
@@ -778,6 +784,7 @@ mod tests {
         ] {
             roundtrip(r);
         }
+        roundtrip(Response::Applied("it was not saved: disk full".into()));
         let mut e = entry(DeviceStatus::Ready);
         let shared = std::sync::Arc::new(setting.clone());
         e.switch = Some(shared);

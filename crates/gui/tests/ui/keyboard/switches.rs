@@ -556,6 +556,41 @@ fn a_refused_switch_leaves_no_undo_before_a_change_of_the_board() {
 }
 
 #[test]
+fn a_switch_that_changed_but_was_not_saved_keeps_its_undo_and_says_so() {
+    let rig = Rig::new(None);
+    let tag = change_one_key(&rig);
+    rig.app.handle(Incoming::Reply(
+        tag,
+        Response::Applied("it was not saved: disk full".into()),
+    ));
+    assert!(error(&rig.window).contains("disk full"));
+    // The error goes first, then the message with "Undo" is back.
+    advance(9_000);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(message(&rig), (true, "G: Lekker L60".into(), "Undo".into()));
+}
+
+/// Replies come in the order of the requests: the first one here is about the older change.
+#[test]
+fn the_refusal_of_an_older_switch_leaves_the_undo_of_the_newer_one() {
+    let rig = Rig::new(None);
+    let older = change_one_key(&rig);
+    rig.ui().invoke_keys_same();
+    let (_, newer) = rig.take().remove(0);
+    refuse(&rig, older);
+    advance(9_000);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        message(&rig),
+        (true, "G: same as the others".into(), "Undo".into())
+    );
+    refuse(&rig, newer);
+    advance(9_000);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(message(&rig), (false, String::new(), String::new()));
+}
+
+#[test]
 fn a_newer_switch_ends_an_undo_that_waits_behind_an_error() {
     let rig = Rig::new(None);
     change_one_key(&rig);

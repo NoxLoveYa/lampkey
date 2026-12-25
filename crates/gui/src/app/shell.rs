@@ -145,8 +145,8 @@ impl App {
         self.kit.toast_undo(text, self.later(undo));
     }
 
-    /// "Undo" for a switch change of `device`: it ends when the daemon refuses a switch of that board, or another one
-    /// is sent to it.
+    /// "Undo" for a switch change of `device`: it ends when the daemon refuses that change, or another one is sent to
+    /// the board.
     pub(crate) fn toast_undo_switch(
         &self,
         device: DeviceId,

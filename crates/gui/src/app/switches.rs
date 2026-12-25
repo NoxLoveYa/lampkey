@@ -3,12 +3,17 @@
 //! `crate::switches`; this file puts them on screen and sends `Request::SetSwitch`. The preview and every colour the
 //! GUI draws stay uncorrected: only the keyboard gets the correction, in the daemon.
 
-use std::{collections::BTreeSet, path::PathBuf, rc::Rc, time::SystemTime};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    rc::Rc,
+    time::SystemTime,
+};
 
 use led_core::{
     DeviceId, KeyId,
     device::DeviceEntry,
-    ipc::Request,
+    ipc::{Request, Response},
     switch_index::Index,
     switches::{Status, SwitchSetting},
 };
@@ -75,6 +80,8 @@ pub(crate) struct SwitchCtl {
     pub(super) cal: Option<Cal>,
     pub(super) cal_waiting: Option<DeviceId>,
     pub(super) cal_models: CalModels,
+    /// How many `SetSwitch` of each board have no reply yet.
+    unanswered: BTreeMap<DeviceId, u32>,
 }
 
 impl SwitchCtl {
@@ -186,6 +193,7 @@ impl App {
             cal: None,
             cal_waiting: None,
             cal_models: CalModels::default(),
+            unanswered: BTreeMap::new(),
         };
         let sw = window.global::<Switches>();
         ctl.cal_models.attach(&sw);
@@ -474,6 +482,7 @@ impl App {
     pub(super) fn send_switch(&self, device: DeviceId, switch: Option<SwitchSetting>) {
         // It offers to go back to a setting from before this one.
         self.drop_switch_undo(&device);
+        self.with_ctl(|c| *c.unanswered.entry(device.clone()).or_default() += 1);
         self.send(
             Request::SetSwitch {
                 device: device.clone(),
@@ -529,15 +538,43 @@ impl App {
         }
     }
 
+    /// The daemon's answer to one `SetSwitch`. Answers come in the order of the requests, so this one is about the
+    /// newest change of the board (the one an "Undo" is for) only when no other is still on its way.
+    pub(super) fn switch_replied(&self, device: &DeviceId, response: Response) {
+        let newest = self
+            .with_ctl(|c| {
+                let left = c.unanswered.get_mut(device)?;
+                *left = left.saturating_sub(1);
+                Some(*left == 0)
+            })
+            .flatten()
+            .unwrap_or(true);
+        match response {
+            Response::Ok => {}
+            Response::Applied(message) => {
+                log::warn!("switch of {device} changed, but {message}");
+                self.show_error(&format!("The switch correction changed, but {message}"));
+            }
+            Response::Error(message) => {
+                log::warn!("daemon refused the switch of {device}: {message}");
+                if newest {
+                    self.drop_switch_undo(device);
+                    self.keys_refused();
+                }
+                self.switch_refused(&message);
+            }
+            other => log::warn!("unexpected reply to SetSwitch of {device}: {other:?}"),
+        }
+    }
+
     /// The daemon refused `SetSwitch`. An older background app doesn't know the request: say that plainly.
-    pub(crate) fn switch_refused(&self, message: &str) {
+    fn switch_refused(&self, message: &str) {
         let text = if message.contains("not supported yet") {
             "Switch colour correction isn't available in this version of the background app yet."
                 .to_owned()
         } else {
             format!("Couldn't change the switch correction: {message}")
         };
-        self.keys_refused();
         self.show_error(&text);
     }
 }
