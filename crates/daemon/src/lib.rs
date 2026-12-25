@@ -105,7 +105,7 @@ impl Daemon {
             .iter()
             .filter_map(|f| Some((f.usb_matches(), f.key_interface()?)))
             .collect();
-        // Kept alive until the tray loop ends, too.
+        // Kept alive until the tray loop ends.
         let _raw_input = RawInput::install(key_interfaces, {
             let engine = engine.clone();
             move |key, state| engine.key(key, state)
