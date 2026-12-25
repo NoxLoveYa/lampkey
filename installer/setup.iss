@@ -9,6 +9,11 @@
 
 #include App
 
+; The AppUserModelID of the shortcut is the AppId. None for an id with a brace, such as ours: in [Icons] a brace starts a
+; constant, and led-setter sets no AppUserModelID on its windows, so its shortcut is better off without one, or the
+; taskbar shows it apart from its pinned shortcut.
+#define ShortcutId Pos("{", AppId) ? "" : AppId
+
 [Setup]
 AppId={#StringChange(AppId, "{", "{{")}
 AppName={#AppName}
@@ -305,10 +310,9 @@ Name: "autostart"; Description: "Start {#AppName} when I sign in"; Flags: unchec
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
-; Removed by the code above: Inno Setup would remove whatever has the name by then. No AppUserModelID: the app sets none,
-; and Inno Setup would read the braces of this AppId as a constant of its own.
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Check: IsShortcutFree('{autoprograms}'); \
-  Flags: uninsneveruninstall
+; Removed by the code above: Inno Setup would remove whatever has the name by then.
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#ShortcutId}"; \
+  Check: IsShortcutFree('{autoprograms}'); Flags: uninsneveruninstall
 
 [Registry]
 ; The StartupApproved value is what Task Manager's Startup tab reads: 02 = enabled.

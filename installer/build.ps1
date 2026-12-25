@@ -29,7 +29,7 @@ Set-StrictMode -Version 3
 $triple = 'x86_64-pc-windows-msvc'
 
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
-    # cargo and ISCC write to stderr, which is no error in Windows PowerShell only without 'Stop'.
+    # cargo writes to stderr, which is no error in Windows PowerShell only without 'Stop'.
     $ErrorActionPreference = 'Continue'
     & $Program @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Program ended with $LASTEXITCODE" }
@@ -94,14 +94,14 @@ $folders = Get-ChildItem $base -Directory -Recurse -Force | ForEach-Object { $_.
 $defines += "/DFolders=$($folders -join '')"
 if ($Version) { $defines += "/DAppVersion=$Version" }
 if ($Icon) { $defines += "/DAppIcon=$((Resolve-Path $Icon).Path)" }
-# led-setter: not quiet (/Q hides warnings), and a warning ends the build.
+# Without /Q, which hides warnings: a warning ends the build.
 $ErrorActionPreference = 'Continue'
 $log = & $Iscc "/O$work" @defines (Resolve-Path $Script).Path 2>&1 | ForEach-Object { "$_" }
 $exit = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 $log | Write-Host
 if ($exit -ne 0) { throw "$Iscc ended with $exit" }
-if ($log -match '^\s*Warning:') { throw 'ISCC reported warnings' }
+if ($log -match '^\s*Warning:') { throw 'ISCC reported warnings: see them above' }
 
 # ---- Both in one file ----
 $name = (Select-String $App -Pattern '^#define AppName "(.+)"').Matches[0].Groups[1].Value
