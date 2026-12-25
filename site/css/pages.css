@@ -162,6 +162,10 @@ p.well { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items:
 .agree p { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .steps h2 { margin-bottom: 8px; font: 600 clamp(19px, 1.22vw, 25.5px)/1.15 var(--sans); letter-spacing: -.015em; word-spacing: 0; text-wrap: wrap; }
 .steps p { color: var(--soft); }
+/* the badge lies in the corner the lower sheets leave under the first one, so it takes no height from the board */
+.install .steps { grid-area: 3 / 1; }
+.install__foot { grid-area: 3 / 1; place-self: end start; margin-bottom: calc(clamp(20px, 3.4vh, 48px) * -.6); }
+@media (min-width: 1000px) { .install__foot img { height: clamp(40px, 5.4vh, 48px); } }
 
 /* ---- questions: the answer is the headline, the board answers under it, the questions are one strip along the foot --------- */
 /* --answer: the height of the open answer (questions.js). The board's slot starts under it, so no answer reaches the board. */
@@ -237,6 +241,7 @@ p.well { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items:
 @media (max-width: 999px) {
   .steps { grid-template-columns: 1fr; gap: 12px; }
   .steps li:is(:nth-child(1), :nth-child(2), :nth-child(3)) { margin: 0; padding-right: 24px; }
+  .install__foot { grid-area: 4 / 1; margin: 20px 0 0; }
   .faq { grid-template-rows: auto auto minmax(300px, 1fr) auto; }
   .faq__list { grid-area: 2 / 1; }
   .faq__stage { grid-area: 3 / 1; margin-block: 0; }

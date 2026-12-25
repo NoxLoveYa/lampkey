@@ -139,8 +139,11 @@ main:focus { outline: 0; }
 
 /* ---- footer -------------------------------------------------------------------------------------------------------- */
 .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 32px; font-size: 15.5px; }
-.foot ul { display: flex; flex-wrap: wrap; gap: 4px 26px; padding: 0; list-style: none; }
+.foot ul { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 26px; padding: 0; list-style: none; }
 .foot a { display: inline-block; padding: 8px 0; color: var(--ink); text-decoration-color: var(--soft); text-underline-offset: 4px; }
+/* Slint's own badge, as its licence asks: the file is not to be changed, and it lies above the shadow of the sheets */
+.foot .made, .made { position: relative; display: block; width: fit-content; padding: 0; border-radius: 99px; }
+.made img { display: block; width: auto; height: 48px; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
