@@ -3,11 +3,12 @@ import { MenuRow } from "@nuk/nuk.slint";
 // Keyboard setup, layout check, switches, calibration and driver. Calibration and the list of switches are in
 // `Switches`, the install dialog in `Sdk`.
 
-// What the screen shows: its setup, or one of the three tasks that start there and lead back to it.
-export enum KeyboardPage { setup, check, keys, calibrate }
+// What the screen shows: its setup, or one of the tasks that start there and lead back to it. `report` is the end of
+// `test`.
+export enum KeyboardPage { setup, check, keys, calibrate, test, report }
 
 // The control of the setup that opened a task: it takes the focus back.
-export enum KeyboardSpot { check, layout, switches, calibrate }
+export enum KeyboardSpot { check, layout, switches, calibrate, test }
 
 // One column of the setup: what the keyboard has and how sure that is.
 export struct KeyboardFact {
@@ -18,6 +19,24 @@ export struct KeyboardFact {
 
 // Where the layout check stands.
 export enum KeyboardCheck { starting, step, done, unsure }
+
+// What a page of the keyboard test is for.
+export enum KeyboardTest {
+    // What will happen, before it does.
+    intro,
+    // Nothing to answer: the keyboard is read, or the user unplugs it.
+    wait,
+    // A question with its answers.
+    ask,
+    // The next key pressed is the answer.
+    press,
+    // Is this one key lit?
+    look,
+    // A sentence to type.
+    type,
+    // A countdown.
+    hold,
+}
 
 // The keys that have one other switch.
 export struct KeyboardGroup {
@@ -88,6 +107,47 @@ export global KeyboardUi {
     callback check-use();
     // "Choose myself", by its place in `layout-rows`.
     callback check-layout-picked(int);
+
+    // ---- Keyboard test ----
+    in property <KeyboardTest> test-phase;
+    // The daemon has begun: before that "Start the test" waits.
+    in property <bool> test-ready;
+    in property <string> test-title;
+    in property <string> test-sub;
+    // Over the answers; the sentence to type on `type`.
+    in property <string> test-line;
+    in property <[string]> test-answers;
+    in property <int> test-step;
+    in property <int> test-steps;
+    // How far the walk over the keys is, 0 to 1 and in words.
+    in property <float> test-part;
+    in property <string> test-part-text;
+    in property <int> test-seconds;
+    in-out property <int> test-left;
+    // Counts the pages shown: each one places the focus anew.
+    in-out property <int> test-turn;
+    // The next key press is an answer: no button has the focus.
+    in-out property <bool> test-listens;
+    callback test-begin();
+    callback test-not-now();
+    callback test-stop();
+    // By its place in `test-answers`.
+    callback test-answered(int);
+    callback test-key(string);
+
+    // ---- The report of the test ----
+    in property <string> report-title;
+    in property <string> report-sub;
+    in property <[string]> report-findings;
+    in property <string> report-text;
+    in property <bool> report-has-file;
+    in property <bool> report-copied;
+    // The way on to the app.
+    in property <string> report-next;
+    callback report-copy();
+    callback report-show-file();
+    callback report-on-github();
+    callback report-leave();
 
     // ---- Keys with other switches ----
     in property <string> keys-title;

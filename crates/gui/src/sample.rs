@@ -148,6 +148,14 @@ pub fn ansi_60(iso: bool) -> Layout {
     }
 }
 
+/// The ANSI board with Esc in its corner, as most 60 % boards are printed.
+pub fn ansi_61() -> Layout {
+    let mut layout = ansi_60(false);
+    layout.keys[0].id = KeyId::Escape;
+    layout.keys[0].label = "Esc".into();
+    layout
+}
+
 /// Runs `f` on `layout`, or on the sample keyboard when there is none.
 pub fn with_layout<R>(layout: Option<&Layout>, f: impl FnOnce(&Layout) -> R) -> R {
     match layout {

@@ -1,0 +1,220 @@
+import { Tokens } from "../tokens.slint";
+import {
+    Button, ButtonKind, Dock, Field, Ground, H3, Head, Progress, Words
+} from "@nuk/nuk.slint";
+import { StageScreen } from "../shell/stage.slint";
+import { KeyboardTest, KeyboardUi } from "state.slint";
+import { TaskTop } from "task.slint";
+
+// One thing to know before the test starts.
+component Fact inherits VerticalLayout {
+    in property <string> title;
+    in property <string> text;
+
+    alignment: start;
+    spacing: 6px;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+
+    H3 {
+        text: root.title;
+        accessible-role: AccessibleRole.text;
+    }
+
+    Words {
+        text: root.text;
+        color: Tokens.soft;
+        font-size: Tokens.text-small;
+        wrap: word-wrap;
+        vertical-alignment: top;
+        accessible-role: AccessibleRole.text;
+    }
+}
+
+component Intro inherits HorizontalLayout {
+    spacing: Tokens.narrow ? 24px : 36px;
+
+    Fact {
+        title: "What happens";
+        text: "The keys light up and you say what you see. It takes a few minutes.";
+    }
+
+    Fact {
+        title: "Before you start";
+        text: "Close the web page or program of the keyboard's maker. Both would talk to the keyboard at once.";
+    }
+
+    Fact {
+        title: "Your own lighting";
+        text: "It comes back at the end. The colours you saved in the keyboard stay as they are.";
+    }
+
+    Fact {
+        title: "Your answers";
+        text: "Nothing is sent anywhere. You get a report at the end, to send yourself.";
+    }
+}
+
+// A page of the keyboard test: what to look at in the head, the keyboard as the real one should be, the answers in the
+// dock. The words come from `src/app/board_test/words.rs`. The keys of the walk come from the window's own key events,
+// as in the layout check.
+export component BoardTestView inherits StageScreen {
+    property <KeyboardTest> phase: KeyboardUi.test-phase;
+    property <bool> pressing: root.phase == KeyboardTest.press;
+    property <bool> listens: root.pressing && keys.has-focus;
+    changed listens => { KeyboardUi.test-listens = root.listens; }
+
+    // Not on an answer: a key still pressed from the page before must not choose one.
+    function place-focus() {
+        if (root.phase == KeyboardTest.intro) {
+            begin.focus();
+        } else if (root.phase != KeyboardTest.type) {
+            keys.focus();
+        }
+    }
+
+    property <int> turn: KeyboardUi.test-turn;
+    changed turn => { root.place-focus(); }
+
+    entered => {
+        root.place-focus();
+        KeyboardUi.test-listens = root.listens;
+    }
+
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        // While a key is lit every key is an answer: none leaves the page or reaches a button.
+        capture-key-pressed(event) => {
+            if (!root.pressing) { return reject; }
+            if (!event.repeat) { KeyboardUi.test-key(event.text); }
+            return accept;
+        }
+
+        TouchArea {
+            clicked => { if (root.pressing) { keys.focus(); } }
+        }
+
+        VerticalLayout {
+            alignment: start;
+
+            Head {
+                title: KeyboardUi.test-title;
+                sub: KeyboardUi.test-sub;
+
+                if root.phase == KeyboardTest.intro: Button {
+                    text: "Not now";
+                    clicked => { KeyboardUi.test-not-now(); }
+                }
+
+                begin := Button {
+                    visible: root.phase == KeyboardTest.intro;
+                    width: self.visible ? self.preferred-width : 0px;
+                    text: "Start the test";
+                    kind: ButtonKind.main;
+                    enabled: self.visible;
+                    clicked => { if (KeyboardUi.test-ready) { KeyboardUi.test-begin(); } }
+                }
+            }
+        }
+
+        Dock {
+            sheet: true;
+
+            if root.phase == KeyboardTest.intro: Intro { }
+
+            if root.phase != KeyboardTest.intro: VerticalLayout {
+                alignment: start;
+
+                TaskTop {
+                    title: "Step " + KeyboardUi.test-step + " of " + KeyboardUi.test-steps;
+                    steps: KeyboardUi.test-steps;
+                    done: KeyboardUi.test-step;
+                    // The text of the last button, not its fill, ends at the margin.
+                    padding-right: -10px;
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    Button {
+                        text: "Stop here";
+                        kind: ButtonKind.quiet;
+                        on: Ground.sheet;
+                        // The next key is an answer again, not a press of this button.
+                        changed has-focus => { if (self.has-focus && root.pressing) { keys.focus(); } }
+                        clicked => { KeyboardUi.test-stop(); }
+                    }
+                }
+
+                if root.phase == KeyboardTest.hold: VerticalLayout {
+                    padding-top: Tokens.low ? 22px : 30px;
+
+                    Progress {
+                        value: 1 - KeyboardUi.test-left / max(1, KeyboardUi.test-seconds);
+                        label: KeyboardUi.test-left > 1 ? KeyboardUi.test-left + " seconds left"
+                            : KeyboardUi.test-left == 1 ? "1 second left"
+                            : "Almost there";
+                    }
+
+                    Timer {
+                        interval: 1s;
+                        running: KeyboardUi.test-left > 0;
+                        triggered => { KeyboardUi.test-left -= 1; }
+                    }
+                }
+
+                if root.phase == KeyboardTest.press || root.phase == KeyboardTest.look: VerticalLayout {
+                    padding-top: Tokens.low ? 8px : 12px;
+
+                    Progress {
+                        value: KeyboardUi.test-part;
+                        label: KeyboardUi.test-line;
+                        text: KeyboardUi.test-part-text;
+                    }
+                }
+
+                if root.phase == KeyboardTest.wait || root.phase == KeyboardTest.ask || root.phase == KeyboardTest.type: Words {
+                    height: Tokens.low ? 32px : 36px;
+                    text: KeyboardUi.test-line;
+                    color: root.phase == KeyboardTest.type ? Tokens.ink : Tokens.soft;
+                    font-weight: root.phase == KeyboardTest.type ? Tokens.weight-strong : Tokens.weight-text;
+                    overflow: elide;
+                    accessible-role: AccessibleRole.text;
+                }
+
+                if root.phase == KeyboardTest.wait: VerticalLayout {
+                    padding-top: Tokens.low ? 14px : 22px;
+
+                    Progress {
+                        unknown: true;
+                        label: "";
+                        accessible-label: "Waiting for the keyboard";
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-top: Tokens.low ? 10px : 18px;
+                    spacing: Tokens.gap;
+
+                    // What is typed here stays here: nobody asks for it.
+                    if root.phase == KeyboardTest.type: Field {
+                        horizontal-stretch: 1;
+                        name: "Type the sentence";
+                        hint: "Type here";
+                        on: Ground.sheet;
+                        init => { self.focus(); }
+                    }
+
+                    for answer[i] in KeyboardUi.test-answers: Button {
+                        text: answer;
+                        on: Ground.sheet;
+                        changed has-focus => { if (self.has-focus && root.pressing) { keys.focus(); } }
+                        clicked => { KeyboardUi.test-answered(i); }
+                    }
+
+                    if root.phase != KeyboardTest.type: Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+    }
+}

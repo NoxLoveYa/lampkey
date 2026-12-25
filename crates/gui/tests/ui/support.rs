@@ -364,6 +364,12 @@ pub struct StubHost {
     pub autostart: Cell<bool>,
     pub opened: RefCell<Vec<PathBuf>>,
     pub links: RefCell<Vec<String>>,
+    /// The clipboard; `None` until something was copied.
+    pub copied: RefCell<Option<String>>,
+    /// Another program holds the clipboard.
+    pub clipboard_busy: Cell<bool>,
+    /// The files shown in their folder.
+    pub files_shown: RefCell<Vec<PathBuf>>,
     pub dir: tempfile::TempDir,
     /// `Some`: the presets folder is not read at once, the test runs the readings kept here.
     pub reads: RefCell<Option<Vec<(u64, ReadYours)>>>,
@@ -381,6 +387,9 @@ impl Default for StubHost {
             autostart: Cell::default(),
             opened: RefCell::default(),
             links: RefCell::default(),
+            copied: RefCell::default(),
+            clipboard_busy: Cell::default(),
+            files_shown: RefCell::default(),
             dir: tempfile::tempdir().unwrap(),
             reads: RefCell::default(),
         }
@@ -422,6 +431,17 @@ impl Host for StubHost {
             }
             None => Some(read()),
         }
+    }
+    fn copy_text(&self, text: &str) -> io::Result<()> {
+        if self.clipboard_busy.get() {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        self.copied.replace(Some(text.to_owned()));
+        Ok(())
+    }
+    fn show_file(&self, file: &Path) -> io::Result<()> {
+        self.files_shown.borrow_mut().push(file.to_path_buf());
+        Ok(())
     }
     fn open_url(&self, url: &str) -> io::Result<()> {
         self.links.borrow_mut().push(url.to_owned());

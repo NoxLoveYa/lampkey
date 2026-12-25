@@ -72,6 +72,12 @@ impl Host for Computer {
     fn presets_dir(&self) -> Option<PathBuf> {
         None
     }
+    fn copy_text(&self, _: &str) -> io::Result<()> {
+        Ok(())
+    }
+    fn show_file(&self, _: &Path) -> io::Result<()> {
+        Ok(())
+    }
     fn open_url(&self, _: &str) -> io::Result<()> {
         Ok(())
     }

@@ -131,6 +131,7 @@ impl App {
         match devices::state(&entry).action {
             Some(StateAction::InstallSdk) => self.install_for_device(&entry.id),
             Some(StateAction::Retry) => self.retry_devices(),
+            Some(StateAction::Test | StateAction::TestAgain) => self.start_test(&entry.id),
             None => {}
         }
     }

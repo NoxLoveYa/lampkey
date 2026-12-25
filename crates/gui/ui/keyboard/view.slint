@@ -1,6 +1,8 @@
+import { BoardTestView } from "board-test.slint";
 import { CalibrateView } from "calibrate.slint";
 import { CheckView } from "check.slint";
 import { KeysView } from "keys.slint";
+import { ReportView } from "report.slint";
 import { SetupView } from "setup.slint";
 import { KeyboardPage, KeyboardUi } from "state.slint";
 
@@ -11,4 +13,6 @@ export component KeyboardScreen inherits Rectangle {
     if KeyboardUi.page == KeyboardPage.check: CheckView { }
     if KeyboardUi.page == KeyboardPage.keys: KeysView { }
     if KeyboardUi.page == KeyboardPage.calibrate: CalibrateView { }
+    if KeyboardUi.page == KeyboardPage.test: BoardTestView { }
+    if KeyboardUi.page == KeyboardPage.report: ReportView { }
 }

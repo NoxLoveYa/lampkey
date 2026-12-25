@@ -84,6 +84,8 @@ pub enum Trouble {
     },
     /// The keyboard failed, in the daemon's words.
     Device(String),
+    /// It is lit once its test went well: why it is not, and what the button to the test says.
+    Untested(&'static str, &'static str),
 }
 
 /// The head of Lighting (5.1).
@@ -625,7 +627,8 @@ impl App {
                 offered: crate::devices::install_offer(d).is_some(),
             }),
             Some((_, DeviceStatus::Error(why))) => Some(Trouble::Device(why.clone())),
-            Some(_) => None,
+            Some((d, _)) => crate::devices::needs_test(d)
+                .map(|(why, action)| Trouble::Untested(why, action.label())),
         };
         Head {
             id: id.cloned(),

@@ -1,5 +1,6 @@
 //! The keyboard: its setup, the layout check, switches, the calibration and the driver.
 
+mod board_test;
 mod calibration;
 mod check;
 pub mod desk;

@@ -35,6 +35,7 @@ use crate::{
 };
 
 mod area;
+mod board_test;
 mod calibrate;
 mod card_menu;
 mod check;
@@ -87,6 +88,13 @@ pub enum Tag {
     /// A layout the check draws: `(device, layout id)`.
     CheckLayout(DeviceId, String),
     CheckCancel,
+    /// `StartBoardTest`: the introduction of the keyboard test.
+    TestStart(DeviceId),
+    TestAnswer(DeviceId),
+    /// The layout the test draws.
+    TestLayout(DeviceId),
+    /// `PutOffBoardTest`: the test ends without a report.
+    TestEnd,
     /// A request of `look::Session`: looks, drafts and the preset in use.
     Look(look::Tag),
     /// A copy of a look being made.
@@ -118,14 +126,18 @@ impl Tag {
         match self {
             Tag::Subscribe | Tag::Unsubscribe => "watch for changes",
             Tag::ListDevices => "list the keyboards",
-            Tag::Layout(_) | Tag::CheckLayout(..) | Tag::SwitchLayout(_) | Tag::CalLayout(_) => {
-                "load the keyboard layout"
-            }
+            Tag::Layout(_)
+            | Tag::CheckLayout(..)
+            | Tag::SwitchLayout(_)
+            | Tag::CalLayout(_)
+            | Tag::TestLayout(_) => "load the keyboard layout",
             Tag::CalShow(_) | Tag::CalEnd(_) => "calibrate the switch colour",
             Tag::SetSwitch(_) => "change the switch correction",
             Tag::Frame(..) => "read the key colours",
             Tag::SetOverride(_) => "change the layout",
             Tag::CheckStart(_) | Tag::CheckAnswer(_) | Tag::CheckCancel => "run the layout check",
+            Tag::TestStart(_) => "start the keyboard test",
+            Tag::TestAnswer(_) | Tag::TestEnd => "go on with the keyboard test",
             Tag::Look(_) => "change the look",
             Tag::Duplicate => "duplicate the look",
             Tag::Import => "import the look",
@@ -176,6 +188,7 @@ pub(crate) struct State {
     pub selection: Selection,
     pub pointer: (f32, f32),
     pub check: Option<check::Check>,
+    pub test: board_test::TestState,
     /// Choosing the keys of a preset, while that is open.
     pub mapping: Option<mapping::Session>,
     /// True once the winit hook reports physical keys; the text fallback then stays quiet.
@@ -302,6 +315,7 @@ impl App {
                 selection: Selection::default(),
                 pointer: (0.0, 0.0),
                 check: None,
+                test: board_test::TestState::default(),
                 mapping: None,
                 physical_keys: false,
                 session: Session::new(&data),
@@ -384,7 +398,7 @@ impl App {
             }
             // The tray's "install support" prompt, clicked while this window is open.
             Incoming::Event(Event::OpenInstall { provider }) => self.open_install(&provider),
-            Incoming::Event(Event::BoardTest { .. }) => {}
+            Incoming::Event(Event::BoardTest { device, state }) => self.test_event(&device, state),
             Incoming::Closed(why) => {
                 log::info!("daemon closed the pipe ({why}), closing the window");
                 self.flush_drafts();
@@ -413,7 +427,8 @@ impl App {
                 self.with_session(|s| s.reply(tag, response));
             }
             (tag, Response::Error(message)) => self.on_error(tag, &message),
-            (Tag::Subscribe | Tag::Unsubscribe | Tag::CheckCancel, Response::Ok) => {}
+            (Tag::Subscribe | Tag::Unsubscribe | Tag::CheckCancel | Tag::TestEnd, Response::Ok) => {
+            }
             (Tag::ListDevices, Response::Devices(list)) => self.devices_listed(list),
             (Tag::Layout(device), Response::Layout(layout)) => self.layout_arrived(&device, layout),
             (Tag::Frame(device, paint_gen), Response::Frame(frame)) => {
@@ -431,6 +446,10 @@ impl App {
             (Tag::CheckLayout(d, id), Response::Layout(layout)) => {
                 self.check_layout(&d, &id, layout)
             }
+            (Tag::TestStart(d) | Tag::TestAnswer(d), Response::BoardTest(state)) => {
+                self.test_replied(&d, state);
+            }
+            (Tag::TestLayout(d), Response::Layout(layout)) => self.test_layout(&d, layout),
             (Tag::Duplicate | Tag::Import, Response::Profile(profile)) => {
                 self.look_added(profile.id, &profile.name)
             }
@@ -465,6 +484,9 @@ impl App {
             Tag::CalLayout(d) => return self.cal_layout_refused(&d, message),
             Tag::CalShow(d) => return self.cal_show_refused(&d, message),
             Tag::CalEnd(_) => return,
+            // The test goes on with a plain keyboard in the picture; one that was over needs no end.
+            Tag::TestLayout(_) | Tag::TestEnd => return,
+            Tag::TestAnswer(_) if !self.test_answer_refused() => return,
             _ => {}
         }
         // Cancelling a check the daemon already ended is not worth the user's attention.
@@ -473,6 +495,7 @@ impl App {
         }
         match tag {
             Tag::CheckStart(_) | Tag::CheckAnswer(_) => self.close_check(false),
+            Tag::TestStart(_) => self.test_not_started(),
             // Only the GUI's own request failed: the daemon's check still runs.
             Tag::CheckLayout(..) => self.close_check(true),
             // The keyboard may not show what we drew, and the settings may not be what the screen says.

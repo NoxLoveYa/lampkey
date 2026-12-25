@@ -177,7 +177,7 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The layout check needs the key a person pressed by its position, not by what it types: winit reports
+/// The layout check and the keyboard test need the key a person pressed by its position, not by what it types: winit reports
 /// that as the physical key code (see `keymap`). A minimised window needs no frames.
 fn hook_window_events(app: &Rc<App>) {
     use winit::{
@@ -197,6 +197,7 @@ fn hook_window_events(app: &Rc<App>) {
                 PhysicalKey::Unidentified(_) => None,
             };
             app.check_physical_key(key);
+            app.test_physical_key(key);
         }
         if let WindowEvent::Focused(true) = event {
             app.refresh_reduced_motion();
