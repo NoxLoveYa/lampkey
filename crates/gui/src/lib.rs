@@ -81,10 +81,12 @@ pub struct Launch {
     pub install: Option<String>,
 }
 
-/// Runs until the window closes or the daemon goes away. Fails if no daemon answers.
-pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
+/// Runs until the window closes or the daemon goes away. Fails if no daemon answers; `answered` runs once one has
+/// replied to `Hello`, before anything else is done.
+pub fn run(launch: Launch, answered: impl FnOnce()) -> Result<(), Box<dyn Error>> {
     let mut stream = ipc::connect().map_err(|e| format!("cannot reach the Lampkey daemon: {e}"))?;
     let daemon = handshake(&mut stream, APP_VERSION)?;
+    answered();
     let (reader, writer) = client::split(stream)?;
 
     // Without the frameless window the native frame stays.

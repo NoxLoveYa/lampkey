@@ -22,7 +22,10 @@ use windows_sys::{
             Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom},
             SECURITY_ATTRIBUTES,
         },
-        Storage::FileSystem::{CreateDirectoryW, DELETE, FILE_FLAG_DELETE_ON_CLOSE},
+        Storage::FileSystem::{
+            CreateDirectoryW, DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_DELETE_ON_CLOSE,
+            FileDispositionInfo, SetFileInformationByHandle,
+        },
         System::LibraryLoader::{FindResourceW, LoadResource, LockResource, SizeofResource},
     },
     w,
@@ -121,8 +124,13 @@ fn resource(id: usize) -> Option<&'static [u8]> {
 }
 
 /// Starts a copy of this program, whose exe is `own`, from the temporary folder, so that its own can be deleted. The
-/// copy gets the handle that deletes it, for `delete_copy`.
-pub fn start_copy(own: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> io::Result<()> {
+/// copy gets the handle that deletes it, for `delete_copy`, and with `gone` also `/CLEAN=` and a handle that deletes
+/// that file, for `delete_handed`.
+pub fn start_copy(
+    own: &Path,
+    args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+    gone: Option<&Path>,
+) -> io::Result<()> {
     let exe = env::temp_dir().join(format!("{}.exe", random()?));
     fs::copy(own, &exe)?;
     let deletes = fs::OpenOptions::new()
@@ -132,23 +140,56 @@ pub fn start_copy(own: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>)
         .open(&exe)?;
     let handle = deletes.as_raw_handle();
     inherit(handle, true);
-    nuk_desktop::window::allow_any_foreground();
-    Command::new(&exe)
+    let mut command = Command::new(&exe);
+    command
         .args(args)
         .arg(format!("/MOVED={}", handle as usize))
-        .current_dir(env::temp_dir())
-        .spawn()
-        .map(drop)
+        .current_dir(env::temp_dir());
+    // Opened after the copy, which may not share a file with a handle that can delete it.
+    let gone = gone.map(deletable).transpose()?;
+    if let Some(gone) = &gone {
+        inherit(gone.as_raw_handle(), true);
+        command.arg(format!("/CLEAN={}", gone.as_raw_handle() as usize));
+    }
+    nuk_desktop::window::allow_any_foreground();
+    command.spawn().map(drop)
 }
 
-/// Deletes the other name `swap` gave the exe, as soon as the program that ran from it has ended: within a minute.
-pub fn delete_moved(file: &Path) {
+/// A handle to this very file that can delete it.
+fn deletable(file: &Path) -> io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .access_mode(DELETE)
+        .share_mode(SHARE_ALL)
+        .open(file)
+}
+
+/// In the copy: deletes the file the handle was opened on, and no other, as soon as the program that runs from it has
+/// ended: within a minute. It is gone when the handle closes, with this program at the latest.
+pub fn delete_handed(handle: usize) {
     for _ in 0..600 {
-        if fs::remove_file(file).is_ok() || !file.exists() {
+        if mark_deleted(handle).is_ok() {
             return;
         }
         thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// Windows refuses this for the file of a program that runs, and for a number that is no such handle.
+fn mark_deleted(handle: usize) -> io::Result<()> {
+    let delete = FILE_DISPOSITION_INFO { DeleteFile: true };
+    // SAFETY: reads the struct of the size given.
+    let done = unsafe {
+        SetFileInformationByHandle(
+            handle as HANDLE,
+            FileDispositionInfo,
+            (&raw const delete).cast(),
+            size_of_val(&delete) as u32,
+        )
+    };
+    if done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// In the copy, first: what it starts must not hold the handle too.
@@ -198,4 +239,45 @@ pub fn random() -> io::Result<String> {
         return Err(io::Error::other("Windows gave no random number."));
     }
     Ok(format!("{:032x}", u128::from_ne_bytes(random)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::Scratch;
+
+    #[test]
+    fn the_handle_deletes_the_file_it_was_opened_on_and_no_other() {
+        let scratch = Scratch::new("handed");
+        let (file, moved) = (scratch.0.join("out.exe"), scratch.0.join("moved.exe"));
+        fs::write(&file, "ours").unwrap();
+        let handle = deletable(&file).unwrap();
+        fs::rename(&file, &moved).unwrap();
+        fs::write(&file, "theirs").unwrap();
+        delete_handed(handle.as_raw_handle() as usize);
+        drop(handle);
+        assert!(!moved.exists());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "theirs");
+    }
+
+    #[test]
+    fn an_exe_is_deleted_by_the_handle_once_it_has_ended() {
+        let scratch = Scratch::new("handed-exe");
+        let exe = scratch.0.join("out.exe");
+        fs::copy(system_folder().join(r"System32\ping.exe"), &exe).unwrap();
+        let mut runs = Command::new(&exe)
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let handle = deletable(&exe).unwrap();
+        let raw = handle.as_raw_handle() as usize;
+        let while_it_runs = mark_deleted(raw);
+        runs.kill().unwrap();
+        runs.wait().unwrap();
+        delete_handed(raw);
+        drop(handle);
+        assert!(while_it_runs.is_err());
+        assert!(!exe.exists());
+    }
 }

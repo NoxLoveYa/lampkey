@@ -116,9 +116,10 @@ fn refuse(args: &Args, why: Why, code: i32) -> i32 {
 
 fn run(given: Vec<String>, args: Args) -> i32 {
     // Lampkey: the copy that deletes what a silent run moved out of the folder of the app.
-    if let Some(file) = &args.clean {
+    if let Some(handle) = args.clean {
+        private::keep(handle);
         args.moved.inspect(|handle| private::keep(*handle));
-        private::delete_moved(file);
+        private::delete_handed(handle);
         args.moved.inspect(|handle| private::delete_copy(*handle));
         return code::DONE;
     }
@@ -133,7 +134,7 @@ fn run(given: Vec<String>, args: Args) -> i32 {
     });
     if !args.silent
         && let Some((exe, _)) = &inside
-        && private::start_copy(exe, &given).is_ok()
+        && private::start_copy(exe, &given, None).is_ok()
     {
         return code::DONE;
     }
@@ -154,9 +155,25 @@ fn run(given: Vec<String>, args: Args) -> i32 {
 
 /// Lampkey: the other name of the exe is deleted once this program, which runs from it, has ended.
 fn delete_later(out: &Path) {
-    if let Err(error) = private::start_copy(out, [format!("/CLEAN={}", out.display())]) {
+    if let Err(error) = private::start_copy(out, [] as [&str; 0], Some(out)) {
         eprintln!("{} stays: {error}", out.display());
     }
+}
+
+/// Lampkey: `swap` could put no exe back at the path Windows lists. Nothing is removed, and it is said where the exe is:
+/// on stderr and in the log, that of `/LOG=` or the one that is kept of a failure.
+fn lost(exe: &Path, at: &Path, log: Option<&Path>) -> i32 {
+    let sentence = format!(
+        "Nothing was removed: {} could not be put back. It is now at {}",
+        exe.display(),
+        at.display()
+    );
+    eprintln!("{sentence}");
+    let log = log.map_or_else(engine::kept_log, Path::to_owned);
+    if let Err(error) = fs::write(log, format!("{sentence}\r\n")) {
+        eprintln!("{error}");
+    }
+    code::FAILED
 }
 
 /// One window for an app, whether it installs or removes.
@@ -171,9 +188,13 @@ fn silent(remove: bool, args: Args, inside: Option<(PathBuf, PathBuf)>) -> i32 {
         return code::BUSY;
     };
     // Lampkey: the exe of this program is in the folder that goes, and gets out of its way.
-    let out = inside
-        .filter(|_| remove)
-        .and_then(|(exe, folder)| swap::swap(&exe, &folder));
+    let out = match inside.filter(|_| remove) {
+        Some((exe, folder)) => match swap::swap(&exe, &folder) {
+            Ok(out) => out,
+            Err(at) => return lost(&exe, &at, args.log.as_deref()),
+        },
+        None => None,
+    };
     let code = work(remove, args);
     if let Some(out) = out {
         delete_later(&out);

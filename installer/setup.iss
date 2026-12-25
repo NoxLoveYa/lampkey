@@ -61,6 +61,8 @@ const
   TokenQuery = 8;
   TokenElevationType = 18;
   TokenElevationTypeFull = 2;
+  SynchronizeAccess = $100000;
+  StillRunning = $102; { WAIT_TIMEOUT }
 
 var
   { The daemon ran when setup closed it. }
@@ -93,6 +95,10 @@ external 'OpenProcessToken@advapi32.dll stdcall';
 function GetTokenInformation(Token: THandle; Kind: Integer; var Value: Cardinal; Size: Cardinal;
   var Needed: Cardinal): BOOL;
 external 'GetTokenInformation@advapi32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: Cardinal): Cardinal;
+external 'WaitForSingleObject@kernel32.dll stdcall';
+function SetEnvironmentVariable(Name, Value: String): BOOL;
+external 'SetEnvironmentVariableW@kernel32.dll stdcall';
 
 { Administrator rights beside a normal user (elevation.rs of the window). Setup and uninstaller write and run files in
   folders that user can write to, so they refuse. With UAC off or in the built-in account there is no such pair. }
@@ -115,8 +121,8 @@ begin
   if Result then
   begin
     Sentence := 'Start it again without ''Run as administrator''. {#AppName} installs for your account only.';
+    { Not SayWhy: with these rights nothing is written to a file that the command line names. }
     Log(Sentence);
-    SayWhy(Sentence);
     SuppressibleMsgBox(Sentence, mbError, MB_OK, IDOK);
   end;
 end;
@@ -329,6 +335,30 @@ begin
     Abort;
 end;
 
+{ The window that runs this removal (/WINDOWPID=, src\engine.rs) has not ended: only then is what TellWindow writes read.
+  unins000.exe run by itself has none. }
+function WindowLives: Boolean;
+var
+  Process: THandle;
+begin
+  Result := False;
+  Process := OpenProcess(SynchronizeAccess, False, StrToIntDef(ExpandConstant('{param:WINDOWPID}'), 0));
+  if Process = 0 then
+    Exit;
+  Result := WaitForSingleObject(Process, 0) = StillRunning;
+  CloseIt(Process);
+end;
+
+{ The window ran this removal with its own temporary folder in place of the user's, which the daemon must not keep. }
+procedure GiveBack(const Name: String);
+var
+  Real: String;
+begin
+  Real := GetEnv('SETUP_' + Name);
+  if Real <> '' then
+    SetEnvironmentVariable(Name, Real);
+end;
+
 { The removal failed with every file still there. ExecAsOriginalUser does not work here, and is not needed: an
   uninstaller with administrator rights beside a normal user does not come this far. }
 <event('DeinitializeUninstall')>
@@ -339,10 +369,18 @@ begin
   ReleaseHeldMutex;
   if DeletedFiles or not MayStartAgain then
     Exit;
-  { The window waits until everything this removal started has ended, so it starts the daemon itself. }
-  if ExpandConstant('{param:WINDOWFILE}') <> '' then
-    TellWindow('start ' + AskedExe)
-  else if not Exec(AskedExe, '--tray', ExtractFileDir(AskedExe), SW_HIDE, ewNoWait, Code) then
+  { The window waits until everything this removal started has ended, so it starts the daemon itself. One that was
+    ended meanwhile does not: then this does, and never both. }
+  if WindowLives then
+  begin
+    TellWindow('start ' + AskedExe);
+    Exit;
+  end;
+  GiveBack('TEMP');
+  GiveBack('TMP');
+  if Exec(AskedExe, '--tray', ExtractFileDir(AskedExe), SW_HIDE, ewNoWait, Code) then
+    Log('Started again: ' + AskedExe)
+  else
     Log('Starting it again failed: ' + AskedExe + ': ' + SysErrorMessage(Code));
 end;
 
@@ -509,10 +547,9 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupA
   ValueName: "{#AppName}"; ValueData: "02 00 00 00 00 00 00 00 00 00 00 00"; Tasks: autostart; Check: TasksAsked
 
 [UninstallDelete]
-; The exe of the old name, had it not gone at the update. The copy an uninstall.exe that was ended may leave
-; (src\swap.rs). The folder: with a new uninstall log, nothing says that setup made it.
+; The exe of the old name, had it not gone at the update. The folder: with a new uninstall log, nothing says that setup
+; made it.
 Type: files; Name: "{app}\{#OldAppExe}"
-Type: files; Name: "{app}\uninstall.exe.new"
 Type: dirifempty; Name: "{app}"
 
 #include "window.iss"

@@ -14,7 +14,7 @@ use crate::{
     engine::{Failure, Job, News, Step, Why},
     icon,
     installed::Installed,
-    refuse,
+    lost, refuse,
     window::{About, Ui},
     words::{self, Task},
 };
@@ -193,6 +193,23 @@ fn a_refusal_with_administrator_rights_writes_no_log() {
     assert!(!log.exists());
     refuse(&args, Why::DirArgument, code::UNKNOWN_ARGUMENT);
     assert!(log.exists());
+}
+
+#[test]
+fn an_exe_that_could_not_be_put_back_fails_and_is_named_in_the_log() {
+    let scratch = Scratch::new("lost");
+    let log = scratch.0.join("log.txt");
+    let code = lost(
+        r"C:\app\uninstall.exe".as_ref(),
+        r"C:\temp\out.exe".as_ref(),
+        Some(&log),
+    );
+    assert_eq!(code, code::FAILED);
+    assert!(
+        fs::read_to_string(&log)
+            .unwrap()
+            .contains(r"C:\temp\out.exe")
+    );
 }
 
 #[test]

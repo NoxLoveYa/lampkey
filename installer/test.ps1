@@ -261,6 +261,8 @@ function Get-Daemon([string]$Exe) {
         Where-Object { $_.ExecutablePath -eq $Exe -and $_.CommandLine -match '--tray\s*$' }
 }
 function Test-Nothing { -not (Get-Running | Where-Object ProcessName -in $appNames) }
+# The folder of the app of the first part holds what an installation puts there, and nothing else.
+function Test-Files { ((Get-ChildItem $app -Name | Sort-Object) -join ' ') -eq (($files | Sort-Object) -join ' ') }
 function Get-Autostart([string]$Name) {
     $item = Get-ItemProperty $run
     if ($item.PSObject.Properties[$Name]) { $item.$Name }
@@ -376,7 +378,7 @@ try {
 
     Write-Host 'A first installation, nothing running'
     Install $old
-    Assert (((Get-ChildItem $app -Name | Sort-Object) -join ' ') -eq (($files | Sort-Object) -join ' ')) "installed: $(Get-ChildItem $app -Name)"
+    Assert (Test-Files) "installed: $(Get-ChildItem $app -Name)"
     Assert ((Test-Nothing) -and -not (Get-Autostart $name)) 'nothing is started, and it does not start with Windows'
     Assert ((Test-Path $startMenu) -and (Get-ItemProperty $entry).UninstallString -eq "`"$app\uninstall.exe`" /REMOVE") `
         'it is in the Start menu, and Windows removes it with the window'
@@ -445,8 +447,7 @@ try {
             $now = Get-Daemon $installed
             $now -and $now.ProcessId -ne $first -and [Desk]::HasClass($daemonClass)
         }
-        Assert ((Test-Path $installed) -and (Test-Path "$app\uninstall.exe") -and (Test-Path $entry) -and
-            -not (Test-Path "$app\uninstall.exe.new")) "$($removal.Key): the app is still there, and runs again"
+        Assert ((Test-Path $entry) -and (Test-Files)) "$($removal.Key): the app is still there, and runs again"
     }
     Wait-For 'the uninstaller has ended' { -not (Get-Running | Where-Object ProcessName -notin $appNames) }
     Stop-Daemon
@@ -500,14 +501,37 @@ try {
     Wait-For 'its work begins' { Test-Working }
     [Desk]::Kill($removal)
     Wait-For 'what it started ends' { -not (Get-Running) }
-    Assert ((Test-Path "$app\uninstall.exe") -and (Test-Path $entry)) 'killed, it leaves uninstall.exe where it was'
+    Assert ((Test-Path "$app\uninstall.exe") -and (Test-Path $entry) -and (Test-Files)) `
+        'killed, it leaves uninstall.exe where it was, and nothing more'
     $holder.Dispose()
     $holder = $null
-    # What it left in the temporary folder, and a copy half written, as if it had been killed earlier.
+
+    Write-Host 'A silent removal killed after the app has quit, which then fails'
+    $daemon = Start-Daemon $installed
+    $held = [IO.File]::Open("$app\THIRD-PARTY.txt", 'Open', 'Read', 'Read')
+    $removal = [Desk]::Start("`"$app\uninstall.exe`" /REMOVE /SILENT")
+    # The uninstaller then waits 5 s for the held file, and gives up.
+    Wait-For 'Lampkey quits' { $null -ne [Desk]::Ended($daemon) }
+    Assert ($null -eq [Desk]::Ended($removal)) 'the window of the removal still waits'
+    [Desk]::Kill($removal)
+    Wait-For 'Lampkey runs again' { (Get-Daemon $installed) -and [Desk]::HasClass($daemonClass) }
+    Wait-For 'the uninstaller has ended' { -not (Get-Running | Where-Object ProcessName -notin $appNames) }
+    Assert (@(Get-Daemon $installed).Count -eq 1) 'the uninstaller started it again, once'
+    Assert ((Test-Path $entry) -and (Test-Files)) 'and the app is still there, with nothing more in its folder'
+    Stop-Daemon
+    $held.Close()
+
+    # What the killed ones left in the temporary folder, and somebody's file in the folder of the app, under the name the
+    # copy of uninstall.exe once had.
     Remove-Item "$temp\*" -Recurse -Force
-    Set-Content "$app\uninstall.exe.new" 'half'
+    Set-Content "$root\theirs.txt" 'theirs'
+    New-Item -ItemType HardLink "$app\uninstall.exe.new" -Target "$root\theirs.txt" | Out-Null
     $ended = Invoke-Silent "`"$app\uninstall.exe`" /SILENT"
-    Assert ($ended -eq 0 -and -not (Test-Path $app) -and -not (Test-Path $entry)) "which then removes it all, exit $ended"
+    Assert ($ended -eq 0 -and -not (Test-Path $installed) -and -not (Test-Path $entry)) "which then removes it all, exit $ended"
+    Assert (((Get-ChildItem $app -Name) -join ' ') -eq 'uninstall.exe.new' -and
+        (Get-Content "$root\theirs.txt") -eq 'theirs' -and (Get-Content "$app\uninstall.exe.new") -eq 'theirs') `
+        'but a file it did not make stays, and so does what it is a link to'
+    Remove-Item $app -Recurse
 
     Write-Host 'Start with Windows'
     Install $new '/TASKS=autostart'
