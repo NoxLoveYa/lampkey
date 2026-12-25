@@ -107,7 +107,7 @@ pub enum Request {
         frame: Frame,
     },
     /// The profile's current frame for the device's layout, uncorrected (see above). `Error` while it has none.
-    /// Reply: `Frame`.
+    /// Only for Lampkey's own window, as is `Topic::Preview`: anyone else gets `Error`. Reply: `Frame`.
     GetFrame {
         device: DeviceId,
     },
