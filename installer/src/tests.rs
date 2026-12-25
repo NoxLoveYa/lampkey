@@ -147,6 +147,48 @@ fn data_goes_only_when_it_is_chosen() {
     assert_eq!(jobs.borrow()[0].0, removes(false));
 }
 
+/// A size the icon has no frame of is a larger frame scaled down: not a smaller one scaled up, and no more see-through.
+#[test]
+fn the_icon_is_scaled_down_well() {
+    // Red, green and blue as far as they are seen, then how far.
+    let pixels = |size: usize| -> Vec<[f32; 4]> {
+        let image = icon::load(size as u32)
+            .to_rgba8()
+            .expect("the exe has an icon");
+        let seen = |p: &slint::Rgba8Pixel| {
+            let [r, g, b, a] = [p.r, p.g, p.b, p.a].map(f32::from);
+            [r * a / 255.0, g * a / 255.0, b * a / 255.0, a]
+        };
+        image.as_slice().iter().map(seen).collect()
+    };
+    // 150 px is no step of the icons of Windows, so it has no frame of its own.
+    let (large, small) = (256, 150);
+    let (from, got) = (pixels(large), pixels(small));
+    // Each pixel of the average of the 256 px frame: 256 parts of the large one lie on 150 of the small one.
+    let overlap = |of: usize, part: usize| {
+        ((of + 1) * large).min((part + 1) * small) - (of * large).max(part * small)
+    };
+    let parts = |of: usize| of * large / small..((of + 1) * large).div_ceil(small);
+    let mut off = 0.0;
+    for (at, pixel) in got.iter().enumerate() {
+        let (x, y) = (at % small, at / small);
+        for (channel, value) in pixel.iter().enumerate() {
+            let mut sum = 0.0;
+            for v in parts(y) {
+                for u in parts(x) {
+                    sum += from[v * large + u][channel] * (overlap(x, u) * overlap(y, v)) as f32;
+                }
+            }
+            off += (value - sum / (large * large) as f32).abs();
+        }
+    }
+    let off = off / (got.len() * 4) as f32;
+    assert!(
+        off < 1.0,
+        "{off} of 255 away from the 256 px frame, on average"
+    );
+}
+
 /// Every page as it can be, in both themes. The long ones have the longest words there may be.
 #[test]
 fn pictures() {
