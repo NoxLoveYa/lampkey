@@ -44,11 +44,9 @@ static FACTORIES: &[&dyn led_core::provider::ProviderFactory] = &[provider_wooti
 fn run_daemon(open_gui: bool) -> Result<(), Box<dyn std::error::Error>> {
     match daemon::claim() {
         Ok(daemon::Claim::Owner(daemon)) => {
-            // Before anything opens a file in the data folders, the log included.
-            let moves = platform::carry_over::data_dirs();
             logging::init(LogFile::Daemon, true);
             log::info!("Lampkey {} daemon starting", led_core::APP_VERSION);
-            moves.iter().for_each(platform::carry_over::Move::log);
+            platform::carry_over::log_unused_folders();
             daemon.run(open_gui, FACTORIES)
         }
         Ok(daemon::Claim::Running) => {

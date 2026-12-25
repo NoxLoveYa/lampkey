@@ -6,7 +6,7 @@ pub use nuk_desktop::autostart::Autostart;
 
 /// The value name; the installer writes and removes it too (installer/setup.iss). Releases up to 1.1.0 used another
 /// (`carry_over`).
-const APP_NAME: &str = "Lampkey";
+pub(crate) const APP_NAME: &str = "Lampkey";
 /// Autostart starts the daemon tray-only.
 const ARGS: [&str; 1] = ["--tray"];
 
@@ -18,6 +18,48 @@ pub fn entry(exe: &Path) -> io::Result<Autostart> {
 /// [`entry`] under another name, so tests never touch the real entry.
 pub(crate) fn named(name: &str, exe: &Path) -> io::Result<Autostart> {
     Autostart::new(name, exe, &ARGS)
+}
+
+/// Whether the Run key has a value `name`, on or turned off in Task Manager: [`Autostart::is_enabled`] says no to one
+/// turned off, as it does to none.
+#[cfg(windows)]
+pub(crate) fn is_listed(name: &str) -> io::Result<bool> {
+    use std::ptr::null_mut;
+
+    use widestring::U16CString;
+    use windows_sys::Win32::{
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS},
+        System::Registry::{HKEY_CURRENT_USER, RRF_RT_ANY, RegGetValueW},
+    };
+
+    let wide = |text: &str| {
+        U16CString::from_str(text).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
+    };
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Run")?;
+    let value = wide(name)?;
+    // SAFETY: both texts end in 0, and neither the type nor the data is asked for.
+    let code = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_ANY,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+        )
+    };
+    match code {
+        ERROR_SUCCESS => Ok(true),
+        ERROR_FILE_NOT_FOUND => Ok(false),
+        _ => Err(io::Error::from_raw_os_error(code.cast_signed())),
+    }
+}
+
+/// No Run key, and [`entry`] has said so by then.
+#[cfg(not(windows))]
+pub(crate) fn is_listed(_name: &str) -> io::Result<bool> {
+    Ok(false)
 }
 
 #[cfg(all(test, windows))]

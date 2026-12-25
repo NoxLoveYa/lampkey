@@ -377,10 +377,8 @@ Type: dirifempty; Name: "{app}"
 #include "window.iss"
 
 [Code]
-{ ---- After window.iss, which has deleted the first data folder by now. ---- }
+{ ---- The autostart entries, after window.iss. ---- }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var
-  Data: String;
 begin
   if CurUninstallStep <> usPostUninstall then
     Exit;
@@ -389,13 +387,4 @@ begin
     RemoveAutostart('{#AppName}');
   if AutostartIsOurs('{#OldName}', '{#OldAppExe}') then
     RemoveAutostart('{#OldName}');
-  if DeletesData and not DaemonRunning then
-  begin
-    Data := DataFolder(ExpandConstant('{#LocalDataDir}'), ExpandConstant('{#OldLocalDataDir}'));
-    if Look(Data) <> ThereNothing then
-    begin
-      TellWindow('step data');
-      DeleteData(Data);
-    end;
-  end;
 end;
