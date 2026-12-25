@@ -245,7 +245,7 @@ pub fn run(
     let tray = Tray::new(&handle.tray, resource, on_event.clone()).or_else(|e| {
         log::warn!("cannot show the tray with its icon resource ({e}); using a plain icon");
         let plain = IconImage::Rgba {
-            data: [0x60, 0xb6, 0xfa, 0xff].repeat(16 * 16),
+            data: [0xff, 0xb5, 0x2e, 0xff].repeat(16 * 16),
             width: 16,
             height: 16,
         };
