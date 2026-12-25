@@ -168,7 +168,9 @@ export component BoardTestView inherits StageScreen {
 
                     Progress {
                         value: KeyboardUi.test-part;
-                        label: KeyboardUi.test-line;
+                        // The keys go to another window: say so, or the test seems stuck.
+                        label: root.pressing && !root.listens ? "Click this window first, so that it sees your keys."
+                            : KeyboardUi.test-line;
                         text: KeyboardUi.test-part-text;
                     }
                 }

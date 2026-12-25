@@ -101,6 +101,22 @@ fn ask_of(key: KeyId) -> KeyAsk {
     }
 }
 
+/// A key as a person calls it: `KeyA` is "A", `ShiftLeft` "Shift Left".
+fn key_name(key: KeyId) -> String {
+    let id = key.to_string();
+    if let Some(rest) = id.strip_prefix("Key").or_else(|| id.strip_prefix("Digit")) {
+        return rest.to_owned();
+    }
+    let mut name = String::new();
+    for c in id.chars() {
+        if c.is_ascii_uppercase() && !name.is_empty() {
+            name.push(' ');
+        }
+        name.push(c);
+    }
+    name
+}
+
 fn answer_name(answer: TestAnswer) -> String {
     match answer {
         TestAnswer::Yes => "yes".into(),
@@ -267,19 +283,23 @@ impl Flow {
                         self.note(format!("{n}: pressed {pressed}"));
                         self.wrong_keys
                             .push(format!("lit {key}, pressed {pressed}"));
-                        self.finding(format!("Key {key}: {pressed} was pressed for it."));
+                        self.finding(format!(
+                            "{} was lit, but {} was pressed.",
+                            key_name(key),
+                            key_name(pressed)
+                        ));
                     }
                     (_, Nothing) => {
                         self.note(format!("{n}: nothing lit"));
                         self.wrong_keys.push(format!("lit {key}, nothing lit"));
-                        self.finding(format!("Key {key} does not light."));
+                        self.finding(format!("{} did not light.", key_name(key)));
                     }
                     (KeyAsk::Look, Yes) => self.note(format!("{n}: seen")),
                     (KeyAsk::Look, Other) => {
                         self.note(format!("{n}: another key is lit"));
                         self.wrong_keys
                             .push(format!("lit {key}, another key is lit"));
-                        self.finding(format!("Key {key}: another key lights instead."));
+                        self.finding(format!("Another key lit instead of {}.", key_name(key)));
                     }
                     _ => return refused(),
                 }
