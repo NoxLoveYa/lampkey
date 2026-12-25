@@ -17,6 +17,7 @@ platform = { path = "crates/platform" }
 daemon = { path = "crates/daemon" }
 gui = { path = "crates/gui" }
 provider-wooting = { path = "crates/provider-wooting" }
+provider-qwertykey = { path = "crates/provider-qwertykey" }
 catalog = { path = "crates/catalog" }
 effects = { path = "crates/effects" }
 # The kit: the widgets and the window of the app (crates/gui), the tray, autostart and instance lock (crates/platform).
