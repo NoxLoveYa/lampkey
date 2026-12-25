@@ -242,6 +242,26 @@ fn pictures() {
     shot(&dir, "7-longer-failed-150");
 }
 
+// led-setter: a picture drawn half a pixel off has its border on the left and above, and none on the other two sides.
+// 64 px at 100 % to 200 %.
+#[test]
+fn the_icon_is_whole() {
+    for size in [64, 80, 96, 112, 128] {
+        let pixels = icon::load(size).to_rgba8().expect("the exe has an icon");
+        let at = |x: u32, y: u32| pixels.as_slice()[(y * size + x) as usize];
+        let last = size - 1;
+        // The straight part of each side, from the outside in: the corners are round, and the keys further in.
+        for along in size / 4..size * 3 / 4 {
+            for deep in 0..4 {
+                let left = at(deep, along);
+                assert_eq!(left, at(last - deep, along), "right side at {size} px");
+                assert_eq!(left, at(along, deep), "top side at {size} px");
+                assert_eq!(left, at(along, last - deep), "bottom side at {size} px");
+            }
+        }
+    }
+}
+
 fn both(ui: &Ui, dir: &std::path::Path, name: &str) {
     for (theme, dark) in [("dark", true), ("light", false)] {
         ui.window.global::<Tokens>().set_dark(dark);
