@@ -31,6 +31,9 @@ MinVersion=10.0.17763
 DisableProgramGroupPage=yes
 SetupIconFile={#AppIcon}
 UninstallDisplayIcon={app}\{#AppExe}
+; Not for file types: after an installation and after a removal Windows is told to read icons again. Without it an update
+; with a new icon may leave the old one at 64 px and more.
+ChangesAssociations=yes
 OutputBaseFilename=package
 Compression=lzma2/max
 SolidCompression=yes
