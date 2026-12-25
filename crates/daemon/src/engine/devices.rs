@@ -91,6 +91,7 @@ impl Device {
             caps: self.live.as_ref().map(|l| l.info.caps),
             sdk_offer: self.offer.clone().map(Box::new),
             switch: self.live.as_ref().and_then(|l| l.switch.clone()),
+            test: None,
         }
     }
 

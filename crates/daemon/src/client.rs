@@ -63,6 +63,7 @@ enum EventKey {
     ActiveProfile,
     Provider(String),
     OpenInstall(String),
+    BoardTest(DeviceId),
 }
 
 fn key_of(event: &Event) -> EventKey {
@@ -71,6 +72,7 @@ fn key_of(event: &Event) -> EventKey {
         Event::OpenInstall { provider } => EventKey::OpenInstall(provider.clone()),
         Event::DeviceChanged(entry) => EventKey::Device(entry.id.clone()),
         Event::DeviceRemoved(id) => EventKey::Device(id.clone()),
+        Event::BoardTest { device, .. } => EventKey::BoardTest(device.clone()),
         Event::Preview { device, .. } => EventKey::Preview(device.clone()),
         Event::ProfilesChanged => EventKey::ProfilesChanged,
         Event::ActiveProfile(_) => EventKey::ActiveProfile,
@@ -169,6 +171,7 @@ mod tests {
             caps: None,
             sdk_offer: None,
             switch: None,
+            test: None,
         }
     }
 

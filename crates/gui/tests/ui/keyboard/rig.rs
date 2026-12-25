@@ -106,6 +106,7 @@ pub fn device(
         }),
         sdk_offer: None,
         switch: switch.map(Arc::new),
+        test: None,
     }
 }
 

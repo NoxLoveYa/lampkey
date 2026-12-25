@@ -94,6 +94,11 @@ impl Engine {
                 plain,
             } => self.show_calibration(client, &device, pattern, &plain),
             Request::EndCalibration { device } => self.end_calibration_request(client, &device),
+            Request::StartBoardTest { .. }
+            | Request::BoardTestAnswer { .. }
+            | Request::PutOffBoardTest { .. } => {
+                Response::Error("the keyboard test is not supported yet".into())
+            }
             // Answered by the IPC server before it reaches the engine.
             Request::Hello { .. } | Request::OpenGui => {
                 Response::Error("not a device request".into())

@@ -384,6 +384,7 @@ impl App {
             }
             // The tray's "install support" prompt, clicked while this window is open.
             Incoming::Event(Event::OpenInstall { provider }) => self.open_install(&provider),
+            Incoming::Event(Event::BoardTest { .. }) => {}
             Incoming::Closed(why) => {
                 log::info!("daemon closed the pipe ({why}), closing the window");
                 self.flush_drafts();

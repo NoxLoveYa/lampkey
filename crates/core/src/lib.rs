@@ -3,6 +3,7 @@
 //! key mapping), switch colour correction (`switches`, `switch_index`), and the IPC messages with their framing.
 //! The code that renders effects is in the `effects` crate, which depends on this one.
 
+pub mod board_test;
 pub mod color;
 pub mod device;
 pub mod devices_file;

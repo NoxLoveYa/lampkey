@@ -130,6 +130,7 @@ mod tests {
             }),
             sdk_offer: None,
             switch: switch.map(std::sync::Arc::new),
+            test: None,
         }
     }
 

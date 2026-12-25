@@ -134,6 +134,7 @@ impl Rig {
             caps: None,
             sdk_offer: offer.map(Box::new),
             switch: None,
+            test: None,
         };
         self.app
             .handle(Incoming::Event(Event::DeviceChanged(entry)));

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
+    board_test::{BoardTestState, TestAnswer},
     color::{Frame, Rgb},
     device::{DeviceEntry, Event, LayoutCheckState, Topic},
     key::KeyId,
@@ -27,7 +28,9 @@ use crate::{
 /// 8: the space bar is five slots `Space.1..5` on 60 / 80 % boards: frames grow by 4 and messages carry `Space.n` key text.
 /// 9: `EffectSpec::Scene`, `Layer::blend`; `ShowCalibration::plain`, the keys left out of the correction (left out when empty).
 /// 10: `settings` in `EffectSpec`.
-pub const PROTOCOL: u32 = 10;
+/// 11: the keyboard test: `DeviceEntry::test`, `Request::{StartBoardTest, BoardTestAnswer, PutOffBoardTest}`,
+/// `Event::BoardTest`.
+pub const PROTOCOL: u32 = 11;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
@@ -228,6 +231,24 @@ pub enum Request {
     EndCalibration {
         device: DeviceId,
     },
+
+    /// The keyboard test (protocol 11, `core::board_test`), for a board with a `DeviceEntry::test`. Starts it, or
+    /// starts it over. While it runs the board shows the test and nothing else. It ends with its `Done` state, with
+    /// `PutOffBoardTest`, or when the connection that started it closes. `Error` while a layout check or a calibration
+    /// runs on the board, or a test of another connection does. Reply: `BoardTest`.
+    StartBoardTest {
+        device: DeviceId,
+    },
+    /// The answer to the step last shown. Reply: `BoardTest` (the next step or the report), or `Error` for an answer
+    /// the step does not take.
+    BoardTestAnswer {
+        device: DeviceId,
+        answer: TestAnswer,
+    },
+    /// `Not now`: ends a running test without a report and marks a `New` board `Later`. Reply: `Ok`.
+    PutOffBoardTest {
+        device: DeviceId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -242,6 +263,7 @@ pub enum Response {
     Layout(Layout),
     Frame(Frame),
     LayoutCheck(LayoutCheckState),
+    BoardTest(BoardTestState),
     Profiles(ProfileList),
     Profile(Profile),
     Settings(Settings),
@@ -490,6 +512,7 @@ mod tests {
             }),
             sdk_offer: None,
             switch: None,
+            test: None,
         }
     }
 

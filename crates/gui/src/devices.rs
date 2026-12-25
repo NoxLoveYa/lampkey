@@ -248,6 +248,7 @@ mod tests {
             }),
             sdk_offer: None,
             switch: None,
+            test: None,
         }
     }
 
