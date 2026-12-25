@@ -1,0 +1,68 @@
+name: Test my keyboard
+description: Tell us which keyboard you have and whether you can try test builds.
+title: "Test my keyboard: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        led-setter is a Windows app, and today it works with Wooting keyboards only. This form tells us which other keyboards people have and who could try one. It does not mean your keyboard will be supported.
+
+        Issues are public. Please do not post serial numbers.
+  - type: input
+    id: model
+    attributes:
+      label: Brand and exact model
+      description: As written on the box, the label under the keyboard or the maker's website.
+    validations:
+      required: true
+  - type: dropdown
+    id: layout
+    attributes:
+      label: Layout
+      description: ISO has a tall Enter key and an extra key next to the left Shift. ANSI has a wide, one-row Enter key. JIS is the Japanese layout.
+      options:
+        - "ANSI"
+        - "ISO"
+        - "JIS"
+        - "Not sure"
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How do you connect it?
+      options:
+        - "USB cable"
+        - "Wireless USB receiver"
+        - "Bluetooth"
+        - "Not sure"
+    validations:
+      required: true
+  - type: dropdown
+    id: testing
+    attributes:
+      label: Can you run test builds of the app?
+      description: A test build is an unsigned Windows program, so Windows may warn you before it runs.
+      options:
+        - "Yes"
+        - "No"
+        - "Not sure"
+    validations:
+      required: true
+  - type: input
+    id: software
+    attributes:
+      label: Which lighting program do you use now?
+      description: For example the maker's own app or OpenRGB. Write "none" if you use none.
+  - type: input
+    id: usb-id
+    attributes:
+      label: USB vendor and product id
+      description: |
+        Optional, it helps a developer identify the keyboard. In Windows, open Device Manager, expand "Keyboards", double-click an entry, open the "Details" tab and pick "Hardware Ids". Copy only the `VID_xxxx&PID_xxxx` part. If there are several entries, unplug the keyboard to see which one disappears. If you see no such part, leave this empty.
+      placeholder: VID_xxxx&PID_xxxx
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Optional. For example a link to the maker's SDK, or to an OpenRGB page about this keyboard. No serial numbers.
