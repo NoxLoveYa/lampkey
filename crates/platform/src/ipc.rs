@@ -4,8 +4,12 @@
 use std::io;
 
 #[cfg(windows)]
+mod peer;
+#[cfg(windows)]
 mod pipe;
 
+#[cfg(windows)]
+pub use peer::peer_is_this_program;
 #[cfg(windows)]
 pub use pipe::{IpcHalf, IpcListener, IpcStream, split};
 
@@ -56,6 +60,11 @@ pub fn connect() -> io::Result<IpcStream> {
 
 #[cfg(not(windows))]
 pub fn connect_labeled(_: Option<&str>) -> io::Result<IpcStream> {
+    crate::unsupported()
+}
+
+#[cfg(not(windows))]
+pub fn peer_is_this_program(_: &IpcStream) -> io::Result<bool> {
     crate::unsupported()
 }
 

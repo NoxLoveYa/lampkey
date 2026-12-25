@@ -9,9 +9,10 @@ use std::{
 
 use led_core::{
     APP_VERSION,
+    device::Topic,
     ipc::{IpcError, PROTOCOL, Request, Response, read_frame, write_frame},
 };
-use platform::ipc::IpcListener;
+use platform::ipc::{IpcListener, IpcStream};
 
 use crate::{
     client::{Client, Outbox},
@@ -34,6 +35,9 @@ pub fn serve(
     opener: Arc<impl OpenGui + Send + Sync + 'static>,
     engine: EngineHandle,
 ) {
+    if cfg!(feature = "smoke-clients") {
+        log::warn!("built with smoke-clients: every program gets the keyboard's frames and keys");
+    }
     let mut failures = 0u32;
     let mut backoff = ACCEPT_BACKOFF_START;
     loop {
@@ -49,8 +53,9 @@ pub fn serve(
                 let spawned = thread::Builder::new()
                     .name("lampkey-ipc-client".into())
                     .spawn(move || {
+                        let own_program = own_program(&stream);
                         let (reader, writer) = platform::ipc::split(stream);
-                        match run_client(reader, writer, opener.as_ref(), &engine) {
+                        match run_client(reader, writer, own_program, opener.as_ref(), &engine) {
                             Ok(()) => log::debug!("ipc client left"),
                             Err(e) => log::warn!("ipc client dropped: {e}"),
                         }
@@ -73,10 +78,24 @@ pub fn serve(
     }
 }
 
+/// Whether this client may get frames and keys: Lampkey's own window, which runs the daemon's executable. A client
+/// that cannot be identified may not.
+fn own_program(stream: &IpcStream) -> bool {
+    // The hardware smoke tools are programs of their own.
+    if cfg!(feature = "smoke-clients") {
+        return true;
+    }
+    platform::ipc::peer_is_this_program(stream).unwrap_or_else(|e| {
+        log::warn!("cannot tell which program is on the pipe: {e}");
+        false
+    })
+}
+
 /// Serves one GUI until it leaves: this thread reads and answers, a second one writes what is queued for the client.
 fn run_client<R: Read, W: Write + Send + 'static>(
     mut reader: R,
     writer: W,
+    own_program: bool,
     opener: &impl OpenGui,
     engine: &EngineHandle,
 ) -> Result<(), IpcError> {
@@ -85,7 +104,7 @@ fn run_client<R: Read, W: Write + Send + 'static>(
     thread::Builder::new()
         .name("lampkey-ipc-writer".into())
         .spawn(move || write_loop(&outbox, writer))?;
-    let result = handle_client(&mut reader, &client, opener, engine);
+    let result = handle_client(&mut reader, &client, own_program, opener, engine);
     client.outbox.close();
     engine.client_gone(client.id);
     result
@@ -106,6 +125,7 @@ fn write_loop(outbox: &Outbox, mut writer: impl Write) {
 fn handle_client(
     reader: &mut impl Read,
     client: &Client,
+    own_program: bool,
     opener: &impl OpenGui,
     engine: &EngineHandle,
 ) -> Result<(), IpcError> {
@@ -123,9 +143,14 @@ fn handle_client(
             }
             Err(e) => return Err(e),
         };
-        client
-            .outbox
-            .push_reply(answer(request, client, opener, engine, &mut greeted));
+        client.outbox.push_reply(answer(
+            request,
+            client,
+            own_program,
+            opener,
+            engine,
+            &mut greeted,
+        ));
     }
 }
 
@@ -141,6 +166,7 @@ fn loggable(text: &str) -> String {
 fn answer(
     request: Request,
     client: &Client,
+    own_program: bool,
     opener: &impl OpenGui,
     engine: &EngineHandle,
     greeted: &mut bool,
@@ -170,6 +196,10 @@ fn answer(
             Ok(()) => Response::Ok,
             Err(e) => Response::Error(format!("cannot open the GUI: {e}")),
         },
+        // Everything that carries frames or keys: a frame shows what a reactive look was told.
+        Request::Subscribe(Topic::Preview) | Request::GetFrame { .. } if !own_program => {
+            Response::Error("only Lampkey's window gets frames and keys".into())
+        }
         device_request => engine.request(client, device_request),
     }
 }
@@ -178,7 +208,7 @@ fn answer(
 mod tests {
     use std::{cell::Cell, io::Cursor};
 
-    use led_core::{LayoutStatus, device::Topic};
+    use led_core::LayoutStatus;
 
     use super::*;
     use crate::engine::fake::{Fake, FakeBoard, spawn_engine};
@@ -208,7 +238,7 @@ mod tests {
             write_frame(&mut input, r).unwrap();
         }
         let client = Client::new();
-        let result = handle_client(&mut Cursor::new(input), &client, opener, &engine());
+        let result = handle_client(&mut Cursor::new(input), &client, true, opener, &engine());
         let replies = std::iter::from_fn(|| client.outbox.try_next()).collect();
         (replies, result)
     }
@@ -394,7 +424,7 @@ mod tests {
         };
 
         use super::*;
-        use crate::engine::fake::{PID, VID};
+        use crate::engine::fake::{PID, RecordingHost, VID, spawn_engine_with};
 
         #[derive(Default)]
         struct Opened(AtomicU32);
@@ -410,6 +440,7 @@ mod tests {
             fake: Fake,
             engine: EngineHandle,
             opened: Arc<Opened>,
+            host: Arc<RecordingHost>,
             label: String,
         }
 
@@ -422,7 +453,11 @@ mod tests {
                     NEXT.fetch_add(1, Ordering::SeqCst)
                 );
                 let fake = Fake::new(vec![FakeBoard::new("A", "ansi", LayoutStatus::Guessed)]);
-                let engine = spawn_engine(&fake, installed, None).0;
+                let host = Arc::new(RecordingHost::default());
+                let engine = spawn_engine_with(&fake, installed, |config| {
+                    config.host = host.clone();
+                })
+                .0;
                 let opened = Arc::new(Opened::default());
                 let listener = ipc::bind_labeled(Some(&label)).unwrap();
                 thread::spawn({
@@ -433,6 +468,7 @@ mod tests {
                     fake,
                     engine,
                     opened,
+                    host,
                     label,
                 }
             }
@@ -500,6 +536,96 @@ mod tests {
 
         fn id() -> DeviceId {
             DeviceId("fake:A".into())
+        }
+
+        const CLIENT_PIPE: &str = "LAMPKEY_TEST_CLIENT_PIPE";
+        const CLIENT_EXPECTS: &str = "LAMPKEY_TEST_CLIENT_EXPECTS";
+
+        /// The client of the two tests below, in a process of its own: they run this test binary, or a copy of it.
+        #[test]
+        #[ignore = "started by the tests of who gets frames and keys"]
+        fn client_process() {
+            let label = std::env::var(CLIENT_PIPE).expect("started by another test");
+            let expects = std::env::var(CLIENT_EXPECTS).unwrap();
+            let (reader, writer) = ipc::split(ipc::connect_labeled(Some(&label)).unwrap());
+            let mut wire = Wire { reader, writer };
+            wire.hello();
+            wire.send(&Request::Subscribe(Topic::Preview));
+            // Read as they come: a refused client must not be sent an event either.
+            let subscribed: Response = read_frame(&mut wire.reader).unwrap();
+            if expects == "both" {
+                // The first frame may come before the reply.
+                let other: Response = read_frame(&mut wire.reader).unwrap();
+                assert!(
+                    matches!(
+                        (&subscribed, &other),
+                        (Response::Ok, Response::Event(Event::Preview { .. }))
+                            | (Response::Event(Event::Preview { .. }), Response::Ok)
+                    ),
+                    "{subscribed:?}, {other:?}"
+                );
+                let frame = wire.call(Request::GetFrame { device: id() });
+                assert!(matches!(frame, Response::Frame(_)), "{frame:?}");
+            } else {
+                let refused =
+                    Response::Error("only Lampkey's window gets frames and keys".to_owned());
+                assert_eq!(subscribed, refused);
+                wire.send(&Request::GetFrame { device: id() });
+                assert_eq!(
+                    read_frame::<_, Response>(&mut wire.reader).unwrap(),
+                    refused
+                );
+                // Everything else stays open to it, and still no event follows.
+                wire.send(&Request::SetStaticColor {
+                    device: id(),
+                    color: Rgb::WHITE,
+                });
+                for _ in 0..3 {
+                    assert!(
+                        !read_frame::<_, Response>(&mut wire.reader)
+                            .unwrap()
+                            .is_event()
+                    );
+                    wire.send(&Request::ListDevices);
+                }
+            }
+        }
+
+        fn run_client_process(program: &std::path::Path, rig: &Rig, expects: &str) {
+            let (_, module) = module_path!().split_once("::").unwrap();
+            let output = std::process::Command::new(program)
+                .args(["--exact", &format!("{module}::client_process"), "--ignored"])
+                .env(CLIENT_PIPE, &rig.label)
+                .env(CLIENT_EXPECTS, expects)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && said.contains("1 passed"),
+                "{said}"
+            );
+        }
+
+        /// The window is a second process of the daemon's executable.
+        #[test]
+        fn another_process_of_this_program_gets_frames_and_keys() {
+            let rig = Rig::new(true);
+            rig.usb(true);
+            run_client_process(&std::env::current_exe().unwrap(), &rig, "both");
+            assert_eq!(rig.host.input.lock().unwrap().first(), Some(&true));
+        }
+
+        #[cfg(not(feature = "smoke-clients"))]
+        #[test]
+        fn another_program_gets_neither_and_keys_are_not_read() {
+            let rig = Rig::new(true);
+            rig.usb(true);
+            // The same code under another path is another program.
+            let dir = tempfile::tempdir().unwrap();
+            let other = dir.path().join("other.exe");
+            std::fs::copy(std::env::current_exe().unwrap(), &other).unwrap();
+            run_client_process(&other, &rig, "neither");
+            assert!(rig.host.input.lock().unwrap().is_empty());
         }
 
         #[test]
@@ -822,7 +948,7 @@ mod tests {
         let opener = CountingOpener(Cell::new(0), false);
         let client = Client::new();
         assert!(matches!(
-            handle_client(&mut Cursor::new(bytes), &client, &opener, &engine()),
+            handle_client(&mut Cursor::new(bytes), &client, true, &opener, &engine()),
             Err(IpcError::Json(_))
         ));
     }

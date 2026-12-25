@@ -7,6 +7,10 @@ repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[features]
+# For the hardware smoke tools in examples/ only: every program on the pipe gets frames and keys. Never in a release.
+smoke-clients = []
+
 [dependencies]
 led-core.workspace = true
 effects = { path = "../effects" }

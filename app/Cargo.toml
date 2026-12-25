@@ -12,6 +12,10 @@ description = "Keyboard RGB lighting control"
 name = "lampkey"
 path = "src/main.rs"
 
+[features]
+# See crates/daemon/Cargo.toml. Never in a release.
+smoke-clients = ["daemon/smoke-clients"]
+
 [dependencies]
 led-core.workspace = true
 catalog.workspace = true

@@ -1,8 +1,12 @@
 //! Hardware check of the key source: subscribes to the preview stream of a running daemon and prints the keys that
 //! are down whenever they change, for 10 seconds (or the number of seconds given). Press keys while it runs.
 //!
+//! The daemon gives keys to Lampkey's own window only, so it has to be built to admit this tool. That build is never
+//! shipped: build again without the feature before `scripts\installer.ps1` packages `target\release`.
+//!
 //! ```text
-//! LAMPKEY_INSTANCE=<label> lampkey.exe --tray
+//! cargo build -p lampkey --release --features smoke-clients
+//! LAMPKEY_INSTANCE=<label> target\release\lampkey.exe --tray
 //! LAMPKEY_INSTANCE=<label> cargo run -p daemon --example key_smoke --release [-- <seconds>]
 //! ```
 //!
