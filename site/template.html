@@ -214,7 +214,7 @@
       </div>
     </form>
     <div class="slot effects__stage" aria-hidden="true"></div>
-    <p class="effects__note" data-part data-calm="0.055">Reactive effects listen to presses through Raw Input. Presses are never stored or sent.</p>
+    <p class="effects__note" data-part data-calm="0.055">Reactive effects listen to presses through Raw Input and, on some keyboards, the keyboard's own key reports. Presses are never stored or sent.</p>
   </section>
 
   <section class="page presets" id="presets" data-title="Presets: ready-made lighting for Lampkey" data-description="Browse the Lampkey preset library. Every preset plays live on a lit keyboard, and each one is a plain JSON file you can download." aria-labelledby="opening-h" hidden>
@@ -267,6 +267,7 @@
         <li><a href="https://github.com/NoxLoveYa/lampkey">GitHub</a></li>
         <li><a href="https://github.com/NoxLoveYa/lampkey/releases/latest">Releases</a></li>
         <li><a href="https://github.com/NoxLoveYa/lampkey/issues">Issues</a></li>
+        <li><a class="made" href="https://slint.dev"><img src="MadeWithSlint-logo-dark.svg" width="105" height="48" alt="Made with Slint"></a></li>
       </ul>
       <p>&copy; 2026 Lampkey, MIT or Apache-2.0</p>
     </footer>
@@ -343,17 +344,18 @@
         <p class="well" id="install-light" aria-live="polite">Dark until you agree in step 2.</p>
       </li>
     </ol>
+    <footer class="install__foot" data-part="fade"><a class="made" href="https://slint.dev"><img src="MadeWithSlint-logo-dark.svg" width="105" height="48" alt="Made with Slint"></a></footer>
   </section>
 
   <section class="page faq" id="questions" data-title="Questions about Lampkey" data-description="Which keyboards work, what it costs, why Windows warns you, and what reactive lighting reads from your keys." aria-labelledby="faq-h" hidden>
     <h1 class="faq__title" id="faq-h" data-part data-calm="0.1">Questions</h1>
     <div class="slot faq__stage" aria-hidden="true"></div>
     <div class="faq__list" data-part>
-      <details name="faq" data-board="vendors" open><summary>Which keyboards work?</summary><div class="answer" data-calm="0.1"><p id="vendors">The vendors listed in the signed driver catalog.</p><p class="lead">More vendors arrive as drivers in the signed catalog.</p></div></details>
+      <details name="faq" data-board="vendors" open><summary>Which keyboards work?</summary><div class="answer" data-calm="0.1"><p id="vendors">The brands Lampkey has built-in support for.</p><p class="lead">Other brands need support added in a new version of Lampkey.</p></div></details>
       <details name="faq" data-board="free"><summary>Does it cost anything?</summary><div class="answer" data-calm="0.1"><p>No. It is open source under MIT or Apache-2.0.</p><div class="row"><a class="cap" href="https://github.com/NoxLoveYa/lampkey/releases/latest">Get the latest release</a></div></div></details>
       <details name="faq" data-board="warning"><summary>Why does Windows warn me?</summary><div class="answer" data-calm="0.1"><p>Releases are unsigned until SignPath signing is set up, so SmartScreen warns.</p></div></details>
       <details name="faq" data-board="windows"><summary>Does it run on Mac or Linux?</summary><div class="answer" data-calm="0.1"><p>No. Lampkey is a Windows app.</p></div></details>
-      <details name="faq" data-board="keys"><summary>What does reactive lighting read from my keys?</summary><div class="answer" data-calm="0.1"><p>Reactive effects listen to presses through Raw Input. Presses are never stored or sent.</p></div></details>
+      <details name="faq" data-board="keys"><summary>What does reactive lighting read from my keys?</summary><div class="answer" data-calm="0.1"><p>Reactive effects listen to your key presses. Presses are never stored or sent.</p><p class="lead">Lampkey reads them through Raw Input and, on some keyboards, the keyboard's own key reports.</p></div></details>
       <details name="faq" data-board="share"><summary>Can I share my own preset?</summary><div class="answer" data-calm="0.1"><p>Yes. Send the JSON file as a pull request.</p><div class="row"><a class="cap" href="https://github.com/NoxLoveYa/lampkey/blob/main/presets/README.md">Share a preset</a></div></div></details>
       <a class="cap cap--small faq__ask" href="https://github.com/NoxLoveYa/lampkey/issues">Ask on GitHub</a>
     </div>
@@ -362,6 +364,7 @@
         <li><a href="https://github.com/NoxLoveYa/lampkey">GitHub</a></li>
         <li><a href="https://github.com/NoxLoveYa/lampkey/releases/latest">Releases</a></li>
         <li><a href="https://github.com/NoxLoveYa/lampkey/issues">Issues</a></li>
+        <li><a class="made" href="https://slint.dev"><img src="MadeWithSlint-logo-dark.svg" width="105" height="48" alt="Made with Slint"></a></li>
       </ul>
       <p>&copy; 2026 Lampkey, MIT or Apache-2.0</p>
     </footer>
