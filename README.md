@@ -11,9 +11,16 @@ led-setter sets the colour of each key on your RGB keyboard. It runs in the syst
 
 ## Keyboards
 
-Wooting keyboards, through the Wooting RGB SDK. Other brands are not supported yet.
+Wooting keyboards, through the Wooting RGB SDK.
 
 The app does not include the Wooting SDK. When it finds a Wooting keyboard without the SDK, it asks you to install it. Nothing is downloaded until you confirm.
+
+## Help us support your keyboard
+
+Today led-setter works with Wooting keyboards only. If you have another one, there are two ways to help:
+
+- **Test:** [tell us about your keyboard](https://github.com/NoxLoveYa/led-setter/issues/new?template=test-my-keyboard.yml) and whether you can try test builds. The form takes about a minute and needs a GitHub account.
+- **Build:** if you write Rust, [the contributing guide](CONTRIBUTING.md) shows how to add a brand.
 
 ## Install
 
