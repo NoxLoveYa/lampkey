@@ -248,6 +248,33 @@ fn a_bad_switch_or_device_is_refused_and_nothing_is_saved() {
     assert!(!r.devices_file().exists());
 }
 
+/// The GUI takes an `Error` for a refusal and ends the "Undo" of the change, so a change that holds is never one.
+#[test]
+fn a_switch_that_holds_is_not_answered_as_refused_when_it_cannot_be_saved() {
+    let r = one_board();
+    // A folder where the file goes: it cannot be written.
+    std::fs::create_dir_all(r.devices_file()).unwrap();
+    let reply = set_switch(&r, "A", Some(jade()));
+    assert!(
+        matches!(&reply, Response::Applied(m) if m.contains("not saved")),
+        "{reply:?}"
+    );
+    assert_eq!(r.device("A").switch.as_deref(), Some(&jade()));
+}
+
+#[test]
+fn a_switch_that_holds_is_not_answered_as_refused_when_the_board_does_not_take_it() {
+    let r = one_board();
+    r.fake.state().write_error = Some("hid timeout".into());
+    let reply = set_switch(&r, "A", Some(jade()));
+    assert!(
+        matches!(&reply, Response::Applied(m) if m.contains("hid timeout")),
+        "{reply:?}"
+    );
+    assert_eq!(r.device("A").switch.as_deref(), Some(&jade()));
+    assert_eq!(remembered(&r).switch_of(&key_a()), Some(&jade()));
+}
+
 #[test]
 fn a_switch_does_not_disturb_the_remembered_layout() {
     let r = one_board();

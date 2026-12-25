@@ -393,7 +393,7 @@ impl App {
     }
 
     fn on_reply(&self, tag: Tag, response: Response) {
-        if tag.is_user_action() && !matches!(response, Response::Error(_)) {
+        if tag.is_user_action() && !matches!(response, Response::Error(_) | Response::Applied(_)) {
             self.dismiss_error();
         }
         match (tag, response) {
@@ -411,6 +411,8 @@ impl App {
                 }
                 self.with_session(|s| s.reply(tag, response));
             }
+            // Every answer is counted, a refusal too.
+            (Tag::SetSwitch(device), response) => self.switch_replied(&device, response),
             (tag, Response::Error(message)) => self.on_error(tag, &message),
             (Tag::Subscribe | Tag::Unsubscribe | Tag::CheckCancel, Response::Ok) => {}
             (Tag::ListDevices, Response::Devices(list)) => self.devices_listed(list),
@@ -418,7 +420,7 @@ impl App {
             (Tag::Frame(device, paint_gen), Response::Frame(frame)) => {
                 self.frame_arrived(&device, paint_gen, frame)
             }
-            (Tag::SetOverride(_) | Tag::SetSwitch(_), Response::Ok) => {}
+            (Tag::SetOverride(_), Response::Ok) => {}
             (Tag::SwitchLayout(d), Response::Layout(layout)) => {
                 self.switch_layout_arrived(&d, layout)
             }
@@ -450,13 +452,6 @@ impl App {
         // The SDK dialog tells its own failures.
         if let Tag::Sdk(job, step) = tag {
             self.sdk_daemon_replied(job, step, Err(message.to_owned()));
-            return;
-        }
-        if let Tag::SetSwitch(device) = &tag {
-            // shortcut: a reply names no request, so the refusal of an older one also ends the Undo of a newer one that
-            // is still on its way; number the requests if the daemon ever answers slowly.
-            self.drop_switch_undo(device);
-            self.switch_refused(message);
             return;
         }
         // The calibration dialog tells its own failures; one on its way out is not worth the user's attention.
