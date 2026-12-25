@@ -28,7 +28,7 @@ The two traits are in [`crates/core/src/provider.rs`](crates/core/src/provider.r
 - `id`: the same id as in the catalog.
 - `usb_matches`: the USB ids of your boards. The daemon starts the provider when one is plugged in. Keep them equal to the catalog's `match`.
 - `load`: check the file's SHA-256, then load the library.
-- Optional: `library_override` (a local DLL while you develop), `base_usb` (one board with several product ids).
+- Optional: `library_override` (a local DLL while you develop), `base_usb` (one board with several product ids), `key_interface` (a HID interface of the vendor that reports the keys down).
 
 `Provider` drives the boards: `devices`, `layout`, `layout_choices`, `write_frame`, `write_still`, `rescan`, `restore` and `release`.
 
