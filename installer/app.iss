@@ -7,7 +7,7 @@
   #define AppIcon "..\app\assets\icon.ico"
 #endif
 ; The line under the name, and the publisher in the settings of Windows.
-#define AppPublisher "Lampkey"
+#define AppPublisher "NoxLoveYa"
 ; Never change it: a new one would install beside the old version. 1.0.0 and 1.1.0 have it too.
 #define AppId "{E49F58C8-9759-4AE8-81D6-D6BA733A6670}"
 #define AppExe "lampkey.exe"
