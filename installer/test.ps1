@@ -231,7 +231,7 @@ function Wait-Work { Wait-For 'the work ends' { -not (Test-Working) } 120 }
 # Enter on the first page, and until the work has ended.
 function Start-Work([string]$During) {
     Press Enter 'the work begins' { Test-Working }
-    if ($During) { Start-Sleep -Milliseconds 1500; [Desk]::Picture("$Shots\$During.png", $false) }
+    if ($During -and $Shots) { Start-Sleep -Milliseconds 1500; [Desk]::Picture("$Shots\$During.png", $false) }
     Wait-Work
 }
 # -Said: the file for what it writes about why it failed.
