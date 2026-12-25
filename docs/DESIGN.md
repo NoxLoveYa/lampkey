@@ -135,7 +135,8 @@ look: Use (not on the one in use), Customise, then the rows of the head's menu. 
 
 First run: the same screen with h1 "Pick a look", "Click a picture below. Your keyboard changes right away.", and only presets in
 the strip. No wizard. With no keyboard, a device error or no driver, the stage is unlit, the sub-line says it and offers the one
-action. Everything else keeps working; edits apply when a keyboard is back.
+action. Everything else keeps working; edits apply when a keyboard is back. A new board that needs the keyboard test
+shows that first (5.10).
 
 ### 5.2 What a click does to work (binding)
 - **Look**: the keyboard, the head and the stage change at once. Edits of the look you leave stay with it as its draft. Coming
@@ -252,7 +253,7 @@ Page of large cards. Line: "On your keyboard", "Changes not saved", or the numbe
 Lighting; a right click has both. Head: Import, **New look** (asks a name, starts as one warm colour, opens Customise). A file that can't be read shows a
 band with its name and what may be wrong.
 
-### 5.10 Keyboard setup (`app-keyboard*`, `app-check*`, `app-switch-keys*`, `app-calibrate*`)
+### 5.10 Keyboard setup (`app-keyboard*`, `app-check*`, `app-switch-keys*`, `app-calibrate*`, `kb-test-*`)
 Opened from the keyboard name in the bar, whose menu also switches between keyboards. Dock, sheet, three columns:
 
 | Column | Shows | Actions |
@@ -273,6 +274,13 @@ Opened from the keyboard name in the bar, whose menu also switches between keybo
 - **Leave keys out**: the same screen; the stage chooses keys, the dock keeps the wheel and shows the keys left out, a "Space
   bar" chip and None. Done, Esc or the arrow lead back to the colour. On the stage they are white, the others grey. The title of
   Fine-tune is then "Match the space bar" or "Match the plain white keys".
+- **Keyboard test**: for a board led-setter was never tried on. It opens by itself once for a new board, before "Pick a look";
+  someone in a task or a dialog gets a toast with "Test it" instead. Until it went well the board is not lit, and the head of
+  Lighting and of the setup says so with "Test it" or "Test again". One question a page: the question is the h1, the stage shows
+  what the real board should show, the dock has the step, the answers side by side and equal in weight, and a quiet "Stop here".
+  While a key is lit every key is an answer, also Esc and Tab. Between the first page and the report Esc does nothing. The end
+  is a page: how it went, what was found, **Copy the report**, Show the file, a quieter Report on GitHub (public, it says), and
+  the whole report to read. Nothing is sent by the app.
 - **Driver**: the install dialog shows name, version, size, host, licence, source link and folder, and "Nothing is downloaded
   until you choose Install." Progress has Stop. An update keeps the old version until the new one works.
 
