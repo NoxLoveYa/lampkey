@@ -63,9 +63,12 @@ const
   TokenElevationTypeFull = 2;
 
 var
-  { The daemon ran when setup closed it, and from this exe: a portable copy, maybe. }
+  { The daemon ran when setup closed it. }
   ClosedDaemon: Boolean;
-  ClosedExe: String;
+  { The exe of the daemon that was asked to quit: a portable copy's, maybe. '': none was asked. }
+  AskedExe: String;
+  { A removal has deleted a file, so nothing of it is brought back. }
+  DeletedFiles: Boolean;
   AllDone: Boolean;
   { The daemon's mutex, held by setup from the moment the app has quit until the files are in place. 0: not held. }
   HeldMutex: THandle;
@@ -168,8 +171,10 @@ function DeleteExe(const Name: String): Boolean;
 var
   Path: String;
   Tries: Integer;
+  Was: Boolean;
 begin
   Path := ExpandConstant('{app}\') + Name;
+  Was := FileExists(Path);
   Tries := 0;
   { 10 seconds. }
   while FileExists(Path) and not DeleteFile(Path) and (Tries < 50) do
@@ -179,21 +184,19 @@ begin
   end;
   Result := not FileExists(Path);
   if not Result then
-    Log('Not deleted: ' + Path);
+    Log('Not deleted: ' + Path)
+  else if Was then
+    DeletedFiles := True;
 end;
 
-{ The exe of the running daemon, or ''. }
-function DaemonExe: String;
+{ The exe of the process of this window, or ''. }
+function ExeOf(Wnd: HWND): String;
 var
-  Wnd: HWND;
   ProcessId, Size: Cardinal;
   Process: THandle;
   Name: String;
 begin
   Result := '';
-  Wnd := FindWindowByClassName(DaemonWindowClass);
-  if Wnd = 0 then
-    Exit;
   GetWindowThreadProcessId(Wnd, ProcessId);
   Process := OpenProcess(ProcessQueryLimitedInformation, False, ProcessId);
   if Process = 0 then
@@ -227,6 +230,7 @@ function StopDaemon: Boolean;
 var
   Wnd, Asked: HWND;
   I: Integer;
+  Exe: String;
 begin
   Result := HoldMutex;
   if Result then
@@ -238,8 +242,15 @@ begin
   begin
     Wnd := FindWindowByClassName(DaemonWindowClass);
     if (Wnd <> 0) and (Wnd <> Asked) then
+    begin
+      { Looked up first: it may be gone right after. }
+      Exe := ExeOf(Wnd);
       if PostMessage(Wnd, WM_ENDSESSION, 1, ENDSESSION_CLOSEAPP) then
+      begin
         Asked := Wnd;
+        AskedExe := Exe;
+      end;
+    end;
     Sleep(200);
     Result := HoldMutex;
     if Result then
@@ -275,17 +286,12 @@ end;
 <event('PrepareToInstall')>
 function CloseDaemon(var NeedsRestart: Boolean): String;
 var
-  Exe: String;
   Ran: Boolean;
 begin
   Result := '';
   Ran := DaemonRunning;
-  Exe := DaemonExe;
   if StopDaemon then
-  begin
-    ClosedDaemon := Ran;
-    ClosedExe := Exe;
-  end
+    ClosedDaemon := Ran or (AskedExe <> '')
   else
     Result := '{#AppName} is still running. Choose Quit from its tray icon, then try again.';
 end;
@@ -301,13 +307,19 @@ begin
     StartDaemon(ExpandConstant('{app}\{#AppExe}'));
 end;
 
+{ The daemon that was asked to quit is gone, and its exe is still there. After a failure, or a cancel. }
+function MayStartAgain: Boolean;
+begin
+  Result := (AskedExe <> '') and not DaemonRunning and FileExists(AskedExe);
+end;
+
 { The installation failed: what was closed comes back. }
 <event('DeinitializeSetup')>
 procedure BringDaemonBack;
 begin
   ReleaseHeldMutex;
-  if ClosedDaemon and not AllDone and not DaemonRunning and FileExists(ClosedExe) then
-    StartDaemon(ClosedExe);
+  if not AllDone and MayStartAgain then
+    StartDaemon(AskedExe);
 end;
 
 <event('CurUninstallStepChanged')>
@@ -315,6 +327,23 @@ procedure CloseDaemonToRemove(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep = usUninstall) and not StopDaemon then
     Abort;
+end;
+
+{ The removal failed with every file still there. ExecAsOriginalUser does not work here, and is not needed: an
+  uninstaller with administrator rights beside a normal user does not come this far. }
+<event('DeinitializeUninstall')>
+procedure BringDaemonBackAfterRemoval;
+var
+  Code: Integer;
+begin
+  ReleaseHeldMutex;
+  if DeletedFiles or not MayStartAgain then
+    Exit;
+  { The window waits until everything this removal started has ended, so it starts the daemon itself. }
+  if ExpandConstant('{param:WINDOWFILE}') <> '' then
+    TellWindow('start ' + AskedExe)
+  else if not Exec(AskedExe, '--tray', ExtractFileDir(AskedExe), SW_HIDE, ewNoWait, Code) then
+    Log('Starting it again failed: ' + AskedExe + ': ' + SysErrorMessage(Code));
 end;
 
 { ---- Start with Windows. The same entry the app's own setting writes (crates/platform/src/autostart.rs). ---- }
@@ -480,9 +509,10 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupA
   ValueName: "{#AppName}"; ValueData: "02 00 00 00 00 00 00 00 00 00 00 00"; Tasks: autostart; Check: TasksAsked
 
 [UninstallDelete]
-; The exe of the old name, had it not gone at the update. The folder: with a new uninstall log, nothing says that setup
-; made it.
+; The exe of the old name, had it not gone at the update. The copy an uninstall.exe that was ended may leave
+; (src\swap.rs). The folder: with a new uninstall log, nothing says that setup made it.
 Type: files; Name: "{app}\{#OldAppExe}"
+Type: files; Name: "{app}\uninstall.exe.new"
 Type: dirifempty; Name: "{app}"
 
 #include "window.iss"

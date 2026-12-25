@@ -16,7 +16,7 @@ pub struct Args {
     pub log: Option<PathBuf>,
     /// `/MOVED=8`: this is the copy that removes the app, with the handle that deletes it.
     pub moved: Option<usize>,
-    /// `/CLEAN=file`, with `/MOVED=`: this is the copy that deletes the exe a silent run moved there.
+    /// `/CLEAN=file`, with `/MOVED=`: this is the copy that deletes the other name of the exe of a silent run.
     pub clean: Option<PathBuf>,
     /// `/DIR=`: the old installer took it. Refused with a sentence of its own.
     pub dir: bool,

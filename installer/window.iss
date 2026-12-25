@@ -336,6 +336,8 @@ begin
       SayWhy('{#AppName} is open and can''t be deleted. Close it, then try again.');
       Abort;
     end;
+    { Lampkey: from here on files go (setup.iss). }
+    DeletedFiles := True;
     TellWindow('step remove');
   end
   { Lampkey: not under a running daemon, which writes there (DaemonRunning of setup.iss). }

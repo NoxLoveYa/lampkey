@@ -28,14 +28,14 @@ impl LogFile {
     }
 }
 
-/// Start logging. Never fails the app: with no log file there is simply no log.
-/// `rotate` is false for a second launch, which must not move the running daemon's open log.
-pub fn init(file: LogFile, rotate: bool) {
+/// Start logging. Never fails the app: with no log file there is simply no log. Not for a second launch: it would move
+/// the running daemon's open log.
+pub fn init(file: LogFile) {
     let Some(paths) = Paths::discover() else {
         return;
     };
     let path = paths.logs_dir().join(file.name());
-    let Ok(file) = open(&path, rotate) else {
+    let Ok(file) = open(&path) else {
         return;
     };
 
@@ -60,13 +60,11 @@ pub fn init(file: LogFile, rotate: bool) {
     }));
 }
 
-fn open(path: &Path, rotate: bool) -> io::Result<File> {
+fn open(path: &Path) -> io::Result<File> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    if rotate {
-        rotate_if_large(path, MAX_LOG_BYTES)?;
-    }
+    rotate_if_large(path, MAX_LOG_BYTES)?;
     OpenOptions::new().create(true).append(true).open(path)
 }
 
@@ -120,7 +118,7 @@ mod tests {
     fn open_creates_the_folder_and_appends() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("logs").join("gui.log");
-        drop(open(&log, true).unwrap());
+        drop(open(&log).unwrap());
         assert!(log.exists());
     }
 }

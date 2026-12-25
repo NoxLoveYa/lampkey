@@ -1,7 +1,7 @@
 //! The window without a screen: what the keys and buttons do, and a picture of every page. The pictures go to the folder
 //! in `SETUP_SHOTS`; without it none is written.
 
-use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::mpsc::Sender};
+use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, sync::mpsc::Sender};
 
 use nuk::testing::{advance, press, press_with, set_scale, settle, shot};
 use slint::{ComponentHandle as _, platform::Key};
@@ -9,12 +9,34 @@ use slint::{ComponentHandle as _, platform::Key};
 use crate::{
     Frame, Page, Setup, SetupWindow, Tokens,
     app::{APP_NAME, APP_VERSION, OLD_APP_EXE},
+    args::Args,
+    code,
     engine::{Failure, Job, News, Step, Why},
     icon,
     installed::Installed,
+    refuse,
     window::{About, Ui},
     words::{self, Task},
 };
+
+/// An empty folder of one test, removed at its end.
+pub struct Scratch(pub PathBuf);
+
+impl Scratch {
+    pub fn new(test: &str) -> Self {
+        let name = format!("lampkey-setup-{test}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        // Removes a junction as the junction it is.
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
 
 /// The jobs the window asked for, and where their news go.
 type Jobs = Rc<RefCell<Vec<(Job, Sender<News>)>>>;
@@ -131,6 +153,46 @@ fn a_refused_start_only_closes() {
         assert!(!ui.window.window().is_visible());
         assert!(jobs.borrow().is_empty());
     }
+}
+
+// Lampkey: /TASKS= rewrites the autostart entry, so an update passes it only for a choice somebody made.
+#[test]
+fn an_update_passes_the_switch_only_when_it_was_chosen() {
+    let kept = Job::Install { tasks: None };
+    let (_ui, jobs) = open(version("0.9"));
+    press(Key::Return);
+    assert_eq!(jobs.borrow()[0].0, kept);
+
+    let (_ui, jobs) = open(version("0.9"));
+    press_with(Key::Shift, Key::Tab);
+    press(" ");
+    press(Key::Tab);
+    press(Key::Return);
+    assert_eq!(jobs.borrow()[0].0, installs("autostart"));
+
+    // From the command line.
+    let (_ui, jobs) = open(About {
+        tasks: Some(String::new()),
+        ..version("0.9")
+    });
+    press(Key::Return);
+    assert_eq!(jobs.borrow()[0].0, installs(""));
+}
+
+// Lampkey: what is run as administrator writes to no path that was given to it.
+#[test]
+fn a_refusal_with_administrator_rights_writes_no_log() {
+    let scratch = Scratch::new("refusal");
+    let log = scratch.0.join("log.txt");
+    let args = Args {
+        silent: true,
+        log: Some(log.clone()),
+        ..Default::default()
+    };
+    assert_eq!(refuse(&args, Why::Elevated, code::ELEVATED), code::ELEVATED);
+    assert!(!log.exists());
+    refuse(&args, Why::DirArgument, code::UNKNOWN_ARGUMENT);
+    assert!(log.exists());
 }
 
 #[test]

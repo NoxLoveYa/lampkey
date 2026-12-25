@@ -28,7 +28,7 @@ use windows_sys::Win32::{
 };
 
 use crate::{
-    app,
+    app, daemon,
     installed::{self, Installed, SHARE_ALL},
     private::{self, PrivateDir, wide},
 };
@@ -158,7 +158,13 @@ fn work(job: &Job, dir: &Path, log: &Path, tell: &mut dyn FnMut(News)) -> Result
         .args(Some(own).filter(|own| !own.is_empty()))
         .current_dir(dir)
         .spawn()?;
-    let (ended_well, why) = follow(child, tree, &said, tell)?;
+    let (ended_well, why, start) = follow(child, tree, &said, tell)?;
+    // Lampkey: only now, outside what was waited for.
+    if let Some(exe) = start
+        && let Err(error) = daemon::start_again(&exe)
+    {
+        eprintln!("{} was not started again: {error}", exe.display());
+    }
     let no_room = match job {
         Job::Install { .. } if ended_well => return Ok(()),
         // Its entry is what Windows lists.
@@ -174,18 +180,20 @@ fn work(job: &Job, dir: &Path, log: &Path, tell: &mut dyn FnMut(News)) -> Result
     Err(why.unwrap_or(other))
 }
 
-/// Tells what window.iss writes until the program has ended: whether it ended well, and why not if it said so.
+/// Tells what window.iss writes until the program has ended: whether it ended well, why not if it said so, and the exe
+/// that is to be started again, if any.
 fn follow(
     mut child: Child,
     tree: Option<Tree>,
     said: &Path,
     tell: &mut dyn FnMut(News),
-) -> io::Result<(bool, Option<Why>)> {
+) -> io::Result<(bool, Option<Why>, Option<PathBuf>)> {
     let mut said = fs::OpenOptions::new()
         .read(true)
         .share_mode(SHARE_ALL)
         .open(said)?;
     let mut why = None;
+    let mut start = None;
     let mut rest = Vec::new();
     loop {
         // Asked first, so that the last lines are read after the end.
@@ -197,11 +205,12 @@ fn follow(
             match read(&String::from_utf8_lossy(&line[..end])) {
                 Some(Line::News(news)) => tell(news),
                 Some(Line::Why(sentence)) => why = Some(sentence),
+                Some(Line::Start(exe)) => start = Some(exe),
                 None => {}
             }
         }
         if let (Some(status), true) = (ended, all_ended) {
-            return Ok((status.success(), why));
+            return Ok((status.success(), why, start));
         }
         thread::sleep(Duration::from_millis(50));
     }
@@ -211,6 +220,8 @@ fn follow(
 enum Line {
     News(News),
     Why(Why),
+    /// Lampkey: `setup.iss` closed this exe for a removal that then failed.
+    Start(PathBuf),
 }
 
 /// A line of window.iss.
@@ -231,6 +242,7 @@ fn read(line: &str) -> Option<Line> {
         ("open", _) => Some(Line::Why(Why::Open)),
         ("held", file) => Some(Line::Why(Why::Held(file.into()))),
         ("say", sentence) => Some(Line::Why(Why::Said(sentence.into()))),
+        ("start", exe) if !exe.is_empty() => Some(Line::Start(exe.into())),
         _ => None,
     }
 }
@@ -359,7 +371,9 @@ mod tests {
         assert_eq!(read("progress 250"), news(News::Progress(0.25)));
         assert_eq!(read("progress 9000"), news(News::Progress(1.0)));
         assert_eq!(read(r"held C:\My app\a b.dll"), Some(Line::Why(held)));
-        for unknown in ["", "step", "step x", "progress", r"kept C:\x"] {
+        let exe = PathBuf::from(r"C:\My app\lampkey.exe");
+        assert_eq!(read(r"start C:\My app\lampkey.exe"), Some(Line::Start(exe)));
+        for unknown in ["", "step", "step x", "progress", "start", r"kept C:\x"] {
             assert_eq!(read(unknown), None, "{unknown}");
         }
     }

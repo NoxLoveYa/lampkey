@@ -58,6 +58,7 @@ public static class Desk {
     [DllImport("kernel32")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32")] static extern uint WaitForSingleObject(IntPtr handle, uint ms);
     [DllImport("kernel32")] static extern bool GetExitCodeProcess(IntPtr handle, out int code);
+    [DllImport("kernel32")] static extern bool TerminateProcess(IntPtr handle, int code);
 
     static readonly string Name = "lampkey-setup-test-" + Process.GetCurrentProcess().Id;
     static IntPtr desk;
@@ -84,6 +85,11 @@ public static class Desk {
         if (WaitForSingleObject(process, 0) != 0) return null;
         int code; GetExitCodeProcess(process, out code);
         return code;
+    }
+
+    public static void Kill(IntPtr process) {
+        TerminateProcess(process, 1);
+        WaitForSingleObject(process, 5000);
     }
 
     // Windows are only reachable from a thread on their desktop.
@@ -420,6 +426,32 @@ try {
     Stop-Daemon
     $held.Close()
 
+    Write-Host 'A failed removal brings back what ran'
+    $null = Start-Daemon $installed
+    $held = [IO.File]::Open("$app\THIRD-PARTY.txt", 'Open', 'Read', 'Read')
+    # The setup, the installed uninstall.exe, which by the second time is the copy it left of itself (without /REMOVE:
+    # it knows what it is), and the uninstaller of Inno Setup. That one ends before its work does.
+    $removals = [ordered]@{
+        'the setup' = "$new /REMOVE /SILENT"
+        'uninstall.exe' = "`"$app\uninstall.exe`" /REMOVE /SILENT"
+        'the uninstall.exe it left' = "`"$app\uninstall.exe`" /SILENT"
+        'unins000.exe' = "`"$app\unins000.exe`" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+    }
+    foreach ($removal in $removals.GetEnumerator()) {
+        $first = (Get-Daemon $installed).ProcessId
+        $ended = Invoke-Silent $removal.Value
+        if ($removal.Key -ne 'unins000.exe') { Assert ($ended -eq 1) "$($removal.Key) meets a held file: exit $ended" }
+        Wait-For 'Lampkey runs again' {
+            $now = Get-Daemon $installed
+            $now -and $now.ProcessId -ne $first -and [Desk]::HasClass($daemonClass)
+        }
+        Assert ((Test-Path $installed) -and (Test-Path "$app\uninstall.exe") -and (Test-Path $entry) -and
+            -not (Test-Path "$app\uninstall.exe.new")) "$($removal.Key): the app is still there, and runs again"
+    }
+    Wait-For 'the uninstaller has ended' { -not (Get-Running | Where-Object ProcessName -notin $appNames) }
+    Stop-Daemon
+    $held.Close()
+
     Write-Host 'Lampkey started while it is updated'
     $null = Start-Daemon $installed
     $held = [IO.File]::Open("$app\THIRD-PARTY.txt", 'Open', 'Read', 'Read')
@@ -457,8 +489,25 @@ try {
     Assert ((Invoke-Silent "`"$app\uninstall.exe`" /REMOVE /SILENT") -eq 1) 'so does the installed uninstall.exe, exit 1'
     Assert ((Test-Path $installed) -and (Test-Path "$app\uninstall.exe") -and (Test-Path $entry) -and
         (Test-Path "$data\settings.json") -and (Test-Path "$local\lampkey.log")) 'the app and its data are still there'
+    # The mutex is taken, as while setup works.
+    $logs = "$env:LOCALAPPDATA\lampkey-$label"
+    Remove-Item $logs -Recurse -Force -ErrorAction SilentlyContinue
+    $started = [Desk]::Start("`"$portable`" --tray")
+    Wait-For 'the one started now ends' { $null -ne [Desk]::Ended($started) } 10
+    Assert ([Desk]::Ended($started) -eq 0 -and -not (Test-Path $logs)) 'a Lampkey started beside it makes no data folder'
+    # Killed while it waits, as by the time limit of a deployment.
+    $removal = [Desk]::Start("`"$app\uninstall.exe`" /REMOVE /SILENT")
+    Wait-For 'its work begins' { Test-Working }
+    [Desk]::Kill($removal)
+    Wait-For 'what it started ends' { -not (Get-Running) }
+    Assert ((Test-Path "$app\uninstall.exe") -and (Test-Path $entry)) 'killed, it leaves uninstall.exe where it was'
     $holder.Dispose()
     $holder = $null
+    # What it left in the temporary folder, and a copy half written, as if it had been killed earlier.
+    Remove-Item "$temp\*" -Recurse -Force
+    Set-Content "$app\uninstall.exe.new" 'half'
+    $ended = Invoke-Silent "`"$app\uninstall.exe`" /SILENT"
+    Assert ($ended -eq 0 -and -not (Test-Path $app) -and -not (Test-Path $entry)) "which then removes it all, exit $ended"
 
     Write-Host 'Start with Windows'
     Install $new '/TASKS=autostart'

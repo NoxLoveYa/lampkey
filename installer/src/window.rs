@@ -55,6 +55,8 @@ pub struct Ui {
     /// The bytes of the data, once they are counted.
     size: RefCell<Option<Receiver<u64>>>,
     news: RefCell<Option<Receiver<News>>>,
+    /// Lampkey: the switches as they were shown first.
+    shown: RefCell<Vec<bool>>,
     /// Lampkey: the data folders as they were when the job began.
     going: RefCell<Vec<PathBuf>>,
     log: RefCell<Option<PathBuf>>,
@@ -79,6 +81,7 @@ impl Ui {
             closing: Cell::new(false),
             size: RefCell::default(),
             news: RefCell::default(),
+            shown: RefCell::default(),
             going: RefCell::default(),
             log: RefCell::default(),
             timer: Timer::default(),
@@ -180,10 +183,15 @@ impl Ui {
                 (None, Some(there)) => there.tasks.iter().any(|task| task == switch.task),
                 (None, None) => switch.on,
             };
-            let switches = SWITCHES.iter().map(|switch| SetupSwitch {
-                text: switch.text.into(),
-                on: on(switch),
-            });
+            self.shown.replace(SWITCHES.iter().map(on).collect());
+            let shown = self.shown.borrow();
+            let switches = SWITCHES
+                .iter()
+                .zip(shown.iter())
+                .map(|(switch, on)| SetupSwitch {
+                    text: switch.text.into(),
+                    on: *on,
+                });
             setup.set_switches(ModelRc::new(switches.collect::<VecModel<_>>()));
         }
         self.refresh();
@@ -227,12 +235,24 @@ impl Ui {
                 delete_data: self.deletes(),
             }
         } else {
-            let rows = self.setup().get_switches();
-            let on = SWITCHES.iter().zip(rows.iter()).filter(|(_, row)| row.on);
-            let tasks: Vec<&str> = on.map(|(switch, _)| switch.task).collect();
-            Job::Install {
-                tasks: Some(tasks.join(",")),
-            }
+            let rows: Vec<bool> = self
+                .setup()
+                .get_switches()
+                .iter()
+                .map(|row| row.on)
+                .collect();
+            // Lampkey: /TASKS= writes and removes the autostart entry (setup.iss). So it is passed for what somebody
+            // chose, on the command line or with the switch, and on a first installation, where what is shown has to
+            // be what happens.
+            let chosen = self.about.tasks.is_some()
+                || self.about.installed.is_none()
+                || rows != *self.shown.borrow();
+            let tasks = chosen.then(|| {
+                let on = SWITCHES.iter().zip(&rows).filter(|(_, on)| **on);
+                let on: Vec<&str> = on.map(|(switch, _)| switch.task).collect();
+                on.join(",")
+            });
+            Job::Install { tasks }
         };
         let (tell, news) = channel();
         self.news.replace(Some(news));

@@ -7,7 +7,7 @@
 
 use std::{
     env, fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::exit,
     sync::mpsc::{Sender, channel},
     thread,
@@ -32,6 +32,7 @@ mod engine;
 mod icon;
 mod installed;
 mod private;
+mod swap;
 #[cfg(test)]
 mod tests;
 mod window;
@@ -81,7 +82,8 @@ fn main() {
     exit(run(given, args));
 }
 
-/// Nothing is done, and why is said: in the window, or on stderr and in the file of `/LOG=`.
+/// Nothing is done, and why is said: in the window, or on stderr and in the file of `/LOG=`. Lampkey: with
+/// administrator rights nothing is written, as the path may lead anywhere by now.
 fn refuse(args: &Args, why: Why, code: i32) -> i32 {
     let remove = args.remove || private::package().is_none();
     if !args.silent {
@@ -100,9 +102,11 @@ fn refuse(args: &Args, why: Why, code: i32) -> i32 {
     } else {
         words::Task::Install
     };
+    let writes = why != Why::Elevated;
     let sentence = words::failed(task, &Failure { why, log: None }).text;
     eprintln!("{sentence}");
-    if let Some(log) = &args.log
+    if writes
+        && let Some(log) = &args.log
         && let Err(error) = fs::write(log, format!("{sentence}\r\n"))
     {
         eprintln!("{error}");
@@ -136,14 +140,8 @@ fn run(given: Vec<String>, args: Args) -> i32 {
     let moved = args.moved;
     moved.inspect(|handle| private::keep(*handle));
     let code = if args.silent {
-        // Lampkey: whoever started it waits for the exit code, so this program does the work itself. Meanwhile its
-        // exe is out of the way of the folder.
-        let out = inside.and_then(|(exe, folder)| Some((private::move_out(&exe, &folder)?, exe)));
-        let code = silent(remove, args);
-        if let Some((out, exe)) = out {
-            put_back_or_delete(&out, &exe);
-        }
-        code
+        // Lampkey: whoever started it waits for the exit code, so this program does the work itself.
+        silent(remove, args, inside)
     } else if let Err(error) = open(remove, args, installed) {
         eprintln!("{error}");
         code::FAILED
@@ -154,11 +152,9 @@ fn run(given: Vec<String>, args: Args) -> i32 {
     code
 }
 
-/// Lampkey: after a silent run from the folder of the app. The exe goes back while the app is still installed, after a
-/// failure say; otherwise it is deleted once this program has ended.
-fn put_back_or_delete(out: &Path, exe: &Path) {
-    let back = installed::find().is_some() && !exe.exists() && fs::rename(out, exe).is_ok();
-    if !back && let Err(error) = private::start_copy(out, [format!("/CLEAN={}", out.display())]) {
+/// Lampkey: the other name of the exe is deleted once this program, which runs from it, has ended.
+fn delete_later(out: &Path) {
+    if let Err(error) = private::start_copy(out, [format!("/CLEAN={}", out.display())]) {
         eprintln!("{} stays: {error}", out.display());
     }
 }
@@ -168,10 +164,24 @@ fn id() -> String {
     format!("{}.setup", app::APP_ID)
 }
 
-fn silent(remove: bool, args: Args) -> i32 {
+/// `inside`: the exe and the folder of the app, when this program runs from there.
+fn silent(remove: bool, args: Args, inside: Option<(PathBuf, PathBuf)>) -> i32 {
+    // Lampkey: before anything is touched.
     let Ok(Instance::First(_guard)) = single_instance::acquire(&id()) else {
         return code::BUSY;
     };
+    // Lampkey: the exe of this program is in the folder that goes, and gets out of its way.
+    let out = inside
+        .filter(|_| remove)
+        .and_then(|(exe, folder)| swap::swap(&exe, &folder));
+    let code = work(remove, args);
+    if let Some(out) = out {
+        delete_later(&out);
+    }
+    code
+}
+
+fn work(remove: bool, args: Args) -> i32 {
     let job = if remove {
         Job::Remove {
             delete_data: args.delete_data,
