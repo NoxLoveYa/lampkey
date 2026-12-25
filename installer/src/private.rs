@@ -141,20 +141,7 @@ pub fn start_copy(own: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>)
         .map(drop)
 }
 
-/// Renames the running `exe` out of the folder of the app, which can then be removed: Windows lets a program that runs
-/// be renamed on its disk, not deleted. Into the temporary folder, or beside the folder of the app where that one is on
-/// another disk. `None` where neither works: the removal then finds the exe in use and says so.
-pub fn move_out(exe: &Path, folder: &Path) -> Option<PathBuf> {
-    let name = format!("{}.exe", random().ok()?);
-    let places = [Some(env::temp_dir()), folder.parent().map(Path::to_owned)];
-    places
-        .into_iter()
-        .flatten()
-        .map(|place| place.join(&name))
-        .find(|to| fs::rename(exe, to).is_ok())
-}
-
-/// Deletes the exe `move_out` moved, as soon as the program that ran from it has ended: within a minute.
+/// Deletes the other name `swap` gave the exe, as soon as the program that ran from it has ended: within a minute.
 pub fn delete_moved(file: &Path) {
     for _ in 0..600 {
         if fs::remove_file(file).is_ok() || !file.exists() {
@@ -196,7 +183,7 @@ fn inherit(handle: HANDLE, on: bool) {
 }
 
 /// A name nobody can guess.
-fn random() -> io::Result<String> {
+pub fn random() -> io::Result<String> {
     let mut random = [0u8; 16];
     // SAFETY: fills the buffer of the length given.
     let failed = unsafe {

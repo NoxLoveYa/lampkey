@@ -116,7 +116,8 @@ fn same(a: &Path, b: &Path) -> bool {
 /// that one exists.
 fn current(new: PathBuf, old: PathBuf) -> PathBuf {
     let missing = fs::symlink_metadata(&new).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
-    if missing && old.is_dir() { old } else { new }
+    // Lampkey: the old one is not followed either, as in window.iss: a junction whose target is gone stays.
+    if missing && there(&old) { old } else { new }
 }
 
 /// A folder that can't be looked at counts, and so does a link that stands there: window.iss keeps both, and that has
@@ -154,25 +155,7 @@ mod tests {
     use std::process::Command;
 
     use super::*;
-
-    /// An empty folder of one test, removed at its end.
-    struct Scratch(PathBuf);
-
-    impl Scratch {
-        fn new(test: &str) -> Self {
-            let name = format!("lampkey-setup-{test}-{}", std::process::id());
-            let dir = std::env::temp_dir().join(name);
-            fs::create_dir_all(&dir).unwrap();
-            Self(dir)
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            // Removes a junction as the junction it is.
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::tests::Scratch;
 
     fn put(file: PathBuf, bytes: usize) {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -212,6 +195,8 @@ mod tests {
         assert!(there(&link));
         // At the new name it counts as there, as in window.iss: the old folder is not the one in use then.
         assert_eq!(current(link.clone(), root.join("data")), link);
+        // And at the old name, while there is no new one.
+        assert_eq!(current(root.join("nowhere"), link.clone()), link);
     }
 
     #[test]
