@@ -129,7 +129,7 @@ fn handle_client(
     opener: &impl OpenGui,
     engine: &EngineHandle,
 ) -> Result<(), IpcError> {
-    let mut greeted = false;
+    let mut spoken = None;
     loop {
         let request = match read_frame(reader) {
             Ok(request) => request,
@@ -149,7 +149,7 @@ fn handle_client(
             own_program,
             opener,
             engine,
-            &mut greeted,
+            &mut spoken,
         ));
     }
 }
@@ -162,24 +162,32 @@ fn loggable(text: &str) -> String {
     )
 }
 
-/// `greeted` turns true at the first `Hello`; every other request before it is refused.
+/// `spoken` is the protocol of the client's last `Hello`; every other request before the first one is refused. A
+/// client of another protocol may only ask for the window, which is what a second launch does: it could not read the
+/// answers to the rest, and would change things it then shows wrong.
 fn answer(
     request: Request,
     client: &Client,
     own_program: bool,
     opener: &impl OpenGui,
     engine: &EngineHandle,
-    greeted: &mut bool,
+    spoken: &mut Option<u32>,
 ) -> Response {
-    if !*greeted && !matches!(request, Request::Hello { .. }) {
-        return Response::Error("send Hello first".into());
+    if !matches!(request, Request::Hello { .. }) {
+        match *spoken {
+            None => return Response::Error("send Hello first".into()),
+            Some(protocol) if protocol != PROTOCOL && !matches!(request, Request::OpenGui) => {
+                return Response::Error("Restart Lampkey to finish its update.".into());
+            }
+            Some(_) => {}
+        }
     }
     match request {
         Request::Hello {
             protocol,
             app_version,
         } => {
-            *greeted = true;
+            *spoken = Some(protocol);
             if protocol != PROTOCOL || app_version != APP_VERSION {
                 log::warn!(
                     "client speaks protocol {protocol}, version {}",
@@ -268,21 +276,36 @@ mod tests {
         assert_eq!(opener.0.get(), 1);
     }
 
+    /// An older window would change things and then fail to read the answer. A second launch still opens the window.
     #[test]
-    fn hello_with_other_version_still_gets_our_versions() {
+    fn another_protocol_gets_our_versions_and_may_only_open_the_window() {
         let opener = CountingOpener(Cell::new(0), false);
-        let hello = Request::Hello {
-            protocol: PROTOCOL + 1,
+        let other = |protocol| Request::Hello {
+            protocol,
             app_version: "0.0.0-other".into(),
         };
-        let (replies, _) = run(&[hello], &opener);
-        assert_eq!(
-            replies,
-            [Response::Hello {
-                protocol: PROTOCOL,
-                app_version: APP_VERSION.into()
-            }]
-        );
+        let mut requests = vec![other(PROTOCOL - 1)];
+        requests.extend(profile_requests());
+        requests.extend([Request::ListDevices, Request::OpenGui]);
+        // Another version of the app with the same protocol may do everything.
+        requests.extend([other(PROTOCOL), Request::ListDevices]);
+        let (replies, _) = run(&requests, &opener);
+
+        let ours = Response::Hello {
+            protocol: PROTOCOL,
+            app_version: APP_VERSION.into(),
+        };
+        assert_eq!(replies.len(), requests.len());
+        assert_eq!(replies[0], ours);
+        let (refused, rest) = replies[1..].split_at(replies.len() - 4);
+        for (reply, request) in refused.iter().zip(&requests[1..]) {
+            assert!(
+                matches!(reply, Response::Error(m) if m.contains("Restart Lampkey")),
+                "{request:?}: {reply:?}"
+            );
+        }
+        assert_eq!(rest, [Response::Ok, ours, Response::Devices(vec![])]);
+        assert_eq!(opener.0.get(), 1);
     }
 
     #[test]

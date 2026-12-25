@@ -9,6 +9,13 @@ use crate::{Icons, MainWindow, Notice};
 
 pub(crate) struct Notices(Rc<VecModel<Notice>>);
 
+/// The whole window when the tray app speaks another protocol: the restart line and the buttons of the window. It
+/// takes a window without an `App`, so nothing can be sent.
+pub(crate) fn only_restart(window: &MainWindow, text: &str) {
+    window.set_outdated(true);
+    Notices::new(window).restart(window, text);
+}
+
 impl Notices {
     pub(crate) fn new(window: &MainWindow) -> Notices {
         let rows = Rc::new(VecModel::default());

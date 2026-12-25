@@ -2,7 +2,10 @@
 
 use std::{cell::RefCell, error::Error, rc::Rc};
 
-use led_core::{APP_VERSION, ipc::handshake};
+use led_core::{
+    APP_VERSION,
+    ipc::{PROTOCOL, handshake},
+};
 use platform::ipc;
 use slint::winit_030::winit;
 
@@ -53,6 +56,7 @@ pub use switches::online::{Fetched, Fetcher, SwitchSetup};
 
 const REPO_URL: &str = "https://github.com/NoxLoveYa/lampkey";
 const LICENSE: &str = "MIT OR Apache-2.0";
+const RESTART: &str = "Restart Lampkey: the running tray app is a different version";
 
 thread_local! {
     /// The controller, reachable from the closures `invoke_from_event_loop` runs on the UI thread.
@@ -103,6 +107,24 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
         }
     });
 
+    // A tray app of another protocol refuses what this window would ask, and an older one could not read it. So
+    // there is no `App`, which is what asks: the window shows the restart notice alone and waits to be closed.
+    if daemon.protocol != PROTOCOL {
+        // It still ends when the pipe does: the installer counts on that.
+        let _client = Client::start(reader, writer, |incoming: Incoming<()>| {
+            if let Incoming::Closed(why) = incoming {
+                log::info!("daemon closed the pipe ({why}), closing the window");
+                let _ = slint::invoke_from_event_loop(|| {
+                    let _ = slint::quit_event_loop();
+                });
+            }
+        })?;
+        let _kit = nuk::attach(&window);
+        app::only_restart(&window, RESTART);
+        window.run()?;
+        return Ok(());
+    }
+
     // Two threads own the pipe (src/client.rs); whatever they read lands on the UI thread.
     let client = Client::start(reader, writer, |incoming: Incoming<Tag>| {
         let _ = slint::invoke_from_event_loop(move || {
@@ -118,8 +140,9 @@ pub fn run(launch: Launch) -> Result<(), Box<dyn Error>> {
         Rc::new(move |request, tag| client.send(request, tag)),
         Rc::new(host::Native),
     );
+    // The same protocol, another version of the app: everything works, and a restart is still worth a line.
     if !daemon.is_compatible(APP_VERSION) {
-        app.notice_restart("Restart Lampkey: the running tray app is a different version");
+        app.notice_restart(RESTART);
     }
     hook_window_events(&app);
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));

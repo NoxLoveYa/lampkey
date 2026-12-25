@@ -54,6 +54,7 @@ mod mapping;
 pub use mapping::{Fitted, MapRequest, Target as MapTarget};
 mod motion;
 mod notices;
+pub(crate) use notices::only_restart;
 mod online;
 mod paint;
 mod presets;
