@@ -8,6 +8,7 @@ use crate::{
     color::Rgb,
     input::KeyInterface,
     layout::{Layout, LayoutVariant},
+    test_board::TestBoard,
 };
 
 /// Opaque device handle chosen by the provider, e.g. `wooting:60he-plus:0` (provider, model slug, ordinal among
@@ -132,6 +133,20 @@ pub trait ProviderFactory: Sync {
     fn base_usb(&self, vid: u16, pid: u16) -> (u16, u16) {
         (vid, pid)
     }
+    /// `false` for a provider that talks to its boards itself, over HID: the daemon then loads it with
+    /// [`Self::load_builtin`], asks for no library, offers no install and lists no board as waiting for one.
+    fn needs_library(&self) -> bool {
+        true
+    }
+    /// Loads a provider that needs no vendor library. Only called when [`Self::needs_library`] is `false`.
+    fn load_builtin(&self) -> Result<Box<dyn Provider>, ProviderError> {
+        Err(ProviderError::NotInstalled)
+    }
+    /// Boards that exist only in software (a stand-in for development), as `(vid, pid)`: the daemon counts them as
+    /// plugged in and asks again twice a second. `None` for a real provider.
+    fn virtual_usb(&self) -> Option<Vec<(u16, u16)>> {
+        None
+    }
     /// Loads the vendor library at an absolute path, after checking the file against `lib.sha256`.
     fn load(&self, lib: &LibraryRef) -> Result<Box<dyn Provider>, ProviderError>;
 }
@@ -186,6 +201,11 @@ pub trait Provider: Send {
     /// Restores the vendor's own lighting on every board and lets go of the SDK. Final: call it on quit. Afterwards
     /// no device is listed until the next `devices()` or `rescan()`.
     fn release(&mut self);
+
+    /// `Some` for a provider whose boards a user has to try before they are lit (`board_test`).
+    fn test_board(&mut self) -> Option<&mut dyn TestBoard> {
+        None
+    }
 }
 
 #[cfg(test)]

@@ -711,9 +711,9 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_9() {
+    fn protocol_is_11() {
         // A GUI built for protocol 3, or 7 (before the space bar slots), must be told to restart.
-        assert_eq!(PROTOCOL, 10);
+        assert_eq!(PROTOCOL, 11);
         let seven = DaemonInfo {
             protocol: 7,
             app_version: "0.1.0".into(),

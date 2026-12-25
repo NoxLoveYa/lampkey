@@ -25,6 +25,7 @@ pub mod scene;
 pub mod settings;
 pub mod switch_index;
 pub mod switches;
+pub mod test_board;
 pub mod text;
 
 pub use color::{Frame, Rgb};
