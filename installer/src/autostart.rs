@@ -11,12 +11,19 @@ use crate::app;
 /// The task of `setup.iss` and `app.iss`.
 pub const TASK: &str = "autostart";
 
-/// Whether Windows starts this program at sign-in: the entry names it and was not turned off in Task Manager.
-pub fn is_on(exe: &Path) -> bool {
-    let entry = Autostart::new(app::APP_NAME, exe, &["--tray"]);
+/// Whether Windows starts the app of this folder at sign-in.
+pub fn is_on(dir: &Path) -> bool {
+    // Lampkey: or one of the old releases, under the old name.
+    entry_is_on(app::APP_NAME, &dir.join(app::APP_EXE))
+        || entry_is_on(app::OLD_NAME, &dir.join(app::OLD_APP_EXE))
+}
+
+/// The entry `name` starts `exe` and was not turned off in Task Manager.
+fn entry_is_on(name: &str, exe: &Path) -> bool {
+    let entry = Autostart::new(name, exe, &["--tray"]);
     let value = CURRENT_USER
         .open(r"Software\Microsoft\Windows\CurrentVersion\Run")
-        .and_then(|key| key.get_string(app::APP_NAME));
+        .and_then(|key| key.get_string(name));
     value.is_ok_and(|value| starts(&value, exe))
         && entry.is_ok_and(|entry| entry.is_enabled().unwrap_or(false))
 }

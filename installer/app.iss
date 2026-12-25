@@ -11,6 +11,11 @@
 ; Never change it: a new one would install beside the old version. 1.0.0 and 1.1.0 have it too.
 #define AppId "{E49F58C8-9759-4AE8-81D6-D6BA733A6670}"
 #define AppExe "lampkey.exe"
+; The old name of the app, up to 1.1.0. An update brings its autostart entry, shortcut, exe and data folders along.
+#define OldName "led-setter"
+#define OldAppExe "led-setter.exe"
+#define OldDataDir "{userappdata}\led-setter"
+#define OldLocalDataDir "{localappdata}\led-setter"
 
 ; Where the program goes, and the two folders it writes to itself (crates/platform/src/paths.rs).
 #define AppDir "{localappdata}\Programs\Lampkey"
@@ -19,7 +24,8 @@
 
 ; 1.0.0 and 1.1.0 have no argument that ends the running one. setup.iss asks the daemon as Windows does at log off.
 #define QuitArgument ""
-; The names the app uses: crates/platform/src/single_instance.rs and system_events.rs.
+; The names the app uses: crates/platform/src/single_instance.rs and system_events.rs. They keep the old name on purpose,
+; so that an old and a new version never drive the keyboard together, and setup finds either.
 #define DaemonMutex "Local\led-setter"
 #define DaemonWindow "led-setter-system-events"
 #define GuiWindow "led-setter-gui-end-session"

@@ -113,8 +113,12 @@ fn silent(remove: bool, args: Args) -> i32 {
         // "start with Windows" as the app's own setting has it.
         Job::Install { tasks: args.tasks }
     };
+    // Lampkey: looked up before. Afterwards the folder of the old name would take the place of one that is gone.
+    let data = installed::data();
     match engine::run(&job, args.log.as_deref(), &mut |_| {}) {
-        Ok(()) if remove && args.delete_data && !installed::data().is_empty() => code::DATA_LEFT,
+        Ok(()) if remove && args.delete_data && data.iter().any(|f| installed::there(f)) => {
+            code::DATA_LEFT
+        }
         Ok(()) => code::DONE,
         Err(failure) => {
             eprintln!("{failure:?}");

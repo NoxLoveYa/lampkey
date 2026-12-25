@@ -53,6 +53,8 @@ pub struct Ui {
     /// The bytes of the data, once they are counted.
     size: RefCell<Option<Receiver<u64>>>,
     news: RefCell<Option<Receiver<News>>>,
+    /// Lampkey: the data folders as they were when the job began.
+    going: RefCell<Vec<PathBuf>>,
     log: RefCell<Option<PathBuf>>,
     timer: Timer,
 }
@@ -75,6 +77,7 @@ impl Ui {
             closing: Cell::new(false),
             size: RefCell::default(),
             news: RefCell::default(),
+            going: RefCell::default(),
             log: RefCell::default(),
             timer: Timer::default(),
         });
@@ -165,7 +168,7 @@ impl Ui {
                 (Some(tasks), _) => tasks.split(',').any(|task| task == switch.task),
                 // Lampkey: its own settings turn this one on and off too.
                 (None, Some(there)) if switch.task == autostart::TASK => {
-                    autostart::is_on(&there.exe())
+                    autostart::is_on(&there.dir)
                 }
                 (None, Some(there)) => there.tasks.iter().any(|task| task == switch.task),
                 (None, None) => switch.on,
@@ -183,7 +186,7 @@ impl Ui {
         let about = &self.about;
         let there = about.installed.as_ref();
         // Lampkey: a portable copy is closed too.
-        let running = there.is_some_and(|there| installed::in_use(&there.exe())) || daemon::runs();
+        let running = there.is_some_and(Installed::runs) || daemon::runs();
         self.show(if about.remove {
             words::remove(!about.data.is_empty(), self.deletes(), running)
         } else {
@@ -221,6 +224,7 @@ impl Ui {
         };
         let (tell, news) = channel();
         self.news.replace(Some(news));
+        self.going.replace(installed::data());
         self.closing.set(false);
         self.told(News::Step(Step::Prepare));
         (self.work)(job, tell);
@@ -242,7 +246,8 @@ impl Ui {
                 setup.set_amount(format!("{:.0} %", done * 100.0).into());
             }
             News::End(Ok(())) if self.task == Task::Remove => {
-                let left = installed::data();
+                let mut left = self.going.borrow().clone();
+                left.retain(|folder| installed::there(folder));
                 self.show(words::removed(&left, self.deletes()));
             }
             News::End(Ok(())) => self.show(words::installed(self.task)),

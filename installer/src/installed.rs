@@ -56,6 +56,11 @@ impl Installed {
     pub fn exe(&self) -> PathBuf {
         self.dir.join(app::APP_EXE)
     }
+
+    /// The app of this folder runs. Lampkey: an old release has its exe under the old name.
+    pub fn runs(&self) -> bool {
+        in_use(&self.exe()) || in_use(&self.dir.join(app::OLD_APP_EXE))
+    }
 }
 
 /// A program that runs, or a file another program holds: Windows would not let it be replaced.
@@ -67,21 +72,33 @@ pub fn in_use(file: &Path) -> bool {
     opened.is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32))
 }
 
-/// The folders the app writes to, those that are there. One that can't be looked at counts: window.iss keeps it, and
-/// that has to be told. Lampkey: it writes to two, where the kit's app has one.
+/// The folders the app writes to, those that are there. Lampkey: it writes to two, where the kit's app has one, and
+/// each may still have the old name.
 pub fn data() -> Vec<PathBuf> {
-    let there = |folder: &PathBuf| {
-        fs::metadata(folder).map_or_else(
-            |error| error.kind() != io::ErrorKind::NotFound,
-            |about| about.is_dir(),
-        )
-    };
-    [app::DATA_DIR, app::LOCAL_DATA_DIR]
-        .into_iter()
-        .filter(|of| !of.is_empty())
-        .map(app::folder)
-        .filter(there)
-        .collect()
+    [
+        (app::DATA_DIR, app::OLD_DATA_DIR),
+        (app::LOCAL_DATA_DIR, app::OLD_LOCAL_DATA_DIR),
+    ]
+    .into_iter()
+    .filter(|(new, _)| !new.is_empty())
+    .map(|(new, old)| current(app::folder(new), app::folder(old)))
+    .filter(|folder| there(folder))
+    .collect()
+}
+
+/// The folder the app would use (crates/platform/src/carry_over.rs): the new one, or the one of the old name while only
+/// that one exists.
+fn current(new: PathBuf, old: PathBuf) -> PathBuf {
+    let missing = fs::metadata(&new).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+    if missing && old.is_dir() { old } else { new }
+}
+
+/// A folder that can't be looked at counts: window.iss keeps it, and that has to be told.
+pub fn there(folder: &Path) -> bool {
+    fs::metadata(folder).map_or_else(
+        |error| error.kind() != io::ErrorKind::NotFound,
+        |about| about.is_dir(),
+    )
 }
 
 /// The bytes in a folder. Links are not followed.

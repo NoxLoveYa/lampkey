@@ -3,7 +3,7 @@
 use std::{env, fmt::Write as _, fs, path::PathBuf};
 
 /// Every line `app.iss` must have, but the switches: the constant in `src/app.rs` has the same name in capitals.
-const TEXTS: [&str; 13] = [
+const TEXTS: [&str; 17] = [
     "AppName",
     "AppVersion",
     "AppPublisher",
@@ -14,6 +14,11 @@ const TEXTS: [&str; 13] = [
     // Lampkey: it writes to two folders, and its running daemon is known by a mutex.
     "LocalDataDir",
     "DaemonMutex",
+    // Lampkey: what an update from the releases with the old name has to know.
+    "OldName",
+    "OldAppExe",
+    "OldDataDir",
+    "OldLocalDataDir",
     "WaitText",
     "DoneText",
     "KeepText",
@@ -76,7 +81,13 @@ fn main() {
         .unwrap();
     }
     writeln!(out, "];").unwrap();
-    for name in ["AppDir", "DataDir", "LocalDataDir"] {
+    for name in [
+        "AppDir",
+        "DataDir",
+        "LocalDataDir",
+        "OldDataDir",
+        "OldLocalDataDir",
+    ] {
         let folder = text(name);
         let known = ["{localappdata}\\", "{userappdata}\\"];
         let full = folder.get(1..3) == Some(":\\");

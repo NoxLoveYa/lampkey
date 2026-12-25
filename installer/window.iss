@@ -195,7 +195,8 @@ begin
     else
       Log('{#AppExe} {#QuitArgument} did not start: ' + SysErrorMessage(Code));
   end;
-  if InUse(Exe) then
+  { Lampkey: the exe of the old name is the app too. }
+  if InUse(Exe) or InUse(ExpandConstant('{app}\{#OldAppExe}')) then
   begin
     Log('{#AppName} is still running.');
     TellWindow('open');
@@ -277,6 +278,15 @@ begin
   Result := Look(Path) = ThereLink;
 end;
 
+{ Lampkey: the data folder the app would use (crates/platform/src/carry_over.rs): the new one, or the one of the old
+  name while only that one exists. }
+function DataFolder(const New, Old: String): String;
+begin
+  Result := New;
+  if (Look(New) = ThereNothing) and (Look(Old) <> ThereNothing) and (Look(Old) <> ThereFile) then
+    Result := Old;
+end;
+
 { A link stays, with what is behind it: the folder itself or one in it. So does a folder that can't be looked at. }
 procedure DeleteData(const Data: String);
 var
@@ -321,7 +331,7 @@ begin
   { Lampkey: not under a running daemon, which writes there (DaemonRunning of setup.iss). }
   else if (CurUninstallStep = usPostUninstall) and DeletesData and ('{#DataDir}' <> '') and not DaemonRunning then
   begin
-    Data := ExpandConstant('{#DataDir}');
+    Data := DataFolder(ExpandConstant('{#DataDir}'), ExpandConstant('{#OldDataDir}'));
     { Not DirExists: it takes a folder it can't look at for none. }
     if Look(Data) <> ThereNothing then
     begin

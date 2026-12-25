@@ -6,9 +6,10 @@ The windows open on a desktop of their own, never on yours, and get their keys a
 where Lampkey is in use: it is meant for a test machine. It needs a signed-in desktop session: without one (ssh,
 a service) the windows are never shown. With machine-queue: mq remote -Machine <pc> -Interactive -- <this script>.
 
-The first part uses a test copy of app.iss: another name, AppId, folders, mutex and window classes, and Lampkey
+The first part uses a test copy of app.iss: other names, AppId, folders, mutex and window classes, and Lampkey
 started with LAMPKEY_INSTANCE, so nothing of a real Lampkey is touched. The second part updates the released
-1.1.0 under the real names. It runs only where Lampkey is not installed, not running and has no data.
+1.1.0 under the real names. It runs only where the app is not installed, not running and has no data, under its name
+or under led-setter, the old name.
 
 .EXAMPLE
 .\installer\test.ps1 -Shots target\shots
@@ -99,7 +100,10 @@ public static class Desk {
     // Of Lampkey itself, not of its setup.
     static bool OfApp(IntPtr window) {
         int pid; GetWindowThreadProcessId(window, out pid);
-        try { return Process.GetProcessById(pid).ProcessName == "lampkey"; }
+        try {
+            var name = Process.GetProcessById(pid).ProcessName;
+            return name == "lampkey" || name == "led-setter"; // or the old name
+        }
         catch (ArgumentException) { return false; }
     }
     static IntPtr Find(Func<IntPtr, bool> wanted) {
@@ -172,6 +176,9 @@ $approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApp
 $uninstallKeys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 $themes = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 $programs = [Environment]::GetFolderPath('Programs')
+$oldName = 'led-setter' # the old name, of 1.0.0 and 1.1.0
+$oldExe = "$oldName.exe"
+$appNames = 'lampkey', $oldName # of its processes
 $files = 'lampkey.exe', 'LICENSE-APACHE', 'LICENSE-HankenGrotesk-OFL.txt', 'LICENSE-MIT', 'THIRD-PARTY.txt',
     'unins000.dat', 'unins000.exe', 'uninstall.exe'
 
@@ -212,7 +219,7 @@ function Open([string]$Line) {
 # And until its process has ended: a second one would only bring it to the front.
 function Close-Window {
     Press Esc 'the window closes' { -not [Desk]::HasWindow($false) }
-    Wait-For 'its process ends' { -not (Get-Running | Where-Object ProcessName -ne 'lampkey') }
+    Wait-For 'its process ends' { -not (Get-Running | Where-Object ProcessName -notin $appNames) }
 }
 function Test-Working { [bool](Get-ChildItem $temp -Directory | Where-Object Name -match '^[0-9a-f]{32}$' | Where-Object { Test-Path "$($_.FullName)\said" }) }
 function Wait-Work { Wait-For 'the work ends' { -not (Test-Working) } 120 }
@@ -239,10 +246,10 @@ function Get-Running {
 }
 # The daemon among them: its command line, too.
 function Get-Daemon([string]$Exe) {
-    Get-CimInstance Win32_Process -Filter "Name = 'lampkey.exe'" |
+    Get-CimInstance Win32_Process -Filter "Name = '$(Split-Path $Exe -Leaf)'" |
         Where-Object { $_.ExecutablePath -eq $Exe -and $_.CommandLine -match '--tray\s*$' }
 }
-function Test-Nothing { -not (Get-Running | Where-Object ProcessName -eq 'lampkey') }
+function Test-Nothing { -not (Get-Running | Where-Object ProcessName -in $appNames) }
 function Get-Autostart([string]$Name) {
     $item = Get-ItemProperty $run
     if ($item.PSObject.Properties[$Name]) { $item.$Name }
@@ -273,15 +280,19 @@ $daemonClass = "led-setter-system-events-$label"
 $appClass = "led-setter-gui-end-session-$label"
 if (Test-Path $entry) { throw "$name is installed already: remove it first." }
 
-# The real Lampkey: the second part runs only where there is no trace of it.
+# The real app: the second part runs only where there is no trace of it, under either name.
 $realId = '{E49F58C8-9759-4AE8-81D6-D6BA733A6670}'
-$realApp = "$env:LOCALAPPDATA\Programs\Lampkey"
-$realData = "$env:APPDATA\lampkey", "$env:LOCALAPPDATA\lampkey"
 $realEntry = "$uninstallKeys\${realId}_is1"
-$realLink = "$programs\lampkey.lnk"
-$inUse = @($realEntry, $realApp, $realLink) + $realData | Where-Object { Test-Path $_ }
-if (Get-Process lampkey -ErrorAction SilentlyContinue) { $inUse = @($inUse) + 'a running Lampkey' }
-if (Get-Autostart 'Lampkey') { $inUse = @($inUse) + 'its Run value' }
+$oldApp = "$env:LOCALAPPDATA\Programs\$oldName"
+$newApp = "$env:LOCALAPPDATA\Programs\Lampkey"
+$oldData = "$env:APPDATA\$oldName", "$env:LOCALAPPDATA\$oldName"
+$newData = "$env:APPDATA\lampkey", "$env:LOCALAPPDATA\lampkey"
+$oldLink = "$programs\$oldName.lnk"
+$newLink = "$programs\Lampkey.lnk"
+$realTraces = @($realEntry, $oldApp, $newApp, $oldLink, $newLink) + $oldData + $newData
+$inUse = @($realTraces | Where-Object { Test-Path $_ })
+$inUse += @(Get-Process $appNames -ErrorAction SilentlyContinue | ForEach-Object { "a running $($_.ProcessName)" })
+$inUse += @($oldName, 'Lampkey' | Where-Object { Get-Autostart $_ } | ForEach-Object { "the Run value $_" })
 
 $before = $env:TEMP, $env:TMP, $env:LAMPKEY_INSTANCE, $env:LAMPKEY_SDK_DIR
 $light = (Get-ItemProperty $themes).PSObject.Properties['AppsUseLightTheme']
@@ -302,6 +313,7 @@ try {
     $test = @{
         AppName = $name; AppId = $id; AppDir = $app; DataDir = $data; LocalDataDir = $local
         DaemonMutex = $mutex; DaemonWindow = $daemonClass; GuiWindow = $appClass
+        OldName = "$name old"; OldDataDir = "$data-old"; OldLocalDataDir = "$local-old"
     }
     foreach ($define in $test.GetEnumerator()) {
         $pattern = "(?m)^#define $($define.Key) `".*?`""
@@ -492,29 +504,80 @@ try {
     }
     else {
         Write-Host 'The released 1.1.0'
-        $setup = "$root\old\lampkey-1.1.0-windows-x64-setup.exe"
+        $url = 'https://github.com/NoxLoveYa/led-setter/releases/download/v1.1.0/led-setter-1.1.0-windows-x64-setup.exe'
+        $setup = "$root\old\$(Split-Path $url -Leaf)"
         [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
         $ProgressPreference = 'SilentlyContinue'
-        Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -OutFile $setup `
-            'https://github.com/NoxLoveYa/led-setter/releases/download/v1.1.0/led-setter-1.1.0-windows-x64-setup.exe'
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -OutFile $setup $url
         Assert ((Get-FileHash $setup).Hash -eq 'c29ca017727a3a071a5cac73cd8da7c80b3e42b27b41986dcabf1504c2584c4a') `
             'it is the file of the release'
         & "$PSScriptRoot\build.ps1" -Stage $stage -Version 1.2.0 -Out "$root\real" -Iscc $Iscc
         $new = "`"$root\real\lampkey-Setup-1.2.0.exe`""
-        $installed = "$realApp\lampkey.exe"
+        $former = "$oldApp\$oldExe"
+        $installed = "$oldApp\lampkey.exe" # An update stays in the folder.
         $daemonClass = 'led-setter-system-events'
         $log = "$env:LOCALAPPDATA\lampkey\logs\daemon.log"
         $real = $true
-        $ours.Add("$realApp\")
+        $ours.Add("$oldApp\")
+        $ours.Add("$newApp\")
         Set-Theme $false
 
-        $ended = Invoke-Silent "`"$setup`" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=autostart"
-        Assert ($ended -eq 0 -and (Test-Path "$realApp\unins000.exe") -and (Get-Autostart 'Lampkey')) '1.1.0 is installed'
-        $daemon = Start-Daemon $installed
+        function Install-Released {
+            $ended = Invoke-Silent "`"$setup`" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=autostart"
+            Assert ($ended -eq 0 -and (Test-Path "$oldApp\unins000.exe") -and (Get-Autostart $oldName)) '1.1.0 is installed'
+        }
+        function Set-OldData {
+            New-Item -ItemType Directory -Force $oldData | Out-Null
+            $oldData | ForEach-Object { Set-Content "$_\mine.txt" 'mine' }
+        }
+        # Every one of them, under either name.
+        function Get-Entries {
+            Get-ChildItem $uninstallKeys | Get-ItemProperty |
+                Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -match "^(Lampkey|$oldName)\b" } |
+                ForEach-Object DisplayName
+        }
+        function Get-Links {
+            (Get-ChildItem $programs -Recurse -Filter '*.lnk' | Where-Object Name -match "lampkey|$oldName" |
+                ForEach-Object Name | Sort-Object) -join ' '
+        }
+        function Get-Values { (@($oldName, 'Lampkey') | Where-Object { Get-Autostart $_ }) -join ' ' }
+        function Assert-Updated {
+            $entries = @(Get-Entries)
+            Assert (($entries -join ', ') -ceq 'Lampkey 1.2.0') "one entry in the list of apps: $entries"
+            Assert ((Test-Path $installed) -and -not (Test-Path $former) -and -not (Test-Path $newApp)) `
+                "lampkey.exe is in $oldApp, and $oldExe is gone"
+            Assert ((Get-Values) -ceq 'Lampkey' -and (Get-Autostart 'Lampkey') -eq "`"$installed`" --tray") `
+                "one autostart entry: $(Get-Values), $(Get-Autostart 'Lampkey')"
+        }
+        function Remove-Silently([string]$Arguments) {
+            $ended = Invoke-Silent "$new /REMOVE /SILENT $Arguments"
+            Assert ($ended -eq 0 -and -not (Test-Path $oldApp) -and -not (Test-Path $realEntry)) `
+                "removed $Arguments, exit $ended"
+        }
+
+        Install-Released
+        $null = Start-Daemon $former
         # The user's own data, in both folders: the daemon writes the first one only once something is changed.
-        $mine = $realData | ForEach-Object { "$_\mine.txt" }
-        New-Item -ItemType Directory -Force $realData | Out-Null
-        Set-Content $mine 'mine'
+        Set-OldData
+
+        Write-Host 'A failed update'
+        # A folder where the last file goes: setup fails after it has copied the others.
+        New-Item -ItemType Directory "$oldApp\uninstall.exe" | Out-Null
+        $first = (Get-Daemon $former).ProcessId
+        Assert ((Invoke-Silent "$new /SILENT") -eq 1) 'it fails, exit 1'
+        Wait-For '1.1.0 runs again' {
+            $now = Get-Daemon $former
+            $now -and $now.ProcessId -ne $first -and [Desk]::HasClass($daemonClass)
+        }
+        Assert ((Test-Path $former) -and -not (Test-Path $installed)) "1.1.0 runs again, and no lampkey.exe stays"
+        $entries = @(Get-Entries)
+        Assert ($entries.Count -eq 1 -and $entries[0] -match "^$oldName .*1\.1\.0") "its entry in the list of apps: $entries"
+        Assert ((Get-Links) -eq "$oldName.lnk" -and (Get-Values) -eq $oldName -and
+            (Get-Autostart $oldName) -eq "`"$former`" --tray") 'its shortcut and autostart entry are as they were'
+        Assert (-not (Test-Path $newData[0]) -and -not (Test-Path $newData[1])) 'and no new data folder'
+        Remove-Item "$oldApp\uninstall.exe"
+        Stop-Daemon
+        $daemon = Start-Daemon $former
 
         Write-Host 'Update it, with the window'
         foreach ($dark in $true, $false) {
@@ -525,23 +588,23 @@ try {
         }
         Start-Work
         Wait-For '1.1.0 has ended' { $null -ne [Desk]::Ended($daemon) }
-        Assert ([Desk]::Ended($daemon) -eq 0 -and [bool](Select-String -Path $log -Pattern 'daemon quit')) `
-            '1.1.0 quit by itself'
+        Assert ([Desk]::Ended($daemon) -eq 0) '1.1.0 quit by itself'
         Wait-For 'Lampkey runs again' { (Get-Daemon $installed) -and [Desk]::HasClass($daemonClass) }
         Assert $true 'the new one is started, with --tray'
         Picture 'update-done'
         Close-Window
-        $entries = @(Get-ChildItem $uninstallKeys | Get-ItemProperty | Where-Object {
-                $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'lampkey*' })
-        Assert ($entries.Count -eq 1 -and $entries[0].DisplayVersion -eq '1.2.0') 'one entry in the list of apps, 1.2.0'
-        $links = @(Get-ChildItem $programs -Recurse -Filter '*lampkey*')
-        Assert ($links.Count -eq 1) "one shortcut in the Start menu: $links"
+        Assert ((Test-Path "$($newData[0])\mine.txt") -and (Test-Path "$($newData[1])\mine.txt") -and
+            -not (Test-Path $oldData[0]) -and -not (Test-Path $oldData[1])) `
+            'it found the data of both old folders and has it in the new ones'
+        Assert ([bool](Select-String -Path $log -Pattern 'daemon quit') -and
+            [bool](Select-String -Path $log -Pattern 'moved the data folder')) 'its log says so'
+        Assert-Updated
+        Assert ((Get-Links) -ceq 'Lampkey.lnk') "one shortcut in the Start menu: $(Get-Links)"
         # On: no word from Task Manager, or 02. The daemon drops the word as it writes its entry at each start.
         $approval = Get-Approved 'Lampkey'
-        Assert ((Get-Autostart 'Lampkey') -eq "`"$installed`" --tray" -and ($null -eq $approval -or $approval -eq 2)) `
-            "it still starts with Windows: $(Get-Autostart 'Lampkey'), Task Manager $approval"
+        Assert ($null -eq $approval -or $approval -eq 2) "it still starts with Windows, Task Manager $approval"
         $uninstall = (Get-ItemProperty $realEntry).UninstallString
-        Assert ($uninstall -eq "`"$realApp\uninstall.exe`" /REMOVE") 'Windows removes it with the new window'
+        Assert ($uninstall -eq "`"$oldApp\uninstall.exe`" /REMOVE") 'Windows removes it with the new window'
 
         Write-Host 'Remove it as Windows does, keeping the data'
         foreach ($dark in $true, $false) {
@@ -554,9 +617,9 @@ try {
         Start-Work
         Picture 'removed-data-kept'
         Close-Window
-        Assert ((Test-Nothing) -and -not (Test-Path $realApp) -and -not (Test-Path $realEntry) -and
-            -not (Test-Path $realLink) -and -not (Get-Autostart 'Lampkey')) 'removed, and not started again'
-        Assert ((Test-Path $mine[0]) -and (Test-Path $mine[1])) 'both data folders stay'
+        Assert ((Test-Nothing) -and -not (Test-Path $oldApp) -and -not (Test-Path $realEntry) -and
+            -not (Get-Links) -and -not (Get-Values)) 'removed, and not started again'
+        Assert ((Test-Path "$($newData[0])\mine.txt") -and (Test-Path "$($newData[1])\mine.txt")) 'both data folders stay'
 
         Write-Host 'A first installation of the new one, with the window'
         foreach ($dark in $true, $false) {
@@ -568,10 +631,12 @@ try {
         Start-Work
         Picture 'install-done'
         Close-Window
-        Assert ((Test-Path $installed) -and (Test-Nothing) -and -not (Get-Autostart 'Lampkey')) `
-            'installed, nothing started'
+        Assert ((Test-Path "$newApp\lampkey.exe") -and -not (Test-Path $oldApp) -and (Test-Nothing) -and
+            -not (Get-Values)) "installed in $newApp, nothing started"
+        $uninstall = (Get-ItemProperty $realEntry).UninstallString
 
-        Write-Host 'Remove it and delete the data'
+        Write-Host 'Remove it and delete the data, with old folders beside the new ones'
+        Set-OldData
         foreach ($dark in $true, $false) {
             Set-Theme $dark
             $null = [Desk]::Start("$uninstall /DELETEDATA")
@@ -582,8 +647,49 @@ try {
         Start-Work
         Picture 'removed-data-deleted'
         Close-Window
-        Assert (-not (Test-Path $realApp) -and -not (Test-Path $realData[0]) -and -not (Test-Path $realData[1])) `
+        Assert (-not (Test-Path $newApp) -and -not (Test-Path $newData[0]) -and -not (Test-Path $newData[1])) `
             'removed, with both data folders'
+        Assert ((Test-Path "$($oldData[0])\mine.txt") -and (Test-Path "$($oldData[1])\mine.txt")) `
+            'the old ones, which the app no longer uses, stay'
+        Remove-Item $oldData -Recurse
+
+        Write-Host 'Update it without the window, autostart on, nothing running'
+        Install-Released
+        Set-OldData
+        Install $new
+        Assert-Updated
+        Assert ((Get-Links) -ceq 'Lampkey.lnk' -and (Test-Nothing)) "one shortcut, nothing started: $(Get-Links)"
+        Assert (-not (Test-Path $newData[0]) -and -not (Test-Path $newData[1]) -and
+            (Test-Path "$($oldData[0])\mine.txt")) 'setup leaves the data where it is'
+        Remove-Silently '/DELETEDATA'
+        Assert (-not (Test-Path $oldData[0]) -and -not (Test-Path $oldData[1]) -and -not (Test-Path $newData[0]) -and
+            -not (Test-Path $newData[1])) 'while only the old folders are there, /DELETEDATA deletes those'
+
+        Write-Host 'Update it, turned off in Task Manager, the old shortcut leading elsewhere'
+        Install-Released
+        Set-ItemProperty $approved $oldName ([byte[]](3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8)) -Type Binary
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($oldLink)
+        $link.TargetPath = $portable
+        $link.Save()
+        $window = Open $new
+        Picture 'update-switch-off'
+        Start-Work
+        Close-Window
+        Assert-Updated
+        Assert ((Get-Approved 'Lampkey') -eq 3 -and $null -eq (Get-Approved $oldName)) 'it stays turned off'
+        Assert ((Get-Links) -ceq "Lampkey.lnk $oldName.lnk") "the shortcut that leads elsewhere stays: $(Get-Links)"
+        Remove-Silently
+        Assert ((Get-Links) -ceq "$oldName.lnk" -and -not (Get-Values)) 'also when the app is removed'
+        Remove-Item $oldLink
+
+        Write-Host 'Update it beside the autostart entry of a portable copy'
+        Install-Released
+        Set-Autostart $oldName $portable
+        Install $new
+        Assert ((Get-Values) -ceq $oldName -and (Get-Autostart $oldName) -eq "`"$portable`" --tray") 'it stays as it is'
+        Remove-Silently
+        Assert ((Get-Autostart $oldName) -eq "`"$portable`" --tray") 'also when the app is removed'
+        Remove-Autostart $oldName
     }
     Write-Host 'All of it works.'
 }
@@ -605,8 +711,9 @@ finally {
     Remove-Autostart $name
     Remove-Item "$env:APPDATA\lampkey-$label", "$env:LOCALAPPDATA\lampkey-$label" -Recurse -Force -ErrorAction SilentlyContinue
     if ($real) {
-        Remove-Item (@($realEntry, $realApp, $realLink) + $realData) -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item $realTraces -Recurse -Force -ErrorAction SilentlyContinue
         Remove-Autostart 'Lampkey'
+        Remove-Autostart $oldName
     }
     Get-ChildItem $temp -Filter '* setup log.txt' -ErrorAction SilentlyContinue |
         ForEach-Object { Write-Host "---- $($_.Name)"; Get-Content $_.FullName -Tail 30 }

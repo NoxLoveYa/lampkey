@@ -18,6 +18,11 @@ AppPublisher={#AppPublisher}
 AppPublisherURL=https://github.com/NoxLoveYa/lampkey
 AppSupportURL=https://github.com/NoxLoveYa/lampkey/issues
 DefaultDirName={#AppDir}
+; An update stays in the folder the uninstall entry names, such as the one led-setter 1.1.0 made.
+UsePreviousAppDir=yes
+; A new uninstall log, not one added to: that of led-setter 1.1.0 would still delete its shortcut, wherever that leads by
+; then. So a later version that drops a file has to delete it in [InstallDelete], or it stays behind.
+UninstallLogMode=overwrite
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -143,7 +148,8 @@ begin
   { The window of the app closes a moment later. window.iss says so if it never does. }
   for I := 1 to 50 do
   begin
-    if (FindWindowByClassName(GuiWindowClass) = 0) and not StillRuns(ExpandConstant('{app}\{#AppExe}')) then
+    if (FindWindowByClassName(GuiWindowClass) = 0) and not StillRuns(ExpandConstant('{app}\{#AppExe}'))
+      and not StillRuns(ExpandConstant('{app}\{#OldAppExe}')) then
       Break;
     Sleep(200);
   end;
@@ -219,23 +225,23 @@ begin
       Result := True;
 end;
 
-{ The entry starts this installation, not a portable copy. }
-function AutostartIsOurs: Boolean;
+{ The entry `Name` starts the exe `Exe` of this installation, not a portable copy. }
+function AutostartIsOurs(const Name, Exe: String): Boolean;
 var
   Value: String;
 begin
-  Result := RegQueryStringValue(HKCU, RunKey, '{#AppName}', Value)
-    and (Pos(Lowercase('"' + ExpandConstant('{app}\{#AppExe}') + '"'), Lowercase(Value)) = 1);
+  Result := RegQueryStringValue(HKCU, RunKey, Name, Value)
+    and (Pos(Lowercase('"' + ExpandConstant('{app}\') + Exe + '"'), Lowercase(Value)) = 1);
 end;
 
 { Turned off in Task Manager: an odd first byte, or a time in the last eight. }
-function AutostartDisabled: Boolean;
+function AutostartDisabled(const Name: String): Boolean;
 var
   Data: AnsiString;
   I: Integer;
 begin
   Result := False;
-  if not RegQueryBinaryValue(HKCU, ApprovedKey, '{#AppName}', Data) or (Length(Data) = 0) then
+  if not RegQueryBinaryValue(HKCU, ApprovedKey, Name, Data) or (Length(Data) = 0) then
     Exit;
   Result := Ord(Data[1]) mod 2 = 1;
   if Length(Data) >= 8 then
@@ -244,10 +250,10 @@ begin
         Result := True;
 end;
 
-procedure RemoveAutostart;
+procedure RemoveAutostart(const Name: String);
 begin
-  RegDeleteValue(HKCU, RunKey, '{#AppName}');
-  RegDeleteValue(HKCU, ApprovedKey, '{#AppName}');
+  RegDeleteValue(HKCU, RunKey, Name);
+  RegDeleteValue(HKCU, ApprovedKey, Name);
 end;
 
 { The switch was turned off. One that Task Manager turned off shows as off too, and stays for Task Manager. }
@@ -255,26 +261,26 @@ end;
 procedure AutostartOff(CurStep: TSetupStep);
 begin
   if (CurStep = ssPostInstall) and TasksAsked and not WizardIsTaskSelected('autostart')
-    and AutostartIsOurs and not AutostartDisabled then
-    RemoveAutostart;
+    and AutostartIsOurs('{#AppName}', '{#AppExe}') and not AutostartDisabled('{#AppName}') then
+    RemoveAutostart('{#AppName}');
 end;
 
 { ---- The Start menu. ---- }
 [Code]
-{ Whether the shortcut of this name in this folder leads to this installation. Only such a one is replaced or removed:
-  another may lead to a portable copy or to another program. }
-function IsOurShortcut(const Where: String): Boolean;
+{ Whether the shortcut `Name` in this folder leads to the exe `Exe` of this installation. Only such a one is replaced or
+  removed: another may lead to a portable copy or to another program. }
+function IsOurShortcut(const Where, Name, Exe: String): Boolean;
 var
   Shell, Folder: Variant;
 begin
   Result := False;
-  if not FileExists(ExpandConstant(Where) + '\{#AppName}.lnk') then
+  if not FileExists(ExpandConstant(Where) + '\' + Name + '.lnk') then
     Exit;
   try
     { Not WScript.Shell, which garbles letters outside the code page of Windows. }
     Shell := CreateOleObject('Shell.Application');
     Folder := Shell.NameSpace(ExpandConstant(Where));
-    Result := CompareText(Folder.ParseName('{#AppName}.lnk').GetLink.Path, ExpandConstant('{app}\{#AppExe}')) = 0;
+    Result := CompareText(Folder.ParseName(Name + '.lnk').GetLink.Path, ExpandConstant('{app}\') + Exe) = 0;
   except
     Log('The shortcut was not read, so it stays: ' + GetExceptionMessage);
   end;
@@ -287,14 +293,52 @@ var
 begin
   Name := ExpandConstant(Where) + '\{#AppName}';
   Result := not FileExists(Name + '.url') and not FileExists(Name + '.pif')
-    and (not FileExists(Name + '.lnk') or IsOurShortcut(Where));
+    and (not FileExists(Name + '.lnk') or IsOurShortcut(Where, '{#AppName}', '{#AppExe}'));
+end;
+
+procedure RemoveShortcut(const Name, Exe: String);
+begin
+  if IsOurShortcut('{autoprograms}', Name, Exe) then
+    DeleteFile(ExpandConstant('{autoprograms}\') + Name + '.lnk');
 end;
 
 <event('CurUninstallStepChanged')>
 procedure RemoveShortcuts(CurUninstallStep: TUninstallStep);
 begin
-  if (CurUninstallStep = usPostUninstall) and IsOurShortcut('{autoprograms}') then
-    DeleteFile(ExpandConstant('{autoprograms}\{#AppName}.lnk'));
+  if CurUninstallStep <> usPostUninstall then
+    Exit;
+  RemoveShortcut('{#AppName}', '{#AppExe}');
+  RemoveShortcut('{#OldName}', '{#OldAppExe}');
+end;
+
+{ ---- An update from the releases with the old name. ---- }
+
+{ Only now that the new files are in: a failed update leaves the old app as it was, to be started again. }
+<event('CurStepChanged')>
+procedure CarryOver(CurStep: TSetupStep);
+var
+  Approved: AnsiString;
+begin
+  if CurStep <> ssPostInstall then
+    Exit;
+  if AutostartIsOurs('{#OldName}', '{#OldAppExe}') then
+  begin
+    { A switch that is on has written the new entry by now. One that is off leaves none, but one that Task Manager
+      turned off shows as off too: that is carried over, still off. Without /TASKS either is carried over as it is.
+      An entry of that name that is there already, a portable copy's maybe, stays. }
+    if not RegValueExists(HKCU, RunKey, '{#AppName}') and (not TasksAsked or AutostartDisabled('{#OldName}')) then
+    begin
+      RegWriteStringValue(HKCU, RunKey, '{#AppName}', ExpandConstant('"{app}\{#AppExe}" --tray'));
+      if RegQueryBinaryValue(HKCU, ApprovedKey, '{#OldName}', Approved) then
+        RegWriteBinaryValue(HKCU, ApprovedKey, '{#AppName}', Approved)
+      else
+        RegDeleteValue(HKCU, ApprovedKey, '{#AppName}');
+    end;
+    RemoveAutostart('{#OldName}');
+  end;
+  RemoveShortcut('{#OldName}', '{#OldAppExe}');
+  if FileExists(ExpandConstant('{app}\{#OldAppExe}')) and not DeleteFile(ExpandConstant('{app}\{#OldAppExe}')) then
+    Log('Not deleted: {#OldAppExe}');
 end;
 
 [Tasks]
@@ -317,6 +361,12 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: binary; \
   ValueName: "{#AppName}"; ValueData: "02 00 00 00 00 00 00 00 00 00 00 00"; Tasks: autostart; Check: TasksAsked
 
+[UninstallDelete]
+; The exe of the old name, had it not gone at the update. The folder: with a new uninstall log, nothing says that setup
+; made it.
+Type: files; Name: "{app}\{#OldAppExe}"
+Type: dirifempty; Name: "{app}"
+
 #include "window.iss"
 
 [Code]
@@ -328,11 +378,13 @@ begin
   if CurUninstallStep <> usPostUninstall then
     Exit;
   { Also one the app's own setting wrote. A portable copy's stays. }
-  if AutostartIsOurs then
-    RemoveAutostart;
+  if AutostartIsOurs('{#AppName}', '{#AppExe}') then
+    RemoveAutostart('{#AppName}');
+  if AutostartIsOurs('{#OldName}', '{#OldAppExe}') then
+    RemoveAutostart('{#OldName}');
   if DeletesData and not DaemonRunning then
   begin
-    Data := ExpandConstant('{#LocalDataDir}');
+    Data := DataFolder(ExpandConstant('{#LocalDataDir}'), ExpandConstant('{#OldLocalDataDir}'));
     if Look(Data) <> ThereNothing then
     begin
       TellWindow('step data');

@@ -159,7 +159,11 @@ fn work(job: &Job, dir: &Path, log: &Path, tell: &mut dyn FnMut(News)) -> Result
         Job::Install { .. } if ended_well => return Ok(()),
         // Its entry is what Windows lists.
         Job::Remove { .. } if installed::find().is_none() => return Ok(()),
-        Job::Install { .. } => free(&app::folder(app::APP_DIR)) < private::bytes(),
+        // Lampkey: an update stays where the app is, which may not be app.iss's folder.
+        Job::Install { .. } => {
+            let dir = installed::find().map(|there| there.dir);
+            free(&dir.unwrap_or_else(|| app::folder(app::APP_DIR))) < private::bytes()
+        }
         Job::Remove { .. } => false,
     };
     let other = if no_room { Why::NoRoom } else { Why::Stopped };
