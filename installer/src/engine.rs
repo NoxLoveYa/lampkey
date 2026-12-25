@@ -11,7 +11,7 @@ use std::{
         process::CommandExt,
     },
     path::{Path, PathBuf},
-    process::{Child, Command},
+    process::{self, Child, Command},
     ptr, thread,
     time::Duration,
 };
@@ -110,7 +110,7 @@ pub fn run(job: &Job, log: Option<&Path>, tell: &mut dyn FnMut(News)) -> Result<
     let kept = if log.is_some() {
         written
     } else {
-        let kept = env::temp_dir().join(format!("{} setup log.txt", app::APP_ID));
+        let kept = kept_log();
         if fs::copy(&written, &kept).is_err() {
             return Err(nothing(why)); // It did not come as far as a log.
         }
@@ -120,6 +120,11 @@ pub fn run(job: &Job, log: Option<&Path>, tell: &mut dyn FnMut(News)) -> Result<
         why,
         log: Some(kept),
     })
+}
+
+/// Where the log of a failure stays when none was asked for.
+pub fn kept_log() -> PathBuf {
+    env::temp_dir().join(format!("{} setup log.txt", app::APP_ID))
 }
 
 fn work(job: &Job, dir: &Path, log: &Path, tell: &mut dyn FnMut(News)) -> Result<(), Why> {
@@ -149,6 +154,14 @@ fn work(job: &Job, dir: &Path, log: &Path, tell: &mut dyn FnMut(News)) -> Result
         .then(Tree::join)
         .transpose()?;
     if tree.is_some() {
+        // Lampkey: should this program be ended, the uninstaller starts the daemon itself (setup.iss). It tells by this,
+        // and gives it the real temporary folder back.
+        command.arg(format!("/WINDOWPID={}", process::id()));
+        for name in ["TEMP", "TMP"] {
+            if let Some(real) = env::var_os(name) {
+                command.env(format!("SETUP_{name}"), real);
+            }
+        }
         // The uninstaller leaves that copy in its temporary folder: that is this one, which goes.
         command.env("TEMP", dir).env("TMP", dir);
     }
@@ -159,16 +172,21 @@ fn work(job: &Job, dir: &Path, log: &Path, tell: &mut dyn FnMut(News)) -> Result
         .current_dir(dir)
         .spawn()?;
     let (ended_well, why, start) = follow(child, tree, &said, tell)?;
+    let done = match job {
+        Job::Install { .. } => ended_well,
+        // Its entry is what Windows lists.
+        Job::Remove { .. } => installed::find().is_none(),
+    };
     // Lampkey: only now, outside what was waited for.
-    if let Some(exe) = start
+    if let Some(exe) = start.filter(|exe| starts_again(job, done, exe))
         && let Err(error) = daemon::start_again(&exe)
     {
         eprintln!("{} was not started again: {error}", exe.display());
     }
+    if done {
+        return Ok(());
+    }
     let no_room = match job {
-        Job::Install { .. } if ended_well => return Ok(()),
-        // Its entry is what Windows lists.
-        Job::Remove { .. } if installed::find().is_none() => return Ok(()),
         // Lampkey: an update stays where the app is, which may not be app.iss's folder.
         Job::Install { .. } => {
             let dir = installed::find().map(|there| there.dir);
@@ -178,6 +196,18 @@ fn work(job: &Job, dir: &Path, log: &Path, tell: &mut dyn FnMut(News)) -> Result
     };
     let other = if no_room { Why::NoRoom } else { Why::Stopped };
     Err(why.unwrap_or(other))
+}
+
+/// Lampkey: a `start` line counts only for a removal that failed, and only for the absolute path of an exe that is
+/// there. An installation starts the daemon itself (setup.iss).
+fn starts_again(job: &Job, done: bool, exe: &Path) -> bool {
+    matches!(job, Job::Remove { .. })
+        && !done
+        && exe.is_absolute()
+        && exe
+            .extension()
+            .is_some_and(|end| end.eq_ignore_ascii_case("exe"))
+        && exe.is_file()
 }
 
 /// Tells what window.iss writes until the program has ended: whether it ended well, why not if it said so, and the exe
@@ -360,6 +390,22 @@ mod tests {
         while !tree.is_alone().unwrap() {
             assert!(std::time::Instant::now() < until, "it never ends");
             thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn only_a_failed_removal_starts_an_exe_that_is_there() {
+        let exe = env::current_exe().unwrap();
+        let remove = Job::Remove { delete_data: false };
+        assert!(starts_again(&remove, false, &exe));
+        assert!(!starts_again(&remove, true, &exe), "it did not fail");
+        let install = Job::Install { tasks: None };
+        assert!(!starts_again(&install, false, &exe), "no removal");
+        // Without its drive the path is of this exe still, but not absolute.
+        let rooted: PathBuf = exe.components().skip(1).collect();
+        let text = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        for wrong in [rooted, text, exe.with_file_name("none.exe")] {
+            assert!(!starts_again(&remove, false, &wrong), "{wrong:?}");
         }
     }
 

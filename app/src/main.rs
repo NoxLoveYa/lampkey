@@ -10,22 +10,17 @@ use cli::Mode;
 use logging::LogFile;
 
 fn main() -> ExitCode {
-    // Only the daemon that holds the instance lock, and a window that finds it, open a log: any other launch may come
-    // while the installer works, and would keep a file open or bring back a folder that was just deleted.
+    // Only the daemon that holds the instance lock, and a window that a daemon answered, open a log: any other launch may
+    // come while the installer works, and would keep a file open or bring back a folder that was just deleted.
     let mode = match cli::parse(std::env::args().skip(1)) {
         Ok(mode) => mode,
         Err(message) => return fail(&message),
     };
     let result = match mode {
-        Mode::Gui { install } => {
-            // Held, so that the daemon does not see a client that left at once.
-            let daemon = platform::ipc::connect();
-            if daemon.is_ok() {
-                logging::init(LogFile::Gui);
-                log::info!("GUI {} starting", led_core::APP_VERSION);
-            }
-            gui::run(gui::Launch { install })
-        }
+        Mode::Gui { install } => gui::run(gui::Launch { install }, || {
+            logging::init(LogFile::Gui);
+            log::info!("GUI {} starting", led_core::APP_VERSION);
+        }),
         Mode::Daemon { open_gui } => run_daemon(open_gui),
     };
     match result {

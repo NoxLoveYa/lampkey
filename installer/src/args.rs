@@ -16,8 +16,9 @@ pub struct Args {
     pub log: Option<PathBuf>,
     /// `/MOVED=8`: this is the copy that removes the app, with the handle that deletes it.
     pub moved: Option<usize>,
-    /// `/CLEAN=file`, with `/MOVED=`: this is the copy that deletes the other name of the exe of a silent run.
-    pub clean: Option<PathBuf>,
+    /// `/CLEAN=8`, with `/MOVED=`: this is the copy that deletes the other name of the exe of a silent run, with a handle
+    /// that run opened on it. Not a path: nothing named on a command line is deleted.
+    pub clean: Option<usize>,
     /// `/DIR=`: the old installer took it. Refused with a sentence of its own.
     pub dir: bool,
 }
@@ -40,7 +41,9 @@ impl Args {
                 ("/MOVED", Some(handle)) => {
                     read.moved = Some(handle.parse().map_err(|_| arg.clone())?);
                 }
-                ("/CLEAN", Some(file)) if !file.is_empty() => read.clean = Some(file.into()),
+                ("/CLEAN", Some(handle)) => {
+                    read.clean = Some(handle.parse().map_err(|_| arg.clone())?);
+                }
                 ("/DIR", Some(_)) => read.dir = true,
                 // True anyway. Scripts for programs made with Inno Setup pass them.
                 ("/SUPPRESSMSGBOXES" | "/NORESTART" | "/CURRENTUSER" | "/SP-", None) => {}
@@ -67,13 +70,22 @@ mod tests {
         assert_eq!(args.log, Some(r"C:\a.log".into()));
         assert_eq!(read("/TASKS=").unwrap().tasks.as_deref(), Some(""));
         assert_eq!(read("/MOVED=8").unwrap().moved, Some(8));
+        assert_eq!(read("/CLEAN=12").unwrap().clean, Some(12));
         // Known, so that it can be refused with a sentence of its own.
         assert!(read(r"/silent /Dir=C:\x").unwrap().dir);
     }
 
     #[test]
     fn what_it_does_not_know_is_named() {
-        for bad in ["/SILENTLY", "/LOG=", "/REMOVE=1", "/MOVED=x", "file.txt"] {
+        // No path from the command line is ever deleted: `/CLEAN=` takes a handle.
+        for bad in [
+            "/SILENTLY",
+            "/LOG=",
+            "/REMOVE=1",
+            "/MOVED=x",
+            r"/CLEAN=C:\x",
+            "file.txt",
+        ] {
             assert_eq!(read(bad), Err(bad.to_owned()));
         }
     }
