@@ -22,4 +22,5 @@ accepted = [
 targets = ["x86_64-pc-windows-msvc"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
+# Our own crates. It leaves out native-ui-kit too, which is not published: scripts/third-party.ps1 adds its notice.
 private = { ignore = true }

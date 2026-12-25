@@ -57,12 +57,19 @@ const
   WM_ENDSESSION = $16;
   ENDSESSION_CLOSEAPP = 1;
   ProcessQueryLimitedInformation = $1000;
+  ErrorAlreadyExists = 183;
+  TokenQuery = 8;
+  TokenElevationType = 18;
+  TokenElevationTypeFull = 2;
 
 var
   { The daemon ran when setup closed it, and from this exe: a portable copy, maybe. }
   ClosedDaemon: Boolean;
   ClosedExe: String;
   AllDone: Boolean;
+  { The daemon's mutex, held by setup from the moment the app has quit until the files are in place. 0: not held. }
+  HeldMutex: THandle;
+  OldExeStays: Boolean;
 
 { Of window.iss. }
 procedure TellWindow(const Line: String); forward;
@@ -74,12 +81,105 @@ function OpenProcess(Access: Cardinal; Inherit: BOOL; ProcessId: Cardinal): THan
 external 'OpenProcess@kernel32.dll stdcall';
 function QueryFullProcessImageName(Process: THandle; Flags: Cardinal; Name: String; var Size: Cardinal): BOOL;
 external 'QueryFullProcessImageNameW@kernel32.dll stdcall';
-function CloseProcess(Process: THandle): BOOL;
+function CloseIt(Handle: THandle): BOOL;
 external 'CloseHandle@kernel32.dll stdcall';
+function CreateMutexHandle(Security: Cardinal; InitialOwner: BOOL; Name: String): THandle;
+external 'CreateMutexW@kernel32.dll stdcall';
+function OpenProcessToken(Process: THandle; Access: Cardinal; var Token: THandle): BOOL;
+external 'OpenProcessToken@advapi32.dll stdcall';
+function GetTokenInformation(Token: THandle; Kind: Integer; var Value: Cardinal; Size: Cardinal;
+  var Needed: Cardinal): BOOL;
+external 'GetTokenInformation@advapi32.dll stdcall';
 
+{ Administrator rights beside a normal user (elevation.rs of the window). Setup and uninstaller write and run files in
+  folders that user can write to, so they refuse. With UAC off or in the built-in account there is no such pair. }
+function Refused: Boolean;
+var
+  Token: THandle;
+  Kind, Needed: Cardinal;
+  Sentence: String;
+begin
+  { $FFFFFFFF stands for this process. A token that can't be read counts as elevated. }
+  Result := not OpenProcessToken($FFFFFFFF, TokenQuery, Token);
+  if not Result then
+  begin
+    { Not one expression: Pascal Script does not take a BOOL beside a Boolean. }
+    Result := True;
+    if GetTokenInformation(Token, TokenElevationType, Kind, 4, Needed) then
+      Result := Kind = TokenElevationTypeFull;
+    CloseIt(Token);
+  end;
+  if Result then
+  begin
+    Sentence := 'Start it again without ''Run as administrator''. {#AppName} installs for your account only.';
+    Log(Sentence);
+    SayWhy(Sentence);
+    SuppressibleMsgBox(Sentence, mbError, MB_OK, IDOK);
+  end;
+end;
+
+<event('InitializeSetup')>
+function RefuseElevatedSetup: Boolean;
+begin
+  Result := not Refused;
+end;
+
+<event('InitializeUninstall')>
+function RefuseElevatedRemoval: Boolean;
+begin
+  Result := not Refused;
+end;
+
+{ A daemon of somebody else. While setup holds the mutex there can be none. }
 function DaemonRunning: Boolean;
 begin
-  Result := CheckForMutexes(DaemonMutex);
+  Result := (HeldMutex = 0) and CheckForMutexes(DaemonMutex);
+end;
+
+{ Takes the mutex where nobody has it. An app that is started from then on finds it taken and ends
+  (crates/platform/src/single_instance.rs). Windows releases it too when setup ends. }
+function HoldMutex: Boolean;
+var
+  Handle: THandle;
+  Error: Longint;
+begin
+  if HeldMutex = 0 then
+  begin
+    Handle := CreateMutexHandle(0, False, DaemonMutex);
+    Error := DLLGetLastError;
+    if (Handle <> 0) and (Error = ErrorAlreadyExists) then
+      CloseIt(Handle)
+    else
+      HeldMutex := Handle;
+  end;
+  Result := HeldMutex <> 0;
+end;
+
+procedure ReleaseHeldMutex;
+begin
+  if HeldMutex <> 0 then
+    CloseIt(HeldMutex);
+  HeldMutex := 0;
+end;
+
+{ Deletes an exe of the app. One started a moment ago still holds it: it ends by itself within seconds, unless it
+  shows an error that nobody closes. }
+function DeleteExe(const Name: String): Boolean;
+var
+  Path: String;
+  Tries: Integer;
+begin
+  Path := ExpandConstant('{app}\') + Name;
+  Tries := 0;
+  { 10 seconds. }
+  while FileExists(Path) and not DeleteFile(Path) and (Tries < 50) do
+  begin
+    Sleep(200);
+    Tries := Tries + 1;
+  end;
+  Result := not FileExists(Path);
+  if not Result then
+    Log('Not deleted: ' + Path);
 end;
 
 { The exe of the running daemon, or ''. }
@@ -102,7 +202,7 @@ begin
   Size := 32768;
   if QueryFullProcessImageName(Process, 0, Name, Size) then
     Result := Copy(Name, 1, Size);
-  CloseProcess(Process);
+  CloseIt(Process);
 end;
 
 { A running exe can't be opened to write. }
@@ -121,32 +221,30 @@ begin
   end;
 end;
 
-{ Asks the daemon to quit and waits until it and the window of the app are gone. Nothing is ended by force. }
+{ Asks the daemon to quit, takes its mutex and waits until it and the window of the app are gone. Nothing is ended by
+  force. }
 function StopDaemon: Boolean;
 var
-  Wnd: HWND;
+  Wnd, Asked: HWND;
   I: Integer;
-  Asked: Boolean;
 begin
-  Result := True;
-  if not DaemonRunning then
+  Result := HoldMutex;
+  if Result then
     Exit;
   TellWindow('step wait');
-  Asked := False;
-  { 10 seconds. One that has just started may not have its window yet. }
+  Asked := 0;
+  { 10 seconds. One that has just started may not have its window yet, and one may start just as another ends. }
   for I := 1 to 50 do
   begin
-    if not DaemonRunning then
-      Break;
-    if not Asked then
-    begin
-      Wnd := FindWindowByClassName(DaemonWindowClass);
-      if Wnd <> 0 then
-        Asked := PostMessage(Wnd, WM_ENDSESSION, 1, ENDSESSION_CLOSEAPP);
-    end;
+    Wnd := FindWindowByClassName(DaemonWindowClass);
+    if (Wnd <> 0) and (Wnd <> Asked) then
+      if PostMessage(Wnd, WM_ENDSESSION, 1, ENDSESSION_CLOSEAPP) then
+        Asked := Wnd;
     Sleep(200);
+    Result := HoldMutex;
+    if Result then
+      Break;
   end;
-  Result := not DaemonRunning;
   if not Result then
   begin
     Log('{#AppName} did not quit.');
@@ -178,14 +276,14 @@ end;
 function CloseDaemon(var NeedsRestart: Boolean): String;
 var
   Exe: String;
+  Ran: Boolean;
 begin
   Result := '';
-  if not DaemonRunning then
-    Exit;
+  Ran := DaemonRunning;
   Exe := DaemonExe;
   if StopDaemon then
   begin
-    ClosedDaemon := True;
+    ClosedDaemon := Ran;
     ClosedExe := Exe;
   end
   else
@@ -198,6 +296,7 @@ begin
   if CurStep <> ssDone then
     Exit;
   AllDone := True;
+  ReleaseHeldMutex;
   if ClosedDaemon then
     StartDaemon(ExpandConstant('{app}\{#AppExe}'));
 end;
@@ -206,6 +305,7 @@ end;
 <event('DeinitializeSetup')>
 procedure BringDaemonBack;
 begin
+  ReleaseHeldMutex;
   if ClosedDaemon and not AllDone and not DaemonRunning and FileExists(ClosedExe) then
     StartDaemon(ClosedExe);
 end;
@@ -345,8 +445,19 @@ begin
     RemoveAutostart('{#OldName}');
   end;
   RemoveShortcut('{#OldName}', '{#OldAppExe}');
-  if FileExists(ExpandConstant('{app}\{#OldAppExe}')) and not DeleteFile(ExpandConstant('{app}\{#OldAppExe}')) then
-    Log('Not deleted: {#OldAppExe}');
+  if not DeleteExe('{#OldAppExe}') then
+  begin
+    OldExeStays := True;
+    SayWhy('The new files are in, but {#OldAppExe} is open and stays. Close it, then try again.');
+  end;
+end;
+
+{ Asked only when setup would otherwise end with 0: an exe of the old name that stays is no success. }
+function GetCustomSetupExitCode: Integer;
+begin
+  Result := 0;
+  if OldExeStays then
+    Result := 1;
 end;
 
 [Tasks]

@@ -12,6 +12,10 @@
 #ifndef Folders
   #error window.iss needs /DFolders, the folders of the app: take build.ps1 of native-ui-kit 2.5.1 or newer
 #endif
+; Lampkey:
+#ifndef Files
+  #error window.iss needs /DFiles, the files of the app: take installer\build.ps1
+#endif
 
 [Files]
 Source: "{#Remover}"; DestDir: "{app}"; DestName: "uninstall.exe"; Flags: ignoreversion
@@ -149,29 +153,21 @@ begin
     Result := DLLGetLastError = SharingViolation;
 end;
 
-{ The first file in use in a folder and those below it, or ''. }
-function FirstInUse(const Folder: String): String;
+{ Lampkey: the first file in use among those this setup replaces or removes, or ''. The folder may hold files of
+  somebody else, which are none of its business. Inno Setup's own unins000 files are not asked: the uninstaller runs. }
+function FirstInUse: String;
 var
-  Found: TFindRec;
-  Path: String;
+  Rest, Path: String;
 begin
   Result := '';
-  if FindFirst(Folder + '\*', Found) then
-    try
-      repeat
-        Path := Folder + '\' + Found.Name;
-        if Found.Attributes and FILE_ATTRIBUTE_DIRECTORY = 0 then
-        begin
-          { The uninstaller itself runs when the app is removed. }
-          if (Pos('unins0', Found.Name) <> 1) and InUse(Path) then
-            Result := Path;
-        end
-        else if (Found.Name <> '.') and (Found.Name <> '..') and (Found.Attributes and ReparsePoint = 0) then
-          Result := FirstInUse(Path);
-      until (Result <> '') or not FindNext(Found);
-    finally
-      FindClose(Found);
-    end;
+  Rest := '{#StringChange(Files, "'", "''")}uninstall.exe|{#OldAppExe}|';
+  while (Result = '') and (Pos('|', Rest) > 0) do
+  begin
+    Path := ExpandConstant('{app}\') + Copy(Rest, 1, Pos('|', Rest) - 1);
+    Delete(Rest, 1, Pos('|', Rest));
+    if InUse(Path) then
+      Result := Path;
+  end;
 end;
 
 { Ends the app that runs from this folder and waits until its files are free, or says why not. }
@@ -205,12 +201,14 @@ begin
   end;
   { What the app started may end a moment after it, and a virus scanner lets go again. }
   Tries := 0;
-  Held := FirstInUse(ExpandConstant('{app}'));
+  Held := FirstInUse;
+  if Held <> '' then
+    Log('Waiting for a file: ' + Held);
   while (Held <> '') and (Tries < 25) do
   begin
     Sleep(200);
     Tries := Tries + 1;
-    Held := FirstInUse(ExpandConstant('{app}'));
+    Held := FirstInUse;
   end;
   Result := Held = '';
   if not Result then
@@ -326,6 +324,13 @@ begin
       Abort;
     if not UnlinkFolders then
       Abort;
+    { Lampkey: the exes go first. Without them nothing of this folder can be started meanwhile, and where one can't go,
+      the removal fails with the rest still there, to be tried again. DeleteExe is of setup.iss. }
+    if not DeleteExe('{#OldAppExe}') or not DeleteExe('{#AppExe}') then
+    begin
+      SayWhy('{#AppName} is open and can''t be deleted. Close it, then try again.');
+      Abort;
+    end;
     TellWindow('step remove');
   end
   { Lampkey: not under a running daemon, which writes there (DaemonRunning of setup.iss). }

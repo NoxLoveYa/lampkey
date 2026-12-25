@@ -26,7 +26,7 @@ Today Lampkey works with Wooting keyboards only. If you have another one, there 
 
 Windows only. Get it from the [latest release](https://github.com/NoxLoveYa/lampkey/releases/latest):
 
-- **Installer:** per user, no administrator rights, installed to `%LOCALAPPDATA%\Programs\Lampkey`. Not code signed yet.
+- **Installer:** per user, no administrator rights (start it without "Run as administrator"), installed to `%LOCALAPPDATA%\Programs\Lampkey`. Not code signed yet.
 - **Portable zip:** `lampkey-<version>-windows-x64.zip`, with the program, the licence files and this README.
 
 Both are built by the release workflow ([release.yml](.github/workflows/release.yml)).
