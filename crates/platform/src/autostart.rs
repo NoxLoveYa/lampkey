@@ -4,7 +4,7 @@ use std::{io, path::Path};
 
 pub use nuk_desktop::autostart::Autostart;
 
-/// The value name. The installer writes and removes it too (installer/led-setter.iss).
+/// The value name. The installer writes and removes it too (installer/setup.iss).
 const APP_NAME: &str = "led-setter";
 /// Autostart starts the daemon tray-only.
 const ARGS: [&str; 1] = ["--tray"];

@@ -1,0 +1,342 @@
+; What Inno Setup installs: the part of led-setter. build.ps1 compiles it and passes:
+;   /DApp=<app.iss>  /DStage=<folder with exactly the files to install>  /DRemover=<the window without a package>
+;   /DFolders=<the folders in it, each ended with |>
+; People never see its pages: the window runs it silently.
+
+#if !Defined(App) || !Defined(Stage) || !Defined(Remover) || !Defined(Folders)
+  #error Compile with scripts\installer.ps1
+#endif
+
+#include App
+
+[Setup]
+AppId={#StringChange(AppId, "{", "{{")}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher={#AppPublisher}
+AppPublisherURL=https://github.com/NoxLoveYa/led-setter
+AppSupportURL=https://github.com/NoxLoveYa/led-setter/issues
+DefaultDirName={#AppDir}
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+; Windows 10 1809.
+MinVersion=10.0.17763
+DisableProgramGroupPage=yes
+SetupIconFile={#AppIcon}
+UninstallDisplayIcon={app}\{#AppExe}
+OutputBaseFilename=package
+Compression=lzma2/max
+SolidCompression=yes
+; The code below and window.iss close the app.
+CloseApplications=no
+
+; ---- The running app. It comes before window.iss: events run in the order they are written, and the daemon has to be
+; gone before window.iss looks whether the files are free. ----
+[Code]
+const
+  { Its hidden window takes the WM_ENDSESSION of a log off: it hands the keyboard back to its own lighting and quits.
+    The window of the app, another process, closes itself when the daemon's pipe closes. }
+  DaemonMutex = '{#DaemonMutex}';
+  DaemonWindowClass = '{#DaemonWindow}';
+  GuiWindowClass = '{#GuiWindow}';
+  WM_ENDSESSION = $16;
+  ENDSESSION_CLOSEAPP = 1;
+  ProcessQueryLimitedInformation = $1000;
+
+var
+  { The daemon ran when setup closed it, and from this exe: a portable copy, maybe. }
+  ClosedDaemon: Boolean;
+  ClosedExe: String;
+  AllDone: Boolean;
+
+{ Of window.iss. }
+procedure TellWindow(const Line: String); forward;
+procedure SayWhy(const Sentence: String); forward;
+
+function GetWindowThreadProcessId(Wnd: HWND; var ProcessId: Cardinal): Cardinal;
+external 'GetWindowThreadProcessId@user32.dll stdcall';
+function OpenProcess(Access: Cardinal; Inherit: BOOL; ProcessId: Cardinal): THandle;
+external 'OpenProcess@kernel32.dll stdcall';
+function QueryFullProcessImageName(Process: THandle; Flags: Cardinal; Name: String; var Size: Cardinal): BOOL;
+external 'QueryFullProcessImageNameW@kernel32.dll stdcall';
+function CloseProcess(Process: THandle): BOOL;
+external 'CloseHandle@kernel32.dll stdcall';
+
+function DaemonRunning: Boolean;
+begin
+  Result := CheckForMutexes(DaemonMutex);
+end;
+
+{ The exe of the running daemon, or ''. }
+function DaemonExe: String;
+var
+  Wnd: HWND;
+  ProcessId, Size: Cardinal;
+  Process: THandle;
+  Name: String;
+begin
+  Result := '';
+  Wnd := FindWindowByClassName(DaemonWindowClass);
+  if Wnd = 0 then
+    Exit;
+  GetWindowThreadProcessId(Wnd, ProcessId);
+  Process := OpenProcess(ProcessQueryLimitedInformation, False, ProcessId);
+  if Process = 0 then
+    Exit;
+  SetLength(Name, 32768);
+  Size := 32768;
+  if QueryFullProcessImageName(Process, 0, Name, Size) then
+    Result := Copy(Name, 1, Size);
+  CloseProcess(Process);
+end;
+
+{ A running exe can't be opened to write. }
+function StillRuns(const Path: String): Boolean;
+var
+  Stream: TFileStream;
+begin
+  Result := False;
+  if not FileExists(Path) then
+    Exit;
+  try
+    Stream := TFileStream.Create(Path, fmOpenReadWrite or fmShareDenyNone);
+    Stream.Free;
+  except
+    Result := True;
+  end;
+end;
+
+{ Asks the daemon to quit and waits until it and the window of the app are gone. Nothing is ended by force. }
+function StopDaemon: Boolean;
+var
+  Wnd: HWND;
+  I: Integer;
+  Asked: Boolean;
+begin
+  Result := True;
+  if not DaemonRunning then
+    Exit;
+  TellWindow('step wait');
+  Asked := False;
+  { 10 seconds. One that has just started may not have its window yet. }
+  for I := 1 to 50 do
+  begin
+    if not DaemonRunning then
+      Break;
+    if not Asked then
+    begin
+      Wnd := FindWindowByClassName(DaemonWindowClass);
+      if Wnd <> 0 then
+        Asked := PostMessage(Wnd, WM_ENDSESSION, 1, ENDSESSION_CLOSEAPP);
+    end;
+    Sleep(200);
+  end;
+  Result := not DaemonRunning;
+  if not Result then
+  begin
+    Log('{#AppName} did not quit.');
+    SayWhy('{#AppName} is still running. Choose Quit from its tray icon, then try again.');
+    Exit;
+  end;
+  { The window of the app closes a moment later. window.iss says so if it never does. }
+  for I := 1 to 50 do
+  begin
+    if (FindWindowByClassName(GuiWindowClass) = 0) and not StillRuns(ExpandConstant('{app}\{#AppExe}')) then
+      Break;
+    Sleep(200);
+  end;
+end;
+
+{ Started as the signed-in user, without a window. Its folder is its own, not the temporary one of this setup. }
+procedure StartDaemon(const Exe: String);
+var
+  Code: Integer;
+begin
+  if ExecAsOriginalUser(Exe, '--tray', ExtractFileDir(Exe), SW_HIDE, ewNoWait, Code) then
+    Log('Started again: ' + Exe)
+  else
+    Log('Starting it again failed: ' + Exe + ': ' + SysErrorMessage(Code));
+end;
+
+<event('PrepareToInstall')>
+function CloseDaemon(var NeedsRestart: Boolean): String;
+var
+  Exe: String;
+begin
+  Result := '';
+  if not DaemonRunning then
+    Exit;
+  Exe := DaemonExe;
+  if StopDaemon then
+  begin
+    ClosedDaemon := True;
+    ClosedExe := Exe;
+  end
+  else
+    Result := '{#AppName} is still running. Choose Quit from its tray icon, then try again.';
+end;
+
+<event('CurStepChanged')>
+procedure RestartDaemon(CurStep: TSetupStep);
+begin
+  if CurStep <> ssDone then
+    Exit;
+  AllDone := True;
+  if ClosedDaemon then
+    StartDaemon(ExpandConstant('{app}\{#AppExe}'));
+end;
+
+{ The installation failed: what was closed comes back. }
+<event('DeinitializeSetup')>
+procedure BringDaemonBack;
+begin
+  if ClosedDaemon and not AllDone and not DaemonRunning and FileExists(ClosedExe) then
+    StartDaemon(ClosedExe);
+end;
+
+<event('CurUninstallStepChanged')>
+procedure CloseDaemonToRemove(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usUninstall) and not StopDaemon then
+    Abort;
+end;
+
+{ ---- Start with Windows. The same entry the app's own setting writes (crates/platform/src/autostart.rs). ---- }
+const
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  ApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
+
+{ Without /TASKS a silent update leaves the entry as it is. The window always says what its switch shows. }
+function TasksAsked: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if Pos('/TASKS=', Uppercase(ParamStr(I))) = 1 then
+      Result := True;
+end;
+
+{ The entry starts this installation, not a portable copy. }
+function AutostartIsOurs: Boolean;
+var
+  Value: String;
+begin
+  Result := RegQueryStringValue(HKCU, RunKey, '{#AppName}', Value)
+    and (Pos(Lowercase('"' + ExpandConstant('{app}\{#AppExe}') + '"'), Lowercase(Value)) = 1);
+end;
+
+{ Turned off in Task Manager: an odd first byte, or a time in the last eight. }
+function AutostartDisabled: Boolean;
+var
+  Data: AnsiString;
+  I: Integer;
+begin
+  Result := False;
+  if not RegQueryBinaryValue(HKCU, ApprovedKey, '{#AppName}', Data) or (Length(Data) = 0) then
+    Exit;
+  Result := Ord(Data[1]) mod 2 = 1;
+  if Length(Data) >= 8 then
+    for I := Length(Data) - 7 to Length(Data) do
+      if Data[I] <> #0 then
+        Result := True;
+end;
+
+procedure RemoveAutostart;
+begin
+  RegDeleteValue(HKCU, RunKey, '{#AppName}');
+  RegDeleteValue(HKCU, ApprovedKey, '{#AppName}');
+end;
+
+{ The switch was turned off. One that Task Manager turned off shows as off too, and stays for Task Manager. }
+<event('CurStepChanged')>
+procedure AutostartOff(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and TasksAsked and not WizardIsTaskSelected('autostart')
+    and AutostartIsOurs and not AutostartDisabled then
+    RemoveAutostart;
+end;
+
+{ ---- The Start menu. ---- }
+[Code]
+{ Whether the shortcut of this name in this folder leads to this installation. Only such a one is replaced or removed:
+  another may lead to a portable copy or to another program. }
+function IsOurShortcut(const Where: String): Boolean;
+var
+  Shell, Folder: Variant;
+begin
+  Result := False;
+  if not FileExists(ExpandConstant(Where) + '\{#AppName}.lnk') then
+    Exit;
+  try
+    { Not WScript.Shell, which garbles letters outside the code page of Windows. }
+    Shell := CreateOleObject('Shell.Application');
+    Folder := Shell.NameSpace(ExpandConstant(Where));
+    Result := CompareText(Folder.ParseName('{#AppName}.lnk').GetLink.Path, ExpandConstant('{app}\{#AppExe}')) = 0;
+  except
+    Log('The shortcut was not read, so it stays: ' + GetExceptionMessage);
+  end;
+end;
+
+{ Nothing of somebody else's has the name. Before it makes a shortcut, Inno Setup also deletes a .url and a .pif. }
+function IsShortcutFree(const Where: String): Boolean;
+var
+  Name: String;
+begin
+  Name := ExpandConstant(Where) + '\{#AppName}';
+  Result := not FileExists(Name + '.url') and not FileExists(Name + '.pif')
+    and (not FileExists(Name + '.lnk') or IsOurShortcut(Where));
+end;
+
+<event('CurUninstallStepChanged')>
+procedure RemoveShortcuts(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usPostUninstall) and IsOurShortcut('{autoprograms}') then
+    DeleteFile(ExpandConstant('{autoprograms}\{#AppName}.lnk'));
+end;
+
+[Tasks]
+; Off at first: starting with the sign-in is the user's choice.
+Name: "autostart"; Description: "Start {#AppName} when I sign in"; Flags: unchecked
+
+[Files]
+Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+
+[Icons]
+; Removed by the code above: Inno Setup would remove whatever has the name by then. No AppUserModelID: the app sets none,
+; and Inno Setup would read the braces of this AppId as a constant of its own.
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Check: IsShortcutFree('{autoprograms}'); \
+  Flags: uninsneveruninstall
+
+[Registry]
+; The StartupApproved value is what Task Manager's Startup tab reads: 02 = enabled.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; \
+  ValueData: """{app}\{#AppExe}"" --tray"; Tasks: autostart; Check: TasksAsked
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: binary; \
+  ValueName: "{#AppName}"; ValueData: "02 00 00 00 00 00 00 00 00 00 00 00"; Tasks: autostart; Check: TasksAsked
+
+#include "window.iss"
+
+[Code]
+{ ---- After window.iss, which has deleted the first data folder by now. ---- }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Data: String;
+begin
+  if CurUninstallStep <> usPostUninstall then
+    Exit;
+  { Also one the app's own setting wrote. A portable copy's stays. }
+  if AutostartIsOurs then
+    RemoveAutostart;
+  if DeletesData and not DaemonRunning then
+  begin
+    Data := ExpandConstant('{#LocalDataDir}');
+    if Look(Data) <> ThereNothing then
+    begin
+      TellWindow('step data');
+      DeleteData(Data);
+    end;
+  end;
+end;
