@@ -3,7 +3,7 @@
 //!
 //! The interface is opened to read only and shared, so the vendor's own programs keep working, and **nothing is ever
 //! written to it**. One thread per open board waits for reports (no polling: it sleeps while no key moves) and passes
-//! on only the keys that went down or up.
+//! on only the keys that went down or up. A change its owner could not take is told again until it is.
 
 use led_core::{KeyId, KeyInterface, provider::UsbMatch};
 
@@ -187,7 +187,7 @@ pub(crate) mod imp {
         },
         Foundation::{
             ERROR_DEVICE_NOT_CONNECTED, ERROR_IO_PENDING, GENERIC_READ, INVALID_HANDLE_VALUE,
-            WAIT_OBJECT_0,
+            WAIT_OBJECT_0, WAIT_TIMEOUT,
         },
         Storage::FileSystem::{
             CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
@@ -195,12 +195,17 @@ pub(crate) mod imp {
         },
         System::{
             IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
-            Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects},
+            Threading::{
+                CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
+            },
         },
     };
 
     use super::Interfaces;
     use crate::system_events::{self, UsbId, parse_hid_path};
+
+    /// The wait before a change nobody took is told again.
+    const RETRY_MS: u32 = 20;
 
     /// The paths of the HID interfaces present right now.
     pub fn present_hid() -> io::Result<Vec<String>> {
@@ -219,7 +224,8 @@ pub(crate) mod imp {
         }
     }
 
-    /// What a reader tells its owner, on the reader's thread.
+    /// What a reader tells its owner, on the reader's thread. The owner answers whether it took it.
+    #[derive(Debug, Clone, Copy)]
     pub enum Report {
         Key {
             usage: u8,
@@ -248,7 +254,8 @@ pub(crate) mod imp {
     /// What [`Boards::sync`] changed.
     #[derive(Default)]
     pub struct Changes {
-        pub opened: Vec<(u32, UsbId)>,
+        /// Each new reader's id and the path it reads.
+        pub opened: Vec<(u32, String)>,
         pub closed: Vec<u32>,
     }
 
@@ -308,7 +315,7 @@ pub(crate) mod imp {
 
         /// Makes what is open match what `present` says is plugged in. `report` makes the callback of a new reader
         /// from its id.
-        pub fn sync<F: Fn(Report) + Send + 'static>(
+        pub fn sync<F: Fn(Report) -> bool + Send + 'static>(
             &mut self,
             present: fn() -> io::Result<Vec<String>>,
             open: Opener,
@@ -358,7 +365,7 @@ pub(crate) mod imp {
                             usb.pid
                         );
                         self.next_id = self.next_id.wrapping_add(1);
-                        changes.opened.push((id, usb));
+                        changes.opened.push((id, path.clone()));
                         self.open.push(Open {
                             id,
                             path: path.clone(),
@@ -463,7 +470,7 @@ pub(crate) mod imp {
             file: OwnedHandle,
             len: usize,
             keys_down: fn(&[u8], Usages) -> Option<Usages>,
-            report: impl Fn(Report) + Send + 'static,
+            report: impl Fn(Report) -> bool + Send + 'static,
         ) -> io::Result<Self> {
             let stop = Arc::new(event()?);
             let ready = event()?;
@@ -471,7 +478,13 @@ pub(crate) mod imp {
                 let stop = Arc::clone(&stop);
                 move || {
                     if let Err(e) = read(&file, &stop, &ready, len, keys_down, &report) {
-                        report(Report::Lost(e.raw_os_error().unwrap_or(0)));
+                        let lost = Report::Lost(e.raw_os_error().unwrap_or(0));
+                        // Untold, the keys of this board would stay down.
+                        // SAFETY: the event is open as long as `stop`.
+                        while !report(lost)
+                            && unsafe { WaitForSingleObject(stop.as_raw_handle(), RETRY_MS) }
+                                == WAIT_TIMEOUT
+                        {}
                     }
                 }
             })?;
@@ -492,6 +505,22 @@ pub(crate) mod imp {
         }
     }
 
+    /// Tells the owner what differs between `told`, what it has taken so far, and `now`. `false`: it did not take a
+    /// change, which stays to be told, as do the ones after it.
+    fn tell(told: &mut Usages, now: Usages, report: &impl Fn(Report) -> bool) -> bool {
+        for (usage, down) in told.changes(now) {
+            if !report(Report::Key { usage, down }) {
+                return false;
+            }
+            if down {
+                told.insert(usage);
+            } else {
+                told.remove(usage);
+            }
+        }
+        true
+    }
+
     /// Reads until `stop` is signalled (`Ok`) or a read fails.
     fn read(
         file: &OwnedHandle,
@@ -499,10 +528,12 @@ pub(crate) mod imp {
         ready: &OwnedHandle,
         len: usize,
         keys_down: fn(&[u8], Usages) -> Option<Usages>,
-        report: &impl Fn(Report),
+        report: &impl Fn(Report) -> bool,
     ) -> io::Result<()> {
         let mut buffer = vec![0u8; len];
+        // The keys down as the board last said, and as the owner has taken them.
         let mut last = Usages::default();
+        let mut told = Usages::default();
         let file = file.as_raw_handle();
         // `stop` first: it wins when both are signalled.
         let handles = [stop.as_raw_handle(), ready.as_raw_handle()];
@@ -528,8 +559,20 @@ pub(crate) mod imp {
                     return Err(error);
                 }
             }
-            // SAFETY: two open event handles.
-            let woke = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) };
+            // Most reports differ only in travel: then nothing is told. While the owner is behind, it is told again,
+            // whether or not another report comes.
+            let woke = loop {
+                let wait = if tell(&mut told, last, report) {
+                    INFINITE
+                } else {
+                    RETRY_MS
+                };
+                // SAFETY: two open event handles.
+                let woke = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, wait) };
+                if woke != WAIT_TIMEOUT {
+                    break woke;
+                }
+            };
             if woke != WAIT_OBJECT_0 + 1 {
                 let failed = io::Error::last_os_error();
                 // SAFETY: as above; waits until the cancelled read has let go of the buffer.
@@ -551,13 +594,7 @@ pub(crate) mod imp {
             let Some(keys) = report_read.and_then(|bytes| keys_down(bytes, last)) else {
                 continue;
             };
-            // Most reports differ only in travel.
-            if keys != last {
-                for (usage, down) in last.changes(keys) {
-                    report(Report::Key { usage, down });
-                }
-                last = keys;
-            }
+            last = keys;
         }
     }
 
@@ -621,10 +658,11 @@ pub(crate) mod imp {
                 let (server, client) = pipe();
                 let (tx, rx) = mpsc::channel();
                 let reader = Reader::start(client, 2, one_key, move |r| {
-                    let _ = tx.send(match r {
+                    tx.send(match r {
                         Report::Key { usage, down } => Some((usage, down)),
                         Report::Lost(_) => None,
-                    });
+                    })
+                    .is_ok()
                 })
                 .unwrap();
                 (server, reader, rx)
@@ -642,6 +680,30 @@ pub(crate) mod imp {
             let (device, _reader, seen) = start();
             drop(device);
             assert_eq!(seen.recv_timeout(wait), Ok(None));
+        }
+
+        #[test]
+        fn a_release_or_a_loss_the_owner_could_not_take_is_told_again() {
+            let wait = Duration::from_secs(30);
+            let (mut device, client) = pipe();
+            let (tx, rx) = mpsc::channel();
+            let (releases, losses) = (AtomicU32::new(0), AtomicU32::new(0));
+            // The first release and the first loss are not taken, as when a message queue is full.
+            let _reader = Reader::start(client, 2, one_key, move |r| {
+                let (told, tries) = match r {
+                    Report::Key { usage, down: true } => return tx.send(Some(usage)).is_ok(),
+                    Report::Key { .. } => (Some(0), &releases),
+                    Report::Lost(_) => (None, &losses),
+                };
+                tries.fetch_add(1, Ordering::Relaxed) > 0 && tx.send(told).is_ok()
+            })
+            .unwrap();
+            device.write_all(&[0, 4]).unwrap();
+            assert_eq!(rx.recv_timeout(wait), Ok(Some(4)));
+            device.write_all(&[0, 0]).unwrap(); // the board says no more
+            assert_eq!(rx.recv_timeout(wait), Ok(Some(0)), "the release");
+            drop(device);
+            assert_eq!(rx.recv_timeout(wait), Ok(None), "the loss");
         }
 
         #[test]

@@ -114,7 +114,17 @@ pub fn present_usb() -> io::Result<Vec<UsbId>> {
 }
 
 #[cfg(windows)]
-pub(crate) use imp::{interface_path, present_interfaces, watch_interfaces};
+pub(crate) use imp::{
+    interface_path, on_console, present_interfaces, session_locked, unwatch_session,
+    watch_interfaces, watch_session,
+};
+
+/// Whether `own`, the session of this process, is `console`, the one attached to the PC's own screen and keyboard
+/// (`u32::MAX`: none is right now). A session nobody can name is not.
+#[cfg(any(windows, test))]
+fn is_console(own: Option<u32>, console: u32) -> bool {
+    console != u32::MAX && own == Some(console)
+}
 
 /// Reads the ids out of a USB device interface path such as
 /// `\\?\USB#VID_31E3&PID_1400#6&2a1d3b0&0&3#{a5dcbf10-6530-11d2-901f-00c04fb951ed}`.
@@ -176,11 +186,13 @@ mod imp {
                     UnregisterPowerSettingNotification,
                 },
                 RemoteDesktop::{
-                    NOTIFY_FOR_THIS_SESSION, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION,
-                    WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK, WTSFreeMemory, WTSINFOEXW,
+                    NOTIFY_FOR_THIS_SESSION, ProcessIdToSessionId, WTS_CURRENT_SERVER_HANDLE,
+                    WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK,
+                    WTSFreeMemory, WTSGetActiveConsoleSessionId, WTSINFOEXW,
                     WTSQuerySessionInformationW, WTSRegisterSessionNotification, WTSSessionInfoEx,
                     WTSUnRegisterSessionNotification,
                 },
+                Threading::GetCurrentProcessId,
             },
             UI::WindowsAndMessaging::{
                 CreateWindowExW, DBT_DEVICEARRIVAL, DBT_DEVICEREMOVECOMPLETE,
@@ -195,7 +207,8 @@ mod imp {
     };
 
     use super::{
-        Handlers, PowerEvent, UsbEvent, UsbId, display_event, parse_usb_path, session_event,
+        Handlers, PowerEvent, UsbEvent, UsbId, display_event, is_console, parse_usb_path,
+        session_event,
     };
 
     /// `GUID_DEVINTERFACE_USB_DEVICE`: one interface per USB device (not per function of a composite device).
@@ -297,15 +310,8 @@ mod imp {
             if notification.is_null() {
                 return Err(io::Error::last_os_error());
             }
-            // SAFETY: `hwnd` is our window. Both calls may fail (a remote session, an old system): not fatal.
-            let session =
-                unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) } != 0;
-            if !session {
-                log::warn!(
-                    "no session lock notifications: {}",
-                    io::Error::last_os_error()
-                );
-            }
+            // Both registrations may fail (a remote session, an old system): not fatal.
+            let session = watch_session(hwnd);
             // SAFETY: `hwnd` is our window and `DISPLAY_STATE` a valid GUID; the handle is a window recipient.
             let power = unsafe {
                 RegisterPowerSettingNotification(hwnd, &DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE)
@@ -324,17 +330,52 @@ mod imp {
         }
 
         pub fn session_locked(&self) -> Option<bool> {
-            if !self.session {
-                return None;
-            }
-            match session_flags() {
-                Ok(flags) => locked_by(flags),
-                Err(e) => {
-                    log::warn!("cannot ask whether the session is locked: {e}");
-                    None
-                }
+            if self.session { session_locked() } else { None }
+        }
+    }
+
+    /// Asks for `WM_WTSSESSION_CHANGE` on `hwnd` about this session. `false` when Windows refuses; else the caller
+    /// ends it with [`unwatch_session`].
+    pub(crate) fn watch_session(hwnd: HWND) -> bool {
+        // SAFETY: `hwnd` is the caller's window.
+        let ok = unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) } != 0;
+        if !ok {
+            log::warn!(
+                "no session lock notifications: {}",
+                io::Error::last_os_error()
+            );
+        }
+        ok
+    }
+
+    pub(crate) fn unwatch_session(hwnd: HWND) {
+        // SAFETY: `hwnd` is the caller's window, registered by `watch_session`.
+        unsafe { WTSUnRegisterSessionNotification(hwnd) };
+    }
+
+    /// Whether this session is locked right now; `None` when Windows does not say.
+    pub(crate) fn session_locked() -> Option<bool> {
+        match session_flags() {
+            Ok(flags) => locked_by(flags),
+            Err(e) => {
+                log::warn!("cannot ask whether the session is locked: {e}");
+                None
             }
         }
+    }
+
+    /// Whether this process's session is the one at the PC's own screen and keyboard: not switched away from, not a
+    /// remote one. Unknown: no.
+    pub(crate) fn on_console() -> bool {
+        let mut own = 0;
+        // SAFETY: the id of this process and a valid out pointer; the console's id takes no argument.
+        let (known, console) = unsafe {
+            (
+                ProcessIdToSessionId(GetCurrentProcessId(), &mut own) != 0,
+                WTSGetActiveConsoleSessionId(),
+            )
+        };
+        is_console(known.then_some(own), console)
     }
 
     /// Asks for `WM_DEVICECHANGE` on `hwnd` about the interfaces of `class`. Null when Windows refuses (the last
@@ -401,7 +442,7 @@ mod imp {
                     UnregisterPowerSettingNotification(power);
                 }
                 if self.session {
-                    WTSUnRegisterSessionNotification(self.hwnd);
+                    unwatch_session(self.hwnd);
                 }
                 if !self.notification.is_null() {
                     UnregisterDeviceNotification(self.notification);
@@ -682,6 +723,15 @@ mod tests {
             "dimmed is lit"
         );
         assert_eq!(display_event(3), None);
+    }
+
+    #[test]
+    fn only_a_session_known_to_be_the_consoles_counts() {
+        assert!(is_console(Some(1), 1));
+        assert!(!is_console(Some(1), 2), "switched away, or a remote one");
+        assert!(!is_console(None, 1), "own session unknown");
+        assert!(!is_console(None, u32::MAX));
+        assert!(!is_console(Some(u32::MAX), u32::MAX), "no console");
     }
 
     #[test]

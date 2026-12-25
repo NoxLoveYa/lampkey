@@ -99,8 +99,8 @@ impl Daemon {
             renderer: engine::compositor,
             host: host.clone(),
         })?;
-        // The key window lives on this thread, whose message loop (the tray's) delivers the keys. Without it
-        // reactive effects and the key preview see nothing, and everything else works.
+        // The key window has a thread of its own, so the tray waiting for the engine does not hold up a lock or a
+        // session switch there. Without it reactive effects and the key preview see nothing, and everything else works.
         let key_interfaces = factories
             .iter()
             .filter_map(|f| Some((f.usb_matches(), f.key_interface()?)))
@@ -248,9 +248,10 @@ fn dont_ask_sdk_install(engine: &EngineHandle, client: &Client) -> Result<(), St
     }
 }
 
-/// Feeds USB changes to the engine, lock and display changes to the engine and the key window, and runs
-/// `on_end_session` when Windows ends the session. Without it the daemon still works, only without hotplug, and the
-/// keyboards' key interfaces stay closed: nothing would say when the session locks.
+/// Feeds USB changes to the engine, lock and display changes to the engine and display changes to the key window
+/// (which hears of locks itself), and runs `on_end_session` when Windows ends the session. Without it the daemon
+/// still works, only without hotplug, and the keyboards' key interfaces stay closed: nothing would say when the
+/// display is off.
 fn watch_system(
     engine: &EngineHandle,
     keys: Option<RawInputHandle>,
@@ -263,31 +264,28 @@ fn watch_system(
         // The list is read anew after every event, so the engine's board count never drifts.
         on_usb: Box::new(move |event| usb.usb(event, system_events::present_usb().ok())),
         on_power: Box::new(move |event| {
-            // The key window is told from here, its own thread: by way of the engine it would close its
-            // interfaces late while a vendor call runs.
+            // Not by way of the engine: the key window would hear of it late while a vendor call runs.
             if let Some(keys) = &direct {
                 match event {
-                    PowerEvent::SessionLocked => keys.set_locked(true),
-                    PowerEvent::SessionUnlocked => keys.set_locked(false),
                     PowerEvent::DisplayOff => keys.set_display_off(true),
                     PowerEvent::DisplayOn => keys.set_display_off(false),
+                    PowerEvent::SessionLocked | PowerEvent::SessionUnlocked => {}
                 }
             }
             power.power(event);
         }),
         on_end_session: Box::new(on_end_session),
     })
-    .map_err(|e| log::warn!("cannot watch USB changes: {e}"))
-    .ok()?;
-    // The key window starts out locked, the engine unlocked: an unknown state reads no interface and pauses nothing.
-    match installed.session_locked() {
-        Some(true) => engine.power(PowerEvent::SessionLocked),
-        Some(false) => {
-            if let Some(keys) = &keys {
-                keys.set_locked(false);
-            }
+    .map_err(|e| {
+        log::warn!("cannot watch USB changes: {e}");
+        if let Some(keys) = &keys {
+            keys.set_display_off(true);
         }
-        None => {}
+    })
+    .ok()?;
+    // The engine starts out unlocked: an unknown state pauses nothing.
+    if installed.session_locked() == Some(true) {
+        engine.power(PowerEvent::SessionLocked);
     }
     // After the window exists, so a board plugged in between is not missed; events queue until the loop runs.
     match system_events::present_usb() {

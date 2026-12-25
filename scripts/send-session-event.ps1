@@ -4,7 +4,8 @@
 
 .DESCRIPTION
   For checks that cannot lock the real session: `lock` and `unlock` are WM_WTSSESSION_CHANGE (the daemon then pauses and
-  resumes its animation), `endsession` is WM_QUERYENDSESSION followed by WM_ENDSESSION with wParam TRUE (the daemon
+  resumes its animation; the key window has a notification registration of its own and is not sent these),
+  `endsession` is WM_QUERYENDSESSION followed by WM_ENDSESSION with wParam TRUE (the daemon
   releases or keeps the boards by its on_exit setting and exits). Display on/off cannot be sent from another process
   (the message carries a pointer); the unit tests inject those.
   Only for a daemon you started yourself: pass its pid. A daemon with LAMPKEY_INSTANCE has the class name

@@ -7,6 +7,7 @@ pub mod instance;
 pub mod ipc;
 pub mod key_merge;
 pub mod paths;
+pub mod physical_device;
 pub mod raw_input;
 pub mod single_instance;
 pub mod system_events;
