@@ -11,7 +11,7 @@
 //! what they report is used, only while this session is unlocked and the one at the PC's own screen and keyboard, the
 //! user's own desktop has the input and the display is on. All but the display is asked when a report is read, on its
 //! reader's thread, and again when it is handled. The window hears of locks, session switches and the display itself.
-//! When a refused report leaves them shut, it asks a few times more, as no notice may follow.
+//! When a refused report or such a notice leaves them shut, it asks a few times more, as no other may follow.
 
 use std::{collections::BTreeMap, io};
 
@@ -494,8 +494,16 @@ mod imp {
             self.registered && !self.locked && self.lit == Some(true)
         }
 
-        /// After a refused report: when the interfaces are shut and no notice may ever say that they can open, asks
-        /// a few times more, with growing waits. No timer runs otherwise.
+        /// [`Self::sync`] for a notice of a session or desktop switch. It may come before Windows answers that the
+        /// user is back, and be the last one.
+        fn sync_after_notice(&mut self) {
+            self.stop_rechecks();
+            self.sync();
+            self.recheck_later();
+        }
+
+        /// After a refused report or a notice: when the interfaces are shut and no other notice may say that they can
+        /// open, asks a few times more, with growing waits. No timer runs otherwise.
         fn recheck_later(&mut self) {
             if self.shut && self.worth_a_recheck() && self.recheck.is_none() {
                 self.start_recheck(0);
@@ -543,7 +551,7 @@ mod imp {
             if matches!(code, WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT) {
                 self.stop_rechecks();
             } else {
-                self.sync();
+                self.sync_after_notice();
             }
         }
 
@@ -675,7 +683,7 @@ mod imp {
         // Closed first: the input may have left and come back since a report was posted.
         with_state(|state| {
             state.forget();
-            state.sync();
+            state.sync_after_notice();
         });
     }
 
@@ -1965,6 +1973,21 @@ mod imp {
             switch_desktop();
             assert_eq!(open_ids().len(), 1, "a notice that opens them");
             assert!(no_timer(&window), "a notice that opens them");
+
+            // The unlock and the desktop switch are told before Windows answers so.
+            LOCKED.set(Some(true));
+            session(&window, WTS_SESSION_UNLOCK);
+            assert!(open_ids().is_empty());
+            LOCKED.set(Some(false));
+            handle_next(&window, WM_TIMER, WM_TIMER);
+            assert_eq!(open_ids().len(), 1, "after an early unlock notice");
+            AT_DESKTOP.set(false);
+            switch_desktop();
+            assert!(open_ids().is_empty());
+            AT_DESKTOP.set(true);
+            handle_next(&window, WM_TIMER, WM_TIMER);
+            assert_eq!(open_ids().len(), 1, "after an early switch notice");
+            assert!(no_timer(&window), "both worked");
 
             // Refused when it is handled, not when it was read.
             AT_DESKTOP.set(false);
