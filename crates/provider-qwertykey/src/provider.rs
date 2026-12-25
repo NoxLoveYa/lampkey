@@ -20,7 +20,8 @@ use crate::{
 pub(crate) const ID: &str = "qwertykey-hid";
 /// Frames per second the daemon may render. Unmeasured on hardware: the test reports the real timings.
 const MAX_FPS: u16 = 30;
-/// Times a board that does not answer is asked for its model before it stays unnamed.
+/// Times a board that does not answer is asked for its model before it is listed without one. Until then it is not
+/// listed: its id says which model it is, and must not change because one question went unanswered.
 const IDENTIFY_TRIES: u8 = 3;
 
 /// What outlives the handle of a board: for a rescan, and for a board that left with our settings saved in it.
@@ -28,11 +29,19 @@ struct Carried {
     at: Location,
     way: Way,
     changes: Changes,
+    tries: u8,
 }
 
 pub(crate) struct Slot {
     pub board: Board,
     tries: u8,
+}
+
+impl Slot {
+    /// It has a slug and index, so it has an id.
+    fn listed(&self) -> bool {
+        !self.board.slug.is_empty()
+    }
 }
 
 pub struct QwertyKeyProvider {
@@ -55,25 +64,27 @@ impl QwertyKeyProvider {
     pub(crate) fn index_of(&self, id: &DeviceId) -> Result<usize, ProviderError> {
         self.boards
             .iter()
-            .position(|s| &device_id(&s.board) == id)
+            .position(|s| s.listed() && &device_id(&s.board) == id)
             .ok_or_else(|| ProviderError::UnknownDevice(id.clone()))
     }
 
     /// Drops a board that failed or left.
     pub(crate) fn lose(&mut self, index: usize) -> ProviderError {
-        let board = self.boards.remove(index).board;
-        if board.changes.saved_in_board() {
-            self.carry(&board);
+        let slot = self.boards.remove(index);
+        if slot.board.changes.saved_in_board() {
+            self.carry(&slot);
         }
         ProviderError::Disconnected
     }
 
-    fn carry(&mut self, board: &Board) {
+    fn carry(&mut self, slot: &Slot) {
+        let board = &slot.board;
         self.carried.retain(|c| c.at != board.at);
         self.carried.push(Carried {
             at: board.at.clone(),
             way: board.way,
             changes: board.changes,
+            tries: slot.tries,
         });
     }
 
@@ -101,6 +112,8 @@ impl QwertyKeyProvider {
                         slot.tries += 1;
                         if slot.board.identify(&mut self.trace).is_err() {
                             self.lose(at);
+                        } else {
+                            self.list_if_named(at);
                         }
                     }
                 }
@@ -123,20 +136,37 @@ impl QwertyKeyProvider {
             log::warn!("cannot talk to the keyboard: {e}");
             return;
         }
+        let mut tries = 1;
         if let Some(at) = self.carried.iter().position(|c| c.at == board.at) {
             let carried = self.carried.remove(at);
             (board.way, board.changes) = (carried.way, carried.changes);
+            tries = carried.tries.saturating_add(1);
         }
-        board.slug = if board.known() { "qk61he" } else { "other" };
-        board.index = (0..)
+        self.boards.push(Slot { board, tries });
+        self.list_if_named(self.boards.len() - 1);
+    }
+
+    /// Gives board `at` its slug and index, once it said its model or will not be asked again.
+    fn list_if_named(&mut self, at: usize) {
+        let slot = &self.boards[at];
+        if slot.listed() || (slot.board.text.is_none() && slot.tries < IDENTIFY_TRIES) {
+            return;
+        }
+        let slug = if slot.board.known() {
+            "qk61he"
+        } else {
+            "other"
+        };
+        let index = (0..)
             .find(|i| {
                 !self
                     .boards
                     .iter()
-                    .any(|s| s.board.slug == board.slug && s.board.index == *i)
+                    .any(|s| s.board.slug == slug && s.board.index == *i)
             })
             .unwrap_or_default();
-        self.boards.push(Slot { board, tries: 1 });
+        let board = &mut self.boards[at].board;
+        (board.slug, board.index) = (slug, index);
     }
 
     fn write(
@@ -197,7 +227,8 @@ fn info(board: &Board) -> DeviceInfo {
 impl Provider for QwertyKeyProvider {
     fn devices(&mut self) -> Result<Vec<DeviceInfo>, ProviderError> {
         self.refresh()?;
-        Ok(self.boards.iter().map(|s| info(&s.board)).collect())
+        let listed = self.boards.iter().filter(|s| s.listed());
+        Ok(listed.map(|s| info(&s.board)).collect())
     }
 
     fn layout(&self, id: &str) -> Option<Layout> {
@@ -231,7 +262,7 @@ impl Provider for QwertyKeyProvider {
 
     fn rescan(&mut self) -> Result<(), ProviderError> {
         for slot in std::mem::take(&mut self.boards) {
-            self.carry(&slot.board);
+            self.carry(&slot);
         }
         self.refresh()?;
         // What a board that left did not save is gone with it.
@@ -441,6 +472,19 @@ mod tests {
         assert_eq!(provider.devices().unwrap(), []);
     }
 
+    #[test]
+    fn a_board_is_listed_only_once_it_said_its_model() {
+        let fake = FakeKeyboard::default();
+        fake.set_info("");
+        let mut provider = fake.factory().load_builtin().unwrap();
+        assert_eq!(
+            provider.devices().unwrap(),
+            [],
+            "its id would say another model"
+        );
+        fake.set_info("W669,01,KB,ML,CK61USQMHMHEARGB,V3.22.04");
+        assert_eq!(provider.devices().unwrap()[0].id.0, "qwertykey:qk61he:0");
+    }
     #[test]
     fn another_model_on_these_ids_is_listed_and_never_written() {
         let fake = FakeKeyboard::default();

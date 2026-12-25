@@ -17,6 +17,9 @@ pub struct BoardReading {
     pub firmware: Option<String>,
     /// The board's own lighting setting in one line; `None` when it did not answer.
     pub lighting: Option<String>,
+    /// Which saved or live colour set the board's custom mode shows; `None` when it did not say or has no sets. It
+    /// shows nothing in another mode, so it is not part of [`Self::lighting`].
+    pub selected_set: Option<u8>,
     /// One entry per colour set saved in the board, as raw bytes; `None` when it could not be read whole.
     pub stored: Vec<Option<Vec<u8>>>,
     /// Anything else worth a line of the report, such as a read with no reply.

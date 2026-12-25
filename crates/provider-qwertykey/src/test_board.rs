@@ -46,14 +46,11 @@ fn reading(board: &mut Board, trace: &mut Trace) -> std::io::Result<BoardReading
     if !reading.known_model {
         return Ok(reading);
     }
-    match board.current_set(trace)? {
-        Some(set) => {
-            let line = reading.lighting.take().unwrap_or_default();
-            reading.lighting = Some(format!("{line}; custom colour set {set} selected"));
-        }
-        None => reading
+    reading.selected_set = board.current_set(trace)?;
+    if reading.selected_set.is_none() {
+        reading
             .notes
-            .push("no reply to reading the selected colour set (command 9)".into()),
+            .push("no reply to reading the selected colour set (command 9)".into());
     }
     for (number, set) in [SavedSet::Zero, SavedSet::One].into_iter().enumerate() {
         let colours = board.saved_set(trace, set)?;
