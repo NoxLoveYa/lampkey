@@ -113,7 +113,8 @@ pub enum Request {
     },
 
     /// `Some(id)` makes the user's choice and remembers it in `devices.json`; `None` clears it
-    /// and returns to the detected layout. Reply: `Ok`; the new state arrives as `Event::DeviceChanged`.
+    /// and returns to the detected layout. Reply: `Ok`, `Applied` or `Error` as for `SetSwitch`; the new state arrives
+    /// as `Event::DeviceChanged`.
     SetLayoutOverride {
         device: DeviceId,
         layout_id: Option<String>,

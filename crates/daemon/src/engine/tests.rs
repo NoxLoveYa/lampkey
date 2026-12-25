@@ -791,6 +791,23 @@ fn only_a_layout_of_the_board_can_be_chosen() {
 }
 
 #[test]
+fn a_layout_that_holds_is_not_answered_as_refused_when_it_cannot_be_saved() {
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Guessed)]);
+    r.plug("A");
+    // A folder where the file goes: it cannot be written.
+    fs::create_dir_all(r.devices_file()).unwrap();
+    let reply = r.req(Request::SetLayoutOverride {
+        device: Rig::id("A"),
+        layout_id: Some("iso".into()),
+    });
+    assert!(
+        matches!(&reply, Response::Applied(m) if m.contains("not saved")),
+        "{reply:?}"
+    );
+    assert_eq!(r.device("A").layout.unwrap().id, "iso");
+}
+
+#[test]
 fn a_changed_layout_keeps_the_colors_of_the_keys_both_have() {
     let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Guessed)]);
     r.plug("A");

@@ -421,6 +421,10 @@ impl App {
                 self.frame_arrived(&device, paint_gen, frame)
             }
             (Tag::SetOverride(_), Response::Ok) => {}
+            (Tag::SetOverride(device), Response::Applied(message)) => {
+                log::warn!("layout of {device} changed, but {message}");
+                self.show_error(&format!("The layout changed, but {message}"));
+            }
             (Tag::SwitchLayout(d), Response::Layout(layout)) => {
                 self.switch_layout_arrived(&d, layout)
             }

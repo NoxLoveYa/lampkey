@@ -207,7 +207,11 @@ impl Engine {
         }
         match (saved, sent) {
             (Ok(()), Ok(())) => Response::Ok,
-            (Err(message), _) | (_, Err(message)) => Response::Error(message),
+            // The layout holds for this run either way: only a refusal is an `Error`.
+            (Err(message), _) => Response::Applied(format!("it was not saved: {message}")),
+            (_, Err(message)) => {
+                Response::Applied(format!("the keyboard did not get it: {message}"))
+            }
         }
     }
 
