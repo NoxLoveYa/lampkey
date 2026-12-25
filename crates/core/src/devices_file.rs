@@ -5,6 +5,9 @@
 //! unchanged and are written back as schema 2. An older build reads schema 2 as `UnknownSchema` and keeps the
 //! file, so a downgrade never drops a setting.
 //!
+//! `tests` holds what the keyboard test found (`board_test`). It did not bump the schema: an older build drops it on
+//! its next save, and the only cost is that the test is asked for again, before which nothing is written.
+//!
 //! Each switch setting is read on its own: one that this build cannot read (a key it does not know, a changed
 //! shape) or that fails validation is left out and reported, the layouts and the other settings stay. Because
 //! such a setting is gone from the next save, any change to the shape of [`SwitchSetting`] or what it holds
@@ -13,7 +16,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{index_file::schema_of, switches::SwitchSetting};
+use crate::{board_test::TestStatus, index_file::schema_of, switches::SwitchSetting};
 
 /// The schema this build writes.
 pub const DEVICES_SCHEMA: u32 = 2;
@@ -67,6 +70,18 @@ pub struct RememberedSwitch {
     pub switch: SwitchSetting,
 }
 
+/// What the keyboard test left for one board.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RememberedTest {
+    pub key: DeviceKey,
+    pub status: TestStatus,
+    /// The app version that stored it.
+    pub version: String,
+    /// The way of putting a frame on the board that worked (`test_board::TestBoard::ways`).
+    #[serde(default)]
+    pub way: u8,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum DevicesFileError {
     #[error("devices.json: {0}")]
@@ -85,6 +100,9 @@ pub struct DevicesFile {
     /// Schema 2. At most one entry per key; none for a board without correction.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub switches: Vec<RememberedSwitch>,
+    /// At most one entry per key.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tests: Vec<RememberedTest>,
 }
 
 /// A switch setting of `devices.json` that was left out when the file was read.
@@ -101,6 +119,7 @@ impl Default for DevicesFile {
             schema: DEVICES_SCHEMA,
             devices: Vec::new(),
             switches: Vec::new(),
+            tests: Vec::new(),
         }
     }
 }
@@ -125,12 +144,20 @@ impl DevicesFile {
             devices: Vec<RememberedDevice>,
             #[serde(default)]
             switches: Vec<serde_json::Value>,
+            #[serde(default)]
+            tests: Vec<serde_json::Value>,
         }
         let raw: Raw = serde_json::from_str(json)?;
         let mut file = DevicesFile {
             schema: DEVICES_SCHEMA,
             devices: raw.devices,
             switches: Vec::new(),
+            // One this build cannot read leaves its board untested, which writes nothing to it.
+            tests: raw
+                .tests
+                .into_iter()
+                .filter_map(|v| serde_json::from_value(v).ok())
+                .collect(),
         };
         let mut dropped = Vec::new();
         let mut seen = std::collections::HashSet::new();
@@ -172,6 +199,26 @@ impl DevicesFile {
         match self.devices.iter_mut().find(|d| d.key == entry.key) {
             Some(slot) => *slot = entry,
             None => self.devices.push(entry),
+        }
+    }
+
+    /// The keyboard test's result for `key`, if it has one.
+    pub fn test_of(&self, key: &DeviceKey) -> Option<&RememberedTest> {
+        self.tests.iter().find(|t| &t.key == key)
+    }
+
+    /// Adds or replaces the test result of its key. Returns true when the file changed.
+    pub fn set_test(&mut self, test: RememberedTest) -> bool {
+        match self.tests.iter_mut().find(|t| t.key == test.key) {
+            Some(held) if *held == test => false,
+            Some(held) => {
+                *held = test;
+                true
+            }
+            None => {
+                self.tests.push(test);
+                true
+            }
         }
     }
 
