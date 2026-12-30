@@ -8,7 +8,7 @@ component AllCard inherits GroupCard {
 
     has-menu: false;
     accessible-role: button;
-    name: root.text + ". By mood, colour or name";
+    name: root.text + ". By colour, movement or name";
     height: Tokens.card-height + 32px;
     vertical-stretch: 0;
     border-radius: Tokens.radius-card;
@@ -39,7 +39,7 @@ component AllCard inherits GroupCard {
         y: Tokens.card-height + 6px;
         width: parent.width - 6px;
         height: 26px;
-        text: "By mood, colour or name";
+        text: "By colour, movement or name";
         color: root.hover ? Tokens.ink : Tokens.soft;
         font-size: Tokens.text-label;
         overflow: elide;
