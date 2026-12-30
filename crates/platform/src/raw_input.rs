@@ -1663,8 +1663,12 @@ mod imp {
                     }
                     control.set_needs(KeyNeeds::ALL);
                     take(window.hwnd, &control);
-                    let gone = Heard::LetGo(KeyId::KeyA);
-                    assert_eq!(*seen.borrow(), [a(Down), gone], "{between:?} {wakes}");
+                    let mut passed = vec![a(Down), Heard::LetGo(KeyId::KeyA)];
+                    // The registration ended and began anew, so no key is down to the window any more.
+                    if wakes && !between.any() {
+                        passed.push(Heard::AllUp);
+                    }
+                    assert_eq!(*seen.borrow(), passed, "{between:?} {wakes}");
                 }
                 // Held all along and let go while not every key is wanted: nothing more is owed.
                 let (window, control, seen) = filter_window();
