@@ -243,7 +243,8 @@ impl Signs {
             if let Some((lit, others)) = layer {
                 let dim = |c: u8| (f32::from(c) * others) as u8;
                 let dimmed = Rgb::new(dim(light.r), dim(light.g), dim(light.b));
-                *light = lit.get(key).copied().unwrap_or(dimmed);
+                // A light of a space bar that the user's map does not name reads `Space`.
+                *light = led_core::key::lookup(lit, *key).copied().unwrap_or(dimmed);
             }
             if let Some((lock, cells)) = locked
                 && cells.contains(*at)
@@ -293,9 +294,21 @@ impl Signs {
     ) {
         let keys = match answer {
             Some(layer) => {
-                let places: HashMap<_, _> = layout.keys.iter().map(|k| (k.matrix, k.id)).collect();
-                let key = |(place, light)| Some((*places.get(&place)?, colour_of(light)));
-                Some(layer.into_iter().filter_map(key).collect())
+                let lit: HashMap<_, _> = layer.into_iter().collect();
+                // The lights under a space bar share a switch: what that does is told at its place, where one of them
+                // may sit, or none. A colour told where a light sits is that light's alone.
+                let shared = |at| {
+                    let light = lit.get(&at)?;
+                    let own_of_one = matches!(light, FnLight::Colour(_))
+                        && layout.keys.iter().any(|k| k.matrix == at);
+                    (!own_of_one).then_some(light)
+                };
+                let keys = layout.keys.iter().zip(layout.switches());
+                let told = keys.filter_map(|(key, switch)| {
+                    let light = lit.get(&key.matrix).or_else(|| shared(switch))?;
+                    Some((key.id, colour_of(*light)))
+                });
+                Some(told.collect())
             }
             None => self.told.remove(board).and_then(|t| t.keys),
         };
@@ -523,6 +536,65 @@ mod tests {
         signs.forget_layer(&board());
         signs.told(&board(), &layout(), None, start);
         assert_eq!(over_fn(&signs), built_in);
+    }
+
+    /// A space bar of `lights`, each at its place, `Space.n` at `(5, 3 + n)`; the bar's switch is at `(5, 6)`.
+    fn space_bar(lights: &[u8]) -> Layout {
+        let keys: Vec<KeyId> = lights.iter().map(|&n| KeyId::SpaceLed(n)).collect();
+        let mut bar = crate::engine::fake::layout("bar", led_core::LayoutVariant::Ansi, &keys);
+        for (key, n) in bar.keys.iter_mut().zip(lights) {
+            key.matrix = (5, 3 + n);
+        }
+        bar
+    }
+
+    /// What `signs` show of a white bar while `Fn` is held.
+    fn over_bar(signs: &Signs, bar: &Layout) -> Vec<Rgb> {
+        let look = Frame::filled(bar.keys.len(), Rgb::WHITE);
+        let keys: Vec<KeyId> = bar.keys.iter().map(|k| k.id).collect();
+        let places: Vec<_> = bar.switches().collect();
+        let shown = signs.over(Some(BOARD), Some(&board()), &look, &keys, &places);
+        shown.into_owned().into_vec()
+    }
+
+    #[test]
+    fn a_binding_of_the_space_switch_lights_the_bar_and_a_colour_of_one_light_that_one() {
+        let mut signs = with_fn_layer();
+        let used = colour_of(FnLight::Use(FnUse::Media));
+        let binding = ((5, 6), FnLight::Use(FnUse::Media));
+        let own = ((5, 4), FnLight::Colour(GREEN));
+        let tell = |signs: &mut Signs, bar: &Layout, layer: &[((u8, u8), FnLight)]| {
+            signs.told(&board(), bar, Some(layer.to_vec()), Instant::now());
+            over_bar(signs, bar)
+        };
+        // Four lights: none sits where the switch is.
+        let four = space_bar(&[1, 2, 4, 5]);
+        assert_eq!(tell(&mut signs, &four, &[binding]), [used; 4]);
+        assert_eq!(
+            tell(&mut signs, &four, &[binding, own]),
+            [GREEN, used, used, used]
+        );
+        // Five: the middle one does, and its colour is no other's.
+        let five = space_bar(&[1, 2, 3, 4, 5]);
+        assert_eq!(tell(&mut signs, &five, &[binding]), [used; 5]);
+        let middle = ((5, 6), FnLight::Colour(GREEN));
+        assert_eq!(
+            tell(&mut signs, &five, &[middle]),
+            [DIM, DIM, GREEN, DIM, DIM]
+        );
+    }
+
+    #[test]
+    fn a_map_of_ones_own_that_names_the_space_bar_lights_each_light_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = r##"{"others":0,"keys":{"Space":"#00ff00","Space.2":"#ffffff"}}"##;
+        std::fs::write(dir.path().join("fn-layer.json"), own).unwrap();
+        let mut signs = Signs::new(Some(&dir.path().join("settings.json")));
+        signs.use_fn_layer(true);
+        assert_eq!(
+            over_bar(&signs, &space_bar(&[1, 2, 4, 5])),
+            [GREEN, Rgb::WHITE, GREEN, GREEN]
+        );
     }
 
     #[test]
