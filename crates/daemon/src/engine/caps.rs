@@ -42,6 +42,14 @@ impl CapsLight {
         self.checks = CHECKS.iter().rev().map(|d| now + *d).collect();
     }
 
+    /// Another key was pressed. One check a moment later, unless one is due anyway: Windows can be set to end Caps
+    /// Lock with Shift, and it is as late with that.
+    pub fn pressed(&mut self) {
+        if self.checks.is_empty() {
+            self.checks.push(Instant::now() + CHECKS[1]);
+        }
+    }
+
     /// No board can show the light: nothing is asked any more.
     pub fn cancel(&mut self) {
         self.checks.clear();

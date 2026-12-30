@@ -267,6 +267,8 @@ impl Engine {
                 self.caps.moved();
             }
             self.update_caps();
+        } else if state == KeyState::Down {
+            self.on_press();
         }
         match state {
             KeyState::Down => {
@@ -291,6 +293,15 @@ impl Engine {
         }
         // Scenes `render_due` rendered pushed already; an unchanged state is not sent twice.
         self.push_previews();
+    }
+
+    /// Some key was pressed. Caps Lock pressed while an elevated window had the focus was never heard, so Windows
+    /// is asked again: a wrong light mends itself with the next key.
+    pub(super) fn on_press(&mut self) {
+        if self.caps_shown() {
+            self.caps.pressed();
+            self.update_caps();
+        }
     }
 
     /// When the keys down are next asked about. `None` while no key is down: nothing is armed for it.

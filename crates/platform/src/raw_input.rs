@@ -19,7 +19,10 @@ use led_core::{KeyId, KeyState};
 
 use crate::vendor_keys::Interfaces;
 
-/// Whether Caps Lock is on, as Windows has it now.
+/// Whether Caps Lock is on. No documented call gives the session's state to a thread that reads no key messages
+/// without a hook or polling. `GetKeyState` is documented for the thread's own state, as of the messages it has
+/// read: this relies on Windows bringing it up to date for a thread that has read none. Seen to work (Wooting 60HE
+/// V2, also when toggled on the lock screen), promised nowhere.
 pub fn caps_lock_on() -> bool {
     #[cfg(windows)]
     {

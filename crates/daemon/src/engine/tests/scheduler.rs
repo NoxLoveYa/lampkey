@@ -443,6 +443,40 @@ fn the_caps_lock_key_is_lit_while_caps_lock_is_on() {
     assert_eq!(registrations(&r), [true, false]);
 }
 
+/// Caps Lock pressed under an elevated window is never heard.
+#[test]
+fn any_key_press_mends_a_light_that_missed_caps_lock() {
+    let (r, at) = caps_board();
+    let look = r.colors("A");
+    let mut lit = look.clone();
+    lit[at] = Settings::default().caps_color;
+    set_settings(&r, |s| s.caps_light = true);
+    r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+    press(&r, KeyId::KeyA);
+    r.wait_for("the light", |r| r.colors("A") == lit);
+    r.wait_for("the check to end", |r| !r.engine.armed());
+    // Windows is late with this one, as when it ends Caps Lock on Shift.
+    r.host.caps.store(false, std::sync::atomic::Ordering::SeqCst);
+    r.host
+        .caps_late
+        .store(1, std::sync::atomic::Ordering::SeqCst);
+    press(&r, KeyId::ShiftLeft);
+    r.wait_for("the look to be back", |r| r.colors("A") == look);
+}
+
+#[test]
+fn a_board_that_comes_back_shows_caps_lock_as_it_is_now() {
+    let (r, at) = caps_board();
+    let look = r.colors("A");
+    let mut lit = look.clone();
+    lit[at] = Settings::default().caps_color;
+    set_settings(&r, |s| s.caps_light = true);
+    r.unplug("A");
+    r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+    r.plug("A");
+    r.wait_for("the light", |r| r.colors("A") == lit);
+}
+
 #[test]
 fn a_board_without_a_caps_lock_key_reads_no_keys_for_its_light() {
     let r = one_board();
