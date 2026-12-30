@@ -4,7 +4,10 @@
 //! decides what is needed of the keys. The only timer the engine owns besides the USB retry is the earliest due
 //! time of a scene that moves, by its effect or by the sleep mode's fade; a static profile has none.
 
-use std::time::{Duration, Instant};
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 
 use led_core::{
     DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event, settings::SleepEffect,
@@ -13,10 +16,17 @@ use platform::raw_input::KeyNeeds;
 
 use super::{
     Engine, Sleep,
-    devices::{send_frame, show_again},
+    devices::{Live, send_frame, show_again},
     scene::{REACTIVE_FPS, Scene, interval},
     sleep,
 };
+
+/// Between the tries to leave a board lit: few and short, as this also runs at log off.
+const LEAVE_WAITS: [Duration; 3] = [
+    Duration::from_millis(20),
+    Duration::from_millis(50),
+    Duration::from_millis(100),
+];
 
 impl Engine {
     /// The engine clock: time since the engine started. `FrameCtx::t` and `KeyEvent::t` use it.
@@ -132,15 +142,59 @@ impl Engine {
     }
 
     /// For a daemon that leaves the boards as they are: nothing would wake one left dim or dark, so the look goes
-    /// out once at full light.
+    /// out at full light, and again after a short wait to a board that did not take it.
     pub(super) fn leave_lit(&mut self) {
         self.sleep.full_at_once();
-        // Also a board still waiting for room to take the end of a fade.
+        // Also a board still waiting for room to take the end of a fade, and one that did not take that end.
         let revision = self.sleep.revision();
-        let behind = self.scenes.iter().filter(|(_, s)| s.lit != revision);
+        let behind = |id: &DeviceId, scene: &Scene| {
+            let dev = self.devices.iter().find(|d| &d.id == id);
+            let lost_fade = dev.is_some_and(|d| {
+                d.wrote.is_some_and(|(_, step)| step) && d.live.as_ref().is_some_and(|l| l.unsent)
+            });
+            scene.lit != revision || lost_fade
+        };
+        let behind = self.scenes.iter().filter(|(id, s)| behind(id, s));
         let ids: Vec<DeviceId> = behind.map(|(id, _)| id.clone()).collect();
-        for id in ids {
-            self.put_scene(&id, true);
+        // Those that can be expected to take it: connected, or lost a moment ago and due to be asked for again.
+        let there = |id: &&DeviceId| {
+            self.devices.iter().any(|d| {
+                let retried = |l: &Live| self.pending.iter().any(|p| p.slot == l.slot);
+                &d.id == *id && (d.connected() || d.live.as_ref().is_some_and(retried))
+            })
+        };
+        let mut owed: Vec<DeviceId> = ids.iter().filter(there).cloned().collect();
+        for id in &ids {
+            self.put_scene(id, true);
+        }
+        let mut waits = LEAVE_WAITS.into_iter();
+        loop {
+            let mut slots = Vec::new();
+            owed.retain(|id| {
+                let dev = self.devices.iter().find(|d| &d.id == id);
+                let Some((dev, live)) = dev.and_then(|d| Some((d, d.live.as_ref()?))) else {
+                    return false;
+                };
+                let failed = live.unsent || !dev.connected();
+                if failed && !slots.contains(&live.slot) {
+                    slots.push(live.slot);
+                }
+                failed
+            });
+            if owed.is_empty() {
+                return;
+            }
+            let Some(wait) = waits.next() else { break };
+            thread::sleep(wait);
+            // As a USB retry does: the provider is asked again for a board that is gone, and the frames go out.
+            for slot in slots {
+                self.refresh_slot(slot, 0);
+            }
+        }
+        for id in owed {
+            log::warn!(
+                "{id}: did not take the look at full light; the keyboard may stay dim or dark"
+            );
         }
     }
 
