@@ -998,6 +998,23 @@ fn a_resting_keyboard_gets_the_sleep_light_in_one_still_write() {
     assert!(r.fake.writes_to("A").iter().skip(from).all(|w| !w.still));
 }
 
+/// The board is gone as the fade's dark frame reaches it, with no word from USB: only the engine's retry brings it
+/// back.
+#[test]
+fn a_board_lost_as_it_goes_dark_comes_back_lit() {
+    let r = one_board();
+    let look = r.colors("A");
+    sleeping(&r, 0, 1);
+    r.engine.pass(UNIT);
+    r.fake.state().drop_dark = true;
+    r.engine.pass(UNIT / 30);
+    r.wait_for("the dark frame to fail", |r| !r.fake.state().drop_dark);
+    r.wait_for("the board to be back", |r| {
+        r.device("A").status == DeviceStatus::Ready && !r.engine.armed()
+    });
+    assert_eq!(r.colors("A"), look);
+}
+
 #[test]
 fn a_screen_that_only_dimmed_does_not_wake_the_keyboard() {
     let r = asleep(|s| s.wake_screen = true);

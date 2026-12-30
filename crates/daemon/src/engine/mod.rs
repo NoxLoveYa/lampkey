@@ -797,6 +797,12 @@ impl Engine {
     /// Loads the slot's provider when a board of its vendor is plugged in, then makes the device table match what
     /// the provider lists. `attempt` counts the retries so far.
     fn refresh_slot(&mut self, slot: usize, attempt: u32) {
+        // A write may have found a board gone with no round since, and this can bring it back before one. A round
+        // now: with no board left, the sleep mode has the light full, and so is the frame kept for the board.
+        let gone = |d: &Device| d.live.as_ref().is_some_and(|l| l.slot == slot) && !d.connected();
+        if self.devices.iter().any(gone) {
+            self.reconcile();
+        }
         self.pending.retain(|p| p.slot != slot);
         let loaded = matches!(self.slots[slot].state, SlotState::Loaded(_));
         if !loaded && self.present(slot) == 0 {
