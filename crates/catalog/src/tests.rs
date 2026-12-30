@@ -170,13 +170,10 @@ fn write_cache(dir: &Path, catalog: &str, signature: &str) {
 
 // ---- the committed catalog ---------------------------------------------------------------------------------
 
+// Its signature is not checked here: a pull request that edits it cannot sign it. The `catalog` workflow signs it on
+// main, and `release.yml` refuses one that is not signed (`cargo xtask catalog-verify`).
 #[test]
-fn the_embedded_catalog_parses_and_is_signed_by_the_compiled_in_key() {
-    let json = include_str!("../../../catalog/catalog.json");
-    let sig = include_str!("../../../catalog/catalog.json.minisig");
-    verify_signature(PUBLIC_KEY, json.as_bytes(), sig).expect(
-        "catalog/catalog.json changed without `cargo xtask catalog-sign`, or the key was swapped",
-    );
+fn the_embedded_catalog_parses_and_lists_the_wooting_sdk() {
     let c = embedded();
     assert_eq!(c.schema, SCHEMA);
     let wooting = c.provider("wooting-rgb").unwrap();
@@ -283,6 +280,42 @@ fn a_bad_signature_is_rejected_and_nothing_is_cached() {
     let err = run(&serve(&json, "garbage".into())).unwrap_err();
     assert!(matches!(err, CatalogError::BadSignature(_)), "{err}");
     assert!(names(dir.path()).is_empty(), "nothing was cached");
+}
+
+/// What an app meets between the merge of a changed catalog and its signing: the new list with the old signature.
+#[test]
+fn a_catalog_changed_and_not_signed_again_leaves_the_list_the_app_has() {
+    let (provider, _, _) = sdk("1.0.0", b"dll");
+    let pair = keypair();
+    let key = pair.pk.to_base64();
+    let embedded_catalog = Catalog::parse(&catalog_json(1, &provider)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let serve = |json: String, signature: String| {
+        let mut fake = Fake::default();
+        fake.routes
+            .insert("https://example.test/c.json".into(), json.into_bytes());
+        fake.routes.insert(
+            "https://example.test/c.json.minisig".into(),
+            signature.into_bytes(),
+        );
+        refresh_with(
+            &fake,
+            "https://example.test/c.json",
+            dir.path(),
+            &key,
+            &embedded_catalog,
+        )
+    };
+    let signed = catalog_json(5, &provider);
+    let signature = sign_with(&pair, &signed);
+    serve(signed, signature.clone()).unwrap();
+
+    let mut changed = provider.clone();
+    changed.name = "Another brand's SDK".into();
+    let err = serve(catalog_json(5, &changed), signature).unwrap_err();
+    assert!(matches!(err, CatalogError::BadSignature(_)), "{err}");
+    let kept = load_with(dir.path(), &key, &embedded_catalog);
+    assert_eq!((kept.serial, &kept.providers[0].name), (5, &provider.name));
 }
 
 #[test]
