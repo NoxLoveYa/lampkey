@@ -5,12 +5,14 @@
 //! time of a scene that moves, by its effect or by the sleep mode's fade; a static profile has none.
 
 use std::{
+    collections::HashMap,
     thread,
     time::{Duration, Instant},
 };
 
 use led_core::{
-    BoardEvent, DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event, settings::SleepEffect,
+    BoardEvent, Cells, DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event,
+    settings::SleepEffect,
 };
 use platform::{raw_input::KeyNeeds, system_events::UsbId};
 
@@ -677,13 +679,17 @@ impl Engine {
         });
         let settings = self.profiles.settings();
         let sleep_needs = Sleep::wanted(settings) && self.board_there();
+        let locks = settings.lock_light && self.lock_board_there();
+        // Each time they are wanted again is a new round.
+        let again = locks && !self.input.needs.locks;
         let needs = KeyNeeds {
             every_key: effect_needs
                 || self.preview.has_clients()
                 || sleep_needs && settings.sleep_effect == SleepEffect::Key,
             caps_lock: caps_needs,
             activity: sleep_needs,
-            locks: settings.lock_light && self.lock_board_there(),
+            locks,
+            lock_round: self.input.needs.lock_round.wrapping_add(u32::from(again)),
         };
         if needs == self.input.needs {
             return;
@@ -753,28 +759,42 @@ impl Engine {
         self.push_previews();
     }
 
-    /// A board's key lock turned a key off or on, or the key typed after all. The window says which board.
+    /// What the keyboards' key locks have off, as the input window says, all of it: it replaces what was told before.
     pub(super) fn on_board_event(&mut self, event: BoardEvent) {
-        // Off, or an event that was already on its way when it stopped being wanted.
-        if !self.input.needs.locks {
+        let BoardEvent::Locks {
+            round,
+            boards,
+            pressed,
+        } = event;
+        // Off, or one that was on its way when the locks stopped being wanted, also if they are wanted again.
+        if !self.input.needs.locks || round != self.input.needs.lock_round {
             return;
         }
-        let BoardEvent::Lock { usb, at, locked } = event;
-        let Some(board) = self.lock_identity(usb) else {
-            return;
-        };
-        let changed = self.signs.set_lock(board, at, locked);
-        let key = self
-            .devices
-            .iter()
-            .filter(|d| d.connected())
-            .filter_map(|d| d.live.as_ref())
-            .filter(|l| l.info.usb == board)
-            .find_map(|l| {
-                let mut keys = l.layout.switches().zip(&l.layout.keys);
-                keys.find(|(s, _)| *s == at).map(|(_, k)| k.id.base())
-            });
-        self.someone_there(key);
+        // Boards with the same ids cannot be told apart: nothing is kept for them.
+        let mut locked: HashMap<(u16, u16), Cells> = HashMap::new();
+        for (usb, cells) in boards {
+            if let Some(board) = self.lock_identity(usb) {
+                locked
+                    .entry(board)
+                    .and_modify(|other| *other = Cells::default())
+                    .or_insert(cells);
+            }
+        }
+        let changed = self.signs.set_locks(locked);
+        if let Some((usb, at)) = pressed {
+            let board = self.lock_identity(usb);
+            let key = self
+                .devices
+                .iter()
+                .filter(|d| d.connected())
+                .filter_map(|d| d.live.as_ref())
+                .filter(|l| Some(l.info.usb) == board)
+                .find_map(|l| {
+                    let mut keys = l.layout.switches().zip(&l.layout.keys);
+                    keys.find(|(s, _)| *s == at).map(|(_, k)| k.id.base())
+                });
+            self.someone_there(key);
+        }
         if changed {
             self.show_signs();
         }
@@ -815,13 +835,6 @@ impl Engine {
                 && s.factory.key_interface().is_some()
                 && self.usb.iter().any(|&u| matches_usb(s.factory, u))
         })
-    }
-
-    /// A board was unplugged: it has all its keys on when it comes back.
-    pub(super) fn forget_locks_of(&mut self, usb: (u16, u16)) {
-        if let Some(board) = self.lock_identity(usb) {
-            self.signs.forget_board(board);
-        }
     }
 
     /// After boards came or went: which of them can be told apart may have changed with them.

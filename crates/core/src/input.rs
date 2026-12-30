@@ -68,15 +68,18 @@ pub struct Usages {
     pub locks: Cells,
 }
 
-/// What is told of a keyboard by itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What is told of the keyboards themselves.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BoardEvent {
-    /// The key at the matrix place `at` of the board with these USB vendor and product ids, as Windows names them, was
-    /// turned off by its key lock (`locked`), or is on again.
-    Lock {
-        usb: (u16, u16),
-        at: (u8, u8),
-        locked: bool,
+    /// What the boards' key locks have off, all of it: it replaces what was told before.
+    Locks {
+        /// Which time round the locks were wanted when this was told. What is of an earlier one is old news.
+        round: u32,
+        /// Each board that is there, by the USB vendor and product ids Windows names it by, with the matrix places of
+        /// its keys that are off. Two boards of one model are two entries with the same ids.
+        boards: Vec<((u16, u16), Cells)>,
+        /// The board's ids and the place of the press that changed this, if a press did.
+        pressed: Option<((u16, u16), (u8, u8))>,
     },
 }
 

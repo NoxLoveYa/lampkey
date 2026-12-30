@@ -94,6 +94,9 @@ pub struct KeyNeeds {
     pub activity: bool,
     /// The light for locked keys: what a board's own key lock turns off and on, by matrix place. No key is named.
     pub locks: bool,
+    /// Which time round the locks are wanted. Each time the light goes on is a round of its own, so nothing of an
+    /// earlier one is taken: what was locked in between was not heard.
+    pub lock_round: u32,
 }
 
 impl KeyNeeds {
@@ -102,6 +105,7 @@ impl KeyNeeds {
         caps_lock: true,
         activity: true,
         locks: true,
+        lock_round: 0,
     };
 
     pub fn any(self) -> bool {
@@ -432,7 +436,7 @@ mod imp {
         ptr,
         sync::{
             Arc,
-            atomic::{AtomicBool, AtomicU8, Ordering},
+            atomic::{AtomicBool, AtomicU64, Ordering},
             mpsc,
         },
         thread,
@@ -480,7 +484,7 @@ mod imp {
         system_events::{self, PowerEvent},
         vendor_keys::{
             Interfaces,
-            imp::{Boards, Opener, Report, Stroke, log_lost, open_device, present_hid},
+            imp::{Boards, Locked, Opener, Report, Stroke, log_lost, open_device, present_hid},
             key_from_usage,
         },
     };
@@ -495,7 +499,7 @@ mod imp {
     /// From a reader that ends because a change may not be used: `wParam` is its id.
     const WM_BOARD_REFUSED: u32 = WM_APP + 4;
     /// From a reader: `wParam` is its id, `lParam` the matrix place of a [`Stroke`]: the column, the row above it,
-    /// and above that 1 for a typed key, 0 for the key lock.
+    /// above that 1 for a typed key, 0 for the key lock, and above that the low byte of its round.
     const WM_BOARD_STROKE: u32 = WM_APP + 5;
     const BOARD_DOWN: LPARAM = 0x100;
     /// The waits before the key interfaces are tried again after a refused report left them shut: under 8 s in all.
@@ -505,14 +509,14 @@ mod imp {
     const HELD_TIMER: usize = 2;
     const HELD_MS: u32 = 1000;
     // The bits of `Control::needs`.
-    const EVERY_KEY: u8 = 1;
-    const CAPS_LOCK: u8 = 2;
-    const ACTIVITY: u8 = 4;
-    const LOCKS: u8 = 8;
+    const EVERY_KEY: u64 = 1;
+    const CAPS_LOCK: u64 = 2;
+    const ACTIVITY: u64 = 4;
+    const LOCKS: u64 = 8;
     /// Every key stopped being wanted since the window last looked, if only for a moment.
-    const LAPSED: u8 = 16;
-    /// The same for the key locks.
-    const LOCKS_LAPSED: u8 = 32;
+    const LAPSED: u64 = 16;
+    /// Where the lock round starts.
+    const LOCK_ROUND: u32 = 32;
     const USAGE_PAGE_GENERIC: u16 = 0x01;
     const USAGE_KEYBOARD: u16 = 0x06;
     const RI_KEY_BREAK: u16 = 1;
@@ -544,6 +548,8 @@ mod imp {
         hwnd: HWND,
         on_key: OnKey,
         on_board: OnBoard,
+        /// The round and the locks last told, so the same is not told again.
+        told: Option<(u32, Locked)>,
         merge: KeyMerge,
         boards: Boards,
         registered: bool,
@@ -792,16 +798,48 @@ mod imp {
             }
         }
 
-        /// A press that says something of a board's key lock. Only what changes a lock of that board leaves the
-        /// window, and without the light for locked keys nothing of it is kept either.
-        fn board_stroke(&mut self, id: u32, stroke: Stroke) {
-            if !self.needs.locks || !self.board_allowed(id) {
+        /// A press that says something of a board's key lock, made in the round whose low byte is `round`. Only what
+        /// changes a lock of that board leaves the window, and without the light for locked keys nothing of it is kept
+        /// either.
+        fn board_stroke(&mut self, id: u32, stroke: Stroke, round: u8) {
+            // One of another round was posted before the light went off.
+            let current = self.needs.locks && round == self.needs.lock_round as u8;
+            if !current || !self.board_allowed(id) {
                 return;
             }
-            if let Some((usb, at, locked)) = self.boards.stroke(id, stroke) {
-                let usb = (usb.vid, usb.pid);
-                (self.on_board)(BoardEvent::Lock { usb, at, locked });
+            if let Some(pressed) = self.boards.stroke(id, stroke) {
+                self.tell_locks(Some(pressed));
             }
+        }
+
+        /// Takes what is wanted of the keys.
+        fn set_needs(&mut self, needs: KeyNeeds) {
+            if needs.lock_round != self.needs.lock_round {
+                self.boards.locks.clear();
+            }
+            self.boards
+                .round
+                .set(needs.locks.then_some(needs.lock_round));
+            self.needs = needs;
+        }
+
+        /// Says what is locked, all of it, while that is wanted: when it is not what was said last, or the press
+        /// `pressed` (a board's ids and the place) changed it. The window alone keeps it.
+        fn tell_locks(&mut self, pressed: Option<((u16, u16), (u8, u8))>) {
+            if !self.needs.locks {
+                return;
+            }
+            let now = (self.needs.lock_round, self.boards.locked());
+            if pressed.is_none() && self.told.as_ref() == Some(&now) {
+                return;
+            }
+            self.told = Some(now.clone());
+            let (round, boards) = now;
+            (self.on_board)(BoardEvent::Locks {
+                round,
+                boards,
+                pressed,
+            });
         }
 
         /// The reader `id` read a change while it may not be used, and is done. Its release may be what it dropped,
@@ -854,6 +892,7 @@ mod imp {
             if let Some(state) = s.borrow_mut().as_mut() {
                 f(state);
                 state.watch_held();
+                state.tell_locks(None);
             }
         });
     }
@@ -865,13 +904,14 @@ mod imp {
                 let down = if down { BOARD_DOWN } else { 0 };
                 (WM_BOARD_KEY, LPARAM::from(usage) | down)
             }
-            Report::Board(stroke) => {
+            Report::Board(stroke, round) => {
                 let ((row, col), typed) = match stroke {
                     Stroke::Lock(at) => (at, 0),
                     Stroke::Typed(at) => (at, 1),
                 };
                 let at = LPARAM::from(row) << 8 | LPARAM::from(col);
-                (WM_BOARD_STROKE, typed << 16 | at)
+                let round = LPARAM::from(round as u8) << 24;
+                (WM_BOARD_STROKE, round | typed << 16 | at)
             }
             Report::Lost(error) => (WM_BOARD_LOST, error as LPARAM),
             Report::Refused => (WM_BOARD_REFUSED, 0),
@@ -936,8 +976,8 @@ mod imp {
     /// lost the way a posted message is when a queue is full.
     #[derive(Debug)]
     pub struct Control {
-        /// [`KeyNeeds`] as last asked for, and `LAPSED` and `LOCKS_LAPSED`.
-        needs: AtomicU8,
+        /// [`KeyNeeds`] as last asked for, and `LAPSED`.
+        needs: AtomicU64,
         stop: AtomicBool,
         /// Set after either changed; the thread resets it before it looks at them.
         wake: OwnedHandle,
@@ -951,7 +991,7 @@ mod imp {
                 return Err(io::Error::last_os_error());
             }
             Ok(Self {
-                needs: AtomicU8::new(0),
+                needs: AtomicU64::new(0),
                 stop: AtomicBool::new(false),
                 // SAFETY: a new handle that nothing else owns.
                 wake: unsafe { OwnedHandle::from_raw_handle(wake) },
@@ -972,30 +1012,32 @@ mod imp {
             if needs.locks {
                 bits |= LOCKS;
             }
+            bits |= u64::from(needs.lock_round) << LOCK_ROUND;
             // A lapse stays noted until the window takes it, whatever is asked for after it.
             let _ = self
                 .needs
                 .try_update(Ordering::SeqCst, Ordering::SeqCst, |old| {
-                    let lapse = |wanted, note| if wanted { old & note } else { note };
-                    let lapsed = lapse(needs.every_key, LAPSED) | lapse(needs.locks, LOCKS_LAPSED);
+                    let lapsed = if needs.every_key {
+                        old & LAPSED
+                    } else {
+                        LAPSED
+                    };
                     Some(bits | lapsed)
                 });
             self.wake();
         }
 
-        /// The needs as they are now, and whether every key, and the key locks, stopped being wanted since the last
-        /// call.
-        fn take_needs(&self) -> (KeyNeeds, bool, bool) {
-            let bits = self
-                .needs
-                .fetch_and(!(LAPSED | LOCKS_LAPSED), Ordering::SeqCst);
+        /// The needs as they are now, and whether every key stopped being wanted since the last call.
+        fn take_needs(&self) -> (KeyNeeds, bool) {
+            let bits = self.needs.fetch_and(!LAPSED, Ordering::SeqCst);
             let needs = KeyNeeds {
                 every_key: bits & EVERY_KEY != 0,
                 caps_lock: bits & CAPS_LOCK != 0,
                 activity: bits & ACTIVITY != 0,
                 locks: bits & LOCKS != 0,
+                lock_round: (bits >> LOCK_ROUND) as u32,
             };
-            (needs, bits & LAPSED != 0, bits & LOCKS_LAPSED != 0)
+            (needs, bits & LAPSED != 0)
         }
 
         fn stop(&self) {
@@ -1205,6 +1247,7 @@ mod imp {
                     hwnd,
                     on_key,
                     on_board,
+                    told: None,
                     merge: KeyMerge::default(),
                     boards: Boards::new(interfaces),
                     registered: false,
@@ -1291,13 +1334,9 @@ mod imp {
 
     /// Takes what `control` asks for, on `hwnd`'s thread.
     fn take(hwnd: HWND, control: &Control) {
-        let (needs, lapsed, locks_lapsed) = control.take_needs();
+        let (needs, lapsed) = control.take_needs();
         if lapsed {
             with_state(State::let_go);
-        }
-        if locks_lapsed {
-            // The light was off: what is locked now was not heard, so it starts with nothing.
-            with_state(|state| state.boards.locks.clear());
         }
         want(hwnd, needs);
         with_state(State::say_if_all_up);
@@ -1305,7 +1344,7 @@ mod imp {
 
     /// Takes `needs` on `hwnd`'s thread: first what may leave the window, then the registration.
     fn want(hwnd: HWND, needs: KeyNeeds) {
-        with_state(|state| state.needs = needs);
+        with_state(|state| state.set_needs(needs));
         apply(hwnd, needs.any());
     }
 
@@ -1379,13 +1418,13 @@ mod imp {
                 0
             }
             WM_BOARD_STROKE => {
-                let [col, row, typed, ..] = lparam.to_le_bytes();
+                let [col, row, typed, round, ..] = lparam.to_le_bytes();
                 let stroke = if typed != 0 {
                     Stroke::Typed((row, col))
                 } else {
                     Stroke::Lock((row, col))
                 };
-                with_state(|state| state.board_stroke(wparam as u32, stroke));
+                with_state(|state| state.board_stroke(wparam as u32, stroke, round));
                 0
             }
             WM_BOARD_LOST => {
@@ -1394,6 +1433,8 @@ mod imp {
                     if let Some(first) = state.boards.lost(id) {
                         log_lost(first, lparam as i32);
                         state.closed(id);
+                        // It may be gone, also where no notice of that comes.
+                        state.boards.forget_gone(state.present);
                     }
                 });
                 0
@@ -1509,7 +1550,7 @@ mod imp {
             time::{Duration, Instant},
         };
 
-        use led_core::{KeyInterface, provider::UsbMatch};
+        use led_core::{Cells, KeyInterface, provider::UsbMatch};
         use windows_sys::{
             Win32::UI::{
                 Input::GetRegisteredRawInputDevices,
@@ -1652,6 +1693,7 @@ mod imp {
             caps_lock: true,
             activity: false,
             locks: false,
+            lock_round: 0,
         };
         /// F24's virtual key: no keyboard here holds it, so Windows answers that it is up.
         const NOT_HELD: u16 = 0x87;
@@ -1899,12 +1941,16 @@ mod imp {
         }];
         const PATH: &str =
             r"\\?\HID#VID_31E3&PID_1322&MI_02#test#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        /// A second board of the same model.
+        const SECOND_PATH: &str =
+            r"\\?\HID#VID_31E3&PID_1322&MI_02#other#{4d1e55b2-f16f-11cf-88cb-001111000030}";
         const MOUSE: &str =
             r"\\?\HID#VID_046D&PID_C52B&MI_00#test#{4d1e55b2-f16f-11cf-88cb-001111000030}";
 
         // What the fake Windows below answers, and how often it was asked. Each test has its own thread.
         thread_local! {
             static PLUGGED: Cell<bool> = const { Cell::new(true) };
+            static SECOND: Cell<bool> = const { Cell::new(false) };
             static AT_DESKTOP: Cell<bool> = const { Cell::new(true) };
             static AT_CONSOLE: Cell<bool> = const { Cell::new(true) };
             static LOCKED: Cell<Option<bool>> = const { Cell::new(Some(false)) };
@@ -1918,7 +1964,9 @@ mod imp {
 
         fn fake_list() -> io::Result<Vec<String>> {
             LISTED.set(LISTED.get() + 1);
-            Ok(PLUGGED.get().then(|| PATH.to_owned()).into_iter().collect())
+            let first = PLUGGED.get().then(|| PATH.to_owned());
+            let second = SECOND.get().then(|| SECOND_PATH.to_owned());
+            Ok(first.into_iter().chain(second).collect())
         }
 
         fn fake_open(_: &str, _: u16) -> io::Result<Option<(OwnedHandle, usize)>> {
@@ -2103,62 +2151,109 @@ mod imp {
             assert_eq!(opened(), (made + 1, 1), "connected again");
         }
 
+        /// A window with one board that records what is told of the boards, and what turns the light for locked keys
+        /// on, in the round given, and off.
+        fn lock_window() -> (Window, impl Fn(Option<u32>), impl Fn() -> Vec<BoardEvent>) {
+            let told = Rc::new(RefCell::new(Vec::new()));
+            let sink = Rc::clone(&told);
+            let (window, _) =
+                board_window_telling(Box::new(move |event| sink.borrow_mut().push(event)));
+            let control = Control::new().unwrap();
+            let hwnd = window.hwnd;
+            let want = move |round: Option<u32>| {
+                let needs = KeyNeeds {
+                    locks: round.is_some(),
+                    lock_round: round.unwrap_or(0),
+                    ..CAPS_ONLY
+                };
+                control.set_needs(needs);
+                take(hwnd, &control);
+            };
+            let taken = move || std::mem::take(&mut *told.borrow_mut());
+            (window, want, taken)
+        }
+
+        const USB: (u16, u16) = (0x31E3, 0x1322);
+
+        fn cells(places: &[(u8, u8)]) -> Cells {
+            let mut cells = Cells::default();
+            places.iter().for_each(|&at| cells.insert(at));
+            cells
+        }
+
+        /// A stroke at the place `(row, col)`, as a reader posts it.
+        fn stroke(window: &Window, id: u32, round: u8, typed: bool, (row, col): (u8, u8)) {
+            let at = LPARAM::from(row) << 8 | LPARAM::from(col);
+            let lparam = LPARAM::from(round) << 24 | LPARAM::from(u8::from(typed)) << 16 | at;
+            send(window, WM_BOARD_STROKE, id as usize, lparam);
+        }
+
         #[test]
         fn a_key_lock_leaves_the_window_only_while_its_light_is_on_and_is_forgotten_when_it_goes_off()
          {
             let _one = registration();
-            let told = Rc::new(RefCell::new(Vec::new()));
-            let sink = Rc::clone(&told);
-            let (window, keys) =
-                board_window_telling(Box::new(move |event| sink.borrow_mut().push(event)));
-            let control = Control::new().unwrap();
-            let want = |locks| {
-                let needs = KeyNeeds { locks, ..CAPS_ONLY };
-                control.set_needs(needs);
-                take(window.hwnd, &control);
-            };
-            want(true);
+            let (window, want, taken) = lock_window();
+            want(Some(1));
             session(&window, WTS_SESSION_UNLOCK);
-            let id = open_ids()[0] as usize;
-            let stroke = |typed: LPARAM| send(&window, WM_BOARD_STROKE, id, typed << 16 | 0x0203);
-            let lock = |locked| BoardEvent::Lock {
-                usb: (0x31E3, 0x1322),
-                at: (2, 3),
-                locked,
+            taken();
+            let at = (2, 3);
+            let told = |round, locked: &[(u8, u8)], pressed: bool| BoardEvent::Locks {
+                round,
+                boards: vec![(USB, cells(locked))],
+                pressed: pressed.then_some((USB, at)),
             };
-            let taken = || std::mem::take(&mut *told.borrow_mut());
+            let id = open_ids()[0];
 
-            stroke(1); // typing on a key that is not locked
+            stroke(&window, id, 1, true, at); // typing on a key that is not locked
             assert_eq!(taken(), []);
-            stroke(0);
-            stroke(1); // it types, so it was not locked
-            stroke(1);
-            assert_eq!(taken(), [lock(true), lock(false)]);
-            stroke(0);
+            stroke(&window, id, 1, false, at);
+            stroke(&window, id, 1, true, at); // it types, so it was not locked
+            stroke(&window, id, 1, true, at);
+            assert_eq!(taken(), [told(1, &[at], true), told(1, &[], true)]);
+            stroke(&window, id, 1, false, at);
             // A lock screen shuts the reader; the board stays as it is.
             session(&window, WTS_SESSION_LOCK);
             session(&window, WTS_SESSION_UNLOCK);
-            let id = open_ids()[0] as usize;
-            send(&window, WM_BOARD_STROKE, id, 0x0203);
-            assert_eq!(
-                taken(),
-                [lock(true), lock(false)],
-                "kept over the lock screen"
-            );
+            assert_eq!(taken(), [told(1, &[at], true)], "kept, and not told again");
+            let id = open_ids()[0];
 
-            // Off and on again, also before the window wakes: nothing is known of the boards.
-            send(&window, WM_BOARD_STROKE, id, 0x0203);
-            taken();
-            control.set_needs(CAPS_ONLY);
-            want(true);
-            send(&window, WM_BOARD_STROKE, id, 0x0203);
-            assert_eq!(taken(), [lock(true)], "a fresh start");
+            // Off and on again, also before the window wakes: nothing is known of the boards, and a stroke that was
+            // posted before says nothing.
+            want(Some(2));
+            stroke(&window, id, 1, false, at);
+            assert_eq!(taken(), [told(2, &[], false)], "a fresh start");
+            stroke(&window, id, 2, false, at);
+            assert_eq!(taken(), [told(2, &[at], true)]);
 
-            want(false);
-            let id = open_ids()[0] as usize;
-            send(&window, WM_BOARD_STROKE, id, 0x0203);
+            want(None);
+            let id = open_ids()[0];
+            stroke(&window, id, 2, false, (1, 1));
             assert_eq!(taken(), [], "off");
-            assert!(keys.borrow().is_empty(), "no key was named");
+        }
+
+        #[test]
+        fn a_board_keeps_its_locks_when_another_of_its_model_comes_and_goes() {
+            let _one = registration();
+            let (window, want, taken) = lock_window();
+            want(Some(1));
+            session(&window, WTS_SESSION_UNLOCK);
+            stroke(&window, open_ids()[0], 1, false, (2, 3));
+            taken();
+            let boards = || match taken().pop() {
+                Some(BoardEvent::Locks { boards, .. }) => boards,
+                None => panic!("nothing told"),
+            };
+            let kept = (USB, cells(&[(2, 3)]));
+
+            SECOND.set(true);
+            device(&window, DBT_DEVICEARRIVAL, SECOND_PATH);
+            assert_eq!(boards(), [kept, (USB, Cells::default())]);
+            stroke(&window, open_ids()[1], 1, false, (1, 1));
+            assert_eq!(boards(), [kept, (USB, cells(&[(1, 1)]))]);
+
+            SECOND.set(false);
+            device(&window, DBT_DEVICEREMOVECOMPLETE, SECOND_PATH);
+            assert_eq!(boards(), [kept]);
         }
 
         #[test]

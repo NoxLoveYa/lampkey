@@ -38,25 +38,12 @@ impl Signs {
         was != (caps, lock)
     }
 
-    /// The key at `at` of `board` is locked, or is not. Whether that is a change.
-    pub fn set_lock(&mut self, board: (u16, u16), at: (u8, u8), locked: bool) -> bool {
-        let cells = self.locked.entry(board).or_default();
-        let was = *cells;
-        if locked {
-            cells.insert(at);
-        } else {
-            cells.remove(at);
-        }
-        let changed = *cells != was;
-        if cells.is_empty() {
-            self.locked.remove(&board);
-        }
+    /// Replaces what is locked, by the USB ids of each board. Whether that is a change.
+    pub fn set_locks(&mut self, mut locked: HashMap<(u16, u16), Cells>) -> bool {
+        locked.retain(|_, cells| !cells.is_empty());
+        let changed = locked != self.locked;
+        self.locked = locked;
         changed
-    }
-
-    /// A board with these ids is gone: one that was unplugged has all its keys on.
-    pub fn forget_board(&mut self, board: (u16, u16)) {
-        self.locked.remove(&board);
     }
 
     pub fn forget_locks(&mut self) {
@@ -195,8 +182,13 @@ mod tests {
     fn locked_places_show_over_their_own_board_and_only_while_the_light_is_on() {
         let mut signs = Signs::default();
         let look = Frame::filled(3, Rgb::WHITE);
-        assert!(signs.set_lock(BOARD, PLACES[1], true));
-        assert!(!signs.set_lock(BOARD, PLACES[1], true), "no change");
+        let mut cells = Cells::default();
+        cells.insert(PLACES[1]);
+        assert!(signs.set_locks(HashMap::from([(BOARD, cells)])));
+        assert!(
+            !signs.set_locks(HashMap::from([(BOARD, cells)])),
+            "no change"
+        );
         let off = signs.over(Some(BOARD), &look, &KEYS, &PLACES);
         assert!(matches!(off, Cow::Borrowed(_)), "not even a copy");
         signs.show(None, Some(Rgb::BLACK));
@@ -207,7 +199,7 @@ mod tests {
             let shown = signs.over(other, &look, &KEYS, &PLACES);
             assert_eq!(*shown, look, "{other:?}");
         }
-        assert!(signs.set_lock(BOARD, PLACES[1], false));
+        assert!(signs.set_locks(HashMap::from([(BOARD, Cells::default())])));
         assert!(!signs.locking());
         assert_eq!(over(&signs), [Rgb::WHITE; 3]);
     }

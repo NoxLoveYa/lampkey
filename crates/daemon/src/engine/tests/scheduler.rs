@@ -628,27 +628,30 @@ fn a_locked_key_goes_dark_until_its_board_says_otherwise() {
     let needs = *r.host.needs.lock().unwrap();
     assert!(needs.locks && !needs.every_key, "no key is named for it");
     let look = r.colors("A");
-    r.lock(PID, (0, 0), true);
+    let place: &[(u8, u8)] = &[(0, 0)];
+    r.locks(&[(PID, place)]);
     assert_eq!(r.colors("A"), first_dark(&look));
-    r.lock(PID, (0, 0), false);
+    r.locks(&[(PID, &[])]);
     assert_eq!(r.colors("A"), look);
 
     // Typing that reaches Raw Input may be another keyboard's: it mends nothing.
-    r.lock(PID, (0, 0), true);
+    r.locks(&[(PID, place)]);
     press(&r, KeyId::KeyA);
     r.devices();
     assert_eq!(r.colors("A"), first_dark(&look));
 
-    // Off and on again starts over, also past an event that was on its way.
+    // Off and on again starts over, also past what was on its way from before.
     set_settings(&r, |_| {});
     assert_eq!(registrations(&r).last(), Some(&false));
-    r.lock(PID, (0, 0), true);
+    r.locks(&[(PID, place)]);
     assert_eq!(r.colors("A"), look);
     set_settings(&r, |s| s.lock_light = true);
     assert_eq!(r.colors("A"), look);
+    r.locks_of(needs.lock_round, &[(PID, place)]);
+    assert_eq!(r.colors("A"), look, "of the round before");
 
-    // Unplugged, it forgets.
-    r.lock(PID, (0, 0), true);
+    // With the only board unplugged none is wanted, and what was known is gone.
+    r.locks(&[(PID, place)]);
     r.unplug("A");
     r.plug("A");
     r.wait_for("the look to be back", |r| r.colors("A") == look);
@@ -660,12 +663,8 @@ fn a_lock_whose_frame_finds_the_board_gone_is_shown_when_it_is_back() {
     set_settings(&r, |s| s.lock_light = true);
     let look = r.colors("A");
     r.fake.state().drop_writes = 1;
-    let usb = (VID, PID);
-    r.engine.board_event(BoardEvent::Lock {
-        usb,
-        at: (0, 0),
-        locked: true,
-    });
+    let round = r.host.needs.lock().unwrap().lock_round;
+    r.engine.board_event(lock_event(round, &[(PID, &[(0, 0)])]));
     // Nothing else is asked of the engine: its own retry has to bring the frame.
     r.wait_for("the frame to be written again", |r| {
         r.colors("A") == first_dark(&look)
@@ -686,22 +685,22 @@ fn a_lock_shows_on_its_own_board_and_on_neither_of_two_of_one_model() {
     set_settings(&r, |s| s.lock_light = true);
     let look = r.colors("A");
     let dark = first_dark(&look);
-    r.lock(OTHER_PID, (0, 0), true);
+    let place: &[(u8, u8)] = &[(0, 0)];
+    r.locks(&[(PID, &[]), (OTHER_PID, place)]);
     assert_eq!((r.colors("A"), r.colors("B")), (look.clone(), dark.clone()));
-    r.lock(PID, (0, 0), true);
+    r.locks(&[(PID, place), (OTHER_PID, place)]);
     assert_eq!(r.colors("A"), dark);
 
-    // C is a second board of A's model: which of them was meant cannot be told.
+    // C is a second board of A's model: which of them is which cannot be told.
     r.plug("C");
     assert_eq!((r.colors("A"), r.colors("C")), (look.clone(), look.clone()));
-    r.lock(PID, (1, 0), true);
-    r.lock(PID, (0, 0), true);
+    r.locks(&[(PID, place), (OTHER_PID, place), (PID, &[(0, 1)])]);
     assert_eq!((r.colors("A"), r.colors("C")), (look.clone(), look.clone()));
     assert_eq!(r.colors("B"), dark, "the other model is told apart");
 
+    // C goes: A's lock is the window's to keep, and the engine forgets nothing by itself.
+    r.locks(&[(PID, place), (OTHER_PID, place)]);
     r.unplug("C");
-    assert_eq!(r.colors("A"), look, "whose lock it was is not known");
-    r.lock(PID, (0, 0), true);
     assert_eq!(r.colors("A"), dark);
 }
 
@@ -714,7 +713,11 @@ fn without_its_light_a_key_lock_neither_wakes_a_dark_board_nor_is_kept() {
     settle(&r);
     assert!(dark(&r.colors("A")));
     let from = writes(&r);
-    r.lock(PID, (0, 0), true);
+    let mut event = lock_event(0, &[(PID, &[(0, 0)])]);
+    let BoardEvent::Locks { pressed, .. } = &mut event;
+    *pressed = Some(((VID, PID), (0, 0)));
+    r.engine.board_event(event);
+    r.devices();
     assert!(!r.host.needs.lock().unwrap().locks);
     assert!(!r.engine.armed(), "nothing fades back");
     assert_eq!(writes(&r), from);

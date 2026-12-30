@@ -760,9 +760,6 @@ impl Engine {
             None => log::warn!("cannot list the USB devices: the board count may be stale"),
         }
         let locking = self.signs.locking();
-        if matches!(event, UsbEvent::Removed(_)) {
-            self.forget_locks_of((id.vid, id.pid));
-        }
         let slots = self.matching_slots(id);
         for &slot in &slots {
             self.refresh_slot(slot, 0);

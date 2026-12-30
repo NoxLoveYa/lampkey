@@ -202,7 +202,7 @@ fn a_locked_space_bar_darkens_all_its_lights_whatever_the_layout_in_use() {
         r.colors("A")
     };
     // The bar's switch is at (5, 6), where a bar of four has no light.
-    r.lock(PID, (5, 6), true);
+    r.locks(&[(PID, &[(5, 6)])]);
     let black = Rgb::BLACK;
     assert_eq!(r.colors("A"), [lit, black, black, black, black]);
     assert_eq!(use_layout("five"), [lit, black, black, black, black, black]);
@@ -210,6 +210,6 @@ fn a_locked_space_bar_darkens_all_its_lights_whatever_the_layout_in_use() {
     assert_eq!(use_layout("split"), [lit; 3]);
     assert_eq!(use_layout("four"), [lit, black, black, black, black]);
     // What a typed Space says on the board's interface.
-    r.lock(PID, (5, 6), false);
+    r.locks(&[(PID, &[])]);
     assert_eq!(r.colors("A"), [lit; 5]);
 }

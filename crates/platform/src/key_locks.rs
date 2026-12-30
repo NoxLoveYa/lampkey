@@ -1,6 +1,7 @@
 //! Which keys each keyboard's own key lock has turned off, as far as it was heard: no keyboard can be asked. Each
 //! press of the lock turns the key at one place, and a key that types was not locked. Kept per key interface, by its
-//! path, so that typing on one board says nothing of another's.
+//! path, so that typing on one board says nothing of another's. A board stays listed, with nothing locked at first,
+//! until it is unplugged.
 
 use led_core::Cells;
 
@@ -8,8 +9,8 @@ use led_core::Cells;
 pub struct KeyLocks(Vec<(String, Cells)>);
 
 impl KeyLocks {
-    /// The lock was pressed for the key at `at`: whether that key is off now.
-    pub fn turn(&mut self, path: &str, at: (u8, u8)) -> bool {
+    /// The board at `path` is there: what is locked on it, nothing unless it was known already.
+    pub fn add(&mut self, path: &str) -> &mut Cells {
         let known = self
             .0
             .iter()
@@ -18,7 +19,12 @@ impl KeyLocks {
             self.0.push((path.to_owned(), Cells::default()));
             self.0.len() - 1
         });
-        let locked = &mut self.0[slot].1;
+        &mut self.0[slot].1
+    }
+
+    /// The lock was pressed for the key at `at`: whether that key is off now.
+    pub fn turn(&mut self, path: &str, at: (u8, u8)) -> bool {
+        let locked = self.add(path);
         let off = !locked.contains(at);
         if off {
             locked.insert(at);
@@ -30,12 +36,15 @@ impl KeyLocks {
 
     /// The key at `at` typed, so it is not locked. Whether it was thought to be.
     pub fn typed(&mut self, path: &str, at: (u8, u8)) -> bool {
-        let locked = self
-            .0
-            .iter_mut()
-            .find(|(p, _)| p.eq_ignore_ascii_case(path));
-        let was = locked.filter(|(_, cells)| cells.contains(at));
-        was.map(|(_, cells)| cells.remove(at)).is_some()
+        let locked = self.add(path);
+        let was = locked.contains(at);
+        locked.remove(at);
+        was
+    }
+
+    /// Every board and what is locked on it.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, Cells)> {
+        self.0.iter().map(|(path, cells)| (path.as_str(), *cells))
     }
 
     /// Forgets the boards that are not to be kept: one that was unplugged has all its keys on.
@@ -43,8 +52,11 @@ impl KeyLocks {
         self.0.retain(|(path, _)| keep(path));
     }
 
+    /// Nothing is known to be locked any more. The boards are still there.
     pub fn clear(&mut self) {
-        self.0.clear();
+        for (_, locked) in &mut self.0 {
+            *locked = Cells::default();
+        }
     }
 }
 
