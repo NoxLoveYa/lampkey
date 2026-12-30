@@ -335,11 +335,10 @@ impl Board {
         }
         for (label, ids) in by_label {
             // a left and a right one, and the number pad, repeat labels on every keyboard
-            let kinds: BTreeSet<String> = ids
+            let kinds: BTreeSet<KeyId> = ids
                 .iter()
-                .map(|id| id.to_string())
-                .filter(|id| !id.starts_with("Numpad"))
-                .map(|id| id.replace("Left", "").replace("Right", ""))
+                .filter(|id| !id.to_string().starts_with("Numpad"))
+                .map(|&id| either_side(id))
                 .collect();
             if kinds.len() > 1 {
                 let names: Vec<String> = ids.iter().map(KeyId::to_string).collect();
@@ -378,7 +377,7 @@ impl Board {
             }
         }
 
-        let mut ends: Vec<(&KeyDef, &KeyDef, bool)> = Vec::new(); // first and last key of the block, and whether another block follows at once
+        let mut ends: Vec<(&KeyDef, &KeyDef, bool)> = Vec::new(); // first and last key of the block, and whether the arrows follow at once
         for &top in &tops {
             let middle = top + 0.5;
             let mut row: Vec<&KeyDef> = self
@@ -414,7 +413,12 @@ impl Board {
                 let own: Vec<&KeyDef> = row.iter().copied().filter(|k| !beside(k.id)).collect();
                 if let (Some(a), Some(z)) = (own.first(), own.last()) {
                     let next = row.iter().find(|k| k.rect[0] >= right(z) - RECT_TOLERANCE);
-                    ends.push((a, z, next.is_some_and(|k| k.rect[0] - right(z) <= 0.75)));
+                    // a row may stop short of the arrows only: beside the other keys it ends with the block
+                    let arrows = next.is_some_and(|k| {
+                        matches!(k.id, KeyId::ArrowUp | KeyId::ArrowLeft)
+                            && k.rect[0] - right(z) <= 0.75
+                    });
+                    ends.push((a, z, arrows));
                 }
             }
         }
@@ -443,6 +447,19 @@ impl Board {
                 self.say(out, Level::Oddity, "row", &[z.id], text);
             }
         }
+    }
+}
+
+/// The left one of two keys that say the same on every keyboard, for either of them.
+fn either_side(id: KeyId) -> KeyId {
+    use KeyId::*;
+    match id {
+        ShiftRight => ShiftLeft,
+        ControlRight => ControlLeft,
+        AltRight => AltLeft,
+        MetaRight => MetaLeft,
+        SpaceRight => SpaceLeft,
+        id => id,
     }
 }
 
