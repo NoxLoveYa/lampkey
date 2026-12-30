@@ -14,9 +14,9 @@ log.workspace = true
 sha2 = "0.10"
 
 [dev-dependencies]
-# catalog and platform: only the hw example, to find the installed SDK the way the daemon does.
+# catalog and platform: only the wooting_hw example, to find the installed SDK the way the daemon does.
 # effects: the wave tests in src/buffer.rs render a wave through the layout files into the SDK buffer.
-# brands: only the hw example, for the layouts and choices as the daemon has them.
+# brands: only the wooting_hw example, for the layouts and choices as the daemon has them.
 brands.workspace = true
 catalog.workspace = true
 effects.workspace = true

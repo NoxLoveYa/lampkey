@@ -155,7 +155,7 @@ Evidence:
 Needs the board, not while gaming.
 
 ```
-cargo run -p provider-wooting --example hw -- space-order
+cargo run -p provider-wooting --example wooting_hw -- space-order
 ```
 
 It writes the layout's `Space.n` in their colours (1 red, 2 orange, 3 yellow, 4 green, 5 blue; everything else black)

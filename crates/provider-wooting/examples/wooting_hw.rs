@@ -1,4 +1,4 @@
-//! Hardware check for a plugged-in Wooting: `cargo run -p provider-wooting --example hw`.
+//! Hardware check for a plugged-in Wooting: `cargo run -p provider-wooting --example wooting_hw`.
 //! Lists boards, writes solid red and a per-key gradient, times full-board writes, tests `rescan`,
 //! then restores the board's own lighting. The DLL comes from `LAMPKEY_WOOTING_DLL` or the
 //! per-user providers dir. Changes the board's LEDs only; sends no input.

@@ -60,7 +60,7 @@ Run `cargo xtask layouts` to check your files and see them. It lists what is wro
 
 You need Windows and Rust 1.95 or newer.
 
-With the keyboard, write a small `examples/hw.rs` like [Wooting's](crates/provider-wooting/examples/hw.rs) and run `cargo run -p provider-<brand> --example hw`. For the whole app, quit any running Lampkey, then `cargo run -p lampkey`.
+With the keyboard, write a small `examples/hw.rs` like [Wooting's](crates/provider-wooting/examples/wooting_hw.rs) and run `cargo run -p provider-<brand> --example hw`. For the whole app, quit any running Lampkey, then `cargo run -p lampkey`.
 
 Without the keyboard, you can test everything that does not call the SDK: the model table, the layouts, the frame-to-buffer code. The Wooting tests do this. The daemon has its own fake provider for its tests ([`fake.rs`](crates/daemon/src/engine/fake.rs)).
 

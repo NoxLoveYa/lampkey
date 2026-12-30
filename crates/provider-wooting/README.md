@@ -9,8 +9,8 @@ Wooting RGB SDK v1.8.0 (`wooting-rgb-sdk64.dll`, MPL-2.0, not redistributed) loa
   the load returns, so it cannot change between check and load; mismatch or load error: `LoadFailed`.
 - Catalog entry (`catalog/catalog.json`): zip `0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2`, DLL
   `d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9` (Authenticode valid).
-- Hardware check: `cargo run -p provider-wooting --example hw` (writes red, a gradient, times writes, tests `rescan`, then resets).
-- Space bar check: `cargo run -p provider-wooting --example hw -- space-order` writes each `Space.n` of the layout in its
+- Hardware check: `cargo run -p provider-wooting --example wooting_hw` (writes red, a gradient, times writes, tests `rescan`, then resets).
+- Space bar check: `cargo run -p provider-wooting --example wooting_hw -- space-order` writes each `Space.n` of the layout in its
   own colour (everything else black) and holds it 5 s. On a 60HE: red, orange, green, blue from left to right; see
   `docs/SPACE-LEDS.md` section 8.
 - Space bar LEDs: a 60HE has four lights under the space bar, two each side of the switch: cells `[5, 4]`, `[5, 5]`,
