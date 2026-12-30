@@ -25,6 +25,10 @@ const nearScreen = `[...document.querySelectorAll('.pcard')].filter((c) => { if 
 const wantLive = `Math.min(${CAP}, ${nearScreen}.length)`;
 // cards near the screen whose canvas holds no picture at all
 const blankNear = `${nearScreen}.filter((c) => { const cv = c.querySelector('canvas'); const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return false; return true; }).length`;
+// The page has followed the last change of view: the live cards are cards near the screen, as many as there should be, each
+// card there has its picture and the opening plays where it can be seen. `dataLive === wantLive` alone can hold before the
+// page has looked, with the cards of the view before; a card that goes live later draws its first pictures then.
+const standing = `(() => { const near = ${nearScreen}; const live = [...document.querySelectorAll('.pcard[data-live]')]; const line = document.querySelector('#shelf').getBoundingClientRect(); return live.length === ${wantLive} && live.every((c) => near.includes(c)) && ${blankNear} === 0 && (${opening} > 0) === (line.bottom > 0 && line.top < innerHeight); })()`;
 
 export async function presetsChecks() {
   await scenario('presets grid', async () => {
@@ -88,8 +92,10 @@ export async function presetsChecks() {
     }
 
     // pause the grid: nothing moves, the clock never goes back; play again
-    // __site.render counts every preview of the site: the pages prepared in the background must be done first
+    // __site.render counts every preview of the site: the pages prepared in the background must be done first, and the grid
+    // must have caught up with the view
     await p.ready();
+    await p.waitFor('the grid to stand', standing);
     await p.settled();
     // the click draws each card's still frame at once: count from the end of that task, no frame may follow
     const r1 = await p.ev(`(() => { document.querySelector('#pr-grid-pause').click(); return __site.render; })()`);
@@ -309,6 +315,7 @@ export async function presetsMoreChecks() {
     p.name = 'presets (reduced motion)';
     await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
     await p.ready(); // no page is prepared behind the counts below
+    await p.waitFor('the grid to stand', standing);
     await p.settled();
     check('presets (reduced motion): the grid pause starts pressed', await p.ev(`document.querySelector('#pr-grid-pause').getAttribute('aria-pressed') === 'true'`));
     const r0 = (await p.stats()).render;
