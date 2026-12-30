@@ -1,9 +1,9 @@
 //! What the engine asks of the rest of the process: what it needs of the keys, the tray's text and menu, the logger.
 //! The engine thread calls these, so they must return quickly and never wait on the engine.
 
-use std::{sync::mpsc::Receiver, time::Duration};
+use std::time::Duration;
 
-use led_core::{FnInterface, FnLayer, Settings};
+use led_core::{Answered, FnInterface, FnLayer, Pending, Settings};
 use platform::{
     raw_input::KeyNeeds,
     tray::{Notice, TrayModel},
@@ -28,13 +28,15 @@ pub trait Host: Send + Sync {
         None
     }
 
-    /// Starts to read the `Fn` layer of a board. The answer comes later on the channel, which closes without one when
-    /// the board cannot be read. `None`: nothing here can read it.
+    /// Starts to read the `Fn` layer of the board of this model (`DeviceInfo::usb`). The answer comes later in what is
+    /// given back, which closes without one when the board cannot be read; `answered` is called then. Dropping it
+    /// calls the question off. `None`: nothing here can read it.
     fn read_fn_layer(
         &self,
         _usb: (u16, u16),
         _interface: FnInterface,
-    ) -> Option<Receiver<FnLayer>> {
+        _answered: Answered,
+    ) -> Option<Pending<FnLayer>> {
         None
     }
 

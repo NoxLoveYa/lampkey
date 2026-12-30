@@ -7,15 +7,15 @@ use std::{
     sync::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc::{Receiver, channel},
+        mpsc::Sender,
     },
     time::{Duration, Instant},
 };
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
-    DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId, KeyInterface, Layout, LayoutStatus,
-    LayoutVariant, Provider, ProviderError, Rgb, Settings,
+    Answered, DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId, KeyInterface, Layout,
+    LayoutStatus, LayoutVariant, Pending, Provider, ProviderError, Rgb, Settings, VendorHid,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::{
@@ -501,9 +501,19 @@ pub struct RecordingHost {
     /// The `Fn` layer the boards tell, and the USB ids they were asked at.
     pub fn_layer: Mutex<FnLayer>,
     pub fn_asked: Mutex<Vec<(u16, u16)>>,
+    /// The boards do not answer by themselves: each question is kept in `fn_waiting`.
+    pub fn_slow: AtomicBool,
+    pub fn_waiting: Mutex<Vec<Question>>,
     /// How many questions about Caps Lock still get the answer from before `caps` changed: Windows is late.
     pub caps_late: AtomicUsize,
     pub notices: Mutex<Vec<Notice>>,
+}
+
+/// A question about the `Fn` layer that a test has yet to answer.
+pub struct Question {
+    pub answer: Sender<FnLayer>,
+    pub called_off: Arc<AtomicBool>,
+    pub answered: Answered,
 }
 
 impl Host for RecordingHost {
@@ -532,11 +542,25 @@ impl Host for RecordingHost {
         *self.idle.lock().unwrap()
     }
 
-    fn read_fn_layer(&self, usb: (u16, u16), _: FnInterface) -> Option<Receiver<FnLayer>> {
+    fn read_fn_layer(
+        &self,
+        usb: (u16, u16),
+        _: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<FnLayer>> {
         self.fn_asked.lock().unwrap().push(usb);
-        let (tx, rx) = channel();
-        tx.send(self.fn_layer.lock().unwrap().clone()).unwrap();
-        Some(rx)
+        let (answer, called_off, pending) = Pending::channel();
+        if self.fn_slow.load(Ordering::SeqCst) {
+            self.fn_waiting.lock().unwrap().push(Question {
+                answer,
+                called_off,
+                answered,
+            });
+        } else {
+            answer.send(self.fn_layer.lock().unwrap().clone()).unwrap();
+            answered();
+        }
+        Some(pending)
     }
 
     fn fine_timer(&self, on: bool) {
@@ -637,7 +661,13 @@ impl ProviderFactory for FakeFactory {
 
     fn fn_interface(&self) -> Option<FnInterface> {
         self.tells_fn.load(Ordering::SeqCst).then_some(FnInterface {
-            usage_page: 0xFF00,
+            hid: VendorHid {
+                usage_page: 0xFF00,
+                usage: 1,
+                input_report: 16,
+                feature_report: 8,
+                boards: &[],
+            },
             read: |_| Ok(FnLayer::new()),
         })
     }

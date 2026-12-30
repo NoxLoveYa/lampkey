@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, io};
 use led_core::{FnInterface, FnLayer, FnLight, FnUse, HidPort, Rgb};
 
 pub const FN_INTERFACE: FnInterface = FnInterface {
-    usage_page: 0xFF55,
+    hid: crate::vendor_hid::HID,
     read,
 };
 
@@ -445,7 +445,11 @@ fn binding_of_byte(byte: u8) -> Binding {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::{
+        cell::RefCell, collections::HashMap, rc::Rc, sync::atomic::AtomicBool, time::Duration,
+    };
+
+    use platform::vendor_ask::{Bus, Collection, Unsettled, Wire, exchange};
 
     use super::*;
 
@@ -866,18 +870,142 @@ mod tests {
         assert_eq!(varint(&mut &too_large[..]), None);
     }
 
+    /// USB devices and their HID collections, a board that answers on all of them, and what was sent.
+    #[derive(Default)]
+    struct Usb {
+        devices: Vec<(u16, u16)>,
+        collections: Vec<Collection>,
+        board: Board,
+        sent: RefCell<Vec<Vec<u8>>>,
+    }
+
+    /// The system with these devices plugged in.
+    struct Plugged(Rc<Usb>);
+
+    struct Cable {
+        usb: Rc<Usb>,
+        board: Board,
+        queued: Option<Vec<u8>>,
+        now: Duration,
+    }
+
+    impl Wire for Cable {
+        fn now(&self) -> Duration {
+            self.now
+        }
+
+        fn drain(&mut self) -> io::Result<()> {
+            self.queued = None;
+            Ok(())
+        }
+
+        fn send(&mut self, report: &[u8], _: Duration) -> io::Result<()> {
+            self.usb.sent.borrow_mut().push(report.to_vec());
+            self.queued = Some(self.board.report(report));
+            Ok(())
+        }
+
+        fn receive(&mut self, limit: Duration) -> io::Result<Option<Vec<u8>>> {
+            let report = self.queued.take();
+            if report.is_none() {
+                self.now += limit;
+            }
+            Ok(report)
+        }
+    }
+
+    impl Bus for Plugged {
+        type Wire = Cable;
+
+        fn devices(&self) -> io::Result<Vec<(u16, u16)>> {
+            Ok(self.0.devices.clone())
+        }
+
+        fn collections(&self, ids: &[(u16, u16)]) -> io::Result<Vec<Collection>> {
+            let of = self.0.collections.iter().filter(|c| ids.contains(&c.usb));
+            Ok(of.cloned().collect())
+        }
+
+        fn open(&self, _: &Collection) -> io::Result<Cable> {
+            Ok(Cable {
+                usb: Rc::clone(&self.0),
+                board: self.0.board.clone(),
+                queued: None,
+                now: Duration::ZERO,
+            })
+        }
+    }
+
+    /// Devices with these ids, each with a collection of the shape a Wooting takes questions on.
+    fn plugged(ids: &[(u16, u16)]) -> Usb {
+        let hid = FN_INTERFACE.hid;
+        let collection = |&usb: &(u16, u16)| Collection {
+            path: format!("{usb:04x?}"),
+            usb,
+            usage_page: hid.usage_page,
+            usage: hid.usage,
+            input_report: hid.input_report,
+            feature_report: hid.feature_report,
+        };
+        Usb {
+            devices: ids.to_vec(),
+            collections: ids.iter().map(collection).collect(),
+            board: real_board(),
+            ..Usb::default()
+        }
+    }
+
+    /// Reads the layer of the board `asked` names. Whether it worked, and what was sent.
+    fn attempt(usb: Usb, asked: (u16, u16), called_off: bool) -> (bool, Vec<Vec<u8>>) {
+        let usb = Plugged(Rc::new(usb));
+        let called_off = AtomicBool::new(called_off);
+        let mut unsettled = Unsettled::default();
+        let hid = &FN_INTERFACE.hid;
+        let out = exchange(&usb, &mut unsettled, hid, asked, &called_off, read);
+        let sent = usb.0.sent.borrow().clone();
+        (out.is_ok(), sent)
+    }
+
     #[test]
-    fn only_questions_are_ever_sent() {
-        use Command::*;
-        let all = [
-            ActiveProfile,
-            LayerColours,
-            ProfileBytes,
-            GlobalBytes,
-            ProfileBindings,
-            GlobalBindings,
-        ];
-        assert_eq!(all.map(|c| c as u8), [11, 57, 48, 89, 90, 91]);
+    fn only_reads_are_sent_and_only_to_the_one_board_asked_for() {
+        const V2: (u16, u16) = (0x31E3, 0x1340);
+        // The board in a gamepad mode, asked for by the id of its model.
+        let (read, sent) = attempt(plugged(&[(0x31E3, 0x1341)]), V2, false);
+        assert!(read && !sent.is_empty());
+        for report in sent {
+            assert_eq!((report.len(), &report[..3]), (8, &[1, 0xD1, 0xDA][..]));
+            assert!([11, 48, 57, 89, 90, 91].contains(&report[3]), "{report:?}");
+        }
+
+        let none = (false, Vec::<Vec<u8>>::new());
+        let other_vendor = (0x1234, 0x1340);
+        let unknown = (0x31E3, 0x1600);
+        for (ids, asked) in [
+            (vec![other_vendor], other_vendor),
+            (vec![other_vendor], V2),
+            (vec![unknown], unknown),
+            // In firmware update mode.
+            (vec![(0x31E3, 0x134F)], (0x31E3, 0x134F)),
+            (vec![(0x31E3, 0x134F)], V2),
+            (vec![(0x31E3, 0x121F)], (0x31E3, 0x1210)),
+            (vec![(0x03EB, 0x2402)], (0x31E3, 0x1100)),
+            // Two boards of one model.
+            (vec![V2, V2], V2),
+            (vec![V2, (0x31E3, 0x1341)], V2),
+        ] {
+            assert_eq!(attempt(plugged(&ids), asked, false), none, "{ids:04x?}");
+        }
+        for change in [
+            (|c| c.usage_page = 0x1337) as fn(&mut Collection),
+            |c| c.usage = 2,
+            |c| c.input_report = 65,
+            |c| c.feature_report = 9,
+        ] {
+            let mut usb = plugged(&[V2]);
+            change(&mut usb.collections[0]);
+            assert_eq!(attempt(usb, V2, false), none);
+        }
+        assert_eq!(attempt(plugged(&[V2]), V2, true), none, "called off");
     }
 
     #[test]

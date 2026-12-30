@@ -6,6 +6,7 @@
 
 mod calibration;
 mod devices;
+mod fn_queries;
 mod host;
 mod layout_check;
 mod profile_store;
@@ -30,7 +31,7 @@ use std::{
     io, mem,
     path::PathBuf,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         mpsc::{self, RecvTimeoutError, Sender},
     },
     thread::{self, JoinHandle},
@@ -56,6 +57,7 @@ pub use calibration::IDLE as CALIBRATION_IDLE;
 /// How often the keys down are asked about: a release lost to an elevated window ends their light within this.
 pub const HELD_CHECK: Duration = Duration::from_secs(1);
 use devices::Device;
+use fn_queries::FnQueries;
 pub use host::Host;
 use profile_store::ProfileStore;
 use profiles::Draft;
@@ -119,6 +121,8 @@ enum Command {
     Key(KeyId, KeyState),
     /// A keyboard did something by itself.
     Board(BoardEvent),
+    /// A board that was asked has answered, or will not.
+    Answered,
     /// The input window gives up a key it had named as down.
     LetGo(KeyId),
     /// Some key went down: all that is told of a key that nothing needs to know.
@@ -155,14 +159,16 @@ enum Command {
 /// The other threads' way to the engine. Clones share one engine.
 #[derive(Clone)]
 pub struct EngineHandle {
-    tx: Sender<Command>,
+    /// Shared so that the engine can reach itself without keeping its own channel open.
+    tx: Arc<Sender<Command>>,
     join: Arc<Mutex<Option<JoinHandle<()>>>>,
 }
 
 impl EngineHandle {
     pub fn spawn(config: EngineConfig) -> io::Result<Self> {
         let (tx, rx) = mpsc::channel();
-        let engine = Engine::new(config);
+        let tx = Arc::new(tx);
+        let engine = Engine::new(config, Arc::downgrade(&tx));
         let join = thread::Builder::new()
             .name("lampkey-engine".into())
             .spawn(move || engine.run(rx))?;
@@ -413,6 +419,7 @@ struct Engine {
     published: Published,
     input: InputState,
     signs: Signs,
+    fn_queries: FnQueries,
     sleep: Sleep,
     pause: PauseState,
     was_paused: bool,
@@ -427,8 +434,9 @@ struct Engine {
 }
 
 impl Engine {
-    fn new(config: EngineConfig) -> Self {
+    fn new(config: EngineConfig, own: Weak<Sender<Command>>) -> Self {
         Self {
+            fn_queries: FnQueries::new(own),
             sleep: Sleep::new(config.sleep_unit),
             signs: Signs::load(config.settings_file.as_deref()),
             profiles: ProfileStore::load(config.profiles_dir, config.settings_file),
@@ -561,6 +569,10 @@ impl Engine {
                     self.on_board_event(event);
                     continue;
                 }
+                Command::Answered => {
+                    self.heard(Self::take_fn_layers);
+                    continue;
+                }
                 Command::StillHeld => {
                     self.heard(Self::on_still_held);
                     continue;
@@ -667,6 +679,8 @@ impl Engine {
     /// Ends the engine. `Restore` hands every board back to its own lighting; `Keep` leaves what is shown, which
     /// means dropping the providers without their `release` (the Wooting one resets the SDK when dropped).
     fn finish(&mut self) {
+        // Nothing more is asked of a board that is about to be reset.
+        self.fn_queries.clear();
         // A test pattern or a lit check key must not outlive the daemon, `Keep` or not.
         for idx in 0..self.devices.len() {
             requests::end_check(&mut self.slots, &mut self.devices, idx);

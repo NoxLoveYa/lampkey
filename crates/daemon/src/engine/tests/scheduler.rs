@@ -673,6 +673,60 @@ fn a_held_fn_shows_the_layer_the_board_tells() {
 }
 
 #[test]
+fn a_question_to_a_board_is_called_off_once_nobody_wants_its_answer() {
+    use led_core::FnLight;
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    let r = one_board();
+    r.factory.tells_fn.store(true, ordering);
+    r.host.fn_slow.store(true, ordering);
+    set_settings(&r, |s| s.fn_layer = true);
+    let look = r.colors("A");
+    let press = || {
+        r.engine.key(KeyId::Fn, KeyState::Down);
+        r.req(Request::GetSettings);
+        let question = r.host.fn_waiting.lock().unwrap().pop();
+        question.expect("the board is asked")
+    };
+    let let_go = || {
+        r.engine.key(KeyId::Fn, KeyState::Up);
+        r.req(Request::GetSettings);
+    };
+    let called_off = |end: &dyn Fn(), undo: &dyn Fn()| {
+        let question = press();
+        assert!(!question.called_off.load(ordering));
+        end();
+        r.req(Request::GetSettings);
+        assert!(question.called_off.load(ordering));
+        undo();
+        let_go();
+    };
+
+    called_off(&|| set_settings(&r, |s| s.fn_layer = false), &|| {
+        set_settings(&r, |s| s.fn_layer = true);
+    });
+    called_off(&|| r.engine.power(PowerEvent::SessionLocked), &|| {
+        r.engine.power(PowerEvent::SessionUnlocked);
+    });
+    called_off(&|| r.engine.power(PowerEvent::DisplayOff), &|| {
+        r.engine.power(PowerEvent::DisplayOn);
+    });
+    called_off(&|| r.unplug("A"), &|| r.plug("A"));
+    r.wait_for("the look to be back", |r| r.colors("A") == look);
+
+    // The look stays until the first answer, which comes as a word of its own.
+    let question = press();
+    assert_eq!(r.colors("A"), look, "no map built in meanwhile");
+    let green = Rgb::new(0, 255, 0);
+    question
+        .answer
+        .send(vec![((0, 0), FnLight::Colour(green))])
+        .unwrap();
+    drop(question.answer);
+    (question.answered)();
+    r.wait_for("the layer to show", |r| r.colors("A")[0] == green);
+    let_go();
+}
+#[test]
 fn a_locked_key_goes_dark_and_comes_back() {
     let r = one_board();
     set_settings(&r, |s| s.lock_light = true);

@@ -89,6 +89,7 @@ impl Engine {
         if self.resting() {
             self.sleep.settle();
         }
+        self.call_off_fn_queries();
         // Asked before anything is written, so no frame goes out with an old Caps Lock light.
         let relit = self.read_signs();
         let layers = self.profile().layers.clone();
@@ -672,13 +673,14 @@ impl Engine {
 
     /// Notes what the signs show with the settings, the keys and Windows as they are now; whether that is a change. While
     /// paused it stays as it is: nothing is written for it until the pause ends.
-    fn read_signs(&mut self) -> bool {
+    pub(super) fn read_signs(&mut self) -> bool {
         if self.paused() {
             // But for a held `Fn` that was let go: its dimmed picture is not to stay until the pause ends.
             return !self.signs.fn_held && self.signs.hide_fn();
         }
         let settings = self.profiles.settings();
-        let show_fn = settings.fn_layer && self.signs.fn_held;
+        // A board that was never read must not flash the map built in while it is being asked.
+        let show_fn = settings.fn_layer && self.signs.fn_held && !self.fn_queries.first_under_way();
         let caps = (settings.caps_light && self.host.caps_lock()).then_some(settings.caps_color);
         let lock = settings.lock_light.then_some(settings.lock_color);
         self.signs.show(show_fn, caps, lock)
@@ -692,7 +694,7 @@ impl Engine {
     }
 
     /// Brings what lies over the look to the boards and to those who watch.
-    fn show_signs(&mut self) {
+    pub(super) fn show_signs(&mut self) {
         self.rescale_all();
         self.push_previews();
     }
@@ -723,40 +725,10 @@ impl Engine {
         self.slots[slot].factory.key_interface().is_some()
     }
 
-    /// Asks every board what its `Fn` layer holds now: the user may have changed it, or the profile, since the last
-    /// time. Until it answers the layer it gave before is shown.
-    fn read_fn_layers(&mut self) {
-        let now = Instant::now();
-        for dev in self.devices.iter().filter(|d| d.connected()) {
-            let Some(live) = &dev.live else { continue };
-            let factory = self.slots[live.slot].factory;
-            let Some(interface) = factory.fn_interface() else {
-                continue;
-            };
-            // `dev.usb` is the id of the model. The one it has on USB now depends on its mode.
-            let Some(usb) = self
-                .usb
-                .iter()
-                .find(|u| factory.base_usb(u.vid, u.pid) == dev.usb)
-            else {
-                continue;
-            };
-            if self.signs.wants_layer(&dev.id, now)
-                && let Some(answer) = self.host.read_fn_layer((usb.vid, usb.pid), interface)
-            {
-                self.signs.asked(&dev.id, &live.layout, answer, now);
-            }
-        }
-    }
-
-    /// Asks Windows for Caps Lock again when that is due, and takes the `Fn` layers that boards have answered with.
+    /// Asks Windows for Caps Lock again when that is due.
     pub(super) fn check_signs(&mut self) {
-        let now = Instant::now();
-        if self.signs.take_check(now) {
+        if self.signs.take_check(Instant::now()) {
             self.update_signs();
-        }
-        if self.signs.take_layers(now) {
-            self.show_signs();
         }
     }
 
@@ -782,7 +754,11 @@ impl Engine {
             SessionUnlocked => self.pause.locked = false,
             DisplayOff => self.pause.display_off = true,
             DisplayOn => self.pause.display_off = false,
-            Resumed => self.send_again(),
+            Resumed => {
+                // A question from before the PC slept has no answer any more.
+                self.fn_queries.clear();
+                self.send_again();
+            }
         }
         let settings = self.profiles.settings();
         let wakes = match event {
