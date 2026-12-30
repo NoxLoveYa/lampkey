@@ -11,7 +11,6 @@ use led_core::{
     profile_file::schema_for,
 };
 
-use super::layouts;
 use crate::folder::SourceFile;
 
 /// A file that fails a rule, and the first rule it fails, in plain words.
@@ -144,7 +143,7 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
     stands_on_a_base(&preset.layers)?;
 
     if let Some(layout_ref) = &preset.layout {
-        let layout = layouts::load(&layout_ref.id).ok_or_else(|| {
+        let layout = brands::layout(&layout_ref.id).ok_or_else(|| {
             format!(
                 "`layout.id` {:?} is not a known layout (a Wooting layout id such as `wooting/60he-ansi`, or `generic-<rows>x<cols>`)",
                 layout_ref.id

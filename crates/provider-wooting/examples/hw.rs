@@ -64,9 +64,8 @@ fn space_order(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Er
     ];
     let devices = provider.devices()?;
     let info = devices.first().ok_or("no Wooting board found")?;
-    let layout = provider
-        .layout(&info.layout)
-        .ok_or_else(|| format!("no layout {}", info.layout))?;
+    let layout =
+        brands::layout(&info.layout).ok_or_else(|| format!("no layout {}", info.layout))?;
     let lights: Vec<KeyId> = layout.space_lights().collect();
     if lights.is_empty() {
         return Err(format!(
@@ -114,16 +113,17 @@ fn installed_library() -> Result<LibraryRef, Box<dyn std::error::Error>> {
 fn exercise(provider: &mut dyn Provider) -> Result<(), Box<dyn std::error::Error>> {
     let devices = provider.devices()?;
     println!("{} device(s)", devices.len());
+    let brand = brands::BRANDS.iter().find(|b| b.id == "wooting");
     for d in &devices {
         println!("{d:#?}");
-        println!("layout choices: {:#?}", provider.layout_choices(&d.id));
+        let choices = brand.map(|b| b.layout_choices(&d.layout));
+        println!("layout choices: {choices:#?}");
     }
     let Some(info) = devices.first() else {
         return Err("no Wooting board found".into());
     };
-    let layout = provider
-        .layout(&info.layout)
-        .ok_or_else(|| format!("no layout {}", info.layout))?;
+    let layout =
+        brands::layout(&info.layout).ok_or_else(|| format!("no layout {}", info.layout))?;
     println!("layout {}: {} keys", layout.id, layout.keys.len());
 
     let red = Frame::for_layout(&layout, Rgb::new(255, 0, 0));

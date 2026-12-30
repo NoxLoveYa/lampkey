@@ -13,8 +13,8 @@ led-core.workspace = true
 catalog = { workspace = true, features = ["download"] }
 effects = { path = "../effects" }
 platform.workspace = true
-# The layouts of the Wooting boards as data (no SDK is loaded): the source of a key mapping.
-provider-wooting.workspace = true
+# The layouts of every brand as data (no SDK is loaded): the source of a key mapping.
+brands.workspace = true
 log.workspace = true
 nuk.workspace = true
 serde.workspace = true

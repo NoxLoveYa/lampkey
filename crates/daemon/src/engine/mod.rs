@@ -40,7 +40,7 @@ use std::{
 };
 
 use led_core::{
-    BoardEvent, DeviceId, KeyId, KeyPress, KeyState, Layer, Provider, ProviderError,
+    BoardEvent, Brand, DeviceId, KeyId, KeyPress, KeyState, Layer, Provider, ProviderError,
     device::{DeviceStatus, Event, SdkOffer},
     ipc::{Request, Response},
     profile::ActiveProfile,
@@ -88,7 +88,7 @@ impl Default for Retry {
 }
 
 pub struct EngineConfig {
-    pub factories: &'static [&'static dyn ProviderFactory],
+    pub brands: &'static [Brand],
     /// `None`: layout choices are not remembered.
     pub devices_file: Option<PathBuf>,
     /// `None` for these two: nothing is read or written and the profile lives in memory.
@@ -299,7 +299,7 @@ enum SlotState {
 }
 
 struct Slot {
-    factory: &'static dyn ProviderFactory,
+    brand: &'static Brand,
     state: SlotState,
     /// The connection that unloaded this provider and has not loaded it again: its library is being replaced, so
     /// nothing loads it meanwhile. Ends with `ReloadProvider` or when that connection closes.
@@ -496,10 +496,10 @@ impl Engine {
             lost: Vec::new(),
             fine_timer: false,
             slots: config
-                .factories
+                .brands
                 .iter()
-                .map(|&factory| Slot {
-                    factory,
+                .map(|brand| Slot {
+                    brand,
                     state: SlotState::Unloaded,
                     held: None,
                 })
@@ -753,7 +753,7 @@ impl Engine {
         for slot in &mut self.slots {
             if let SlotState::Loaded(provider) = mem::replace(&mut slot.state, SlotState::Unloaded)
             {
-                log::info!("{}: left as it is", slot.factory.id());
+                log::info!("{}: left as it is", slot.brand.factory.id());
                 mem::forget(provider);
             }
         }
@@ -763,7 +763,7 @@ impl Engine {
         for slot in &mut self.slots {
             if let Some(provider) = slot.provider() {
                 provider.release();
-                log::info!("{}: released", slot.factory.id());
+                log::info!("{}: released", slot.brand.factory.id());
             }
         }
     }
@@ -809,13 +809,13 @@ impl Engine {
 
     fn matching_slots(&self, id: UsbId) -> Vec<usize> {
         (0..self.slots.len())
-            .filter(|&s| matches_usb(self.slots[s].factory, id))
+            .filter(|&s| matches_usb(self.slots[s].brand.factory, id))
             .collect()
     }
 
     /// Plugged-in boards that `slot`'s factory drives.
     fn present(&self, slot: usize) -> usize {
-        let factory = self.slots[slot].factory;
+        let factory = self.slots[slot].brand.factory;
         self.usb
             .iter()
             .filter(|&&u| matches_usb(factory, u))
@@ -904,9 +904,10 @@ impl Engine {
         }
         // A provider whose library is being replaced stays unloaded until its `ReloadProvider`.
         if !loaded && self.slots[slot].held.is_none() {
-            self.slots[slot].state = load(self.slots[slot].factory, self.installs.as_ref());
+            self.slots[slot].state = load(self.slots[slot].brand.factory, self.installs.as_ref());
         }
-        let factory = self.slots[slot].factory;
+        let brand = self.slots[slot].brand;
+        let factory = brand.factory;
         let present = self.present(slot);
         let unavailable = match &mut self.slots[slot].state {
             SlotState::Loaded(provider) => {
@@ -922,7 +923,7 @@ impl Engine {
                 if let Err(e) = devices::sync_provider(
                     &mut self.devices,
                     slot,
-                    factory.id(),
+                    brand,
                     provider.as_mut(),
                     self.store.file(),
                 ) {
@@ -952,7 +953,7 @@ impl Engine {
         if attempt >= self.retry.max {
             log::warn!(
                 "{}: USB shows {} board(s) but the SDK lists {listed}; giving up until the next USB event",
-                self.slots[slot].factory.id(),
+                self.slots[slot].brand.factory.id(),
                 self.present(slot)
             );
             return;
@@ -966,7 +967,7 @@ impl Engine {
 
     /// Keeps one entry per plugged-in board type whose SDK is unavailable (`Some(status)`), and none otherwise.
     fn sync_placeholders(&mut self, slot: usize, unavailable: Option<DeviceStatus>) {
-        let factory = self.slots[slot].factory;
+        let factory = self.slots[slot].brand.factory;
         let offer = catalog::offer(&self.catalog, factory.id());
         // One entry per board type, under the id a ready board of it would report.
         let mut wanted: Vec<(u16, u16)> = Vec::new();
@@ -997,7 +998,7 @@ impl Engine {
                     d.offer = offer_for(&status, &offer);
                 }
                 None => self.devices.push(Device {
-                    name: format!("{} device {:04x}:{:04x}", factory.id(), usb.0, usb.1),
+                    name: format!("{} device {:04x}:{:04x}", factory.name(), usb.0, usb.1),
                     id,
                     provider: factory.id(),
                     usb,

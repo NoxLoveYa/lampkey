@@ -1,12 +1,11 @@
-//! What the layout check has to know about brands: the size of a model's light matrix, and why some boards are the way
-//! they are. The only file of the task that names a provider crate: a new brand adds its lines here.
+//! What the layout check has to know about brands: the size of a model's light matrix, which each brand's factory
+//! tells, and why some boards are the way they are.
 
 /// `(rows, columns)` of the light matrix of a model, by the name its layouts give; `None` for a model no provider knows.
 pub fn matrix_size(model: &str) -> Option<(u8, u8)> {
-    provider_wooting::models::all()
+    ::brands::BRANDS
         .iter()
-        .find(|m| m.name == model)
-        .map(|m| (m.max_rows, m.max_cols))
+        .find_map(|b| b.factory.matrix_size(model))
 }
 
 /// A finding that has been looked at and is right as it is. It stays on the list, with its reason.

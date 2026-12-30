@@ -1,6 +1,6 @@
 //! Physical keyboard layouts: where each key sits and which matrix cell lights it.
 //!
-//! Layouts are JSON files embedded in the provider crates (`layouts/wooting/80he-iso.json`).
+//! Layouts are JSON files in the provider crates (`layouts/wooting/80he-iso.json`), packed by `crates/brands`.
 //! `Layout::from_json` parses one, `Layout::validate` checks it against the device's matrix size.
 
 use std::collections::HashSet;

@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Instant};
 
 use led_core::{
-    DeviceId, DeviceInfo, Frame, Layout, LayoutStatus, Provider, ProviderError, Rgb,
+    Brand, DeviceId, DeviceInfo, Frame, Layout, LayoutStatus, Provider, ProviderError, Rgb,
     device::{DeviceEntry, DeviceLayout, DeviceStatus, SdkOffer},
     devices_file::{DeviceKey, DevicesFile},
     provider::LayoutChoice,
@@ -273,21 +273,21 @@ pub fn show_again(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), S
     }
 }
 
-/// The layout in use for `info`: the remembered choice when the provider still has it, else the detected one.
+/// The layout in use for `info`: the remembered choice when the brand still has it, else the detected one.
 fn resolve_layout(
-    provider: &dyn Provider,
+    brand: &Brand,
     info: &DeviceInfo,
     remembered: Option<&str>,
 ) -> Result<(Layout, LayoutStatus), String> {
     if let Some(id) = remembered {
-        match provider.layout(id) {
+        match brand.layout(id) {
             Some(layout) => return Ok((layout, LayoutStatus::UserOverride)),
-            None => log::warn!(
-                "remembered layout {id} is unknown to the provider; using the detected one"
-            ),
+            None => {
+                log::warn!("remembered layout {id} is unknown to the brand; using the detected one")
+            }
         }
     }
-    provider
+    brand
         .layout(&info.layout)
         .map(|layout| (layout, info.layout_status))
         .ok_or_else(|| format!("layout {} is missing", info.layout))
@@ -301,15 +301,14 @@ pub fn key_of(info: &DeviceInfo) -> DeviceKey {
 fn upsert(
     devices: &mut Vec<Device>,
     slot: usize,
-    factory: &'static str,
-    provider: &dyn Provider,
+    brand: &Brand,
     info: DeviceInfo,
     remembered: &DevicesFile,
 ) {
     let key = key_of(&info);
     let switch = remembered.switch_of(&key);
     let remembered = remembered.find(&key).map(|r| r.layout_id.as_str());
-    let resolved = resolve_layout(provider, &info, remembered);
+    let resolved = resolve_layout(brand, &info, remembered);
     let existing = devices.iter().position(|d| d.id == info.id);
     let old = existing.and_then(|i| devices[i].live.take());
 
@@ -319,7 +318,7 @@ fn upsert(
             log::error!("{}: {message}", info.id);
             let dev = Device {
                 id: info.id.clone(),
-                provider: factory,
+                provider: brand.factory.id(),
                 name: info.name.clone(),
                 usb: info.usb,
                 status: DeviceStatus::Error(message),
@@ -356,7 +355,7 @@ fn upsert(
     let live = Live {
         slot,
         key,
-        choices: provider.layout_choices(&info.id),
+        choices: brand.layout_choices(&info.layout),
         correction: Correction::new(switch.as_deref(), &layout),
         switch,
         layout,
@@ -381,7 +380,7 @@ fn upsert(
         }
         None => devices.push(Device {
             id: live.info.id.clone(),
-            provider: factory,
+            provider: brand.factory.id(),
             name: live.info.name.clone(),
             usb: live.info.usb,
             status,
@@ -400,7 +399,7 @@ fn upsert(
 pub fn sync_provider(
     devices: &mut Vec<Device>,
     slot: usize,
-    factory: &'static str,
+    brand: &Brand,
     provider: &mut dyn Provider,
     remembered: &DevicesFile,
 ) -> Result<(), String> {
@@ -411,7 +410,7 @@ pub fn sync_provider(
     };
     let listed: Vec<DeviceId> = list.iter().map(|i| i.id.clone()).collect();
     for info in list {
-        upsert(devices, slot, factory, provider, info, remembered);
+        upsert(devices, slot, brand, info, remembered);
     }
     for dev in devices.iter_mut() {
         let Some(live) = &mut dev.live else { continue };

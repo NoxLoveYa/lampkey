@@ -543,7 +543,7 @@ impl Engine {
             && self.live_of(id).is_some_and(|live| {
                 live.check.is_none()
                     && live.calibration.is_none()
-                    && self.slots[live.slot].factory.fn_interface().is_some()
+                    && self.slots[live.slot].brand.factory.fn_interface().is_some()
             })
             && self.alone(id).is_some()
     }
@@ -566,9 +566,13 @@ impl Engine {
     /// Whether a key of `id` could blink now: it can be asked, and tells that a profile key is let go.
     pub(super) fn can_blink(&self, id: &DeviceId) -> bool {
         self.askable(id)
-            && self
-                .live_of(id)
-                .is_some_and(|live| self.slots[live.slot].factory.key_interface().is_some())
+            && self.live_of(id).is_some_and(|live| {
+                self.slots[live.slot]
+                    .brand
+                    .factory
+                    .key_interface()
+                    .is_some()
+            })
     }
 
     /// The board with the USB ids `board` that a window shows or the light for profiles follows, if it can be told
@@ -595,7 +599,7 @@ impl Engine {
         let on = self.profiles.settings().profile_light;
         let tells = |d: &&Device| {
             d.live.as_ref().is_some_and(|live| {
-                let factory = self.slots[live.slot].factory;
+                let factory = self.slots[live.slot].brand.factory;
                 factory.fn_interface().is_some() && factory.key_interface().is_some()
             })
         };
@@ -739,7 +743,7 @@ impl Engine {
             let dev = self.devices.iter().find(|d| &d.id == device);
             let found = dev.and_then(|d| {
                 let live = d.live.as_ref()?;
-                let interface = self.slots[live.slot].factory.fn_interface()?;
+                let interface = self.slots[live.slot].brand.factory.fn_interface()?;
                 Some((d.usb, interface, live.layout.id.clone()))
             });
             if let Some((usb, interface, layout)) = found {

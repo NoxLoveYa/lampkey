@@ -3,6 +3,7 @@
 //! key mapping), switch colour correction (`switches`, `switch_index`), and the IPC messages with their framing.
 //! The code that renders effects is in the `effects` crate, which depends on this one.
 
+pub mod brand;
 pub mod color;
 pub mod device;
 pub mod devices_file;
@@ -27,6 +28,7 @@ pub mod switch_index;
 pub mod switches;
 pub mod text;
 
+pub use brand::{Brand, Layouts};
 pub use color::{Frame, Rgb};
 pub use dial::{Dial, Dials, Unit};
 pub use effect::{BlendMode, Direction, EffectKind, EffectSpec, Layer, Role};

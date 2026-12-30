@@ -789,7 +789,7 @@ impl Engine {
             .find(|d| &d.id == shown)?
             .live
             .as_ref()?;
-        let factory = self.slots[live.slot].factory;
+        let factory = self.slots[live.slot].brand.factory;
         factory.key_interface()?;
         let same =
             |u: &&UsbId| matches_usb(factory, **u) && factory.base_usb(u.vid, u.pid) == board;
@@ -928,7 +928,7 @@ impl Engine {
 
     /// The USB ids that a provider whose boards tell of their keys reports for the one that USB shows as `usb`.
     fn key_identity(&self, (vid, pid): (u16, u16)) -> Option<(u16, u16)> {
-        let mut factories = self.slots.iter().map(|s| s.factory);
+        let mut factories = self.slots.iter().map(|s| s.brand.factory);
         let factory = factories
             .find(|&f| f.key_interface().is_some() && matches_usb(f, UsbId { vid, pid }))?;
         Some(factory.base_usb(vid, pid))
@@ -957,7 +957,7 @@ impl Engine {
     /// is told of one of them.
     pub(super) fn alone(&self, id: &DeviceId) -> Option<(u16, u16)> {
         let live = self.devices.iter().find(|d| &d.id == id)?.live.as_ref()?;
-        let factory = self.slots[live.slot].factory;
+        let factory = self.slots[live.slot].brand.factory;
         let board = live.info.usb;
         let plugged = self
             .usb
@@ -974,8 +974,8 @@ impl Engine {
     fn key_board_there(&self) -> bool {
         self.slots.iter().any(|s| {
             !matches!(s.state, SlotState::Unavailable(_))
-                && s.factory.key_interface().is_some()
-                && self.usb.iter().any(|&u| matches_usb(s.factory, u))
+                && s.brand.factory.key_interface().is_some()
+                && self.usb.iter().any(|&u| matches_usb(s.brand.factory, u))
         })
     }
 

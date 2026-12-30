@@ -84,7 +84,7 @@ pub struct DeviceInfo {
     /// Position among this provider's boards of the same model: the fallback storage key without a serial. Another
     /// model joining does not move it; a second board of the same model may swap places with the first on replug.
     pub index: u32,
-    /// Id of the layout the provider detected; resolve it with [`Provider::layout`].
+    /// Id of the layout the provider detected: a file of its brand or a `generic-RxC` grid ([`crate::Brand::layout`]).
     pub layout: String,
     pub layout_status: LayoutStatus,
     pub caps: Capabilities,
@@ -113,6 +113,13 @@ pub enum ProviderError {
 pub trait ProviderFactory: Sync {
     /// Catalog id, e.g. `wooting-rgb`.
     fn id(&self) -> &'static str;
+    /// The brand as a person says it, e.g. `Wooting`: what the model names of its layout files begin with.
+    fn name(&self) -> &'static str;
+    /// `(rows, columns)` of the light matrix of a model, by the name its layout files give; `None` when not known.
+    /// Only `cargo xtask layouts` asks, to check the cells of the files.
+    fn matrix_size(&self, _model: &str) -> Option<(u8, u8)> {
+        None
+    }
     /// USB ids of the boards this provider drives. The daemon starts the provider when one is plugged in.
     /// Later the catalog supplies these; until then every factory lists its own.
     fn usb_matches(&self) -> &'static [UsbMatch];
@@ -157,12 +164,6 @@ pub struct LibraryRef {
 pub trait Provider: Send {
     /// Enumerates devices with their detected layout (never `LayoutStatus::UserOverride`).
     fn devices(&mut self) -> Result<Vec<DeviceInfo>, ProviderError>;
-
-    /// The layout with this id, including `generic-RxC` ids for unknown models.
-    fn layout(&self, id: &str) -> Option<Layout>;
-
-    /// Layouts the user can pick for a device, for the manual override list and the layout check.
-    fn layout_choices(&self, dev: &DeviceId) -> Vec<LayoutChoice>;
 
     /// Writes one frame (one color per key of `layout`). `Err(Disconnected)` on unplug.
     fn write_frame(
@@ -220,13 +221,6 @@ mod tests {
         fn devices(&mut self) -> Result<Vec<DeviceInfo>, ProviderError> {
             Ok(vec![])
         }
-        fn layout(&self, id: &str) -> Option<Layout> {
-            let (r, c) = Layout::parse_generic_id(id)?;
-            Some(Layout::generic_grid(r, c))
-        }
-        fn layout_choices(&self, _: &DeviceId) -> Vec<LayoutChoice> {
-            vec![]
-        }
         fn write_frame(
             &mut self,
             _: &DeviceId,
@@ -261,7 +255,7 @@ mod tests {
             written: vec![],
             unplugged: false,
         });
-        let layout = p.layout("generic-2x2").unwrap();
+        let layout = Layout::generic_grid(2, 2);
         let dev = DeviceId("mock:0".into());
         let mut frame = crate::Frame::for_layout(&layout, Rgb::BLACK);
         frame.set(&layout, KeyId::Grid(1), Rgb::WHITE);
@@ -282,7 +276,6 @@ mod tests {
                 got: 3
             })
         ));
-        assert!(p.layout("wooting-80he-iso").is_none());
     }
 
     #[test]

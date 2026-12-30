@@ -14,10 +14,10 @@ use std::{
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
-    Answered, BoardProfile, DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId,
-    KeyInterface, KeyMap, KeySetup, Layout, LayoutStatus, LayoutVariant, Pending, Provider,
-    ProviderError, Rgb, Settings, VendorHid,
-    provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
+    Answered, BoardProfile, Brand, DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId,
+    KeyInterface, KeyMap, KeySetup, Layout, LayoutStatus, LayoutVariant, Layouts, Pending,
+    Provider, ProviderError, Rgb, Settings, VendorHid,
+    provider::{Capabilities, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::{
     raw_input::KeyNeeds,
@@ -288,6 +288,17 @@ impl Fake {
     }
 }
 
+/// The fake brand's layout files are the ones the test put in the state.
+impl Layouts for Fake {
+    fn get(&self, id: &str) -> Option<Layout> {
+        self.state().layouts.iter().find(|l| l.id == id).cloned()
+    }
+
+    fn each(&self, visit: &mut dyn FnMut(&Layout)) {
+        self.state().layouts.iter().for_each(visit);
+    }
+}
+
 pub struct FakeProvider {
     fake: Fake,
     /// The library file, held open without share-delete like a loaded DLL: it cannot be renamed or deleted while the
@@ -329,29 +340,6 @@ impl Provider for FakeProvider {
                 },
             })
             .collect())
-    }
-
-    fn layout(&self, id: &str) -> Option<Layout> {
-        self.fake
-            .state()
-            .layouts
-            .iter()
-            .find(|l| l.id == id)
-            .cloned()
-    }
-
-    fn layout_choices(&self, _: &DeviceId) -> Vec<LayoutChoice> {
-        self.fake
-            .state()
-            .layouts
-            .iter()
-            .map(|l| LayoutChoice {
-                id: l.id.clone(),
-                name: l.name.clone(),
-                variant: l.variant,
-                verified: l.verified,
-            })
-            .collect()
     }
 
     fn write_frame(
@@ -472,10 +460,13 @@ pub fn spawn_engine_with(
     tweak: impl FnOnce(&mut EngineConfig),
 ) -> (EngineHandle, &'static FakeFactory) {
     let factory = FakeFactory::leak(fake.clone(), installed);
-    let factories: &'static [&'static dyn ProviderFactory] =
-        Box::leak(Box::new([factory as &'static dyn ProviderFactory]));
+    let brands: &'static [Brand] = Box::leak(Box::new([Brand {
+        id: "fake",
+        factory,
+        layouts: Box::leak(Box::new(fake.clone())),
+    }]));
     let mut config = EngineConfig {
-        factories,
+        brands,
         devices_file: None,
         profiles_dir: None,
         settings_file: None,
@@ -768,6 +759,10 @@ fn open_checked(lib: &LibraryRef) -> Result<File, ProviderError> {
 impl ProviderFactory for FakeFactory {
     fn id(&self) -> &'static str {
         "fake-rgb"
+    }
+
+    fn name(&self) -> &'static str {
+        "Fake"
     }
 
     fn usb_matches(&self) -> &'static [UsbMatch] {

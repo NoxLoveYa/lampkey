@@ -10,7 +10,7 @@ use std::{
 use led_core::{
     DeviceId, DeviceInfo, FnInterface, KeyInterface, Layout, LayoutStatus, Provider, ProviderError,
     color::Rgb,
-    provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
+    provider::{Capabilities, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 
 use crate::{
@@ -70,6 +70,17 @@ pub const fn factory() -> &'static dyn ProviderFactory {
 impl ProviderFactory for WootingFactory {
     fn id(&self) -> &'static str {
         "wooting-rgb"
+    }
+
+    fn name(&self) -> &'static str {
+        "Wooting"
+    }
+
+    fn matrix_size(&self, model: &str) -> Option<(u8, u8)> {
+        models::all()
+            .iter()
+            .find(|m| m.name == model)
+            .map(|m| (m.max_rows, m.max_cols))
     }
 
     fn usb_matches(&self) -> &'static [UsbMatch] {
@@ -271,41 +282,6 @@ impl Provider for WootingProvider {
         }
         self.refresh();
         Ok(self.devices.iter().map(Device::info).collect())
-    }
-
-    fn layout(&self, id: &str) -> Option<Layout> {
-        match Layout::parse_generic_id(id) {
-            Some((rows, cols)) => Some(Layout::generic_grid(rows, cols)),
-            None => models::load_layout(id),
-        }
-    }
-
-    fn layout_choices(&self, dev: &DeviceId) -> Vec<LayoutChoice> {
-        let Ok(dev) = self.device(dev) else {
-            return Vec::new();
-        };
-        let Some(model) = dev.model else {
-            let grid = Layout::generic_grid(dev.max_rows, dev.max_cols);
-            return vec![LayoutChoice {
-                id: grid.id,
-                name: grid.name,
-                variant: grid.variant,
-                verified: grid.verified,
-            }];
-        };
-        model
-            .variants
-            .iter()
-            .map(|&variant| {
-                let id = models::layout_id(model, variant);
-                LayoutChoice {
-                    verified: models::load_layout(&id).is_some_and(|l| l.verified),
-                    name: format!("{} {}", model.name, variant.label()),
-                    id,
-                    variant,
-                }
-            })
-            .collect()
     }
 
     fn write_frame(

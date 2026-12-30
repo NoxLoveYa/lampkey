@@ -1,4 +1,4 @@
-//! Wooting model table and embedded layouts.
+//! Wooting model table.
 //!
 //! One table row per PID in the Wooting RGB SDK at tag v1.8.0, one layout file per (model, physical
 //! layout) pair in `layouts/wooting/`. Sources:
@@ -11,9 +11,7 @@
 //! Bumping the SDK tag: update `SDK_MODELS` in the tests from `wooting-usb.c`; the tests then fail until
 //! `MODELS` and the layout files cover the new PID.
 
-use std::{collections::HashMap, sync::OnceLock};
-
-use led_core::{Layout, LayoutVariant};
+use led_core::LayoutVariant;
 
 /// USB vendor ids: current (`0x31E3`) and the old One / Two (`0x03EB`).
 pub const VENDOR_IDS: &[u16] = &[0x31E3, 0x03EB];
@@ -172,44 +170,6 @@ static MODELS: &[Model] = &[
     ),
 ];
 
-/// `(id, JSON)` of every embedded layout file; ids are `wooting/<file stem>`.
-macro_rules! layout_files {
-    ($($stem:literal),* $(,)?) => {
-        &[$((
-            concat!("wooting/", $stem),
-            include_str!(concat!("../layouts/wooting/", $stem, ".json")),
-        )),*]
-    };
-}
-
-static LAYOUT_FILES: &[(&str, &str)] = layout_files!(
-    "one-ansi",
-    "one-iso",
-    "two-ansi",
-    "two-iso",
-    "two-le-ansi",
-    "two-le-iso",
-    "two-he-ansi",
-    "two-he-iso",
-    "two-he-arm-ansi",
-    "two-he-arm-iso",
-    "60he-ansi",
-    "60he-iso",
-    "60he-arm-ansi",
-    "60he-arm-iso",
-    "60he-plus-ansi",
-    "60he-plus-iso",
-    "60he-v2-ansi",
-    "60he-v2-iso",
-    "60he-v2-ansi-split",
-    "60he-v2-iso-split",
-    "80he-ansi",
-    "80he-iso",
-    "80he-jis",
-    "uwu-ansi",
-    "uwu-rgb-ansi",
-);
-
 pub fn all() -> &'static [Model] {
     MODELS
 }
@@ -233,49 +193,19 @@ pub fn layout_id(model: &Model, v: LayoutVariant) -> String {
     format!("wooting/{}-{}", model.slug, v.slug())
 }
 
-/// The embedded layout with this id. Parsed and validated once; a file that fails is absent (the
-/// tests catch that), so callers fall back to a generic grid instead of panicking.
-pub fn load_layout(id: &str) -> Option<Layout> {
-    static LAYOUTS: OnceLock<HashMap<String, Layout>> = OnceLock::new();
-    LAYOUTS.get_or_init(parse_all).get(id).cloned()
-}
-
-/// The embedded layout with this id, or the generic grid its id names (`generic-RxC`); `None` for any other id.
-pub fn load_layout_or_generic(id: &str) -> Option<Layout> {
-    load_layout(id).or_else(|| {
-        let (rows, cols) = Layout::parse_generic_id(id)?;
-        Some(Layout::generic_grid(rows, cols))
-    })
-}
-
-fn parse_all() -> HashMap<String, Layout> {
-    let mut layouts = HashMap::new();
-    for m in MODELS {
-        for &v in m.variants {
-            let id = layout_id(m, v);
-            let Some((_, json)) = LAYOUT_FILES.iter().find(|(file_id, _)| *file_id == id) else {
-                continue;
-            };
-            let Ok(layout) = Layout::from_json(json) else {
-                continue;
-            };
-            let ok = layout.id == id
-                && layout.model == m.name
-                && layout.variant == v
-                && layout.validate(m.max_rows, m.max_cols).is_ok();
-            if ok {
-                layouts.insert(id, layout);
-            }
-        }
-    }
-    layouts
+/// The layout file with this id, as the tests read it from the folder; the program has the files packed
+/// (`crates/brands`).
+#[cfg(test)]
+pub(crate) fn load_layout(id: &str) -> Option<led_core::Layout> {
+    let file = format!("{}/layouts/{id}.json", env!("CARGO_MANIFEST_DIR"));
+    led_core::Layout::from_json(&std::fs::read_to_string(file).ok()?).ok()
 }
 
 #[cfg(test)]
 mod tests {
     use std::{collections::HashSet, fs, path::Path};
 
-    use led_core::{KeyDef, KeyId};
+    use led_core::{KeyDef, KeyId, Layout};
 
     use super::*;
 
@@ -409,12 +339,9 @@ mod tests {
             .collect();
         let wanted: HashSet<String> = all_pairs().map(|(m, v)| layout_id(m, v)).collect();
         assert_eq!(on_disk, wanted, "layout files and model table differ");
-        let embedded: HashSet<String> = LAYOUT_FILES.iter().map(|(id, _)| id.to_string()).collect();
-        assert_eq!(embedded, wanted, "LAYOUT_FILES and model table differ");
-        assert_eq!(LAYOUT_FILES.len(), wanted.len(), "a file is embedded twice");
         // The id inside each file is its own path.
-        for (id, json) in LAYOUT_FILES {
-            assert_eq!(Layout::from_json(json).unwrap().id, *id);
+        for id in wanted {
+            assert_eq!(load_layout(&id).map(|l| l.id), Some(id));
         }
     }
 

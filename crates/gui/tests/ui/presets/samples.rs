@@ -12,7 +12,7 @@ use crate::support::{
 };
 
 pub fn board(id: &str) -> Layout {
-    provider_wooting::models::load_layout(&format!("wooting/{id}")).expect("a layout of the repo")
+    brands::layout(&format!("wooting/{id}")).expect("a layout of the repo")
 }
 
 /// The window with the keyboard `id` connected and `files` in the folder of Yours.

@@ -11,9 +11,8 @@ mod system_host;
 use std::{error::Error, io, path::Path, sync::Arc, thread};
 
 use led_core::{
-    ProfileId,
+    Brand, ProfileId,
     ipc::{Request, Response},
-    provider::ProviderFactory,
 };
 use platform::{
     autostart::{self, Autostart},
@@ -55,12 +54,8 @@ pub struct Daemon {
 impl Daemon {
     /// Serve IPC and show the tray icon. Returns when the user chooses Quit or Windows ends the session.
     /// `open_gui`: open the window right away (manual launch); false for autostart (`--tray`).
-    /// `factories`: the lighting backends; each loads its vendor library when one of its boards is plugged in.
-    pub fn run(
-        self,
-        open_gui: bool,
-        factories: &'static [&'static dyn ProviderFactory],
-    ) -> Result<(), Box<dyn Error>> {
+    /// `brands`: the keyboard brands; each loads its vendor library when one of its boards is plugged in.
+    pub fn run(self, open_gui: bool, brands: &'static [Brand]) -> Result<(), Box<dyn Error>> {
         let exe = std::env::current_exe()?;
         // Without autostart the daemon still works: the tray shows the item unchecked and disabled.
         let autostart = autostart_for(platform::instance::label().as_deref(), &exe);
@@ -89,7 +84,7 @@ impl Daemon {
         let tray_handle = TrayHandle::new();
         let host = Arc::new(SystemHost::new(tray_handle.clone()));
         let engine = EngineHandle::spawn(EngineConfig {
-            factories,
+            brands,
             devices_file: paths.as_ref().map(Paths::devices_file),
             profiles_dir: paths.as_ref().map(Paths::profiles_dir),
             settings_file: paths.as_ref().map(Paths::settings_file),
@@ -107,8 +102,9 @@ impl Daemon {
         })?;
         // The key window has a thread of its own, so the tray waiting for the engine does not hold up a lock or a
         // session switch there. Without it reactive effects and the key preview see nothing, and everything else works.
-        let key_interfaces = factories
+        let key_interfaces = brands
             .iter()
+            .map(|b| b.factory)
             .filter_map(|f| Some((f.usb_matches(), f.key_interface()?)))
             .collect();
         // Kept alive until the tray loop ends.

@@ -26,7 +26,7 @@ impl OpenGui for NoGui {
 pub fn serve_headless(label: &str, dir: &Path) -> io::Result<()> {
     let listener = ipc::bind_labeled(Some(label))?;
     let engine = EngineHandle::spawn(EngineConfig {
-        factories: &[],
+        brands: &[],
         devices_file: Some(dir.join("devices.json")),
         profiles_dir: Some(dir.join("profiles")),
         settings_file: Some(dir.join("settings.json")),
