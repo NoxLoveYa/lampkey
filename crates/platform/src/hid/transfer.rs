@@ -2,21 +2,27 @@
 //! cancelled when they take too long.
 
 use std::{
-    cell::RefCell,
     io, mem,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     ptr,
-    rc::Rc,
+    sync::{Arc, LazyLock, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
+use widestring::U16CString;
 use windows_sys::Win32::{
-    Foundation::{ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, HANDLE, WAIT_OBJECT_0},
+    Foundation::{
+        ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, GENERIC_READ, GENERIC_WRITE, HANDLE,
+        WAIT_OBJECT_0,
+    },
+    Storage::FileSystem::FILE_FLAG_OVERLAPPED,
     System::{
         IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
         Threading::{CreateEventW, WaitForSingleObject},
     },
 };
+
+use super::interface::create_file;
 
 pub fn event() -> io::Result<OwnedHandle> {
     // SAFETY: a manual-reset, unsignalled, unnamed event with default security.
@@ -39,11 +45,15 @@ pub struct Transfer {
     buffer: *mut [u8],
     /// Signalled when the transfer is over.
     pub ready: OwnedHandle,
-    file: Rc<OwnedHandle>,
+    file: Arc<OwnedHandle>,
 }
 
+// SAFETY: the pointers are the transfer's own, and nothing about an overlapped transfer is bound to the thread that
+// began it: `GetOverlappedResult` may be asked, and the memory freed, on any thread.
+unsafe impl Send for Transfer {}
+
 impl Transfer {
-    fn new(buffer: Vec<u8>, file: &Rc<OwnedHandle>) -> io::Result<Self> {
+    fn new(buffer: Vec<u8>, file: &Arc<OwnedHandle>) -> io::Result<Self> {
         let ready = event()?;
         // SAFETY: OVERLAPPED is plain data; zero is a valid value.
         let mut overlapped: OVERLAPPED = unsafe { mem::zeroed() };
@@ -52,7 +62,7 @@ impl Transfer {
             overlapped: Box::into_raw(Box::new(overlapped)),
             buffer: Box::into_raw(buffer.into_boxed_slice()),
             ready,
-            file: Rc::clone(file),
+            file: Arc::clone(file),
         })
     }
 
@@ -85,23 +95,81 @@ fn held_on() -> io::Error {
     )
 }
 
+type List = Arc<Mutex<Vec<(String, Transfer)>>>;
+
 /// The transfers that did not end when they were cancelled, with their paths. Each is kept until it has ended, and no
-/// path with one is opened again.
-pub type Stuck = Rc<RefCell<Vec<(String, Transfer)>>>;
+/// path with one is opened again. The default is the one list of the process.
+#[derive(Clone)]
+pub struct Stuck(List);
+
+impl Default for Stuck {
+    fn default() -> Self {
+        static PROCESS: LazyLock<List> = LazyLock::new(List::default);
+        Self(Arc::clone(&PROCESS))
+    }
+}
+
+impl Stuck {
+    fn keep(&self, path: String, transfer: Transfer) {
+        let mut stuck = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        stuck.push((path, transfer));
+    }
+
+    /// Frees the transfers that have ended by now. Whether `path` still has one.
+    fn holds(&self, path: &str) -> bool {
+        let mut stuck = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for at in (0..stuck.len()).rev() {
+            if signalled_within(stuck[at].1.ready.as_raw_handle(), Duration::ZERO) {
+                let (_, transfer) = stuck.swap_remove(at);
+                // SAFETY: its event says that the transfer is over.
+                drop(unsafe { transfer.end() });
+            }
+        }
+        stuck.iter().any(|(p, _)| p.eq_ignore_ascii_case(path))
+    }
+}
 
 pub struct Port {
     pub path: String,
-    pub file: Rc<OwnedHandle>,
+    pub file: Arc<OwnedHandle>,
     pub input: usize,
     pub opened: Instant,
     pub stuck: Stuck,
     /// A transfer of this port did not end: it does nothing more.
     pub dead: bool,
+    /// A transfer of this port was not over within its limit, whatever became of it when it was cancelled.
+    pub late: bool,
     /// [`signalled_within`], or a test's stand-in for a Windows that holds on to a transfer.
     pub wait: fn(HANDLE, Duration) -> bool,
 }
 
+/// Opens the interface at `path` for reports both ways, shared with other programs, its input reports `input` long at
+/// most. Not while an earlier transfer on it has not ended.
+pub fn open_port(path: &str, input: usize, stuck: Stuck) -> io::Result<Port> {
+    if stuck.holds(path) {
+        return Err(io::Error::other("an earlier transfer has not ended"));
+    }
+    let wide = U16CString::from_str(path).map_err(io::Error::other)?;
+    let access = GENERIC_READ | GENERIC_WRITE;
+    let file = create_file(&wide, access, FILE_FLAG_OVERLAPPED)?;
+    Ok(Port::new(path.to_owned(), file, input, stuck))
+}
+
 impl Port {
+    /// The port over `file`, open for overlapped transfers.
+    pub fn new(path: String, file: OwnedHandle, input: usize, stuck: Stuck) -> Self {
+        Self {
+            path,
+            file: Arc::new(file),
+            input,
+            opened: Instant::now(),
+            stuck,
+            dead: false,
+            late: false,
+            wait: signalled_within,
+        }
+    }
+
     /// Runs the transfer that `start` begins on `buffer`, given by its address and length. The buffer and the bytes
     /// moved, or `None` when it did not end within `limit` and was cancelled. An error, and no transfer any more, once
     /// one does not even end then.
@@ -127,12 +195,13 @@ impl Port {
             }
         }
         if !(self.wait)(ready, limit) {
+            self.late = true;
             // SAFETY: an open handle and the OVERLAPPED of its transfer.
             unsafe { CancelIoEx(file, transfer.overlapped) };
             if !(self.wait)(ready, CANCEL) {
                 log::warn!("a keyboard does not let go of a transfer");
                 self.dead = true;
-                self.stuck.borrow_mut().push((self.path.clone(), transfer));
+                self.stuck.keep(self.path.clone(), transfer);
                 return Err(held_on());
             }
         }
@@ -149,5 +218,29 @@ impl Port {
             Err(e) if e.raw_os_error() == Some(ERROR_OPERATION_ABORTED as i32) => Ok(None),
             Err(e) => Err(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows_sys::Win32::System::Threading::SetEvent;
+
+    use super::*;
+
+    #[test]
+    fn a_path_with_a_transfer_that_has_not_ended_is_held_until_it_has() {
+        let stuck = Stuck(List::default());
+        // Never begun: its event stays unsignalled until the test sets it, as for a transfer Windows holds on to.
+        let file = Arc::new(event().unwrap());
+        let transfer = Transfer::new(vec![0; 8], &file).unwrap();
+        let ended = transfer.ready.as_raw_handle();
+        stuck.keep(r"\\?\hid#board".into(), transfer);
+        assert!(stuck.holds(r"\\?\HID#Board"));
+        assert!(!stuck.holds(r"\\?\hid#other"));
+        let refused = open_port(r"\\?\hid#board", 8, stuck.clone()).err().unwrap();
+        assert_eq!(refused.to_string(), "an earlier transfer has not ended");
+        // SAFETY: the event of the transfer, which the list still holds.
+        unsafe { SetEvent(ended) };
+        assert!(!stuck.holds(r"\\?\hid#board"));
     }
 }

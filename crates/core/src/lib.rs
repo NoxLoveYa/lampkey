@@ -35,7 +35,10 @@ pub use fn_layer::{
     Answered, BoardProfile, FnInterface, FnLayer, FnLight, FnUse, KeyMap, KeySetup, KeyUse,
     Pending, RapidTrigger,
 };
-pub use hid::{AppId, HidPort, VendorHid};
+pub use hid::{
+    AppId, BoardId, HidAsking, HidBoard, HidBus, HidLight, HidLink, HidPort, HidTurns, LightHid,
+    SendBy, VendorHid,
+};
 pub use input::{BoardEvent, Cells, KeyEvent, KeyInterface, KeyPress, KeyState, Place, Usages};
 pub use key::KeyId;
 pub use layout::{KeyDef, Layout, LayoutVariant};

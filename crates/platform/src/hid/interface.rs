@@ -16,7 +16,7 @@ use windows_sys::Win32::{
     Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING},
 };
 
-use crate::system_events;
+use crate::system_events::{self, parse_hid_path};
 
 /// The paths of the HID interfaces present right now.
 pub fn present_hid() -> io::Result<Vec<String>> {
@@ -41,6 +41,33 @@ pub fn create_file(path: &U16CString, access: u32, flags: u32) -> io::Result<Own
     }
     // SAFETY: a new handle that nothing else owns.
     Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
+}
+
+/// A HID collection that is present.
+pub struct Present {
+    pub path: String,
+    pub usb: (u16, u16),
+    pub caps: HIDP_CAPS,
+}
+
+/// The HID collections of the devices with these USB ids. One that cannot be asked is left out: with that one unseen it
+/// is none that may be opened, and nothing is sent to it.
+pub fn collections(ids: &[(u16, u16)]) -> io::Result<Vec<Present>> {
+    let mut out = Vec::new();
+    for path in present_hid()? {
+        let Some(usb) = parse_hid_path(&path)
+            .map(|id| (id.vid, id.pid))
+            .filter(|usb| ids.contains(usb))
+        else {
+            continue;
+        };
+        let wide = U16CString::from_str(&path).map_err(io::Error::other)?;
+        match capabilities(&wide) {
+            Ok(caps) => out.push(Present { path, usb, caps }),
+            Err(e) => log::debug!("cannot ask what a HID collection is: {e}"),
+        }
+    }
+    Ok(out)
 }
 
 /// What the HID collection at `path` is.

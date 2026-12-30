@@ -3,6 +3,7 @@
 pub mod autostart;
 pub mod carry_over;
 pub mod dialog;
+pub mod hid;
 pub mod instance;
 pub mod ipc;
 pub mod key_locks;
@@ -20,8 +21,6 @@ pub mod vendor_keys;
 
 pub use nuk_desktop::window;
 
-#[cfg(windows)]
-mod hid;
 #[cfg(windows)]
 mod user_sid;
 
