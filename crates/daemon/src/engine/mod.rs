@@ -386,6 +386,7 @@ impl Engine {
     fn new(config: EngineConfig) -> Self {
         Self {
             sleep: Sleep::new(config.sleep_unit),
+            signs: Signs::load(config.settings_file.as_deref()),
             profiles: ProfileStore::load(config.profiles_dir, config.settings_file),
             draft: None,
             scenes: HashMap::new(),
@@ -398,7 +399,6 @@ impl Engine {
             profiles_dirty: false,
             published: Published::default(),
             input: InputState::default(),
-            signs: Signs::default(),
             pause: PauseState::default(),
             was_paused: false,
             factor_sent: (f32::NAN, 0),

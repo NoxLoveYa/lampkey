@@ -1,9 +1,9 @@
 //! What the engine asks of the rest of the process: Raw Input on or off, the tray's text and menu, the logger.
 //! The engine thread calls these, so they must return quickly and never wait on the engine.
 
-use std::time::Duration;
+use std::{sync::mpsc::Receiver, time::Duration};
 
-use led_core::Settings;
+use led_core::{FnInterface, FnLayer, Settings};
 use platform::tray::{Notice, TrayModel};
 
 pub trait Host: Send + Sync {
@@ -21,6 +21,16 @@ pub trait Host: Send + Sync {
 
     /// How long ago the user last used a keyboard or the mouse. `None`: nothing here can tell.
     fn idle(&self) -> Option<Duration> {
+        None
+    }
+
+    /// Starts to read the `Fn` layer of a board. The answer comes later on the channel, which closes without one when
+    /// the board cannot be read. `None`: nothing here can read it.
+    fn read_fn_layer(
+        &self,
+        _usb: (u16, u16),
+        _interface: FnInterface,
+    ) -> Option<Receiver<FnLayer>> {
         None
     }
 

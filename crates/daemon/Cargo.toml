@@ -12,6 +12,8 @@ rust-version.workspace = true
 smoke-clients = []
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
 led-core.workspace = true
 effects = { path = "../effects" }
 platform.workspace = true
@@ -21,7 +23,6 @@ log.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-serde_json.workspace = true
 sha2 = "0.10"
 
 # Key injection in examples/profile_smoke.

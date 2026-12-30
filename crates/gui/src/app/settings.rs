@@ -40,6 +40,8 @@ impl Area for SettingsArea {
             .change_setting(|s| s.wake_screen = on));
         on!(app, ui, on_wake_unlock_toggled, |a, on| a
             .change_setting(|s| s.wake_unlock = on));
+        on!(app, ui, on_fn_layer_toggled, |a, on| a
+            .change_setting(|s| s.fn_layer = on));
         on!(app, ui, on_caps_light_toggled, |a, on| a
             .caps_light_toggled(on));
         on!(app, ui, on_caps_colour_edited, |a, c| a
@@ -151,6 +153,7 @@ impl App {
             ui.set_wake_mouse(settings.wake_mouse);
             ui.set_wake_screen(settings.wake_screen);
             ui.set_wake_unlock(settings.wake_unlock);
+            ui.set_fn_layer(settings.fn_layer);
             ui.set_caps_light(settings.caps_light);
             ui.set_caps_colour(to_color(settings.caps_color));
             ui.set_lock_light(settings.lock_light);

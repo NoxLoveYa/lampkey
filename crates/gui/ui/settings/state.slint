@@ -31,6 +31,7 @@ export global SettingsUi {
     in property <bool> wake-mouse;
     in property <bool> wake-screen;
     in property <bool> wake-unlock;
+    in property <bool> fn-layer;
     in property <bool> caps-light;
     in property <color> caps-colour;
     in property <bool> lock-light;
@@ -52,6 +53,7 @@ export global SettingsUi {
     callback wake-mouse-toggled(bool);
     callback wake-screen-toggled(bool);
     callback wake-unlock-toggled(bool);
+    callback fn-layer-toggled(bool);
     callback caps-light-toggled(bool);
     callback caps-colour-edited(color);
     callback lock-light-toggled(bool);

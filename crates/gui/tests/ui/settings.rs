@@ -69,6 +69,8 @@ fn every_setting_goes_to_the_daemon() {
     shot("settings-sleep");
     press_key(window, Key::Escape);
     assert_eq!(ui.get_dialog(), SettingsDialog::None);
+    ui.invoke_fn_layer_toggled(true);
+    assert!(ui.get_fn_layer());
     ui.invoke_caps_light_toggled(true);
     assert!(ui.get_caps_light());
     ui.invoke_caps_colour_edited(slint::Color::from_rgb_u8(0, 200, 255));
@@ -97,7 +99,7 @@ fn every_setting_goes_to_the_daemon() {
     assert_eq!((s.sleep, s.dim_after, s.off_after), (true, 2, 15));
     assert_eq!(s.sleep_effect, SleepEffect::Key);
     assert!(s.wake_mouse && s.wake_screen && !s.wake_unlock);
-    assert!(s.caps_light);
+    assert!(s.fn_layer && s.caps_light);
     assert_eq!(s.caps_color, led_core::Rgb::new(0, 200, 255));
     assert!(s.lock_light);
     assert_eq!(s.lock_color, led_core::Rgb::new(255, 90, 0));

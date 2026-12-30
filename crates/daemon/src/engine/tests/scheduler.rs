@@ -452,6 +452,66 @@ fn a_board_without_a_caps_lock_key_reads_no_keys_for_its_light() {
 }
 
 #[test]
+fn the_signs_listen_only_when_turned_on_and_leave_the_look_as_it_was() {
+    let r = one_board();
+    assert!(registrations(&r).is_empty());
+    set_settings(&r, |s| {
+        s.fn_layer = true;
+        s.caps_light = true;
+    });
+    assert_eq!(registrations(&r), [true]);
+    let look = r.colors("A");
+
+    r.engine.key(KeyId::Fn, KeyState::Down);
+    r.req(Request::GetSettings);
+    assert_ne!(r.colors("A"), look, "Fn is held");
+    r.engine.key(KeyId::Fn, KeyState::Up);
+    r.req(Request::GetSettings);
+    assert_eq!(r.colors("A"), look, "and let go");
+
+    // A lock takes the release away.
+    r.engine.key(KeyId::Fn, KeyState::Down);
+    r.engine.power(PowerEvent::SessionLocked);
+    r.req(Request::GetSettings);
+    assert_eq!(r.colors("A"), look);
+    r.engine.power(PowerEvent::SessionUnlocked);
+
+    // Turned off while held.
+    r.engine.key(KeyId::Fn, KeyState::Down);
+    set_settings(&r, |s| {
+        s.fn_layer = false;
+        s.caps_light = false;
+    });
+    assert_eq!(r.colors("A"), look);
+    assert_eq!(registrations(&r), [true, false]);
+}
+
+#[test]
+fn a_held_fn_shows_the_layer_the_board_tells() {
+    use led_core::FnLight;
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    let r = one_board();
+    r.factory.tells_fn.store(true, ordering);
+    let press = || {
+        r.engine.key(KeyId::Fn, KeyState::Down);
+        r.engine.key(KeyId::Fn, KeyState::Up);
+        r.req(Request::GetSettings);
+    };
+    press();
+    assert!(r.host.fn_asked.lock().unwrap().is_empty(), "turned off");
+
+    set_settings(&r, |s| s.fn_layer = true);
+    *r.host.fn_layer.lock().unwrap() = vec![((0, 0), FnLight::Colour(Rgb::new(1, 200, 3)))];
+    r.engine.key(KeyId::Fn, KeyState::Down);
+    r.wait_for("the layer to show", |r| {
+        r.colors("A")[0] == Rgb::new(1, 200, 3)
+    });
+    r.engine.key(KeyId::Fn, KeyState::Up);
+    press();
+    assert_eq!(*r.host.fn_asked.lock().unwrap(), [(VID, PID)], "asked once");
+}
+
+#[test]
 fn a_locked_key_goes_dark_and_comes_back() {
     let r = one_board();
     set_settings(&r, |s| s.lock_light = true);

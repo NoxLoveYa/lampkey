@@ -2,8 +2,9 @@
 //! so they arrive while a window with administrator rights has the focus, when Raw Input brings nothing.
 //!
 //! The interface is opened to read only and shared, so the vendor's own programs keep working, and **nothing is ever
-//! written to it**. One thread per open board waits for reports (no polling: it sleeps while no key moves) and passes
-//! on only the keys that went down or up. A change its owner could not take is told again until it is.
+//! written to it** (`vendor_ask` asks its questions on another one). One thread per open board waits for reports (no
+//! polling: it sleeps while no key moves) and passes on only the keys that went down or up. A change its owner could
+//! not take is told again until it is.
 //!
 //! The reader asks, as soon as it has a report with a change, whether its owner may use it: one made at a UAC prompt
 //! or a lock screen must not be handled later, when the user is back. A reader that was told no is done.
@@ -88,6 +89,7 @@ pub fn key_from_usage(usage: u8) -> Option<KeyId> {
         0xE5 => ShiftRight,
         0xE6 => AltRight,
         0xE7 => MetaRight,
+        led_core::Usages::FN => Fn,
         _ => return None,
     })
 }
@@ -145,6 +147,8 @@ mod tests {
         for usage in 0..=u8::MAX {
             let expected = if usage == PAUSE {
                 Some(KeyId::Pause)
+            } else if usage == led_core::Usages::FN {
+                Some(KeyId::Fn)
             } else {
                 let scan = SCANS.iter().find(|s| s.0 == usage);
                 scan.map(|&(_, code, e0)| by_scan(code, e0).expect("a key"))
@@ -466,7 +470,7 @@ pub(crate) mod imp {
         }
     }
 
-    fn create_file(path: &U16CString, access: u32, flags: u32) -> io::Result<OwnedHandle> {
+    pub fn create_file(path: &U16CString, access: u32, flags: u32) -> io::Result<OwnedHandle> {
         // SAFETY: `path` is NUL-terminated; null security attributes and template are allowed.
         let handle = unsafe {
             CreateFileW(
@@ -510,6 +514,13 @@ pub(crate) mod imp {
 
     /// The length of the input reports of the collection at `path`, when its usage page is `usage_page`.
     fn report_length(path: &U16CString, usage_page: u16) -> io::Result<Option<usize>> {
+        let caps = capabilities(path)?;
+        let found = caps.UsagePage == usage_page && caps.InputReportByteLength != 0;
+        Ok(found.then(|| usize::from(caps.InputReportByteLength)))
+    }
+
+    /// What the HID collection at `path` is.
+    pub fn capabilities(path: &U16CString) -> io::Result<HIDP_CAPS> {
         // No access rights: enough to ask what the collection is, also for a keyboard one.
         let query = create_file(path, 0, 0)?;
         let mut data = 0;
@@ -528,11 +539,10 @@ pub(crate) mod imp {
         if status != HIDP_STATUS_SUCCESS {
             return Err(io::Error::other("cannot read the HID capabilities"));
         }
-        let found = caps.UsagePage == usage_page && caps.InputReportByteLength != 0;
-        Ok(found.then(|| usize::from(caps.InputReportByteLength)))
+        Ok(caps)
     }
 
-    fn event() -> io::Result<OwnedHandle> {
+    pub fn event() -> io::Result<OwnedHandle> {
         // SAFETY: a manual-reset, unsignalled, unnamed event with default security.
         let handle = unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) };
         if handle.is_null() {

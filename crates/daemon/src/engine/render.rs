@@ -36,7 +36,7 @@ impl Engine {
     }
 
     pub(super) fn update_sleep(&mut self) {
-        let held = !self.input.down.is_empty();
+        let held = !self.input.down.is_empty() || self.signs.fn_held;
         let now = Instant::now();
         if self.next_mouse_ask().is_some_and(|at| at <= now) {
             self.sleep.answered(self.host.idle(), now);
@@ -300,6 +300,15 @@ impl Engine {
         if self.sleep.seen(Instant::now(), Some(key)) {
             self.reconcile();
         }
+        if key == KeyId::Fn {
+            // Only the engine wants it: where `Fn` lies on the board is not known here, so no effect lights it.
+            self.signs.fn_held = state == KeyState::Down;
+            if self.signs.fn_held && self.profiles.settings().fn_layer {
+                self.read_fn_layers();
+            }
+            self.update_signs();
+            return;
+        }
         if key == KeyId::CapsLock {
             self.signs.caps_moved();
             self.update_signs();
@@ -348,6 +357,7 @@ impl Engine {
     /// Ends every key the engine thinks is down, in every scene: after a lock the releases went to another
     /// desktop and never arrive, and after key reading ends none is heard.
     fn release_keys(&mut self) {
+        self.signs.fn_held = false;
         let down = std::mem::take(&mut self.input.down);
         if down.is_empty() {
             return;
@@ -418,8 +428,8 @@ impl Engine {
         self.scenes.keys().cloned().collect()
     }
 
-    /// Raw Input is registered only while an effect on a connected keyboard reads keys, a light for Caps Lock or
-    /// locked keys or the sleep mode is on, or someone watches the preview.
+    /// Raw Input is registered only while an effect on a connected keyboard reads keys, a light for the `Fn`
+    /// layer, Caps Lock or locked keys or the sleep mode is on, or someone watches the preview.
     /// A board in a layout check or a calibration shows no effect, so it needs none.
     pub(super) fn update_input(&mut self) {
         let effect_needs = self.devices.iter().any(|d| {
@@ -437,7 +447,8 @@ impl Engine {
                         .get(&d.id)
                         .is_some_and(|s| s.keys.contains(&KeyId::CapsLock))
             });
-        let lock_needs = self.profiles.settings().lock_light
+        let settings = self.profiles.settings();
+        let own_needs = (settings.fn_layer || settings.lock_light)
             && self.devices.iter().any(|d| {
                 let live = d.live.as_ref().filter(|_| d.connected());
                 live.is_some_and(|l| self.has_key_interface(l.slot))
@@ -448,7 +459,7 @@ impl Engine {
                 .iter()
                 .any(|d| d.connected() && d.live.is_some());
         let want = should_register(
-            effect_needs || caps_needs || lock_needs || sleep_needs,
+            effect_needs || caps_needs || own_needs || sleep_needs,
             self.preview.has_clients(),
         );
         if want == self.input.registered {
@@ -463,13 +474,14 @@ impl Engine {
         self.host.input_registered(want);
     }
 
-    /// Brings the signs in line with the settings and Windows, and shows a change on every board: over the frame it has,
-    /// so no effect starts afresh.
+    /// Brings the signs in line with the settings, the keys and Windows, and shows a change on every board: over the
+    /// frame it has, so no effect starts afresh.
     fn update_signs(&mut self) {
         let settings = self.profiles.settings();
+        let show_fn = settings.fn_layer && self.signs.fn_held;
         let caps = (settings.caps_light && self.host.caps_lock()).then_some(settings.caps_color);
         let lock = settings.lock_light.then_some(settings.lock_color);
-        if self.signs.show(caps, lock) {
+        if self.signs.show(show_fn, caps, lock) {
             self.show_signs();
         }
     }
@@ -508,10 +520,40 @@ impl Engine {
         self.slots[slot].factory.key_interface().is_some()
     }
 
-    /// Asks Windows for Caps Lock again when that is due.
+    /// Asks every board what its `Fn` layer holds now: the user may have changed it, or the profile, since the last
+    /// time. Until it answers the layer it gave before is shown.
+    fn read_fn_layers(&mut self) {
+        let now = Instant::now();
+        for dev in self.devices.iter().filter(|d| d.connected()) {
+            let Some(live) = &dev.live else { continue };
+            let factory = self.slots[live.slot].factory;
+            let Some(interface) = factory.fn_interface() else {
+                continue;
+            };
+            // `dev.usb` is the id of the model. The one it has on USB now depends on its mode.
+            let Some(usb) = self
+                .usb
+                .iter()
+                .find(|u| factory.base_usb(u.vid, u.pid) == dev.usb)
+            else {
+                continue;
+            };
+            if self.signs.wants_layer(&dev.id, now)
+                && let Some(answer) = self.host.read_fn_layer((usb.vid, usb.pid), interface)
+            {
+                self.signs.asked(&dev.id, &live.layout, answer, now);
+            }
+        }
+    }
+
+    /// Asks Windows for Caps Lock again when that is due, and takes the `Fn` layers that boards have answered with.
     pub(super) fn check_signs(&mut self) {
-        if self.signs.take_check(Instant::now()) {
+        let now = Instant::now();
+        if self.signs.take_check(now) {
             self.update_signs();
+        }
+        if self.signs.take_layers(now) {
+            self.show_signs();
         }
     }
 

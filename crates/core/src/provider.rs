@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     color::Rgb,
+    fn_layer::FnInterface,
     input::KeyInterface,
     layout::{Layout, LayoutVariant},
 };
@@ -119,6 +120,10 @@ pub trait ProviderFactory: Sync {
     }
     /// The interface of these boards ([`Self::usb_matches`]) that reports the keys down, if they have one.
     fn key_interface(&self) -> Option<KeyInterface> {
+        None
+    }
+    /// How these boards are asked what their `Fn` layer holds, if they can be.
+    fn fn_interface(&self) -> Option<FnInterface> {
         None
     }
     /// A vendor library chosen outside the install state (a development env variable, a test double). The daemon

@@ -214,6 +214,18 @@ export component SettingsScreen inherits PageScreen {
                     title: "Keys";
 
                     Setting {
+                        title: "Show the Fn layer";
+                        help: "Hold Fn: the keys with a function light up.";
+
+                        Switch {
+                            cross-axis-self-alignment: center;
+                            name: "Show the Fn layer";
+                            checked: SettingsUi.fn-layer;
+                            toggled(on) => { SettingsUi.fn-layer-toggled(on); }
+                        }
+                    }
+
+                    Setting {
                         title: "Show Caps Lock";
                         help: "Its key stays lit while Caps Lock is on.";
 

@@ -55,8 +55,8 @@ pub fn idle() -> Option<Duration> {
     None
 }
 
-/// Raw Input is registered only while a reactive layer is active, a light for Caps Lock or locked keys or the
-/// sleep mode is on, or a GUI shows the live preview.
+/// Raw Input is registered only while a reactive layer is active, a light for the `Fn` layer, Caps Lock or
+/// locked keys or the sleep mode is on, or a GUI shows the live preview.
 pub fn should_register(needs_input: bool, preview_subscribed: bool) -> bool {
     needs_input || preview_subscribed
 }

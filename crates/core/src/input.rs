@@ -22,6 +22,9 @@ pub enum BoardEvent {
 }
 
 impl Usages {
+    /// Stands for a held `Fn`, which is no usage of the keyboard page (this one is reserved there).
+    pub const FN: u8 = 0xFF;
+
     pub fn insert(&mut self, usage: u8) {
         self.bits[usize::from(usage / 64)] |= 1 << (usage % 64);
     }

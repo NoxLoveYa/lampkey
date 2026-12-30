@@ -7,14 +7,15 @@ use std::{
     sync::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, channel},
     },
     time::Duration,
 };
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
-    DeviceId, DeviceInfo, KeyDef, KeyId, KeyInterface, Layout, LayoutStatus, LayoutVariant,
-    Provider, ProviderError, Rgb, Settings,
+    DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId, KeyInterface, Layout, LayoutStatus,
+    LayoutVariant, Provider, ProviderError, Rgb, Settings,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::tray::{Notice, TrayModel};
@@ -465,6 +466,9 @@ pub struct RecordingHost {
     /// How long ago the mouse moved, whenever it is asked.
     pub idle: Mutex<Option<Duration>>,
     pub idle_asked: Mutex<usize>,
+    /// The `Fn` layer the boards tell, and the USB ids they were asked at.
+    pub fn_layer: Mutex<FnLayer>,
+    pub fn_asked: Mutex<Vec<(u16, u16)>>,
     pub notices: Mutex<Vec<Notice>>,
 }
 
@@ -484,6 +488,13 @@ impl Host for RecordingHost {
     fn idle(&self) -> Option<Duration> {
         *self.idle_asked.lock().unwrap() += 1;
         *self.idle.lock().unwrap()
+    }
+
+    fn read_fn_layer(&self, usb: (u16, u16), _: FnInterface) -> Option<Receiver<FnLayer>> {
+        self.fn_asked.lock().unwrap().push(usb);
+        let (tx, rx) = channel();
+        tx.send(self.fn_layer.lock().unwrap().clone()).unwrap();
+        Some(rx)
     }
 
     fn fine_timer(&self, on: bool) {
@@ -509,6 +520,8 @@ pub struct FakeFactory {
     /// Loads like the real factory: no `library_override`, the file `installed.json` names is hashed and kept open
     /// while the provider lives. Set before the first USB event.
     pub from_install: AtomicBool,
+    /// The boards can be asked for their `Fn` layer.
+    pub tells_fn: AtomicBool,
 }
 
 impl FakeFactory {
@@ -518,6 +531,7 @@ impl FakeFactory {
             fake,
             installed: AtomicBool::new(installed),
             from_install: AtomicBool::new(false),
+            tells_fn: AtomicBool::new(false),
         }))
     }
 }
@@ -576,6 +590,13 @@ impl ProviderFactory for FakeFactory {
         Some(KeyInterface {
             usage_page: 0xFF00,
             keys_down: |_, _| None,
+        })
+    }
+
+    fn fn_interface(&self) -> Option<FnInterface> {
+        self.tells_fn.load(Ordering::SeqCst).then_some(FnInterface {
+            usage_page: 0xFF00,
+            read: |_| Ok(FnLayer::new()),
         })
     }
 

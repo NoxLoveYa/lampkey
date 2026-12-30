@@ -4,6 +4,7 @@ mod buffer;
 mod dither;
 mod dll;
 mod ffi;
+mod fn_layer;
 mod keys;
 pub mod models;
 mod provider;
