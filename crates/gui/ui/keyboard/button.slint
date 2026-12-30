@@ -1,14 +1,48 @@
 import { Tokens } from "../tokens.slint";
-import { Icons, MenuButton } from "@nuk/nuk.slint";
+import { Icons, MenuButton, TipCard, Words } from "@nuk/nuk.slint";
 import { KeyboardUi } from "state.slint";
 import { LedIcons } from "../parts/icons.slint";
 
 // The keyboard in the bar: which one the light goes to, and the way to its setup.
 export component KeyboardButton inherits MenuButton {
-    max-width: Tokens.narrow ? 220px : 300px;
+    max-width: Tokens.narrow ? 280px : 360px;
     icon: KeyboardUi.trouble ? Icons.alert : LedIcons.kbd;
     text: KeyboardUi.button-text;
+    tip: KeyboardUi.button-tip;
     strong: true;
     rows: KeyboardUi.button-rows;
     picked(i) => { KeyboardUi.button-picked(i); }
+}
+
+// Behind the button while the keyboard's profile has Tachyon mode saved as on, which takes light from it. A pill of its
+// own, so no long name can push it out.
+export component TachyonPill inherits Rectangle {
+    // The whole of what the one word stands for.
+    property <string> says: "Tachyon is on in this profile, as saved in Wootility";
+
+    width: row.preferred-width;
+    height: 24px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: Tokens.radius-control;
+    background: Tokens.tone;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.says;
+
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+
+        Words {
+            vertical-alignment: center;
+            text: "Tachyon";
+            font-size: Tokens.text-label;
+            font-weight: Tokens.weight-strong;
+            accessible-role: none;
+        }
+    }
+
+    Tooltip {
+        TipCard { text: root.says; }
+    }
 }

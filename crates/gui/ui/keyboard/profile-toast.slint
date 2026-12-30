@@ -1,0 +1,58 @@
+import { Curve, Icon, Tokens, Words } from "@nuk/nuk.slint";
+import { LedIcons } from "../parts/icons.slint";
+import { KeyboardUi } from "state.slint";
+
+// The profile the keyboard went to and what it has on: the kit's toast with a second line, which the app can take back.
+// The pointer goes through it. A long name ends in dots; the line below is its own, so no name pushes it out.
+export component ProfileToast inherits Rectangle {
+    in property <length> most: 640px;
+
+    width: min(root.most, row.preferred-width);
+    height: max(42px, row.preferred-height);
+    visible: self.opacity > 0.01;
+    opacity: KeyboardUi.profile-open ? 1 : 0;
+    border-radius: Tokens.radius-float;
+    background: Tokens.ink;
+    accessible-role: AccessibleRole.text;
+    accessible-label: "Keyboard profile: " + KeyboardUi.profile-name
+        + (KeyboardUi.profile-facts != "" ? ". " + KeyboardUi.profile-facts : "");
+    accessible-live-region: AccessibleLiveness.polite;
+    animate opacity { duration: Tokens.dur; easing: Curve.ease-out; }
+
+    row := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+
+        Icon {
+            cross-axis-self-alignment: center;
+            size: 16px;
+            weight: 2;
+            glyph: LedIcons.kbd;
+            tint: Tokens.on-ink;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            padding-top: 7px;
+            padding-bottom: 7px;
+
+            Words {
+                text: "Profile: " + KeyboardUi.profile-name;
+                color: Tokens.on-ink;
+                font-weight: Tokens.weight-strong;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            if KeyboardUi.profile-facts != "": Words {
+                text: KeyboardUi.profile-facts;
+                color: Tokens.on-ink.with-alpha(0.72);
+                font-size: Tokens.text-label;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+    }
+}

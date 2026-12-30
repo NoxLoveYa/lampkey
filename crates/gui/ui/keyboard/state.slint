@@ -32,6 +32,14 @@ export global KeyboardUi {
     in property <bool> trouble;
     in property <[MenuRow]> button-rows;
     callback button-picked(int);
+    // The keyboard's own profile as saved on it, while it tells it: whether it has Tachyon mode on, and all of it on one
+    // line.
+    in property <bool> tachyon;
+    in property <string> button-tip;
+    // The message about that profile (`profile-toast.slint`).
+    in property <bool> profile-open;
+    in property <string> profile-name;
+    in property <string> profile-facts;
 
     in property <KeyboardPage> page;
     in property <KeyboardSpot> spot;

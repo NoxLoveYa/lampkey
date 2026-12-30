@@ -1,6 +1,13 @@
-//! What the `Fn` layer of a Wooting holds and the colours its user gave it, asked of the board on its own HID
-//! interface (usage page `FF55`) the way Wootility asks when it opens. Learnt by reading what the web Wootility does;
-//! no code of it is used.
+//! What the `Fn` layer of a Wooting holds, the colours its user gave it and the profile it is on, asked of the board on
+//! its own HID interface (usage page `FF55`) the way Wootility asks when it opens. Learnt by reading what the web
+//! Wootility does and public notes on the protocol (<https://github.com/eng1n88r/wooting/blob/main/docs/protocol.md>,
+//! <https://github.com/OpenKeyboard-Pr0ject/openkeyboard/blob/main/docs/wooting.md>); no code of them is used.
+//!
+//! What a command tells of a profile is what that profile has saved: a change tried in Wootility and not saved there
+//! is not in it.
+//!
+//! A profile's distances are not read: the notes give millimetres for a travel of 4.0 mm, seen on boards with one kind
+//! of switch, and the board's switches are not asked about.
 //!
 //! A question is a feature report: report id 1, `D1 DA`, the command, and a parameter of 4 bytes. The answer is an
 //! input report: report id, `D1 DA`, the command, a status, the length of the body (2 bytes), the body. Numbers are
@@ -8,7 +15,10 @@
 
 use std::{collections::BTreeMap, io};
 
-use led_core::{FnInterface, FnLayer, FnLight, FnUse, HidPort, KeySetup, KeyUse, Rgb};
+use led_core::{
+    BoardProfile, FnInterface, FnLayer, FnLight, FnUse, HidPort, KeyMap, KeySetup, KeyUse,
+    RapidTrigger, Rgb, effect::MAX_NAME_CHARS, text::valid_text,
+};
 
 pub const FN_INTERFACE: FnInterface = FnInterface {
     hid: crate::vendor_hid::HID,
@@ -34,11 +44,23 @@ const COLUMNS: usize = 21;
 const HALF: usize = ROWS / 2;
 /// No board has as many profiles of one kind.
 const PROFILES: u8 = 16;
+/// The profiles a board keeps itself have a key each, `P1` to `P4`.
+const PROFILE_KEYS: u32 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 enum Command {
     ActiveProfile = 11,
+    /// The settings of a profile: actuation, rapid trigger, Tachyon mode.
+    ProfileSettings = 39,
+    /// What the keys of a profile do on a gamepad.
+    GamepadKeys = 40,
+    /// The keys of a profile that do more than one thing, from the one with the number in the third byte on.
+    AdvancedKeys = 52,
+    /// The name, the colour and the icon of a profile.
+    ProfileLooks = 55,
+    /// The keys of a profile that have rapid trigger on their own.
+    OwnRapidTrigger = 61,
     /// Half the colours of a layer of a profile: empty when it has none.
     LayerColours = 57,
     /// A layer of a profile, before firmware 2.15: one byte a key.
@@ -75,28 +97,185 @@ fn of_the_active_profile<T>(
     Ok(out)
 }
 
-/// Reads what the keys of the active profile do, without `Fn` and with it.
+/// Reads what the keys of the active profile do, without `Fn` and with it, and then the profile's own settings. Each
+/// part is read on its own: what fails of one leaves the other.
 fn read_keys(port: &mut dyn HidPort) -> io::Result<KeySetup> {
-    of_the_active_profile(port, |port, (profile, number)| {
-        for form in FORMS {
-            let Some(rows) = layer(port, form, profile, 0)? else {
-                continue;
-            };
-            let mut with_fn = layer(port, form, profile, FN_LAYER)?.unwrap_or_default();
-            // The two layers of a board are never the same, so the second answer is in doubt: see `both`.
-            if with_fn == rows
-                && let Some(again) = layer(port, form, profile, FN_LAYER)?
-            {
-                with_fn = again;
-            }
-            let uses = |rows: &[Vec<Binding>]| cells(rows, |_, _, &binding| key_use(binding));
-            return Ok(KeySetup {
-                profile: number,
-                keys: uses(&rows),
-                with_fn: uses(&with_fn),
-            });
+    let (mut profile, mut keys, mut missed) = (0, None, false);
+    of_the_active_profile(port, |port, (own, number)| {
+        profile = number;
+        keys = noted(maps(port, own), &mut missed)?;
+        Ok(())
+    })?;
+    let details = read_details(port, profile, &mut missed)?;
+    Ok(KeySetup {
+        profile,
+        keys,
+        details,
+        missed,
+    })
+}
+
+/// The keys of a profile, without `Fn` and with it. `None`: the firmware gives neither form of its map.
+fn maps(port: &mut dyn HidPort, profile: u32) -> io::Result<Option<(KeyMap, KeyMap)>> {
+    for form in FORMS {
+        let Some(rows) = layer(port, form, profile, 0)? else {
+            continue;
+        };
+        let mut with_fn = layer(port, form, profile, FN_LAYER)?.unwrap_or_default();
+        // The two layers of a board are never the same, so the second answer is in doubt: see `both`.
+        if with_fn == rows
+            && let Some(again) = layer(port, form, profile, FN_LAYER)?
+        {
+            with_fn = again;
         }
-        Err(io::ErrorKind::Unsupported.into())
+        let uses = |rows: &[Vec<Binding>]| cells(rows, |_, _, &binding| key_use(binding));
+        return Ok(Some((uses(&rows), uses(&with_fn))));
+    }
+    Ok(None)
+}
+
+/// The name of the profile `id` and what it has on, as the profile has it saved. What the board does not tell is left
+/// out. The name and the settings come first, and count only while the board is on that profile before and after them.
+/// The facts that take more questions follow in what time is left of the exchange, each lost alone: they are asked of
+/// the profile by its index, whichever is active by then. `None`: the board did not say that it stayed on the profile.
+fn read_details(
+    port: &mut dyn HidPort,
+    id: u32,
+    missed: &mut bool,
+) -> io::Result<Option<BoardProfile>> {
+    let first = of_the_active_profile(port, |port, (profile, number)| {
+        if number != id {
+            return Err(io::Error::other("the profile changed while it was read"));
+        }
+        let looks = noted(ask(port, Command::ProfileLooks, profile), missed)?;
+        let settings = noted(ask(port, Command::ProfileSettings, profile), missed)?;
+        Ok((profile, looks, settings))
+    });
+    let Some((profile, looks, settings)) = noted(first.map(Some), missed)? else {
+        return Ok(None);
+    };
+    // Field 1 of the answer. A number that is not in it is 0.
+    let settings = settings.as_deref().and_then(|body| message(body, 1));
+    let on = |field| settings.is_some_and(|s| number(s, field).is_some_and(|n| n != 0));
+    let rapid_trigger = if on(3) {
+        RapidTrigger::On
+    } else if settings.is_some()
+        && noted(ask(port, Command::OwnRapidTrigger, profile), missed)?
+            .is_some_and(|b| has_keys(&b))
+    {
+        RapidTrigger::SomeKeys
+    } else {
+        RapidTrigger::Off
+    };
+    let gamepad = noted(ask(port, Command::GamepadKeys, profile), missed)?;
+    // The one that can take the most questions goes last.
+    let socd = noted(has_socd(port, profile).map(Some), missed)? == Some(true);
+    Ok(Some(BoardProfile {
+        id,
+        name: profile_name(looks.as_deref(), profile),
+        rapid_trigger,
+        socd,
+        gamepad: gamepad.is_some_and(|body| is_mapped(&body)),
+        tachyon: on(5),
+    }))
+}
+
+/// The name in the looks of a profile (field 1), if it may be shown. A profile without one that the board keeps itself
+/// is called after its key; one linked to a program has none.
+fn profile_name(looks: Option<&[u8]>, profile: u32) -> String {
+    let name = looks.and_then(|body| message(body, 1));
+    let name = name.and_then(|name| std::str::from_utf8(name).ok());
+    match name.map(str::trim) {
+        Some(name) if valid_text(name, 1, MAX_NAME_CHARS) => name.to_owned(),
+        _ if profile < PROFILE_KEYS => format!("P{}", profile + 1),
+        _ => String::new(),
+    }
+}
+
+/// Whether a group of keys with rapid trigger (field 1) has a key in it (field 1 of the group), by its place.
+fn has_keys(body: &[u8]) -> bool {
+    let groups = rows(body).unwrap_or_default();
+    groups
+        .into_iter()
+        .any(|group| lists_a_key(group, 1, is_place))
+}
+
+/// Whether a gamepad button has a key: the list of them is field 1 of field 2 of field 1.
+fn is_mapped(body: &[u8]) -> bool {
+    let mapping = message(body, 1).and_then(fields).unwrap_or_default();
+    mapping
+        .into_iter()
+        .any(|field| matches!(field, (2, Value::Bytes(list)) if lists_a_key(list, 1, is_mapping)))
+}
+
+/// Whether the repeated numbers of this field, packed or not, have one at least that `is_key` takes. A packed list
+/// that ends inside a number has none.
+fn lists_a_key(body: &[u8], field: u64, is_key: fn(u64) -> bool) -> bool {
+    fields(body).is_some_and(|fields| {
+        fields.into_iter().any(|f| match f {
+            (n, Value::Number(value)) => n == field && is_key(value),
+            (n, Value::Bytes(packed)) => {
+                n == field && varints(packed).is_some_and(|all| all.into_iter().any(is_key))
+            }
+        })
+    })
+}
+
+/// A matrix place, as the firmware writes it: `row << 5 | column`.
+fn is_place(at: u64) -> bool {
+    at >> 5 < ROWS as u64 && at & 0x1F < COLUMNS as u64
+}
+
+/// A key of a gamepad mapping: the button it stands for in the high byte, its place in the low one.
+fn is_mapping(key: u64) -> bool {
+    (1..=0xFF).contains(&(key >> 8)) && is_place(key & 0xFF)
+}
+
+/// Whether a pair of keys has SOCD. The board tells its advanced keys (field 1) a few at a time, and how many there are
+/// (field 3); it can have no more than a layer has places.
+fn has_socd(port: &mut dyn HidPort, profile: u32) -> io::Result<bool> {
+    let places = ROWS * COLUMNS;
+    let mut seen = 0;
+    while seen < places {
+        let param = profile | (seen as u32) << 16;
+        let body = ask(port, Command::AdvancedKeys, param)?.unwrap_or_default();
+        let keys = rows(&body).ok_or_else(nonsense)?;
+        if keys.iter().any(|key| is_socd_pair(key)) {
+            return Ok(true);
+        }
+        seen += keys.len();
+        if keys.is_empty() || number(&body, 3).is_none_or(|total| seen as u64 >= total) {
+            break;
+        }
+    }
+    Ok(false)
+}
+
+/// Whether an advanced key is one of an SOCD pair: its setup (field 5) names another key (field 1 of it) than its own
+/// (field 8), both by matrix place. Both have to be there: the firmware writes a place 0 out too.
+fn is_socd_pair(key: &[u8]) -> bool {
+    let Some(setup) = message(key, 5) else {
+        return false;
+    };
+    let (Some(other), Some(own)) = (number(setup, 1), number(key, 8)) else {
+        return false;
+    };
+    own != other && is_place(own) && is_place(other)
+}
+
+/// The message or the text in this field.
+fn message(body: &[u8], field: u64) -> Option<&[u8]> {
+    fields(body)?.into_iter().find_map(|f| match f {
+        (n, Value::Bytes(inner)) if n == field => Some(inner),
+        _ => None,
+    })
+}
+
+/// The number in this field.
+fn number(body: &[u8], field: u64) -> Option<u64> {
+    fields(body)?.into_iter().find_map(|f| match f {
+        (n, Value::Number(value)) if n == field => Some(value),
+        _ => None,
     })
 }
 
@@ -110,11 +289,17 @@ fn read_profile(port: &mut dyn HidPort) -> io::Result<u32> {
 fn part<T>(read: io::Result<Option<T>>) -> io::Result<Option<T>> {
     match read {
         Err(e) if e.kind() != io::ErrorKind::Interrupted => {
-            log::debug!("a part of the Fn layer is not read: {e}");
+            log::debug!("a part is not read: {e}");
             Ok(None)
         }
         read => read,
     }
+}
+
+/// As [`part`], noting in `missed` that the part failed this time: another try may get it.
+fn noted<T>(read: io::Result<Option<T>>, missed: &mut bool) -> io::Result<Option<T>> {
+    *missed |= read.is_err();
+    part(read)
 }
 
 /// Reads the colours of the layer and what its keys do. A key with a colour gets it, another one that does something
@@ -297,6 +482,10 @@ fn fits(command: Command, body: &[u8]) -> bool {
         LayerColours => body.is_empty() || colour_rows(body).is_some(),
         ProfileBytes | GlobalBytes => body.is_empty() || whole(bytes(body)),
         ProfileBindings | GlobalBindings => body.is_empty() || whole(bindings(body)),
+        ProfileSettings | GamepadKeys | ProfileLooks => fields(body).is_some(),
+        AdvancedKeys | OwnRapidTrigger => {
+            rows(body).is_some_and(|items| items.iter().all(|item| fields(item).is_some()))
+        }
     }
 }
 
@@ -412,11 +601,7 @@ fn bindings(body: &[u8]) -> Option<Vec<Vec<Binding>>> {
             for (field, value) in fields(row)? {
                 match value {
                     Value::Number(n) if field == 1 => out.push(n),
-                    Value::Bytes(mut packed) if field == 1 => {
-                        while !packed.is_empty() {
-                            out.push(varint(&mut packed)?);
-                        }
-                    }
+                    Value::Bytes(packed) if field == 1 => out.extend(varints(packed)?),
                     _ => {}
                 }
             }
@@ -474,6 +659,15 @@ fn fields(mut message: &[u8]) -> Option<Vec<(u64, Value<'_>)>> {
             return None;
         }
         out.push((tag >> 3, value));
+    }
+    Some(out)
+}
+
+/// A packed list of numbers. `None`: it ends inside one, or has one that is too wide.
+fn varints(mut bytes: &[u8]) -> Option<Vec<u64>> {
+    let mut out = Vec::new();
+    while !bytes.is_empty() {
+        out.push(varint(&mut bytes)?);
     }
     Some(out)
 }
@@ -551,6 +745,9 @@ mod tests {
         cut: usize,
         /// A command whose question fails in this way.
         fails: Option<(u8, io::ErrorKind)>,
+        /// The time of the exchange runs out on this command: neither it nor any later question is answered.
+        stops_at: Option<u8>,
+        stopped: bool,
     }
 
     impl Board {
@@ -592,6 +789,10 @@ mod tests {
         ) -> io::Result<Vec<u8>> {
             if let Some((_, kind)) = self.fails.filter(|f| f.0 == question[3]) {
                 return Err(kind.into());
+            }
+            self.stopped |= self.stops_at == Some(question[3]);
+            if self.stopped {
+                return Err(io::ErrorKind::TimedOut.into());
             }
             let report = self.report(question);
             let mut other = report.clone();
@@ -719,8 +920,9 @@ mod tests {
             );
         let named = KeyUse::Named;
         let setup = read_keys(&mut board).unwrap();
+        let (keys, with_fn) = setup.keys.unwrap();
         assert_eq!(
-            setup.keys,
+            keys,
             [
                 ((0, 0), KeyUse::Key(0x52)),
                 ((1, 0), KeyUse::Key(0x65)),
@@ -731,7 +933,7 @@ mod tests {
         // The number that tells a changed profile is the same however it is asked for.
         assert_eq!(read_profile(&mut board).unwrap(), setup.profile);
         assert_eq!(
-            setup.with_fn,
+            with_fn,
             [((0, 0), KeyUse::Key(0x3A)), ((0, 1), named("P1"))]
         );
         let mut board = Board::default()
@@ -740,8 +942,222 @@ mod tests {
             .with(ProfileBindings, PROFILE_FN, &[])
             .with(GlobalBindings, GLOBAL, &new_form(&[&[0x0401]]));
         let setup = read_keys(&mut board).unwrap();
-        assert_eq!(setup.keys, [((0, 0), KeyUse::Key(4))]);
+        assert_eq!(setup.keys.unwrap().0, [((0, 0), KeyUse::Key(4))]);
         assert!(read_keys(&mut Board::default()).is_err());
+    }
+
+    /// The settings of a profile that a 60HE V2 answered: rapid trigger and Tachyon mode on.
+    const RT_AND_TACHYON: [u8; 22] = [
+        0x0A, 0x14, 0x08, 0x9A, 0x83, 0x01, 0x10, 0x01, 0x18, 0x01, 0x20, 0x9A, 0x83, 0x01, 0x28,
+        0x01, 0x30, 0x02, 0x38, 0x00, 0x48, 0x01,
+    ];
+    /// The same with neither.
+    const PLAIN: [u8; 8] = [0x0A, 0x06, 0x18, 0x00, 0x28, 0x00, 0x48, 0x00];
+    /// From that board: SOCD on A and D, Rappy Snappy on Tab and Alt.
+    const SOCD_AND_SNAPPY: [u8; 29] = [
+        0x0A, 0x0C, 0x2A, 0x06, 0x08, 0x63, 0x10, 0x04, 0x18, 0x00, 0x40, 0x61, 0x48, 0x00, 0x0A,
+        0x0B, 0x22, 0x05, 0x08, 0xA2, 0x01, 0x10, 0x00, 0x40, 0x40, 0x48, 0x00, 0x10, 0x00,
+    ];
+    /// One key mapped to a gamepad button, packed as the firmware sends the list: the button (A) in the high byte, the
+    /// place of the key in the low one.
+    const MAPPED: [u8; 11] = [
+        0x0A, 0x07, 0x12, 0x05, 0x0A, 0x03, 0xA0, 0xF0, 0x01, 0x10, 0x01,
+    ];
+
+    /// A board on profile 1 with a key map and everything a profile can have.
+    fn full_board() -> Board {
+        use Command::*;
+        Board::default()
+            .with(ActiveProfile, 0, &[1, 0])
+            .with(ProfileBindings, 1, &new_form(&[&[0x0401]]))
+            .with(ProfileLooks, 1, b"\x0a\x05Setas\x12\x02\x08\x01")
+            .with(ProfileSettings, 1, &RT_AND_TACHYON)
+            .with(GamepadKeys, 1, &MAPPED)
+            .with(AdvancedKeys, 1, &SOCD_AND_SNAPPY)
+    }
+
+    fn details(mut board: Board) -> BoardProfile {
+        read_keys(&mut board).unwrap().details.unwrap()
+    }
+
+    #[test]
+    fn the_details_of_a_profile_are_read_by_commands_that_only_read() {
+        let mut board = full_board();
+        let expected = BoardProfile {
+            id: 1,
+            name: "Setas".into(),
+            rapid_trigger: RapidTrigger::On,
+            socd: true,
+            gamepad: true,
+            tachyon: true,
+        };
+        assert_eq!(read_keys(&mut board).unwrap().details, Some(expected));
+        let commands: std::collections::BTreeSet<u8> = board.asked.iter().map(|a| a.0).collect();
+        assert_eq!(commands, [11, 39, 40, 52, 55, 90].into(), "no command 82");
+    }
+
+    #[test]
+    fn what_fails_of_the_keys_or_of_the_details_leaves_the_other() {
+        use Command::*;
+        let late = io::ErrorKind::TimedOut;
+        let failing = |command: Command| Board {
+            fails: Some((command as u8, late)),
+            ..full_board()
+        };
+        for command in [ProfileLooks, ProfileSettings, GamepadKeys, AdvancedKeys] {
+            let setup = read_keys(&mut failing(command)).unwrap();
+            assert!(setup.keys.is_some(), "{command:?}");
+            assert!(setup.details.is_some(), "{command:?}");
+            assert!(setup.missed, "{command:?}: worth another try");
+        }
+        // What the board does not have is not: it has no map at all here.
+        let mut board = Board::default().with(ActiveProfile, 0, &[0, 0]);
+        let setup = read_keys(&mut board).unwrap();
+        assert!(setup.keys.is_none() && !setup.missed);
+        // Each leaves out its own fact alone.
+        assert_eq!(details(failing(ProfileLooks)).name, "P2");
+        let without = details(failing(ProfileSettings));
+        assert_eq!(without.rapid_trigger, RapidTrigger::Off);
+        assert!(!without.tachyon && without.socd && without.gamepad);
+        assert!(!details(failing(GamepadKeys)).gamepad);
+        assert!(!details(failing(AdvancedKeys)).socd);
+        // A key map that is not read leaves the details.
+        let setup = read_keys(&mut failing(ProfileBindings)).unwrap();
+        assert_eq!(setup.keys, None);
+        assert_eq!(setup.details.map(|d| d.name), Some("Setas".into()));
+        // Called off ends it all.
+        let mut off = Board {
+            fails: Some((ProfileLooks as u8, io::ErrorKind::Interrupted)),
+            ..full_board()
+        };
+        assert!(read_keys(&mut off).is_err());
+    }
+
+    #[test]
+    fn what_was_read_stays_when_the_time_runs_out_on_a_later_fact() {
+        use Command::*;
+        let stopped = |command: Command| {
+            details(Board {
+                stops_at: Some(command as u8),
+                ..full_board()
+            })
+        };
+        let late = stopped(GamepadKeys);
+        assert_eq!((late.name.as_str(), late.tachyon), ("Setas", true));
+        assert_eq!(late.rapid_trigger, RapidTrigger::On);
+        assert!(!late.gamepad && !late.socd);
+        let later = stopped(AdvancedKeys);
+        assert!(later.gamepad && !later.socd);
+    }
+
+    #[test]
+    fn details_read_while_the_profile_changes_are_dropped() {
+        // The keys are of profile 1; it is another one as soon as they are read.
+        let mut board = full_board().with(Command::ActiveProfile, 0, &[1, 0]).with(
+            Command::ActiveProfile,
+            0,
+            &[2, 0],
+        );
+        let setup = read_keys(&mut board).unwrap();
+        assert!(setup.keys.is_some() && setup.details.is_none());
+    }
+
+    #[test]
+    fn only_what_holds_is_said_of_a_profile() {
+        use Command::*;
+        let on = || {
+            Board::default()
+                .with(ActiveProfile, 0, &[0, 0])
+                .with(ProfileSettings, 0, &PLAIN)
+        };
+        let nothing = details(on());
+        assert_eq!(nothing.rapid_trigger, RapidTrigger::Off);
+        assert!(!nothing.socd && !nothing.gamepad && !nothing.tachyon);
+        // A group of rapid trigger counts only with a key in it.
+        let groups = |body: &[u8]| details(on().with(OwnRapidTrigger, 0, body)).rapid_trigger;
+        assert_eq!(groups(&[0x0A, 2, 0x18, 1]), RapidTrigger::Off);
+        assert_eq!(groups(&[0x0A, 4, 0x0A, 0, 0x18, 1]), RapidTrigger::Off);
+        assert_eq!(groups(&[0x0A, 3, 0x0A, 1, 0x41]), RapidTrigger::SomeKeys);
+        assert_eq!(groups(&[0x0A, 2, 0x08, 0x42]), RapidTrigger::SomeKeys);
+        // A list that ends inside a number, or names no place, has no key.
+        assert_eq!(groups(&[0x0A, 3, 0x0A, 1, 0x80]), RapidTrigger::Off);
+        assert_eq!(groups(&[0x0A, 3, 0x0A, 1, 0x7F]), RapidTrigger::Off);
+        // A mapping with no key in it, or only its switch, holds nothing; nor does a list that ends inside a number,
+        // or a key with no button.
+        for empty in [
+            &[0x10, 1][..],
+            &[0x0A, 0],
+            &[0x0A, 4, 0x12, 2, 0x0A, 0],
+            &[0x0A, 5, 0x12, 3, 0x0A, 1, 0x80],
+            &[0x0A, 5, 0x12, 3, 0x0A, 1, 0x20],
+        ] {
+            assert!(
+                !details(on().with(GamepadKeys, 0, empty)).gamepad,
+                "{empty:?}"
+            );
+        }
+        // SOCD that names its own key, or a place no board has, is no pair.
+        let socd = |other: u8, own: u8| {
+            let body = [0x0A, 6, 0x2A, 2, 0x08, other, 0x40, own];
+            details(on().with(AdvancedKeys, 0, &body)).socd
+        };
+        assert!(socd(0x63, 0x61));
+        assert!(!socd(0x61, 0x61) && !socd(0x1F, 0x61) && !socd(0x63, 0x7F));
+        // Both ends have to be there: the board writes a place 0 out too.
+        for one_end in [
+            &[0x0A, 4, 0x2A, 0, 0x40, 0x61][..],
+            &[0x0A, 4, 0x2A, 2, 0x08, 0x63],
+        ] {
+            assert!(
+                !details(on().with(AdvancedKeys, 0, one_end)).socd,
+                "{one_end:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn advanced_keys_are_paged_no_further_than_a_board_has_places() {
+        use Command::*;
+        // Each page has one key and claims far more than there are.
+        let page = [0x0A, 2, 0x40, 0x40, 0x18, 0xFF, 0x7F];
+        let mut board = Board::default();
+        for seen in 0..300 {
+            board = board.with(AdvancedKeys, seen << 16, &page);
+        }
+        assert!(!has_socd(&mut board, 0).unwrap());
+        assert_eq!(board.asked.len(), ROWS * COLUMNS);
+        // A pair ends the paging, however many keys the board says are still to come.
+        let pair = [0x0A, 6, 0x2A, 2, 0x08, 0x63, 0x40, 0x61, 0x18, 0xFF, 0x7F];
+        let mut board = Board::default().with(AdvancedKeys, 0, &pair);
+        assert!(has_socd(&mut board, 0).unwrap());
+        assert_eq!(board.asked.len(), 1);
+        // SOCD on a later page is found.
+        let first = [0x0A, 2, 0x40, 0x40, 0x18, 3];
+        let mut board = Board::default().with(AdvancedKeys, 0, &first).with(
+            AdvancedKeys,
+            1 << 16,
+            &SOCD_AND_SNAPPY,
+        );
+        assert!(has_socd(&mut board, 0).unwrap());
+    }
+
+    #[test]
+    fn a_name_that_may_not_be_shown_is_not_taken() {
+        let looks = |name: &str| {
+            let mut body = vec![0x0A, name.len() as u8];
+            body.extend(name.as_bytes());
+            body
+        };
+        let named = |name: &str, profile| profile_name(Some(&looks(name)), profile);
+        assert_eq!(named(" Arrows ", 0), "Arrows");
+        let long = "x".repeat(MAX_NAME_CHARS + 1);
+        for bad in ["", "  ", "a\nb", "a\u{202E}b", &long] {
+            assert_eq!(named(bad, 3), "P4", "{bad:?}");
+        }
+        // Only a profile that has a key is called after it.
+        assert_eq!(named("", 4), "");
+        assert_eq!(named("", 0x100), "");
+        assert_eq!(profile_name(None, 0), "P1");
     }
 
     #[test]

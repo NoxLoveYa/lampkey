@@ -47,6 +47,8 @@ The light for the Fn layer reads that Fn is held, and asks the keyboard what its
 
 While Lampkey's window shows the picture of a Wooting, it reads from the keyboard what its keys are set to in the active profile, to label them. The labels are shown in that window only and are not saved or sent anywhere. The text of a key that types text is never shown.
 
+The active profile's name and settings are read while the window shows the keyboard. They are shown in that window only and are not saved or sent anywhere.
+
 ## Build from source
 
 You need Windows, and Rust 1.95 or newer.
