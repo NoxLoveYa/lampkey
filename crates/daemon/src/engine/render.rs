@@ -134,10 +134,11 @@ impl Engine {
     /// For a daemon that leaves the boards as they are: nothing would wake one left dim or dark, so the look goes
     /// out once at full light.
     pub(super) fn leave_lit(&mut self) {
-        if !self.sleep.full_at_once() {
-            return;
-        }
-        let ids: Vec<DeviceId> = self.scenes.keys().cloned().collect();
+        self.sleep.full_at_once();
+        // Also a board still waiting for room to take the end of a fade.
+        let revision = self.sleep.revision();
+        let behind = self.scenes.iter().filter(|(_, s)| s.lit != revision);
+        let ids: Vec<DeviceId> = behind.map(|(id, _)| id.clone()).collect();
         for id in ids {
             self.put_scene(&id, true);
         }
