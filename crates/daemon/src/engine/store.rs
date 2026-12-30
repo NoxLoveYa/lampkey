@@ -164,7 +164,7 @@ mod tests {
     use super::*;
 
     fn key() -> DeviceKey {
-        DeviceKey::new(0x1400, Some("S1"), 0)
+        DeviceKey::new((0x31E3, 0x1400), Some("S1"), 0)
     }
 
     /// Every record of the test process, so a test can look for its own line (it names its own temp folder).

@@ -294,7 +294,7 @@ fn resolve_layout(
 }
 
 pub fn key_of(info: &DeviceInfo) -> DeviceKey {
-    DeviceKey::new(info.usb.1, info.serial.as_deref(), info.index)
+    DeviceKey::new(info.usb, info.serial.as_deref(), info.index)
 }
 
 /// Adds or updates the device `info` describes. A known device keeps its frame, remapped when the layout changed.

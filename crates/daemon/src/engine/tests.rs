@@ -645,7 +645,7 @@ fn a_board_inserted_ahead_in_the_enumeration_keeps_its_identity() {
         device: Rig::id("A"),
         color: RED,
     });
-    let key = DeviceKey::new(PID, None, 0);
+    let key = DeviceKey::new((VID, PID), None, 0);
     assert_eq!(remembered(&r).find(&key).unwrap().layout_id, "iso");
 
     // B joins the SDK's list ahead of A.
@@ -764,7 +764,7 @@ fn remembered(r: &Rig) -> DevicesFile {
 }
 
 fn key_a() -> DeviceKey {
-    DeviceKey::new(PID, Some("A"), 0)
+    DeviceKey::new((VID, PID), Some("A"), 0)
 }
 
 #[test]
