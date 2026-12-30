@@ -16,8 +16,11 @@ use super::{
 };
 use crate::{
     LightingCard, LightingState as HeadState, LightingUi, MainWindow, MenuRow, Screen,
-    draw::Framing, layer_view, preset_list, presets::Entry, roles, sample,
+    devices::brand, draw::Framing, layer_view, preset_list, presets::Entry, sample,
 };
+
+/// The button and the row that switch the light on again.
+pub(super) const LIGHT_ON: &str = "Turn the light on";
 
 /// The area `lighting`: `ui/lighting`.
 pub(crate) struct Lighting;
@@ -102,8 +105,9 @@ impl Area for Lighting {
 fn sub_line(head: &Head, layers: &[Layer], description: Option<&str>) -> (String, &'static str) {
     if let Some(trouble) = &head.trouble {
         return match trouble {
-            Trouble::NoKeyboard => (
-                "No keyboard connected. Plug one in and this look lights it.".to_owned(),
+            Trouble::NoKeyboard => (brand::NONE_FOUND.to_owned(), brand::TELL_US),
+            Trouble::Unplugged => (
+                "Your keyboard is unplugged. Plug it in and this look lights it.".to_owned(),
                 "Keyboard setup",
             ),
             Trouble::NoDriver { offered: true } => (
@@ -115,13 +119,16 @@ fn sub_line(head: &Head, layers: &[Layer], description: Option<&str>) -> (String
                 "",
             ),
             Trouble::Device(why) => (sentence(why), "Try again"),
+            Trouble::LightOff => ("The light is off.".to_owned(), LIGHT_ON),
         };
     }
     let line = if head.first_run {
         "Click a picture below. Your keyboard changes right away.".to_owned()
     } else {
         match (&head.state, description) {
-            (LookState::Preset { .. }, _) => "Preset. Not in My looks yet.".to_owned(),
+            (LookState::Preset { .. }, _) => {
+                "It stays on your keyboard. Save it to keep it in My looks.".to_owned()
+            }
             (LookState::Edited, _) => "Changed, not saved yet".to_owned(),
             (LookState::Saved, Some(text)) => text.to_owned(),
             (LookState::Saved, None) => layer_names(layers),
@@ -194,7 +201,13 @@ impl App {
             ui.set_state(state);
             ui.set_sub(sub.as_str().into());
             ui.set_sub_action(action.into());
+            let short = match action {
+                brand::TELL_US => brand::TELL_US_SHORT,
+                _ => action,
+            };
+            ui.set_sub_action_short(short.into());
             ui.set_trouble(head.trouble.is_some());
+            ui.set_light_off(head.trouble == Some(Trouble::LightOff));
             ui.set_paused(paused);
             ui.set_chosen_look(chosen_look);
             ui.set_chosen_preset(chosen_preset);
@@ -227,7 +240,6 @@ impl App {
             .map(|look| LightingCard {
                 name: look.name.as_str().into(),
                 note: if look.not_saved { "Not saved" } else { "" }.into(),
-                ..LightingCard::default()
             })
             .collect();
         sync_model(&self.state.borrow().lighting.looks, cards);
@@ -273,11 +285,8 @@ impl App {
                     continue;
                 }
                 keys.push(key.to_owned());
-                let parts = roles::made_of(&layers);
                 cards.push(LightingCard {
                     name: name.into(),
-                    made: roles::row(&parts),
-                    made_text: roles::words(&parts).into(),
                     ..LightingCard::default()
                 });
                 covers.push(CoverSpec {
@@ -341,7 +350,14 @@ impl App {
     /// The one way out of the trouble the head tells.
     fn trouble_action(&self) {
         match self.look_head().trouble {
-            Some(Trouble::NoKeyboard) => self.go(Screen::Keyboard),
+            Some(Trouble::NoKeyboard) => {
+                if let Err(e) = self.host.open_url(brand::FORM) {
+                    log::error!("cannot open {}: {e}", brand::FORM);
+                    self.show_error("Couldn't open the link in your browser.");
+                }
+            }
+            Some(Trouble::Unplugged) => self.go(Screen::Keyboard),
+            Some(Trouble::LightOff) => self.switch_light(true),
             Some(Trouble::NoDriver { .. }) => {
                 let device = self.state.borrow().selected.clone();
                 if let Some(device) = device {
@@ -393,7 +409,15 @@ mod tests {
         );
         assert_eq!(
             line(LookState::Saved, Some(Trouble::NoKeyboard), None).1,
+            "Tell us which one you have"
+        );
+        assert_eq!(
+            line(LookState::Saved, Some(Trouble::Unplugged), None).1,
             "Keyboard setup"
+        );
+        assert_eq!(
+            line(preset(), Some(Trouble::LightOff), None),
+            ("The light is off.".into(), LIGHT_ON)
         );
         let driver = |offered| Some(Trouble::NoDriver { offered });
         assert_eq!(
@@ -403,7 +427,7 @@ mod tests {
         assert_eq!(line(LookState::Saved, driver(false), None).1, "");
         assert_eq!(
             line(preset(), None, Some("Pink.")).0,
-            "Preset. Not in My looks yet."
+            "It stays on your keyboard. Save it to keep it in My looks."
         );
         assert_eq!(
             line(LookState::Edited, None, Some("Pink.")).0,

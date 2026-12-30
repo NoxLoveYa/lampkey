@@ -34,14 +34,16 @@ export global KeyboardUi {
     // The button in the bar: the keyboard in use, or the trouble with it.
     in property <string> button-text: "No keyboard";
     in property <bool> trouble;
+    // The light is switched off.
+    in property <bool> light-off;
     in property <[MenuRow]> button-rows;
     callback button-picked(int);
     // The keyboard's own profile as saved on it, while it tells it: whether it has Tachyon mode on, and all of it on one
     // line.
     in property <bool> tachyon;
     in property <string> button-tip;
-    // How much of the light that profile leaves and where to raise it, for the bulb in the bar. Empty: all of it, or
-    // not known.
+    // How much of the light that profile leaves and where to raise it, for the bulb in the bar. Empty: all of it, not
+    // known, or the light is switched off.
     in property <string> dimmed;
     // The bulb writes it; `src/app/devices.rs` closes it for a press in the window and for another board or profile.
     in-out property <BulbNote> bulb-note;

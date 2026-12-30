@@ -1,4 +1,4 @@
-import { Choice, Dialog, Ground, Segments, Switch, Words } from "@nuk/nuk.slint";
+import { Choice, Dialog, Ground, Label, Segments, Switch, Words } from "@nuk/nuk.slint";
 import { Tokens } from "../tokens.slint";
 import { SettingsDialog, SettingsUi } from "state.slint";
 
@@ -51,27 +51,27 @@ export component SettingsDialogs inherits Rectangle {
         open: SettingsUi.dialog == SettingsDialog.sleep;
         wide: true;
         title: "Sleep mode";
-        text: "In minutes without use. A key brings the light back, but not on the lock screen; a gamepad never does. In an administrator window, only the plain keys of a Wooting with recent firmware do.";
+        text: "When you stop typing, the light dims and then goes off. Any key brings it back.";
         main: "Done";
         cancel: "";
         accepted => { SettingsUi.dialog = SettingsDialog.none; }
         cancelled => { SettingsUi.dialog = SettingsDialog.none; }
 
         SleepChoice {
-            title: "Dim the light after";
+            title: "Dim after, in minutes";
             current: SettingsUi.dim;
             picked(i) => { SettingsUi.dim-picked(i); }
         }
 
         SleepChoice {
-            title: "Turn it off after";
+            title: "Turn off after, in minutes";
             current: SettingsUi.off;
             picked(i) => { SettingsUi.off-picked(i); }
         }
 
         SleepChoice {
-            title: "Effect";
-            choices: [{ text: "Fade" }, { text: "Center" }, { text: "Top down" }, { text: "From the key" }];
+            title: "How it goes";
+            choices: [{ text: "Fade" }, { text: "To the middle" }, { text: "Top to bottom" }, { text: "From your key" }];
             current: SettingsUi.effect;
             picked(i) => { SettingsUi.effect-picked(i); }
         }
@@ -81,7 +81,7 @@ export component SettingsDialogs inherits Rectangle {
             spacing: 8px;
 
             Words {
-                text: "Wake with";
+                text: "Also wake it with";
                 font-weight: Tokens.weight-strong;
             }
 
@@ -106,6 +106,20 @@ export component SettingsDialogs inherits Rectangle {
                     checked: SettingsUi.wake-unlock;
                     toggled(on) => { SettingsUi.wake-unlock-toggled(on); }
                 }
+            }
+        }
+
+        // Beside "Done": it hangs into the row of the buttons, which is 22px below and 40px high.
+        Rectangle {
+            height: 0px;
+
+            Label {
+                x: 0px;
+                y: 22px + (40px - self.height) / 2;
+                width: 320px;
+                height: self.preferred-height;
+                text: "A key may not wake it on the lock screen or in an administrator window.";
+                wrap: word-wrap;
             }
         }
     }

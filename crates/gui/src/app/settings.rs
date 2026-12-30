@@ -12,7 +12,9 @@ use super::{
     area::{Area, on},
     stage::to_color,
 };
-use crate::{LicenceLine, MainWindow, MenuRow, Screen, SettingsUi, Tokens, layer_view};
+use crate::{
+    LicenceLine, MainWindow, MenuRow, Screen, SettingsUi, Tokens, devices::brand, layer_view,
+};
 
 mod licences;
 
@@ -161,6 +163,7 @@ impl App {
             ui.set_lock_light(settings.lock_light);
             ui.set_profile_light(settings.profile_light);
             ui.set_lock_colour(to_color(settings.lock_color));
+            ui.set_keys_need(brand::KEYS_NEED.into());
             ui.set_updates(settings.check_sdk_updates);
             ui.set_log(LOG_NAMES[log as usize].into());
             ui.set_logs(rows(&LOG_NAMES, log as usize));

@@ -36,7 +36,8 @@ use crate::{
 /// 17: `Event::Labels::profile`.
 /// 18: `Settings::profile_light`.
 /// 19: `BoardProfile::brightness`.
-pub const PROTOCOL: u32 = 19;
+/// 20: `Request::SetLight` and `Event::Light`.
+pub const PROTOCOL: u32 = 20;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
@@ -196,6 +197,11 @@ pub enum Request {
     GetSettings,
     /// Validates, applies and stores. Reply: `Ok`, or `Error` for an invalid value.
     SetSettings(Settings),
+
+    /// Switches the light of every keyboard off or on, as the tray's "Light on" does. Nothing else brings it back but
+    /// this and a new start of the daemon, which begins with the light on. Reply: `Ok`, or `Applied` when it holds
+    /// but a keyboard did not get it; `Event::Light` follows a change.
+    SetLight(bool),
 
     /// Vendor SDK install flow (protocol 4). Order of the GUI, which owns the download (the daemon code path never
     /// builds the HTTP client): `UnloadProvider` (when updating or removing a loaded SDK), install or delete the files with the
@@ -645,6 +651,7 @@ mod tests {
             Request::RevertProfile,
             Request::GetSettings,
             Request::SetSettings(Settings::default()),
+            Request::SetLight(false),
         ];
         for r in requests {
             roundtrip(r);
@@ -678,6 +685,7 @@ mod tests {
                 keys_down: vec![],
             }),
             Response::Event(Event::ProfilesChanged),
+            Response::Event(Event::Light(false)),
             Response::Event(Event::ActiveProfile(ActiveProfile {
                 id: pid("p2"),
                 unsaved: false,
@@ -710,9 +718,9 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_19() {
+    fn protocol_is_20() {
         // A GUI built for protocol 3, or 7 (before the space bar slots), must be told to restart.
-        assert_eq!(PROTOCOL, 19);
+        assert_eq!(PROTOCOL, 20);
         let seven = DaemonInfo {
             protocol: 7,
             app_version: "0.1.0".into(),

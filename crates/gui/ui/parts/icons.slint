@@ -1,7 +1,10 @@
 // The icons only Lampkey has; the others are `Icons` of the kit.
 export global LedIcons {
     out property <string> kbd: "M4.5 6h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM6.5 10h1M10.5 10h1M14.5 10h1M8 14h8";
-    out property <string> bulb: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.700 10.700c.8.700 1.200 1.400 1.200 2.300h5c0-.9.400-1.600 1.200-2.300A6 6 0 0 0 12 3z";
+
+    // The light of the keyboards: a bulb, and the same one switched off.
+    out property <string> light: "M9.6 17h4.8M10.6 20.500h2.8M9.6 17v-1.200c0-.9-.4-1.600-1-2.200a5.7 5.7 0 1 1 6.8 0c-.6.6-1 1.300-1 2.200V17";
+    out property <string> light-off: "M9.6 17h4.8M10.6 20.500h2.8M9.6 17v-1.200c0-.9-.4-1.600-1-2.200a5.7 5.7 0 0 1-1.700-6.800M9.500 3.700a5.7 5.7 0 0 1 7.700 7.700M14.400 14.400V17M3.500 3.500l17 17";
 
     // The roles of a layer (`role.slint`): the ground, what moves over it, a colour on it, a pressed key. Painted: `brush`.
     out property <string> role-base: "M12 6l9 6-9 6-9-6 9-6z";

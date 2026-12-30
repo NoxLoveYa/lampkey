@@ -76,7 +76,10 @@ pub enum LookState {
 /// What keeps the lighting off the keyboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trouble {
+    /// None that Lampkey can light was found.
     NoKeyboard,
+    /// The keyboard it lights is unplugged.
+    Unplugged,
     /// The vendor SDK of the keyboard is not installed.
     NoDriver {
         /// There is a download that fixes it.
@@ -84,6 +87,8 @@ pub enum Trouble {
     },
     /// The keyboard failed, in the daemon's words.
     Device(String),
+    /// The light is switched off, here or in the tray. Told last: with any other trouble there is none to switch on.
+    LightOff,
 }
 
 /// The head of Lighting (5.1).
@@ -324,7 +329,7 @@ impl App {
                 LookAction::Rename => ("Rename", icons.get_edit()),
                 LookAction::Duplicate => ("Duplicate", icons.get_copy()),
                 LookAction::SaveAsPreset => ("Save as a preset", icons.get_presets()),
-                LookAction::Export => ("Export", icons.get_download()),
+                LookAction::Export => ("Export", icons.get_upload()),
                 LookAction::Delete => ("Delete", icons.get_trash()),
             };
             MenuRow {
@@ -620,12 +625,13 @@ impl App {
             .as_ref()
             .and_then(|id| s.devices.iter().find(|d| &d.id == id));
         let trouble = match device.map(|d| (d, &d.status)) {
-            None | Some((_, DeviceStatus::Disconnected)) => Some(Trouble::NoKeyboard),
+            None => Some(Trouble::NoKeyboard),
+            Some((_, DeviceStatus::Disconnected)) => Some(Trouble::Unplugged),
             Some((d, DeviceStatus::SdkMissing)) => Some(Trouble::NoDriver {
                 offered: crate::devices::install_offer(d).is_some(),
             }),
             Some((_, DeviceStatus::Error(why))) => Some(Trouble::Device(why.clone())),
-            Some(_) => None,
+            Some(_) => s.light_off.then_some(Trouble::LightOff),
         };
         Head {
             id: id.cloned(),

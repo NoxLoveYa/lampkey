@@ -233,7 +233,10 @@ fn nothing_is_asked_before_the_button_and_the_list_once() {
         ("5 presets", "")
     );
     assert_eq!(card_line(&on.c, "Sunrise"), "Warm light over a calm base.");
-    assert_eq!(card_line(&on.c, "Numpad glow"), "2 keys need a place");
+    assert_eq!(
+        card_line(&on.c, "Numpad glow"),
+        "2 keys don't fit your 60HE+"
+    );
     settle();
     shot_both("presets-online", &on.c.window);
 
@@ -321,7 +324,7 @@ fn use_downloads_first_and_choose_keys_waits_for_the_file() {
     assert_eq!(on.c.app.look_head().state, used("profile/sunrise"));
     assert_eq!(on.c.draft().layers.len(), 2);
 
-    // Painted keys without a place: its page leads to them, and leaving there changes nothing.
+    // Painted keys that don't fit: its page leads to them, and leaving there changes nothing.
     let before = on.c.draft();
     open(&on.c, "online/effect/numpad-glow");
     settle();
@@ -330,10 +333,11 @@ fn use_downloads_first_and_choose_keys_waits_for_the_file() {
     let page = on.detail();
     assert_eq!(
         (page.get_main().as_str(), page.get_main_enabled()),
-        ("Choose keys", true)
+        ("Use", true)
     );
-    page.invoke_main_clicked();
-    assert!(!page.get_main_enabled());
+    assert!(page.get_misfit() && page.get_can_place());
+    page.invoke_place();
+    assert!(!page.get_main_enabled() && page.get_misfit() && !page.get_can_place());
     on.run();
     assert_eq!(nav(&on.c.window).get_screen(), Screen::Match);
     let keys = on.c.window.global::<MatchUi>();
@@ -347,7 +351,7 @@ fn use_downloads_first_and_choose_keys_waits_for_the_file() {
     assert_eq!(nav(&on.c.window).get_screen(), Screen::Preset);
     assert_eq!(on.c.draft(), before);
 
-    on.detail().invoke_main_clicked();
+    on.detail().invoke_place();
     on.c.pump();
     keys.invoke_leave_rest();
     keys.invoke_use();

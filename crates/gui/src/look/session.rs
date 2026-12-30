@@ -26,7 +26,10 @@ use led_core::{
 
 pub use messages::{Notice, Out, Tag};
 
-use self::{cards::Making, manage::Deleted};
+use self::{
+    cards::{Before, Making},
+    manage::Deleted,
+};
 use super::{
     drafts::{Drafts, Unsaved},
     in_use::{InUse, Made},
@@ -103,6 +106,10 @@ pub struct Session {
     told_use: Option<String>,
     /// The name to say once the daemon has it on the keyboard.
     announce: Option<String>,
+    /// What was on the keyboard before the last "Use" of a preset that changed it: where its "Undo" goes.
+    before: Option<Before>,
+    /// Something else was chosen since that "Use": a message from now on does not offer the way back.
+    before_old: bool,
     undone: Option<Unsaved>,
     /// The edits "Undo changes" took from a profile still being made, by its number.
     undone_making: Option<(u64, Profile)>,
@@ -152,6 +159,8 @@ impl Session {
             sweep_listed: false,
             told_use: None,
             announce: None,
+            before: None,
+            before_old: false,
             undone: None,
             undone_making: None,
             kept: None,
@@ -386,6 +395,7 @@ impl Session {
             if moved {
                 self.current = active.clone();
                 self.changed = true;
+                self.before_old = true;
             }
             if moved || first {
                 self.preview();

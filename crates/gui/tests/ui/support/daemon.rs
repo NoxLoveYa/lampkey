@@ -355,6 +355,7 @@ impl Fake {
                 self.settings = s.clone();
                 (Response::Ok, vec![])
             }
+            Request::SetLight(on) => (Response::Ok, vec![Incoming::Event(Event::Light(*on))]),
             _ => (Response::Ok, vec![]),
         }
     }

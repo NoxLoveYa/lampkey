@@ -6,7 +6,7 @@ import { LedIcons } from "../parts/icons.slint";
 // The keyboard in the bar: which one the light goes to, and the way to its setup.
 export component KeyboardButton inherits MenuButton {
     max-width: Tokens.narrow ? 280px : 360px;
-    icon: KeyboardUi.trouble ? Icons.alert : LedIcons.kbd;
+    icon: KeyboardUi.trouble ? Icons.alert : KeyboardUi.light-off ? LedIcons.light-off : LedIcons.kbd;
     text: KeyboardUi.button-text;
     tip: KeyboardUi.button-tip;
     strong: true;
@@ -102,7 +102,7 @@ component DimmedButton inherits Control {
     animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
 
     Icon {
-        glyph: LedIcons.bulb;
+        glyph: LedIcons.light;
         tint: Tokens.ink;
     }
 
@@ -113,7 +113,7 @@ component DimmedButton inherits Control {
 }
 
 // A bulb before the keyboard's name while the profile saved on it leaves less than the full light, which the board
-// takes from whatever is sent to it. It takes no room otherwise.
+// takes from whatever is sent to it, and the light is not switched off. It takes no room otherwise.
 export component DimmedBulb inherits Rectangle {
     // The bulb has the focus: it goes with it.
     property <bool> held;

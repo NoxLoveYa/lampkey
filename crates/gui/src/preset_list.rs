@@ -182,8 +182,8 @@ pub enum CardLine {
     Needs(String),
     /// The button becomes Customise.
     OnKeyboard,
-    /// "7 keys need a place".
-    KeysNeedPlace(usize),
+    /// "7 keys don't fit your 60HE".
+    KeysDontFit(usize),
     /// The description, or the author.
     Text(String),
 }
@@ -195,7 +195,7 @@ pub fn card_line(card: &Card, on_keyboard: bool, homeless: usize) -> CardLine {
     } else if on_keyboard {
         CardLine::OnKeyboard
     } else if homeless > 0 {
-        CardLine::KeysNeedPlace(homeless)
+        CardLine::KeysDontFit(homeless)
     } else {
         let author = || card.author.as_ref().map(|by| format!("By {by}"));
         CardLine::Text(card.description.clone().or_else(author).unwrap_or_default())
@@ -253,7 +253,7 @@ mod tests {
         let mut card = card("profile/wasd-focus");
         let description = card.description.clone().unwrap();
         assert_eq!(card_line(&card, false, 0), CardLine::Text(description));
-        assert_eq!(card_line(&card, false, 7), CardLine::KeysNeedPlace(7));
+        assert_eq!(card_line(&card, false, 7), CardLine::KeysDontFit(7));
         assert_eq!(card_line(&card, true, 7), CardLine::OnKeyboard);
         card.needs = Some("0.4".into());
         assert_eq!(card_line(&card, true, 7), CardLine::Needs("0.4".into()));

@@ -43,13 +43,13 @@ All of them go to GitHub, except the SDK download when the vendor hosts it elsew
 
 Reactive effects, the lights for Caps Lock and locked keys, the sleep mode and the live picture in Lampkey's window read key presses while they are on. The keys are processed on this PC. They are not logged, saved or sent anywhere.
 
-The light for the Fn layer reads that Fn is held, and asks the keyboard what its Fn layer holds. Nothing of it is saved or sent anywhere. It needs a Wooting whose firmware reports keys.
+The light for the Fn layer reads that Fn is held, and asks the keyboard what its Fn layer holds. Nothing of it is saved or sent anywhere. It needs a Wooting whose firmware reports keys, and only one of its model connected.
 
-The light for profile changes reads that a key which switches the keyboard's profile was let go, not which key it was, and then asks the keyboard about its active profile. It also asks when the keyboard is plugged in or the PC comes back, and it does all this with no window open too. Nothing of it is saved or sent anywhere. It needs a Wooting whose firmware reports keys. A profile switched in Wootility does not blink.
+The light for profile changes reads that a key which switches the keyboard's profile was let go, not which key it was, and then asks the keyboard about its active profile. It also asks when the keyboard is plugged in or the PC comes back, and it does all this with no window open too. Nothing of it is saved or sent anywhere. It needs a Wooting whose firmware reports keys, and only one of its model connected. A profile switched in Wootility does not blink. While the light is switched off ("Light on" in the tray), no key blinks and nothing is read or asked for it.
 
 While Lampkey's window shows the picture of a Wooting, it reads from the keyboard what its keys are set to in the active profile, to label them. The labels are shown in that window only and are not saved or sent anywhere. The text of a key that types text is never shown.
 
-The active profile's name and settings are read while the window shows the keyboard. They are shown in that window only and are not saved or sent anywhere. A Wooting dims whatever a program sends by the brightness saved in its profile (Wootility turns it down with Tachyon mode). A bulb next to the keyboard's name says when that leaves less than the full light, and how much; raise it in Wootility. The keyboard drawn in the window stays at full light.
+The active profile's name and settings are read while the window shows the keyboard. They are shown in that window only and are not saved or sent anywhere. A Wooting dims whatever a program sends by the brightness saved in its profile (Wootility turns it down with Tachyon mode). While the light is on, a bulb next to the keyboard's name says when that leaves less than the full light, and how much; raise it in Wootility. The keyboard drawn in the window stays at full light.
 
 ## Build from source
 

@@ -1,7 +1,7 @@
 import { AboutSlint, Palette } from "std-widgets.slint";
 import { Tokens } from "../tokens.slint";
 import {
-    Button, ButtonKind, ColourField, Icons, MenuButton, ScrollArea, Segments, Slider, Switch, GroupTitle, Label, Soft, Words, Head,
+    Button, ButtonKind, ColourField, Icon, Icons, MenuButton, ScrollArea, Segments, Slider, Switch, GroupTitle, Label, Soft, Words, Head,
     PageBody, PageScreen, Columns
 } from "@nuk/nuk.slint";
 import { Screen, Nav } from "../shell/state.slint";
@@ -18,8 +18,6 @@ component Pages inherits Segments {
 component Setting inherits Rectangle {
     in property <string> title;
     in property <string> help;
-    // A help too long for one line goes on to a second.
-    in property <bool> wraps;
 
     height: 60px;
 
@@ -41,7 +39,6 @@ component Setting inherits Rectangle {
             Label {
                 min-width: 0px;
                 text: root.help;
-                wrap: root.wraps ? word-wrap : no-wrap;
                 overflow: elide;
             }
         }
@@ -200,7 +197,6 @@ export component SettingsScreen inherits PageScreen {
                             cross-axis-self-alignment: center;
                             text: "Set times";
                             small: true;
-                            enabled: SettingsUi.sleep;
                             clicked => { SettingsUi.dialog = SettingsDialog.sleep; }
                         }
 
@@ -218,8 +214,7 @@ export component SettingsScreen inherits PageScreen {
 
                     Setting {
                         title: "Show the Fn layer";
-                        help: "Hold Fn: the keys with a function light up. Lampkey reads that Fn is held and asks the keyboard for its Fn layer. Nothing is saved or sent anywhere. Needs a Wooting whose firmware reports keys.";
-                        wraps: true;
+                        help: "While you hold Fn, the keys that do something light up.";
 
                         Switch {
                             cross-axis-self-alignment: center;
@@ -231,8 +226,7 @@ export component SettingsScreen inherits PageScreen {
 
                     Setting {
                         title: "Show Caps Lock";
-                        help: "Lit while Caps Lock is on. Listens to key presses system-wide, nothing is stored.";
-                        wraps: true;
+                        help: "The key lights up while Caps Lock is on.";
 
                         ColourField {
                             cross-axis-self-alignment: center;
@@ -256,7 +250,7 @@ export component SettingsScreen inherits PageScreen {
 
                     Setting {
                         title: "Show locked keys";
-                        help: "Keys turned off by Key Lock go dark, or take a colour. Needs a Wooting whose firmware reports keys, and only one of its model. Can miss a lock pressed while Lampkey is not listening: to start over, unlock all keys, then turn this off and on.";
+                        help: "Keys that Key Lock turned off go dark, or take a colour.";
 
                         ColourField {
                             cross-axis-self-alignment: center;
@@ -287,6 +281,45 @@ export component SettingsScreen inherits PageScreen {
                             name: "Show profile changes";
                             checked: SettingsUi.profile-light;
                             toggled(on) => { SettingsUi.profile-light-toggled(on); }
+                        }
+                    }
+
+                    // Said once for all of them.
+                    HorizontalLayout {
+                        padding-top: 10px;
+                        spacing: 9px;
+
+                        VerticalLayout {
+                            alignment: start;
+
+                            Icon {
+                                size: 16px;
+                                glyph: Icons.info;
+                                tint: Tokens.soft;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 6px;
+
+                            Label {
+                                min-width: 0px;
+                                text: "To do this, Lampkey reads key presses in every app, hears when a profile key is let go, and asks your keyboard about Fn and its profile. All of it stays on this PC and is never saved or sent.";
+                                wrap: word-wrap;
+                            }
+
+                            Label {
+                                min-width: 0px;
+                                text: SettingsUi.keys-need;
+                                wrap: word-wrap;
+                            }
+
+                            Label {
+                                min-width: 0px;
+                                text: "Lampkey can miss a key you lock while it is closed or the PC is locked. Then unlock all keys and turn Show locked keys off and on.";
+                                wrap: word-wrap;
+                            }
                         }
                     }
                 }

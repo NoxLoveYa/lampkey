@@ -7,6 +7,7 @@
 //! its keys alone, not the name and settings of its profile: asked once as it comes, then only as a key that switches
 //! its profile is let go. Such a key that took the board to another profile has the key of that profile blink. A board
 //! that neither a window shows nor that light follows is asked nothing, and what a board told is kept in memory only.
+//! While the light is switched off the light for profiles is too: it follows no board and no key blinks.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -563,6 +564,11 @@ impl Engine {
         due.map(|due| self.legends.wake_for(due))
     }
 
+    /// Whether the key of a new profile is to blink: the setting is on and the light is not switched off.
+    pub(super) fn blinks_profiles(&self) -> bool {
+        self.light && self.profiles.settings().profile_light
+    }
+
     /// Whether a key of `id` could blink now: it can be asked, and tells that a profile key is let go.
     pub(super) fn can_blink(&self, id: &DeviceId) -> bool {
         self.askable(id)
@@ -581,7 +587,7 @@ impl Engine {
 
     /// A key that switches the profile was let go on the followed board `id`.
     pub(super) fn profile_switched(&mut self, id: &DeviceId) {
-        let light = self.profiles.settings().profile_light;
+        let light = self.blinks_profiles();
         let now = self.legends.now();
         if let Some(watch) = self.legends.boards.get_mut(id) {
             watch.switched(light, now);
@@ -589,10 +595,10 @@ impl Engine {
         self.update_legends();
     }
 
-    /// The boards to follow: the one a window shows, and with the light for profiles on every one that tells of its
+    /// The boards to follow: the one a window shows, and while a new profile is to blink every one that tells of its
     /// keys and can be asked.
     fn follow_boards(&mut self, now: Instant) {
-        let on = self.profiles.settings().profile_light;
+        let on = self.blinks_profiles();
         let tells = |d: &&Device| {
             d.live.as_ref().is_some_and(|live| {
                 let factory = self.slots[live.slot].factory;

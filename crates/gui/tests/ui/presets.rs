@@ -289,7 +289,7 @@ fn the_chips_the_search_and_the_filter_narrow_the_page_together() {
     assert!(!ui.get_filtered());
     ui.invoke_source_picked(YOURS);
     assert_eq!(shown(), ["Studio keys"]);
-    assert_eq!(card_line(&c, "Studio keys"), "13 keys need a place");
+    assert_eq!(card_line(&c, "Studio keys"), "13 keys don't fit your 60HE+");
     ui.invoke_filter_picked(6);
     assert!(shown().is_empty(), "13 of its keys are not on this board");
     ui.invoke_empty_clicked();

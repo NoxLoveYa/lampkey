@@ -59,8 +59,8 @@ pub enum Notice {
     SavedAsNew { name: String },
     /// Changes to a preset that was still being made at the last close are the look `name` now.
     Recovered { name: String },
-    /// What was asked for with `say_when_on_keyboard` is on the keyboard.
-    OnKeyboard { name: String },
+    /// What was asked for with `say_when_on_keyboard` is on the keyboard. With `undo`, the toast calls `undo_use`.
+    OnKeyboard { name: String, undo: bool },
     /// The changes are only in memory. Stays until the next good write.
     DraftNotWritten { name: String, why: String },
     /// Every draft is on disk again.

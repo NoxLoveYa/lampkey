@@ -16,6 +16,7 @@ use slint::{
 use super::{
     App, Tag,
     area::{Area, on},
+    lighting::LIGHT_ON,
     stage::{StageInput, StageView},
 };
 use crate::{
@@ -339,6 +340,8 @@ impl App {
             return;
         };
         let icon = window.global::<Icons<'_>>().get_sliders();
+        let own = window.global::<LedIcons<'_>>();
+        let light_off = self.told_light_off();
         let profile = self.shown_profile();
         // Another board has no profile to show until it has told its own, so the profile's number tells both.
         let of = profile.as_ref().map(|p| p.id);
@@ -356,7 +359,15 @@ impl App {
             rows.push(MenuRow {
                 text: format!("Profile: {}", devices::profile_name(profile)).into(),
                 sub: devices::profile_facts(profile).into(),
-                icon: window.global::<LedIcons<'_>>().get_kbd(),
+                icon: own.get_kbd(),
+                gap: true,
+                ..MenuRow::default()
+            });
+        }
+        if light_off {
+            rows.push(MenuRow {
+                text: LIGHT_ON.into(),
+                icon: own.get_light(),
                 gap: true,
                 ..MenuRow::default()
             });
@@ -372,15 +383,20 @@ impl App {
         let shown = s.devices.iter().find(in_use).or(s.devices.first());
         let ui = window.global::<KeyboardUi<'_>>();
         let device = shown.map_or("No keyboard", |d| d.name.as_str());
-        let name = profile.as_ref().map_or("", |p| p.name.as_str());
+        // Dark is the first thing to know of it; the profile is in the tip and the menu.
+        let name = match &profile {
+            _ if light_off => "light off",
+            profile => profile.as_ref().map_or("", |p| p.name.as_str()),
+        };
         let text = match name {
             "" => device.into(),
             name => format!("{device} \u{b7} {name}"),
         };
         ui.set_button_text(text.into());
         ui.set_tachyon(profile.as_ref().is_some_and(|p| p.tachyon));
-        let dimmed = profile.as_ref().map(devices::dimmed_note);
-        let dimmed = dimmed.unwrap_or_default();
+        // Switched off, there is no light to leave less of.
+        let lit = profile.as_ref().filter(|_| !light_off);
+        let dimmed = lit.map(devices::dimmed_note).unwrap_or_default();
         // The note was opened about the profile before, also where its words are the same.
         if other_profile || dimmed.is_empty() {
             ui.set_bulb_note(BulbNote::Closed);
@@ -394,14 +410,43 @@ impl App {
         });
         ui.set_button_tip(tip.unwrap_or_default().into());
         ui.set_trouble(shown.is_none_or(|d| !devices::is_usable(d)));
+        ui.set_light_off(light_off);
         update_rows(&s.keyboard.rows, rows);
+    }
+
+    /// The light is switched off, and there is a keyboard it could shine on: without one that is the news.
+    fn told_light_off(&self) -> bool {
+        let usable = self
+            .selected_entry()
+            .is_some_and(|d| devices::is_usable(&d));
+        usable && self.state.borrow().light_off
+    }
+
+    /// Asks the daemon to switch the light of the keyboards; its event says that it is.
+    pub(crate) fn switch_light(&self, on: bool) {
+        self.send(Request::SetLight(on), Tag::SetLight);
+    }
+
+    /// The light was switched, here or in the tray.
+    pub(crate) fn light_switched(&self, on: bool) {
+        let was_off = std::mem::replace(&mut self.state.borrow_mut().light_off, !on);
+        if was_off == on {
+            self.sync_device_rows();
+        }
     }
 
     /// The menu of the button in the bar: the keyboards, then the setup. One that cannot be lit yet opens its setup.
     fn keyboard_picked(&self, i: usize) {
-        // The row of the profile is the one after the keyboards, while there is one.
-        if i == self.state.borrow().devices.len() && self.shown_profile().is_some() {
-            return self.tell_profile();
+        // After the keyboards come the row of the profile and the one of the light, while there is one.
+        let mut after = self.state.borrow().devices.len();
+        if self.shown_profile().is_some() {
+            if i == after {
+                return self.tell_profile();
+            }
+            after += 1;
+        }
+        if self.told_light_off() && i == after {
+            return self.switch_light(true);
         }
         let entry = self.state.borrow().devices.get(i).cloned();
         match entry {
