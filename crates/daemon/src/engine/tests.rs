@@ -10,7 +10,7 @@ use std::{
 };
 
 use led_core::{
-    DeviceId, Frame, KeyId, LayoutStatus, Rgb,
+    BoardEvent, DeviceId, Frame, KeyId, LayoutStatus, Rgb,
     device::{DeviceEntry, DeviceStatus, Event, LayoutCheckState, Topic},
     devices_file::{DeviceKey, DevicesFile, LayoutSource},
     ipc::{Request, Response},
@@ -121,6 +121,21 @@ impl Rig {
         event(UsbId { vid: VID, pid: PID })
     }
 
+    /// The event of the board `key`, with its own product id.
+    fn usb_of(&self, key: &str, event: fn(UsbId) -> UsbEvent) -> UsbEvent {
+        let state = self.fake.state();
+        let pid = state.boards.iter().find(|b| b.key == key).unwrap().pid;
+        event(UsbId { vid: VID, pid })
+    }
+
+    /// What the input window says of the key lock of the board with this product id.
+    fn lock(&self, pid: u16, at: (u8, u8), locked: bool) {
+        let usb = (VID, pid);
+        self.engine
+            .board_event(BoardEvent::Lock { usb, at, locked });
+        self.devices();
+    }
+
     /// What `present_usb` would list: every plugged fake board.
     fn present(&self) -> Option<Vec<UsbId>> {
         let state = self.fake.state();
@@ -145,13 +160,13 @@ impl Rig {
     /// Returns once the engine has handled the event: the SDK state must not change under a pending event.
     fn plug(&self, key: &str) {
         self.fake.set_plugged(key, true);
-        self.usb_event(Self::usb(UsbEvent::Arrived));
+        self.usb_event(self.usb_of(key, UsbEvent::Arrived));
         self.devices();
     }
 
     fn unplug(&self, key: &str) {
         self.fake.set_plugged(key, false);
-        self.usb_event(Self::usb(UsbEvent::Removed));
+        self.usb_event(self.usb_of(key, UsbEvent::Removed));
         self.devices();
     }
 

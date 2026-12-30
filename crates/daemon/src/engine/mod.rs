@@ -117,7 +117,7 @@ enum Command {
     ClientGone(u64),
     /// A key went down or up (key repeat is already dropped).
     Key(KeyId, KeyState),
-    /// A keyboard did something by itself.
+    /// Something is told of a keyboard itself.
     Board(BoardEvent),
     /// The input window gives up a key it had named as down.
     LetGo(KeyId),
@@ -194,7 +194,7 @@ impl EngineHandle {
         let _ = self.tx.send(Command::Key(key, state));
     }
 
-    /// A keyboard did something by itself.
+    /// Something is told of a keyboard itself.
     pub fn board_event(&self, event: BoardEvent) {
         let _ = self.tx.send(Command::Board(event));
     }
@@ -759,8 +759,15 @@ impl Engine {
             Some(present) => self.usb = present,
             None => log::warn!("cannot list the USB devices: the board count may be stale"),
         }
+        let locking = self.signs.locking();
+        if matches!(event, UsbEvent::Removed(_)) {
+            self.forget_locks_of((id.vid, id.pid));
+        }
         for slot in self.matching_slots(id) {
             self.refresh_slot(slot, 0);
+        }
+        if locking {
+            self.show_locks_anew();
         }
     }
 

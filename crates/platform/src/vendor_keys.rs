@@ -3,7 +3,8 @@
 //!
 //! The interface is opened to read only and shared, so the vendor's own programs keep working, and **nothing is ever
 //! written to it**. One thread per open board waits for reports (no polling: it sleeps while no key moves) and passes
-//! on only the keys that went down or up. A change its owner could not take is told again until it is.
+//! on only the keys that went down or up, and the places where the key lock or a plain key was newly pressed. A change
+//! its owner could not take is told again until it is.
 //!
 //! The reader asks, as soon as it has a report with a change, whether its owner may use it: one made at a UAC prompt
 //! or a lock screen must not be handled later, when the user is back. A reader that was told no is done.
@@ -184,7 +185,7 @@ pub(crate) mod imp {
         thread::{self, JoinHandle},
     };
 
-    use led_core::{BoardEvent, KeyInterface, Usages};
+    use led_core::{Cells, KeyInterface, Usages};
     use widestring::U16CString;
     use windows_sys::Win32::{
         Devices::HumanInterfaceDevice::{
@@ -208,7 +209,10 @@ pub(crate) mod imp {
     };
 
     use super::Interfaces;
-    use crate::system_events::{self, UsbId, parse_hid_path};
+    use crate::{
+        key_locks::KeyLocks,
+        system_events::{self, UsbId, parse_hid_path},
+    };
 
     /// The wait before a change nobody took is told again.
     const RETRY_MS: u32 = 20;
@@ -247,6 +251,15 @@ pub(crate) mod imp {
         );
     }
 
+    /// A press on a board, by its matrix place.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Stroke {
+        /// The board's key lock turned the key there off, or on again.
+        Lock((u8, u8)),
+        /// The key there went down as a plain key.
+        Typed((u8, u8)),
+    }
+
     /// What a reader tells its owner, on the reader's thread. The owner answers whether it took it.
     #[derive(Debug, Clone, Copy)]
     pub enum Report {
@@ -254,8 +267,8 @@ pub(crate) mod imp {
             usage: u8,
             down: bool,
         },
-        /// The board did something by itself.
-        Board(BoardEvent),
+        /// A press that says something of the board's key lock.
+        Board(Stroke),
         /// The read failed with this OS error; the thread ends.
         Lost(i32),
         /// A change was read while it may not be used. It is dropped and the thread ends.
@@ -271,6 +284,8 @@ pub(crate) mod imp {
         /// closed.
         failed: Vec<Failed>,
         next_id: u32,
+        /// What the boards' key locks have off. It stays while a board's reader is shut, not once it is unplugged.
+        pub locks: KeyLocks,
     }
 
     struct Failed {
@@ -346,6 +361,7 @@ pub(crate) mod imp {
         /// The path was unplugged, also when it is back already: its reader is dead. Returns that reader's id.
         pub fn removed(&mut self, path: &str) -> Option<u32> {
             self.arrived(path);
+            self.locks.retain(|p| !p.eq_ignore_ascii_case(path));
             let at = self
                 .open
                 .iter()
@@ -358,6 +374,17 @@ pub(crate) mod imp {
             let at = self.open.iter().position(|o| o.id == id)?;
             let path = self.open.remove(at).path;
             Some(self.fail(path))
+        }
+
+        /// Takes `stroke` of the reader `id`. When it changes what its board has locked: the board's USB ids, the
+        /// place, and whether the key there is off now.
+        pub fn stroke(&mut self, id: u32, stroke: Stroke) -> Option<(UsbId, (u8, u8), bool)> {
+            let path = &self.open.iter().find(|o| o.id == id)?.path;
+            let usb = parse_hid_path(path)?;
+            match stroke {
+                Stroke::Lock(at) => Some((usb, at, self.locks.turn(path, at))),
+                Stroke::Typed(at) => self.locks.typed(path, at).then_some((usb, at, false)),
+            }
         }
 
         /// Whether `id` is open.
@@ -413,6 +440,7 @@ pub(crate) mod imp {
                 keep
             });
             self.failed.retain(|f| there(&f.path));
+            self.locks.retain(there);
             for path in &present {
                 let waits = |f: &Failed| f.waiting && f.path.eq_ignore_ascii_case(path);
                 let known = self.open.iter().any(|o| o.path.eq_ignore_ascii_case(path))
@@ -613,9 +641,34 @@ pub(crate) mod imp {
         }
     }
 
-    /// Tells the owner what differs between `told`, what it has taken so far, and `now`. `false`: it did not take a
-    /// change, which stays to be told, as do the ones after it.
-    fn tell(told: &mut Usages, now: Usages, report: &impl Fn(Report) -> bool) -> bool {
+    /// The presses of the key lock and of keys that the owner has not taken yet, by place. Kept apart from the keys
+    /// down: those are told as they are now, but a press of the lock must arrive although its key is up again.
+    #[derive(Default)]
+    struct Untold {
+        turns: Cells,
+        typed: Cells,
+    }
+
+    impl Untold {
+        /// Adds what was newly pressed from `before` to `now`.
+        fn add(&mut self, before: &Usages, now: &Usages) {
+            let turns = now.locks.minus(before.locks);
+            // Turned twice before it was told: as it was. A turn also undoes what was typed there before it.
+            self.turns = self.turns.xor(turns);
+            // The lock's own key, still down once `Fn` was let go, is no new press.
+            let typed = now.cells.minus(before.cells).minus(before.locks);
+            self.typed = self.typed.minus(turns).union(typed);
+        }
+    }
+
+    /// Tells the owner what differs between `told`, what it has taken so far, and `now`, then what is `untold`.
+    /// `false`: it did not take a change, which stays to be told, as do the ones after it.
+    fn tell(
+        told: &mut Usages,
+        now: Usages,
+        untold: &mut Untold,
+        report: &impl Fn(Report) -> bool,
+    ) -> bool {
         for (usage, down) in told.changes(now) {
             if !report(Report::Key { usage, down }) {
                 return false;
@@ -626,14 +679,17 @@ pub(crate) mod imp {
                 told.remove(usage);
             }
         }
-        // The lock turns when its key goes down.
-        if told.lock != now.lock {
-            if let Some((row, col)) = now.lock
-                && !report(Report::Board(BoardEvent::Lock(row, col)))
-            {
+        for at in untold.turns.iter() {
+            if !report(Report::Board(Stroke::Lock(at))) {
                 return false;
             }
-            told.lock = now.lock;
+            untold.turns.remove(at);
+        }
+        for at in untold.typed.iter() {
+            if !report(Report::Board(Stroke::Typed(at))) {
+                return false;
+            }
+            untold.typed.remove(at);
         }
         true
     }
@@ -668,6 +724,7 @@ pub(crate) mod imp {
         // The keys down as the board last said, and as the owner has taken them.
         let mut last = Usages::default();
         let mut told = Usages::default();
+        let mut untold = Untold::default();
         // Whether the board has said that no key is down. Until then a key it names may be held since before the
         // reader was there, so nothing is passed on.
         let mut seen_all_up = false;
@@ -699,7 +756,7 @@ pub(crate) mod imp {
             // Most reports differ only in travel: then nothing is told. While the owner is behind, it is told again,
             // whether or not another report comes.
             let woke = loop {
-                let wait = if tell(&mut told, last, report) {
+                let wait = if tell(&mut told, last, &mut untold, report) {
                     INFINITE
                 } else {
                     RETRY_MS
@@ -740,6 +797,7 @@ pub(crate) mod imp {
             if keys != last && !allowed() {
                 return Ok(End::Refused);
             }
+            untold.add(&last, &keys);
             last = keys;
         }
     }
@@ -750,7 +808,7 @@ pub(crate) mod imp {
             fs::File,
             io::Write,
             sync::{
-                atomic::{AtomicU32, Ordering},
+                atomic::{AtomicBool, AtomicU32, Ordering},
                 mpsc,
             },
             time::Duration,
@@ -865,6 +923,57 @@ pub(crate) mod imp {
             assert_eq!(rx.recv_timeout(wait), Ok(Some(0)), "the release");
             drop(device);
             assert_eq!(rx.recv_timeout(wait), Ok(None), "the loss");
+        }
+
+        /// Byte 1 holds the lock keys down, one bit for each of the places `(0, 0)` to `(0, 7)`; a usage in byte 0.
+        fn lock_keys(report: &[u8], _: Usages) -> Option<Usages> {
+            let mut keys = Usages::default();
+            if report[0] != 0 {
+                keys.insert(report[0]);
+            }
+            (0..8)
+                .filter(|col| report[1] & (1 << col) != 0)
+                .for_each(|col| keys.locks.insert((0, col)));
+            Some(keys)
+        }
+
+        #[test]
+        fn two_lock_keys_held_are_each_told_once_also_when_both_are_up_again_before_they_could_be()
+        {
+            let wait = Duration::from_secs(30);
+            let (mut device, client) = pipe();
+            let (tx, rx) = mpsc::channel();
+            // As when the owner's queue is full: presses of the lock are not taken while this is closed.
+            let open = Arc::new(AtomicBool::new(false));
+            let taken = Arc::clone(&open);
+            let _reader = Reader::start(
+                client,
+                2,
+                lock_keys,
+                || true,
+                move |r| match r {
+                    Report::Board(stroke) => {
+                        taken.load(Ordering::SeqCst) && tx.send(Ok(stroke)).is_ok()
+                    }
+                    Report::Key { usage, down } => tx.send(Err((usage, down))).is_ok(),
+                    Report::Lost(_) | Report::Refused => true,
+                },
+            )
+            .unwrap();
+            device.write_all(&[0, 0]).unwrap(); // all up
+            device.write_all(&[0, 0b001]).unwrap();
+            device.write_all(&[0, 0b101]).unwrap(); // a second one while the first is held
+            device.write_all(&[0, 0b100]).unwrap(); // the first let go: no new press
+            device.write_all(&[0, 0]).unwrap();
+            // A key's change is taken: once it is here, all before it has been read.
+            device.write_all(&[4, 0]).unwrap();
+            assert_eq!(rx.recv_timeout(wait), Ok(Err((4, true))));
+            open.store(true, Ordering::SeqCst);
+            assert_eq!(rx.recv_timeout(wait), Ok(Ok(Stroke::Lock((0, 0)))));
+            assert_eq!(rx.recv_timeout(wait), Ok(Ok(Stroke::Lock((0, 2)))));
+            // Nothing more of them: the next word is of the next report.
+            device.write_all(&[0, 0]).unwrap();
+            assert_eq!(rx.recv_timeout(wait), Ok(Err((4, false))));
         }
 
         /// [`one_key`], but a report with 1 in byte 0 is a full one: the keys before it stay down.

@@ -26,11 +26,21 @@ use sha2::{Digest, Sha256};
 pub const VID: u16 = 0xF00D;
 pub const PID: u16 = 0x0100;
 
-static MATCHES: [UsbMatch; 1] = [UsbMatch {
-    vid: VID,
-    pid: 0x0100,
-    pid_mask: 0xFFF0,
-}];
+/// A second model, for tests with two kinds of board.
+pub const OTHER_PID: u16 = 0x0200;
+
+static MATCHES: [UsbMatch; 2] = [
+    UsbMatch {
+        vid: VID,
+        pid: PID,
+        pid_mask: 0xFFF0,
+    },
+    UsbMatch {
+        vid: VID,
+        pid: OTHER_PID,
+        pid_mask: 0xFFF0,
+    },
+];
 
 pub fn layout(id: &str, variant: LayoutVariant, keys: &[KeyId]) -> Layout {
     Layout {

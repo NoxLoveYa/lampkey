@@ -85,13 +85,15 @@ fn since_input(
 /// What the window is asked for: the sum of what needs keys. Raw Input is registered while anything is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct KeyNeeds {
-    /// Every press and release with its key: reactive effects, the light for locked keys and the GUI's live preview.
+    /// Every press and release with its key: reactive effects and the GUI's live preview.
     pub every_key: bool,
     /// The Caps Lock light: that key's presses and releases, and of any other only that one was pressed.
     pub caps_lock: bool,
     /// The sleep mode: that some key was pressed, that Windows says one is still held and that all are up again;
     /// which keys is not said.
     pub activity: bool,
+    /// The light for locked keys: what a board's own key lock turns off and on, by matrix place. No key is named.
+    pub locks: bool,
 }
 
 impl KeyNeeds {
@@ -99,10 +101,11 @@ impl KeyNeeds {
         every_key: true,
         caps_lock: true,
         activity: true,
+        locks: true,
     };
 
     pub fn any(self) -> bool {
-        self.every_key || self.caps_lock || self.activity
+        self.every_key || self.caps_lock || self.activity || self.locks
     }
 
     /// What is passed on of a change of `key`. Which key it was goes no further unless something needs it.
@@ -367,7 +370,7 @@ pub struct RawInputHandle {
 impl RawInput {
     /// Creates the window on a new thread. Nothing is registered until [`RawInputHandle::set_needs`]. `on_key`
     /// runs on that thread, inside its message loop: keep it short. `interfaces`: the boards whose own key interface
-    /// is read as well. `on_board` runs there too, with what a board did by itself. The registration is the process's:
+    /// is read as well. `on_board` runs there too, with what is told of a board itself. The registration is the process's:
     /// only one may exist.
     #[cfg(windows)]
     pub fn install(
@@ -477,7 +480,7 @@ mod imp {
         system_events::{self, PowerEvent},
         vendor_keys::{
             Interfaces,
-            imp::{Boards, Opener, Report, log_lost, open_device, present_hid},
+            imp::{Boards, Opener, Report, Stroke, log_lost, open_device, present_hid},
             key_from_usage,
         },
     };
@@ -491,8 +494,9 @@ mod imp {
     const WM_BOARD_LOST: u32 = WM_APP + 3;
     /// From a reader that ends because a change may not be used: `wParam` is its id.
     const WM_BOARD_REFUSED: u32 = WM_APP + 4;
-    /// From a reader: `wParam` is its id, `lParam` the cell of a [`BoardEvent`]: the column, the row above it.
-    const WM_BOARD_EVENT: u32 = WM_APP + 5;
+    /// From a reader: `wParam` is its id, `lParam` the matrix place of a [`Stroke`]: the column, the row above it,
+    /// and above that 1 for a typed key, 0 for the key lock.
+    const WM_BOARD_STROKE: u32 = WM_APP + 5;
     const BOARD_DOWN: LPARAM = 0x100;
     /// The waits before the key interfaces are tried again after a refused report left them shut: under 8 s in all.
     const RECHECK_MS: [u32; 5] = [250, 500, 1000, 2000, 4000];
@@ -504,8 +508,11 @@ mod imp {
     const EVERY_KEY: u8 = 1;
     const CAPS_LOCK: u8 = 2;
     const ACTIVITY: u8 = 4;
+    const LOCKS: u8 = 8;
     /// Every key stopped being wanted since the window last looked, if only for a moment.
-    const LAPSED: u8 = 8;
+    const LAPSED: u8 = 16;
+    /// The same for the key locks.
+    const LOCKS_LAPSED: u8 = 32;
     const USAGE_PAGE_GENERIC: u16 = 0x01;
     const USAGE_KEYBOARD: u16 = 0x06;
     const RI_KEY_BREAK: u16 = 1;
@@ -785,10 +792,15 @@ mod imp {
             }
         }
 
-        /// A board did something by itself.
-        fn board_event(&mut self, id: u32, event: BoardEvent) {
-            if self.board_allowed(id) && self.boards.holds(id) {
-                (self.on_board)(event);
+        /// A press that says something of a board's key lock. Only what changes a lock of that board leaves the
+        /// window, and without the light for locked keys nothing of it is kept either.
+        fn board_stroke(&mut self, id: u32, stroke: Stroke) {
+            if !self.needs.locks || !self.board_allowed(id) {
+                return;
+            }
+            if let Some((usb, at, locked)) = self.boards.stroke(id, stroke) {
+                let usb = (usb.vid, usb.pid);
+                (self.on_board)(BoardEvent::Lock { usb, at, locked });
             }
         }
 
@@ -853,9 +865,13 @@ mod imp {
                 let down = if down { BOARD_DOWN } else { 0 };
                 (WM_BOARD_KEY, LPARAM::from(usage) | down)
             }
-            Report::Board(event) => {
-                let BoardEvent::Lock(row, col) = event;
-                (WM_BOARD_EVENT, LPARAM::from(row) << 8 | LPARAM::from(col))
+            Report::Board(stroke) => {
+                let ((row, col), typed) = match stroke {
+                    Stroke::Lock(at) => (at, 0),
+                    Stroke::Typed(at) => (at, 1),
+                };
+                let at = LPARAM::from(row) << 8 | LPARAM::from(col);
+                (WM_BOARD_STROKE, typed << 16 | at)
             }
             Report::Lost(error) => (WM_BOARD_LOST, error as LPARAM),
             Report::Refused => (WM_BOARD_REFUSED, 0),
@@ -920,7 +936,7 @@ mod imp {
     /// lost the way a posted message is when a queue is full.
     #[derive(Debug)]
     pub struct Control {
-        /// [`KeyNeeds`] as last asked for, and `LAPSED`.
+        /// [`KeyNeeds`] as last asked for, and `LAPSED` and `LOCKS_LAPSED`.
         needs: AtomicU8,
         stop: AtomicBool,
         /// Set after either changed; the thread resets it before it looks at them.
@@ -953,29 +969,33 @@ mod imp {
             if needs.activity {
                 bits |= ACTIVITY;
             }
+            if needs.locks {
+                bits |= LOCKS;
+            }
             // A lapse stays noted until the window takes it, whatever is asked for after it.
             let _ = self
                 .needs
                 .try_update(Ordering::SeqCst, Ordering::SeqCst, |old| {
-                    let lapsed = if needs.every_key {
-                        old & LAPSED
-                    } else {
-                        LAPSED
-                    };
+                    let lapse = |wanted, note| if wanted { old & note } else { note };
+                    let lapsed = lapse(needs.every_key, LAPSED) | lapse(needs.locks, LOCKS_LAPSED);
                     Some(bits | lapsed)
                 });
             self.wake();
         }
 
-        /// The needs as they are now, and whether every key stopped being wanted since the last call.
-        fn take_needs(&self) -> (KeyNeeds, bool) {
-            let bits = self.needs.fetch_and(!LAPSED, Ordering::SeqCst);
+        /// The needs as they are now, and whether every key, and the key locks, stopped being wanted since the last
+        /// call.
+        fn take_needs(&self) -> (KeyNeeds, bool, bool) {
+            let bits = self
+                .needs
+                .fetch_and(!(LAPSED | LOCKS_LAPSED), Ordering::SeqCst);
             let needs = KeyNeeds {
                 every_key: bits & EVERY_KEY != 0,
                 caps_lock: bits & CAPS_LOCK != 0,
                 activity: bits & ACTIVITY != 0,
+                locks: bits & LOCKS != 0,
             };
-            (needs, bits & LAPSED != 0)
+            (needs, bits & LAPSED != 0, bits & LOCKS_LAPSED != 0)
         }
 
         fn stop(&self) {
@@ -1271,9 +1291,13 @@ mod imp {
 
     /// Takes what `control` asks for, on `hwnd`'s thread.
     fn take(hwnd: HWND, control: &Control) {
-        let (needs, lapsed) = control.take_needs();
+        let (needs, lapsed, locks_lapsed) = control.take_needs();
         if lapsed {
             with_state(State::let_go);
+        }
+        if locks_lapsed {
+            // The light was off: what is locked now was not heard, so it starts with nothing.
+            with_state(|state| state.boards.locks.clear());
         }
         want(hwnd, needs);
         with_state(State::say_if_all_up);
@@ -1354,10 +1378,14 @@ mod imp {
                 with_state(|state| state.board_key(wparam as u32, lparam as u8, down));
                 0
             }
-            WM_BOARD_EVENT => {
-                let [col, row, ..] = lparam.to_le_bytes();
-                let event = BoardEvent::Lock(row, col);
-                with_state(|state| state.board_event(wparam as u32, event));
+            WM_BOARD_STROKE => {
+                let [col, row, typed, ..] = lparam.to_le_bytes();
+                let stroke = if typed != 0 {
+                    Stroke::Typed((row, col))
+                } else {
+                    Stroke::Lock((row, col))
+                };
+                with_state(|state| state.board_stroke(wparam as u32, stroke));
                 0
             }
             WM_BOARD_LOST => {
@@ -1585,12 +1613,7 @@ mod imp {
             let sink = Rc::clone(&seen);
             let on_key: OnKey = Box::new(move |heard| sink.borrow_mut().push(heard));
             let window = Window::new(Vec::new(), on_key, no_event()).unwrap();
-            let caps_only = KeyNeeds {
-                every_key: false,
-                caps_lock: true,
-                activity: false,
-            };
-            want(window.hwnd, caps_only);
+            want(window.hwnd, CAPS_ONLY);
             assert_eq!(keyboards(), 1);
             with_state(|s| {
                 (s.locked, s.lit) = (false, Some(true));
@@ -1628,6 +1651,7 @@ mod imp {
             every_key: false,
             caps_lock: true,
             activity: false,
+            locks: false,
         };
         /// F24's virtual key: no keyboard here holds it, so Windows answers that it is up.
         const NOT_HELD: u16 = 0x87;
@@ -1911,9 +1935,14 @@ mod imp {
 
         /// A window with one board, on the fake Windows above.
         fn board_window() -> (Window, Seen) {
+            board_window_telling(no_event())
+        }
+
+        /// [`board_window`], with what is told of the board itself.
+        fn board_window_telling(on_board: OnBoard) -> (Window, Seen) {
             let seen = Seen::default();
             let mut window =
-                Window::new(vec![(BOARD, INTERFACE)], keys_to(&seen), no_event()).unwrap();
+                Window::new(vec![(BOARD, INTERFACE)], keys_to(&seen), on_board).unwrap();
             // The tests say what the display does, whatever this machine's is doing.
             system_events::unwatch_display(window.display.take().expect("display notices"));
             with_state(|s| {
@@ -2072,6 +2101,64 @@ mod imp {
             assert_eq!(opened(), (made, 0), "disconnected");
             session(&window, WTS_CONSOLE_CONNECT);
             assert_eq!(opened(), (made + 1, 1), "connected again");
+        }
+
+        #[test]
+        fn a_key_lock_leaves_the_window_only_while_its_light_is_on_and_is_forgotten_when_it_goes_off()
+         {
+            let _one = registration();
+            let told = Rc::new(RefCell::new(Vec::new()));
+            let sink = Rc::clone(&told);
+            let (window, keys) =
+                board_window_telling(Box::new(move |event| sink.borrow_mut().push(event)));
+            let control = Control::new().unwrap();
+            let want = |locks| {
+                let needs = KeyNeeds { locks, ..CAPS_ONLY };
+                control.set_needs(needs);
+                take(window.hwnd, &control);
+            };
+            want(true);
+            session(&window, WTS_SESSION_UNLOCK);
+            let id = open_ids()[0] as usize;
+            let stroke = |typed: LPARAM| send(&window, WM_BOARD_STROKE, id, typed << 16 | 0x0203);
+            let lock = |locked| BoardEvent::Lock {
+                usb: (0x31E3, 0x1322),
+                at: (2, 3),
+                locked,
+            };
+            let taken = || std::mem::take(&mut *told.borrow_mut());
+
+            stroke(1); // typing on a key that is not locked
+            assert_eq!(taken(), []);
+            stroke(0);
+            stroke(1); // it types, so it was not locked
+            stroke(1);
+            assert_eq!(taken(), [lock(true), lock(false)]);
+            stroke(0);
+            // A lock screen shuts the reader; the board stays as it is.
+            session(&window, WTS_SESSION_LOCK);
+            session(&window, WTS_SESSION_UNLOCK);
+            let id = open_ids()[0] as usize;
+            send(&window, WM_BOARD_STROKE, id, 0x0203);
+            assert_eq!(
+                taken(),
+                [lock(true), lock(false)],
+                "kept over the lock screen"
+            );
+
+            // Off and on again, also before the window wakes: nothing is known of the boards.
+            send(&window, WM_BOARD_STROKE, id, 0x0203);
+            taken();
+            control.set_needs(CAPS_ONLY);
+            want(true);
+            send(&window, WM_BOARD_STROKE, id, 0x0203);
+            assert_eq!(taken(), [lock(true)], "a fresh start");
+
+            want(false);
+            let id = open_ids()[0] as usize;
+            send(&window, WM_BOARD_STROKE, id, 0x0203);
+            assert_eq!(taken(), [], "off");
+            assert!(keys.borrow().is_empty(), "no key was named");
         }
 
         #[test]

@@ -53,6 +53,8 @@ pub struct Scene {
     grid: KeyGrid,
     /// The key of each light, in the order of a frame.
     pub keys: Vec<KeyId>,
+    /// The matrix place of the switch behind each light.
+    pub switches: Vec<(u8, u8)>,
     /// What the sleep mode leaves of each light.
     pub levels: Levels,
     /// The sleep light ([`super::sleep::Sleep::revision`]) of the last frame made, and when that was. Another one
@@ -86,6 +88,7 @@ impl Scene {
             layout_id: layout.id.clone(),
             grid: KeyGrid::from_layout(layout),
             keys: layout.keys.iter().map(|k| k.id).collect(),
+            switches: layout.switches().collect(),
             levels: Levels::new(
                 layout
                     .keys

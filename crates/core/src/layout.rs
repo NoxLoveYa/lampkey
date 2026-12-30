@@ -155,6 +155,16 @@ impl Layout {
             .map(|(i, _)| i)
     }
 
+    /// The matrix place of the switch behind each key, in the order of `keys`: the key's own, but for the lights under
+    /// a space bar, which share one. `Space.n` sits at `(row, 3 + n)` and the bar's switch at `(row, 6)`, also on a bar
+    /// of four that has no light there (`docs/SPACE-LEDS.md`).
+    pub fn switches(&self) -> impl Iterator<Item = (u8, u8)> + '_ {
+        self.keys.iter().map(|k| match (k.id, k.matrix) {
+            (KeyId::SpaceLed(n), (row, col)) => (row, col.saturating_add(3).saturating_sub(n)),
+            (_, own) => own,
+        })
+    }
+
     /// The board's `Space.n`, left to right: empty when its bar is one key or split.
     pub fn space_lights(&self) -> impl Iterator<Item = KeyId> + '_ {
         self.keys

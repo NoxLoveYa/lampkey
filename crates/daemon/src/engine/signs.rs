@@ -1,15 +1,15 @@
 //! What lies over every look: the light of the Caps Lock key while Caps Lock is on, and the keys that the keyboard's key
 //! lock turned off. Both are off until the settings turn them on.
 //!
-//! No keyboard can be asked which keys are locked. Each turn of the lock is heard, and a locked key that types after
-//! all was not locked: that puts right what was missed.
+//! What is locked is what the input window says, by matrix place and by the board's USB ids: no keyboard can be asked.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    borrow::Cow,
+    collections::HashMap,
     time::{Duration, Instant},
 };
 
-use led_core::{DeviceId, Frame, KeyId, Rgb};
+use led_core::{Cells, Frame, KeyId, Rgb};
 
 /// Windows changes Caps Lock a moment after the key is heard: how long after it is asked, and asked again.
 const CHECKS: [Duration; 3] = [
@@ -24,7 +24,8 @@ pub struct Signs {
     caps: Option<Rgb>,
     /// What the locked keys are lit in, while they are shown.
     lock: Option<Rgb>,
-    locked: HashMap<DeviceId, BTreeSet<KeyId>>,
+    /// The places whose keys are locked, by the USB ids of their board as its provider reports them. No empty set.
+    locked: HashMap<(u16, u16), Cells>,
     /// When Windows is asked about Caps Lock, the soonest last.
     checks: Vec<Instant>,
 }
@@ -37,47 +38,67 @@ impl Signs {
         was != (caps, lock)
     }
 
-    /// The key lock of `board` was turned for `key`.
-    pub fn lock_turned(&mut self, board: &DeviceId, key: KeyId) {
-        let locked = self.locked.entry(board.clone()).or_default();
-        if !locked.remove(&key) {
-            locked.insert(key);
+    /// The key at `at` of `board` is locked, or is not. Whether that is a change.
+    pub fn set_lock(&mut self, board: (u16, u16), at: (u8, u8), locked: bool) -> bool {
+        let cells = self.locked.entry(board).or_default();
+        let was = *cells;
+        if locked {
+            cells.insert(at);
+        } else {
+            cells.remove(at);
         }
-    }
-
-    /// `key` typed, so it is not locked. Whether it was thought to be.
-    pub fn works(&mut self, key: KeyId) -> bool {
-        let mut was = false;
-        for locked in self.locked.values_mut() {
-            was |= locked.remove(&key);
+        let changed = *cells != was;
+        if cells.is_empty() {
+            self.locked.remove(&board);
         }
-        was
+        changed
     }
 
-    /// Forgets the locks of the boards that are not to be kept.
-    pub fn keep_locks(&mut self, keep: impl Fn(&DeviceId) -> bool) {
-        self.locked.retain(|board, _| keep(board));
+    /// A board with these ids is gone: one that was unplugged has all its keys on.
+    pub fn forget_board(&mut self, board: (u16, u16)) {
+        self.locked.remove(&board);
     }
 
-    /// `frame` of `board` with the signs over it; `keys` names its lights.
-    pub fn over(&self, board: &DeviceId, frame: &Frame, keys: &[KeyId]) -> Frame {
+    pub fn forget_locks(&mut self) {
+        self.locked.clear();
+    }
+
+    /// Whether some board has a locked key to show.
+    pub fn locking(&self) -> bool {
+        self.lock.is_some() && !self.locked.is_empty()
+    }
+
+    /// `frame` with the signs over it, and as it is while there are none. `keys` names its lights and `switches` gives
+    /// the matrix place of each one's switch; `board` is whose locks it shows, `None` for none.
+    pub fn over<'a>(
+        &self,
+        board: Option<(u16, u16)>,
+        frame: &'a Frame,
+        keys: &[KeyId],
+        switches: &[(u8, u8)],
+    ) -> Cow<'a, Frame> {
+        let locked = self
+            .lock
+            .zip(board.and_then(|board| self.locked.get(&board)));
+        if self.caps.is_none() && locked.is_none() {
+            return Cow::Borrowed(frame);
+        }
         let mut out = frame.clone();
-        let locked = self.locked.get(board).filter(|l| !l.is_empty());
-        for (light, key) in out.as_mut_slice().iter_mut().zip(keys) {
+        let lights = out.as_mut_slice().iter_mut().zip(keys).zip(switches);
+        for ((light, key), at) in lights {
             if let Some(caps) = self.caps
                 && *key == KeyId::CapsLock
             {
                 *light = caps;
             }
-            if let (Some(lock), Some(locked)) = (self.lock, locked)
-                && locked.contains(key)
+            if let Some((lock, cells)) = locked
+                && cells.contains(*at)
             {
                 *light = lock;
             }
         }
-        out
+        Cow::Owned(out)
     }
-
     /// Caps Lock may have changed.
     pub fn caps_moved(&mut self) {
         let now = Instant::now();
@@ -121,15 +142,14 @@ mod tests {
     use super::*;
 
     const KEYS: [KeyId; 3] = [KeyId::Digit1, KeyId::KeyZ, KeyId::CapsLock];
+    const PLACES: [(u8, u8); 3] = [(1, 1), (4, 2), (3, 0)];
     const GREEN: Rgb = Rgb::new(0, 255, 0);
-
-    fn board() -> DeviceId {
-        DeviceId("fake:A".into())
-    }
+    const BOARD: (u16, u16) = (0x31E3, 0x1320);
 
     fn over(signs: &Signs) -> Vec<Rgb> {
         let look = Frame::filled(3, Rgb::WHITE);
-        signs.over(&board(), &look, &KEYS).into_vec()
+        let shown = signs.over(Some(BOARD), &look, &KEYS, &PLACES);
+        shown.into_owned().into_vec()
     }
 
     #[test]
@@ -171,27 +191,25 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_key_shows_until_it_is_turned_on_or_types() {
+    fn locked_places_show_over_their_own_board_and_only_while_the_light_is_on() {
         let mut signs = Signs::default();
-        signs.lock_turned(&board(), KeyId::KeyZ);
-        assert_eq!(over(&signs), [Rgb::WHITE; 3], "not turned on");
+        let look = Frame::filled(3, Rgb::WHITE);
+        assert!(signs.set_lock(BOARD, PLACES[1], true));
+        assert!(!signs.set_lock(BOARD, PLACES[1], true), "no change");
+        let off = signs.over(Some(BOARD), &look, &KEYS, &PLACES);
+        assert!(matches!(off, Cow::Borrowed(_)), "not even a copy");
         signs.show(None, Some(Rgb::BLACK));
         assert_eq!(over(&signs), [Rgb::WHITE, Rgb::BLACK, Rgb::WHITE]);
         signs.show(None, Some(GREEN));
         assert_eq!(over(&signs), [Rgb::WHITE, GREEN, Rgb::WHITE]);
-
-        signs.lock_turned(&board(), KeyId::KeyZ);
-        assert_eq!(over(&signs), [Rgb::WHITE; 3], "on again");
-        signs.lock_turned(&board(), KeyId::KeyZ);
-        assert!(!signs.works(KeyId::Digit1));
-        assert!(signs.works(KeyId::KeyZ), "a turn was missed");
+        for other in [None, Some((0x31E3, 0x1400))] {
+            let shown = signs.over(other, &look, &KEYS, &PLACES);
+            assert_eq!(*shown, look, "{other:?}");
+        }
+        assert!(signs.set_lock(BOARD, PLACES[1], false));
+        assert!(!signs.locking());
         assert_eq!(over(&signs), [Rgb::WHITE; 3]);
-
-        signs.lock_turned(&board(), KeyId::KeyZ);
-        signs.keep_locks(|_| false);
-        assert_eq!(over(&signs), [Rgb::WHITE; 3], "unplugged");
     }
-
     #[test]
     fn windows_is_asked_a_few_times_and_then_no_more() {
         let mut signs = Signs::default();
