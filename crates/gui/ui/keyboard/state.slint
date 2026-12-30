@@ -25,14 +25,6 @@ export struct KeyboardGroup {
     switch: string,
 }
 
-// One thing that a profile of the keyboard does.
-export struct KeyboardTrait {
-    icon: string,
-    text: string,
-    // It changes the light.
-    marked: bool,
-}
-
 // What the area shows and asks for; `src/app/devices.rs` fills it. See `ui/README.md`.
 export global KeyboardUi {
     // The button in the bar: the keyboard in use, or the trouble with it.
@@ -40,16 +32,14 @@ export global KeyboardUi {
     in property <bool> trouble;
     in property <[MenuRow]> button-rows;
     callback button-picked(int);
-    // The profile of the keyboard leaves less than the full light: what a bulb next to the button says. Empty: none.
-    in property <string> dimmed;
-    callback dimmed-clicked();
-
-    // The keyboard went to another of its profiles: said for a while, over every screen.
+    // The keyboard's own profile as saved on it, while it tells it: whether it has Tachyon mode on, and all of it on one
+    // line.
+    in property <bool> tachyon;
+    in property <string> button-tip;
+    // The message about that profile (`profile-toast.slint`).
     in property <bool> profile-open;
     in property <string> profile-name;
-    in property <[KeyboardTrait]> profile-traits;
-    // The same on one line, to be read aloud.
-    in property <string> profile-said;
+    in property <string> profile-facts;
 
     in property <KeyboardPage> page;
     in property <KeyboardSpot> spot;

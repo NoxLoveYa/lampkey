@@ -69,6 +69,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
       - run: cargo test -p core -p effects -p catalog --locked --no-fail-fast
       - run: cargo run --locked -p xtask -- presets check
+      # Two keys on one cell, a key outside its board and the like; what is only odd is listed and passes.
+      - run: cargo run --locked -p xtask -- layouts
       # Only index-bot.yml writes presets/index.json, from the files on main.
       - name: A pull request does not touch presets/index.json
         if: github.event_name == 'pull_request'

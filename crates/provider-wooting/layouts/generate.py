@@ -13,8 +13,13 @@ Sources (SDK tag v1.8.0 of https://github.com/WootingKb/wooting-rgb-sdk):
   https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/master/Controllers/WootingKeyboardController/RGBController_WootingKeyboard.cpp
 - Layout variants per model and the split space bar (2.75u + 1.25u + 2.25u) from wooting.io product and
   quickstart pages (60HE v2 ANSI/ISO, regular/split; 80HE ANSI/ISO/JIS).
+- Where the keys sit and what their caps say: Wooting's own front pictures of the 60HE, 60HE v2, 80HE and Two HE, with
+  and without caps (<https://wooting.io/wooting-80he> and the pages of the others; the caps of the ISO and JIS boards:
+  <https://wooting.io/quickstart/keyboard/wooting-80he/prebuilt>). The positions are measured on the switches of the
+  pictures without caps, to 0.02u. The One and the Two: photos of reviews
+  (<https://www.techpowerup.com/review/wooting-one/3.html>, <https://hardzone.es/reviews/teclados/wooting-two>).
 
-Guesses are marked `guess:` below and listed in the task report; every file is `verified: false`.
+Guesses are marked `guess:` below; `cargo xtask layouts` draws and checks every file.
 """
 
 import json
@@ -94,8 +99,22 @@ class Board:
             self.add(f"Space.{n}", label, round(x + i * sw, 4), y, round(sw, 4), 1, (5, 3 + n))
 
 
-def main_block(b, fam, var, y0, bar):
-    """Rows 1..5 of the alpha block (x in key units, y0 = y of the number row). Cells per family."""
+# What the caps right of the space bar say after `Alt`, left to right, at cells (5, 11) on.
+WIN, MENU = ("MetaRight", "Win"), ("ContextMenu", "Menu")
+FN, CTRL = ("Fn", "Fn"), ("ControlRight", "Ctrl")
+RIGHT_KEYS = {
+    "tkl": [WIN, FN, CTRL],
+    "full": [WIN, FN, CTRL],
+    "60": [MENU, CTRL, FN],
+    "80": [CTRL, FN],
+}
+# The Two HE has a Menu cap where the One and the Two have the Windows key.
+RIGHT_KEYS_OF = {"two-he": [MENU, FN, CTRL], "two-he-arm": [MENU, FN, CTRL]}
+
+
+def main_block(b, fam, var, y0, bar, right):
+    """Rows 1..5 of the alpha block (x in key units, y0 = y of the number row). Cells per family; `right` as in
+    `RIGHT_KEYS` (JIS has its own)."""
     split = var in (ANSI_SPLIT, ISO_SPLIT)
     iso = var in (ISO, ISO_SPLIT, JIS)
     jis = var == JIS
@@ -167,33 +186,29 @@ def main_block(b, fam, var, y0, bar):
     # `Space` key. Split-space layouts: which lights belong to which half is undocumented, so no slots.
     y = y0 + 4
     b.add("ControlLeft", "Ctrl", 0, y, 1.25, 1, (5, 0))
-    b.add("MetaLeft", "Win", 1.25, y, 1.25, 1, (5, 1))
-    b.add("AltLeft", "Alt", 2.5, y, 1.25, 1, (5, 2))
+    win = 1 if jis else 1.25
+    b.add("MetaLeft", "Win", 1.25, y, win, 1, (5, 1))
+    b.add("AltLeft", "Alt", 1.25 + win, y, 1.25, 1, (5, 2))
     if jis:
-        b.add("NonConvert", "無変換", 3.75, y, 1, 1, (5, 3))
-        b.add_space_bar(4.75, y, 4.75, bar)
-        b.add("Convert", "変換", 9.5, y, 1, 1, (5, 9))
-        b.add("AltRight", "Alt", 10.5, y, 1.25, 1, (5, 10))
-        b.add("MetaRight", "Win", 11.75, y, 1.25, 1, (5, 11))
-        b.add("Fn", "Fn", 13, y, 1, 1, (5, 12))
+        # guess: the cells right of the bar run on from left to right, as on every other board; OpenRGB marks
+        # (5, 3) and (5, 9) as the keys only this variant has.
+        b.add("NonConvert", "無変換", 3.5, y, 1, 1, (5, 3))
+        b.add_space_bar(4.5, y, 4.5, bar)
+        b.add("Convert", "変換", 9, y, 1.25, 1, (5, 9))
+        b.add("KanaMode", "かな", 10.25, y, 1.25, 1, (5, 10))
+        b.add("AltRight", "Alt", 11.5, y, 1.25, 1, (5, 11))
+        b.add("Fn", "Fn", 12.75, y, 1, 1, (5, 12))
     else:
         if split:
-            # Three keys, 2.75u + 1.25u + 2.25u. guess: cells (5,5), (5,6), (5,7); the middle key's id
-            # and which of the under-space lights belong to which half are not documented.
+            # Three keys, 2.75u + 1.25u + 2.25u; the middle cap says "...". guess: cells (5,5), (5,6), (5,7); the
+            # middle key's id and which of the under-space lights belong to which half are not documented.
             b.add("SpaceLeft", "Space", 3.75, y, 2.75, 1, (5, 5))
-            b.add("Vendor1", "Mid", 6.5, y, 1.25, 1, (5, 6))
+            b.add("Vendor1", "...", 6.5, y, 1.25, 1, (5, 6))
             b.add("SpaceRight", "Space", 7.75, y, 2.25, 1, (5, 7))
         else:
             b.add_space_bar(3.75, y, 6.25, bar)
-        b.add("AltRight", "Alt", 10, y, 1.25, 1, (5, 10))
-        if fam == "80":
-            b.add("MetaRight", "Win", 11.25, y, 1.25, 1, (5, 11))
-            b.add("Fn", "Fn", 12.5, y, 1.25, 1, (5, 12))
-        else:
-            # guess: key identity right of the space bar on 60% boards (cells follow the SDK picture).
-            b.add("MetaRight", "Win", 11.25, y, 1.25, 1, (5, 11))
-            b.add("Fn", "Fn", 12.5, y, 1.25, 1, (5, 12))
-            b.add("ControlRight", "Ctrl", 13.75, y, 1.25, 1, (5, 13))
+        for i, (kid, lab) in enumerate([("AltRight", "Alt")] + right):
+            b.add(kid, lab, 10 + 1.25 * i, y, 1.25, 1, (5, 10 + i))
 
 
 def f_row_standard(b, y, cols):
@@ -216,61 +231,70 @@ def nav_cluster(b, y_top, x0=15.25):
     b.add("ArrowRight", "→", x0 + 2, y_top + 4, 1, 1, (5, 16))
 
 
-def build_full(var, numpad):
+# The number row of the One and the Two boards lies this far under the top of the F row: 0.31u between the two rows,
+# measured on Wooting's picture of the Two HE; the photos of the One and the Two show the same.
+FULL_ROW_1 = 1.3
+
+
+def build_full(var, numpad, right):
     b = Board()
+    y1 = FULL_ROW_1
     cells = [(0, 0)] + [(0, 2 + i) for i in range(12)]
     f_row_standard(b, 0, cells)
     b.add("PrintScreen", "Prt", 15.25, 0, 1, 1, (0, 14))
-    b.add("Pause", "Pau", 17.25, 0, 1, 1, (0, 15))
-    b.add("ScrollLock", "Scr", 16.25, 0, 1, 1, (0, 16))
-    main_block(b, "full", var, 1.5, ())
-    nav_cluster(b, 1.5)
+    b.add("Pause", "Pau", 16.25, 0, 1, 1, (0, 15))
+    if numpad:
+        b.add("ScrollLock", "Scr", 17.25, 0, 1, 1, (0, 16))
+    else:
+        b.add("Vendor4", "Mode", 17.25, 0, 1, 1, (0, 16))  # the One has no numpad to put it over
+    main_block(b, "full", var, y1, (), right)
+    nav_cluster(b, y1)
     width = 18.25
     if numpad:
         width = 22.5
         # A1..A3 (profile keys) and Mode above the numpad: SDK picture cells (0,17..20).
         for i, (kid, lab) in enumerate([("Vendor1", "A1"), ("Vendor2", "A2"), ("Vendor3", "A3"), ("Vendor4", "Mode")]):
             b.add(kid, lab, 18.5 + i, 0, 1, 1, (0, 17 + i))
-        b.add("NumLock", "Num", 18.5, 1.5, 1, 1, (1, 17))
-        b.add("NumpadDivide", "/", 19.5, 1.5, 1, 1, (1, 18))
-        b.add("NumpadMultiply", "*", 20.5, 1.5, 1, 1, (1, 19))
-        b.add("NumpadSubtract", "-", 21.5, 1.5, 1, 1, (1, 20))
+        b.add("NumLock", "Num", 18.5, y1, 1, 1, (1, 17))
+        b.add("NumpadDivide", "/", 19.5, y1, 1, 1, (1, 18))
+        b.add("NumpadMultiply", "*", 20.5, y1, 1, 1, (1, 19))
+        b.add("NumpadSubtract", "-", 21.5, y1, 1, 1, (1, 20))
         for r, row in enumerate([(7, 8, 9), (4, 5, 6), (1, 2, 3)]):
             for c, n in enumerate(row):
-                b.add(f"Numpad{n}", str(n), 18.5 + c, 2.5 + r, 1, 1, (2 + r, 17 + c))
-        b.add("NumpadAdd", "+", 21.5, 2.5, 1, 2, (2, 20))
-        b.add("NumpadEnter", "Ent", 21.5, 4.5, 1, 2, (4, 20))
-        b.add("Numpad0", "0", 18.5, 5.5, 2, 1, (5, 18))
-        b.add("NumpadDecimal", ".", 20.5, 5.5, 1, 1, (5, 19))
-    return b, [width, 6.5]
+                b.add(f"Numpad{n}", str(n), 18.5 + c, y1 + 1 + r, 1, 1, (2 + r, 17 + c))
+        b.add("NumpadAdd", "+", 21.5, y1 + 1, 1, 2, (2, 20))
+        b.add("NumpadEnter", "Ent", 21.5, y1 + 3, 1, 2, (4, 20))
+        b.add("Numpad0", "0", 18.5, y1 + 4, 2, 1, (5, 18))
+        b.add("NumpadDecimal", ".", 20.5, y1 + 4, 1, 1, (5, 19))
+    return b, [width, y1 + 5]
 
 
-def build_60(var, bar):
+def build_60(var, bar, right):
     b = Board()
-    main_block(b, "60", var, 0, bar)
+    main_block(b, "60", var, 0, bar, right)
     return b, [15, 5]
 
 
-def build_80(var, bar):
+def build_80(var, bar, right):
     b = Board()
-    # Matrix cols are the physical columns on this 17-column board: F1..F8 at cols 1..8, gap at 9.
+    # Matrix cols are the physical columns on this 17-column board: F1..F8 at cols 1..8, none at 9.
     b.add("Escape", "Esc", 0, 0, 1, 1, (0, 0))
     for i in range(12):
         col = 1 + i if i < 8 else 2 + i
-        b.add(f"F{i + 1}", f"F{i + 1}", col, 0, 1, 1, (0, col))
+        b.add(f"F{i + 1}", f"F{i + 1}", 1.25 + i + 0.25 * (i // 4), 0, 1, 1, (0, col))
     b.add("Vendor1", "Mode", 14, 0, 1, 1, (0, 14))
-    b.add("PrintScreen", "Prt", 15, 0, 1, 1, (0, 15))
-    b.add("Pause", "Pau", 16, 0, 1, 1, (0, 16))
-    main_block(b, "80", var, 1.5, bar)
-    for i, (kid, lab) in enumerate([("Insert", "Ins"), ("Home", "Home")]):
-        b.add(kid, lab, 15 + i, 1.5, 1, 1, (1, 15 + i))
-    for i, (kid, lab) in enumerate([("Delete", "Del"), ("End", "End")]):
-        b.add(kid, lab, 15 + i, 2.5, 1, 1, (2, 15 + i))
-    b.add("ArrowUp", "↑", 15, 4.5, 1, 1, (4, 15))
-    b.add("ArrowLeft", "←", 14, 5.5, 1, 1, (5, 14))
-    b.add("ArrowDown", "↓", 15, 5.5, 1, 1, (5, 15))
-    b.add("ArrowRight", "→", 16, 5.5, 1, 1, (5, 16))
-    return b, [17, 6.5]
+    b.add("PrintScreen", "Prt", 15.25, 0, 1, 1, (0, 15))
+    b.add("Pause", "Pau", 16.25, 0, 1, 1, (0, 16))
+    main_block(b, "80", var, 1.25, bar, right)
+    for i, (kid, lab) in enumerate([("Insert", "Ins"), ("PageUp", "PgUp")]):
+        b.add(kid, lab, 15.25 + i, 1.25, 1, 1, (1, 15 + i))
+    for i, (kid, lab) in enumerate([("Delete", "Del"), ("PageDown", "PgDn")]):
+        b.add(kid, lab, 15.25 + i, 2.25, 1, 1, (2, 15 + i))
+    b.add("ArrowUp", "↑", 15.25, 4.25, 1, 1, (4, 15))
+    b.add("ArrowLeft", "←", 14.25, 5.25, 1, 1, (5, 14))
+    b.add("ArrowDown", "↓", 15.25, 5.25, 1, 1, (5, 15))
+    b.add("ArrowRight", "→", 16.25, 5.25, 1, 1, (5, 16))
+    return b, [17.25, 6.25]
 
 
 def build_uwu():
@@ -287,14 +311,15 @@ def build_uwu():
 
 def write(slug, name, fam, var):
     bar = SPACE_BAR_LEDS.get(f"{slug}-jis" if var == JIS else slug, ())
+    right = RIGHT_KEYS_OF.get(slug, RIGHT_KEYS.get(fam))
     if fam == "tkl":
-        b, size = build_full(var, numpad=False)
+        b, size = build_full(var, False, right)
     elif fam == "full":
-        b, size = build_full(var, numpad=True)
+        b, size = build_full(var, True, right)
     elif fam == "60":
-        b, size = build_60(var, bar)
+        b, size = build_60(var, bar, right)
     elif fam == "80":
-        b, size = build_80(var, bar)
+        b, size = build_80(var, bar, right)
     else:
         b, size = build_uwu()
     lid = f"wooting/{slug}-{SLUG[var]}"

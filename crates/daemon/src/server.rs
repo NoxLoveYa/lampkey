@@ -205,7 +205,11 @@ fn answer(
             Err(e) => Response::Error(format!("cannot open the GUI: {e}")),
         },
         // Everything that carries frames or keys: a frame shows what a reactive look was told.
-        Request::Subscribe(Topic::Preview) | Request::GetFrame { .. } if !own_program => {
+        Request::Subscribe(Topic::Preview)
+        | Request::GetFrame { .. }
+        | Request::ShowLabels { .. }
+            if !own_program =>
+        {
             Response::Error("only Lampkey's window gets frames and keys".into())
         }
         device_request => engine.request(client, device_request),
@@ -594,6 +598,12 @@ mod tests {
                     Response::Error("only Lampkey's window gets frames and keys".to_owned());
                 assert_eq!(subscribed, refused);
                 wire.send(&Request::GetFrame { device: id() });
+                assert_eq!(
+                    read_frame::<_, Response>(&mut wire.reader).unwrap(),
+                    refused
+                );
+                // Nor what its keys are set to.
+                wire.send(&Request::ShowLabels { device: id() });
                 assert_eq!(
                     read_frame::<_, Response>(&mut wire.reader).unwrap(),
                     refused

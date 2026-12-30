@@ -41,7 +41,15 @@ The app goes online for these requests only:
 - **SDK download:** from the vendor's download host, only after you press Install.
 All of them go to GitHub, except the SDK download when the vendor hosts it elsewhere.
 
-Reactive effects, the lights for the Fn layer, Caps Lock, locked keys and profiles, the sleep mode and the live picture in Lampkey's window read key presses while they are on. Nothing you type is stored. Keys go only to Lampkey's own window, for that picture, and never leave this PC.
+Reactive effects, the lights for Caps Lock and locked keys, the sleep mode and the live picture in Lampkey's window read key presses while they are on. The keys are processed on this PC. They are not logged, saved or sent anywhere.
+
+The light for the Fn layer reads that Fn is held, and asks the keyboard what its Fn layer holds. Nothing of it is saved or sent anywhere. It needs a Wooting whose firmware reports keys.
+
+The light for profile changes reads that a key which switches the keyboard's profile was let go, not which key it was, and then asks the keyboard about its active profile. It also asks when the keyboard is plugged in or the PC comes back, and it does all this with no window open too. Nothing of it is saved or sent anywhere. It needs a Wooting whose firmware reports keys. A profile switched in Wootility does not blink.
+
+While Lampkey's window shows the picture of a Wooting, it reads from the keyboard what its keys are set to in the active profile, to label them. The labels are shown in that window only and are not saved or sent anywhere. The text of a key that types text is never shown.
+
+The active profile's name and settings are read while the window shows the keyboard. They are shown in that window only and are not saved or sent anywhere.
 
 ## Build from source
 

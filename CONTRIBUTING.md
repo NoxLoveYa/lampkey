@@ -54,6 +54,8 @@ One JSON file per model and variant (ANSI, ISO, JIS, split space bar), for examp
 
 [`src/models.rs`](crates/provider-wooting/src/models.rs) lists the files built into the crate, and its tests check them. [`layouts/generate.py`](crates/provider-wooting/layouts/generate.py) made the Wooting files; it only knows Wooting, so write yours by hand or with your own script.
 
+Run `cargo xtask layouts` to check your files and see them. It lists what is wrong (two keys on one cell, a key outside the board) and what looks odd (a gap, a model unlike its sibling), and draws every layout into `target/layouts.html`. Give it a file or a folder to look at that alone. CI runs it too. Add the matrix size of your models in [`brands.rs`](xtask/src/layouts_task/brands.rs), and there also the reason for an oddity that is right as it is.
+
 ## Try it
 
 You need Windows and Rust 1.95 or newer.

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en" data-page="keyboards">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#171614">
+<!-- for site -->
+<title>Keyboard layouts: every key Lampkey knows</title>
+<meta name="description" content="A drawing of every keyboard Lampkey can light, with the name, the place and the light of each key. See if yours is right and report what is not.">
+<link rel="canonical" href="https://noxloveya.github.io/lampkey/keyboards.html">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://noxloveya.github.io/lampkey/keyboards.html">
+<meta property="og:title" content="Keyboard layouts: every key Lampkey knows">
+<meta property="og:description" content="A drawing of every keyboard Lampkey can light, with the name, the place and the light of each key.">
+<meta property="og:image" content="https://noxloveya.github.io/lampkey/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="gen/keyboards.json" as="fetch" type="application/json" crossorigin>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/controls.css">
+<link rel="stylesheet" href="css/keyboards.css">
+<script src="js/keyboards.js" defer></script>
+<!-- end -->
+<!-- for disk -->
+<title>Lampkey layouts, errors: {{errors}}, oddities: {{oddities}}</title>
+<style>{{css}}</style>
+<!-- end -->
+</head>
+<body class="kb">
+<a class="skip" href="#top">Skip to content</a>
+<!-- for site -->
+{{marks}}
+{{nav}}
+<!-- end -->
+<main id="top" tabindex="-1">
+  <header class="kb-head">
+    <h1>Keyboard layouts</h1>
+<!-- for site -->
+    <p class="lead">Lampkey draws {{models}} keyboards in {{layouts}} layouts. Find yours and check its keys. If one is wrong, tell us.</p>
+<!-- end -->
+<!-- for disk -->
+    <p class="lead">Layouts: {{layouts}}, errors: {{errors}}, oddities: {{oddities}}. Written by <code>cargo xtask layouts</code>.</p>
+<!-- end -->
+  </header>
+  <form class="kb-tools" id="kb-tools" aria-label="What to show" hidden>
+    <label class="kb-pick"><span>Keyboard</span>
+      <select class="cap cap--small" id="kb-model"></select>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 6 4.5 4.5L12.5 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </label>
+    <fieldset class="seg kb-variants" id="kb-variants"><legend class="sr-only">Layout</legend></fieldset>
+    <div class="kb-shows" role="group" aria-label="Show on the keys">
+      <button class="chip" type="button" data-show="labels" aria-pressed="true">Labels</button>
+      <button class="chip" type="button" data-show="ids" aria-pressed="false">Key ids</button>
+      <button class="chip" type="button" data-show="cells" aria-pressed="false">Matrix cells</button>
+      <button class="chip" type="button" data-show="lights" aria-pressed="true">Lights</button>
+    </div>
+  </form>
+  <div id="kb-view"><p class="kb-wait" id="kb-wait">Loading the drawings.</p></div>
+  <noscript><style>#kb-wait { display: none; }</style><p class="kb-wait">The drawings need JavaScript. The files they are made from are <a class="link" href="https://github.com/NoxLoveYa/lampkey/tree/main/crates">in the repository</a>.</p></noscript>
+<!-- for site -->
+  {{foot}}
+<!-- end -->
+</main>
+<!-- for disk -->
+<script type="application/json" id="kb-data">{{data}}</script>
+<script>{{js}}</script>
+<!-- end -->
+</body>
+</html>

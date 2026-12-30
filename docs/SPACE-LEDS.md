@@ -63,9 +63,9 @@ equal parts; the effects sample their centres.
 | Boards | Lights | Space rect `[x, y, w, h]` | Slot x (w) | Cells, left to right |
 |---|---|---|---|---|
 | 60HE, 60HE (ARM), 60HE+: ANSI, ISO | 4 | `[3.75, 4, 6.25, 1]` | 3.75, 5.3125, 6.875, 8.4375 (1.5625) | (5,4) (5,5) (5,7) (5,8) |
-| 80HE ANSI, ISO | 4 | `[3.75, 5.5, 6.25, 1]` | same x, y 5.5 | same |
+| 80HE ANSI, ISO | 4 | `[3.75, 5.25, 6.25, 1]` | same x, y 5.25 | same |
 | 60HE V2: ANSI, ISO | 5, unconfirmed | `[3.75, 4, 6.25, 1]` | 3.75, 5.0, 6.25, 7.5, 8.75 (1.25) | (5,4) to (5,8) |
-| 80HE JIS | 5, unconfirmed | `[4.75, 5.5, 4.75, 1]` | 4.75, 5.7, 6.65, 7.6, 8.55 (0.95) | (5,4) to (5,8) |
+| 80HE JIS | 5, unconfirmed | `[4.5, 5.25, 4.5, 1]` | 4.5, 5.4, 6.3, 7.2, 8.1 (0.9) | (5,4) to (5,8) |
 | 60HE V2 split (ANSI, ISO) | none | unchanged: `SpaceLeft` (5,5), `Vendor1` (5,6), `SpaceRight` (5,7) | | split of the lights undocumented |
 | One, Two, Two LE, Two HE, Two HE (ARM) | none | unchanged `Space` (5,6) | | SDK picture: no LED besides the switch |
 | UwU, UwU RGB | none | no space bar | | |

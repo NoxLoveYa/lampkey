@@ -1,127 +1,349 @@
-//! The profile a board is on, what stands on the keys where the user has set them to something else than their caps say,
-//! and which key was pressed when Windows hears one. A board that can be asked is asked when its profile changes, and
-//! every now and then, because the vendor's app may change its keys and a program may change its profile: while someone
-//! looks at the keyboard in the window, and seldom while an effect or the sleep mode goes by the key that was pressed.
+//! What stands on the keys where the user has set them to something else than their caps say, and the profile the
+//! board is on, for the keyboard whose picture the window shows. Its board is asked for both when the window asks for
+//! the labels, then every [`EVERY`] only which profile it is on (also as a key that switches it is let go), and for
+//! both again when that is another one, or once more when a part of them failed.
+//!
+//! With the light for profiles on, every keyboard that can be asked is followed the same way, but on no timer: asked for
+//! both once as it comes, then only as a key that switches its profile is let go. Such a key that took the board to
+//! another profile has the key of that profile blink. A board that neither a window shows nor that light follows is
+//! asked nothing, and what a board told is kept in memory only.
 
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::mpsc::{Receiver, TryRecvError},
+    mem,
+    sync::mpsc::TryRecvError,
     time::{Duration, Instant},
 };
 
 use led_core::{
-    BoardProfile, DeviceId, KeyId, KeyMap, KeySetup, KeyUse, Layout, settings::SleepEffect,
+    BoardProfile, DeviceId, KeyId, KeyMap, KeySetup, KeyUse, Layout, Pending, device::Event,
+    ipc::Response,
 };
 use platform::vendor_keys::key_from_usage;
 
-use super::Engine;
+use super::{
+    Engine,
+    devices::{Device, Live},
+    fn_queries::EXPIRY,
+};
+use crate::client::Client;
 
 pub type Labels = BTreeMap<KeyId, String>;
 
-const EVERY: Duration = Duration::from_secs(2);
-/// The same while nobody looks.
-const SELDOM: Duration = Duration::from_secs(30);
-/// After no answer: a board that cannot tell will not soon.
-const AFTER_NONE: Duration = Duration::from_secs(30);
-/// A board may tell the profile it is about to leave: after the key of a profile it is asked again this often, and
-/// this many times, unless it tells another one.
-const AGAIN: Duration = Duration::from_millis(150);
-const TRIES: u8 = 4;
-/// How often a board that was asked is looked at for the answer.
-const LOOK: Duration = Duration::from_millis(8);
+/// How often a shown board is asked which profile it is on.
+pub const EVERY: Duration = Duration::from_secs(10);
+/// A board may still tell the profile it is about to leave: after a key that switches it, with the light for profiles
+/// on, it is asked again this often, and [`TRIES`] times, until it tells another one.
+pub const AGAIN: Duration = Duration::from_millis(150);
+pub const TRIES: u8 = 4;
 
-/// What the boards were asked and told.
-#[derive(Default)]
-pub struct Legends {
-    /// The questions. A board that is not here was not asked yet.
-    asked: HashMap<DeviceId, Asked>,
-    /// The profile each board told last, whether someone looks or not.
-    known: HashMap<DeviceId, BoardProfile>,
-    /// A key for a profile was pressed: it blinks when the board tells another profile than before.
-    /// The number: how many more times it is asked.
-    taken: HashMap<DeviceId, (KeyId, u8)>,
-    /// See [`typing`]: without `Fn`, and with it.
-    typing: HashMap<DeviceId, [HashMap<KeyId, KeyId>; 2]>,
-    /// The key of each board that was pressed when Windows last heard a key go down. Its release is of that one, also
-    /// when `Fn` or the profile is another by then.
-    pressed: HashMap<DeviceId, HashMap<KeyId, KeyId>>,
+/// What is known of a board that is followed, and what it is being asked.
+struct Watch {
+    /// The window that shows the keyboard. `None`: it is followed for the light for profiles alone.
+    client: Option<Client>,
+    map: Option<Map>,
+    profile: Option<BoardProfile>,
+    /// The number of the profile the board last said it is on. `None`: it has not said since it came.
+    number: Option<u32>,
+    asked: Option<Asked>,
+    /// The next question is for the keys, not for the profile.
+    stale: bool,
+    /// The one more try for a part that failed is taken: no other one until the profile, the window or the board
+    /// changes.
+    retried: bool,
+    /// The keys are asked for once more after the question under way, which may have read what is old by now.
+    again: bool,
+    /// A key that switches the profile was let go since the question under way was sent: its answer may be old.
+    suspect: bool,
+    /// What was read while such a key was let go: told once the board has said that it is still on that profile.
+    held: Option<KeySetup>,
+    /// When it is next asked. `None`: not before a key that switches its profile.
+    next: Option<Instant>,
+    /// Questions in a row without an answer. At two the map is dropped.
+    failures: u8,
+    /// What the window was last sent.
+    sent: Option<(Labels, Option<BoardProfile>)>,
+    /// How many more times it is asked, to see a key that switches its profile take hold.
+    tries: u8,
+    /// Such a key took it to another profile, whose key has not blinked yet.
+    owed: bool,
+}
+
+struct Map {
+    /// The layout the labels are for.
+    layout: String,
+    profile: u32,
+    plain: Labels,
+    /// While `Fn` is held.
+    with_fn: Labels,
+    /// The matrix place of the key that switches to this very profile, where the layout has one.
+    own: Option<(u8, u8)>,
+}
+
+enum Question {
+    Profile(Pending<u32>),
+    Keys(Pending<KeySetup>),
 }
 
 struct Asked {
-    /// The answer on its way.
-    coming: Option<Receiver<KeySetup>>,
-    /// When to look for it, or to ask again.
-    next: Instant,
+    question: Question,
+    at: Instant,
+    /// The layout of the board as it was asked.
+    layout: String,
+}
+
+impl Watch {
+    fn new(client: Option<Client>, now: Instant) -> Self {
+        Self {
+            client,
+            map: None,
+            profile: None,
+            number: None,
+            asked: None,
+            stale: true,
+            retried: false,
+            again: false,
+            suspect: false,
+            held: None,
+            next: Some(now),
+            failures: 0,
+            sent: None,
+            tries: 0,
+            owed: false,
+        }
+    }
+
+    /// The keys are asked for with the next question, at once.
+    fn read_anew(&mut self, now: Instant) {
+        (self.stale, self.retried, self.held) = (true, false, None);
+        self.next = Some(now);
+    }
+
+    /// What the board told may be old: it is dropped, and the keys are asked for again. What it is on then is no
+    /// change.
+    fn outdate(&mut self, now: Instant) {
+        (self.map, self.profile, self.asked) = (None, None, None);
+        (self.number, self.tries, self.owed) = (None, 0, false);
+        self.read_anew(now);
+    }
+
+    /// No window shows it any more: its poll was the window's.
+    fn leave(&mut self) {
+        (self.client, self.sent, self.again) = (None, None, false);
+        if !self.stale && self.tries == 0 {
+            self.next = None;
+        }
+    }
+
+    /// A key that switches the profile was let go: which one the board is on is asked at once, or once more after the
+    /// question under way. `light`: the key of the profile it goes to is to blink.
+    fn switched(&mut self, light: bool, now: Instant) {
+        self.next = Some(now);
+        self.suspect = self.asked.is_some();
+        if light {
+            self.tries = TRIES;
+        }
+    }
+
+    /// The board said that it is on profile `number`.
+    fn told_number(&mut self, number: u32) {
+        if self.number.is_some_and(|was| was != number) && self.tries > 0 {
+            self.owed = true;
+            // An answer to a question from before the latest key says nothing of where that one leads.
+            if !self.suspect {
+                self.tries = 0;
+            }
+        }
+        self.number = Some(number);
+    }
+
+    fn failed(&mut self) {
+        self.failures = self.failures.saturating_add(1);
+        if self.failures >= 2 {
+            // What is dropped is read again.
+            if self.map.is_some() || self.profile.is_some() || self.held.is_some() {
+                (self.stale, self.retried, self.held) = (true, false, None);
+            }
+            (self.map, self.profile) = (None, None);
+        }
+    }
+
+    /// Takes what was read of the board, whose layout is `layout`.
+    fn take(&mut self, setup: KeySetup, layout: &Layout) {
+        if self.number != Some(setup.profile) {
+            self.retried = false;
+        }
+        self.told_number(setup.profile);
+        // Where its key is cannot be told.
+        self.owed &= setup.keys.is_some();
+        self.stale = setup.missed && !self.retried;
+        self.retried |= setup.missed;
+        self.profile = setup.details;
+        if let Some((keys, with_fn)) = setup.keys {
+            // A key that needs no `Fn`, as the profile keys of the larger boards, goes before one that does.
+            let own = own_key(layout, &keys, setup.profile)
+                .or_else(|| own_key(layout, &with_fn, setup.profile));
+            // Later cells win: with `Fn`, what is bound there, else what is without it.
+            let with_fn = [keys.clone(), with_fn].concat();
+            self.map = Some(Map {
+                layout: layout.id.clone(),
+                profile: setup.profile,
+                plain: labels(layout, &keys),
+                with_fn: labels(layout, &with_fn),
+                own,
+            });
+            self.failures = 0;
+        } else if setup.missed {
+            // They did not come: the map of another profile goes at once, one of the same profile after a second
+            // failure.
+            self.failures = self.failures.saturating_add(1);
+            let keep = self.failures < 2;
+            self.map = self
+                .map
+                .take()
+                .filter(|m| keep && m.profile == setup.profile);
+        } else {
+            // The board has none.
+            (self.map, self.failures) = (None, 0);
+        }
+    }
+}
+
+/// The time the deadlines are held against, in tests: it stands still but for [`Legends::age`], so that none passes by
+/// itself.
+#[cfg(test)]
+struct Clock(Instant);
+
+#[cfg(test)]
+impl Default for Clock {
+    fn default() -> Self {
+        Self(Instant::now())
+    }
+}
+
+#[derive(Default)]
+pub struct Legends {
+    /// One window at most among them.
+    boards: HashMap<DeviceId, Watch>,
+    #[cfg(test)]
+    clock: Clock,
 }
 
 impl Legends {
-    /// The profile of the boards changed: what they told, or are about to, is old.
-    pub fn outdate(&mut self) {
-        self.asked.clear();
+    /// Whether a window shows the labels of a board.
+    pub fn watching(&self) -> bool {
+        self.shown().is_some()
     }
 
-    /// Windows heard `key` go down.
-    pub fn key_down(&mut self, key: KeyId, with_fn: bool) {
-        for (board, typing) in &self.typing {
-            let there = typing[usize::from(with_fn)].get(&key).copied();
-            let pressed = self.pressed.entry(board.clone()).or_default();
-            pressed.insert(key, there.unwrap_or(key));
+    /// The time questions and blinking keys go by.
+    #[cfg(not(test))]
+    pub fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    #[cfg(test)]
+    pub fn now(&self) -> Instant {
+        self.clock.0
+    }
+
+    /// When the engine, which waits by the real time, has to wake for `due`.
+    #[cfg(not(test))]
+    pub fn wake_for(&self, due: Instant) -> Instant {
+        due
+    }
+
+    #[cfg(test)]
+    pub fn wake_for(&self, due: Instant) -> Instant {
+        Instant::now() + due.saturating_duration_since(self.now())
+    }
+
+    /// The window of `client` is gone, or shows the preview no more. A question under way for it alone is called off.
+    pub fn unwatch(&mut self, client: u64) {
+        let its = |w: &&mut Watch| w.client.as_ref().is_some_and(|c| c.id == client);
+        self.boards.values_mut().filter(its).for_each(Watch::leave);
+    }
+
+    /// The board a window shows.
+    pub fn shown(&self) -> Option<&DeviceId> {
+        let mut boards = self.boards.iter();
+        boards.find_map(|(id, w)| w.client.as_ref().map(|_| id))
+    }
+
+    /// The PC slept or the session was locked.
+    pub fn outdate(&mut self) {
+        let now = self.now();
+        self.boards.values_mut().for_each(|w| w.outdate(now));
+    }
+
+    /// `board` was unplugged.
+    pub fn forget(&mut self, board: &DeviceId) {
+        let now = self.now();
+        if let Some(watch) = self.boards.get_mut(board) {
+            watch.outdate(now);
         }
     }
 
-    /// The key of the board that was pressed when Windows heard `key`: another one where the user has set it so.
-    pub fn pressed_at(&self, board: &DeviceId, key: KeyId) -> KeyId {
-        let there = self.pressed.get(board).and_then(|p| p.get(&key));
-        there.copied().unwrap_or(key)
-    }
-
-    pub fn profile_key(&mut self, board: DeviceId, key: KeyId) {
-        self.taken.insert(board, (key, TRIES));
+    /// Tests move the time on.
+    #[cfg(test)]
+    pub fn age(&mut self, by: Duration) {
+        self.clock.0 += by;
     }
 }
 
-/// The key of `layout` that types each key, where the user has set one to another. One that types what its cap says
-/// goes before the others.
-fn typing(layout: &Layout, map: &KeyMap) -> HashMap<KeyId, KeyId> {
-    let mut out = HashMap::new();
-    // Later cells win over earlier ones.
-    let map: BTreeMap<_, _> = map.iter().map(|(cell, what)| (*cell, what)).collect();
-    for (cell, what) in map {
-        let key = layout.keys.iter().find(|k| k.matrix == cell);
-        if let (Some(key), KeyUse::Key(usage)) = (key, what)
-            && let Some(id) = key_from_usage(*usage)
-        {
-            // The lights of a space bar are one key.
-            if id == key.id.base() {
-                out.insert(id, id);
-            } else {
-                out.entry(id).or_insert(key.id);
-            }
-        }
-    }
-    out
+/// The matrix place of the key of `map` that switches to the profile `number`, where `layout` has a key there. A profile
+/// linked to a program has a number no key is for.
+fn own_key(layout: &Layout, map: &KeyMap, number: u32) -> Option<(u8, u8)> {
+    let its = map
+        .iter()
+        .filter(|(_, what)| matches!(what, KeyUse::Profile(n) if u32::from(*n) == number));
+    its.map(|&(at, _)| at)
+        .find(|at| layout.switches().any(|switch| switch == *at))
 }
 
 /// The labels of `layout` that differ from what its caps say.
-pub fn labels(layout: &Layout, map: &KeyMap) -> Labels {
+fn labels(layout: &Layout, map: &KeyMap) -> Labels {
     let map: HashMap<_, _> = map.iter().map(|(cell, what)| (*cell, what)).collect();
-    let label = |key: &led_core::KeyDef| {
-        let label = match map.get(&key.matrix)? {
-            KeyUse::Key(usage) => {
-                let id = key_from_usage(*usage)?;
-                if id == key.id {
-                    return None;
+    // By switch: the lights of a space bar share one.
+    let keys = layout.switches().zip(&layout.keys);
+    keys.filter_map(|(cell, key)| {
+        let label = match map.get(&cell)? {
+            KeyUse::Key(usage) => match key_from_usage(*usage) {
+                Some(id) if id == key.id.base() => return None,
+                Some(id) => {
+                    let on_board = layout.key(id).map(|k| k.label.clone());
+                    let on_cap = on_board.filter(|label| !label.is_empty());
+                    let text = on_cap.unwrap_or_else(|| name(id));
+                    match apart(id) {
+                        Some(which) if text == key.label => format!("{which} {text}"),
+                        _ => text,
+                    }
                 }
-                let on_board = layout.keys.iter().find(|k| k.id == id);
-                on_board.map_or_else(|| name(id), |k| k.label.clone())
-            }
-            KeyUse::Named(name) => name.clone(),
+                // A key of HID that no keyboard here has, such as `F13`.
+                None => "?".to_owned(),
+            },
+            KeyUse::Profile(number) => format!("P{}", u32::from(*number) + 1),
+            KeyUse::Named(name) => (*name).to_owned(),
         };
-        (!label.is_empty() && label != key.label).then_some((key.id, label))
-    };
-    // The space bar has no label, and its lights are no keys.
-    let keys = layout.keys.iter().filter(|k| k.id.base() != KeyId::Space);
-    keys.filter_map(label).collect()
+        (label != key.label).then_some((key.id, label))
+    })
+    .collect()
+}
+
+/// What goes before the label of `id` on a cap that reads the same, as another key has the same words there.
+fn apart(id: KeyId) -> Option<&'static str> {
+    use KeyId::*;
+    Some(match id {
+        ShiftLeft | ControlLeft | AltLeft | MetaLeft => "L",
+        ShiftRight | ControlRight | AltRight | MetaRight => "R",
+        Numpad0 | Numpad1 | Numpad2 | Numpad3 | Numpad4 | Numpad5 | Numpad6 | Numpad7 | Numpad8
+        | Numpad9 | NumpadDecimal | NumpadDivide | NumpadMultiply | NumpadSubtract | NumpadAdd => {
+            "Num"
+        }
+        Digit0 | Digit1 | Digit2 | Digit3 | Digit4 | Digit5 | Digit6 | Digit7 | Digit8 | Digit9
+        | Minus | Period | Slash => "Main",
+        IntlBackslash => "ISO",
+        _ => return None,
+    })
 }
 
 /// The label of a key the board has no cap for, as the layouts of larger boards have it.
@@ -162,156 +384,310 @@ fn name(id: KeyId) -> String {
 }
 
 impl Engine {
-    /// Whether someone looks, or a setting goes by the profile of a board.
-    fn asks_boards(&self) -> bool {
-        let settings = self.profiles.settings();
-        let wakes_by_key = settings.sleep && settings.sleep_effect == SleepEffect::Key;
-        // An effect that reads keys lights the one that was pressed, not the one it types.
-        let reads_keys = self.scenes.values().any(|scene| scene.listens);
-        let goes_by_it = settings.profile_light || wakes_by_key || reads_keys;
-        !self.preview.is_empty() || goes_by_it && !self.paused()
+    /// The board `id`, while it is there.
+    fn live_of(&self, id: &DeviceId) -> Option<&Live> {
+        let device = self.devices.iter().find(|d| &d.id == id && d.connected())?;
+        device.live.as_ref()
     }
 
-    /// When a board is to be asked or looked at. `None` while nothing needs to know.
-    pub(super) fn next_legends(&self) -> Option<Instant> {
-        if !self.asks_boards() {
-            return None;
+    /// The window of `client`, which shows the preview, shows the picture of `device` now, or has become the active
+    /// window again: its keys are asked for anew, as the user may come from the vendor's app.
+    pub(super) fn show_labels(&mut self, client: &Client, device: DeviceId) -> Response {
+        if !self.preview.has(client.id) {
+            return Response::Error("subscribe to the preview first".into());
         }
-        let boards = self.devices.iter().filter(|d| d.connected());
-        let tells = boards.filter(|d| {
-            let live = d.live.as_ref();
-            live.is_some_and(|l| self.slots[l.slot].factory.fn_interface().is_some())
-        });
-        tells
-            .map(|d| self.legends.asked.get(&d.id).map_or(self.epoch, |a| a.next))
-            .min()
-    }
-
-    /// Someone starts to look, or the last one stopped. Unless a setting keeps asking, the profile may change with
-    /// nobody to see it, which is no news later, and the one told before may be wrong by then.
-    pub(super) fn legends_watched(&mut self) {
-        if self.preview.is_empty() {
-            self.legends.outdate();
-            if !self.asks_boards() {
-                self.devices.iter_mut().for_each(|d| d.profile = None);
-            }
+        if self.find(&device).is_none() {
+            return Response::Error("no such keyboard".into());
         }
-    }
-
-    /// Asks the boards whose time has come, and takes their answers.
-    pub(super) fn update_legends(&mut self) {
-        if !self.asks_boards() {
-            return;
-        }
-        let watched = !self.preview.is_empty();
-        let now = Instant::now();
-        for i in 0..self.devices.len() {
-            let dev = &self.devices[i];
-            let Some(live) = dev.live.as_ref().filter(|_| dev.connected()) else {
-                self.legends.known.remove(&dev.id);
-                self.legends.taken.remove(&dev.id);
-                self.devices[i].profile = None;
-                continue;
-            };
-            let factory = self.slots[live.slot].factory;
-            let Some(interface) = factory.fn_interface() else {
-                continue;
-            };
-            let asked = self.legends.asked.get(&dev.id);
-            if asked.is_some_and(|a| a.next > now) {
-                continue;
-            }
-            let (coming, wait) = match asked.and_then(|a| a.coming.as_ref()) {
-                Some(answer) => match answer.try_recv() {
-                    Ok(setup) => {
-                        let KeySetup {
-                            profile,
-                            keys,
-                            with_fn,
-                        } = setup;
-                        let plain = typing(&live.layout, &keys);
-                        // Later cells win over earlier ones.
-                        let with_fn = [keys.clone(), with_fn].concat();
-                        let typing = [plain, typing(&live.layout, &with_fn)];
-                        if watched {
-                            let plain = labels(&live.layout, &keys);
-                            let with_fn = labels(&live.layout, &with_fn);
-                            let dev = &mut self.devices[i];
-                            dev.legends = plain;
-                            dev.fn_legends = with_fn;
-                        }
-                        // The bar of the window names it on every screen.
-                        self.devices[i].profile = Some(profile.clone());
-                        let board = self.devices[i].id.clone();
-                        self.legends.typing.insert(board.clone(), typing);
-                        let wait = if self.board_told(board, Some(profile), now) {
-                            AGAIN
-                        } else if watched {
-                            EVERY
-                        } else {
-                            SELDOM
-                        };
-                        (None, wait)
-                    }
-                    Err(TryRecvError::Empty) => {
-                        if let Some(asked) = self.legends.asked.get_mut(&dev.id) {
-                            asked.next = now + LOOK;
-                        }
-                        continue;
-                    }
-                    Err(TryRecvError::Disconnected) => {
-                        self.board_told(self.devices[i].id.clone(), None, now);
-                        (None, AFTER_NONE)
-                    }
-                },
-                None => {
-                    // `dev.usb` is the id of the model, see `read_fn_layers`.
-                    let base = |u: &&platform::system_events::UsbId| {
-                        factory.base_usb(u.vid, u.pid) == dev.usb
-                    };
-                    let usb = self.usb.iter().find(base);
-                    let answer = usb.and_then(|u| self.host.read_keys((u.vid, u.pid), interface));
-                    let wait = if answer.is_some() { LOOK } else { AFTER_NONE };
-                    (answer, wait)
+        let now = self.legends.now();
+        match self.legends.boards.get_mut(&device) {
+            Some(watch) if watch.client.as_ref().is_some_and(|c| c.id == client.id) => {
+                // Keys that are on their way may have been read before the user's last change. One question at a time.
+                if matches!(&watch.asked, Some(a) if matches!(a.question, Question::Keys(_))) {
+                    watch.again = true;
+                } else {
+                    watch.asked = None;
+                    watch.read_anew(now);
                 }
-            };
-            let next = now + wait;
-            let id = self.devices[i].id.clone();
-            self.legends.asked.insert(id, Asked { coming, next });
+                watch.sent = None;
+            }
+            _ => {
+                // A window shows one board.
+                self.legends.boards.values_mut().for_each(Watch::leave);
+                let watch = Watch::new(Some(client.clone()), now);
+                self.legends.boards.insert(device, watch);
+            }
+        }
+        Response::Ok
+    }
+
+    /// Whether the board `id` may be asked now: it is there, alone of its model, in no layout check or calibration, and
+    /// the session is neither locked nor the display off.
+    fn askable(&self, id: &DeviceId) -> bool {
+        !self.pause.locked
+            && !self.pause.display_off
+            && self.live_of(id).is_some_and(|live| {
+                live.check.is_none()
+                    && live.calibration.is_none()
+                    && self.slots[live.slot].factory.fn_interface().is_some()
+            })
+            && self.alone(id).is_some()
+    }
+
+    /// Whether the board a window shows may be asked now.
+    pub(super) fn labels_askable(&self) -> bool {
+        self.legends.shown().is_some_and(|id| self.askable(id))
+    }
+
+    /// When a board is to be asked, or its question is overdue. `None` while nothing is to be asked.
+    pub(super) fn next_legends(&self) -> Option<Instant> {
+        let boards = self.legends.boards.iter();
+        let due = boards
+            .filter(|(id, _)| self.askable(id))
+            .filter_map(|(_, w)| w.asked.as_ref().map(|a| a.at + EXPIRY).or(w.next))
+            .min();
+        due.map(|due| self.legends.wake_for(due))
+    }
+
+    /// A key that switches the profile was let go on the board that USB shows as `usb`, which a window shows or the
+    /// light for profiles follows.
+    pub(super) fn profile_switched(&mut self, board: (u16, u16)) {
+        let light = self.profiles.settings().profile_light;
+        let mut boards = self.legends.boards.keys();
+        let Some(id) = boards.find(|id| self.alone(id) == Some(board)).cloned() else {
+            return;
+        };
+        let now = self.legends.now();
+        if let Some(watch) = self.legends.boards.get_mut(&id) {
+            watch.switched(light, now);
+        }
+        self.update_legends();
+    }
+
+    /// The boards to follow: the one a window shows, and with the light for profiles on every one that tells of its
+    /// keys and can be asked.
+    fn follow_boards(&mut self, now: Instant) {
+        let on = self.profiles.settings().profile_light;
+        let tells = |d: &&Device| {
+            d.live.as_ref().is_some_and(|live| {
+                let factory = self.slots[live.slot].factory;
+                factory.fn_interface().is_some() && factory.key_interface().is_some()
+            })
+        };
+        let lit: Vec<&DeviceId> = self
+            .devices
+            .iter()
+            .filter(|d| on && tells(d))
+            .map(|d| &d.id)
+            .collect();
+        self.legends
+            .boards
+            .retain(|id, watch| watch.client.is_some() || lit.contains(&id));
+        for id in lit {
+            if !self.legends.boards.contains_key(id) {
+                let watch = Watch::new(None, now);
+                self.legends.boards.insert(id.clone(), watch);
+            }
+        }
+        if !on {
+            let shown = self.legends.boards.values_mut();
+            shown.for_each(|w| (w.tries, w.owed) = (0, false));
         }
     }
 
-    /// `board` told its profile, or could not (`None`). The key that took it blinks if it is another one, and also
-    /// when that is not known. Whether it is to be asked again soon: the key was pressed and it is the same one still.
-    fn board_told(&mut self, board: DeviceId, profile: Option<BoardProfile>, now: Instant) -> bool {
-        let taken = self.legends.taken.remove(&board);
-        let before = self.legends.known.get(&board);
-        let same = matches!((before, &profile), (Some(b), Some(p)) if b.id == p.id);
-        let again = taken.filter(|&(_, left)| same && left > 0);
-        if let Some((key, left)) = again {
-            self.legends.taken.insert(board.clone(), (key, left - 1));
+    /// Takes the answers of the followed boards, asks them what is due, has the key of a new profile blink, and tells
+    /// the window what changed.
+    pub(super) fn update_legends(&mut self) {
+        let now = self.legends.now();
+        self.follow_boards(now);
+        let ids: Vec<DeviceId> = self.legends.boards.keys().cloned().collect();
+        let mut relit = false;
+        for id in ids {
+            relit |= self.update_board(&id, now);
         }
-        let blinks = taken.map(|(key, _)| key).filter(|_| !same);
-        // What it told before holds until it tells something else.
-        let changed = profile.is_some() && before != profile.as_ref();
-        if let Some(profile) = profile {
-            if changed {
-                log::info!(
-                    "{board}: profile {}, Tachyon {}, brightness {:?}",
-                    profile.id + 1,
-                    if profile.tachyon { "on" } else { "off" },
-                    profile.brightness
-                );
-            }
-            self.legends.known.insert(board.clone(), profile);
-        }
-        if let Some(key) = blinks {
-            self.signs.blink(vec![(board, key)], now);
-        }
-        if changed || blinks.is_some() {
+        self.publish_labels();
+        if relit {
             self.show_signs();
         }
-        again.is_some()
+    }
+
+    /// [`Self::update_legends`] for one board; whether a blinking key started or stopped.
+    fn update_board(&mut self, device: &DeviceId, now: Instant) -> bool {
+        // What was read of a board that is gone, has another layout or cannot be told from another says nothing.
+        let layout = self.live_of(device).map(|live| live.layout.id.clone());
+        let lost = layout.is_none() || self.alone(device).is_none();
+        let askable = self.askable(device);
+        let Some(watch) = self.legends.boards.get_mut(device) else {
+            return false;
+        };
+        let was = watch.number;
+        let other = |of: &String| Some(of) != layout.as_ref();
+        if lost
+            || watch.map.as_ref().is_some_and(|m| other(&m.layout))
+            || watch.asked.as_ref().is_some_and(|a| other(&a.layout))
+        {
+            watch.outdate(now);
+        }
+        if !askable {
+            // Dropping the question calls it off.
+            if watch.asked.take().is_some() {
+                watch.next = Some(now);
+            }
+            (watch.tries, watch.owed) = (0, false);
+            return self.signs.stop_blink(device);
+        }
+        if let Some(asked) = watch.asked.take() {
+            let waits = now < asked.at + EXPIRY;
+            let live = self.devices.iter().find(|d| &d.id == device);
+            let layout = live.and_then(|d| d.live.as_ref()).map(|live| &live.layout);
+            // `None`: it is on its way still.
+            let answered = match &asked.question {
+                Question::Profile(answer) => match answer.try_recv() {
+                    Ok(profile) => {
+                        watch.failures = 0;
+                        match watch.held.take() {
+                            // A key was let go since this was asked: the next answer counts.
+                            Some(setup) if watch.suspect => watch.held = Some(setup),
+                            Some(setup) if setup.profile == profile => {
+                                if let Some(layout) = layout {
+                                    watch.take(setup, layout);
+                                }
+                            }
+                            // What is on show, or was read, is of another profile: one failure drops it.
+                            held if held.is_some() || Some(profile) != watch.number => {
+                                watch.read_anew(now);
+                                watch.told_number(profile);
+                                watch.failures = 1;
+                            }
+                            _ => {}
+                        }
+                        Some(true)
+                    }
+                    Err(TryRecvError::Empty) if waits => None,
+                    Err(_) => Some(false),
+                },
+                Question::Keys(answer) => match answer.try_recv() {
+                    Ok(setup) if watch.suspect => {
+                        watch.held = Some(setup);
+                        Some(true)
+                    }
+                    Ok(setup) => {
+                        if let Some(layout) = layout {
+                            watch.take(setup, layout);
+                        }
+                        Some(true)
+                    }
+                    Err(TryRecvError::Empty) if waits => None,
+                    Err(_) => Some(false),
+                },
+            };
+            match answered {
+                None => watch.asked = Some(asked),
+                Some(true) => {
+                    // It may have told the profile it is about to leave. A question that is due now sees to that.
+                    let due = watch.next.is_some_and(|at| at <= now);
+                    if watch.tries > 0 && !watch.suspect && !due {
+                        watch.tries -= 1;
+                        watch.next = Some(now + AGAIN);
+                    }
+                }
+                Some(false) => {
+                    watch.failed();
+                    // A later key still has its answer to come.
+                    if !watch.suspect {
+                        (watch.tries, watch.owed) = (0, false);
+                    }
+                }
+            }
+            // With no poll to do it, a part that failed is given its one more try here.
+            let unread = watch.stale && watch.failures < 2 && watch.next.is_none();
+            if watch.asked.is_none() && watch.client.is_none() && unread {
+                watch.next = Some(now + EVERY);
+            }
+        }
+        // The board has left the profile whose key may still blink.
+        let mut relit = was.is_some() && was != watch.number && self.signs.stop_blink(device);
+        let read = watch
+            .map
+            .as_ref()
+            .filter(|m| Some(m.profile) == watch.number);
+        if let Some(map) = read.filter(|_| watch.owed) {
+            if let Some(at) = map.own {
+                self.signs.blink(device, at, now);
+                relit = true;
+            }
+            watch.owed = false;
+        }
+        if watch.asked.is_none() && mem::take(&mut watch.again) {
+            watch.read_anew(now);
+        }
+        if watch.asked.is_none() && watch.next.is_some_and(|due| due <= now) {
+            watch.next = watch.client.is_some().then(|| now + EVERY);
+            watch.suspect = false;
+            // What is held is told or dropped before anything else is read.
+            let full = watch.stale && watch.held.is_none();
+            let dev = self.devices.iter().find(|d| &d.id == device);
+            let found = dev.and_then(|d| {
+                let live = d.live.as_ref()?;
+                let interface = self.slots[live.slot].factory.fn_interface()?;
+                Some((d.usb, interface, live.layout.id.clone()))
+            });
+            if let Some((usb, interface, layout)) = found {
+                // `usb` names the model: which id the board has on USB now is for the one who asks to find.
+                let answered = self.fn_queries.waker();
+                let question = if full {
+                    let keys = self.host.read_keys(usb, interface, answered);
+                    keys.map(Question::Keys)
+                } else {
+                    let profile = self.host.read_profile(usb, interface, answered);
+                    profile.map(Question::Profile)
+                };
+                match question {
+                    Some(question) => {
+                        watch.asked = Some(Asked {
+                            question,
+                            at: now,
+                            layout,
+                        });
+                    }
+                    None => watch.failed(),
+                }
+            }
+        }
+        relit
+    }
+
+    /// Sends the window the labels of the board it shows, when they are not those it has: those of its `Fn` layer
+    /// while `Fn` is held on it.
+    pub(super) fn publish_labels(&mut self) {
+        let Some(device) = self.legends.shown().cloned() else {
+            return;
+        };
+        let board = self.alone(&device);
+        let fn_held = board.is_some_and(|usb| self.signs.fn_down_on(usb));
+        let Some(watch) = self.legends.boards.get_mut(&device) else {
+            return;
+        };
+        let Some(client) = &watch.client else {
+            return;
+        };
+        let labels = watch.map.as_ref().map_or_else(Labels::new, |map| {
+            if fn_held {
+                map.with_fn.clone()
+            } else {
+                map.plain.clone()
+            }
+        });
+        let now = (labels, watch.profile.clone());
+        if watch.sent.as_ref() != Some(&now) {
+            watch.sent = Some(now.clone());
+            let (labels, profile) = now;
+            client.outbox.push_event(Event::Labels {
+                device,
+                labels,
+                profile,
+            });
+        }
     }
 }
 
@@ -325,33 +701,49 @@ mod tests {
         let layout = crate::engine::fake::layout(
             "row",
             led_core::LayoutVariant::Ansi,
-            &[KeyW, KeyA, Space, MetaRight, Fn, ControlRight],
+            &[KeyW, KeyA, Space, MetaRight, Fn, ControlRight, SpaceLeft],
         );
-        let named = |name: &str| KeyUse::Named(name.into());
         let cell = |i: usize| layout.keys[i].matrix;
         let map = vec![
             (cell(0), KeyUse::Key(0x52)), // the up arrow
             (cell(1), KeyUse::Key(0x04)), // A, as its cap says
-            (cell(2), KeyUse::Key(0x28)),
+            (cell(2), KeyUse::Key(0x2C)), // the space bar types a space
             (cell(3), KeyUse::Key(0x65)),
-            (cell(4), KeyUse::Key(0xE4)),
-            (cell(5), named("Fn")),
-            ((9, 9), named("Mute")),
+            (cell(4), KeyUse::Key(0x68)), // F13
+            (cell(5), KeyUse::Named("Fn")),
+            (cell(6), KeyUse::Key(0x28)),
+            ((5, 20), KeyUse::Named("Mute")),
         ];
-        let on_cap = layout.keys[5].label.clone();
         let expected = [
-            (KeyW, "\u{2191}".to_owned()),
-            (MetaRight, "Menu".to_owned()),
-            (Fn, on_cap),
-            (ControlRight, "Fn".to_owned()),
+            (KeyW, "\u{2191}"),
+            (MetaRight, "Menu"),
+            (Fn, "?"),
+            (ControlRight, "Fn"),
+            (SpaceLeft, "Enter"),
         ];
+        let expected = expected.map(|(key, label)| (key, label.to_owned()));
         assert_eq!(labels(&layout, &map), Labels::from(expected));
         assert!(labels(&layout, &KeyMap::new()).is_empty());
-        let typed = typing(&layout, &map);
-        assert_eq!(typed.get(&ArrowUp), Some(&KeyW));
-        assert_eq!(typed.get(&KeyA), Some(&KeyA));
-        assert_eq!(typed.get(&KeyW), None);
         assert_eq!(name(F5), "F5");
         assert_eq!(name(Numpad4), "4");
+    }
+
+    #[test]
+    fn a_key_set_to_another_with_the_same_words_is_told_apart() {
+        use KeyId::*;
+        let keys = [ShiftLeft, ShiftRight, Digit1];
+        let mut layout = crate::engine::fake::layout("row", led_core::LayoutVariant::Ansi, &keys);
+        for (key, label) in layout.keys.iter_mut().zip(["Shift", "Shift", "1"]) {
+            key.label = label.into();
+        }
+        let cell = |i: usize| layout.keys[i].matrix;
+        let map = vec![
+            (cell(0), KeyUse::Key(0xE5)), // the right Shift
+            (cell(1), KeyUse::Key(0xE5)), // as it is
+            (cell(2), KeyUse::Key(0x59)), // the 1 of a numpad this board lacks
+        ];
+        let expected = [(ShiftLeft, "R Shift"), (Digit1, "Num 1")];
+        let expected = expected.map(|(key, label)| (key, label.to_owned()));
+        assert_eq!(labels(&layout, &map), Labels::from(expected));
     }
 }

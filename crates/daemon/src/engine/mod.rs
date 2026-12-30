@@ -6,6 +6,7 @@
 
 mod calibration;
 mod devices;
+mod fn_queries;
 mod host;
 mod layout_check;
 mod legends;
@@ -27,11 +28,11 @@ mod test_renderer;
 mod tests;
 
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io, mem,
     path::PathBuf,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         mpsc::{self, RecvTimeoutError, Sender},
     },
     thread::{self, JoinHandle},
@@ -39,7 +40,7 @@ use std::{
 };
 
 use led_core::{
-    BoardEvent, DeviceId, KeyId, KeyState, Layer, Provider, ProviderError,
+    BoardEvent, DeviceId, KeyId, KeyPress, KeyState, Layer, Provider, ProviderError,
     device::{DeviceStatus, Event, SdkOffer},
     ipc::{Request, Response},
     profile::ActiveProfile,
@@ -57,6 +58,7 @@ pub use calibration::IDLE as CALIBRATION_IDLE;
 /// How often the keys down are asked about: a release lost to an elevated window ends their light within this.
 pub const HELD_CHECK: Duration = Duration::from_secs(1);
 use devices::Device;
+use fn_queries::FnQueries;
 pub use host::Host;
 use legends::Legends;
 use profile_store::ProfileStore;
@@ -118,11 +120,13 @@ enum Command {
     },
     ClientGone(u64),
     /// A key went down or up (key repeat is already dropped).
-    Key(KeyId, KeyState),
-    /// A keyboard did something by itself.
+    Key(KeyPress, KeyState),
+    /// Something is told of a keyboard itself.
     Board(BoardEvent),
+    /// A board that was asked has answered, or will not.
+    Answered,
     /// The input window gives up a key it had named as down.
-    LetGo(KeyId),
+    LetGo(KeyPress),
     /// Some key went down: all that is told of a key that nothing needs to know.
     Press,
     /// Windows says that a key is down.
@@ -157,14 +161,16 @@ enum Command {
 /// The other threads' way to the engine. Clones share one engine.
 #[derive(Clone)]
 pub struct EngineHandle {
-    tx: Sender<Command>,
+    /// Shared so that the engine can reach itself without keeping its own channel open.
+    tx: Arc<Sender<Command>>,
     join: Arc<Mutex<Option<JoinHandle<()>>>>,
 }
 
 impl EngineHandle {
     pub fn spawn(config: EngineConfig) -> io::Result<Self> {
         let (tx, rx) = mpsc::channel();
-        let engine = Engine::new(config);
+        let tx = Arc::new(tx);
+        let engine = Engine::new(config, Arc::downgrade(&tx));
         let join = thread::Builder::new()
             .name("lampkey-engine".into())
             .spawn(move || engine.run(rx))?;
@@ -192,11 +198,11 @@ impl EngineHandle {
         let _ = self.tx.send(Command::ClientGone(id));
     }
 
-    pub fn key(&self, key: KeyId, state: KeyState) {
-        let _ = self.tx.send(Command::Key(key, state));
+    pub fn key(&self, press: impl Into<KeyPress>, state: KeyState) {
+        let _ = self.tx.send(Command::Key(press.into(), state));
     }
 
-    /// A keyboard did something by itself.
+    /// Something is told of a keyboard itself.
     pub fn board_event(&self, event: BoardEvent) {
         let _ = self.tx.send(Command::Board(event));
     }
@@ -205,8 +211,8 @@ impl EngineHandle {
         let _ = self.tx.send(Command::Press);
     }
 
-    pub fn let_go(&self, key: KeyId) {
-        let _ = self.tx.send(Command::LetGo(key));
+    pub fn let_go(&self, press: impl Into<KeyPress>) {
+        let _ = self.tx.send(Command::LetGo(press.into()));
     }
 
     pub fn still_held(&self) {
@@ -326,6 +332,10 @@ impl Bus {
         self.clients.retain(|c| c.id != id);
     }
 
+    fn has(&self, id: u64) -> bool {
+        self.clients.iter().any(|c| c.id == id)
+    }
+
     fn push(&mut self, event: Event) {
         self.deliver(event);
     }
@@ -337,10 +347,6 @@ impl Bus {
             client.outbox.push_event(event.clone());
         }
         self.clients.len()
-    }
-
-    fn is_empty(&self) -> bool {
-        self.clients.is_empty()
     }
 
     /// Whether anyone still listens (a client whose connection closed does not count).
@@ -355,13 +361,39 @@ impl Bus {
 struct InputState {
     needs: KeyNeeds,
     /// Keys physically down, from the events since the registration.
-    down: BTreeSet<KeyId>,
-    /// Some key was pressed that is not named, and nothing has said yet that all are up (the sleep mode).
+    down: BTreeMap<KeyPress, Struck>,
+    /// Some key was pressed that is not named, and nothing has said yet that all are up (the sleep mode). The input
+    /// window asks about these, not the engine.
     unnamed: bool,
     /// When a key was last pressed or released, or Windows last said that one is held.
     vouched: Option<Instant>,
-    /// When the keys down are asked about next; stale while none is.
+    /// When the keys down by name are asked about next; stale while none is.
     check_at: Option<Instant>,
+}
+
+/// A press as the effects get it, settled when the key goes down.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Struck {
+    /// The key it types.
+    typed: KeyId,
+    /// The keyboard it was pressed on and the key that lies where it was made, when the board told.
+    lies: Option<(DeviceId, KeyId)>,
+}
+
+impl Struck {
+    /// The key it is on the board `id`: where it lies on the one it was pressed on, what it types on every other.
+    fn on(&self, id: &DeviceId) -> KeyId {
+        match &self.lies {
+            Some((board, key)) if board == id => *key,
+            _ => self.typed,
+        }
+    }
+}
+
+impl From<KeyId> for Struck {
+    fn from(typed: KeyId) -> Self {
+        Self { typed, lies: None }
+    }
 }
 
 /// Why animation may be paused.
@@ -419,7 +451,11 @@ struct Engine {
     published: Published,
     input: InputState,
     signs: Signs,
+    fn_queries: FnQueries,
+    /// The boards a window shows or the light for profiles follows, and what they told.
     legends: Legends,
+    /// The boards that were in a layout check or a calibration at the last look.
+    held_back: Vec<DeviceId>,
     sleep: Sleep,
     pause: PauseState,
     was_paused: bool,
@@ -434,11 +470,13 @@ struct Engine {
 }
 
 impl Engine {
-    fn new(config: EngineConfig) -> Self {
+    fn new(config: EngineConfig, own: Weak<Sender<Command>>) -> Self {
         Self {
-            sleep: Sleep::new(config.sleep_unit),
-            signs: Signs::load(config.settings_file.as_deref()),
+            fn_queries: FnQueries::new(own),
             legends: Legends::default(),
+            held_back: Vec::new(),
+            sleep: Sleep::new(config.sleep_unit),
+            signs: Signs::new(config.settings_file.as_deref()),
             profiles: ProfileStore::load(config.profiles_dir, config.settings_file),
             draft: None,
             scenes: HashMap::new(),
@@ -529,6 +567,7 @@ impl Engine {
                         Request::ListDevices
                             | Request::Subscribe(_)
                             | Request::Unsubscribe(_)
+                            | Request::ShowLabels { .. }
                             | Request::GetLayout { .. }
                             | Request::GetFrame { .. }
                             | Request::ListProfiles
@@ -553,12 +592,12 @@ impl Engine {
                     continue;
                 }
                 Command::ClientGone(id) => self.client_gone(id),
-                Command::Key(key, state) => {
-                    self.heard(|engine| engine.on_key(key, state));
+                Command::Key(press, state) => {
+                    self.heard(|engine| engine.on_key(press, state));
                     continue;
                 }
-                Command::LetGo(key) => {
-                    self.heard(|engine| engine.on_let_go(key));
+                Command::LetGo(press) => {
+                    self.heard(|engine| engine.on_let_go(press));
                     continue;
                 }
                 Command::Press => {
@@ -566,7 +605,14 @@ impl Engine {
                     continue;
                 }
                 Command::Board(event) => {
-                    self.on_board_event(event);
+                    self.heard(|engine| engine.on_board_event(event));
+                    continue;
+                }
+                Command::Answered => {
+                    self.heard(|engine| {
+                        engine.take_fn_layers();
+                        engine.update_legends();
+                    });
                     continue;
                 }
                 Command::StillHeld => {
@@ -577,7 +623,12 @@ impl Engine {
                     self.input.unnamed = false;
                     continue;
                 }
-                Command::Power(event) => self.on_power(event),
+                Command::Power(event) => {
+                    // A pattern sent again may find its board gone, which no round after this one would retry.
+                    let down = self.disconnected();
+                    self.on_power(event);
+                    self.retry_new_disconnects(&down);
+                }
                 Command::OpenInstall { provider, reply } => {
                     let heard = self.bus.deliver(Event::OpenInstall { provider });
                     let _ = reply.send(heard > 0);
@@ -592,6 +643,11 @@ impl Engine {
                 #[cfg(test)]
                 Command::Pass(by, reply) => {
                     self.sleep.age(by);
+                    self.signs.age(by);
+                    self.fn_queries.age(by);
+                    self.legends.age(by);
+                    // A calibration counts on the engine clock: its time runs out sooner instead.
+                    self.calibration_idle = self.calibration_idle.saturating_sub(by);
                     self.input.vouched = self.input.vouched.map(|at| at - by);
                     self.run_due();
                     let timed = self.sleep.next(self.profiles.settings()).is_some()
@@ -642,10 +698,12 @@ impl Engine {
         self.reconcile();
         self.render_due();
         self.check_signs();
-        self.update_legends();
         self.run_calibrations();
         // A calibration that just ended hands its board back to the effect, which may read keys.
         self.update_input();
+        self.compose_returned();
+        // Gives up on the questions that are overdue.
+        self.take_fn_layers();
         self.check_held_keys();
         self.retry_new_disconnects(&down);
         self.publish_changes();
@@ -658,6 +716,9 @@ impl Engine {
             self.next_calibration_deadline(),
             self.next_held_check(),
             self.signs.next_check(),
+            self.signs.next_fn_release(),
+            self.signs.next_blink().map(|at| self.legends.wake_for(at)),
+            self.fn_queries.next_expiry(),
             self.next_legends(),
             self.sleep.next(self.profiles.settings()),
             self.next_mouse_ask(),
@@ -677,6 +738,8 @@ impl Engine {
     /// Ends the engine. `Restore` hands every board back to its own lighting; `Keep` leaves what is shown, which
     /// means dropping the providers without their `release` (the Wooting one resets the SDK when dropped).
     fn finish(&mut self) {
+        // Nothing more is asked of a board that is about to be reset.
+        self.fn_queries.clear();
         // A test pattern or a lit check key must not outlive the daemon, `Keep` or not.
         for idx in 0..self.devices.len() {
             requests::end_check(&mut self.slots, &mut self.devices, idx);
@@ -708,6 +771,7 @@ impl Engine {
     fn client_gone(&mut self, id: u64) {
         self.bus.unsubscribe(id);
         self.preview.unsubscribe(id);
+        self.legends.unwatch(id);
         self.profile_bus.unsubscribe(id);
         self.release_holds(id);
         if self.draft.as_ref().is_some_and(|d| d.owner == id) {
@@ -731,8 +795,8 @@ impl Engine {
 
     /// Sends subscribers what changed since they were last told.
     fn publish_changes(&mut self) {
+        self.update_legends();
         for dev in &mut self.devices {
-            dev.fn_held = self.signs.fn_held;
             let entry = dev.entry();
             if dev.published.as_ref() != Some(&entry) {
                 dev.published = Some(entry.clone());
@@ -764,8 +828,16 @@ impl Engine {
             Some(present) => self.usb = present,
             None => log::warn!("cannot list the USB devices: the board count may be stale"),
         }
-        for slot in self.matching_slots(id) {
+        let by_board = self.signs.locking() || self.signs.fn_down();
+        let slots = self.matching_slots(id);
+        if let UsbEvent::Removed(_) = event {
+            self.forget_fn_layers(id, &slots);
+        }
+        for &slot in &slots {
             self.refresh_slot(slot, 0);
+        }
+        if by_board && !slots.is_empty() {
+            self.show_signs_anew();
         }
     }
 
@@ -818,6 +890,12 @@ impl Engine {
     /// Loads the slot's provider when a board of its vendor is plugged in, then makes the device table match what
     /// the provider lists. `attempt` counts the retries so far.
     fn refresh_slot(&mut self, slot: usize, attempt: u32) {
+        // A write may have found a board gone with no round since, and this can bring it back before one. A round
+        // now: with no board left, the sleep mode has the light full, and so is the frame kept for the board.
+        let gone = |d: &Device| d.live.as_ref().is_some_and(|l| l.slot == slot) && !d.connected();
+        if self.devices.iter().any(gone) {
+            self.reconcile();
+        }
         self.pending.retain(|p| p.slot != slot);
         let loaded = matches!(self.slots[slot].state, SlotState::Loaded(_));
         if !loaded && self.present(slot) == 0 {
@@ -928,10 +1006,7 @@ impl Engine {
                     placeholder: true,
                     published: None,
                     offer: offer_for(&status, &offer),
-                    legends: legends::Labels::new(),
-                    fn_legends: legends::Labels::new(),
-                    fn_held: false,
-                    profile: None,
+                    wrote: None,
                 }),
             }
         }

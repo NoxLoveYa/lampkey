@@ -195,6 +195,29 @@ fn use_keep_and_customise() {
     assert_eq!(nav(&c.window).get_screen(), Screen::Customise);
 }
 
+/// The stage shows the preset, whatever look the keyboard has.
+#[test]
+fn a_preset_without_a_base_is_shown_alone() {
+    let c = on_board("60he-plus-ansi", &[SPARK]);
+    let page = |look: &str| {
+        c.app.use_look(&pid(look));
+        c.pump();
+        let shown = c.app.frame_colors();
+        open(&c, "yours/spark.json");
+        settle();
+        let picture = c.picture();
+        go_to(&c, Screen::Presets);
+        (shown, picture)
+    };
+    let (work, over_work) = page("work");
+    let (night, over_night) = page("night");
+    assert_ne!(work, night, "two looks");
+    assert!(
+        over_work == over_night,
+        "the look in use is not on the stage"
+    );
+}
+
 #[test]
 fn an_effect_joins_the_look_on_the_keyboard_as_a_layer() {
     let c = on_board("60he-plus-ansi", &[]);

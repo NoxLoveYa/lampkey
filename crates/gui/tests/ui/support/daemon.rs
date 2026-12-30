@@ -62,8 +62,6 @@ pub fn entry(
         }),
         sdk_offer: None,
         switch: None,
-        legends: Default::default(),
-        profile: None,
     }
 }
 
