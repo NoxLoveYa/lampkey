@@ -162,8 +162,10 @@ impl Engine {
     }
 
     /// The board `usb` of the providers `slots` was unplugged. It may be back before its SDK has seen it go, so what is
-    /// known of the boards of its model is forgotten here.
-    pub(super) fn forget_fn_layers(&mut self, usb: UsbId, slots: &[usize]) {
+    /// known of the boards of its model is forgotten here. Whether a key of one blinked: that ends, and its frame is to
+    /// be made anew.
+    pub(super) fn forget_fn_layers(&mut self, usb: UsbId, slots: &[usize]) -> bool {
+        let mut blinked = false;
         for dev in &self.devices {
             let gone = dev.live.as_ref().is_some_and(|live| {
                 let factory = self.slots[live.slot].factory;
@@ -175,7 +177,9 @@ impl Engine {
                 self.signs.forget_layer(&dev.id);
                 self.fn_queries.under_way.remove(&dev.id);
                 self.legends.forget(&dev.id);
+                blinked |= self.signs.stop_blink(&dev.id);
             }
         }
+        blinked
     }
 }
