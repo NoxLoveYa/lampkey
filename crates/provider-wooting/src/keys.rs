@@ -12,8 +12,13 @@ pub const KEY_INTERFACE: KeyInterface = KeyInterface {
 /// The entries of a report.
 const SLOTS: usize = 16;
 
+/// The namespace of `Fn` and the like, and the code in it of `Key Lock`: it turns the key at its own place on the main
+/// layer off, and on again.
+const FN_SPACE: u8 = 4;
+const LOCK_CODE: u8 = 0x0A;
+
 /// A key is down when its entry has the actuated bit. Only the plain namespace (0) holds HID usages; advanced keys,
-/// gamepad bindings and `Fn` are other ones and stay with Raw Input.
+/// gamepad bindings and `Fn` are other ones and stay with Raw Input. A held key lock is told by its place.
 fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
     // `ReadFile` puts the report id first; this interface numbers none, so it is 0.
     let [0, entries @ ..] = report else {
@@ -28,6 +33,11 @@ fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
     plain
         .filter(|e| e[2] & 0x01 != 0)
         .for_each(|e| keys.insert(e[1]));
+    let is_lock = |e: &&[u8; 4]| (e[2] >> 2) & 0x0F == FN_SPACE && e[1] == LOCK_CODE;
+    if let Some(e) = entries.iter().find(is_lock) {
+        // The first byte is the matrix position: 3 bits row, 5 bits column.
+        keys.lock = (e[2] & 0x01 != 0).then_some((e[0] >> 5, e[0] & 0x1F));
+    }
     Some(keys)
 }
 
@@ -76,6 +86,24 @@ mod tests {
         // Namespaces 4 (Fn and the like) and 6 (advanced keys).
         assert!(down(&report(&[(9, ACTUATED | 4 << 2, 200)])).is_empty());
         assert!(down(&report(&[(W, ACTUATED | 6 << 2, 200)])).is_empty());
+    }
+
+    #[test]
+    fn a_key_lock_tells_its_place() {
+        // As a 60HE V2 reported Fn + left Win: row 5, column 1.
+        let entry = |flags: u8| {
+            let mut out = [0; 65];
+            out[1..5].copy_from_slice(&[0xA1, 0x0A, flags | 4 << 2, 200]);
+            out
+        };
+        let held = after(&entry(ACTUATED), Usages::default());
+        assert_eq!(held.lock, Some((5, 1)));
+        assert!(list(held).is_empty(), "it is no key");
+        assert_eq!(after(&entry(0), held).lock, None, "on its way up");
+        assert_eq!(after(&report(&[]), held).lock, None);
+        // With no room in the report it stays held.
+        let full: Vec<(u8, u8, u8)> = (4..20).map(|u| (u, ACTUATED, 200)).collect();
+        assert_eq!(after(&report(&full), held).lock, Some((5, 1)));
     }
 
     #[test]

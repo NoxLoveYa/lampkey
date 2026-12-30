@@ -74,6 +74,10 @@ pub struct Settings {
     pub caps_light: bool,
     /// What it is lit in.
     pub caps_color: Rgb,
+    /// The keys that the keyboard's key lock turned off are shown.
+    pub lock_light: bool,
+    /// In what: black is no light.
+    pub lock_color: Rgb,
     /// The keyboards sleep when no key was pressed for a while: they go dim, then dark.
     pub sleep: bool,
     /// Minutes without a key until the light goes dim: one of [`IDLE_CHOICES`].
@@ -102,6 +106,8 @@ impl Default for Settings {
             theme: Theme::Dark,
             caps_light: false,
             caps_color: Rgb::new(0xff, 0x2a, 0x2a),
+            lock_light: false,
+            lock_color: Rgb::BLACK,
             sleep: false,
             dim_after: 5,
             off_after: 10,
@@ -142,6 +148,8 @@ impl Settings {
             theme,
             caps_light,
             caps_color,
+            lock_light,
+            lock_color,
             sleep,
             dim_after,
             off_after,

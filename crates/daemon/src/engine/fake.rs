@@ -13,8 +13,8 @@ use std::{
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
-    DeviceId, DeviceInfo, KeyDef, KeyId, Layout, LayoutStatus, LayoutVariant, Provider,
-    ProviderError, Rgb, Settings,
+    DeviceId, DeviceInfo, KeyDef, KeyId, KeyInterface, Layout, LayoutStatus, LayoutVariant,
+    Provider, ProviderError, Rgb, Settings,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::tray::{Notice, TrayModel};
@@ -569,6 +569,13 @@ impl ProviderFactory for FakeFactory {
         Some(LibraryRef {
             path: PathBuf::from("fake.dll"),
             sha256: String::new(),
+        })
+    }
+
+    fn key_interface(&self) -> Option<KeyInterface> {
+        Some(KeyInterface {
+            usage_page: 0xFF00,
+            keys_down: |_, _| None,
         })
     }
 

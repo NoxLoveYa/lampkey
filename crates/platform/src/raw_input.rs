@@ -15,7 +15,7 @@
 
 use std::{collections::BTreeMap, io, time::Duration};
 
-use led_core::{KeyId, KeyState};
+use led_core::{BoardEvent, KeyId, KeyState};
 
 use crate::vendor_keys::Interfaces;
 
@@ -55,8 +55,8 @@ pub fn idle() -> Option<Duration> {
     None
 }
 
-/// Raw Input is registered only while a reactive layer is active, the Caps Lock light or the sleep mode is on, or a
-/// GUI shows the live preview.
+/// Raw Input is registered only while a reactive layer is active, a light for Caps Lock or locked keys or the
+/// sleep mode is on, or a GUI shows the live preview.
 pub fn should_register(needs_input: bool, preview_subscribed: bool) -> bool {
     needs_input || preview_subscribed
 }
@@ -292,14 +292,16 @@ pub struct RawInputHandle {
 impl RawInput {
     /// Creates the window on a new thread. Nothing is registered until [`RawInputHandle::set_registered`]. `on_key`
     /// runs on that thread, inside its message loop: keep it short. `interfaces`: the boards whose own key interface
-    /// is read as well. The registration is the process's: only one may exist.
+    /// is read as well. `on_board` runs there too, with what a board did by itself. The registration is the process's:
+    /// only one may exist.
     #[cfg(windows)]
     pub fn install(
         interfaces: Interfaces,
         on_key: impl Fn(KeyId, KeyState) + Send + 'static,
+        on_board: impl Fn(BoardEvent) + Send + 'static,
     ) -> io::Result<Self> {
         Ok(Self {
-            window: imp::Thread::spawn(interfaces, Box::new(on_key))?,
+            window: imp::Thread::spawn(interfaces, Box::new(on_key), Box::new(on_board))?,
         })
     }
 
@@ -307,6 +309,7 @@ impl RawInput {
     pub fn install(
         _interfaces: Interfaces,
         _on_key: impl Fn(KeyId, KeyState) + Send + 'static,
+        _on_board: impl Fn(BoardEvent) + Send + 'static,
     ) -> io::Result<Self> {
         crate::unsupported()
     }
@@ -355,7 +358,7 @@ mod imp {
         thread,
     };
 
-    use led_core::{KeyId, KeyState};
+    use led_core::{BoardEvent, KeyId, KeyState};
     use widestring::{U16CStr, U16CString};
     use windows_sys::Win32::{
         Devices::HumanInterfaceDevice::GUID_DEVINTERFACE_HID,
@@ -411,6 +414,8 @@ mod imp {
     const WM_BOARD_LOST: u32 = WM_APP + 3;
     /// From a reader that ends because a change may not be used: `wParam` is its id.
     const WM_BOARD_REFUSED: u32 = WM_APP + 4;
+    /// From a reader: `wParam` is its id, `lParam` the cell of a [`BoardEvent`]: the column, the row above it.
+    const WM_BOARD_EVENT: u32 = WM_APP + 5;
     const BOARD_DOWN: LPARAM = 0x100;
     /// The waits before the key interfaces are tried again after a refused report left them shut: under 8 s in all.
     const RECHECK_MS: [u32; 5] = [250, 500, 1000, 2000, 4000];
@@ -422,6 +427,7 @@ mod imp {
     const RI_KEY_E1: u16 = 4;
 
     type OnKey = Box<dyn Fn(KeyId, KeyState)>;
+    type OnBoard = Box<dyn Fn(BoardEvent)>;
 
     /// What tells whether the user is at their own desktop. It asks Windows, from the window's thread or a reader's;
     /// tests answer for it.
@@ -444,6 +450,7 @@ mod imp {
     struct State {
         hwnd: HWND,
         on_key: OnKey,
+        on_board: OnBoard,
         merge: KeyMerge,
         boards: Boards,
         registered: bool,
@@ -592,21 +599,37 @@ mod imp {
             }
         }
 
-        /// A key on a board's interface. Asked again here: the report may have waited while the user left.
+        /// Whether what the reader `id` read may be used. Asked again here: the report may have waited while the user
+        /// left.
+        fn board_allowed(&mut self, id: u32) -> bool {
+            if self.allowed() {
+                return true;
+            }
+            // One of a reader closed since is old news: no reason to ask again.
+            let open = self.boards.holds(id);
+            self.forget();
+            if open {
+                self.recheck_later();
+            }
+            false
+        }
+
+        /// A key on a board's interface.
         fn board_key(&mut self, id: u32, usage: u8, down: bool) {
-            if !self.allowed() {
-                // One of a reader closed since is old news: no reason to ask again.
-                let open = self.boards.holds(id);
-                self.forget();
-                if open {
-                    self.recheck_later();
-                }
+            if !self.board_allowed(id) {
                 return;
             }
             if let Some(key) = key_from_usage(usage)
                 && let Some(event) = self.merge.board(id, key, down)
             {
                 (self.on_key)(key, event);
+            }
+        }
+
+        /// A board did something by itself.
+        fn board_event(&mut self, id: u32, event: BoardEvent) {
+            if self.board_allowed(id) && self.boards.holds(id) {
+                (self.on_board)(event);
             }
         }
 
@@ -669,6 +692,10 @@ mod imp {
             Report::Key { usage, down } => {
                 let down = if down { BOARD_DOWN } else { 0 };
                 (WM_BOARD_KEY, LPARAM::from(usage) | down)
+            }
+            Report::Board(event) => {
+                let BoardEvent::Lock(row, col) = event;
+                (WM_BOARD_EVENT, LPARAM::from(row) << 8 | LPARAM::from(col))
             }
             Report::Lost(error) => (WM_BOARD_LOST, error as LPARAM),
             Report::Refused => (WM_BOARD_REFUSED, 0),
@@ -783,21 +810,23 @@ mod imp {
         pub fn spawn(
             interfaces: Interfaces,
             on_key: Box<dyn Fn(KeyId, KeyState) + Send>,
+            on_board: Box<dyn Fn(BoardEvent) + Send>,
         ) -> io::Result<Self> {
-            Self::spawn_held(interfaces, on_key, || {})
+            Self::spawn_held(interfaces, on_key, on_board, || {})
         }
 
         /// `hold` runs on the new thread before its loop does: tests keep the loop from running with it.
         fn spawn_held(
             interfaces: Interfaces,
             on_key: Box<dyn Fn(KeyId, KeyState) + Send>,
+            on_board: Box<dyn Fn(BoardEvent) + Send>,
             hold: impl FnOnce() + Send + 'static,
         ) -> io::Result<Self> {
             let control = Arc::new(Control::new()?);
             let (made, wait) = mpsc::channel();
             let thread = thread::Builder::new().name("lampkey-input".into()).spawn({
                 let control = Arc::clone(&control);
-                move || match Window::new(interfaces, on_key) {
+                move || match Window::new(interfaces, on_key, on_board) {
                     Ok(window) => {
                         let _ = made.send(Ok(window.hwnd()));
                         hold();
@@ -879,7 +908,7 @@ mod imp {
     }
 
     impl Window {
-        pub fn new(interfaces: Interfaces, on_key: OnKey) -> io::Result<Self> {
+        pub fn new(interfaces: Interfaces, on_key: OnKey, on_board: OnBoard) -> io::Result<Self> {
             if STATE.with(|s| s.borrow().is_some()) {
                 return Err(io::Error::other("raw input is already installed"));
             }
@@ -964,6 +993,7 @@ mod imp {
                 *s.borrow_mut() = Some(State {
                     hwnd,
                     on_key,
+                    on_board,
                     merge: KeyMerge::default(),
                     boards: Boards::new(interfaces),
                     registered: false,
@@ -1113,6 +1143,12 @@ mod imp {
             WM_BOARD_KEY => {
                 let down = lparam & BOARD_DOWN != 0;
                 with_state(|state| state.board_key(wparam as u32, lparam as u8, down));
+                0
+            }
+            WM_BOARD_EVENT => {
+                let [col, row, ..] = lparam.to_le_bytes();
+                let event = BoardEvent::Lock(row, col);
+                with_state(|state| state.board_event(wparam as u32, event));
                 0
             }
             WM_BOARD_LOST => {
@@ -1271,6 +1307,10 @@ mod imp {
             list
         }
 
+        fn no_event() -> OnBoard {
+            Box::new(|_| {})
+        }
+
         fn keyboards() -> usize {
             registered()
                 .iter()
@@ -1284,7 +1324,7 @@ mod imp {
             let seen = Rc::new(RefCell::new(Vec::new()));
             let sink = Rc::clone(&seen);
             let on_key: OnKey = Box::new(move |k, s| sink.borrow_mut().push((k, s)));
-            let window = Window::new(Vec::new(), on_key).unwrap();
+            let window = Window::new(Vec::new(), on_key, no_event()).unwrap();
             // SAFETY: a window of this thread, so SendMessageW calls its procedure directly.
             let send =
                 |msg, wparam, lparam| unsafe { SendMessageW(window.hwnd, msg, wparam, lparam) };
@@ -1322,7 +1362,7 @@ mod imp {
             let seen = Rc::new(RefCell::new(Vec::new()));
             let sink = Rc::clone(&seen);
             let on_key: OnKey = Box::new(move |k, s| sink.borrow_mut().push((k, s)));
-            let window = Window::new(Vec::new(), on_key).unwrap();
+            let window = Window::new(Vec::new(), on_key, no_event()).unwrap();
             assert_eq!(keyboards(), 0);
 
             let send = |on: bool| apply(window.hwnd, on);
@@ -1395,7 +1435,7 @@ mod imp {
             let seen = Seen::default();
             let sink = Rc::clone(&seen);
             let on_key: OnKey = Box::new(move |k, s| sink.borrow_mut().push((k, s)));
-            let mut window = Window::new(vec![(BOARD, INTERFACE)], on_key).unwrap();
+            let mut window = Window::new(vec![(BOARD, INTERFACE)], on_key, no_event()).unwrap();
             // The tests say what the display does, whatever this machine's is doing.
             system_events::unwatch_display(window.display.take().expect("display notices"));
             with_state(|s| {
@@ -1633,7 +1673,9 @@ mod imp {
             let hold = move || {
                 let _ = wait.recv();
             };
-            let thread = Thread::spawn_held(Vec::new(), Box::new(|_, _| {}), hold).unwrap();
+            let thread =
+                Thread::spawn_held(Vec::new(), Box::new(|_, _| {}), Box::new(|_| {}), hold)
+                    .unwrap();
             // SAFETY: WM_NULL does nothing.
             let post = || unsafe { PostMessageW(thread.hwnd() as HWND, WM_NULL, 0, 0) } != 0;
             assert!((0..100_000).any(|_| !post()), "the queue fills up");
@@ -1643,7 +1685,7 @@ mod imp {
         #[test]
         fn the_installed_window_needs_no_messages_from_the_thread_that_made_it() {
             let _one = registration();
-            let thread = Thread::spawn(Vec::new(), Box::new(|_, _| {})).unwrap();
+            let thread = Thread::spawn(Vec::new(), Box::new(|_, _| {}), Box::new(|_| {})).unwrap();
             settle(&thread);
             // This thread runs no loop: only the window's own can act on it, woken from its sleep.
             thread.control().set_registered(true);
@@ -1810,7 +1852,7 @@ mod imp {
             let _one = registration();
             let on_key: OnKey = Box::new(|_, _| {});
             // Nothing is registered, so no interface is opened.
-            let _window = Window::new(vec![(BOARD, INTERFACE)], on_key).unwrap();
+            let _window = Window::new(vec![(BOARD, INTERFACE)], on_key, no_event()).unwrap();
             let end = Instant::now() + Duration::from_secs(30);
             let mut told = false;
             while !told {

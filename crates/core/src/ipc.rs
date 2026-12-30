@@ -30,7 +30,8 @@ use crate::{
 /// 11: `Response::Applied`.
 /// 12: `Settings::{caps_light, caps_color}`.
 /// 13: the sleep mode in `Settings`.
-pub const PROTOCOL: u32 = 13;
+/// 14: `Settings::{lock_light, lock_color}`.
+pub const PROTOCOL: u32 = 14;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
@@ -697,9 +698,9 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_13() {
+    fn protocol_is_14() {
         // A GUI built for protocol 3, or 7 (before the space bar slots), must be told to restart.
-        assert_eq!(PROTOCOL, 13);
+        assert_eq!(PROTOCOL, 14);
         let seven = DaemonInfo {
             protocol: 7,
             app_version: "0.1.0".into(),

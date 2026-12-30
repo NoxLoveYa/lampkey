@@ -7,7 +7,9 @@
 use std::cell::RefCell;
 
 use effects::{FrameCtx, Next};
-use led_core::{Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit};
+use led_core::{
+    BoardEvent, Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit,
+};
 use platform::system_events::PowerEvent;
 
 use super::*;
@@ -447,6 +449,40 @@ fn a_board_without_a_caps_lock_key_reads_no_keys_for_its_light() {
     set_settings(&r, |s| s.caps_light = true);
     assert!(registrations(&r).is_empty());
     assert_eq!(r.colors("A"), look);
+}
+
+#[test]
+fn a_locked_key_goes_dark_and_comes_back() {
+    let r = one_board();
+    set_settings(&r, |s| s.lock_light = true);
+    assert_eq!(registrations(&r), [true]);
+    let look = r.colors("A");
+    let turn = |r: &Rig| {
+        r.engine.board_event(BoardEvent::Lock(0, 0));
+        r.req(Request::GetSettings);
+    };
+    turn(&r);
+    assert_eq!(r.colors("A")[0], Rgb::BLACK);
+    assert_eq!(r.colors("A")[1..], look[1..]);
+    turn(&r);
+    assert_eq!(r.colors("A"), look);
+
+    // Unplugged, it forgets.
+    turn(&r);
+    r.unplug("A");
+    r.plug("A");
+    r.wait_for("the look to be back", |r| r.colors("A") == look);
+
+    // A key that types is not locked.
+    turn(&r);
+    assert_eq!(r.colors("A")[0], Rgb::BLACK);
+    let first = KeyId::KeyA;
+    r.engine.key(first, KeyState::Down);
+    r.engine.key(first, KeyState::Up);
+    r.req(Request::GetSettings);
+    assert_eq!(r.colors("A"), look);
+    set_settings(&r, |s| s.lock_light = false);
+    assert_eq!(registrations(&r).last(), Some(&false));
 }
 
 #[test]

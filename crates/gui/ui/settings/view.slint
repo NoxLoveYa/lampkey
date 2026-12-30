@@ -236,6 +236,30 @@ export component SettingsScreen inherits PageScreen {
                             toggled(on) => { SettingsUi.caps-light-toggled(on); }
                         }
                     }
+
+                    Setting {
+                        title: "Show locked keys";
+                        help: "Keys turned off by Key Lock go dark, or take a colour.";
+
+                        ColourField {
+                            cross-axis-self-alignment: center;
+                            // Below 48 px a swatch is as high as the other controls.
+                            width: 47px;
+                            name: "Colour of locked keys";
+                            most: 1;
+                            enabled: SettingsUi.lock-light;
+                            colours: [SettingsUi.lock-colour];
+                            swatch-name(i) => { "Colour of locked keys" }
+                            edited(i, colour) => { SettingsUi.lock-colour-edited(colour); }
+                        }
+
+                        Switch {
+                            cross-axis-self-alignment: center;
+                            name: "Show locked keys";
+                            checked: SettingsUi.lock-light;
+                            toggled(on) => { SettingsUi.lock-light-toggled(on); }
+                        }
+                    }
                 }
             }
 

@@ -5,7 +5,6 @@
 //! retry after a USB event, for a board the SDK does not list yet.
 
 mod calibration;
-mod caps;
 mod devices;
 mod host;
 mod layout_check;
@@ -15,6 +14,7 @@ mod providers;
 mod render;
 mod requests;
 mod scene;
+mod signs;
 mod sleep;
 mod store;
 
@@ -38,7 +38,7 @@ use std::{
 };
 
 use led_core::{
-    DeviceId, KeyId, KeyState, Layer, Provider, ProviderError,
+    BoardEvent, DeviceId, KeyId, KeyState, Layer, Provider, ProviderError,
     device::{DeviceStatus, Event, SdkOffer},
     ipc::{Request, Response},
     profile::ActiveProfile,
@@ -54,13 +54,13 @@ use crate::client::Client;
 pub use calibration::IDLE as CALIBRATION_IDLE;
 /// How often the keys down are asked about: a release lost to an elevated window ends their light within this.
 pub const HELD_CHECK: Duration = Duration::from_secs(1);
-use caps::CapsLight;
 use devices::Device;
 pub use host::Host;
 use profile_store::ProfileStore;
 use profiles::Draft;
 pub use scene::compositor;
 use scene::{RendererFactory, Scene};
+use signs::Signs;
 use sleep::Sleep;
 pub use sleep::UNIT as SLEEP_UNIT;
 use store::DevicesStore;
@@ -116,6 +116,8 @@ enum Command {
     ClientGone(u64),
     /// A key went down or up (key repeat is already dropped).
     Key(KeyId, KeyState),
+    /// A keyboard did something by itself.
+    Board(BoardEvent),
     Power(PowerEvent),
     /// The tray's install item: tells the open GUIs to show provider's consent dialog. `reply`: someone was told.
     OpenInstall {
@@ -178,6 +180,11 @@ impl EngineHandle {
 
     pub fn key(&self, key: KeyId, state: KeyState) {
         let _ = self.tx.send(Command::Key(key, state));
+    }
+
+    /// A keyboard did something by itself.
+    pub fn board_event(&self, event: BoardEvent) {
+        let _ = self.tx.send(Command::Board(event));
     }
 
     pub fn power(&self, event: PowerEvent) {
@@ -363,7 +370,7 @@ struct Engine {
     profiles_dirty: bool,
     published: Published,
     input: InputState,
-    caps: CapsLight,
+    signs: Signs,
     sleep: Sleep,
     pause: PauseState,
     was_paused: bool,
@@ -391,7 +398,7 @@ impl Engine {
             profiles_dirty: false,
             published: Published::default(),
             input: InputState::default(),
-            caps: CapsLight::default(),
+            signs: Signs::default(),
             pause: PauseState::default(),
             was_paused: false,
             factor_sent: (f32::NAN, 0),
@@ -497,6 +504,10 @@ impl Engine {
                     self.on_key(key, state);
                     continue;
                 }
+                Command::Board(event) => {
+                    self.on_board_event(event);
+                    continue;
+                }
                 Command::Power(event) => self.on_power(event),
                 Command::OpenInstall { provider, reply } => {
                     let heard = self.bus.deliver(Event::OpenInstall { provider });
@@ -536,7 +547,7 @@ impl Engine {
         self.update_sleep();
         self.reconcile();
         self.render_due();
-        self.check_caps();
+        self.check_signs();
         self.run_calibrations();
         // A calibration that just ended hands its board back to the effect, which may read keys.
         self.update_input();
@@ -551,7 +562,7 @@ impl Engine {
             self.next_wake(),
             self.next_calibration_deadline(),
             self.next_held_check(),
-            self.caps.next_check(),
+            self.signs.next_check(),
             self.sleep.next(self.profiles.settings()),
             self.next_mouse_ask(),
         ]

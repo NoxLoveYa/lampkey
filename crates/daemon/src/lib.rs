@@ -107,10 +107,17 @@ impl Daemon {
             .filter_map(|f| Some((f.usb_matches(), f.key_interface()?)))
             .collect();
         // Kept alive until the tray loop ends.
-        let _raw_input = RawInput::install(key_interfaces, {
-            let engine = engine.clone();
-            move |key, state| engine.key(key, state)
-        })
+        let _raw_input = RawInput::install(
+            key_interfaces,
+            {
+                let engine = engine.clone();
+                move |key, state| engine.key(key, state)
+            },
+            {
+                let engine = engine.clone();
+                move |event| engine.board_event(event)
+            },
+        )
         .inspect(|raw| host.attach_input(raw.handle()))
         .map_err(|e| log::warn!("cannot read key presses: {e}"))
         .ok();

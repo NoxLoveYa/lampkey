@@ -33,6 +33,8 @@ export global SettingsUi {
     in property <bool> wake-unlock;
     in property <bool> caps-light;
     in property <color> caps-colour;
+    in property <bool> lock-light;
+    in property <color> lock-colour;
     in property <bool> updates;
     in property <string> log;
     in property <[MenuRow]> logs;
@@ -52,6 +54,8 @@ export global SettingsUi {
     callback wake-unlock-toggled(bool);
     callback caps-light-toggled(bool);
     callback caps-colour-edited(color);
+    callback lock-light-toggled(bool);
+    callback lock-colour-edited(color);
     callback updates-toggled(bool);
     callback log-picked(int);
     callback open-data-folder();

@@ -7,22 +7,34 @@ use crate::key::KeyId;
 
 /// Keys as USB HID usages of the keyboard page, one bit each.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Usages([u64; 4]);
+pub struct Usages {
+    bits: [u64; 4],
+    /// A held key that turns another one off or on again: the matrix cell `(row, col)` of both, as in
+    /// [`crate::KeyDef::matrix`].
+    pub lock: Option<(u8, u8)>,
+}
+
+/// What a keyboard did by itself on a press of the key at this matrix cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoardEvent {
+    /// It turned the key there off, or on again.
+    Lock(u8, u8),
+}
 
 impl Usages {
     pub fn insert(&mut self, usage: u8) {
-        self.0[usize::from(usage / 64)] |= 1 << (usage % 64);
+        self.bits[usize::from(usage / 64)] |= 1 << (usage % 64);
     }
 
     pub fn remove(&mut self, usage: u8) {
-        self.0[usize::from(usage / 64)] &= !(1 << (usage % 64));
+        self.bits[usize::from(usage / 64)] &= !(1 << (usage % 64));
     }
 
     pub fn contains(&self, usage: u8) -> bool {
-        self.0[usize::from(usage / 64)] & (1 << (usage % 64)) != 0
+        self.bits[usize::from(usage / 64)] & (1 << (usage % 64)) != 0
     }
 
-    /// What differs in `now`: `(usage, down)` for each key that went down or up.
+    /// What differs in `now`: `(usage, down)` for each key that went down or up. The lock is not among them.
     pub fn changes(self, now: Self) -> impl Iterator<Item = (u8, bool)> {
         (0..=u8::MAX)
             .filter(move |&u| self.contains(u) != now.contains(u))

@@ -184,7 +184,7 @@ pub(crate) mod imp {
         thread::{self, JoinHandle},
     };
 
-    use led_core::{KeyInterface, Usages};
+    use led_core::{BoardEvent, KeyInterface, Usages};
     use widestring::U16CString;
     use windows_sys::Win32::{
         Devices::HumanInterfaceDevice::{
@@ -254,6 +254,8 @@ pub(crate) mod imp {
             usage: u8,
             down: bool,
         },
+        /// The board did something by itself.
+        Board(BoardEvent),
         /// The read failed with this OS error; the thread ends.
         Lost(i32),
         /// A change was read while it may not be used. It is dropped and the thread ends.
@@ -624,6 +626,15 @@ pub(crate) mod imp {
                 told.remove(usage);
             }
         }
+        // The lock turns when its key goes down.
+        if told.lock != now.lock {
+            if let Some((row, col)) = now.lock
+                && !report(Report::Board(BoardEvent::Lock(row, col)))
+            {
+                return false;
+            }
+            told.lock = now.lock;
+        }
         true
     }
 
@@ -800,7 +811,7 @@ pub(crate) mod imp {
                     move |r| {
                         tx.send(match r {
                             Report::Key { usage, down } => Some((usage, down)),
-                            Report::Lost(_) | Report::Refused => None,
+                            Report::Board(_) | Report::Lost(_) | Report::Refused => None,
                         })
                         .is_ok()
                     },
@@ -840,6 +851,7 @@ pub(crate) mod imp {
                     let (told, tries) = match r {
                         Report::Key { usage, down: true } => return tx.send(Some(usage)).is_ok(),
                         Report::Key { .. } => (Some(0), &releases),
+                        Report::Board(_) => return true,
                         Report::Lost(_) | Report::Refused => (None, &losses),
                     };
                     tries.fetch_add(1, Ordering::Relaxed) > 0 && tx.send(told).is_ok()
@@ -879,7 +891,7 @@ pub(crate) mod imp {
                 || true,
                 move |r| match r {
                     Report::Key { usage, down } => tx.send((usage, down)).is_ok(),
-                    Report::Lost(_) | Report::Refused => true,
+                    Report::Board(_) | Report::Lost(_) | Report::Refused => true,
                 },
             )
             .unwrap();
