@@ -946,6 +946,7 @@ fn a_look_changed_during_a_fade_keeps_the_boards_frame_rate_and_the_last_one_arr
     let paint = |color| {
         let layer = Layer::new(EffectSpec::Static {
             colors: vec![color],
+            direction: Default::default(),
             settings: Default::default(),
         });
         show(&r, vec![layer], None);
@@ -1009,9 +1010,9 @@ fn a_board_lost_as_it_goes_dark_comes_back_lit() {
     r.fake.state().drop_dark = true;
     r.engine.pass(UNIT / 30);
     r.wait_for("the dark frame to fail", |r| !r.fake.state().drop_dark);
-    r.wait_for("the board to be back", |r| {
-        r.device("A").status == DeviceStatus::Ready && !r.engine.armed()
-    });
+    // No request is sent meanwhile: the round after one would see the board gone by itself.
+    r.wait_for("the retry and all it brings", |r| !r.engine.armed());
+    assert_eq!(r.device("A").status, DeviceStatus::Ready);
     assert_eq!(r.colors("A"), look);
 }
 
@@ -1040,7 +1041,7 @@ fn after_the_pc_slept_a_test_pattern_goes_out_again() {
     let device = Rig::id("A");
     let started = check.req(Request::StartLayoutCheck { device });
     assert!(matches!(started, Response::LayoutCheck(_)), "{started:?}");
-    let calibration = one_board();
+    let (calibration, _) = caps_board();
     let show = Request::ShowCalibration {
         device: Rig::id("A"),
         pattern: CalibrationPattern::Uniform { uv: [0.5, 0.5] },
