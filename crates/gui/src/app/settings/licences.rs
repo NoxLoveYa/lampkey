@@ -1,7 +1,21 @@
 //! The page Licences: a long text as lines, one row each.
 
-/// Everything Lampkey is built on, written by `scripts/third-party.ps1`.
-pub(super) const NOTICES: &str = include_str!("../../../../../THIRD-PARTY.md");
+use std::io::Read;
+
+use flate2::read::DeflateDecoder;
+
+/// Everything Lampkey is built on, written by `scripts/third-party.ps1`, deflated by `build.rs`.
+const PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/third-party.deflate"));
+
+/// Unpacks the notices for one reader; nothing keeps them.
+pub(super) fn notices() -> String {
+    let mut text = String::new();
+    // The bytes are the ones `build.rs` packed, so there is nothing to tell a person.
+    if let Err(error) = DeflateDecoder::new(PACKED).read_to_string(&mut text) {
+        log::warn!("the licences did not unpack: {error}");
+    }
+    text
+}
 
 /// Characters in a line. As many wide capitals as a licence has in a row fit the smallest window.
 const LINE: usize = 88;
@@ -130,8 +144,22 @@ mod tests {
     }
 
     #[test]
+    fn the_packed_notices_unpack_to_the_file() {
+        let start = std::time::Instant::now();
+        let text = notices();
+        eprintln!(
+            "{} bytes of notices unpacked from {} in {:?}",
+            text.len(),
+            PACKED.len(),
+            start.elapsed()
+        );
+        // Not `assert_eq!`: a failure would print both texts.
+        assert!(text.as_bytes() == include_bytes!("../../../../../THIRD-PARTY.md"));
+    }
+
+    #[test]
     fn nothing_of_the_real_notices_shows_a_mark() {
-        for line in lines(NOTICES) {
+        for line in lines(&notices()) {
             let text = &line.text;
             assert!(
                 !text.starts_with('#') && !text.contains('`') && !text.contains("]("),
