@@ -826,8 +826,11 @@ impl Engine {
 
     /// After boards came or went: which of them can be told apart may have changed with them.
     pub(super) fn show_locks_anew(&mut self) {
+        // A board that these writes find gone is retried here: the round that follows would take it for old news.
+        let down = self.disconnected();
         self.rescale_all();
         self.push_previews();
+        self.retry_new_disconnects(&down);
     }
     /// Asks Windows for Caps Lock again when that is due.
     pub(super) fn check_signs(&mut self) {

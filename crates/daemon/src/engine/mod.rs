@@ -763,10 +763,11 @@ impl Engine {
         if matches!(event, UsbEvent::Removed(_)) {
             self.forget_locks_of((id.vid, id.pid));
         }
-        for slot in self.matching_slots(id) {
+        let slots = self.matching_slots(id);
+        for &slot in &slots {
             self.refresh_slot(slot, 0);
         }
-        if locking {
+        if locking && !slots.is_empty() {
             self.show_locks_anew();
         }
     }
