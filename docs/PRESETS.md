@@ -169,9 +169,16 @@ their ids, so the online list hides an entry with a built-in id.
   `validate`. Any failure shows "This preset is damaged. Try again later." and keeps nothing.
 - **Cache:** `%LOCALAPPDATA%\lampkey\presets\index.json` and `files\<sha256>.json`. Files
   not in the current index are deleted after a successful refresh.
-- **Refresh:** only after the user presses "Show online presets". The cached list shows at once;
-  the index is fetched when there is none or it is older than 1 h. Consent lasts for one run of
-  the app, so the next run asks again. No background polling, no request at app start.
+- **Consent:** asked once, on the Presets page. The answer is one word, `yes` or `no`, in `%APPDATA%\lampkey\shared-presets.txt`;
+  no file or any other text means it is asked again. Settings, Online changes it. Without a yes the app makes no request for
+  presets, and what is in the cache is not shown. When the answer can't be written, it holds until the app closes and says so.
+- **What GitHub sees:** the internet address of the user and which files are asked for, as every website does. The app sends
+  no name, no keyboard and no look.
+- **Refresh:** after a yes, when the Presets page opens and there is no list or it is older than 1 h; at once on the yes itself,
+  Try again and F5. The cached list shows meanwhile, and nothing is said while a newer one comes. No request at app start, on other
+  screens, from the page of one preset or in the background. Leaving the presets stops what runs.
+- **Files:** a preset is downloaded when it stays open for 300 ms, or by Use and Save. One that needs a newer Lampkey is not
+  downloaded.
 - **Yours:** the GUI writes user presets to `%APPDATA%\lampkey\presets\<slug>.json`,
   atomically (temp file + rename), as the daemon writes profiles.
 
@@ -212,15 +219,17 @@ The screens are in [DESIGN.md](DESIGN.md): the Presets page (§5.7), one preset 
 ### 4.1 Import and export
 
 - **Import** (Presets, My looks): a preset or profile file goes into Yours. A profile file becomes a look. An effect preset stays a preset and is not a look.
-- **Export** writes the preset file as it is (built-in, yours or downloaded), for a PR.
+- **Export** writes the preset file as it is (built-in, yours or downloaded), for a PR or to keep. Sharing (9) is the easier way.
 - Sharing fields, as §2: name 1–64 characters, author 1–64 characters (optional), description ≤ 280 characters, tags ≤ 8.
 
 ### 4.2 Online failures
 
-- **No connection:** the cached list stays, with its age. "Can't reach GitHub. Online presets are the list from 2 days ago. Downloaded ones still work."
-- **Never fetched and offline:** the Online list shows "Online presets need a connection" and Retry.
-- **Index damaged or too large:** the cached index stays. "The online list could not be read. Showing the last good one."
-- **Not downloaded:** an online preset can't be used until it is downloaded.
+- **No connection:** the cached list stays, with its age, and what was downloaded works.
+- **Never fetched and offline:** the wall has the presets of this computer, and a band says that the shared ones are missing.
+- **Index damaged or too large:** the cached index stays, and the band says that the new one can't be read.
+- **Not downloaded:** a shared preset can't be used until it is downloaded: "Needs a connection".
+- **A file that fails its check:** "Damaged. Try again later" on its card, Try again on its page. Nothing of it is kept.
+
 ## 5. Key mapping
 
 ### 5.1 When
@@ -285,11 +294,14 @@ check). Network in the gui with `catalog::{Transport, fetch_bytes, Http}` (featu
 
 1. Licence of `presets/`: CC0.
 2. Index publishing: bot commit of `index.json` to `main`.
-3. An online preset downloads once it stays selected for 300 ms.
+3. An online preset downloads once it stays open for 300 ms.
 4. "Fill new keys" is on by default (copy the colour of the key in the same spot).
 5. An effect preset may be a single Paint layer (it then carries a layout).
 
 ## 9. Sharing from the app
+
+The screen is Share in [DESIGN.md](DESIGN.md) 5.12 (`crates/gui/src/app/share.rs`). It checks with `share_link` and `same_look`, the
+rule of the bot, and with the names of the built-ins and of the cached index. Only the bot checks the flash limit.
 
 ```
 app: share_link(preset) → issue form, filled → the person presses Submit

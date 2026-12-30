@@ -66,7 +66,7 @@ colours the drawn keyboard shares with them.
 | Stage | what is left: 372 high | 312 high | keyboard, centred |
 | Dock | 196, padding 20 | 172, padding 14 | the only part that differs per screen |
 
-- **Stage screens**: Lighting, Customise, Layers, Keys, opened preset, Choose keys, Keyboard setup and its tools. **Pages** (head,
+- **Stage screens**: Lighting, Customise, Layers, Keys, opened preset, Choose keys, Share, Keyboard setup and its tools. **Pages** (head,
   optional filter row, scrolling content): effect picker, Presets, My looks, Settings, About.
 - **Size of the keyboard**: `unit = floor(min(cap, (w - 2 side) / (cols + 0.68), (stage height - 20) / (rows + 0.86)))`, `side` 28
   (narrow 24), `cap` 60 (84 above 760 high). This gives px per key: 60HE+ 60 / 49, 80HE 49 / 41, Two HE 45 / 36. A large board
@@ -93,7 +93,7 @@ opacity on single items, and the reason is in the tooltip.
 | Text field | 40 high (44 in dialogs), r 12, `tone` | hint text in `soft`; error text below, never only a colour |
 | Search | 200 wide (narrow 150) | filters while typing; Esc empties it |
 | Small card | strip 164x84 (narrow 144, low 74); picker 5 columns, 92 high (78); name row 26 | hover: 7 % `ink` over the picture and name in `ink`. **Chosen: 2 px `ink` ring, 3 px off, check icon, name 600** |
-| Large card | 3 columns, 172 high (142), r 18; name 17, line 13, one button | the picture opens it, the button uses it |
+| Large card | My looks 3 columns, 172 high (142), r 18; Presets 4 columns (5.7); name, one line, one button | the picture opens it, the button uses it |
 | Menu | 224 to 330 wide (464 with large pictures), rows 38, r 14, pad 6 | icon or picture, text, optional second line 13; check on the chosen row; 6 px gap instead of a line; keys that do the same at the right in `soft` |
 | Dialog | 400 or 500 wide, pad 24, r 18, on `veil` | h2, text, content, buttons right: Cancel then main. Enter = main, Esc = cancel, focus returns to the opener |
 | Toast | 42 high, r 14, `ink` fill, 10 above the dock (24 from the bottom on pages) | one at a time; 5 s, 8 s with a button. An error about lost or unwritten work stays, behind newer messages, until **Close**. Clicks pass through except on its button |
@@ -126,7 +126,7 @@ card is black. A picture is made when it scrolls into view; until then the card 
 ## 5. Screens
 
 ### 5.1 Lighting (`app-lighting*`)
-Head: name of the look with a menu (Rename, Duplicate, Save as a preset, Export, Delete). Right: pause, and **Customise** as the
+Head: name of the look with a menu (Rename, Duplicate, Share, Save as a preset, Export, Delete). Right: pause, and **Customise** as the
 main button. Sub-line, first match wins: trouble with its one action; for a preset "It stays on your keyboard.
 Save it to keep it in My looks."; "Changed, not saved yet";
 the description; else the names of the first three layers.
@@ -248,27 +248,58 @@ Customise, with a toast to undo it. Keys, strength, mix, brightness and visibili
 name of the preset, or loses the name an effect gave it; a name the user typed stays.
 
 ### 5.7 Presets (`app-presets*`)
-Page. Head: segments Built in / Yours / Online, search, filter menu (Mood: Any, Calm, Warm, Cool, Colourful; Only what fits
-my keyboard), Import (its icon alone). Filter row: chips All, Still, Moves, Reacts to typing, and the count. Large cards: on the picture a
-pill with the roles, "Base + Reactive" (marks alone from four on), then name, one
-line, **Use**. The line says, first match: "Needs Lampkey 0.4 or newer" (Use disabled), "On your keyboard" (button becomes
-Customise), "7 keys don't fit your 60HE", "No base. It lies on your look", description or author. Badge "In My looks" when saved. Right click: Use or Customise, See it (its page), Save to My looks; Add as a
-layer (presets of one layer), Export, Rename (own ones); Delete (own ones). A file that can't be read has Delete only.
-After Use the message "Candy is on your keyboard" has **Undo**: it brings back what was there before, a look with its unsaved
-changes or a preset. It is left out when that is gone.
-Online: nothing is loaded before "Show online presets" is pressed. Then loading cards with Stop, or the last list with a band
-"Can't reach GitHub. ..." and Try again. Consent, cache and download rules stay as in `PRESETS.md`.
+Page: **one wall** of everybody's presets, the same card for all. Head: segments All / Lampkey / Shared / Yours, search (name,
+description, tags, author, effects), Import (its icon alone). Filter row: All, Still, Moves, Reacts to typing; nine colours as dots
+(one at a time, again to let go); "Fits my 60HE+" (every painted key has a place; a name over 10 letters: "Fits my keyboard");
+the count; the order: **New first**, By name, Lampkey first. All of it combines, and the count is that of the wall. The page is
+kept as it was, with its place. A built-in preset that is in the online list too is there once.
+
+- **Card**: 4 columns (more from 1100 wide on), the whole keyboard, name 16, one line, one button. About 12 are in view.
+- **The line**, first match: "On your keyboard" (ring, button Customise), "Damaged. Try again later", "Needs Lampkey 1.4" (button
+  Update, to the download page), "Getting it, 60%", "Needs a connection" (Use off), "13 keys don't fit", "In My looks", "No base. It
+  lies on your look", else "by mika", with "New" before it for 14 days after it was shared.
+- **A colour** counts when a fifth of the lit part of the preset has it (`src/hue.rs`).
+- **Right click**: Use or Customise, See it (its page), Save to My looks; Add as a layer (presets of one layer), Export; of own
+  ones Share, Rename, Delete. A file that can't be read has Delete only.
+- After Use the message "Candy is on your keyboard" has **Undo**: it brings back what was there before, a look with its unsaved
+  changes or a preset. It is left out when that is gone.
+- **Text of strangers** is plain text, cut with dots, never a link.
+
+**Going online is asked once**, in a band over the wall: "Show presets that other people shared?", what comes from where and
+what GitHub sees, "No thanks" and "Show them". The answer is kept, and changed in Settings, Online. After a no the question is
+gone; the segment Shared still offers "Show them". Rules and moments of the network: `PRESETS.md` 3.
+
+| State | What it shows |
+|---|---|
+| no answer, or no | the wall without shared ones; Shared: what it would get, and Show them |
+| the first list is coming | a band with Stop; Shared: the shapes of cards |
+| no connection, with a list | the wall, and a band "Can't reach GitHub. These are the presets from your last visit, 2 days ago." with Try again |
+| no connection, no list | the wall and a band; Shared: "Can't reach GitHub" |
+| a list that can't be read | the last good one with a band, or the same as above |
+| nobody shared one | "Nobody has shared one yet": Show Lampkey's, Share a look |
+| nothing matches | what it looked for in words, Clear the search, Show all presets |
 
 ### 5.8 One preset (`app-preset-*`) and Choose keys (`app-match*`)
-The stage shows the preset; **the real keyboard changes only with Use**. Head: back, name, description; "..." (Add as a layer,
-Choose keys, Export, and for own ones Rename, Delete), Save to My looks, **Use**. Dock, plain: four facts (the roles over
-the names of the layers, colours, your keyboard, made by), then tags that lead to the list, and previous / next.
+The stage shows the preset. Head: back, name, description; "..." (Add as a layer, Choose keys, Export, and for own ones Share,
+Rename, Delete), Save to My looks, **Use**. Dock, plain: four facts (the roles over the names of the layers, colours, your
+keyboard, made by), then a row: the switch, up to three tags or a sentence, "2 of 83" and previous / next, which go through the
+wall as it is filtered. The name of who made it leads to all of that person's presets, a tag to all with it.
+
+**Show it on my keyboard** (a switch, off at each visit) puts the preset on the real keyboard for as long as the page is open.
+The look in use, its unsaved changes and its file stay as they are, and come back when the page closes, the window closes or
+crashes, the switch goes off, or the light or keyboard goes. Use ends it by putting the preset there for good; another look, from
+the tray for example, ends it too. With previous / next the next one shows. The row says "Gaming comes back when you leave this
+page." It is off, with the reason in its tooltip, without a keyboard, with the light off, and for a file that can't be had now.
+Code: `look/session/trying.rs`, a `PreviewProfile` of the look in use, which the daemon never writes.
+
+**Made with a newer Lampkey**: "Made with Lampkey 1.4. You have 1.2." and one button, Get Lampkey 1.4. No switch, no menu.
 
 **A preset without a base** (only animated or reactive layers) says so. The stage shows the preset alone, over a dim
 ground, and Use lays its layers on the look in use, with Undo in the toast.
 
-A preset with painted keys the keyboard lacks says "13 keys don't fit" in the fact of your keyboard, with a small "Place them" under
-it. Use stays the main button. "Place them" opens Choose keys: the stage shows the result on your board;
+A preset with painted keys the keyboard lacks says "13 keys don't fit" in the fact of your keyboard. The row says where it was
+made and what is missing ("Made on a Two HE. Your 60HE+ has no F row and no arrows, so those stay unlit."; where that has no room,
+"Made on a Two HE. 16 keys stay unlit here."), with "Place them". Use stays the main button. "Place them" opens Choose keys: the stage shows the result on your board;
 the dock a small picture "As it was made", the missing keys as chips with their colour and where they went. Choose opens with
 the suggested places already filled in. Choose a chip, click a key. "Place them for me", "Leave out F6", "Leave out the rest",
 "Start over". "Leave out the rest" drops every key still without a place in one step. Use is always possible; keys without a
@@ -309,8 +340,25 @@ Two columns, one under the other in a narrow window; rows 60 high with a line of
 (Keyboard's own light / Last colours). Light: Brightness of everything, Smoothness (15 / 30 / 60), Rest while you are away, Sleep mode
 ("Set times" works before it is turned on). Keys: Show the Fn layer, Show Caps Lock, Show locked keys, one short line each; what
 Lampkey reads for them and what they need is said once, in a note under the rows.
-Driver: Look for driver updates. Help: Log detail, Data folder, Reset settings. Changes apply at once. About: version, licence,
+Online: Shared presets (the answer of 5.7), Look for driver updates. Help: Log detail, Data folder, Reset settings. Changes apply at once. About: version, licence,
 typeface, source code, licences of others.
+
+### 5.12 Share (`app-share*`)
+Stage screen, from the menu of a look or an own preset. The stage shows the light that will be shared, as it was when the page
+opened, unsaved changes included. The line under the title says what will be public: the look, the names of its layers and of the
+keyboard when they are in it, the words below and the GitHub name. Dock, sheet: Name, Your name (optional, kept for the next
+time), Tags, Description (280), and the three steps that follow. **Continue on GitHub** opens the filled form in the browser.
+Lampkey itself sends nothing.
+
+What the bot would refuse is said here first, next to its cause, and the button is off: a name that is taken (built in, or in the
+list this computer has), the name Lampkey as author, a description that is too long, and in the line under the title a light
+that is in Presets already, is too large, or has painted keys without a keyboard. What nobody can see (direction marks, zero
+width) is taken out of the fields, so that they show what is shared.
+
+Then **Finish on GitHub**: Open it again, **Done**, and what is left to do (tick the licence, press the button, the bot, a person).
+A look too long for a link is put on the clipboard first and a band says to paste it, with Copy again; when the clipboard can't be had,
+the form does not open. Back and Esc lead to the words, once more to where it was opened. The words of the same look are kept until
+Lampkey closes.
 
 ## 6. Words
 
@@ -322,6 +370,8 @@ typeface, source code, licences of others.
 | What a layer does | **effect** | scene, animation, mode |
 | What a layer is in its look | **Base**, **Animated**, **Reactive**, **Painted**, **Colour** | background, overlay, type, category |
 | Put it on the keyboard | **Use** | apply, activate, try |
+| Try a preset on the keyboard | **Show it on my keyboard** | preview, test |
+| Give a look to everyone | **Share** | publish, upload |
 | Keep edits / drop them | **Save** / **Undo changes** | apply / revert, discard |
 | Change a look | **Customise** | edit, configure |
 | Opacity of a layer | **Strength** | opacity |
@@ -347,6 +397,7 @@ keep `Profile`, `opacity`, `mask`: only the words on screen change.
 | Alt+arrows, Delete | a layer | move it, delete it |
 | Menu, Shift+F10 | the card of a layer, look or preset | its menu; the focus comes back to the card |
 | Arrows, Space | the stage, when it chooses or paints keys | move between keys, apply the tool |
+| F5 | Presets | get the shared list again, after a yes |
 | Letters | stage screens | typing plays on the picture, unless a text field has the focus |
 
 - A new screen puts the focus on its main content (chosen card, first swatch, chosen layer, search), with a ring only when keys
@@ -393,6 +444,15 @@ Presets in the large window is at the limit: it is over in this run and between 
 | Picker, animated | 0.7 / 0.9 | 1.9 / 2.8 |
 | Picker, reactive | 0.9 / 1.3 | 3.4 / 5.0 |
 | Presets | 1.5 / 2.2 | 4.4 / 6.1 |
+
+The wall with 1000 shared presets beside the 217 built-in ones, measured 2026-12-30 on the laptop, ms a frame while the wheel turns
+from the top to the bottom (`... --test ui wall_of_a_thousand -- --ignored --nocapture`). Only the rows near the view have cards and
+pictures: 12 pictures in the small window, 35 in the large one.
+
+| | median / p95 / max | memory: 217 presets, 1217, after scrolling all of it |
+|---|---|---|
+| 1100x700 | 1.0 / 2.9 / 4.5 | 18, 25, 29 MB |
+| 1920x1080 at 1.5 | 4.9 / 8.0 / 11.3 | 50, 63, 87 MB (the test process, with a full-size buffer of its own) |
 
 ## 9. Removed from the old UI
 

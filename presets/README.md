@@ -1,7 +1,7 @@
 # Lampkey presets
 
 Ready-made lighting for [Lampkey](../README.md). The app lists the files in this folder under
-**Presets → Online**; anyone can share one, with the form or with a pull request.
+**Presets**, after the user agreed to go online; anyone can share one, with the form or with a pull request.
 
 ![The Presets view](../mockup/shots/presets-library.png)
 
@@ -32,6 +32,10 @@ The file name is the preset's id. Rename it to a *slug*: 1 to 48 characters of `
 `-` (`tactical-wasd.json`). Change nothing else in the JSON by hand unless you know the limits below.
 
 ## 3. Share it
+
+### From the app
+
+Open the menu of your look and pick **Share**. Lampkey shows what will be public, then opens the form below in your browser, filled in.
 
 ### With the form
 

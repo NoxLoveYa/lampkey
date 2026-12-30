@@ -15,7 +15,7 @@ Two complete samples compile and are tested: `tests/ui/samples.slint` (a stage s
 | `tests/ui/<area>.rs` | its tests (`match` is `match_keys`) |
 
 Rust files: lighting, looks, settings, customise, keys, layers and presets have their own name; picker is `effects.rs`, preset is
-`PresetPage` in `presets.rs`, match is `mapping.rs`, keyboard is `devices.rs`. In `State` the fields are named like the areas,
+`PresetPage` in `presets.rs`, match is `mapping.rs`, share is `share.rs`, keyboard is `devices.rs`. In `State` the fields are named like the areas,
 except `settings_area`, `effects` (picker), `presets` (also preset) and `mapping` (match, while it is open).
 
 The widgets, the window, the bar, the head, the dock and the tokens are `native-ui-kit`'s (`import { ... } from
