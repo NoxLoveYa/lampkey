@@ -303,6 +303,11 @@ export function createPlayer({ engine, canvas, layout, layoutText, onFrame = nul
     /** Draws and hears keys from now on; the next `setPreset` makes the preview. */
     wake() {
       awake = true;
+      // On the screen until the observer says otherwise: it says so a frame late, and a key pressed meanwhile would be lost.
+      // Observed anew, it says where the canvas is even when that has not changed.
+      visible = true;
+      io.unobserve(canvas);
+      io.observe(canvas);
       schedule();
     },
     /** Lets go of the keys, gives the preview back and stops. */

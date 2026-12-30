@@ -25,6 +25,10 @@ const nearScreen = `[...document.querySelectorAll('.pcard')].filter((c) => { if 
 const wantLive = `Math.min(${CAP}, ${nearScreen}.length)`;
 // cards near the screen whose canvas holds no picture at all
 const blankNear = `${nearScreen}.filter((c) => { const cv = c.querySelector('canvas'); const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return false; return true; }).length`;
+// The page has followed the last change of view: the live cards are cards near the screen, as many as there should be, each
+// card there has its picture and the opening plays where it can be seen. `dataLive === wantLive` alone can hold before the
+// page has looked, with the cards of the view before; a card that goes live later draws its first pictures then.
+const standing = `(() => { const near = ${nearScreen}; const live = [...document.querySelectorAll('.pcard[data-live]')]; const line = document.querySelector('#shelf').getBoundingClientRect(); return live.length === ${wantLive} && live.every((c) => near.includes(c)) && ${blankNear} === 0 && (${opening} > 0) === (line.bottom > 0 && line.top < innerHeight); })()`;
 
 export async function presetsChecks() {
   await scenario('presets grid', async () => {
@@ -88,8 +92,10 @@ export async function presetsChecks() {
     }
 
     // pause the grid: nothing moves, the clock never goes back; play again
-    // __site.render counts every preview of the site: the pages prepared in the background must be done first
+    // __site.render counts every preview of the site: the pages prepared in the background must be done first, and the grid
+    // must have caught up with the view
     await p.ready();
+    await p.waitFor('the grid to stand', standing);
     await p.settled();
     // the click draws each card's still frame at once: count from the end of that task, no frame may follow
     const r1 = await p.ev(`(() => { document.querySelector('#pr-grid-pause').click(); return __site.render; })()`);
@@ -309,6 +315,7 @@ export async function presetsMoreChecks() {
     p.name = 'presets (reduced motion)';
     await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
     await p.ready(); // no page is prepared behind the counts below
+    await p.waitFor('the grid to stand', standing);
     await p.settled();
     check('presets (reduced motion): the grid pause starts pressed', await p.ev(`document.querySelector('#pr-grid-pause').getAttribute('aria-pressed') === 'true'`));
     const r0 = (await p.stats()).render;
@@ -372,6 +379,27 @@ export async function presetsMoreChecks() {
     await open(ids[0]);
     await p.ev(`location.hash = 'effect/no-such-preset'`);
     check('presets: a hash that is no preset closes the detail', await p.reaches('the grid', `!document.querySelector('#pr-dialog').open`, 3000));
+    none(p);
+    await p.close();
+  });
+
+  // The dialog's `close` event comes with a frame, seconds late on a machine without a GPU: here it waits until let go.
+  await scenario('presets late close', async () => {
+    const before = `{ const add = HTMLDialogElement.prototype.addEventListener; const held = window.__held = []; HTMLDialogElement.prototype.addEventListener = function (type, fn, o) { return add.call(this, type, type === 'close' ? (e) => held.push(() => fn(e)) : fn, o); }; }`;
+    const p = await openPage(`${base}presets.html`, { before });
+    p.name = 'presets (late close)';
+    await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+    const title = await p.ev('document.title');
+    const open = `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(ids[0]))}`;
+    const state = () => p.ev(`JSON.stringify({ open: document.querySelector('#pr-dialog').open, hash: location.hash, title: document.title })`);
+    await p.ev(`document.querySelector('${CARD(ids[0])} .pcard__btn').click()`);
+    await p.waitFor('the detail', open);
+    await p.ev('history.back()');
+    check('presets: Back is done with the detail before its close event has come', await p.reaches('the page as before', `!document.querySelector('#pr-dialog').open && location.hash === '' && document.title === ${JSON.stringify(title)}`, 5000), await state());
+    await p.ev('history.forward()');
+    const again = await p.reaches('the detail again', open, 5000);
+    await p.ev('window.__held.splice(0).forEach((late) => late())');
+    check('presets: Forward right after Back opens the preset again, and the late event leaves it open', again && await p.ev(`${open} && location.hash === '#${ids[0]}'`), await state());
     none(p);
     await p.close();
   });
