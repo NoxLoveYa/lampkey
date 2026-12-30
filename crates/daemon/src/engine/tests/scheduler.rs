@@ -970,6 +970,26 @@ fn after_the_pc_slept_the_frame_goes_out_again() {
     assert_eq!(r.fake.state().forgotten, 1, "also past what was last sent");
 }
 
+#[test]
+fn quitting_while_dim_or_dark_leaves_the_look_at_full() {
+    for units in [1, 5] {
+        let r = one_board();
+        let look = r.colors("A");
+        set_settings(&r, |s| {
+            s.sleep = true;
+            s.dim_after = 1;
+            s.off_after = 5;
+            s.on_exit = OnExit::Keep;
+        });
+        idle_for(&r, units);
+        settle(&r);
+        assert_ne!(r.colors("A"), look);
+        r.engine.shutdown();
+        let last = r.fake.last_write("A").unwrap();
+        assert_eq!((last.colors, last.still), (look, true), "after {units}");
+    }
+}
+
 // --- pausing --------------------------------------------------------------------------------------------------------------
 
 #[test]

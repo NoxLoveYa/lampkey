@@ -625,6 +625,7 @@ impl Engine {
             self.release_all();
             return;
         }
+        self.leave_lit();
         for slot in &mut self.slots {
             if let SlotState::Loaded(provider) = mem::replace(&mut slot.state, SlotState::Unloaded)
             {

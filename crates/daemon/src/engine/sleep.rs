@@ -82,14 +82,21 @@ impl Sleep {
             return;
         }
         self.attended = board;
-        if self.light != Light::Full || self.fade.is_some() {
+        self.full_at_once();
+        self.seen = now;
+        self.asked = None;
+    }
+
+    /// The full light with no fade, whatever it was. Whether that changes anything.
+    pub fn full_at_once(&mut self) -> bool {
+        let changes = self.light != Light::Full || self.fade.is_some();
+        if changes {
             self.light = Light::Full;
             self.fade = None;
             self.woke = None;
             self.revision = self.revision.wrapping_add(1);
         }
-        self.seen = now;
-        self.asked = None;
+        changes
     }
 
     /// Tests move the time on by making all that happened older.

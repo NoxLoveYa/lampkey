@@ -127,6 +127,18 @@ impl Engine {
         }
     }
 
+    /// For a daemon that leaves the boards as they are: nothing would wake one left dim or dark, so the look goes
+    /// out once at full light.
+    pub(super) fn leave_lit(&mut self) {
+        if !self.sleep.full_at_once() {
+            return;
+        }
+        let ids: Vec<DeviceId> = self.scenes.keys().cloned().collect();
+        for id in ids {
+            self.put_scene(&id, true);
+        }
+    }
+
     /// Sends again the frame of every connected board whose last write failed or never happened, so a board
     /// never keeps a stale pattern once it takes writes again. A failure here is not reported to the request
     /// that happens to be running: the write that first failed was.
