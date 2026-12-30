@@ -186,9 +186,10 @@ export function createDetail({ engine, index, stage, board, source, title, onOpe
     downloadUrl = '';
   }
 
-  dialog.addEventListener('close', () => {
-    // Open again: the new detail owns the state. No `id`: this close was handled already (the event comes a frame late, so two
-    // closes can wait at once, and each would go Back).
+  // What a close leaves to do. The dialog's `close` event comes a frame late, seconds on a slow machine, and Forward may be
+  // there first: a close of the page's own does this at once, the event is for the browser's (Esc).
+  function closed() {
+    // Open again: the new detail owns the state. No `id`: this close was handled already.
     if (dialog.open || id === null) return;
     clear();
     document.title = title;
@@ -199,13 +200,19 @@ export function createDetail({ engine, index, stage, board, source, title, onOpe
     const back = opener && opener.isConnected ? opener : null;
     opener = null;
     if (back) back.focus({ preventScroll: true });
-  });
-  $('#pr-close').addEventListener('click', () => dialog.close());
+  }
+  function close() {
+    if (!dialog.open) return;
+    dialog.close();
+    closed();
+  }
+  dialog.addEventListener('close', closed);
+  $('#pr-close').addEventListener('click', close);
 
   return {
     get id() { return id; },
     open,
-    close() { if (dialog.open) dialog.close(); },
+    close,
     /** The page is left: closed without a step in the history or a title, which are the next page's already. */
     leave() {
       opener = null;
