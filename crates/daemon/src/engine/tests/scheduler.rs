@@ -629,24 +629,25 @@ fn the_signs_listen_only_when_turned_on_and_leave_the_look_as_it_was() {
         s.caps_light = true;
     });
     assert_eq!(registrations(&r), [true]);
+    let needs = *r.host.needs.lock().unwrap();
+    assert!(needs.fn_held && !needs.every_key, "no key is named for it");
     let look = r.colors("A");
 
-    r.engine.key(KeyId::Fn, KeyState::Down);
-    r.req(Request::GetSettings);
+    r.fn_held(&[PID]);
     assert_ne!(r.colors("A"), look, "Fn is held");
-    r.engine.key(KeyId::Fn, KeyState::Up);
-    r.req(Request::GetSettings);
+    r.fn_held(&[]);
     assert_eq!(r.colors("A"), look, "and let go");
 
     // A lock takes the release away.
-    r.engine.key(KeyId::Fn, KeyState::Down);
+    r.fn_held(&[PID]);
     r.engine.power(PowerEvent::SessionLocked);
     r.req(Request::GetSettings);
     assert_eq!(r.colors("A"), look);
     r.engine.power(PowerEvent::SessionUnlocked);
 
     // Turned off while held.
-    r.engine.key(KeyId::Fn, KeyState::Down);
+    r.fn_held(&[PID]);
+    assert_ne!(r.colors("A"), look);
     set_settings(&r, |s| {
         s.fn_layer = false;
         s.caps_light = false;
@@ -655,34 +656,172 @@ fn the_signs_listen_only_when_turned_on_and_leave_the_look_as_it_was() {
     assert_eq!(registrations(&r), [true, false]);
 }
 
+/// A board's answer to a question about its layer: the key at the place `(0, 0)` in `colour`.
+fn layer(colour: Rgb) -> Vec<((u8, u8), led_core::FnLight)> {
+    vec![((0, 0), led_core::FnLight::Colour(colour))]
+}
+
+const GREEN: Rgb = Rgb::new(0, 255, 0);
+
 #[test]
 fn a_held_fn_shows_the_layer_the_board_tells() {
-    use led_core::FnLight;
+    let r = one_board();
+    r.factory
+        .tells_fn
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    *r.host.fn_layer.lock().unwrap() = layer(GREEN);
+    set_settings(&r, |s| s.fn_layer = true);
+    r.fn_held(&[PID]);
+    r.wait_for("the layer to show", |r| r.colors("A")[0] == GREEN);
+    assert_eq!(*r.host.fn_asked.lock().unwrap(), [(VID, PID)]);
+}
+
+#[test]
+fn a_held_fn_shows_on_its_own_board_and_on_neither_of_two_of_one_model() {
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    let mut other = board("B", "ansi", LayoutStatus::Exact);
+    other.pid = OTHER_PID;
+    let r = Rig::new(vec![
+        board("A", "ansi", LayoutStatus::Exact),
+        other,
+        board("C", "ansi", LayoutStatus::Exact),
+    ]);
+    r.factory.tells_fn.store(true, ordering);
+    r.plug("A");
+    r.plug("B");
+    set_settings(&r, |s| s.fn_layer = true);
+    let look = r.colors("A");
+    *r.host.fn_layer.lock().unwrap() = layer(GREEN);
+
+    // A is asked and never answers: that holds back its own picture alone.
+    r.host.fn_slow.store(true, ordering);
+    r.fn_held(&[PID]);
+    assert_eq!(
+        (r.colors("A"), r.colors("B")),
+        (look.clone(), look.clone()),
+        "no map built in meanwhile, and nothing on B"
+    );
+    r.host.fn_slow.store(false, ordering);
+    r.fn_held(&[PID, OTHER_PID]);
+    r.wait_for("B's layer", |r| r.colors("B")[0] == GREEN);
+    assert_eq!(r.colors("A"), look);
+    assert_eq!(
+        *r.host.fn_asked.lock().unwrap(),
+        [(VID, PID), (VID, OTHER_PID)]
+    );
+
+    let question = r.host.fn_waiting.lock().unwrap().pop().unwrap();
+    question.answer.send(layer(GREEN)).unwrap();
+    (question.answered)();
+    r.wait_for("A's layer", |r| r.colors("A")[0] == GREEN);
+    r.fn_held(&[PID]);
+    assert_eq!(r.colors("B"), look, "let go on B");
+
+    // C is a second board of A's model: which of them holds Fn cannot be told.
+    r.plug("C");
+    assert_eq!((r.colors("A"), r.colors("C")), (look.clone(), look));
+}
+
+#[test]
+fn with_the_light_off_fn_neither_wakes_a_dark_board_nor_asks_it_anything() {
+    let r = one_board();
+    r.factory
+        .tells_fn
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    sleeping(&r, 0, 1);
+    idle_for(&r, 1);
+    settle(&r);
+    assert!(dark(&r.colors("A")));
+    let from = writes(&r);
+    assert!(!r.host.needs.lock().unwrap().fn_held);
+    r.fn_held(&[PID]);
+    assert!(!r.engine.armed(), "nothing fades back");
+    assert_eq!(writes(&r), from);
+    assert!(r.host.fn_asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_held_fn_keeps_the_light_on_and_a_lost_release_ends_with_the_sleep_mode_s_bound() {
+    let r = one_board();
+    let look = r.colors("A");
+    set_settings(&r, |s| {
+        s.fn_layer = true;
+        s.sleep = true;
+        s.dim_after = 1;
+        s.off_after = 0;
+    });
+    idle_for(&r, 1);
+    settle(&r);
+    assert!(light(&r.colors("A")) < light(&look), "dim");
+
+    r.fn_held(&[PID]);
+    settle(&r);
+    let pictured = r.colors("A");
+    assert_ne!(pictured, look);
+    idle_for(&r, 5);
+    assert_eq!(r.colors("A"), pictured, "held, so someone is there");
+
+    // The release never comes.
+    idle_for(&r, 6);
+    settle(&r);
+    let after = r.colors("A");
+    assert!(
+        after.iter().all(|&c| c == after[0]),
+        "no picture: {after:?}"
+    );
+    assert!(light(&after) < light(&look), "and nothing keeps the light");
+}
+
+#[test]
+fn a_replug_that_the_sdk_did_not_see_drops_the_question_and_the_layer() {
     let ordering = std::sync::atomic::Ordering::SeqCst;
     let r = one_board();
     r.factory.tells_fn.store(true, ordering);
-    let press = || {
-        r.engine.key(KeyId::Fn, KeyState::Down);
-        r.engine.key(KeyId::Fn, KeyState::Up);
-        r.req(Request::GetSettings);
-    };
-    press();
-    assert!(r.host.fn_asked.lock().unwrap().is_empty(), "turned off");
-
+    *r.host.fn_layer.lock().unwrap() = layer(GREEN);
     set_settings(&r, |s| s.fn_layer = true);
-    *r.host.fn_layer.lock().unwrap() = vec![((0, 0), FnLight::Colour(Rgb::new(1, 200, 3)))];
-    r.engine.key(KeyId::Fn, KeyState::Down);
-    r.wait_for("the layer to show", |r| {
-        r.colors("A")[0] == Rgb::new(1, 200, 3)
+    let look = r.colors("A");
+    // The board is still listed: the SDK has not seen it go.
+    let replug = || {
+        r.usb_event(r.usb_of("A", UsbEvent::Removed));
+        r.usb_event(r.usb_of("A", UsbEvent::Arrived));
+        r.devices();
+    };
+    r.fn_held(&[PID]);
+    r.wait_for("the layer to show", |r| r.colors("A")[0] == GREEN);
+    r.fn_held(&[]);
+
+    replug();
+    r.host.fn_slow.store(true, ordering);
+    r.fn_held(&[PID]);
+    assert_eq!(
+        r.colors("A"),
+        look,
+        "what was told before the replug is gone"
+    );
+    let question = r.host.fn_waiting.lock().unwrap().pop().expect("asked anew");
+
+    replug();
+    assert!(question.called_off.load(ordering));
+    // The late answer finds nobody.
+    assert!(question.answer.send(layer(GREEN)).is_err());
+}
+
+#[test]
+fn quitting_with_keep_while_fn_is_held_leaves_the_look() {
+    let r = one_board();
+    set_settings(&r, |s| {
+        s.fn_layer = true;
+        s.on_exit = OnExit::Keep;
     });
-    r.engine.key(KeyId::Fn, KeyState::Up);
-    press();
-    assert_eq!(*r.host.fn_asked.lock().unwrap(), [(VID, PID)], "asked once");
+    let look = r.colors("A");
+    r.fn_held(&[PID]);
+    assert_ne!(r.colors("A"), look);
+    r.engine.shutdown();
+    assert_eq!(r.colors("A"), look);
 }
 
 #[test]
 fn a_question_to_a_board_is_called_off_once_nobody_wants_its_answer() {
-    use led_core::FnLight;
     let ordering = std::sync::atomic::Ordering::SeqCst;
     let r = one_board();
     r.factory.tells_fn.store(true, ordering);
@@ -690,14 +829,9 @@ fn a_question_to_a_board_is_called_off_once_nobody_wants_its_answer() {
     set_settings(&r, |s| s.fn_layer = true);
     let look = r.colors("A");
     let press = || {
-        r.engine.key(KeyId::Fn, KeyState::Down);
-        r.req(Request::GetSettings);
+        r.fn_held(&[PID]);
         let question = r.host.fn_waiting.lock().unwrap().pop();
         question.expect("the board is asked")
-    };
-    let let_go = || {
-        r.engine.key(KeyId::Fn, KeyState::Up);
-        r.req(Request::GetSettings);
     };
     let called_off = |end: &dyn Fn(), undo: &dyn Fn()| {
         let question = press();
@@ -706,7 +840,7 @@ fn a_question_to_a_board_is_called_off_once_nobody_wants_its_answer() {
         r.req(Request::GetSettings);
         assert!(question.called_off.load(ordering));
         undo();
-        let_go();
+        r.fn_held(&[]);
     };
 
     called_off(&|| set_settings(&r, |s| s.fn_layer = false), &|| {
@@ -724,15 +858,10 @@ fn a_question_to_a_board_is_called_off_once_nobody_wants_its_answer() {
     // The look stays until the first answer, which comes as a word of its own.
     let question = press();
     assert_eq!(r.colors("A"), look, "no map built in meanwhile");
-    let green = Rgb::new(0, 255, 0);
-    question
-        .answer
-        .send(vec![((0, 0), FnLight::Colour(green))])
-        .unwrap();
+    question.answer.send(layer(GREEN)).unwrap();
     drop(question.answer);
     (question.answered)();
-    r.wait_for("the layer to show", |r| r.colors("A")[0] == green);
-    let_go();
+    r.wait_for("the layer to show", |r| r.colors("A")[0] == GREEN);
 }
 
 #[test]
@@ -829,7 +958,9 @@ fn without_its_light_a_key_lock_neither_wakes_a_dark_board_nor_is_kept() {
     assert!(dark(&r.colors("A")));
     let from = writes(&r);
     let mut event = lock_event(0, &[(PID, &[(0, 0)])]);
-    let BoardEvent::Locks { pressed, .. } = &mut event;
+    let BoardEvent::Locks { pressed, .. } = &mut event else {
+        unreachable!("a lock event")
+    };
     *pressed = Some(((VID, PID), (0, 0)));
     r.engine.board_event(event);
     r.devices();

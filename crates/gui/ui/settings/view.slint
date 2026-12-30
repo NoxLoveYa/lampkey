@@ -218,7 +218,8 @@ export component SettingsScreen inherits PageScreen {
 
                     Setting {
                         title: "Show the Fn layer";
-                        help: "Hold Fn: the keys with a function light up.";
+                        help: "Hold Fn: the keys with a function light up. Lampkey reads that Fn is held and asks the keyboard for its Fn layer. Nothing is saved or sent anywhere. Needs a Wooting whose firmware reports keys.";
+                        wraps: true;
 
                         Switch {
                             cross-axis-self-alignment: center;

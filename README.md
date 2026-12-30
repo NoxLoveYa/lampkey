@@ -41,7 +41,9 @@ The app goes online for these requests only:
 - **SDK download:** from the vendor's download host, only after you press Install.
 All of them go to GitHub, except the SDK download when the vendor hosts it elsewhere.
 
-Reactive effects, the lights for the Fn layer, Caps Lock and locked keys, the sleep mode and the live picture in Lampkey's window read key presses while they are on. The keys are processed on this PC. They are not logged, saved or sent anywhere.
+Reactive effects, the lights for Caps Lock and locked keys, the sleep mode and the live picture in Lampkey's window read key presses while they are on. The keys are processed on this PC. They are not logged, saved or sent anywhere.
+
+The light for the Fn layer reads that Fn is held, and asks the keyboard what its Fn layer holds. Nothing of it is saved or sent anywhere. It needs a Wooting whose firmware reports keys.
 
 ## Build from source
 

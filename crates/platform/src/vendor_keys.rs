@@ -91,7 +91,6 @@ pub fn key_from_usage(usage: u8) -> Option<KeyId> {
         0xE5 => ShiftRight,
         0xE6 => AltRight,
         0xE7 => MetaRight,
-        led_core::Usages::FN => Fn,
         _ => return None,
     })
 }
@@ -149,8 +148,6 @@ mod tests {
         for usage in 0..=u8::MAX {
             let expected = if usage == PAUSE {
                 Some(KeyId::Pause)
-            } else if usage == led_core::Usages::FN {
-                Some(KeyId::Fn)
             } else {
                 let scan = SCANS.iter().find(|s| s.0 == usage);
                 scan.map(|&(_, code, e0)| by_scan(code, e0).expect("a key"))
@@ -188,7 +185,7 @@ pub(crate) mod imp {
         ptr,
         sync::{
             Arc, OnceLock,
-            atomic::{AtomicU64, Ordering},
+            atomic::{AtomicBool, AtomicU64, Ordering},
         },
         thread::{self, JoinHandle},
     };
@@ -285,6 +282,14 @@ pub(crate) mod imp {
         }
     }
 
+    /// What the owner asks its readers to tell besides the plain keys. They drop the rest as they read it.
+    #[derive(Debug, Clone, Default)]
+    pub struct Wanted {
+        pub locks: LockRound,
+        /// A held `Fn`, told as the usage [`Usages::FN`].
+        pub fn_held: Arc<AtomicBool>,
+    }
+
     /// What a reader tells its owner, on the reader's thread. The owner answers whether it took it.
     #[derive(Debug, Clone, Copy)]
     pub enum Report {
@@ -314,8 +319,8 @@ pub(crate) mod imp {
         next_id: u32,
         /// What the boards' key locks have off. It stays while a board's reader is shut, not once it is unplugged.
         pub locks: KeyLocks,
-        /// What the readers are asked of the key locks.
-        pub round: LockRound,
+        /// What the readers are asked to tell.
+        pub wanted: Wanted,
     }
 
     struct Failed {
@@ -329,6 +334,8 @@ pub(crate) mod imp {
         id: u32,
         path: String,
         reader: Reader,
+        /// Whether its `Fn` is held, as the owner last took it. It ends with the reader.
+        fn_held: bool,
     }
 
     /// What [`Boards::sync`] changed.
@@ -430,6 +437,26 @@ pub(crate) mod imp {
             self.locks.iter().filter_map(board).collect()
         }
 
+        /// The reader `id` says whether `Fn` is held on its board.
+        pub fn hold_fn(&mut self, id: u32, held: bool) {
+            if let Some(open) = self.open.iter_mut().find(|o| o.id == id) {
+                open.fn_held = held;
+            }
+        }
+
+        /// No board's `Fn` counts as held any more.
+        pub fn release_fn(&mut self) {
+            self.open.iter_mut().for_each(|o| o.fn_held = false);
+        }
+
+        /// The boards whose `Fn` is held, by their USB ids.
+        pub fn fn_held(&self) -> Vec<(u16, u16)> {
+            let held = self.open.iter().filter(|o| o.fn_held);
+            held.filter_map(|o| parse_hid_path(&o.path))
+                .map(|usb| (usb.vid, usb.pid))
+                .collect()
+        }
+
         /// Forgets the locks of boards that are gone, for a removal that no notice may tell of.
         pub fn forget_gone(&mut self, present: fn() -> io::Result<Vec<String>>) {
             if let Ok(present) = present() {
@@ -447,7 +474,10 @@ pub(crate) mod imp {
         /// forgotten. A failed one counts, also while its [`Report::Lost`] is still on the way.
         pub fn close(&mut self) -> Vec<u32> {
             let mut closed = Vec::new();
-            for Open { id, path, reader } in mem::take(&mut self.open) {
+            for Open {
+                id, path, reader, ..
+            } in mem::take(&mut self.open)
+            {
                 match reader.end() {
                     Some(error) => log_lost(self.fail(path), error),
                     None => self.arrived(&path),
@@ -506,8 +536,8 @@ pub(crate) mod imp {
                 let started = open(path, interface.usage_page).and_then(|found| match found {
                     Some((file, len)) => {
                         let (keys_down, allowed) = (interface.keys_down, allowed.clone());
-                        let round = self.round.clone();
-                        Reader::start(file, len, keys_down, allowed, round, report(id)).map(Some)
+                        let wanted = self.wanted.clone();
+                        Reader::start(file, len, keys_down, allowed, wanted, report(id)).map(Some)
                     }
                     None => Ok(None), // another collection of the board
                 });
@@ -525,6 +555,7 @@ pub(crate) mod imp {
                             id,
                             path: path.clone(),
                             reader,
+                            fn_held: false,
                         });
                     }
                     Ok(None) => {}
@@ -639,13 +670,13 @@ pub(crate) mod imp {
 
     impl Reader {
         /// `file` must be open for overlapped reads; `len` is the longest report. `allowed` is asked on the new
-        /// thread about each change as soon as it is read. `round`: whether the key locks are wanted as well.
+        /// thread about each change as soon as it is read. `wanted`: what is told besides the plain keys.
         pub fn start(
             file: OwnedHandle,
             len: usize,
             keys_down: fn(&[u8], Usages) -> Option<Usages>,
             allowed: impl Fn() -> bool + Send + 'static,
-            round: LockRound,
+            wanted: Wanted,
             report: impl Fn(Report) -> bool + Send + 'static,
         ) -> io::Result<Self> {
             let stop = Arc::new(event()?);
@@ -656,7 +687,7 @@ pub(crate) mod imp {
                 let failed = Arc::clone(&failed);
                 move || {
                     let events = [&*stop, &ready];
-                    let ended = read(&file, events, len, keys_down, &allowed, &round, &report);
+                    let ended = read(&file, events, len, keys_down, &allowed, &wanted, &report);
                     let end = match ended {
                         Ok(End::Stopped) => return,
                         Ok(End::Refused) => Report::Refused,
@@ -776,7 +807,7 @@ pub(crate) mod imp {
 
     /// Whether `report` says that no key is down, and that no lock key is, whatever was down before it. One with no
     /// room for more keys does not say so: what it does not name stays down.
-    fn says_up(report: &[u8], keys_down: fn(&[u8], Usages) -> Option<Usages>) -> (bool, bool) {
+    fn says_up(report: &[u8], keys_down: impl Fn(&[u8], Usages) -> Option<Usages>) -> (bool, bool) {
         let mut all = Usages::default();
         (0..=u8::MAX).for_each(|usage| all.insert(usage));
         (0..8).for_each(|row| (0..32).for_each(|col| all.locks.insert((row, col))));
@@ -794,9 +825,18 @@ pub(crate) mod imp {
         len: usize,
         keys_down: fn(&[u8], Usages) -> Option<Usages>,
         allowed: &impl Fn() -> bool,
-        round: &LockRound,
+        wanted: &Wanted,
         report: &impl Fn(Report) -> bool,
     ) -> io::Result<End> {
+        let round = &wanted.locks;
+        // A held `Fn` that nobody wants is no key: it is told to none and wakes nothing.
+        let keys_down = |bytes: &[u8], before| {
+            let mut keys = keys_down(bytes, before)?;
+            if !wanted.fn_held.load(Ordering::SeqCst) {
+                keys.remove(Usages::FN);
+            }
+            Some(keys)
+        };
         let mut buffer = vec![0u8; len];
         // The keys and lock keys down as the board last said, and the keys as the owner has taken them.
         let mut last = Usages::default();
@@ -922,10 +962,10 @@ pub(crate) mod imp {
         use super::*;
 
         /// The key locks are wanted, for the first time round.
-        fn wanted() -> LockRound {
-            let round = LockRound::default();
-            round.set(Some(1));
-            round
+        fn wanted() -> Wanted {
+            let wanted = Wanted::default();
+            wanted.locks.set(Some(1));
+            wanted
         }
 
         /// Byte 1 is the usage that is down, 0 for none.
@@ -1109,13 +1149,13 @@ pub(crate) mod imp {
             let wait = Duration::from_secs(30);
             let (mut device, client) = pipe();
             let (tx, rx) = mpsc::channel();
-            let round = wanted();
+            let wanted = wanted();
             let _reader = Reader::start(
                 client,
                 2,
                 lock_keys,
                 || true,
-                round.clone(),
+                wanted.clone(),
                 move |r| match r {
                     Report::Board(stroke, _) => tx.send(Ok(stroke)).is_ok(),
                     Report::Key { usage, down } => tx.send(Err((usage, down))).is_ok(),
@@ -1135,7 +1175,7 @@ pub(crate) mod imp {
             write([0, 0b100]); // pressed anew
             assert_eq!(next(), Ok(Stroke::Lock((0, 2))));
 
-            round.set(None);
+            wanted.locks.set(None);
             write([0, 0]);
             write([0, 0b001]);
             write([2, 0]);

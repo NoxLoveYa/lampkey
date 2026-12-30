@@ -439,7 +439,7 @@ impl Engine {
         Self {
             fn_queries: FnQueries::new(own),
             sleep: Sleep::new(config.sleep_unit),
-            signs: Signs::load(config.settings_file.as_deref()),
+            signs: Signs::new(config.settings_file.as_deref()),
             profiles: ProfileStore::load(config.profiles_dir, config.settings_file),
             draft: None,
             scenes: HashMap::new(),
@@ -602,6 +602,7 @@ impl Engine {
                 #[cfg(test)]
                 Command::Pass(by, reply) => {
                     self.sleep.age(by);
+                    self.signs.age(by);
                     self.input.vouched = self.input.vouched.map(|at| at - by);
                     self.run_due();
                     let timed = self.sleep.next(self.profiles.settings()).is_some()
@@ -667,6 +668,7 @@ impl Engine {
             self.next_calibration_deadline(),
             self.next_held_check(),
             self.signs.next_check(),
+            self.signs.next_fn_release(),
             self.sleep.next(self.profiles.settings()),
             self.next_mouse_ask(),
         ]
@@ -773,13 +775,16 @@ impl Engine {
             Some(present) => self.usb = present,
             None => log::warn!("cannot list the USB devices: the board count may be stale"),
         }
-        let locking = self.signs.locking();
+        let by_board = self.signs.locking() || self.signs.fn_down();
         let slots = self.matching_slots(id);
+        if let UsbEvent::Removed(_) = event {
+            self.forget_fn_layers(id, &slots);
+        }
         for &slot in &slots {
             self.refresh_slot(slot, 0);
         }
-        if locking && !slots.is_empty() {
-            self.show_locks_anew();
+        if by_board && !slots.is_empty() {
+            self.show_signs_anew();
         }
     }
 

@@ -81,6 +81,12 @@ pub enum BoardEvent {
         /// The board's ids and the place of the press that changed this, if a press did.
         pressed: Option<((u16, u16), (u8, u8))>,
     },
+    /// The boards whose `Fn` is held, all of them: it replaces what was told before. Only a board's own interface
+    /// tells of `Fn`.
+    Fn {
+        /// Each by the USB vendor and product ids Windows names it by, one entry for each board.
+        boards: Vec<(u16, u16)>,
+    },
 }
 
 impl Usages {

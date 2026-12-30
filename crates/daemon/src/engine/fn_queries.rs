@@ -2,33 +2,34 @@
 //! the signs; a question whose answer nobody wants any more is called off.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{
         Weak,
-        mpsc::{self, Sender, TryRecvError},
+        mpsc::{Sender, TryRecvError},
     },
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use led_core::{Answered, DeviceId, FnLayer, Pending};
+use platform::system_events::UsbId;
 
-use super::{Command, Engine};
-
-/// The signs look for an answer at a time of their own, a few ms after they are told of the question. They are told
-/// only once it is here, and made to look as if that time had come.
-const LOOKED: Duration = Duration::from_secs(1);
+use super::{
+    Command, Engine,
+    devices::{Device, Live},
+    matches_usb,
+};
 
 struct Query {
     answer: Pending<FnLayer>,
     asked: Instant,
+    /// The layout of the board as it was asked.
+    layout: String,
 }
 
 pub struct FnQueries {
     /// The engine's own channel.
     engine: Weak<Sender<Command>>,
     under_way: HashMap<DeviceId, Query>,
-    /// The boards that have answered at least once, or failed to.
-    heard: HashSet<DeviceId>,
 }
 
 impl FnQueries {
@@ -36,13 +37,12 @@ impl FnQueries {
         Self {
             engine,
             under_way: HashMap::new(),
-            heard: HashSet::new(),
         }
     }
 
-    /// A board is being asked that nothing is known of yet.
-    pub fn first_under_way(&self) -> bool {
-        self.under_way.keys().any(|id| !self.heard.contains(id))
+    /// Whether `board` is yet to answer.
+    pub fn under_way(&self, board: &DeviceId) -> bool {
+        self.under_way.contains_key(board)
     }
 
     /// Calls off every question.
@@ -60,28 +60,45 @@ impl FnQueries {
     }
 }
 
+/// `board`, while it is there with the layout `layout`.
+fn there<'a>(devices: &'a [Device], board: &DeviceId, layout: &str) -> Option<&'a Live> {
+    let device = devices.iter().find(|d| &d.id == board && d.connected())?;
+    device.live.as_ref().filter(|l| l.layout.id == layout)
+}
+
 impl Engine {
-    /// Asks every board what its `Fn` layer holds now: the user may have changed it, or the profile, since the last
-    /// time. Until it answers the layer it gave before is shown.
-    pub(super) fn read_fn_layers(&mut self) {
+    /// Asks the boards on which `Fn` just went down (`pressed`, by their USB ids) what their layer holds now: the user
+    /// may have changed it, or the profile, since the last time. Until one answers, the layer it gave before is shown.
+    pub(super) fn read_fn_layers(&mut self, pressed: &[(u16, u16)]) {
         if self.pause.locked || self.pause.display_off {
             return;
         }
         let now = Instant::now();
-        for dev in self.devices.iter().filter(|d| d.connected()) {
-            let Some(live) = &dev.live else { continue };
-            let Some(interface) = self.slots[live.slot].factory.fn_interface() else {
+        for dev in &self.devices {
+            let Some(live) = dev.live.as_ref().filter(|_| dev.connected()) else {
                 continue;
             };
-            if self.fn_queries.under_way.contains_key(&dev.id)
+            if live.check.is_some()
+                || live.calibration.is_some()
+                || !self
+                    .alone(&dev.id)
+                    .is_some_and(|usb| pressed.contains(&usb))
+                || self.fn_queries.under_way(&dev.id)
                 || !self.signs.wants_layer(&dev.id, now)
             {
                 continue;
             }
+            let Some(interface) = self.slots[live.slot].factory.fn_interface() else {
+                continue;
+            };
             let answered = self.fn_queries.waker();
             // `dev.usb` names the model: which id the board has on USB now is for the one who asks to find.
             if let Some(answer) = self.host.read_fn_layer(dev.usb, interface, answered) {
-                let query = Query { answer, asked: now };
+                let query = Query {
+                    answer,
+                    asked: now,
+                    layout: live.layout.id.clone(),
+                };
                 self.fn_queries.under_way.insert(dev.id.clone(), query);
             }
         }
@@ -95,38 +112,49 @@ impl Engine {
             .retain(|id, query| match query.answer.try_recv() {
                 Err(TryRecvError::Empty) => true,
                 answer => {
-                    done.push((id.clone(), query.asked, answer.ok()));
+                    done.push((id.clone(), query.layout.clone(), answer.ok(), query.asked));
                     false
                 }
             });
-        let mut changed = false;
-        for (id, asked, layer) in done {
-            self.fn_queries.heard.insert(id.clone());
-            let device = self.devices.iter().find(|d| d.id == id);
-            let Some(live) = device.and_then(|d| d.live.as_ref()) else {
-                continue;
-            };
-            let (tx, rx) = mpsc::channel();
-            if let Some(layer) = layer {
-                let _ = tx.send(layer);
+        for (id, layout, layer, asked) in done {
+            if let Some(live) = there(&self.devices, &id, &layout) {
+                self.signs.told(&id, &live.layout, layer, asked);
             }
-            drop(tx);
-            self.signs.asked(&id, &live.layout, rx, asked);
-            changed |= self.signs.take_layers(Instant::now() + LOOKED);
         }
-        if self.read_signs() | changed {
+        if self.signs.fn_down() {
             self.show_signs();
         }
     }
 
-    /// Calls off the questions whose answer nobody wants: the light for `Fn` is off, the session is locked or the
-    /// display off, or the board is gone.
-    pub(super) fn call_off_fn_queries(&mut self) {
+    /// Calls off the questions whose answer nobody wants (the light for `Fn` is off, the session is locked or the
+    /// display off, the board is gone, has another layout or shows a test pattern), and forgets the layers of boards
+    /// that are gone or have another layout now.
+    pub(super) fn drop_old_fn_layers(&mut self) {
         let settings = self.profiles.settings();
         let wanted = settings.fn_layer && !self.pause.locked && !self.pause.display_off;
         let devices = &self.devices;
-        self.fn_queries
-            .under_way
-            .retain(|id, _| wanted && devices.iter().any(|d| &d.id == id && d.connected()));
+        self.fn_queries.under_way.retain(|id, query| {
+            let live = there(devices, id, &query.layout);
+            wanted && live.is_some_and(|l| l.check.is_none() && l.calibration.is_none())
+        });
+        self.signs
+            .retain_layers(|id, layout| there(devices, id, layout).is_some());
+    }
+
+    /// The board `usb` of the providers `slots` was unplugged. It may be back before its SDK has seen it go, so what is
+    /// known of the boards of its model is forgotten here.
+    pub(super) fn forget_fn_layers(&mut self, usb: UsbId, slots: &[usize]) {
+        for dev in &self.devices {
+            let gone = dev.live.as_ref().is_some_and(|live| {
+                let factory = self.slots[live.slot].factory;
+                slots.contains(&live.slot)
+                    && matches_usb(factory, usb)
+                    && factory.base_usb(usb.vid, usb.pid) == live.info.usb
+            });
+            if gone {
+                self.signs.forget_layer(&dev.id);
+                self.fn_queries.under_way.remove(&dev.id);
+            }
+        }
     }
 }

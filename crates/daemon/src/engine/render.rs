@@ -102,7 +102,8 @@ impl Engine {
         if self.resting() {
             self.sleep.settle();
         }
-        self.call_off_fn_queries();
+        self.signs.use_fn_layer(self.profiles.settings().fn_layer);
+        self.drop_old_fn_layers();
         // Asked before anything is written, so no frame goes out with an old Caps Lock light.
         let relit = self.read_signs();
         let layers = self.profile().layers.clone();
@@ -146,9 +147,11 @@ impl Engine {
     }
 
     /// For a daemon that leaves the boards as they are: nothing would wake one left dim or dark, so the look goes
-    /// out at full light, and again after a short wait to a board that did not take it.
+    /// out at full light, and again after a short wait to a board that did not take it. No `Fn` picture stays either.
     pub(super) fn leave_lit(&mut self) {
         self.sleep.full_at_once();
+        // Then every frame is made again, and those that differ go out.
+        let pictured = self.signs.release_fn();
         // Also a board still waiting for room to take the end of a fade, and one that did not take that end.
         let revision = self.sleep.revision();
         let behind = |id: &DeviceId, scene: &Scene| {
@@ -156,7 +159,7 @@ impl Engine {
             let lost_fade = dev.is_some_and(|d| {
                 d.wrote.is_some_and(|(_, step)| step) && d.live.as_ref().is_some_and(|l| l.unsent)
             });
-            scene.lit != revision || lost_fade
+            pictured || scene.lit != revision || lost_fade
         };
         let behind = self.scenes.iter().filter(|(id, s)| behind(id, s));
         let ids: Vec<DeviceId> = behind.map(|(id, _)| id.clone()).collect();
@@ -309,6 +312,7 @@ impl Engine {
         let effect = self.profiles.settings().sleep_effect;
         let woke = self.sleep.woke().filter(|_| effect == SleepEffect::Key);
         let board = self.lock_board(id);
+        let layer = self.shows_fn(id).then_some(id);
         let Some(scene) = self.scenes.get_mut(id) else {
             return;
         };
@@ -332,7 +336,7 @@ impl Engine {
         (scene.lit, scene.lit_at) = (revision, Some(now));
         let signed = self
             .signs
-            .over(board, id, &scene.raw, &scene.keys, &scene.switches);
+            .over(board, layer, &scene.raw, &scene.keys, &scene.switches);
         let mut frame = signed.into_owned();
         match self.sleep.even() {
             Some(level) => live.correction.apply(frame.as_mut_slice(), factor * level),
@@ -470,18 +474,9 @@ impl Engine {
             return;
         }
         self.someone_there(Some(key));
-        if key == KeyId::Fn {
-            // Only the engine wants it: where `Fn` lies on the board is not known here, so no effect lights it.
-            self.signs.fn_held = state == KeyState::Down;
-            if self.signs.fn_held && self.profiles.settings().fn_layer {
-                self.read_fn_layers();
-            }
-            self.update_signs();
-            return;
-        }
         if key == KeyId::CapsLock {
             if self.caps_shown() {
-                self.signs.caps_moved();
+                self.signs.caps_moved(Instant::now());
             }
             self.update_signs();
         } else if state == KeyState::Down {
@@ -565,7 +560,7 @@ impl Engine {
 
     /// Whether a key is down, as far as the engine has heard.
     fn holding(&self) -> bool {
-        !self.input.down.is_empty() || self.input.unnamed
+        !self.input.down.is_empty() || self.input.unnamed || self.signs.fn_down()
     }
 
     /// Before a key counts as down by name: the first one starts the checks.
@@ -591,7 +586,6 @@ impl Engine {
     /// Ends every key the engine thinks is down, in every scene: after a lock the releases went to another
     /// desktop and never arrive, and after key reading ends none is heard.
     fn release_keys(&mut self) {
-        self.signs.fn_held = false;
         self.input.unnamed = false;
         let down = std::mem::take(&mut self.input.down);
         if down.is_empty() {
@@ -624,6 +618,7 @@ impl Engine {
     fn push_preview(&mut self, id: &DeviceId) {
         let watched = self.preview.has_clients();
         let board = self.lock_board(id);
+        let layer = self.shows_fn(id).then_some(id);
         let Some(scene) = self.scenes.get_mut(id) else {
             return;
         };
@@ -637,7 +632,7 @@ impl Engine {
         let keys_down: Vec<KeyId> = self.input.down.iter().copied().collect();
         let frame = self
             .signs
-            .over(board, id, &scene.raw, &scene.keys, &scene.switches);
+            .over(board, layer, &scene.raw, &scene.keys, &scene.switches);
         if scene
             .last_preview
             .as_ref()
@@ -657,9 +652,10 @@ impl Engine {
     pub(super) fn preview_event(&self, id: &DeviceId) -> Option<Event> {
         let scene = self.scenes.get(id).filter(|s| !s.raw.is_empty())?;
         let board = self.lock_board(id);
+        let layer = self.shows_fn(id).then_some(id);
         let frame = self
             .signs
-            .over(board, id, &scene.raw, &scene.keys, &scene.switches);
+            .over(board, layer, &scene.raw, &scene.keys, &scene.switches);
         Some(Event::Preview {
             device: id.clone(),
             frame: frame.into_owned(),
@@ -671,10 +667,10 @@ impl Engine {
         self.scenes.keys().cloned().collect()
     }
 
-    /// Every key is needed while an effect on a connected keyboard reads keys, someone watches the preview, the sleep
-    /// mode brings the light back from the key or the light for the `Fn` layer is on; Caps Lock while a board can show
-    /// its light; that some key was pressed while the sleep mode is on; and the key locks while their light is on and
-    /// a board is there that tells of them. Raw Input is registered only while any of these holds.
+    /// Every key is needed while an effect on a connected keyboard reads keys, someone watches the preview or the sleep
+    /// mode brings the light back from the key; Caps Lock while a board can show its light; that some key was pressed
+    /// while the sleep mode is on; and the key locks, or where `Fn` is held, while their light is on and a board is
+    /// there that tells of them. Raw Input is registered only while any of these holds.
     /// A board in a layout check or a calibration shows no effect, so it needs none.
     pub(super) fn update_input(&mut self) {
         let caps_needs = self.caps_shown();
@@ -689,24 +685,20 @@ impl Engine {
                 && self.scenes.get(&d.id).is_some_and(|scene| scene.listens)
         });
         let settings = self.profiles.settings();
-        let fn_needs = settings.fn_layer
-            && self.devices.iter().any(|d| {
-                let live = d.live.as_ref().filter(|_| d.connected());
-                live.is_some_and(|l| self.slots[l.slot].factory.key_interface().is_some())
-            });
         let sleep_needs = Sleep::wanted(settings) && self.board_there();
-        let locks = settings.lock_light && self.lock_board_there();
+        let tells = self.key_board_there();
+        let locks = settings.lock_light && tells;
         // Each time they are wanted again is a new round.
         let again = locks && !self.input.needs.locks;
         let needs = KeyNeeds {
             every_key: effect_needs
-                || fn_needs
                 || self.preview.has_clients()
                 || sleep_needs && settings.sleep_effect == SleepEffect::Key,
             caps_lock: caps_needs,
             activity: sleep_needs,
             locks,
             lock_round: self.input.needs.lock_round.wrapping_add(u32::from(again)),
+            fn_held: settings.fn_layer && tells,
         };
         if needs == self.input.needs {
             return;
@@ -728,6 +720,9 @@ impl Engine {
             self.signs.forget_locks();
         }
         self.host.input_needs(needs);
+        if before.fn_held && !needs.fn_held && self.signs.release_fn() {
+            self.show_signs();
+        }
     }
 
     /// Whether a keyboard is there that the engine can light.
@@ -755,15 +750,12 @@ impl Engine {
     /// paused it stays as it is: nothing is written for it until the pause ends.
     pub(super) fn read_signs(&mut self) -> bool {
         if self.paused() {
-            // But for a held `Fn` that was let go: its dimmed picture is not to stay until the pause ends.
-            return !self.signs.fn_held && self.signs.hide_fn();
+            return false;
         }
         let settings = self.profiles.settings();
-        // A board that was never read must not flash the map built in while it is being asked.
-        let show_fn = settings.fn_layer && self.signs.fn_held && !self.fn_queries.first_under_way();
         let caps = (settings.caps_light && self.host.caps_lock()).then_some(settings.caps_color);
         let lock = settings.lock_light.then_some(settings.lock_color);
-        self.signs.show(show_fn, caps, lock)
+        self.signs.show(caps, lock)
     }
 
     /// Shows a change of the signs on every board: over the frame it has, so no effect starts afresh.
@@ -779,13 +771,42 @@ impl Engine {
         self.push_previews();
     }
 
-    /// What the keyboards' key locks have off, as the input window says, all of it: it replaces what was told before.
+    /// What the input window says of the boards themselves.
     pub(super) fn on_board_event(&mut self, event: BoardEvent) {
-        let BoardEvent::Locks {
-            round,
-            boards,
-            pressed,
-        } = event;
+        match event {
+            BoardEvent::Locks {
+                round,
+                boards,
+                pressed,
+            } => self.on_locks(round, boards, pressed),
+            BoardEvent::Fn { boards } => self.on_fn(boards),
+        }
+    }
+
+    /// The boards whose `Fn` is held, all of them.
+    fn on_fn(&mut self, boards: Vec<(u16, u16)>) {
+        // Off, or one that was on its way when it was turned off.
+        if !self.input.needs.fn_held {
+            return;
+        }
+        let until = self.sleep.held_until(Instant::now());
+        let boards = boards.into_iter().filter_map(|usb| self.key_identity(usb));
+        let pressed = self.signs.hold_fn(boards.collect(), until);
+        if !pressed.is_empty() {
+            // Asked before anything is drawn: a board that never told shows no map until it has.
+            self.read_fn_layers(&pressed);
+            self.someone_there(Some(KeyId::Fn));
+        }
+        self.show_signs();
+    }
+
+    /// What the keyboards' key locks have off, all of it: it replaces what was told before.
+    fn on_locks(
+        &mut self,
+        round: u32,
+        boards: Vec<((u16, u16), Cells)>,
+        pressed: Option<((u16, u16), (u8, u8))>,
+    ) {
         // Off, or one that was on its way when the locks stopped being wanted, also if they are wanted again.
         if !self.input.needs.locks || round != self.input.needs.lock_round {
             return;
@@ -793,7 +814,7 @@ impl Engine {
         // Boards with the same ids cannot be told apart: nothing is kept for them.
         let mut locked: HashMap<(u16, u16), Cells> = HashMap::new();
         for (usb, cells) in boards {
-            if let Some(board) = self.lock_identity(usb) {
+            if let Some(board) = self.key_identity(usb) {
                 locked
                     .entry(board)
                     .and_modify(|other| *other = Cells::default())
@@ -802,7 +823,7 @@ impl Engine {
         }
         let changed = self.signs.set_locks(locked);
         if let Some((usb, at)) = pressed {
-            let board = self.lock_identity(usb);
+            let board = self.key_identity(usb);
             let key = self
                 .devices
                 .iter()
@@ -820,20 +841,36 @@ impl Engine {
         }
     }
 
-    /// The USB ids that a provider whose boards tell of their key lock reports for the one that USB shows as `usb`.
-    fn lock_identity(&self, (vid, pid): (u16, u16)) -> Option<(u16, u16)> {
+    /// The USB ids that a provider whose boards tell of their keys reports for the one that USB shows as `usb`.
+    fn key_identity(&self, (vid, pid): (u16, u16)) -> Option<(u16, u16)> {
         let mut factories = self.slots.iter().map(|s| s.factory);
         let factory = factories
             .find(|&f| f.key_interface().is_some() && matches_usb(f, UsbId { vid, pid }))?;
         Some(factory.base_usb(vid, pid))
     }
 
-    /// Whose locks `id` shows: its USB ids, unless another board has them too. Such boards cannot be told apart, so
-    /// neither shows a lock.
+    /// Whose locks `id` shows, while there are any.
     fn lock_board(&self, id: &DeviceId) -> Option<(u16, u16)> {
-        if !self.signs.locking() {
-            return None;
+        self.signs.locking().then(|| self.alone(id)).flatten()
+    }
+
+    /// Whether `id` shows its `Fn` layer: `Fn` is held on it and on no board that could be it, it is in no layout check
+    /// or calibration, and it is not about to tell its layer for the first time.
+    fn shows_fn(&self, id: &DeviceId) -> bool {
+        // Nothing is looked up while no `Fn` is held.
+        if !self.signs.fn_down() {
+            return false;
         }
+        let live = self.devices.iter().find(|d| &d.id == id);
+        live.and_then(|d| d.live.as_ref())
+            .is_some_and(|l| l.check.is_none() && l.calibration.is_none())
+            && self.alone(id).is_some_and(|usb| self.signs.fn_down_on(usb))
+            && (self.signs.knows(id) || !self.fn_queries.under_way(id))
+    }
+
+    /// The USB ids of `id`, unless another board has them too. Such boards cannot be told apart, so neither shows what
+    /// is told of one of them.
+    pub(super) fn alone(&self, id: &DeviceId) -> Option<(u16, u16)> {
         let live = self.devices.iter().find(|d| &d.id == id)?.live.as_ref()?;
         let factory = self.slots[live.slot].factory;
         let board = live.info.usb;
@@ -848,8 +885,8 @@ impl Engine {
         (plugged.count() <= 1 && listed.count() <= 1).then_some(board)
     }
 
-    /// Whether a board is plugged in that tells of its key lock and whose vendor SDK can light it.
-    fn lock_board_there(&self) -> bool {
+    /// Whether a board is plugged in that tells of its keys and whose vendor SDK can light it.
+    fn key_board_there(&self) -> bool {
         self.slots.iter().any(|s| {
             !matches!(s.state, SlotState::Unavailable(_))
                 && s.factory.key_interface().is_some()
@@ -858,7 +895,7 @@ impl Engine {
     }
 
     /// After boards came or went: which of them can be told apart may have changed with them.
-    pub(super) fn show_locks_anew(&mut self) {
+    pub(super) fn show_signs_anew(&mut self) {
         // A board that these writes find gone is retried here: the round that follows would take it for old news.
         let down = self.disconnected();
         self.rescale_all();
@@ -866,9 +903,13 @@ impl Engine {
         self.retry_new_disconnects(&down);
     }
 
-    /// Asks Windows for Caps Lock again when that is due.
+    /// Asks Windows for Caps Lock again when that is due, and gives up on a `Fn` whose release is overdue.
     pub(super) fn check_signs(&mut self) {
-        if self.signs.take_check(Instant::now()) {
+        let now = Instant::now();
+        if self.signs.expire_fn(now) {
+            self.show_signs();
+        }
+        if self.signs.take_check(now) {
             self.update_signs();
         }
     }
@@ -928,9 +969,13 @@ impl Engine {
         if matches!(event, SessionLocked | SessionUnlocked) {
             self.release_keys();
         }
+        // Its release may not be heard. The input window says anew where it is held.
+        if matches!(event, SessionLocked | DisplayOff | Resumed) && self.signs.release_fn() {
+            self.show_signs();
+        }
         // It may have changed while nothing was heard.
         if matches!(event, SessionUnlocked | DisplayOn) && self.caps_shown() {
-            self.signs.caps_moved();
+            self.signs.caps_moved(Instant::now());
         }
     }
 }
