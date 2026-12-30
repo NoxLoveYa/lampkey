@@ -32,7 +32,7 @@ pub mod switches;
 pub mod testing;
 pub mod text;
 
-pub use brand::{Brand, Layouts};
+pub use brand::{Brand, KnownOddity, Layouts};
 pub use color::{Frame, Rgb};
 pub use dial::{Dial, Dials, Unit};
 pub use effect::{BlendMode, Direction, EffectKind, EffectSpec, Layer, Role};

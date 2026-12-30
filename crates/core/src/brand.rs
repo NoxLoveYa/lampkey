@@ -13,6 +13,18 @@ pub trait Layouts: Sync {
     fn each(&self, visit: &mut dyn FnMut(&Layout));
 }
 
+/// A finding of `cargo xtask layouts` that somebody has looked at and that is right as it is: it stays on the list,
+/// with its reason. A brand's factory tells its own ([`ProviderFactory::known_oddities`]).
+pub struct KnownOddity {
+    /// The layout ids it is about start with this.
+    pub layouts: &'static str,
+    /// The name of the check that finds it, as `xtask/src/layouts_task` gives it: `sibling`, `light`.
+    pub check: &'static str,
+    /// One of the keys the finding names; empty for any.
+    pub key: &'static str,
+    pub reason: &'static str,
+}
+
 pub struct Brand {
     /// The folder of its layout files, the first part of their ids: `wooting`.
     pub id: &'static str,

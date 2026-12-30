@@ -18,6 +18,9 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 # Only the hw example: the keyboards as the daemon reaches them, and what the provider logs.
 log.workspace = true
 platform.workspace = true
+# Only the contract test: the stand-in bus, and the catalog's USB ids.
+led-core = { workspace = true, features = ["testing"] }
+catalog.workspace = true
 
 [build-dependencies]
 # Packs the layout files.

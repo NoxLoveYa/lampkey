@@ -28,7 +28,7 @@ pub struct Finding {
     pub layout: String,
     pub keys: Vec<String>,
     pub text: String,
-    /// Why it is right all the same, when somebody has looked (`brands::KNOWN`).
+    /// Why it is right all the same, when somebody has looked (`ProviderFactory::known_oddities`).
     pub reason: Option<&'static str>,
 }
 

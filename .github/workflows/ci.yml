@@ -67,7 +67,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # Slint's font stack (fontique) links fontconfig.
       - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
-      - run: cargo test -p core -p effects -p catalog --locked --no-fail-fast
+      # Every keyboard brand: `provider-*` takes a new one in without a change here.
+      - run: cargo test -p core -p effects -p catalog -p brands -p 'provider-*' --locked --no-fail-fast
       - run: cargo run --locked -p xtask -- presets check
       # Two keys on one cell, a key outside its board and the like; what is only odd is listed and passes.
       - run: cargo run --locked -p xtask -- layouts

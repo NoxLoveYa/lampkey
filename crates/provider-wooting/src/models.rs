@@ -11,7 +11,7 @@
 //! Bumping the SDK tag: update `SDK_MODELS` in the tests from `wooting-usb.c`; the tests then fail until
 //! `MODELS` and the layout files cover the new PID.
 
-use led_core::LayoutVariant;
+use led_core::{KnownOddity, LayoutVariant};
 
 /// USB vendor ids: current (`0x31E3`) and the old One / Two (`0x03EB`).
 pub const VENDOR_IDS: &[u16] = &[0x31E3, 0x03EB];
@@ -192,6 +192,28 @@ pub fn by_device_type(device_type: u8) -> Option<&'static Model> {
 pub fn layout_id(model: &Model, v: LayoutVariant) -> String {
     format!("wooting/{}-{}", model.slug, v.slug())
 }
+
+/// What `cargo xtask layouts` finds odd in the files and is right as it is.
+pub(crate) const KNOWN_ODDITIES: &[KnownOddity] = &[
+    KnownOddity {
+        layouts: "wooting/two-he",
+        check: "sibling",
+        key: "ContextMenu",
+        reason: "Wooting's picture of the Two HE shows a Menu cap there. The One and the Two have a Windows key.",
+    },
+    KnownOddity {
+        layouts: "wooting/60he-v2-",
+        check: "sibling",
+        key: "Space.3",
+        reason: "Nobody has published how many lights this bar has. It stays at five until someone checks a board.",
+    },
+    KnownOddity {
+        layouts: "wooting/uwu",
+        check: "light",
+        key: "",
+        reason: "The light bar around the case. The drawing shows the order of its lights, not their real places.",
+    },
+];
 
 /// The layout file with this id, as the tests read it from the folder; the program has the files packed
 /// (`crates/brands`).

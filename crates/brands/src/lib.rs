@@ -19,6 +19,10 @@ macro_rules! brands {
                 &LAYOUTS
             },
         }),+];
+
+        /// The crate of each of [`BRANDS`], in the same order, as it is named in code: `provider_wooting`. For the
+        /// contract test, which looks for a provider folder that is not registered.
+        pub static CRATES: &[&str] = &[$(stringify!($provider)),+];
     };
 }
 
@@ -44,59 +48,10 @@ pub fn short_model(model: &str) -> &str {
         .unwrap_or(model)
 }
 
+// What every brand has to keep is in `tests/contract.rs`.
 #[cfg(test)]
 mod tests {
-    use std::{
-        fs,
-        path::{Path, PathBuf},
-    };
-
     use super::*;
-
-    fn entries(dir: &Path) -> Vec<PathBuf> {
-        fs::read_dir(dir)
-            .map(|all| all.map(|e| e.unwrap().path()).collect())
-            .unwrap_or_default()
-    }
-
-    /// `crates/provider-*/layouts/<brand>/<name>.json`, as `(id, path)`.
-    fn on_disk() -> Vec<(String, PathBuf)> {
-        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let part = |p: &Path| p.file_stem().unwrap().to_string_lossy().into_owned();
-        entries(&crates)
-            .into_iter()
-            .filter(|p| part(p).starts_with("provider-"))
-            .flat_map(|p| entries(&p.join("layouts")))
-            .flat_map(|folder| entries(&folder))
-            .filter(|p| p.extension().is_some_and(|x| x == "json"))
-            .map(|p| (format!("{}/{}", part(p.parent().unwrap()), part(&p)), p))
-            .collect()
-    }
-
-    /// The layouts are not parsed when the program starts, so this is where a broken one is found, and a brand folder
-    /// that is not registered.
-    #[test]
-    fn every_layout_file_of_a_provider_loads_from_its_brand() {
-        let files = on_disk();
-        for brand in BRANDS {
-            let prefix = format!("{}/", brand.id);
-            assert!(
-                files.iter().any(|(id, _)| id.starts_with(&prefix)),
-                "{} has no layout file",
-                brand.id
-            );
-        }
-        for (id, path) in files {
-            let shown = path.display();
-            let text = fs::read_to_string(&path).unwrap();
-            let file = Layout::from_json(&text).unwrap_or_else(|e| panic!("{shown}: {e}"));
-            assert_eq!(
-                layout(&id),
-                Some(file),
-                "{shown}: not valid, not under its id, or its folder is not registered"
-            );
-        }
-    }
 
     #[test]
     fn choices_are_the_variants_of_the_detected_model_in_order() {

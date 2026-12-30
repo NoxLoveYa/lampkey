@@ -5,6 +5,7 @@ use std::{io, path::PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    brand::KnownOddity,
     color::Rgb,
     fn_layer::FnInterface,
     hid::HidBus,
@@ -128,9 +129,15 @@ pub trait ProviderFactory: Sync {
     /// The brand as a person says it, e.g. `Wooting`: what the model names of its layout files begin with.
     fn name(&self) -> &'static str;
     /// `(rows, columns)` of the light matrix of a model, by the name its layout files give; `None` when not known.
-    /// Only `cargo xtask layouts` asks, to check the cells of the files.
+    /// The contract test of `crates/brands` and `cargo xtask layouts` check the cells of the files against it, and the
+    /// test fails for a model with a file and no answer here. A brand without a vendor library answers as its
+    /// [`crate::Model::matrix`] does.
     fn matrix_size(&self, _model: &str) -> Option<(u8, u8)> {
         None
+    }
+    /// What `cargo xtask layouts` finds odd in this brand's files and is right as it is.
+    fn known_oddities(&self) -> &'static [KnownOddity] {
+        &[]
     }
     /// USB ids of the boards this provider drives. The daemon starts the provider when one is plugged in.
     /// Later the catalog supplies these; until then every factory lists its own.

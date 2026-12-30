@@ -47,7 +47,7 @@ impl PackedLayouts {
     }
 
     /// A file that cannot be parsed, is not valid or has another id than its path is left out, so the program does
-    /// without it instead of stopping: the tests of this crate find it.
+    /// without it instead of stopping: the contract test (`tests/contract.rs`) finds it.
     fn parsed(&self) -> &BTreeMap<&'static str, Layout> {
         self.parsed.get_or_init(|| {
             files(self.brand)

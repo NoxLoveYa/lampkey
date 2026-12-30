@@ -8,8 +8,8 @@ use std::{
 };
 
 use led_core::{
-    DeviceId, DeviceInfo, FnInterface, HidBus, KeyInterface, Layout, LayoutStatus, Provider,
-    ProviderError,
+    DeviceId, DeviceInfo, FnInterface, HidBus, KeyInterface, KnownOddity, Layout, LayoutStatus,
+    Provider, ProviderError,
     color::Rgb,
     provider::{Capabilities, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
@@ -82,6 +82,10 @@ impl ProviderFactory for WootingFactory {
             .iter()
             .find(|m| m.name == model)
             .map(|m| (m.max_rows, m.max_cols))
+    }
+
+    fn known_oddities(&self) -> &'static [KnownOddity] {
+        models::KNOWN_ODDITIES
     }
 
     fn usb_matches(&self) -> &'static [UsbMatch] {
@@ -410,14 +414,6 @@ mod tests {
     #[test]
     fn factory_reports_the_catalog_id() {
         assert_eq!(factory().id(), "wooting-rgb");
-    }
-
-    #[test]
-    fn the_embedded_catalog_matches_the_same_usb_ids_as_the_factory() {
-        let entry = catalog::embedded()
-            .provider(factory().id())
-            .expect("the catalog lists this provider");
-        assert_eq!(entry.usb_matches(), factory().usb_matches());
     }
 
     #[test]
