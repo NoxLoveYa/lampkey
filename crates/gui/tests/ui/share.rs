@@ -165,6 +165,47 @@ fn a_look_goes_to_the_form_as_it_was_shown() {
     );
 }
 
+/// What leaves this computer is on the screen before the button is pressed: the names as they are.
+#[test]
+fn the_names_in_the_file_are_said_before_anything_leaves() {
+    let c = Ctx::new();
+    let board = {
+        let mut fake = c.fake.borrow_mut();
+        fake.layout = board("60he-plus-ansi");
+        fake.devices = devices();
+        for look in &mut fake.saved {
+            let names = ["Keys of my own", "Night sea"];
+            let keys = [(KeyId::KeyW, Rgb::WHITE)].into();
+            let mut layers = vec![
+                Layer::new(EffectSpec::Paint { keys }),
+                Layer::new(EffectSpec::solid(Rgb::new(10, 20, 60))),
+            ];
+            for (layer, name) in layers.iter_mut().zip(names) {
+                layer.name = name.into();
+            }
+            look.layers = layers;
+        }
+        fake.layout.model.clone()
+    };
+    c.pump();
+    go_to(&c, Screen::Lighting);
+    share_menu(&c);
+    let ui = ui(&c);
+    let named = format!(
+        "layers \u{201c}Keys of my own\u{201d}, \u{201c}Night sea\u{201d}, keyboard \u{201c}{board}\u{201d}."
+    );
+    for said in [ui.get_sub(), ui.get_sub_short()] {
+        assert!(said.ends_with(&named), "{said}");
+        assert!(
+            said.starts_with("Continue opens GitHub with this look"),
+            "{said}"
+        );
+        assert!(said.contains("once you submit it"), "{said}");
+    }
+    assert!(!ui.get_copies());
+    both_sizes(&c, "share-names");
+}
+
 /// Every key in a colour of its own does not fit a link: it is copied, and only then the form opens.
 #[test]
 fn a_look_too_long_for_a_link_is_copied_first() {
@@ -182,7 +223,11 @@ fn a_look_too_long_for_a_link_is_copied_first() {
             keys: keys.collect(),
         })
     };
-    let layers: Vec<Layer> = (0..4).map(|i| paint(i * 60)).collect();
+    let mut layers: Vec<Layer> = (0..4).map(|i| paint(i * 60)).collect();
+    // More names than two lines hold.
+    for (i, layer) in layers.iter_mut().enumerate() {
+        layer.name = format!("A layer with a name that takes its room, number {i}");
+    }
     for look in &mut c.fake.borrow_mut().saved {
         look.layers.clone_from(&layers);
     }
@@ -190,13 +235,18 @@ fn a_look_too_long_for_a_link_is_copied_first() {
     go_to(&c, Screen::Lighting);
     share_menu(&c);
     let ui = ui(&c);
-    assert!(
-        ui.get_sub().contains("its keyboard name"),
-        "{}",
-        ui.get_sub()
-    );
     ui.set_name("All keys".into());
     ui.invoke_edited();
+    assert!(ui.get_copies(), "the button says that it copies");
+    let sub = ui.get_sub();
+    assert!(sub.starts_with("The button copies this look and"), "{sub}");
+    assert!(sub.contains("number 3\u{201d}"), "{sub}");
+    assert!(
+        c.host.copied.borrow().as_ref().unwrap().is_empty(),
+        "nothing before the click"
+    );
+    settle();
+    both_sizes(&c, "share-too-long");
 
     // Another program holds the clipboard: no form that asks for what is not there.
     let copied = c.host.copied.borrow_mut().take();

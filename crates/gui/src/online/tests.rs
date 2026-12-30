@@ -282,6 +282,26 @@ fn a_new_list_drops_the_files_it_no_longer_names() {
     assert!(kept.contains(&fixture::entry(TIDE.0, TIDE.1).sha256));
 }
 
+/// The list is shown before the file is here. One that says something else than the file, under the right hash, is
+/// a damaged preset: from the network and from the cache.
+#[test]
+fn a_file_that_is_not_as_listed_is_damaged_also_from_the_cache() {
+    let rig = Rig::new();
+    let mut published = published();
+    rig.net.put(&published);
+    rig.refresh();
+    rig.download("effect/tide").0.expect("a good file");
+    let tide: PresetId = "effect/tide".parse().unwrap();
+    let entry = published.index.presets.iter_mut().find(|e| e.id == tide);
+    entry.unwrap().name = "Calm sea".into();
+    rig.net.put(&published);
+    rig.refresh();
+    let (index, _) = rig.env.cached_index().unwrap();
+    assert!(rig.env.cached(index.find(&tide).unwrap()).is_none());
+    let (result, _) = rig.download("effect/tide");
+    assert!(matches!(result, Err(Failure::Damaged)), "{result:?}");
+}
+
 #[test]
 fn a_cancelled_download_ends_as_offline_and_keeps_nothing() {
     let rig = Rig::new();

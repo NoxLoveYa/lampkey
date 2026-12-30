@@ -28,6 +28,7 @@ use super::{
     samples::{SHARED, board, card, card_line, card_of, go_to, on_board, open},
 };
 use crate::support::{
+    advance,
     catalog::{
         self as fixture, DAWN, FakeNet, INDEX_URL, NUMPAD_GLOW, Published, SUNRISE, TIDE, TWILIGHT,
         file_url,
@@ -570,17 +571,120 @@ fn a_kept_list_shows_at_once_in_the_next_run() {
     assert_eq!(next.ui().get_band(), "", "Lampkey's own need no network");
 }
 
-/// The files in the cache are read on a worker: the entry is listed at once and gets its preset when that is done.
+/// The files in the cache are read on a worker when something needs them, not all at start: the entry is listed at
+/// once from the index, and gets its preset when its card comes into view or the picker opens.
 #[test]
-fn the_downloaded_presets_are_read_behind_the_list() {
+fn the_downloaded_presets_are_read_when_they_are_needed() {
     let on = Online::listed();
     on.use_card("Sunrise");
     on.run();
     assert_eq!(on.state("Sunrise"), "Ready");
+    // The shared ones have no day in this list: they stand far below what is in view of "All".
     let next = on.next_run();
+    next.run();
     assert_eq!(next.state("Sunrise"), "Cached");
+    next.ui().invoke_whose_picked(SHARED);
     next.run();
     assert_eq!(next.state("Sunrise"), "Ready");
+
+    let third = on.next_run();
+    third.run();
+    assert_eq!(third.state("Sunrise"), "Cached");
+    go(&third.c.window, Screen::Picker);
+    third.run();
+    assert_eq!(third.state("Sunrise"), "Ready");
+}
+
+/// A no holds for what is on the disk too: nothing shared is listed, opened or offered, and a damaged file in the
+/// cache is not fetched again.
+#[test]
+fn consent_taken_back_leaves_the_cache_alone() {
+    let on = Online::listed();
+    for name in ["Tide", "Twilight"] {
+        on.use_card(name);
+        on.run();
+    }
+    let tide = id("effect/tide");
+    let sha = &on.published.index.find(&tide).unwrap().sha256;
+    let file = on.dir().join("files").join(format!("{sha}.json"));
+    std::fs::write(file, "damaged").unwrap();
+
+    let next = on.next_run();
+    next.run();
+    go_to(&next.c, Screen::Settings);
+    next.c
+        .window
+        .global::<SettingsUi>()
+        .invoke_shared_toggled(false);
+    let asked = on.net.total();
+    let opened = next.c.app.open_preset("online/effect/tide");
+    next.detail().invoke_sub_clicked();
+    settle();
+    next.run();
+    assert_eq!(on.net.total(), asked, "a request without a yes");
+    assert!(!opened);
+
+    go_to(&next.c, Screen::Presets);
+    next.run();
+    assert_eq!(next.ui().get_total(), BUILTIN_COUNT as i32);
+    go(&next.c.window, Screen::Picker);
+    next.run();
+    settle();
+    let picker = next.c.window.global::<PickerUi>();
+    picker.invoke_pick_tab(1);
+    for role in 0..4 {
+        picker.invoke_pick_chip(role);
+        settle();
+        for card in picker.get_cards().iter() {
+            assert!(
+                card.name != "Twilight" && card.name != "Tide",
+                "{}",
+                card.name
+            );
+        }
+    }
+    assert_eq!(on.net.total(), asked);
+}
+
+/// "Fits my keyboard" places the keys of every preset: over several passes, so that no frame waits for all of them.
+#[test]
+fn fits_my_keyboard_over_a_thousand_takes_more_than_one_pass() {
+    let on = Online::start();
+    // Every other one paints a key of the numpad, which a 60 % keyboard lacks.
+    let made: Vec<(String, String)> = (0..1000)
+        .map(|i| {
+            let other = if i % 2 == 0 { "KeyA" } else { "Numpad1" };
+            let json = format!(
+                r##"{{ "schema": 2, "kind": "effect", "name": "Keys {i:04}",
+  "layout": {{ "id": "wooting/two-he-iso" }}, "brightness": 1.0,
+  "layers": [ {{ "effect": {{ "type": "paint", "keys": {{ "KeyW": "#ffffff", "{other}": "#ffffff" }} }} }} ] }}"##
+            );
+            (format!("effect/keys-{i:04}"), json)
+        })
+        .collect();
+    let made: Vec<_> = made.iter().map(|(i, j)| (i.as_str(), j.as_str())).collect();
+    let mut published = fixture::publish(&made);
+    for entry in &mut published.index.presets {
+        entry.frame.truncate(6 * 8);
+    }
+    on.net.put(&published);
+    let ui = on.ui();
+    ui.invoke_answered(true);
+    on.run();
+    ui.invoke_whose_picked(SHARED);
+    assert_eq!(ui.get_total(), 1000);
+
+    ui.invoke_fits_toggled();
+    assert!(ui.get_total() <= 100, "one pass placed {}", ui.get_total());
+    assert_eq!(ui.get_show(), PresetsShow::Cards, "not \"nothing matches\"");
+    for _ in 0..2000 {
+        if ui.get_total() == 500 {
+            break;
+        }
+        advance(20);
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(ui.get_total(), 500);
 }
 
 #[test]

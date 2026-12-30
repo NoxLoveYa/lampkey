@@ -209,12 +209,18 @@ component Stop inherits VerticalLayout {
 // Share: what will be public over the words of it, then what is left to do on GitHub.
 export component ShareScreen inherits StageScreen {
     function begin() {
-        if (ShareUi.sent) { done.focus(); } else { name.focus(); }
+        if (ShareUi.sent) { main.focus(); } else { name.focus(); }
     }
     entered => { root.begin(); }
 
     property <bool> sent: ShareUi.sent;
     changed sent => { root.begin(); }
+
+    // Names are shown as they are, so the line can be long: the head's own is one line that is cut.
+    property <bool> says-public: !ShareUi.sent && !ShareUi.trouble;
+    property <string> public-text: Tokens.narrow ? ShareUi.sub-short : ShareUi.sub;
+    // Two lines reach below the head.
+    below-head: root.says-public ? max(0px, public.y + public.height - root.stage-top - 4px) : 0px;
 
     VerticalLayout {
         alignment: start;
@@ -223,32 +229,56 @@ export component ShareScreen inherits StageScreen {
             back: true;
             title: ShareUi.sent ? "Finish on GitHub" : ShareUi.title;
             sub: ShareUi.sent ? "The form is open in your browser. Your GitHub name shows there."
-                : Tokens.narrow ? ShareUi.sub-short : ShareUi.sub;
+                : root.says-public ? "" : root.public-text;
             sub-icon: !ShareUi.sent && ShareUi.trouble ? Icons.alert : "";
             sub-strong: !ShareUi.sent && ShareUi.trouble;
 
             if ShareUi.sent: Button {
-                text: "Open it again";
+                text: ShareUi.copied ? "Copy and open again" : "Open it again";
                 clicked => { ShareUi.open-again(); }
             }
 
-            done := Button {
-                visible: ShareUi.sent;
-                width: ShareUi.sent ? self.preferred-width : 0px;
-                enabled: ShareUi.sent;
+            // One button for both, so that the line under the title knows how much room it has.
+            main := Button {
                 kind: ButtonKind.main;
-                text: "Done";
-                clicked => { ShareUi.done(); }
+                icon: ShareUi.sent ? "" : Icons.link-out;
+                text: ShareUi.sent ? "Done" : ShareUi.copies ? "Copy and open GitHub" : "Continue on GitHub";
+                enabled: ShareUi.sent || ShareUi.can-send;
+                tip: ShareUi.sent ? "" : ShareUi.send-tip;
+                clicked => {
+                    if (ShareUi.sent) { ShareUi.done(); } else { ShareUi.send(); }
+                }
             }
+        }
+    }
 
-            if !ShareUi.sent: Button {
-                kind: ButtonKind.main;
-                icon: Icons.link-out;
-                text: "Continue on GitHub";
-                enabled: ShareUi.can-send;
-                tip: ShareUi.send-tip;
-                clicked => { ShareUi.send(); }
-            }
+    // Where the head has its line, and as high as two of them: more names than that scroll.
+    public := ScrollArea {
+        visible: root.says-public;
+        // Behind the gutter and the back button; before the button of the head.
+        x: Tokens.gutter + 42px;
+        y: 6px + round(Tokens.text-h1 / 1px * 1.12) * 1px;
+        width: root.width - self.x - main.width - Tokens.gutter - 24px;
+        height: min(line.preferred-height, 2 * one.preferred-height);
+        content-height: line.preferred-height;
+
+        one := Soft {
+            visible: false;
+            text: "X";
+            font-size: line.font-size;
+            accessible-role: none;
+        }
+
+        line := Soft {
+            x: 0px;
+            y: 0px;
+            width: parent.width - 14px;
+            height: self.preferred-height;
+            text: root.public-text;
+            font-size: Tokens.low ? Tokens.text-small : Tokens.text-sub;
+            wrap: word-wrap;
+            vertical-alignment: top;
+            accessible-live-region: AccessibleLiveness.polite;
         }
     }
 
@@ -375,7 +405,10 @@ export component ShareScreen inherits StageScreen {
             }
 
             for step[i] in [
-                { title: "Your browser opens a filled-in form.", text: "You need a GitHub account to send it." },
+                {
+                    title: ShareUi.copies ? "Your browser opens the form." : "Your browser opens a filled-in form.",
+                    text: ShareUi.copies ? "Paste into it. You need a GitHub account." : "You need a GitHub account to send it.",
+                },
                 { title: "A bot checks the preset.", text: "Then a person looks at it." },
                 { title: "Everyone finds it in Presets.", text: "GitHub mails you when it is there." },
             ]: Step {

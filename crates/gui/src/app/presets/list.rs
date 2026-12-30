@@ -1,7 +1,9 @@
 //! The Presets page (`docs/DESIGN.md` 5.7): what narrows the wall, its cards and what they do, and what it says when
 //! it has none. Which presets it has and in what order is in `wall`.
 
-use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
+use std::{collections::HashSet, time::Duration};
+
+use slint::{ComponentHandle, Model as _, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{
     super::{
@@ -19,7 +21,7 @@ use crate::{
     app::online::Standing,
     draw::Framing,
     hue::Hue,
-    presets::{Source, count},
+    presets::{Fetch, Source, count},
 };
 
 /// What a button of the band or of an empty page does.
@@ -229,13 +231,16 @@ struct Frame {
     band: Band,
     nothing: Nothing,
     filterable: bool,
+    /// The wall is not all there yet: another pass adds to its end.
+    more: bool,
 }
 
 fn build(s: &mut State, now: Option<u64>) -> Frame {
     let layout = s.layout.as_ref();
     let p = &mut s.presets;
     p.shelf.for_layout(layout);
-    p.page.keys = p.wall(layout);
+    let (keys, complete) = p.wall(layout);
+    p.page.keys = keys;
     let filter = &p.page.filter;
     let standing = p.online.standing(now);
     let band = band(filter.whose, &standing);
@@ -246,8 +251,9 @@ fn build(s: &mut State, now: Option<u64>) -> Frame {
         band,
         nothing: Nothing::default(),
         filterable: true,
+        more: !complete,
     };
-    if p.page.keys.is_empty() {
+    if p.page.keys.is_empty() && complete {
         let any = filter.narrows() && p.has_any(filter.whose);
         if !any && standing == Standing::Waiting && filter.whose == Whose::Shared {
             page.show = PresetsShow::Waiting;
@@ -450,6 +456,9 @@ impl App {
         }
         ui.set_total(total as i32);
         self.sync_wall_cards();
+        if page.more {
+            self.sync_page_later();
+        }
 
         let icons = window.global::<Icons<'_>>();
         ui.set_show(page.show);
@@ -491,6 +500,21 @@ impl App {
         });
     }
 
+    /// The next pass of a wall that is not all there.
+    fn sync_page_later(&self) {
+        let weak = self.me.clone();
+        let wait = Duration::from_millis(16);
+        self.preset_models
+            .fitting
+            .start(TimerMode::SingleShot, wait, move || {
+                if let Some(app) = weak.upgrade()
+                    && app.state.borrow().screen == Screen::Presets
+                {
+                    app.sync_page();
+                }
+            });
+    }
+
     /// Writes the cards near the view. Also when only the looks changed: the wall itself is the same then.
     pub(super) fn sync_wall_cards(&self) {
         let Some(window) = self.window.upgrade() else {
@@ -499,6 +523,8 @@ impl App {
         let icons = window.global::<Icons<'_>>();
         let own = window.global::<LedIcons<'_>>();
         let today = self.online_now().map(|secs| (secs / 86_400) as i64);
+        // The cards in view whose file is in the cache and not read yet: it says what a look of its own would.
+        let mut unread = HashSet::new();
         let (cards, covers, freed) = {
             let mut s = self.state.borrow_mut();
             let looks = Looks::of(&s);
@@ -522,6 +548,9 @@ impl App {
                 let Some(entry) = p.entry(&p.page.keys[at]).cloned() else {
                     continue;
                 };
+                if let Some(remote) = entry.online.as_ref().filter(|r| r.fetch == Fetch::Cached) {
+                    unread.insert(remote.index.id.clone());
+                }
                 let about = p.abouts.of(&entry);
                 let placed = p.shelf.of(&entry, layout);
                 let homeless = p.shelf.homeless(&entry, layout);
@@ -540,6 +569,9 @@ impl App {
         self.covers_freed(CoverGroup::Presets, &freed);
         self.set_covers(CoverGroup::Presets, covers);
         sync_cards_model(&self.preset_models.cards, cards);
+        if !unread.is_empty() {
+            self.online_load(|id| unread.contains(id));
+        }
     }
 
     /// The card of `key` says how far its download is; nothing else is built again.

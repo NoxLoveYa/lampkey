@@ -243,7 +243,7 @@ does.
 Cards in 5 columns, each effect once. Changing a layer opens on the role of its effect, with that one chosen; adding as in
 5.4. Search looks at name, description and words like "fire", through all roles, with a heading per role. Presets offers
 built-in and downloaded presets of one layer, and the layers above the base out of larger ones; Yours the same of your own.
-Equal ones appear once. A role with nothing says "No painted presets yet" and offers "Show effects". Choosing returns to
+Of a shared preset, layers that are switched off are not offered. Equal ones appear once. A role with nothing says "No painted presets yet" and offers "Show effects". Choosing returns to
 Customise, with a toast to undo it. Keys, strength, mix, brightness and visibility of the layer stay. The layer takes the
 name of the preset, or loses the name an effect gave it; a name the user typed stays.
 
@@ -252,7 +252,9 @@ Page: **one wall** of everybody's presets, the same card for all. Head: segments
 description, tags, author, effects), Import (its icon alone). Filter row: All, Still, Moves, Reacts to typing; nine colours as dots
 (one at a time, again to let go); "Fits my 60HE+" (every painted key has a place; a name over 10 letters: "Fits my keyboard");
 the count; the order: **New first**, By name, Lampkey first. All of it combines, and the count is that of the wall. The page is
-kept as it was, with its place. A built-in preset that is in the online list too is there once.
+kept as it was, with its place. A built-in preset that is in the online list too is there once. Lampkey's are the ones that come
+with the app, whatever author a shared preset names. "Fits" places the keys over several frames: with many presets the wall fills
+from the top.
 
 - **Card**: 4 columns (more from 1100 wide on), the whole keyboard, name 16, one line, one button. About 12 are in view.
 - **The line**, first match: "On your keyboard" (ring, button Customise), "Damaged. Try again later", "Needs Lampkey 1.4" (button
@@ -267,7 +269,8 @@ kept as it was, with its place. A built-in preset that is in the online list too
 
 **Going online is asked once**, in a band over the wall: "Show presets that other people shared?", what comes from where and
 what GitHub sees, "No thanks" and "Show them". The answer is kept, and changed in Settings, Online. After a no the question is
-gone; the segment Shared still offers "Show them". Rules and moments of the network: `PRESETS.md` 3.
+gone; the segment Shared still offers "Show them". Without a yes nothing shared is listed, opened or offered as an effect, also
+not what was downloaded before; what the person used or saved stays theirs. Rules and moments of the network: `PRESETS.md` 3.
 
 | State | What it shows |
 |---|---|
@@ -345,10 +348,12 @@ typeface, source code, licences of others.
 
 ### 5.12 Share (`app-share*`)
 Stage screen, from the menu of a look or an own preset. The stage shows the light that will be shared, as it was when the page
-opened, unsaved changes included. The line under the title says what will be public: the look, the names of its layers and of the
-keyboard when they are in it, the words below and the GitHub name. Dock, sheet: Name, Your name (optional, kept for the next
-time), Tags, Description (280), and the three steps that follow. **Continue on GitHub** opens the filled form in the browser.
-Lampkey itself sends nothing.
+opened, unsaved changes included. The line under the title says, before the button is pressed, that Continue opens GitHub with
+this look filled in and that it is public once submitted, with the GitHub name. After that come the names of the layers and of
+the keyboard that are in the file, as they are. More than two lines scroll, and the keyboard begins lower to leave room for the
+second. Dock, sheet: Name, Your name (optional, kept for
+the next time), Tags, Description (280), and the three steps that follow. **Continue on GitHub** opens the filled form in the
+browser. Lampkey itself sends nothing.
 
 What the bot would refuse is said here first, next to its cause, and the button is off: a name that is taken (built in, or in the
 list this computer has), the name Lampkey as author, a description that is too long, and in the line under the title a light
@@ -356,8 +361,8 @@ that is in Presets already, is too large, or has painted keys without a keyboard
 width) is taken out of the fields, so that they show what is shared.
 
 Then **Finish on GitHub**: Open it again, **Done**, and what is left to do (tick the licence, press the button, the bot, a person).
-A look too long for a link is put on the clipboard first and a band says to paste it, with Copy again; when the clipboard can't be had,
-the form does not open. Back and Esc lead to the words, once more to where it was opened. The words of the same look are kept until
+A look too long for a link has the button **Copy and open GitHub**, and the line says so: the press puts it on the clipboard (not
+before) and opens the form, and a band says to paste it, with Copy again; when the clipboard can't be had, the form does not open. Back and Esc lead to the words, once more to where it was opened. The words of the same look are kept until
 Lampkey closes.
 
 ## 6. Words

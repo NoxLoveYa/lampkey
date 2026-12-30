@@ -137,7 +137,7 @@ impl Fetcher {
     /// Real HTTP on a thread of its own.
     pub fn native(post: Post) -> Self {
         Self {
-            transport: Arc::new(catalog::Http::new()),
+            transport: Arc::new(catalog::Http::same_host()),
             url: URL.into(),
             spawn: worker::thread("switch-list"),
             post,

@@ -8,8 +8,8 @@ use led_core::{
     Layer, Layout, Profile, ProfileId,
     effect::MAX_NAME_CHARS,
     preset::{
-        MAX_AUTHOR_CHARS, MAX_DESCRIPTION_CHARS, Preset, PresetError, ShareLink,
-        is_reserved_author, same_look, share_link,
+        MAX_AUTHOR_CHARS, MAX_DESCRIPTION_CHARS, ONLINE_PRESET_LIMIT, Preset, PresetError,
+        ShareLink, is_reserved_author, same_look, share_link,
     },
     text::is_invisible,
 };
@@ -196,35 +196,80 @@ fn check<'a>(page: &Page, known: impl Iterator<Item = &'a Entry> + Clone) -> Wro
     wrong
 }
 
-/// What is in the preset besides its light, for the line under the title: "its layer and keyboard names".
-fn names_in(base: &Preset) -> &'static str {
-    let layers = base.layers.iter().any(|l| !l.name.trim().is_empty());
-    match (layers, base.layout.is_some()) {
-        (true, true) => ", its layer and keyboard names",
-        (true, false) => ", its layer names",
-        (false, true) => ", its keyboard name",
-        (false, false) => "",
-    }
+/// The preset as `link` carries it to GitHub: what is in the file, and not what was meant to be in it.
+fn in_link(link: &ShareLink) -> Option<Preset> {
+    let text = match link {
+        ShareLink::Paste { text, .. } => text.clone(),
+        ShareLink::Filled { url } => {
+            let mut rest = url.split_once("&preset=")?.1.bytes();
+            let mut bytes = Vec::new();
+            while let Some(byte) = rest.next() {
+                if byte == b'%' {
+                    let hex = [rest.next()?, rest.next()?];
+                    let hex = std::str::from_utf8(&hex).ok()?;
+                    bytes.push(u8::from_str_radix(hex, 16).ok()?);
+                } else {
+                    bytes.push(byte);
+                }
+            }
+            String::from_utf8(bytes).ok()?
+        }
+    };
+    Preset::parse(&text, ONLINE_PRESET_LIMIT).ok()
 }
 
-/// What will be public, and the same in short.
-fn public_text(page: &Page) -> (String, String) {
-    let it = match page.of {
+/// The names `file` holds, as they are: those of its layers and of its keyboard. Empty when it has none.
+fn names_in(file: &Preset) -> String {
+    let quoted = |name: &str| format!("\u{201c}{name}\u{201d}");
+    let mut layers: Vec<String> = Vec::new();
+    for name in file.layers.iter().map(|l| l.name.as_str()) {
+        let name = quoted(name);
+        if name != quoted("") && !layers.contains(&name) {
+            layers.push(name);
+        }
+    }
+    let mut parts = Vec::new();
+    if !layers.is_empty() {
+        let word = if layers.len() == 1 { "layer" } else { "layers" };
+        parts.push(format!("{word} {}", layers.join(", ")));
+    }
+    let board = file
+        .layout
+        .as_ref()
+        .map(|l| l.name.as_deref().unwrap_or(&l.id));
+    parts.extend(board.map(|name| format!("keyboard {}", quoted(name))));
+    parts.join(", ")
+}
+
+/// What the button does and what becomes public, and the same in short. `copies`: the preset is too long for the
+/// link, so the button copies it and the person pastes it.
+fn public_text(of: &Shared, names: &str, copies: bool) -> (String, String) {
+    let it = match of {
         Shared::Look(_) => "this look",
         Shared::Own(_) => "this preset",
     };
-    let names = page.base.as_ref().map_or("", names_in);
-    if names.is_empty() {
-        return (
-            format!(
-                "Public, for everyone to use and change: {it}, the words below and your GitHub name."
-            ),
-            format!("Public: {it}, the words below and your GitHub name."),
-        );
-    }
+    let (does, short) = if copies {
+        (
+            format!("The button copies {it} and opens GitHub, where you paste it."),
+            format!("Copies {it} for you to paste on GitHub."),
+        )
+    } else {
+        (
+            format!("Continue opens GitHub with {it} filled in."),
+            format!("Continue opens GitHub with {it}."),
+        )
+    };
+    // The names come last: however many they are, what happens to them has been said.
+    let names = if names.is_empty() {
+        String::new()
+    } else {
+        format!(" In it: {names}.")
+    };
     (
-        format!("Public, free to use and change: {it}{names}, these words and your GitHub name."),
-        format!("Public: {it}{names}, these words, your GitHub name."),
+        format!(
+            "{does} It is public once you submit it, free to use, with your GitHub name.{names}"
+        ),
+        format!("{short} Public once you submit it, with your GitHub name.{names}"),
     )
 }
 
@@ -303,6 +348,8 @@ impl Area for Share {
     }
 
     fn opened(&self, app: &App, _: Screen) {
+        // A light that is in a shared preset already is refused: the files say which light they have.
+        app.online_load(|_| true);
         app.sync_share(true);
     }
 
@@ -562,6 +609,13 @@ impl App {
         }
     }
 
+    /// Shared presets were read from the cache: what the bot would refuse may be another now.
+    pub(super) fn share_known_changed(&self) {
+        if self.state.borrow().screen == Screen::Share {
+            self.sync_share(false);
+        }
+    }
+
     /// Writes the page. `fields`: it opens, so the fields get their text too.
     fn sync_share(&self, fields: bool) {
         let Some(window) = self.window.upgrade() else {
@@ -582,7 +636,16 @@ impl App {
             Shared::Own(_) => 1,
         });
         ui.set_title(format!("Share {}", page.title).into());
-        let (long, short) = public_text(page);
+        let base = page.base.as_ref().ok();
+        let composed = base.map(|base| compose(base, words));
+        // Nothing is opened or copied here: the link says what the button will do.
+        let link = composed.as_ref().and_then(|p| share_link(p).ok());
+        let copies = matches!(link, Some(ShareLink::Paste { .. }));
+        // Words the bot would refuse give no link; the button is off then.
+        let file = link.as_ref().and_then(in_link).or(composed);
+        let names = file.as_ref().map(names_in).unwrap_or_default();
+        let (long, short) = public_text(&page.of, &names, copies);
+        ui.set_copies(copies);
         let trouble = !wrong.light.is_empty();
         ui.set_trouble(trouble);
         ui.set_sub(if trouble { &wrong.light } else { &long }.into());
@@ -682,22 +745,29 @@ mod tests {
         assert_eq!(preset.meta.tags, ["calm", "neon"]);
         let json = preset.to_json().unwrap();
         assert_eq!(Preset::parse(&json, ONLINE_PRESET_LIMIT).unwrap(), preset);
-        // The line over the words tells of every name that is in the file.
-        assert!(public_text(&page).0.contains("its keyboard name"));
-        let mut named = painted();
-        named[0].name = "Keys".into();
-        page.base = of_look(
-            &Profile {
-                layers: named,
-                ..presets_look()
-            },
-            Some(&crate::sample::ansi_60(false)),
+    }
+
+    #[test]
+    fn the_line_shows_the_names_the_file_holds_as_they_are() {
+        let mut layers = painted();
+        layers[0].name = "Keys & \"caps\" 100%".into();
+        layers[1].name = "Sea".into();
+        let page = page(layers);
+        let base = page.base.as_ref().unwrap();
+        let board = base.layout.as_ref().unwrap().name.clone().unwrap();
+        // Out of the link, as it goes to GitHub.
+        let file = in_link(&share_link(&compose(base, &page.words)).unwrap()).unwrap();
+        assert_eq!(
+            names_in(&file),
+            format!(
+                "layers \u{201c}Keys & \"caps\" 100%\u{201d}, \u{201c}Sea\u{201d}, keyboard \u{201c}{board}\u{201d}"
+            )
         );
-        assert!(
-            public_text(&page)
-                .0
-                .contains("its layer and keyboard names")
-        );
+        let mut bare = file.clone();
+        bare.layout = None;
+        bare.layers.iter_mut().for_each(|l| l.name.clear());
+        assert_eq!(names_in(&bare), "");
+        assert!(!public_text(&page.of, "", false).0.contains("In it"));
     }
 
     #[test]

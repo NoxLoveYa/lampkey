@@ -8,6 +8,7 @@
 //!
 //! The network is touched only by a worker, only after a yes, only while the Presets screen is open, and only when the
 //! cached index is missing or an hour old, or the person asks (Try again, F5), or a preset is opened for its file.
+//! Without a yes nothing of the shared presets is read either, also not what is in the cache.
 
 pub mod answer;
 pub mod cache;

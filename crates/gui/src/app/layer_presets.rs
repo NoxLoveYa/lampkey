@@ -3,7 +3,15 @@
 
 use led_core::{Layer, Role, preset::Preset};
 
-use crate::presets::Entry;
+use crate::presets::{Entry, Source};
+
+/// The [`layers_of`] of `entry` that are offered as effects. Of a shared preset not the layers that are switched off:
+/// nobody sees them on its picture and nothing checks what they do, and choosing a card switches its layer on.
+pub(super) fn offered(entry: &Entry) -> Vec<(&str, &Layer)> {
+    let mut layers = entry.preset().map(layers_of).unwrap_or_default();
+    layers.retain(|(_, layer)| layer.enabled || entry.source != Source::Online);
+    layers
+}
 
 /// The layers of `preset` a look can take one by one, with their names. The base of several stays with them: alone it
 /// would be half a preset.
@@ -80,6 +88,17 @@ mod tests {
         preset.layers.insert(0, ripple);
         let names: Vec<&str> = layers_of(&preset).iter().map(|l| l.0).collect();
         assert_eq!(names, ["Ember ripple", "Embers"]);
+    }
+
+    #[test]
+    fn a_layer_a_shared_preset_has_switched_off_is_not_offered() {
+        let mut hidden = fresh(EffectKind::Ripple);
+        hidden.enabled = false;
+        let shared = entry(Source::Online, "online/effect/x", "X", &hidden);
+        assert!(offered(&shared).is_empty());
+        // The person's own is theirs to switch on.
+        let own = entry(Source::Yours, "yours/x.json", "X", &hidden);
+        assert_eq!(offered(&own).len(), 1);
     }
 
     #[test]

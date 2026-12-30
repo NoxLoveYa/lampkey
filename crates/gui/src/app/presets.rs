@@ -12,7 +12,7 @@ mod wall;
 use std::rc::Rc;
 
 use led_core::{Layout, Profile, ipc::Request, preset::Preset};
-use slint::VecModel;
+use slint::{Timer, VecModel};
 
 pub(super) use self::card::{board_name, use_key};
 use self::{card::Shelf, list::Page, trying::Trying, wall::Abouts};
@@ -34,6 +34,8 @@ use crate::{
 #[derive(Default)]
 pub(crate) struct Models {
     cards: Rc<VecModel<PresetCard>>,
+    /// Goes on with a wall that takes more than one pass.
+    fitting: Timer,
     pub(super) matching: super::mapping::Models,
 }
 
@@ -70,14 +72,14 @@ impl PresetsState {
 
     /// The presets on this computer: built in, Yours and downloaded.
     pub(super) fn local(&self) -> [&[Entry]; 3] {
-        [&self.builtin, &self.yours, &self.online.entries]
+        [&self.builtin, &self.yours, self.online.listed()]
     }
 
     pub(super) fn entry(&self, key: &str) -> Option<&Entry> {
         self.builtin
             .iter()
             .chain(&self.yours)
-            .chain(&self.online.entries)
+            .chain(self.online.listed())
             .find(|e| e.key == key)
     }
 

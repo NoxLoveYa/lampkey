@@ -164,14 +164,18 @@ their ids, so the online list hides an entry with a built-in id.
   drawn from it, so the list needs no download.
 - **Fetch:** the index from `https://raw.githubusercontent.com/NoxLoveYa/lampkey/main/presets/index.json`;
   a file from `…/lampkey/<commit>/presets/<id>.json`. The commit pin makes files immutable
-  and avoids CDN races between index and file.
-- **Download check:** limit = min(entry `size`, 64 KiB); then sha256 must match; then
-  `validate`. Any failure shows "This preset is damaged. Try again later." and keeps nothing.
+  and avoids CDN races between index and file. A redirect to another host is not followed, for the index and for a file.
+- **Download check:** limit = min(entry `size`, 64 KiB); then exactly `size` bytes; then sha256 must match; then
+  `validate`; then every field of the entry that the file says itself (name, author, description, tags, layers, effect, layout,
+  keys, `schema`, `app`, `colors`, `motion` when the entry has it) must be as in the file. `frame` and `added` are not
+  compared. A cached file is checked the same way. Any failure shows "This preset is damaged. Try again later." and keeps
+  nothing.
 - **Cache:** `%LOCALAPPDATA%\lampkey\presets\index.json` and `files\<sha256>.json`. Files
-  not in the current index are deleted after a successful refresh.
+  not in the current index are deleted after a successful refresh. A file is read when it is needed: for a card in view, an
+  opened preset, the effect picker and Share.
 - **Consent:** asked once, on the Presets page. The answer is one word, `yes` or `no`, in `%APPDATA%\lampkey\shared-presets.txt`;
   no file or any other text means it is asked again. Settings, Online changes it. Without a yes the app makes no request for
-  presets, and what is in the cache is not shown. When the answer can't be written, it holds until the app closes and says so.
+  presets, and nothing in the cache is shown, offered or fetched again. When the answer can't be written, it holds until the app closes and says so.
 - **What GitHub sees:** the internet address of the user and which files are asked for, as every website does. The app sends
   no name, no keyboard and no look.
 - **Refresh:** after a yes, when the Presets page opens and there is no list or it is older than 1 h; at once on the yes itself,

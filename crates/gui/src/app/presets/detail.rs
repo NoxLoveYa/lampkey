@@ -9,6 +9,7 @@ use super::{
     super::{
         App, State,
         area::on,
+        layer_presets::offered,
         layers::ground,
         stage::{Source as Shows, StageView, to_color},
     },
@@ -374,7 +375,7 @@ fn detail(s: &mut State, key: &str) -> Option<Detail> {
         (None, Some(remote)) => remote.index.layers,
         _ => None,
     };
-    if layers.is_none_or(|n| n == 1) {
+    if layers.is_none_or(|n| n == 1) && (preset.is_none() || !offered(&entry).is_empty()) {
         let room = s.draft.as_ref().is_some_and(|d| d.can_add());
         let sub = if s.draft.is_some() && !room {
             "The look on your keyboard is full".to_owned()

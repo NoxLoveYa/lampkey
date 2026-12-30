@@ -2,19 +2,27 @@
 //! narrows it, and its order. The list can be 2000 long, so what is worked out of a preset is kept until its file or
 //! the online list changes, and only the cards near the view are made ([`View`]).
 
-use std::{collections::HashMap, rc::Rc, sync::Arc};
-
-use led_core::{
-    Layout, preset::is_reserved_author, preset_index::IndexEntry, preset_motion::Motion,
+use std::{
+    collections::HashMap,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
 };
 
-use super::{PresetsState, card::Shelf};
+use led_core::{Layout, preset_index::IndexEntry, preset_motion::Motion};
+
+use super::PresetsState;
 use crate::{
     hue::Hue,
     online::Failure,
     preset_list::{Card, above_this},
     presets::{Entry, Fetch, Source},
 };
+
+/// Placing the keys of a preset for "Fits my keyboard" takes a moment, and there may be 2000. One pass places this
+/// many for this long, and the next one goes on: no frame waits for it.
+const PLACED_A_PASS: usize = 64;
+const PASS_TIME: Duration = Duration::from_millis(3);
 
 /// Whose presets are listed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -121,7 +129,7 @@ impl Filter {
 pub(super) struct About {
     /// `None` for a file that cannot be read.
     pub card: Option<Card>,
-    /// It comes from Lampkey, in the app or since then.
+    /// It comes with the app. Never by the author a file or the online list names: anyone can write that.
     pub lampkey: bool,
     /// Its name and everything the search looks at, in lower case.
     name: String,
@@ -135,13 +143,8 @@ impl About {
             Some(card) => card.words(),
             None => entry.title.to_lowercase(),
         };
-        let author = card.as_ref().and_then(|c| c.author.as_deref());
         Self {
-            lampkey: match entry.source {
-                Source::BuiltIn => true,
-                Source::Online => author.is_some_and(is_reserved_author),
-                Source::Yours => false,
-            },
+            lampkey: entry.source == Source::BuiltIn,
             name: entry.title.to_lowercase(),
             words,
             card,
@@ -226,15 +229,9 @@ impl Abouts {
     }
 }
 
-/// Whether `filter` leaves it in the wall. A file that cannot be read shows unless it is asked for something the file
+/// Whether `filter` leaves it in the wall, but for "Fits my keyboard", which has to place its keys. A file that cannot be read shows unless it is asked for something the file
 /// cannot say, so that it can be seen and deleted.
-fn passes(
-    filter: &Filter,
-    entry: &Entry,
-    about: &About,
-    shelf: &mut Shelf,
-    layout: Option<&Layout>,
-) -> bool {
+fn passes(filter: &Filter, entry: &Entry, about: &About) -> bool {
     let whose = filter.whose == Whose::All || filter.whose == about.whose(entry);
     let search = filter.search.to_lowercase();
     if !whose || !search.split_whitespace().all(|w| about.words.contains(w)) {
@@ -246,19 +243,18 @@ fn passes(
     filter.motion.is_none_or(|m| card.motion == m)
         && filter.hue.is_none_or(|h| card.hues.has(h))
         && filter.by.as_ref().is_none_or(|by| about.is_by(by))
-        // Last: it may have to place the keys.
-        && (!filter.fits || shelf.homeless(entry, layout) == 0)
 }
 
 impl PresetsState {
-    /// The keys of the presets that pass the filter, in the order of the page.
-    pub(super) fn wall(&mut self, layout: Option<&Layout>) -> Vec<String> {
+    /// The keys of the presets that pass the filter, in the order of the page. `false`: "Fits my keyboard" has not
+    /// placed the keys of all of them yet. The keys are then the first of the wall, and another call gives more.
+    pub(super) fn wall(&mut self, layout: Option<&Layout>) -> (Vec<String>, bool) {
         let page = &self.page;
         let own = self.builtin.iter().chain(&self.yours);
         let mut found: Vec<(&Entry, Rc<About>)> = Vec::new();
         for entry in own.chain(self.online.listed()) {
             let about = self.abouts.of(entry);
-            if passes(&page.filter, entry, &about, &mut self.shelf, layout) {
+            if passes(&page.filter, entry, &about) {
                 found.push((entry, about));
             }
         }
@@ -273,7 +269,27 @@ impl PresetsState {
                 .then_with(|| x.name.cmp(&y.name))
                 .then_with(|| a.key.cmp(&b.key))
         });
-        found.into_iter().map(|(e, _)| e.key.clone()).collect()
+        if !page.filter.fits {
+            let keys = found.into_iter().map(|(e, _)| e.key.clone());
+            return (keys.collect(), true);
+        }
+        // In the order of the wall, so that what comes with a later pass comes below what is on show.
+        let begun = Instant::now();
+        let mut placed = 0;
+        let mut keys = Vec::new();
+        for (entry, _) in found {
+            if !self.shelf.knows(entry) {
+                if placed >= PLACED_A_PASS || (placed > 0 && begun.elapsed() >= PASS_TIME) {
+                    return (keys, false);
+                }
+                placed += 1;
+            }
+            // A file that cannot be read is left out before: it has no card.
+            if self.shelf.homeless(entry, layout) == 0 {
+                keys.push(entry.key.clone());
+            }
+        }
+        (keys, true)
     }
 
     /// How many presets of the page are by `name`.
@@ -418,7 +434,10 @@ mod tests {
         s.page.filter = filter;
         let layout = sample::ansi_60(false);
         s.shelf.for_layout(Some(&layout));
-        let keys = s.wall(Some(&layout));
+        let (mut keys, mut done) = s.wall(Some(&layout));
+        while !done {
+            (keys, done) = s.wall(Some(&layout));
+        }
         let name = |k: String| k.split_once('/').unwrap().1.to_owned();
         keys.into_iter().map(name).collect()
     }
@@ -482,6 +501,19 @@ mod tests {
             })
             .is_empty()
         );
+    }
+
+    #[test]
+    fn a_shared_preset_that_names_lampkey_as_its_author_is_not_lampkeys() {
+        let claims = entry(
+            Source::Online,
+            "Fake",
+            "Lampkey",
+            "2026-12-20",
+            still(1, 2, 3),
+        );
+        let mut abouts = Abouts::default();
+        assert_eq!(abouts.of(&claims).whose(&claims), Whose::Shared);
     }
 
     #[test]

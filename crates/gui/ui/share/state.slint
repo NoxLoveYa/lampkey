@@ -8,7 +8,8 @@ export global ShareUi {
     in property <int> place: 2;
     // "Share Night drive".
     in property <string> title;
-    // What will be public, or why this look can't be shared. The short one is for a narrow window.
+    // What the button does and what will be public, or why this look can't be shared. The short one is for a
+    // narrow window.
     in property <string> sub;
     in property <string> sub-short;
     in property <bool> trouble;
@@ -34,6 +35,8 @@ export global ShareUi {
 
     in property <bool> can-send;
     in property <string> send-tip;
+    // It is too long for a link: the button copies it first.
+    in property <bool> copies;
     callback send();
 
     // The form is open in the browser.

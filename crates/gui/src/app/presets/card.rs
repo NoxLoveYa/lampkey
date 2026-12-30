@@ -168,6 +168,12 @@ impl Shelf {
         self.lacking.retain(|key, _| !key.starts_with(source));
     }
 
+    /// Which keys of `entry` have no place is worked out already.
+    pub(super) fn knows(&self, entry: &Entry) -> bool {
+        let known = self.lacking.get(&entry.key);
+        known.is_some_and(|(stamp, _)| stamp.holds(entry))
+    }
+
     /// How many painted keys this keyboard has no place for.
     pub(super) fn homeless(&mut self, entry: &Entry, layout: Option<&Layout>) -> usize {
         self.lacks(entry, layout).len()

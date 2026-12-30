@@ -29,8 +29,8 @@ pub const INDEX_URL: &str =
 /// A worker's report. Every job ends with exactly one result message, even when it panics.
 #[derive(Debug)]
 pub enum Msg {
-    /// Presets of files in the cache, each with the hash of the file it was asked for.
-    Cached(Vec<(PresetId, String, Preset)>),
+    /// The files in the cache that were asked for, each with its hash, and its preset when it passes the check.
+    Cached(Vec<(PresetId, String, Option<Preset>)>),
     Index {
         round: u64,
         outcome: IndexOutcome,
@@ -66,7 +66,7 @@ impl Backend {
     pub fn native() -> Option<Self> {
         let paths = platform::paths::Paths::discover()?;
         Some(Self::new(
-            Arc::new(Http::new()),
+            Arc::new(Http::same_host()),
             paths.online_presets_dir(),
             INDEX_URL.into(),
             FILES_URL.into(),
@@ -151,10 +151,10 @@ impl Env {
             || Msg::Cached(Vec::new()),
             move || {
                 let read = |e: IndexEntry| {
-                    let preset = job::cached(&backend, &e)?;
-                    Some((e.id, e.sha256, preset))
+                    let preset = job::cached(&backend, &e);
+                    (e.id, e.sha256, preset)
                 };
-                Msg::Cached(entries.into_iter().filter_map(read).collect())
+                Msg::Cached(entries.into_iter().map(read).collect())
             },
         ));
     }

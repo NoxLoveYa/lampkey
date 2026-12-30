@@ -84,10 +84,12 @@ pub(crate) struct OnlineState {
     stored: HashSet<String>,
     fetch: HashMap<PresetId, Fetch>,
     loaded: HashMap<PresetId, Arc<Preset>>,
+    /// The cached files a worker is reading.
+    loading: HashSet<PresetId>,
     /// The built-ins' ids: they are not listed twice.
     hide: HashSet<PresetId>,
-    /// The entries of the shared presets, rebuilt from the above.
-    pub(crate) entries: Vec<Entry>,
+    /// The entries of the shared presets, rebuilt from the above. Read them through [`OnlineState::listed`].
+    entries: Vec<Entry>,
     intent: Option<(PresetId, Intent)>,
 }
 
@@ -104,7 +106,7 @@ impl OnlineState {
         self.answer == Answer::Yes
     }
 
-    /// The shared presets as the Presets page lists them: none without a yes, also when some are in the cache.
+    /// The shared presets, for whatever reads them: none without a yes, also when some are in the cache.
     pub(crate) fn listed(&self) -> &[Entry] {
         if self.wanted() { &self.entries } else { &[] }
     }
@@ -167,7 +169,7 @@ impl OnlineState {
     }
 
     fn remote(&self, id: &PresetId) -> Option<&presets::Remote> {
-        self.entries
+        self.listed()
             .iter()
             .filter_map(|e| e.online.as_ref())
             .find(|r| &r.index.id == id)
@@ -219,8 +221,8 @@ pub(crate) fn age_text(secs: u64) -> String {
 }
 
 impl App {
-    /// The environment of the online presets; without one there are none. What is in the cache is read (no network),
-    /// so Presets can list the downloaded ones before the screen was ever opened.
+    /// The environment of the online presets; without one there are none. The cached list is read (no network), so
+    /// Presets can list the shared ones before the screen was ever opened.
     pub fn enable_online(&self, env: Env) {
         *self.online.borrow_mut() = Some(Ctl {
             env: Rc::new(env),
@@ -236,8 +238,8 @@ impl App {
         self.online.borrow().as_ref().map(|c| c.env.now())
     }
 
-    /// The cached list, its time and the presets of the files in the cache, read without the network. Nothing
-    /// changes when there is no cached list.
+    /// The cached list, its time and which files are in the cache, read without the network. Nothing changes when
+    /// there is no cached list. No preset file is read here: [`App::online_load`] does that when one is needed.
     fn online_load_cached(&self) {
         let Some(env) = self.online.borrow().as_ref().map(|c| c.env.clone()) else {
             return;
@@ -254,45 +256,56 @@ impl App {
             online.stored = stored;
             online.rebuild();
         }
-        self.online_load_presets();
     }
 
-    /// The presets of the files in the cache are read on a worker: each entry is listed meanwhile from the index.
-    fn online_load_presets(&self) {
+    /// Reads the cached files of the shared presets `needed` picks, on a worker: each is listed from the index
+    /// meanwhile. None without a yes.
+    pub(crate) fn online_load(&self, needed: impl Fn(&PresetId) -> bool) {
         let Some(env) = self.online.borrow().as_ref().map(|c| c.env.clone()) else {
             return;
         };
-        let missing: Vec<_> = {
-            let s = self.state.borrow();
-            let online = &s.presets.online;
-            let wanted = online.list.iter().flat_map(|l| &l.presets);
-            wanted
-                .filter(|e| online.stored.contains(&e.sha256) && !online.loaded.contains_key(&e.id))
-                .map(|e| IndexEntry::clone(e))
-                .collect()
+        let missing: Vec<IndexEntry> = {
+            let mut s = self.state.borrow_mut();
+            let online = &mut s.presets.online;
+            let listed = online.listed().iter().filter_map(|e| e.online.as_ref());
+            let missing: Vec<_> = listed
+                .filter(|r| r.fetch == Fetch::Cached && !r.index.needs_newer_app())
+                .filter(|r| !online.loading.contains(&r.index.id) && needed(&r.index.id))
+                .map(|r| IndexEntry::clone(&r.index))
+                .collect();
+            online.loading.extend(missing.iter().map(|e| e.id.clone()));
+            missing
         };
         if !missing.is_empty() {
             env.load_cached(missing);
         }
     }
 
-    fn cached_arrived(&self, presets: Vec<(PresetId, String, Preset)>) {
+    fn cached_arrived(&self, presets: Vec<(PresetId, String, Option<Preset>)>) {
         {
             let mut s = self.state.borrow_mut();
             let online = &mut s.presets.online;
-            let hashes = online.hashes();
-            // The list may name another file by now.
-            let good: Vec<_> = presets
-                .into_iter()
-                .filter(|(id, sha, _)| hashes.get(id) == Some(&sha.as_str()))
-                .collect();
-            for (id, _, preset) in good {
-                online.loaded.insert(id, Arc::new(preset));
+            for (id, sha, preset) in presets {
+                online.loading.remove(&id);
+                // The list may name another file by now.
+                if online.hashes().get(&id) != Some(&sha.as_str()) {
+                    continue;
+                }
+                match preset {
+                    Some(preset) => {
+                        online.loaded.insert(id, Arc::new(preset));
+                    }
+                    // A file that no longer passes is not a download.
+                    None => {
+                        online.stored.remove(&sha);
+                    }
+                }
             }
             online.rebuild();
         }
         self.sync_presets_ui();
         self.sync_offers();
+        self.share_known_changed();
     }
 
     /// The presets opened: what is in the cache is looked at again.
@@ -464,12 +477,10 @@ impl App {
 
     /// Starts the download of `id` unless it is here or coming. `intent` runs when the file arrives.
     pub(crate) fn online_download(&self, id: &PresetId, intent: Option<Intent>) {
+        // None without a yes, also not one whose file is in the cache: a damaged file there is fetched again.
         let Some(remote) = self.state.borrow().presets.online.remote(id).cloned() else {
             return;
         };
-        if !self.state.borrow().presets.online.wanted() && remote.fetch != Fetch::Cached {
-            return;
-        }
         if matches!(remote.fetch, Fetch::Ready | Fetch::Downloading(_)) {
             if let Some(intent) = intent {
                 self.state.borrow_mut().presets.online.intent = Some((id.clone(), intent));
@@ -494,6 +505,10 @@ impl App {
         let commit = {
             let mut s = self.state.borrow_mut();
             let online = &mut s.presets.online;
+            // Once more, right before the worker that goes online.
+            if !online.wanted() {
+                return;
+            }
             online.fetch.insert(id.clone(), Fetch::Downloading(0));
             online.intent = intent.map(|i| (id.clone(), i));
             online.rebuild();
@@ -616,6 +631,7 @@ impl App {
                     let hashes = online.hashes();
                     loaded.retain(|id, _| hashes.contains_key(id) && old.get(id) == hashes.get(id));
                     online.loaded = loaded;
+                    online.loading.clear();
                     online.at = at;
                     online.status = Status::Fine;
                     online.stored = stored;
@@ -637,7 +653,6 @@ impl App {
             }
             online.rebuild();
         }
-        self.online_load_presets();
         self.sync_presets_ui();
         self.online_selection_changed();
     }
