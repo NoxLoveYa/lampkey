@@ -805,17 +805,22 @@ pub(crate) mod imp {
         Refused,
     }
 
-    /// Whether `report` says that no key is down, and that no lock key is, whatever was down before it. One with no
-    /// room for more keys does not say so: what it does not name stays down.
-    fn says_up(report: &[u8], keys_down: impl Fn(&[u8], Usages) -> Option<Usages>) -> (bool, bool) {
+    /// Whether `report` says that no key is down, that `Fn` is not and that no lock key is, each whatever was down
+    /// before it and each on its own. One with no room for more keys does not say so: what it does not name stays down.
+    fn says_up(
+        report: &[u8],
+        keys_down: fn(&[u8], Usages) -> Option<Usages>,
+    ) -> (bool, bool, bool) {
         let mut all = Usages::default();
         (0..=u8::MAX).for_each(|usage| all.insert(usage));
         (0..8).for_each(|row| (0..32).for_each(|col| all.locks.insert((row, col))));
-        let Some(after) = keys_down(report, all) else {
-            return (false, false);
+        let Some(mut after) = keys_down(report, all) else {
+            return (false, false, false);
         };
+        let fn_up = !after.contains(Usages::FN);
+        after.remove(Usages::FN);
         let keys_up = after.changes(Usages::default()).next().is_none();
-        (keys_up, after.locks.is_empty())
+        (keys_up, fn_up, after.locks.is_empty())
     }
 
     /// Reads until `stop` is signalled, a change is not `allowed` or a read fails.
@@ -829,22 +834,15 @@ pub(crate) mod imp {
         report: &impl Fn(Report) -> bool,
     ) -> io::Result<End> {
         let round = &wanted.locks;
-        // A held `Fn` that nobody wants is no key: it is told to none and wakes nothing.
-        let keys_down = |bytes: &[u8], before| {
-            let mut keys = keys_down(bytes, before)?;
-            if !wanted.fn_held.load(Ordering::SeqCst) {
-                keys.remove(Usages::FN);
-            }
-            Some(keys)
-        };
         let mut buffer = vec![0u8; len];
         // The keys and lock keys down as the board last said, and the keys as the owner has taken them.
         let mut last = Usages::default();
         let mut told = Usages::default();
         let mut untold = Untold::default();
-        // Whether the board has said that no key is down, and that no lock key is. Until then one it names may be held
-        // since before the reader was there: no key is passed on, and no press of the lock counted.
-        let (mut keys_ready, mut locks_ready) = (false, false);
+        // Whether the board has said that no key is down, that `Fn` is not and that no lock key is. Until then one it
+        // names may be held since before the reader was there: it is not passed on, and no press of the lock counted.
+        // Each waits for its own, so a held `Fn` or lock key holds back no plain key.
+        let (mut keys_ready, mut fn_ready, mut locks_ready) = (false, false, false);
         let file = file.as_raw_handle();
         // `stop` first: it wins when both are signalled.
         let handles = [stop.as_raw_handle(), ready.as_raw_handle()];
@@ -907,16 +905,25 @@ pub(crate) mod imp {
             let Some(mut keys) = keys_down(bytes, last) else {
                 continue;
             };
-            if !(keys_ready && locks_ready) {
-                let (keys_up, locks_up) = says_up(bytes, keys_down);
+            if !(keys_ready && fn_ready && locks_ready) {
+                let (keys_up, fn_up, locks_up) = says_up(bytes, keys_down);
                 keys_ready |= keys_up;
+                fn_ready |= fn_up;
                 locks_ready |= locks_up;
             }
+            // A held `Fn` that nobody wants is no key: it is told to none and wakes nothing.
+            let fn_held =
+                fn_ready && keys.contains(Usages::FN) && wanted.fn_held.load(Ordering::SeqCst);
             if !keys_ready {
                 // The lock keys held are still noted, or letting `Fn` go would make one look like a plain key.
                 let locks = keys.locks;
                 keys = Usages::default();
                 keys.locks = locks;
+            }
+            if fn_held {
+                keys.insert(Usages::FN);
+            } else {
+                keys.remove(Usages::FN);
             }
             let pressed = round.get().map(|round| {
                 let turns = if locks_ready {
@@ -1195,6 +1202,46 @@ pub(crate) mod imp {
                 keys.insert(report[1]);
             }
             Some(keys)
+        }
+
+        /// Bytes 0 and 1 are the usages down, 0 for none.
+        fn two_keys(report: &[u8], _: Usages) -> Option<Usages> {
+            let mut keys = Usages::default();
+            report[..2]
+                .iter()
+                .filter(|&&usage| usage != 0)
+                .for_each(|&usage| keys.insert(usage));
+            Some(keys)
+        }
+
+        #[test]
+        fn a_held_fn_holds_back_no_plain_key_and_is_told_once_it_was_up() {
+            let (mut device, client) = pipe();
+            let (tx, rx) = mpsc::channel();
+            let wanted = wanted();
+            wanted.fn_held.store(true, Ordering::SeqCst);
+            let _reader = Reader::start(
+                client,
+                2,
+                two_keys,
+                || true,
+                wanted,
+                move |r| match r {
+                    Report::Key { usage, down } => tx.send((usage, down)).is_ok(),
+                    Report::Board(..) | Report::Lost(_) | Report::Refused => true,
+                },
+            )
+            .unwrap();
+            let next = || rx.recv_timeout(Duration::from_secs(30)).expect("a report");
+            let fnk = Usages::FN;
+            device.write_all(&[fnk, 0]).unwrap(); // held since before the reader was there
+            device.write_all(&[fnk, 4]).unwrap();
+            assert_eq!(next(), (4, true));
+            device.write_all(&[fnk, 0]).unwrap();
+            assert_eq!(next(), (4, false));
+            device.write_all(&[0, 0]).unwrap();
+            device.write_all(&[fnk, 0]).unwrap(); // pressed anew
+            assert_eq!(next(), (fnk, true));
         }
 
         #[test]
