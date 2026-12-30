@@ -37,7 +37,7 @@ In `crates/brands/Cargo.toml`, under `[dependencies]`:
 provider-acme.workspace = true
 ```
 
-In [`crates/brands/src/lib.rs`](../crates/brands/src/lib.rs), inside `brands!`, the layouts folder and the crate:
+In [`crates/brands/src/lib.rs`](../crates/brands/src/lib.rs), inside `brands!`, after the other brands, the layouts folder and the crate:
 
 ```rust
 "acme" => provider_acme,
