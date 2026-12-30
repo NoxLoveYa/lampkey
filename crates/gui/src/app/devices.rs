@@ -8,7 +8,10 @@ use led_core::{
     device::{DeviceEntry, DeviceStatus},
     ipc::Request,
 };
-use slint::{ComponentHandle, Model as _, ModelRc, Timer, TimerMode, VecModel};
+use slint::{
+    ComponentHandle, Model as _, ModelRc, Timer, TimerMode, VecModel,
+    winit_030::winit::event::{TouchPhase, WindowEvent},
+};
 
 use super::{
     App, Tag,
@@ -16,7 +19,8 @@ use super::{
     stage::{StageInput, StageView},
 };
 use crate::{
-    Icons, KeyboardPage, KeyboardSpot, KeyboardUi, LedIcons, MainWindow, MenuRow, Screen, devices,
+    BulbNote, Icons, KeyboardPage, KeyboardSpot, KeyboardUi, LedIcons, MainWindow, MenuRow, Screen,
+    devices,
 };
 
 mod setup;
@@ -35,6 +39,8 @@ pub(crate) struct KeyboardState {
     pub shown: Option<DeviceId>,
     /// Ends the message about a profile.
     pub(super) profile_timer: Timer,
+    /// The number of the profile the bar was last filled for.
+    bulb_of: Option<u32>,
     /// The rows of the menu of the button in the bar. One model for good: a menu on show keeps the rows that stay,
     /// and the keyboard's focus with them.
     rows: Rc<VecModel<MenuRow>>,
@@ -200,6 +206,16 @@ impl App {
         }
     }
 
+    /// A press anywhere in the window closes the note of the bar's bulb; one on the bulb then holds it again. Slint
+    /// tells no one of a press that nothing takes, so it is heard from the window itself, and nothing is taken from it.
+    pub fn close_note_on_press(&self, event: &WindowEvent) {
+        let touched = matches!(event, WindowEvent::Touch(t) if t.phase == TouchPhase::Started);
+        let clicked = matches!(event, WindowEvent::MouseInput { state, .. } if state.is_pressed());
+        if clicked || touched {
+            self.with_keyboard_ui(|ui| ui.set_bulb_note(BulbNote::Closed));
+        }
+    }
+
     /// The profile of the keyboard of the bar's button, when that is the one on the stage.
     fn shown_profile(&self) -> Option<BoardProfile> {
         let s = self.state.borrow();
@@ -324,6 +340,10 @@ impl App {
         };
         let icon = window.global::<Icons<'_>>().get_sliders();
         let profile = self.shown_profile();
+        // Another board has no profile to show until it has told its own, so the profile's number tells both.
+        let of = profile.as_ref().map(|p| p.id);
+        let before = std::mem::replace(&mut self.state.borrow_mut().keyboard.bulb_of, of);
+        let other_profile = before != of;
         let selected = self.state.borrow().selected.clone();
         let mut rows = self.keyboard_rows(selected.as_ref());
         let s = self.state.borrow();
@@ -360,7 +380,12 @@ impl App {
         ui.set_button_text(text.into());
         ui.set_tachyon(profile.as_ref().is_some_and(|p| p.tachyon));
         let dimmed = profile.as_ref().map(devices::dimmed_note);
-        ui.set_dimmed(dimmed.unwrap_or_default().into());
+        let dimmed = dimmed.unwrap_or_default();
+        // The note was opened about the profile before, also where its words are the same.
+        if other_profile || dimmed.is_empty() {
+            ui.set_bulb_note(BulbNote::Closed);
+        }
+        ui.set_dimmed(dimmed.into());
         let tip = profile.as_ref().map(|p| {
             let facts = devices::profile_facts(p);
             let parts = [devices::profile_name(p), &facts];

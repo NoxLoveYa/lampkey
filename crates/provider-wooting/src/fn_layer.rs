@@ -170,9 +170,11 @@ fn read_details(
         RapidTrigger::Off
     };
     let gamepad = noted(ask(port, Command::GamepadKeys, profile), missed)?;
-    let light = noted(ask(port, Command::ProfileLight, profile), missed)?;
-    // The one that can take the most questions goes last.
+    // SOCD can take the most questions, but its list ends at the board's own count, long before the time does with a
+    // board that answers. The light is asked after every fact that was there before it: one that is slow to be told, or
+    // not told at all, takes nothing from them.
     let socd = noted(has_socd(port, profile).map(Some), missed)? == Some(true);
+    let light = noted(ask(port, Command::ProfileLight, profile), missed)?;
     Ok(Some(BoardProfile {
         id,
         name: profile_name(looks.as_deref(), profile),
@@ -757,6 +759,8 @@ mod tests {
         /// The time of the exchange runs out on this command: neither it nor any later question is answered.
         stops_at: Option<u8>,
         stopped: bool,
+        /// How long each answer takes to come over a [`Cable`].
+        takes: Duration,
     }
 
     impl Board {
@@ -1074,7 +1078,29 @@ mod tests {
         assert_eq!(late.rapid_trigger, RapidTrigger::On);
         assert!(!late.gamepad && !late.socd && late.brightness.is_none());
         let later = stopped(AdvancedKeys);
-        assert!(later.gamepad && later.brightness == Some(179) && !later.socd);
+        assert!(later.gamepad && !later.socd && later.brightness.is_none());
+        let last = stopped(ProfileLight);
+        assert!(last.gamepad && last.socd && last.brightness.is_none());
+    }
+
+    #[test]
+    fn a_slow_board_loses_the_light_before_a_fact_that_was_there_before_it() {
+        const V2: (u16, u16) = (0x31E3, 0x1340);
+        // Each answer takes its share of the exchange's one deadline, which leaves too little for the last question.
+        let usb = Usb {
+            board: Board {
+                takes: Duration::from_millis(190),
+                ..full_board()
+            },
+            ..plugged(&[V2])
+        };
+        let (mut unsettled, called_off) = (Unsettled::default(), AtomicBool::new(false));
+        let hid = &FN_INTERFACE.hid;
+        let usb = Plugged(Rc::new(usb));
+        let setup = exchange(&usb, &mut unsettled, hid, V2, &called_off, read_keys).unwrap();
+        let told = setup.details.unwrap();
+        assert!(told.gamepad && told.socd, "{told:?}");
+        assert!(told.brightness.is_none() && setup.missed, "{told:?}");
     }
 
     #[test]
@@ -1552,10 +1578,9 @@ mod tests {
         }
 
         fn receive(&mut self, limit: Duration) -> io::Result<Option<Vec<u8>>> {
-            let report = self.queued.take();
-            if report.is_none() {
-                self.now += limit;
-            }
+            let takes = self.board.takes;
+            let report = self.queued.take_if(|_| takes <= limit);
+            self.now += if report.is_some() { takes } else { limit };
             Ok(report)
         }
     }

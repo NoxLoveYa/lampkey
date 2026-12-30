@@ -7,7 +7,10 @@ use led_core::{
     device::{DeviceStatus, Event},
     ipc::{Request, Response},
 };
-use slint::platform::Key;
+use slint::{
+    platform::Key,
+    winit_030::winit::event::{DeviceId as Pointer, ElementState, MouseButton, WindowEvent},
+};
 
 use super::{
     desk::he60_plus,
@@ -125,6 +128,28 @@ fn button(rig: &Rig, name: &str) -> Option<Spoken> {
     find(&rig.window, AccessibleRole::Button, name)
 }
 
+fn bulb(rig: &Rig, words: &str) -> (f32, f32) {
+    button(rig, words).expect("the bulb").middle()
+}
+
+/// The note under the bulb, while it shows.
+fn note(rig: &Rig, words: &str) -> Option<Spoken> {
+    find(&rig.window, AccessibleRole::Text, words)
+}
+
+/// A press as the app gets it: heard from the window first, then by what is under the pointer.
+fn press(rig: &Rig, at: (f32, f32)) {
+    rig.app.close_note_on_press(&WindowEvent::MouseInput {
+        device_id: Pointer::dummy(),
+        state: ElementState::Pressed,
+        button: MouseButton::Left,
+    });
+    click(&rig.window, at);
+}
+
+/// Between the places and the bulb in a 900 x 600 window: the title bar, which takes no focus.
+const EMPTY_BAR: (f32, f32) = (415.0, 26.0);
+
 /// Moves the pointer off the bar, so that no tip is left.
 fn away(rig: &Rig) {
     move_to(&rig.window, 20.0, 400.0);
@@ -173,33 +198,27 @@ fn a_bulb_says_how_much_of_the_light_the_profile_leaves() {
     resize(1100, 700);
     shot("bulb-long-1100");
 
-    // What it says, under the pointer and after a press.
-    for (width, height) in [(900, 600), (1100, 700)] {
-        resize(width, height);
-        settle();
-        let at = button(&rig, DIMMED_TACHYON).expect("the bulb").middle();
-        move_to(&rig.window, at.0, at.1);
-        shot(&format!("bulb-hover-{width}"));
-        click(&rig.window, at);
-        away(&rig);
-        assert_eq!(popups(&rig.window), 1);
-        shot_both(&format!("bulb-open-{width}"), &rig.window);
-        press_key(&rig.window, Key::Escape);
-        assert_eq!(popups(&rig.window), 0);
-        assert_eq!(focused(&rig.window), DIMMED_TACHYON, "back on the bulb");
-    }
-    // Tab leaves it and comes back to it, and Enter opens it.
-    press_key(&rig.window, Key::Tab);
-    assert_ne!(focused(&rig.window), DIMMED_TACHYON);
-    press_key(&rig.window, Key::Backtab);
-    assert_eq!(focused(&rig.window), DIMMED_TACHYON);
-    shot("bulb-focus-1100");
-    press_key(&rig.window, Key::Return);
-    assert_eq!(popups(&rig.window), 1);
+    // What it says, under the pointer, in the smallest window and whole: nothing has to be pressed, no popup opens and
+    // the focus stays where it was.
+    resize(900, 600);
+    lit(long, true, Some(179));
+    let before = focused(&rig.window);
+    assert_eq!(note(&rig, DIMMED_TACHYON), None);
+    let at = bulb(&rig, DIMMED_TACHYON);
+    move_to(&rig.window, at.0, at.1);
+    let [left, top, right, bottom] = note(&rig, DIMMED_TACHYON).expect("under the pointer").place;
+    assert!(
+        left >= 0.0 && right <= 900.0 && bottom <= 600.0,
+        "inside the window"
+    );
+    assert!(top > at.1 + 16.0, "under the bulb: {top}");
+    assert!(bottom - top > 30.0, "it wraps: {}", bottom - top);
+    assert_eq!((popups(&rig.window), focused(&rig.window)), (0, before));
+    shot_both("bulb-hover-900", &rig.window);
+    away(&rig);
+    assert_eq!(note(&rig, DIMMED_TACHYON), None);
 
     // The message about another profile says it too.
-    press_key(&rig.window, Key::Escape);
-    resize(900, 600);
     let other = BoardProfile {
         brightness: Some(179),
         ..plain(1, "Arrows")
@@ -212,19 +231,74 @@ fn a_bulb_says_how_much_of_the_light_the_profile_leaves() {
     shot("bulb-message-900");
 
     // A profile that can no longer be told takes the bulb and what it says with it, and the keys still have a place.
-    let at = button(&rig, DIMMED).expect("the bulb").middle();
-    click(&rig.window, at);
+    press(&rig, bulb(&rig, DIMMED));
     away(&rig);
-    assert_eq!(popups(&rig.window), 1);
+    assert!(note(&rig, DIMMED).is_some());
     rig.app.handle(Incoming::Event(Event::Labels {
         device: DeviceId(D1.into()),
         labels: Default::default(),
         profile: None,
     }));
     settle();
-    assert_eq!(popups(&rig.window), 0);
+    assert_eq!(note(&rig, DIMMED), None);
     assert_eq!(button(&rig, DIMMED), None);
     assert_ne!(focused(&rig.window), "");
+    // Told again, the bulb is back without the note.
+    lit("Work", false, Some(179));
+    assert!(button(&rig, DIMMED).is_some());
+    assert_eq!(note(&rig, DIMMED), None);
+}
+
+#[test]
+fn the_note_of_the_bulb_is_held_by_a_press_and_takes_no_focus() {
+    let rig = lit_keyboard();
+    resize(900, 600);
+    let dimmed = |id, name| BoardProfile {
+        brightness: Some(179),
+        ..plain(id, name)
+    };
+    let open = |rig: &Rig| note(rig, DIMMED).is_some();
+    let on_bulb = |rig: &Rig| focused(&rig.window) == DIMMED;
+    tell(&rig, dimmed(0, "Work"));
+    shot("bulb-closed-900");
+
+    // A press holds it after the pointer has gone, and a press elsewhere closes it, also where nothing takes the press
+    // and the focus stays.
+    press(&rig, bulb(&rig, DIMMED));
+    away(&rig);
+    assert!(open(&rig) && on_bulb(&rig));
+    assert_eq!(popups(&rig.window), 0);
+    shot_both("bulb-open-900", &rig.window);
+    press(&rig, EMPTY_BAR);
+    assert!(!open(&rig) && on_bulb(&rig));
+
+    // Esc closes it, and the focus stays.
+    press(&rig, bulb(&rig, DIMMED));
+    away(&rig);
+    press_key(&rig.window, Key::Escape);
+    assert!(!open(&rig) && on_bulb(&rig));
+    assert_eq!(nav(&rig.window).get_screen(), Screen::Lighting);
+
+    // Tab goes on from the open note, which goes with the focus; the keyboard's focus alone shows it.
+    press(&rig, bulb(&rig, DIMMED));
+    away(&rig);
+    press_key(&rig.window, Key::Tab);
+    assert!(!open(&rig) && !on_bulb(&rig));
+    press_key(&rig.window, Key::Backtab);
+    assert!(open(&rig) && on_bulb(&rig));
+    shot_both("bulb-focus-900", &rig.window);
+
+    // Enter holds it too, and a press elsewhere closes it although the keyboard is still on the bulb.
+    press_key(&rig.window, Key::Return);
+    press(&rig, EMPTY_BAR);
+    assert!(!open(&rig) && on_bulb(&rig));
+    press_key(&rig.window, Key::Return);
+    assert!(open(&rig));
+
+    // Another profile closes it, also one that the same words are about, and the focus stays on the bulb.
+    tell(&rig, dimmed(1, "Arrows"));
+    assert_eq!(rig.ui().get_dimmed(), DIMMED);
+    assert!(!open(&rig) && on_bulb(&rig));
 }
 
 /// The button of the keyboard in the bar of a 900 x 600 window, with a long name in it.
