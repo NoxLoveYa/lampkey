@@ -18,6 +18,7 @@ use std::{
         mpsc,
     },
     thread,
+    time::Duration,
 };
 
 use led_core::{
@@ -35,7 +36,21 @@ pub enum Incoming<T> {
 }
 
 pub struct Client<T> {
-    requests: mpsc::Sender<(Request, T)>,
+    requests: mpsc::Sender<Queued<T>>,
+}
+
+/// What waits for the writer, in order.
+enum Queued<T> {
+    Request(Request, T),
+    /// Told once every request queued before is answered.
+    Answered(mpsc::Sender<()>),
+}
+
+/// A request written and not yet answered.
+struct Waiting<T> {
+    tag: T,
+    /// Told when the answer comes: each [`Client::flush`] that waits for this one.
+    flushes: Vec<mpsc::Sender<()>>,
 }
 
 impl<T: Send + 'static> Client<T> {
@@ -50,8 +65,8 @@ impl<T: Send + 'static> Client<T> {
         W: Write + Send + 'static,
     {
         let sink = Arc::new(sink);
-        let waiting = Arc::new(Mutex::new(VecDeque::<T>::new()));
-        let (requests, queue) = mpsc::channel::<(Request, T)>();
+        let waiting = Arc::new(Mutex::new(VecDeque::<Waiting<T>>::new()));
+        let (requests, queue) = mpsc::channel::<Queued<T>>();
 
         // Both threads can notice that the pipe broke: said once.
         let closed = Arc::new(AtomicBool::new(false));
@@ -64,12 +79,17 @@ impl<T: Send + 'static> Client<T> {
                     match read_frame::<_, Response>(&mut reader) {
                         Ok(Response::Event(event)) => read_sink(Incoming::Event(event)),
                         Ok(reply) => {
-                            let tag = read_waiting
+                            let waited = read_waiting
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner())
                                 .pop_front();
-                            match tag {
-                                Some(tag) => read_sink(Incoming::Reply(tag, reply)),
+                            match waited {
+                                Some(Waiting { tag, flushes }) => {
+                                    read_sink(Incoming::Reply(tag, reply));
+                                    for flush in flushes {
+                                        let _ = flush.send(());
+                                    }
+                                }
                                 None => {
                                     log::warn!("daemon reply with no request waiting: {reply:?}")
                                 }
@@ -78,7 +98,13 @@ impl<T: Send + 'static> Client<T> {
                         Err(e) => break e.to_string(),
                     }
                 };
-                if !read_closed.swap(true, Ordering::Relaxed) {
+                let first = !read_closed.swap(true, Ordering::SeqCst);
+                // No answer comes any more: a flush that waits for one is told so by its channel closing.
+                read_waiting
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clear();
+                if first {
                     read_sink(Incoming::Closed(why));
                 }
             })?;
@@ -87,23 +113,41 @@ impl<T: Send + 'static> Client<T> {
             .name("lampkey-gui-write".into())
             .spawn(move || {
                 // Ends when the `Client` is dropped (the channel closes) or the pipe breaks.
-                while let Ok((request, tag)) = queue.recv() {
+                while let Ok(queued) = queue.recv() {
+                    let (request, tag) = match queued {
+                        Queued::Request(request, tag) => (request, tag),
+                        Queued::Answered(done) => {
+                            let mut waiting = waiting.lock().unwrap_or_else(|e| e.into_inner());
+                            match waiting.back_mut() {
+                                Some(last) => last.flushes.push(done),
+                                // Empty because all is answered, not because the reader gave up.
+                                None if !closed.load(Ordering::SeqCst) => {
+                                    let _ = done.send(());
+                                }
+                                None => {}
+                            }
+                            continue;
+                        }
+                    };
                     // Queue the tag first: the reply can't beat it to the reader.
                     waiting
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .push_back(tag);
+                        .push_back(Waiting {
+                            tag,
+                            flushes: Vec::new(),
+                        });
                     match write_frame(&mut writer, &request) {
                         Ok(()) => {}
                         // Checked before any byte is written: the pipe is intact, only this request fails.
                         Err(e @ IpcError::FrameTooLarge(_)) => {
-                            let tag = waiting.lock().unwrap_or_else(|e| e.into_inner()).pop_back();
-                            if let Some(tag) = tag {
+                            let last = waiting.lock().unwrap_or_else(|e| e.into_inner()).pop_back();
+                            if let Some(Waiting { tag, .. }) = last {
                                 sink(Incoming::Reply(tag, Response::Error(e.to_string())));
                             }
                         }
                         Err(e) => {
-                            if !closed.swap(true, Ordering::Relaxed) {
+                            if !closed.swap(true, Ordering::SeqCst) {
                                 sink(Incoming::Closed(e.to_string()));
                             }
                             break;
@@ -117,9 +161,17 @@ impl<T: Send + 'static> Client<T> {
 
     /// Queues `request`; never blocks. A request after the connection closed is dropped.
     pub fn send(&self, request: Request, tag: T) {
-        if self.requests.send((request, tag)).is_err() {
+        if self.requests.send(Queued::Request(request, tag)).is_err() {
             log::debug!("request dropped, the connection is closed");
         }
+    }
+
+    /// Waits until the daemon has answered every request sent so far, `most` at the longest. A request only in the
+    /// pipe is not enough: the writer goes with this process, and a daemon that ends leaves unread what it has not
+    /// taken. `false`: not all are answered, or the connection is closed.
+    pub fn flush(&self, most: Duration) -> bool {
+        let (done, answered) = mpsc::channel();
+        self.requests.send(Queued::Answered(done)).is_ok() && answered.recv_timeout(most).is_ok()
     }
 }
 
@@ -330,6 +382,40 @@ mod tests {
             out.recv_timeout(WAIT).unwrap(),
             Incoming::Reply("list", Response::Devices(_))
         ));
+    }
+
+    #[test]
+    fn a_flush_waits_for_the_daemons_answer_and_never_for_ever() {
+        let (client, _out, mut daemon_in, mut daemon_out) = setup();
+        assert!(client.flush(WAIT), "nothing was asked");
+        client.send(Request::ListDevices, "last");
+        read_frame::<_, Request>(&mut daemon_in).unwrap();
+        // In the pipe is not enough: a daemon that ends now would never act on it.
+        assert!(!client.flush(Duration::from_millis(50)), "not answered");
+        write_frame(&mut daemon_out, &Response::Devices(vec![])).unwrap();
+        assert!(client.flush(WAIT));
+
+        // Two that wait for one answer are both told. The request after them says that both are queued.
+        client.send(Request::ListDevices, "shared");
+        let waiters = [(); 2].map(|()| {
+            let (done, answered) = mpsc::channel();
+            client.requests.send(Queued::Answered(done)).unwrap();
+            answered
+        });
+        client.send(Request::ListDevices, "after");
+        read_frame::<_, Request>(&mut daemon_in).unwrap();
+        read_frame::<_, Request>(&mut daemon_in).unwrap();
+        write_frame(&mut daemon_out, &Response::Devices(vec![])).unwrap();
+        for answered in waiters {
+            answered.recv_timeout(WAIT).unwrap();
+        }
+        write_frame(&mut daemon_out, &Response::Devices(vec![])).unwrap();
+
+        // A daemon that goes is no reason to wait.
+        client.send(Request::ListDevices, "late");
+        read_frame::<_, Request>(&mut daemon_in).unwrap();
+        drop(daemon_out);
+        assert!(!client.flush(WAIT));
     }
 
     #[test]

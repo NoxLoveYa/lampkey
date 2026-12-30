@@ -1,13 +1,13 @@
 //! Keeps the keyboards showing the effective profile (the draft when one is live, else the saved active profile):
 //! builds one scene per keyboard, renders when a scene is due, applies brightness and the board's switch correction,
 //! sends, feeds the preview, and
-//! decides when Raw Input is wanted. The only timer the engine owns besides the USB retry is the earliest due
+//! decides what is needed of the keys. The only timer the engine owns besides the USB retry is the earliest due
 //! time of an animated scene; a static profile has none.
 
 use std::time::{Duration, Instant};
 
 use led_core::{DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event};
-use platform::raw_input::should_register;
+use platform::raw_input::KeyNeeds;
 
 use super::{
     Engine,
@@ -56,6 +56,8 @@ impl Engine {
     /// Brings scenes, brightness, pausing and Raw Input in line with the profile, settings and devices as they are now.
     /// Called after every command that may have changed any of them.
     pub(super) fn reconcile(&mut self) {
+        // Asked before anything is written, so no frame goes out with an old Caps Lock light.
+        let relit = self.read_caps();
         let layers = self.profile().layers.clone();
         if self.built.as_ref() != Some(&layers) {
             // The effects hold state (ripples in flight): a changed profile starts them afresh.
@@ -75,6 +77,9 @@ impl Engine {
         }
         self.resend_unsent();
         self.update_input();
+        if relit {
+            self.show_caps();
+        }
     }
 
     /// Sends again the frame of every connected board whose last write failed or never happened, so a board
@@ -171,7 +176,7 @@ impl Engine {
         let Some(live) = dev.live.as_mut() else {
             return;
         };
-        let mut frame = scene.raw.clone();
+        let mut frame = self.caps.over(&scene.raw, scene.caps_lock);
         live.correction.apply(frame.as_mut_slice(), factor);
         let still = scene.still();
         if live.frame.as_ref() == Some(&frame) && !live.unsent && !(still && scene.sent_moving) {
@@ -183,7 +188,12 @@ impl Engine {
         let Some(provider) = self.slots[slot].provider() else {
             return;
         };
-        match send_frame(provider, dev, still) {
+        let was_up = dev.connected();
+        let sent = send_frame(provider, dev, still);
+        if was_up && !dev.connected() {
+            self.lost.push(id.clone());
+        }
+        match sent {
             Ok(()) => {
                 scene.write_failed = false;
                 scene.sent_moving = !still;
@@ -254,8 +264,23 @@ impl Engine {
     /// A key went down or up (already without key repeat). Reactive effects get it with the engine's time; the
     /// preview gets the keys that are down. Nothing is kept or logged.
     pub(super) fn on_key(&mut self, key: KeyId, state: KeyState) {
-        if !self.input.registered {
+        if !self.input.needs.any() {
             return; // an event that was already on its way when the registration ended
+        }
+        // For the Caps Lock light alone the window names no other key; one may still be on its way from before.
+        if !self.input.needs.every_key && key != KeyId::CapsLock {
+            if state == KeyState::Down {
+                self.on_press();
+            }
+            return;
+        }
+        if key == KeyId::CapsLock {
+            if self.caps_shown() {
+                self.caps.moved();
+            }
+            self.update_caps();
+        } else if state == KeyState::Down {
+            self.on_press();
         }
         match state {
             KeyState::Down => {
@@ -280,6 +305,15 @@ impl Engine {
         }
         // Scenes `render_due` rendered pushed already; an unchanged state is not sent twice.
         self.push_previews();
+    }
+
+    /// Some key was pressed. Caps Lock pressed while an elevated window had the focus was never heard, so Windows
+    /// is asked again: a wrong light mends itself with the next key.
+    pub(super) fn on_press(&mut self) {
+        if self.caps_shown() {
+            self.caps.pressed(Instant::now());
+            self.update_caps();
+        }
     }
 
     /// When the keys down are next asked about. `None` while no key is down: nothing is armed for it.
@@ -339,15 +373,15 @@ impl Engine {
             return;
         }
         let keys_down: Vec<KeyId> = self.input.down.iter().copied().collect();
+        let frame = self.caps.over(&scene.raw, scene.caps_lock);
         if scene
             .last_preview
             .as_ref()
-            .is_some_and(|(frame, down)| *frame == scene.raw && *down == keys_down)
+            .is_some_and(|(shown, down)| *shown == frame && *down == keys_down)
         {
             return;
         }
-        scene.last_preview = Some((scene.raw.clone(), keys_down.clone()));
-        let frame = scene.raw.clone();
+        scene.last_preview = Some((frame.clone(), keys_down.clone()));
         self.preview.push(Event::Preview {
             device: id.clone(),
             frame,
@@ -359,7 +393,7 @@ impl Engine {
         let scene = self.scenes.get(id).filter(|s| !s.raw.is_empty())?;
         Some(Event::Preview {
             device: id.clone(),
-            frame: scene.raw.clone(),
+            frame: self.caps.over(&scene.raw, scene.caps_lock),
             keys_down: self.input.down.iter().copied().collect(),
         })
     }
@@ -368,9 +402,14 @@ impl Engine {
         self.scenes.keys().cloned().collect()
     }
 
-    /// Raw Input is registered only while an effect on a connected keyboard reads keys or someone watches the preview.
+    /// Every key is needed while an effect on a connected keyboard reads keys or someone watches the preview, and
+    /// Caps Lock while a board can show its light. Raw Input is registered only while either holds.
     /// A board in a layout check or a calibration shows no effect, so it needs none.
     pub(super) fn update_input(&mut self) {
+        let caps_needs = self.caps_shown();
+        if !caps_needs {
+            self.caps.cancel();
+        }
         let effect_needs = self.devices.iter().any(|d| {
             d.connected()
                 && d.live
@@ -378,17 +417,67 @@ impl Engine {
                     .is_some_and(|live| live.check.is_none() && live.calibration.is_none())
                 && self.scenes.get(&d.id).is_some_and(|scene| scene.listens)
         });
-        let want = should_register(effect_needs, self.preview.has_clients());
-        if want == self.input.registered {
+        let needs = KeyNeeds {
+            every_key: effect_needs || self.preview.has_clients(),
+            caps_lock: caps_needs,
+        };
+        if needs == self.input.needs {
             return;
         }
-        self.input.registered = want;
-        if !want {
+        let before = std::mem::replace(&mut self.input.needs, needs);
+        if !needs.every_key && (before.every_key || !needs.any()) {
             // No release will be heard any more: a key held now must not stay lit when its board comes back.
             self.release_keys();
             self.push_previews();
         }
-        self.host.input_registered(want);
+        self.host.input_needs(needs);
+    }
+
+    /// Whether a connected board can show the Caps Lock light now. One in a layout check or a calibration cannot.
+    fn caps_shown(&self) -> bool {
+        self.profiles.settings().caps_light
+            && !self.paused()
+            && self.devices.iter().any(|d| {
+                d.connected()
+                    && d.live
+                        .as_ref()
+                        .is_some_and(|live| live.check.is_none() && live.calibration.is_none())
+                    && self
+                        .scenes
+                        .get(&d.id)
+                        .is_some_and(|s| s.caps_lock.is_some())
+            })
+    }
+
+    /// Notes what the light shows with the settings and Windows as they are now; whether that is a change. While
+    /// paused it stays as it is: nothing is written for it until the pause ends.
+    fn read_caps(&mut self) -> bool {
+        if self.paused() {
+            return false;
+        }
+        let settings = self.profiles.settings();
+        let colour = settings.caps_color;
+        let lit = settings.caps_light && self.host.caps_lock();
+        self.caps.show(lit.then_some(colour))
+    }
+
+    /// Shows the light over the frame each board has, so no effect starts afresh.
+    fn show_caps(&mut self) {
+        self.rescale_all();
+        self.push_previews();
+    }
+
+    fn update_caps(&mut self) {
+        if self.read_caps() {
+            self.show_caps();
+        }
+    }
+
+    /// Asks Windows for Caps Lock again when that is due.
+    pub(super) fn check_caps(&mut self) {
+        if self.caps.take_check(Instant::now()) {
+            self.update_caps();
+        }
     }
 
     /// The session locked, the display went off, and their opposites.
@@ -403,6 +492,10 @@ impl Engine {
         // Win+L, Ctrl+Alt+Del and the like: key releases are not delivered while the other desktop has the keyboard.
         if matches!(event, SessionLocked | SessionUnlocked) {
             self.release_keys();
+        }
+        // It may have changed while nothing was heard.
+        if matches!(event, SessionUnlocked | DisplayOn) && self.caps_shown() {
+            self.caps.moved();
         }
     }
 }

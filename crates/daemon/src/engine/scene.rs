@@ -50,6 +50,8 @@ pub struct Scene {
     /// The layout the grid was made from: a layout change makes a new scene.
     pub layout_id: String,
     grid: KeyGrid,
+    /// The place of the Caps Lock key in a frame.
+    pub caps_lock: Option<usize>,
     renderer: Box<dyn Renderer>,
     /// Whether an effect of this scene reads keys.
     pub listens: bool,
@@ -76,6 +78,7 @@ impl Scene {
         Self {
             layout_id: layout.id.clone(),
             grid: KeyGrid::from_layout(layout),
+            caps_lock: layout.keys.iter().position(|k| k.id == KeyId::CapsLock),
             listens: renderer.needs_input(),
             renderer,
             last_t: None,

@@ -6,7 +6,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -17,7 +17,10 @@ use led_core::{
     ProviderError, Rgb, Settings,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
-use platform::tray::{Notice, TrayModel};
+use platform::{
+    raw_input::KeyNeeds,
+    tray::{Notice, TrayModel},
+};
 use sha2::{Digest, Sha256};
 
 pub const VID: u16 = 0xF00D;
@@ -455,21 +458,39 @@ impl Host for NoHost {}
 /// A host that records what the engine asked of it.
 #[derive(Default)]
 pub struct RecordingHost {
+    /// Each time Raw Input was registered (`true`) or removed.
     pub input: Mutex<Vec<bool>>,
+    /// What was asked for last.
+    pub needs: Mutex<KeyNeeds>,
     pub held_checks: Mutex<usize>,
     pub fine_timer: Mutex<Vec<bool>>,
     pub tray: Mutex<Vec<TrayModel>>,
     pub settings: Mutex<Vec<Settings>>,
+    pub caps: AtomicBool,
+    /// How many questions about Caps Lock still get the answer from before `caps` changed: Windows is late.
+    pub caps_late: AtomicUsize,
     pub notices: Mutex<Vec<Notice>>,
 }
 
 impl Host for RecordingHost {
-    fn input_registered(&self, on: bool) {
-        self.input.lock().unwrap().push(on);
+    fn input_needs(&self, needs: KeyNeeds) {
+        *self.needs.lock().unwrap() = needs;
+        let mut input = self.input.lock().unwrap();
+        if input.last().copied().unwrap_or(false) != needs.any() {
+            input.push(needs.any());
+        }
     }
 
     fn check_held_keys(&self) {
         *self.held_checks.lock().unwrap() += 1;
+    }
+
+    fn caps_lock(&self) -> bool {
+        let late = self
+            .caps_late
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok();
+        self.caps.load(Ordering::SeqCst) != late
     }
 
     fn fine_timer(&self, on: bool) {
