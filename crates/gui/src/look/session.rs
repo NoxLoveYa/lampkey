@@ -10,6 +10,7 @@ mod manage;
 mod messages;
 #[cfg(test)]
 mod tests;
+mod trying;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -88,6 +89,10 @@ pub struct Session {
     checking: HashSet<ProfileId>,
     previews: u32,
     preview_again: bool,
+    /// The light of a preset the keyboard shows for now (`trying.rs`).
+    trying: Option<Profile>,
+    /// The last preview was that of a preset: the daemon has it until something else is sent.
+    tried: bool,
     /// Drafts to write, and when.
     due: BTreeMap<ProfileId, Instant>,
     unwritten: HashSet<ProfileId>,
@@ -148,6 +153,8 @@ impl Session {
             checking: HashSet::new(),
             previews: 0,
             preview_again: false,
+            trying: None,
+            tried: false,
             due: BTreeMap::new(),
             unwritten: HashSet::new(),
             saving: HashSet::new(),
@@ -175,6 +182,9 @@ impl Session {
     pub fn connected(&mut self) -> Vec<Out> {
         self.online = true;
         self.listed = false;
+        // A new connection has no preview.
+        self.trying = None;
+        self.tried = false;
         self.send(Request::Subscribe(Topic::Profiles), Tag::Subscribe);
         self.ask_list(true);
         self.done()
@@ -393,6 +403,11 @@ impl Session {
             let active = Current::Look(list.active.id);
             let moved = follow && self.current != active;
             if moved {
+                self.drop_try();
+                if matches!(self.current, Current::Look(_)) {
+                    // The daemon chose another one, and dropped its preview with that.
+                    self.tried = false;
+                }
                 self.current = active.clone();
                 self.changed = true;
                 self.before_old = true;
