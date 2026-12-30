@@ -1,5 +1,4 @@
 import { MenuRow } from "@nuk/nuk.slint";
-import { RoleWord } from "../parts/role.slint";
 
 // Lighting: the look on the keyboard and the strip.
 
@@ -11,9 +10,6 @@ export struct LightingCard {
     name: string,
     // "Not saved".
     note: string,
-    // What a preset is made of, from the ground up.
-    made: [RoleWord],
-    made-text: string,
 }
 
 // What the area shows and asks for; `src/app/lighting.rs` fills it. See `ui/README.md`.
@@ -25,7 +21,11 @@ export global LightingUi {
     in property <string> sub;
     // The keyboard is not lit: the line under the name says why, with one way out.
     in property <bool> trouble;
+    // It is not, because the light is switched off.
+    in property <bool> light-off;
     in property <string> sub-action;
+    // The same for a narrow window, where the line needs the room.
+    in property <string> sub-action-short;
     in property <bool> paused;
     callback menu-picked(int);
     callback sub-action-clicked();

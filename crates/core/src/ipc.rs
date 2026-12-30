@@ -35,7 +35,9 @@ use crate::{
 /// 16: `Request::ShowLabels` and `Event::Labels`.
 /// 17: `Event::Labels::profile`.
 /// 18: `Settings::profile_light`.
-/// 21: `DeviceStatus::Refused`. 19 and 20 are those of work beside this one.
+/// 19: `BoardProfile::brightness`.
+/// 20: `Request::SetLight` and `Event::Light`.
+/// 21: `DeviceStatus::Refused`.
 pub const PROTOCOL: u32 = 21;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
@@ -196,6 +198,11 @@ pub enum Request {
     GetSettings,
     /// Validates, applies and stores. Reply: `Ok`, or `Error` for an invalid value.
     SetSettings(Settings),
+
+    /// Switches the light of every keyboard off or on, as the tray's "Light on" does. Nothing else brings it back but
+    /// this and a new start of the daemon, which begins with the light on. Reply: `Ok`, or `Applied` when it holds
+    /// but a keyboard did not get it; `Event::Light` follows a change.
+    SetLight(bool),
 
     /// Vendor SDK install flow (protocol 4). Order of the GUI, which owns the download (the daemon code path never
     /// builds the HTTP client): `UnloadProvider` (when updating or removing a loaded SDK), install or delete the files with the
@@ -645,6 +652,7 @@ mod tests {
             Request::RevertProfile,
             Request::GetSettings,
             Request::SetSettings(Settings::default()),
+            Request::SetLight(false),
         ];
         for r in requests {
             roundtrip(r);
@@ -678,6 +686,7 @@ mod tests {
                 keys_down: vec![],
             }),
             Response::Event(Event::ProfilesChanged),
+            Response::Event(Event::Light(false)),
             Response::Event(Event::ActiveProfile(ActiveProfile {
                 id: pid("p2"),
                 unsaved: false,

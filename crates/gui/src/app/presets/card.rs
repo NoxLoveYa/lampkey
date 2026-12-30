@@ -125,10 +125,11 @@ pub(super) fn needs_text(version: &str) -> String {
     }
 }
 
-pub(super) fn places_text(n: usize) -> String {
+/// So many painted keys have no place on the keyboard.
+pub(super) fn misfit_text(n: usize) -> String {
     match n {
-        1 => "1 key needs a place".to_owned(),
-        n => format!("{n} keys need a place"),
+        1 => "1 key doesn't fit".to_owned(),
+        n => format!("{n} keys don't fit"),
     }
 }
 
@@ -296,13 +297,14 @@ impl Mark {
     }
 }
 
-/// The card of `entry`, without the glyph of its line.
+/// The card of `entry`, without the glyph of its line. `board` is the keyboard it was placed on, as [`board_name`] has it.
 pub(super) fn card(
     entry: &Entry,
     facts: Option<&Card>,
     placed: &Placed,
     looks: &Looks,
     offline: bool,
+    board: &str,
 ) -> (PresetCard, Mark) {
     let mut card = PresetCard {
         name: entry.title.as_str().into(),
@@ -335,7 +337,7 @@ pub(super) fn card(
             (needs_text(&version), Mark::Clock)
         }
         CardLine::OnKeyboard => ("On your keyboard".to_owned(), Mark::Check),
-        CardLine::KeysNeedPlace(n) => (places_text(n), Mark::Keyboard),
+        CardLine::KeysDontFit(n) => (format!("{} your {board}", misfit_text(n)), Mark::Keyboard),
         CardLine::Text(_) if facts.over => ("No base. It lies on your look".to_owned(), Mark::None),
         CardLine::Text(text) => (text, Mark::None),
     };
@@ -494,7 +496,7 @@ mod tests {
             ..Filter::default()
         };
         assert!(!listed(&broken, None, 0, &calm));
-        let (card, _) = card(&broken, None, &placed, &looks(), false);
+        let (card, _) = card(&broken, None, &placed, &looks(), false, "60HE");
         assert_eq!(card.line, "This file can't be read");
         assert!(card.own && card.action.is_empty());
     }
@@ -525,7 +527,7 @@ mod tests {
         let placed = Shelf::default().of(&mine, None);
         let facts = facts(&mine).unwrap();
         let mut looks = looks();
-        let shown = |looks: &Looks| card(&mine, Some(&facts), &placed, looks, false).0;
+        let shown = |looks: &Looks| card(&mine, Some(&facts), &placed, looks, false, "60HE").0;
         let at_rest = shown(&looks);
         assert_eq!(at_rest.made_text, "Reactive");
         assert_eq!(at_rest.line, "No base. It lies on your look");

@@ -64,12 +64,14 @@ enum EventKey {
     ActiveProfile,
     Provider(String),
     OpenInstall(String),
+    Light,
 }
 
 fn key_of(event: &Event) -> EventKey {
     match event {
         Event::ProviderChanged { provider } => EventKey::Provider(provider.clone()),
         Event::OpenInstall { provider } => EventKey::OpenInstall(provider.clone()),
+        Event::Light(_) => EventKey::Light,
         Event::DeviceChanged(entry) => EventKey::Device(entry.id.clone()),
         Event::DeviceRemoved(id) => EventKey::Device(id.clone()),
         Event::Preview { device, .. } => EventKey::Preview(device.clone()),

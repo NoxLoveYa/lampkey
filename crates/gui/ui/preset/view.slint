@@ -200,6 +200,7 @@ export component PresetScreen inherits StageScreen {
             // Of a file that can't be read there are none, but the arrows keep their place.
             facts := Rectangle {
                 property <length> part: (self.width - 3 * 24px) / 4.3;
+                property <length> fit-x: 2.3 * self.part + 48px;
 
                 height: 48px;
 
@@ -222,7 +223,7 @@ export component PresetScreen inherits StageScreen {
                 }
 
                 if PresetUi.readable: Fact {
-                    x: 2.3 * facts.part + 48px;
+                    x: facts.fit-x;
                     y: 0px;
                     width: 1.2 * facts.part;
                     label: "Your keyboard";
@@ -263,11 +264,30 @@ export component PresetScreen inherits StageScreen {
                     clicked => { PresetUi.mood-picked(i); }
                 }
 
-                Soft {
-                    min-width: 0px;
+                rest := Rectangle {
+                    min-width: PresetUi.misfit ? 96px : 0px;
                     horizontal-stretch: 1;
-                    text: PresetUi.note != "" ? " " + PresetUi.note : "";
-                    overflow: elide;
+
+                    // Under the fact it is about, or after the tags where they reach that far.
+                    if PresetUi.misfit: place := Button {
+                        x: max(0px, min(rest.width - self.width, facts.fit-x - rest.x));
+                        width: self.preferred-width;
+                        small: true;
+                        text: "Place them";
+                        name: "Place the keys that don't fit";
+                        enabled: PresetUi.can-place;
+                        clicked => { PresetUi.place(); }
+                    }
+
+                    Soft {
+                        property <length> from: PresetUi.misfit ? max(0px, min(rest.width - 96px, facts.fit-x - rest.x)) + 108px : 4px;
+
+                        x: self.from;
+                        width: max(0px, rest.width - self.from);
+                        height: 100%;
+                        text: PresetUi.note;
+                        overflow: elide;
+                    }
                 }
 
                 Button {

@@ -36,7 +36,7 @@ impl Do {
             Do::Keep => ("Save to My looks", icons.get_bookmark()),
             Do::AddLayer => ("Add as a layer", icons.get_layers()),
             Do::ChooseKeys => ("Choose keys", own.get_kbd()),
-            Do::Export => ("Export", icons.get_download()),
+            Do::Export => ("Export", icons.get_upload()),
             Do::Rename => ("Rename", icons.get_edit()),
             Do::Delete => ("Delete", icons.get_trash()),
         };

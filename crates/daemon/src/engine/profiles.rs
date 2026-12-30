@@ -244,7 +244,7 @@ impl Engine {
         let connected = self.devices.iter().find(|d| d.connected());
         let installs = self.tray_installs();
         // A board that waits for its SDK is the news when no other board works.
-        let status = match (connected, self.missing_sdk_status()) {
+        let mut status = match (connected, self.missing_sdk_status()) {
             (None, Some(waiting)) => waiting,
             (device, _) => format!(
                 "{} \u{b7} {}",
@@ -252,7 +252,11 @@ impl Engine {
                 self.profile().name
             ),
         };
+        if !self.light {
+            status.push_str(" \u{b7} light off");
+        }
         TrayModel {
+            light_off: !self.light,
             status,
             dont_ask: !installs.is_empty() && !self.profiles.settings().dont_ask_sdk_install,
             installs,

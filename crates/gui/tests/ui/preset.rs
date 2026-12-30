@@ -100,15 +100,29 @@ fn the_page_tells_what_a_preset_is() {
     shot_both("preset-stack-900x600", &c.window);
     resize(WIDTH, HEIGHT);
 
-    // Painted keys without a place: the main button leads to them.
+    // Painted keys that don't fit: "Use" works all the same, and a button under the fact leads to them.
     open(&c, "yours/studio-keys.json");
-    let studio = "Base + Painted | Wave, Painted keys | 6 | 13 keys need a place | kiko";
+    let studio = "Base + Painted | Wave, Painted keys | 6 | 13 keys don't fit | kiko";
     assert_eq!(facts(&ui), studio);
-    assert_eq!(ui.get_main(), "Choose keys");
+    assert_eq!(ui.get_main(), "Use");
+    assert!(ui.get_misfit() && ui.get_can_place());
     let own = [on("Choose keys"), on("Export"), on("Rename"), on("Delete")];
     assert_eq!(menu(&c), own);
     shot_both("preset-misfit", &c.window);
+    resize(900, 600);
+    shot_both("preset-misfit-900x600", &c.window);
+    resize(WIDTH, HEIGHT);
     ui.invoke_main_clicked();
+    c.pump();
+    assert!(
+        ui.get_on_keyboard() && ui.get_misfit(),
+        "they still don't fit"
+    );
+    // The tags reach under the fact: the button makes room.
+    resize(900, 600);
+    shot_both("preset-misfit-used-900x600", &c.window);
+    resize(WIDTH, HEIGHT);
+    ui.invoke_place();
     c.pump();
     assert_eq!(nav(&c.window).get_screen(), Screen::Match);
 
@@ -140,6 +154,55 @@ fn a_file_that_cannot_be_used_has_a_page_that_says_why() {
     c.pump();
     let screen = nav(&c.window).get_screen();
     assert_eq!(screen, Screen::Presets, "its page has nothing to show");
+}
+
+/// The message after "Use" brings back what was there, with its unsaved changes.
+#[test]
+fn use_can_be_undone_from_its_message() {
+    let c = on_board("60he-plus-ansi", &[]);
+    let ui = c.window.global::<PresetUi>();
+    go_to(&c, Screen::Customise);
+    c.window
+        .global::<gui::CustomiseUi>()
+        .invoke_brightness_edited(0.4);
+    c.pump();
+    let edited = c.draft();
+    assert_eq!(c.app.look_head().state, LookState::Edited);
+    open(&c, "effect/candy");
+    ui.invoke_main_clicked();
+    c.pump();
+    let shell = shell(&c.window);
+    assert_eq!(shell.get_toast_text(), "Candy is on your keyboard");
+    assert_eq!(shell.get_toast_action(), "Undo");
+    shell.invoke_toast_clicked();
+    c.pump();
+    assert_eq!(c.app.look_head().state, LookState::Edited);
+    assert_eq!(c.draft(), edited);
+    assert!(!ui.get_on_keyboard());
+
+    // One picture for each: the message goes by itself.
+    for (name, width, height) in [
+        ("preset-used", WIDTH, HEIGHT),
+        ("preset-used-900x600", 900, 600),
+    ] {
+        resize(width, height);
+        ui.invoke_main_clicked();
+        c.pump();
+        shot(&format!("{name}-dark"));
+        assert!(shell.get_toast_open());
+        shell.invoke_toast_clicked();
+        c.pump();
+    }
+    resize(WIDTH, HEIGHT);
+
+    // The light is off: nothing is claimed to shine.
+    c.app.handle(gui::client::Incoming::Event(
+        led_core::device::Event::Light(false),
+    ));
+    ui.invoke_main_clicked();
+    c.pump();
+    let dark = "Candy is your look now. The light is off.";
+    assert_eq!(shell.get_toast_text(), dark);
 }
 
 #[test]

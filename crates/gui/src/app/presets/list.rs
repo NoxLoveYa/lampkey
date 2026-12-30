@@ -224,6 +224,7 @@ fn build(s: &mut State, now: Option<u64>) -> View {
         Standing::List(band) => {
             view.band = band;
             let offline = p.online.offline();
+            let board = layout.map_or("keyboard", card::board_name);
             let entries = match p.page.source {
                 Source::BuiltIn => &p.builtin,
                 Source::Yours => &p.yours,
@@ -234,8 +235,14 @@ fn build(s: &mut State, now: Option<u64>) -> View {
                 let placed = p.shelf.of(entry, layout);
                 if card::listed(entry, facts.as_ref(), placed.homeless, &p.page.filter) {
                     p.page.keys.push(entry.key.clone());
-                    view.cards
-                        .push(card::card(entry, facts.as_ref(), &placed, &looks, offline));
+                    view.cards.push(card::card(
+                        entry,
+                        facts.as_ref(),
+                        &placed,
+                        &looks,
+                        offline,
+                        board,
+                    ));
                     view.covers.push(placed.cover);
                 }
             }

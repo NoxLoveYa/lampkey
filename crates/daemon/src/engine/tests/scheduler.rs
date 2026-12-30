@@ -2139,6 +2139,138 @@ fn a_steady_stream_of_requests_does_not_starve_the_frames() {
     );
 }
 
+// --- the light switched off -------------------------------------------------------------------------------------------------
+
+fn switch_light(r: &Rig, on: bool) {
+    assert_eq!(r.req(Request::SetLight(on)), Response::Ok);
+}
+
+#[test]
+fn the_light_switched_off_is_dark_and_still_and_comes_back_as_it_was() {
+    let r = one_board();
+    show(&r, vec![wave()], None);
+    r.subscribe();
+    r.events();
+    switch_light(&r, false);
+    let last = r.fake.last_write("A").unwrap();
+    assert!(dark(&last.colors) && last.still, "{last:?}");
+    assert!(!r.engine.armed(), "nothing moves in the dark");
+    let tray = r.host.tray.lock().unwrap().last().cloned().unwrap();
+    assert!(tray.light_off && tray.status.ends_with("light off"));
+    assert_eq!(r.events(), [Event::Light(false)]);
+
+    let from = writes(&r);
+    switch_light(&r, false);
+    assert!(r.events().is_empty(), "no change, no news");
+    assert_eq!(writes(&r), from);
+
+    switch_light(&r, true);
+    assert!(!dark(&r.colors("A")));
+    assert!(r.engine.armed(), "the wave goes on");
+    assert!(!r.host.tray.lock().unwrap().last().unwrap().light_off);
+    assert_eq!(r.events(), [Event::Light(true)]);
+}
+
+/// Each of these brings light to a keyboard that is merely asleep, or shows another picture.
+#[test]
+fn only_the_switch_brings_the_light_back() {
+    let r = one_board();
+    sleeping(&r, 1, 5);
+    set_settings(&r, |s| {
+        s.sleep = true;
+        s.off_after = 1;
+        s.dim_after = 0;
+        s.wake_mouse = true;
+        s.brightness = 0.5;
+    });
+    switch_light(&r, false);
+    assert!(
+        !r.engine.pass(UNIT * 3),
+        "no time runs and nothing is asked"
+    );
+    press(&r, KeyId::KeyA);
+    show(&r, vec![Layer::new(EffectSpec::solid(RED))], None);
+    for event in [
+        PowerEvent::SessionLocked,
+        PowerEvent::SessionUnlocked,
+        PowerEvent::DisplayOff,
+        PowerEvent::DisplayOn,
+        PowerEvent::Resumed,
+    ] {
+        r.engine.power(event);
+    }
+    r.unplug("A");
+    r.plug("A");
+    set_settings(&r, |s| s.brightness = 1.0);
+    assert!(dark(&r.colors("A")), "{:?}", r.colors("A"));
+    let writes = frames(&r, 0);
+    let off = writes.iter().position(|f| dark(f)).unwrap();
+    assert!(writes[off..].iter().all(|f| dark(f)), "no flash of light");
+
+    switch_light(&r, true);
+    assert_eq!(r.colors("A"), vec![RED; 4], "with all that was set");
+}
+
+#[test]
+fn no_sign_shows_and_no_key_is_read_for_one_while_the_light_is_off() {
+    let (r, at) = caps_board();
+    *r.host.fn_layer.lock().unwrap() = layer(GREEN);
+    r.host.caps.store(true, Ordering::SeqCst);
+    let signs = |s: &mut Settings| {
+        s.caps_light = true;
+        s.fn_layer = true;
+    };
+    set_settings(&r, signs);
+    assert_eq!(r.colors("A")[at], Settings::default().caps_color);
+    switch_light(&r, false);
+    assert_eq!(registrations(&r).last(), Some(&false));
+    r.host.caps.store(false, Ordering::SeqCst);
+    r.engine.key(KeyId::CapsLock, KeyState::Down);
+    r.fn_held(&[PID]);
+    assert!(dark(&r.colors("A")));
+    assert!(!r.engine.armed(), "Windows is not asked about Caps Lock");
+    r.fn_held(&[]);
+    switch_light(&r, true);
+    assert_eq!(r.colors("A")[at], DEFAULT_COLOR, "as Caps Lock is by now");
+}
+
+#[test]
+fn the_light_is_on_after_a_restart_and_on_a_keyboard_that_keeps_the_look() {
+    let r = one_board();
+    let look = r.colors("A");
+    set_settings(&r, |s| s.on_exit = OnExit::Keep);
+    switch_light(&r, false);
+    assert!(dark(&r.colors("A")));
+    let r = r.restart();
+    assert_eq!(r.colors("A"), look, "the daemon left it lit");
+    r.usb_event(r.usb_of("A", UsbEvent::Arrived));
+    r.subscribe();
+    assert_eq!(r.colors("A"), look);
+    let light = |e: &Event| matches!(e, Event::Light(_));
+    assert!(!r.events().iter().any(light), "nothing to tell a window");
+}
+
+#[test]
+fn a_window_that_opens_hears_that_the_light_is_off() {
+    let r = one_board();
+    switch_light(&r, false);
+    r.subscribe();
+    assert_eq!(r.events(), [Event::Light(false)]);
+}
+
+#[test]
+fn a_switch_the_board_did_not_get_still_holds() {
+    let r = one_board();
+    r.fake.state().write_error = Some("hid timeout".into());
+    assert!(matches!(
+        r.req(Request::SetLight(false)),
+        Response::Applied(_)
+    ));
+    r.fake.state().write_error = None;
+    r.devices();
+    assert!(dark(&r.colors("A")), "it goes out again");
+}
+
 // --- leaving ------------------------------------------------------------------------------------------------------------------
 
 #[test]
@@ -2651,6 +2783,57 @@ fn turning_the_light_for_profiles_off_ends_a_blink_and_the_questions() {
     switch_key(&r);
     r.engine.pass(EVERY);
     assert!(asked(&r).is_empty());
+}
+
+#[test]
+fn the_light_switched_off_takes_every_blink_with_it_and_brings_none_back() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    watch_profiles(&r);
+    // One under way ends.
+    take_profile(&r, 1);
+    switch_light(&r, false);
+    assert!(!r.host.needs.lock().unwrap().every_profile);
+    switch_light(&r, true);
+    assert_eq!(r.colors("A"), look, "it ended");
+    answer(&r);
+
+    // One that waits for the maps of the new profile is given up.
+    r.host.profile.store(2, Ordering::SeqCst);
+    switch_key(&r);
+    answer(&r);
+    switch_light(&r, false);
+    asked(&r);
+    // Nothing is asked in the dark, and a key that switches the profile is nobody's.
+    r.host.profile.store(0, Ordering::SeqCst);
+    switch_key(&r);
+    r.engine.pass(EVERY);
+    answer(&r);
+    assert!(asked(&r).is_empty());
+    assert!(dark(&r.colors("A")));
+    switch_light(&r, true);
+    answer(&r);
+    answer(&r);
+    assert_eq!(r.colors("A"), look, "nothing old");
+
+    // The next change blinks as ever.
+    take_profile(&r, 1);
+    assert_eq!(blinking(&r), [(1, Rgb::BLACK)]);
+}
+
+#[test]
+fn a_window_that_hears_a_profile_key_in_the_dark_starts_no_blink() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    watch_profiles(&r);
+    show_a(&r, &r.client);
+    answer(&r);
+    switch_light(&r, false);
+    take_profile(&r, 1);
+    switch_light(&r, true);
+    assert_eq!(r.colors("A"), look);
+    take_profile(&r, 2);
+    assert_eq!(blinking(&r), [(2, Rgb::BLACK)]);
 }
 
 #[test]

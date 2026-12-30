@@ -79,6 +79,18 @@ impl Making {
     }
 }
 
+/// Where "Undo" of a "Use" goes.
+#[derive(Debug, Clone)]
+pub(super) enum Before {
+    /// A look. Its unsaved changes wait in its draft.
+    Look(ProfileId),
+    /// A preset with nothing of the user's in it. Its profile is deleted once it is off the keyboard, so it is kept
+    /// here as it was and made again.
+    Preset { key: String, content: Profile },
+    /// It was still being made, and holds changes or is to be kept: a look once it has an id.
+    Making(u64),
+}
+
 /// A profile that is not the daemon's yet.
 pub(super) fn draft_of(
     name: &str,
@@ -97,6 +109,7 @@ pub(super) fn draft_of(
 
 impl Session {
     pub fn use_look(&mut self, id: &ProfileId) -> Vec<Out> {
+        self.before_old = true;
         self.choose_look(id);
         self.done()
     }
@@ -109,16 +122,87 @@ impl Session {
             preset.fps,
             preset.brightness,
         );
+        let (was, before) = (self.current.clone(), self.before_use());
         self.choose_preset(key, content);
+        // The same card again changes nothing, and "Undo" still goes to what was there before the first time.
+        if self.current != was {
+            (self.before, self.before_old) = (before, false);
+        }
         self.done()
+    }
+
+    /// What a "Use" is about to replace.
+    fn before_use(&self) -> Option<Before> {
+        match &self.current {
+            Current::Unknown => None,
+            Current::Look(id) => {
+                let own = self.drafts.contains_key(id) || self.keeping.contains(id);
+                Some(match self.in_use.get(id).filter(|_| !own) {
+                    Some(made) => Before::Preset {
+                        key: made.key.clone(),
+                        content: Profile {
+                            name: made.name.clone(),
+                            ..made.profile.clone()
+                        },
+                    },
+                    None => Before::Look(id.clone()),
+                })
+            }
+            Current::Making(seq) => {
+                let making = self.making_of(*seq)?;
+                Some(match making.preset().filter(|_| making.untouched()) {
+                    Some((key, _)) => Before::Preset {
+                        key: key.to_owned(),
+                        content: making.content.clone(),
+                    },
+                    None => Before::Making(*seq),
+                })
+            }
+        }
+    }
+
+    /// Whether what was on the keyboard before the last "Use" can still come back.
+    fn before_there(&self) -> bool {
+        match &self.before {
+            None => false,
+            Some(Before::Look(id)) => {
+                self.list.iter().any(|p| &p.id == id) && !self.deleting.contains_key(id)
+            }
+            Some(Before::Preset { .. }) => true,
+            Some(Before::Making(seq)) => self.making_of(*seq).is_some(),
+        }
+    }
+
+    /// "Undo" in the message after "Use": what was on the keyboard before it, with its unsaved changes. What was
+    /// changed since stays, as after any other choice.
+    pub fn undo_use(&mut self) -> Vec<Out> {
+        let there = self.before_there();
+        self.before_old = true;
+        match self.before.take().filter(|_| there) {
+            Some(Before::Look(id)) => self.choose_look(&id),
+            Some(Before::Preset { key, content }) => self.choose_preset(&key, content),
+            Some(Before::Making(seq)) => {
+                self.current = Current::Making(seq);
+                self.changed = true;
+                self.announce = None;
+                self.retry_refused();
+            }
+            None => self.say(Notice::Failed(
+                "Couldn't undo: the look that was there is gone.".into(),
+            )),
+        }
+        self.done()
+    }
+
+    fn say_on_keyboard(&mut self, name: String) {
+        let undo = !self.before_old && self.before_there();
+        self.say(Notice::OnKeyboard { name, undo });
     }
 
     /// Says `name` is on the keyboard once it is: at once, or when the daemon has said so.
     pub fn say_when_on_keyboard(&mut self, name: &str) -> Vec<Out> {
         if matches!(self.current, Current::Look(_)) && self.answered == self.epoch {
-            self.say(Notice::OnKeyboard {
-                name: name.to_owned(),
-            });
+            self.say_on_keyboard(name.to_owned());
         } else {
             self.announce = Some(name.to_owned());
         }
@@ -187,7 +271,7 @@ impl Session {
                 self.told_use = None;
                 if newest {
                     if let Some(name) = self.announce.take() {
-                        self.say(Notice::OnKeyboard { name });
+                        self.say_on_keyboard(name);
                     }
                     self.sweep();
                 }
@@ -302,6 +386,11 @@ impl Session {
         let making = self.making.remove(at);
         let wanted = self.current == Current::Making(seq);
         let id = profile.id.clone();
+        if let Some(before @ Before::Making(_)) = &mut self.before
+            && matches!(before, Before::Making(s) if *s == seq)
+        {
+            *before = Before::Look(id.clone());
+        }
         self.changed = true;
         self.saved.insert(id.clone(), profile.clone());
         if !self.list.iter().any(|p| p.id == id) {

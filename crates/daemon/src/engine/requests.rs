@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use led_core::{
     DeviceId,
-    device::{DeviceStatus, LayoutCheckState, Topic},
+    device::{DeviceStatus, Event, LayoutCheckState, Topic},
     devices_file::LayoutSource,
     ipc::{Request, Response},
     switches::SwitchSetting,
@@ -26,10 +26,22 @@ impl Engine {
             }
             Request::Subscribe(Topic::Devices) => {
                 self.bus.subscribe(client.clone());
+                if !self.light {
+                    client.outbox.push_event(Event::Light(false));
+                }
                 Response::Ok
             }
             Request::Unsubscribe(Topic::Devices) => {
                 self.bus.unsubscribe(client.id);
+                Response::Ok
+            }
+            Request::SetLight(on) => {
+                // The round that follows a request brings the boards, the keys and the tray in line.
+                if on != self.light {
+                    log::info!("the light is switched {}", if on { "on" } else { "off" });
+                    self.light = on;
+                    self.bus.push(Event::Light(on));
+                }
                 Response::Ok
             }
             Request::ShowLabels { device } => self.show_labels(client, device),
