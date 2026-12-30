@@ -5,9 +5,9 @@ use led_core::ipc::{Request, Response};
 
 use super::{
     super::Notice,
-    CANDY, FIRE,
+    CANDY, FIRE, ORDERS,
     daemon::{Events, Rig},
-    preset_on,
+    preset_on, settle_all,
 };
 
 /// Held the way a backup or a virus scanner holds a file: `share` 0 lets nobody else in, 1 lets others read.
@@ -321,4 +321,135 @@ fn a_preset_is_said_to_be_on_the_keyboard_only_once_it_is() {
     rig.do_(|s| s.say_when_on_keyboard("Fire"));
     rig.settle();
     assert_eq!(said(&rig), 1, "{:?}", rig.notices);
+}
+
+/// "Use" on the page of a preset, and what its message offers.
+fn use_and_say(rig: &mut Rig, key: &str) {
+    rig.use_preset(key);
+    let name = rig.session.name().unwrap().to_owned();
+    rig.do_(|s| s.say_when_on_keyboard(&name));
+}
+
+/// The last message, and whether it has an "Undo".
+fn said_last(rig: &Rig) -> (&str, bool) {
+    match rig.notices.last() {
+        Some(Notice::OnKeyboard { name, undo }) => (name, *undo),
+        other => panic!("not said: {other:?}"),
+    }
+}
+
+#[test]
+fn undo_of_use_brings_a_look_back_with_its_unsaved_changes() {
+    let mut rig = Rig::new(&["A", "B"]);
+    rig.dim(0.5);
+    rig.settle();
+    use_and_say(&mut rig, CANDY);
+    rig.settle();
+    assert_eq!(said_last(&rig), ("Candy", true));
+    rig.do_(|s| s.undo_use());
+    rig.settle();
+    assert_eq!(rig.session.name(), Some("A"));
+    assert!(rig.session.edited());
+    assert_eq!(rig.daemon.keyboard().brightness, 0.5);
+    assert_eq!(rig.daemon.get("A").brightness, 1.0, "still not saved");
+    assert_eq!(rig.daemon.names(), ["A", "B"], "no Candy is left");
+}
+
+/// The preset's profile is deleted once another is on the keyboard: at any moment of that the way back is the same.
+#[test]
+fn undo_of_use_brings_a_preset_back_at_any_moment() {
+    for order in ORDERS {
+        for steps in 0..12 {
+            let mut rig = Rig::new(&["A"]);
+            rig.order = order;
+            use_and_say(&mut rig, CANDY);
+            settle_all(&mut rig);
+            use_and_say(&mut rig, FIRE);
+            for _ in 0..steps {
+                rig.step();
+            }
+            rig.do_(|s| s.undo_use());
+            settle_all(&mut rig);
+            let at = format!("{order:?} after {steps}");
+            assert_eq!(preset_on(&rig), Some("Candy"), "{at}");
+            assert_eq!(rig.daemon.keyboard().name, "Candy", "{at}");
+            assert_eq!(rig.daemon.names(), ["A", "Candy"], "{at}");
+            assert_eq!(rig.looks(), ["A"], "{at}: it is not kept");
+        }
+    }
+}
+
+#[test]
+fn undo_after_two_quick_uses_goes_to_the_one_before_and_loses_no_draft() {
+    for order in ORDERS {
+        let mut rig = Rig::new(&["A"]);
+        rig.order = order;
+        rig.dim(0.5);
+        use_and_say(&mut rig, CANDY);
+        // Changed before the daemon has made it: a look of the user's from here on.
+        rig.dim(0.4);
+        use_and_say(&mut rig, FIRE);
+        settle_all(&mut rig);
+        assert_eq!(said_last(&rig), ("Wildfire", true), "{order:?}");
+        rig.do_(|s| s.undo_use());
+        settle_all(&mut rig);
+        assert_eq!(rig.session.name(), Some("Candy"), "{order:?}");
+        assert_eq!(rig.daemon.keyboard().brightness, 0.4, "{order:?}");
+        assert_eq!(rig.looks(), ["A", "Candy"], "{order:?}");
+        let a = rig.daemon.id("A");
+        assert_eq!(rig.session.look(&a).unwrap().brightness, 0.5, "{order:?}");
+    }
+}
+
+#[test]
+fn undo_before_the_daemon_has_made_either_preset() {
+    let mut rig = Rig::new(&["A"]);
+    use_and_say(&mut rig, CANDY);
+    rig.dim(0.4);
+    use_and_say(&mut rig, FIRE);
+    rig.do_(|s| s.undo_use());
+    settle_all(&mut rig);
+    assert_eq!(rig.session.name(), Some("Candy"));
+    assert_eq!(rig.daemon.keyboard().brightness, 0.4);
+}
+
+#[test]
+fn undo_of_the_first_use_brings_the_first_run_back() {
+    let mut rig = Rig::new(&["Default"]);
+    assert!(rig.session.first_run());
+    use_and_say(&mut rig, CANDY);
+    rig.settle();
+    rig.do_(|s| s.undo_use());
+    rig.settle();
+    assert!(rig.session.first_run());
+    assert_eq!(rig.daemon.names(), ["Default"]);
+}
+
+#[test]
+fn what_is_gone_or_was_there_already_has_no_undo() {
+    let mut rig = Rig::new(&["A", "B"]);
+    let a = rig.daemon.id("A");
+    use_and_say(&mut rig, CANDY);
+    // The same card again, before and after the answer.
+    use_and_say(&mut rig, CANDY);
+    rig.settle();
+    use_and_say(&mut rig, CANDY);
+    assert_eq!(said_last(&rig), ("Candy", true), "A is still the way back");
+    rig.daemon.delete(&a);
+    settle_all(&mut rig);
+    use_and_say(&mut rig, CANDY);
+    assert_eq!(said_last(&rig), ("Candy", false));
+
+    // The tray chose another look and then this one again: the old way back is not offered.
+    let mut rig = Rig::new(&["A", "B"]);
+    use_and_say(&mut rig, CANDY);
+    rig.settle();
+    for name in ["B", "Candy"] {
+        let id = rig.daemon.id(name);
+        rig.daemon.activate(&id);
+        settle_all(&mut rig);
+    }
+    assert_eq!(preset_on(&rig), Some("Candy"));
+    use_and_say(&mut rig, CANDY);
+    assert_eq!(said_last(&rig), ("Candy", false));
 }

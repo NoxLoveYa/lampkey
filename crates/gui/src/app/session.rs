@@ -188,7 +188,19 @@ impl App {
             Notice::Recovered { name } => {
                 self.toast(&format!("Your changes to a preset are now the look {name}."))
             }
-            Notice::OnKeyboard { name } => self.toast(&format!("{name} is on your keyboard")),
+            Notice::OnKeyboard { name, undo } => {
+                let dark = self.state.borrow().light_off;
+                let text = if dark {
+                    format!("{name} is your look now. The light is off.")
+                } else {
+                    format!("{name} is on your keyboard")
+                };
+                if undo {
+                    self.toast_with(&text, "Undo", |a| a.with_session(Session::undo_use));
+                } else {
+                    self.toast(&text);
+                }
+            }
             Notice::DraftNotWritten { name, why } => self.show_lasting(
                 Lasting::DraftsNotWritten,
                 &format!(
