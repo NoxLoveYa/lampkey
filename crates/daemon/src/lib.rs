@@ -118,7 +118,10 @@ impl Daemon {
                 let engine = engine.clone();
                 move |heard| match heard {
                     Heard::Key(key, state) => engine.key(key, state),
+                    Heard::LetGo(key) => engine.let_go(key),
                     Heard::Press => engine.pressed(),
+                    Heard::Held => engine.still_held(),
+                    Heard::AllUp => engine.all_up(),
                 }
             },
             {

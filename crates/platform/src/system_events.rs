@@ -16,13 +16,16 @@ pub enum UsbEvent {
     Removed(UsbId),
 }
 
-/// Session lock and display power: the daemon stops animating while either holds.
+/// Session lock and display power: the daemon stops animating while either holds. And the end of a system sleep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerEvent {
     SessionLocked,
     SessionUnlocked,
     DisplayOff,
+    /// Also as Windows dims a lit display, with no `DisplayOff` before.
     DisplayOn,
+    /// The PC slept and is awake again.
+    Resumed,
 }
 
 /// `WTS_SESSION_LOCK` and `WTS_SESSION_UNLOCK` in the `wParam` of `WM_WTSSESSION_CHANGE`.
@@ -43,6 +46,12 @@ fn display_event(state: u32) -> Option<PowerEvent> {
         1 | 2 => Some(PowerEvent::DisplayOn),
         _ => None,
     }
+}
+
+/// `PBT_APMRESUMEAUTOMATIC` in the `wParam` of `WM_POWERBROADCAST`: sent once after every system sleep.
+#[cfg(any(windows, test))]
+fn resume_event(wparam: usize) -> Option<PowerEvent> {
+    (wparam == 18).then_some(PowerEvent::Resumed)
 }
 
 /// Callbacks run on the thread that calls [`install`], inside its message loop: keep them short.
@@ -221,7 +230,7 @@ mod imp {
 
     use super::{
         Handlers, PowerEvent, UsbEvent, UsbId, display_event, is_console, parse_usb_path,
-        session_event,
+        resume_event, session_event,
     };
 
     /// `GUID_DEVINTERFACE_USB_DEVICE`: one interface per USB device (not per function of a composite device).
@@ -517,7 +526,8 @@ mod imp {
                 0
             }
             WM_POWERBROADCAST => {
-                if let Some(event) = display_change(wparam, lparam) {
+                if let Some(event) = resume_event(wparam).or_else(|| display_change(wparam, lparam))
+                {
                     emit_power(event);
                 }
                 1 // TRUE
@@ -762,6 +772,12 @@ mod tests {
             "dimmed is lit"
         );
         assert_eq!(display_event(3), None);
+        assert_eq!(resume_event(18), Some(PowerEvent::Resumed));
+        assert_eq!(
+            resume_event(7),
+            None,
+            "the second notice of the same resume"
+        );
     }
 
     #[test]

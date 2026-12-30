@@ -9,7 +9,7 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{Receiver, channel},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
@@ -162,6 +162,8 @@ pub struct FakeBoard {
     pub visible: bool,
     /// Rescans that still leave a newly plugged board unlisted.
     pub lag: u32,
+    /// Frames per second the board takes.
+    pub max_fps: u16,
 }
 
 impl FakeBoard {
@@ -176,6 +178,7 @@ impl FakeBoard {
             plugged: false,
             visible: false,
             lag: 0,
+            max_fps: 60,
         }
     }
 
@@ -184,13 +187,29 @@ impl FakeBoard {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Write {
     pub device: DeviceId,
     pub layout: String,
     pub colors: Vec<Rgb>,
     /// Came in through `write_still`.
     pub still: bool,
+    pub at: Instant,
+}
+
+/// The same write, whenever it was made.
+impl PartialEq for Write {
+    fn eq(&self, other: &Self) -> bool {
+        let parts = |w: &Self| {
+            (
+                w.device.clone(),
+                w.layout.clone(),
+                w.colors.clone(),
+                w.still,
+            )
+        };
+        parts(self) == parts(other)
+    }
 }
 
 #[derive(Default)]
@@ -211,6 +230,8 @@ pub struct FakeState {
     pub drop_writes: u32,
     /// Providers dropped: the library would be unmapped each time.
     pub dropped: u32,
+    /// Times the provider was told to forget what it had sent.
+    pub forgotten: u32,
 }
 
 /// The test's view of the provider the engine drives.
@@ -291,7 +312,7 @@ impl Provider for FakeProvider {
                 layout_status: b.layout_status,
                 caps: Capabilities {
                     lighting: Lighting::PerKey,
-                    max_fps: 60,
+                    max_fps: b.max_fps,
                 },
             })
             .collect())
@@ -336,6 +357,10 @@ impl Provider for FakeProvider {
         frame: &[Rgb],
     ) -> Result<(), ProviderError> {
         self.record(dev, layout, frame, true)
+    }
+
+    fn forget_sent(&mut self) {
+        self.fake.state().forgotten += 1;
     }
 
     fn rescan(&mut self) -> Result<(), ProviderError> {
@@ -407,6 +432,7 @@ impl FakeProvider {
             layout: layout.id.clone(),
             colors: frame.to_vec(),
             still,
+            at: Instant::now(),
         });
         Ok(())
     }

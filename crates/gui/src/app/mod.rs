@@ -82,6 +82,8 @@ pub enum Tag {
     Layout(DeviceId),
     /// `GetFrame`, with the paint count when it was sent (`State::paint_gen`).
     Frame(DeviceId, u64),
+    /// `GetFrame` for the eyedropper: the colour of this key in the look, without what the daemon lays over it.
+    Pick(DeviceId, KeyId),
     SetOverride(DeviceId),
     CheckStart(DeviceId),
     CheckAnswer(DeviceId),
@@ -124,7 +126,7 @@ impl Tag {
             }
             Tag::CalShow(_) | Tag::CalEnd(_) => "calibrate the switch colour",
             Tag::SetSwitch(_) => "change the switch correction",
-            Tag::Frame(..) => "read the key colours",
+            Tag::Frame(..) | Tag::Pick(..) => "read the key colours",
             Tag::SetOverride(_) => "change the layout",
             Tag::CheckStart(_) | Tag::CheckAnswer(_) | Tag::CheckCancel => "run the layout check",
             Tag::Look(_) => "change the look",
@@ -420,6 +422,9 @@ impl App {
             (Tag::Layout(device), Response::Layout(layout)) => self.layout_arrived(&device, layout),
             (Tag::Frame(device, paint_gen), Response::Frame(frame)) => {
                 self.frame_arrived(&device, paint_gen, frame)
+            }
+            (Tag::Pick(device, key), Response::Frame(frame)) => {
+                self.pick_arrived(&device, key, &frame)
             }
             (Tag::SetOverride(_), Response::Ok) => {}
             (Tag::SetOverride(device), Response::Applied(message)) => {

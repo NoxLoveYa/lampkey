@@ -2,12 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use led_core::{EffectSpec, KeyId, Layer, Layout, Rgb, color::lookup_color};
+use led_core::{
+    DeviceId, EffectSpec, Frame, KeyId, Layer, Layout, Rgb, color::lookup_color, ipc::Request,
+};
 use slint::ComponentHandle;
 
 use crate::{
     CustomiseTool, CustomiseUi,
-    app::{App, State, stage::StageInput},
+    app::{App, State, Tag, stage::StageInput},
     draft::Draft,
     geometry,
     picker::Hsv,
@@ -337,15 +339,19 @@ impl App {
     }
 
     /// Pick: the brush, or the selected keys, take the colour of `key`. A painted key gives the one it was painted
-    /// with, any other the one it shows. Then the tool from before is back.
+    /// with, any other the one the look shows. Then the tool from before is back.
+    ///
+    /// On the Caps Lock key the stage may show the daemon's light instead of the look, so there the daemon is asked
+    /// for the look's frame ([`Self::pick_arrived`]).
     fn take_colour(&self, key: KeyId) {
-        let color = {
+        let (color, ask) = {
             let s = self.state.borrow();
             let (Some(layout), Some(draft)) = (&s.layout, &s.draft) else {
                 return;
             };
             let held = draft.selected_layer().and_then(painted);
             let painted = held.and_then(|h| lookup_color(h, key));
+            let live = painted.is_none() && s.apply_live && key == KeyId::CapsLock;
             let shown = || match &s.frame {
                 Some(frame) if s.apply_live => frame.get(layout, key),
                 _ => {
@@ -355,9 +361,38 @@ impl App {
                         .copied()
                 }
             };
-            painted.or_else(shown)
+            match &s.selected {
+                Some(device) if live => (None, Some(device.clone())),
+                _ => (painted.or_else(shown), None),
+            }
         };
-        let Some(color) = color else { return };
+        if let Some(device) = ask {
+            // An edit that waits for its tick goes first: the frame is to be of the look as it is now.
+            self.flush_edit();
+            let request = Request::GetFrame {
+                device: device.clone(),
+            };
+            self.send(request, Tag::Pick(device, key));
+        } else if let Some(color) = color {
+            self.picked(color);
+        }
+    }
+
+    /// The look's frame for a pick of `key`. It is of no use when another tool or keyboard was chosen since.
+    pub(in crate::app) fn pick_arrived(&self, device: &DeviceId, key: KeyId, frame: &Frame) {
+        let color = {
+            let s = self.state.borrow();
+            let layout = s.layout.as_ref().filter(|l| frame.fits(l));
+            let wanted =
+                s.selected.as_ref() == Some(device) && s.customise.tool == CustomiseTool::Pick;
+            layout.filter(|_| wanted).and_then(|l| frame.get(l, key))
+        };
+        if let Some(color) = color {
+            self.picked(color);
+        }
+    }
+
+    fn picked(&self, color: Rgb) {
         {
             let mut s = self.state.borrow_mut();
             s.customise.tool = if s.selection.keys().is_empty() {

@@ -123,6 +123,11 @@ impl Signs {
         was != (show_fn, caps, lock)
     }
 
+    /// Ends the picture of the `Fn` layer; whether it was shown.
+    pub fn hide_fn(&mut self) -> bool {
+        std::mem::take(&mut self.show_fn)
+    }
+
     /// The key lock of `board` was turned for `key`.
     pub fn lock_turned(&mut self, board: &DeviceId, key: KeyId) {
         let locked = self.locked.entry(board.clone()).or_default();

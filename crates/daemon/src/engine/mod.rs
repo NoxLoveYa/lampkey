@@ -119,8 +119,14 @@ enum Command {
     Key(KeyId, KeyState),
     /// A keyboard did something by itself.
     Board(BoardEvent),
+    /// The input window gives up a key it had named as down.
+    LetGo(KeyId),
     /// Some key went down: all that is told of a key that nothing needs to know.
     Press,
+    /// Windows says that a key is down.
+    StillHeld,
+    /// No key is down any more.
+    AllUp,
     Power(PowerEvent),
     /// The tray's install item: tells the open GUIs to show provider's consent dialog. `reply`: someone was told.
     OpenInstall {
@@ -130,6 +136,9 @@ enum Command {
     /// Asks whether a timer is armed: lets a test see that a static profile has none.
     #[cfg(test)]
     Armed(Sender<bool>),
+    /// Moves the sleep mode's time on and does what is due then. Answers whether it still has a timer.
+    #[cfg(test)]
+    Pass(Duration, Sender<bool>),
     /// Every USB device present right now; replaces what the engine knew.
     UsbSnapshot(Vec<UsbId>),
     /// A USB device came or went. `present` is the list read right after, `None` when it could not be read.
@@ -194,6 +203,18 @@ impl EngineHandle {
         let _ = self.tx.send(Command::Press);
     }
 
+    pub fn let_go(&self, key: KeyId) {
+        let _ = self.tx.send(Command::LetGo(key));
+    }
+
+    pub fn still_held(&self) {
+        let _ = self.tx.send(Command::StillHeld);
+    }
+
+    pub fn all_up(&self) {
+        let _ = self.tx.send(Command::AllUp);
+    }
+
     pub fn power(&self, event: PowerEvent) {
         let _ = self.tx.send(Command::Power(event));
     }
@@ -215,6 +236,15 @@ impl EngineHandle {
         let (reply, wait) = mpsc::channel();
         self.tx
             .send(Command::Armed(reply))
+            .expect("the engine runs");
+        wait.recv().expect("the engine answers")
+    }
+
+    #[cfg(test)]
+    pub fn pass(&self, by: Duration) -> bool {
+        let (reply, wait) = mpsc::channel();
+        self.tx
+            .send(Command::Pass(by, reply))
             .expect("the engine runs");
         wait.recv().expect("the engine answers")
     }
@@ -320,6 +350,10 @@ struct InputState {
     needs: KeyNeeds,
     /// Keys physically down, from the events since the registration.
     down: BTreeSet<KeyId>,
+    /// Some key was pressed that is not named, and nothing has said yet that all are up (the sleep mode).
+    unnamed: bool,
+    /// When a key was last pressed or released, or Windows last said that one is held.
+    vouched: Option<Instant>,
     /// When the keys down are asked about next; stale while none is.
     check_at: Option<Instant>,
 }
@@ -382,8 +416,8 @@ struct Engine {
     sleep: Sleep,
     pause: PauseState,
     was_paused: bool,
-    /// The brightness and the step of the sleep mode the boards were last sent at.
-    factor_sent: (f32, u32),
+    /// The brightness the boards were last sent at.
+    factor_sent: f32,
     /// The latest frame write error of the request being handled.
     write_error: Option<String>,
     /// The boards a frame write found gone since the last key: nothing is pushed while all is well.
@@ -411,7 +445,7 @@ impl Engine {
             input: InputState::default(),
             pause: PauseState::default(),
             was_paused: false,
-            factor_sent: (f32::NAN, 0),
+            factor_sent: f32::NAN,
             write_error: None,
             lost: Vec::new(),
             fine_timer: false,
@@ -515,12 +549,24 @@ impl Engine {
                     self.heard(|engine| engine.on_key(key, state));
                     continue;
                 }
+                Command::LetGo(key) => {
+                    self.heard(|engine| engine.on_let_go(key));
+                    continue;
+                }
                 Command::Press => {
                     self.heard(Self::on_press);
                     continue;
                 }
                 Command::Board(event) => {
                     self.on_board_event(event);
+                    continue;
+                }
+                Command::StillHeld => {
+                    self.heard(Self::on_still_held);
+                    continue;
+                }
+                Command::AllUp => {
+                    self.input.unnamed = false;
                     continue;
                 }
                 Command::Power(event) => self.on_power(event),
@@ -533,6 +579,16 @@ impl Engine {
                 Command::Armed(reply) => {
                     let armed = self.next_wake().is_some() || self.signs.next_check().is_some();
                     let _ = reply.send(armed);
+                    continue;
+                }
+                #[cfg(test)]
+                Command::Pass(by, reply) => {
+                    self.sleep.age(by);
+                    self.input.vouched = self.input.vouched.map(|at| at - by);
+                    self.run_due();
+                    let timed = self.sleep.next(self.profiles.settings()).is_some()
+                        || self.next_mouse_ask().is_some();
+                    let _ = reply.send(timed);
                     continue;
                 }
                 Command::UsbSnapshot(present) => {
@@ -620,6 +676,7 @@ impl Engine {
             self.release_all();
             return;
         }
+        self.leave_lit();
         for slot in &mut self.slots {
             if let SlotState::Loaded(provider) = mem::replace(&mut slot.state, SlotState::Unloaded)
             {

@@ -12,12 +12,14 @@ pub const UNIT: Duration = Duration::from_secs(60);
 const DIM: f32 = 0.15;
 /// A fade down takes this part of a unit, 2 s of a minute; the light comes back in a quarter of that.
 const FADE_PART: u32 = 30;
-/// Between two steps of a fade.
-const STEP: Duration = Duration::from_millis(16);
+/// Between two steps of a fade, on a board that takes frames that often.
+pub const STEP: Duration = Duration::from_millis(16);
 /// How often it is asked whether the mouse moved, while the light is down.
 const ASK: Duration = Duration::from_millis(200);
 /// Input this close after the last known one is that one: the clock of Windows moves in steps of up to 16 ms.
 const SAME: Duration = Duration::from_millis(100);
+/// How many units a key that is down counts with no word of it: no change of it, and Windows not saying it is held.
+const HOLD: u32 = 10;
 /// The part of a wave that one key takes to change.
 const SOFT: f32 = 0.45;
 
@@ -29,9 +31,10 @@ struct Fade {
     from: f32,
     start: Instant,
     takes: Duration,
-    next: Instant,
     /// 0 to 1.
     done: f32,
+    /// It began in the middle of the one before.
+    turns: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,12 +52,14 @@ pub struct Sleep {
     light: Light,
     fade: Option<Fade>,
     fades: u32,
-    /// Counts what changed the light: another number, another frame to send.
-    steps: u32,
-    /// The key that last brought the light back. `None`: something else did.
+    /// Changes when a fade ends or the light jumps: a frame made before holds another light.
+    revision: u32,
+    /// The key that is bringing the light back. `None`: something else does, or nothing.
     woke: Option<KeyId>,
     /// When it was last asked whether the mouse moved.
     asked: Option<Instant>,
+    /// Whether there is a keyboard to put to sleep. Without one nothing is timed or asked.
+    attended: bool,
 }
 
 impl Sleep {
@@ -65,9 +70,46 @@ impl Sleep {
             light: Light::Full,
             fade: None,
             fades: 0,
-            steps: 0,
+            revision: 0,
             woke: None,
             asked: None,
+            attended: true,
+        }
+    }
+
+    /// Whether a keyboard is there to be lit. When the last one goes, the light is full again and every timer
+    /// ends; the first one back finds it so, and the time starts anew.
+    pub fn attend(&mut self, board: bool, now: Instant) {
+        if board == self.attended {
+            return;
+        }
+        self.attended = board;
+        self.full_at_once();
+        self.seen = now;
+        self.asked = None;
+    }
+
+    /// The full light with no fade, whatever it was. Whether that changes anything.
+    pub fn full_at_once(&mut self) -> bool {
+        let changes = self.light != Light::Full || self.fade.is_some();
+        if changes {
+            self.light = Light::Full;
+            self.fade = None;
+            self.woke = None;
+            self.revision = self.revision.wrapping_add(1);
+        }
+        changes
+    }
+
+    /// Tests move the time on by making all that happened older.
+    #[cfg(test)]
+    pub fn age(&mut self, by: Duration) {
+        self.seen -= by;
+        if let Some(fade) = &mut self.fade {
+            fade.start -= by;
+        }
+        if let Some(asked) = &mut self.asked {
+            *asked -= by;
         }
     }
 
@@ -84,12 +126,17 @@ impl Sleep {
         self.fade.is_some()
     }
 
-    pub fn steps(&self) -> u32 {
-        self.steps
+    pub fn revision(&self) -> u32 {
+        self.revision
     }
 
     pub fn woke(&self) -> Option<KeyId> {
         self.woke
+    }
+
+    /// What is left of every key's light, while all have the same: no fade is under way.
+    pub fn even(&self) -> Option<f32> {
+        self.fade.is_none().then(|| self.goal())
     }
 
     fn goal(&self) -> f32 {
@@ -110,6 +157,9 @@ impl Sleep {
             self.light
         );
         self.light = light;
+        if light != Light::Full {
+            self.woke = None;
+        }
         self.fades += 1;
         let down = self.unit / FADE_PART;
         self.fade = Some(Fade {
@@ -117,22 +167,36 @@ impl Sleep {
             from,
             start: now,
             takes: if light == Light::Full { down / 4 } else { down },
-            next: now + STEP,
             done: 0.0,
+            turns: self.fade.is_some(),
         });
     }
 
-    fn step(&mut self, now: Instant) {
+    /// Ends a fade where it was going, when nothing is to move.
+    pub fn settle(&mut self) {
+        if self.fade.take().is_some() {
+            self.woke = None;
+            self.revision = self.revision.wrapping_add(1);
+        }
+    }
+
+    /// Puts the fade where it stands at `now`: steps that nobody made a frame for are left out.
+    pub fn advance(&mut self, now: Instant) {
         let Some(fade) = &mut self.fade else { return };
         let gone = now.saturating_duration_since(fade.start).as_secs_f32();
         let t = gone / fade.takes.as_secs_f32();
-        self.steps = self.steps.wrapping_add(1);
         if t >= 1.0 {
             self.fade = None;
+            self.woke = None;
+            self.revision = self.revision.wrapping_add(1);
             return;
         }
         fade.done = t;
-        fade.next = now + STEP;
+    }
+
+    /// Whether a key that is down still counts, when the last word of it came at `vouched`.
+    pub fn holds(&self, vouched: Instant, now: Instant) -> bool {
+        now.saturating_duration_since(vouched) < self.unit * HOLD
     }
 
     /// Someone is there, who pressed `key`. Whether the light must come back.
@@ -149,7 +213,7 @@ impl Sleep {
     /// When it is to be asked whether the mouse moved: as the light would go down, and again and again while it is
     /// down. `None`: never, or not before a key.
     pub fn next_ask(&self, settings: &Settings) -> Option<Instant> {
-        if !settings.wake_mouse || !Self::wanted(settings) {
+        if !self.attended || !settings.wake_mouse || !Self::wanted(settings) {
             return None;
         }
         match self.light {
@@ -181,6 +245,9 @@ impl Sleep {
 
     /// Brings the light in line with the time. `held`: a key is down, so someone is there.
     pub fn update(&mut self, settings: &Settings, held: bool, now: Instant) {
+        if !self.attended {
+            return;
+        }
         if held {
             self.seen = now;
         }
@@ -193,17 +260,21 @@ impl Sleep {
             Light::Full
         };
         self.go(light, now);
-        self.step(now);
+        self.advance(now);
     }
 
-    /// When the light changes next by itself. `None`: only a key changes it, and nothing is armed.
+    /// When the light changes next by itself, or a fade ends; the frames in between are the boards' own business.
+    /// `None`: only a key changes it, and nothing is armed.
     pub fn next(&self, settings: &Settings) -> Option<Instant> {
+        if !self.attended {
+            return None;
+        }
         let changes = match self.light {
             Light::Off => None,
             Light::Dim => self.at(settings, settings.off_after),
             Light::Full => self.first_change(settings),
         };
-        [changes, self.fade.map(|f| f.next)]
+        [changes, self.fade.map(|f| f.start + f.takes)]
             .into_iter()
             .flatten()
             .min()
@@ -283,10 +354,14 @@ impl Levels {
             self.now.resize(self.places.len(), goal);
             return &self.now;
         };
-        // A board that came in the middle of it.
-        self.now.resize(self.places.len(), fade.from);
         if self.fade != fade.number {
+            // Turned round in the middle: each key goes on from where it is. Else all start alike, also on a board
+            // that was not asked since an earlier fade.
+            if !(fade.turns && self.fade.wrapping_add(1) == fade.number) {
+                self.now.clear();
+            }
             self.fade = fade.number;
+            self.now.resize(self.places.len(), fade.from);
             self.from.clone_from(&self.now);
         }
         let back = sleep.light == Light::Full;
@@ -363,10 +438,11 @@ mod tests {
             !sleep.seen(now, Some(KeyId::KeyB)),
             "it is on its way already"
         );
-        assert_eq!(sleep.next(&settings), Some(now + STEP));
+        assert_eq!(sleep.next(&settings), Some(now + UNIT / FADE_PART / 4));
         assert_eq!(sleep.woke(), Some(KeyId::KeyA), "the first one did it");
         sleep.update(&settings, false, now + UNIT / FADE_PART);
         assert!(!sleep.fading());
+        assert_eq!(sleep.woke(), None, "done with once the light is back");
         assert_eq!(sleep.next(&settings), Some(now + UNIT * 5));
         sleep.update(&settings, true, now + UNIT * 6);
         assert_eq!(sleep.light, Light::Full, "a key is held");
@@ -445,6 +521,20 @@ mod tests {
             sleep.update(&settings, false, key + Duration::from_millis(500));
             assert_eq!(board.at(&sleep, effect, None), [1.0; 9]);
         }
+    }
+
+    #[test]
+    fn a_fade_that_follows_an_ended_one_starts_from_its_even_light() {
+        let settings = times(5, 10);
+        let (mut sleep, mut board) = (Sleep::new(UNIT), board());
+        let dim = sleep.seen + UNIT * 5;
+        sleep.update(&settings, false, dim);
+        sleep.update(&settings, false, dim + Duration::from_millis(500));
+        assert!(board.at(&sleep, SleepEffect::Fade, None)[0] > DIM);
+        // It ends with no frame asked for, and the next one begins.
+        sleep.update(&settings, false, dim + UNIT / FADE_PART);
+        sleep.update(&settings, false, dim + UNIT * 5);
+        assert_eq!(board.at(&sleep, SleepEffect::Fade, None), [DIM; 9]);
     }
 
     #[test]

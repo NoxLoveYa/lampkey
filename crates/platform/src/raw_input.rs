@@ -14,6 +14,11 @@
 //! When a refused report or such a notice leaves them shut, it asks a few times more, as no other may follow.
 
 use std::{collections::BTreeMap, io, time::Duration};
+#[cfg(any(windows, test))]
+use std::{
+    sync::{Mutex, PoisonError},
+    time::Instant,
+};
 
 use led_core::{BoardEvent, KeyId, KeyState};
 
@@ -50,32 +55,55 @@ pub fn idle() -> Option<Duration> {
         if unsafe { GetLastInputInfo(&mut last) } == 0 {
             return None;
         }
-        // SAFETY: takes nothing. Both count milliseconds in 32 bits, which start over after 49 days.
+        // SAFETY: takes nothing.
         let now = unsafe { GetTickCount() };
-        Some(Duration::from_millis(now.wrapping_sub(last.dwTime).into()))
+        static KNOWN: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
+        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        Some(since_input(&mut known, last.dwTime, now, Instant::now()))
     }
     #[cfg(not(windows))]
     None
 }
 
+/// The time since the input at `tick`. Both counts are milliseconds in 32 bits, which start over after 49.7 days, so
+/// that an old input looks recent again: one that was `known` before is as old as it was then, and older since.
+#[cfg(any(windows, test))]
+fn since_input(
+    known: &mut Option<(u32, Instant)>,
+    tick: u32,
+    now_tick: u32,
+    now: Instant,
+) -> Duration {
+    if let Some((_, at)) = known.filter(|&(last, _)| last == tick) {
+        return now.saturating_duration_since(at);
+    }
+    let idle = Duration::from_millis(now_tick.wrapping_sub(tick).into());
+    *known = now.checked_sub(idle).map(|at| (tick, at));
+    idle
+}
+
 /// What the window is asked for: the sum of what needs keys. Raw Input is registered while anything is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct KeyNeeds {
-    /// Every press and release with its key: reactive effects, the lights for the `Fn` layer and locked keys, the sleep
-    /// mode and the GUI's live preview.
+    /// Every press and release with its key: reactive effects, the lights for the `Fn` layer and locked keys and the
+    /// GUI's live preview.
     pub every_key: bool,
     /// The Caps Lock light: that key's presses and releases, and of any other only that one was pressed.
     pub caps_lock: bool,
+    /// The sleep mode: that some key was pressed, that Windows says one is still held and that all are up again;
+    /// which keys is not said.
+    pub activity: bool,
 }
 
 impl KeyNeeds {
     pub const ALL: Self = Self {
         every_key: true,
         caps_lock: true,
+        activity: true,
     };
 
     pub fn any(self) -> bool {
-        self.every_key || self.caps_lock
+        self.every_key || self.caps_lock || self.activity
     }
 
     /// What is passed on of a change of `key`. Which key it was goes no further unless something needs it.
@@ -84,7 +112,7 @@ impl KeyNeeds {
         if self.every_key || (self.caps_lock && key == KeyId::CapsLock) {
             Some(Heard::Key(key, state))
         } else {
-            (self.caps_lock && state == KeyState::Down).then_some(Heard::Press)
+            ((self.caps_lock || self.activity) && state == KeyState::Down).then_some(Heard::Press)
         }
     }
 }
@@ -93,8 +121,15 @@ impl KeyNeeds {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Heard {
     Key(KeyId, KeyState),
+    /// The window gives up a key it had named as down, as not every key was wanted for a moment: it is up for whoever
+    /// took the press, but nobody did anything.
+    LetGo(KeyId),
     /// Some key was pressed; which one is not said.
     Press,
+    /// Asked by [`RawInputHandle::check_held`], Windows says that a key is down.
+    Held,
+    /// No key is down any more.
+    AllUp,
 }
 
 const VK_PAUSE: u16 = 0x13;
@@ -251,7 +286,7 @@ fn extended(code: u8) -> Option<KeyId> {
 }
 
 /// Raw Input names Shift, Ctrl and Alt without their side; asked as such, the other side would count as this one.
-fn side_vkey(key: KeyId, vkey: u16) -> u16 {
+pub(crate) fn side_vkey(key: KeyId, vkey: u16) -> u16 {
     match key {
         KeyId::ShiftLeft => 0xA0,
         KeyId::ShiftRight => 0xA1,
@@ -295,6 +330,11 @@ impl KeyTracker {
 
     pub fn holds(&self, key: KeyId) -> bool {
         self.down.contains_key(&key)
+    }
+
+    /// The virtual keys Windows knows the keys down by.
+    pub(crate) fn vkeys(&self) -> impl Iterator<Item = u16> {
+        self.down.values().copied()
     }
 
     /// The keys down.
@@ -372,7 +412,8 @@ impl RawInputHandle {
     }
 
     /// Makes the window ask Windows about each key it saw go down, and report `Up` for those no longer held (see
-    /// [`KeyTracker::release_missing`]). Posted to the window.
+    /// [`KeyTracker::release_missing`]). For the sleep mode it also says whether one is held or none is down. Posted
+    /// to the window.
     pub fn check_held(&self) {
         #[cfg(windows)]
         imp::post_check_held(self.hwnd);
@@ -463,8 +504,9 @@ mod imp {
     // The bits of `Control::needs`.
     const EVERY_KEY: u8 = 1;
     const CAPS_LOCK: u8 = 2;
+    const ACTIVITY: u8 = 4;
     /// Every key stopped being wanted since the window last looked, if only for a moment.
-    const LAPSED: u8 = 4;
+    const LAPSED: u8 = 8;
     const USAGE_PAGE_GENERIC: u16 = 0x01;
     const USAGE_KEYBOARD: u16 = 0x06;
     const RI_KEY_BREAK: u16 = 1;
@@ -536,21 +578,41 @@ mod imp {
                 }
                 (self.on_key)(heard);
             }
-        }
-
-        /// Says `Up` for every key passed on as down, whatever is wanted by now. The engine forgot its keys when it
-        /// stopped wanting them all, but may since want them again and have taken a press that was still on its way.
-        fn let_go(&mut self) {
-            for key in mem::take(&mut self.said) {
-                (self.on_key)(Heard::Key(key, KeyState::Up));
+            if state == KeyState::Up && self.needs.activity && !self.merge.any_down() {
+                (self.on_key)(Heard::AllUp);
             }
         }
 
-        /// The engine asks about the keys it was told are down ([`super::RawInputHandle::check_held`]). For any other
-        /// key down, such as one pressed for the Caps Lock light alone, the window asks by itself, on a timer that
-        /// runs only while there is one.
+        /// Releases the keys that are no longer held, then says for the sleep mode what Windows says of the others.
+        fn check_held(&mut self, held: impl Fn(u16) -> bool) {
+            let up = self.merge.release_missing(&held);
+            self.release(up);
+            if !self.needs.activity {
+                return;
+            }
+            if !self.merge.any_down() {
+                (self.on_key)(Heard::AllUp);
+            } else if self.merge.confirmed(held) {
+                (self.on_key)(Heard::Held);
+            }
+        }
+
+        /// Gives up every key passed on as down, whatever is wanted by now. The engine forgot its keys when it
+        /// stopped wanting them all, but may since want them again and have taken a press that was still on its way.
+        fn let_go(&mut self) {
+            for key in mem::take(&mut self.said) {
+                (self.on_key)(Heard::LetGo(key));
+            }
+        }
+
+        /// One of two asks Windows about the keys down, never both. The engine does while it counts one
+        /// ([`super::RawInputHandle::check_held`]): a key it was told by name, or, for the sleep mode, any that is
+        /// down. Else the window does, for a key that waits for Raw Input's release, such as one pressed for the Caps
+        /// Lock light alone, or one let go on the board whose copy was dropped: on a timer that runs only while there
+        /// is one.
         fn watch_held(&mut self) {
-            let wanted = self.merge.raw_keys().any(|key| !self.said.contains(&key));
+            let engine_asks = !self.said.is_empty() || self.needs.activity && self.merge.any_down();
+            let wanted = !engine_asks && self.merge.raw_keys().next().is_some();
             if wanted == self.held_timer {
                 return;
             }
@@ -882,6 +944,9 @@ mod imp {
             if needs.caps_lock {
                 bits |= CAPS_LOCK;
             }
+            if needs.activity {
+                bits |= ACTIVITY;
+            }
             // A lapse stays noted until the window takes it, whatever is asked for after it.
             let _ = self
                 .needs
@@ -902,6 +967,7 @@ mod imp {
             let needs = KeyNeeds {
                 every_key: bits & EVERY_KEY != 0,
                 caps_lock: bits & CAPS_LOCK != 0,
+                activity: bits & ACTIVITY != 0,
             };
             (needs, bits & LAPSED != 0)
         }
@@ -1193,8 +1259,7 @@ mod imp {
         with_state(|state| {
             // SAFETY: takes any virtual key; negative (the high bit) means it is down now.
             let held = |vkey: u16| unsafe { GetAsyncKeyState(vkey.into()) } < 0;
-            let up = state.merge.release_missing(held);
-            state.release(up);
+            state.check_held(held);
         });
     }
 
@@ -1516,6 +1581,7 @@ mod imp {
             let caps_only = KeyNeeds {
                 every_key: false,
                 caps_lock: true,
+                activity: false,
             };
             want(window.hwnd, caps_only);
             assert_eq!(keyboards(), 1);
@@ -1554,6 +1620,7 @@ mod imp {
         const CAPS_ONLY: KeyNeeds = KeyNeeds {
             every_key: false,
             caps_lock: true,
+            activity: false,
         };
         /// F24's virtual key: no keyboard here holds it, so Windows answers that it is up.
         const NOT_HELD: u16 = 0x87;
@@ -1578,7 +1645,7 @@ mod imp {
         /// earlier reaches it: that press must be followed by its release.
         #[test]
         fn every_press_passed_on_is_let_go_when_the_engine_stops_wanting_every_key() {
-            use KeyState::{Down, Up};
+            use KeyState::Down;
             let _one = registration();
             let a = |state| Heard::Key(KeyId::KeyA, state);
             for between in [CAPS_ONLY, KeyNeeds::default()] {
@@ -1592,7 +1659,8 @@ mod imp {
                     }
                     control.set_needs(KeyNeeds::ALL);
                     take(window.hwnd, &control);
-                    assert_eq!(*seen.borrow(), [a(Down), a(Up)], "{between:?} {wakes}");
+                    let gone = Heard::LetGo(KeyId::KeyA);
+                    assert_eq!(*seen.borrow(), [a(Down), gone], "{between:?} {wakes}");
                 }
                 // Held all along and let go while not every key is wanted: nothing more is owed.
                 let (window, control, seen) = filter_window();
@@ -1600,7 +1668,8 @@ mod imp {
                 control.set_needs(between);
                 take(window.hwnd, &control);
                 raw(KeyId::KeyA, true);
-                assert_eq!(*seen.borrow(), [a(Down), a(Up)], "{between:?}");
+                let gone = Heard::LetGo(KeyId::KeyA);
+                assert_eq!(*seen.borrow(), [a(Down), gone], "{between:?}");
             }
         }
 
@@ -1614,7 +1683,7 @@ mod imp {
         /// leave the key down here, and its next press dropped as a repeat.
         #[test]
         fn a_lost_release_of_a_key_the_engine_does_not_know_of_is_found_by_the_window() {
-            use KeyState::{Down, Up};
+            use KeyState::Down;
             let _one = registration();
             let (window, control, seen) = filter_window();
             assert!(no_held_timer(&window), "no key is down");
@@ -1635,12 +1704,86 @@ mod imp {
                 *seen.borrow(),
                 [
                     key(KeyId::KeyA, Down),
-                    key(KeyId::KeyA, Up),
+                    Heard::LetGo(KeyId::KeyA),
                     Heard::Press,
                     Heard::Press,
                     key(KeyId::KeyA, Down),
                 ]
             );
+        }
+
+        /// The board reports first, so Raw Input's copy is dropped; an elevated window then takes Raw Input's release.
+        #[test]
+        fn a_lost_release_of_a_dropped_copy_is_found_by_the_window() {
+            use KeyState::{Down, Up};
+            let _one = registration();
+            let (window, _control, seen) = filter_window();
+            with_state(|s| {
+                (s.locked, s.lit) = (false, Some(true));
+                s.asks = Asks {
+                    session_locked: || Some(false),
+                    on_console: || true,
+                    on_default: || true,
+                };
+                s.device_path = |_| Some(PATH.to_owned());
+                s.physical = |_| Some(1);
+                s.merge.open(7, Some(1));
+            });
+            send(&window, WM_BOARD_KEY, 7, 0x04 | BOARD_DOWN);
+            raw(KeyId::KeyA, false);
+            send(&window, WM_BOARD_KEY, 7, 0x04);
+            // Raw Input's release never comes.
+            handle_next(&window, WM_TIMER, WM_TIMER);
+            assert!(no_held_timer(&window), "no key is down any more");
+            raw(KeyId::KeyA, false);
+            let a = |state| Heard::Key(KeyId::KeyA, state);
+            // All are up as the board lets go, and again as the dropped copy is forgotten.
+            let up = Heard::AllUp;
+            assert_eq!(*seen.borrow(), [a(Down), a(Up), up, up, a(Down)]);
+        }
+
+        #[test]
+        fn the_sleep_mode_hears_that_a_key_is_held_and_that_all_are_up_but_not_which() {
+            let _one = registration();
+            let seen = Rc::new(RefCell::new(Vec::new()));
+            let sink = Rc::clone(&seen);
+            let on_key: OnKey = Box::new(move |heard| sink.borrow_mut().push(heard));
+            let window = Window::new(Vec::new(), on_key, no_event()).unwrap();
+            let needs = KeyNeeds {
+                activity: true,
+                ..KeyNeeds::default()
+            };
+            want(window.hwnd, needs);
+            assert_eq!(keyboards(), 1);
+            let take = || std::mem::take(&mut *seen.borrow_mut());
+            with_state(|s| {
+                (s.locked, s.lit) = (false, Some(true));
+                s.asks = Asks {
+                    session_locked: || Some(false),
+                    on_console: || true,
+                    on_default: || true,
+                };
+                s.raw_key(KeyId::KeyZ, 0x5A, false, ptr::null_mut());
+                s.check_held(|vkey| vkey == 0x5A);
+            });
+            assert_eq!(take(), [Heard::Press, Heard::Held]);
+            assert!(no_held_timer(&window), "the engine asks about this one");
+            with_state(|s| s.raw_key(KeyId::KeyZ, 0x5A, true, ptr::null_mut()));
+            assert_eq!(take(), [Heard::AllUp]);
+            // A release that Windows alone knows of.
+            with_state(|s| {
+                s.raw_key(KeyId::KeyZ, 0x5A, false, ptr::null_mut());
+                s.check_held(|_| false);
+            });
+            assert_eq!(take().last(), Some(&Heard::AllUp));
+            // A key only a board reports, as under an elevated window: down, but nothing to ask Windows about.
+            with_state(|s| {
+                s.merge.open(7, Some(1));
+                s.board_key(7, 0x04, true);
+                take();
+                s.check_held(|_| true);
+            });
+            assert_eq!(take(), []);
         }
 
         #[test]
@@ -2449,6 +2592,24 @@ mod tests {
             "the release is forgotten"
         );
         assert_eq!(tracker.update(KeyId::KeyA, 0, false), Some(KeyState::Down));
+    }
+
+    #[test]
+    fn an_old_input_stays_old_when_the_tick_count_has_started_over() {
+        let mut known = None;
+        let start = Instant::now() + Duration::from_secs(3600);
+        let minute = Duration::from_secs(60);
+        assert_eq!(since_input(&mut known, 1000, 61_000, start), minute);
+        // 49.7 days on, the count is half a second past that same input.
+        let wrap = Duration::from_millis(1 << 32);
+        let later = start + wrap - minute + Duration::from_millis(500);
+        assert_eq!(
+            since_input(&mut known, 1000, 1500, later),
+            wrap + Duration::from_millis(500)
+        );
+        // A new input counts from itself.
+        let idle = since_input(&mut known, 2000, 2500, later + Duration::from_secs(1));
+        assert_eq!(idle, Duration::from_millis(500));
     }
 
     #[test]

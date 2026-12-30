@@ -29,6 +29,8 @@ use crate::client::Client;
 const RED: Rgb = Rgb::new(255, 0, 0);
 const GREEN: Rgb = Rgb::new(0, 255, 0);
 const BLUE: Rgb = Rgb::new(0, 0, 255);
+/// What the sleep mode counts in here: long, so that only a test moves it on.
+const UNIT: Duration = Duration::from_secs(10);
 /// The profile made on first start, which every plugged board shows until another is chosen.
 const DEFAULT_COLOR: Rgb = Rgb::new(0x60, 0xb6, 0xfa);
 
@@ -74,7 +76,7 @@ impl Rig {
             config.settings_file = Some(cfg.join("settings.json"));
             config.host = host.clone();
             config.held_check = Duration::from_millis(5);
-            config.sleep_unit = Duration::from_millis(150);
+            config.sleep_unit = UNIT;
             if let Some(renderer) = renderer {
                 config.renderer = renderer;
             }

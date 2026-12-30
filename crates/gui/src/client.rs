@@ -49,8 +49,8 @@ enum Queued<T> {
 /// A request written and not yet answered.
 struct Waiting<T> {
     tag: T,
-    /// Told when the answer comes: a [`Client::flush`] waits for this one.
-    flush: Option<mpsc::Sender<()>>,
+    /// Told when the answer comes: each [`Client::flush`] that waits for this one.
+    flushes: Vec<mpsc::Sender<()>>,
 }
 
 impl<T: Send + 'static> Client<T> {
@@ -84,9 +84,9 @@ impl<T: Send + 'static> Client<T> {
                                 .unwrap_or_else(|e| e.into_inner())
                                 .pop_front();
                             match waited {
-                                Some(Waiting { tag, flush }) => {
+                                Some(Waiting { tag, flushes }) => {
                                     read_sink(Incoming::Reply(tag, reply));
-                                    if let Some(flush) = flush {
+                                    for flush in flushes {
                                         let _ = flush.send(());
                                     }
                                 }
@@ -119,7 +119,7 @@ impl<T: Send + 'static> Client<T> {
                         Queued::Answered(done) => {
                             let mut waiting = waiting.lock().unwrap_or_else(|e| e.into_inner());
                             match waiting.back_mut() {
-                                Some(last) => last.flush = Some(done),
+                                Some(last) => last.flushes.push(done),
                                 // Empty because all is answered, not because the reader gave up.
                                 None if !closed.load(Ordering::SeqCst) => {
                                     let _ = done.send(());
@@ -133,7 +133,10 @@ impl<T: Send + 'static> Client<T> {
                     waiting
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .push_back(Waiting { tag, flush: None });
+                        .push_back(Waiting {
+                            tag,
+                            flushes: Vec::new(),
+                        });
                     match write_frame(&mut writer, &request) {
                         Ok(()) => {}
                         // Checked before any byte is written: the pipe is intact, only this request fails.
@@ -391,6 +394,22 @@ mod tests {
         assert!(!client.flush(Duration::from_millis(50)), "not answered");
         write_frame(&mut daemon_out, &Response::Devices(vec![])).unwrap();
         assert!(client.flush(WAIT));
+
+        // Two that wait for one answer are both told. The request after them says that both are queued.
+        client.send(Request::ListDevices, "shared");
+        let waiters = [(); 2].map(|()| {
+            let (done, answered) = mpsc::channel();
+            client.requests.send(Queued::Answered(done)).unwrap();
+            answered
+        });
+        client.send(Request::ListDevices, "after");
+        read_frame::<_, Request>(&mut daemon_in).unwrap();
+        read_frame::<_, Request>(&mut daemon_in).unwrap();
+        write_frame(&mut daemon_out, &Response::Devices(vec![])).unwrap();
+        for answered in waiters {
+            answered.recv_timeout(WAIT).unwrap();
+        }
+        write_frame(&mut daemon_out, &Response::Devices(vec![])).unwrap();
 
         // A daemon that goes is no reason to wait.
         client.send(Request::ListDevices, "late");
