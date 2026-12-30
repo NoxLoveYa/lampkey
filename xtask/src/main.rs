@@ -4,6 +4,7 @@
 //! - `catalog-sign [--bump] [--check-artifacts] [--key-file <file>]`: sign `catalog/catalog.json`.
 //! - `catalog-verify`: check `catalog/catalog.json` against its `.minisig` and the key compiled into the app.
 //! - `presets check|index [options]`: validate `presets/` and regenerate `presets/index.json`.
+//! - `layouts [--out <file>] [<file or folder>...]`: check the keyboard layouts and draw them on one page (`layouts_task`).
 //! - `fx-lab`: write `mockup/fx-lab/index.html`, the page to judge the presets with scenes.
 //! - `site`: build the effects as WebAssembly and gather layouts and presets into `site/gen/` for the project site.
 //! - `switches check|index [options]`: check the `switches/` files, and write `switches/index.json` (`switches/README.md`).
@@ -13,6 +14,7 @@ mod folder;
 mod fx_lab_task;
 mod index_bot;
 mod layer_roles;
+mod layouts_task;
 mod presets_task;
 mod site_data;
 mod site_pages;
@@ -26,6 +28,7 @@ fn main() -> ExitCode {
     let result = match args.split_first() {
         Some((task, rest)) if task == "presets" => presets_task::run(rest).map_err(Into::into),
         Some((task, rest)) if task == "switches" => switches_task::run(rest).map_err(Into::into),
+        Some((task, rest)) if task == "layouts" => layouts_task::run(rest),
         _ => {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             match args.as_slice() {
@@ -35,7 +38,7 @@ fn main() -> ExitCode {
                 ["site"] => site_task::run(),
                 ["fx-lab"] => fx_lab_task::run(),
                 _ => Err(
-                    "usage: cargo xtask catalog-keygen <dir> | catalog-sign [--bump] [--check-artifacts] [--key-file <file>] | catalog-verify | presets <check|index> [options] | switches <check|index> [options] | site | fx-lab"
+                    "usage: cargo xtask catalog-keygen <dir> | catalog-sign [--bump] [--check-artifacts] [--key-file <file>] | catalog-verify | presets <check|index> [options] | switches <check|index> [options] | layouts [--out <file>] [<file or folder>...] | site | fx-lab"
                         .into(),
                 ),
             }

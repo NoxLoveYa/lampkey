@@ -89,7 +89,7 @@ for (let i = 0; i < 50; i++) engine.preview(aurora, layout).free();
   const fitted = engine.preview(paint, target, source);
   const after = fitted.render(1100);
   assert.notEqual(lit(after, 'Space'), '0,0,0', 'Space takes the colour of the half under it');
-  assert.equal(lit(after, 'ContextMenu'), '0,0,255', 'Fn lands on the key in its spot');
+  assert.equal(lit(after, 'ControlRight'), '0,0,255', 'Fn lands on the key in its spot');
   assert.equal(lit(after, 'KeyW'), '255,255,255');
   fitted.free();
   assert.throws(() => engine.preview(paint, target, '{}'), Error);

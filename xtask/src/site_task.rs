@@ -3,8 +3,8 @@
 //! `site/layouts` first, then the vendors') with an index, the provider `catalog.json`, and the
 //! repo's `presets/` folder when it has one, its index with what each preset is made of, and the
 //! list of effects (`site_data.rs`). It also writes the pages of the site, one HTML file per
-//! section of `site/template.html` (`site_pages.rs`), next to the template; they are not committed
-//! either.
+//! section of `site/template.html` (`site_pages.rs`), next to the template, and the page with the
+//! drawings of all keyboards (`layouts_task`); they are not committed either.
 
 use std::{
     error::Error,
@@ -59,7 +59,8 @@ pub fn run() -> Res<()> {
     )?;
     written.push("effects.json".to_string());
 
-    let pages = crate::site_pages::write_pages(&root.join("site"))?;
+    let mut pages = crate::site_pages::write_pages(&root.join("site"))?;
+    pages.extend(crate::layouts_task::write_site(&root)?);
 
     for name in &written {
         println!("site/gen/{name}");

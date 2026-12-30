@@ -1,0 +1,130 @@
+/* The page of all keyboard layouts (keyboards.html, js/keyboards.js), here and in the file `cargo xtask layouts` writes.
+   Tokens: base.css; controls: controls.css. The drawings are measured drawings: one line width, figures in --mono, and
+   colour for two things only, a light and an error. */
+
+.kb {
+  --stroke: #857e75; /* the outline of a cap */
+  --faint: rgb(246 243 238 / .065); /* the unit grid */
+  --cap: #262421;
+  --lamp: #ffb52e; /* both from the mark */
+  --bad: #ff6b83;
+  background: var(--page);
+}
+.kb main { max-width: 1560px; min-height: 100svh; margin-inline: auto; padding: calc(var(--top) + 26px) var(--edge) 34px; overflow: visible; }
+.kb:not(:has(.nav)) main { padding-top: 40px; }
+
+.kb-head { display: grid; gap: 14px; margin-bottom: 30px; }
+.kb-head h1 { font-size: clamp(38px, 4.3vw, 68px); }
+.kb-head .lead { max-width: 60ch; }
+.kb code { font: 500 .86em/1 var(--mono); }
+.kb-wait { padding: 60px 0; }
+
+/* ---- the controls -------------------------------------------------------------------------------------------------- */
+.kb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-bottom: 26px; }
+.kb-pick { position: relative; display: inline-flex; align-items: center; gap: 12px; color: var(--soft); font-size: var(--t-small); }
+.kb-pick select { appearance: none; width: 290px; max-width: 100%; padding-right: 42px; text-overflow: ellipsis; }
+.kb-pick option { background: var(--pop); color: var(--ink); font-weight: 500; }
+.kb-pick svg { position: absolute; right: 15px; top: 50%; width: 16px; height: 16px; translate: 0 -50%; color: var(--ink); pointer-events: none; }
+.kb-variants { min-width: 0; margin: 0; border: 0; }
+.kb-shows { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
+
+/* ---- one drawing --------------------------------------------------------------------------------------------------- */
+.kb svg.kb-draw { display: block; overflow: visible; }
+.kb-draw text { fill: var(--ink); font-family: var(--sans); font-weight: 600; pointer-events: none; }
+.kb-draw .cap-line { fill: var(--cap); stroke: var(--stroke); }
+.kb-draw .part { fill: transparent; }
+.kb-draw .join { stroke: var(--stroke); stroke-dasharray: 3 3; }
+/* a cap's arrow, in the weight of the letters */
+.kb-draw .arrow { fill: none; stroke: var(--ink); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.kb-draw .id { fill: var(--soft); font-weight: 500; }
+.kb-draw .num { fill: var(--soft); font-family: var(--mono); font-weight: 500; }
+.kb-draw .lamp { fill: var(--lamp); }
+.kb-draw .grid { stroke: var(--faint); }
+.kb-draw .rule { stroke: var(--stroke); fill: none; }
+.kb-draw .tip { fill: var(--stroke); }
+.kb-draw .bubble { fill: var(--ink); }
+.kb-draw .bubble + text { fill: var(--on-ink); font-family: var(--sans); font-weight: 700; }
+.kb-draw .bubble.error { fill: var(--bad); }
+
+.kb-key { cursor: pointer; outline: 0; }
+.kb-key:hover :is(.cap-line, .part) { fill: var(--tone-2); }
+.kb-key.is-lit :is(.cap-line, .part), .kb-key:focus-visible :is(.cap-line, .part) { stroke: var(--ink); stroke-width: 2.5; }
+.kb-key.is-lit :is(.cap-line, .part) { fill: var(--tone-2); }
+.kb-key[aria-pressed="true"] :is(.cap-line, .part) { fill: var(--ink); stroke: var(--ink); }
+.kb-key[aria-pressed="true"] text { fill: var(--on-ink); }
+.kb-key[aria-pressed="true"] .arrow { stroke: var(--on-ink); }
+
+/* the sheet of one keyboard: the drawing, what the key under the pointer is, and the title block */
+.kb-sheet { overflow: hidden; }
+.kb-scroll { padding: 26px 28px 12px; overflow-x: auto; overscroll-behavior-x: contain; }
+.kb-scroll svg { margin-inline: auto; }
+.kb-read { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 26px; min-height: 58px; padding: 15px 28px; background: var(--tone); font-size: var(--t-small); }
+.kb-read b { font-size: var(--t-body); font-weight: 650; }
+.kb-read span { color: var(--soft); }
+.kb-read i { font: 500 .93em/1 var(--mono); color: var(--ink); }
+.kb-block { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 22px 40px; padding: 24px 28px 26px; }
+.kb-block h2 { font-size: clamp(24px, 2vw, 32px); line-height: 1.08; letter-spacing: -.025em; }
+.kb-block dl { display: flex; flex-wrap: wrap; gap: 14px 38px; margin-top: 18px; }
+.kb-block dt { color: var(--soft); font-size: var(--t-small); }
+.kb-block dd { margin: 0; font-weight: 550; }
+.kb-block dd.fig { font: 500 .88em/1.76 var(--mono); }
+.kb-tick { display: inline-flex; align-items: center; gap: 8px; }
+.kb-tick svg { width: 15px; height: 15px; }
+
+/* ---- what the check says ------------------------------------------------------------------------------------------- */
+.kb-found { margin-top: 44px; }
+.kb-found h2 { font-size: clamp(24px, 2vw, 32px); line-height: 1.1; letter-spacing: -.025em; }
+.kb-found > p { margin-top: 10px; max-width: 68ch; }
+.kb-found ol { display: grid; margin: 16px 0 0; padding: 0; list-style: none; }
+.kb-found li { border-top: 1px solid var(--line); }
+.kb-found li:last-child { border-bottom: 1px solid var(--line); }
+.kb-item { display: grid; grid-template-columns: 26px 1fr; gap: 4px 14px; width: 100%; padding: 15px 10px; border: 0; color: inherit; background: none; font: inherit; text-align: left; }
+button.kb-item { cursor: pointer; }
+button.kb-item:is(:hover, [aria-pressed="true"]) { background: var(--sheet); }
+.kb-item > :not(.kb-no) { grid-column: 2; max-width: 84ch; }
+.kb-no { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 99px; background: var(--ink); color: var(--on-ink); font: 700 12.5px/1 var(--sans); }
+.kb-no.error { background: var(--bad); }
+.kb-why { color: var(--soft); }
+.kb-item ul { display: flex; flex-wrap: wrap; gap: 2px 18px; padding: 0; list-style: none; }
+.kb-item ul li { border: 0 !important; }
+.kb-item ul a { display: inline-block; padding: 3px 0; font-size: var(--t-small); }
+
+/* ---- all of them --------------------------------------------------------------------------------------------------- */
+.kb-model { padding: 24px 0 38px; border-top: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 320px; }
+.kb-model h2 { font-size: clamp(21px, 1.6vw, 26px); line-height: 1.15; letter-spacing: -.02em; margin-bottom: 18px; }
+.kb-row { display: flex; flex-wrap: wrap; gap: 28px 44px; }
+.kb-card { display: grid; gap: 12px; padding: 0; color: inherit; text-decoration: none; }
+.kb-card svg { pointer-events: none; }
+.kb-card:hover .cap-line { stroke: var(--ink); }
+.kb-card p { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: var(--t-small); font-weight: 550; }
+.kb-card p span { color: var(--soft); font-weight: 450; }
+.kb-card .kb-tick { color: var(--ink); }
+
+.kb-note { margin-top: 34px; max-width: 72ch; font-size: var(--t-small); color: var(--soft); }
+.kb .foot { margin-top: 56px; }
+
+@media (max-width: 759px) {
+  .kb main { padding-top: calc(var(--top) + 8px); }
+  .kb-tools { display: grid; gap: 16px; }
+  .kb-pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .kb-pick select { width: 100%; }
+  .kb-pick svg { top: auto; bottom: 13px; translate: none; }
+  .kb-variants { display: grid; grid-template-columns: 1fr 1fr; height: auto; }
+  .kb-variants label { min-height: 40px; }
+  .kb-variants span { padding-inline: 6px; text-align: center; font-size: 14.5px; line-height: 1.15; }
+  .kb-shows { margin: 0; gap: 9px; }
+  .kb-shows .chip { height: 42px; }
+  .kb-sheet { margin-inline: calc(12px - var(--edge)); }
+  .kb-scroll { padding: 20px 18px 10px; }
+  .kb-read, .kb-block { padding-inline: 18px; }
+  .kb-block { grid-template-columns: 1fr; }
+  .kb-block dl { gap: 14px 28px; }
+  .kb-row { gap: 24px; }
+}
+
+@media (forced-colors: active) {
+  .kb-draw .cap-line { fill: Canvas; stroke: CanvasText; }
+  .kb-draw text { fill: CanvasText; }
+  .kb-key[aria-pressed="true"] :is(.cap-line, .part) { fill: Highlight; }
+  .kb-key[aria-pressed="true"] text { fill: HighlightText; }
+}
