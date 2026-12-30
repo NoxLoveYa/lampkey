@@ -6,6 +6,7 @@
 //!   enumeration l.341-400): <https://raw.githubusercontent.com/WootingKb/wooting-rgb-sdk/v1.8.0/src/wooting-usb.c>
 //! - `WOOTING_DEVICE_TYPE`, `WOOTING_DEVICE_LAYOUT`: `src/wooting-usb.h` (same tag).
 //! - Matrix cells: see the header of `layouts/generate.py` (SDK matrix pictures, OpenRGB for 60HE/80HE).
+//!   `cargo xtask layouts` draws and checks every file.
 //!
 //! Bumping the SDK tag: update `SDK_MODELS` in the tests from `wooting-usb.c`; the tests then fail until
 //! `MODELS` and the layout files cover the new PID.
@@ -476,6 +477,7 @@ mod tests {
                 KeyId::IntlRo,
                 KeyId::Convert,
                 KeyId::NonConvert,
+                KeyId::KanaMode,
             ] {
                 assert_eq!(ids.contains(&k), jis, "{name}: {k}");
             }
@@ -529,7 +531,7 @@ mod tests {
                         "{name}"
                     );
                     let [x, y, w, h] = slots[0].rect;
-                    let bar_w = if v == Jis { 4.75 } else { 6.25 };
+                    let bar_w = if v == Jis { 4.5 } else { 6.25 };
                     let part = bar_w / lights.len() as f32;
                     for (n, k) in slots.iter().enumerate() {
                         let want = [x + n as f32 * part, y, part, h];
