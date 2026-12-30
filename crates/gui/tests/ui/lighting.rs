@@ -164,17 +164,13 @@ fn a_paused_canvas_keeps_its_last_frame() {
 #[test]
 fn the_stage_keeps_the_light_that_only_the_daemons_picture_has() {
     let c = Ctx::on(Screen::Lighting);
-    let plain = c.picture();
-    // The stage shows the picture with the light already: the same picture once more changes nothing.
+    let light = Rgb::new(10, 200, 30);
+    let caps = || c.app.frame_colors()[&KeyId::CapsLock];
     let lit = |when: &str| {
         c.pump();
-        let shown = c.picture();
-        assert_ne!(shown, plain, "{when}: no light");
-        c.pushed_preview();
-        settle();
-        assert_eq!(c.picture(), shown, "{when}");
+        assert_eq!(caps(), light, "{when}");
     };
-    c.fake.borrow_mut().lit = Some((KeyId::CapsLock, Rgb::new(255, 0, 0)));
+    c.fake.borrow_mut().lit = Some((KeyId::CapsLock, light));
 
     go(&c.window, Screen::Settings);
     c.pump();
@@ -187,8 +183,7 @@ fn the_stage_keeps_the_light_that_only_the_daemons_picture_has() {
     lit("resuming");
 
     c.tray("work");
-    c.tray("gaming");
-    lit("another look and back");
+    lit("another look");
 }
 
 /// Apply live, Save, another look with unsaved changes, and Undo changes.

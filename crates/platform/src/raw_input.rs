@@ -997,7 +997,7 @@ mod imp {
                     merge: KeyMerge::default(),
                     boards: Boards::new(interfaces),
                     registered: false,
-                    needs: KeyNeeds::ALL,
+                    needs: KeyNeeds::default(),
                     locked,
                     lit: None,
                     shut: true,
@@ -1335,6 +1335,7 @@ mod imp {
                 |msg, wparam, lparam| unsafe { SendMessageW(window.hwnd, msg, wparam, lparam) };
             with_state(|s| {
                 (s.registered, s.locked, s.lit) = (true, false, Some(true));
+                s.needs = KeyNeeds::ALL;
                 s.asks = Asks {
                     session_locked: || Some(false),
                     on_console: || true,
@@ -1485,6 +1486,7 @@ mod imp {
             // The tests say what the display does, whatever this machine's is doing.
             system_events::unwatch_display(window.display.take().expect("display notices"));
             with_state(|s| {
+                s.needs = KeyNeeds::ALL;
                 s.present = fake_list;
                 s.open = fake_open;
                 s.physical = |_| Some(1);
