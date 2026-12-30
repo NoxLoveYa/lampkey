@@ -58,3 +58,10 @@ opt-level = 3
 
 [profile.release.package.i-slint-core]
 opt-level = 3
+
+# The flash check of a shared preset plays each layout for minutes of keyboard time (crates/effects/src/flash).
+[profile.dev.package.effects]
+opt-level = 3
+
+[profile.dev.package.core]
+opt-level = 3
