@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use led_core::{EffectSpec, Layer, Layout, Rgb, preset::Preset};
+use led_core::{APP_VERSION, EffectSpec, KeyId, Layer, Layout, Rgb, preset::Preset};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{
@@ -12,14 +12,16 @@ use super::{
         layers::ground,
         stage::{Source as Shows, StageView, to_color},
     },
-    card::{Looks, Mark, board_name, facts, getting_text, misfit_text, needs_text},
+    card::{Looks, Mark, board_name, getting_text, misfit_text, needs_text},
     files::Do,
+    trying::Switch,
+    wall::{Whose, facts},
 };
 use crate::{
     Icons, LayerRole, LedIcons, MainWindow, MenuRow, PresetUi, Screen, layer_view,
     online::Failure,
-    preset_list::{Card, Mood},
-    presets::{Entry, Fetch, Source},
+    preset_list::{Card, TAGS, plain_version},
+    presets::{Entry, Fetch, Source, count},
     roles,
     sample::with_layout,
 };
@@ -47,15 +49,22 @@ struct Detail {
     can_save: bool,
     save_tip: &'static str,
     /// Empty: a file that cannot be read has nothing to do.
-    main: &'static str,
+    main: String,
+    /// It leads to where a newer Lampkey is.
+    newer: bool,
     main_tip: String,
     usable: bool,
     facts: Option<Facts>,
     on_keyboard: bool,
     saved: bool,
-    moods: Vec<Mood>,
-    note: String,
-    steps: bool,
+    /// `None`: it is on the keyboard, or can't be used.
+    switch: Option<Switch>,
+    tags: Vec<&'static str>,
+    line: String,
+    /// Said in a narrow row instead.
+    line_short: String,
+    /// Its place in the list, and how many that has.
+    position: (usize, usize),
 }
 
 struct Facts {
@@ -64,6 +73,7 @@ struct Facts {
     made: String,
     dots: Vec<Rgb>,
     more: usize,
+    fit_label: &'static str,
     fit: String,
     fit_mark: Mark,
     /// Keys have no place on this keyboard, and Choose keys gives them one.
@@ -71,6 +81,8 @@ struct Facts {
     /// It can now.
     can_place: bool,
     by: String,
+    /// How many there are of the same person; 0 when nobody is named.
+    by_count: usize,
 }
 
 /// The colours of `layers`, each once, in their order.
@@ -131,14 +143,99 @@ fn made_of(card: &Card, preset: Option<&Preset>, layers: Option<usize>) -> (Stri
     (label, text)
 }
 
+/// So many tags have room beside the switch.
+const MOST_TAGS: usize = 3;
+
+/// The keys that go together, as a person calls them.
+const GROUPS: [(&str, &[KeyId]); 4] = [
+    ("F row", {
+        use KeyId::*;
+        &[F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12]
+    }),
+    ("arrows", {
+        use KeyId::*;
+        &[ArrowUp, ArrowLeft, ArrowDown, ArrowRight]
+    }),
+    ("numpad", {
+        use KeyId::*;
+        &[
+            NumLock,
+            Numpad0,
+            Numpad1,
+            Numpad2,
+            Numpad3,
+            Numpad4,
+            Numpad5,
+            Numpad6,
+            Numpad7,
+            Numpad8,
+            Numpad9,
+            NumpadDivide,
+            NumpadMultiply,
+            NumpadSubtract,
+            NumpadAdd,
+            NumpadEnter,
+            NumpadDecimal,
+        ]
+    }),
+    ("navigation keys", {
+        use KeyId::*;
+        &[
+            Insert,
+            Home,
+            PageUp,
+            Delete,
+            End,
+            PageDown,
+            PrintScreen,
+            ScrollLock,
+            Pause,
+        ]
+    }),
+];
+
+/// What becomes of the painted keys `lacks` on `board`, and the same in short. `made_on`: the keyboard of the preset.
+fn misfit_lines(lacks: &[KeyId], board: &Layout, made_on: Option<&str>) -> (String, String) {
+    let name = board_name(board);
+    // "an 80HE"
+    let made = made_on.map(|made| {
+        let vowel = made.starts_with(['8', 'A', 'E', 'I', 'O']);
+        format!("Made on {} {made}. ", if vowel { "an" } else { "a" })
+    });
+    let made = made.unwrap_or_default();
+    // A group is only missing when the keyboard has none of it.
+    let missing = GROUPS.iter().filter(|(_, group)| {
+        lacks.iter().any(|k| group.contains(k)) && !group.iter().any(|&k| board.covers(k))
+    });
+    let missing: Vec<_> = missing.collect();
+    let told = |k: &KeyId| missing.iter().any(|(_, group)| group.contains(k));
+    let long = if lacks.iter().all(told) {
+        let names: Vec<String> = missing
+            .iter()
+            .map(|(name, _)| format!("no {name}"))
+            .collect();
+        let names = match names.split_last() {
+            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+            _ => names.concat(),
+        };
+        format!("{made}Your {name} has {names}, so those stay unlit.")
+    } else {
+        let keys = count(lacks.len(), "of its keys is", "of its keys are");
+        format!("{made}{keys} not on your {name}, and stay unlit.")
+    };
+    let short = count(lacks.len(), "key stays", "keys stay");
+    (long, format!("{made}{short} unlit here."))
+}
+
 /// The sentence at the foot of the page.
 fn note(card: &Card, on_keyboard: bool) -> String {
-    let over = (card.over && !on_keyboard).then_some("It has no base: Use lays it on your look.");
-    let typing = card
-        .typing
-        .then_some("Key presses are never stored or sent.");
-    let said: Vec<&str> = over.into_iter().chain(typing).collect();
-    said.join(" ")
+    if card.over && !on_keyboard {
+        "It has no base: Use lays it on your look.".to_owned()
+    } else if card.typing() {
+        "Key presses are never stored or sent.".to_owned()
+    } else {
+        String::new()
+    }
 }
 
 fn sub_of(entry: &Entry, card: Option<&Card>, offline: bool) -> Sub {
@@ -157,9 +254,22 @@ fn sub_of(entry: &Entry, card: Option<&Card>, offline: bool) -> Sub {
             _ => trouble(format!("{}.", needs_text("")), false),
         };
     };
+    if let Some(version) = &card.needs {
+        let made_with = if version.is_empty() {
+            "a newer Lampkey".to_owned()
+        } else {
+            format!("Lampkey {version}")
+        };
+        let mine = plain_version(APP_VERSION);
+        return Sub {
+            text: format!("Made with {made_with}. You have {mine}."),
+            mark: Some(Mark::Clock),
+            strong: true,
+            again: false,
+        };
+    }
     let fetch = entry.online.as_ref().map(|r| &r.fetch);
     match fetch {
-        _ if card.needs.is_some() => {}
         Some(Fetch::Downloading(percent)) => {
             return Sub {
                 text: getting_text(*percent),
@@ -196,12 +306,18 @@ fn detail(s: &mut State, key: &str) -> Option<Detail> {
     let layout = s.layout.as_ref();
     s.presets.shelf.for_layout(layout);
     let placed = s.presets.shelf.of(&entry, layout);
+    let homeless = s.presets.shelf.homeless(&entry, layout);
     let card = facts(&entry);
     let offline = s.presets.online.offline();
     let sub = sub_of(&entry, card.as_ref(), offline);
-    let steps = s.presets.neighbours().len() > 1;
+    let position = {
+        let keys = s.presets.neighbours();
+        let at = keys.iter().position(|k| k == key);
+        (at.map_or(0, |at| at + 1), keys.len())
+    };
     let own = entry.source == Source::Yours;
     let Some(card) = card else {
+        let newer = entry.item.as_ref().is_err_and(|why| why.newer);
         return Some(Detail {
             title: entry.title.clone(),
             sub,
@@ -212,15 +328,18 @@ fn detail(s: &mut State, key: &str) -> Option<Detail> {
             },
             can_save: false,
             save_tip: "",
-            main: "",
+            main: if newer { get_text("") } else { String::new() },
+            newer,
             main_tip: String::new(),
-            usable: false,
+            usable: newer,
             facts: None,
             on_keyboard: false,
             saved: false,
-            moods: Vec::new(),
-            note: String::new(),
-            steps,
+            switch: None,
+            tags: Vec::new(),
+            line: String::new(),
+            line_short: String::new(),
+            position,
         });
     };
     let preset = entry.preset();
@@ -234,17 +353,14 @@ fn detail(s: &mut State, key: &str) -> Option<Detail> {
             _ => !offline,
         });
     let usable = card.needs.is_none() && reach;
-    let on_keyboard = looks.wears(&entry, &placed.layers);
+    let on_keyboard = card.needs.is_none() && looks.wears(&entry, &placed.layers);
     let saved = looks.has(&entry, &placed.layers);
-    let (main, main_tip) = if on_keyboard {
-        ("Customise", String::new())
-    } else {
-        let tip = match &card.needs {
-            Some(version) => needs_text(version),
-            None if !usable => sub.text.clone(),
-            None => String::new(),
-        };
-        ("Use", tip)
+    let newer = card.needs.is_some();
+    let (main, main_tip) = match &card.needs {
+        Some(version) => (get_text(version), String::new()),
+        None if on_keyboard => ("Customise".to_owned(), String::new()),
+        None if usable => ("Use".to_owned(), String::new()),
+        None => ("Use".to_owned(), sub.text.clone()),
     };
 
     let paints = match (preset, &entry.online) {
@@ -291,9 +407,10 @@ fn detail(s: &mut State, key: &str) -> Option<Detail> {
     };
     let (dots, more) = dots(&all);
     let (fit, fit_mark) = match (&card.needs, layout) {
-        (Some(_), _) => ("Needs a newer Lampkey".to_owned(), Mark::Clock),
+        (Some(version), _) if version.is_empty() => ("A newer Lampkey".to_owned(), Mark::Clock),
+        (Some(version), _) => (format!("Lampkey {version}"), Mark::Clock),
         (None, None) => ("Not connected".to_owned(), Mark::None),
-        (None, Some(_)) if placed.homeless > 0 => (misfit_text(placed.homeless), Mark::Keyboard),
+        (None, Some(_)) if homeless > 0 => (misfit_text(homeless), Mark::Keyboard),
         (None, Some(l)) => (format!("Fits the {}", board_name(l)), Mark::Check),
     };
     let by = match (&card.author, own) {
@@ -301,38 +418,83 @@ fn detail(s: &mut State, key: &str) -> Option<Detail> {
         (None, true) => "You".to_owned(),
         (None, false) => "Not named".to_owned(),
     };
+    let misfit = homeless > 0 && !newer;
+    let switch = (!newer && !on_keyboard).then(|| s.presets.trying.switch(s, &entry));
+    let tried = switch.as_ref().is_some_and(|s| s.on);
+    let mut tags = tags(&card);
+    let (mut line, mut line_short) = (note(&card, on_keyboard), String::new());
+    if newer {
+        line =
+            "The picture is from the list. The preset itself needs the newer version.".to_owned();
+        line_short = "The picture is from the list.".to_owned();
+        tags.clear();
+    } else if tried {
+        line = if switch.as_ref().is_some_and(|s| s.waits) {
+            "It shows as soon as it is here.".to_owned()
+        } else {
+            let look = s.session.name().unwrap_or("Your look");
+            format!("{look} comes back when you leave this page.")
+        };
+        line_short = "Your look comes back when you leave.".to_owned();
+        tags.clear();
+    } else if let Some(board) = layout.filter(|_| misfit) {
+        let lacks = s.presets.shelf.lacks(&entry, layout);
+        let made = preset.and_then(|p| Some(p.layout.as_ref()?.id.clone()));
+        let made = made.or_else(|| entry.online.as_ref()?.index.layout.clone());
+        let made = made.and_then(|id| s.presets.shelf.board(&id));
+        (line, line_short) = misfit_lines(&lacks, board, made.as_deref().map(board_name));
+        tags.clear();
+    }
+    let by_count = card.author.as_ref().map(|by| s.presets.count_by(by));
     Some(Detail {
         title: card.name.clone(),
         rows,
         can_save: usable,
         save_tip: if usable { "" } else { "It can't be used now" },
         main,
+        newer,
         main_tip,
-        usable: usable || on_keyboard,
+        usable: usable || on_keyboard || newer,
         facts: Some(Facts {
             parts: card.parts.clone(),
             made_label,
             made,
             dots,
             more,
+            fit_label: if newer { "Needs" } else { "Your keyboard" },
             fit,
             fit_mark,
-            misfit: placed.homeless > 0 && card.needs.is_none(),
+            // The row says what trying does instead while it is on.
+            misfit: misfit && !tried,
             can_place: can_choose,
             by,
+            by_count: by_count.unwrap_or(0),
         }),
         on_keyboard,
         saved,
-        moods: moods(&card),
-        note: note(&card, on_keyboard),
-        steps,
+        switch,
+        tags,
+        line,
+        line_short,
+        position,
         sub,
     })
 }
 
-/// The moods with a tag.
-fn moods(card: &Card) -> Vec<Mood> {
-    Mood::ALL.into_iter().filter(|m| m.has(card)).collect()
+/// "Get Lampkey 1.4".
+fn get_text(version: &str) -> String {
+    if version.is_empty() {
+        "Get the newest Lampkey".to_owned()
+    } else {
+        format!("Get Lampkey {version}")
+    }
+}
+
+/// Its first tags that have a word on screen.
+fn tags(card: &Card) -> Vec<&'static str> {
+    let has = |tag: &str| card.tags.iter().any(|t| t == tag);
+    let known = TAGS.iter().filter(|(tag, _)| has(tag));
+    known.map(|(_, word)| *word).take(MOST_TAGS).collect()
 }
 
 impl super::PresetsState {
@@ -359,14 +521,28 @@ impl App {
         on!(self, ui, on_save, |a| a.save_selected());
         on!(self, ui, on_main_clicked, |a| a.detail_main());
         on!(self, ui, on_place, |a| a.choose_keys());
-        on!(self, ui, on_mood_picked, |a, i| {
-            let mood = {
+        on!(self, ui, on_try_toggled, |a, on| a.try_toggled(on));
+        on!(self, ui, on_tag_picked, |a, i| {
+            let word = {
                 let mut s = a.state.borrow_mut();
-                let moods = opened(&mut s).map(|d| d.moods).unwrap_or_default();
-                usize::try_from(i).ok().and_then(|i| moods.get(i).copied())
+                let tags = opened(&mut s).map(|d| d.tags).unwrap_or_default();
+                usize::try_from(i).ok().and_then(|i| tags.get(i).copied())
             };
-            if let Some(mood) = mood {
-                a.browse_mood(mood);
+            if let Some(word) = word {
+                a.browse_word(word);
+            }
+        });
+        on!(self, ui, on_by_clicked, |a| {
+            let by = {
+                let s = a.state.borrow();
+                let key = s.presets.selected.as_deref();
+                let entry = key.and_then(|k| s.presets.entry(k));
+                entry.and_then(facts).and_then(|card| card.author)
+            };
+            if let Some(by) = by {
+                a.show_all(Whose::All);
+                a.narrow(|f| f.by = Some(by));
+                a.go(Screen::Presets);
             }
         });
         on!(self, ui, on_step, |a, by| a.step(by));
@@ -401,7 +577,12 @@ impl App {
             } else {
                 Do::Use
             };
-            rows.push(row(main, view.usable, &view.main_tip));
+            let why_not = if view.newer {
+                &view.sub.text
+            } else {
+                &view.main_tip
+            };
+            rows.push(row(main, view.usable && !view.newer, why_not));
             rows.push(row(Do::See, true, ""));
             let why_not = if view.saved {
                 "It is in My looks already"
@@ -444,12 +625,13 @@ impl App {
     fn detail_main(&self) {
         let main = {
             let mut s = self.state.borrow_mut();
-            opened(&mut s).filter(|d| d.usable).map(|d| d.main)
+            opened(&mut s).filter(|d| d.usable)
         };
         match main {
-            Some("Customise") => self.go(Screen::Customise),
-            Some("Use") => self.use_selected(),
-            _ => {}
+            Some(d) if d.newer => self.get_newer(),
+            Some(d) if d.on_keyboard => self.go(Screen::Customise),
+            Some(_) => self.use_selected(),
+            None => {}
         }
     }
 
@@ -520,16 +702,22 @@ impl App {
         );
         ui.set_sub_strong(view.sub.strong);
         ui.set_sub_action(if view.sub.again { "Try again" } else { "" }.into());
-        let rows = view.rows.into_iter().map(|(what, enabled, sub)| MenuRow {
+        // One that needs a newer Lampkey has one thing to do.
+        let rows = view
+            .rows
+            .into_iter()
+            .filter(|_| !view.newer || view.facts.is_none());
+        let rows = rows.map(|(what, enabled, sub)| MenuRow {
             sub: sub.into(),
             disabled: !enabled,
             ..what.row(&icons, &own)
         });
         ui.set_rows(ModelRc::new(VecModel::from_iter(rows)));
-        ui.set_save_shown(!view.saved && view.facts.is_some());
+        ui.set_save_shown(!view.saved && !view.newer && view.facts.is_some());
         ui.set_save_enabled(view.can_save);
         ui.set_save_tip(view.save_tip.into());
         ui.set_main(view.main.into());
+        ui.set_main_leads(view.newer);
         ui.set_main_enabled(view.usable);
         ui.set_main_tip(view.main_tip.into());
         ui.set_readable(view.facts.is_some());
@@ -543,16 +731,34 @@ impl App {
             ui.set_dots(ModelRc::new(VecModel::from_iter(dots)));
             let more = (facts.more > 0).then(|| format!("+{}", facts.more));
             ui.set_more(more.unwrap_or_default().into());
+            ui.set_fit_label(facts.fit_label.into());
             ui.set_fit(facts.fit.into());
             ui.set_fit_icon(facts.fit_mark.glyph(&icons, &own));
             ui.set_by(facts.by.into());
+            let more = (facts.by_count > 0).then(|| count(facts.by_count, "preset", "presets"));
+            ui.set_by_count(more.unwrap_or_default().into());
         }
         ui.set_on_keyboard(view.on_keyboard);
         ui.set_saved(view.saved);
-        let moods = view.moods.into_iter().map(|m| m.label().into());
-        ui.set_moods(ModelRc::new(VecModel::from_iter(moods)));
-        ui.set_note(view.note.into());
-        ui.set_steps(view.steps);
+        ui.set_try_shown(view.switch.is_some());
+        let switch = view.switch.unwrap_or_default();
+        ui.set_try_enabled(switch.why_not.is_empty());
+        ui.set_try_tip(switch.why_not.into());
+        ui.set_trying(switch.on);
+        let tags = view.tags.into_iter().map(Into::into);
+        ui.set_tags(ModelRc::new(VecModel::from_iter(tags)));
+        ui.set_line(view.line.into());
+        ui.set_line_short(view.line_short.into());
+        let (at, of) = view.position;
+        ui.set_position(
+            if at > 0 {
+                format!("{at} of {of}")
+            } else {
+                String::new()
+            }
+            .into(),
+        );
+        ui.set_steps(of > 1);
     }
 
     /// The download of `key` came this far: its line on the page of cards or on its own page says so. Nothing else
@@ -577,6 +783,8 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use led_core::preset_motion::Motion;
+
     use super::*;
     use crate::preset_list::built_in;
 
@@ -630,10 +838,39 @@ mod tests {
     fn the_note_says_what_use_does_without_a_base() {
         let mut card = Card::of(&built_in("effect/candy").unwrap());
         assert_eq!(note(&card, false), "");
-        card.typing = true;
+        card.motion = Motion::Reacts;
         assert_eq!(note(&card, false), "Key presses are never stored or sent.");
         card.over = true;
         assert!(note(&card, false).starts_with("It has no base: "));
         assert!(!note(&card, true).contains("base"));
+    }
+
+    #[test]
+    fn missing_keys_are_told_by_their_group_when_all_of_it_is_missing() {
+        use KeyId::{ArrowUp, Delete, F1, F5, Numpad1};
+        let small = crate::sample::ansi_60(false);
+        let said = |lacks: &[KeyId], made_on| misfit_lines(lacks, &small, made_on).0;
+        let name = board_name(&small);
+        assert_eq!(
+            said(&[F1, F5, ArrowUp], Some("Two HE")),
+            format!(
+                "Made on a Two HE. Your {name} has no F row and no arrows, so those stay unlit."
+            )
+        );
+        assert_eq!(
+            said(&[Numpad1], None),
+            format!("Your {name} has no numpad, so those stay unlit.")
+        );
+        // A keyboard with some of the group.
+        let mut some = small.clone();
+        let mut key = some.keys[0].clone();
+        key.id = KeyId::Home;
+        some.keys.push(key);
+        let (long, short) = misfit_lines(&[F1, Delete], &some, Some("80HE"));
+        assert!(
+            long.starts_with("Made on an 80HE. 2 of its keys are not on your "),
+            "{long}"
+        );
+        assert_eq!(short, "Made on an 80HE. 2 keys stay unlit here.");
     }
 }

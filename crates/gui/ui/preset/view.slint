@@ -1,6 +1,6 @@
 import { Tokens, Curve } from "../tokens.slint";
 import {
-    Button, ButtonKind, Control, FocusMode, Icon, Icons, MenuButton, Label, MarkRow, Soft, Words, Dock, Head
+    Button, ButtonKind, Control, FocusMode, Icon, Icons, MenuButton, Label, MarkRow, Soft, Switch, Words, Dock, Head
 } from "@nuk/nuk.slint";
 import { RoleArt, RoleWord } from "../parts/role.slint";
 import { StageScreen } from "../shell/stage.slint";
@@ -112,8 +112,8 @@ component Tag inherits Rectangle {
     }
 }
 
-// A mood: it leads to more of them.
-component MoodTag inherits Control {
+// A word of the preset: it leads to more of them.
+component TagButton inherits Control {
     in property <string> text;
 
     accessible-role: button;
@@ -133,6 +133,108 @@ component MoodTag inherits Control {
         font-size: Tokens.text-small;
         font-weight: Tokens.weight-strong;
         accessible-role: none;
+    }
+}
+
+// Who made it, and how many there are: the name leads to them.
+component Maker inherits Rectangle {
+    in property <string> text;
+    in property <string> count;
+    callback clicked();
+
+    property <length> most: root.width - (root.count != "" && !Tokens.narrow ? 60px : 0px);
+
+    height: 48px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: "Made by: " + root.text;
+
+    Label {
+        x: 0px;
+        y: 0px;
+        height: 17px;
+        text: "Made by";
+        accessible-role: none;
+    }
+
+    link := Control {
+        x: 0px;
+        y: 20px;
+        width: min(name.preferred-width, root.most);
+        height: 28px;
+        enabled: root.count != "";
+        accessible-role: button;
+        name: root.count != "" ? "Show " + root.count + " by " + root.text : root.text;
+        tip: name.preferred-width > self.width + 0.5px ? root.text : root.count;
+        border-radius: 4px;
+        ring-offset: 2px;
+        clicked => { root.clicked(); }
+
+        name := Words {
+            width: 100%;
+            height: 100%;
+            text: root.text;
+            font-size: 18px;
+            font-weight: Tokens.weight-title;
+            letter-spacing: -0.27px;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        if root.count != "": Rectangle {
+            y: parent.height - 4px;
+            height: 1px;
+            background: link.hover ? Tokens.ink : Tokens.soft;
+        }
+    }
+
+    // A narrow column has no room for it: half a number says nothing.
+    if root.count != "": many := Soft {
+        x: link.width + 7px;
+        y: 21px;
+        visible: self.preferred-width <= root.width - self.x + 1px;
+        height: 28px;
+        text: root.count;
+        font-size: Tokens.text-small;
+        accessible-role: none;
+    }
+}
+
+// The switch with its words after it; they switch it too.
+component TrySwitch inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> enabled;
+    in property <string> tip;
+    callback toggled(bool);
+
+    // With some air before the tags.
+    width: 48px + words.preferred-width + 10px;
+    height: 32px;
+
+    Switch {
+        x: 0px;
+        width: 38px;
+        name: words.text;
+        tip: root.tip;
+        checked: root.checked;
+        enabled: root.enabled;
+        toggled(on) => { root.toggled(on); }
+    }
+
+    words := Words {
+        x: 48px;
+        height: 100%;
+        text: "Show it on my keyboard";
+        font-size: Tokens.text-small;
+        font-weight: Tokens.weight-strong;
+        opacity: root.enabled ? 1 : 0.45;
+        accessible-role: none;
+    }
+
+    TouchArea {
+        x: 38px;
+        width: parent.width - 48px;
+        enabled: root.enabled;
+        clicked => { root.toggled(!root.checked); }
     }
 }
 
@@ -184,6 +286,7 @@ export component PresetScreen inherits StageScreen {
                 visible: PresetUi.main != "";
                 width: PresetUi.main != "" ? self.preferred-width : 0px;
                 kind: ButtonKind.main;
+                icon: PresetUi.main-leads ? Icons.link-out : "";
                 text: PresetUi.main;
                 enabled: PresetUi.main-enabled && PresetUi.main != "";
                 tip: PresetUi.main-tip;
@@ -226,17 +329,18 @@ export component PresetScreen inherits StageScreen {
                     x: facts.fit-x;
                     y: 0px;
                     width: 1.2 * facts.part;
-                    label: "Your keyboard";
+                    label: PresetUi.fit-label;
                     icon: PresetUi.fit-icon;
                     text: PresetUi.fit;
                 }
 
-                if PresetUi.readable: Fact {
+                if PresetUi.readable: Maker {
                     x: 3.5 * facts.part + 72px;
                     y: 0px;
                     width: 0.8 * facts.part;
-                    label: "Made by";
                     text: PresetUi.by;
+                    count: PresetUi.by-count;
+                    clicked => { PresetUi.by-clicked(); }
                 }
             }
 
@@ -245,6 +349,14 @@ export component PresetScreen inherits StageScreen {
                 // The arrow, not its fill, ends at the margin.
                 padding-right: -7px;
                 spacing: 8px;
+
+                if PresetUi.try-shown: TrySwitch {
+                    cross-axis-self-alignment: center;
+                    checked: PresetUi.trying;
+                    enabled: PresetUi.try-enabled;
+                    tip: PresetUi.try-tip;
+                    toggled(on) => { PresetUi.try-toggled(on); }
+                }
 
                 if PresetUi.on-keyboard: Tag {
                     cross-axis-self-alignment: center;
@@ -258,19 +370,40 @@ export component PresetScreen inherits StageScreen {
                     text: "In My looks";
                 }
 
-                for mood[i] in PresetUi.moods: MoodTag {
+                for tag[i] in PresetUi.tags: TagButton {
                     cross-axis-self-alignment: center;
-                    text: mood;
-                    clicked => { PresetUi.mood-picked(i); }
+                    text: tag;
+                    clicked => { PresetUi.tag-picked(i); }
                 }
 
                 rest := Rectangle {
-                    min-width: PresetUi.misfit ? 96px : 0px;
-                    horizontal-stretch: 1;
+                    property <length> lead: PresetUi.on-keyboard || PresetUi.saved || PresetUi.tags.length > 0 ? 8px : 0px;
+                    property <length> room: max(0px, self.width - self.lead - (PresetUi.misfit ? 108px : 0px));
 
-                    // Under the fact it is about, or after the tags where they reach that far.
-                    if PresetUi.misfit: place := Button {
-                        x: max(0px, min(rest.width - self.width, facts.fit-x - rest.x));
+                    horizontal-stretch: 1;
+                    min-width: PresetUi.misfit ? 108px : 0px;
+
+                    whole := Soft {
+                        visible: false;
+                        text: PresetUi.line;
+                        font-size: Tokens.text-small;
+                        accessible-role: none;
+                    }
+
+                    said := Soft {
+                        x: rest.lead;
+                        width: min(self.preferred-width, rest.room);
+                        height: 100%;
+                        text: PresetUi.line-short != "" && whole.preferred-width > rest.room ? PresetUi.line-short : PresetUi.line;
+                        font-size: Tokens.text-small;
+                        overflow: elide;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: PresetUi.line;
+                        accessible-live-region: AccessibleLiveness.polite;
+                    }
+
+                    if PresetUi.misfit: Button {
+                        x: rest.lead + said.width + 12px;
                         width: self.preferred-width;
                         small: true;
                         text: "Place them";
@@ -278,16 +411,12 @@ export component PresetScreen inherits StageScreen {
                         enabled: PresetUi.can-place;
                         clicked => { PresetUi.place(); }
                     }
+                }
 
-                    Soft {
-                        property <length> from: PresetUi.misfit ? max(0px, min(rest.width - 96px, facts.fit-x - rest.x)) + 108px : 4px;
-
-                        x: self.from;
-                        width: max(0px, rest.width - self.from);
-                        height: 100%;
-                        text: PresetUi.note;
-                        overflow: elide;
-                    }
+                Soft {
+                    text: PresetUi.position;
+                    font-size: Tokens.text-small;
+                    accessible-role: AccessibleRole.text;
                 }
 
                 Button {

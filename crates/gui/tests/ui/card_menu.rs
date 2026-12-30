@@ -1,7 +1,7 @@
 //! The menu of the card of a look and of a preset. The one of a layer is in `layers/menu.rs`.
 
 use crate::{
-    presets::samples::{JUNK, SPARK, card, go_to, on_board},
+    presets::samples::{JUNK, SPARK, YOURS, card, go_to, on_board, picture_at},
     support::{
         choose, click,
         daemon::{Ctx, pid},
@@ -13,15 +13,12 @@ use gui::{CardMenu, LookDialog, LooksUi, PresetUi, PresetsUi, Screen, app::LookS
 use led_core::{ipc::Request, preset::Preset, profile::PROFILE_JSON_LIMIT};
 use slint::{ComponentHandle, platform::Key};
 
-const YOURS: i32 = 1;
-
 /// The picture of card `i` of a page of large cards, from `top` on.
 fn large(i: usize, top: f32) -> (f32, f32) {
     (203.0 + 347.0 * i as f32, top + 80.0)
 }
 
 const LOOKS: f32 = 160.0;
-const PRESETS: f32 = 210.0;
 
 /// Card `i` of the strip of Lighting; from the fourth on they are presets.
 fn strip(i: usize) -> (f32, f32) {
@@ -149,22 +146,23 @@ fn a_preset_of_the_page() {
     let c = on_board("60he-plus-ansi", &[SPARK, JUNK]);
     let ui = c.window.global::<PresetsUi>();
     go_to(&c, Screen::Presets);
-    right_click(&c.window, large(1, PRESETS));
-    assert_eq!(menu_of(&c.window), Some(1));
+    // After your own two, which are new.
+    right_click(&c.window, picture_at(2));
+    assert_eq!(menu_of(&c.window), Some(2));
     shot_both("card-menu-preset", &c.window);
     choose(&c.window, "Use");
     c.pump();
     assert!(matches!(c.app.look_head().state, LookState::Preset { .. }));
-    assert_eq!(c.app.look_head().name, c.app.preset_card_names()[1]);
+    assert_eq!(c.app.look_head().name, c.app.preset_card_names()[2]);
     assert_eq!(nav(&c.window).get_screen(), Screen::Presets);
-    right_click(&c.window, large(1, PRESETS));
+    right_click(&c.window, picture_at(2));
     assert_eq!(menu_texts(&c.window)[0], "Customise");
     press_key(&c.window, Key::Escape);
 
     // Your own ones can be renamed and deleted; a file that can't be read can only go.
-    ui.invoke_source_picked(YOURS);
+    ui.invoke_whose_picked(YOURS);
     settle();
-    let at = |name: &str| large(card(&c, name) as usize, PRESETS);
+    let at = |name: &str| picture_at(card(&c, name) as usize);
     right_click(&c.window, at("junk.json"));
     assert_eq!(menu_texts(&c.window), ["Delete"]);
     right_click(&c.window, at("Spark"));
@@ -191,12 +189,13 @@ fn a_turn_of_the_wheel_closes_the_menu_and_scrolls_the_page() {
     resize(900, 600);
     go(&c.window, Screen::Presets);
     c.pump();
-    let at = large(1, PRESETS);
+    let at = (350.0, 240.0);
     right_click(&c.window, at);
     let before = menu_of(&c.window).expect("a card is there");
     let shell = shell(&c.window);
     shell.set_wheels(shell.get_wheels() + 1);
-    wheel(&c.window, -600.0);
+    // Four rows.
+    wheel(&c.window, -664.0);
     assert_eq!(menu_of(&c.window), None);
     right_click(&c.window, at);
     let after = menu_of(&c.window).expect("another card is there");

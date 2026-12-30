@@ -1,12 +1,13 @@
 import { Tokens } from "../tokens.slint";
 import {
-    Band, Button, ButtonKind, Chips, Empty, Search, FocusMode, Icons, MenuButton, Segments, Soft, Head, FilterRow,
+    Band, Button, ButtonKind, Chip, Chips, Search, FocusMode, Icons, MenuButton, Segments, Soft, Head, FilterRow,
     PageBody, PageScreen
 } from "@nuk/nuk.slint";
 import { PresetGrid, WaitingGrid } from "grid.slint";
+import { AskBand, ColourDots, Nothing } from "parts.slint";
 import { PresetsShow, PresetsUi } from "state.slint";
 
-// Presets: the ones built in, yours, and the ones other people made.
+// Presets: Lampkey's own, the ones other people shared and yours, in one wall.
 export component PresetsScreen inherits PageScreen {
     // The card to call once the grid is there.
     property <int> wanted: -1;
@@ -15,11 +16,20 @@ export component PresetsScreen inherits PageScreen {
         if (PresetsUi.show == PresetsShow.cards && PresetsUi.first >= 0) {
             root.wanted = PresetsUi.first;
         } else {
-            sources.focus-chosen();
+            whose.focus-chosen();
         }
     }
 
-    // F5 asks for the online list again.
+    // The card with the focus went with the wall.
+    property <PresetsShow> show: PresetsUi.show;
+    changed show => {
+        if (root.show != PresetsShow.cards && PresetsUi.held) {
+            PresetsUi.held = false;
+            FocusMode.lost += 1;
+        }
+    }
+
+    // F5 asks for the shared list again.
     FocusScope {
         focus-on-click: false;
         focus-on-tab-navigation: false;
@@ -36,27 +46,22 @@ export component PresetsScreen inherits PageScreen {
             Head {
                 page: true;
                 title: "Presets";
-                sub: "Ready to use. Your own looks stay as they are.";
+                sub: PresetsUi.by != "" ? PresetsUi.by
+                    : Tokens.narrow ? "Your own looks stay as they are."
+                    : "Ready to use. Your own looks stay as they are.";
+                sub-action: PresetsUi.by != "" ? "Show everyone's" : "";
+                sub-action-clicked => { PresetsUi.everyone(); }
 
-                sources := Segments {
-                    name: "Source";
-                    choices: [{ text: "Built in" }, { text: "Yours" }, { text: "Online" }];
-                    current: PresetsUi.source;
-                    picked(i) => { PresetsUi.source-picked(i); }
+                whose := Segments {
+                    name: "Whose presets";
+                    choices: [{ text: "All" }, { text: "Lampkey" }, { text: "Shared" }, { text: "Yours" }];
+                    current: PresetsUi.whose;
+                    picked(i) => { PresetsUi.whose-picked(i); }
                 }
 
                 Search {
                     text <=> PresetsUi.search;
                     edited(text) => { PresetsUi.searched(text); }
-                }
-
-                MenuButton {
-                    width: 40px;
-                    kind: PresetsUi.filtered ? ButtonKind.main : ButtonKind.plain;
-                    icon: Icons.sliders;
-                    tip: PresetsUi.filtered ? "Filter, on" : "Filter";
-                    rows: PresetsUi.filters;
-                    picked(i) => { PresetsUi.filter-picked(i); }
                 }
 
                 Button {
@@ -74,21 +79,63 @@ export component PresetsScreen inherits PageScreen {
                     picked(i) => { PresetsUi.motion-picked(i); }
                 }
 
-                Rectangle { }
+                ColourDots {
+                    colours: PresetsUi.colours;
+                    current: PresetsUi.colour;
+                    picked(i) => { PresetsUi.colour-picked(i); }
+                }
+
+                Chip {
+                    accessible-role: checkbox;
+                    choice: {
+                        text: PresetsUi.fits-text,
+                        disabled: !PresetsUi.can-fit,
+                        tip: PresetsUi.can-fit ? "Leaves out presets with painted keys it lacks" : "There is no keyboard to fit",
+                    };
+                    chosen: PresetsUi.fits;
+                    clicked => { PresetsUi.fits-toggled(); }
+                }
 
                 Soft {
-                    horizontal-stretch: 0;
-                    text: PresetsUi.count;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    horizontal-alignment: right;
+                    text: Tokens.narrow ? PresetsUi.count-short : PresetsUi.count;
+                    overflow: elide;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: PresetsUi.count;
                     accessible-live-region: AccessibleLiveness.polite;
+                }
+
+                // Its chevron, not its fill, ends at the margin.
+                Rectangle {
+                    horizontal-stretch: 0;
+                    width: order.preferred-width - 8px;
+
+                    order := MenuButton {
+                        x: 0px;
+                        width: self.preferred-width;
+                        text: PresetsUi.order;
+                        tip: "Order";
+                        kind: ButtonKind.quiet;
+                        strong: true;
+                        align-right: true;
+                        rows: PresetsUi.orders;
+                        picked(i) => { PresetsUi.order-picked(i); }
+                    }
                 }
             }
 
-            if PresetsUi.band != "": VerticalLayout {
+            if PresetsUi.ask || PresetsUi.band != "": VerticalLayout {
                 padding-left: Tokens.gutter;
                 padding-right: Tokens.gutter;
                 padding-bottom: 16px;
 
-                Band {
+                if PresetsUi.ask: AskBand {
+                    answered(yes) => { PresetsUi.answered(yes); }
+                }
+
+                if !PresetsUi.ask: Band {
                     icon: PresetsUi.band-icon;
                     text: PresetsUi.band;
                     action: PresetsUi.band-action;
@@ -112,12 +159,18 @@ export component PresetsScreen inherits PageScreen {
 
                 if PresetsUi.show == PresetsShow.waiting: WaitingGrid { }
 
-                if PresetsUi.show == PresetsShow.empty: Empty {
+                if PresetsUi.show == PresetsShow.empty: Nothing {
                     title: PresetsUi.empty-title;
                     text: PresetsUi.empty-text;
                     main: PresetsUi.empty-main;
+                    other: PresetsUi.empty-other;
+                    note: PresetsUi.empty-note;
                     main-clicked => {
                         PresetsUi.empty-clicked();
+                        FocusMode.lost += 1;
+                    }
+                    other-clicked => {
+                        PresetsUi.empty-other-clicked();
                         FocusMode.lost += 1;
                     }
                 }

@@ -38,6 +38,8 @@ export global SettingsUi {
     in property <color> lock-colour;
     // What the lights of the keys ask of the keyboard.
     in property <string> keys-need;
+    // Presets that other people shared are fetched from GitHub.
+    in property <bool> shared;
     in property <bool> updates;
     in property <string> log;
     in property <[MenuRow]> logs;
@@ -60,6 +62,7 @@ export global SettingsUi {
     callback caps-colour-edited(color);
     callback lock-light-toggled(bool);
     callback lock-colour-edited(color);
+    callback shared-toggled(bool);
     callback updates-toggled(bool);
     callback log-picked(int);
     callback open-data-folder();

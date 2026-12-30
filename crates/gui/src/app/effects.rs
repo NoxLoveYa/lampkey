@@ -706,8 +706,14 @@ mod tests {
             source: Source::Yours,
             file: None,
             title: name.into(),
-            item: Ok(Preset::from_layer(layer, name, Meta::default(), None)),
+            item: Ok(std::sync::Arc::new(Preset::from_layer(
+                layer,
+                name,
+                Meta::default(),
+                None,
+            ))),
             online: None,
+            day: None,
         }
     }
 
@@ -745,7 +751,8 @@ mod tests {
         let ripple = thumbs::demo_layer(EffectKind::Ripple);
         let ground = thumbs::demo_layer(EffectKind::Static);
         let mut stack = entry("Night", &ripple);
-        stack.item.as_mut().unwrap().layers = vec![ripple, drift, ground.clone()];
+        let preset = std::sync::Arc::make_mut(stack.item.as_mut().unwrap());
+        preset.layers = vec![ripple, drift, ground.clone()];
         let entries = [entry("Plain", &ground), stack];
         let offers = preset_offers(&searching(""), entries.iter(), None);
         let names = |role: Role| -> Vec<String> {

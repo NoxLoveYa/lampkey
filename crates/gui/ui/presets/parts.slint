@@ -1,0 +1,203 @@
+import { Tokens } from "../tokens.slint";
+import {
+    Button, ButtonKind, Control, FocusMode, Ground, H2, Icon, Icons, Label, Soft, Words
+} from "@nuk/nuk.slint";
+import { ColourDot } from "state.slint";
+
+component Dot inherits Control {
+    in property <color> colour;
+    in property <bool> chosen;
+    // Bumped by the row to give it the focus.
+    in property <bool> called;
+    callback arrived();
+
+    changed called => {
+        if (root.called) {
+            root.focus();
+            root.arrived();
+        }
+    }
+
+    accessible-role: radio-button;
+    accessible-checkable: true;
+    accessible-checked: root.chosen;
+    tip: root.name;
+    width: Tokens.narrow ? 24px : 26px;
+    height: 32px;
+    border-radius: 9px;
+    ring-offset: -1px;
+
+    Rectangle {
+        width: root.hover && !root.chosen ? 20px : 18px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.colour;
+        border-width: 1px;
+        border-color: Tokens.edge;
+    }
+
+    if root.chosen: Rectangle {
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        border-width: 2px;
+        border-color: Tokens.ink;
+    }
+}
+
+// A row of colours, at most one of them chosen; choosing it again lets it go. One Tab stop, the arrows move.
+export component ColourDots inherits HorizontalLayout {
+    in property <[ColourDot]> colours;
+    in property <int> current: -1;
+    callback picked(int);
+    property <int> called: -1;
+
+    accessible-role: radio-group;
+    accessible-label: "Colour";
+    height: 32px;
+    horizontal-stretch: 0;
+
+    for colour[i] in root.colours: Dot {
+        name: colour.name;
+        colour: colour.colour;
+        chosen: i == root.current;
+        tab-stop: i == max(0, root.current);
+        called: i == root.called;
+        arrived => { root.called = -1; }
+        clicked => { root.picked(i); }
+        key(event) => {
+            if (event.text == Key.LeftArrow && i > 0) { root.called = i - 1; return accept; }
+            if (event.text == Key.RightArrow && i + 1 < root.colours.length) { root.called = i + 1; return accept; }
+            return reject;
+        }
+    }
+}
+
+// The one question about going online, over the presets that are there anyway.
+export component AskBand inherits Rectangle {
+    callback answered(bool);
+
+    vertical-stretch: 0;
+    border-radius: Tokens.radius-card;
+    background: Tokens.tone;
+
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 16px;
+        spacing: Tokens.gap;
+
+        Icon {
+            cross-axis-self-alignment: center;
+            glyph: Icons.download;
+            tint: Tokens.ink;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+
+            Words {
+                min-width: 0px;
+                text: "Show presets that other people shared?";
+                font-weight: Tokens.weight-strong;
+                wrap: word-wrap;
+                accessible-role: AccessibleRole.text;
+            }
+
+            Soft {
+                min-width: 0px;
+                text: "Lampkey gets them from GitHub and sends nothing about you. GitHub sees your internet address, as every website does.";
+                font-size: Tokens.text-small;
+                wrap: word-wrap;
+                accessible-role: AccessibleRole.text;
+            }
+        }
+
+        Button {
+            cross-axis-self-alignment: center;
+            text: "No thanks";
+            kind: ButtonKind.quiet;
+            on: Ground.sheet;
+            clicked => {
+                root.answered(false);
+                FocusMode.lost += 1;
+            }
+        }
+
+        Button {
+            cross-axis-self-alignment: center;
+            text: "Show them";
+            kind: ButtonKind.main;
+            small: true;
+            clicked => {
+                root.answered(true);
+                FocusMode.lost += 1;
+            }
+        }
+    }
+}
+
+// What the page says when it has no cards, and what to do about it. The kit's `Empty` in a column that is easy to
+// read, with a small line under the buttons.
+export component Nothing inherits VerticalLayout {
+    in property <string> title;
+    in property <string> text;
+    in property <string> main;
+    in property <string> other;
+    in property <string> note;
+    callback main-clicked();
+    callback other-clicked();
+
+    padding-top: Tokens.low ? 48px : 84px;
+    padding-bottom: 48px;
+    alignment: start;
+
+    H2 {
+        horizontal-alignment: center;
+        text: root.title;
+        wrap: word-wrap;
+        accessible-role: AccessibleRole.text;
+        accessible-live-region: AccessibleLiveness.polite;
+    }
+
+    Rectangle { height: 8px; }
+
+    HorizontalLayout {
+        alignment: center;
+
+        Soft {
+            // A sentence that fits on one line stays on one; a longer text is a column.
+            width: self.preferred-width <= 540px ? self.preferred-width : 410px;
+            horizontal-alignment: center;
+            text: root.text;
+            wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
+        }
+    }
+
+    if root.main != "" || root.other != "": HorizontalLayout {
+        padding-top: 20px;
+        spacing: 8px;
+        alignment: center;
+
+        if root.other != "": Button {
+            text: root.other;
+            clicked => { root.other-clicked(); }
+        }
+
+        if root.main != "": Button {
+            text: root.main;
+            kind: ButtonKind.main;
+            clicked => { root.main-clicked(); }
+        }
+    }
+
+    if root.note != "": Label {
+        horizontal-alignment: center;
+        height: 57px;
+        vertical-alignment: bottom;
+        text: root.note;
+        accessible-role: AccessibleRole.text;
+    }
+}

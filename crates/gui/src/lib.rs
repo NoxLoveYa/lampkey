@@ -19,6 +19,7 @@ pub mod draw;
 pub mod effect_list;
 mod geometry;
 pub mod host;
+mod hue;
 mod keymap;
 mod layer_view;
 mod legend;
@@ -55,6 +56,8 @@ use client::{Client, Incoming};
 pub use switches::online::{Fetched, Fetcher, SwitchSetup};
 
 const REPO_URL: &str = "https://github.com/NoxLoveYa/lampkey";
+/// Where a newer Lampkey is.
+const NEWEST_URL: &str = "https://github.com/NoxLoveYa/lampkey/releases/latest";
 const LICENSE: &str = "MIT OR Apache-2.0";
 const RESTART: &str = "Restart Lampkey: the running tray app is a different version";
 /// How long the end of the GUI waits for the daemon to answer the last edits.

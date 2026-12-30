@@ -6,6 +6,8 @@ mod card;
 mod detail;
 mod files;
 mod list;
+mod trying;
+mod wall;
 
 use std::rc::Rc;
 
@@ -13,7 +15,7 @@ use led_core::{Layout, Profile, ipc::Request, preset::Preset};
 use slint::VecModel;
 
 pub(super) use self::card::{board_name, use_key};
-use self::{card::Shelf, list::Page};
+use self::{card::Shelf, list::Page, trying::Trying, wall::Abouts};
 use super::{
     App, Tag,
     area::Area,
@@ -24,6 +26,7 @@ use super::{
 use crate::{
     MainWindow, PresetCard, Screen,
     look::Session,
+    online::answer,
     presets::{self, Entry, Store, Yours},
     roles, sample,
 };
@@ -47,7 +50,10 @@ pub(crate) struct PresetsState {
     /// Where the page of one preset was opened from.
     from: Option<Screen>,
     pub(super) page: Page,
+    /// What was worked out of the presets.
+    abouts: Abouts,
     shelf: Shelf,
+    trying: Trying,
     /// The presets the dialogs ask about.
     renaming: Option<String>,
     deleting: Option<String>,
@@ -56,6 +62,12 @@ pub(crate) struct PresetsState {
 }
 
 impl PresetsState {
+    /// The files of the folder may have other content now.
+    fn forget_yours(&mut self) {
+        self.shelf.forget("yours/");
+        self.abouts.forget("yours/");
+    }
+
     /// The presets on this computer: built in, Yours and downloaded.
     pub(super) fn local(&self) -> [&[Entry]; 3] {
         [&self.builtin, &self.yours, &self.online.entries]
@@ -125,7 +137,16 @@ impl Area for PresetPage {
     }
 
     fn closed(&self, app: &App, to: Screen) {
+        app.end_try();
         app.presets_closed(to);
+    }
+
+    fn devices_changed(&self, app: &App) {
+        // The light can be off now.
+        if app.state.borrow().screen == Screen::Preset {
+            app.follow_try();
+            app.sync_detail();
+        }
     }
 
     fn parent(&self, app: &App, _: Screen) -> Option<Screen> {
@@ -155,7 +176,8 @@ impl App {
         {
             let mut s = self.state.borrow_mut();
             s.presets.builtin = presets::builtin();
-            s.presets.online = OnlineState::new(presets::builtin_ids());
+            let answer = self.host.data_dir().map(|dir| answer::read(&dir));
+            s.presets.online = OnlineState::new(presets::builtin_ids(), answer.unwrap_or_default());
         }
         self.reload_yours();
         self.sync_presets_ui();
@@ -189,7 +211,7 @@ impl App {
         let more = {
             let mut s = self.state.borrow_mut();
             s.presets.yours = yours.entries;
-            s.presets.shelf.forget("yours/");
+            s.presets.forget_yours();
             let changed = s.presets.left_out != yours.left_out;
             s.presets.left_out = yours.left_out;
             yours.left_out.min(if changed { usize::MAX } else { 0 })
@@ -207,7 +229,7 @@ impl App {
             let mut s = self.state.borrow_mut();
             change(&mut s.presets.yours);
             presets::sort_by_name(&mut s.presets.yours);
-            s.presets.shelf.forget("yours/");
+            s.presets.forget_yours();
         }
         self.reload_yours();
     }
@@ -241,7 +263,12 @@ impl App {
 
     /// The looks or the draft changed: what is on the keyboard and what is in My looks follows.
     fn presets_changed(&self) {
-        if self.state.borrow().screen.shows_presets() {
+        let screen = self.state.borrow().screen;
+        if screen == Screen::Presets {
+            // The wall is the same: only its cards say it.
+            self.sync_wall_cards();
+            self.check_card_menu();
+        } else if screen.shows_presets() {
             self.sync_presets_ui();
         }
     }
@@ -252,6 +279,7 @@ impl App {
         match screen {
             Screen::Presets => self.sync_page(),
             Screen::Preset => {
+                self.follow_try();
                 self.sync_detail();
                 self.refresh_stage();
             }
@@ -275,6 +303,7 @@ impl App {
             s.presets.selected = Some(key);
         }
         if self.state.borrow().screen == Screen::Preset {
+            self.follow_try();
             self.sync_detail();
             self.refresh_stage();
             self.online_selection_changed();

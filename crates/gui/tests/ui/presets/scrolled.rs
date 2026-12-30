@@ -3,7 +3,7 @@
 use gui::{CoverGroup, PresetsUi, Screen};
 use slint::{ComponentHandle, Model as _};
 
-use super::samples::{LONG, go_to, on_board};
+use super::samples::{LONG, YOURS, go_to, on_board};
 use crate::support::{daemon::Ctx, settle, wheel};
 
 fn many(count: usize) -> Ctx {
@@ -19,13 +19,11 @@ fn many(count: usize) -> Ctx {
     let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (&**a, &**b)).collect();
     let c = on_board("60he-plus-ansi", &files);
     go_to(&c, Screen::Presets);
-    c.window.global::<PresetsUi>().invoke_source_picked(1);
+    c.window.global::<PresetsUi>().invoke_whose_picked(YOURS);
     c.pump();
     settle();
-    assert_eq!(
-        c.window.global::<PresetsUi>().get_cards().row_count(),
-        count
-    );
+    let ui = c.window.global::<PresetsUi>();
+    assert_eq!(ui.get_total(), count as i32);
     c
 }
 
@@ -33,11 +31,14 @@ fn held(c: &Ctx) -> (usize, usize) {
     c.app.covers_held(CoverGroup::Presets)
 }
 
-/// Three columns and five rows at most exist at once at 1100 x 700, and the card Tab goes to.
+/// At 1100 x 700 four rows of four are in view at most, and a row above and one below them exist, and the card Tab goes
+/// to.
 fn assert_few(c: &Ctx, when: &str) {
     let (in_view, pictures) = held(c);
-    assert!(in_view <= 12, "{when}: {in_view} covers count as in view");
-    assert!(pictures <= 19, "{when}: {pictures} pictures are kept");
+    let cards = c.window.global::<PresetsUi>().get_cards().row_count();
+    assert!(in_view <= 16, "{when}: {in_view} covers count as in view");
+    assert!(pictures <= 21, "{when}: {pictures} pictures are kept");
+    assert!(cards <= 25, "{when}: {cards} cards exist");
     assert!(
         pictures >= in_view,
         "{when}: a cover in view has no picture"

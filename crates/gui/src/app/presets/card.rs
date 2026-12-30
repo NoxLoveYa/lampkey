@@ -1,9 +1,9 @@
-//! One preset as a large card: its words, its button and its picture.
+//! One preset as a card of the wall: its words, its button and its picture.
 
 use std::{collections::HashMap, rc::Rc};
 
 use led_core::{
-    EffectSpec, Layer, Layout, Rgb,
+    EffectSpec, KeyId, Layer, Layout, Rgb,
     preset::{LayoutRef, Meta, Preset},
     preset_index::IndexEntry,
 };
@@ -15,6 +15,7 @@ use super::{
         layers::ground,
     },
     on_keyboard,
+    wall::{About, Stamp},
 };
 use crate::{
     Icons, LedIcons, PresetCard,
@@ -22,7 +23,6 @@ use crate::{
     effect_list, layer_view,
     look::OnKeyboard,
     online::{Failure, entries},
-    preset_list::{self, Card, CardLine, card_line},
     presets::{self, Entry, Fetch, Source},
     reference_layout, roles,
 };
@@ -103,25 +103,12 @@ fn layers_in_use(s: &State) -> &[Layer] {
         .map_or(&[], |p| &p.layers)
 }
 
-/// What the page reads of an entry; `None` for a file that cannot be read.
-pub(super) fn facts(entry: &Entry) -> Option<Card> {
-    let Some(remote) = entry.online.as_ref().filter(|_| entry.item.is_err()) else {
-        return entry.preset().map(Card::of);
-    };
-    let mut card = Card::of_index(&remote.index);
-    if let Fetch::Failed(Failure::Newer(app)) = &remote.fetch {
-        let app = app.as_deref().unwrap_or_default();
-        card.needs = Some(app.trim_start_matches("led-setter-").to_owned());
-    }
-    Some(card)
-}
-
-/// "Needs Lampkey 0.4 or newer".
+/// "Needs Lampkey 1.4".
 pub(super) fn needs_text(version: &str) -> String {
     if version.is_empty() {
         "Needs a newer Lampkey".to_owned()
     } else {
-        format!("Needs Lampkey {version} or newer")
+        format!("Needs Lampkey {version}")
     }
 }
 
@@ -148,18 +135,20 @@ pub(crate) fn board_name(layout: &Layout) -> &str {
 pub(super) struct Placed {
     /// Its layers on this keyboard; of an online preset without its file, the colours the list has.
     pub layers: Rc<Vec<Layer>>,
-    /// The painted keys this keyboard has no place for.
-    pub homeless: usize,
     pub cover: CoverSpec,
 }
 
-/// The [`Placed`] of every preset seen so far, so that a letter typed in the search does not place each one again.
+/// So many presets are kept placed: a few screens of cards. A wall of 2000 is not held in memory.
+const KEPT: usize = 120;
+
+/// The [`Placed`] of the presets seen last, and which painted keys of each have no place on the keyboard.
 #[derive(Default)]
 pub(crate) struct Shelf {
     /// The id of the layout they were placed on.
     layout: Option<String>,
-    placed: HashMap<String, Placed>,
-    /// The layouts online pictures are on, by id: each is read once.
+    placed: HashMap<String, (Stamp, Placed)>,
+    lacking: HashMap<String, (Stamp, Rc<[KeyId]>)>,
+    /// The layouts presets were made on, by id: each is read once.
     boards: HashMap<String, Option<Rc<Layout>>>,
 }
 
@@ -169,60 +158,94 @@ impl Shelf {
         if self.layout != id {
             self.layout = id;
             self.placed.clear();
+            self.lacking.clear();
         }
     }
 
     /// Files of `source` ("yours/") were read again: they may have other content under the same name.
     pub(super) fn forget(&mut self, source: &str) {
         self.placed.retain(|key, _| !key.starts_with(source));
+        self.lacking.retain(|key, _| !key.starts_with(source));
+    }
+
+    /// How many painted keys this keyboard has no place for.
+    pub(super) fn homeless(&mut self, entry: &Entry, layout: Option<&Layout>) -> usize {
+        self.lacks(entry, layout).len()
+    }
+
+    /// The painted keys this keyboard has no place for.
+    pub(super) fn lacks(&mut self, entry: &Entry, layout: Option<&Layout>) -> Rc<[KeyId]> {
+        if let Some((stamp, keys)) = self.lacking.get(&entry.key)
+            && stamp.holds(entry)
+        {
+            return keys.clone();
+        }
+        let listed;
+        let preset = match (entry.preset(), &entry.online) {
+            (Some(preset), _) => Some(preset),
+            (None, Some(remote)) => {
+                listed = entries::keyed(&remote.index);
+                Some(&listed)
+            }
+            (None, None) => None,
+        };
+        let keys = match (preset, layout) {
+            (Some(preset), Some(target)) => presets::unplaced(preset, target, || {
+                let id = preset.layout.as_ref().map(|l| l.id.clone());
+                match id.filter(|id| *id != target.id).map(|id| self.board(&id)) {
+                    Some(Some(board)) => Layout::clone(&board),
+                    _ => presets::source_layout(preset, target),
+                }
+            }),
+            _ => Vec::new(),
+        };
+        let keys: Rc<[KeyId]> = keys.into();
+        let kept = (Stamp::of(entry), keys.clone());
+        self.lacking.insert(entry.key.clone(), kept);
+        keys
+    }
+
+    /// The layout `id` as data, when this build has it.
+    pub(super) fn board(&mut self, id: &str) -> Option<Rc<Layout>> {
+        if let Some(board) = self.boards.get(id) {
+            return board.clone();
+        }
+        let board = reference_layout::load(id).map(Rc::new);
+        self.boards.insert(id.to_owned(), board.clone());
+        board
     }
 
     pub(super) fn of(&mut self, entry: &Entry, layout: Option<&Layout>) -> Placed {
-        // A file that arrived or a list that was replaced is another picture under the same key.
-        let key = match &entry.online {
-            Some(r) => format!("{}#{}#{}", entry.key, r.index.sha256, entry.item.is_ok()),
-            None => entry.key.clone(),
-        };
-        if let Some(placed) = self.placed.get(&key) {
+        if let Some((stamp, placed)) = self.placed.get(&entry.key)
+            && stamp.holds(entry)
+        {
             return placed.clone();
         }
-        let placed = match (&entry.item, &entry.online) {
+        let (layers, shown) = match (&entry.item, &entry.online) {
             (Ok(preset), _) => {
                 let layers = on_keyboard(preset, layout).layers;
-                Placed {
-                    cover: CoverSpec {
-                        layout: None,
-                        framing: Framing::Full,
-                        art: Art::Layers(on_card(&layers)),
-                    },
-                    layers: Rc::new(layers),
-                    homeless: layout.map_or(0, |l| presets::to_map(preset, l)),
-                }
+                let shown = on_card(&layers);
+                (layers, shown)
             }
             (Err(_), Some(remote)) => {
-                let made = entries::keyed(&remote.index);
                 let layers = self.frame(&remote.index, layout);
-                Placed {
-                    cover: CoverSpec {
-                        layout: None,
-                        art: Art::Layers(layers.clone()),
-                        framing: Framing::Full,
-                    },
-                    layers: Rc::new(layers),
-                    homeless: layout.map_or(0, |l| presets::to_map(&made, l)),
-                }
+                (layers.clone(), layers)
             }
-            (Err(_), None) => Placed {
-                layers: Rc::default(),
-                homeless: 0,
-                cover: CoverSpec {
-                    layout: None,
-                    art: Art::Layers(Vec::new()),
-                    framing: Framing::Full,
-                },
+            (Err(_), None) => Default::default(),
+        };
+        let placed = Placed {
+            layers: Rc::new(layers),
+            cover: CoverSpec {
+                layout: None,
+                art: Art::Layers(shown),
+                framing: Framing::Full,
             },
         };
-        self.placed.insert(key, placed.clone());
+        if self.placed.len() >= KEPT {
+            self.placed.clear();
+        }
+        let kept = (Stamp::of(entry), placed.clone());
+        self.placed.insert(entry.key.clone(), kept);
         placed
     }
 
@@ -232,9 +255,8 @@ impl Shelf {
         let colors = index.frame_colors();
         let id = index.layout.as_deref();
         let id = id.unwrap_or(reference_layout::REFERENCE).to_owned();
-        let board = self.boards.entry(id.clone());
-        let board = board.or_insert_with_key(|id| reference_layout::load(id).map(Rc::new));
-        let Some(board) = board.as_ref().filter(|b| b.keys.len() == colors.len()) else {
+        let board = self.board(&id);
+        let Some(board) = board.filter(|b| b.keys.len() == colors.len()) else {
             return Vec::new();
         };
         let keys = board.keys.iter().map(|k| k.id).zip(colors);
@@ -268,6 +290,7 @@ pub(super) enum Mark {
     Keyboard,
     Alert,
     Download,
+    Bookmark,
 }
 
 impl Mark {
@@ -279,112 +302,112 @@ impl Mark {
             Mark::Keyboard => own.get_kbd(),
             Mark::Alert => icons.get_alert(),
             Mark::Download => icons.get_download(),
+            Mark::Bookmark => icons.get_bookmark(),
         }
     }
 }
 
-/// The card of `entry`, without the glyph of its line. `board` is the keyboard it was placed on, as [`board_name`] has it.
+/// A shared preset is called new for so many days.
+const NEW_DAYS: i64 = 14;
+
+/// What a card must know besides its preset.
+pub(super) struct Around<'a> {
+    pub looks: &'a Looks,
+    /// What is not downloaded cannot be had now.
+    pub offline: bool,
+    /// Days since 1970.
+    pub today: Option<i64>,
+}
+
+/// The card of `entry`, without its place, and the icon of its line.
 pub(super) fn card(
     entry: &Entry,
-    facts: Option<&Card>,
+    about: &About,
     placed: &Placed,
-    looks: &Looks,
-    offline: bool,
-    board: &str,
+    homeless: usize,
+    around: &Around<'_>,
 ) -> (PresetCard, Mark) {
     let mut card = PresetCard {
         name: entry.title.as_str().into(),
-        own: entry.source == Source::Yours,
-        action_enabled: true,
+        action: "Use".into(),
         ..PresetCard::default()
     };
-    let Some(facts) = facts else {
+    let mut says = |line: String, mark: Mark| {
+        card.line = line.into();
+        mark
+    };
+    let Some(facts) = &about.card else {
         let newer = entry.item.as_ref().is_err_and(|why| why.newer);
-        card.line = if newer {
-            needs_text("").into()
+        let mark = if newer {
+            says(needs_text(""), Mark::Clock)
         } else {
-            "This file can't be read".into()
+            says("This file can't be read".to_owned(), Mark::Alert)
         };
-        let mark = if newer { Mark::Clock } else { Mark::Alert };
+        card.action = if newer { "Update" } else { "" }.into();
+        card.action_enabled = newer;
         return (card, mark);
     };
-    card.made = roles::row(&facts.parts);
-    card.made_text = roles::words(&facts.parts).into();
-    card.on_keyboard = looks.wears(entry, &placed.layers);
-    card.action = if card.on_keyboard { "Customise" } else { "Use" }.into();
-    if looks.has(entry, &placed.layers) {
-        card.badge = "In My looks".into();
-    }
-    let line = card_line(facts, card.on_keyboard, placed.homeless);
-    let (text, mark) = match line {
-        CardLine::Needs(version) => {
-            card.action_enabled = false;
-            card.action_tip = "Update Lampkey to use it".into();
-            (needs_text(&version), Mark::Clock)
-        }
-        CardLine::OnKeyboard => ("On your keyboard".to_owned(), Mark::Check),
-        CardLine::KeysDontFit(n) => (format!("{} your {board}", misfit_text(n)), Mark::Keyboard),
-        CardLine::Text(_) if facts.over => ("No base. It lies on your look".to_owned(), Mark::None),
-        CardLine::Text(text) => (text, Mark::None),
-    };
-    card.line = text.into();
-    // How its file stands comes before what is known about it, except that it can never be used.
-    let fetch = entry.online.as_ref().map(|r| &r.fetch);
-    if facts.needs.is_some() || card.on_keyboard {
+    // The first that is so: whether it can ever be used, where it is, how its file stands, what it is.
+    if let Some(version) = &facts.needs {
+        let mark = says(needs_text(version), Mark::Clock);
+        card.action = "Update".into();
+        card.action_enabled = true;
         return (card, mark);
     }
-    match fetch {
+    if around.looks.wears(entry, &placed.layers) {
+        let mark = says("On your keyboard".to_owned(), Mark::Check);
+        card.on_keyboard = true;
+        card.action = "Customise".into();
+        card.action_enabled = true;
+        return (card, mark);
+    }
+    match entry.online.as_ref().map(|r| &r.fetch) {
         Some(Fetch::Downloading(percent)) => {
-            card.line = getting_text(*percent).into();
-            card.action_enabled = false;
-            (card, Mark::Download)
+            let mark = says(getting_text(*percent), Mark::Download);
+            return (card, mark);
         }
-        Some(Fetch::Failed(failure)) if *failure != Failure::Offline => {
-            card.line = failure.text().into();
-            (card, Mark::Alert)
+        Some(Fetch::Failed(Failure::Damaged)) => {
+            let mark = says("Damaged. Try again later".to_owned(), Mark::Alert);
+            card.action_tip = "Open it to try again".into();
+            return (card, mark);
         }
-        Some(Fetch::Idle | Fetch::Failed(_)) if offline => {
-            card.action_enabled = false;
-            card.action_tip = "Not on this computer yet. It needs a connection".into();
-            (card, mark)
+        Some(Fetch::Idle | Fetch::Failed(_)) if around.offline => {
+            let mark = says("Needs a connection".to_owned(), Mark::Download);
+            card.action_tip = "It is not on this computer yet".into();
+            return (card, mark);
         }
-        _ => (card, mark),
+        _ => {}
     }
-}
-
-/// Whether the chip, the search and the filter leave it in the list. A file that cannot be read shows unless they
-/// ask for something it cannot say, so that it can be seen and deleted.
-pub(super) fn listed(
-    entry: &Entry,
-    facts: Option<&Card>,
-    homeless: usize,
-    filter: &super::list::Filter,
-) -> bool {
-    let Some(facts) = facts else {
-        let needle = filter.search.trim().to_lowercase();
-        return filter.motion.is_none()
-            && filter.mood.is_none()
-            && !filter.fits
-            && entry.title.to_lowercase().contains(&needle);
+    let mark = if homeless > 0 {
+        says(misfit_text(homeless), Mark::Keyboard)
+    } else if around.looks.has(entry, &placed.layers) {
+        says("In My looks".to_owned(), Mark::Bookmark)
+    } else {
+        let line = match (&facts.author, entry.source) {
+            (Some(by), _) => format!("by {by}"),
+            (None, Source::Yours) => "Yours".to_owned(),
+            (None, _) => "Shared".to_owned(),
+        };
+        let mark = says(line, Mark::None);
+        let age = around.today.zip(entry.day).map(|(today, day)| today - day);
+        let shared = entry.source == Source::Online;
+        card.is_new = shared && age.is_some_and(|age| (0..NEW_DAYS).contains(&age));
+        mark
     };
-    filter.motion.is_none_or(|m| m.has(facts))
-        && filter.mood.is_none_or(|m: preset_list::Mood| m.has(facts))
-        && (!filter.fits || homeless == 0)
-        && facts.found(&filter.search)
+    card.action_enabled = true;
+    (card, mark)
 }
 
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
-    use led_core::{EffectKind, KeyId};
+    use led_core::EffectKind;
 
     use super::*;
-    use crate::{
-        app::presets::list::{Filter, Motion},
-        preset_list::Mood,
-        sample, thumbs,
-    };
+    use std::sync::Arc;
+
+    use crate::{app::presets::wall::Abouts, preset_list, sample, thumbs};
 
     fn entry(layer: &Layer, layout: Option<&str>) -> Entry {
         let layout = layout.map(|id| LayoutRef {
@@ -402,8 +425,9 @@ mod tests {
             source: Source::Yours,
             file: None,
             title: preset.name.clone(),
-            item: Ok(preset),
+            item: Ok(Arc::new(preset)),
             online: None,
+            day: None,
         }
     }
 
@@ -424,48 +448,104 @@ mod tests {
         )
     }
 
-    #[test]
-    fn motion_mood_search_and_fit_narrow_the_list_together() {
+    /// `entry` as its card, on a 60 % keyboard.
+    fn shown(entry: &Entry, looks: &Looks, offline: bool) -> PresetCard {
         let layout = sample::ansi_60(false);
         let mut shelf = Shelf::default();
         shelf.for_layout(Some(&layout));
-        let far = painted(&[KeyId::F1, KeyId::Numpad1]);
-        let facts = facts(&far).unwrap();
-        let homeless = shelf.of(&far, Some(&layout)).homeless;
-        assert_eq!(homeless, 2);
-        let shows = |change: &dyn Fn(&mut Filter)| {
-            let mut filter = Filter::default();
-            change(&mut filter);
-            listed(&far, Some(&facts), homeless, &filter)
+        let placed = shelf.of(entry, Some(&layout));
+        let homeless = shelf.homeless(entry, Some(&layout));
+        let around = Around {
+            looks,
+            offline,
+            today: Some(100),
         };
-        assert!(shows(&|_| {}));
-        assert!(shows(&|f| f.search = " kik".into()), "author");
-        assert!(shows(&|f| f.search = "painted".into()), "effect");
-        assert!(!shows(&|f| f.search = "neon".into()));
-        assert!(shows(&|f| f.mood = Some(Mood::Calm)));
-        assert!(!shows(&|f| f.mood = Some(Mood::Warm)));
-        assert!(!shows(&|f| {
-            f.mood = Some(Mood::Calm);
-            f.search = "neon".into();
-        }));
-        assert!(shows(&|f| f.motion = Some(Motion::Still)));
-        assert!(!shows(&|f| f.motion = Some(Motion::Moves)));
-        assert!(!shows(&|f| f.motion = Some(Motion::Typing)));
-        assert!(!shows(&|f| f.fits = true));
+        let about = Abouts::default().of(entry);
+        card(entry, &about, &placed, homeless, &around).0
+    }
+
+    fn shared(fetch: Fetch, day: i64) -> Entry {
+        let mine = entry(&Layer::new(EffectSpec::solid(Rgb::WHITE)), None);
+        let file = mine.preset().unwrap().to_json().unwrap();
+        let id = "effect/night-drive".parse().unwrap();
+        let index = IndexEntry::new(id, mine.preset().unwrap(), file.as_bytes(), &[Rgb::WHITE]);
+        Entry {
+            key: "online/effect/night-drive".into(),
+            source: Source::Online,
+            item: Err(presets::Unreadable {
+                why: String::new(),
+                newer: false,
+            }),
+            online: Some(presets::Remote {
+                index: Arc::new(index.unwrap()),
+                fetch,
+            }),
+            day: Some(day),
+            ..mine
+        }
+    }
+
+    #[test]
+    fn the_line_of_a_shared_preset_says_who_made_it_or_what_is_in_the_way() {
+        let said = |fetch, offline| {
+            let card = shown(&shared(fetch, 95), &looks(), offline);
+            let line = card.line.to_string();
+            (line, card.action_enabled)
+        };
+        let line = |line: &str, enabled| (line.to_owned(), enabled);
+        assert_eq!(said(Fetch::Idle, false), line("by Kiko", true));
+        assert_eq!(said(Fetch::Cached, true), line("by Kiko", true));
+        assert_eq!(said(Fetch::Idle, true), line("Needs a connection", false));
+        assert_eq!(
+            said(Fetch::Downloading(60), false),
+            line("Getting it, 60%", false)
+        );
+        let damaged = Fetch::Failed(Failure::Damaged);
+        assert_eq!(
+            said(damaged, false),
+            line("Damaged. Try again later", false)
+        );
+        let newer = Fetch::Failed(Failure::Newer(Some("led-setter-99.4.0".into())));
+        assert_eq!(said(newer, true), line("Needs Lampkey 99.4", true));
+    }
+
+    #[test]
+    fn a_shared_preset_is_new_for_two_weeks() {
+        let is_new = |day| shown(&shared(Fetch::Idle, day), &looks(), false).is_new;
+        assert!(is_new(100) && is_new(87));
+        assert!(!is_new(86) && !is_new(103), "a wrong clock");
+    }
+
+    #[test]
+    fn keys_that_do_not_fit_are_told() {
+        let far = painted(&[KeyId::F1, KeyId::Numpad1]);
+        assert_eq!(shown(&far, &looks(), false).line, "2 keys don't fit");
         // Without a keyboard there is nothing to fit.
-        shelf.for_layout(None);
-        assert_eq!(shelf.of(&far, None).homeless, 0);
+        assert_eq!(Shelf::default().homeless(&far, None), 0);
+    }
+
+    #[test]
+    fn a_long_wall_is_not_held_in_memory() {
+        let mut shelf = Shelf::default();
+        for n in 0..1000 {
+            let entry = Entry {
+                key: format!("yours/{n}.json"),
+                ..painted(&[KeyId::KeyA])
+            };
+            shelf.of(&entry, None);
+            assert!(shelf.placed.len() <= KEPT);
+        }
     }
 
     #[test]
     fn a_split_space_bar_is_no_missing_key() {
         let split = reference_layout::load("wooting/60he-v2-ansi-split").unwrap();
         let space = painted(&[KeyId::Space]);
-        assert_eq!(Shelf::default().of(&space, Some(&split)).homeless, 0);
+        assert_eq!(Shelf::default().homeless(&space, Some(&split)), 0);
     }
 
     #[test]
-    fn a_file_that_cannot_be_read_is_listed_and_can_only_be_deleted() {
+    fn a_file_that_cannot_be_read_says_so_and_has_no_button() {
         let broken = Entry {
             title: "junk.json".into(),
             item: Err(presets::Unreadable {
@@ -474,17 +554,9 @@ mod tests {
             }),
             ..painted(&[])
         };
-        let placed = Shelf::default().of(&broken, None);
-        assert!(facts(&broken).is_none());
-        assert!(listed(&broken, None, 0, &Filter::default()));
-        let calm = Filter {
-            mood: Some(Mood::Calm),
-            ..Filter::default()
-        };
-        assert!(!listed(&broken, None, 0, &calm));
-        let (card, _) = card(&broken, None, &placed, &looks(), false, "60HE");
+        let card = shown(&broken, &looks(), false);
         assert_eq!(card.line, "This file can't be read");
-        assert!(card.own && card.action.is_empty());
+        assert!(card.action.is_empty());
     }
 
     #[test]
@@ -507,20 +579,15 @@ mod tests {
     }
 
     #[test]
-    fn one_without_a_base_says_so_and_is_on_the_keyboard_when_the_look_has_its_layers() {
+    fn one_without_a_base_is_on_the_keyboard_when_the_look_has_its_layers() {
         let ripple = Layer::new(EffectSpec::default_for(EffectKind::Ripple));
         let mine = entry(&ripple, None);
-        let placed = Shelf::default().of(&mine, None);
-        let facts = facts(&mine).unwrap();
         let mut looks = looks();
-        let shown = |looks: &Looks| card(&mine, Some(&facts), &placed, looks, false, "60HE").0;
-        let at_rest = shown(&looks);
-        assert_eq!(at_rest.made_text, "Reactive");
-        assert_eq!(at_rest.line, "No base. It lies on your look");
-        assert_eq!(at_rest.action, "Use");
+        assert_eq!(shown(&mine, &looks, false).action, "Use");
+        let placed = Shelf::default().of(&mine, None);
         assert!(matches!(&placed.cover.art, Art::Layers(l) if l.len() == 2));
         looks.shown = vec![ripple, Layer::new(EffectSpec::solid(Rgb::WHITE))];
-        assert!(shown(&looks).on_keyboard);
+        assert!(shown(&mine, &looks, false).on_keyboard);
         // One with a base is a look of its own, whatever the look in use has in it.
         let white = entry(&looks.shown[1], None);
         assert!(!looks.wears(&white, &looks.shown[1..]));

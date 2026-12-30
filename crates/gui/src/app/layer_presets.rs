@@ -59,8 +59,9 @@ mod tests {
             source,
             file: None,
             title: name.into(),
-            item: Ok(preset),
+            item: Ok(std::sync::Arc::new(preset)),
             online: None,
+            day: None,
         }
     }
 

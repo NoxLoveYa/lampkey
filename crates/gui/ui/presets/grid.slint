@@ -1,15 +1,210 @@
 import { Tokens } from "../tokens.slint";
-import { LargeCard } from "@nuk/nuk.slint";
-import { CardGrid } from "../parts/grid.slint";
-import { RoleArt } from "../parts/role.slint";
-import { PresetsUi } from "state.slint";
+import {
+    Button, Covers, FocusMode, GroupCard, Icon, Label, MenuArea, Picture, Words
+} from "@nuk/nuk.slint";
+import { PresetCard, PresetsUi } from "state.slint";
 
-// The cards of the page.
-export component PresetGrid inherits CardGrid {
-    group: "presets";
-    count: PresetsUi.cards.length;
-    narrowest: 340px;
-    accessible-label: "Presets";
+// A preset of the wall: the picture opens it, the button uses it. Tab goes from the picture to the button, then out of
+// the wall; the arrows move between pictures. The menu is that of every card (right click, the Menu key).
+component WallCard inherits Rectangle {
+    in property <PresetCard> card;
+    in property <image> picture;
+    in property <length> picture-height;
+    in property <int> count;
+    in property <int> columns;
+    in-out property <int> called;
+    in-out property <int> stop;
+    callback opened();
+    callback used();
+
+    // A narrow card has no room for "Customise" beside "On your keyboard".
+    property <string> action: root.card.on-keyboard && Tokens.narrow ? "" : root.card.action;
+
+    face := GroupCard {
+        y: 0px;
+        height: root.picture-height;
+        accessible-role: button;
+        name: "Open " + root.card.name + ". " + (root.card.is-new ? "New. " : "") + root.card.line;
+        tip: title.preferred-width > title.width + 0.5px ? root.card.name
+            : line.preferred-width > line.width + 0.5px ? root.card.line
+            : "";
+        group: "presets";
+        index: root.card.at;
+        count: root.count;
+        columns: root.columns;
+        called <=> root.called;
+        tab-stop: root.stop == root.card.at;
+        border-radius: Tokens.radius-card;
+        ring-tint: transparent;
+        clicked => { root.opened(); }
+        focus-moved(on) => {
+            // The card that gets the focus can say so before the one that loses it.
+            if (on) {
+                root.stop = root.card.at;
+                PresetsUi.held = true;
+            } else if (root.stop == root.card.at) {
+                PresetsUi.held = false;
+            }
+        }
+
+        Picture {
+            picture: root.picture;
+            group: "presets";
+            index: root.card.slot;
+            hover: face.hover;
+            focused: face.ring;
+        }
+
+        if root.card.on-keyboard: Rectangle {
+            x: -5px;
+            y: -5px;
+            width: parent.width + 10px;
+            height: parent.height + 10px;
+            border-radius: Tokens.radius-card + 5px;
+            border-width: 2px;
+            border-color: Tokens.ink;
+        }
+    }
+
+    // The words under the picture are the card too.
+    MenuArea {
+        y: root.picture-height;
+        height: 48px;
+        context(left, top) => {
+            if (face.context(left, top, 0px, 0px)) {
+                FocusMode.keyboard = false;
+                face.focus();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        y: root.picture-height;
+        height: 48px;
+        padding-top: 7px;
+        padding-left: 4px;
+        spacing: 8px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+
+            title := Words {
+                height: 21px;
+                min-width: 0px;
+                text: root.card.name;
+                font-size: Tokens.narrow ? 15px : 16px;
+                font-weight: Tokens.weight-title;
+                letter-spacing: -0.16px;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            HorizontalLayout {
+                height: 18px;
+
+                if root.card.line-icon != "": HorizontalLayout {
+                    padding-right: 5px;
+
+                    Icon {
+                        cross-axis-self-alignment: center;
+                        size: 14px;
+                        glyph: root.card.line-icon;
+                        tint: Tokens.soft;
+                    }
+                }
+
+                if root.card.is-new: Label {
+                    horizontal-stretch: 0;
+                    text: "New";
+                    color: Tokens.ink;
+                    font-weight: Tokens.weight-title;
+                    accessible-role: none;
+                }
+
+                line := Label {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: (root.card.is-new ? ", " : "") + root.card.line;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+            }
+        }
+
+        if root.action != "": Button {
+            cross-axis-self-alignment: center;
+            small: true;
+            text: root.action;
+            enabled: root.card.action-enabled;
+            tip: root.card.action-tip;
+            tab-stop: root.stop == root.card.at;
+            clicked => { root.used(); }
+            context(left, top, wide, high) => { return face.context(left, top, wide, high); }
+        }
+    }
+}
+
+// The measures of the wall, also of the one that waits.
+component Wall inherits Rectangle {
+    property <length> gap: Tokens.narrow ? 14px : 16px;
+    out property <int> columns: max(4, floor((root.width + root.gap) / 256px));
+    // Whole pixels: a picture is drawn for the size of its card.
+    out property <length> card: floor((root.width - (root.columns - 1) * root.gap) / root.columns / 1phx) * 1phx;
+    out property <length> picture: round(root.card / 1px * 0.526) * 1px;
+    out property <length> step: root.picture + 48px + (Tokens.narrow ? 14px : 18px);
+
+    pure public function left(i: int) -> length {
+        round(mod(i, root.columns) * (root.width + root.gap) / root.columns / 1phx) * 1phx
+    }
+    pure public function top(i: int) -> length { floor(i / root.columns) * root.step }
+}
+
+// The wall of presets. The app knows all of it and gives the cards of the rows near the view, which are told in `view`.
+export component PresetGrid inherits Wall {
+    // Where the view on the grid begins, and how high it is.
+    in property <length> from;
+    in property <length> room;
+    // Bring this part of the grid into view.
+    callback reveal(length, length);
+
+    public function focus-card(i: int) { root.called = i; }
+
+    // The card to call.
+    property <int> called: -1;
+    property <int> stop <=> PresetsUi.stop;
+    property <int> total: PresetsUi.total;
+    property <int> first-row: max(0, floor(root.from / root.step) - 1);
+    property <int> last-row: max(0, floor((root.from + root.room) / root.step) + 1);
+    property <int> px-width: round(root.card / 1phx);
+    property <int> px-height: round(root.picture / 1phx);
+
+    function tell() {
+        PresetsUi.columns = root.columns;
+        PresetsUi.step = root.step;
+        PresetsUi.view(root.first-row * root.columns, (root.last-row + 1) * root.columns, root.stop);
+    }
+    // All cards have the size of the first, which may not be here.
+    function size() {
+        if (root.px-width > 0 && root.px-height > 0) { Covers.sized("presets", root.px-width, root.px-height); }
+    }
+    init => {
+        PresetsUi.held = false;
+        root.size();
+        root.tell();
+    }
+    changed first-row => { root.tell(); }
+    changed last-row => { root.tell(); }
+    changed columns => { root.tell(); }
+    changed step => { root.tell(); }
+    changed stop => { root.tell(); }
+    changed px-width => { root.size(); }
+    changed px-height => { root.size(); }
+
+    // The called card is made by the scroll when it is not there yet, and then takes the focus.
+    changed called => {
+        if (root.called >= 0) { root.reveal(root.top(root.called), root.step - 14px); }
+    }
 
     // The card the app calls, e.g. the one after a deleted one.
     property <int> next: PresetsUi.next;
@@ -20,75 +215,61 @@ export component PresetGrid inherits CardGrid {
         }
     }
 
-    for card[i] in PresetsUi.cards: Rectangle {
-        x: root.left(i);
-        y: root.top(i);
-        width: root.card;
-        height: Tokens.large-height + 54px;
+    height: ceil(root.total / root.columns) * root.step;
+    accessible-role: list;
+    accessible-label: "Presets";
+    accessible-item-count: root.total;
 
-        if root.shows(i): LargeCard {
-            init => { PresetsUi.made += 1; }
-            group: "presets";
-            index: i;
-            count: root.count;
-            columns: root.columns;
-            picture: PresetsUi.pictures[i];
-            text: card.name;
-            line: card.line;
-            line-icon: card.line-icon;
-            badge: card.badge;
-            made: RoleArt.marks(card.made, 14px / 1phx);
-            made-text: card.made-text;
-            chosen: card.on-keyboard;
-            action: card.action;
-            action-enabled: card.action-enabled;
-            action-tip: card.action-tip;
-            rows: card.own ? PresetsUi.card-rows : [];
-            called <=> root.called;
-            stop <=> root.stop;
-            opened => { PresetsUi.open(i); }
-            used => { PresetsUi.use(i); }
-            menu-opening => { PresetsUi.card-menu(i); }
-            picked(row) => { PresetsUi.card-picked(i, row); }
-        }
+    for card in PresetsUi.cards: WallCard {
+        init => { PresetsUi.made += 1; }
+        x: root.left(card.at);
+        y: root.top(card.at);
+        width: root.card;
+        height: root.picture + 48px;
+        card: card;
+        picture: PresetsUi.pictures[card.slot];
+        picture-height: root.picture;
+        count: root.total;
+        columns: root.columns;
+        called <=> root.called;
+        stop <=> root.stop;
+        opened => { PresetsUi.open(card.at); }
+        used => { PresetsUi.use(card.at); }
     }
 }
 
 // The cards before there is a list: their shape, nothing else.
-export component WaitingGrid inherits Rectangle {
-    property <length> card: (root.width - 2 * Tokens.gap-large) / 3;
-    property <length> step: Tokens.large-height + 54px + 22px;
-
+export component WaitingGrid inherits Wall {
     height: 3 * root.step;
 
-    for i in 9: Rectangle {
-        x: mod(i, 3) * (root.card + Tokens.gap-large);
-        y: floor(i / 3) * root.step;
+    for i in 3 * root.columns: Rectangle {
+        x: root.left(i);
+        y: root.top(i);
         width: root.card;
-        height: Tokens.large-height + 54px;
+        height: root.picture + 48px;
 
         Rectangle {
             y: 0px;
-            height: Tokens.large-height;
-            border-radius: Tokens.radius-sheet;
+            height: root.picture;
+            border-radius: Tokens.radius-card;
             background: Tokens.sheet;
         }
 
         Rectangle {
             x: 4px;
-            y: Tokens.large-height + 11px;
+            y: root.picture + 11px;
             width: 50%;
-            height: 14px;
-            border-radius: 7px;
+            height: 12px;
+            border-radius: 6px;
             background: Tokens.tone;
         }
 
         Rectangle {
             x: 4px;
-            y: Tokens.large-height + 32px;
-            width: 74%;
-            height: 14px;
-            border-radius: 7px;
+            y: root.picture + 30px;
+            width: 34%;
+            height: 10px;
+            border-radius: 5px;
             background: Tokens.sheet;
         }
     }
