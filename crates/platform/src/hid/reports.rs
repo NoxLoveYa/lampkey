@@ -12,6 +12,8 @@ use super::transfer::Port;
 /// `IOCTL_HID_SET_FEATURE` (`hidclass.h`: `HID_IN_CTL_CODE(100)`), which `windows-sys` does not have. `HidD_SetFeature`
 /// is this without a time limit.
 const IOCTL_HID_SET_FEATURE: u32 = 0x000B_0191;
+/// `IOCTL_HID_GET_FEATURE` (`hidclass.h`: `HID_OUT_CTL_CODE(100)`): `HidD_GetFeature` is this without a time limit.
+const IOCTL_HID_GET_FEATURE: u32 = 0x000B_0192;
 /// `IOCTL_HID_FLUSH_QUEUE` (`hidclass.h`: `HID_CTL_CODE(101)`): `HidD_FlushQueue` is this without a time limit.
 const IOCTL_HID_FLUSH_QUEUE: u32 = 0x000B_0197;
 
@@ -58,6 +60,30 @@ impl Port {
             }
         })?;
         sent.map(drop).ok_or_else(timed_out)
+    }
+
+    /// The feature report `id`, `length` bytes with the id in front. Windows does not count the id of an unnumbered
+    /// report among the bytes it got, so the whole buffer is given, as `HidD_GetFeature` does.
+    pub fn get_feature(&mut self, id: u8, length: usize, limit: Duration) -> io::Result<Vec<u8>> {
+        let mut report = vec![0; length.max(1)];
+        report[0] = id;
+        let got = self.transfer(report, limit, |file, buffer, len, overlapped| {
+            // SAFETY: the buffer and `overlapped` are kept until the transfer is over (`Transfer`). The one buffer is
+            // both what goes in, for the id, and what comes out.
+            unsafe {
+                DeviceIoControl(
+                    file,
+                    IOCTL_HID_GET_FEATURE,
+                    buffer.cast_const().cast(),
+                    len,
+                    buffer.cast(),
+                    len,
+                    ptr::null_mut(),
+                    overlapped,
+                )
+            }
+        })?;
+        got.map(|(report, _)| report).ok_or_else(timed_out)
     }
 
     /// Sends an output report.

@@ -44,7 +44,12 @@ impl Bus for System {
     fn open(&self, collection: &Collection, send: SendBy) -> io::Result<Light> {
         let input = collection.input_report.into();
         let port = open_port(&collection.path, input, Stuck::default())?;
-        Ok(Light { port, send })
+        let feature = collection.feature_report.into();
+        Ok(Light {
+            port,
+            send,
+            feature,
+        })
     }
 }
 
@@ -52,6 +57,8 @@ impl Bus for System {
 pub(super) struct Light {
     port: Port,
     send: SendBy,
+    /// The length of a feature report of the interface.
+    feature: usize,
 }
 
 impl Light {
@@ -93,6 +100,17 @@ impl Wire for Light {
                 Ok(None)
             }
         }
+    }
+
+    fn feature(&mut self, id: u8, limit: Duration) -> io::Result<Vec<u8>> {
+        let report = self.port.get_feature(id, self.feature, limit)?;
+        self.in_time(report)
+    }
+
+    fn sleep(&mut self, time: Duration) {
+        // On the thread that has the turn. std waits with a high-resolution timer of Windows where there is one, so
+        // a few milliseconds are a few also while the system ticks every 15.6 ms.
+        std::thread::sleep(time);
     }
 }
 
@@ -143,6 +161,7 @@ mod tests {
         let mut light = Light {
             port: Port::new("pipe".into(), client, 8, Stuck::default()),
             send: SendBy::Output { report: 8 },
+            feature: 0,
         };
         assert_eq!(light.receive(Duration::from_millis(20)).unwrap(), None);
         light.send(&[1; 8], Duration::from_secs(30)).unwrap();

@@ -41,8 +41,8 @@ pub use fn_layer::{
     Pending, RapidTrigger,
 };
 pub use hid::{
-    AppId, BoardId, HidAsking, HidBoard, HidBus, HidLight, HidLink, HidPort, HidTurns, LightHid,
-    SendBy, VendorHid,
+    AnswerBy, AppId, BoardId, HidAsking, HidBoard, HidBus, HidLight, HidLink, HidPort, HidTurns,
+    LightHid, SendBy, VendorHid,
 };
 pub use hid_provider::{Greeting, HidBrand, HidProvider, Model};
 pub use input::{BoardEvent, Cells, KeyEvent, KeyInterface, KeyPress, KeyState, Place, Usages};

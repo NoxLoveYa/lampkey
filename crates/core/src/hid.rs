@@ -2,13 +2,15 @@
 //! one without a vendor library is sent light. `platform` implements the traits and keeps the rules about which
 //! interface is opened, how long anything may take and who may write (`platform::hid`).
 
-use std::{fmt, io};
+use std::{fmt, io, time::Duration};
 
 /// A HID interface of a vendor that answers questions.
 pub trait HidPort {
-    /// Sends `question` (the report id in front) and gives the first input report, as `ReadFile` returns it, that
-    /// `is_answer` takes. Other programs' answers arrive too: `is_answer` must tell them apart. It goes as a feature
-    /// report, or, on a board opened for light, the way light does ([`SendBy`]).
+    /// Sends `question` (the report id in front) and gives the first report that `is_answer` takes, the report id in
+    /// front. It goes as a feature report, and the answer is an input report, as `ReadFile` returns it. A board opened
+    /// for light is sent it the way light goes ([`SendBy`]) and answers as its [`AnswerBy`] says: where that is a
+    /// feature report, it is read again while `is_answer` does not take it, as it still holds an earlier answer.
+    /// Other programs' answers arrive too: `is_answer` must tell them apart.
     fn ask(&mut self, question: &[u8], is_answer: &dyn Fn(&[u8]) -> bool) -> io::Result<Vec<u8>>;
 
     /// [`Self::ask`] for a question that a board may leave unanswered. On a board opened for light, `None` when no
@@ -63,12 +65,25 @@ pub enum SendBy {
     Output { report: u16 },
 }
 
+/// How a board opened for light answers a question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswerBy {
+    /// With its next input report.
+    Input,
+    /// With the feature report of the question's report id, [`VendorHid::feature_report`] bytes of it, not read before
+    /// `after` has passed since the question. Until the board has made its answer that report holds the one before,
+    /// which `is_answer` cannot tell from the new one where both answer the same question: `after` has to be long
+    /// enough for that. It is part of the turn's time.
+    Feature { after: Duration },
+}
+
 /// The interface on which a vendor's boards are sent light. Only the ids of `hid.boards` are ever opened, each exactly
 /// as listed, and only an interface whose usage page, usage and report lengths are all those given here.
 #[derive(Debug, Clone, Copy)]
 pub struct LightHid {
     pub hid: VendorHid,
     pub send: SendBy,
+    pub answer: AnswerBy,
 }
 
 /// A board that is there, with an interface that may be opened for light.
