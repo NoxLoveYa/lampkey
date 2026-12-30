@@ -112,6 +112,8 @@ impl Daemon {
             move |heard| match heard {
                 Heard::Key(key, state) => engine.key(key, state),
                 Heard::Press => engine.pressed(),
+                Heard::Held => engine.still_held(),
+                Heard::AllUp => engine.all_up(),
             }
         })
         .inspect(|raw| host.attach_input(raw.handle()))

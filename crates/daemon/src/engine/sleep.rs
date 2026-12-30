@@ -18,6 +18,8 @@ pub const STEP: Duration = Duration::from_millis(16);
 const ASK: Duration = Duration::from_millis(200);
 /// Input this close after the last known one is that one: the clock of Windows moves in steps of up to 16 ms.
 const SAME: Duration = Duration::from_millis(100);
+/// How many units a key that is down counts with no word of it: no change of it, and Windows not saying it is held.
+const HOLD: u32 = 10;
 /// The part of a wave that one key takes to change.
 const SOFT: f32 = 0.45;
 
@@ -190,6 +192,11 @@ impl Sleep {
             return;
         }
         fade.done = t;
+    }
+
+    /// Whether a key that is down still counts, when the last word of it came at `vouched`.
+    pub fn holds(&self, vouched: Instant, now: Instant) -> bool {
+        now.saturating_duration_since(vouched) < self.unit * HOLD
     }
 
     /// Someone is there, who pressed `key`. Whether the light must come back.

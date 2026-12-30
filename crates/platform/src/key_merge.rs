@@ -14,7 +14,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use led_core::{KeyId, KeyState};
 
-use crate::{physical_device::PhysicalDevice, raw_input::KeyTracker};
+use crate::{
+    physical_device::PhysicalDevice,
+    raw_input::{KeyTracker, side_vkey},
+};
 
 #[derive(Debug)]
 struct Board {
@@ -24,8 +27,8 @@ struct Board {
     /// Pressed on the board, its Raw Input copy not seen yet. It may never come (an elevated window).
     owed: BTreeSet<KeyId>,
     /// Presses whose Raw Input copy was dropped, by the Raw Input device that sent it, until its release: its
-    /// repeats are dropped too.
-    swallowed: BTreeSet<(usize, KeyId)>,
+    /// repeats are dropped too. With each the virtual key Windows knows it by.
+    swallowed: BTreeMap<(usize, KeyId), u16>,
 }
 
 impl Board {
@@ -58,7 +61,7 @@ impl KeyMerge {
             device,
             down: BTreeSet::new(),
             owed: BTreeSet::new(),
-            swallowed: BTreeSet::new(),
+            swallowed: BTreeMap::new(),
         });
     }
 
@@ -79,7 +82,7 @@ impl KeyMerge {
     /// Returns the keys that are up now because of it.
     pub fn remove(&mut self, source: usize) -> Vec<KeyId> {
         for board in &mut self.boards {
-            board.swallowed.retain(|&(s, _)| s != source);
+            board.swallowed.retain(|&(s, _), _| s != source);
         }
         let Some(keyboard) = self.raw.remove(&source) else {
             return Vec::new();
@@ -105,7 +108,7 @@ impl KeyMerge {
             self.raw.get_mut(&source)?.keys.update(key, vkey, true)?;
         } else {
             // A repeat changes nothing; the first copy of a dropped press settles what was owed.
-            let dropped = |b: &&mut Board| b.swallowed.contains(&(source, key));
+            let dropped = |b: &&mut Board| b.swallowed.contains_key(&(source, key));
             if let Some(board) = self.boards.iter_mut().find(dropped) {
                 board.owed.remove(&key);
                 return None;
@@ -117,7 +120,7 @@ impl KeyMerge {
             let copy = |b: &&mut Board| device.is_some() && b.device == device && b.expects(key);
             if let Some(board) = self.boards.iter_mut().find(copy) {
                 board.owed.remove(&key);
-                board.swallowed.insert((source, key));
+                board.swallowed.insert((source, key), side_vkey(key, vkey));
                 return None;
             }
             let keyboard = self.raw.entry(source).or_default();
@@ -138,7 +141,7 @@ impl KeyMerge {
                 .raw
                 .values()
                 .any(|k| k.keys.holds(key) && (k.device.is_none() || k.device == board.device));
-            if !came && !board.swallowed.iter().any(|&(_, k)| k == key) {
+            if !came && !board.swallowed.keys().any(|&(_, k)| k == key) {
                 board.owed.insert(key);
             }
             board.down.insert(key);
@@ -157,6 +160,22 @@ impl KeyMerge {
             .collect();
         up.retain(|&k| !self.is_down(k));
         up.into_iter().collect()
+    }
+
+    pub fn any_down(&self) -> bool {
+        self.raw.values().any(|k| k.keys.keys().next().is_some())
+            || self.boards.iter().any(|b| !b.down.is_empty())
+    }
+
+    /// Whether Windows says that a key which is down is held. It can speak only for those Raw Input brought, also
+    /// as the dropped copy of a board's press.
+    pub fn confirmed(&self, held: impl Fn(u16) -> bool) -> bool {
+        let raw = self.raw.values().flat_map(|k| k.keys.vkeys());
+        let copies = self.boards.iter().flat_map(|b| {
+            let still = b.swallowed.iter().filter(|((_, k), _)| b.down.contains(k));
+            still.map(|(_, &vkey)| vkey)
+        });
+        raw.chain(copies).any(held)
     }
 
     /// Forgets every key and board. Returns the keys that were down.
@@ -361,6 +380,23 @@ mod tests {
         m.board(1, W, false);
         assert_eq!(make(&mut m, TWIN), Some(Down));
         assert_eq!(brk(&mut m, TWIN), Some(Up));
+    }
+
+    #[test]
+    fn windows_is_asked_about_every_held_key_it_has_heard_of() {
+        let mut m = open();
+        assert!(!m.any_down() && !m.confirmed(|_| true));
+        // The board first: Raw Input's copy is dropped, and still names the key to Windows.
+        m.board(1, W, true);
+        assert!(m.any_down() && !m.confirmed(|_| true), "no copy yet");
+        assert_eq!(make(&mut m, WOOTING), None);
+        assert!(m.confirmed(|vkey| vkey == 0x57));
+        assert!(!m.confirmed(|_| false));
+        // The board let go: the copy left over says nothing.
+        m.board(1, W, false);
+        assert!(!m.any_down() && !m.confirmed(|_| true));
+        make(&mut m, OTHER);
+        assert!(m.any_down() && m.confirmed(|vkey| vkey == 0x57));
     }
 
     #[test]

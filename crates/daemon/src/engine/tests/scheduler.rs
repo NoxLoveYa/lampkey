@@ -990,6 +990,50 @@ fn quitting_while_dim_or_dark_leaves_the_look_at_full() {
     }
 }
 
+#[test]
+fn a_key_stuck_as_down_does_not_keep_the_light_for_ever() {
+    use led_core::settings::SleepEffect;
+    // Named, as for the light that comes from the key, and not.
+    for effect in [SleepEffect::Key, SleepEffect::Fade] {
+        let r = one_board();
+        let look = r.colors("A");
+        set_settings(&r, |s| {
+            s.sleep = true;
+            s.dim_after = 0;
+            s.off_after = 1;
+            s.sleep_effect = effect;
+        });
+        r.engine.key(KeyId::KeyA, KeyState::Down);
+        idle_for(&r, 2);
+        settle(&r);
+        assert_eq!(r.colors("A"), look, "{effect:?}: someone holds it");
+        idle_for(&r, 10);
+        settle(&r);
+        assert!(dark(&r.colors("A")), "{effect:?}: no word of it too long");
+    }
+}
+
+#[test]
+fn a_held_key_keeps_the_light_as_long_as_windows_says_it_is_held() {
+    let r = one_board();
+    let look = r.colors("A");
+    sleeping(&r, 0, 1);
+    r.engine.pressed();
+    r.wait_for("Windows to be asked", |r| {
+        *r.host.held_checks.lock().unwrap() > 0
+    });
+    for _ in 0..3 {
+        idle_for(&r, 6);
+        r.engine.still_held();
+    }
+    settle(&r);
+    assert_eq!(r.colors("A"), look, "held for 18 units");
+    r.engine.all_up();
+    idle_for(&r, 2);
+    settle(&r);
+    assert!(dark(&r.colors("A")));
+}
+
 // --- pausing --------------------------------------------------------------------------------------------------------------
 
 #[test]

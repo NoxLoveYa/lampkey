@@ -40,8 +40,10 @@ impl Engine {
     }
 
     pub(super) fn update_sleep(&mut self) {
-        let held = !self.input.down.is_empty();
         let now = Instant::now();
+        // A key that is down says that someone is there, but not for ever: one can be stuck as down.
+        let vouched = |at| self.sleep.holds(at, now);
+        let held = self.holding() && self.input.vouched.is_some_and(vouched);
         if self.next_mouse_ask().is_some_and(|at| at <= now) {
             self.sleep.answered(self.host.idle(), now);
         }
@@ -381,22 +383,18 @@ impl Engine {
             }
             return;
         }
-        if self.sleep.seen(Instant::now(), Some(key)) {
-            self.reconcile();
-        }
+        self.someone_there(Some(key));
         if key == KeyId::CapsLock {
             if self.caps_shown() {
                 self.caps.moved();
             }
             self.update_caps();
         } else if state == KeyState::Down {
-            self.on_press();
+            self.recheck_caps();
         }
         match state {
             KeyState::Down => {
-                if self.input.down.is_empty() {
-                    self.input.check_at = Some(Instant::now() + self.held_check);
-                }
+                self.arm_held_check();
                 self.input.down.insert(key)
             }
             KeyState::Up => self.input.down.remove(&key),
@@ -417,24 +415,59 @@ impl Engine {
         self.push_previews();
     }
 
-    /// Some key was pressed. Caps Lock pressed while an elevated window had the focus was never heard, so Windows
-    /// is asked again: a wrong light mends itself with the next key.
+    /// Some key that is not named was pressed.
     pub(super) fn on_press(&mut self) {
         if !self.input.needs.any() {
             return;
         }
-        if self.sleep.seen(Instant::now(), None) {
+        if self.input.needs.activity {
+            self.arm_held_check();
+            self.input.unnamed = true;
+        }
+        self.someone_there(None);
+        self.recheck_caps();
+    }
+
+    /// Windows says that a key is held, named or not.
+    pub(super) fn on_still_held(&mut self) {
+        if self.input.needs.activity {
+            self.someone_there(None);
+        }
+    }
+
+    /// A key, or word of one: the sleep mode brings the light back, from `key` where it has a name.
+    fn someone_there(&mut self, key: Option<KeyId>) {
+        let now = Instant::now();
+        self.input.vouched = Some(now);
+        if self.sleep.seen(now, key) {
             self.reconcile();
         }
+    }
+
+    /// Caps Lock pressed while an elevated window had the focus was never heard, so Windows is asked again with any
+    /// press: a wrong light mends itself with the next key.
+    fn recheck_caps(&mut self) {
         if self.caps_shown() {
             self.caps.pressed();
             self.update_caps();
         }
     }
 
+    /// Whether a key is down, as far as the engine has heard.
+    fn holding(&self) -> bool {
+        !self.input.down.is_empty() || self.input.unnamed
+    }
+
+    /// Before a key counts as down: the first one starts the checks.
+    fn arm_held_check(&mut self) {
+        if !self.holding() {
+            self.input.check_at = Some(Instant::now() + self.held_check);
+        }
+    }
+
     /// When the keys down are next asked about. `None` while no key is down: nothing is armed for it.
     pub(super) fn next_held_check(&self) -> Option<Instant> {
-        self.input.check_at.filter(|_| !self.input.down.is_empty())
+        self.input.check_at.filter(|_| self.holding())
     }
 
     pub(super) fn check_held_keys(&mut self) {
@@ -448,6 +481,7 @@ impl Engine {
     /// Ends every key the engine thinks is down, in every scene: after a lock the releases went to another
     /// desktop and never arrive, and after key reading ends none is heard.
     fn release_keys(&mut self) {
+        self.input.unnamed = false;
         let down = std::mem::take(&mut self.input.down);
         if down.is_empty() {
             return;
@@ -549,8 +583,14 @@ impl Engine {
         let before = std::mem::replace(&mut self.input.needs, needs);
         if !needs.every_key && (before.every_key || !needs.any()) {
             // No release will be heard any more: a key held now must not stay lit when its board comes back.
+            let holding = self.holding();
             self.release_keys();
             self.push_previews();
+            // It may well be down still: the sleep mode goes on counting it, with no name.
+            self.input.unnamed = holding && needs.activity;
+        }
+        if !needs.activity {
+            self.input.unnamed = false;
         }
         self.host.input_needs(needs);
     }

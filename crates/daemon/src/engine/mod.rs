@@ -119,6 +119,10 @@ enum Command {
     Key(KeyId, KeyState),
     /// Some key went down: all that is told of a key that nothing needs to know.
     Press,
+    /// Windows says that a key is down.
+    StillHeld,
+    /// No key is down any more.
+    AllUp,
     Power(PowerEvent),
     /// The tray's install item: tells the open GUIs to show provider's consent dialog. `reply`: someone was told.
     OpenInstall {
@@ -188,6 +192,14 @@ impl EngineHandle {
 
     pub fn pressed(&self) {
         let _ = self.tx.send(Command::Press);
+    }
+
+    pub fn still_held(&self) {
+        let _ = self.tx.send(Command::StillHeld);
+    }
+
+    pub fn all_up(&self) {
+        let _ = self.tx.send(Command::AllUp);
     }
 
     pub fn power(&self, event: PowerEvent) {
@@ -325,6 +337,10 @@ struct InputState {
     needs: KeyNeeds,
     /// Keys physically down, from the events since the registration.
     down: BTreeSet<KeyId>,
+    /// Some key was pressed that is not named, and nothing has said yet that all are up (the sleep mode).
+    unnamed: bool,
+    /// When a key was last pressed or released, or Windows last said that one is held.
+    vouched: Option<Instant>,
     /// When the keys down are asked about next; stale while none is.
     check_at: Option<Instant>,
 }
@@ -521,6 +537,14 @@ impl Engine {
                     self.heard(Self::on_press);
                     continue;
                 }
+                Command::StillHeld => {
+                    self.heard(Self::on_still_held);
+                    continue;
+                }
+                Command::AllUp => {
+                    self.input.unnamed = false;
+                    continue;
+                }
                 Command::Power(event) => self.on_power(event),
                 Command::OpenInstall { provider, reply } => {
                     let heard = self.bus.deliver(Event::OpenInstall { provider });
@@ -536,6 +560,7 @@ impl Engine {
                 #[cfg(test)]
                 Command::Pass(by, reply) => {
                     self.sleep.age(by);
+                    self.input.vouched = self.input.vouched.map(|at| at - by);
                     self.run_due();
                     let timed = self.sleep.next(self.profiles.settings()).is_some()
                         || self.next_mouse_ask().is_some();

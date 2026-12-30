@@ -65,7 +65,8 @@ pub struct KeyNeeds {
     pub every_key: bool,
     /// The Caps Lock light: that key's presses and releases, and of any other only that one was pressed.
     pub caps_lock: bool,
-    /// The sleep mode: that some key was pressed; which one is not said.
+    /// The sleep mode: that some key was pressed, that Windows says one is still held and that all are up again;
+    /// which keys is not said.
     pub activity: bool,
 }
 
@@ -97,6 +98,10 @@ pub enum Heard {
     Key(KeyId, KeyState),
     /// Some key was pressed; which one is not said.
     Press,
+    /// Asked by [`RawInputHandle::check_held`], Windows says that a key is down.
+    Held,
+    /// No key is down any more.
+    AllUp,
 }
 
 const VK_PAUSE: u16 = 0x13;
@@ -253,7 +258,7 @@ fn extended(code: u8) -> Option<KeyId> {
 }
 
 /// Raw Input names Shift, Ctrl and Alt without their side; asked as such, the other side would count as this one.
-fn side_vkey(key: KeyId, vkey: u16) -> u16 {
+pub(crate) fn side_vkey(key: KeyId, vkey: u16) -> u16 {
     match key {
         KeyId::ShiftLeft => 0xA0,
         KeyId::ShiftRight => 0xA1,
@@ -297,6 +302,11 @@ impl KeyTracker {
 
     pub fn holds(&self, key: KeyId) -> bool {
         self.down.contains_key(&key)
+    }
+
+    /// The virtual keys Windows knows the keys down by.
+    pub(crate) fn vkeys(&self) -> impl Iterator<Item = u16> {
+        self.down.values().copied()
     }
 
     /// The keys down.
@@ -371,7 +381,8 @@ impl RawInputHandle {
     }
 
     /// Makes the window ask Windows about each key it saw go down, and report `Up` for those no longer held (see
-    /// [`KeyTracker::release_missing`]). Posted to the window.
+    /// [`KeyTracker::release_missing`]). For the sleep mode it also says whether one is held or none is down. Posted
+    /// to the window.
     pub fn check_held(&self) {
         #[cfg(windows)]
         imp::post_check_held(self.hwnd);
@@ -512,6 +523,23 @@ mod imp {
         fn pass(&self, key: KeyId, state: KeyState) {
             if let Some(heard) = self.needs.heard(key, state) {
                 (self.on_key)(heard);
+            }
+            if state == KeyState::Up && self.needs.activity && !self.merge.any_down() {
+                (self.on_key)(Heard::AllUp);
+            }
+        }
+
+        /// Releases the keys that are no longer held, then says for the sleep mode what Windows says of the others.
+        fn check_held(&mut self, held: impl Fn(u16) -> bool) {
+            let up = self.merge.release_missing(&held);
+            self.release(up);
+            if !self.needs.activity {
+                return;
+            }
+            if !self.merge.any_down() {
+                (self.on_key)(Heard::AllUp);
+            } else if self.merge.confirmed(held) {
+                (self.on_key)(Heard::Held);
             }
         }
 
@@ -1102,8 +1130,7 @@ mod imp {
         with_state(|state| {
             // SAFETY: takes any virtual key; negative (the high bit) means it is down now.
             let held = |vkey: u16| unsafe { GetAsyncKeyState(vkey.into()) } < 0;
-            let up = state.merge.release_missing(held);
-            state.release(up);
+            state.check_held(held);
         });
     }
 
@@ -1436,6 +1463,49 @@ mod imp {
                     Heard::Press,
                 ]
             );
+        }
+
+        #[test]
+        fn the_sleep_mode_hears_that_a_key_is_held_and_that_all_are_up_but_not_which() {
+            let _one = registration();
+            let seen = Rc::new(RefCell::new(Vec::new()));
+            let sink = Rc::clone(&seen);
+            let on_key: OnKey = Box::new(move |heard| sink.borrow_mut().push(heard));
+            let window = Window::new(Vec::new(), on_key).unwrap();
+            let needs = KeyNeeds {
+                activity: true,
+                ..KeyNeeds::default()
+            };
+            want(window.hwnd, needs);
+            assert_eq!(keyboards(), 1);
+            let take = || std::mem::take(&mut *seen.borrow_mut());
+            with_state(|s| {
+                (s.locked, s.lit) = (false, Some(true));
+                s.asks = Asks {
+                    session_locked: || Some(false),
+                    on_console: || true,
+                    on_default: || true,
+                };
+                s.raw_key(KeyId::KeyZ, 0x5A, false, ptr::null_mut());
+                s.check_held(|vkey| vkey == 0x5A);
+            });
+            assert_eq!(take(), [Heard::Press, Heard::Held]);
+            with_state(|s| s.raw_key(KeyId::KeyZ, 0x5A, true, ptr::null_mut()));
+            assert_eq!(take(), [Heard::AllUp]);
+            // A release that Windows alone knows of.
+            with_state(|s| {
+                s.raw_key(KeyId::KeyZ, 0x5A, false, ptr::null_mut());
+                s.check_held(|_| false);
+            });
+            assert_eq!(take().last(), Some(&Heard::AllUp));
+            // A key only a board reports, as under an elevated window: down, but nothing to ask Windows about.
+            with_state(|s| {
+                s.merge.open(7, Some(1));
+                s.board_key(7, 0x04, true);
+                take();
+                s.check_held(|_| true);
+            });
+            assert_eq!(take(), []);
         }
 
         #[test]
