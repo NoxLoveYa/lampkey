@@ -383,6 +383,27 @@ export async function presetsMoreChecks() {
     await p.close();
   });
 
+  // The dialog's `close` event comes with a frame, seconds late on a machine without a GPU: here it waits until let go.
+  await scenario('presets late close', async () => {
+    const before = `{ const add = HTMLDialogElement.prototype.addEventListener; const held = window.__held = []; HTMLDialogElement.prototype.addEventListener = function (type, fn, o) { return add.call(this, type, type === 'close' ? (e) => held.push(() => fn(e)) : fn, o); }; }`;
+    const p = await openPage(`${base}presets.html`, { before });
+    p.name = 'presets (late close)';
+    await p.waitFor('the tool', `!document.querySelector('#pr-tool').hidden && ${dataLive} > 0`);
+    const title = await p.ev('document.title');
+    const open = `document.querySelector('#pr-dialog').open && document.querySelector('#pr-name').textContent === ${JSON.stringify(nameOf(ids[0]))}`;
+    const state = () => p.ev(`JSON.stringify({ open: document.querySelector('#pr-dialog').open, hash: location.hash, title: document.title })`);
+    await p.ev(`document.querySelector('${CARD(ids[0])} .pcard__btn').click()`);
+    await p.waitFor('the detail', open);
+    await p.ev('history.back()');
+    check('presets: Back is done with the detail before its close event has come', await p.reaches('the page as before', `!document.querySelector('#pr-dialog').open && location.hash === '' && document.title === ${JSON.stringify(title)}`, 5000), await state());
+    await p.ev('history.forward()');
+    const again = await p.reaches('the detail again', open, 5000);
+    await p.ev('window.__held.splice(0).forEach((late) => late())');
+    check('presets: Forward right after Back opens the preset again, and the late event leaves it open', again && await p.ev(`${open} && location.hash === '#${ids[0]}'`), await state());
+    none(p);
+    await p.close();
+  });
+
   await scenario('presets board errors', async () => {
     const p = await openPage(`${base}presets.html`);
     p.name = 'presets (board load)';
