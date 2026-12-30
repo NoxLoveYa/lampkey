@@ -833,7 +833,7 @@ mod imp {
             // A lapse stays noted until the window takes it, whatever is asked for after it.
             let _ = self
                 .needs
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |old| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |old| {
                     let lapsed = if needs.every_key {
                         old & LAPSED
                     } else {
