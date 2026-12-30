@@ -449,10 +449,8 @@ impl Engine {
         if !self.input.needs.any() {
             return;
         }
-        if self.input.needs.activity {
-            self.arm_held_check();
-            self.input.unnamed = true;
-        }
+        // The input window asks about a key it does not name.
+        self.input.unnamed |= self.input.needs.activity;
         self.someone_there(None);
         self.recheck_caps();
     }
@@ -487,16 +485,16 @@ impl Engine {
         !self.input.down.is_empty() || self.input.unnamed
     }
 
-    /// Before a key counts as down: the first one starts the checks.
+    /// Before a key counts as down by name: the first one starts the checks.
     fn arm_held_check(&mut self) {
-        if !self.holding() {
+        if self.input.down.is_empty() {
             self.input.check_at = Some(Instant::now() + self.held_check);
         }
     }
 
-    /// When the keys down are next asked about. `None` while no key is down: nothing is armed for it.
+    /// When the keys down by name are next asked about. `None` while there is none: nothing is armed for it.
     pub(super) fn next_held_check(&self) -> Option<Instant> {
-        self.input.check_at.filter(|_| self.holding())
+        self.input.check_at.filter(|_| !self.input.down.is_empty())
     }
 
     pub(super) fn check_held_keys(&mut self) {

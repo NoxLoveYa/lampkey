@@ -1030,15 +1030,17 @@ fn a_held_key_keeps_the_light_as_long_as_windows_says_it_is_held() {
     let look = r.colors("A");
     sleeping(&r, 0, 1);
     r.engine.pressed();
-    r.wait_for("Windows to be asked", |r| {
-        *r.host.held_checks.lock().unwrap() > 0
-    });
     for _ in 0..3 {
         idle_for(&r, 6);
         r.engine.still_held();
     }
     settle(&r);
     assert_eq!(r.colors("A"), look, "held for 18 units");
+    assert_eq!(
+        *r.host.held_checks.lock().unwrap(),
+        0,
+        "the input window asks about a key it does not name"
+    );
     r.engine.all_up();
     idle_for(&r, 2);
     settle(&r);

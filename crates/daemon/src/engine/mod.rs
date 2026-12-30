@@ -343,11 +343,12 @@ struct InputState {
     needs: KeyNeeds,
     /// Keys physically down, from the events since the registration.
     down: BTreeSet<KeyId>,
-    /// Some key was pressed that is not named, and nothing has said yet that all are up (the sleep mode).
+    /// Some key was pressed that is not named, and nothing has said yet that all are up (the sleep mode). The input
+    /// window asks about these, not the engine.
     unnamed: bool,
     /// When a key was last pressed or released, or Windows last said that one is held.
     vouched: Option<Instant>,
-    /// When the keys down are asked about next; stale while none is.
+    /// When the keys down by name are asked about next; stale while none is.
     check_at: Option<Instant>,
 }
 

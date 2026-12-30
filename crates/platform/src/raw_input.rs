@@ -589,6 +589,14 @@ mod imp {
             }
         }
 
+        /// For the sleep mode, when no key is down: the engine may still count one without a name, whose release was
+        /// heard while this was not wanted, and it asks about none of those.
+        fn say_if_all_up(&mut self) {
+            if self.needs.activity && !self.merge.any_down() {
+                (self.on_key)(Heard::AllUp);
+            }
+        }
+
         /// Gives up every key passed on as down, whatever is wanted by now. The engine forgot its keys when it
         /// stopped wanting them all, but may since want them again and have taken a press that was still on its way.
         fn let_go(&mut self) {
@@ -597,14 +605,13 @@ mod imp {
             }
         }
 
-        /// One of two asks Windows about the keys down, never both. The engine does while it counts one
-        /// ([`super::RawInputHandle::check_held`]): a key it was told by name, or, for the sleep mode, any that is
-        /// down. Else the window does, for a key that waits for Raw Input's release, such as one pressed for the Caps
-        /// Lock light alone, or one let go on the board whose copy was dropped: on a timer that runs only while there
-        /// is one.
+        /// One of two asks Windows about the keys down, never both. The engine does while it has one by name
+        /// ([`super::RawInputHandle::check_held`]). Else the window does, in every mode, for a key that waits for Raw
+        /// Input's release, such as one pressed for the Caps Lock light or the sleep mode, or one let go on the board
+        /// whose copy was dropped: on a timer that runs only while there is one. What the engine counts without a name
+        /// decides nothing here: what is wanted may have changed since the press, so it may not count it at all.
         fn watch_held(&mut self) {
-            let engine_asks = !self.said.is_empty() || self.needs.activity && self.merge.any_down();
-            let wanted = !engine_asks && self.merge.raw_keys().next().is_some();
+            let wanted = self.said.is_empty() && self.merge.raw_keys().next().is_some();
             if wanted == self.held_timer {
                 return;
             }
@@ -1239,6 +1246,7 @@ mod imp {
             with_state(State::let_go);
         }
         want(hwnd, needs);
+        with_state(State::say_if_all_up);
     }
 
     /// Takes `needs` on `hwnd`'s thread: first what may leave the window, then the registration.
@@ -1593,7 +1601,44 @@ mod imp {
             let control = Control::new().unwrap();
             control.set_needs(KeyNeeds::ALL);
             take(window.hwnd, &control);
+            // No key is down yet, and the window says so.
+            assert_eq!(std::mem::take(&mut *seen.borrow_mut()), [Heard::AllUp]);
             (window, control, seen)
+        }
+
+        /// The sleep mode is turned on with the mouse while a key is down that was pressed for the Caps Lock light:
+        /// the engine never counted that press, so the window goes on asking about it.
+        #[test]
+        fn a_key_pressed_before_the_sleep_mode_is_still_asked_about() {
+            let _one = registration();
+            let caps_and_sleep = KeyNeeds {
+                activity: true,
+                ..CAPS_ONLY
+            };
+            // The sleep mode alone, and with the effect "From the key", which wants every key.
+            for needs in [caps_and_sleep, KeyNeeds::ALL] {
+                let (window, control, seen) = filter_window();
+                control.set_needs(CAPS_ONLY);
+                take(window.hwnd, &control);
+                raw(KeyId::KeyA, false);
+                control.set_needs(needs);
+                take(window.hwnd, &control);
+                // The release is never heard: Windows says that the key is up.
+                handle_next(&window, WM_TIMER, WM_TIMER);
+                assert!(no_held_timer(&window), "no key is down any more");
+                seen.borrow_mut().clear();
+                raw(KeyId::KeyA, false);
+                assert_eq!(seen.borrow().len(), 1, "no repeat: {needs:?}");
+
+                // A tap while it was off leaves nothing for the engine to count.
+                control.set_needs(CAPS_ONLY);
+                take(window.hwnd, &control);
+                raw(KeyId::KeyA, true);
+                seen.borrow_mut().clear();
+                control.set_needs(needs);
+                take(window.hwnd, &control);
+                assert_eq!(*seen.borrow(), [Heard::AllUp], "{needs:?}");
+            }
         }
 
         fn raw(key: KeyId, is_break: bool) {
@@ -1726,7 +1771,7 @@ mod imp {
                 s.check_held(|vkey| vkey == 0x5A);
             });
             assert_eq!(take(), [Heard::Press, Heard::Held]);
-            assert!(no_held_timer(&window), "the engine asks about this one");
+            assert!(!no_held_timer(&window), "nobody else asks about an unnamed key");
             with_state(|s| s.raw_key(KeyId::KeyZ, 0x5A, true, ptr::null_mut()));
             assert_eq!(take(), [Heard::AllUp]);
             // A release that Windows alone knows of.
