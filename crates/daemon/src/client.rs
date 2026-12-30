@@ -169,6 +169,7 @@ mod tests {
             caps: None,
             sdk_offer: None,
             switch: None,
+            legends: Default::default(),
         }
     }
 

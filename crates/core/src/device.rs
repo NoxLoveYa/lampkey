@@ -1,6 +1,6 @@
 //! Device state as the GUI sees it: payloads of the IPC messages in `ipc`.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +71,9 @@ pub struct DeviceEntry {
     /// own copy (serde writes the same JSON as for a plain value).
     #[serde(default)]
     pub switch: Option<Arc<SwitchSetting>>,
+    /// The labels of the keys that the user has set to something else than their caps say, while that is known.
+    #[serde(default)]
+    pub legends: BTreeMap<KeyId, String>,
 }
 
 /// The vendor SDK a board needs, from the catalog the daemon holds (the signed cache, else the embedded copy).

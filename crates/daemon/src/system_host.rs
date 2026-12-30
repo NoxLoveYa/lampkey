@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use led_core::{FnInterface, FnLayer, HidPort, Settings, settings::LogLevel};
+use led_core::{FnInterface, FnLayer, HidPort, KeySetup, Settings, settings::LogLevel};
 use log::LevelFilter;
 use platform::{
     raw_input::{KeyNeeds, RawInputHandle},
@@ -114,6 +114,10 @@ impl Host for SystemHost {
 
     fn read_fn_layer(&self, usb: (u16, u16), interface: FnInterface) -> Option<Receiver<FnLayer>> {
         ask_board(usb, interface.usage_page, interface.read)
+    }
+
+    fn read_keys(&self, usb: (u16, u16), interface: FnInterface) -> Option<Receiver<KeySetup>> {
+        ask_board(usb, interface.usage_page, interface.read_keys)
     }
 
     fn fine_timer(&self, on: bool) {

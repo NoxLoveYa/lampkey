@@ -152,6 +152,7 @@ impl App {
         }
         self.sync_device_rows();
         self.load_selected_layout();
+        self.legends_changed();
     }
 
     /// Lighting moves to `id`: what belonged to the old keyboard goes.

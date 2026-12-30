@@ -14,8 +14,8 @@ use std::{
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
-    DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId, KeyInterface, Layout, LayoutStatus,
-    LayoutVariant, Provider, ProviderError, Rgb, Settings,
+    DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId, KeyInterface, KeyMap, KeySetup,
+    Layout, LayoutStatus, LayoutVariant, Provider, ProviderError, Rgb, Settings,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::{
@@ -501,6 +501,9 @@ pub struct RecordingHost {
     /// The `Fn` layer the boards tell, and the USB ids they were asked at.
     pub fn_layer: Mutex<FnLayer>,
     pub fn_asked: Mutex<Vec<(u16, u16)>>,
+    /// What the keys do, without `Fn` and with it.
+    pub key_map: Mutex<KeyMap>,
+    pub fn_map: Mutex<KeyMap>,
     /// How many questions about Caps Lock still get the answer from before `caps` changed: Windows is late.
     pub caps_late: AtomicUsize,
     pub notices: Mutex<Vec<Notice>>,
@@ -536,6 +539,14 @@ impl Host for RecordingHost {
         self.fn_asked.lock().unwrap().push(usb);
         let (tx, rx) = channel();
         tx.send(self.fn_layer.lock().unwrap().clone()).unwrap();
+        Some(rx)
+    }
+
+    fn read_keys(&self, _: (u16, u16), _: FnInterface) -> Option<Receiver<KeySetup>> {
+        let (tx, rx) = channel();
+        let keys = self.key_map.lock().unwrap().clone();
+        let with_fn = self.fn_map.lock().unwrap().clone();
+        tx.send(KeySetup { keys, with_fn }).unwrap();
         Some(rx)
     }
 
@@ -639,6 +650,7 @@ impl ProviderFactory for FakeFactory {
         self.tells_fn.load(Ordering::SeqCst).then_some(FnInterface {
             usage_page: 0xFF00,
             read: |_| Ok(FnLayer::new()),
+            read_keys: |_| Ok(KeySetup::default()),
         })
     }
 

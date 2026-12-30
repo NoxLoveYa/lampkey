@@ -27,6 +27,7 @@ impl Engine {
     pub(super) fn profile_request(&mut self, client: &Client, request: Request) -> Response {
         match request {
             Request::Subscribe(Topic::Preview) => {
+                self.legends_watched();
                 self.preview.subscribe(client.clone());
                 // The first frame at once: a static profile renders only when it changes.
                 for id in self.preview_ids() {
@@ -38,6 +39,7 @@ impl Engine {
             }
             Request::Unsubscribe(Topic::Preview) => {
                 self.preview.unsubscribe(client.id);
+                self.legends_watched();
                 Response::Ok
             }
             Request::Subscribe(Topic::Profiles) => {

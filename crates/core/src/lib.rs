@@ -30,7 +30,7 @@ pub mod text;
 pub use color::{Frame, Rgb};
 pub use dial::{Dial, Dials, Unit};
 pub use effect::{BlendMode, Direction, EffectKind, EffectSpec, Layer, Role};
-pub use fn_layer::{FnInterface, FnLayer, FnLight, FnUse, HidPort};
+pub use fn_layer::{FnInterface, FnLayer, FnLight, FnUse, HidPort, KeyMap, KeySetup, KeyUse};
 pub use input::{BoardEvent, KeyEvent, KeyInterface, KeyState, Usages};
 pub use key::KeyId;
 pub use layout::{KeyDef, Layout, LayoutVariant};

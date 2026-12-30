@@ -32,7 +32,8 @@ use crate::{
 /// 13: the sleep mode in `Settings`.
 /// 14: `Settings::{lock_light, lock_color}`.
 /// 15: `Settings::fn_layer`.
-pub const PROTOCOL: u32 = 15;
+/// 16: `DeviceEntry::legends`.
+pub const PROTOCOL: u32 = 16;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
@@ -501,6 +502,7 @@ mod tests {
             }),
             sdk_offer: None,
             switch: None,
+            legends: Default::default(),
         }
     }
 
@@ -699,9 +701,9 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_15() {
+    fn protocol_is_16() {
         // A GUI built for protocol 3, or 7 (before the space bar slots), must be told to restart.
-        assert_eq!(PROTOCOL, 15);
+        assert_eq!(PROTOCOL, 16);
         let seven = DaemonInfo {
             protocol: 7,
             app_version: "0.1.0".into(),

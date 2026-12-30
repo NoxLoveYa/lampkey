@@ -3,7 +3,7 @@
 
 use std::{sync::mpsc::Receiver, time::Duration};
 
-use led_core::{FnInterface, FnLayer, Settings};
+use led_core::{FnInterface, FnLayer, KeySetup, Settings};
 use platform::{
     raw_input::KeyNeeds,
     tray::{Notice, TrayModel},
@@ -35,6 +35,11 @@ pub trait Host: Send + Sync {
         _usb: (u16, u16),
         _interface: FnInterface,
     ) -> Option<Receiver<FnLayer>> {
+        None
+    }
+
+    /// The same for what its keys do.
+    fn read_keys(&self, _usb: (u16, u16), _interface: FnInterface) -> Option<Receiver<KeySetup>> {
         None
     }
 

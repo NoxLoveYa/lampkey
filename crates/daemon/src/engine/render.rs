@@ -251,6 +251,7 @@ impl Engine {
         let revision = self.sleep.revision();
         let effect = self.profiles.settings().sleep_effect;
         let woke = self.sleep.woke().filter(|_| effect == SleepEffect::Key);
+        let woke = woke.map(|key| self.legends.pressed_at(id, key));
         let Some(scene) = self.scenes.get_mut(id) else {
             return;
         };
@@ -399,6 +400,9 @@ impl Engine {
             }
             return;
         }
+        if state == KeyState::Down {
+            self.legends.key_down(key, self.signs.fn_held);
+        }
         self.someone_there(Some(key));
         if key == KeyId::Fn {
             // Only the engine wants it: where `Fn` lies on the board is not known here, so no effect lights it.
@@ -407,6 +411,8 @@ impl Engine {
                 self.read_fn_layers();
             }
             self.update_signs();
+            // The window labels the keys with what they do now.
+            self.publish_changes();
             return;
         }
         if key == KeyId::CapsLock {
@@ -417,7 +423,8 @@ impl Engine {
         } else if state == KeyState::Down {
             self.recheck_caps();
         }
-        if state == KeyState::Down && self.signs.works(key) {
+        let legends = &self.legends;
+        if state == KeyState::Down && self.signs.works(|board| legends.pressed_at(board, key)) {
             self.show_signs();
         }
         match state {
@@ -446,13 +453,10 @@ impl Engine {
     fn show_key(&mut self, key: KeyId, state: KeyState) {
         // A release always reaches the scenes, so a key held when the pause began does not stay lit.
         if !self.paused() || state == KeyState::Up {
-            let event = KeyEvent {
-                key,
-                state,
-                t: self.now(),
-            };
-            for scene in self.scenes.values_mut() {
-                scene.push_input(event);
+            let t = self.now();
+            for (id, scene) in &mut self.scenes {
+                let key = self.legends.pressed_at(id, key);
+                scene.push_input(KeyEvent { key, state, t });
             }
             self.render_due();
         }
@@ -533,10 +537,10 @@ impl Engine {
             return;
         }
         let t = self.now();
-        for scene in self.scenes.values_mut() {
+        for (id, scene) in &mut self.scenes {
             for &key in &down {
                 scene.push_input(KeyEvent {
-                    key,
+                    key: self.legends.pressed_at(id, key),
                     state: KeyState::Up,
                     t,
                 });
@@ -558,6 +562,7 @@ impl Engine {
     /// from what they were last sent.
     fn push_preview(&mut self, id: &DeviceId) {
         let watched = self.preview.has_clients();
+        let keys_down = self.keys_down(id);
         let Some(scene) = self.scenes.get_mut(id) else {
             return;
         };
@@ -568,7 +573,6 @@ impl Engine {
         if scene.raw.is_empty() {
             return;
         }
-        let keys_down: Vec<KeyId> = self.input.down.iter().copied().collect();
         let frame = self.signs.over(id, &scene.raw, &scene.keys);
         if scene
             .last_preview
@@ -590,8 +594,14 @@ impl Engine {
         Some(Event::Preview {
             device: id.clone(),
             frame: self.signs.over(id, &scene.raw, &scene.keys),
-            keys_down: self.input.down.iter().copied().collect(),
+            keys_down: self.keys_down(id),
         })
+    }
+
+    /// The keys of the board that are held.
+    fn keys_down(&self, id: &DeviceId) -> Vec<KeyId> {
+        let down = self.input.down.iter();
+        down.map(|&key| self.legends.pressed_at(id, key)).collect()
     }
 
     pub(super) fn preview_ids(&self) -> Vec<DeviceId> {

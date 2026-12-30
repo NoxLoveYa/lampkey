@@ -8,6 +8,7 @@ mod calibration;
 mod devices;
 mod host;
 mod layout_check;
+mod legends;
 mod profile_store;
 mod profiles;
 mod providers;
@@ -57,6 +58,7 @@ pub use calibration::IDLE as CALIBRATION_IDLE;
 pub const HELD_CHECK: Duration = Duration::from_secs(1);
 use devices::Device;
 pub use host::Host;
+use legends::Legends;
 use profile_store::ProfileStore;
 use profiles::Draft;
 pub use scene::compositor;
@@ -337,6 +339,10 @@ impl Bus {
         self.clients.len()
     }
 
+    fn is_empty(&self) -> bool {
+        self.clients.is_empty()
+    }
+
     /// Whether anyone still listens (a client whose connection closed does not count).
     fn has_clients(&mut self) -> bool {
         self.clients.retain(|c| !c.outbox.is_closed());
@@ -413,6 +419,7 @@ struct Engine {
     published: Published,
     input: InputState,
     signs: Signs,
+    legends: Legends,
     sleep: Sleep,
     pause: PauseState,
     was_paused: bool,
@@ -431,6 +438,7 @@ impl Engine {
         Self {
             sleep: Sleep::new(config.sleep_unit),
             signs: Signs::load(config.settings_file.as_deref()),
+            legends: Legends::default(),
             profiles: ProfileStore::load(config.profiles_dir, config.settings_file),
             draft: None,
             scenes: HashMap::new(),
@@ -634,6 +642,7 @@ impl Engine {
         self.reconcile();
         self.render_due();
         self.check_signs();
+        self.update_legends();
         self.run_calibrations();
         // A calibration that just ended hands its board back to the effect, which may read keys.
         self.update_input();
@@ -649,6 +658,7 @@ impl Engine {
             self.next_calibration_deadline(),
             self.next_held_check(),
             self.signs.next_check(),
+            self.next_legends(),
             self.sleep.next(self.profiles.settings()),
             self.next_mouse_ask(),
         ]
@@ -722,6 +732,7 @@ impl Engine {
     /// Sends subscribers what changed since they were last told.
     fn publish_changes(&mut self) {
         for dev in &mut self.devices {
+            dev.fn_held = self.signs.fn_held;
             let entry = dev.entry();
             if dev.published.as_ref() != Some(&entry) {
                 dev.published = Some(entry.clone());
@@ -917,6 +928,9 @@ impl Engine {
                     placeholder: true,
                     published: None,
                     offer: offer_for(&status, &offer),
+                    legends: legends::Labels::new(),
+                    fn_legends: legends::Labels::new(),
+                    fn_held: false,
                 }),
             }
         }

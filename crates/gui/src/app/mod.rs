@@ -171,6 +171,8 @@ pub(crate) struct State {
     /// Layout and colors of the selected device. The frame is what the stage shows: the daemon's preview frames
     /// while Lighting is open, corrected at once by the brush.
     pub layout: Option<Layout>,
+    /// The labels of its keys as their caps have them: `layout` has those of the user's own key map.
+    pub caps: Vec<String>,
     pub frame: Option<Frame>,
     /// The window draws from a layout; false once it was told there is no keyboard.
     pub has_keyboard: bool,
@@ -299,6 +301,7 @@ impl App {
                 devices: Vec::new(),
                 selected: None,
                 layout: None,
+                caps: Vec::new(),
                 frame: None,
                 has_keyboard: false,
                 paint_gen: 0,

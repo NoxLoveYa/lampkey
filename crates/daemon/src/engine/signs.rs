@@ -136,11 +136,11 @@ impl Signs {
         }
     }
 
-    /// `key` typed, so it is not locked. Whether it was thought to be.
-    pub fn works(&mut self, key: KeyId) -> bool {
+    /// The key that `at` gives for a board typed, so it is not locked there. Whether it was thought to be.
+    pub fn works(&mut self, at: impl Fn(&DeviceId) -> KeyId) -> bool {
         let mut was = false;
-        for locked in self.locked.values_mut() {
-            was |= locked.remove(&key);
+        for (board, locked) in &mut self.locked {
+            was |= locked.remove(&at(board));
         }
         was
     }
@@ -381,8 +381,8 @@ mod tests {
         signs.lock_turned(&board(), KeyId::KeyZ);
         assert_eq!(over(&signs), [Rgb::WHITE; 3], "on again");
         signs.lock_turned(&board(), KeyId::KeyZ);
-        assert!(!signs.works(KeyId::Digit1));
-        assert!(signs.works(KeyId::KeyZ), "a turn was missed");
+        assert!(!signs.works(|_| KeyId::Digit1));
+        assert!(signs.works(|_| KeyId::KeyZ), "a turn was missed");
         assert_eq!(over(&signs), [Rgb::WHITE; 3]);
 
         signs.lock_turned(&board(), KeyId::KeyZ);

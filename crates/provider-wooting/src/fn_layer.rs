@@ -8,11 +8,12 @@
 
 use std::io;
 
-use led_core::{FnInterface, FnLayer, FnLight, FnUse, HidPort, Rgb};
+use led_core::{FnInterface, FnLayer, FnLight, FnUse, HidPort, KeySetup, KeyUse, Rgb};
 
 pub const FN_INTERFACE: FnInterface = FnInterface {
     usage_page: 0xFF55,
     read,
+    read_keys,
 };
 
 const MAGIC: [u8; 2] = [0xD1, 0xDA];
@@ -50,6 +51,22 @@ fn active_profile(port: &mut dyn HidPort) -> io::Result<(u32, u32)> {
     let active = ask(port, Command::ActiveProfile, 0)?.unwrap_or_default();
     let byte = |at: usize| u32::from(active.get(at).copied().unwrap_or(0));
     Ok((byte(0) | byte(1) << 8, byte(0) | byte(1) << 24))
+}
+
+/// Reads what the keys of the active profile do, without `Fn` and with it.
+fn read_keys(port: &mut dyn HidPort) -> io::Result<KeySetup> {
+    let (id, _) = active_profile(port)?;
+    for form in FORMS {
+        if let Some(rows) = layer(port, form, id, 0)? {
+            let with_fn = layer(port, form, id, FN_LAYER)?.unwrap_or_default();
+            let uses = |rows: &[Vec<Binding>]| cells(rows, |_, _, &binding| key_use(binding));
+            return Ok(KeySetup {
+                keys: uses(&rows),
+                with_fn: uses(&with_fn),
+            });
+        }
+    }
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// Reads the colours of the layer. Firmware without them is asked for the key map, in the newer form or else in the
@@ -217,6 +234,49 @@ fn use_of(binding: Binding) -> FnUse {
         TEXT => FnUse::Text,
         _ => FnUse::Other,
     }
+}
+
+/// What goes on the cap of a key with this binding.
+fn key_use(binding: Binding) -> Option<KeyUse> {
+    let [kind, low, high, text @ ..] = binding.to_le_bytes();
+    let name = match kind {
+        // With modifiers it is a shortcut, for which a cap has no room.
+        KEY if low != 0 && high == 0 => return Some(KeyUse::Key(low)),
+        CONSUMER => match u16::from_le_bytes([low, high]) {
+            0xB5 => "Next",
+            0xB6 => "Prev",
+            0xB7 => "Stop",
+            0xCD => "Play",
+            0xE2 => "Mute",
+            0xE9 => "Vol+",
+            0xEA => "Vol-",
+            _ => return None,
+        },
+        BOARD => match low {
+            1 => "Bri+",
+            2 => "Bri-",
+            3 => "P2",
+            4 => "P3",
+            5 => "P4",
+            6 => "P1",
+            8 => "Mode",
+            9 => "Fn",
+            10 => "Lock",
+            12 => "Fn2",
+            13 => "Fn3",
+            14 => "Cycle",
+            _ => return None,
+        },
+        TEXT => {
+            let mut bytes = vec![low, high];
+            bytes.extend(text);
+            let text = String::from_utf8(bytes).ok()?;
+            let text = text.trim_end_matches('\0');
+            return (!text.is_empty()).then(|| KeyUse::Named(text.to_owned()));
+        }
+        _ => return None,
+    };
+    Some(KeyUse::Named(name.to_owned()))
 }
 
 /// The newer form: a protobuf message of rows (field 1), each with its bindings (field 1).
@@ -461,6 +521,47 @@ mod tests {
                 ((1, 2), FnUse::Arrow)
             ]
         );
+    }
+
+    #[test]
+    fn the_keys_of_a_profile_are_read_without_fn() {
+        use Command::*;
+        // The bottom row of a profile that has the arrows on WASD, and one that uses the map for all.
+        let own: &[&[Binding]] = &[&[0x5201, 0], &[0x6501, 0x0904, 0x02_0401]];
+        let mut board = Board::default()
+            .with(ActiveProfile, 0, &[3, 0])
+            .with(ProfileBindings, 3, &new_form(own))
+            .with(
+                ProfileBindings,
+                3 | 1 << 16,
+                &new_form(&[&[0x3A01, 0x0604]]),
+            );
+        let named = |name: &str| KeyUse::Named(name.into());
+        let setup = read_keys(&mut board).unwrap();
+        assert_eq!(
+            setup.keys,
+            [
+                ((0, 0), KeyUse::Key(0x52)),
+                ((1, 0), KeyUse::Key(0x65)),
+                ((1, 1), named("Fn")),
+            ]
+        );
+        assert_eq!(
+            setup.with_fn,
+            [((0, 0), KeyUse::Key(0x3A)), ((0, 1), named("P1"))]
+        );
+        let mut board = Board::default()
+            .with(ActiveProfile, 0, &[0, 0])
+            .with(ProfileBindings, 0, &[])
+            .with(ProfileBindings, PROFILE_FN, &[])
+            .with(GlobalBindings, GLOBAL, &new_form(&[&[0x0401]]));
+        let setup = read_keys(&mut board).unwrap();
+        assert_eq!(setup.keys, [((0, 0), KeyUse::Key(4))]);
+        assert!(read_keys(&mut Board::default()).is_err());
+        assert_eq!(key_use(0xE903), Some(named("Vol+")));
+        assert_eq!(key_use(0), None);
+        let heart = u64::from_le_bytes([7, 0xE2, 0x9D, 0xA4, 0xEF, 0xB8, 0x8F, 0]);
+        assert_eq!(key_use(heart), Some(named("\u{2764}\u{fe0f}")));
     }
 
     /// What a 60HE V2 with firmware 2.15 answered.
