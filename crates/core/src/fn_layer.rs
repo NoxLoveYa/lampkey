@@ -55,6 +55,8 @@ pub type FnLayer = Vec<((u8, u8), FnLight)>;
 pub enum KeyUse {
     /// The key of the HID keyboard page with this usage.
     Key(u8),
+    /// The switch to this profile of the keyboard, counted from 0 as [`KeySetup::profile`] counts them.
+    Profile(u8),
     /// Something else, with a short, fixed name for it: nothing of what a key is bound to is kept as text.
     Named(&'static str),
 }
@@ -184,6 +186,8 @@ pub struct FnInterface {
     pub hid: VendorHid,
     pub read: fn(&mut dyn HidPort) -> io::Result<FnLayer>,
     pub read_keys: fn(&mut dyn HidPort) -> io::Result<KeySetup>,
+    /// The maps of [`Self::read_keys`] alone, with no [`KeySetup::details`]: fewer questions.
+    pub read_maps: fn(&mut dyn HidPort) -> io::Result<KeySetup>,
     /// Which profile is the active one: a number that is another for another profile.
     pub read_profile: fn(&mut dyn HidPort) -> io::Result<u32>,
 }

@@ -10,6 +10,8 @@
 // Back that leaves the page instead of closing the detail; a detail that speaks of the preset before while a file is on its way; a key
 // released under Ctrl that stays down; previews left behind by pause and play; a board that shows nothing under reduced
 // motion; an app window without keys; preload lists that are not what the pages import; the space bar of a 60 % board not pressed by the Space key;
+// a page of keyboard layouts that does not let one be picked or opened by its address, draws other keys than its file has,
+// or reports a mistake to nowhere;
 // an effects board that does not type by itself, or types on after a visitor's key, on pause, under reduced motion or once left;
 // settings of an effect that change nothing, do not push their pair, do not come back to the default, show for an effect without
 // them or push the page sideways on a phone;
@@ -22,8 +24,8 @@
 // SITE_CHECK_CPU_THROTTLE=<rate> runs every page <rate> times slower (a busy runner); 6 passes in about 260 s.
 // SITE_SHOTS=<folder>: also save pictures of the Effects page there.
 // The checks are in check/: harness.mjs (server, browser), router.mjs (addresses, navigation), boards.mjs (the
-// keyboard on each page), effects.mjs (the settings of effects), faults.mjs (what is late or fails), presets.mjs, ground.mjs
-// and preloads.mjs.
+// keyboard on each page), keyboards.mjs (the drawings of all layouts), effects.mjs (the settings of effects), faults.mjs
+// (what is late or fails), presets.mjs, ground.mjs and preloads.mjs.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,6 +33,7 @@ import { GROUPS, PAGES, check, done, siteDir } from './check/harness.mjs';
 import { boardChecks } from './check/boards.mjs';
 import { effectSettingsChecks } from './check/effects.mjs';
 import { faultChecks } from './check/faults.mjs';
+import { keyboardChecks } from './check/keyboards.mjs';
 import { preloadChecks } from './check/preloads.mjs';
 import { presetsChecks, presetsMoreChecks } from './check/presets.mjs';
 import { routerChecks } from './check/router.mjs';
@@ -43,6 +46,7 @@ if (wanted('pages')) {
   await routerChecks();
   await boardChecks();
   await faultChecks();
+  await keyboardChecks();
 }
 if (wanted('effects')) await effectSettingsChecks();
 if (wanted('presets')) await presetsChecks();

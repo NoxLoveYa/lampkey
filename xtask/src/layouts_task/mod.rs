@@ -9,6 +9,8 @@ mod brands;
 mod check;
 mod compare;
 mod page;
+#[cfg(test)]
+mod tests;
 
 use std::{
     collections::BTreeSet,
