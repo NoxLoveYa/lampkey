@@ -188,7 +188,12 @@ impl Engine {
         let Some(provider) = self.slots[slot].provider() else {
             return;
         };
-        match send_frame(provider, dev, still) {
+        let was_up = dev.connected();
+        let sent = send_frame(provider, dev, still);
+        if was_up && !dev.connected() {
+            self.lost.push(id.clone());
+        }
+        match sent {
             Ok(()) => {
                 scene.write_failed = false;
                 scene.sent_moving = !still;
