@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use led_core::{DeviceId, EffectKind, KeyId, Layer};
+use led_core::{DeviceId, EffectKind, KeyId, Layer, device::Event, ipc::Request};
 use slint::{
     ComponentHandle, Model as _, PhysicalSize,
     platform::{
@@ -19,13 +19,14 @@ use slint::{
 };
 
 use super::{
-    App,
+    App, SendFn,
     covers::{Art, CoverSpec},
     shell::Lasting,
     stage::{Source, StageView},
 };
 use crate::{
-    CoverGroup, Covers, MainWindow, Screen, Shell, Stage, draw::Framing, host::Host, sample, thumbs,
+    CoverGroup, Covers, MainWindow, Screen, Shell, Stage, client::Incoming, draw::Framing,
+    host::Host, sample, thumbs,
 };
 
 thread_local! {
@@ -95,6 +96,11 @@ impl Host for Computer {
 
 /// The window on Settings, where nothing moves.
 fn open() -> (MainWindow, Rc<App>, Rc<Computer>) {
+    open_with(Rc::new(|_, _| {}))
+}
+
+/// The same, with what stands for the daemon.
+fn open_with(send: SendFn) -> (MainWindow, Rc<App>, Rc<Computer>) {
     slint::platform::set_platform(Box::new(OffScreen)).expect("each test has its own thread");
     let window = MainWindow::new().unwrap();
     window.show().unwrap();
@@ -103,7 +109,7 @@ fn open() -> (MainWindow, Rc<App>, Rc<Computer>) {
         a.as_ref().unwrap().set_size(PhysicalSize::new(1100, 700));
     });
     let host = Rc::new(Computer::default());
-    let app = App::new(&window, Rc::new(|_, _| {}), host.clone());
+    let app = App::new(&window, send, host.clone());
     app.go(Screen::Settings);
     pass(100);
     (window, app, host)
@@ -356,6 +362,56 @@ fn held_keys_look_pressed_on_the_picture_of_the_keyboard_itself() {
     let rest = picture();
     hold(&[KeyId::KeyA]);
     assert!(picture() == rest);
+}
+
+#[test]
+fn the_keys_the_user_has_set_are_labelled_on_the_live_picture_and_not_in_the_layout() {
+    let asked: Rc<RefCell<usize>> = Rc::default();
+    let heard = asked.clone();
+    let (window, app, _) = open_with(Rc::new(move |request, _| {
+        if matches!(request, Request::ShowLabels { .. }) {
+            *heard.borrow_mut() += 1;
+        }
+    }));
+    let asked = || std::mem::take(&mut *asked.borrow_mut());
+    let stage = window.global::<Stage<'_>>();
+    let picture = || stage.get_picture().to_rgb8().unwrap().as_bytes().to_vec();
+    let (mine, other) = (DeviceId("mine".into()), DeviceId("other".into()));
+    let layout = sample::ansi_60(false);
+    {
+        let mut s = app.state.borrow_mut();
+        s.selected = Some(mine.clone());
+        s.layout = Some(layout.clone());
+    }
+    let live = StageView {
+        source: Source::Live,
+        ..StageView::default()
+    };
+    show_stage(&window, &app, live);
+    app.draw_stage();
+    assert_eq!(asked(), 1, "once, as it comes to be shown");
+    let own = picture();
+    let tell = |device: &DeviceId| {
+        app.handle(Incoming::Event(Event::Labels {
+            device: device.clone(),
+            labels: [(KeyId::CapsLock, "Mute".to_owned())].into(),
+        }));
+    };
+    tell(&other);
+    assert!(picture() == own, "another keyboard's");
+    tell(&mine);
+    assert!(picture() != own);
+    // The layout check, the calibration and the switches draw this one.
+    assert!(app.state.borrow().layout.as_ref() == Some(&layout));
+    app.window_focused();
+    assert_eq!(asked(), 1, "back from another program");
+
+    // A minimised window shows nothing, so nothing is asked.
+    app.set_window_visible(false);
+    app.window_focused();
+    assert_eq!(asked(), 0);
+    app.set_window_visible(true);
+    assert_eq!(asked(), 1);
 }
 
 #[test]

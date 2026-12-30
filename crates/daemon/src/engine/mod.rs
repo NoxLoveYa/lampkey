@@ -9,6 +9,7 @@ mod devices;
 mod fn_queries;
 mod host;
 mod layout_check;
+mod legends;
 mod profile_store;
 mod profiles;
 mod providers;
@@ -27,7 +28,7 @@ mod test_renderer;
 mod tests;
 
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io, mem,
     path::PathBuf,
     sync::{
@@ -39,7 +40,7 @@ use std::{
 };
 
 use led_core::{
-    BoardEvent, DeviceId, KeyId, KeyState, Layer, Provider, ProviderError,
+    BoardEvent, DeviceId, KeyId, KeyPress, KeyState, Layer, Provider, ProviderError,
     device::{DeviceStatus, Event, SdkOffer},
     ipc::{Request, Response},
     profile::ActiveProfile,
@@ -59,6 +60,7 @@ pub const HELD_CHECK: Duration = Duration::from_secs(1);
 use devices::Device;
 use fn_queries::FnQueries;
 pub use host::Host;
+use legends::Legends;
 use profile_store::ProfileStore;
 use profiles::Draft;
 pub use scene::compositor;
@@ -118,13 +120,13 @@ enum Command {
     },
     ClientGone(u64),
     /// A key went down or up (key repeat is already dropped).
-    Key(KeyId, KeyState),
+    Key(KeyPress, KeyState),
     /// Something is told of a keyboard itself.
     Board(BoardEvent),
     /// A board that was asked has answered, or will not.
     Answered,
     /// The input window gives up a key it had named as down.
-    LetGo(KeyId),
+    LetGo(KeyPress),
     /// Some key went down: all that is told of a key that nothing needs to know.
     Press,
     /// Windows says that a key is down.
@@ -196,8 +198,8 @@ impl EngineHandle {
         let _ = self.tx.send(Command::ClientGone(id));
     }
 
-    pub fn key(&self, key: KeyId, state: KeyState) {
-        let _ = self.tx.send(Command::Key(key, state));
+    pub fn key(&self, press: impl Into<KeyPress>, state: KeyState) {
+        let _ = self.tx.send(Command::Key(press.into(), state));
     }
 
     /// Something is told of a keyboard itself.
@@ -209,8 +211,8 @@ impl EngineHandle {
         let _ = self.tx.send(Command::Press);
     }
 
-    pub fn let_go(&self, key: KeyId) {
-        let _ = self.tx.send(Command::LetGo(key));
+    pub fn let_go(&self, press: impl Into<KeyPress>) {
+        let _ = self.tx.send(Command::LetGo(press.into()));
     }
 
     pub fn still_held(&self) {
@@ -330,6 +332,10 @@ impl Bus {
         self.clients.retain(|c| c.id != id);
     }
 
+    fn has(&self, id: u64) -> bool {
+        self.clients.iter().any(|c| c.id == id)
+    }
+
     fn push(&mut self, event: Event) {
         self.deliver(event);
     }
@@ -355,7 +361,7 @@ impl Bus {
 struct InputState {
     needs: KeyNeeds,
     /// Keys physically down, from the events since the registration.
-    down: BTreeSet<KeyId>,
+    down: BTreeMap<KeyPress, Struck>,
     /// Some key was pressed that is not named, and nothing has said yet that all are up (the sleep mode). The input
     /// window asks about these, not the engine.
     unnamed: bool,
@@ -363,6 +369,31 @@ struct InputState {
     vouched: Option<Instant>,
     /// When the keys down by name are asked about next; stale while none is.
     check_at: Option<Instant>,
+}
+
+/// A press as the effects get it, settled when the key goes down.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Struck {
+    /// The key it types.
+    typed: KeyId,
+    /// The keyboard it was pressed on and the key that lies where it was made, when the board told.
+    lies: Option<(DeviceId, KeyId)>,
+}
+
+impl Struck {
+    /// The key it is on the board `id`: where it lies on the one it was pressed on, what it types on every other.
+    fn on(&self, id: &DeviceId) -> KeyId {
+        match &self.lies {
+            Some((board, key)) if board == id => *key,
+            _ => self.typed,
+        }
+    }
+}
+
+impl From<KeyId> for Struck {
+    fn from(typed: KeyId) -> Self {
+        Self { typed, lies: None }
+    }
 }
 
 /// Why animation may be paused.
@@ -421,6 +452,8 @@ struct Engine {
     input: InputState,
     signs: Signs,
     fn_queries: FnQueries,
+    /// The window that shows the labels of a board's keys, and what that board told.
+    legends: Legends,
     /// The boards that were in a layout check or a calibration at the last look.
     held_back: Vec<DeviceId>,
     sleep: Sleep,
@@ -440,6 +473,7 @@ impl Engine {
     fn new(config: EngineConfig, own: Weak<Sender<Command>>) -> Self {
         Self {
             fn_queries: FnQueries::new(own),
+            legends: Legends::default(),
             held_back: Vec::new(),
             sleep: Sleep::new(config.sleep_unit),
             signs: Signs::new(config.settings_file.as_deref()),
@@ -533,6 +567,7 @@ impl Engine {
                         Request::ListDevices
                             | Request::Subscribe(_)
                             | Request::Unsubscribe(_)
+                            | Request::ShowLabels { .. }
                             | Request::GetLayout { .. }
                             | Request::GetFrame { .. }
                             | Request::ListProfiles
@@ -557,12 +592,12 @@ impl Engine {
                     continue;
                 }
                 Command::ClientGone(id) => self.client_gone(id),
-                Command::Key(key, state) => {
-                    self.heard(|engine| engine.on_key(key, state));
+                Command::Key(press, state) => {
+                    self.heard(|engine| engine.on_key(press, state));
                     continue;
                 }
-                Command::LetGo(key) => {
-                    self.heard(|engine| engine.on_let_go(key));
+                Command::LetGo(press) => {
+                    self.heard(|engine| engine.on_let_go(press));
                     continue;
                 }
                 Command::Press => {
@@ -574,7 +609,10 @@ impl Engine {
                     continue;
                 }
                 Command::Answered => {
-                    self.heard(Self::take_fn_layers);
+                    self.heard(|engine| {
+                        engine.take_fn_layers();
+                        engine.update_legends();
+                    });
                     continue;
                 }
                 Command::StillHeld => {
@@ -607,6 +645,7 @@ impl Engine {
                     self.sleep.age(by);
                     self.signs.age(by);
                     self.fn_queries.age(by);
+                    self.legends.age(by);
                     // A calibration counts on the engine clock: its time runs out sooner instead.
                     self.calibration_idle = self.calibration_idle.saturating_sub(by);
                     self.input.vouched = self.input.vouched.map(|at| at - by);
@@ -679,6 +718,7 @@ impl Engine {
             self.signs.next_check(),
             self.signs.next_fn_release(),
             self.fn_queries.next_expiry(),
+            self.next_legends(),
             self.sleep.next(self.profiles.settings()),
             self.next_mouse_ask(),
         ]
@@ -730,6 +770,7 @@ impl Engine {
     fn client_gone(&mut self, id: u64) {
         self.bus.unsubscribe(id);
         self.preview.unsubscribe(id);
+        self.legends.unwatch(id);
         self.profile_bus.unsubscribe(id);
         self.release_holds(id);
         if self.draft.as_ref().is_some_and(|d| d.owner == id) {
@@ -753,6 +794,7 @@ impl Engine {
 
     /// Sends subscribers what changed since they were last told.
     fn publish_changes(&mut self) {
+        self.update_legends();
         for dev in &mut self.devices {
             let entry = dev.entry();
             if dev.published.as_ref() != Some(&entry) {

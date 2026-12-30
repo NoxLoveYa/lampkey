@@ -2,7 +2,7 @@
 
 use std::{sync::Mutex, time::Duration};
 
-use led_core::{Answered, FnInterface, FnLayer, Pending, Settings, settings::LogLevel};
+use led_core::{Answered, FnInterface, FnLayer, KeySetup, Pending, Settings, settings::LogLevel};
 use log::LevelFilter;
 use platform::{
     raw_input::{KeyNeeds, RawInputHandle},
@@ -92,6 +92,24 @@ impl Host for SystemHost {
         answered: Answered,
     ) -> Option<Pending<FnLayer>> {
         platform::vendor_ask::ask_board(usb, interface.hid, interface.read, answered)
+    }
+
+    fn read_keys(
+        &self,
+        usb: (u16, u16),
+        interface: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<KeySetup>> {
+        platform::vendor_ask::ask_board(usb, interface.hid, interface.read_keys, answered)
+    }
+
+    fn read_profile(
+        &self,
+        usb: (u16, u16),
+        interface: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<u32>> {
+        platform::vendor_ask::ask_board(usb, interface.hid, interface.read_profile, answered)
     }
 
     fn fine_timer(&self, on: bool) {

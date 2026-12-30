@@ -38,6 +38,7 @@ impl Engine {
             }
             Request::Unsubscribe(Topic::Preview) => {
                 self.preview.unsubscribe(client.id);
+                self.legends.unwatch(client.id);
                 Response::Ok
             }
             Request::Subscribe(Topic::Profiles) => {

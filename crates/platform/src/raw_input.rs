@@ -3,7 +3,8 @@
 //! A message-only window on a thread of its own receives `WM_INPUT`: nothing the rest of the process waits for holds
 //! it up. The registration (`RIDEV_INPUTSINK`, so keys arrive while another window has focus) exists only while
 //! something needs key events, and the window passes on no more of them than that: [`KeyNeeds`] is that rule. Scan
-//! codes become [`KeyId`]s here and key repeat is dropped; nothing is logged or stored.
+//! codes become [`KeyId`]s here and key repeat is dropped; nothing is logged or stored. A press read from a board's
+//! own interface also says where on that board it was made, which leaves the window only while every key is wanted.
 //!
 //! Raw Input brings nothing while a window with administrator rights has the focus, so under the same rule the window
 //! also has the keyboards' own key interfaces read (`vendor_keys`), and merges both (`key_merge`). Those interfaces
@@ -20,7 +21,7 @@ use std::{
     time::Instant,
 };
 
-use led_core::{BoardEvent, KeyId, KeyState};
+use led_core::{BoardEvent, KeyId, KeyPress, KeyState};
 
 use crate::vendor_keys::Interfaces;
 
@@ -115,11 +116,14 @@ impl KeyNeeds {
         self.every_key || self.caps_lock || self.activity || self.locks || self.fn_held
     }
 
-    /// What is passed on of a change of `key`. Which key it was goes no further unless something needs it.
+    /// What is passed on of a change of `press`. Which key it was, and where, goes no further unless something needs
+    /// it.
     #[cfg(any(windows, test))]
-    fn heard(self, key: KeyId, state: KeyState) -> Option<Heard> {
-        if self.every_key || (self.caps_lock && key == KeyId::CapsLock) {
-            Some(Heard::Key(key, state))
+    fn heard(self, press: KeyPress, state: KeyState) -> Option<Heard> {
+        if self.every_key {
+            Some(Heard::Key(press, state))
+        } else if self.caps_lock && press.key == KeyId::CapsLock {
+            Some(Heard::Key(press.key.into(), state))
         } else {
             ((self.caps_lock || self.activity) && state == KeyState::Down).then_some(Heard::Press)
         }
@@ -129,10 +133,10 @@ impl KeyNeeds {
 /// What the window passes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Heard {
-    Key(KeyId, KeyState),
+    Key(KeyPress, KeyState),
     /// The window gives up a key it had named as down, as not every key was wanted for a moment: it is up for whoever
     /// took the press, but nobody did anything.
-    LetGo(KeyId),
+    LetGo(KeyPress),
     /// Some key was pressed; which one is not said.
     Press,
     /// Asked by [`RawInputHandle::check_held`], Windows says that a key is down.
@@ -440,7 +444,7 @@ impl RawInputHandle {
 mod imp {
     use std::{
         cell::RefCell,
-        collections::{BTreeMap, BTreeSet},
+        collections::BTreeMap,
         io, mem,
         os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
         ptr,
@@ -452,7 +456,7 @@ mod imp {
         thread,
     };
 
-    use led_core::{BoardEvent, KeyId, KeyState, Usages};
+    use led_core::{BoardEvent, KeyId, KeyPress, KeyState, Usages};
     use widestring::{U16CStr, U16CString};
     use windows_sys::Win32::{
         Devices::HumanInterfaceDevice::GUID_DEVINTERFACE_HID,
@@ -491,7 +495,7 @@ mod imp {
     use crate::{
         key_merge::KeyMerge,
         physical_device::{self, PhysicalDevice},
-        system_events::{self, PowerEvent},
+        system_events::{self, PowerEvent, parse_hid_path},
         vendor_keys::{
             Interfaces,
             imp::{Boards, Locked, Opener, Report, Stroke, log_lost, open_device, present_hid},
@@ -502,7 +506,8 @@ mod imp {
     const CLASS_NAME: &str = "lampkey-raw-input";
     /// Releases the tracked keys that are no longer held.
     const WM_CHECK_HELD: u32 = WM_APP + 1;
-    /// From a reader: `wParam` is its id, `lParam` the usage, plus `BOARD_DOWN` when it went down.
+    /// From a reader: `wParam` is its id, `lParam` the usage, plus `BOARD_DOWN` when it went down, and above that the
+    /// matrix place: the column in 7 bits, then the row.
     const WM_BOARD_KEY: u32 = WM_APP + 2;
     /// From a reader that ends: `wParam` is its id, `lParam` the OS error.
     const WM_BOARD_LOST: u32 = WM_APP + 3;
@@ -511,6 +516,8 @@ mod imp {
     /// From a reader: `wParam` is its id, `lParam` the matrix place of a [`Stroke`]: the column, the row above it,
     /// above that 1 for a typed key, 0 for the key lock, and above that the low byte of its round.
     const WM_BOARD_STROKE: u32 = WM_APP + 5;
+    /// From a reader that reports each press from now on: `wParam` is its id.
+    const WM_BOARD_READY: u32 = WM_APP + 6;
     const BOARD_DOWN: LPARAM = 0x100;
     /// The waits before the key interfaces are tried again after a refused report left them shut: under 8 s in all.
     const RECHECK_MS: [u32; 5] = [250, 500, 1000, 2000, 4000];
@@ -518,6 +525,10 @@ mod imp {
     /// Asks about the keys down that the engine was not told of.
     const HELD_TIMER: usize = 2;
     const HELD_MS: u32 = 1000;
+    /// Ticks while a Raw Input press waits for its board's report.
+    const WAIT_TIMER: usize = 3;
+    /// About one tick of the Windows clock, so a press waits for one to two.
+    const WAIT_MS: u32 = 15;
     // The bits of `Control::needs`.
     const EVERY_KEY: u64 = 1;
     const CAPS_LOCK: u64 = 2;
@@ -570,10 +581,13 @@ mod imp {
         registered: bool,
         /// What may leave the window.
         needs: KeyNeeds,
-        /// The keys passed on as down and not yet as up.
-        said: BTreeSet<KeyId>,
+        /// The presses passed on as down and not yet as up: each as the merge knows it, with the form it was passed on
+        /// in, which its release takes too.
+        said: BTreeMap<KeyPress, KeyPress>,
         /// Whether `HELD_TIMER` runs.
         held_timer: bool,
+        /// Whether `WAIT_TIMER` runs.
+        wait_timer: bool,
         /// As the session notices say; until one comes, as Windows answered. Unknown is locked.
         locked: bool,
         /// Whether the display is on, as Windows told the window. Until it has, the key interfaces stay closed.
@@ -595,12 +609,16 @@ mod imp {
 
     impl State {
         /// The way out of the window for a key.
-        fn pass(&mut self, key: KeyId, state: KeyState) {
-            if let Some(heard) = self.needs.heard(key, state) {
-                if let Heard::Key(..) = heard {
+        fn pass(&mut self, press: KeyPress, state: KeyState) {
+            let form = match state {
+                KeyState::Down => press,
+                KeyState::Up => self.said.get(&press).copied().unwrap_or(press),
+            };
+            if let Some(heard) = self.needs.heard(form, state) {
+                if let Heard::Key(told, _) = heard {
                     match state {
-                        KeyState::Down => self.said.insert(key),
-                        KeyState::Up => self.said.remove(&key),
+                        KeyState::Down => self.said.insert(press, told),
+                        KeyState::Up => self.said.remove(&press),
                     };
                 }
                 (self.on_key)(heard);
@@ -635,8 +653,8 @@ mod imp {
         /// Gives up every key passed on as down, whatever is wanted by now. The engine forgot its keys when it
         /// stopped wanting them all, but may since want them again and have taken a press that was still on its way.
         fn let_go(&mut self) {
-            for key in mem::take(&mut self.said) {
-                (self.on_key)(Heard::LetGo(key));
+            for press in mem::take(&mut self.said).into_values() {
+                (self.on_key)(Heard::LetGo(press));
             }
         }
 
@@ -661,9 +679,33 @@ mod imp {
             }
         }
 
-        fn release(&mut self, keys: Vec<KeyId>) {
+        fn release(&mut self, keys: Vec<impl Into<KeyPress>>) {
             for key in keys {
-                self.pass(key, KeyState::Up);
+                self.pass(key.into(), KeyState::Up);
+            }
+        }
+
+        /// The tick runs while a Raw Input press waits for its board, and never otherwise.
+        fn watch_waiting(&mut self) {
+            let wanted = self.merge.waits();
+            if wanted == self.wait_timer {
+                return;
+            }
+            // SAFETY: a timer of a window of this thread, which gets the WM_TIMER.
+            unsafe {
+                if wanted {
+                    self.wait_timer = SetTimer(self.hwnd, WAIT_TIMER, WAIT_MS, None) != 0;
+                } else {
+                    KillTimer(self.hwnd, WAIT_TIMER);
+                    self.wait_timer = false;
+                }
+            }
+        }
+
+        /// `WM_TIMER`: what waited long enough for a board's report is passed on as it is.
+        fn flush_waiting(&mut self) {
+            for (press, state) in self.merge.flush() {
+                self.pass(press, state);
             }
         }
 
@@ -715,7 +757,8 @@ mod imp {
                 self.closed(id);
             }
             for (id, path) in changes.opened {
-                self.merge.open(id, (self.physical)(&path));
+                let usb = parse_hid_path(&path).map_or((0, 0), |u| (u.vid, u.pid));
+                self.merge.open(id, (self.physical)(&path), usb);
             }
         }
 
@@ -801,8 +844,8 @@ mod imp {
             false
         }
 
-        /// A key on a board's interface.
-        fn board_key(&mut self, id: u32, usage: u8, down: bool) {
+        /// A key on a board's interface, at the matrix place `cell`.
+        fn board_key(&mut self, id: u32, usage: u8, cell: (u8, u8), down: bool) {
             if !self.board_allowed(id) {
                 return;
             }
@@ -812,9 +855,9 @@ mod imp {
                 return;
             }
             if let Some(key) = key_from_usage(usage)
-                && let Some(event) = self.merge.board(id, key, down)
+                && let Some((press, state)) = self.merge.board(id, cell, key, down)
             {
-                self.pass(key, event);
+                self.pass(press, state);
             }
         }
 
@@ -918,8 +961,10 @@ mod imp {
                     None => ask(),
                 }
             };
-            if let Some(event) = self.merge.raw(key, vkey, is_break, device as usize, from) {
-                self.pass(key, event);
+            let (device, placing) = (device as usize, self.needs.every_key);
+            let event = self.merge.raw(key, vkey, is_break, device, from, placing);
+            if let Some((press, state)) = event {
+                self.pass(press, state);
             }
         }
     }
@@ -929,6 +974,7 @@ mod imp {
             if let Some(state) = s.borrow_mut().as_mut() {
                 f(state);
                 state.watch_held();
+                state.watch_waiting();
                 state.tell_locks(None);
                 state.tell_fn();
             }
@@ -938,9 +984,14 @@ mod imp {
     /// On a reader's thread. `false`: not posted (the window's queue is full), so the reader has to say it again.
     fn post_report(hwnd: isize, id: u32, report: Report) -> bool {
         let (msg, lparam) = match report {
-            Report::Key { usage, down } => {
+            Report::Key {
+                usage,
+                at: (row, col),
+                down,
+            } => {
                 let down = if down { BOARD_DOWN } else { 0 };
-                (WM_BOARD_KEY, LPARAM::from(usage) | down)
+                let at = LPARAM::from(row) << 16 | LPARAM::from(col & 0x7F) << 9;
+                (WM_BOARD_KEY, at | LPARAM::from(usage) | down)
             }
             Report::Board(stroke, round) => {
                 let ((row, col), typed) = match stroke {
@@ -953,6 +1004,7 @@ mod imp {
             }
             Report::Lost(error) => (WM_BOARD_LOST, error as LPARAM),
             Report::Refused => (WM_BOARD_REFUSED, 0),
+            Report::Ready => (WM_BOARD_READY, 0),
         };
         // SAFETY: PostMessageW takes any handle value; a window that is gone makes it fail.
         unsafe { PostMessageW(hwnd as HWND, msg, id as WPARAM, lparam) != 0 }
@@ -1304,8 +1356,9 @@ mod imp {
                     boards: Boards::new(interfaces),
                     registered: false,
                     needs: KeyNeeds::default(),
-                    said: BTreeSet::new(),
+                    said: BTreeMap::new(),
                     held_timer: false,
+                    wait_timer: false,
                     locked,
                     lit: None,
                     shut: true,
@@ -1471,7 +1524,8 @@ mod imp {
             }
             WM_BOARD_KEY => {
                 let down = lparam & BOARD_DOWN != 0;
-                with_state(|state| state.board_key(wparam as u32, lparam as u8, down));
+                let cell = ((lparam >> 16) as u8, (lparam >> 9) as u8 & 0x7F);
+                with_state(|state| state.board_key(wparam as u32, lparam as u8, cell, down));
                 0
             }
             WM_BOARD_STROKE => {
@@ -1496,6 +1550,11 @@ mod imp {
                 });
                 0
             }
+            // It names no key, so nothing is asked about where the user is.
+            WM_BOARD_READY => {
+                with_state(|state| state.merge.ready(wparam as u32));
+                0
+            }
             WM_BOARD_REFUSED => {
                 with_state(|state| state.refused(wparam as u32));
                 0
@@ -1506,6 +1565,10 @@ mod imp {
             }
             WM_TIMER if wparam == HELD_TIMER => {
                 check_held();
+                0
+            }
+            WM_TIMER if wparam == WAIT_TIMER => {
+                with_state(State::flush_waiting);
                 0
             }
             // The arrivals, one for each keyboard at the registration, say nothing that is needed.
@@ -1632,9 +1695,18 @@ mod imp {
             let sink = Rc::clone(seen);
             Box::new(move |heard| {
                 if let Heard::Key(key, state) = heard {
-                    sink.borrow_mut().push((key, state));
+                    sink.borrow_mut().push((key.key, state));
                 }
             })
+        }
+
+        /// What was heard, without the places of the boards' presses.
+        fn unplaced(heard: Heard) -> Heard {
+            match heard {
+                Heard::Key(press, state) => Heard::Key(press.key.into(), state),
+                Heard::LetGo(press) => Heard::LetGo(press.key.into()),
+                other => other,
+            }
         }
 
         /// The Raw Input registration is the process's, not the window's: one test at a time.
@@ -1683,7 +1755,7 @@ mod imp {
                     on_console: || true,
                     on_default: || true,
                 };
-                s.merge.open(7, Some(1));
+                s.merge.open(7, Some(1), USB);
             });
 
             send(WM_BOARD_KEY, 7, 0x04 | BOARD_DOWN);
@@ -1709,7 +1781,7 @@ mod imp {
             let _one = registration();
             let seen = Rc::new(RefCell::new(Vec::new()));
             let sink = Rc::clone(&seen);
-            let on_key: OnKey = Box::new(move |heard| sink.borrow_mut().push(heard));
+            let on_key: OnKey = Box::new(move |heard| sink.borrow_mut().push(unplaced(heard)));
             let window = Window::new(Vec::new(), on_key, no_event()).unwrap();
             want(window.hwnd, CAPS_ONLY);
             assert_eq!(keyboards(), 1);
@@ -1720,7 +1792,7 @@ mod imp {
                     on_console: || true,
                     on_default: || true,
                 };
-                s.merge.open(7, Some(1));
+                s.merge.open(7, Some(1), USB);
             });
             // SAFETY: a window of this thread, so SendMessageW calls its procedure directly.
             let send =
@@ -1738,8 +1810,8 @@ mod imp {
                 *seen.borrow(),
                 [
                     Heard::Press,
-                    Heard::Key(KeyId::CapsLock, KeyState::Down),
-                    Heard::Key(KeyId::CapsLock, KeyState::Up),
+                    Heard::Key(KeyId::CapsLock.into(), KeyState::Down),
+                    Heard::Key(KeyId::CapsLock.into(), KeyState::Up),
                     Heard::Press,
                 ]
             );
@@ -1760,7 +1832,7 @@ mod imp {
         fn filter_window() -> (Window, Control, Rc<RefCell<Vec<Heard>>>) {
             let seen = Rc::new(RefCell::new(Vec::new()));
             let sink = Rc::clone(&seen);
-            let on_key: OnKey = Box::new(move |heard| sink.borrow_mut().push(heard));
+            let on_key: OnKey = Box::new(move |heard| sink.borrow_mut().push(unplaced(heard)));
             let window = Window::new(Vec::new(), on_key, no_event()).unwrap();
             let control = Control::new().unwrap();
             control.set_needs(KeyNeeds::ALL);
@@ -1815,7 +1887,7 @@ mod imp {
         fn every_press_passed_on_is_let_go_when_the_engine_stops_wanting_every_key() {
             use KeyState::Down;
             let _one = registration();
-            let a = |state| Heard::Key(KeyId::KeyA, state);
+            let a = |state| Heard::Key(KeyId::KeyA.into(), state);
             for between in [CAPS_ONLY, KeyNeeds::default()] {
                 // The window wakes between the two changes, or only after both.
                 for wakes in [true, false] {
@@ -1827,7 +1899,7 @@ mod imp {
                     }
                     control.set_needs(KeyNeeds::ALL);
                     take(window.hwnd, &control);
-                    let mut passed = vec![a(Down), Heard::LetGo(KeyId::KeyA)];
+                    let mut passed = vec![a(Down), Heard::LetGo(KeyId::KeyA.into())];
                     // The registration ended and began anew, so no key is down to the window any more.
                     if wakes && !between.any() {
                         passed.push(Heard::AllUp);
@@ -1840,7 +1912,7 @@ mod imp {
                 control.set_needs(between);
                 take(window.hwnd, &control);
                 raw(KeyId::KeyA, true);
-                let gone = Heard::LetGo(KeyId::KeyA);
+                let gone = Heard::LetGo(KeyId::KeyA.into());
                 assert_eq!(*seen.borrow(), [a(Down), gone], "{between:?}");
             }
         }
@@ -1871,12 +1943,12 @@ mod imp {
             control.set_needs(KeyNeeds::ALL);
             take(window.hwnd, &control);
             raw(KeyId::KeyA, false);
-            let key = Heard::Key;
+            let key = |key: KeyId, state| Heard::Key(key.into(), state);
             assert_eq!(
                 *seen.borrow(),
                 [
                     key(KeyId::KeyA, Down),
-                    Heard::LetGo(KeyId::KeyA),
+                    Heard::LetGo(KeyId::KeyA.into()),
                     Heard::Press,
                     Heard::Press,
                     key(KeyId::KeyA, Down),
@@ -1899,7 +1971,7 @@ mod imp {
                 };
                 s.device_path = |_| Some(PATH.to_owned());
                 s.physical = |_| Some(1);
-                s.merge.open(7, Some(1));
+                s.merge.open(7, Some(1), USB);
             });
             send(&window, WM_BOARD_KEY, 7, 0x04 | BOARD_DOWN);
             raw(KeyId::KeyA, false);
@@ -1908,10 +1980,34 @@ mod imp {
             handle_next(&window, WM_TIMER, WM_TIMER);
             assert!(no_held_timer(&window), "no key is down any more");
             raw(KeyId::KeyA, false);
-            let a = |state| Heard::Key(KeyId::KeyA, state);
+            // The board has named a key, so this press waits for its report, which does not come: two ticks.
+            handle_next(&window, WM_TIMER, WM_TIMER);
+            handle_next(&window, WM_TIMER, WM_TIMER);
+            let a = |state| Heard::Key(KeyId::KeyA.into(), state);
             // All are up as the board lets go, and again as the dropped copy is forgotten.
             let up = Heard::AllUp;
             assert_eq!(*seen.borrow(), [a(Down), a(Up), up, up, a(Down)]);
+        }
+
+        /// Raw Input's press of a key that the board has not reported yet waits, and the window's own tick sends it.
+        #[test]
+        fn a_press_that_waits_for_its_board_goes_out_by_itself() {
+            let _one = registration();
+            let (window, _control, seen) = filter_window();
+            with_state(|s| {
+                (s.locked, s.lit) = (false, Some(true));
+                s.device_path = |_| Some(PATH.to_owned());
+                s.physical = |_| Some(1);
+                s.merge.open(7, Some(1), USB);
+            });
+            // Its reader is ready, and it has named no key yet.
+            send(&window, WM_BOARD_READY, 7, 0);
+            raw(KeyId::KeyB, false);
+            assert_eq!(*seen.borrow(), []);
+            handle_next(&window, WM_TIMER, WM_TIMER);
+            handle_next(&window, WM_TIMER, WM_TIMER);
+            let down = Heard::Key(KeyId::KeyB.into(), KeyState::Down);
+            assert_eq!(*seen.borrow(), [down]);
         }
 
         #[test]
@@ -1919,7 +2015,7 @@ mod imp {
             let _one = registration();
             let seen = Rc::new(RefCell::new(Vec::new()));
             let sink = Rc::clone(&seen);
-            let on_key: OnKey = Box::new(move |heard| sink.borrow_mut().push(heard));
+            let on_key: OnKey = Box::new(move |heard| sink.borrow_mut().push(unplaced(heard)));
             let window = Window::new(Vec::new(), on_key, no_event()).unwrap();
             let needs = KeyNeeds {
                 activity: true,
@@ -1953,8 +2049,8 @@ mod imp {
             assert_eq!(take().last(), Some(&Heard::AllUp));
             // A key only a board reports, as under an elevated window: down, but nothing to ask Windows about.
             with_state(|s| {
-                s.merge.open(7, Some(1));
-                s.board_key(7, 0x04, true);
+                s.merge.open(7, Some(1), USB);
+                s.board_key(7, 0x04, (0, 4), true);
                 take();
                 s.check_held(|_| true);
             });

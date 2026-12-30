@@ -6,7 +6,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
         mpsc::Sender,
     },
     time::{Duration, Instant},
@@ -14,8 +14,9 @@ use std::{
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
-    Answered, DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId, KeyInterface, Layout,
-    LayoutStatus, LayoutVariant, Pending, Provider, ProviderError, Rgb, Settings, VendorHid,
+    Answered, DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId, KeyInterface, KeyMap,
+    KeySetup, Layout, LayoutStatus, LayoutVariant, Pending, Provider, ProviderError, Rgb, Settings,
+    VendorHid,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::{
@@ -519,12 +520,45 @@ pub struct RecordingHost {
     /// The `Fn` layer the boards tell, and the USB ids they were asked at.
     pub fn_layer: Mutex<FnLayer>,
     pub fn_asked: Mutex<Vec<(u16, u16)>>,
+    /// What the keys do, without `Fn` and with it, and the profile the boards are on.
+    pub key_map: Mutex<KeyMap>,
+    pub fn_map: Mutex<KeyMap>,
+    pub profile: AtomicU32,
+    /// What the boards were asked for the labels: `true` for the keys, `false` for the profile.
+    pub labels_asked: Mutex<Vec<bool>>,
+    /// Those of them that wait for [`Self::finish_labels`].
+    pub labels_waiting: Mutex<Vec<LabelQuestion>>,
     /// The boards do not answer by themselves: each question is kept in `fn_waiting`.
     pub fn_slow: AtomicBool,
     pub fn_waiting: Mutex<Vec<Question>>,
     /// How many questions about Caps Lock still get the answer from before `caps` changed: Windows is late.
     pub caps_late: AtomicUsize,
     pub notices: Mutex<Vec<Notice>>,
+}
+
+/// A question for the labels that a test has yet to end: with the answer read as it was asked, or without one.
+pub type LabelQuestion = Box<dyn FnOnce(bool) + Send>;
+
+impl RecordingHost {
+    /// The boards answer what they were asked for the labels, or let it end without an answer.
+    pub fn finish_labels(&self, answers: bool) {
+        let waiting = std::mem::take(&mut *self.labels_waiting.lock().unwrap());
+        waiting.into_iter().for_each(|finish| finish(answers));
+    }
+
+    fn keep_question<T: Send + 'static>(&self, value: T, answered: Answered) -> Pending<T> {
+        let (answer, _, pending) = Pending::channel();
+        let finish = move |answers: bool| {
+            if answers {
+                // Nobody waits for one that was called off.
+                let _ = answer.send(value);
+            }
+            drop(answer);
+            answered();
+        };
+        self.labels_waiting.lock().unwrap().push(Box::new(finish));
+        pending
+    }
 }
 
 /// A question about the `Fn` layer that a test has yet to answer.
@@ -583,6 +617,32 @@ impl Host for RecordingHost {
             answered();
         }
         Some(pending)
+    }
+
+    fn read_keys(
+        &self,
+        _: (u16, u16),
+        _: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<KeySetup>> {
+        self.labels_asked.lock().unwrap().push(true);
+        let setup = KeySetup {
+            profile: self.profile.load(Ordering::SeqCst),
+            keys: self.key_map.lock().unwrap().clone(),
+            with_fn: self.fn_map.lock().unwrap().clone(),
+        };
+        Some(self.keep_question(setup, answered))
+    }
+
+    fn read_profile(
+        &self,
+        _: (u16, u16),
+        _: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<u32>> {
+        self.labels_asked.lock().unwrap().push(false);
+        let profile = self.profile.load(Ordering::SeqCst);
+        Some(self.keep_question(profile, answered))
     }
 
     fn fine_timer(&self, on: bool) {
@@ -691,6 +751,8 @@ impl ProviderFactory for FakeFactory {
                 boards: &[],
             },
             read: |_| Ok(FnLayer::new()),
+            read_keys: |_| Ok(KeySetup::default()),
+            read_profile: |_| Ok(0),
         })
     }
 

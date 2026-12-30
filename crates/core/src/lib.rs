@@ -31,9 +31,10 @@ pub use color::{Frame, Rgb};
 pub use dial::{Dial, Dials, Unit};
 pub use effect::{BlendMode, Direction, EffectKind, EffectSpec, Layer, Role};
 pub use fn_layer::{
-    Answered, AppId, FnInterface, FnLayer, FnLight, FnUse, HidPort, Pending, VendorHid,
+    Answered, AppId, FnInterface, FnLayer, FnLight, FnUse, HidPort, KeyMap, KeySetup, KeyUse,
+    Pending, VendorHid,
 };
-pub use input::{BoardEvent, Cells, KeyEvent, KeyInterface, KeyState, Usages};
+pub use input::{BoardEvent, Cells, KeyEvent, KeyInterface, KeyPress, KeyState, Place, Usages};
 pub use key::KeyId;
 pub use layout::{KeyDef, Layout, LayoutVariant};
 pub use profile::{Profile, ProfileId};

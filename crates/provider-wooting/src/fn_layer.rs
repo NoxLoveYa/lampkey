@@ -8,11 +8,13 @@
 
 use std::{collections::BTreeMap, io};
 
-use led_core::{FnInterface, FnLayer, FnLight, FnUse, HidPort, Rgb};
+use led_core::{FnInterface, FnLayer, FnLight, FnUse, HidPort, KeySetup, KeyUse, Rgb};
 
 pub const FN_INTERFACE: FnInterface = FnInterface {
     hid: crate::vendor_hid::HID,
     read,
+    read_keys,
+    read_profile,
 };
 
 const MAGIC: [u8; 2] = [0xD1, 0xDA];
@@ -71,6 +73,36 @@ fn of_the_active_profile<T>(
         return Err(io::Error::other("the profile changed while it was read"));
     }
     Ok(out)
+}
+
+/// Reads what the keys of the active profile do, without `Fn` and with it.
+fn read_keys(port: &mut dyn HidPort) -> io::Result<KeySetup> {
+    of_the_active_profile(port, |port, (profile, number)| {
+        for form in FORMS {
+            let Some(rows) = layer(port, form, profile, 0)? else {
+                continue;
+            };
+            let mut with_fn = layer(port, form, profile, FN_LAYER)?.unwrap_or_default();
+            // The two layers of a board are never the same, so the second answer is in doubt: see `both`.
+            if with_fn == rows
+                && let Some(again) = layer(port, form, profile, FN_LAYER)?
+            {
+                with_fn = again;
+            }
+            let uses = |rows: &[Vec<Binding>]| cells(rows, |_, _, &binding| key_use(binding));
+            return Ok(KeySetup {
+                profile: number,
+                keys: uses(&rows),
+                with_fn: uses(&with_fn),
+            });
+        }
+        Err(io::ErrorKind::Unsupported.into())
+    })
+}
+
+/// Which profile the board is on, with the mark of one linked to a program.
+fn read_profile(port: &mut dyn HidPort) -> io::Result<u32> {
+    active_profile(port).map(|(_, number)| number)
 }
 
 /// A part of the layer that could not be read counts as one the board does not give: what the other part tells is
@@ -325,6 +357,50 @@ fn use_of(binding: Binding) -> FnUse {
         TEXT => FnUse::Text,
         _ => FnUse::Other,
     }
+}
+
+/// What goes on the cap of a key with this binding. `None`: nothing of its own.
+fn key_use(binding: Binding) -> Option<KeyUse> {
+    if binding == 0 {
+        return None;
+    }
+    let [kind, low, high, ..] = binding.to_le_bytes();
+    let name = match kind {
+        // With modifiers it is a shortcut: the cap has no room for it, and the key's own name would be wrong.
+        KEY if high != 0 => "Combo",
+        KEY if low == 0 => "Off",
+        KEY => return Some(KeyUse::Key(low)),
+        CONSUMER => match u16::from_le_bytes([low, high]) {
+            0xB5 => "Next",
+            0xB6 => "Prev",
+            0xB7 => "Stop",
+            0xCD => "Play",
+            0xE2 => "Mute",
+            0xE9 => "Vol+",
+            0xEA => "Vol-",
+            _ => "Media",
+        },
+        BOARD => match low {
+            1 => "Bri+",
+            2 => "Bri-",
+            3 => "P2",
+            4 => "P3",
+            5 => "P4",
+            6 => "P1",
+            8 => "Mode",
+            9 => "Fn",
+            10 => "Lock",
+            12 => "Fn2",
+            13 => "Fn3",
+            14 => "Cycle",
+            _ => "?",
+        },
+        MOUSE => "Mouse",
+        // The rest of the binding is the user's text: it is not read.
+        TEXT => "Text",
+        _ => "?",
+    };
+    Some(KeyUse::Named(name))
 }
 
 /// The newer form: a protobuf message of rows (field 1), each with its bindings (field 1).
@@ -626,6 +702,61 @@ mod tests {
                 ((1, 2), FnUse::Arrow)
             ]
         );
+    }
+
+    #[test]
+    fn the_keys_of_a_profile_are_read_without_fn() {
+        use Command::*;
+        // The bottom row of a profile that has the arrows on WASD, and one that uses the map for all.
+        let own: &[&[Binding]] = &[&[0x5201, 0], &[0x6501, 0x0904, 0x02_0401]];
+        let mut board = Board::default()
+            .with(ActiveProfile, 0, &[3, 0])
+            .with(ProfileBindings, 3, &new_form(own))
+            .with(
+                ProfileBindings,
+                3 | 1 << 16,
+                &new_form(&[&[0x3A01, 0x0604]]),
+            );
+        let named = KeyUse::Named;
+        let setup = read_keys(&mut board).unwrap();
+        assert_eq!(
+            setup.keys,
+            [
+                ((0, 0), KeyUse::Key(0x52)),
+                ((1, 0), KeyUse::Key(0x65)),
+                ((1, 1), named("Fn")),
+                ((1, 2), named("Combo")),
+            ]
+        );
+        // The number that tells a changed profile is the same however it is asked for.
+        assert_eq!(read_profile(&mut board).unwrap(), setup.profile);
+        assert_eq!(
+            setup.with_fn,
+            [((0, 0), KeyUse::Key(0x3A)), ((0, 1), named("P1"))]
+        );
+        let mut board = Board::default()
+            .with(ActiveProfile, 0, &[0, 0])
+            .with(ProfileBindings, 0, &[])
+            .with(ProfileBindings, PROFILE_FN, &[])
+            .with(GlobalBindings, GLOBAL, &new_form(&[&[0x0401]]));
+        let setup = read_keys(&mut board).unwrap();
+        assert_eq!(setup.keys, [((0, 0), KeyUse::Key(4))]);
+        assert!(read_keys(&mut Board::default()).is_err());
+    }
+
+    #[test]
+    fn a_cap_never_says_what_text_a_key_types_nor_the_key_under_a_shortcut() {
+        let named = |name| Some(KeyUse::Named(name));
+        // A key that types "hunter2".
+        let text = u64::from_le_bytes(*b"\x07hunter2");
+        assert_eq!(key_use(text), named("Text"));
+        // Shift + Insert, a key bound to no key, and one of a kind that is not known.
+        assert_eq!(key_use(0x02_4901), named("Combo"));
+        assert_eq!(key_use(0x0001), named("Off"));
+        assert_eq!(key_use(0x1234_5608), named("?"));
+        assert_eq!(key_use(0x2E_0203), named("Media"));
+        // Bound to nothing of its own: the layer below holds.
+        assert_eq!(key_use(0), None);
     }
 
     /// What a 60HE V2 with firmware 2.15 answered.

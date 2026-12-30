@@ -45,6 +45,8 @@ Reactive effects, the lights for Caps Lock and locked keys, the sleep mode and t
 
 The light for the Fn layer reads that Fn is held, and asks the keyboard what its Fn layer holds. Nothing of it is saved or sent anywhere. It needs a Wooting whose firmware reports keys.
 
+While Lampkey's window shows the picture of a Wooting, it reads from the keyboard what its keys are set to in the active profile, to label them. The labels are shown in that window only and are not saved or sent anywhere. The text of a key that types text is never shown.
+
 ## Build from source
 
 You need Windows, and Rust 1.95 or newer.

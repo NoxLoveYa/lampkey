@@ -1,4 +1,4 @@
-//! What the `Fn` layer of a keyboard holds, for the ones that can be asked.
+//! What the `Fn` layer of a keyboard holds and what its keys are set to, for the ones that can be asked.
 
 use std::{
     io,
@@ -46,6 +46,29 @@ pub enum FnUse {
 /// chooses the colours, those with one; none at all means that `Fn` changes no light. Elsewhere, those that do
 /// something else than without `Fn`.
 pub type FnLayer = Vec<((u8, u8), FnLight)>;
+
+/// What a key is set to do without `Fn`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyUse {
+    /// The key of the HID keyboard page with this usage.
+    Key(u8),
+    /// Something else, with a short, fixed name for it: nothing of what a key is bound to is kept as text.
+    Named(&'static str),
+}
+
+/// The keys as the user has set them, by matrix cell. One that is bound to nothing of its own, which leaves it as it is
+/// on the layer below, is left out.
+pub type KeyMap = Vec<((u8, u8), KeyUse)>;
+
+/// What the keys of a board do in the profile it is on.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeySetup {
+    /// The active profile, as `FnInterface::read_profile` gives it.
+    pub profile: u32,
+    pub keys: KeyMap,
+    /// What they do while `Fn` is held; one that is not here does what it does without.
+    pub with_fn: KeyMap,
+}
 
 /// A HID interface of a vendor that answers questions.
 pub trait HidPort {
@@ -119,9 +142,12 @@ impl<T> Drop for Pending<T> {
 /// Run by the one who asks once a [`Pending`] has its answer, or will have none.
 pub type Answered = Box<dyn FnOnce() + Send>;
 
-/// How the `Fn` layer of a vendor's boards is read. It only asks: nothing on the board changes.
+/// How the `Fn` layer and the key map of a vendor's boards are read. It only asks: nothing on the board changes.
 #[derive(Debug, Clone, Copy)]
 pub struct FnInterface {
     pub hid: VendorHid,
     pub read: fn(&mut dyn HidPort) -> io::Result<FnLayer>,
+    pub read_keys: fn(&mut dyn HidPort) -> io::Result<KeySetup>,
+    /// Which profile is the active one: a number that is another for another profile.
+    pub read_profile: fn(&mut dyn HidPort) -> io::Result<u32>,
 }

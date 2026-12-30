@@ -4,18 +4,19 @@
 //! frame rate cap paces it, and each of its frames holds the time it was rendered at. No test sleeps: the engine
 //! answers `armed()` after everything sent before, and polling is for events that need time to pass.
 
-use std::cell::RefCell;
+use std::{cell::RefCell, sync::atomic::Ordering};
 
 use effects::{FrameCtx, Next};
 use led_core::{
-    BoardEvent, Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit,
-    switches::CalibrationPattern,
+    BoardEvent, Direction, EffectSpec, KeyPress, KeyState, KeyUse, Layer, Place, Profile, Settings,
+    settings::OnExit, switches::CalibrationPattern,
 };
 use platform::{raw_input::KeyNeeds, system_events::PowerEvent};
 
 use super::*;
 use crate::engine::{
     fake::OTHER_PID,
+    legends::EVERY,
     scene::Renderer,
     test_renderer::{is_fading, wave_time},
 };
@@ -980,6 +981,173 @@ fn a_locked_key_goes_dark_until_its_board_says_otherwise() {
     r.unplug("A");
     r.plug("A");
     r.wait_for("the look to be back", |r| r.colors("A") == look);
+}
+
+/// The labels the window was last told since the last call, if any, after all that is due has been done.
+fn labels(r: &Rig) -> Option<Vec<String>> {
+    r.engine.pass(Duration::ZERO);
+    r.events().into_iter().rev().find_map(|event| match event {
+        Event::Labels { labels, .. } => Some(labels.into_values().collect()),
+        _ => None,
+    })
+}
+
+#[test]
+fn labels_are_asked_for_only_while_a_board_is_shown_and_read_again_for_another_profile() {
+    let r = Rig::new(vec![
+        board("A", "ansi", LayoutStatus::Exact),
+        board("C", "ansi", LayoutStatus::Exact),
+    ]);
+    r.factory.tells_fn.store(true, Ordering::SeqCst);
+    r.plug("A");
+    let set = |name| {
+        *r.host.key_map.lock().unwrap() = vec![((0, 0), KeyUse::Named(name))];
+    };
+    let told = |name: &str| Some(vec![name.to_owned()]);
+    let none = || Some(Vec::<String>::new());
+    let asked = || std::mem::take(&mut *r.host.labels_asked.lock().unwrap());
+    let shown = || {
+        r.req(Request::ShowLabels {
+            device: Rig::id("A"),
+        })
+    };
+    // The board answers what it was asked, and what the window is told then.
+    let answer = || {
+        // After what was sent before, so that its questions are there to be answered.
+        r.engine.pass(Duration::ZERO);
+        r.host.finish_labels(true);
+        labels(&r)
+    };
+    // The next poll, answered.
+    let later = || {
+        r.engine.pass(EVERY);
+        answer()
+    };
+
+    set("Mute");
+    assert!(matches!(shown(), Response::Error(_)), "no preview");
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    later();
+    assert!(asked().is_empty(), "no board is shown");
+    assert_eq!(shown(), Response::Ok);
+    assert_eq!(answer(), told("Mute"));
+    assert_eq!(asked(), [true]);
+    // The same profile: only its number is asked for, and nothing is told.
+    assert_eq!(later(), None);
+    assert_eq!(asked(), [false]);
+    set("P1");
+    r.host.profile.store(1, Ordering::SeqCst);
+    // Another number: the keys are asked for at once.
+    assert_eq!(later(), None);
+    assert_eq!(answer(), told("P1"));
+    assert_eq!(asked(), [false, true]);
+
+    // Back from the vendor's app, in the same profile: the keys are asked for anew. While `Fn` is held, its layer's
+    // are shown, also with the light for it off.
+    set("Fn");
+    *r.host.fn_map.lock().unwrap() = vec![((0, 0), KeyUse::Named("Stop"))];
+    assert_eq!(shown(), Response::Ok);
+    assert_eq!(answer(), told("Fn"));
+    r.fn_held(&[PID]);
+    assert_eq!(labels(&r), told("Stop"));
+    assert!(r.host.fn_asked.lock().unwrap().is_empty(), "no light");
+    r.fn_held(&[]);
+    assert_eq!(labels(&r), told("Fn"));
+    asked();
+
+    // Back again while a read is under way, which may be from before the last change: another one follows it, and
+    // none beside it.
+    assert_eq!(shown(), Response::Ok);
+    set("Home");
+    assert_eq!(shown(), Response::Ok);
+    assert_eq!(shown(), Response::Ok);
+    assert_eq!(asked(), [true]);
+    assert_eq!(answer(), told("Fn"));
+    assert_eq!(asked(), [true]);
+    assert_eq!(answer(), told("Home"));
+    assert!(asked().is_empty());
+    set("Fn");
+    assert_eq!(shown(), Response::Ok);
+    assert_eq!(answer(), told("Fn"));
+
+    // A second board of its model: which is which cannot be told.
+    r.plug("C");
+    assert_eq!(labels(&r), none());
+    asked();
+    later();
+    assert!(asked().is_empty());
+    r.unplug("C");
+    assert_eq!(answer(), told("Fn"));
+
+    // Unplugged, nothing is kept.
+    r.unplug("A");
+    assert_eq!(labels(&r), none());
+    r.plug("A");
+    assert_eq!(answer(), told("Fn"));
+
+    // One question without an answer keeps the labels, a second one in a row drops them.
+    let unanswered = || {
+        r.engine.pass(EVERY);
+        r.host.finish_labels(false);
+        labels(&r)
+    };
+    assert_eq!(unanswered(), None);
+    assert_eq!(unanswered(), none());
+    assert_eq!(later(), told("Fn"));
+    asked();
+
+    // Nothing is asked while locked; the keys are read again after.
+    r.engine.power(PowerEvent::SessionLocked);
+    later();
+    assert!(asked().is_empty());
+    set("P2");
+    r.engine.power(PowerEvent::SessionUnlocked);
+    assert_eq!(answer(), told("P2"));
+    assert_eq!(asked(), [true]);
+
+    // Nor once the window shows the keyboard no more.
+    r.req(Request::Unsubscribe(Topic::Preview));
+    later();
+    assert!(asked().is_empty());
+}
+
+#[test]
+fn a_press_lights_where_it_was_made_on_its_own_board_and_what_it_types_on_another() {
+    let mut other = board("B", "ansi", LayoutStatus::Exact);
+    other.pid = OTHER_PID;
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact), other]);
+    r.plug("A");
+    r.plug("B");
+    show(&r, vec![fade()], None);
+    // Keys set to Enter, whose own cap is the third of each board, pressed on board A.
+    let made = |col| {
+        let at = Some(Place {
+            reader: 1,
+            board: (VID, PID),
+            cell: (0, col),
+        });
+        KeyPress {
+            key: KeyId::Enter,
+            at,
+        }
+    };
+    let lit = |key: &str| -> Vec<usize> {
+        let colors = r.colors(key);
+        (0..colors.len())
+            .filter(|&i| colors[i] == Rgb::WHITE)
+            .collect()
+    };
+    let now = |press: KeyPress, state, a: &[usize], b: &[usize]| {
+        r.engine.key(press, state);
+        r.wait_for("the keys lit", |_| lit("A") == a && lit("B") == b);
+    };
+    now(made(0), KeyState::Down, &[0], &[2]);
+    // A second key set alike, and another keyboard: B's Enter goes down with the first and up with the last.
+    now(made(1), KeyState::Down, &[0, 1], &[2]);
+    now(KeyId::Enter.into(), KeyState::Down, &[0, 1, 2], &[2]);
+    now(made(0), KeyState::Up, &[1, 2], &[2]);
+    now(KeyId::Enter.into(), KeyState::Up, &[1], &[2]);
+    now(made(1), KeyState::Up, &[], &[]);
 }
 
 #[test]

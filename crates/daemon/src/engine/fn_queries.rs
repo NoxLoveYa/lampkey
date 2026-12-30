@@ -67,7 +67,7 @@ impl FnQueries {
         }
     }
 
-    fn waker(&self) -> Answered {
+    pub(super) fn waker(&self) -> Answered {
         let engine = self.engine.clone();
         Box::new(move || {
             if let Some(engine) = engine.upgrade() {
@@ -174,6 +174,7 @@ impl Engine {
             if gone {
                 self.signs.forget_layer(&dev.id);
                 self.fn_queries.under_way.remove(&dev.id);
+                self.legends.forget(&dev.id);
             }
         }
     }

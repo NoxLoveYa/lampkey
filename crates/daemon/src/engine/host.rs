@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use led_core::{Answered, FnInterface, FnLayer, Pending, Settings};
+use led_core::{Answered, FnInterface, FnLayer, KeySetup, Pending, Settings};
 use platform::{
     raw_input::KeyNeeds,
     tray::{Notice, TrayModel},
@@ -41,6 +41,26 @@ pub trait Host: Send + Sync {
         _interface: FnInterface,
         _answered: Answered,
     ) -> Option<Pending<FnLayer>> {
+        None
+    }
+
+    /// The same for what its keys do.
+    fn read_keys(
+        &self,
+        _usb: (u16, u16),
+        _interface: FnInterface,
+        _answered: Answered,
+    ) -> Option<Pending<KeySetup>> {
+        None
+    }
+
+    /// The same for which profile it is on.
+    fn read_profile(
+        &self,
+        _usb: (u16, u16),
+        _interface: FnInterface,
+        _answered: Answered,
+    ) -> Option<Pending<u32>> {
         None
     }
 
