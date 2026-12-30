@@ -99,6 +99,7 @@ impl Signs {
         }
         Cow::Owned(out)
     }
+
     /// Caps Lock may have changed.
     pub fn caps_moved(&mut self) {
         let now = Instant::now();
@@ -210,6 +211,7 @@ mod tests {
         assert!(!signs.locking());
         assert_eq!(over(&signs), [Rgb::WHITE; 3]);
     }
+
     #[test]
     fn windows_is_asked_a_few_times_and_then_no_more() {
         let mut signs = Signs::default();

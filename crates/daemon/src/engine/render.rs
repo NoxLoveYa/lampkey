@@ -832,6 +832,7 @@ impl Engine {
         self.push_previews();
         self.retry_new_disconnects(&down);
     }
+
     /// Asks Windows for Caps Lock again when that is due.
     pub(super) fn check_signs(&mut self) {
         if self.signs.take_check(Instant::now()) {

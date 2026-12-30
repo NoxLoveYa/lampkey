@@ -52,6 +52,7 @@ fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
     }
     Some(keys)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,6 +134,7 @@ mod tests {
         assert_eq!(keys.cells.iter().collect::<Vec<_>>(), [(2, 2)]);
         assert!(after(&report(&[(W, 0, 10)]), keys).cells.is_empty());
     }
+
     #[test]
     fn travel_alone_changes_nothing() {
         let half = after(&report(&[(W, ACTUATED, 100)]), Usages::default());
