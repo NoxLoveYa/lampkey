@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn a_flush_waits_for_the_last_request_to_be_written_and_never_for_ever() {
-        let (to_daemon, mut daemon_in) = pipe();
+        let (to_daemon, daemon_in) = pipe();
         let (_daemon_out, from_daemon) = pipe();
         let (open, gate) = channel::<()>();
         let client = Client::start(from_daemon, Stuck(gate, to_daemon), |_| {}).unwrap();

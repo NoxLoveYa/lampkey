@@ -7,7 +7,10 @@
 use std::cell::RefCell;
 
 use effects::{FrameCtx, Next};
-use led_core::{Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit};
+use led_core::{
+    Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit,
+    switches::CalibrationPattern,
+};
 use platform::{raw_input::KeyNeeds, system_events::PowerEvent};
 
 use super::*;
