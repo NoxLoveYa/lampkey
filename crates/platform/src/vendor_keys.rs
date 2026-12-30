@@ -857,9 +857,11 @@ pub(crate) mod imp {
             let Some(mut keys) = keys_down(bytes, last) else {
                 continue;
             };
-            let (keys_up, locks_up) = says_up(bytes, keys_down);
-            keys_ready |= keys_up;
-            locks_ready |= locks_up;
+            if !(keys_ready && locks_ready) {
+                let (keys_up, locks_up) = says_up(bytes, keys_down);
+                keys_ready |= keys_up;
+                locks_ready |= locks_up;
+            }
             if !keys_ready {
                 // The lock keys held are still noted, or letting `Fn` go would make one look like a plain key.
                 let locks = keys.locks;
