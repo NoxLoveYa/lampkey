@@ -250,6 +250,41 @@ fn a_bulb_says_how_much_of_the_light_the_profile_leaves() {
 }
 
 #[test]
+fn the_bulb_is_gone_while_the_light_is_off() {
+    let rig = lit_keyboard();
+    let dimmed = |id, name| BoardProfile {
+        brightness: Some(179),
+        ..plain(id, name)
+    };
+    let light = |on| {
+        rig.app.handle(Incoming::Event(Event::Light(on)));
+        settle();
+    };
+    // Keyboard setup keeps its live picture in the dark, so the window goes on knowing the profile there, as it does
+    // not on the unlit Lighting.
+    go(&rig.window, Screen::Keyboard);
+    settle();
+    tell(&rig, dimmed(0, "Work"));
+    assert!(button(&rig, DIMMED).is_some());
+
+    // The bar says that the light is off, with its own bulb: nothing is left to leave less of. A profile told
+    // meanwhile brings none either.
+    light(false);
+    assert!(rig.ui().get_light_off());
+    assert_eq!(button(&rig, DIMMED), None);
+    tell(&rig, dimmed(1, "Arrows"));
+    assert!(rig.ui().get_button_tip().contains("Arrows"), "known");
+    assert_eq!(button(&rig, DIMMED), None);
+    for (width, height) in [(1100, 700), (900, 600)] {
+        resize(width, height);
+        shot(&format!("bulb-light-off-{width}"));
+    }
+
+    light(true);
+    assert!(button(&rig, DIMMED).is_some());
+}
+
+#[test]
 fn the_note_of_the_bulb_is_held_by_a_press_and_takes_no_focus() {
     let rig = lit_keyboard();
     resize(900, 600);

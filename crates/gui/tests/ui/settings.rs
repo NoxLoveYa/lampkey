@@ -278,7 +278,7 @@ fn both_pages_fit_the_smallest_window() {
     settle();
     assert!(place() < -150.0, "{}", place());
     shot("settings-end-900x600-dark");
-    // On to the switch of the locked keys, and the note under it.
+    // On to the switch of the profile changes, the last of the keys, and the note under it.
     for _ in 0..2 {
         press_key(&c.window, Key::Tab);
     }

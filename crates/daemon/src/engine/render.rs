@@ -109,7 +109,7 @@ impl Engine {
             self.sleep.settle();
         }
         self.signs.use_fn_layer(self.profiles.settings().fn_layer);
-        let unblinked = !self.profiles.settings().profile_light && self.signs.stop_blinks();
+        let unblinked = !self.blinks_profiles() && self.signs.stop_blinks();
         self.drop_old_fn_layers();
         // Asked before anything is written, so no frame goes out with an old Caps Lock light.
         let relit = self.read_signs();
@@ -752,7 +752,7 @@ impl Engine {
         let locks = settings.lock_light && tells;
         // Only while a board can blink: such a key wakes the light.
         let every_profile =
-            settings.profile_light && self.devices.iter().any(|d| self.can_blink(&d.id));
+            self.blinks_profiles() && self.devices.iter().any(|d| self.can_blink(&d.id));
         // Each time they are wanted again is a new round.
         let again = locks && !self.input.needs.locks;
         let needs = KeyNeeds {

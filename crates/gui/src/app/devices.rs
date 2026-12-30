@@ -394,8 +394,9 @@ impl App {
         };
         ui.set_button_text(text.into());
         ui.set_tachyon(profile.as_ref().is_some_and(|p| p.tachyon));
-        let dimmed = profile.as_ref().map(devices::dimmed_note);
-        let dimmed = dimmed.unwrap_or_default();
+        // Switched off, there is no light to leave less of.
+        let lit = profile.as_ref().filter(|_| !light_off);
+        let dimmed = lit.map(devices::dimmed_note).unwrap_or_default();
         // The note was opened about the profile before, also where its words are the same.
         if other_profile || dimmed.is_empty() {
             ui.set_bulb_note(BulbNote::Closed);
