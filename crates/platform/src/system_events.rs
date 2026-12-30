@@ -102,6 +102,19 @@ pub fn install_end_session(_on_end_session: Box<dyn Fn()>) -> io::Result<SystemE
     crate::unsupported()
 }
 
+/// Has Windows end this process after the programs started at the usual level, when the session ends: the daemon, so
+/// that its window can still hand it the last edits. Windows ends one program at a time, from the highest shutdown
+/// level down (`SetProcessShutdownParameters`), and a process starts at 0x280.
+#[cfg(windows)]
+pub fn end_after_other_programs() -> io::Result<()> {
+    imp::end_after_other_programs()
+}
+
+#[cfg(not(windows))]
+pub fn end_after_other_programs() -> io::Result<()> {
+    crate::unsupported()
+}
+
 /// USB devices plugged in right now.
 #[cfg(windows)]
 pub fn present_usb() -> io::Result<Vec<UsbId>> {
@@ -192,7 +205,7 @@ mod imp {
                     WTSQuerySessionInformationW, WTSRegisterSessionNotification, WTSSessionInfoEx,
                     WTSUnRegisterSessionNotification,
                 },
-                Threading::GetCurrentProcessId,
+                Threading::{GetCurrentProcessId, SetProcessShutdownParameters},
             },
             UI::WindowsAndMessaging::{
                 CreateWindowExW, DBT_DEVICEARRIVAL, DBT_DEVICEREMOVECOMPLETE,
@@ -224,6 +237,17 @@ mod imp {
         // The window procedure is a bare function, so the handlers live where it can find them. They run on
         // the thread that created the window, the one pumping its messages.
         static HANDLERS: RefCell<Option<Handlers>> = const { RefCell::new(None) };
+    }
+
+    /// Just under the level every process starts at.
+    const LAST_LEVEL: u32 = 0x27F;
+
+    pub fn end_after_other_programs() -> io::Result<()> {
+        // SAFETY: takes no pointer.
+        if unsafe { SetProcessShutdownParameters(LAST_LEVEL, 0) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     pub struct Window {

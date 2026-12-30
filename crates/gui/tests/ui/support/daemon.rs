@@ -12,7 +12,7 @@ use gui::{
 use led_core::{
     DeviceId, EffectKind, EffectSpec, Frame, KeyId, Layer, Layout, LayoutStatus, LayoutVariant,
     Profile, ProfileId, Rgb, Settings,
-    device::{DeviceEntry, DeviceLayout, DeviceStatus, Event},
+    device::{DeviceEntry, DeviceLayout, DeviceStatus, Event, Topic},
     ipc::{Request, Response},
     profile::{ActiveProfile, ProfileList},
     profile_file::ProfileFile,
@@ -140,6 +140,8 @@ pub struct Fake {
     pub active: ProfileId,
     pub draft: Option<Profile>,
     pub keys_down: Vec<KeyId>,
+    /// A key the daemon lights over the look in its preview, never in `GetFrame` (the Caps Lock light).
+    pub lit: Option<(KeyId, Rgb)>,
     pub settings: Settings,
     pub made: u32,
 }
@@ -201,6 +203,7 @@ impl Fake {
             active: pid("gaming"),
             draft: None,
             keys_down: Vec::new(),
+            lit: None,
             settings: Settings::default(),
             made: 0,
         }
@@ -217,9 +220,13 @@ impl Fake {
     }
 
     pub fn preview(&self) -> Incoming<Tag> {
+        let mut frame = render(self.current(), &self.layout);
+        if let Some((key, color)) = self.lit {
+            frame.set(&self.layout, key, color);
+        }
         Incoming::Event(Event::Preview {
             device: DeviceId("d1".into()),
-            frame: render(self.current(), &self.layout),
+            frame,
             keys_down: self.keys_down.clone(),
         })
     }
@@ -341,6 +348,8 @@ impl Fake {
                 self.saved.push(p.clone());
                 (Response::Profile(p), vec![changed()])
             }
+            // The daemon sends its picture on every Subscribe.
+            Request::Subscribe(Topic::Preview) => (Response::Ok, vec![self.preview()]),
             Request::GetSettings => (Response::Settings(self.settings.clone()), vec![]),
             Request::SetSettings(s) => {
                 self.settings = s.clone();

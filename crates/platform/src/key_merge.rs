@@ -148,6 +148,11 @@ impl KeyMerge {
         self.change(key, was)
     }
 
+    /// The keys Raw Input holds down: the ones [`Self::release_missing`] asks about.
+    pub fn raw_keys(&self) -> impl Iterator<Item = KeyId> {
+        self.raw.values().flat_map(|k| k.keys.keys())
+    }
+
     /// [`KeyTracker::release_missing`], but a key a board still reports stays down.
     pub fn release_missing(&mut self, held: impl Fn(u16) -> bool) -> Vec<KeyId> {
         let mut up: BTreeSet<KeyId> = self

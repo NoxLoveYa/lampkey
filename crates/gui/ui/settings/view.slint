@@ -18,6 +18,8 @@ component Pages inherits Segments {
 component Setting inherits Rectangle {
     in property <string> title;
     in property <string> help;
+    // A help too long for one line goes on to a second.
+    in property <bool> wraps;
 
     height: 60px;
 
@@ -39,6 +41,7 @@ component Setting inherits Rectangle {
             Label {
                 min-width: 0px;
                 text: root.help;
+                wrap: root.wraps ? word-wrap : no-wrap;
                 overflow: elide;
             }
         }
@@ -215,7 +218,8 @@ export component SettingsScreen inherits PageScreen {
 
                     Setting {
                         title: "Show Caps Lock";
-                        help: "Its key stays lit while Caps Lock is on.";
+                        help: "Lit while Caps Lock is on. Listens to key presses system-wide, nothing is stored.";
+                        wraps: true;
 
                         ColourField {
                             cross-axis-self-alignment: center;

@@ -84,6 +84,25 @@ impl Signs {
         self.checks = CHECKS.iter().rev().map(|d| now + *d).collect();
     }
 
+    /// Another key was pressed at `now`. Windows can be set to end Caps Lock with Shift, and is as late with that, so
+    /// a check follows the latest press: one due late enough already, or one more at the end. Further presses move that
+    /// end one back and never the next one due, so fast typing piles up no checks and puts none off for ever.
+    pub fn pressed(&mut self, now: Instant) {
+        let due = now + CHECKS[1];
+        if self.checks.first().is_some_and(|&last| last >= due) {
+            return;
+        }
+        if self.checks.len() > 1 {
+            self.checks.remove(0);
+        }
+        self.checks.insert(0, due);
+    }
+
+    /// No board can show the light: nothing is asked any more.
+    pub fn cancel_checks(&mut self) {
+        self.checks.clear();
+    }
+
     /// When Windows is asked next. `None`: nothing is armed.
     pub fn next_check(&self) -> Option<Instant> {
         self.checks.last().copied()
@@ -111,6 +130,32 @@ mod tests {
     fn over(signs: &Signs) -> Vec<Rgb> {
         let look = Frame::filled(3, Rgb::WHITE);
         signs.over(&board(), &look, &KEYS).into_vec()
+    }
+
+    #[test]
+    fn a_check_follows_the_latest_press_and_typing_piles_up_none() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut caps = Signs::default();
+        caps.pressed(at(0));
+        caps.pressed(at(100)); // Shift, just before the queued check
+        assert!(caps.take_check(at(120)));
+        assert_eq!(
+            caps.next_check(),
+            Some(at(220)),
+            "the press at 100 has its own"
+        );
+
+        let mut checked = 0;
+        for press in 0..1000 {
+            let now = at(300 + press * 10);
+            checked += u32::from(caps.take_check(now));
+            caps.pressed(now);
+            assert!(caps.checks.len() <= 2, "{:?}", caps.checks.len());
+        }
+        assert!(checked >= 70, "typing puts them off: {checked}");
+        let last = at(300 + 999 * 10);
+        assert_eq!(caps.checks.first(), Some(&(last + CHECKS[1])));
     }
 
     #[test]
