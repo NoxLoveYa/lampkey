@@ -205,7 +205,7 @@ pub(crate) fn load_layout(id: &str) -> Option<led_core::Layout> {
 mod tests {
     use std::{collections::HashSet, fs, path::Path};
 
-    use led_core::{KeyDef, KeyId, Layout};
+    use led_core::{KeyDef, KeyId};
 
     use super::*;
 
