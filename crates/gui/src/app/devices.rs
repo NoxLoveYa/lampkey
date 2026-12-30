@@ -359,6 +359,8 @@ impl App {
         };
         ui.set_button_text(text.into());
         ui.set_tachyon(profile.as_ref().is_some_and(|p| p.tachyon));
+        let dimmed = profile.as_ref().map(devices::dimmed_note);
+        ui.set_dimmed(dimmed.unwrap_or_default().into());
         let tip = profile.as_ref().map(|p| {
             let facts = devices::profile_facts(p);
             let parts = [devices::profile_name(p), &facts];

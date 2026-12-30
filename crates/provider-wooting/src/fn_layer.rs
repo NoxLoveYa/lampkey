@@ -55,6 +55,8 @@ enum Command {
     ProfileSettings = 39,
     /// What the keys of a profile do on a gamepad.
     GamepadKeys = 40,
+    /// The light of a profile: its brightness and its effects. The notes name it `GetRgbProfileCore`.
+    ProfileLight = 50,
     /// The keys of a profile that do more than one thing, from the one with the number in the third byte on.
     AdvancedKeys = 52,
     /// The name, the colour and the icon of a profile.
@@ -168,6 +170,7 @@ fn read_details(
         RapidTrigger::Off
     };
     let gamepad = noted(ask(port, Command::GamepadKeys, profile), missed)?;
+    let light = noted(ask(port, Command::ProfileLight, profile), missed)?;
     // The one that can take the most questions goes last.
     let socd = noted(has_socd(port, profile).map(Some), missed)? == Some(true);
     Ok(Some(BoardProfile {
@@ -177,7 +180,14 @@ fn read_details(
         socd,
         gamepad: gamepad.is_some_and(|body| is_mapped(&body)),
         tachyon: on(5),
+        brightness: light.as_deref().and_then(brightness),
     }))
+}
+
+/// How bright the profile is, of 255: field 1 of field 1 of its light. `None`: not told, or no such amount. The
+/// firmware writes a 0 out too, so a number that is not there is not 0.
+fn brightness(light: &[u8]) -> Option<u8> {
+    u8::try_from(number(message(light, 1)?, 1)?).ok()
 }
 
 /// The name in the looks of a profile (field 1), if it may be shown. A profile without one that the board keeps itself
@@ -482,7 +492,7 @@ fn fits(command: Command, body: &[u8]) -> bool {
         LayerColours => body.is_empty() || colour_rows(body).is_some(),
         ProfileBytes | GlobalBytes => body.is_empty() || whole(bytes(body)),
         ProfileBindings | GlobalBindings => body.is_empty() || whole(bindings(body)),
-        ProfileSettings | GamepadKeys | ProfileLooks => fields(body).is_some(),
+        ProfileSettings | GamepadKeys | ProfileLooks | ProfileLight => fields(body).is_some(),
         AdvancedKeys | OwnRapidTrigger => {
             rows(body).is_some_and(|items| items.iter().all(|item| fields(item).is_some()))
         }
@@ -963,6 +973,11 @@ mod tests {
         0x0A, 0x07, 0x12, 0x05, 0x0A, 0x03, 0xA0, 0xF0, 0x01, 0x10, 0x01,
     ];
 
+    /// The light of a profile as a 60HE V2 answered it, turned down to 179 of 255.
+    const SEVENTY_PERCENT: [u8; 13] = [
+        0x0A, 0x0B, 0x08, 0xB3, 0x01, 0x10, 0xFF, 0xFF, 0x03, 0x18, 0xFF, 0xFF, 0x03,
+    ];
+
     /// A board on profile 1 with a key map and everything a profile can have.
     fn full_board() -> Board {
         use Command::*;
@@ -973,6 +988,7 @@ mod tests {
             .with(ProfileSettings, 1, &RT_AND_TACHYON)
             .with(GamepadKeys, 1, &MAPPED)
             .with(AdvancedKeys, 1, &SOCD_AND_SNAPPY)
+            .with(ProfileLight, 1, &SEVENTY_PERCENT)
     }
 
     fn details(mut board: Board) -> BoardProfile {
@@ -989,10 +1005,15 @@ mod tests {
             socd: true,
             gamepad: true,
             tachyon: true,
+            brightness: Some(179),
         };
         assert_eq!(read_keys(&mut board).unwrap().details, Some(expected));
         let commands: std::collections::BTreeSet<u8> = board.asked.iter().map(|a| a.0).collect();
-        assert_eq!(commands, [11, 39, 40, 52, 55, 90].into(), "no command 82");
+        assert_eq!(
+            commands,
+            [11, 39, 40, 50, 52, 55, 90].into(),
+            "no command 82"
+        );
     }
 
     #[test]
@@ -1003,7 +1024,13 @@ mod tests {
             fails: Some((command as u8, late)),
             ..full_board()
         };
-        for command in [ProfileLooks, ProfileSettings, GamepadKeys, AdvancedKeys] {
+        for command in [
+            ProfileLooks,
+            ProfileSettings,
+            GamepadKeys,
+            ProfileLight,
+            AdvancedKeys,
+        ] {
             let setup = read_keys(&mut failing(command)).unwrap();
             assert!(setup.keys.is_some(), "{command:?}");
             assert!(setup.details.is_some(), "{command:?}");
@@ -1020,6 +1047,7 @@ mod tests {
         assert!(!without.tachyon && without.socd && without.gamepad);
         assert!(!details(failing(GamepadKeys)).gamepad);
         assert!(!details(failing(AdvancedKeys)).socd);
+        assert_eq!(details(failing(ProfileLight)).brightness, None);
         // A key map that is not read leaves the details.
         let setup = read_keys(&mut failing(ProfileBindings)).unwrap();
         assert_eq!(setup.keys, None);
@@ -1044,9 +1072,9 @@ mod tests {
         let late = stopped(GamepadKeys);
         assert_eq!((late.name.as_str(), late.tachyon), ("Setas", true));
         assert_eq!(late.rapid_trigger, RapidTrigger::On);
-        assert!(!late.gamepad && !late.socd);
+        assert!(!late.gamepad && !late.socd && late.brightness.is_none());
         let later = stopped(AdvancedKeys);
-        assert!(later.gamepad && !later.socd);
+        assert!(later.gamepad && later.brightness == Some(179) && !later.socd);
     }
 
     #[test]
@@ -1111,6 +1139,32 @@ mod tests {
                 !details(on().with(AdvancedKeys, 0, one_end)).socd,
                 "{one_end:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_light_that_is_not_told_in_full_is_not_known() {
+        let light = |body: &[u8]| {
+            details(
+                Board::default()
+                    .with(Command::ActiveProfile, 0, &[0, 0])
+                    .with(Command::ProfileSettings, 0, &PLAIN)
+                    .with(Command::ProfileLight, 0, body),
+            )
+            .brightness
+        };
+        assert_eq!(light(&[0x0A, 2, 0x08, 0]), Some(0));
+        assert_eq!(light(&[0x0A, 3, 0x08, 0xFF, 0x01]), Some(255));
+        for unknown in [
+            // Empty, without its message or its number, past 255, cut short, and a message that is a number.
+            &[][..],
+            &[0x10, 1],
+            &[0x0A, 2, 0x10, 1],
+            &[0x0A, 3, 0x08, 0x80, 0x02],
+            &[0x0A, 4, 0x08, 0xB3],
+            &[0x08, 0xB3, 0x01],
+        ] {
+            assert_eq!(light(unknown), None, "{unknown:?}");
         }
     }
 

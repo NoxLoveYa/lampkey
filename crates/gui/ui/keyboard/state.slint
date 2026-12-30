@@ -36,6 +36,9 @@ export global KeyboardUi {
     // line.
     in property <bool> tachyon;
     in property <string> button-tip;
+    // How much of the light that profile leaves and where to raise it, for the bulb in the bar. Empty: all of it, or
+    // not known.
+    in property <string> dimmed;
     // The message about that profile (`profile-toast.slint`).
     in property <bool> profile-open;
     in property <string> profile-name;

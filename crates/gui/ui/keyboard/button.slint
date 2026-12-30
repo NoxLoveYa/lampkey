@@ -1,5 +1,5 @@
 import { Tokens } from "../tokens.slint";
-import { Icons, MenuButton, TipCard, Words } from "@nuk/nuk.slint";
+import { Control, Curve, FocusMode, Icon, Icons, MenuButton, TipCard, Words } from "@nuk/nuk.slint";
 import { KeyboardUi } from "state.slint";
 import { LedIcons } from "../parts/icons.slint";
 
@@ -44,5 +44,88 @@ export component TachyonPill inherits Rectangle {
 
     Tooltip {
         TipCard { text: root.says; }
+    }
+}
+
+// What the bulb says, under the pointer and after a press: a tip that wraps. Its width is a preferred one: Slint sizes
+// the box it puts around a tip by that, and with a fixed one the box spans the window.
+component DimmedNote inherits Rectangle {
+    preferred-width: 300px;
+    max-width: 300px;
+    preferred-height: body.preferred-height;
+    background: Tokens.ink;
+    border-radius: Tokens.radius-control;
+
+    body := VerticalLayout {
+        padding: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+
+        Words {
+            text: KeyboardUi.dimmed;
+            wrap: word-wrap;
+            color: Tokens.on-ink;
+            font-size: Tokens.text-small;
+            font-weight: Tokens.weight-strong;
+        }
+    }
+}
+
+component DimmedButton inherits Control {
+    // It has the focus, or what it says is open and has the focus for it.
+    out property <bool> holds: self.has-focus || note.is-open;
+
+    accessible-role: button;
+    accessible-expandable: true;
+    accessible-expanded: note.is-open;
+    name: KeyboardUi.dimmed;
+    width: 32px;
+    height: 32px;
+    border-radius: Tokens.radius-control;
+    background: root.hover ? Tokens.tone : transparent;
+    clicked => { note.show(); }
+    animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+    Icon {
+        glyph: LedIcons.bulb;
+        tint: Tokens.ink;
+    }
+
+    if !note.is-open: Tooltip {
+        DimmedNote { }
+    }
+
+    // It stays for those who do not wait over a button, or have no pointer. It goes with the bulb.
+    note := PopupWindow {
+        close-policy: close-on-click-outside;
+        x: (root.width - self.width) / 2;
+        y: root.height + 6px;
+        width: 300px;
+        height: words.preferred-height;
+
+        words := DimmedNote { }
+    }
+}
+
+// A bulb before the keyboard's name while the profile saved on it leaves less than the full light, which the board
+// takes from whatever is sent to it. It takes no room otherwise.
+export component DimmedBulb inherits Rectangle {
+    // The bulb has the focus, or what it says is open: both go with it.
+    property <bool> held;
+    property <bool> shown: KeyboardUi.dimmed != "";
+
+    width: root.shown ? 32px : 0px;
+    height: 32px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    changed shown => {
+        if (!self.shown && self.held) {
+            self.held = false;
+            FocusMode.lost += 1;
+        }
+    }
+
+    if root.shown: DimmedButton {
+        changed holds => { root.held = self.holds; }
     }
 }

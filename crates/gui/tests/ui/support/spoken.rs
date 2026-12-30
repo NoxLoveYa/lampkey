@@ -67,6 +67,11 @@ pub fn find(window: &impl ComponentHandle, role: AccessibleRole, name: &str) -> 
     all.find(|s| s.role == role && s.name == name)
 }
 
+/// How many popups are open: menus, tips, and what a control says after a press. Their insides are not in [`spoken`].
+pub fn popups(window: &impl ComponentHandle) -> usize {
+    WindowInner::from_pub(window.window()).active_popups().len()
+}
+
 /// The name of the control with the focus, or nothing.
 pub fn focused(window: &impl ComponentHandle) -> String {
     let focus = WindowInner::from_pub(window.window())

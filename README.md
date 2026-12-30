@@ -49,7 +49,7 @@ The light for profile changes reads that a key which switches the keyboard's pro
 
 While Lampkey's window shows the picture of a Wooting, it reads from the keyboard what its keys are set to in the active profile, to label them. The labels are shown in that window only and are not saved or sent anywhere. The text of a key that types text is never shown.
 
-The active profile's name and settings are read while the window shows the keyboard. They are shown in that window only and are not saved or sent anywhere.
+The active profile's name and settings are read while the window shows the keyboard. They are shown in that window only and are not saved or sent anywhere. A Wooting dims whatever a program sends by the brightness saved in its profile (Wootility turns it down with Tachyon mode). A bulb next to the keyboard's name says when that leaves less than the full light, and how much; raise it in Wootility. The keyboard drawn in the window stays at full light.
 
 ## Build from source
 
