@@ -238,6 +238,7 @@ fn hook_window_events(app: &Rc<App>) {
         }
         if let WindowEvent::Focused(true) = event {
             app.refresh_reduced_motion();
+            app.window_focused();
         }
     });
     let weak = Rc::downgrade(app);

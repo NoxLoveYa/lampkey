@@ -1,14 +1,14 @@
 //! The keyboards: the list the daemon keeps, the one in use, the button in the bar, and the pages of the keyboard
 //! screen. What the setup says is in `devices/setup.rs`, its tasks are in `check.rs`, `switches.rs` and `calibrate.rs`.
 
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 use led_core::{
-    BoardProfile, DeviceId, ProfileTrait,
+    BoardProfile, DeviceId,
     device::{DeviceEntry, DeviceStatus},
     ipc::Request,
 };
-use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model as _, ModelRc, Timer, TimerMode, VecModel};
 
 use super::{
     App, Tag,
@@ -16,13 +16,12 @@ use super::{
     stage::{StageInput, StageView},
 };
 use crate::{
-    Icons, KeyboardPage, KeyboardSpot, KeyboardTrait, KeyboardUi, LedIcons, MainWindow, MenuRow,
-    Screen, devices,
+    Icons, KeyboardPage, KeyboardSpot, KeyboardUi, LedIcons, MainWindow, MenuRow, Screen, devices,
 };
 
 mod setup;
 
-/// How long another profile is told, like a message without a button.
+/// How long a profile is told, like a message without a button.
 const PROFILE_TOLD: Duration = Duration::from_secs(5);
 
 /// The area `keyboard`: `ui/keyboard`, with the button in the bar.
@@ -34,13 +33,18 @@ pub(crate) struct KeyboardState {
     pub page: KeyboardPage,
     /// The keyboard of the setup, when it is not the one in use: one that cannot be lit.
     pub shown: Option<DeviceId>,
-    /// Ends what is told of another profile.
-    profile_timer: Timer,
+    /// Ends the message about a profile.
+    pub(super) profile_timer: Timer,
+    /// The rows of the menu of the button in the bar. One model for good: a menu on show keeps the rows that stay,
+    /// and the keyboard's focus with them.
+    rows: Rc<VecModel<MenuRow>>,
 }
 
 impl Area for Keyboard {
     fn wire(&self, app: &App, window: &MainWindow) {
         let ui = window.global::<KeyboardUi<'_>>();
+        let rows = app.state.borrow().keyboard.rows.clone();
+        ui.set_button_rows(ModelRc::from(rows));
         on!(app, ui, on_button_picked, |a, i| a
             .keyboard_picked(i as usize));
         on!(app, ui, on_leave, |a| a.leave_task());
@@ -129,7 +133,9 @@ impl App {
             ),
             _ => {}
         }
-        self.tell_profile(&entry);
+        if !devices::is_usable(&entry) {
+            self.board_gone(&entry.id);
+        }
         {
             let mut s = self.state.borrow_mut();
             match s.devices.iter_mut().find(|d| d.id == entry.id) {
@@ -140,56 +146,6 @@ impl App {
         self.devices_changed();
     }
 
-    /// Says so when the keyboard in use went to another of its own profiles.
-    fn tell_profile(&self, entry: &DeviceEntry) {
-        let before = self.selected_entry().filter(|d| d.id == entry.id);
-        let before = before.and_then(|d| d.profile);
-        if let (Some(before), Some(now)) = (before, &entry.profile)
-            && before.id != now.id
-        {
-            self.show_profile(now);
-        }
-    }
-
-    fn show_profile(&self, profile: &BoardProfile) {
-        let Some(window) = self.window.upgrade() else {
-            return;
-        };
-        let icons = window.global::<LedIcons<'_>>();
-        let traits = profile.traits().into_iter().map(|(which, text)| {
-            let icon = match which {
-                ProfileTrait::Depth => icons.get_depth(),
-                ProfileTrait::RapidTrigger => icons.get_rapid(),
-                ProfileTrait::Socd => icons.get_socd(),
-                ProfileTrait::Analog => icons.get_gamepad(),
-                ProfileTrait::Tachyon => icons.get_tachyon(),
-            };
-            KeyboardTrait {
-                icon,
-                text: text.into(),
-                marked: which == ProfileTrait::Tachyon,
-            }
-        });
-        let name = match profile.name.as_str() {
-            "" => "Another profile",
-            name => name,
-        };
-        let ui = window.global::<KeyboardUi<'_>>();
-        ui.set_profile_name(name.into());
-        ui.set_profile_traits(ModelRc::new(traits.collect::<VecModel<_>>()));
-        ui.set_profile_said(format!("Profile changed: {}", profile.summary()).into());
-        ui.set_profile_open(true);
-        let weak = self.window.clone();
-        let end = move || {
-            if let Some(window) = weak.upgrade() {
-                window.global::<KeyboardUi<'_>>().set_profile_open(false);
-            }
-        };
-        let state = self.state.borrow();
-        let timer = &state.keyboard.profile_timer;
-        timer.start(TimerMode::SingleShot, PROFILE_TOLD, end);
-    }
-
     pub(crate) fn device_removed(&self, id: &DeviceId) {
         self.cal_device_removed(id);
         self.keys_device_removed(id);
@@ -197,8 +153,87 @@ impl App {
             id,
             "The keyboard was disconnected, so the layout check stopped.",
         );
+        self.board_gone(id);
         self.state.borrow_mut().devices.retain(|d| &d.id != id);
         self.devices_changed();
+    }
+
+    /// The board went: what it told of its profile goes with it, and what it tells next is no news.
+    fn board_gone(&self, id: &DeviceId) {
+        if self.state.borrow().labels_of.as_ref() == Some(id) {
+            self.forget_profile();
+        }
+    }
+
+    /// Nothing is known of the profile of the keyboard on show any more.
+    pub(super) fn forget_profile(&self) {
+        {
+            let mut s = self.state.borrow_mut();
+            (s.profile, s.profile_seen) = (None, None);
+        }
+        self.end_profile_message();
+        self.sync_keyboard_button();
+    }
+
+    /// The keyboard on the stage told which profile it is on, or that it cannot. The first one since it was shown is
+    /// no news.
+    pub(super) fn profile_arrived(&self, profile: Option<BoardProfile>) {
+        let withdrawn = profile.is_none();
+        let news = {
+            let mut s = self.state.borrow_mut();
+            if s.profile == profile {
+                return;
+            }
+            let other = |p: &&BoardProfile| s.profile_seen.is_some_and(|seen| seen != p.id);
+            let news = profile.as_ref().filter(other).is_some();
+            if let Some(profile) = &profile {
+                s.profile_seen = Some(profile.id);
+            }
+            s.profile = profile;
+            news
+        };
+        self.sync_keyboard_button();
+        if news {
+            self.tell_profile();
+        } else if withdrawn {
+            self.end_profile_message();
+        }
+    }
+
+    /// The profile of the keyboard of the bar's button, when that is the one on the stage.
+    fn shown_profile(&self) -> Option<BoardProfile> {
+        let s = self.state.borrow();
+        let shown = s.selected.as_ref().or(s.devices.first().map(|d| &d.id));
+        s.profile.clone().filter(|_| s.labels_of.as_ref() == shown)
+    }
+
+    /// Says what the keyboard's profile is and does, for a while. Not over a layout check, a calibration or a dialog.
+    fn tell_profile(&self) {
+        let busy = matches!(self.page(), KeyboardPage::Check | KeyboardPage::Calibrate)
+            || self.state.borrow().shell.veiled;
+        let (Some(window), Some(profile), false) =
+            (self.window.upgrade(), self.shown_profile(), busy)
+        else {
+            return;
+        };
+        let ui = window.global::<KeyboardUi<'_>>();
+        ui.set_profile_name(devices::profile_name(&profile).into());
+        ui.set_profile_facts(devices::profile_facts(&profile).into());
+        ui.set_profile_open(true);
+        let weak = self.me.clone();
+        let end = move || {
+            if let Some(app) = weak.upgrade() {
+                app.end_profile_message();
+            }
+        };
+        let state = self.state.borrow();
+        let timer = &state.keyboard.profile_timer;
+        timer.start(TimerMode::SingleShot, PROFILE_TOLD, end);
+    }
+
+    pub(super) fn end_profile_message(&self) {
+        self.state.borrow().keyboard.profile_timer.stop();
+        self.with_keyboard_ui(|ui| ui.set_profile_open(false));
     }
 
     /// The list changed: keep Lighting on a usable device, load its layout, redraw the rows.
@@ -213,11 +248,11 @@ impl App {
         }
         self.sync_device_rows();
         self.load_selected_layout();
-        self.legends_changed();
     }
 
     /// Lighting moves to `id`: what belonged to the old keyboard goes.
     fn switch_to(&self, id: Option<DeviceId>) {
+        self.end_profile_message();
         let mut s = self.state.borrow_mut();
         s.selected = id;
         s.layout = None;
@@ -288,12 +323,23 @@ impl App {
             return;
         };
         let icon = window.global::<Icons<'_>>().get_sliders();
+        let profile = self.shown_profile();
         let selected = self.state.borrow().selected.clone();
         let mut rows = self.keyboard_rows(selected.as_ref());
         let s = self.state.borrow();
         for (row, d) in rows.iter_mut().zip(&s.devices) {
             // Nothing can be done for it until it is plugged in.
             row.disabled = d.status == DeviceStatus::Disconnected;
+        }
+        // The whole of it, for the keyboard and for a screen reader: picking it tells it again.
+        if let Some(profile) = &profile {
+            rows.push(MenuRow {
+                text: format!("Profile: {}", devices::profile_name(profile)).into(),
+                sub: devices::profile_facts(profile).into(),
+                icon: window.global::<LedIcons<'_>>().get_kbd(),
+                gap: true,
+                ..MenuRow::default()
+            });
         }
         rows.push(MenuRow {
             text: "Keyboard setup".into(),
@@ -305,21 +351,31 @@ impl App {
         let in_use = |d: &&DeviceEntry| selected.as_ref() == Some(&d.id);
         let shown = s.devices.iter().find(in_use).or(s.devices.first());
         let ui = window.global::<KeyboardUi<'_>>();
-        let text = shown.map_or("No keyboard".into(), |d| {
-            // The profile of the board, while it tells it.
-            let profile = d.profile.as_ref().map(led_core::BoardProfile::title);
-            match profile.filter(|name| !name.is_empty()) {
-                Some(profile) => format!("{} \u{b7} {profile}", d.name),
-                None => d.name.clone(),
-            }
-        });
+        let device = shown.map_or("No keyboard", |d| d.name.as_str());
+        let name = profile.as_ref().map_or("", |p| p.name.as_str());
+        let text = match name {
+            "" => device.into(),
+            name => format!("{device} \u{b7} {name}"),
+        };
         ui.set_button_text(text.into());
+        ui.set_tachyon(profile.as_ref().is_some_and(|p| p.tachyon));
+        let tip = profile.as_ref().map(|p| {
+            let facts = devices::profile_facts(p);
+            let parts = [devices::profile_name(p), &facts];
+            let told: Vec<_> = parts.into_iter().filter(|s| !s.is_empty()).collect();
+            format!("Profile: {}", told.join(" \u{b7} "))
+        });
+        ui.set_button_tip(tip.unwrap_or_default().into());
         ui.set_trouble(shown.is_none_or(|d| !devices::is_usable(d)));
-        ui.set_button_rows(ModelRc::new(VecModel::from(rows)));
+        update_rows(&s.keyboard.rows, rows);
     }
 
     /// The menu of the button in the bar: the keyboards, then the setup. One that cannot be lit yet opens its setup.
     fn keyboard_picked(&self, i: usize) {
+        // The row of the profile is the one after the keyboards, while there is one.
+        if i == self.state.borrow().devices.len() && self.shown_profile().is_some() {
+            return self.tell_profile();
+        }
         let entry = self.state.borrow().devices.get(i).cloned();
         match entry {
             Some(entry) if devices::is_usable(&entry) => self.show_keyboard(&entry),
@@ -367,6 +423,9 @@ impl App {
     pub(super) fn set_page(&self, page: KeyboardPage) {
         if std::mem::replace(&mut self.state.borrow_mut().keyboard.page, page) == page {
             return;
+        }
+        if matches!(page, KeyboardPage::Check | KeyboardPage::Calibrate) {
+            self.end_profile_message();
         }
         self.with_keyboard_ui(|ui| {
             match page {
@@ -427,5 +486,24 @@ impl App {
             },
             Tag::SetOverride(device),
         );
+    }
+}
+
+/// Makes `model` hold `rows`, touching only those that differ.
+fn update_rows(model: &VecModel<MenuRow>, rows: Vec<MenuRow>) {
+    let old: Vec<_> = model.iter().collect();
+    let front = old.iter().zip(&rows).take_while(|(a, b)| a == b).count();
+    let ends = old[front..].iter().rev().zip(rows[front..].iter().rev());
+    let back = ends.take_while(|(a, b)| a == b).count();
+    let (was, is) = (old.len() - front - back, rows.len() - front - back);
+    for (i, row) in rows.into_iter().skip(front).take(is).enumerate() {
+        if i < was {
+            model.set_row_data(front + i, row);
+        } else {
+            model.insert(front + i, row);
+        }
+    }
+    for _ in is..was {
+        model.remove(front + is);
     }
 }

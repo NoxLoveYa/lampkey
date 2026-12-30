@@ -9,7 +9,11 @@ use std::{
     time::Duration,
 };
 
-use led_core::{DeviceId, EffectKind, KeyId, Layer};
+use led_core::{
+    BoardProfile, DeviceId, EffectKind, KeyId, Layer,
+    device::{DeviceEntry, DeviceLayout, DeviceStatus, Event},
+    ipc::Request,
+};
 use slint::{
     ComponentHandle, Model as _, PhysicalSize,
     platform::{
@@ -19,13 +23,14 @@ use slint::{
 };
 
 use super::{
-    App,
+    App, SendFn,
     covers::{Art, CoverSpec},
     shell::Lasting,
     stage::{Source, StageView},
 };
 use crate::{
-    CoverGroup, Covers, MainWindow, Screen, Shell, Stage, draw::Framing, host::Host, sample, thumbs,
+    CoverGroup, Covers, KeyboardPage, KeyboardUi, MainWindow, Screen, Shell, Stage,
+    client::Incoming, draw::Framing, host::Host, sample, thumbs,
 };
 
 thread_local! {
@@ -95,6 +100,11 @@ impl Host for Computer {
 
 /// The window on Settings, where nothing moves.
 fn open() -> (MainWindow, Rc<App>, Rc<Computer>) {
+    open_with(Rc::new(|_, _| {}))
+}
+
+/// The same, with what stands for the daemon.
+fn open_with(send: SendFn) -> (MainWindow, Rc<App>, Rc<Computer>) {
     slint::platform::set_platform(Box::new(OffScreen)).expect("each test has its own thread");
     let window = MainWindow::new().unwrap();
     window.show().unwrap();
@@ -103,7 +113,7 @@ fn open() -> (MainWindow, Rc<App>, Rc<Computer>) {
         a.as_ref().unwrap().set_size(PhysicalSize::new(1100, 700));
     });
     let host = Rc::new(Computer::default());
-    let app = App::new(&window, Rc::new(|_, _| {}), host.clone());
+    let app = App::new(&window, send, host.clone());
     app.go(Screen::Settings);
     pass(100);
     (window, app, host)
@@ -356,6 +366,174 @@ fn held_keys_look_pressed_on_the_picture_of_the_keyboard_itself() {
     let rest = picture();
     hold(&[KeyId::KeyA]);
     assert!(picture() == rest);
+}
+
+#[test]
+fn the_keys_the_user_has_set_are_labelled_on_the_live_picture_and_not_in_the_layout() {
+    let asked: Rc<RefCell<usize>> = Rc::default();
+    let heard = asked.clone();
+    let (window, app, _) = open_with(Rc::new(move |request, _| {
+        if matches!(request, Request::ShowLabels { .. }) {
+            *heard.borrow_mut() += 1;
+        }
+    }));
+    let asked = || std::mem::take(&mut *asked.borrow_mut());
+    let stage = window.global::<Stage<'_>>();
+    let picture = || stage.get_picture().to_rgb8().unwrap().as_bytes().to_vec();
+    let (mine, other) = (DeviceId("mine".into()), DeviceId("other".into()));
+    let layout = sample::ansi_60(false);
+    {
+        let mut s = app.state.borrow_mut();
+        s.selected = Some(mine.clone());
+        s.layout = Some(layout.clone());
+    }
+    let live = StageView {
+        source: Source::Live,
+        ..StageView::default()
+    };
+    show_stage(&window, &app, live);
+    app.draw_stage();
+    assert_eq!(asked(), 1, "once, as it comes to be shown");
+    let own = picture();
+    let tell = |device: &DeviceId| {
+        app.handle(Incoming::Event(Event::Labels {
+            device: device.clone(),
+            labels: [(KeyId::CapsLock, "Mute".to_owned())].into(),
+            profile: None,
+        }));
+    };
+    tell(&other);
+    assert!(picture() == own, "another keyboard's");
+    tell(&mine);
+    assert!(picture() != own);
+    // The layout check, the calibration and the switches draw this one.
+    assert!(app.state.borrow().layout.as_ref() == Some(&layout));
+    app.window_focused();
+    assert_eq!(asked(), 1, "back from another program");
+
+    // A minimised window shows nothing, so nothing is asked.
+    app.set_window_visible(false);
+    app.window_focused();
+    assert_eq!(asked(), 0);
+    app.set_window_visible(true);
+    assert_eq!(asked(), 1);
+}
+
+fn keyboard(id: &str) -> DeviceEntry {
+    DeviceEntry {
+        id: DeviceId(id.into()),
+        provider: "wooting-rgb".into(),
+        name: id.into(),
+        usb: (0x31E3, 0x1340),
+        status: DeviceStatus::Ready,
+        layout: Some(DeviceLayout {
+            id: "sample-60-ansi".into(),
+            status: led_core::LayoutStatus::Exact,
+            verified: true,
+            choices: Vec::new(),
+        }),
+        caps: None,
+        sdk_offer: None,
+        switch: None,
+    }
+}
+
+#[test]
+fn a_profile_message_lasts_five_seconds_and_belongs_to_the_keyboard_on_show() {
+    let (window, app, _) = open();
+    let ui = window.global::<KeyboardUi<'_>>();
+    let shell = window.global::<Shell<'_>>();
+    let told = || ui.get_profile_open();
+    let timed = || app.state.borrow().keyboard.profile_timer.running();
+    app.devices_listed(vec![keyboard("Mine"), keyboard("Other")]);
+    app.go(Screen::Lighting);
+
+    let on = |device: &str, id, name: &str| {
+        let profile = BoardProfile {
+            id,
+            name: name.into(),
+            socd: true,
+            tachyon: id > 0,
+            ..BoardProfile::default()
+        };
+        app.handle(Incoming::Event(Event::Labels {
+            device: DeviceId(device.into()),
+            labels: Default::default(),
+            profile: Some(profile),
+        }));
+    };
+
+    on("Mine", 0, "Work");
+    assert!(!told(), "the first one since it is shown is no news");
+    assert_eq!(ui.get_button_text(), "Mine \u{b7} Work");
+    assert!(!ui.get_tachyon());
+    on("Mine", 1, "Setas");
+    assert!(told() && ui.get_tachyon());
+    assert_eq!(ui.get_profile_name(), "Setas");
+    assert_eq!(
+        ui.get_profile_facts(),
+        "Saved in Wootility: SOCD \u{b7} Tachyon"
+    );
+    assert_eq!(ui.get_button_text(), "Mine \u{b7} Setas");
+    pass(4900);
+    assert!(told());
+    pass(200);
+    assert!(!told(), "five seconds");
+
+    // The row after the keyboards in the menu tells it again.
+    let row = ui.get_button_rows().row_data(2).unwrap();
+    assert_eq!(row.text, "Profile: Setas");
+    ui.invoke_button_picked(2);
+    assert!(told());
+
+    // A dialog ends it, and nothing is said over one, nor over a layout check.
+    shell.invoke_veiled(true);
+    assert!(!told() && !timed());
+    on("Mine", 2, "Racing");
+    assert!(!told());
+    shell.invoke_veiled(false);
+    app.set_page(KeyboardPage::Check);
+    on("Mine", 1, "Setas");
+    assert!(!told());
+    app.set_page(KeyboardPage::Setup);
+
+    // The keyboard can no longer say which profile it is on: the message about it goes with it.
+    on("Mine", 0, "Work");
+    assert!(told());
+    app.handle(Incoming::Event(Event::Labels {
+        device: DeviceId("Mine".into()),
+        labels: Default::default(),
+        profile: None,
+    }));
+    assert!(!told() && !timed());
+
+    // Another keyboard: the message and what was known of the one before are gone.
+    on("Mine", 2, "Racing");
+    assert!(told());
+    app.select_device(&DeviceId("Other".into()));
+    assert!(!told());
+    app.refresh_stage();
+    assert_eq!(ui.get_button_text(), "Other");
+    assert!(!ui.get_tachyon());
+    on("Mine", 1, "Setas");
+    assert_eq!(ui.get_button_text(), "Other", "not the one on show");
+    on("Other", 0, "Work");
+    assert!(!told(), "no news of a keyboard just shown");
+
+    // A minimised window, and a board that goes.
+    on("Other", 1, "Setas");
+    assert!(told());
+    app.set_window_visible(false);
+    assert!(!told());
+    app.set_window_visible(true);
+    on("Other", 2, "Racing");
+    assert!(!told());
+    on("Other", 0, "Work");
+    assert!(told());
+    let mut gone = keyboard("Other");
+    gone.status = DeviceStatus::Disconnected;
+    app.handle(Incoming::Event(Event::DeviceChanged(gone)));
+    assert!(!told());
 }
 
 #[test]

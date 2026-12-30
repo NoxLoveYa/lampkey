@@ -61,6 +61,7 @@ colours the drawn keyboard shares with them.
 | Part | 1100x700 | 900x600 | Content |
 |---|---|---|---|
 | Bar | 52 | 52 | word mark, nav (Lighting, Presets, My looks), right: keyboard name with menu, settings, window buttons 44 wide |
+| Keyboard name in the bar | | while the keyboard tells its profile: "name · profile", cut with dots; behind it a "Tachyon" pill (24 high, r 8, `tone`) while the profile has that mode saved as on, with the tooltip "Tachyon is on in this profile, as saved in Wootility". The tooltip of the button and a row of the menu have the profile and what it has saved as on ("Saved in Wootility: …"); picking the row shows the message again |
 | Head | 80 (96 on pages) | 64 (80) | h1 + sub-line left, actions right |
 | Stage | what is left: 372 high | 312 high | keyboard, centred |
 | Dock | 196, padding 20 | 172, padding 14 | the only part that differs per screen |
@@ -68,7 +69,7 @@ colours the drawn keyboard shares with them.
 - **Stage screens**: Lighting, Customise, Layers, Keys, opened preset, Choose keys, Keyboard setup and its tools. **Pages** (head,
   optional filter row, scrolling content): effect picker, Presets, My looks, Settings, About.
 - **Size of the keyboard**: `unit = floor(min(cap, (w - 2 side) / (cols + 0.68), (stage height - 20) / (rows + 0.86)))`, `side` 28
-  (narrow 24), `cap` 60 (84 above 760 high). This gives px per key: 60HE+ 60 / 49, 80HE 47 / 39, Two HE 45 / 36. A large board
+  (narrow 24), `cap` 60 (84 above 760 high). This gives px per key: 60HE+ 60 / 49, 80HE 49 / 41, Two HE 45 / 36. A large board
   uses the full width; it is not cut, scrolled or drawn differently.
 - **Light on the page** is zero 24 px below the head, at the dock, and at the side edges (ramp 70 px). No visible edge, and all
   text keeps its contrast.
@@ -96,6 +97,7 @@ opacity on single items, and the reason is in the tooltip.
 | Menu | 224 to 330 wide (464 with large pictures), rows 38, r 14, pad 6 | icon or picture, text, optional second line 13; check on the chosen row; 6 px gap instead of a line; keys that do the same at the right in `soft` |
 | Dialog | 400 or 500 wide, pad 24, r 18, on `veil` | h2, text, content, buttons right: Cancel then main. Enter = main, Esc = cancel, focus returns to the opener |
 | Toast | 42 high, r 14, `ink` fill, 10 above the dock (24 from the bottom on pages) | one at a time; 5 s, 8 s with a button. An error about lost or unwritten work stays, behind newer messages, until **Close**. Clicks pass through except on its button |
+| Profile message | a toast with a second line (13); above a toast that is there | "Profile: name" and what the profile has saved as on; 5 s. It goes when the profile can no longer be told, and with another keyboard, a minimised window, a dialog, the layout check and the calibration |
 | Band | 48 high, r 12, `tone`, above page content | icon, sentence, one action. For offline, loading, a file that could not be read |
 | Empty state | centred h2, sentence, one or two buttons | |
 
@@ -244,8 +246,8 @@ The stage shows the preset; **the real keyboard changes only with Use**. Head: b
 Choose keys, Export, and for own ones Rename, Delete), Save to My looks, **Use**. Dock, plain: four facts (the roles over
 the names of the layers, colours, your keyboard, made by), then tags that lead to the list, and previous / next.
 
-**A preset without a base** (only animated or reactive layers) says so. The stage shows it over the look in use, and Use lays
-its layers on that look, with Undo in the toast.
+**A preset without a base** (only animated or reactive layers) says so. The stage shows the preset alone, over a dim
+ground, and Use lays its layers on the look in use, with Undo in the toast.
 
 A preset with painted keys the keyboard lacks has **Choose keys** as its main button: the stage shows the result on your board;
 the dock a small picture "As it was made", the missing keys as chips with their colour and where they went. Choose opens with

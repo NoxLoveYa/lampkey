@@ -53,13 +53,14 @@ pub struct Scene {
     grid: KeyGrid,
     /// The key of each light, in the order of a frame.
     pub keys: Vec<KeyId>,
+    /// The matrix place of the switch behind each light.
+    pub switches: Vec<(u8, u8)>,
     /// What the sleep mode leaves of each light.
     pub levels: Levels,
-    /// The sleep light ([`super::sleep::Sleep::revision`]) of the last frame made, and when that was.
+    /// The sleep light ([`super::sleep::Sleep::revision`]) of the last frame made, and when that was. Another one
+    /// than the current: the board is owed a frame.
     pub lit: u32,
     pub lit_at: Option<Duration>,
-    /// When a frame last went to the board, on the engine clock.
-    pub wrote_at: Option<Duration>,
     renderer: Box<dyn Renderer>,
     /// Whether an effect of this scene reads keys.
     pub listens: bool,
@@ -87,6 +88,7 @@ impl Scene {
             layout_id: layout.id.clone(),
             grid: KeyGrid::from_layout(layout),
             keys: layout.keys.iter().map(|k| k.id).collect(),
+            switches: layout.switches().collect(),
             levels: Levels::new(
                 layout
                     .keys
@@ -96,7 +98,6 @@ impl Scene {
             ),
             lit: 0,
             lit_at: None,
-            wrote_at: None,
             listens: renderer.needs_input(),
             renderer,
             last_t: None,

@@ -133,6 +133,13 @@ fn same_layout(kept: &mut Rc<Layout>, now: &Rc<Layout>) -> bool {
     true
 }
 
+/// What the keys told to assistive technology were made from.
+struct Told {
+    layout: Rc<Layout>,
+    selected: Vec<KeyId>,
+    labels: BTreeMap<KeyId, String>,
+}
+
 #[derive(Default)]
 pub(crate) struct StageState {
     view: StageView,
@@ -150,8 +157,8 @@ pub(crate) struct StageState {
     cursor: Option<KeyId>,
     /// The focus is on the stage and came from the keyboard.
     ring: bool,
-    /// The keys told to assistive technology belong to this layout and selection.
-    told: Option<(Rc<Layout>, Vec<KeyId>)>,
+    /// What the keys told to assistive technology belong to.
+    told: Option<Told>,
     /// What the area would answer.
     #[cfg(test)]
     pub(super) instead: Option<StageView>,
@@ -270,7 +277,7 @@ pub(super) fn wire(app: &App, window: &MainWindow) {
             .borrow()
             .told
             .as_ref()
-            .and_then(|(layout, _)| layout.keys.get(usize::try_from(i).ok()?).map(|k| k.id));
+            .and_then(|told| told.layout.keys.get(usize::try_from(i).ok()?).map(|k| k.id));
         if let Some(key) = key {
             a.stage_input(StageInput::Act(key));
         }
@@ -316,11 +323,9 @@ impl App {
             s.frame = Some(Frame::for_layout(&layout, Rgb::BLACK));
             s.selection.retain_in(&layout);
             s.paint.stroke = None;
-            s.caps = layout.keys.iter().map(|k| k.label.clone()).collect();
             s.layout = Some(layout);
             s.has_keyboard = true;
         }
-        self.relabel();
         self.layout_changed();
         self.frame_changed();
         self.request_frame(device);
@@ -328,35 +333,6 @@ impl App {
 
     /// The frame as authored. It takes the stage, so a watching window asks for the daemon's picture again after it:
     /// that one has what the daemon lays over the frame (the Caps Lock light).
-    /// Labels the keyboard in use as the user has set its keys. Whether that is a change.
-    fn relabel(&self) -> bool {
-        let Some(entry) = self.selected_entry() else {
-            return false;
-        };
-        let mut s = self.state.borrow_mut();
-        let s = &mut *s;
-        let Some(layout) = &mut s.layout else {
-            return false;
-        };
-        let mut changed = false;
-        for (key, cap) in layout.keys.iter_mut().zip(&s.caps) {
-            let label = entry.legends.get(&key.id).unwrap_or(cap);
-            if key.label != *label {
-                key.label.clone_from(label);
-                changed = true;
-            }
-        }
-        changed
-    }
-
-    /// The keyboard may have told other labels for its keys.
-    pub(crate) fn legends_changed(&self) {
-        if self.relabel() {
-            self.stage.borrow_mut().live = None;
-            self.refresh_stage();
-        }
-    }
-
     pub(crate) fn request_frame(&self, device: &DeviceId) {
         self.send_get_frame(device);
         let watching = {
@@ -561,17 +537,26 @@ impl App {
                 style,
             });
         }
+        // Only the live picture of a keyboard says what its keys are set to: every other one, as those of the layout
+        // check, the calibration and the switches, shows the caps as they are.
+        let live = stage.view.source == Source::Live && state.layout.is_some();
+        let none = BTreeMap::new();
+        let labels = if live { &state.labels } else { &none };
         let selected = &stage.view.selected;
-        let told = stage
-            .told
-            .as_mut()
-            .is_some_and(|(l, keys)| keys == selected && same_layout(l, &layout));
+        let told = stage.told.as_mut().is_some_and(|t| {
+            t.selected == *selected && t.labels == *labels && same_layout(&mut t.layout, &layout)
+        });
         if !told {
-            let rows: Vec<BoardKey> = board_keys(&layout, selected);
+            let rows: Vec<BoardKey> = board_keys(&layout, selected, labels);
             global.set_keys(ModelRc::new(VecModel::from(rows)));
-            stage.told = Some((layout, selected.clone()));
+            stage.told = Some(Told {
+                layout,
+                selected: selected.clone(),
+                labels: labels.clone(),
+            });
         }
         if let Some(drawn) = &mut stage.drawn {
+            drawn.board.set_labels(labels);
             drawn.board.set_marks(Marks {
                 selected: stage.view.selected.clone(),
                 hovered: stage.hovered,
@@ -688,8 +673,8 @@ mod tests {
                 board(include_str!(
                     "../../../provider-wooting/layouts/wooting/80he-ansi.json"
                 )),
-                47.0,
-                39.0,
+                49.0,
+                41.0,
             ),
             (
                 board(include_str!(

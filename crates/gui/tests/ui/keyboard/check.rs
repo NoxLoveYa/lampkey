@@ -11,13 +11,16 @@ use slint::{ComponentHandle, Model as _, platform::Key};
 use super::desk::{Desk, chosen_on_stage, he60_plus, he60_plus_iso, id, keyboard};
 use crate::support::{click, daemon::Ctx, error, go, press_key, press_text};
 
-/// What was asked of the daemon besides the colours the keyboard shows.
+/// What was asked of the daemon besides what the picture of the keyboard shows.
 fn taken(c: &Ctx) -> Vec<(Request, Tag)> {
     let mut sent = c.take();
     sent.retain(|(r, _)| {
         !matches!(
             r,
-            Request::Subscribe(_) | Request::Unsubscribe(_) | Request::GetFrame { .. }
+            Request::Subscribe(_)
+                | Request::Unsubscribe(_)
+                | Request::GetFrame { .. }
+                | Request::ShowLabels { .. }
         )
     });
     sent

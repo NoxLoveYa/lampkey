@@ -6,6 +6,7 @@ pub mod desk;
 mod drivers;
 mod fine_step;
 mod online_list;
+mod profile;
 mod rig;
 mod sdk;
 mod setup;

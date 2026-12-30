@@ -1,16 +1,8 @@
 //! The engine's `Host` in the real process: Raw Input on the main thread, the tray, and the logger.
 
-use std::{
-    io,
-    sync::{
-        Mutex,
-        mpsc::{self, Receiver},
-    },
-    thread,
-    time::Duration,
-};
+use std::{sync::Mutex, time::Duration};
 
-use led_core::{FnInterface, FnLayer, HidPort, KeySetup, Settings, settings::LogLevel};
+use led_core::{Answered, FnInterface, FnLayer, KeySetup, Pending, Settings, settings::LogLevel};
 use log::LevelFilter;
 use platform::{
     raw_input::{KeyNeeds, RawInputHandle},
@@ -56,31 +48,6 @@ impl SystemHost {
     }
 }
 
-/// Asks a board on a thread of its own: it may take a while.
-fn ask_board<T: Send + 'static>(
-    usb: (u16, u16),
-    usage_page: u16,
-    read: fn(&mut dyn HidPort) -> io::Result<T>,
-) -> Option<Receiver<T>> {
-    let (tx, rx) = mpsc::channel();
-    let ask = move || {
-        // The answers do not say to which question of the same kind they belong, so one asks at a time.
-        static ASKING: Mutex<()> = Mutex::new(());
-        let _turn = ASKING.lock().unwrap_or_else(|e| e.into_inner());
-        match platform::vendor_ask::ask_board(usb, usage_page, read) {
-            Ok(answer) => {
-                let _ = tx.send(answer);
-            }
-            Err(e) => log::debug!("cannot ask {:04x}:{:04x}: {e}", usb.0, usb.1),
-        }
-    };
-    thread::Builder::new()
-        .name("lampkey-ask".into())
-        .spawn(ask)
-        .ok()?;
-    Some(rx)
-}
-
 impl Host for SystemHost {
     fn input_needs(&self, needs: KeyNeeds) {
         let mut input = self.input.lock().unwrap_or_else(|e| e.into_inner());
@@ -104,6 +71,12 @@ impl Host for SystemHost {
         }
     }
 
+    fn tell_fn_anew(&self) {
+        if let Some(handle) = &self.input.lock().unwrap_or_else(|e| e.into_inner()).handle {
+            handle.tell_fn_anew();
+        }
+    }
+
     fn caps_lock(&self) -> bool {
         platform::raw_input::caps_lock_on()
     }
@@ -112,12 +85,31 @@ impl Host for SystemHost {
         platform::raw_input::idle()
     }
 
-    fn read_fn_layer(&self, usb: (u16, u16), interface: FnInterface) -> Option<Receiver<FnLayer>> {
-        ask_board(usb, interface.usage_page, interface.read)
+    fn read_fn_layer(
+        &self,
+        usb: (u16, u16),
+        interface: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<FnLayer>> {
+        platform::vendor_ask::ask_board(usb, interface.hid, interface.read, answered)
     }
 
-    fn read_keys(&self, usb: (u16, u16), interface: FnInterface) -> Option<Receiver<KeySetup>> {
-        ask_board(usb, interface.usage_page, interface.read_keys)
+    fn read_keys(
+        &self,
+        usb: (u16, u16),
+        interface: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<KeySetup>> {
+        platform::vendor_ask::ask_board(usb, interface.hid, interface.read_keys, answered)
+    }
+
+    fn read_profile(
+        &self,
+        usb: (u16, u16),
+        interface: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<u32>> {
+        platform::vendor_ask::ask_board(usb, interface.hid, interface.read_profile, answered)
     }
 
     fn fine_timer(&self, on: bool) {

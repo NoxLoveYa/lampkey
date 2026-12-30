@@ -32,6 +32,7 @@ impl Engine {
                 self.bus.unsubscribe(client.id);
                 Response::Ok
             }
+            Request::ShowLabels { device } => self.show_labels(client, device),
             Request::GetLayout { device, layout_id } => self.get_layout(&device, layout_id),
             // The scene's frame as authored: the GUI paints from it and the board's correction is applied once,
             // on the way out.
