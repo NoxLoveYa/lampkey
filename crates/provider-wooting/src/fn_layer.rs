@@ -13,7 +13,7 @@
 //! input report: report id, `D1 DA`, the command, a status, the length of the body (2 bytes), the body. Numbers are
 //! little endian. Only the commands of [`Command`] exist here, and each of them only reads.
 
-use std::{collections::BTreeMap, io};
+use std::{collections::BTreeMap, error, fmt, io};
 
 use led_core::{
     BoardProfile, FnInterface, FnLayer, FnLight, FnUse, HidPort, KeyMap, KeySetup, KeyUse,
@@ -24,6 +24,7 @@ pub const FN_INTERFACE: FnInterface = FnInterface {
     hid: crate::vendor_hid::HID,
     read,
     read_keys,
+    read_maps,
     read_profile,
 };
 
@@ -86,7 +87,23 @@ fn active_profile(port: &mut dyn HidPort) -> io::Result<(u32, u32)> {
     Ok((byte(0) | byte(1) << 8, byte(0) | byte(1) << 24))
 }
 
-/// Runs `read` for the active profile, and drops what it read when the board is on another one by then.
+/// The board is on another profile than the one that was being read.
+#[derive(Debug)]
+struct Changed;
+
+impl fmt::Display for Changed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the profile changed while it was read")
+    }
+}
+
+impl error::Error for Changed {}
+
+fn is_changed(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|e| e.is::<Changed>())
+}
+
+/// Runs `read` for the active profile, and drops what it read when the board is on another one by then ([`Changed`]).
 fn of_the_active_profile<T>(
     port: &mut dyn HidPort,
     read: impl FnOnce(&mut dyn HidPort, (u32, u32)) -> io::Result<T>,
@@ -94,27 +111,36 @@ fn of_the_active_profile<T>(
     let profile = active_profile(port)?;
     let out = read(port, profile)?;
     if active_profile(port)? != profile {
-        return Err(io::Error::other("the profile changed while it was read"));
+        return Err(io::Error::other(Changed));
     }
     Ok(out)
 }
 
 /// Reads what the keys of the active profile do, without `Fn` and with it, and then the profile's own settings. Each
-/// part is read on its own: what fails of one leaves the other.
+/// part is read on its own: what fails of one leaves the other. A board that changes its profile meanwhile is read once
+/// more, all of it, as the maps are then of one it has left.
 fn read_keys(port: &mut dyn HidPort) -> io::Result<KeySetup> {
-    let (mut profile, mut keys, mut missed) = (0, None, false);
+    match read_setup(port) {
+        Err(e) if is_changed(&e) => read_setup(port),
+        read => read,
+    }
+}
+
+fn read_setup(port: &mut dyn HidPort) -> io::Result<KeySetup> {
+    let mut setup = read_maps(port)?;
+    setup.details = read_details(port, setup.profile, &mut setup.missed)?;
+    Ok(setup)
+}
+
+/// The first part of [`read_keys`] alone.
+fn read_maps(port: &mut dyn HidPort) -> io::Result<KeySetup> {
+    let mut setup = KeySetup::default();
     of_the_active_profile(port, |port, (own, number)| {
-        profile = number;
-        keys = noted(maps(port, own), &mut missed)?;
+        setup.profile = number;
+        setup.keys = noted(maps(port, own), &mut setup.missed)?;
         Ok(())
     })?;
-    let details = read_details(port, profile, &mut missed)?;
-    Ok(KeySetup {
-        profile,
-        keys,
-        details,
-        missed,
-    })
+    Ok(setup)
 }
 
 /// The keys of a profile, without `Fn` and with it. `None`: the firmware gives neither form of its map.
@@ -140,6 +166,7 @@ fn maps(port: &mut dyn HidPort, profile: u32) -> io::Result<Option<(KeyMap, KeyM
 /// out. The name and the settings come first, and count only while the board is on that profile before and after them.
 /// The facts that take more questions follow in what time is left of the exchange, each lost alone: they are asked of
 /// the profile by its index, whichever is active by then. `None`: the board did not say that it stayed on the profile.
+/// An error: it said that it did not ([`Changed`]), or the reading is called off.
 fn read_details(
     port: &mut dyn HidPort,
     id: u32,
@@ -147,13 +174,17 @@ fn read_details(
 ) -> io::Result<Option<BoardProfile>> {
     let first = of_the_active_profile(port, |port, (profile, number)| {
         if number != id {
-            return Err(io::Error::other("the profile changed while it was read"));
+            return Err(io::Error::other(Changed));
         }
         let looks = noted(ask(port, Command::ProfileLooks, profile), missed)?;
         let settings = noted(ask(port, Command::ProfileSettings, profile), missed)?;
         Ok((profile, looks, settings))
     });
-    let Some((profile, looks, settings)) = noted(first.map(Some), missed)? else {
+    let first = match first {
+        Err(e) if is_changed(&e) => return Err(e),
+        first => noted(first.map(Some), missed)?,
+    };
+    let Some((profile, looks, settings)) = first else {
         return Ok(None);
     };
     // Field 1 of the answer. A number that is not in it is 0.
@@ -1021,6 +1052,15 @@ mod tests {
     }
 
     #[test]
+    fn the_maps_alone_are_read_with_no_question_about_the_rest() {
+        let mut board = full_board();
+        let setup = read_maps(&mut board).unwrap();
+        assert!(setup.keys.is_some() && setup.details.is_none());
+        let commands: std::collections::BTreeSet<u8> = board.asked.iter().map(|a| a.0).collect();
+        assert_eq!(commands, [11, 90].into());
+    }
+
+    #[test]
     fn what_fails_of_the_keys_or_of_the_details_leaves_the_other() {
         use Command::*;
         let late = io::ErrorKind::TimedOut;
@@ -1104,15 +1144,26 @@ mod tests {
     }
 
     #[test]
-    fn details_read_while_the_profile_changes_are_dropped() {
-        // The keys are of profile 1; it is another one as soon as they are read.
-        let mut board = full_board().with(Command::ActiveProfile, 0, &[1, 0]).with(
-            Command::ActiveProfile,
-            0,
-            &[2, 0],
-        );
+    fn a_read_during_which_the_profile_changes_is_made_once_more() {
+        use Command::*;
+        // On profile 1 while its maps are read, on 2 from then on.
+        let mut board = full_board()
+            .with(ActiveProfile, 0, &[1, 0])
+            .with(ActiveProfile, 0, &[2, 0])
+            .with(ProfileBindings, 2, &new_form(&[&[0x0501]]))
+            .with(ProfileLooks, 2, b"\x0a\x04Wasd");
         let setup = read_keys(&mut board).unwrap();
-        assert!(setup.keys.is_some() && setup.details.is_none());
+        assert_eq!(setup.profile, 2);
+        assert_eq!(setup.keys.unwrap().0, [((0, 0), KeyUse::Key(5))]);
+        assert_eq!(setup.details.map(|d| d.name), Some("Wasd".into()));
+        assert!(!setup.missed);
+        // One that changes again has nothing to tell this time.
+        let mut board = full_board()
+            .with(ActiveProfile, 0, &[1, 0])
+            .with(ActiveProfile, 0, &[2, 0])
+            .with(ActiveProfile, 0, &[2, 0])
+            .with(ActiveProfile, 0, &[3, 0]);
+        assert!(read_keys(&mut board).is_err());
     }
 
     #[test]

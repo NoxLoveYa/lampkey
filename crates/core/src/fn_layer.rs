@@ -199,6 +199,8 @@ pub struct FnInterface {
     pub hid: VendorHid,
     pub read: fn(&mut dyn HidPort) -> io::Result<FnLayer>,
     pub read_keys: fn(&mut dyn HidPort) -> io::Result<KeySetup>,
+    /// The maps of [`Self::read_keys`] alone, with no [`KeySetup::details`]: fewer questions.
+    pub read_maps: fn(&mut dyn HidPort) -> io::Result<KeySetup>,
     /// Which profile is the active one: a number that is another for another profile.
     pub read_profile: fn(&mut dyn HidPort) -> io::Result<u32>,
 }
