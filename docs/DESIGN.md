@@ -244,8 +244,8 @@ The stage shows the preset; **the real keyboard changes only with Use**. Head: b
 Choose keys, Export, and for own ones Rename, Delete), Save to My looks, **Use**. Dock, plain: four facts (the roles over
 the names of the layers, colours, your keyboard, made by), then tags that lead to the list, and previous / next.
 
-**A preset without a base** (only animated or reactive layers) says so. The stage shows it over the look in use, and Use lays
-its layers on that look, with Undo in the toast.
+**A preset without a base** (only animated or reactive layers) says so. The stage shows the preset alone, over a dim
+ground, and Use lays its layers on the look in use, with Undo in the toast.
 
 A preset with painted keys the keyboard lacks has **Choose keys** as its main button: the stage shows the result on your board;
 the dock a small picture "As it was made", the missing keys as chips with their colour and where they went. Choose opens with

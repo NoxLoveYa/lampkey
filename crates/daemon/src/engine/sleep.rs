@@ -196,7 +196,12 @@ impl Sleep {
 
     /// Whether a key that is down still counts, when the last word of it came at `vouched`.
     pub fn holds(&self, vouched: Instant, now: Instant) -> bool {
-        now.saturating_duration_since(vouched) < self.unit * HOLD
+        now < self.held_until(vouched)
+    }
+
+    /// Until when a key that is down counts with no word of it after `vouched`.
+    pub fn held_until(&self, vouched: Instant) -> Instant {
+        vouched + self.unit * HOLD
     }
 
     /// Someone is there, who pressed `key`. Whether the light must come back.

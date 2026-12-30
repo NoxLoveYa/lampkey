@@ -5,11 +5,11 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::mpsc::{Receiver, TryRecvError},
+    sync::mpsc::TryRecvError,
     time::{Duration, Instant},
 };
 
-use led_core::{DeviceId, KeyId, KeyMap, KeySetup, KeyUse, Layout, settings::SleepEffect};
+use led_core::{DeviceId, KeyId, KeyMap, KeySetup, KeyUse, Layout, Pending, settings::SleepEffect};
 use platform::vendor_keys::key_from_usage;
 
 use super::Engine;
@@ -38,7 +38,7 @@ pub struct Legends {
 
 struct Asked {
     /// The answer on its way.
-    coming: Option<Receiver<KeySetup>>,
+    coming: Option<Pending<KeySetup>>,
     /// When to look for it, or to ask again.
     next: Instant,
 }
@@ -225,12 +225,8 @@ impl Engine {
                     Err(TryRecvError::Disconnected) => (None, AFTER_NONE),
                 },
                 None => {
-                    // `dev.usb` is the id of the model, see `read_fn_layers`.
-                    let base = |u: &&platform::system_events::UsbId| {
-                        factory.base_usb(u.vid, u.pid) == dev.usb
-                    };
-                    let usb = self.usb.iter().find(base);
-                    let answer = usb.and_then(|u| self.host.read_keys((u.vid, u.pid), interface));
+                    // The answer is looked for every `LOOK`: nothing has to wake the engine.
+                    let answer = self.host.read_keys(dev.usb, interface, Box::new(|| {}));
                     let wait = if answer.is_some() { LOOK } else { AFTER_NONE };
                     (answer, wait)
                 }

@@ -218,7 +218,8 @@ export component SettingsScreen inherits PageScreen {
 
                     Setting {
                         title: "Show the Fn layer";
-                        help: "Hold Fn: the keys with a function light up.";
+                        help: "Hold Fn: the keys with a function light up. Lampkey reads that Fn is held and asks the keyboard for its Fn layer. Nothing is saved or sent anywhere. Needs a Wooting whose firmware reports keys.";
+                        wraps: true;
 
                         Switch {
                             cross-axis-self-alignment: center;
@@ -255,7 +256,7 @@ export component SettingsScreen inherits PageScreen {
 
                     Setting {
                         title: "Show locked keys";
-                        help: "Keys turned off by Key Lock go dark, or take a colour.";
+                        help: "Keys turned off by Key Lock go dark, or take a colour. Needs a Wooting whose firmware reports keys, and only one of its model. Can miss a lock pressed while Lampkey is not listening: to start over, unlock all keys, then turn this off and on.";
 
                         ColourField {
                             cross-axis-self-alignment: center;

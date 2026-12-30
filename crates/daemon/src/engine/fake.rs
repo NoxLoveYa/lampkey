@@ -7,15 +7,16 @@ use std::{
     sync::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc::{Receiver, channel},
+        mpsc::Sender,
     },
     time::{Duration, Instant},
 };
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
-    DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId, KeyInterface, KeyMap, KeySetup,
-    Layout, LayoutStatus, LayoutVariant, Provider, ProviderError, Rgb, Settings,
+    Answered, DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId, KeyInterface, KeyMap,
+    KeySetup, Layout, LayoutStatus, LayoutVariant, Pending, Provider, ProviderError, Rgb, Settings,
+    VendorHid,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::{
@@ -27,11 +28,21 @@ use sha2::{Digest, Sha256};
 pub const VID: u16 = 0xF00D;
 pub const PID: u16 = 0x0100;
 
-static MATCHES: [UsbMatch; 1] = [UsbMatch {
-    vid: VID,
-    pid: 0x0100,
-    pid_mask: 0xFFF0,
-}];
+/// A second model, for tests with two kinds of board.
+pub const OTHER_PID: u16 = 0x0200;
+
+static MATCHES: [UsbMatch; 2] = [
+    UsbMatch {
+        vid: VID,
+        pid: PID,
+        pid_mask: 0xFFF0,
+    },
+    UsbMatch {
+        vid: VID,
+        pid: OTHER_PID,
+        pid_mask: 0xFFF0,
+    },
+];
 
 pub fn layout(id: &str, variant: LayoutVariant, keys: &[KeyId]) -> Layout {
     Layout {
@@ -228,6 +239,8 @@ pub struct FakeState {
     pub write_error: Option<String>,
     /// The next writes fail with `Disconnected` although the board is plugged in (a USB glitch).
     pub drop_writes: u32,
+    /// The next write of a frame with no light fails in the same way.
+    pub drop_dark: bool,
     /// Providers dropped: the library would be unmapped each time.
     pub dropped: u32,
     /// Times the provider was told to forget what it had sent.
@@ -418,6 +431,10 @@ impl FakeProvider {
             state.drop_writes -= 1;
             return Err(ProviderError::Disconnected);
         }
+        if state.drop_dark && frame.iter().all(|&c| c == Rgb::default()) {
+            state.drop_dark = false;
+            return Err(ProviderError::Disconnected);
+        }
         if let Some(message) = &state.write_error {
             return Err(ProviderError::Sdk(message.clone()));
         }
@@ -491,6 +508,8 @@ pub struct RecordingHost {
     /// What was asked for last.
     pub needs: Mutex<KeyNeeds>,
     pub held_checks: Mutex<usize>,
+    /// How often the engine asked to be told anew where `Fn` is held.
+    pub fn_retold: AtomicUsize,
     pub fine_timer: Mutex<Vec<bool>>,
     pub tray: Mutex<Vec<TrayModel>>,
     pub settings: Mutex<Vec<Settings>>,
@@ -504,9 +523,19 @@ pub struct RecordingHost {
     /// What the keys do, without `Fn` and with it.
     pub key_map: Mutex<KeyMap>,
     pub fn_map: Mutex<KeyMap>,
+    /// The boards do not answer by themselves: each question is kept in `fn_waiting`.
+    pub fn_slow: AtomicBool,
+    pub fn_waiting: Mutex<Vec<Question>>,
     /// How many questions about Caps Lock still get the answer from before `caps` changed: Windows is late.
     pub caps_late: AtomicUsize,
     pub notices: Mutex<Vec<Notice>>,
+}
+
+/// A question about the `Fn` layer that a test has yet to answer.
+pub struct Question {
+    pub answer: Sender<FnLayer>,
+    pub called_off: Arc<AtomicBool>,
+    pub answered: Answered,
 }
 
 impl Host for RecordingHost {
@@ -522,6 +551,10 @@ impl Host for RecordingHost {
         *self.held_checks.lock().unwrap() += 1;
     }
 
+    fn tell_fn_anew(&self) {
+        self.fn_retold.fetch_add(1, Ordering::SeqCst);
+    }
+
     fn caps_lock(&self) -> bool {
         let late = self
             .caps_late
@@ -535,19 +568,39 @@ impl Host for RecordingHost {
         *self.idle.lock().unwrap()
     }
 
-    fn read_fn_layer(&self, usb: (u16, u16), _: FnInterface) -> Option<Receiver<FnLayer>> {
+    fn read_fn_layer(
+        &self,
+        usb: (u16, u16),
+        _: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<FnLayer>> {
         self.fn_asked.lock().unwrap().push(usb);
-        let (tx, rx) = channel();
-        tx.send(self.fn_layer.lock().unwrap().clone()).unwrap();
-        Some(rx)
+        let (answer, called_off, pending) = Pending::channel();
+        if self.fn_slow.load(Ordering::SeqCst) {
+            self.fn_waiting.lock().unwrap().push(Question {
+                answer,
+                called_off,
+                answered,
+            });
+        } else {
+            answer.send(self.fn_layer.lock().unwrap().clone()).unwrap();
+            answered();
+        }
+        Some(pending)
     }
 
-    fn read_keys(&self, _: (u16, u16), _: FnInterface) -> Option<Receiver<KeySetup>> {
-        let (tx, rx) = channel();
+    fn read_keys(
+        &self,
+        _: (u16, u16),
+        _: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<KeySetup>> {
+        let (answer, _, pending) = Pending::channel();
         let keys = self.key_map.lock().unwrap().clone();
         let with_fn = self.fn_map.lock().unwrap().clone();
-        tx.send(KeySetup { keys, with_fn }).unwrap();
-        Some(rx)
+        answer.send(KeySetup { keys, with_fn }).unwrap();
+        answered();
+        Some(pending)
     }
 
     fn fine_timer(&self, on: bool) {
@@ -648,7 +701,13 @@ impl ProviderFactory for FakeFactory {
 
     fn fn_interface(&self) -> Option<FnInterface> {
         self.tells_fn.load(Ordering::SeqCst).then_some(FnInterface {
-            usage_page: 0xFF00,
+            hid: VendorHid {
+                usage_page: 0xFF00,
+                usage: 1,
+                input_report: 16,
+                feature_report: 8,
+                boards: &[],
+            },
             read: |_| Ok(FnLayer::new()),
             read_keys: |_| Ok(KeySetup::default()),
         })

@@ -15,6 +15,7 @@ use platform::{raw_input::KeyNeeds, system_events::PowerEvent};
 
 use super::*;
 use crate::engine::{
+    fake::OTHER_PID,
     scene::Renderer,
     test_renderer::{is_fading, wave_time},
 };
@@ -612,6 +613,13 @@ fn a_board_in_a_calibration_cannot_show_the_light() {
     assert_eq!(r.colors("A"), lit);
 }
 
+/// `look` with its first light, the key at the place `(0, 0)`, dark.
+fn first_dark(look: &[Rgb]) -> Vec<Rgb> {
+    let mut dark = look.to_vec();
+    dark[0] = Rgb::BLACK;
+    dark
+}
+
 #[test]
 fn the_signs_listen_only_when_turned_on_and_leave_the_look_as_it_was() {
     let r = one_board();
@@ -621,24 +629,25 @@ fn the_signs_listen_only_when_turned_on_and_leave_the_look_as_it_was() {
         s.caps_light = true;
     });
     assert_eq!(registrations(&r), [true]);
+    let needs = *r.host.needs.lock().unwrap();
+    assert!(needs.fn_held && !needs.every_key, "no key is named for it");
     let look = r.colors("A");
 
-    r.engine.key(KeyId::Fn, KeyState::Down);
-    r.req(Request::GetSettings);
+    r.fn_held(&[PID]);
     assert_ne!(r.colors("A"), look, "Fn is held");
-    r.engine.key(KeyId::Fn, KeyState::Up);
-    r.req(Request::GetSettings);
+    r.fn_held(&[]);
     assert_eq!(r.colors("A"), look, "and let go");
 
     // A lock takes the release away.
-    r.engine.key(KeyId::Fn, KeyState::Down);
+    r.fn_held(&[PID]);
     r.engine.power(PowerEvent::SessionLocked);
     r.req(Request::GetSettings);
     assert_eq!(r.colors("A"), look);
     r.engine.power(PowerEvent::SessionUnlocked);
 
     // Turned off while held.
-    r.engine.key(KeyId::Fn, KeyState::Down);
+    r.fn_held(&[PID]);
+    assert_ne!(r.colors("A"), look);
     set_settings(&r, |s| {
         s.fn_layer = false;
         s.caps_light = false;
@@ -647,63 +656,330 @@ fn the_signs_listen_only_when_turned_on_and_leave_the_look_as_it_was() {
     assert_eq!(registrations(&r), [true, false]);
 }
 
+/// A board's answer to a question about its layer: the key at the place `(0, 0)` in `colour`.
+fn layer(colour: Rgb) -> Vec<((u8, u8), led_core::FnLight)> {
+    vec![((0, 0), led_core::FnLight::Colour(colour))]
+}
+
+const GREEN: Rgb = Rgb::new(0, 255, 0);
+
 #[test]
 fn a_held_fn_shows_the_layer_the_board_tells() {
-    use led_core::FnLight;
-    let ordering = std::sync::atomic::Ordering::SeqCst;
     let r = one_board();
-    r.factory.tells_fn.store(true, ordering);
-    let press = || {
-        r.engine.key(KeyId::Fn, KeyState::Down);
-        r.engine.key(KeyId::Fn, KeyState::Up);
-        r.req(Request::GetSettings);
-    };
-    press();
-    assert!(r.host.fn_asked.lock().unwrap().is_empty(), "turned off");
-
+    r.factory
+        .tells_fn
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    *r.host.fn_layer.lock().unwrap() = layer(GREEN);
     set_settings(&r, |s| s.fn_layer = true);
-    *r.host.fn_layer.lock().unwrap() = vec![((0, 0), FnLight::Colour(Rgb::new(1, 200, 3)))];
-    r.engine.key(KeyId::Fn, KeyState::Down);
-    r.wait_for("the layer to show", |r| {
-        r.colors("A")[0] == Rgb::new(1, 200, 3)
-    });
-    r.engine.key(KeyId::Fn, KeyState::Up);
-    press();
-    assert_eq!(*r.host.fn_asked.lock().unwrap(), [(VID, PID)], "asked once");
+    r.fn_held(&[PID]);
+    r.wait_for("the layer to show", |r| r.colors("A")[0] == GREEN);
+    assert_eq!(*r.host.fn_asked.lock().unwrap(), [(VID, PID)]);
 }
 
 #[test]
-fn a_locked_key_goes_dark_and_comes_back() {
+fn a_held_fn_shows_on_its_own_board_and_on_neither_of_two_of_one_model() {
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    let mut other = board("B", "ansi", LayoutStatus::Exact);
+    other.pid = OTHER_PID;
+    let r = Rig::new(vec![
+        board("A", "ansi", LayoutStatus::Exact),
+        other,
+        board("C", "ansi", LayoutStatus::Exact),
+    ]);
+    r.factory.tells_fn.store(true, ordering);
+    r.plug("A");
+    r.plug("B");
+    set_settings(&r, |s| s.fn_layer = true);
+    let look = r.colors("A");
+    *r.host.fn_layer.lock().unwrap() = layer(GREEN);
+
+    // A is asked and never answers: that holds back its own picture alone.
+    r.host.fn_slow.store(true, ordering);
+    r.fn_held(&[PID]);
+    assert_eq!(
+        (r.colors("A"), r.colors("B")),
+        (look.clone(), look.clone()),
+        "no map built in meanwhile, and nothing on B"
+    );
+    r.host.fn_slow.store(false, ordering);
+    r.fn_held(&[PID, OTHER_PID]);
+    r.wait_for("B's layer", |r| r.colors("B")[0] == GREEN);
+    assert_eq!(r.colors("A"), look);
+    assert_eq!(
+        *r.host.fn_asked.lock().unwrap(),
+        [(VID, PID), (VID, OTHER_PID)]
+    );
+
+    let question = r.host.fn_waiting.lock().unwrap().pop().unwrap();
+    question.answer.send(layer(GREEN)).unwrap();
+    (question.answered)();
+    r.wait_for("A's layer", |r| r.colors("A")[0] == GREEN);
+    r.fn_held(&[PID]);
+    assert_eq!(r.colors("B"), look, "let go on B");
+
+    // C is a second board of A's model: which of them holds Fn cannot be told.
+    r.plug("C");
+    assert_eq!((r.colors("A"), r.colors("C")), (look.clone(), look));
+}
+
+#[test]
+fn with_the_light_off_fn_neither_wakes_a_dark_board_nor_asks_it_anything() {
+    let r = one_board();
+    r.factory
+        .tells_fn
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    sleeping(&r, 0, 1);
+    idle_for(&r, 1);
+    settle(&r);
+    assert!(dark(&r.colors("A")));
+    let from = writes(&r);
+    assert!(!r.host.needs.lock().unwrap().fn_held);
+    r.fn_held(&[PID]);
+    assert!(!r.engine.armed(), "nothing fades back");
+    assert_eq!(writes(&r), from);
+    assert!(r.host.fn_asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_held_fn_keeps_the_light_on_and_a_lost_release_ends_with_the_sleep_mode_s_bound() {
+    let r = one_board();
+    let look = r.colors("A");
+    set_settings(&r, |s| {
+        s.fn_layer = true;
+        s.sleep = true;
+        s.dim_after = 1;
+        s.off_after = 0;
+    });
+    idle_for(&r, 1);
+    settle(&r);
+    assert!(light(&r.colors("A")) < light(&look), "dim");
+
+    r.fn_held(&[PID]);
+    settle(&r);
+    let pictured = r.colors("A");
+    assert_ne!(pictured, look);
+    idle_for(&r, 5);
+    assert_eq!(r.colors("A"), pictured, "held, so someone is there");
+
+    // The release never comes.
+    idle_for(&r, 6);
+    settle(&r);
+    let after = r.colors("A");
+    assert!(
+        after.iter().all(|&c| c == after[0]),
+        "no picture: {after:?}"
+    );
+    assert!(light(&after) < light(&look), "and nothing keeps the light");
+}
+
+#[test]
+fn a_replug_that_the_sdk_did_not_see_drops_the_question_and_the_layer() {
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    let r = one_board();
+    r.factory.tells_fn.store(true, ordering);
+    *r.host.fn_layer.lock().unwrap() = layer(GREEN);
+    set_settings(&r, |s| s.fn_layer = true);
+    let look = r.colors("A");
+    // The board is still listed: the SDK has not seen it go.
+    let replug = || {
+        r.usb_event(r.usb_of("A", UsbEvent::Removed));
+        r.usb_event(r.usb_of("A", UsbEvent::Arrived));
+        r.devices();
+    };
+    r.fn_held(&[PID]);
+    r.wait_for("the layer to show", |r| r.colors("A")[0] == GREEN);
+    r.fn_held(&[]);
+
+    replug();
+    r.host.fn_slow.store(true, ordering);
+    r.fn_held(&[PID]);
+    assert_eq!(
+        r.colors("A"),
+        look,
+        "what was told before the replug is gone"
+    );
+    let question = r.host.fn_waiting.lock().unwrap().pop().expect("asked anew");
+
+    replug();
+    assert!(question.called_off.load(ordering));
+    // The late answer finds nobody.
+    assert!(question.answer.send(layer(GREEN)).is_err());
+}
+
+#[test]
+fn quitting_with_keep_while_fn_is_held_leaves_the_look() {
+    let r = one_board();
+    set_settings(&r, |s| {
+        s.fn_layer = true;
+        s.on_exit = OnExit::Keep;
+    });
+    let look = r.colors("A");
+    r.fn_held(&[PID]);
+    assert_ne!(r.colors("A"), look);
+    r.engine.shutdown();
+    assert_eq!(r.colors("A"), look);
+}
+
+#[test]
+fn a_question_to_a_board_is_called_off_once_nobody_wants_its_answer() {
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    let r = one_board();
+    r.factory.tells_fn.store(true, ordering);
+    r.host.fn_slow.store(true, ordering);
+    set_settings(&r, |s| s.fn_layer = true);
+    let look = r.colors("A");
+    let press = || {
+        r.fn_held(&[PID]);
+        let question = r.host.fn_waiting.lock().unwrap().pop();
+        question.expect("the board is asked")
+    };
+    let called_off = |end: &dyn Fn(), undo: &dyn Fn()| {
+        let question = press();
+        assert!(!question.called_off.load(ordering));
+        end();
+        r.req(Request::GetSettings);
+        assert!(question.called_off.load(ordering));
+        undo();
+        r.fn_held(&[]);
+    };
+
+    called_off(&|| set_settings(&r, |s| s.fn_layer = false), &|| {
+        set_settings(&r, |s| s.fn_layer = true);
+    });
+    called_off(&|| r.engine.power(PowerEvent::SessionLocked), &|| {
+        r.engine.power(PowerEvent::SessionUnlocked);
+    });
+    called_off(&|| r.engine.power(PowerEvent::DisplayOff), &|| {
+        r.engine.power(PowerEvent::DisplayOn);
+    });
+    called_off(&|| r.unplug("A"), &|| r.plug("A"));
+    r.wait_for("the look to be back", |r| r.colors("A") == look);
+
+    // The look stays until the first answer, which comes as a word of its own.
+    let question = press();
+    assert_eq!(r.colors("A"), look, "no map built in meanwhile");
+    question.answer.send(layer(GREEN)).unwrap();
+    drop(question.answer);
+    (question.answered)();
+    r.wait_for("the layer to show", |r| r.colors("A")[0] == GREEN);
+}
+
+#[test]
+fn a_question_that_never_comes_back_is_given_up_and_the_map_built_in_shows() {
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    let r = one_board();
+    r.factory.tells_fn.store(true, ordering);
+    r.host.fn_slow.store(true, ordering);
+    set_settings(&r, |s| s.fn_layer = true);
+    let look = r.colors("A");
+    r.fn_held(&[PID]);
+    let question = r.host.fn_waiting.lock().unwrap().pop().expect("asked");
+    assert_eq!(r.colors("A"), look, "no map built in meanwhile");
+    r.engine.pass(crate::engine::fn_queries::EXPIRY);
+    assert_ne!(r.colors("A"), look);
+    assert!(question.called_off.load(ordering));
+}
+
+#[test]
+fn a_fn_dropped_at_a_lock_a_display_off_or_a_system_sleep_is_asked_about_anew() {
+    let r = one_board();
+    let asked = || r.host.fn_retold.load(std::sync::atomic::Ordering::SeqCst);
+    let power = |event| {
+        r.engine.power(event);
+        r.req(Request::GetSettings);
+    };
+    power(PowerEvent::Resumed);
+    assert_eq!(asked(), 0, "the light is off");
+    set_settings(&r, |s| s.fn_layer = true);
+    let events = [
+        PowerEvent::Resumed,
+        PowerEvent::SessionLocked,
+        PowerEvent::DisplayOff,
+    ];
+    for (nth, event) in events.into_iter().enumerate() {
+        r.fn_held(&[PID]);
+        power(event);
+        assert_eq!(asked(), nth + 1, "{event:?}");
+    }
+}
+
+#[test]
+fn a_fn_held_through_a_layout_check_shows_once_it_ends() {
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    let r = one_board();
+    r.factory.tells_fn.store(true, ordering);
+    *r.host.fn_layer.lock().unwrap() = layer(GREEN);
+    set_settings(&r, |s| s.fn_layer = true);
+    let device = Rig::id("A");
+    let check = r.req(Request::StartLayoutCheck {
+        device: device.clone(),
+    });
+    assert!(matches!(check, Response::LayoutCheck(_)), "{check:?}");
+    r.fn_held(&[PID]);
+    assert!(r.host.fn_asked.lock().unwrap().is_empty());
+    assert_eq!(r.req(Request::CancelLayoutCheck { device }), Response::Ok);
+    r.wait_for("the layer to show", |r| r.colors("A")[0] == GREEN);
+}
+
+#[test]
+fn a_fn_held_as_a_calibration_times_out_shows_then() {
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    let idle = Duration::from_secs(60);
+    let fake = Fake::new(vec![board("A", "qwerty", LayoutStatus::Exact)]);
+    fake.state().layouts = vec![crate::engine::fake::qwerty_layout()];
+    let dir = tempfile::tempdir().unwrap();
+    let r = Rig::start_with(fake, dir, true, |config| config.calibration_idle = idle);
+    r.plug("A");
+    r.factory.tells_fn.store(true, ordering);
+    // This board's first key, Tab, sits at (1, 0).
+    *r.host.fn_layer.lock().unwrap() = vec![((1, 0), led_core::FnLight::Colour(GREEN))];
+    set_settings(&r, |s| s.fn_layer = true);
+    let show = Request::ShowCalibration {
+        device: Rig::id("A"),
+        pattern: CalibrationPattern::Uniform { uv: [0.3, 0.3] },
+        plain: Vec::new(),
+    };
+    assert_eq!(r.req(show), Response::Ok);
+    r.fn_held(&[PID]);
+    r.engine.pass(idle);
+    r.wait_for("the layer to show", |r| r.colors("A")[0] == GREEN);
+}
+
+#[test]
+fn a_locked_key_goes_dark_until_its_board_says_otherwise() {
     let r = one_board();
     set_settings(&r, |s| s.lock_light = true);
     assert_eq!(registrations(&r), [true]);
+    let needs = *r.host.needs.lock().unwrap();
+    assert!(needs.locks && !needs.every_key, "no key is named for it");
     let look = r.colors("A");
-    let turn = |r: &Rig| {
-        r.engine.board_event(BoardEvent::Lock(0, 0));
-        r.req(Request::GetSettings);
-    };
-    turn(&r);
-    assert_eq!(r.colors("A")[0], Rgb::BLACK);
-    assert_eq!(r.colors("A")[1..], look[1..]);
-    turn(&r);
+    let place: &[(u8, u8)] = &[(0, 0)];
+    r.locks(&[(PID, place)]);
+    assert_eq!(r.colors("A"), first_dark(&look));
+    r.locks(&[(PID, &[])]);
     assert_eq!(r.colors("A"), look);
 
-    // Unplugged, it forgets.
-    turn(&r);
+    // Typing that reaches Raw Input may be another keyboard's: it mends nothing.
+    r.locks(&[(PID, place)]);
+    press(&r, KeyId::KeyA);
+    r.devices();
+    assert_eq!(r.colors("A"), first_dark(&look));
+
+    // Off and on again starts over, also past what was on its way from before.
+    set_settings(&r, |_| {});
+    assert_eq!(registrations(&r).last(), Some(&false));
+    r.locks(&[(PID, place)]);
+    assert_eq!(r.colors("A"), look);
+    set_settings(&r, |s| s.lock_light = true);
+    assert_eq!(r.colors("A"), look);
+    r.locks_of(needs.lock_round, &[(PID, place)]);
+    assert_eq!(r.colors("A"), look, "of the round before");
+
+    // With the only board unplugged none is wanted, and what was known is gone.
+    r.locks(&[(PID, place)]);
     r.unplug("A");
     r.plug("A");
     r.wait_for("the look to be back", |r| r.colors("A") == look);
-
-    // A key that types is not locked.
-    turn(&r);
-    assert_eq!(r.colors("A")[0], Rgb::BLACK);
-    let first = KeyId::KeyA;
-    r.engine.key(first, KeyState::Down);
-    r.engine.key(first, KeyState::Up);
-    r.req(Request::GetSettings);
-    assert_eq!(r.colors("A"), look);
-    set_settings(&r, |s| s.lock_light = false);
-    assert_eq!(registrations(&r).last(), Some(&false));
 }
 
 #[test]
@@ -791,6 +1067,75 @@ fn a_key_set_to_another_lights_where_it_was_pressed() {
     r.wait_for("its release", |r| lit(r).is_empty());
 }
 
+#[test]
+fn a_lock_whose_frame_finds_the_board_gone_is_shown_when_it_is_back() {
+    let r = one_board();
+    set_settings(&r, |s| s.lock_light = true);
+    let look = r.colors("A");
+    r.fake.state().drop_writes = 1;
+    let round = r.host.needs.lock().unwrap().lock_round;
+    r.engine.board_event(lock_event(round, &[(PID, &[(0, 0)])]));
+    // Nothing else is asked of the engine: its own retry has to bring the frame.
+    r.wait_for("the frame to be written again", |r| {
+        r.colors("A") == first_dark(&look)
+    });
+}
+
+#[test]
+fn a_lock_shows_on_its_own_board_and_on_neither_of_two_of_one_model() {
+    let mut other = board("B", "ansi", LayoutStatus::Exact);
+    other.pid = OTHER_PID;
+    let r = Rig::new(vec![
+        board("A", "ansi", LayoutStatus::Exact),
+        other,
+        board("C", "ansi", LayoutStatus::Exact),
+    ]);
+    r.plug("A");
+    r.plug("B");
+    set_settings(&r, |s| s.lock_light = true);
+    let look = r.colors("A");
+    let dark = first_dark(&look);
+    let place: &[(u8, u8)] = &[(0, 0)];
+    r.locks(&[(PID, &[]), (OTHER_PID, place)]);
+    assert_eq!((r.colors("A"), r.colors("B")), (look.clone(), dark.clone()));
+    r.locks(&[(PID, place), (OTHER_PID, place)]);
+    assert_eq!(r.colors("A"), dark);
+
+    // C is a second board of A's model: which of them is which cannot be told.
+    r.plug("C");
+    assert_eq!((r.colors("A"), r.colors("C")), (look.clone(), look.clone()));
+    r.locks(&[(PID, place), (OTHER_PID, place), (PID, &[(0, 1)])]);
+    assert_eq!((r.colors("A"), r.colors("C")), (look.clone(), look.clone()));
+    assert_eq!(r.colors("B"), dark, "the other model is told apart");
+
+    // C goes: A's lock is the window's to keep, and the engine forgets nothing by itself.
+    r.locks(&[(PID, place), (OTHER_PID, place)]);
+    r.unplug("C");
+    assert_eq!(r.colors("A"), dark);
+}
+
+#[test]
+fn without_its_light_a_key_lock_neither_wakes_a_dark_board_nor_is_kept() {
+    let r = one_board();
+    let look = r.colors("A");
+    sleeping(&r, 0, 1);
+    idle_for(&r, 1);
+    settle(&r);
+    assert!(dark(&r.colors("A")));
+    let from = writes(&r);
+    let mut event = lock_event(0, &[(PID, &[(0, 0)])]);
+    let BoardEvent::Locks { pressed, .. } = &mut event else {
+        unreachable!("a lock event")
+    };
+    *pressed = Some(((VID, PID), (0, 0)));
+    r.engine.board_event(event);
+    r.devices();
+    assert!(!r.host.needs.lock().unwrap().locks);
+    assert!(!r.engine.armed(), "nothing fades back");
+    assert_eq!(writes(&r), from);
+    set_settings(&r, |s| s.lock_light = true);
+    r.wait_for("the light, with no lock", |r| r.colors("A") == look);
+}
 #[test]
 fn raw_input_is_registered_only_while_something_needs_keys() {
     let r = one_board();
@@ -1114,6 +1459,81 @@ fn a_fade_writes_no_more_often_than_the_board_takes_frames() {
     }
 }
 
+/// A rescan sends the frame again, between two steps of a fade: the next step waits from there.
+#[test]
+fn a_frame_sent_again_during_a_fade_keeps_the_boards_frame_rate() {
+    let mut slow = board("A", "ansi", LayoutStatus::Exact);
+    slow.max_fps = 4;
+    // A fade of 20 s: no stall of this test outlasts it.
+    let unit = Duration::from_secs(600);
+    let r = Rig::with_sleep_unit(vec![slow], unit);
+    r.plug("A");
+    sleeping(&r, 0, 1);
+    r.engine.pass(unit);
+    // To the middle of the fade, where every step changes the light.
+    r.engine.pass(unit / 60);
+    let from = writes(&r);
+    wait_for_writes(&r, from, 1);
+    let step = r.fake.last_write("A").unwrap().at;
+    // Well into the wait for the next one.
+    r.wait_for("half a step", |_| {
+        step.elapsed() > Duration::from_millis(150)
+    });
+    r.plug("A");
+    // Only the frame sent again is a still one while the fade goes on.
+    let after_again = |r: &Rig| {
+        let all = r.fake.writes_to("A");
+        let again = all.iter().skip(from).position(|w| w.still)? + from;
+        Some(all.get(again + 1)?.at - all[again].at)
+    };
+    r.wait_for("the next step", |r| after_again(r).is_some());
+    let gap = after_again(&r).unwrap();
+    assert!(
+        gap >= Duration::from_millis(240),
+        "two writes {gap:?} apart"
+    );
+}
+
+/// A sleep unit whose fades outlast any stall of a test: they end only when the test moves the time on.
+const LONG_UNIT: Duration = Duration::from_secs(3600);
+
+/// A colour that is dragged makes the scene anew at every step; the board's frame rate holds all the same.
+#[test]
+fn a_look_changed_during_a_fade_keeps_the_boards_frame_rate_and_the_last_one_arrives() {
+    let mut slow = board("A", "ansi", LayoutStatus::Exact);
+    slow.max_fps = 10;
+    let r = Rig::with_sleep_unit(vec![slow], LONG_UNIT);
+    r.plug("A");
+    sleeping(&r, 1, 0);
+    let paint = |color| {
+        let layer = Layer::new(EffectSpec::Static {
+            colors: vec![color],
+            direction: Default::default(),
+            settings: Default::default(),
+        });
+        show(&r, vec![layer], None);
+    };
+    paint(RED);
+    let from = writes(&r);
+    r.engine.pass(LONG_UNIT);
+    // The first of these brings the light back, and all of them come while it does.
+    for color in [GREEN, BLUE, RED, GREEN, BLUE] {
+        paint(color);
+    }
+    // The fade comes to its end, and one more change follows right behind its last frame.
+    r.engine.pass(LONG_UNIT / 30);
+    settle(&r);
+    assert_eq!(r.colors("A"), vec![BLUE; 4], "held back, then sent");
+    paint(RED);
+    settle(&r);
+    assert_eq!(r.colors("A"), vec![RED; 4], "the last one");
+    let all = r.fake.writes_to("A");
+    for pair in all[from..].windows(2) {
+        let gap = pair[1].at - pair[0].at;
+        assert!(gap >= Duration::from_millis(90), "two writes {gap:?} apart");
+    }
+}
+
 #[test]
 fn a_resting_keyboard_gets_the_sleep_light_in_one_still_write() {
     let r = one_board();
@@ -1142,6 +1562,24 @@ fn a_resting_keyboard_gets_the_sleep_light_in_one_still_write() {
     assert!(r.fake.writes_to("A").iter().skip(from).all(|w| !w.still));
 }
 
+/// The board is gone as the fade's dark frame reaches it, with no word from USB: only the engine's retry brings it
+/// back.
+#[test]
+fn a_board_lost_as_it_goes_dark_comes_back_lit() {
+    let r = one_board();
+    let look = r.colors("A");
+    sleeping(&r, 0, 1);
+    // Armed before the fade starts: the board takes light until the fade first writes none.
+    r.fake.state().drop_dark = true;
+    r.engine.pass(UNIT);
+    // The fade ends by itself: moving the time on again could start a round that sees the board gone.
+    r.wait_for("the dark frame to fail", |r| !r.fake.state().drop_dark);
+    // No request is sent meanwhile: the round after one would see the board gone by itself.
+    r.wait_for("the retry and all it brings", |r| !r.engine.armed());
+    assert_eq!(r.device("A").status, DeviceStatus::Ready);
+    assert_eq!(r.colors("A"), look);
+}
+
 #[test]
 fn a_screen_that_only_dimmed_does_not_wake_the_keyboard() {
     let r = asleep(|s| s.wake_screen = true);
@@ -1158,6 +1596,30 @@ fn after_the_pc_slept_the_frame_goes_out_again() {
     r.engine.armed();
     assert_eq!(frames(&r, from), [look]);
     assert_eq!(r.fake.state().forgotten, 1, "also past what was last sent");
+}
+
+#[test]
+fn after_the_pc_slept_a_test_pattern_goes_out_again() {
+    let check = Rig::new(vec![board("A", "ansi", LayoutStatus::Guessed)]);
+    check.plug("A");
+    let device = Rig::id("A");
+    let started = check.req(Request::StartLayoutCheck { device });
+    assert!(matches!(started, Response::LayoutCheck(_)), "{started:?}");
+    let (calibration, _) = caps_board();
+    let show = Request::ShowCalibration {
+        device: Rig::id("A"),
+        pattern: CalibrationPattern::Uniform { uv: [0.5, 0.5] },
+        plain: vec![],
+    };
+    assert_eq!(calibration.req(show), Response::Ok);
+
+    for r in [check, calibration] {
+        settle(&r);
+        let (shown, from) = (r.fake.last_write("A").unwrap(), writes(&r));
+        r.engine.power(PowerEvent::Resumed);
+        r.engine.armed();
+        assert_eq!(r.fake.writes_to("A").split_off(from), [shown]);
+    }
 }
 
 #[test]
@@ -1178,6 +1640,23 @@ fn quitting_while_dim_or_dark_leaves_the_look_at_full() {
         let last = r.fake.last_write("A").unwrap();
         assert_eq!((last.colors, last.still), (look, true), "after {units}");
     }
+}
+
+#[test]
+fn quitting_tries_again_when_the_board_does_not_take_the_full_light() {
+    let r = one_board();
+    let look = r.colors("A");
+    set_settings(&r, |s| {
+        s.sleep = true;
+        s.dim_after = 0;
+        s.off_after = 1;
+        s.on_exit = OnExit::Keep;
+    });
+    idle_for(&r, 1);
+    settle(&r);
+    r.fake.state().drop_writes = 1;
+    r.engine.shutdown();
+    assert_eq!(r.colors("A"), look);
 }
 
 #[test]
@@ -1209,15 +1688,17 @@ fn a_held_key_keeps_the_light_as_long_as_windows_says_it_is_held() {
     let look = r.colors("A");
     sleeping(&r, 0, 1);
     r.engine.pressed();
-    r.wait_for("Windows to be asked", |r| {
-        *r.host.held_checks.lock().unwrap() > 0
-    });
     for _ in 0..3 {
         idle_for(&r, 6);
         r.engine.still_held();
     }
     settle(&r);
     assert_eq!(r.colors("A"), look, "held for 18 units");
+    assert_eq!(
+        *r.host.held_checks.lock().unwrap(),
+        0,
+        "the input window asks about a key it does not name"
+    );
     r.engine.all_up();
     idle_for(&r, 2);
     settle(&r);
