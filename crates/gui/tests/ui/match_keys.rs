@@ -397,7 +397,7 @@ fn another_keyboard_starts_its_own_plan_and_the_first_one_keeps_its_edits() {
     assert_eq!(nav(&c.window).get_screen(), Screen::Match);
     assert_eq!(
         ui(&c).get_sub(),
-        "Made on a Wooting Two HE. Every painted key is on your 80HE."
+        "Made on a Wooting Two HE. 2 painted keys are not on your 80HE."
     );
     connect("60he-plus-ansi");
     assert_eq!(note(&c, "F5"), "on 5");

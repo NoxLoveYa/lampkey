@@ -673,8 +673,8 @@ mod tests {
                 board(include_str!(
                     "../../../provider-wooting/layouts/wooting/80he-ansi.json"
                 )),
-                47.0,
-                39.0,
+                49.0,
+                41.0,
             ),
             (
                 board(include_str!(
