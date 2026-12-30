@@ -5,6 +5,7 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
+    mem,
     sync::mpsc::TryRecvError,
     time::{Duration, Instant},
 };
@@ -30,6 +31,8 @@ struct Watch {
     asked: Option<Asked>,
     /// The next question is for the keys, not for the profile.
     stale: bool,
+    /// The keys are asked for once more after the question under way, which may have read what is old by now.
+    again: bool,
     next: Instant,
     /// Questions in a row without an answer. At two the map is dropped.
     failures: u8,
@@ -60,10 +63,10 @@ struct Asked {
 
 impl Watch {
     /// What the board told may be old: it is dropped, and the keys are asked for again.
-    fn outdate(&mut self) {
+    fn outdate(&mut self, now: Instant) {
         (self.map, self.asked) = (None, None);
         self.stale = true;
-        self.next = Instant::now();
+        self.next = now;
     }
 
     fn failed(&mut self) {
@@ -74,45 +77,78 @@ impl Watch {
     }
 }
 
+/// The time the deadlines are held against, in tests: it stands still but for [`Legends::age`], so that none passes by
+/// itself.
+#[cfg(test)]
+struct Clock(Instant);
+
+#[cfg(test)]
+impl Default for Clock {
+    fn default() -> Self {
+        Self(Instant::now())
+    }
+}
+
 #[derive(Default)]
-pub struct Legends(Option<Watch>);
+pub struct Legends {
+    watch: Option<Watch>,
+    #[cfg(test)]
+    clock: Clock,
+}
 
 impl Legends {
     /// Whether a window shows the labels of a board.
     pub fn watching(&self) -> bool {
-        self.0.is_some()
+        self.watch.is_some()
+    }
+
+    #[cfg(not(test))]
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    #[cfg(test)]
+    fn now(&self) -> Instant {
+        self.clock.0
+    }
+
+    /// When the engine, which waits by the real time, has to wake for `due`.
+    #[cfg(not(test))]
+    fn wake_for(&self, due: Instant) -> Instant {
+        due
+    }
+
+    #[cfg(test)]
+    fn wake_for(&self, due: Instant) -> Instant {
+        Instant::now() + due.saturating_duration_since(self.now())
     }
 
     /// The window of `client` is gone, or shows the preview no more. A question under way is called off.
     pub fn unwatch(&mut self, client: u64) {
-        if self.0.as_ref().is_some_and(|w| w.client.id == client) {
-            self.0 = None;
+        if self.watch.as_ref().is_some_and(|w| w.client.id == client) {
+            self.watch = None;
         }
     }
 
     /// The PC slept or the session was locked.
     pub fn outdate(&mut self) {
-        if let Some(watch) = &mut self.0 {
-            watch.outdate();
+        let now = self.now();
+        if let Some(watch) = &mut self.watch {
+            watch.outdate(now);
         }
     }
 
     /// `board` was unplugged.
     pub fn forget(&mut self, board: &DeviceId) {
-        if self.0.as_ref().is_some_and(|w| &w.device == board) {
+        if self.watch.as_ref().is_some_and(|w| &w.device == board) {
             self.outdate();
         }
     }
 
-    /// Tests move the time on by making all that happened older.
+    /// Tests move the time on.
     #[cfg(test)]
     pub fn age(&mut self, by: Duration) {
-        if let Some(watch) = &mut self.0 {
-            watch.next -= by;
-            if let Some(asked) = &mut watch.asked {
-                asked.at -= by;
-            }
-        }
+        self.clock.0 += by;
     }
 }
 
@@ -128,7 +164,11 @@ fn labels(layout: &Layout, map: &KeyMap) -> Labels {
                 Some(id) => {
                     let on_board = layout.key(id).map(|k| k.label.clone());
                     let on_cap = on_board.filter(|label| !label.is_empty());
-                    on_cap.unwrap_or_else(|| name(id))
+                    let text = on_cap.unwrap_or_else(|| name(id));
+                    match apart(id) {
+                        Some(which) if text == key.label => format!("{which} {text}"),
+                        _ => text,
+                    }
                 }
                 // A key of HID that no keyboard here has, such as `F13`.
                 None => "?".to_owned(),
@@ -138,6 +178,23 @@ fn labels(layout: &Layout, map: &KeyMap) -> Labels {
         (label != key.label).then_some((key.id, label))
     })
     .collect()
+}
+
+/// What goes before the label of `id` on a cap that reads the same, as another key has the same words there.
+fn apart(id: KeyId) -> Option<&'static str> {
+    use KeyId::*;
+    Some(match id {
+        ShiftLeft | ControlLeft | AltLeft | MetaLeft => "L",
+        ShiftRight | ControlRight | AltRight | MetaRight => "R",
+        Numpad0 | Numpad1 | Numpad2 | Numpad3 | Numpad4 | Numpad5 | Numpad6 | Numpad7 | Numpad8
+        | Numpad9 | NumpadDecimal | NumpadDivide | NumpadMultiply | NumpadSubtract | NumpadAdd => {
+            "Num"
+        }
+        Digit0 | Digit1 | Digit2 | Digit3 | Digit4 | Digit5 | Digit6 | Digit7 | Digit8 | Digit9
+        | Minus | Period | Slash => "Main",
+        IntlBackslash => "ISO",
+        _ => return None,
+    })
 }
 
 /// The label of a key the board has no cap for, as the layouts of larger boards have it.
@@ -193,11 +250,13 @@ impl Engine {
         if self.find(&device).is_none() {
             return Response::Error("no such keyboard".into());
         }
-        let now = Instant::now();
-        match &mut self.legends.0 {
+        let now = self.legends.now();
+        match &mut self.legends.watch {
             Some(watch) if watch.client.id == client.id && watch.device == device => {
-                // Keys that are on their way are new enough.
-                if !matches!(&watch.asked, Some(a) if matches!(a.question, Question::Keys(_))) {
+                // Keys that are on their way may have been read before the user's last change. One question at a time.
+                if matches!(&watch.asked, Some(a) if matches!(a.question, Question::Keys(_))) {
+                    watch.again = true;
+                } else {
                     (watch.asked, watch.stale, watch.next) = (None, true, now);
                 }
                 watch.sent = None;
@@ -209,6 +268,7 @@ impl Engine {
                     map: None,
                     asked: None,
                     stale: true,
+                    again: false,
                     next: now,
                     failures: 0,
                     sent: None,
@@ -221,7 +281,7 @@ impl Engine {
     /// Whether the watched board may be asked now: it is there, alone of its model, in no layout check or calibration,
     /// and the session is neither locked nor the display off.
     fn labels_askable(&self) -> bool {
-        let Some(watch) = &self.legends.0 else {
+        let Some(watch) = &self.legends.watch else {
             return false;
         };
         let live = self.live_of(&watch.device);
@@ -237,13 +297,15 @@ impl Engine {
 
     /// When the board is to be asked, or its question is overdue. `None` while nothing is to be asked.
     pub(super) fn next_legends(&self) -> Option<Instant> {
-        let watch = self.legends.0.as_ref().filter(|_| self.labels_askable())?;
-        Some(watch.asked.as_ref().map_or(watch.next, |a| a.at + EXPIRY))
+        let watch = self.legends.watch.as_ref();
+        let watch = watch.filter(|_| self.labels_askable())?;
+        let due = watch.asked.as_ref().map_or(watch.next, |a| a.at + EXPIRY);
+        Some(self.legends.wake_for(due))
     }
 
     /// Takes the answer of the watched board, asks it what is due, and tells the window what changed.
     pub(super) fn update_legends(&mut self) {
-        let Some(watch) = &self.legends.0 else {
+        let Some(watch) = &self.legends.watch else {
             return;
         };
         let device = watch.device.clone();
@@ -251,8 +313,8 @@ impl Engine {
         let layout = self.live_of(&device).map(|live| live.layout.id.clone());
         let lost = layout.is_none() || self.alone(&device).is_none();
         let askable = self.labels_askable();
-        let now = Instant::now();
-        let Some(watch) = &mut self.legends.0 else {
+        let now = self.legends.now();
+        let Some(watch) = &mut self.legends.watch else {
             return;
         };
         let other = |of: &String| Some(of) != layout.as_ref();
@@ -260,7 +322,7 @@ impl Engine {
             || watch.map.as_ref().is_some_and(|m| other(&m.layout))
             || watch.asked.as_ref().is_some_and(|a| other(&a.layout))
         {
-            watch.outdate();
+            watch.outdate(now);
         }
         if !askable {
             // Dropping the question calls it off.
@@ -303,6 +365,9 @@ impl Engine {
                 },
             }
         }
+        if watch.asked.is_none() && mem::take(&mut watch.again) {
+            (watch.stale, watch.next) = (true, now);
+        }
         if watch.asked.is_none() && watch.next <= now {
             watch.next = now + EVERY;
             let stale = watch.stale || watch.map.is_none();
@@ -340,12 +405,12 @@ impl Engine {
     /// Sends the window the labels of the board it shows, when they are not those it has: those of its `Fn` layer
     /// while `Fn` is held on it.
     pub(super) fn publish_labels(&mut self) {
-        let Some(watch) = &self.legends.0 else {
+        let Some(watch) = &self.legends.watch else {
             return;
         };
         let board = self.alone(&watch.device);
         let fn_held = board.is_some_and(|usb| self.signs.fn_down_on(usb));
-        let Some(watch) = &mut self.legends.0 else {
+        let Some(watch) = &mut self.legends.watch else {
             return;
         };
         let labels = watch.map.as_ref().map_or_else(Labels::new, |map| {
@@ -400,5 +465,24 @@ mod tests {
         assert!(labels(&layout, &KeyMap::new()).is_empty());
         assert_eq!(name(F5), "F5");
         assert_eq!(name(Numpad4), "4");
+    }
+
+    #[test]
+    fn a_key_set_to_another_with_the_same_words_is_told_apart() {
+        use KeyId::*;
+        let keys = [ShiftLeft, ShiftRight, Digit1];
+        let mut layout = crate::engine::fake::layout("row", led_core::LayoutVariant::Ansi, &keys);
+        for (key, label) in layout.keys.iter_mut().zip(["Shift", "Shift", "1"]) {
+            key.label = label.into();
+        }
+        let cell = |i: usize| layout.keys[i].matrix;
+        let map = vec![
+            (cell(0), KeyUse::Key(0xE5)), // the right Shift
+            (cell(1), KeyUse::Key(0xE5)), // as it is
+            (cell(2), KeyUse::Key(0x59)), // the 1 of a numpad this board lacks
+        ];
+        let expected = [(ShiftLeft, "R Shift"), (Digit1, "Num 1")];
+        let expected = expected.map(|(key, label)| (key, label.to_owned()));
+        assert_eq!(labels(&layout, &map), Labels::from(expected));
     }
 }

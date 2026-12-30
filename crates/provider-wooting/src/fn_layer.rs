@@ -79,15 +79,15 @@ fn of_the_active_profile<T>(
 fn read_keys(port: &mut dyn HidPort) -> io::Result<KeySetup> {
     of_the_active_profile(port, |port, (profile, number)| {
         for form in FORMS {
-            let Some(mut rows) = layer(port, form, profile, 0)? else {
+            let Some(rows) = layer(port, form, profile, 0)? else {
                 continue;
             };
-            let with_fn = layer(port, form, profile, FN_LAYER)?.unwrap_or_default();
-            // The two layers of a board are never the same: see `both`.
+            let mut with_fn = layer(port, form, profile, FN_LAYER)?.unwrap_or_default();
+            // The two layers of a board are never the same, so the second answer is in doubt: see `both`.
             if with_fn == rows
-                && let Some(again) = layer(port, form, profile, 0)?
+                && let Some(again) = layer(port, form, profile, FN_LAYER)?
             {
-                rows = again;
+                with_fn = again;
             }
             let uses = |rows: &[Vec<Binding>]| cells(rows, |_, _, &binding| key_use(binding));
             return Ok(KeySetup {

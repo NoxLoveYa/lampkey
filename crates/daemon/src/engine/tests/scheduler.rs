@@ -1011,9 +1011,17 @@ fn labels_are_asked_for_only_while_a_board_is_shown_and_read_again_for_another_p
             device: Rig::id("A"),
         })
     };
+    // The board answers what it was asked, and what the window is told then.
+    let answer = || {
+        // After what was sent before, so that its questions are there to be answered.
+        r.engine.pass(Duration::ZERO);
+        r.host.finish_labels(true);
+        labels(&r)
+    };
+    // The next poll, answered.
     let later = || {
         r.engine.pass(EVERY);
-        labels(&r)
+        answer()
     };
 
     set("Mute");
@@ -1022,14 +1030,16 @@ fn labels_are_asked_for_only_while_a_board_is_shown_and_read_again_for_another_p
     later();
     assert!(asked().is_empty(), "no board is shown");
     assert_eq!(shown(), Response::Ok);
-    assert_eq!(labels(&r), told("Mute"));
+    assert_eq!(answer(), told("Mute"));
     assert_eq!(asked(), [true]);
     // The same profile: only its number is asked for, and nothing is told.
     assert_eq!(later(), None);
     assert_eq!(asked(), [false]);
     set("P1");
     r.host.profile.store(1, Ordering::SeqCst);
-    assert_eq!(later(), told("P1"));
+    // Another number: the keys are asked for at once.
+    assert_eq!(later(), None);
+    assert_eq!(answer(), told("P1"));
     assert_eq!(asked(), [false, true]);
 
     // Back from the vendor's app, in the same profile: the keys are asked for anew. While `Fn` is held, its layer's
@@ -1037,7 +1047,7 @@ fn labels_are_asked_for_only_while_a_board_is_shown_and_read_again_for_another_p
     set("Fn");
     *r.host.fn_map.lock().unwrap() = vec![((0, 0), KeyUse::Named("Stop"))];
     assert_eq!(shown(), Response::Ok);
-    assert_eq!(labels(&r), told("Fn"));
+    assert_eq!(answer(), told("Fn"));
     r.fn_held(&[PID]);
     assert_eq!(labels(&r), told("Stop"));
     assert!(r.host.fn_asked.lock().unwrap().is_empty(), "no light");
@@ -1045,25 +1055,44 @@ fn labels_are_asked_for_only_while_a_board_is_shown_and_read_again_for_another_p
     assert_eq!(labels(&r), told("Fn"));
     asked();
 
+    // Back again while a read is under way, which may be from before the last change: another one follows it, and
+    // none beside it.
+    assert_eq!(shown(), Response::Ok);
+    set("Home");
+    assert_eq!(shown(), Response::Ok);
+    assert_eq!(shown(), Response::Ok);
+    assert_eq!(asked(), [true]);
+    assert_eq!(answer(), told("Fn"));
+    assert_eq!(asked(), [true]);
+    assert_eq!(answer(), told("Home"));
+    assert!(asked().is_empty());
+    set("Fn");
+    assert_eq!(shown(), Response::Ok);
+    assert_eq!(answer(), told("Fn"));
+
     // A second board of its model: which is which cannot be told.
     r.plug("C");
     assert_eq!(labels(&r), none());
+    asked();
     later();
     assert!(asked().is_empty());
     r.unplug("C");
-    assert_eq!(labels(&r), told("Fn"));
+    assert_eq!(answer(), told("Fn"));
 
     // Unplugged, nothing is kept.
     r.unplug("A");
     assert_eq!(labels(&r), none());
     r.plug("A");
-    assert_eq!(labels(&r), told("Fn"));
+    assert_eq!(answer(), told("Fn"));
 
     // One question without an answer keeps the labels, a second one in a row drops them.
-    r.host.labels_fail.store(true, Ordering::SeqCst);
-    assert_eq!(later(), None);
-    assert_eq!(later(), none());
-    r.host.labels_fail.store(false, Ordering::SeqCst);
+    let unanswered = || {
+        r.engine.pass(EVERY);
+        r.host.finish_labels(false);
+        labels(&r)
+    };
+    assert_eq!(unanswered(), None);
+    assert_eq!(unanswered(), none());
     assert_eq!(later(), told("Fn"));
     asked();
 
@@ -1073,7 +1102,7 @@ fn labels_are_asked_for_only_while_a_board_is_shown_and_read_again_for_another_p
     assert!(asked().is_empty());
     set("P2");
     r.engine.power(PowerEvent::SessionUnlocked);
-    assert_eq!(labels(&r), told("P2"));
+    assert_eq!(answer(), told("P2"));
     assert_eq!(asked(), [true]);
 
     // Nor once the window shows the keyboard no more.

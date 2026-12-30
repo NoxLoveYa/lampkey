@@ -526,14 +526,39 @@ pub struct RecordingHost {
     pub profile: AtomicU32,
     /// What the boards were asked for the labels: `true` for the keys, `false` for the profile.
     pub labels_asked: Mutex<Vec<bool>>,
-    /// Those questions get no answer.
-    pub labels_fail: AtomicBool,
+    /// Those of them that wait for [`Self::finish_labels`].
+    pub labels_waiting: Mutex<Vec<LabelQuestion>>,
     /// The boards do not answer by themselves: each question is kept in `fn_waiting`.
     pub fn_slow: AtomicBool,
     pub fn_waiting: Mutex<Vec<Question>>,
     /// How many questions about Caps Lock still get the answer from before `caps` changed: Windows is late.
     pub caps_late: AtomicUsize,
     pub notices: Mutex<Vec<Notice>>,
+}
+
+/// A question for the labels that a test has yet to end: with the answer read as it was asked, or without one.
+pub type LabelQuestion = Box<dyn FnOnce(bool) + Send>;
+
+impl RecordingHost {
+    /// The boards answer what they were asked for the labels, or let it end without an answer.
+    pub fn finish_labels(&self, answers: bool) {
+        let waiting = std::mem::take(&mut *self.labels_waiting.lock().unwrap());
+        waiting.into_iter().for_each(|finish| finish(answers));
+    }
+
+    fn keep_question<T: Send + 'static>(&self, value: T, answered: Answered) -> Pending<T> {
+        let (answer, _, pending) = Pending::channel();
+        let finish = move |answers: bool| {
+            if answers {
+                // Nobody waits for one that was called off.
+                let _ = answer.send(value);
+            }
+            drop(answer);
+            answered();
+        };
+        self.labels_waiting.lock().unwrap().push(Box::new(finish));
+        pending
+    }
 }
 
 /// A question about the `Fn` layer that a test has yet to answer.
@@ -601,18 +626,12 @@ impl Host for RecordingHost {
         answered: Answered,
     ) -> Option<Pending<KeySetup>> {
         self.labels_asked.lock().unwrap().push(true);
-        let (answer, _, pending) = Pending::channel();
         let setup = KeySetup {
             profile: self.profile.load(Ordering::SeqCst),
             keys: self.key_map.lock().unwrap().clone(),
             with_fn: self.fn_map.lock().unwrap().clone(),
         };
-        if !self.labels_fail.load(Ordering::SeqCst) {
-            answer.send(setup).unwrap();
-        }
-        drop(answer);
-        answered();
-        Some(pending)
+        Some(self.keep_question(setup, answered))
     }
 
     fn read_profile(
@@ -622,13 +641,8 @@ impl Host for RecordingHost {
         answered: Answered,
     ) -> Option<Pending<u32>> {
         self.labels_asked.lock().unwrap().push(false);
-        let (answer, _, pending) = Pending::channel();
-        if !self.labels_fail.load(Ordering::SeqCst) {
-            answer.send(self.profile.load(Ordering::SeqCst)).unwrap();
-        }
-        drop(answer);
-        answered();
-        Some(pending)
+        let profile = self.profile.load(Ordering::SeqCst);
+        Some(self.keep_question(profile, answered))
     }
 
     fn fine_timer(&self, on: bool) {

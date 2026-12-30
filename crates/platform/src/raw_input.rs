@@ -516,6 +516,8 @@ mod imp {
     /// From a reader: `wParam` is its id, `lParam` the matrix place of a [`Stroke`]: the column, the row above it,
     /// above that 1 for a typed key, 0 for the key lock, and above that the low byte of its round.
     const WM_BOARD_STROKE: u32 = WM_APP + 5;
+    /// From a reader that reports each press from now on: `wParam` is its id.
+    const WM_BOARD_READY: u32 = WM_APP + 6;
     const BOARD_DOWN: LPARAM = 0x100;
     /// The waits before the key interfaces are tried again after a refused report left them shut: under 8 s in all.
     const RECHECK_MS: [u32; 5] = [250, 500, 1000, 2000, 4000];
@@ -1002,6 +1004,7 @@ mod imp {
             }
             Report::Lost(error) => (WM_BOARD_LOST, error as LPARAM),
             Report::Refused => (WM_BOARD_REFUSED, 0),
+            Report::Ready => (WM_BOARD_READY, 0),
         };
         // SAFETY: PostMessageW takes any handle value; a window that is gone makes it fail.
         unsafe { PostMessageW(hwnd as HWND, msg, id as WPARAM, lparam) != 0 }
@@ -1547,6 +1550,11 @@ mod imp {
                 });
                 0
             }
+            // It names no key, so nothing is asked about where the user is.
+            WM_BOARD_READY => {
+                with_state(|state| state.merge.ready(wparam as u32));
+                0
+            }
             WM_BOARD_REFUSED => {
                 with_state(|state| state.refused(wparam as u32));
                 0
@@ -1991,10 +1999,9 @@ mod imp {
                 s.device_path = |_| Some(PATH.to_owned());
                 s.physical = |_| Some(1);
                 s.merge.open(7, Some(1), USB);
-                // The board has named a key.
-                s.merge.board(7, (0, 4), KeyId::KeyA, true);
-                s.merge.board(7, (0, 4), KeyId::KeyA, false);
             });
+            // Its reader is ready, and it has named no key yet.
+            send(&window, WM_BOARD_READY, 7, 0);
             raw(KeyId::KeyB, false);
             assert_eq!(*seen.borrow(), []);
             handle_next(&window, WM_TIMER, WM_TIMER);

@@ -296,7 +296,7 @@ impl Hero {
     }
 
     fn set_keys(&mut self, selected: &[KeyId]) {
-        let keys = board_keys(&self.layout, selected).into_iter();
+        let keys = board_keys(&self.layout, selected, &BTreeMap::new()).into_iter();
         let keys: Vec<BoardKey> = keys
             .map(|k| BoardKey {
                 x: k.x,

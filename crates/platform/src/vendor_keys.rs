@@ -11,8 +11,9 @@
 //! or a lock screen must not be handled later, when the user is back. A reader that was told no is done.
 //!
 //! A new reader passes on no press before the board has said that no key is down: a key still held from a password
-//! typed where nothing may listen would be taken for a new press. A press of the key lock waits in the same way, on its
-//! own, for the board to say that no lock key is held.
+//! typed where nothing may listen would be taken for a new press. Once it has, it tells its owner that it is ready: the
+//! next press is one it passes on. A press of the key lock waits in the same way, on its own, for the board to say that
+//! no lock key is held.
 
 use led_core::{KeyId, KeyInterface, provider::UsbMatch};
 
@@ -298,6 +299,8 @@ pub(crate) mod imp {
         Key { usage: u8, at: (u8, u8), down: bool },
         /// A press that says something of the board's key lock, and the [`LockRound`] it was made in.
         Board(Stroke, u32),
+        /// The board has said that no plain key is down: from now on each press is told. Told once, before any.
+        Ready,
         /// The read failed with this OS error; the thread ends.
         Lost(i32),
         /// A change was read while it may not be used. It is dropped and the thread ends.
@@ -853,6 +856,8 @@ pub(crate) mod imp {
         // names may be held since before the reader was there: it is not passed on, and no press of the lock counted.
         // Each waits for its own, so a held `Fn` or lock key holds back no plain key.
         let (mut keys_ready, mut fn_ready, mut locks_ready) = (false, false, false);
+        // Whether the owner has taken the word of the first.
+        let mut said_ready = false;
         let file = file.as_raw_handle();
         // `stop` first: it wins when both are signalled.
         let handles = [stop.as_raw_handle(), ready.as_raw_handle()];
@@ -881,11 +886,13 @@ pub(crate) mod imp {
             // Most reports differ only in travel: then nothing is told. While the owner is behind, it is told again,
             // whether or not another report comes.
             let woke = loop {
-                let wait = if tell(&mut told, last, &mut untold, round.get(), report) {
-                    INFINITE
-                } else {
-                    RETRY_MS
-                };
+                if keys_ready && !said_ready {
+                    said_ready = report(Report::Ready);
+                }
+                // No press goes before that word.
+                let all_told = (said_ready || !keys_ready)
+                    && tell(&mut told, last, &mut untold, round.get(), report);
+                let wait = if all_told { INFINITE } else { RETRY_MS };
                 // SAFETY: two open event handles.
                 let woke = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, wait) };
                 if woke != WAIT_TIMEOUT {
@@ -1037,7 +1044,7 @@ pub(crate) mod imp {
                     move |r| match r {
                         Report::Key { usage, down, .. } => tx.send(Some((usage, down))).is_ok(),
                         // That a plain key typed at its place, for the key locks.
-                        Report::Board(..) => true,
+                        Report::Board(..) | Report::Ready => true,
                         Report::Lost(_) | Report::Refused => tx.send(None).is_ok(),
                     },
                 )
@@ -1079,7 +1086,7 @@ pub(crate) mod imp {
                             usage, down: true, ..
                         } => return tx.send(Some(usage)).is_ok(),
                         Report::Key { .. } => (Some(0), &releases),
-                        Report::Board(..) => return true,
+                        Report::Board(..) | Report::Ready => return true,
                         Report::Lost(_) | Report::Refused => (None, &losses),
                     };
                     tries.fetch_add(1, Ordering::Relaxed) > 0 && tx.send(told).is_ok()
@@ -1135,7 +1142,7 @@ pub(crate) mod imp {
                         taken.load(Ordering::SeqCst) && tx.send(Ok(stroke)).is_ok()
                     }
                     Report::Key { usage, down, .. } => tx.send(Err((usage, down))).is_ok(),
-                    Report::Lost(_) | Report::Refused => true,
+                    Report::Ready | Report::Lost(_) | Report::Refused => true,
                 },
             )
             .unwrap();
@@ -1184,7 +1191,7 @@ pub(crate) mod imp {
                 move |r| match r {
                     Report::Board(stroke, _) => tx.send(Ok(stroke)).is_ok(),
                     Report::Key { usage, down, .. } => tx.send(Err((usage, down))).is_ok(),
-                    Report::Lost(_) | Report::Refused => true,
+                    Report::Ready | Report::Lost(_) | Report::Refused => true,
                 },
             )
             .unwrap();
@@ -1241,7 +1248,7 @@ pub(crate) mod imp {
                 wanted,
                 move |r| match r {
                     Report::Key { usage, down, .. } => tx.send((usage, down)).is_ok(),
-                    Report::Board(..) | Report::Lost(_) | Report::Refused => true,
+                    Report::Board(..) | Report::Ready | Report::Lost(_) | Report::Refused => true,
                 },
             )
             .unwrap();
@@ -1268,7 +1275,8 @@ pub(crate) mod imp {
                 || true,
                 wanted(),
                 move |r| match r {
-                    Report::Key { usage, down, .. } => tx.send((usage, down)).is_ok(),
+                    Report::Key { usage, down, .. } => tx.send(Some((usage, down))).is_ok(),
+                    Report::Ready => tx.send(None).is_ok(),
                     Report::Board(..) | Report::Lost(_) | Report::Refused => true,
                 },
             )
@@ -1277,8 +1285,11 @@ pub(crate) mod imp {
             device.write_all(&[1, 0]).unwrap(); // full: the others may still be down
             device.write_all(&[0, 4]).unwrap();
             device.write_all(&[0, 0]).unwrap(); // all up
+            // Ready as the board says all up, before it has named any key.
+            let next = || rx.recv_timeout(Duration::from_secs(30));
+            assert_eq!(next(), Ok(None));
             device.write_all(&[0, 5]).unwrap();
-            assert_eq!(rx.recv_timeout(Duration::from_secs(30)), Ok((5, true)));
+            assert_eq!(next(), Ok(Some((5, true))));
         }
 
         #[test]

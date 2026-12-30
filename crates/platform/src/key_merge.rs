@@ -5,16 +5,19 @@
 //! places nothing: its keys count with Raw Input's, a key being down while any of them holds it.
 //!
 //! A board with an open interface sends each press twice. Its Raw Input press is dropped while the board holds the
-//! key, or when the board reported a press whose copy has not come yet. Nothing is remembered for longer: a key the
-//! interface stops reporting (another profile, an advanced key) keeps arriving through Raw Input. Releases are never
-//! dropped; one for a key Raw Input does not hold is nothing anyway.
+//! key, or when the board reported a press whose copy has not come yet. What was dropped stays dropped until its
+//! release, also when the interface is closed meanwhile, so that its repeats are no new presses. Nothing else is
+//! remembered for longer: a key the interface stops reporting (another profile, an advanced key) keeps arriving through
+//! Raw Input. Releases are never dropped; one for a key Raw Input does not hold is nothing anyway. One make of Raw
+//! Input is one press of a board at most: a second key that types the same is a press of its own.
 //!
 //! "Its" means the same physical device, not the same model. When Windows cannot tell the device, nothing is
 //! dropped: at worst a tap that is over before Raw Input delivers it counts twice, but no press is lost.
 //!
-//! The copy may also come first. It would then pass as a press with no place, and its board's report as a second one,
-//! so while places are wanted a press from a board that has been naming its keys is held back until the report claims
-//! it, or until two ticks of [`KeyMerge::flush`] have passed: a key the interface does not report is that much late.
+//! The copy may also come first. It would then pass as a press with no place, which lights the key it types, so while
+//! places are wanted a press from a board whose reader is ready ([`KeyMerge::ready`]) is held back until the report
+//! claims it, or until two ticks of [`KeyMerge::flush`] have passed: a key the interface does not report is that much
+//! late. A board that has named no key is given up on after [`PATIENCE`] of those, until it names one.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -27,6 +30,9 @@ use crate::{
     physical_device::PhysicalDevice,
     raw_input::{KeyTracker, side_vkey},
 };
+
+/// How many presses may wait in vain for a board that has named no key.
+const PATIENCE: u8 = 4;
 
 /// A plain key down on a board's interface.
 #[derive(Debug, Clone, Copy)]
@@ -50,8 +56,9 @@ struct Board {
     /// repeats are dropped too. With each the virtual key Windows knows it by, for the held check: that release may
     /// never come.
     swallowed: BTreeMap<(usize, KeyId), u16>,
-    /// It has reported a key since it was opened.
-    named: bool,
+    /// For how many more presses that it does not report it is waited for: none before its reader is ready, then
+    /// [`PATIENCE`]. `None`: it has named a key, and is waited for every time.
+    patience: Option<u8>,
 }
 
 impl Board {
@@ -80,6 +87,8 @@ struct RawKeyboard {
     /// `None` when not known, or not asked because no board was open.
     device: Option<PhysicalDevice>,
     keys: KeyTracker,
+    /// The keys down whose make is a board's press already: it is no other's.
+    matched: BTreeSet<KeyId>,
 }
 
 /// A Raw Input press that waits for its board's report.
@@ -101,6 +110,8 @@ pub struct KeyMerge {
     raw: BTreeMap<usize, RawKeyboard>,
     boards: Vec<Board>,
     waiting: Vec<Waiting>,
+    /// Dropped copies whose board's interface was closed before their release, as in `Board::swallowed`.
+    orphaned: BTreeMap<(usize, KeyId), u16>,
 }
 
 impl KeyMerge {
@@ -113,8 +124,16 @@ impl KeyMerge {
             down: BTreeMap::new(),
             owed: BTreeSet::new(),
             swallowed: BTreeMap::new(),
-            named: false,
+            patience: Some(0),
         });
+    }
+
+    /// The reader of the interface `id` has read that no plain key is down: it reports the next press.
+    pub fn ready(&mut self, id: u32) {
+        let unready = |b: &&mut Board| b.id == id && b.patience == Some(0);
+        if let Some(board) = self.boards.iter_mut().find(unready) {
+            board.patience = Some(PATIENCE);
+        }
     }
 
     /// The interface is gone. Returns the presses that are up now because of it.
@@ -122,7 +141,8 @@ impl KeyMerge {
         let Some(at) = self.boards.iter().position(|b| b.id == id) else {
             return Vec::new();
         };
-        let board = self.boards.remove(at);
+        let mut board = self.boards.remove(at);
+        self.orphaned.append(&mut board.swallowed);
         let up = board.down.iter().filter_map(|(&cell, down)| {
             if down.placed {
                 Some(board.press(cell, down.key))
@@ -140,6 +160,7 @@ impl KeyMerge {
             board.swallowed.retain(|&(s, _), _| s != source);
         }
         self.waiting.retain(|w| w.source != source);
+        self.orphaned.retain(|&(s, _), _| s != source);
         let Some(keyboard) = self.raw.remove(&source) else {
             return Vec::new();
         };
@@ -158,20 +179,30 @@ impl KeyMerge {
         from: impl FnOnce() -> Option<PhysicalDevice>,
         placing: bool,
     ) -> Option<(KeyPress, KeyState)> {
-        let waits = |w: &&mut Waiting| w.source == source && w.key == key;
+        let same = |w: &Waiting| w.source == source && w.key == key;
         if is_break {
-            if let Some(waiting) = self.waiting.iter_mut().find(waits) {
+            // Only the latest of those that wait can still be down.
+            if let Some(waiting) = self.waiting.iter_mut().find(|w| same(w) && !w.released) {
                 waiting.released = true;
                 return None;
             }
+            self.orphaned.remove(&(source, key));
             for board in &mut self.boards {
                 board.swallowed.remove(&(source, key));
             }
             return self.hear(source, key, vkey, true);
         }
-        // A repeat of one that waits, or a second tap before it was passed on: they count as one.
-        if let Some(waiting) = self.waiting.iter_mut().find(waits) {
-            waiting.released = false;
+        match self.waiting.iter().rfind(|w| same(w)) {
+            // A repeat.
+            Some(waiting) if !waiting.released => return None,
+            // Another tap: it goes out, or is claimed, after the ones before it.
+            Some(&Waiting { device, .. }) => {
+                self.wait(source, device, key, vkey);
+                return None;
+            }
+            None => {}
+        }
+        if self.orphaned.contains_key(&(source, key)) {
             return None;
         }
         // A repeat changes nothing; the first copy of a dropped press settles what was owed.
@@ -190,20 +221,24 @@ impl KeyMerge {
             board.swallowed.insert((source, key), side_vkey(key, vkey));
             return None;
         }
-        let named = |b: &Board| b.device == device && b.named;
-        if let Some(device) = device.filter(|_| placing && self.boards.iter().any(named)) {
-            self.waiting.push(Waiting {
-                source,
-                device,
-                key,
-                vkey,
-                released: false,
-                ripe: false,
-            });
+        let waited_for = |b: &Board| b.device == device && b.patience != Some(0);
+        if let Some(device) = device.filter(|_| placing && self.boards.iter().any(waited_for)) {
+            self.wait(source, device, key, vkey);
             return None;
         }
         self.raw.entry(source).or_default().device = device;
         self.hear(source, key, vkey, false)
+    }
+
+    fn wait(&mut self, source: usize, device: PhysicalDevice, key: KeyId, vkey: u16) {
+        self.waiting.push(Waiting {
+            source,
+            device,
+            key,
+            vkey,
+            released: false,
+            ripe: false,
+        });
     }
 
     /// Whether a press waits for its board: [`Self::flush`] has to be called.
@@ -220,6 +255,13 @@ impl KeyMerge {
         self.waiting = stay;
         let mut out = Vec::new();
         for w in go {
+            for board in &mut self.boards {
+                if let Some(left) = &mut board.patience
+                    && board.device == Some(w.device)
+                {
+                    *left = left.saturating_sub(1);
+                }
+            }
             self.raw.entry(w.source).or_default().device = Some(w.device);
             out.extend(self.hear(w.source, w.key, w.vkey, false));
             if w.released {
@@ -240,6 +282,9 @@ impl KeyMerge {
         let was = self.is_down(key);
         let keyboard = self.raw.get_mut(&source)?;
         keyboard.keys.update(key, vkey, is_break)?;
+        if is_break {
+            keyboard.matched.remove(&key);
+        }
         self.change(key, was)
     }
 
@@ -270,13 +315,22 @@ impl KeyMerge {
             .iter()
             .position(|w| w.key == key && Some(w.device) == device)
             .map(|i| self.waiting.remove(i));
-        // Raw Input may have delivered this press already: from this board, or from who knows which.
-        let came = self
-            .raw
-            .values()
-            .any(|k| k.keys.holds(key) && (k.device.is_none() || k.device == device));
+        // Raw Input may have delivered this press already: from this board, or from who knows which. `held`: it holds
+        // the key, so no copy is to come. `came`: with a make that is no other press of a board, which makes it this one.
+        let (mut held, mut came) = (false, false);
+        if waited.is_none() {
+            for keyboard in self.raw.values_mut() {
+                let near = keyboard.device.is_none() || keyboard.device == device;
+                if near && keyboard.keys.holds(key) {
+                    held = true;
+                    came = came || keyboard.matched.insert(key);
+                }
+            }
+        }
+        let dropped = |&(_, k): &(usize, KeyId)| k == key;
+        let orphaned = self.orphaned.keys().any(dropped);
         let board = &mut self.boards[at];
-        board.named = true;
+        board.patience = None;
         match waited {
             Some(w) if !w.released => {
                 board
@@ -285,7 +339,7 @@ impl KeyMerge {
             }
             Some(_) => {}
             None => {
-                if !came && !board.swallowed.keys().any(|&(_, k)| k == key) {
+                if !held && !orphaned && !board.swallowed.keys().any(dropped) {
                     board.owed.insert(key);
                 }
             }
@@ -307,17 +361,18 @@ impl KeyMerge {
     pub fn raw_keys(&self) -> impl Iterator<Item = KeyId> {
         let kept = self.raw.values().flat_map(|k| k.keys.keys());
         let dropped = self.boards.iter().flat_map(|b| b.swallowed.keys());
-        kept.chain(dropped.map(|&(_, key)| key))
+        kept.chain(dropped.chain(self.orphaned.keys()).map(|&(_, key)| key))
     }
 
     /// [`KeyTracker::release_missing`], but a key a board still reports stays down. A dropped copy is forgotten by
     /// the same rule, or the next press Raw Input alone hears would be taken for its repeat.
     pub fn release_missing(&mut self, held: impl Fn(u16) -> bool) -> Vec<KeyId> {
-        let mut up: BTreeSet<KeyId> = self
-            .raw
-            .values_mut()
-            .flat_map(|k| k.keys.release_missing(&held))
-            .collect();
+        let mut up = BTreeSet::new();
+        for RawKeyboard { keys, matched, .. } in self.raw.values_mut() {
+            up.extend(keys.release_missing(&held));
+            matched.retain(|&key| keys.holds(key));
+        }
+        self.orphaned.retain(|_, &mut vkey| held(vkey));
         for Board {
             down, swallowed, ..
         } in &mut self.boards
@@ -361,6 +416,7 @@ impl KeyMerge {
         }
         self.raw.clear();
         self.waiting.clear();
+        self.orphaned.clear();
         down.into_iter().collect()
     }
 
@@ -467,14 +523,11 @@ mod tests {
     #[test]
     fn a_raw_input_press_that_comes_first_waits_for_its_board_and_goes_out_once() {
         let mut m = open();
-        // A board that has named no key holds nothing back.
+        // A board whose reader is not ready holds nothing back.
         assert_eq!(early(&mut m, WOOTING), plain(Down));
         assert_eq!(brk(&mut m, WOOTING), plain(Up));
-        board(&mut m, 1, true);
-        board(&mut m, 1, false);
-        make(&mut m, WOOTING);
-        brk(&mut m, WOOTING);
-        // Now it does, and the report claims the press.
+        m.ready(1);
+        // Now it does, from the first press on, and the report claims it.
         assert_eq!(early(&mut m, WOOTING), None);
         assert_eq!(early(&mut m, WOOTING), None, "a repeat");
         assert!(m.waits() && m.any_down());
@@ -503,6 +556,112 @@ mod tests {
         assert!(!m.any_down());
         // Another keyboard waits for nothing.
         assert_eq!(early(&mut m, OTHER), plain(Down));
+    }
+
+    /// The two ticks a press waits for at most.
+    fn ticks(m: &mut KeyMerge) -> Vec<(KeyPress, KeyState)> {
+        let mut out = m.flush();
+        out.extend(m.flush());
+        out
+    }
+
+    #[test]
+    fn a_board_that_names_no_key_is_given_up_on_until_it_does() {
+        let mut m = open();
+        m.ready(1);
+        for _ in 0..PATIENCE {
+            assert_eq!(early(&mut m, WOOTING), None);
+            assert_eq!(brk(&mut m, WOOTING), None);
+            assert_eq!(ticks(&mut m), [(W.into(), Down), (W.into(), Up)]);
+        }
+        assert_eq!(early(&mut m, WOOTING), plain(Down), "not for ever");
+        assert_eq!(brk(&mut m, WOOTING), plain(Up));
+        // One that has named a key is waited for, however many it does not report.
+        board(&mut m, 1, true);
+        board(&mut m, 1, false);
+        make(&mut m, WOOTING);
+        brk(&mut m, WOOTING);
+        for _ in 0..=PATIENCE {
+            assert_eq!(early(&mut m, WOOTING), None);
+            assert_eq!(brk(&mut m, WOOTING), None);
+            ticks(&mut m);
+        }
+        assert_eq!(early(&mut m, WOOTING), None);
+    }
+
+    #[test]
+    fn taps_inside_one_wait_are_each_a_press_claimed_in_their_order() {
+        let tap = [(KeyPress::from(W), Down), (W.into(), Up)];
+        let taps = |m: &mut KeyMerge| {
+            for _ in 0..2 {
+                assert_eq!(early(m, WOOTING), None);
+                assert_eq!(early(m, WOOTING), None, "a repeat");
+                assert_eq!(brk(m, WOOTING), None);
+            }
+        };
+        // The board does not report the key: both go out.
+        let mut m = open();
+        m.ready(1);
+        taps(&mut m);
+        assert_eq!(ticks(&mut m), [tap, tap].concat());
+        // It reports them: one each, and nothing is left.
+        taps(&mut m);
+        for _ in 0..2 {
+            assert_eq!(board(&mut m, 1, true), at(1, Down));
+            assert_eq!(board(&mut m, 1, false), at(1, Up));
+        }
+        assert!(!m.waits() && !m.any_down() && ticks(&mut m).is_empty());
+        // A third is still held as the report claims the ones before it.
+        taps(&mut m);
+        assert_eq!(early(&mut m, WOOTING), None);
+        for down in [true, false, true, false, true] {
+            board(&mut m, 1, down);
+        }
+        assert!(!m.waits());
+        assert_eq!(early(&mut m, WOOTING), None, "its repeat");
+        assert_eq!(brk(&mut m, WOOTING), None);
+        assert_eq!(board(&mut m, 1, false), at(1, Up));
+        assert!(!m.any_down());
+    }
+
+    #[test]
+    fn a_make_is_one_board_press_s_so_a_second_key_set_alike_is_not_hidden() {
+        // Raw Input came first and the press went out without a place, which the board's report then is.
+        let mut m = open();
+        assert_eq!(make(&mut m, WOOTING), plain(Down));
+        assert_eq!(board(&mut m, 1, true), None);
+        let second = (3, 4);
+        assert_eq!(m.board(1, second, W, true), Some((placed(1, second), Down)));
+        assert_eq!(m.board(1, second, W, false), Some((placed(1, second), Up)));
+        // The same make is not the next press's either, once the board has let go of the first.
+        assert_eq!(board(&mut m, 1, false), None, "Raw Input holds it");
+        assert_eq!(board(&mut m, 1, true), at(1, Down));
+        assert_eq!(brk(&mut m, WOOTING), plain(Up));
+        assert_eq!(board(&mut m, 1, false), at(1, Up));
+    }
+
+    #[test]
+    fn the_repeats_of_a_dropped_copy_stay_dropped_when_its_interface_is_closed() {
+        // Each way it ends.
+        let ends: [fn(&mut KeyMerge); 4] = [
+            |m| assert_eq!(brk(m, WOOTING), None),
+            |m| assert!(m.remove(WOOTING as usize).is_empty()),
+            |m| assert!(m.clear().is_empty()),
+            |m| assert!(m.release_missing(|_| false).is_empty()),
+        ];
+        for end in ends {
+            let mut m = open();
+            board(&mut m, 1, true);
+            assert_eq!(make(&mut m, WOOTING), None, "the copy");
+            assert_eq!(m.close(1), [placed(1, AT)]);
+            assert_eq!(make(&mut m, WOOTING), None, "a repeat");
+            assert!(m.release_missing(|vkey| vkey == 0x57).is_empty());
+            assert_eq!(make(&mut m, WOOTING), None, "still held");
+            assert!(m.raw_keys().eq([W]), "to be asked about");
+            end(&mut m);
+            assert_eq!(m.raw_keys().count(), 0);
+            assert_eq!(make(&mut m, WOOTING), plain(Down));
+        }
     }
 
     #[test]
