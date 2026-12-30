@@ -1,6 +1,6 @@
 //! The GUI process: connects to the daemon, shows the window, and ends when the window closes.
 
-use std::{cell::RefCell, error::Error, rc::Rc};
+use std::{cell::RefCell, error::Error, rc::Rc, time::Duration};
 
 use led_core::{
     APP_VERSION,
@@ -57,6 +57,8 @@ pub use switches::online::{Fetched, Fetcher, SwitchSetup};
 const REPO_URL: &str = "https://github.com/NoxLoveYa/lampkey";
 const LICENSE: &str = "MIT OR Apache-2.0";
 const RESTART: &str = "Restart Lampkey: the running tray app is a different version";
+/// How long the end of the GUI waits for the daemon to answer the last edits.
+const LAST_ANSWER: Duration = Duration::from_secs(1);
 
 thread_local! {
     /// The controller, reachable from the closures `invoke_from_event_loop` runs on the UI thread.
@@ -137,9 +139,11 @@ pub fn run(launch: Launch, answered: impl FnOnce()) -> Result<(), Box<dyn Error>
             });
         });
     })?;
+    let client = Rc::new(client);
+    let sender = client.clone();
     let app = App::new(
         &window,
-        Rc::new(move |request, tag| client.send(request, tag)),
+        Rc::new(move |request, tag| sender.send(request, tag)),
         Rc::new(host::Native),
     );
     // The same protocol, another version of the app: everything works, and a restart is still worth a line.
@@ -186,19 +190,29 @@ pub fn run(launch: Launch, answered: impl FnOnce()) -> Result<(), Box<dyn Error>
 
     // Logging off or shutting down, Windows may end the process without the event loop ever returning.
     let weak = Rc::downgrade(&app);
+    let last = client.clone();
     let _end_session = platform::system_events::install_end_session(Box::new(move || {
         if let Some(app) = weak.upgrade() {
-            app.keep_edits();
+            keep_edits(&app, &last);
         }
     }))
     .inspect_err(|e| log::warn!("the last edits may be lost at log off: {e}"));
 
     let ran = window.run();
     // The window is closed, or the daemon went away: what was typed last is written before the process ends.
-    app.keep_edits();
+    keep_edits(&app, &client);
     APP.with(|slot| slot.borrow_mut().take());
     ran?;
     Ok(())
+}
+
+/// The last edits, out of the app and to the daemon. At log off Windows ends this process before the daemon's
+/// (`platform::system_events::end_after_other_programs`), so the daemon is there to answer.
+fn keep_edits(app: &App, client: &Client<Tag>) {
+    app.keep_edits();
+    if !client.flush(LAST_ANSWER) {
+        log::warn!("the tray app may not have got the last edits");
+    }
 }
 
 /// The layout check needs the key a person pressed by its position, not by what it types: winit reports

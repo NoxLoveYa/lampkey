@@ -161,6 +161,31 @@ fn a_paused_canvas_keeps_its_last_frame() {
     c.pump();
 }
 
+#[test]
+fn the_stage_keeps_the_light_that_only_the_daemons_picture_has() {
+    let c = Ctx::on(Screen::Lighting);
+    let light = Rgb::new(10, 200, 30);
+    let caps = || c.app.frame_colors()[&KeyId::CapsLock];
+    let lit = |when: &str| {
+        c.pump();
+        assert_eq!(caps(), light, "{when}");
+    };
+    c.fake.borrow_mut().lit = Some((KeyId::CapsLock, light));
+
+    go(&c.window, Screen::Settings);
+    c.pump();
+    go(&c.window, Screen::Lighting);
+    lit("subscribing");
+
+    ui(&c).invoke_pause_toggled();
+    c.pump();
+    ui(&c).invoke_pause_toggled();
+    lit("resuming");
+
+    c.tray("work");
+    lit("another look");
+}
+
 /// Apply live, Save, another look with unsaved changes, and Undo changes.
 #[test]
 fn apply_live_save_and_switching() {

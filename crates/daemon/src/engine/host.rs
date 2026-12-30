@@ -1,14 +1,18 @@
-//! What the engine asks of the rest of the process: Raw Input on or off, the tray's text and menu, the logger.
+//! What the engine asks of the rest of the process: what it needs of the keys, the tray's text and menu, the logger.
 //! The engine thread calls these, so they must return quickly and never wait on the engine.
 
 use std::{sync::mpsc::Receiver, time::Duration};
 
 use led_core::{FnInterface, FnLayer, Settings};
-use platform::tray::{Notice, TrayModel};
+use platform::{
+    raw_input::KeyNeeds,
+    tray::{Notice, TrayModel},
+};
 
 pub trait Host: Send + Sync {
-    /// Key events are wanted (`true`) or not (`false`). Called only when the answer changes.
-    fn input_registered(&self, _on: bool) {}
+    /// What is needed of the keys now: Raw Input is registered while that is anything. Called only when the answer
+    /// changes.
+    fn input_needs(&self, _needs: KeyNeeds) {}
 
     /// Asked once a second while a key is down: the input source reports `Up` for each key it saw go down that the OS
     /// no longer holds. A release that goes to an elevated window never arrives.
