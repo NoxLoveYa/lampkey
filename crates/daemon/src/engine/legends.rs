@@ -652,11 +652,14 @@ impl Engine {
                     }
                 }
             }
-            // With no poll to do it, what failed is given its one more try here, also one that a blink waits for.
-            let waited_for = watch.failures < 2 || watch.change.to.is_some();
-            let unread = watch.stale && waited_for && watch.next.is_none();
-            if watch.asked.is_none() && watch.client.is_none() && unread {
-                watch.next = Some(now + EVERY);
+            // What failed is given its one more try: soon when a blink waits for it, as a late one says nothing, else with
+            // the poll, or here when there is none.
+            let unread = watch.stale && watch.asked.is_none();
+            if unread && watch.change.missed && watch.change.to.is_some() {
+                let soon = now + AGAIN;
+                watch.next = Some(watch.next.map_or(soon, |due| due.min(soon)));
+            } else if unread && watch.client.is_none() && watch.failures < 2 {
+                watch.next.get_or_insert(now + EVERY);
             }
         }
         // The board has left the profile whose key may still blink.

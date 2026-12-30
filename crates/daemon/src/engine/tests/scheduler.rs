@@ -2444,7 +2444,7 @@ fn a_map_that_fails_to_come_is_waited_for_through_one_more_try() {
     };
     let retried = || {
         map_again(&r);
-        r.engine.pass(EVERY);
+        r.engine.pass(AGAIN);
         answer(&r);
     };
 
@@ -2472,7 +2472,7 @@ fn a_map_that_fails_to_come_is_waited_for_through_one_more_try() {
         switch_to(number);
         answer(&r);
         if passing {
-            r.engine.pass(EVERY);
+            r.engine.pass(AGAIN);
             answer(&r);
         }
         map_again(&r);
