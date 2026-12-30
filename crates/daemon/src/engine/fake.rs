@@ -199,7 +199,14 @@ pub struct Write {
 /// The same write, whenever it was made.
 impl PartialEq for Write {
     fn eq(&self, other: &Self) -> bool {
-        let parts = |w: &Self| (w.device.clone(), w.layout.clone(), w.colors.clone(), w.still);
+        let parts = |w: &Self| {
+            (
+                w.device.clone(),
+                w.layout.clone(),
+                w.colors.clone(),
+                w.still,
+            )
+        };
         parts(self) == parts(other)
     }
 }

@@ -6,7 +6,9 @@
 
 use std::time::{Duration, Instant};
 
-use led_core::{DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event, settings::SleepEffect};
+use led_core::{
+    DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event, settings::SleepEffect,
+};
 use platform::raw_input::KeyNeeds;
 
 use super::{
@@ -231,7 +233,9 @@ impl Engine {
     /// [`Self::send_scene`]; `stays`: written at once, as a frame that no other follows.
     fn put_scene(&mut self, id: &DeviceId, stays: bool) {
         let now = self.now();
-        let fast = self.intervals_of(id).map_or(Duration::ZERO, |(_, fast)| fast);
+        let fast = self
+            .intervals_of(id)
+            .map_or(Duration::ZERO, |(_, fast)| fast);
         self.sleep.advance(Instant::now());
         let factor = self.factor();
         let fading = self.sleep.fading();
@@ -313,9 +317,7 @@ impl Engine {
         let Some((normal, fast)) = self.intervals_of(id) else {
             return (None, None);
         };
-        let effect = (!self.paused())
-            .then(|| scene.due(normal, fast))
-            .flatten();
+        let effect = (!self.paused()).then(|| scene.due(normal, fast)).flatten();
         (effect, self.light_due(scene, fast))
     }
 

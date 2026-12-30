@@ -502,7 +502,8 @@ mod imp {
                 0
             }
             WM_POWERBROADCAST => {
-                if let Some(event) = resume_event(wparam).or_else(|| display_change(wparam, lparam)) {
+                if let Some(event) = resume_event(wparam).or_else(|| display_change(wparam, lparam))
+                {
                     emit_power(event);
                 }
                 1 // TRUE
