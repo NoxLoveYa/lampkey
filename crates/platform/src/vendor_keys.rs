@@ -289,6 +289,8 @@ pub(crate) mod imp {
         pub locks: LockRound,
         /// A held `Fn`, told as the usage [`Usages::FN`].
         pub fn_held: Arc<AtomicBool>,
+        /// That a key which switches the profile was let go.
+        pub profile: Arc<AtomicBool>,
     }
 
     /// What a reader tells its owner, on the reader's thread. The owner answers whether it took it.
@@ -299,6 +301,8 @@ pub(crate) mod imp {
         Key { usage: u8, at: (u8, u8), down: bool },
         /// A press that says something of the board's key lock, and the [`LockRound`] it was made in.
         Board(Stroke, u32),
+        /// A key that switches the board's profile was let go. Which one is not said.
+        Profile,
         /// The board has said that no plain key is down: from now on each press is told. Told once, before any.
         Ready,
         /// The read failed with this OS error; the thread ends.
@@ -465,6 +469,12 @@ pub(crate) mod imp {
                 let there = |path: &str| present.iter().any(|p| p.eq_ignore_ascii_case(path));
                 self.locks.retain(there);
             }
+        }
+
+        /// The USB ids of the board whose reader `id` is, while that is open.
+        pub fn usb_of(&self, id: u32) -> Option<(u16, u16)> {
+            let open = self.open.iter().find(|o| o.id == id)?;
+            parse_hid_path(&open.path).map(|usb| (usb.vid, usb.pid))
         }
 
         /// Whether `id` is open.
@@ -763,11 +773,13 @@ pub(crate) mod imp {
     }
 
     /// Tells the owner what differs between `told`, what it has taken so far, and `now`, then what is `untold`, unless
-    /// that is no longer `wanted`. `false`: it did not take a change, which stays to be told, as do the ones after it.
+    /// that is no longer `wanted`, and that the profile was `switched`. `false`: it did not take a change, which stays
+    /// to be told, as do the ones after it.
     fn tell(
         told: &mut Usages,
         now: Usages,
         untold: &mut Untold,
+        switched: &mut bool,
         wanted: Option<u32>,
         report: &impl Fn(Report) -> bool,
     ) -> bool {
@@ -802,6 +814,12 @@ pub(crate) mod imp {
                 return false;
             }
             untold.turns.remove(at);
+        }
+        if *switched {
+            if !report(Report::Profile) {
+                return false;
+            }
+            *switched = false;
         }
         true
     }
@@ -852,6 +870,8 @@ pub(crate) mod imp {
         let mut last = Usages::default();
         let mut told = Usages::default();
         let mut untold = Untold::default();
+        // A profile key was let go and the owner has yet to hear it.
+        let mut switched = false;
         // Whether the board has said that no key is down, that `Fn` is not and that no lock key is. Until then one it
         // names may be held since before the reader was there: it is not passed on, and no press of the lock counted.
         // Each waits for its own, so a held `Fn` or lock key holds back no plain key.
@@ -891,7 +911,14 @@ pub(crate) mod imp {
                 }
                 // No press goes before that word.
                 let all_told = (said_ready || !keys_ready)
-                    && tell(&mut told, last, &mut untold, round.get(), report);
+                    && tell(
+                        &mut told,
+                        last,
+                        &mut untold,
+                        &mut switched,
+                        round.get(),
+                        report,
+                    );
                 let wait = if all_told { INFINITE } else { RETRY_MS };
                 // SAFETY: two open event handles.
                 let woke = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, wait) };
@@ -931,10 +958,11 @@ pub(crate) mod imp {
             // A held `Fn` that nobody wants is no key: it is told to none and wakes nothing.
             let fn_held = fn_ready && keys.fn_held && wanted.fn_held.load(Ordering::SeqCst);
             if !keys_ready {
-                // The lock keys held are still noted, or letting `Fn` go would make one look like a plain key.
-                let locks = keys.locks;
+                // The lock keys held are still noted, or letting `Fn` go would make one look like a plain key; the
+                // profile keys, as one let go says the profile may have changed whenever it went down.
+                let (locks, profiles) = (keys.locks, keys.profiles);
                 keys = Usages::default();
-                keys.locks = locks;
+                (keys.locks, keys.profiles) = (locks, profiles);
             }
             keys.fn_held = fn_held;
             let pressed = round.get().map(|round| {
@@ -947,10 +975,14 @@ pub(crate) mod imp {
                 let typed = keys.cells().minus(last.cells()).minus(last.locks);
                 (round, turns, typed)
             });
+            // A profile is taken as its key comes up, also while others are still held.
+            let let_go = wanted.profile.load(Ordering::SeqCst)
+                && !last.profiles.minus(keys.profiles).is_empty();
             // Asked now, not only when it is handled. Reports that change nothing are never used, so for them (a
             // key's travel, many times a second) Windows is not asked.
             let used = last.changes(keys).next().is_some()
                 || last.fn_held != keys.fn_held
+                || let_go
                 || pressed.is_some_and(|(_, turns, typed)| !turns.union(typed).is_empty());
             if used && !allowed() {
                 return Ok(End::Refused);
@@ -958,6 +990,7 @@ pub(crate) mod imp {
             if let Some((round, turns, typed)) = pressed {
                 untold.add(round, turns, typed);
             }
+            switched |= let_go;
             last = keys;
         }
     }
@@ -1044,7 +1077,7 @@ pub(crate) mod imp {
                     move |r| match r {
                         Report::Key { usage, down, .. } => tx.send(Some((usage, down))).is_ok(),
                         // That a plain key typed at its place, for the key locks.
-                        Report::Board(..) | Report::Ready => true,
+                        Report::Board(..) | Report::Profile | Report::Ready => true,
                         Report::Lost(_) | Report::Refused => tx.send(None).is_ok(),
                     },
                 )
@@ -1086,7 +1119,7 @@ pub(crate) mod imp {
                             usage, down: true, ..
                         } => return tx.send(Some(usage)).is_ok(),
                         Report::Key { .. } => (Some(0), &releases),
-                        Report::Board(..) | Report::Ready => return true,
+                        Report::Board(..) | Report::Profile | Report::Ready => return true,
                         Report::Lost(_) | Report::Refused => (None, &losses),
                     };
                     tries.fetch_add(1, Ordering::Relaxed) > 0 && tx.send(told).is_ok()
@@ -1142,7 +1175,7 @@ pub(crate) mod imp {
                         taken.load(Ordering::SeqCst) && tx.send(Ok(stroke)).is_ok()
                     }
                     Report::Key { usage, down, .. } => tx.send(Err((usage, down))).is_ok(),
-                    Report::Ready | Report::Lost(_) | Report::Refused => true,
+                    Report::Profile | Report::Ready | Report::Lost(_) | Report::Refused => true,
                 },
             )
             .unwrap();
@@ -1191,7 +1224,7 @@ pub(crate) mod imp {
                 move |r| match r {
                     Report::Board(stroke, _) => tx.send(Ok(stroke)).is_ok(),
                     Report::Key { usage, down, .. } => tx.send(Err((usage, down))).is_ok(),
-                    Report::Ready | Report::Lost(_) | Report::Refused => true,
+                    Report::Profile | Report::Ready | Report::Lost(_) | Report::Refused => true,
                 },
             )
             .unwrap();
@@ -1214,6 +1247,56 @@ pub(crate) mod imp {
             assert_eq!(next(), Err((2, true)));
             write([0, 0]);
             assert_eq!(next(), Err((2, false)), "no press is told in between");
+        }
+
+        /// Byte 1 holds the profile keys down, one bit for each of the places `(0, 0)` to `(0, 7)`; a usage in byte 0.
+        fn profile_keys(report: &[u8], _: Usages) -> Option<Usages> {
+            let mut keys = Usages::default();
+            put(&mut keys, report[0]);
+            (0..8)
+                .filter(|col| report[1] & (1 << col) != 0)
+                .for_each(|col| keys.profiles.insert((1, col)));
+            Some(keys)
+        }
+
+        #[test]
+        fn each_profile_key_let_go_is_told_once_while_it_is_wanted() {
+            let wait = Duration::from_secs(30);
+            let (mut device, client) = pipe();
+            let (tx, rx) = mpsc::channel();
+            let wanted = wanted();
+            wanted.profile.store(true, Ordering::SeqCst);
+            let _reader = Reader::start(
+                client,
+                2,
+                profile_keys,
+                || true,
+                wanted.clone(),
+                move |r| match r {
+                    Report::Profile => tx.send(None).is_ok(),
+                    Report::Key { usage, .. } => tx.send(Some(usage)).is_ok(),
+                    Report::Board(..) | Report::Ready | Report::Lost(_) | Report::Refused => true,
+                },
+            )
+            .unwrap();
+            let mut write = |report: [u8; 2]| device.write_all(&report).unwrap();
+            let next = || rx.recv_timeout(wait).expect("a report");
+            write([0, 0]);
+            // Two held at once, let go one after the other.
+            write([0, 0b01]);
+            write([0, 0b11]);
+            write([4, 0b11]);
+            assert_eq!(next(), Some(4), "nothing is told of a press");
+            write([4, 0b10]);
+            assert_eq!(next(), None);
+            write([4, 0]);
+            assert_eq!(next(), None);
+
+            wanted.profile.store(false, Ordering::SeqCst);
+            write([4, 0b01]);
+            write([4, 0]);
+            write([0, 0]);
+            assert_eq!(next(), Some(4), "only the release of the plain key");
         }
 
         /// [`one_key`], but a report with 1 in byte 0 is a full one: the keys before it stay down.
@@ -1248,7 +1331,11 @@ pub(crate) mod imp {
                 wanted,
                 move |r| match r {
                     Report::Key { usage, down, .. } => tx.send((usage, down)).is_ok(),
-                    Report::Board(..) | Report::Ready | Report::Lost(_) | Report::Refused => true,
+                    Report::Board(..)
+                    | Report::Profile
+                    | Report::Ready
+                    | Report::Lost(_)
+                    | Report::Refused => true,
                 },
             )
             .unwrap();
@@ -1277,7 +1364,7 @@ pub(crate) mod imp {
                 move |r| match r {
                     Report::Key { usage, down, .. } => tx.send(Some((usage, down))).is_ok(),
                     Report::Ready => tx.send(None).is_ok(),
-                    Report::Board(..) | Report::Lost(_) | Report::Refused => true,
+                    Report::Board(..) | Report::Profile | Report::Lost(_) | Report::Refused => true,
                 },
             )
             .unwrap();

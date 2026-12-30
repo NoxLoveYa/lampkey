@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     color::Frame,
+    fn_layer::BoardProfile,
     key::KeyId,
     layout::LayoutVariant,
     profile::ActiveProfile,
@@ -145,10 +146,12 @@ pub enum Event {
     ProfilesChanged,
     /// `Topic::Preview`, to the window that sent `Request::ShowLabels` only. The keys of `device` that the user has set
     /// to something else than their caps say, by the active profile of the vendor's app, with a short name for each:
-    /// those of its `Fn` layer while `Fn` is held. All of them: it replaces what was sent before, empty included.
+    /// those of its `Fn` layer while `Fn` is held. And that profile, while it is known. All of it: it replaces what was
+    /// sent before, empty included.
     Labels {
         device: DeviceId,
         labels: BTreeMap<KeyId, String>,
+        profile: Option<BoardProfile>,
     },
     /// `Topic::Profiles`. The active profile changed (tray, `SetActiveProfile`, a delete) or its
     /// `unsaved` mark did (a draft started, was saved or reverted).

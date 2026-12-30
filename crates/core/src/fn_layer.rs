@@ -1,4 +1,5 @@
-//! What the `Fn` layer of a keyboard holds and what its keys are set to, for the ones that can be asked.
+//! What the `Fn` layer of a keyboard holds, what its keys are set to and the profile it is on, for the ones that can
+//! be asked.
 
 use std::{
     io,
@@ -8,6 +9,8 @@ use std::{
         mpsc::{self, Receiver, Sender, TryRecvError},
     },
 };
+
+use serde::{Deserialize, Serialize};
 
 use crate::Rgb;
 
@@ -60,14 +63,44 @@ pub enum KeyUse {
 /// on the layer below, is left out.
 pub type KeyMap = Vec<((u8, u8), KeyUse)>;
 
-/// What the keys of a board do in the profile it is on.
+/// A profile of the keyboard, as its user made it in the vendor's app. Only what the board told: a fact that is
+/// `false` or `Off` is off, or was not told.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoardProfile {
+    /// The number that `FnInterface::read_profile` gives for it. Two profiles of a board may have one name.
+    pub id: u32,
+    /// Empty when there is nothing to call it by.
+    pub name: String,
+    pub rapid_trigger: RapidTrigger,
+    /// Two keys at least are set to cancel each other out.
+    pub socd: bool,
+    /// Keys are mapped to a gamepad.
+    pub gamepad: bool,
+    /// The board reads its keys faster, and has less light for it.
+    pub tachyon: bool,
+}
+
+/// Which keys of a profile have rapid trigger.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RapidTrigger {
+    #[default]
+    Off,
+    /// Off, but for keys that have it on their own.
+    SomeKeys,
+    /// The profile has it on.
+    On,
+}
+
+/// What a board tells of the profile it is on. The keys and the rest of the profile are read each on its own.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeySetup {
     /// The active profile, as `FnInterface::read_profile` gives it.
     pub profile: u32,
-    pub keys: KeyMap,
-    /// What they do while `Fn` is held; one that is not here does what it does without.
-    pub with_fn: KeyMap,
+    /// What the keys do, without `Fn` and while it is held; one that is not in the second map does what it does
+    /// without. `None`: that could not be read.
+    pub keys: Option<(KeyMap, KeyMap)>,
+    /// `None`: that could not be read.
+    pub details: Option<BoardProfile>,
 }
 
 /// A HID interface of a vendor that answers questions.
@@ -142,7 +175,8 @@ impl<T> Drop for Pending<T> {
 /// Run by the one who asks once a [`Pending`] has its answer, or will have none.
 pub type Answered = Box<dyn FnOnce() + Send>;
 
-/// How the `Fn` layer and the key map of a vendor's boards are read. It only asks: nothing on the board changes.
+/// How the `Fn` layer, the key map and the profile of a vendor's boards are read. It only asks: nothing on the board
+/// changes.
 #[derive(Debug, Clone, Copy)]
 pub struct FnInterface {
     pub hid: VendorHid,

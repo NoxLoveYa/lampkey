@@ -6,7 +6,7 @@ use std::{
     time::Instant,
 };
 
-use led_core::{DeviceId, Frame, KeyId, device::Topic, ipc::Request};
+use led_core::{BoardProfile, DeviceId, Frame, KeyId, device::Topic, ipc::Request};
 
 use super::{App, PREVIEW_TICK, Tag};
 
@@ -68,6 +68,7 @@ impl App {
             s.labels_of.clone_from(&device);
             device
         };
+        self.forget_profile();
         if let Some(device) = device {
             self.send(Request::ShowLabels { device }, Tag::Labels);
         }
@@ -81,16 +82,26 @@ impl App {
         }
     }
 
-    /// `Event::Labels`: all there are for `device`.
-    pub(crate) fn labels_arrived(&self, device: &DeviceId, labels: BTreeMap<KeyId, String>) {
-        {
+    /// `Event::Labels`: all there is for `device`.
+    pub(crate) fn labels_arrived(
+        &self,
+        device: &DeviceId,
+        labels: BTreeMap<KeyId, String>,
+        profile: Option<BoardProfile>,
+    ) {
+        let redraw = {
             let mut s = self.state.borrow_mut();
-            if s.labels_of.as_ref() != Some(device) || s.labels == labels {
+            if s.labels_of.as_ref() != Some(device) {
                 return;
             }
+            let redraw = s.labels != labels;
             s.labels = labels;
+            redraw
+        };
+        self.profile_arrived(profile);
+        if redraw {
+            self.frame_changed();
         }
-        self.frame_changed();
     }
 
     /// Apply live: on sends the draft as it is now, off takes it back from the keyboard.

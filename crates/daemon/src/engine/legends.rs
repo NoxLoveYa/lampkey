@@ -1,7 +1,8 @@
-//! What stands on the keys where the user has set them to something else than their caps say, for the keyboard whose
-//! picture the window shows. Its board is asked for its keys when the window asks for the labels, then every [`EVERY`]
-//! only which profile it is on, and for its keys again when that is another one. Nothing is asked while no window shows
-//! the keyboard, and what a board told is kept in memory only, for that window.
+//! What stands on the keys where the user has set them to something else than their caps say, and the profile the
+//! board is on, for the keyboard whose picture the window shows. Its board is asked for both when the window asks for
+//! the labels, then every [`EVERY`] only which profile it is on (also as a key that switches it is let go), and for
+//! both again when that is another one. Nothing is asked while no window shows the keyboard, and what a board told is
+//! kept in memory only, for that window.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -11,7 +12,8 @@ use std::{
 };
 
 use led_core::{
-    DeviceId, KeyId, KeyMap, KeySetup, KeyUse, Layout, Pending, device::Event, ipc::Response,
+    BoardProfile, DeviceId, KeyId, KeyMap, KeySetup, KeyUse, Layout, Pending, device::Event,
+    ipc::Response,
 };
 use platform::vendor_keys::key_from_usage;
 
@@ -28,6 +30,7 @@ struct Watch {
     client: Client,
     device: DeviceId,
     map: Option<Map>,
+    profile: Option<BoardProfile>,
     asked: Option<Asked>,
     /// The next question is for the keys, not for the profile.
     stale: bool,
@@ -37,7 +40,7 @@ struct Watch {
     /// Questions in a row without an answer. At two the map is dropped.
     failures: u8,
     /// What the window was last sent.
-    sent: Option<Labels>,
+    sent: Option<(Labels, Option<BoardProfile>)>,
 }
 
 struct Map {
@@ -64,7 +67,7 @@ struct Asked {
 impl Watch {
     /// What the board told may be old: it is dropped, and the keys are asked for again.
     fn outdate(&mut self, now: Instant) {
-        (self.map, self.asked) = (None, None);
+        (self.map, self.profile, self.asked) = (None, None, None);
         self.stale = true;
         self.next = now;
     }
@@ -72,7 +75,7 @@ impl Watch {
     fn failed(&mut self) {
         self.failures = self.failures.saturating_add(1);
         if self.failures >= 2 {
-            self.map = None;
+            (self.map, self.profile) = (None, None);
         }
     }
 }
@@ -128,6 +131,20 @@ impl Legends {
         if self.watch.as_ref().is_some_and(|w| w.client.id == client) {
             self.watch = None;
         }
+    }
+
+    /// A key that switches the profile was let go on the watched board: which one it is on is asked at once, or once
+    /// more after the question under way.
+    pub fn switched(&mut self) {
+        let now = self.now();
+        if let Some(watch) = &mut self.watch {
+            watch.next = now;
+        }
+    }
+
+    /// The board a window shows.
+    pub fn shown(&self) -> Option<&DeviceId> {
+        self.watch.as_ref().map(|w| &w.device)
     }
 
     /// The PC slept or the session was locked.
@@ -266,6 +283,7 @@ impl Engine {
                     client: client.clone(),
                     device,
                     map: None,
+                    profile: None,
                     asked: None,
                     stale: true,
                     again: false,
@@ -280,7 +298,7 @@ impl Engine {
 
     /// Whether the watched board may be asked now: it is there, alone of its model, in no layout check or calibration,
     /// and the session is neither locked nor the display off.
-    fn labels_askable(&self) -> bool {
+    pub(super) fn labels_askable(&self) -> bool {
         let Some(watch) = &self.legends.watch else {
             return false;
         };
@@ -336,9 +354,9 @@ impl Engine {
                 Question::Profile(answer) => match answer.try_recv() {
                     Ok(profile) => {
                         watch.failures = 0;
-                        // Here the name of the profile would be read too.
-                        if watch.map.as_ref().is_some_and(|m| m.profile != profile) {
-                            // The map on show is of another profile: one failure drops it.
+                        let other_map = watch.map.as_ref().is_some_and(|m| m.profile != profile);
+                        if other_map || watch.profile.as_ref().is_some_and(|p| p.id != profile) {
+                            // What is on show is of another profile: one failure drops it.
                             (watch.stale, watch.failures, watch.next) = (true, 1, now);
                         }
                     }
@@ -349,15 +367,26 @@ impl Engine {
                     Ok(setup) => {
                         let live = self.devices.iter().find(|d| d.id == device);
                         if let Some(live) = live.and_then(|d| d.live.as_ref()) {
-                            // Later cells win: with `Fn`, what is bound there, else what is without it.
-                            let with_fn = [setup.keys.clone(), setup.with_fn].concat();
-                            watch.map = Some(Map {
-                                layout: asked.layout.clone(),
-                                profile: setup.profile,
-                                plain: labels(&live.layout, &setup.keys),
-                                with_fn: labels(&live.layout, &with_fn),
-                            });
-                            (watch.stale, watch.failures) = (false, 0);
+                            watch.profile = setup.details;
+                            if let Some((keys, with_fn)) = setup.keys {
+                                // Later cells win: with `Fn`, what is bound there, else what is without it.
+                                let with_fn = [keys.clone(), with_fn].concat();
+                                watch.map = Some(Map {
+                                    layout: asked.layout.clone(),
+                                    profile: setup.profile,
+                                    plain: labels(&live.layout, &keys),
+                                    with_fn: labels(&live.layout, &with_fn),
+                                });
+                                (watch.stale, watch.failures) = (false, 0);
+                            } else {
+                                // The details came, the keys did not: the map of another profile goes at once, one of
+                                // the same profile after a second failure.
+                                watch.failures = watch.failures.saturating_add(1);
+                                let profile = setup.profile;
+                                let keep = watch.failures < 2;
+                                watch.map =
+                                    watch.map.take().filter(|m| keep && m.profile == profile);
+                            }
                         }
                     }
                     Err(TryRecvError::Empty) if waits => watch.asked = Some(asked),
@@ -420,11 +449,14 @@ impl Engine {
                 map.plain.clone()
             }
         });
-        if watch.sent.as_ref() != Some(&labels) {
-            watch.sent = Some(labels.clone());
+        let now = (labels, watch.profile.clone());
+        if watch.sent.as_ref() != Some(&now) {
+            watch.sent = Some(now.clone());
+            let (labels, profile) = now;
             watch.client.outbox.push_event(Event::Labels {
                 device: watch.device.clone(),
                 labels,
+                profile,
             });
         }
     }

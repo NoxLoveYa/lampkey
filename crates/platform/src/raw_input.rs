@@ -100,6 +100,9 @@ pub struct KeyNeeds {
     pub lock_round: u32,
     /// The light for the `Fn` layer: on which boards `Fn` is held, as their own interfaces say. No key is named.
     pub fn_held: bool,
+    /// A window shows this board, by the USB vendor and product ids Windows names it by: that a key which switches its
+    /// profile was let go. Which key is not said, and of no other board.
+    pub profile_of: Option<(u16, u16)>,
 }
 
 impl KeyNeeds {
@@ -110,10 +113,16 @@ impl KeyNeeds {
         locks: true,
         lock_round: 0,
         fn_held: true,
+        profile_of: None,
     };
 
     pub fn any(self) -> bool {
-        self.every_key || self.caps_lock || self.activity || self.locks || self.fn_held
+        self.every_key
+            || self.caps_lock
+            || self.activity
+            || self.locks
+            || self.fn_held
+            || self.profile_of.is_some()
     }
 
     /// What is passed on of a change of `press`. Which key it was, and where, goes no further unless something needs
@@ -518,6 +527,7 @@ mod imp {
     const WM_BOARD_STROKE: u32 = WM_APP + 5;
     /// From a reader that reports each press from now on: `wParam` is its id.
     const WM_BOARD_READY: u32 = WM_APP + 6;
+    const WM_BOARD_PROFILE: u32 = WM_APP + 7;
     const BOARD_DOWN: LPARAM = 0x100;
     /// The waits before the key interfaces are tried again after a refused report left them shut: under 8 s in all.
     const RECHECK_MS: [u32; 5] = [250, 500, 1000, 2000, 4000];
@@ -875,6 +885,20 @@ mod imp {
             }
         }
 
+        /// A key that switches the profile was let go on a board. Only that of the board a window shows leaves the
+        /// window, and without its key or place.
+        fn board_profile(&mut self, id: u32) {
+            let shown = self
+                .boards
+                .usb_of(id)
+                .filter(|&board| self.needs.profile_of == Some(board));
+            if let Some(board) = shown
+                && self.board_allowed(id)
+            {
+                (self.on_board)(BoardEvent::Profile { board });
+            }
+        }
+
         /// Takes what is wanted of the keys.
         fn set_needs(&mut self, needs: KeyNeeds) {
             if needs.lock_round != self.needs.lock_round {
@@ -883,6 +907,9 @@ mod imp {
             let wanted = &self.boards.wanted;
             wanted.locks.set(needs.locks.then_some(needs.lock_round));
             wanted.fn_held.store(needs.fn_held, Ordering::SeqCst);
+            wanted
+                .profile
+                .store(needs.profile_of.is_some(), Ordering::SeqCst);
             if !needs.fn_held {
                 self.boards.release_fn();
             }
@@ -1005,6 +1032,7 @@ mod imp {
             Report::Lost(error) => (WM_BOARD_LOST, error as LPARAM),
             Report::Refused => (WM_BOARD_REFUSED, 0),
             Report::Ready => (WM_BOARD_READY, 0),
+            Report::Profile => (WM_BOARD_PROFILE, 0),
         };
         // SAFETY: PostMessageW takes any handle value; a window that is gone makes it fail.
         unsafe { PostMessageW(hwnd as HWND, msg, id as WPARAM, lparam) != 0 }
@@ -1068,6 +1096,8 @@ mod imp {
     pub struct Control {
         /// [`KeyNeeds`] as last asked for, and `LAPSED`.
         needs: AtomicU64,
+        /// [`KeyNeeds::profile_of`], which the bits above have no room for: `1 << 32 | vid << 16 | pid`, 0 for none.
+        profile_of: AtomicU64,
         /// Where `Fn` is held is to be told anew.
         tell_fn_anew: AtomicBool,
         stop: AtomicBool,
@@ -1084,6 +1114,7 @@ mod imp {
             }
             Ok(Self {
                 needs: AtomicU64::new(0),
+                profile_of: AtomicU64::new(0),
                 tell_fn_anew: AtomicBool::new(false),
                 stop: AtomicBool::new(false),
                 // SAFETY: a new handle that nothing else owns.
@@ -1109,6 +1140,10 @@ mod imp {
                 bits |= FN_HELD;
             }
             bits |= u64::from(needs.lock_round) << LOCK_ROUND;
+            let profile_of = needs.profile_of.map_or(0, |(vid, pid)| {
+                1 << 32 | u64::from(vid) << 16 | u64::from(pid)
+            });
+            self.profile_of.store(profile_of, Ordering::SeqCst);
             // A lapse stays noted until the window takes it, whatever is asked for after it.
             let _ = self
                 .needs
@@ -1131,6 +1166,7 @@ mod imp {
         /// The needs as they are now, and whether every key stopped being wanted since the last call.
         fn take_needs(&self) -> (KeyNeeds, bool) {
             let bits = self.needs.fetch_and(!LAPSED, Ordering::SeqCst);
+            let profile_of = self.profile_of.load(Ordering::SeqCst);
             let needs = KeyNeeds {
                 every_key: bits & EVERY_KEY != 0,
                 caps_lock: bits & CAPS_LOCK != 0,
@@ -1138,6 +1174,8 @@ mod imp {
                 locks: bits & LOCKS != 0,
                 lock_round: (bits >> LOCK_ROUND) as u32,
                 fn_held: bits & FN_HELD != 0,
+                profile_of: (profile_of != 0)
+                    .then_some(((profile_of >> 16) as u16, profile_of as u16)),
             };
             (needs, bits & LAPSED != 0)
         }
@@ -1538,6 +1576,10 @@ mod imp {
                 with_state(|state| state.board_stroke(wparam as u32, stroke, round));
                 0
             }
+            WM_BOARD_PROFILE => {
+                with_state(|state| state.board_profile(wparam as u32));
+                0
+            }
             WM_BOARD_LOST => {
                 with_state(|state| {
                     let id = wparam as u32;
@@ -1824,6 +1866,7 @@ mod imp {
             locks: false,
             lock_round: 0,
             fn_held: false,
+            profile_of: None,
         };
         /// F24's virtual key: no keyboard here holds it, so Windows answers that it is up.
         const NOT_HELD: u16 = 0x87;
@@ -2383,6 +2426,31 @@ mod imp {
             let id = open_ids()[0];
             stroke(&window, id, 2, false, (1, 1));
             assert_eq!(taken(), [], "off");
+        }
+
+        #[test]
+        fn a_profile_key_leaves_the_window_only_for_the_board_a_window_shows() {
+            let _one = registration();
+            let (window, _, taken) = lock_window();
+            let control = Control::new().unwrap();
+            let want = |profile_of| {
+                control.set_needs(KeyNeeds {
+                    profile_of,
+                    ..CAPS_ONLY
+                });
+                take(window.hwnd, &control);
+            };
+            let let_go = || send(&window, WM_BOARD_PROFILE, open_ids()[0] as usize, 0);
+            want(Some(USB));
+            session(&window, WTS_SESSION_UNLOCK);
+            taken();
+            let_go();
+            assert_eq!(taken(), [BoardEvent::Profile { board: USB }]);
+            want(Some((0x31E3, 0x1312)));
+            let_go();
+            want(None);
+            let_go();
+            assert_eq!(taken(), []);
         }
 
         /// What is told of a held `Fn`: by board, only while wanted, and not past the reader that heard it, whose

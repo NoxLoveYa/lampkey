@@ -67,6 +67,8 @@ pub struct Usages {
     pub fn_held: bool,
     /// The places of the held keys that turn the key there off, or on again (a keyboard's own key lock).
     pub locks: Cells,
+    /// The places of the held keys that switch the keyboard to another of its profiles.
+    pub profiles: Cells,
 }
 
 impl Default for Usages {
@@ -75,6 +77,7 @@ impl Default for Usages {
             at: [0; 256],
             fn_held: false,
             locks: Cells::default(),
+            profiles: Cells::default(),
         }
     }
 }
@@ -122,6 +125,9 @@ pub enum BoardEvent {
         /// Each by the USB vendor and product ids Windows names it by, one entry for each board.
         boards: Vec<(u16, u16)>,
     },
+    /// The profile of this board, by the USB vendor and product ids Windows names it by, may have changed: a key that
+    /// switches it was let go. Which key is not said.
+    Profile { board: (u16, u16) },
 }
 
 impl Usages {

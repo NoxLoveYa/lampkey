@@ -45,6 +45,7 @@ import { MatchDialogs } from "match/dialogs.slint";
 import { KeyboardUi } from "keyboard/state.slint";
 import { KeyboardScreen } from "keyboard/view.slint";
 import { KeyboardDialogs } from "keyboard/dialogs.slint";
+import { ProfileToast } from "keyboard/profile-toast.slint";
 
 // The structs and enums an exported global uses are exported with it.
 export { LightingUi, LooksUi, SettingsUi, CustomiseUi, KeysUi, LayersUi, PickerUi, PresetsUi, PresetUi, MatchUi, KeyboardUi }
@@ -95,6 +96,13 @@ export component MainWindow inherits AppWindow {
     if Nav.screen == Screen.preset: PresetScreen { }
     if Nav.screen == Screen.match: MatchScreen { }
     if Nav.screen == Screen.keyboard: KeyboardScreen { }
+
+    // Where the messages are, and above one that is there.
+    ProfileToast {
+        x: (root.width - root.toast-right - self.width) / 2;
+        y: root.height - self.height - root.toast-bottom - (Shell.toast-open ? 50px : 0px);
+        most: root.width - root.toast-right - 2 * Tokens.gutter;
+    }
 
     LightingDialogs { }
     KeyboardDialogs { }

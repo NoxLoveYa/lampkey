@@ -103,6 +103,9 @@ impl App {
     /// A dialog is open or closed: the pictures under its veil rest.
     fn set_veiled(&self, veiled: bool) {
         self.state.borrow_mut().shell.veiled = veiled;
+        if veiled {
+            self.end_profile_message();
+        }
         self.refresh_stage();
     }
 

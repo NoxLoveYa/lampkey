@@ -17,7 +17,7 @@ use std::{
 };
 
 use led_core::{
-    DeviceId, Frame, KeyId, Layout, ProfileId, Settings,
+    BoardProfile, DeviceId, Frame, KeyId, Layout, ProfileId, Settings,
     device::{DeviceEntry, Event, Topic},
     ipc::{Request, Response},
     profile::ProfileSummary,
@@ -209,6 +209,10 @@ pub(crate) struct State {
     /// What stands on its keys where the user has set them to something else than their caps say (`Event::Labels`).
     /// Drawn over the live picture, never written into `layout`: the other pictures show the caps' own labels.
     pub labels: BTreeMap<KeyId, String>,
+    /// The profile it is on, as far as it told (`Event::Labels` too).
+    pub profile: Option<BoardProfile>,
+    /// The number of the last profile it told since it was shown: another one is news.
+    pub profile_seen: Option<u32>,
     /// The stage is frozen: the daemon's preview frames are ignored (the keyboard keeps its lighting).
     pub preview_paused: bool,
     pub shell: shell::ShellState,
@@ -328,6 +332,8 @@ impl App {
                 preview_on: false,
                 labels_of: None,
                 labels: BTreeMap::new(),
+                profile: None,
+                profile_seen: None,
                 preview_paused: false,
                 shell: shell::ShellState::default(),
                 card_menu: card_menu::CardMenuState::default(),
@@ -388,9 +394,11 @@ impl App {
                 frame,
                 keys_down,
             }) => self.preview_arrived(&device, frame, keys_down),
-            Incoming::Event(Event::Labels { device, labels }) => {
-                self.labels_arrived(&device, labels)
-            }
+            Incoming::Event(Event::Labels {
+                device,
+                labels,
+                profile,
+            }) => self.labels_arrived(&device, labels, profile),
             Incoming::Event(event @ (Event::ProfilesChanged | Event::ActiveProfile(_))) => {
                 self.with_session(|s| s.event(&event))
             }

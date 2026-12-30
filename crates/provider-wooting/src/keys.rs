@@ -17,10 +17,12 @@ const FN_SPACE: u8 = 4;
 const FN_CODE: u8 = 0x09;
 /// The code in it of `Key Lock`: it turns the key at its own place on the main layer off, and on again.
 const LOCK_CODE: u8 = 0x0A;
+/// The codes in it of the four profiles, and of the key that goes through them.
+const PROFILE_CODES: [u8; 5] = [0x03, 0x04, 0x05, 0x06, 0x0E];
 
 /// A key is down when its entry has the actuated bit. Only the plain namespace (0) holds HID usages; advanced keys,
 /// gamepad bindings are other ones and stay with Raw Input. A held `Fn` is reported as [`Usages::FN`], a held key lock
-/// by its place.
+/// or profile key by its place.
 fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
     // `ReadFile` puts the report id first; this interface numbers none, so it is 0.
     let [0, entries @ ..] = report else {
@@ -41,12 +43,14 @@ fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
         }
         keys.release(at(e));
         keys.locks.remove(at(e));
+        keys.profiles.remove(at(e));
     }
     for e in listed.filter(|e| e[2] & 0x01 != 0) {
         match space(e) {
             0 => keys.press(at(e), e[1]),
             FN_SPACE if e[1] == FN_CODE => keys.fn_held = true,
             FN_SPACE if e[1] == LOCK_CODE => keys.locks.insert(at(e)),
+            FN_SPACE if PROFILE_CODES.contains(&e[1]) => keys.profiles.insert(at(e)),
             _ => {}
         }
     }
@@ -143,6 +147,28 @@ mod tests {
         // With no room in the report it stays held.
         let full: Vec<(u8, u8, u8)> = (4..20).map(|u| (u, ACTUATED, 200)).collect();
         assert_eq!(held(after(&report(&full), one)), [(5, 1)]);
+    }
+
+    #[test]
+    fn every_held_profile_key_tells_its_place() {
+        // As a 60HE V2 reported Fn + the key of the second profile: row 2, column 10. A second one, the cycle key.
+        let entries = |keys: &[(u8, u8, u8)]| {
+            let mut out = [0; 65];
+            for (slot, &(at, code, flags)) in keys.iter().enumerate() {
+                out[1 + slot * 4..5 + slot * 4].copy_from_slice(&[at, code, flags | 4 << 2, 200]);
+            }
+            out
+        };
+        let held = |keys: Usages| keys.profiles.iter().collect::<Vec<_>>();
+        let one = after(&entries(&[(0x4A, 0x03, ACTUATED)]), Usages::default());
+        assert_eq!(held(one), [(2, 10)]);
+        assert!(list(one).is_empty() && one.locks.is_empty(), "it is no key");
+        let both = entries(&[(0x4A, 0x03, ACTUATED), (0x4B, 0x0E, ACTUATED)]);
+        let two = after(&both, one);
+        assert_eq!(held(two), [(2, 10), (2, 11)]);
+        let next = after(&entries(&[(0x4A, 0x03, 0), (0x4B, 0x0E, ACTUATED)]), two);
+        assert_eq!(held(next), [(2, 11)]);
+        assert!(held(after(&report(&[]), two)).is_empty());
     }
 
     #[test]

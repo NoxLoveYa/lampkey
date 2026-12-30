@@ -1,8 +1,9 @@
 //! What the keyboard setup and the menu in the bar say about a `DeviceEntry`: its state with the one thing to do, its
-//! layout, the layout list. Plain data, so the rules are tested without a window.
+//! layout, the layout list; and what they say of the keyboard's own profile. Plain data, so the rules are tested
+//! without a window.
 
 use led_core::{
-    DeviceId, LayoutStatus, LayoutVariant,
+    BoardProfile, DeviceId, LayoutStatus, LayoutVariant, RapidTrigger,
     device::{DeviceEntry, DeviceStatus, SdkOffer},
 };
 
@@ -55,6 +56,31 @@ pub fn install_offer(entry: &DeviceEntry) -> Option<&SdkOffer> {
         DeviceStatus::SdkMissing => entry.sdk_offer.as_deref(),
         _ => None,
     }
+}
+
+/// What a profile of the keyboard is called.
+pub fn profile_name(profile: &BoardProfile) -> &str {
+    match profile.name.as_str() {
+        "" => "Unnamed profile",
+        name => name,
+    }
+}
+
+/// What a profile has on, in a few words each on one line; empty when nothing is known to be on.
+pub fn profile_facts(profile: &BoardProfile) -> String {
+    let rapid = match profile.rapid_trigger {
+        RapidTrigger::Off => None,
+        RapidTrigger::SomeKeys => Some("Rapid trigger on some keys"),
+        RapidTrigger::On => Some("Rapid trigger"),
+    };
+    let facts = [
+        rapid,
+        profile.socd.then_some("SOCD"),
+        profile.gamepad.then_some("Gamepad mapping"),
+        profile.tachyon.then_some("Tachyon"),
+    ];
+    let on: Vec<_> = facts.into_iter().flatten().collect();
+    on.join(" \u{b7} ")
 }
 
 /// Lighting can draw and paint this device: it has a layout and the board answers.

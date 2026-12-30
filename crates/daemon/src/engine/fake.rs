@@ -14,9 +14,9 @@ use std::{
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
-    Answered, DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId, KeyInterface, KeyMap,
-    KeySetup, Layout, LayoutStatus, LayoutVariant, Pending, Provider, ProviderError, Rgb, Settings,
-    VendorHid,
+    Answered, BoardProfile, DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId,
+    KeyInterface, KeyMap, KeySetup, Layout, LayoutStatus, LayoutVariant, Pending, Provider,
+    ProviderError, Rgb, Settings, VendorHid,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::{
@@ -524,6 +524,8 @@ pub struct RecordingHost {
     pub key_map: Mutex<KeyMap>,
     pub fn_map: Mutex<KeyMap>,
     pub profile: AtomicU32,
+    /// What the profile is called.
+    pub profile_name: Mutex<String>,
     /// What the boards were asked for the labels: `true` for the keys, `false` for the profile.
     pub labels_asked: Mutex<Vec<bool>>,
     /// Those of them that wait for [`Self::finish_labels`].
@@ -626,10 +628,17 @@ impl Host for RecordingHost {
         answered: Answered,
     ) -> Option<Pending<KeySetup>> {
         self.labels_asked.lock().unwrap().push(true);
+        let profile = self.profile.load(Ordering::SeqCst);
+        let keys = self.key_map.lock().unwrap().clone();
+        let with_fn = self.fn_map.lock().unwrap().clone();
         let setup = KeySetup {
-            profile: self.profile.load(Ordering::SeqCst),
-            keys: self.key_map.lock().unwrap().clone(),
-            with_fn: self.fn_map.lock().unwrap().clone(),
+            profile,
+            keys: Some((keys, with_fn)),
+            details: Some(BoardProfile {
+                id: profile,
+                name: self.profile_name.lock().unwrap().clone(),
+                ..BoardProfile::default()
+            }),
         };
         Some(self.keep_question(setup, answered))
     }

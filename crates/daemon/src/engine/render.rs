@@ -747,6 +747,7 @@ impl Engine {
             locks,
             lock_round: self.input.needs.lock_round.wrapping_add(u32::from(again)),
             fn_held: fn_wanted && tells,
+            profile_of: self.profile_keys_of(),
         };
         if needs == self.input.needs {
             return;
@@ -771,6 +772,23 @@ impl Engine {
         if before.fn_held && !needs.fn_held && self.signs.release_fn() {
             self.show_signs();
         }
+    }
+
+    /// The USB ids, as Windows names it, of the shown board, while its profile is asked for and it tells of its keys.
+    fn profile_keys_of(&self) -> Option<(u16, u16)> {
+        let shown = self.legends.shown().filter(|_| self.labels_askable())?;
+        let board = self.alone(shown)?;
+        let live = self
+            .devices
+            .iter()
+            .find(|d| &d.id == shown)?
+            .live
+            .as_ref()?;
+        let factory = self.slots[live.slot].factory;
+        factory.key_interface()?;
+        let same =
+            |u: &&UsbId| matches_usb(factory, **u) && factory.base_usb(u.vid, u.pid) == board;
+        self.usb.iter().find(same).map(|u| (u.vid, u.pid))
     }
 
     /// Whether a keyboard is there that the engine can light.
@@ -828,6 +846,16 @@ impl Engine {
                 pressed,
             } => self.on_locks(round, boards, pressed),
             BoardEvent::Fn { boards } => self.on_fn(boards),
+            BoardEvent::Profile { board } => self.on_profile_key(board),
+        }
+    }
+
+    /// A key that switches the profile was let go on `board`.
+    fn on_profile_key(&mut self, board: (u16, u16)) {
+        // One that was on its way when another board came to be shown says nothing of this one.
+        if self.input.needs.profile_of == Some(board) {
+            self.legends.switched();
+            self.update_legends();
         }
     }
 
