@@ -456,7 +456,9 @@ fn any_key_press_mends_a_light_that_missed_caps_lock() {
     r.wait_for("the light", |r| r.colors("A") == lit);
     r.wait_for("the check to end", |r| !r.engine.armed());
     // Windows is late with this one, as when it ends Caps Lock on Shift.
-    r.host.caps.store(false, std::sync::atomic::Ordering::SeqCst);
+    r.host
+        .caps
+        .store(false, std::sync::atomic::Ordering::SeqCst);
     r.host
         .caps_late
         .store(1, std::sync::atomic::Ordering::SeqCst);
@@ -541,7 +543,9 @@ fn caps_lock_is_checked_only_while_a_board_can_show_the_light() {
         assert_eq!(writes(&r), paused, "{pause:?}: nothing written");
         r.engine.power(resume);
         r.wait_for("the light after the pause", |r| r.colors("A") == lit);
-        r.host.caps.store(false, std::sync::atomic::Ordering::SeqCst);
+        r.host
+            .caps
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         r.wait_for("the checks after the pause", |r| r.colors("A") == look);
     }
 }
@@ -588,10 +592,7 @@ fn a_board_in_a_calibration_cannot_show_the_light() {
     assert_eq!(needs(&r), (false, false));
     r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
     press(&r, KeyId::CapsLock);
-    assert_eq!(
-        r.req(Request::EndCalibration { device: id }),
-        Response::Ok
-    );
+    assert_eq!(r.req(Request::EndCalibration { device: id }), Response::Ok);
     assert_eq!(needs(&r), (false, true));
     assert_eq!(r.colors("A"), lit);
 }

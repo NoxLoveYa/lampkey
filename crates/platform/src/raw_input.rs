@@ -1384,9 +1384,8 @@ mod imp {
                 s.merge.open(7, Some(1));
             });
             // SAFETY: a window of this thread, so SendMessageW calls its procedure directly.
-            let send = |wparam, lparam| unsafe {
-                SendMessageW(window.hwnd, WM_BOARD_KEY, wparam, lparam)
-            };
+            let send =
+                |wparam, lparam| unsafe { SendMessageW(window.hwnd, WM_BOARD_KEY, wparam, lparam) };
             // A and Caps Lock on the board's interface, Z through Raw Input.
             for usage in [0x04, 0x39] {
                 send(7, usage | BOARD_DOWN);
