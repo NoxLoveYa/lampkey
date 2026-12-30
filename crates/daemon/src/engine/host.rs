@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use led_core::Settings;
+use led_core::{Answered, FnInterface, FnLayer, Pending, Settings};
 use platform::{
     raw_input::KeyNeeds,
     tray::{Notice, TrayModel},
@@ -18,6 +18,10 @@ pub trait Host: Send + Sync {
     /// that the OS no longer holds. A release that goes to an elevated window never arrives.
     fn check_held_keys(&self) {}
 
+    /// The engine no longer counts any board's `Fn` as held, as a release may have been lost: the input source says
+    /// anew where it is held (`BoardEvent::Fn`), after all it has said before.
+    fn tell_fn_anew(&self) {}
+
     /// Whether Caps Lock is on.
     fn caps_lock(&self) -> bool {
         false
@@ -25,6 +29,18 @@ pub trait Host: Send + Sync {
 
     /// How long ago the user last used a keyboard or the mouse. `None`: nothing here can tell.
     fn idle(&self) -> Option<Duration> {
+        None
+    }
+
+    /// Starts to read the `Fn` layer of the board of this model (`DeviceInfo::usb`). The answer comes later in what is
+    /// given back, which closes without one when the board cannot be read; `answered` is called then. Dropping it
+    /// calls the question off. `None`: nothing here can read it.
+    fn read_fn_layer(
+        &self,
+        _usb: (u16, u16),
+        _interface: FnInterface,
+        _answered: Answered,
+    ) -> Option<Pending<FnLayer>> {
         None
     }
 

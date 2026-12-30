@@ -8,6 +8,7 @@ pub mod device;
 pub mod devices_file;
 pub mod dial;
 pub mod effect;
+pub mod fn_layer;
 pub mod index_file;
 pub mod input;
 pub mod ipc;
@@ -29,6 +30,9 @@ pub mod text;
 pub use color::{Frame, Rgb};
 pub use dial::{Dial, Dials, Unit};
 pub use effect::{BlendMode, Direction, EffectKind, EffectSpec, Layer, Role};
+pub use fn_layer::{
+    Answered, AppId, FnInterface, FnLayer, FnLight, FnUse, HidPort, Pending, VendorHid,
+};
 pub use input::{BoardEvent, Cells, KeyEvent, KeyInterface, KeyState, Usages};
 pub use key::KeyId;
 pub use layout::{KeyDef, Layout, LayoutVariant};

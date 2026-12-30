@@ -15,6 +15,7 @@ pub mod system_events;
 pub mod timer;
 pub mod tray;
 pub mod url;
+pub mod vendor_ask;
 pub mod vendor_keys;
 
 pub use nuk_desktop::window;

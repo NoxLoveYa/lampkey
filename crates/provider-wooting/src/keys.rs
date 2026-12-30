@@ -12,13 +12,15 @@ pub const KEY_INTERFACE: KeyInterface = KeyInterface {
 /// The entries of a report.
 const SLOTS: usize = 16;
 
-/// The namespace of `Fn` and the like, and the code in it of `Key Lock`: it turns the key at its own place on the main
-/// layer off, and on again.
+/// The namespace of `Fn` and the like, and the code in it of `Fn 1`, the one whose layer is shown.
 const FN_SPACE: u8 = 4;
+const FN_CODE: u8 = 0x09;
+/// The code in it of `Key Lock`: it turns the key at its own place on the main layer off, and on again.
 const LOCK_CODE: u8 = 0x0A;
 
 /// A key is down when its entry has the actuated bit. Only the plain namespace (0) holds HID usages; advanced keys,
-/// gamepad bindings and `Fn` are other ones and stay with Raw Input. A held key lock is told by its place.
+/// gamepad bindings are other ones and stay with Raw Input. A held `Fn` is reported as [`Usages::FN`], a held key lock
+/// by its place.
 fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
     // `ReadFile` puts the report id first; this interface numbers none, so it is 0.
     let [0, entries @ ..] = report else {
@@ -34,8 +36,10 @@ fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
     let at = |e: &[u8; 4]| (e[0] >> 5, e[0] & 0x1F);
     let space = |e: &[u8; 4]| (e[2] >> 2) & 0x0F;
     for e in listed.clone() {
-        if space(e) == 0 {
-            keys.remove(e[1]);
+        match space(e) {
+            0 => keys.remove(e[1]),
+            FN_SPACE if e[1] == FN_CODE => keys.remove(Usages::FN),
+            _ => {}
         }
         keys.cells.remove(at(e));
         keys.locks.remove(at(e));
@@ -46,6 +50,7 @@ fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
                 keys.insert(e[1]);
                 keys.cells.insert(at(e));
             }
+            FN_SPACE if e[1] == FN_CODE => keys.insert(Usages::FN),
             FN_SPACE if e[1] == LOCK_CODE => keys.locks.insert(at(e)),
             _ => {}
         }
@@ -95,9 +100,23 @@ mod tests {
     fn a_moving_key_that_is_not_actuated_or_not_a_plain_key_is_not_down() {
         // Travel without the bit, the two travel bits set.
         assert!(down(&report(&[(W, 0b1100_0000, 40)])).is_empty());
-        // Namespaces 4 (Fn and the like) and 6 (advanced keys).
-        assert!(down(&report(&[(9, ACTUATED | 4 << 2, 200)])).is_empty());
+        // Namespaces 4 (here a profile switch) and 6 (advanced keys).
+        assert!(down(&report(&[(2, ACTUATED | 4 << 2, 200)])).is_empty());
         assert!(down(&report(&[(W, ACTUATED | 6 << 2, 200)])).is_empty());
+    }
+
+    #[test]
+    fn a_held_fn_is_told_apart_from_the_plain_keys() {
+        let held = report(&[(9, ACTUATED | 4 << 2, 200), (W, ACTUATED, 200)]);
+        assert_eq!(down(&held), [W, Usages::FN]);
+        assert!(down(&report(&[(9, 4 << 2, 40)])).is_empty(), "not actuated");
+        // The key lock and the `Fn` lock hold no layer; `Fn 2` and `Fn 3` hold one that is not shown.
+        for code in 10..=13 {
+            let other = report(&[(code, ACTUATED | 4 << 2, 200)]);
+            assert!(down(&other).is_empty(), "{code}");
+        }
+        let before = after(&held, Usages::default());
+        assert!(list(after(&report(&[]), before)).is_empty(), "let go");
     }
 
     #[test]

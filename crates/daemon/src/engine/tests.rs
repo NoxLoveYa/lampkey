@@ -141,6 +141,13 @@ impl Rig {
         self.devices();
     }
 
+    /// The input window says on which boards `Fn` is held, by their product ids.
+    fn fn_held(&self, pids: &[u16]) {
+        let boards = pids.iter().map(|&pid| (VID, pid)).collect();
+        self.engine.board_event(BoardEvent::Fn { boards });
+        self.devices();
+    }
+
     /// What `present_usb` would list: every plugged fake board.
     fn present(&self) -> Option<Vec<UsbId>> {
         let state = self.fake.state();

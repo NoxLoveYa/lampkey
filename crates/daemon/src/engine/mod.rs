@@ -6,6 +6,7 @@
 
 mod calibration;
 mod devices;
+mod fn_queries;
 mod host;
 mod layout_check;
 mod profile_store;
@@ -30,7 +31,7 @@ use std::{
     io, mem,
     path::PathBuf,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         mpsc::{self, RecvTimeoutError, Sender},
     },
     thread::{self, JoinHandle},
@@ -56,6 +57,7 @@ pub use calibration::IDLE as CALIBRATION_IDLE;
 /// How often the keys down are asked about: a release lost to an elevated window ends their light within this.
 pub const HELD_CHECK: Duration = Duration::from_secs(1);
 use devices::Device;
+use fn_queries::FnQueries;
 pub use host::Host;
 use profile_store::ProfileStore;
 use profiles::Draft;
@@ -119,6 +121,8 @@ enum Command {
     Key(KeyId, KeyState),
     /// Something is told of a keyboard itself.
     Board(BoardEvent),
+    /// A board that was asked has answered, or will not.
+    Answered,
     /// The input window gives up a key it had named as down.
     LetGo(KeyId),
     /// Some key went down: all that is told of a key that nothing needs to know.
@@ -155,14 +159,16 @@ enum Command {
 /// The other threads' way to the engine. Clones share one engine.
 #[derive(Clone)]
 pub struct EngineHandle {
-    tx: Sender<Command>,
+    /// Shared so that the engine can reach itself without keeping its own channel open.
+    tx: Arc<Sender<Command>>,
     join: Arc<Mutex<Option<JoinHandle<()>>>>,
 }
 
 impl EngineHandle {
     pub fn spawn(config: EngineConfig) -> io::Result<Self> {
         let (tx, rx) = mpsc::channel();
-        let engine = Engine::new(config);
+        let tx = Arc::new(tx);
+        let engine = Engine::new(config, Arc::downgrade(&tx));
         let join = thread::Builder::new()
             .name("lampkey-engine".into())
             .spawn(move || engine.run(rx))?;
@@ -414,6 +420,9 @@ struct Engine {
     published: Published,
     input: InputState,
     signs: Signs,
+    fn_queries: FnQueries,
+    /// The boards that were in a layout check or a calibration at the last look.
+    held_back: Vec<DeviceId>,
     sleep: Sleep,
     pause: PauseState,
     was_paused: bool,
@@ -428,9 +437,12 @@ struct Engine {
 }
 
 impl Engine {
-    fn new(config: EngineConfig) -> Self {
+    fn new(config: EngineConfig, own: Weak<Sender<Command>>) -> Self {
         Self {
+            fn_queries: FnQueries::new(own),
+            held_back: Vec::new(),
             sleep: Sleep::new(config.sleep_unit),
+            signs: Signs::new(config.settings_file.as_deref()),
             profiles: ProfileStore::load(config.profiles_dir, config.settings_file),
             draft: None,
             scenes: HashMap::new(),
@@ -443,7 +455,6 @@ impl Engine {
             profiles_dirty: false,
             published: Published::default(),
             input: InputState::default(),
-            signs: Signs::default(),
             pause: PauseState::default(),
             was_paused: false,
             factor_sent: f32::NAN,
@@ -562,6 +573,10 @@ impl Engine {
                     self.heard(|engine| engine.on_board_event(event));
                     continue;
                 }
+                Command::Answered => {
+                    self.heard(Self::take_fn_layers);
+                    continue;
+                }
                 Command::StillHeld => {
                     self.heard(Self::on_still_held);
                     continue;
@@ -590,6 +605,10 @@ impl Engine {
                 #[cfg(test)]
                 Command::Pass(by, reply) => {
                     self.sleep.age(by);
+                    self.signs.age(by);
+                    self.fn_queries.age(by);
+                    // A calibration counts on the engine clock: its time runs out sooner instead.
+                    self.calibration_idle = self.calibration_idle.saturating_sub(by);
                     self.input.vouched = self.input.vouched.map(|at| at - by);
                     self.run_due();
                     let timed = self.sleep.next(self.profiles.settings()).is_some()
@@ -643,6 +662,9 @@ impl Engine {
         self.run_calibrations();
         // A calibration that just ended hands its board back to the effect, which may read keys.
         self.update_input();
+        self.compose_returned();
+        // Gives up on the questions that are overdue.
+        self.take_fn_layers();
         self.check_held_keys();
         self.retry_new_disconnects(&down);
         self.publish_changes();
@@ -655,6 +677,8 @@ impl Engine {
             self.next_calibration_deadline(),
             self.next_held_check(),
             self.signs.next_check(),
+            self.signs.next_fn_release(),
+            self.fn_queries.next_expiry(),
             self.sleep.next(self.profiles.settings()),
             self.next_mouse_ask(),
         ]
@@ -673,6 +697,8 @@ impl Engine {
     /// Ends the engine. `Restore` hands every board back to its own lighting; `Keep` leaves what is shown, which
     /// means dropping the providers without their `release` (the Wooting one resets the SDK when dropped).
     fn finish(&mut self) {
+        // Nothing more is asked of a board that is about to be reset.
+        self.fn_queries.clear();
         // A test pattern or a lit check key must not outlive the daemon, `Keep` or not.
         for idx in 0..self.devices.len() {
             requests::end_check(&mut self.slots, &mut self.devices, idx);
@@ -759,13 +785,16 @@ impl Engine {
             Some(present) => self.usb = present,
             None => log::warn!("cannot list the USB devices: the board count may be stale"),
         }
-        let locking = self.signs.locking();
+        let by_board = self.signs.locking() || self.signs.fn_down();
         let slots = self.matching_slots(id);
+        if let UsbEvent::Removed(_) = event {
+            self.forget_fn_layers(id, &slots);
+        }
         for &slot in &slots {
             self.refresh_slot(slot, 0);
         }
-        if locking && !slots.is_empty() {
-            self.show_locks_anew();
+        if by_board && !slots.is_empty() {
+            self.show_signs_anew();
         }
     }
 

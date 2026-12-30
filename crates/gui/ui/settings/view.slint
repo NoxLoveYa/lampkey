@@ -217,6 +217,19 @@ export component SettingsScreen inherits PageScreen {
                     title: "Keys";
 
                     Setting {
+                        title: "Show the Fn layer";
+                        help: "Hold Fn: the keys with a function light up. Lampkey reads that Fn is held and asks the keyboard for its Fn layer. Nothing is saved or sent anywhere. Needs a Wooting whose firmware reports keys.";
+                        wraps: true;
+
+                        Switch {
+                            cross-axis-self-alignment: center;
+                            name: "Show the Fn layer";
+                            checked: SettingsUi.fn-layer;
+                            toggled(on) => { SettingsUi.fn-layer-toggled(on); }
+                        }
+                    }
+
+                    Setting {
                         title: "Show Caps Lock";
                         help: "Lit while Caps Lock is on. Listens to key presses system-wide, nothing is stored.";
                         wraps: true;

@@ -70,6 +70,8 @@ pub struct Settings {
     pub dont_ask_sdk_install: bool,
     pub log_level: LogLevel,
     pub theme: Theme,
+    /// While `Fn` is held, the keys with a function on its layer light up.
+    pub fn_layer: bool,
     /// The Caps Lock key is lit while Caps Lock is on.
     pub caps_light: bool,
     /// What it is lit in.
@@ -104,6 +106,7 @@ impl Default for Settings {
             dont_ask_sdk_install: false,
             log_level: LogLevel::Info,
             theme: Theme::Dark,
+            fn_layer: false,
             caps_light: false,
             caps_color: Rgb::new(0xff, 0x2a, 0x2a),
             lock_light: false,
@@ -146,6 +149,7 @@ impl Settings {
             dont_ask_sdk_install,
             log_level,
             theme,
+            fn_layer,
             caps_light,
             caps_color,
             lock_light,

@@ -7,14 +7,15 @@ use std::{
     sync::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc::Sender,
     },
     time::{Duration, Instant},
 };
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
-    DeviceId, DeviceInfo, KeyDef, KeyId, KeyInterface, Layout, LayoutStatus, LayoutVariant,
-    Provider, ProviderError, Rgb, Settings,
+    Answered, DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId, KeyInterface, Layout,
+    LayoutStatus, LayoutVariant, Pending, Provider, ProviderError, Rgb, Settings, VendorHid,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::{
@@ -506,6 +507,8 @@ pub struct RecordingHost {
     /// What was asked for last.
     pub needs: Mutex<KeyNeeds>,
     pub held_checks: Mutex<usize>,
+    /// How often the engine asked to be told anew where `Fn` is held.
+    pub fn_retold: AtomicUsize,
     pub fine_timer: Mutex<Vec<bool>>,
     pub tray: Mutex<Vec<TrayModel>>,
     pub settings: Mutex<Vec<Settings>>,
@@ -513,9 +516,22 @@ pub struct RecordingHost {
     /// How long ago the mouse moved, whenever it is asked.
     pub idle: Mutex<Option<Duration>>,
     pub idle_asked: Mutex<usize>,
+    /// The `Fn` layer the boards tell, and the USB ids they were asked at.
+    pub fn_layer: Mutex<FnLayer>,
+    pub fn_asked: Mutex<Vec<(u16, u16)>>,
+    /// The boards do not answer by themselves: each question is kept in `fn_waiting`.
+    pub fn_slow: AtomicBool,
+    pub fn_waiting: Mutex<Vec<Question>>,
     /// How many questions about Caps Lock still get the answer from before `caps` changed: Windows is late.
     pub caps_late: AtomicUsize,
     pub notices: Mutex<Vec<Notice>>,
+}
+
+/// A question about the `Fn` layer that a test has yet to answer.
+pub struct Question {
+    pub answer: Sender<FnLayer>,
+    pub called_off: Arc<AtomicBool>,
+    pub answered: Answered,
 }
 
 impl Host for RecordingHost {
@@ -531,6 +547,10 @@ impl Host for RecordingHost {
         *self.held_checks.lock().unwrap() += 1;
     }
 
+    fn tell_fn_anew(&self) {
+        self.fn_retold.fetch_add(1, Ordering::SeqCst);
+    }
+
     fn caps_lock(&self) -> bool {
         let late = self
             .caps_late
@@ -542,6 +562,27 @@ impl Host for RecordingHost {
     fn idle(&self) -> Option<Duration> {
         *self.idle_asked.lock().unwrap() += 1;
         *self.idle.lock().unwrap()
+    }
+
+    fn read_fn_layer(
+        &self,
+        usb: (u16, u16),
+        _: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<FnLayer>> {
+        self.fn_asked.lock().unwrap().push(usb);
+        let (answer, called_off, pending) = Pending::channel();
+        if self.fn_slow.load(Ordering::SeqCst) {
+            self.fn_waiting.lock().unwrap().push(Question {
+                answer,
+                called_off,
+                answered,
+            });
+        } else {
+            answer.send(self.fn_layer.lock().unwrap().clone()).unwrap();
+            answered();
+        }
+        Some(pending)
     }
 
     fn fine_timer(&self, on: bool) {
@@ -567,6 +608,8 @@ pub struct FakeFactory {
     /// Loads like the real factory: no `library_override`, the file `installed.json` names is hashed and kept open
     /// while the provider lives. Set before the first USB event.
     pub from_install: AtomicBool,
+    /// The boards can be asked for their `Fn` layer.
+    pub tells_fn: AtomicBool,
 }
 
 impl FakeFactory {
@@ -576,6 +619,7 @@ impl FakeFactory {
             fake,
             installed: AtomicBool::new(installed),
             from_install: AtomicBool::new(false),
+            tells_fn: AtomicBool::new(false),
         }))
     }
 }
@@ -634,6 +678,19 @@ impl ProviderFactory for FakeFactory {
         Some(KeyInterface {
             usage_page: 0xFF00,
             keys_down: |_, _| None,
+        })
+    }
+
+    fn fn_interface(&self) -> Option<FnInterface> {
+        self.tells_fn.load(Ordering::SeqCst).then_some(FnInterface {
+            hid: VendorHid {
+                usage_page: 0xFF00,
+                usage: 1,
+                input_report: 16,
+                feature_report: 8,
+                boards: &[],
+            },
+            read: |_| Ok(FnLayer::new()),
         })
     }
 

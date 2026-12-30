@@ -81,9 +81,18 @@ pub enum BoardEvent {
         /// The board's ids and the place of the press that changed this, if a press did.
         pressed: Option<((u16, u16), (u8, u8))>,
     },
+    /// The boards whose `Fn` is held, all of them: it replaces what was told before. Only a board's own interface
+    /// tells of `Fn`.
+    Fn {
+        /// Each by the USB vendor and product ids Windows names it by, one entry for each board.
+        boards: Vec<(u16, u16)>,
+    },
 }
 
 impl Usages {
+    /// Stands for a held `Fn`, which is no usage of the keyboard page (this one is reserved there).
+    pub const FN: u8 = 0xFF;
+
     pub fn insert(&mut self, usage: u8) {
         self.bits[usize::from(usage / 64)] |= 1 << (usage % 64);
     }
