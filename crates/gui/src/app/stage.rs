@@ -4,7 +4,7 @@
 
 use std::{borrow::Cow, collections::BTreeMap, rc::Rc, time::Duration};
 
-use led_core::{DeviceId, Frame, KeyId, Layer, Layout, Rgb, ipc::Request};
+use led_core::{DeviceId, Frame, KeyId, Layer, Layout, Rgb, device::Topic, ipc::Request};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{App, Tag, area, area::on};
@@ -324,7 +324,20 @@ impl App {
         self.request_frame(device);
     }
 
+    /// The frame as authored. It takes the stage, so a watching window asks for the daemon's picture again after it:
+    /// that one has what the daemon lays over the frame (the Caps Lock light).
     pub(crate) fn request_frame(&self, device: &DeviceId) {
+        self.send_get_frame(device);
+        let watching = {
+            let s = self.state.borrow();
+            s.preview_on && !s.preview_paused
+        };
+        if watching {
+            self.send(Request::Subscribe(Topic::Preview), Tag::Subscribe);
+        }
+    }
+
+    pub(super) fn send_get_frame(&self, device: &DeviceId) {
         let paint_gen = self.state.borrow().paint_gen;
         self.send(
             Request::GetFrame {
