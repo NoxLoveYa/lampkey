@@ -32,6 +32,9 @@ fn main() {
             continue;
         }
         for folder in entries(&layouts).into_iter().filter(|p| p.is_dir()) {
+            // Each brand's folder is watched itself too: on NTFS a listing of its parent can still give its old time
+            // after a file was removed from it.
+            println!("cargo::rerun-if-changed={}", folder.display());
             let brand = name(&folder);
             for file in entries(&folder) {
                 if file.extension().is_some_and(|x| x == "json") {
