@@ -5,7 +5,7 @@ use std::{sync::Mutex, time::Duration};
 use led_core::{Settings, settings::LogLevel};
 use log::LevelFilter;
 use platform::{
-    raw_input::RawInputHandle,
+    raw_input::{KeyNeeds, RawInputHandle},
     timer::FineTimer,
     tray::{Notice, TrayHandle, TrayModel},
 };
@@ -26,7 +26,7 @@ pub struct SystemHost {
 struct Input {
     /// `None` until the main thread has made the window (or when it could not).
     handle: Option<RawInputHandle>,
-    wanted: bool,
+    wanted: KeyNeeds,
 }
 
 impl SystemHost {
@@ -38,26 +38,30 @@ impl SystemHost {
         }
     }
 
-    /// Connects the Raw Input window. A registration the engine asked for earlier is made now.
+    /// Connects the Raw Input window. What the engine asked for earlier is asked of it now.
     pub fn attach_input(&self, handle: RawInputHandle) {
         let mut input = self.input.lock().unwrap_or_else(|e| e.into_inner());
-        if input.wanted {
-            handle.set_registered(true);
+        if input.wanted.any() {
+            handle.set_needs(input.wanted);
         }
         input.handle = Some(handle);
     }
 }
 
 impl Host for SystemHost {
-    fn input_registered(&self, on: bool) {
+    fn input_needs(&self, needs: KeyNeeds) {
         let mut input = self.input.lock().unwrap_or_else(|e| e.into_inner());
-        input.wanted = on;
+        input.wanted = needs;
         log::debug!(
             "raw input {}",
-            if on { "registered" } else { "unregistered" }
+            if needs.any() {
+                "registered"
+            } else {
+                "unregistered"
+            }
         );
         if let Some(handle) = &input.handle {
-            handle.set_registered(on);
+            handle.set_needs(needs);
         }
     }
 
@@ -123,10 +127,10 @@ mod tests {
     #[test]
     fn a_registration_asked_for_before_the_window_exists_is_not_lost() {
         let host = SystemHost::new(TrayHandle::new());
-        host.input_registered(true);
-        host.input_registered(false);
-        host.input_registered(true);
-        assert!(host.input.lock().unwrap().wanted);
+        host.input_needs(KeyNeeds::ALL);
+        host.input_needs(KeyNeeds::default());
+        host.input_needs(KeyNeeds::ALL);
+        assert_eq!(host.input.lock().unwrap().wanted, KeyNeeds::ALL);
         assert!(host.input.lock().unwrap().handle.is_none());
     }
 }

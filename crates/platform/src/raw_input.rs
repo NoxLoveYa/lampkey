@@ -2,8 +2,8 @@
 //!
 //! A message-only window on a thread of its own receives `WM_INPUT`: nothing the rest of the process waits for holds
 //! it up. The registration (`RIDEV_INPUTSINK`, so keys arrive while another window has focus) exists only while
-//! some effect or the GUI's live preview needs key events; [`should_register`] is that rule. Scan codes become
-//! [`KeyId`]s here and key repeat is dropped; nothing is logged or stored.
+//! something needs key events, and the window passes on no more of them than that: [`KeyNeeds`] is that rule. Scan
+//! codes become [`KeyId`]s here and key repeat is dropped; nothing is logged or stored.
 //!
 //! Raw Input brings nothing while a window with administrator rights has the focus, so under the same rule the window
 //! also has the keyboards' own key interfaces read (`vendor_keys`), and merges both (`key_merge`). Those interfaces
@@ -19,7 +19,10 @@ use led_core::{KeyId, KeyState};
 
 use crate::vendor_keys::Interfaces;
 
-/// Whether Caps Lock is on, as Windows has it now.
+/// Whether Caps Lock is on. No documented call gives the session's state to a thread that reads no key messages
+/// without a hook or polling. `GetKeyState` is documented for the thread's own state, as of the messages it has
+/// read: this relies on Windows bringing it up to date for a thread that has read none. Seen to work (Wooting 60HE
+/// V2, also when toggled on the lock screen), promised nowhere.
 pub fn caps_lock_on() -> bool {
     #[cfg(windows)]
     {
@@ -55,10 +58,45 @@ pub fn idle() -> Option<Duration> {
     None
 }
 
-/// Raw Input is registered only while a reactive layer is active, the Caps Lock light or the sleep mode is on, or a
-/// GUI shows the live preview.
-pub fn should_register(needs_input: bool, preview_subscribed: bool) -> bool {
-    needs_input || preview_subscribed
+/// What the window is asked for: the sum of what needs keys. Raw Input is registered while anything is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KeyNeeds {
+    /// Every press and release with its key: reactive effects and the GUI's live preview.
+    pub every_key: bool,
+    /// The Caps Lock light: that key's presses and releases, and of any other only that one was pressed.
+    pub caps_lock: bool,
+    /// The sleep mode: that some key was pressed; which one is not said.
+    pub activity: bool,
+}
+
+impl KeyNeeds {
+    pub const ALL: Self = Self {
+        every_key: true,
+        caps_lock: true,
+        activity: true,
+    };
+
+    pub fn any(self) -> bool {
+        self.every_key || self.caps_lock || self.activity
+    }
+
+    /// What is passed on of a change of `key`. Which key it was goes no further unless something needs it.
+    #[cfg(any(windows, test))]
+    fn heard(self, key: KeyId, state: KeyState) -> Option<Heard> {
+        if self.every_key || (self.caps_lock && key == KeyId::CapsLock) {
+            Some(Heard::Key(key, state))
+        } else {
+            ((self.caps_lock || self.activity) && state == KeyState::Down).then_some(Heard::Press)
+        }
+    }
+}
+
+/// What the window passes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Heard {
+    Key(KeyId, KeyState),
+    /// Some key was pressed; which one is not said.
+    Press,
 }
 
 const VK_PAUSE: u16 = 0x13;
@@ -280,7 +318,7 @@ pub struct RawInput {
     window: imp::Thread,
 }
 
-/// Sends the registration on or off to the window's thread. Usable from any thread.
+/// Sends what is wanted of the keys to the window's thread. Usable from any thread.
 #[derive(Debug, Clone)]
 pub struct RawInputHandle {
     #[cfg(windows)]
@@ -290,13 +328,13 @@ pub struct RawInputHandle {
 }
 
 impl RawInput {
-    /// Creates the window on a new thread. Nothing is registered until [`RawInputHandle::set_registered`]. `on_key`
+    /// Creates the window on a new thread. Nothing is registered until [`RawInputHandle::set_needs`]. `on_key`
     /// runs on that thread, inside its message loop: keep it short. `interfaces`: the boards whose own key interface
     /// is read as well. The registration is the process's: only one may exist.
     #[cfg(windows)]
     pub fn install(
         interfaces: Interfaces,
-        on_key: impl Fn(KeyId, KeyState) + Send + 'static,
+        on_key: impl Fn(Heard) + Send + 'static,
     ) -> io::Result<Self> {
         Ok(Self {
             window: imp::Thread::spawn(interfaces, Box::new(on_key))?,
@@ -306,7 +344,7 @@ impl RawInput {
     #[cfg(not(windows))]
     pub fn install(
         _interfaces: Interfaces,
-        _on_key: impl Fn(KeyId, KeyState) + Send + 'static,
+        _on_key: impl Fn(Heard) + Send + 'static,
     ) -> io::Result<Self> {
         crate::unsupported()
     }
@@ -322,13 +360,14 @@ impl RawInput {
 }
 
 impl RawInputHandle {
-    /// Registers (`true`) or removes (`false`) the keyboard registration. It takes effect when the window's thread
-    /// next runs its loop, and the last call wins; a repeat of the current state does nothing.
-    pub fn set_registered(&self, on: bool) {
+    /// Registers the keyboard while `needs` asks for anything and removes the registration when it does not. It
+    /// takes effect when the window's thread next runs its loop, and the last call wins; a repeat of the current
+    /// state does nothing.
+    pub fn set_needs(&self, needs: KeyNeeds) {
         #[cfg(windows)]
-        self.control.set_registered(on);
+        self.control.set_needs(needs);
         #[cfg(not(windows))]
-        let _ = on;
+        let _ = needs;
     }
 
     /// Makes the window ask Windows about each key it saw go down, and report `Up` for those no longer held (see
@@ -349,7 +388,7 @@ mod imp {
         ptr,
         sync::{
             Arc,
-            atomic::{AtomicBool, Ordering},
+            atomic::{AtomicBool, AtomicU8, Ordering},
             mpsc,
         },
         thread,
@@ -390,7 +429,7 @@ mod imp {
         },
     };
 
-    use super::key_from_scan;
+    use super::{Heard, KeyNeeds, key_from_scan};
     use crate::{
         key_merge::KeyMerge,
         physical_device::{self, PhysicalDevice},
@@ -421,7 +460,7 @@ mod imp {
     const RI_KEY_E0: u16 = 2;
     const RI_KEY_E1: u16 = 4;
 
-    type OnKey = Box<dyn Fn(KeyId, KeyState)>;
+    type OnKey = Box<dyn Fn(Heard)>;
 
     /// What tells whether the user is at their own desktop. It asks Windows, from the window's thread or a reader's;
     /// tests answer for it.
@@ -447,6 +486,8 @@ mod imp {
         merge: KeyMerge,
         boards: Boards,
         registered: bool,
+        /// What may leave the window.
+        needs: KeyNeeds,
         /// As the session notices say; until one comes, as Windows answered. Unknown is locked.
         locked: bool,
         /// Whether the display is on, as Windows told the window. Until it has, the key interfaces stay closed.
@@ -467,9 +508,16 @@ mod imp {
     }
 
     impl State {
+        /// The one way out of the window for a key.
+        fn pass(&self, key: KeyId, state: KeyState) {
+            if let Some(heard) = self.needs.heard(key, state) {
+                (self.on_key)(heard);
+            }
+        }
+
         fn release(&self, keys: Vec<KeyId>) {
             for key in keys {
-                (self.on_key)(key, KeyState::Up);
+                self.pass(key, KeyState::Up);
             }
         }
 
@@ -606,7 +654,7 @@ mod imp {
             if let Some(key) = key_from_usage(usage)
                 && let Some(event) = self.merge.board(id, key, down)
             {
-                (self.on_key)(key, event);
+                self.pass(key, event);
             }
         }
 
@@ -650,7 +698,7 @@ mod imp {
                 }
             };
             if let Some(event) = self.merge.raw(key, vkey, is_break, device as usize, from) {
-                (self.on_key)(key, event);
+                self.pass(key, event);
             }
         }
     }
@@ -733,8 +781,8 @@ mod imp {
     /// lost the way a posted message is when a queue is full.
     #[derive(Debug)]
     pub struct Control {
-        /// The registration as last asked for.
-        registered: AtomicBool,
+        /// [`KeyNeeds`] as last asked for.
+        needs: AtomicU8,
         stop: AtomicBool,
         /// Set after either changed; the thread resets it before it looks at them.
         wake: OwnedHandle,
@@ -748,16 +796,28 @@ mod imp {
                 return Err(io::Error::last_os_error());
             }
             Ok(Self {
-                registered: AtomicBool::new(false),
+                needs: AtomicU8::new(0),
                 stop: AtomicBool::new(false),
                 // SAFETY: a new handle that nothing else owns.
                 wake: unsafe { OwnedHandle::from_raw_handle(wake) },
             })
         }
 
-        pub fn set_registered(&self, on: bool) {
-            self.registered.store(on, Ordering::SeqCst);
+        pub fn set_needs(&self, needs: KeyNeeds) {
+            let bits = u8::from(needs.every_key)
+                | u8::from(needs.caps_lock) << 1
+                | u8::from(needs.activity) << 2;
+            self.needs.store(bits, Ordering::SeqCst);
             self.wake();
+        }
+
+        fn needs(&self) -> KeyNeeds {
+            let bits = self.needs.load(Ordering::SeqCst);
+            KeyNeeds {
+                every_key: bits & 1 != 0,
+                caps_lock: bits & 2 != 0,
+                activity: bits & 4 != 0,
+            }
         }
 
         fn stop(&self) {
@@ -782,7 +842,7 @@ mod imp {
     impl Thread {
         pub fn spawn(
             interfaces: Interfaces,
-            on_key: Box<dyn Fn(KeyId, KeyState) + Send>,
+            on_key: Box<dyn Fn(Heard) + Send>,
         ) -> io::Result<Self> {
             Self::spawn_held(interfaces, on_key, || {})
         }
@@ -790,7 +850,7 @@ mod imp {
         /// `hold` runs on the new thread before its loop does: tests keep the loop from running with it.
         fn spawn_held(
             interfaces: Interfaces,
-            on_key: Box<dyn Fn(KeyId, KeyState) + Send>,
+            on_key: Box<dyn Fn(Heard) + Send>,
             hold: impl FnOnce() + Send + 'static,
         ) -> io::Result<Self> {
             let control = Arc::new(Control::new()?);
@@ -848,7 +908,7 @@ mod imp {
                 if control.stop.load(Ordering::SeqCst) {
                     break;
                 }
-                apply(hwnd, control.registered.load(Ordering::SeqCst));
+                want(hwnd, control.needs());
             }
             // SAFETY: a valid out pointer; the messages of every window of this thread. Sent ones and hooks are
             // handled inside the call, which then may have no message to give.
@@ -967,6 +1027,7 @@ mod imp {
                     merge: KeyMerge::default(),
                     boards: Boards::new(interfaces),
                     registered: false,
+                    needs: KeyNeeds::default(),
                     locked,
                     lit: None,
                     shut: true,
@@ -1044,6 +1105,12 @@ mod imp {
             let up = state.merge.release_missing(held);
             state.release(up);
         });
+    }
+
+    /// Takes `needs` on `hwnd`'s thread: first what may leave the window, then the registration.
+    fn want(hwnd: HWND, needs: KeyNeeds) {
+        with_state(|state| state.needs = needs);
+        apply(hwnd, needs.any());
     }
 
     /// Registers or removes the keyboard on `hwnd`'s thread; does nothing when the state already holds.
@@ -1252,6 +1319,16 @@ mod imp {
             tests::{one_key, pipe},
         };
 
+        /// Records the keys the window passes on.
+        fn keys_to(seen: &Seen) -> OnKey {
+            let sink = Rc::clone(seen);
+            Box::new(move |heard| {
+                if let Heard::Key(key, state) = heard {
+                    sink.borrow_mut().push((key, state));
+                }
+            })
+        }
+
         /// The Raw Input registration is the process's, not the window's: one test at a time.
         fn registration() -> MutexGuard<'static, ()> {
             static REGISTRATION: Mutex<()> = Mutex::new(());
@@ -1281,15 +1358,14 @@ mod imp {
         #[test]
         fn board_messages_become_key_events_and_a_lock_releases_them() {
             let _one = registration();
-            let seen = Rc::new(RefCell::new(Vec::new()));
-            let sink = Rc::clone(&seen);
-            let on_key: OnKey = Box::new(move |k, s| sink.borrow_mut().push((k, s)));
-            let window = Window::new(Vec::new(), on_key).unwrap();
+            let seen = Seen::default();
+            let window = Window::new(Vec::new(), keys_to(&seen)).unwrap();
             // SAFETY: a window of this thread, so SendMessageW calls its procedure directly.
             let send =
                 |msg, wparam, lparam| unsafe { SendMessageW(window.hwnd, msg, wparam, lparam) };
             with_state(|s| {
                 (s.registered, s.locked, s.lit) = (true, false, Some(true));
+                s.needs = KeyNeeds::ALL;
                 s.asks = Asks {
                     session_locked: || Some(false),
                     on_console: || true,
@@ -1317,12 +1393,56 @@ mod imp {
         }
 
         #[test]
-        fn the_registration_follows_the_posted_state() {
+        fn with_only_the_caps_lock_light_no_other_key_leaves_the_window() {
             let _one = registration();
             let seen = Rc::new(RefCell::new(Vec::new()));
             let sink = Rc::clone(&seen);
-            let on_key: OnKey = Box::new(move |k, s| sink.borrow_mut().push((k, s)));
+            let on_key: OnKey = Box::new(move |heard| sink.borrow_mut().push(heard));
             let window = Window::new(Vec::new(), on_key).unwrap();
+            let caps_only = KeyNeeds {
+                every_key: false,
+                caps_lock: true,
+                activity: false,
+            };
+            want(window.hwnd, caps_only);
+            assert_eq!(keyboards(), 1);
+            with_state(|s| {
+                (s.locked, s.lit) = (false, Some(true));
+                s.asks = Asks {
+                    session_locked: || Some(false),
+                    on_console: || true,
+                    on_default: || true,
+                };
+                s.merge.open(7, Some(1));
+            });
+            // SAFETY: a window of this thread, so SendMessageW calls its procedure directly.
+            let send =
+                |wparam, lparam| unsafe { SendMessageW(window.hwnd, WM_BOARD_KEY, wparam, lparam) };
+            // A and Caps Lock on the board's interface, Z through Raw Input.
+            for usage in [0x04, 0x39] {
+                send(7, usage | BOARD_DOWN);
+                send(7, usage);
+            }
+            with_state(|s| {
+                s.raw_key(KeyId::KeyZ, 0, false, ptr::null_mut());
+                s.raw_key(KeyId::KeyZ, 0, true, ptr::null_mut());
+            });
+            assert_eq!(
+                *seen.borrow(),
+                [
+                    Heard::Press,
+                    Heard::Key(KeyId::CapsLock, KeyState::Down),
+                    Heard::Key(KeyId::CapsLock, KeyState::Up),
+                    Heard::Press,
+                ]
+            );
+        }
+
+        #[test]
+        fn the_registration_follows_the_posted_state() {
+            let _one = registration();
+            let seen = Seen::default();
+            let window = Window::new(Vec::new(), keys_to(&seen)).unwrap();
             assert_eq!(keyboards(), 0);
 
             let send = |on: bool| apply(window.hwnd, on);
@@ -1393,12 +1513,11 @@ mod imp {
         /// A window with one board, on the fake Windows above.
         fn board_window() -> (Window, Seen) {
             let seen = Seen::default();
-            let sink = Rc::clone(&seen);
-            let on_key: OnKey = Box::new(move |k, s| sink.borrow_mut().push((k, s)));
-            let mut window = Window::new(vec![(BOARD, INTERFACE)], on_key).unwrap();
+            let mut window = Window::new(vec![(BOARD, INTERFACE)], keys_to(&seen)).unwrap();
             // The tests say what the display does, whatever this machine's is doing.
             system_events::unwatch_display(window.display.take().expect("display notices"));
             with_state(|s| {
+                s.needs = KeyNeeds::ALL;
                 s.present = fake_list;
                 s.open = fake_open;
                 s.physical = |_| Some(1);
@@ -1633,7 +1752,7 @@ mod imp {
             let hold = move || {
                 let _ = wait.recv();
             };
-            let thread = Thread::spawn_held(Vec::new(), Box::new(|_, _| {}), hold).unwrap();
+            let thread = Thread::spawn_held(Vec::new(), Box::new(|_| {}), hold).unwrap();
             // SAFETY: WM_NULL does nothing.
             let post = || unsafe { PostMessageW(thread.hwnd() as HWND, WM_NULL, 0, 0) } != 0;
             assert!((0..100_000).any(|_| !post()), "the queue fills up");
@@ -1643,14 +1762,14 @@ mod imp {
         #[test]
         fn the_installed_window_needs_no_messages_from_the_thread_that_made_it() {
             let _one = registration();
-            let thread = Thread::spawn(Vec::new(), Box::new(|_, _| {})).unwrap();
+            let thread = Thread::spawn(Vec::new(), Box::new(|_| {})).unwrap();
             settle(&thread);
             // This thread runs no loop: only the window's own can act on it, woken from its sleep.
-            thread.control().set_registered(true);
+            thread.control().set_needs(KeyNeeds::ALL);
             wait_until("registered", || keyboards() == 1);
-            thread.control().set_registered(false);
+            thread.control().set_needs(KeyNeeds::default());
             wait_until("removed", || keyboards() == 0);
-            thread.control().set_registered(true);
+            thread.control().set_needs(KeyNeeds::ALL);
             drop(thread);
             assert_eq!(keyboards(), 0);
         }
@@ -1659,8 +1778,8 @@ mod imp {
         fn the_last_wanted_registration_and_the_stop_get_through_a_full_queue() {
             let _one = registration();
             let (thread, go) = busy_thread();
-            thread.control().set_registered(false);
-            thread.control().set_registered(true);
+            thread.control().set_needs(KeyNeeds::default());
+            thread.control().set_needs(KeyNeeds::ALL);
             go.send(()).unwrap();
             settle(&thread);
             assert_eq!(keyboards(), 1, "on");
@@ -1669,7 +1788,7 @@ mod imp {
             // Quitting: the queue is full and stays so until the loop runs.
             let (thread, go) = busy_thread();
             let hwnd = thread.hwnd() as HWND;
-            thread.control().set_registered(true);
+            thread.control().set_needs(KeyNeeds::ALL);
             go.send(()).unwrap();
             drop(thread);
             // SAFETY: any handle value may be asked about.
@@ -1808,7 +1927,7 @@ mod imp {
         #[test]
         fn windows_tells_the_window_about_the_display() {
             let _one = registration();
-            let on_key: OnKey = Box::new(|_, _| {});
+            let on_key: OnKey = Box::new(|_| {});
             // Nothing is registered, so no interface is opened.
             let _window = Window::new(vec![(BOARD, INTERFACE)], on_key).unwrap();
             let end = Instant::now() + Duration::from_secs(30);
@@ -2123,14 +2242,6 @@ mod tests {
             "the release is forgotten"
         );
         assert_eq!(tracker.update(KeyId::KeyA, 0, false), Some(KeyState::Down));
-    }
-
-    #[test]
-    fn registered_only_while_something_listens() {
-        assert!(!should_register(false, false));
-        assert!(should_register(true, false));
-        assert!(should_register(false, true));
-        assert!(should_register(true, true));
     }
 
     #[test]

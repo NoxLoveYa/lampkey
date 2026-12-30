@@ -19,7 +19,7 @@ use platform::{
     autostart::{self, Autostart},
     carry_over, ipc,
     paths::Paths,
-    raw_input::RawInput,
+    raw_input::{Heard, RawInput},
     single_instance::{self, Instance, InstanceGuard},
     system_events::{self, Handlers, PowerEvent, SystemEvents},
     tray::{self, TrayCommand, TrayConfig, TrayHandle},
@@ -109,7 +109,10 @@ impl Daemon {
         // Kept alive until the tray loop ends.
         let _raw_input = RawInput::install(key_interfaces, {
             let engine = engine.clone();
-            move |key, state| engine.key(key, state)
+            move |heard| match heard {
+                Heard::Key(key, state) => engine.key(key, state),
+                Heard::Press => engine.pressed(),
+            }
         })
         .inspect(|raw| host.attach_input(raw.handle()))
         .map_err(|e| log::warn!("cannot read key presses: {e}"))
