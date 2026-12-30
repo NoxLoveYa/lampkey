@@ -402,10 +402,14 @@ fn caps_board() -> (Rig, usize) {
 }
 
 fn turn_caps_lock(r: &Rig, on: bool) {
-    // Windows changes it a moment after the key.
+    // Windows changes it a moment after the key: the press and the release are still told the old state, so only
+    // a later check can see the new one.
+    r.host.caps.store(on, std::sync::atomic::Ordering::SeqCst);
+    r.host
+        .caps_late
+        .store(2, std::sync::atomic::Ordering::SeqCst);
     r.engine.key(KeyId::CapsLock, KeyState::Down);
     r.engine.key(KeyId::CapsLock, KeyState::Up);
-    r.host.caps.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
 #[test]

@@ -6,7 +6,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -461,6 +461,8 @@ pub struct RecordingHost {
     pub tray: Mutex<Vec<TrayModel>>,
     pub settings: Mutex<Vec<Settings>>,
     pub caps: AtomicBool,
+    /// How many questions about Caps Lock still get the answer from before `caps` changed: Windows is late.
+    pub caps_late: AtomicUsize,
     pub notices: Mutex<Vec<Notice>>,
 }
 
@@ -474,7 +476,11 @@ impl Host for RecordingHost {
     }
 
     fn caps_lock(&self) -> bool {
-        self.caps.load(Ordering::SeqCst)
+        let late = self
+            .caps_late
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok();
+        self.caps.load(Ordering::SeqCst) != late
     }
 
     fn fine_timer(&self, on: bool) {
