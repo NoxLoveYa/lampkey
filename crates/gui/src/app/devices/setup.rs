@@ -191,6 +191,7 @@ impl App {
             icon: SharedString::new(),
             line: match entry.as_ref().map(|e| &e.status) {
                 Some(DeviceStatus::SdkMissing) => "Needs the driver first".into(),
+                Some(DeviceStatus::Refused(_)) => "Left alone".into(),
                 _ => "Needs the keyboard first".into(),
             },
         };

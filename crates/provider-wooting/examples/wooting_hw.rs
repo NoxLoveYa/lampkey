@@ -39,7 +39,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     let library = installed_library()?;
     println!("DLL: {}", library.path.display());
-    let mut provider = provider_wooting::factory().load(Some(&library))?;
+    let hid = platform::hid::bus();
+    let mut provider = provider_wooting::factory().load(Some(&library), hid)?;
     if space_order_mode {
         let result = space_order(provider.as_mut());
         provider.release();

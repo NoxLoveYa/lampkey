@@ -44,7 +44,7 @@ fn run_daemon(open_gui: bool) -> Result<(), Box<dyn std::error::Error>> {
             logging::init(LogFile::Daemon);
             log::info!("Lampkey {} daemon starting", led_core::APP_VERSION);
             platform::carry_over::log_unused_folders();
-            daemon.run(open_gui, brands::BRANDS)
+            daemon.run(open_gui, brands::BRANDS, platform::hid::bus())
         }
         Ok(daemon::Claim::Running) if open_gui => daemon::open_gui_in_running_daemon(),
         Ok(daemon::Claim::Running) => {

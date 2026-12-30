@@ -251,6 +251,7 @@ fn step_key(response: &Response) -> KeyId {
 }
 
 mod calibration;
+mod hid;
 mod profiles;
 mod providers;
 mod scheduler;

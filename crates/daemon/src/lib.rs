@@ -11,7 +11,7 @@ mod system_host;
 use std::{error::Error, io, path::Path, sync::Arc, thread};
 
 use led_core::{
-    Brand, ProfileId,
+    Brand, HidBus, ProfileId,
     ipc::{Request, Response},
 };
 use platform::{
@@ -55,7 +55,13 @@ impl Daemon {
     /// Serve IPC and show the tray icon. Returns when the user chooses Quit or Windows ends the session.
     /// `open_gui`: open the window right away (manual launch); false for autostart (`--tray`).
     /// `brands`: the keyboard brands; each loads its vendor library when one of its boards is plugged in.
-    pub fn run(self, open_gui: bool, brands: &'static [Brand]) -> Result<(), Box<dyn Error>> {
+    /// `hid`: the keyboards of the brands without a vendor library.
+    pub fn run(
+        self,
+        open_gui: bool,
+        brands: &'static [Brand],
+        hid: &'static dyn HidBus,
+    ) -> Result<(), Box<dyn Error>> {
         let exe = std::env::current_exe()?;
         // Without autostart the daemon still works: the tray shows the item unchecked and disabled.
         let autostart = autostart_for(platform::instance::label().as_deref(), &exe);
@@ -85,6 +91,7 @@ impl Daemon {
         let host = Arc::new(SystemHost::new(tray_handle.clone()));
         let engine = EngineHandle::spawn(EngineConfig {
             brands,
+            hid,
             devices_file: paths.as_ref().map(Paths::devices_file),
             profiles_dir: paths.as_ref().map(Paths::profiles_dir),
             settings_file: paths.as_ref().map(Paths::settings_file),

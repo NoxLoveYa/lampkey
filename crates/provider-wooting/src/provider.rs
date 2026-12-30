@@ -1,4 +1,4 @@
-﻿//! `Provider` for Wooting boards on top of the loaded SDK.
+//! `Provider` for Wooting boards on top of the loaded SDK.
 
 use std::{
     collections::HashMap,
@@ -8,7 +8,8 @@ use std::{
 };
 
 use led_core::{
-    DeviceId, DeviceInfo, FnInterface, KeyInterface, Layout, LayoutStatus, Provider, ProviderError,
+    DeviceId, DeviceInfo, FnInterface, HidBus, KeyInterface, Layout, LayoutStatus, Provider,
+    ProviderError,
     color::Rgb,
     provider::{Capabilities, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
@@ -103,7 +104,11 @@ impl ProviderFactory for WootingFactory {
         models::by_pid(pid).map_or((vid, pid), |m| (vendor_id(m.pid), m.pid))
     }
 
-    fn load(&self, lib: Option<&LibraryRef>) -> Result<Box<dyn Provider>, ProviderError> {
+    fn load(
+        &self,
+        lib: Option<&LibraryRef>,
+        _: &'static dyn HidBus,
+    ) -> Result<Box<dyn Provider>, ProviderError> {
         let lib = lib.ok_or(ProviderError::NotInstalled)?;
         Ok(Box::new(WootingProvider::load(&lib.path, &lib.sha256)?))
     }
@@ -418,14 +423,15 @@ mod tests {
     #[test]
     fn missing_dll_is_not_installed() {
         let dir = tempfile::tempdir().unwrap();
-        let err = factory().load(Some(&LibraryRef {
+        let missing = LibraryRef {
             path: dir.path().join("wooting-rgb-sdk64.dll"),
             sha256: "0".repeat(64),
-        }));
+        };
+        let err = factory().load(Some(&missing), platform::hid::bus());
         assert!(matches!(err, Err(ProviderError::NotInstalled)));
         // Nothing in `installed.json` at all: the same answer, which is what has the app offer the install.
         assert!(matches!(
-            factory().load(None),
+            factory().load(None, platform::hid::bus()),
             Err(ProviderError::NotInstalled)
         ));
     }
@@ -436,10 +442,11 @@ mod tests {
         let file = dir.path().join("wooting-rgb-sdk64.dll");
         std::fs::write(&file, b"not the sdk").unwrap();
         // The install entry says the file has another hash: one flipped byte is enough to refuse it.
-        let Err(err) = factory().load(Some(&LibraryRef {
+        let other = LibraryRef {
             path: file,
             sha256: "d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9".into(),
-        })) else {
+        };
+        let Err(err) = factory().load(Some(&other), platform::hid::bus()) else {
             panic!("a file with the wrong hash must not load");
         };
         assert!(

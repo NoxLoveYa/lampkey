@@ -40,11 +40,11 @@ use std::{
 };
 
 use led_core::{
-    BoardEvent, Brand, DeviceId, KeyId, KeyPress, KeyState, Layer, Provider, ProviderError,
+    BoardEvent, Brand, DeviceId, HidBus, KeyId, KeyPress, KeyState, Layer, Provider, ProviderError,
     device::{DeviceStatus, Event, SdkOffer},
     ipc::{Request, Response},
     profile::ActiveProfile,
-    provider::ProviderFactory,
+    provider::{ProviderFactory, RefusedBoard},
     settings::OnExit,
 };
 use platform::{
@@ -89,6 +89,8 @@ impl Default for Retry {
 
 pub struct EngineConfig {
     pub brands: &'static [Brand],
+    /// The keyboards of the brands without a vendor library: `platform::hid::bus()`.
+    pub hid: &'static dyn HidBus,
     /// `None`: layout choices are not remembered.
     pub devices_file: Option<PathBuf>,
     /// `None` for these two: nothing is read or written and the profile lives in memory.
@@ -419,6 +421,7 @@ struct Pending {
 
 struct Engine {
     slots: Vec<Slot>,
+    hid: &'static dyn HidBus,
     devices: Vec<Device>,
     /// USB devices present, from the snapshot and the events since.
     usb: Vec<UsbId>,
@@ -472,6 +475,7 @@ struct Engine {
 impl Engine {
     fn new(config: EngineConfig, own: Weak<Sender<Command>>) -> Self {
         Self {
+            hid: config.hid,
             fn_queries: FnQueries::new(own),
             legends: Legends::default(),
             held_back: Vec::new(),
@@ -904,7 +908,8 @@ impl Engine {
         }
         // A provider whose library is being replaced stays unloaded until its `ReloadProvider`.
         if !loaded && self.slots[slot].held.is_none() {
-            self.slots[slot].state = load(self.slots[slot].brand.factory, self.installs.as_ref());
+            let factory = self.slots[slot].brand.factory;
+            self.slots[slot].state = load(factory, self.installs.as_ref(), self.hid);
         }
         let brand = self.slots[slot].brand;
         let factory = brand.factory;
@@ -914,7 +919,7 @@ impl Engine {
                 // A rescan resets every board's lighting for a moment: skip it when the SDK already lists as many
                 // boards as USB shows (a board only changed its PID, say).
                 let listed = provider.devices().map_or(0, |list| list.len());
-                if listed != present {
+                if listed + provider.refused().len() != present {
                     match provider.rescan() {
                         Ok(()) | Err(ProviderError::Disconnected) => {}
                         Err(e) => log::warn!("{}: rescan failed: {e}", factory.id()),
@@ -929,6 +934,8 @@ impl Engine {
                 ) {
                     log::warn!("{}: {e}", factory.id());
                 }
+                let refused = provider.refused();
+                self.sync_refused(factory.id(), refused);
                 None
             }
             SlotState::Unavailable(status) => Some(status.clone()),
@@ -942,17 +949,24 @@ impl Engine {
 
     /// Asks again soon when the provider lists a different number of boards than USB shows.
     fn schedule_retry(&mut self, slot: usize, attempt: u32) {
+        let factory = self.slots[slot].brand.factory;
         let listed = self
             .devices
             .iter()
             .filter(|d| d.connected() && d.live.as_ref().is_some_and(|l| l.slot == slot))
             .count();
-        if listed == self.present(slot) {
+        // A board that is left alone is one that is there: nothing to ask again.
+        let refused = self
+            .devices
+            .iter()
+            .filter(|d| d.provider == factory.id() && d.refused())
+            .count();
+        if listed + refused == self.present(slot) {
             return;
         }
         if attempt >= self.retry.max {
             log::warn!(
-                "{}: USB shows {} board(s) but the SDK lists {listed}; giving up until the next USB event",
+                "{}: USB shows {} board(s) but {listed} can be lit; giving up until the next USB event",
                 self.slots[slot].brand.factory.id(),
                 self.present(slot)
             );
@@ -963,6 +977,38 @@ impl Engine {
             due: Instant::now() + self.retry.delay,
             attempt: attempt + 1,
         });
+    }
+
+    /// Keeps one entry per board of the provider `id` that is left alone, and none for one that left.
+    fn sync_refused(&mut self, id: &'static str, refused: Vec<RefusedBoard>) {
+        let mut i = 0;
+        while i < self.devices.len() {
+            let d = &self.devices[i];
+            if d.provider == id && d.refused() && !refused.iter().any(|r| r.id == d.id) {
+                let gone = self.devices.remove(i);
+                self.bus.push(Event::DeviceRemoved(gone.id));
+            } else {
+                i += 1;
+            }
+        }
+        for board in refused {
+            let status = DeviceStatus::Refused(board.why);
+            match self.devices.iter_mut().find(|d| d.id == board.id) {
+                Some(d) => d.status = status,
+                None => self.devices.push(Device {
+                    id: board.id,
+                    provider: id,
+                    name: board.name,
+                    usb: board.usb,
+                    status,
+                    live: None,
+                    placeholder: false,
+                    published: None,
+                    offer: None,
+                    wrote: None,
+                }),
+            }
+        }
     }
 
     /// Keeps one entry per plugged-in board type whose SDK is unavailable (`Some(status)`), and none otherwise.
@@ -1029,8 +1075,12 @@ fn offer_for(status: &DeviceStatus, offer: &Option<SdkOffer>) -> Option<SdkOffer
 }
 
 /// The state of a slot after [`load_provider`].
-fn load(factory: &dyn ProviderFactory, installs: Option<&catalog::Installs>) -> SlotState {
-    match load_provider(factory, installs) {
+fn load(
+    factory: &dyn ProviderFactory,
+    installs: Option<&catalog::Installs>,
+    hid: &'static dyn HidBus,
+) -> SlotState {
+    match load_provider(factory, installs, hid) {
         Ok(provider) => SlotState::Loaded(provider),
         Err(ProviderError::NotInstalled) => SlotState::Unavailable(DeviceStatus::SdkMissing),
         Err(e) => SlotState::Unavailable(DeviceStatus::Error(e.to_string())),
@@ -1043,17 +1093,20 @@ fn load(factory: &dyn ProviderFactory, installs: Option<&catalog::Installs>) -> 
 fn load_provider(
     factory: &dyn ProviderFactory,
     installs: Option<&catalog::Installs>,
+    hid: &'static dyn HidBus,
 ) -> Result<Box<dyn Provider>, ProviderError> {
     let library = factory
         .library_override()
         .or_else(|| installs.and_then(|i| i.resolve(factory.id())));
-    let provider = factory.load(library.as_ref()).inspect_err(|e| match e {
-        ProviderError::NotInstalled if library.is_none() => {
-            log::info!("{}: no vendor library installed", factory.id());
-        }
-        ProviderError::NotInstalled => {}
-        e => log::error!("{}: {e}", factory.id()),
-    })?;
+    let provider = factory
+        .load(library.as_ref(), hid)
+        .inspect_err(|e| match e {
+            ProviderError::NotInstalled if library.is_none() => {
+                log::info!("{}: no vendor library installed", factory.id());
+            }
+            ProviderError::NotInstalled => {}
+            e => log::error!("{}: {e}", factory.id()),
+        })?;
     match library {
         Some(library) => log::info!("{}: loaded {}", factory.id(), library.path.display()),
         None => log::info!("{}: loaded", factory.id()),

@@ -115,6 +115,7 @@ fn sub_line(head: &Head, layers: &[Layer], description: Option<&str>) -> (String
                 "",
             ),
             Trouble::Device(why) => (sentence(why), "Try again"),
+            Trouble::Refused(words) => (words.clone(), ""),
         };
     }
     let line = if head.first_run {
@@ -349,7 +350,7 @@ impl App {
                 }
             }
             Some(Trouble::Device(_)) => self.retry_devices(),
-            None => {}
+            Some(Trouble::Refused(_)) | None => {}
         }
     }
 }

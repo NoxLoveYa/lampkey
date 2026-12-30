@@ -119,6 +119,7 @@ impl Engine {
             }
             DeviceStatus::SdkMissing => format!("the vendor SDK for {} is not installed", dev.name),
             DeviceStatus::Error(message) => format!("{}: {message}", dev.name),
+            DeviceStatus::Refused(why) => format!("{}: {}", dev.name, DeviceStatus::refusal(why)),
             _ => format!("{} is not ready", dev.name),
         })
     }

@@ -10,7 +10,13 @@ rust-version.workspace = true
 [lib]
 name = "led_core"
 
+[features]
+# The stand-in keyboards and the rules for a brand without a vendor library (`led_core::testing`): for the tests of
+# such a brand only, in its dev-dependencies.
+testing = []
+
 [dependencies]
+log.workspace = true
 serde = { workspace = true, features = ["rc"] } # DeviceEntry.switch is shared with the engine
 serde_json.workspace = true
 sha2 = "0.10" # preset index hashes

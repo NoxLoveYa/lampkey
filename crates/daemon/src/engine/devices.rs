@@ -101,6 +101,11 @@ impl Device {
     pub fn connected(&self) -> bool {
         self.live.is_some() && self.status != DeviceStatus::Disconnected
     }
+
+    /// There, and never written.
+    pub fn refused(&self) -> bool {
+        matches!(self.status, DeviceStatus::Refused(_))
+    }
 }
 
 /// Dim backdrop and bright key of a layout check frame.
@@ -409,7 +414,15 @@ pub fn sync_provider(
         Err(e) => return Err(format!("cannot list devices: {e}")),
     };
     let listed: Vec<DeviceId> = list.iter().map(|i| i.id.clone()).collect();
-    for info in list {
+    for mut info in list {
+        // A layout no file has: the plain grid of the board's matrix, as for a model that is not known.
+        if brand.layout(&info.layout).is_none()
+            && let Some((rows, cols)) = provider.matrix(&info.id)
+        {
+            log::debug!("{}: no layout {}, a plain grid", info.id, info.layout);
+            info.layout = Layout::generic_grid(rows, cols).id;
+            info.layout_status = LayoutStatus::Unknown;
+        }
         upsert(devices, slot, brand, info, remembered);
     }
     for dev in devices.iter_mut() {

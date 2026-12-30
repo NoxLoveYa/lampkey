@@ -2,7 +2,7 @@
 
 use std::{
     fs::{File, OpenOptions},
-    io::Read,
+    io::{self, Read},
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -14,9 +14,9 @@ use std::{
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
-    Answered, BoardProfile, Brand, DeviceId, DeviceInfo, FnInterface, FnLayer, KeyDef, KeyId,
-    KeyInterface, KeyMap, KeySetup, Layout, LayoutStatus, LayoutVariant, Layouts, Pending,
-    Provider, ProviderError, Rgb, Settings, VendorHid,
+    Answered, BoardProfile, Brand, DeviceId, DeviceInfo, FnInterface, FnLayer, HidAsking, HidBoard,
+    HidBus, KeyDef, KeyId, KeyInterface, KeyMap, KeySetup, Layout, LayoutStatus, LayoutVariant,
+    Layouts, LightHid, Pending, Provider, ProviderError, RefusedBoard, Rgb, Settings, VendorHid,
     provider::{Capabilities, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::{
@@ -175,6 +175,10 @@ pub struct FakeBoard {
     pub lag: u32,
     /// Frames per second the board takes.
     pub max_fps: u16,
+    /// Listed as left alone, with this as why.
+    pub refused: Option<&'static str>,
+    /// What [`Provider::matrix`] says of it.
+    pub matrix: Option<(u8, u8)>,
 }
 
 impl FakeBoard {
@@ -190,6 +194,8 @@ impl FakeBoard {
             visible: false,
             lag: 0,
             max_fps: 60,
+            refused: None,
+            matrix: None,
         }
     }
 
@@ -325,7 +331,7 @@ impl Provider for FakeProvider {
         Ok(state
             .boards
             .iter()
-            .filter(|b| b.visible)
+            .filter(|b| b.visible && b.refused.is_none())
             .map(|b| DeviceInfo {
                 id: b.id(),
                 name: format!("Fake {}", b.key),
@@ -340,6 +346,26 @@ impl Provider for FakeProvider {
                 },
             })
             .collect())
+    }
+
+    fn refused(&self) -> Vec<RefusedBoard> {
+        let state = self.fake.state();
+        let shown = state.boards.iter().filter(|b| b.visible);
+        shown
+            .filter_map(|b| {
+                Some(RefusedBoard {
+                    id: b.id(),
+                    name: format!("Fake {}", b.key),
+                    usb: (VID, b.pid),
+                    why: b.refused?.into(),
+                })
+            })
+            .collect()
+    }
+
+    fn matrix(&self, dev: &DeviceId) -> Option<(u8, u8)> {
+        let state = self.fake.state();
+        state.boards.iter().find(|b| &b.id() == dev)?.matrix
     }
 
     fn write_frame(
@@ -467,6 +493,7 @@ pub fn spawn_engine_with(
     }]));
     let mut config = EngineConfig {
         brands,
+        hid: &NoHid,
         devices_file: None,
         profiles_dir: None,
         settings_file: None,
@@ -484,6 +511,23 @@ pub fn spawn_engine_with(
     };
     tweak(&mut config);
     (EngineHandle::spawn(config).unwrap(), factory)
+}
+
+/// A bus with no keyboard on it: the fake brand drives its boards itself.
+pub struct NoHid;
+
+impl HidBus for NoHid {
+    fn boards(&self, _: &LightHid) -> io::Result<Vec<HidBoard>> {
+        Ok(Vec::new())
+    }
+
+    fn still_there(&self, _: &LightHid, _: &HidBoard) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    fn open(&self, _: &LightHid, _: &HidBoard) -> io::Result<HidAsking> {
+        Err(io::ErrorKind::NotFound.into())
+    }
 }
 
 /// A host with no tray, no keyboard hook and no logger.
@@ -807,7 +851,11 @@ impl ProviderFactory for FakeFactory {
         (vid, pid & 0xFFF0)
     }
 
-    fn load(&self, lib: Option<&LibraryRef>) -> Result<Box<dyn Provider>, ProviderError> {
+    fn load(
+        &self,
+        lib: Option<&LibraryRef>,
+        _: &'static dyn HidBus,
+    ) -> Result<Box<dyn Provider>, ProviderError> {
         if !self.installed.load(Ordering::SeqCst) {
             return Err(ProviderError::NotInstalled);
         }

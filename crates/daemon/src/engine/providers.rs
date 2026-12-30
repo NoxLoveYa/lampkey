@@ -75,7 +75,7 @@ impl Engine {
         self.slots[slot].held = None;
         self.unload_slot(slot);
         let factory = self.slots[slot].brand.factory;
-        let reply = match load_provider(factory, self.installs.as_ref()) {
+        let reply = match load_provider(factory, self.installs.as_ref(), self.hid) {
             Ok(provider) => {
                 self.slots[slot].state = SlotState::Loaded(provider);
                 // Lists the boards, drops the placeholders, and sends what `reconcile` renders next.
@@ -140,6 +140,7 @@ impl Engine {
                 i += 1;
             }
         }
+        self.sync_refused(id, Vec::new());
         self.sync_placeholders(slot, Some(DeviceStatus::SdkMissing));
         true
     }

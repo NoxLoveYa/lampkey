@@ -105,6 +105,7 @@ pub fn status_text(status: &DeviceStatus) -> &'static str {
         DeviceStatus::UnknownModel => "Model not known",
         DeviceStatus::Disconnected => "Unplugged",
         DeviceStatus::Error(_) => "Not working",
+        DeviceStatus::Refused(_) => "Left alone",
     }
 }
 
@@ -130,7 +131,8 @@ pub fn state(entry: &DeviceEntry) -> State {
             None,
         ),
         DeviceStatus::UnknownModel => State {
-            text: "Connected. The driver does not know this model, so its keys are a plain grid."
+            // The one that does not know it is the vendor's driver, or Lampkey where there is none.
+            text: "Connected. Lampkey does not know this model, so its keys are a plain grid."
                 .into(),
             trouble: false,
             action: None,
@@ -143,6 +145,7 @@ pub fn state(entry: &DeviceEntry) -> State {
             &format!("The keyboard stopped answering. {why}"),
             Some(StateAction::Retry),
         ),
+        DeviceStatus::Refused(why) => trouble(&DeviceStatus::refusal(why), None),
     }
 }
 
@@ -169,6 +172,7 @@ pub fn layout_line(entry: &DeviceEntry) -> LayoutLine {
             name: "Not known yet".into(),
             line: match entry.status {
                 DeviceStatus::SdkMissing => "Needs the driver first",
+                DeviceStatus::Refused(_) => "Left alone",
                 _ => "Needs the keyboard first",
             },
             doubt: false,

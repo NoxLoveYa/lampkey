@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     color::Rgb,
     fn_layer::FnInterface,
+    hid::HidBus,
     input::KeyInterface,
     layout::{Layout, LayoutVariant},
 };
@@ -90,6 +91,17 @@ pub struct DeviceInfo {
     pub caps: Capabilities,
 }
 
+/// A board that is there and is left alone: nothing is ever written to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedBoard {
+    pub id: DeviceId,
+    pub name: String,
+    /// `(vendor id, product id)`, as [`DeviceInfo::usb`].
+    pub usb: (u16, u16),
+    /// What Lampkey does not know of it, to be ended with ", so it leaves it alone."
+    pub why: String,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
     #[error("the vendor SDK is not installed")]
@@ -146,8 +158,12 @@ pub trait ProviderFactory: Sync {
     /// installed or removed a library. `lib` is [`Self::library_override`], else what `installed.json` lists, else
     /// `None`. A brand with a vendor library checks the file against `lib.sha256` before it loads it, and answers
     /// `None` with [`ProviderError::NotInstalled`], which has the app offer the install. A brand without one ignores
-    /// `lib`, and has no catalog entry.
-    fn load(&self, lib: Option<&LibraryRef>) -> Result<Box<dyn Provider>, ProviderError>;
+    /// `lib`, has no catalog entry, and reaches its boards through `hid` (usually as a [`crate::HidProvider`]).
+    fn load(
+        &self,
+        lib: Option<&LibraryRef>,
+        hid: &'static dyn HidBus,
+    ) -> Result<Box<dyn Provider>, ProviderError>;
 }
 
 /// An installed vendor library and the SHA-256 it must have. The daemon takes both from `installed.json`, so the
@@ -164,6 +180,17 @@ pub struct LibraryRef {
 pub trait Provider: Send {
     /// Enumerates devices with their detected layout (never `LayoutStatus::UserOverride`).
     fn devices(&mut self) -> Result<Vec<DeviceInfo>, ProviderError>;
+
+    /// The boards that are there and are left alone, as of the last [`Self::devices`]; none of them is listed there.
+    fn refused(&self) -> Vec<RefusedBoard> {
+        Vec::new()
+    }
+
+    /// `(rows, columns)` of the light matrix of a listed board: the plain grid it gets when no layout file has the id
+    /// its [`DeviceInfo`] names. `None`: such a board cannot be shown.
+    fn matrix(&self, _dev: &DeviceId) -> Option<(u8, u8)> {
+        None
+    }
 
     /// Writes one frame (one color per key of `layout`). `Err(Disconnected)` on unplug.
     fn write_frame(
