@@ -1,90 +1,90 @@
-//! Ties the label `approved` to the text that was checked. The bot's answer to a check starts with a marker line that
-//! holds the SHA-256 of the file it would publish; an approval counts when the file of the issue as it is now has
-//! the hash of the newest marker.
+//! An approval is a comment of the owner, `/approve <code>`: the code is the SHA-256 of the file that was reviewed,
+//! all 64 digits, so it names one version and nothing else. The submitter writes both sides of a swap, the preset
+//! that is reviewed and the one to be slipped in, so the code has to stand a birthday search: 256 bits take 2^128
+//! tries. The comment is copied, not typed.
+//!
+//! What must hold besides the code is here; the workflow asks GitHub the same again right before the push, and who
+//! may write (`.github/scripts/preset/publish.sh`).
 
-use led_core::index_file::{is_lower_hex, unix_secs};
-use serde_json::Value;
+use std::path::Path;
 
-/// Only this account's comments carry markers: no user name can hold brackets.
-const BOT: &str = "github-actions[bot]";
+use led_core::index_file::is_lower_hex;
 
-/// A newer version of a checked preset must have been up this long when it is approved, so that the one looked at
-/// is the one published.
-const SETTLE_SECONDS: u64 = 120;
+use super::form::{Issue, read_json};
 
-/// One comment of the issue.
+const COMMAND: &str = "/approve ";
+
+/// The one comment that approves the file with `sha256`.
+pub fn line(sha256: &str) -> String {
+    format!("{COMMAND}{sha256}")
+}
+
+/// The code of a comment that is the approval line and nothing else.
+pub fn code(body: &str) -> Option<&str> {
+    let code = body.trim().strip_prefix(COMMAND)?;
+    is_lower_hex(code, 64).then_some(code)
+}
+
+/// The comment that started a run, as the API gives it.
 #[derive(Debug)]
 pub struct Comment {
-    pub user: String,
     pub body: String,
     pub created_at: String,
+    pub updated_at: String,
+    pub issue_url: String,
 }
 
-/// The comments as the workflow saves them, one `{user, body, created_at}` object per line. A comment of a deleted
-/// account has no user.
-pub fn parse_comments(lines: &str) -> Result<Vec<Comment>, String> {
-    serde_json::Deserializer::from_str(lines)
-        .into_iter::<Value>()
-        .map(|value| {
-            let value = value.map_err(|e| format!("the comments file: {e}"))?;
-            let text = |name: &str| value[name].as_str().unwrap_or_default().to_owned();
-            Ok(Comment {
-                user: text("user"),
-                body: text("body"),
-                created_at: text("created_at"),
-            })
-        })
-        .collect()
+pub fn read_comment(path: &Path) -> Result<Comment, String> {
+    let comment = read_json(path)?;
+    let text = |name: &str| {
+        comment[name]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| format!("the comment has no {name}"))
+    };
+    Ok(Comment {
+        body: text("body")?,
+        created_at: text("created_at")?,
+        updated_at: text("updated_at")?,
+        issue_url: text("issue_url")?,
+    })
 }
 
-const PASSED: &str = "<!-- lampkey-preset passed sha256=";
-const REFUSED: &str = "<!-- lampkey-preset refused -->";
-const END: &str = " -->";
-
-/// The first line of an answer to a check.
-pub fn marker(passed: Option<&str>) -> String {
-    match passed {
-        Some(sha256) => format!("{PASSED}{sha256}{END}"),
-        None => REFUSED.to_owned(),
+/// The code of `comment` when it may publish the preset of `issue`, else why it may not. `repo` is `owner/name`,
+/// `issue_id` the id of the issue the comment was made on.
+pub fn standing<'a>(
+    issue: &Issue,
+    comment: &'a Comment,
+    repo: &str,
+    issue_id: u64,
+) -> Result<&'a str, &'static str> {
+    let number = comment.issue_url.rsplit('/').next().unwrap_or_default();
+    let here = format!("/repos/{repo}");
+    if !issue.repository_url.ends_with(&here) || issue.id != issue_id {
+        return Err("the issue is not this one of this repository");
     }
-}
-
-/// `Some(Some(hash))` for a passed marker, `Some(None)` for a refused one. Only the first line is read: further down
-/// an answer repeats words of the issue.
-fn read_marker(comment: &Comment) -> Option<Option<&str>> {
-    if comment.user != BOT {
-        return None;
+    if !comment
+        .issue_url
+        .ends_with(&format!("{here}/issues/{number}"))
+    {
+        return Err("the comment is not one of this repository");
     }
-    let first = comment.body.lines().next()?.trim_end();
-    if first == REFUSED {
-        return Some(None);
+    if issue.pull_request {
+        return Err("a pull request is not a preset");
     }
-    let hash = first.strip_prefix(PASSED)?.strip_suffix(END)?;
-    is_lower_hex(hash, 64).then_some(Some(hash))
-}
-
-/// Whether an approval given at `approved_at` is one for the file with `sha256`.
-pub fn approval(comments: &[Comment], sha256: &str, approved_at: &str) -> Result<(), String> {
-    let answers: Vec<(Option<&str>, &str)> = comments
-        .iter()
-        .filter_map(|c| Some((read_marker(c)?, c.created_at.as_str())))
-        .collect();
-    let latest = answers.last().and_then(|(hash, _)| *hash);
-    if latest != Some(sha256) {
-        return Err("this is not the preset of the last check".into());
+    if issue.state != "open" {
+        return Err("the issue is closed");
     }
-    let changed = answers.iter().any(|(h, _)| h.is_some_and(|h| h != sha256));
-    let first_shown = answers
-        .iter()
-        .find(|(h, _)| *h == Some(sha256))
-        .and_then(|(_, at)| unix_secs(at));
-    let settled = first_shown
-        .zip(unix_secs(approved_at))
-        .is_some_and(|(shown, approved)| approved.saturating_sub(shown) >= SETTLE_SECONDS);
-    if changed && !settled {
-        return Err("the preset changed moments before the approval".into());
+    if issue.locked {
+        return Err("the issue is locked");
     }
-    Ok(())
+    if issue.labels.iter().any(|l| l == "published") {
+        return Err("the preset of this issue is published already");
+    }
+    if comment.created_at != comment.updated_at {
+        return Err("the comment was edited: post the line again, as a new comment");
+    }
+    code(&comment.body).ok_or("the comment is not the approval line and nothing else")
 }
 
 #[cfg(test)]
@@ -92,56 +92,66 @@ mod tests {
     use super::*;
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-    fn said(user: &str, body: String, minute: u8) -> Comment {
-        Comment {
-            user: user.into(),
-            body,
-            created_at: format!("2026-12-30T10:{minute:02}:00Z"),
+    fn issue() -> Issue {
+        Issue {
+            body: None,
+            login: "mika".into(),
+            id: 7,
+            state: "open".into(),
+            locked: false,
+            labels: vec!["preset".into(), "checked".into()],
+            repository_url: "https://api.github.com/repos/o/r".into(),
+            pull_request: false,
         }
     }
 
-    fn bot(hash: Option<&str>, minute: u8) -> Comment {
-        said(BOT, format!("{}\r\ntext", marker(hash)), minute)
-    }
-
-    fn at(comments: &[Comment], minute: u8) -> Result<(), String> {
-        approval(comments, A, &format!("2026-12-30T10:{minute:02}:00Z"))
-    }
-
-    #[test]
-    fn only_the_newest_answer_of_the_bot_counts() {
-        assert_eq!(at(&[bot(Some(A), 0)], 0), Ok(()));
-        assert!(at(&[], 9).is_err(), "never checked");
-        assert!(at(&[bot(Some(B), 0)], 9).is_err(), "edited since");
-        assert!(at(&[bot(Some(A), 0), bot(Some(B), 1)], 9).is_err());
-        assert!(at(&[bot(Some(A), 0), bot(None, 1)], 9).is_err());
-        // A stranger's marker, and one the bot only quotes further down.
-        let forged = said("mallory", marker(Some(A)), 1);
-        assert!(at(&[bot(Some(B), 0), forged], 9).is_err());
-        let quoted = said(BOT, format!("{}\n{}", marker(Some(B)), marker(Some(A))), 1);
-        assert!(at(&[quoted], 9).is_err());
+    fn comment() -> Comment {
+        Comment {
+            body: line(A),
+            created_at: "2026-12-30T10:00:00Z".into(),
+            updated_at: "2026-12-30T10:00:00Z".into(),
+            issue_url: "https://api.github.com/repos/o/r/issues/3".into(),
+        }
     }
 
     #[test]
-    fn a_version_that_just_replaced_another_cannot_be_approved() {
-        let swapped = [bot(Some(B), 0), bot(Some(A), 10)];
-        assert!(at(&swapped, 11).is_err());
-        assert_eq!(at(&swapped, 12), Ok(()));
-        // Posted again with the same text, it still counts from the first time.
-        let again = [bot(Some(B), 0), bot(Some(A), 1), bot(Some(A), 10)];
-        assert_eq!(at(&again, 10), Ok(()));
+    fn the_line_alone_is_a_code() {
+        assert_eq!(code(&line(A)), Some(A));
+        assert_eq!(code(&format!("\n{}\r\n", line(A))), Some(A));
+        for bad in [
+            "/approve".to_owned(),
+            format!("/approve {}", &A[1..]),
+            format!("/approve {A}0"),
+            format!("/approve {}", A.to_uppercase()),
+            format!("please {}", line(A)),
+            format!("{} thanks", line(A)),
+            format!("> {}", line(A)),
+            format!("```\n{}\n```", line(A)),
+        ] {
+            assert_eq!(code(&bad), None, "{bad}");
+        }
     }
 
     #[test]
-    fn comments_are_read_line_by_line() {
-        let line = r#"{"user":"u","body":"b","created_at":"t"}"#;
-        assert_eq!(
-            parse_comments(&format!("{line}\n{line}\n")).unwrap().len(),
-            2
-        );
-        assert_eq!(parse_comments("").unwrap().len(), 0);
-        assert!(parse_comments("[").is_err());
+    fn only_a_new_comment_on_an_open_issue_of_this_repository_stands() {
+        assert_eq!(standing(&issue(), &comment(), "o/r", 7), Ok(A));
+        type Edit = fn(&mut Issue, &mut Comment);
+        let edits: [Edit; 8] = [
+            |i, _| i.state = "closed".into(),
+            |i, _| i.locked = true,
+            |i, _| i.labels.push("published".into()),
+            |i, _| i.pull_request = true,
+            // Transferred: the number now leads to another repository, or another issue.
+            |i, _| i.repository_url = "https://api.github.com/repos/o/other".into(),
+            |i, _| i.id = 8,
+            |_, c| c.updated_at = "2026-12-30T10:00:01Z".into(),
+            |_, c| c.issue_url = "https://api.github.com/repos/o/other/issues/3".into(),
+        ];
+        for (n, edit) in edits.iter().enumerate() {
+            let (mut i, mut c) = (issue(), comment());
+            edit(&mut i, &mut c);
+            assert!(standing(&i, &c, "o/r", 7).is_err(), "edit {n}");
+        }
     }
 }

@@ -4,13 +4,13 @@
 
 use led_core::{
     preset::{
-        MAX_SLUG_CHARS, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId, is_reserved_author,
-        same_look,
+        MAX_SLUG_CHARS, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId, hidden_text,
+        is_reserved_author, same_look,
     },
     text::slug,
 };
 
-use super::form::read_form;
+use super::{form::read_form, lookalike};
 use crate::{
     folder::SourceFile,
     presets_task::{
@@ -39,13 +39,20 @@ pub fn review(body: &str, mut existing: Vec<Checked>) -> Result<Accepted, String
     }
     let preset = Preset::parse(&form.preset, ONLINE_PRESET_LIMIT)
         .map_err(|e| format!("The preset could not be read: {e}"))?;
+    // What nobody sees cannot be checked for flashes, and travels all the same.
+    if let Some(at) = preset.layers.iter().position(|l| !l.is_active()) {
+        return Err(format!(
+            "Layer {} is switched off or has no strength. A shared preset holds only layers that show: switch it on \
+             or delete it.",
+            at + 1
+        ));
+    }
     preset.validate_for_sharing().map_err(|e| e.to_string())?;
-    if preset
-        .meta
-        .author
-        .as_deref()
-        .is_some_and(is_reserved_author)
-    {
+    if let Some((what, c)) = hidden_text(&preset) {
+        return Err(PresetError::HiddenText(what, u32::from(c)).to_string());
+    }
+    let claims = |a: &str| is_reserved_author(a) || lookalike::looks_like(a, "Lampkey");
+    if preset.meta.author.as_deref().is_some_and(claims) {
         return Err(PresetError::ReservedAuthor.to_string());
     }
     if let Some(same) = existing.iter().find(|c| same_look(&c.preset, &preset)) {
@@ -54,14 +61,13 @@ pub fn review(body: &str, mut existing: Vec<Checked>) -> Result<Accepted, String
             same.preset.name, same.id
         ));
     }
-    let name = preset.name.trim().to_lowercase();
     if let Some(taken) = existing
         .iter()
-        .find(|c| c.preset.name.trim().to_lowercase() == name)
+        .find(|c| lookalike::looks_like(&c.preset.name, &preset.name))
     {
         return Err(format!(
-            "Another preset is already called that ({}). Change `name` in the preset.",
-            taken.id
+            "Another preset is called that, or what reads like it: \"{}\" ({}). Change `name` in the preset.",
+            taken.preset.name, taken.id
         ));
     }
     let id = free_id(&preset, &existing)?;
@@ -107,16 +113,14 @@ fn free_id(preset: &Preset, existing: &[Checked]) -> Result<PresetId, String> {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::presets_task::check::check;
+    use crate::{presets_task::check::check, share_task::form::CC0_SENTENCE};
 
     pub const WAVE: &str = r##"{"schema":2,"kind":"effect","name":"Harbour road","brightness":1.0,
         "meta":{"author":"mika"},"layers":[{"effect":{"type":"wave","colors":["#ff0000","#0000ff"]}}]}"##;
 
     /// The body of the form with `preset` in it, the box ticked.
     pub fn body(preset: &str) -> String {
-        format!(
-            "### Preset\n\n```json\n{preset}\n```\n\n### Licence\n\n- [X] I release it under CC0."
-        )
+        format!("### Preset\n\n```json\n{preset}\n```\n\n### Licence\n\n- [X] {CC0_SENTENCE}")
     }
 
     fn folder(files: &[(&str, &str)]) -> Vec<Checked> {
@@ -190,7 +194,26 @@ pub(super) mod tests {
             &other_colour.replace("Harbour road", "HARBOUR ROAD "),
             there(),
         );
-        assert!(said.contains("already called that"), "{said}");
+        assert!(said.contains("\"Harbour road\""), "{said}");
+        // A Cyrillic o and a, and no space: it reads the same.
+        let alike = other_colour.replace("Harbour road", "Harb\u{043E}urr\u{043E}ad");
+        assert!(refused(&alike, there()).contains("reads like it"));
+    }
+
+    #[test]
+    fn what_cannot_be_seen_is_refused() {
+        let none = Vec::new;
+        for off in ["\"enabled\":false,", "\"opacity\":0.0,"] {
+            let hidden = WAVE.replace(
+                "\"effect\":{\"type\"",
+                &format!("{off}\"effect\":{{\"type\""),
+            );
+            assert!(refused(&hidden, none()).contains("Layer 1"), "{off}");
+        }
+        let in_name = WAVE.replace("Harbour road", "Harbour\u{00AD} road");
+        assert!(refused(&in_name, none()).contains("U+00AD"));
+        let claimed = WAVE.replace("mika", "L\u{0430}mpkey");
+        assert!(refused(&claimed, none()).contains("kept for the presets"));
     }
 
     #[test]

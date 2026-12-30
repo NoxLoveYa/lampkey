@@ -1,0 +1,111 @@
+name: preset-attempt
+
+# One try to publish the approved preset of an issue (preset-release.yml). `check` runs repo code on the issue's text
+# with a read-only token, against one commit of main; `commit` runs none of it, asks GitHub again and pushes onto
+# that very commit, or says that main moved.
+on:
+  workflow_call:
+    inputs:
+      try:
+        description: Which try this is, for the name of its files
+        type: number
+        required: true
+    outputs:
+      result:
+        description: published, moved or none
+        value: ${{ jobs.check.outputs.id != '' && 'published' || jobs.commit.outputs.result }}
+      id:
+        description: kind/slug of the preset on main, when there is one
+        value: ${{ jobs.check.outputs.id || jobs.commit.outputs.id }}
+
+permissions: {}
+
+# As where index-bot saves the cache: a variable of cargo that differs gives another cache key.
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      id: ${{ steps.done.outputs.id }}
+      base: ${{ steps.base.outputs.sha }}
+      artifact: ${{ steps.files.outputs.artifact-id }}
+      url: ${{ steps.files.outputs.artifact-url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.issue.number }}
+      ISSUE_ID: ${{ github.event.issue.id }}
+      COMMENT: ${{ github.event.comment.id }}
+    steps:
+      # main as it is now, with every preset published before this one, and its history.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Is it published already
+        id: done
+        run: bash .github/scripts/preset/published.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: steps.done.outputs.id == ''
+        with:
+          shared-key: xtask
+          save-if: false
+      - name: Check the preset as it is now against the approval
+        if: steps.done.outputs.id == ''
+        run: |
+          gh api "repos/$GH_REPO/issues/$NUMBER" > "$RUNNER_TEMP/issue.json"
+          gh api "repos/$GH_REPO/issues/comments/$COMMENT" > "$RUNNER_TEMP/comment.json"
+          cargo run --locked -p xtask -- share approve --issue "$RUNNER_TEMP/issue.json" \
+            --comment "$RUNNER_TEMP/comment.json" --repo "$GH_REPO" --issue-id "$ISSUE_ID" --out "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.done.outputs.id == ''
+        id: files
+        with:
+          name: preset-${{ inputs.try }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+
+  commit:
+    needs: check
+    if: needs.check.outputs.id == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+    outputs:
+      result: ${{ steps.publish.outputs.result }}
+      id: ${{ steps.publish.outputs.id }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.issue.number }}
+      ISSUE_ID: ${{ github.event.issue.id }}
+      COMMENT: ${{ github.event.comment.id }}
+    steps:
+      # The very commit the preset was checked against, with the history the steps of an earlier run are found in.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.check.outputs.base }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.check.outputs.artifact }}
+          path: ${{ runner.temp }}/in
+          merge-multiple: true
+      - name: Commit the preset, or say why not
+        id: publish
+        env:
+          IN: ${{ runner.temp }}/in
+          BASE: ${{ needs.check.outputs.base }}
+          FILES: ${{ needs.check.outputs.url }}
+        run: bash .github/scripts/preset/publish.sh

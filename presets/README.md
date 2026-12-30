@@ -46,7 +46,11 @@ Open the menu of your look and pick **Share**. Lampkey shows what will be public
 4. A person looks at it, which can take days. Once approved, the issue is closed and the app shows
    the preset within an hour. The file is named after the preset.
 
-You can have 3 presets waiting at a time.
+You can have 3 presets waiting at a time, and the bot checks at most 10 a day for one account, 60 for everyone.
+
+The form also refuses a layer that is switched off (the app leaves those out), characters that cannot be seen, and a
+name that only looks like the name of another preset. It checks for flashing harder than CI does: on every keyboard,
+typing included, with WCAG 2.3.1's general and red flashes besides the rule below.
 
 ### With a pull request
 
@@ -108,6 +112,7 @@ With the form, the bot writes the reason in the issue. For a pull request, CI pr
 | `the lowest layer (…) …: a preset stands on a base layer that lights the whole board` | Lampkey's own presets only: add a base as the last layer, such as Still in dim colours. An effect preset that needs one becomes a profile preset. |
 | `the author "Lampkey" is kept for the presets that come with the app` | Put your own name in `meta.author`, or remove it. |
 | `It flashes a key more than 3 times a second` | Lower the speed, or use colours closer to each other in brightness. |
+| `It flashes more often than the guideline WCAG 2.3.1 allows` | (The form.) The message names the key, the layout and the moment. Slow it down, calm its colours (saturated red counts on its own), or take out the layer that flickers. |
 | `The same lighting is already in Presets` | Change the look itself, not only its name. |
 | `an effect preset has exactly one layer, got N` | Make it a profile preset (`profile/`, `"kind": "profile"`), or keep one layer. |
 | `this preset paints or masks keys, so it must name the layout it was made on` | Add `"layout": { "id": "wooting/60he-ansi" }` with the layout you made it on. |

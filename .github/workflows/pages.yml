@@ -7,6 +7,13 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # preset-release.yml: its own push of a preset starts no workflow.
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit or branch to publish the site from
+        type: string
+        required: true
 
 # The build job only reads; the deploy job alone may publish.
 permissions:
@@ -27,8 +34,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
+      # A job that an issue started never saves a cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
       - run: rustup target add wasm32-unknown-unknown
       # presets/index.json reaches main by a bot commit after a merge; build it here so the site never waits on it.
       - run: cargo xtask presets index

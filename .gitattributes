@@ -3,3 +3,5 @@ catalog/catalog.json text eol=lf
 catalog/catalog.json.minisig text eol=lf
 # Written by scripts/third-party.ps1.
 THIRD-PARTY.md text eol=lf
+# Run by the workflows and by the tests, with bash.
+.github/scripts/**/*.sh text eol=lf

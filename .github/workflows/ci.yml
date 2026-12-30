@@ -67,7 +67,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # Slint's font stack (fontique) links fontconfig.
       - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
-      - run: cargo test -p core -p effects -p catalog --locked --no-fail-fast
+      # xtask too: the preset bot's checks and the shell steps of its workflows run here as on the bot's runner.
+      - run: cargo test -p core -p effects -p catalog -p xtask --locked --no-fail-fast
       - run: cargo run --locked -p xtask -- presets check
       # Two keys on one cell, a key outside its board and the like; what is only odd is listed and passes.
       - run: cargo run --locked -p xtask -- layouts
