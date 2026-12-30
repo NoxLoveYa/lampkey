@@ -145,7 +145,7 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
     if let Some(layout_ref) = &preset.layout {
         let layout = brands::layout(&layout_ref.id).ok_or_else(|| {
             format!(
-                "`layout.id` {:?} is not a known layout (a Wooting layout id such as `wooting/60he-ansi`, or `generic-<rows>x<cols>`)",
+                "`layout.id` {:?} is not a known layout (the id of a brand's layout file, such as `wooting/60he-ansi`, or `generic-<rows>x<cols>`)",
                 layout_ref.id
             )
         })?;

@@ -2,7 +2,7 @@
 
 Rust desktop app that drives keyboard RGB lighting. It lives in the system tray, opens a Slint GUI on demand, and talks to keyboards through vendor SDKs that it installs at runtime.
 
-Status: built (the v3 window and daemon). Facts checked 2026-12-19: Wooting RGB SDK v1.8.0, Slint 1.19.1, nuk and nuk-desktop 2.5.0 (with tray-icon 0.28), nusb 0.2.9, libloading 0.9, ureq 3.6, minisign-verify 0.3.
+Status: built (the v3 window and daemon). Facts checked 2026-12-19: Wooting RGB SDK v1.8.0, Slint 1.19.1, nuk and nuk-desktop 2.5.0 (with tray-icon 0.28), libloading 0.9, ureq 3.6, minisign-verify 0.3.
 
 ## 1. Decisions at a glance
 
@@ -51,7 +51,6 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 - **lampkey-input**, on `GetMessageW`: the Raw Input message-only window (`platform::raw_input`), which also gets session lock and switch notices (`WTSRegisterSessionNotification`), desktop switches and the display state (`RegisterPowerSettingNotification`). Other threads do not post what they want of it: they store it and set an event the loop waits on, so a full message queue loses neither a registration nor the quit. It has a thread of its own, so a tray call that waits for the engine cannot hold up the closing of the key interfaces.
 - **engine** (`crates/daemon/src/engine`), on `mpsc` `recv()` or, only while something is due, `recv_timeout(next due time)`: owns providers, profiles, drafts, scenes and effects. All vendor SDK calls run here, because the Wooting SDK is global and not thread-safe. The engine reaches the rest of the process only through the `Host` trait (`input_needs(KeyNeeds)`, `check_held_keys()`, `caps_lock()`, `fine_timer(bool)`, `tray(TrayModel)`, `settings(&Settings)`); `SystemHost` implements it for the real process and tests use a fake, so the engine has no Win32 code.
 - **ipc**, on the named pipe: forwards GUI requests to engine, sends state back.
-- **hotplug**, on `nusb::watch_devices()`: USB arrival and removal, sent to engine.
 
 ### IPC
 
@@ -77,7 +76,7 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
 
 `scripts/measure-motion.ps1 -Mode rate|press` (starts its own daemon, instance `motion`, with the debug log) times frame writes on the board: `rate -Effect wave -From 15 -To 60` the time from `SetSettings` to the new cadence, `press -Effect fade|ripple -Fps n` the first frame after a key press and the gaps while it fades. It lines the daemon's `frame write took` log lines up with marks from `profile_smoke motion`. Measured (60HE+): a cap change reaches the board in one new interval (first write 16 to 35 ms after the request); first reactive frame 16 ms after the press (one SDK write); fade gaps equal the cap's interval (68, 34, 18 ms).
 
-Power: animation pauses while the session is locked or the display is off (setting, default on). After a system sleep (`PBT_APMRESUMEAUTOMATIC`) the last frame is sent again, past what the provider remembers it sent (`Provider::forget_sent`), and so is the pattern of a running layout check or calibration.
+Power: animation pauses while the session is locked or the display is off (setting, default on). After a system sleep (`PBT_APMRESUMEAUTOMATIC`) the last frame is sent again, past what the provider remembers it sent (`Provider::forget_sent`, called for nothing else), and so is the pattern of a running layout check or calibration.
 
 ## 4. Slint setup
 
@@ -266,6 +265,7 @@ pub trait Provider: Send {
     fn matrix(&self, dev: &DeviceId) -> Option<(u8, u8)>; // the plain grid when no file has its layout. Default none
     fn write_frame(&mut self, dev: DeviceId, layout: &Layout, frame: &[Rgb])
         -> Result<(), ProviderError>;                   // Err(Disconnected) on unplug
+    fn forget_sent(&mut self);                          // the PC woke from sleep. Default: nothing
     fn rescan(&mut self) -> Result<(), ProviderError>;  // after hotplug
     fn restore(&mut self, dev: &DeviceId) -> Result<(), ProviderError>; // one board back to vendor lighting
     fn release(&mut self);                              // every board back to vendor lighting, quit only
@@ -295,9 +295,9 @@ A brand writes only its ids, its packets and its layouts (`core::HidBrand`): `hi
 - A board is only asked until `greet` knows it. A refused one is listed as `DeviceStatus::Refused` with why, is never sent light, and is asked again only after a replug.
 - A frame goes to the brand only with one colour for each key of the layout. A board whose layout id no file has gets the plain grid of its `Model::matrix` and shows as `UnknownModel` (the engine does that).
 - Ids are `<brand>:<slug>:<n>`. A board keeps its `n` while it is plugged in, and after a replug as far as `BoardId` allows; a new one takes the lowest free. One that `boards` leaves out while its interface is still there (`still_there`: another of its USB id is arriving) is not unplugged.
-- A failed turn closes the board: `Disconnected`, and it is opened and greeted anew. One that missed a deadline is not opened before a replug, so nothing is put back on it.
+- A failed turn closes the board: `Disconnected`, and it is opened and greeted anew. One that missed a deadline is not opened before a replug, so nothing is put back on it. A system sleep does not lift that: it is part of `platform`'s third rule, and a miss by the frame that follows a wake comes after the notice of the wake.
 - Its own light goes back on restore, quit and drop, only to a board that was started or sent light. What `greet` read is kept for one plug-in (`HidBoard::arrived`), also over a failed turn, so a later greeting does not take our colours for its own. After a crash, a quit that left the light on or an unplug while lit, the next greeting cannot know: `greet` should read what the board has saved, where that is not what it shows. A board that saves what `start` sets has nothing else to read: a `greet` that reads exactly that should keep the board's default for `restore`, and what the user had is lost.
-- `start` runs before the first frame on a link and before the first one after a restore, in a turn of its own, and never before there is a frame to show. So a mode is set once, not with every frame, which would wear a board that saves it. `Board` outlives a link, so what holds for one link only (what was last sent) is forgotten there.
+- `start` runs before the first frame on a link and before the first one after a restore or a system sleep, in a turn of its own, and never before there is a frame to show. So a mode is set once, not with every frame, which would wear a board that saves it; a system sleep costs one more, as the board may have lost what it was sent. A lock, a display that goes off, the sleep mode and the light switched off cost none. `Board` outlives a link, so what holds for one link only (what was last sent) is forgotten there.
 - `show` is called when what the keys show has changed, and with the same frame again after a failed write, a USB event of the brand, a system sleep or a look coming to rest. A look that stands still brings no call, so a brand cannot send anything again after a time. While the look is changed in the window, calls can come faster than `max_fps`.
 - A brand may wait in `show`, `start` and `restore` (`std::thread::sleep`, for a gap between reports): it is the engine's thread that waits, within the turn's 500 ms, and every other board's frame and every request wait with it.
 - A question that a board may leave unanswered is `HidPort::try_ask`: 200 ms, `None`, and the link goes on. Any other unanswered question ends it.
@@ -328,7 +328,7 @@ Verified against `src/wooting-rgb-sdk.h` and `src/wooting-usb.h`, tag v1.8.0:
 - Discovery: `wooting_rgb_kbd_connected`, `wooting_usb_device_count`, `wooting_usb_get_device_meta(i)` (`WOOTING_USB_META`: model, max_rows, max_columns, device_type, layout). Layout id = `device_type` + `WOOTING_DEVICE_LAYOUT` (ANSI, ISO, JIS, ANSI_SPLIT, ISO_SPLIT).
 - Write per device and frame: `wooting_usb_select_device(i)`, `wooting_rgb_array_set_full(buf)` (6 × 21 × 3 = 378 bytes, row-major), `wooting_rgb_array_update_keyboard()`.
 - USB match: VID `0x31E3` and `0x03EB` (old One and Two). PIDs from `wooting-usb.c`, `pid_mask: 0xFFF0` covers the gamepad-mode alternative PIDs.
-- `wooting_rgb_set_disconnected_cb` takes a bare function pointer (no user data) and fires only after a failed write: it sets a static flag. Arrival comes from `nusb`. The re-enumerate sequence (likely `wooting_rgb_close`, then `wooting_rgb_kbd_connected`) is confirmed in the M1 spike.
+- `wooting_rgb_set_disconnected_cb` takes a bare function pointer (no user data) and fires only after a failed write: it sets a static flag. Arrival comes from Windows (`platform::system_events`). The re-enumerate sequence (likely `wooting_rgb_close`, then `wooting_rgb_kbd_connected`) is confirmed in the M1 spike.
 - `max_fps`: measured in M1, assume 60 until then.
 - On quit and `WM_ENDSESSION`, `release()` calls `wooting_rgb_reset`, so the board returns to its own lighting (setting: restore, default, or keep last colors).
 - Wootility and other RGB apps fight over the same LEDs. No detection in v1.
@@ -344,7 +344,7 @@ v1 supports every Wooting model and physical layout the pinned SDK knows, not on
 
 #### Detection flow
 
-1. `nusb` sees VID `0x31E3` / `0x03EB` arrive → the daemon routes it to `provider-wooting` (SDK install flow first if the DLL is missing).
+1. Windows reports that VID `0x31E3` / `0x03EB` arrived → the daemon routes it to `provider-wooting` (SDK install flow first if the DLL is missing).
 2. The provider enumerates through the SDK and reads `WOOTING_USB_META` for each board: model, device type, layout, matrix size.
 3. Resolve the layout id:
    - Known PID and known layout → exact layout file. Status "Ready".
@@ -382,7 +382,7 @@ One signed file `catalog.json` plus `catalog.json.minisig`, hosted in this GitHu
 
 For brands with a vendor library.
 
-1. Detect: the daemon matches `nusb` VID/PID (at start and on hotplug) against the catalog (cached if valid, else embedded).
+1. Detect: the daemon matches the USB VID/PID (at start and on hotplug) against the catalog (cached if valid, else embedded).
 2. No SDK installed: device state `SdkMissing`, one tray notification per device: "Wooting keyboard found. Install support?" A click opens the install dialog.
 3. Consent: the dialog shows vendor, SDK, version, license, download host, size and hash. Nothing downloads before Install.
 4. Download, in the GUI process so the daemon code path never builds `Http`: fresh catalog, verify signature, then the artifact. A fresh catalog that cannot be had (server down, signature or schema not accepted, serial too low) is logged and the cached or embedded list stands; the artifact is still checked against its hashes. The catalog request and the download both stop on Cancel and have timeouts (resolve 15 s, connect 15 s, first response byte 30 s, body 120 s, whole request 180 s). A catalog with the serial already known must have the same content, and the cache is one file holding catalog and signature. Non-`https://` URLs are rejected before any request. Size limit = `size` + 10 %.
@@ -455,7 +455,8 @@ Traits with a `windows` module now. `linux` and `macos` modules return `Unsuppor
 - `SingleInstance`, `IpcTransport`: `nuk_desktop::single_instance` (named mutex; a second launch then talks over the pipe), user-only named pipe [lock file, Unix socket].
 - Raising the GUI's window from the daemon: `nuk_desktop::window`.
 - `LibLoader`: `libloading` + safe search flags + `WinVerifyTrust` [codesign check on macOS].
-- Paths via `dirs`, USB via `nusb`: already cross-platform.
+- Paths via `dirs`: already cross-platform.
+- USB arrival, removal and the list of what is plugged in: `platform::system_events` (`RegisterDeviceNotification`, the Configuration Manager) [udev, IOKit].
 
 ## 9. Workspace
 
@@ -467,7 +468,7 @@ crates/effects/            Effect trait, built-in effects, compositor           
 crates/provider-wooting/   Wooting FFI + Provider impl, layout JSON                           deps: core, libloading
 crates/brands/             the list of brands, their layout files packed                        deps: core, provider-*, flate2
 crates/catalog/            catalog types, minisign verify, download, unzip, install state    deps: core, minisign-verify, sha2, ureq, zip
-crates/platform/           traits + per-OS impls                                              deps: core, windows-sys, nuk-desktop, dirs, interprocess, nusb
+crates/platform/           traits + per-OS impls                                              deps: core, windows-sys, widestring, nuk-desktop, dirs, interprocess, log
 crates/daemon/             engine thread, provider manager, profile store, IPC server         deps: core, effects, platform, catalog, log
 crates/gui/                .slint files, IPC client, install dialog                           deps: core, brands, effects, catalog, platform, slint, nuk
 installer/                 bin "lampkey-setup": the installer's window and its Inno Setup scripts     deps: nuk, nuk-desktop, slint
@@ -478,10 +479,9 @@ scripts/measure-idle.ps1
 ### Dependencies
 
 - `nuk-desktop` 2.5.0 (git tag `v2.5.0` of `native-ui-kit`, made from this app's code): tray icon and menu, start with Windows (per user, no admin), single instance, window raising. Windows only; needs Rust 1.95. It brings `tray-icon` 0.28 (Tauri, all three OSes, `ksni` backend avoids GTK on Linux).
-- `ureq` 3 with `native-tls`: blocking, no async runtime. SChannel on Windows adds the least size and gets OS root updates. GUI process only.
+- `ureq` 3 with `rustls` (`aws-lc-rs` for the cryptography) and the root certificates of `webpki-roots`: blocking, no async runtime. It does not read the certificate store of Windows. GUI process only.
 - `minisign-verify` (no deps), `sha2`, `zip` with only `deflate`.
 - `serde` + `serde_json`: one format for config, catalog and IPC.
-- `nusb`: pure Rust USB enumeration and hotplug on all three OSes.
 - `interprocess`: named pipe and Unix socket behind one API.
 - `windows-sys`: Raw Input, WTS, power notifications, mutex, `WinVerifyTrust`.
 - `log` + `simplelog` (`tracing` is more than needed). `std::env::args` instead of `clap` for two flags.
@@ -540,7 +540,7 @@ Workspace, CI, single-exe arg dispatch, daemon with tray (Open, Quit), single in
 - Autostart toggle adds and removes the Run key. The app starts tray-only after login.
 
 ### M1: Wooting static and per-key
-Key model, layout files for every Wooting model and layout variant in the pinned SDK, detection flow with layout check and manual override, `provider-wooting` loading the DLL from a dev path, static color, per-key painting with live apply, hotplug through `nusb`, reset on quit.
+Key model, layout files for every Wooting model and layout variant in the pinned SDK, detection flow with layout check and manual override, `provider-wooting` loading the DLL from a dev path, static color, per-key painting with live apply, hotplug, reset on quit.
 - Layout coverage test passes: every SDK PID has its layout files, no matrix cell collisions.
 - An owned board is detected with the exact layout and no prompt. A board with a forced "unknown" layout goes through the layout check and ends on the right variant.
 - Painted keys appear on the keyboard ≤ 100 ms after the click.
@@ -575,8 +575,8 @@ Catalog, catalog-signing workflow, embedded catalog, detection prompt, consent d
 - Uninstall removes files and state. The daemon makes no network connections (checked in Resource Monitor during an idle hour); its code path never builds `Http`.
 
 ### M4: second vendor
-Provider #2 (vendor to be chosen, decided later, see owner decisions) with its layouts and catalog entry.
-- Added without changing `core`, `effects` or `daemon` beyond its line in `crates/brands`.
+Provider #2 (vendor to be chosen, decided later, see owner decisions) with its layouts, and a catalog entry if it has a vendor library. How: [ADDING-A-BRAND.md](ADDING-A-BRAND.md).
+- Added without changing `core`, `effects` or `daemon`, but for a key name `KeyId` lacks: its crate and its two lines in `crates/brands`.
 - Both keyboards connected at once show the same profile, and the wave stays aligned across their different layouts.
 
 ## 13. Risks

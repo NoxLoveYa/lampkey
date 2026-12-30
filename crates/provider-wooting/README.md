@@ -3,13 +3,16 @@
 Wooting RGB SDK v1.8.0 (`wooting-rgb-sdk64.dll`, MPL-2.0, not redistributed) loaded at run time with
 `libloading`. `ffi.rs` holds the declarations under an MPL-2.0 header.
 
-- DLL path: `LAMPKEY_WOOTING_DLL` (development: any file, hashed as found), else the `wooting-rgb` entry of
-  `providers\installed.json` (`catalog::Installs`, architecture "Install flow"). Missing: `NotInstalled`. The file's
+- DLL path: `LAMPKEY_WOOTING_DLL` (development: any file, hashed as found; the factory's `library_override`), else the
+  `wooting-rgb` entry of `providers\installed.json`, which the daemon reads (`catalog::Installs`, architecture "Install
+  flow") and passes to `load`. Neither: `NotInstalled`. The file's
   SHA-256 is checked against the entry's hash before `LoadLibrary` (flag `SEARCH_SYSTEM32`, absolute path). The hashed file is opened with `FILE_SHARE_READ` and held until
   the load returns, so it cannot change between check and load; mismatch or load error: `LoadFailed`.
 - Catalog entry (`catalog/catalog.json`): zip `0cba843f1d4e58762d51b8d9371c28e31962b5484bea3cf07345444c306f08a2`, DLL
   `d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9` (Authenticode valid).
-- Hardware check: `cargo run -p provider-wooting --example wooting_hw` (writes red, a gradient, times writes, tests `rescan`, then resets).
+- Hardware check: `cargo run -p brands --example hw -- wooting-rgb`, as for every brand (colours, then every key; it
+  needs `LAMPKEY_WOOTING_DLL`). What is Wooting's own: `cargo run -p provider-wooting --example wooting_hw` (writes red,
+  a gradient, times writes, tests `rescan`, then resets).
 - Space bar check: `cargo run -p provider-wooting --example wooting_hw -- space-order` writes each `Space.n` of the layout in its
   own colour (everything else black) and holds it 5 s. On a 60HE: red, orange, green, blue from left to right; see
   `docs/SPACE-LEDS.md` section 8.
@@ -62,5 +65,5 @@ Each write blocks about 16 ms, so the SDK or board paces at about 62 fps. `max_f
   (the last-frame cache is cleared).
 - Tested on hardware: closing the SDK behind the provider's back (same SDK state as after a failed write) gives
   `Disconnected` on the next write, an empty `devices()`, and `rescan()` recovers with a successful write.
-- **Owner to test:** physically unplug and replug the board with the daemon running (the real failed-write path, `nusb` arrival event, 2 s target).
+- **Owner to test:** physically unplug and replug the board with the daemon running (the real failed-write path, the USB arrival Windows reports, 2 s target).
 - Wootility running at the same time may overwrite LEDs; not tested here.
