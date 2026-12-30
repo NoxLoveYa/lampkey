@@ -153,7 +153,7 @@ fn made(roles: &[&str]) -> &'static str {
         "painted"
     } else if roles.contains(&"reactive") {
         "reactive"
-    } else if roles.len() > 1 {
+    } else if roles.len() > 1 || roles.contains(&"animated") {
         "animated"
     } else {
         "base"
@@ -172,6 +172,8 @@ mod tests {
         assert_eq!(made(&["reactive", "animated", "base"]), "reactive");
         assert_eq!(made(&["reactive", "painted", "base"]), "painted");
         assert_eq!(made(&["reactive"]), "reactive");
+        // A shared preset without a base: one that only moves.
+        assert_eq!(made(&["animated"]), "animated");
     }
 
     #[test]

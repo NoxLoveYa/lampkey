@@ -203,15 +203,19 @@ fn no_scene_flashes_more_than_three_times_a_second() {
     assert!(failed.is_empty(), "strobes: {failed:#?}");
 }
 
-/// The limit holds for a stack with its layers' light put together, in every shipped preset.
+/// The limit holds for a stack with its layers' light put together, in every preset of `presets/`, shared ones too.
+/// `LAMPKEY_PRESET_FILE` names one file to hold to it instead: `cargo xtask share` asks before a preset is published.
 #[test]
 fn no_preset_flashes() {
     let presets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets");
-    let paths: Vec<_> = ["effect", "profile"]
-        .into_iter()
-        .flat_map(|folder| fs::read_dir(presets.join(folder)).unwrap())
-        .map(|e| e.unwrap().path())
-        .collect();
+    let paths: Vec<_> = match std::env::var_os("LAMPKEY_PRESET_FILE") {
+        Some(file) => vec![file.into()],
+        None => ["effect", "profile"]
+            .into_iter()
+            .flat_map(|folder| fs::read_dir(presets.join(folder)).unwrap())
+            .map(|e| e.unwrap().path())
+            .collect(),
+    };
     let failed = in_parallel(&paths, |path| {
         let text = fs::read_to_string(path).unwrap();
         let preset = Preset::parse(&text, ONLINE_PRESET_LIMIT).unwrap();
