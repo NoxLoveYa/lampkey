@@ -128,6 +128,9 @@ enum Command {
     /// Asks whether a timer is armed: lets a test see that a static profile has none.
     #[cfg(test)]
     Armed(Sender<bool>),
+    /// Moves the sleep mode's time on and does what is due then. Answers whether it still has a timer.
+    #[cfg(test)]
+    Pass(Duration, Sender<bool>),
     /// Every USB device present right now; replaces what the engine knew.
     UsbSnapshot(Vec<UsbId>),
     /// A USB device came or went. `present` is the list read right after, `None` when it could not be read.
@@ -208,6 +211,15 @@ impl EngineHandle {
         let (reply, wait) = mpsc::channel();
         self.tx
             .send(Command::Armed(reply))
+            .expect("the engine runs");
+        wait.recv().expect("the engine answers")
+    }
+
+    #[cfg(test)]
+    pub fn pass(&self, by: Duration) -> bool {
+        let (reply, wait) = mpsc::channel();
+        self.tx
+            .send(Command::Pass(by, reply))
             .expect("the engine runs");
         wait.recv().expect("the engine answers")
     }
@@ -519,6 +531,15 @@ impl Engine {
                 Command::Armed(reply) => {
                     let armed = self.next_wake().is_some() || self.caps.next_check().is_some();
                     let _ = reply.send(armed);
+                    continue;
+                }
+                #[cfg(test)]
+                Command::Pass(by, reply) => {
+                    self.sleep.age(by);
+                    self.run_due();
+                    let timed = self.sleep.next(self.profiles.settings()).is_some()
+                        || self.next_mouse_ask().is_some();
+                    let _ = reply.send(timed);
                     continue;
                 }
                 Command::UsbSnapshot(present) => {

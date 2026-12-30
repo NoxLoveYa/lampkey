@@ -71,6 +71,19 @@ impl Sleep {
         }
     }
 
+    /// Tests move the time on by making all that happened older.
+    #[cfg(test)]
+    pub fn age(&mut self, by: Duration) {
+        self.seen -= by;
+        if let Some(fade) = &mut self.fade {
+            fade.start -= by;
+            fade.next -= by;
+        }
+        if let Some(asked) = &mut self.asked {
+            *asked -= by;
+        }
+    }
+
     pub fn wanted(settings: &Settings) -> bool {
         settings.sleep && (settings.dim_after > 0 || settings.off_after > 0)
     }

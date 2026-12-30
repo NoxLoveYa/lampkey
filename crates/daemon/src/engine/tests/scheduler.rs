@@ -758,35 +758,70 @@ fn the_preview_follows_the_frame_rate_cap_and_stops_on_unsubscribe() {
     assert!(previews(&r).is_empty());
 }
 
+// --- sleep ----------------------------------------------------------------------------------------------------------------
+
+/// `units` of the sleep mode's time go by, and the fade they start comes to its end.
+fn idle_for(r: &Rig, units: u32) {
+    r.engine.pass(UNIT * units);
+    r.engine.pass(UNIT / 30);
+}
+
+/// The sleep mode on, with these idle times.
+fn sleeping(r: &Rig, dim_after: u8, off_after: u8) {
+    set_settings(r, |s| {
+        s.sleep = true;
+        s.dim_after = dim_after;
+        s.off_after = off_after;
+    });
+}
+
+fn light(colors: &[Rgb]) -> u32 {
+    colors
+        .iter()
+        .map(|c| u32::from(c.r) + u32::from(c.g) + u32::from(c.b))
+        .sum()
+}
+
+fn dark(colors: &[Rgb]) -> bool {
+    light(colors) == 0
+}
+
+/// The frames written to A since write number `from`.
+fn frames(r: &Rig, from: usize) -> Vec<Vec<Rgb>> {
+    let all = r.fake.writes_to("A");
+    all.into_iter().skip(from).map(|w| w.colors).collect()
+}
+
+/// Until nothing is left to write.
+fn settle(r: &Rig) {
+    r.wait_for("the last frame", |r| !r.engine.armed());
+}
+
 #[test]
 fn without_a_key_the_light_dims_then_goes_out_and_a_key_brings_it_back() {
     let r = one_board();
     let look = r.colors("A");
-    set_settings(&r, |s| {
-        s.sleep = true;
-        s.dim_after = 1;
-        s.off_after = 5;
-    });
+    sleeping(&r, 1, 5);
     assert_eq!(registrations(&r), [true], "it listens for the key");
-    let dark = |r: &Rig| r.colors("A").iter().all(|&c| c == Rgb::BLACK);
-    r.wait_for("the light to dim", |r| r.colors("A") != look);
-    assert!(!dark(&r), "dim comes first");
-    r.wait_for("the light to go out", dark);
-    r.engine.key(KeyId::KeyA, KeyState::Down);
-    r.engine.key(KeyId::KeyA, KeyState::Up);
+    let from = writes(&r);
+    idle_for(&r, 1);
+    settle(&r);
+    let dim = r.colors("A");
+    assert!(!dark(&dim) && light(&dim) < light(&look), "{dim:?}");
+    idle_for(&r, 4);
+    settle(&r);
+    assert!(dark(&r.colors("A")));
+    let down: Vec<u32> = frames(&r, from).iter().map(|f| light(f)).collect();
+    assert!(down.windows(2).all(|w| w[1] <= w[0]), "only down: {down:?}");
+
+    press(&r, KeyId::KeyA);
     r.wait_for("the light to come back", |r| r.colors("A") == look);
 }
 
 #[test]
 fn a_dark_keyboard_moves_nothing_until_a_key() {
-    let r = one_board();
-    show(&r, vec![wave()], None);
-    set_settings(&r, |s| {
-        s.sleep = true;
-        s.dim_after = 0;
-        s.off_after = 1;
-    });
-    r.wait_for("the wave to stop", |r| !r.engine.armed());
+    let r = asleep(|_| {});
+    assert!(dark(&r.colors("A")));
     let from = writes(&r);
     r.engine.key(KeyId::KeyA, KeyState::Down);
     assert!(r.engine.armed(), "it goes on");
@@ -803,7 +838,8 @@ fn asleep(change: impl FnOnce(&mut led_core::Settings)) -> Rig {
         s.off_after = 1;
         change(s);
     });
-    r.wait_for("the wave to stop", |r| !r.engine.armed());
+    idle_for(&r, 1);
+    settle(&r);
     r
 }
 
