@@ -31,9 +31,12 @@ impl Engine {
 
     pub(super) fn paused(&self) -> bool {
         // Dark: nothing moves, but for a window that shows the picture.
-        (self.sleep.dark() && self.preview.clients.is_empty())
-            || self.profiles.settings().pause_when_locked
-                && (self.pause.locked || self.pause.display_off)
+        (self.sleep.dark() && self.preview.clients.is_empty()) || self.resting()
+    }
+
+    /// "Rest while you are away" holds: the session is locked or the display off.
+    fn resting(&self) -> bool {
+        self.profiles.settings().pause_when_locked && (self.pause.locked || self.pause.display_off)
     }
 
     pub(super) fn update_sleep(&mut self) {
@@ -79,6 +82,9 @@ impl Engine {
     pub(super) fn reconcile(&mut self) {
         // Before anything is rendered: a keyboard that comes back after none was there gets the full light.
         self.sleep.attend(self.board_there(), Instant::now());
+        if self.resting() {
+            self.sleep.settle();
+        }
         // Asked before anything is written, so no frame goes out with an old Caps Lock light.
         let relit = self.read_caps();
         let layers = self.profile().layers.clone();
@@ -98,7 +104,7 @@ impl Engine {
             self.factor_sent = factor;
             self.rescale_all();
         }
-        self.relight_away();
+        self.relight_unscheduled();
         self.resend_unsent();
         self.update_input();
         if relit {
@@ -106,17 +112,18 @@ impl Engine {
         }
     }
 
-    /// A board that is away has no timer: the frame kept for it gets the sleep mode's light as it is now.
-    fn relight_away(&mut self) {
-        let revision = self.sleep.revision();
+    /// The frames no timer sees to get the sleep mode's light as it is now: those kept for boards that are away, and,
+    /// while resting, all of them, as frames that stay.
+    fn relight_unscheduled(&mut self) {
+        let (revision, resting) = (self.sleep.revision(), self.resting());
         let ids: Vec<DeviceId> = self
             .scenes
             .iter()
-            .filter(|(_, s)| !s.connected && s.lit != revision)
+            .filter(|(_, s)| s.lit != revision && (resting || !s.connected))
             .map(|(id, _)| id.clone())
             .collect();
         for id in ids {
-            self.send_scene(&id);
+            self.put_scene(&id, resting);
         }
     }
 
@@ -204,6 +211,11 @@ impl Engine {
     /// one after frames that moved is written even when equal in 8 bit, since the provider may have left a key a
     /// level off for the motion. The scene's own frame (`raw`, the preview) stays as authored.
     pub(super) fn send_scene(&mut self, id: &DeviceId) {
+        self.put_scene(id, false);
+    }
+
+    /// [`Self::send_scene`]; `stays`: written at once, as a frame that no other follows.
+    fn put_scene(&mut self, id: &DeviceId, stays: bool) {
         let now = self.now();
         let fast = self.intervals_of(id).map_or(Duration::ZERO, |(_, fast)| fast);
         self.sleep.advance(Instant::now());
@@ -224,7 +236,7 @@ impl Engine {
         // While the sleep mode's light is on its way, a frame too soon after the last one waits for the next step,
         // which carries what it had.
         let moving = fading || scene.lit != revision;
-        if moving && scene.connected && scene.wrote_at.is_some_and(|at| now < at + fast) {
+        if moving && !stays && scene.connected && scene.wrote_at.is_some_and(|at| now < at + fast) {
             return;
         }
         (scene.lit, scene.lit_at) = (revision, Some(now));
@@ -242,7 +254,7 @@ impl Engine {
         live.correction
             .apply_each(frame.as_mut_slice(), factor, levels);
         // A fade moves too, so the provider may smooth its steps.
-        let still = scene.still() && !fading;
+        let still = (scene.still() || stays) && !fading;
         if live.frame.as_ref() == Some(&frame) && !live.unsent && !(still && scene.sent_moving) {
             log::debug!("{id}: frame unchanged, not written");
             return;
@@ -290,7 +302,7 @@ impl Engine {
 
     /// Every step while the light moves, and once after. No sooner than the board takes another frame.
     fn light_due(&self, scene: &Scene, fast: Duration) -> Option<Duration> {
-        if !self.sleep.fading() && scene.lit == self.sleep.revision() {
+        if self.resting() || !self.sleep.fading() && scene.lit == self.sleep.revision() {
             return None;
         }
         let step = scene.lit_at.map(|at| at + sleep::STEP);

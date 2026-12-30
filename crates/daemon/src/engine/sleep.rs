@@ -152,6 +152,14 @@ impl Sleep {
         });
     }
 
+    /// Ends a fade where it was going, when nothing is to move.
+    pub fn settle(&mut self) {
+        if self.fade.take().is_some() {
+            self.woke = None;
+            self.revision = self.revision.wrapping_add(1);
+        }
+    }
+
     /// Puts the fade where it stands at `now`: steps that nobody made a frame for are left out.
     pub fn advance(&mut self, now: Instant) {
         let Some(fade) = &mut self.fade else { return };

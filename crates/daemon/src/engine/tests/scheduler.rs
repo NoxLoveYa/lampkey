@@ -924,6 +924,34 @@ fn a_fade_writes_no_more_often_than_the_board_takes_frames() {
     }
 }
 
+#[test]
+fn a_resting_keyboard_gets_the_sleep_light_in_one_still_write() {
+    let r = one_board();
+    show(&r, vec![wave()], None);
+    sleeping(&r, 0, 1);
+    r.engine.power(PowerEvent::SessionLocked);
+    r.engine.armed();
+    let from = writes(&r);
+    r.engine.pass(UNIT);
+    let written = r.fake.writes_to("A").split_off(from);
+    assert_eq!(written.len(), 1, "{written:?}");
+    assert!(dark(&written[0].colors) && written[0].still, "{written:?}");
+    assert!(!r.engine.armed(), "and nothing more");
+
+    // With "Rest while you are away" off, it moves on and fades as usual.
+    set_settings(&r, |s| {
+        s.sleep = true;
+        s.dim_after = 1;
+        s.off_after = 0;
+        s.pause_when_locked = false;
+    });
+    idle_for(&r, 0);
+    let from = writes(&r);
+    r.engine.pass(UNIT);
+    wait_for_writes(&r, from, 3);
+    assert!(r.fake.writes_to("A").iter().skip(from).all(|w| !w.still));
+}
+
 // --- pausing --------------------------------------------------------------------------------------------------------------
 
 #[test]
