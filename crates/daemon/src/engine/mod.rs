@@ -189,7 +189,8 @@ impl EngineHandle {
         self.tx.send(command).is_ok() && wait.recv().unwrap_or(false)
     }
 
-    /// True while the engine has a timer: an animated scene or a USB retry. Answered after every command sent before.
+    /// True while the engine has a timer: an animated scene, a USB retry or a check of Caps Lock. Answered after
+    /// every command sent before.
     #[cfg(test)]
     pub fn armed(&self) -> bool {
         let (reply, wait) = mpsc::channel();
@@ -484,7 +485,8 @@ impl Engine {
                 }
                 #[cfg(test)]
                 Command::Armed(reply) => {
-                    let _ = reply.send(self.next_wake().is_some());
+                    let armed = self.next_wake().is_some() || self.caps.next_check().is_some();
+                    let _ = reply.send(armed);
                     continue;
                 }
                 Command::UsbSnapshot(present) => {

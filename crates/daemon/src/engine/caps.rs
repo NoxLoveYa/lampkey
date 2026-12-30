@@ -42,6 +42,11 @@ impl CapsLight {
         self.checks = CHECKS.iter().rev().map(|d| now + *d).collect();
     }
 
+    /// No board can show the light: nothing is asked any more.
+    pub fn cancel(&mut self) {
+        self.checks.clear();
+    }
+
     /// When Windows is asked next. `None`: nothing is armed.
     pub fn next_check(&self) -> Option<Instant> {
         self.checks.last().copied()

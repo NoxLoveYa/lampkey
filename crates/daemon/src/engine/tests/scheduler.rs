@@ -451,6 +451,52 @@ fn a_board_without_a_caps_lock_key_reads_no_keys_for_its_light() {
     set_settings(&r, |s| s.caps_light = true);
     assert!(registrations(&r).is_empty());
     assert_eq!(r.colors("A"), look);
+
+    // Keys heard for the preview arm nothing either.
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    press(&r, KeyId::CapsLock);
+    assert!(!r.engine.armed());
+}
+
+fn press(r: &Rig, key: KeyId) {
+    r.engine.key(key, KeyState::Down);
+    r.engine.key(key, KeyState::Up);
+}
+
+#[test]
+fn caps_lock_is_checked_only_while_a_board_can_show_the_light() {
+    let (r, at) = caps_board();
+    let look = r.colors("A");
+    let mut lit = look.clone();
+    lit[at] = Settings::default().caps_color;
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    press(&r, KeyId::CapsLock);
+    assert!(!r.engine.armed(), "the light is off");
+
+    set_settings(&r, |s| s.caps_light = true);
+    press(&r, KeyId::CapsLock);
+    assert!(r.engine.armed());
+    set_settings(&r, |s| s.caps_light = false);
+    assert!(!r.engine.armed(), "turned off: the checks go");
+
+    for (pause, resume) in [
+        (PowerEvent::SessionLocked, PowerEvent::SessionUnlocked),
+        (PowerEvent::DisplayOff, PowerEvent::DisplayOn),
+    ] {
+        set_settings(&r, |s| s.caps_light = true);
+        press(&r, KeyId::CapsLock);
+        r.engine.power(pause);
+        assert!(!r.engine.armed(), "{pause:?}: paused");
+        let paused = writes(&r);
+        r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+        press(&r, KeyId::CapsLock);
+        assert!(!r.engine.armed(), "{pause:?}: a key arms nothing");
+        assert_eq!(writes(&r), paused, "{pause:?}: nothing written");
+        r.engine.power(resume);
+        r.wait_for("the light after the pause", |r| r.colors("A") == lit);
+        r.host.caps.store(false, std::sync::atomic::Ordering::SeqCst);
+        r.wait_for("the checks after the pause", |r| r.colors("A") == look);
+    }
 }
 
 #[test]

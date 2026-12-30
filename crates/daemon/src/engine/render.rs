@@ -56,6 +56,8 @@ impl Engine {
     /// Brings scenes, brightness, pausing and Raw Input in line with the profile, settings and devices as they are now.
     /// Called after every command that may have changed any of them.
     pub(super) fn reconcile(&mut self) {
+        // Asked before anything is written, so no frame goes out with an old Caps Lock light.
+        let relit = self.read_caps();
         let layers = self.profile().layers.clone();
         if self.built.as_ref() != Some(&layers) {
             // The effects hold state (ripples in flight): a changed profile starts them afresh.
@@ -75,7 +77,9 @@ impl Engine {
         }
         self.resend_unsent();
         self.update_input();
-        self.update_caps();
+        if relit {
+            self.show_caps();
+        }
     }
 
     /// Sends again the frame of every connected board whose last write failed or never happened, so a board
@@ -259,7 +263,9 @@ impl Engine {
             return; // an event that was already on its way when the registration ended
         }
         if key == KeyId::CapsLock {
-            self.caps.moved();
+            if self.caps_shown() {
+                self.caps.moved();
+            }
             self.update_caps();
         }
         match state {
@@ -377,6 +383,10 @@ impl Engine {
     /// someone watches the preview.
     /// A board in a layout check or a calibration shows no effect, so it needs none.
     pub(super) fn update_input(&mut self) {
+        let caps_needs = self.caps_shown();
+        if !caps_needs {
+            self.caps.cancel();
+        }
         let effect_needs = self.devices.iter().any(|d| {
             d.connected()
                 && d.live
@@ -384,14 +394,6 @@ impl Engine {
                     .is_some_and(|live| live.check.is_none() && live.calibration.is_none())
                 && self.scenes.get(&d.id).is_some_and(|scene| scene.listens)
         });
-        let caps_needs = self.profiles.settings().caps_light
-            && self.devices.iter().any(|d| {
-                d.connected()
-                    && self
-                        .scenes
-                        .get(&d.id)
-                        .is_some_and(|s| s.caps_lock.is_some())
-            });
         let want = should_register(effect_needs || caps_needs, self.preview.has_clients());
         if want == self.input.registered {
             return;
@@ -405,15 +407,43 @@ impl Engine {
         self.host.input_registered(want);
     }
 
-    /// Shows the Caps Lock light as the settings and Windows have it now: over the frame each board has, so no effect
-    /// starts afresh.
-    fn update_caps(&mut self) {
+    /// Whether a connected board can show the Caps Lock light now. One in a layout check or a calibration cannot.
+    fn caps_shown(&self) -> bool {
+        self.profiles.settings().caps_light
+            && !self.paused()
+            && self.devices.iter().any(|d| {
+                d.connected()
+                    && d.live
+                        .as_ref()
+                        .is_some_and(|live| live.check.is_none() && live.calibration.is_none())
+                    && self
+                        .scenes
+                        .get(&d.id)
+                        .is_some_and(|s| s.caps_lock.is_some())
+            })
+    }
+
+    /// Notes what the light shows with the settings and Windows as they are now; whether that is a change. While
+    /// paused it stays as it is: nothing is written for it until the pause ends.
+    fn read_caps(&mut self) -> bool {
+        if self.paused() {
+            return false;
+        }
         let settings = self.profiles.settings();
         let colour = settings.caps_color;
         let lit = settings.caps_light && self.host.caps_lock();
-        if self.caps.show(lit.then_some(colour)) {
-            self.rescale_all();
-            self.push_previews();
+        self.caps.show(lit.then_some(colour))
+    }
+
+    /// Shows the light over the frame each board has, so no effect starts afresh.
+    fn show_caps(&mut self) {
+        self.rescale_all();
+        self.push_previews();
+    }
+
+    fn update_caps(&mut self) {
+        if self.read_caps() {
+            self.show_caps();
         }
     }
 
@@ -436,7 +466,9 @@ impl Engine {
         // Win+L, Ctrl+Alt+Del and the like: key releases are not delivered while the other desktop has the keyboard.
         if matches!(event, SessionLocked | SessionUnlocked) {
             self.release_keys();
-            // It may have changed there.
+        }
+        // It may have changed while nothing was heard.
+        if matches!(event, SessionUnlocked | DisplayOn) && self.caps_shown() {
             self.caps.moved();
         }
     }
