@@ -80,6 +80,8 @@ pub struct Settings {
     pub lock_light: bool,
     /// In what: black is no light.
     pub lock_color: Rgb,
+    /// The key of a profile blinks when the keyboard takes that profile.
+    pub profile_light: bool,
     /// The keyboards sleep when no key was pressed for a while: they go dim, then dark.
     pub sleep: bool,
     /// Minutes without a key until the light goes dim: one of [`IDLE_CHOICES`].
@@ -111,6 +113,7 @@ impl Default for Settings {
             caps_color: Rgb::new(0xff, 0x2a, 0x2a),
             lock_light: false,
             lock_color: Rgb::BLACK,
+            profile_light: false,
             sleep: false,
             dim_after: 5,
             off_after: 10,
@@ -154,6 +157,7 @@ impl Settings {
             caps_color,
             lock_light,
             lock_color,
+            profile_light,
             sleep,
             dim_after,
             off_after,

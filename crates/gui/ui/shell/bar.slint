@@ -1,5 +1,5 @@
 import { Bar as KitBar, Button, ButtonKind, Icons } from "@nuk/nuk.slint";
-import { KeyboardButton, TachyonPill } from "../keyboard/button.slint";
+import { DimmedBulb, KeyboardButton, TachyonPill } from "../keyboard/button.slint";
 import { KeyboardUi } from "../keyboard/state.slint";
 import { ShareUi } from "../share/state.slint";
 import { Nav, Screen } from "state.slint";
@@ -18,6 +18,8 @@ export component Bar inherits KitBar {
         : Nav.screen == Screen.share ? ShareUi.place
         : -1;
     picked(i) => { Nav.go(i == 0 ? Screen.lighting : i == 1 ? Screen.presets : Screen.looks); }
+
+    if !root.bare: DimmedBulb { cross-axis-self-alignment: center; }
 
     if !root.bare: KeyboardButton { cross-axis-self-alignment: center; }
 

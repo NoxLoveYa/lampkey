@@ -2017,6 +2017,7 @@ dependencies = [
  "core",
  "daemon",
  "effects",
+ "flate2",
  "log",
  "nuk",
  "nuk-build",

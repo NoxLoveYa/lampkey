@@ -21,8 +21,8 @@ pub mod brand {
     /// The form for the owners of other keyboards: `.github/ISSUE_TEMPLATE/test-my-keyboard.yml`.
     pub const FORM: &str =
         "https://github.com/NoxLoveYa/lampkey/issues/new?template=test-my-keyboard.yml";
-    /// Under the switches of Settings, Keys: what two of them ask of the keyboard.
-    pub const KEYS_NEED: &str = "The Fn layer and locked keys need a Wooting with recent firmware, and only one of its model connected.";
+    /// Under the switches of Settings, Keys: what all but Caps Lock ask of the keyboard.
+    pub const KEYS_NEED: &str = "The Fn layer, locked keys and profile changes need a Wooting with recent firmware, and only one of its model connected.";
 }
 
 /// How a keyboard is, in one sentence, and the one thing to do about it.
@@ -84,25 +84,44 @@ pub fn profile_name(profile: &BoardProfile) -> &str {
     }
 }
 
-/// What a profile has on, in a few words each on one line; empty when nothing is known to be on. It says that this is
-/// what is saved: the board's live state is not read.
+/// What a profile has on, in a few words each on one line, and how much light it leaves when that is not all; empty
+/// when there is nothing to say. It says that this is what is saved: the board's live state is not read.
 pub fn profile_facts(profile: &BoardProfile) -> String {
     let rapid = match profile.rapid_trigger {
         RapidTrigger::Off => None,
         RapidTrigger::SomeKeys => Some("Rapid trigger on some keys"),
         RapidTrigger::On => Some("Rapid trigger"),
     };
+    let light = profile.dimmed_to().map(|left| format!("Light {left}%"));
     let facts = [
         rapid,
         profile.socd.then_some("SOCD"),
         profile.gamepad.then_some("Gamepad mapping"),
         profile.tachyon.then_some("Tachyon"),
+        light.as_deref(),
     ];
     let on: Vec<_> = facts.into_iter().flatten().collect();
     if on.is_empty() {
         return String::new();
     }
     format!("Saved in Wootility: {}", on.join(" \u{b7} "))
+}
+
+/// What the bulb in the bar says while the profile leaves less than the full light: how much is left and where to raise
+/// it; empty otherwise. With Tachyon mode on, Wootility holds the brightness down until the user unlocks it.
+pub fn dimmed_note(profile: &BoardProfile) -> String {
+    let Some(left) = profile.dimmed_to() else {
+        return String::new();
+    };
+    let unlock = if profile.tachyon {
+        " With Tachyon on, you may have to unlock it first."
+    } else {
+        ""
+    };
+    format!(
+        "This profile leaves {left}% of the light, as saved in Wootility. \
+         You can raise its brightness there.{unlock}"
+    )
 }
 
 /// Lighting can draw and paint this device: it has a layout and the board answers.

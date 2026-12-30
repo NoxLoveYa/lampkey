@@ -212,7 +212,8 @@ fn keep_edits(app: &App, client: &Client<Tag>) {
 }
 
 /// The layout check needs the key a person pressed by its position, not by what it types: winit reports
-/// that as the physical key code (see `keymap`). A minimised window needs no frames.
+/// that as the physical key code (see `keymap`). A minimised window needs no frames, and a press closes the note of the
+/// bar's bulb.
 fn hook_window_events(app: &Rc<App>) {
     use winit::{
         event::{ElementState, WindowEvent},
@@ -222,6 +223,7 @@ fn hook_window_events(app: &Rc<App>) {
     let weak = Rc::downgrade(app);
     app.kit().on_window_event(move |event| {
         let Some(app) = weak.upgrade() else { return };
+        app.close_note_on_press(event);
         if let WindowEvent::KeyboardInput { event, .. } = event
             && event.state == ElementState::Pressed
             && !event.repeat

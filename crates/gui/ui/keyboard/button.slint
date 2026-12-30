@@ -1,6 +1,6 @@
 import { Tokens } from "../tokens.slint";
-import { Icons, MenuButton, TipCard, Words } from "@nuk/nuk.slint";
-import { KeyboardUi } from "state.slint";
+import { Control, Curve, FocusMode, Icon, Icons, MenuButton, TipCard, Words } from "@nuk/nuk.slint";
+import { BulbNote, KeyboardUi } from "state.slint";
 import { LedIcons } from "../parts/icons.slint";
 
 // The keyboard in the bar: which one the light goes to, and the way to its setup.
@@ -44,5 +44,93 @@ export component TachyonPill inherits Rectangle {
 
     Tooltip {
         TipCard { text: root.says; }
+    }
+}
+
+// What the bulb says, over the screen under it. It is no popup: it takes no focus and blocks nothing.
+component DimmedNote inherits Rectangle {
+    width: 300px;
+    height: body.preferred-height;
+    background: Tokens.ink;
+    border-radius: Tokens.radius-control;
+
+    body := VerticalLayout {
+        padding: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+
+        Words {
+            text: KeyboardUi.dimmed;
+            wrap: word-wrap;
+            color: Tokens.on-ink;
+            font-size: Tokens.text-small;
+            font-weight: Tokens.weight-strong;
+        }
+    }
+}
+
+component DimmedButton inherits Control {
+    out property <bool> holds: self.has-focus;
+    // Under the pointer, while the keyboard is on the bulb, and after a press. A press on the bulb itself is one in the
+    // window, which closes the note, so it shows as long as the button is down.
+    property <bool> noted: root.pressed || KeyboardUi.bulb-note == BulbNote.held
+        || (KeyboardUi.bulb-note == BulbNote.free && (root.hover || root.ring));
+
+    accessible-role: button;
+    accessible-expandable: true;
+    accessible-expanded: root.noted;
+    name: KeyboardUi.dimmed;
+    width: 32px;
+    height: 32px;
+    border-radius: Tokens.radius-control;
+    background: root.hover ? Tokens.tone : transparent;
+    clicked => { KeyboardUi.bulb-note = BulbNote.held; }
+    key(event) => {
+        if (event.text == Key.Escape && root.noted) {
+            KeyboardUi.bulb-note = BulbNote.closed;
+            return accept;
+        }
+        return reject;
+    }
+    // The focus takes a held note with it as it goes.
+    changed has-focus => {
+        if (!self.has-focus || KeyboardUi.bulb-note == BulbNote.closed) { KeyboardUi.bulb-note = BulbNote.free; }
+    }
+    changed hover => {
+        if (self.hover && KeyboardUi.bulb-note == BulbNote.closed) { KeyboardUi.bulb-note = BulbNote.free; }
+    }
+    animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+    Icon {
+        glyph: LedIcons.light;
+        tint: Tokens.ink;
+    }
+
+    if root.noted: DimmedNote {
+        x: (root.width - self.width) / 2;
+        y: root.height + 6px;
+    }
+}
+
+// A bulb before the keyboard's name while the profile saved on it leaves less than the full light, which the board
+// takes from whatever is sent to it, and the light is not switched off. It takes no room otherwise.
+export component DimmedBulb inherits Rectangle {
+    // The bulb has the focus: it goes with it.
+    property <bool> held;
+    property <bool> shown: KeyboardUi.dimmed != "";
+
+    width: root.shown ? 32px : 0px;
+    height: 32px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    changed shown => {
+        if (!self.shown && self.held) {
+            self.held = false;
+            FocusMode.lost += 1;
+        }
+    }
+
+    if root.shown: DimmedButton {
+        changed holds => { root.held = self.holds; }
     }
 }

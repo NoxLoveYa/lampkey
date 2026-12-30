@@ -24,6 +24,8 @@ window.workspace = true
 slint.workspace = true
 # Outlines of the key legends; the renderer of slint has it in the tree already.
 swash = { version = "0.2", default-features = false, features = ["std", "scale", "render"] }
+# Unpacks the licences; in the program already, with this backend, for `catalog`'s `zip`.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
@@ -47,4 +49,6 @@ tempfile.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
+# Packs the licences.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 nuk-build.workspace = true

@@ -55,6 +55,8 @@ pub type FnLayer = Vec<((u8, u8), FnLight)>;
 pub enum KeyUse {
     /// The key of the HID keyboard page with this usage.
     Key(u8),
+    /// The switch to this profile of the keyboard, counted from 0 as [`KeySetup::profile`] counts them.
+    Profile(u8),
     /// Something else, with a short, fixed name for it: nothing of what a key is bound to is kept as text.
     Named(&'static str),
 }
@@ -78,6 +80,19 @@ pub struct BoardProfile {
     pub gamepad: bool,
     /// The board reads its keys faster, and has less light for it.
     pub tachyon: bool,
+    /// What the profile leaves of the light, of 255. `None`: not told.
+    pub brightness: Option<u8>,
+}
+
+impl BoardProfile {
+    /// The percent of the light that the profile leaves, when that is less than all of it; `None` also when the board
+    /// does not tell. The board takes the rest from whatever a program sends, so no program can bring it back. Some
+    /// light is never said as none (0), and less than all never as all (100).
+    pub fn dimmed_to(&self) -> Option<u8> {
+        let left = u32::from(self.brightness.filter(|&b| b < u8::MAX)?);
+        let percent = (left * 100 + 127) / 255;
+        Some(percent.clamp(u32::from(left > 0), 99) as u8)
+    }
 }
 
 /// Which keys of a profile have rapid trigger.
@@ -184,6 +199,32 @@ pub struct FnInterface {
     pub hid: VendorHid,
     pub read: fn(&mut dyn HidPort) -> io::Result<FnLayer>,
     pub read_keys: fn(&mut dyn HidPort) -> io::Result<KeySetup>,
+    /// The maps of [`Self::read_keys`] alone, with no [`KeySetup::details`]: fewer questions.
+    pub read_maps: fn(&mut dyn HidPort) -> io::Result<KeySetup>,
     /// Which profile is the active one: a number that is another for another profile.
     pub read_profile: fn(&mut dyn HidPort) -> io::Result<u32>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_profile_leaves_of_the_light_is_never_rounded_to_all_or_to_none() {
+        for (brightness, left) in [
+            (None, None),
+            (Some(255), None),
+            (Some(254), Some(99)),
+            (Some(179), Some(70)),
+            (Some(128), Some(50)),
+            (Some(1), Some(1)),
+            (Some(0), Some(0)),
+        ] {
+            let profile = BoardProfile {
+                brightness,
+                ..BoardProfile::default()
+            };
+            assert_eq!(profile.dimmed_to(), left, "{brightness:?}");
+        }
+    }
 }
