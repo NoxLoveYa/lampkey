@@ -15,7 +15,7 @@ export global PresetUi {
     in property <bool> save-shown;
     in property <bool> save-enabled;
     in property <string> save-tip;
-    // "Use", "Choose keys" or "Customise"; empty for a file that can't be read.
+    // "Use" or "Customise"; empty for a file that can't be read.
     in property <string> main;
     in property <bool> main-enabled;
     in property <string> main-tip;
@@ -31,6 +31,9 @@ export global PresetUi {
     in property <string> more;
     in property <string> fit-icon;
     in property <string> fit;
+    // Some of its keys don't fit: Choose keys places them, when it can.
+    in property <bool> misfit;
+    in property <bool> can-place;
     in property <string> by;
 
     in property <bool> on-keyboard;
@@ -45,6 +48,7 @@ export global PresetUi {
     callback picked(int);
     callback save();
     callback main-clicked();
+    callback place();
     callback mood-picked(int);
     // -1 the one before, 1 the next.
     callback step(int);

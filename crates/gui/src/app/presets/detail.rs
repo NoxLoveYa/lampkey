@@ -12,7 +12,7 @@ use super::{
         layers::ground,
         stage::{Source as Shows, StageView, to_color},
     },
-    card::{Looks, Mark, board_name, facts, getting_text, needs_text, places_text},
+    card::{Looks, Mark, board_name, facts, getting_text, misfit_text, needs_text},
     files::Do,
 };
 use crate::{
@@ -66,6 +66,10 @@ struct Facts {
     more: usize,
     fit: String,
     fit_mark: Mark,
+    /// Keys have no place on this keyboard, and Choose keys gives them one.
+    misfit: bool,
+    /// It can now.
+    can_place: bool,
     by: String,
 }
 
@@ -240,12 +244,7 @@ fn detail(s: &mut State, key: &str) -> Option<Detail> {
             None if !usable => sub.text.clone(),
             None => String::new(),
         };
-        let main = if placed.homeless > 0 && card.needs.is_none() {
-            "Choose keys"
-        } else {
-            "Use"
-        };
-        (main, tip)
+        ("Use", tip)
     };
 
     let paints = match (preset, &entry.online) {
@@ -276,11 +275,8 @@ fn detail(s: &mut State, key: &str) -> Option<Detail> {
     } else {
         "It works on every key"
     };
-    rows.push((
-        Do::ChooseKeys,
-        paints && usable && layout.is_some(),
-        why_not.to_owned(),
-    ));
+    let can_choose = paints && usable && layout.is_some();
+    rows.push((Do::ChooseKeys, can_choose, why_not.to_owned()));
     rows.push((Do::Export, preset.is_some(), String::new()));
     if own {
         rows.push((Do::Rename, true, String::new()));
@@ -297,7 +293,7 @@ fn detail(s: &mut State, key: &str) -> Option<Detail> {
     let (fit, fit_mark) = match (&card.needs, layout) {
         (Some(_), _) => ("Needs a newer Lampkey".to_owned(), Mark::Clock),
         (None, None) => ("Not connected".to_owned(), Mark::None),
-        (None, Some(_)) if placed.homeless > 0 => (places_text(placed.homeless), Mark::Alert),
+        (None, Some(_)) if placed.homeless > 0 => (misfit_text(placed.homeless), Mark::Keyboard),
         (None, Some(l)) => (format!("Fits the {}", board_name(l)), Mark::Check),
     };
     let by = match (&card.author, own) {
@@ -321,6 +317,8 @@ fn detail(s: &mut State, key: &str) -> Option<Detail> {
             more,
             fit,
             fit_mark,
+            misfit: placed.homeless > 0 && card.needs.is_none(),
+            can_place: can_choose,
             by,
         }),
         on_keyboard,
@@ -360,6 +358,7 @@ impl App {
         on!(self, ui, on_picked, |a, i| a.detail_picked(i));
         on!(self, ui, on_save, |a| a.save_selected());
         on!(self, ui, on_main_clicked, |a| a.detail_main());
+        on!(self, ui, on_place, |a| a.choose_keys());
         on!(self, ui, on_mood_picked, |a, i| {
             let mood = {
                 let mut s = a.state.borrow_mut();
@@ -441,7 +440,7 @@ impl App {
         }
     }
 
-    /// Use, Choose keys or Customise: what the button says.
+    /// Use or Customise: what the button says.
     fn detail_main(&self) {
         let main = {
             let mut s = self.state.borrow_mut();
@@ -449,7 +448,6 @@ impl App {
         };
         match main {
             Some("Customise") => self.go(Screen::Customise),
-            Some("Choose keys") => self.choose_keys(),
             Some("Use") => self.use_selected(),
             _ => {}
         }
@@ -535,6 +533,8 @@ impl App {
         ui.set_main_enabled(view.usable);
         ui.set_main_tip(view.main_tip.into());
         ui.set_readable(view.facts.is_some());
+        ui.set_misfit(view.facts.as_ref().is_some_and(|f| f.misfit));
+        ui.set_can_place(view.facts.as_ref().is_some_and(|f| f.can_place));
         if let Some(facts) = view.facts {
             ui.set_parts(roles::row(&facts.parts));
             ui.set_made_label(facts.made_label.into());
