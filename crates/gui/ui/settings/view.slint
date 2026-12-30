@@ -243,7 +243,7 @@ export component SettingsScreen inherits PageScreen {
 
                     Setting {
                         title: "Show locked keys";
-                        help: "Keys turned off by Key Lock go dark, or take a colour.";
+                        help: "Keys turned off by Key Lock go dark, or take a colour. Needs a Wooting whose firmware reports keys, and only one of its model. Can miss a lock pressed while Lampkey is not listening: to start over, unlock all keys, then turn this off and on.";
 
                         ColourField {
                             cross-axis-self-alignment: center;
