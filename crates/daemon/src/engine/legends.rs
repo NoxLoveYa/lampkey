@@ -3,10 +3,10 @@
 //! the labels, then every [`EVERY`] only which profile it is on (also as a key that switches it is let go), and for
 //! both again when that is another one, or once more when a part of them failed.
 //!
-//! With the light for profiles on, every keyboard that can be asked is followed the same way, but on no timer: asked for
-//! both once as it comes, then only as a key that switches its profile is let go. Such a key that took the board to
-//! another profile has the key of that profile blink. A board that neither a window shows nor that light follows is
-//! asked nothing, and what a board told is kept in memory only.
+//! With the light for profiles on, every keyboard that can be asked is followed the same way, but on no timer and for
+//! its keys alone, not the name and settings of its profile: asked once as it comes, then only as a key that switches
+//! its profile is let go. Such a key that took the board to another profile has the key of that profile blink. A board
+//! that neither a window shows nor that light follows is asked nothing, and what a board told is kept in memory only.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -53,8 +53,6 @@ struct Watch {
     retried: bool,
     /// The keys are asked for once more after the question under way, which may have read what is old by now.
     again: bool,
-    /// A key that switches the profile was let go since the question under way was sent: its answer may be old.
-    suspect: bool,
     /// What was read while such a key was let go: told once the board has said that it is still on that profile.
     held: Option<KeySetup>,
     /// When it is next asked. `None`: not before a key that switches its profile.
@@ -63,10 +61,27 @@ struct Watch {
     failures: u8,
     /// What the window was last sent.
     sent: Option<(Labels, Option<BoardProfile>)>,
-    /// How many more times it is asked, to see a key that switches its profile take hold.
-    tries: u8,
-    /// Such a key took it to another profile, whose key has not blinked yet.
-    owed: bool,
+    change: Change,
+}
+
+/// The change of profile that a key makes, followed for the key of the new one to blink.
+#[derive(Default)]
+struct Change {
+    /// The answers still to come that may tell where the key leads: 0 once one did, or none will.
+    answers: u8,
+    /// The profile it took the board to, whose key has yet to blink. Only the map of that one starts it.
+    to: Option<u32>,
+    /// That map did not come once: the one more try is all it gets.
+    missed: bool,
+}
+
+impl Change {
+    /// A read did not bring the map.
+    fn miss(&mut self) {
+        if mem::replace(&mut self.missed, true) {
+            self.to = None;
+        }
+    }
 }
 
 struct Map {
@@ -90,12 +105,14 @@ struct Asked {
     at: Instant,
     /// The layout of the board as it was asked.
     layout: String,
+    /// A key that switches the profile was let go since it was sent: its answer says nothing of where that one leads.
+    old: bool,
 }
 
 impl Watch {
-    fn new(client: Option<Client>, now: Instant) -> Self {
+    fn new(now: Instant) -> Self {
         Self {
-            client,
+            client: None,
             map: None,
             profile: None,
             number: None,
@@ -103,14 +120,22 @@ impl Watch {
             stale: true,
             retried: false,
             again: false,
-            suspect: false,
             held: None,
             next: Some(now),
             failures: 0,
             sent: None,
-            tries: 0,
-            owed: false,
+            change: Change::default(),
         }
+    }
+
+    /// The window of `client` shows the board now: all it shows is read anew. A change of profile on its way is
+    /// followed on.
+    fn attach(&mut self, client: Client, now: Instant) {
+        (self.client, self.sent) = (Some(client), None);
+        // A question under way is called off: it may not ask for all that a window shows.
+        (self.map, self.profile, self.asked) = (None, None, None);
+        (self.again, self.failures) = (false, 0);
+        self.read_anew(now);
     }
 
     /// The keys are asked for with the next question, at once.
@@ -123,14 +148,14 @@ impl Watch {
     /// change.
     fn outdate(&mut self, now: Instant) {
         (self.map, self.profile, self.asked) = (None, None, None);
-        (self.number, self.tries, self.owed) = (None, 0, false);
+        (self.number, self.change) = (None, Change::default());
         self.read_anew(now);
     }
 
     /// No window shows it any more: its poll was the window's.
     fn leave(&mut self) {
         (self.client, self.sent, self.again) = (None, None, false);
-        if !self.stale && self.tries == 0 {
+        if !self.stale && self.change.answers == 0 {
             self.next = None;
         }
     }
@@ -139,19 +164,23 @@ impl Watch {
     /// question under way. `light`: the key of the profile it goes to is to blink.
     fn switched(&mut self, light: bool, now: Instant) {
         self.next = Some(now);
-        self.suspect = self.asked.is_some();
+        if let Some(asked) = &mut self.asked {
+            asked.old = true;
+        }
         if light {
-            self.tries = TRIES;
+            // The question for this key, and the ones after it.
+            self.change.answers = 1 + TRIES;
         }
     }
 
-    /// The board said that it is on profile `number`.
-    fn told_number(&mut self, number: u32) {
-        if self.number.is_some_and(|was| was != number) && self.tries > 0 {
-            self.owed = true;
-            // An answer to a question from before the latest key says nothing of where that one leads.
-            if !self.suspect {
-                self.tries = 0;
+    /// The board said that it is on profile `number`, to a question that is `old` or not ([`Asked::old`]).
+    fn told_number(&mut self, number: u32, old: bool) {
+        if self.number.is_some_and(|was| was != number) {
+            let by_key = self.change.answers > 0;
+            // Nothing blinks for a profile it has left again, nor for one that no key took it to.
+            (self.change.to, self.change.missed) = (by_key.then_some(number), false);
+            if by_key && !old {
+                self.change.answers = 0;
             }
         }
         self.number = Some(number);
@@ -173,11 +202,19 @@ impl Watch {
         if self.number != Some(setup.profile) {
             self.retried = false;
         }
-        self.told_number(setup.profile);
-        // Where its key is cannot be told.
-        self.owed &= setup.keys.is_some();
+        // A read that is old is held back, never taken.
+        self.told_number(setup.profile, false);
         self.stale = setup.missed && !self.retried;
         self.retried |= setup.missed;
+        // Without the map its key cannot be told. The one more try may bring it, unless the board has none or that try
+        // is taken.
+        if setup.keys.is_none() {
+            if self.stale {
+                self.change.miss();
+            } else {
+                self.change.to = None;
+            }
+        }
         self.profile = setup.details;
         if let Some((keys, with_fn)) = setup.keys {
             // A key that needs no `Fn`, as the profile keys of the larger boards, goes before one that does.
@@ -414,8 +451,10 @@ impl Engine {
             _ => {
                 // A window shows one board.
                 self.legends.boards.values_mut().for_each(Watch::leave);
-                let watch = Watch::new(Some(client.clone()), now);
-                self.legends.boards.insert(device, watch);
+                // A board that is followed already stays so.
+                let boards = &mut self.legends.boards;
+                let watch = boards.entry(device).or_insert_with(|| Watch::new(now));
+                watch.attach(client.clone(), now);
             }
         }
         Response::Ok
@@ -449,16 +488,27 @@ impl Engine {
         due.map(|due| self.legends.wake_for(due))
     }
 
-    /// A key that switches the profile was let go on the board that USB shows as `usb`, which a window shows or the
-    /// light for profiles follows.
-    pub(super) fn profile_switched(&mut self, board: (u16, u16)) {
-        let light = self.profiles.settings().profile_light;
+    /// Whether a key of `id` could blink now: it can be asked, and tells that a profile key is let go.
+    pub(super) fn can_blink(&self, id: &DeviceId) -> bool {
+        self.askable(id)
+            && self
+                .live_of(id)
+                .is_some_and(|live| self.slots[live.slot].factory.key_interface().is_some())
+    }
+
+    /// The board with the USB ids `board` that a window shows or the light for profiles follows, if it can be told
+    /// from the others and asked now.
+    pub(super) fn followed(&self, board: (u16, u16)) -> Option<DeviceId> {
         let mut boards = self.legends.boards.keys();
-        let Some(id) = boards.find(|id| self.alone(id) == Some(board)).cloned() else {
-            return;
-        };
+        let its = |id: &&DeviceId| self.alone(id) == Some(board) && self.askable(id);
+        boards.find(its).cloned()
+    }
+
+    /// A key that switches the profile was let go on the followed board `id`.
+    pub(super) fn profile_switched(&mut self, id: &DeviceId) {
+        let light = self.profiles.settings().profile_light;
         let now = self.legends.now();
-        if let Some(watch) = self.legends.boards.get_mut(&id) {
+        if let Some(watch) = self.legends.boards.get_mut(id) {
             watch.switched(light, now);
         }
         self.update_legends();
@@ -485,13 +535,12 @@ impl Engine {
             .retain(|id, watch| watch.client.is_some() || lit.contains(&id));
         for id in lit {
             if !self.legends.boards.contains_key(id) {
-                let watch = Watch::new(None, now);
-                self.legends.boards.insert(id.clone(), watch);
+                self.legends.boards.insert(id.clone(), Watch::new(now));
             }
         }
         if !on {
             let shown = self.legends.boards.values_mut();
-            shown.for_each(|w| (w.tries, w.owed) = (0, false));
+            shown.for_each(|w| w.change = Change::default());
         }
     }
 
@@ -529,11 +578,12 @@ impl Engine {
             watch.outdate(now);
         }
         if !askable {
-            // Dropping the question calls it off.
-            if watch.asked.take().is_some() {
+            // Dropping the question calls it off. With no poll to do it, the board is asked once it can be again, as a
+            // key let go meanwhile is not heard.
+            if watch.asked.take().is_some() || watch.client.is_none() {
                 watch.next = Some(now);
             }
-            (watch.tries, watch.owed) = (0, false);
+            watch.change = Change::default();
             return self.signs.stop_blink(device);
         }
         if let Some(asked) = watch.asked.take() {
@@ -547,7 +597,7 @@ impl Engine {
                         watch.failures = 0;
                         match watch.held.take() {
                             // A key was let go since this was asked: the next answer counts.
-                            Some(setup) if watch.suspect => watch.held = Some(setup),
+                            Some(setup) if asked.old => watch.held = Some(setup),
                             Some(setup) if setup.profile == profile => {
                                 if let Some(layout) = layout {
                                     watch.take(setup, layout);
@@ -556,7 +606,7 @@ impl Engine {
                             // What is on show, or was read, is of another profile: one failure drops it.
                             held if held.is_some() || Some(profile) != watch.number => {
                                 watch.read_anew(now);
-                                watch.told_number(profile);
+                                watch.told_number(profile, asked.old);
                                 watch.failures = 1;
                             }
                             _ => {}
@@ -567,7 +617,7 @@ impl Engine {
                     Err(_) => Some(false),
                 },
                 Question::Keys(answer) => match answer.try_recv() {
-                    Ok(setup) if watch.suspect => {
+                    Ok(setup) if asked.old => {
                         watch.held = Some(setup);
                         Some(true)
                     }
@@ -586,46 +636,47 @@ impl Engine {
                 Some(true) => {
                     // It may have told the profile it is about to leave. A question that is due now sees to that.
                     let due = watch.next.is_some_and(|at| at <= now);
-                    if watch.tries > 0 && !watch.suspect && !due {
-                        watch.tries -= 1;
-                        watch.next = Some(now + AGAIN);
+                    if watch.change.answers > 0 && !asked.old && !due {
+                        watch.change.answers -= 1;
+                        if watch.change.answers > 0 {
+                            watch.next = Some(now + AGAIN);
+                        }
                     }
                 }
                 Some(false) => {
                     watch.failed();
                     // A later key still has its answer to come.
-                    if !watch.suspect {
-                        (watch.tries, watch.owed) = (0, false);
+                    if !asked.old {
+                        watch.change.answers = 0;
+                        watch.change.miss();
                     }
                 }
             }
-            // With no poll to do it, a part that failed is given its one more try here.
-            let unread = watch.stale && watch.failures < 2 && watch.next.is_none();
+            // With no poll to do it, what failed is given its one more try here, also one that a blink waits for.
+            let waited_for = watch.failures < 2 || watch.change.to.is_some();
+            let unread = watch.stale && waited_for && watch.next.is_none();
             if watch.asked.is_none() && watch.client.is_none() && unread {
                 watch.next = Some(now + EVERY);
             }
         }
         // The board has left the profile whose key may still blink.
         let mut relit = was.is_some() && was != watch.number && self.signs.stop_blink(device);
-        let read = watch
-            .map
-            .as_ref()
-            .filter(|m| Some(m.profile) == watch.number);
-        if let Some(map) = read.filter(|_| watch.owed) {
+        let read = watch.map.as_ref();
+        if let Some(map) = read.filter(|m| Some(m.profile) == watch.change.to) {
             if let Some(at) = map.own {
                 self.signs.blink(device, at, now);
                 relit = true;
             }
-            watch.owed = false;
+            watch.change.to = None;
         }
         if watch.asked.is_none() && mem::take(&mut watch.again) {
             watch.read_anew(now);
         }
         if watch.asked.is_none() && watch.next.is_some_and(|due| due <= now) {
-            watch.next = watch.client.is_some().then(|| now + EVERY);
-            watch.suspect = false;
+            let shown = watch.client.is_some();
+            watch.next = shown.then(|| now + EVERY);
             // What is held is told or dropped before anything else is read.
-            let full = watch.stale && watch.held.is_none();
+            let keys = watch.stale && watch.held.is_none();
             let dev = self.devices.iter().find(|d| &d.id == device);
             let found = dev.and_then(|d| {
                 let live = d.live.as_ref()?;
@@ -635,12 +686,16 @@ impl Engine {
             if let Some((usb, interface, layout)) = found {
                 // `usb` names the model: which id the board has on USB now is for the one who asks to find.
                 let answered = self.fn_queries.waker();
-                let question = if full {
-                    let keys = self.host.read_keys(usb, interface, answered);
-                    keys.map(Question::Keys)
-                } else {
+                // The name and settings of the profile are for a window alone.
+                let question = if !keys {
                     let profile = self.host.read_profile(usb, interface, answered);
                     profile.map(Question::Profile)
+                } else if shown {
+                    let setup = self.host.read_keys(usb, interface, answered);
+                    setup.map(Question::Keys)
+                } else {
+                    let maps = self.host.read_maps(usb, interface, answered);
+                    maps.map(Question::Keys)
                 };
                 match question {
                     Some(question) => {
@@ -648,6 +703,7 @@ impl Engine {
                             question,
                             at: now,
                             layout,
+                            old: false,
                         });
                     }
                     None => watch.failed(),

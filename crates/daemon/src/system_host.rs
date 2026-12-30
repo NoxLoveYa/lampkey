@@ -103,6 +103,15 @@ impl Host for SystemHost {
         platform::vendor_ask::ask_board(usb, interface.hid, interface.read_keys, answered)
     }
 
+    fn read_maps(
+        &self,
+        usb: (u16, u16),
+        interface: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<KeySetup>> {
+        platform::vendor_ask::ask_board(usb, interface.hid, interface.read_maps, answered)
+    }
+
     fn read_profile(
         &self,
         usb: (u16, u16),

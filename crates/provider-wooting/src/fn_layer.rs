@@ -24,6 +24,7 @@ pub const FN_INTERFACE: FnInterface = FnInterface {
     hid: crate::vendor_hid::HID,
     read,
     read_keys,
+    read_maps,
     read_profile,
 };
 
@@ -100,19 +101,20 @@ fn of_the_active_profile<T>(
 /// Reads what the keys of the active profile do, without `Fn` and with it, and then the profile's own settings. Each
 /// part is read on its own: what fails of one leaves the other.
 fn read_keys(port: &mut dyn HidPort) -> io::Result<KeySetup> {
-    let (mut profile, mut keys, mut missed) = (0, None, false);
+    let mut setup = read_maps(port)?;
+    setup.details = read_details(port, setup.profile, &mut setup.missed)?;
+    Ok(setup)
+}
+
+/// The first part of [`read_keys`] alone.
+fn read_maps(port: &mut dyn HidPort) -> io::Result<KeySetup> {
+    let mut setup = KeySetup::default();
     of_the_active_profile(port, |port, (own, number)| {
-        profile = number;
-        keys = noted(maps(port, own), &mut missed)?;
+        setup.profile = number;
+        setup.keys = noted(maps(port, own), &mut setup.missed)?;
         Ok(())
     })?;
-    let details = read_details(port, profile, &mut missed)?;
-    Ok(KeySetup {
-        profile,
-        keys,
-        details,
-        missed,
-    })
+    Ok(setup)
 }
 
 /// The keys of a profile, without `Fn` and with it. `None`: the firmware gives neither form of its map.
@@ -993,6 +995,15 @@ mod tests {
         assert_eq!(read_keys(&mut board).unwrap().details, Some(expected));
         let commands: std::collections::BTreeSet<u8> = board.asked.iter().map(|a| a.0).collect();
         assert_eq!(commands, [11, 39, 40, 52, 55, 90].into(), "no command 82");
+    }
+
+    #[test]
+    fn the_maps_alone_are_read_with_no_question_about_the_rest() {
+        let mut board = full_board();
+        let setup = read_maps(&mut board).unwrap();
+        assert!(setup.keys.is_some() && setup.details.is_none());
+        let commands: std::collections::BTreeSet<u8> = board.asked.iter().map(|a| a.0).collect();
+        assert_eq!(commands, [11, 90].into());
     }
 
     #[test]

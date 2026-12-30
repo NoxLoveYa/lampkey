@@ -828,10 +828,10 @@ impl Engine {
             Some(present) => self.usb = present,
             None => log::warn!("cannot list the USB devices: the board count may be stale"),
         }
-        let by_board = self.signs.locking() || self.signs.fn_down();
+        let mut by_board = self.signs.locking() || self.signs.fn_down();
         let slots = self.matching_slots(id);
         if let UsbEvent::Removed(_) = event {
-            self.forget_fn_layers(id, &slots);
+            by_board |= self.forget_fn_layers(id, &slots);
         }
         for &slot in &slots {
             self.refresh_slot(slot, 0);

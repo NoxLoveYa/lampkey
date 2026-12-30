@@ -735,10 +735,11 @@ impl Engine {
         // The window's labels are those of the `Fn` layer while `Fn` is held.
         let fn_wanted = settings.fn_layer || self.legends.watching();
         // Looked for only while something asks: this runs with every animated frame.
-        let asked_for = settings.lock_light || fn_wanted || settings.profile_light;
-        let tells = asked_for && self.key_board_there();
+        let tells = (settings.lock_light || fn_wanted) && self.key_board_there();
         let locks = settings.lock_light && tells;
-        let every_profile = settings.profile_light && tells;
+        // Only while a board can blink: such a key wakes the light.
+        let every_profile =
+            settings.profile_light && self.devices.iter().any(|d| self.can_blink(&d.id));
         // Each time they are wanted again is a new round.
         let again = locks && !self.input.needs.locks;
         let needs = KeyNeeds {
@@ -861,13 +862,16 @@ impl Engine {
         if !light && self.input.needs.profile_of != Some(board) {
             return;
         }
+        // Found before anything is woken: a key of two boards of one model, or of one in a layout check, says nothing.
+        let identity = self.key_identity(board);
+        let Some(id) = identity.and_then(|board| self.followed(board)) else {
+            return;
+        };
         // Someone is there, and a blink on a board gone dark would not be seen.
         if light {
             self.someone_there(None);
         }
-        if let Some(board) = self.key_identity(board) {
-            self.profile_switched(board);
-        }
+        self.profile_switched(&id);
     }
 
     /// The boards whose `Fn` is held, all of them.

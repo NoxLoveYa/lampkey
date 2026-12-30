@@ -2342,18 +2342,254 @@ fn only_a_key_that_takes_the_board_elsewhere_blinks() {
 }
 
 #[test]
-fn a_board_that_tells_the_profile_it_is_leaving_is_asked_again() {
+fn a_board_that_tells_the_profile_it_is_leaving_is_asked_again_up_to_the_last_try() {
     let r = profile_rig();
     let look = r.colors("A");
     watch_profiles(&r);
     switch_key(&r);
+    for _ in 1..TRIES {
+        answer(&r);
+        r.engine.pass(AGAIN);
+    }
+    // The last but one is under way, and tells the old one still: the last one is the first to see the new one.
+    r.host.profile.store(1, Ordering::SeqCst);
     answer(&r);
     assert_eq!(r.colors("A"), look);
-    r.host.profile.store(1, Ordering::SeqCst);
     r.engine.pass(AGAIN);
     answer(&r);
     answer(&r);
     assert_eq!(blinking(&r), [(1, Rgb::BLACK)]);
+    let mut expected = vec![false; usize::from(TRIES) + 1];
+    expected.push(true);
+    assert_eq!(asked(&r), expected);
+}
+
+/// The boards give no key map: `passing` when it fails this time only, else they have none.
+fn no_map(r: &Rig, passing: bool) {
+    r.host.no_key_map.store(true, Ordering::SeqCst);
+    r.host.part_missed.store(passing, Ordering::SeqCst);
+}
+
+/// The boards give their maps again.
+fn map_again(r: &Rig) {
+    r.host.no_key_map.store(false, Ordering::SeqCst);
+    r.host.part_missed.store(false, Ordering::SeqCst);
+}
+
+/// A window shows board A.
+fn show_a(r: &Rig, client: &Client) {
+    let preview = Request::Subscribe(Topic::Preview);
+    assert_eq!(r.engine.request(client, preview), Response::Ok);
+    let device = Rig::id("A");
+    let shown = r.engine.request(client, Request::ShowLabels { device });
+    assert_eq!(shown, Response::Ok);
+}
+
+#[test]
+fn a_blink_on_its_way_is_for_the_profile_the_key_led_to() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    watch_profiles(&r);
+    r.host.profile.store(1, Ordering::SeqCst);
+    switch_key(&r);
+    // Wootility goes to a third one before the maps of the second are asked for.
+    r.host.profile.store(2, Ordering::SeqCst);
+    answer(&r);
+    answer(&r);
+    assert_eq!(r.colors("A"), look, "no key led there");
+
+    // And before the one more try at a map that failed.
+    r.host.profile.store(0, Ordering::SeqCst);
+    switch_key(&r);
+    no_map(&r, true);
+    answer(&r);
+    answer(&r);
+    map_again(&r);
+    r.host.profile.store(1, Ordering::SeqCst);
+    r.engine.pass(EVERY);
+    answer(&r);
+    assert_eq!(r.colors("A"), look, "nor there");
+}
+
+#[test]
+fn a_window_that_comes_while_a_blink_is_on_its_way_leaves_it() {
+    let r = profile_rig();
+    watch_profiles(&r);
+    // As the board is asked which profile it is on.
+    r.host.profile.store(1, Ordering::SeqCst);
+    switch_key(&r);
+    show_a(&r, &r.client);
+    answer(&r);
+    assert_eq!(blinking(&r), [(1, Rgb::BLACK)]);
+
+    // Another window, as the keys of the new one are read.
+    r.host.profile.store(2, Ordering::SeqCst);
+    switch_key(&r);
+    answer(&r);
+    show_a(&r, &Client::new());
+    answer(&r);
+    assert_eq!(blinking(&r), [(2, Rgb::BLACK)]);
+}
+
+#[test]
+fn a_map_that_fails_to_come_is_waited_for_through_one_more_try() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    watch_profiles(&r);
+    // A key leads to the profile `number`, whose maps are then asked for.
+    let switch_to = |number| {
+        r.host.profile.store(number, Ordering::SeqCst);
+        switch_key(&r);
+        answer(&r);
+    };
+    let retried = || {
+        map_again(&r);
+        r.engine.pass(EVERY);
+        answer(&r);
+    };
+
+    // A part that failed.
+    no_map(&r, true);
+    switch_to(1);
+    answer(&r);
+    assert_eq!(r.colors("A"), look);
+    retried();
+    assert_eq!(blinking(&r), [(1, Rgb::BLACK)]);
+    r.engine.pass(Duration::from_secs(1));
+
+    // No answer at all.
+    switch_to(2);
+    r.host.finish_labels(false);
+    r.engine.pass(Duration::ZERO);
+    retried();
+    assert_eq!(blinking(&r), [(2, Rgb::BLACK)]);
+    r.engine.pass(Duration::from_secs(1));
+
+    // The one more try fails too, then the board has no map: either way it is over, and a map that a window gets
+    // later blinks nothing.
+    for (number, passing) in [(0, true), (1, false)] {
+        no_map(&r, passing);
+        switch_to(number);
+        answer(&r);
+        if passing {
+            r.engine.pass(EVERY);
+            answer(&r);
+        }
+        map_again(&r);
+        asked(&r);
+        r.engine.pass(EVERY);
+        assert!(asked(&r).is_empty(), "no other try");
+        show_a(&r, &r.client);
+        answer(&r);
+        assert_eq!(r.colors("A"), look, "{number}");
+        let preview = Request::Unsubscribe(Topic::Preview);
+        assert_eq!(r.req(preview), Response::Ok);
+    }
+}
+
+#[test]
+fn unplugging_ends_a_blink_though_the_board_is_back_before_its_sdk_knows() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    watch_profiles(&r);
+    take_profile(&r, 1);
+    assert_eq!(blinking(&r), [(1, Rgb::BLACK)]);
+    // The SDK lists the board still, and USB has it again.
+    r.usb_event(r.usb_of("A", UsbEvent::Removed));
+    r.devices();
+    assert_eq!(r.colors("A"), look);
+    r.engine.pass(Duration::from_millis(125));
+    assert_eq!(r.colors("A"), look);
+}
+
+#[test]
+fn with_no_window_only_the_maps_are_read() {
+    let r = profile_rig();
+    *r.host.profile_name.lock().unwrap() = "Work".into();
+    let whole = || r.host.full_reads.load(Ordering::SeqCst);
+    watch_profiles(&r);
+    take_profile(&r, 1);
+    assert_eq!(whole(), 0);
+
+    // A window gets the rest.
+    r.events();
+    show_a(&r, &r.client);
+    answer(&r);
+    assert_eq!(whole(), 1);
+    let named = r.events().into_iter().rev().find_map(|event| match event {
+        Event::Labels { profile, .. } => Some(profile.map(|p| p.name)),
+        _ => None,
+    });
+    assert_eq!(named, Some(Some("Work".into())));
+
+    assert_eq!(r.req(Request::Unsubscribe(Topic::Preview)), Response::Ok);
+    take_profile(&r, 2);
+    assert_eq!(whole(), 1, "nor once it is gone");
+}
+
+#[test]
+fn profile_keys_are_asked_for_only_while_a_board_can_blink() {
+    let r = Rig::new(vec![
+        board("A", "ansi", LayoutStatus::Exact),
+        board("C", "ansi", LayoutStatus::Exact),
+    ]);
+    r.factory.tells_fn.store(true, Ordering::SeqCst);
+    r.plug("A");
+    let asks = || r.host.needs.lock().unwrap().every_profile;
+    watch_profiles(&r);
+    assert!(asks());
+    r.plug("C");
+    assert!(!asks(), "two of a model");
+    r.unplug("C");
+    assert!(asks());
+    answer(&r);
+    asked(&r);
+
+    let device = Rig::id("A");
+    let check = r.req(Request::StartLayoutCheck {
+        device: device.clone(),
+    });
+    assert!(matches!(check, Response::LayoutCheck(_)), "{check:?}");
+    assert!(!asks(), "a layout check");
+    assert_eq!(r.req(Request::CancelLayoutCheck { device }), Response::Ok);
+    assert!(asks());
+    // A key let go meanwhile was not heard: the board is asked once it can be.
+    answer(&r);
+    assert_eq!(asked(&r), [false]);
+}
+
+#[test]
+fn a_profile_key_of_a_board_that_cannot_blink_wakes_no_light() {
+    let mut other = board("B", "ansi", LayoutStatus::Exact);
+    other.pid = OTHER_PID;
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact), other]);
+    r.factory.tells_fn.store(true, Ordering::SeqCst);
+    r.plug("A");
+    r.plug("B");
+    let look = r.colors("B");
+    set_settings(&r, |s| {
+        s.profile_light = true;
+        s.sleep = true;
+        s.dim_after = 0;
+        s.off_after = 1;
+    });
+    answer(&r);
+    let device = Rig::id("A");
+    let check = r.req(Request::StartLayoutCheck { device });
+    assert!(matches!(check, Response::LayoutCheck(_)), "{check:?}");
+    idle_for(&r, 1);
+    settle(&r);
+    assert!(dark(&r.colors("B")));
+
+    // The one in the check, then the other one.
+    switch_key(&r);
+    idle_for(&r, 0);
+    settle(&r);
+    assert!(dark(&r.colors("B")));
+    let board = (VID, OTHER_PID);
+    r.engine.board_event(BoardEvent::Profile { board });
+    idle_for(&r, 0);
+    r.wait_for("the light", |r| r.colors("B") == look);
 }
 
 #[test]
