@@ -253,6 +253,19 @@ fn relight_calibration(provider: &mut dyn Provider, dev: &mut Device) -> Result<
     Ok(())
 }
 
+/// Sends the board what it is to show, whatever it was sent before: the key a layout check asks about, a
+/// calibration's pattern, or else its frame.
+pub fn show_again(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), String> {
+    let Some(live) = &dev.live else { return Ok(()) };
+    if live.check.is_some() {
+        relight_check(provider, dev)
+    } else if live.calibration.is_some() {
+        relight_calibration(provider, dev)
+    } else {
+        send_frame(provider, dev, true)
+    }
+}
+
 /// The layout in use for `info`: the remembered choice when the provider still has it, else the detected one.
 fn resolve_layout(
     provider: &dyn Provider,
@@ -404,17 +417,10 @@ pub fn sync_provider(
     }
     let mut result = Ok(());
     for dev in devices.iter_mut().filter(|d| d.connected()) {
-        let Some(live) = dev.live.as_ref().filter(|l| l.slot == slot) else {
+        if dev.live.as_ref().is_none_or(|l| l.slot != slot) {
             continue;
-        };
-        let sent = if live.check.is_some() {
-            relight_check(provider, dev)
-        } else if live.calibration.is_some() {
-            relight_calibration(provider, dev)
-        } else {
-            send_frame(provider, dev, true)
-        };
-        if let Err(e) = sent {
+        }
+        if let Err(e) = show_again(provider, dev) {
             result = Err(e);
         }
     }

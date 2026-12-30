@@ -1034,6 +1034,30 @@ fn after_the_pc_slept_the_frame_goes_out_again() {
 }
 
 #[test]
+fn after_the_pc_slept_a_test_pattern_goes_out_again() {
+    let check = Rig::new(vec![board("A", "ansi", LayoutStatus::Guessed)]);
+    check.plug("A");
+    let device = Rig::id("A");
+    let started = check.req(Request::StartLayoutCheck { device });
+    assert!(matches!(started, Response::LayoutCheck(_)), "{started:?}");
+    let calibration = one_board();
+    let show = Request::ShowCalibration {
+        device: Rig::id("A"),
+        pattern: CalibrationPattern::Uniform { uv: [0.5, 0.5] },
+        plain: vec![],
+    };
+    assert_eq!(calibration.req(show), Response::Ok);
+
+    for r in [check, calibration] {
+        settle(&r);
+        let (shown, from) = (r.fake.last_write("A").unwrap(), writes(&r));
+        r.engine.power(PowerEvent::Resumed);
+        r.engine.armed();
+        assert_eq!(r.fake.writes_to("A").split_off(from), [shown]);
+    }
+}
+
+#[test]
 fn quitting_while_dim_or_dark_leaves_the_look_at_full() {
     for units in [1, 5] {
         let r = one_board();

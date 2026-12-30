@@ -559,7 +559,12 @@ impl Engine {
                     self.input.unnamed = false;
                     continue;
                 }
-                Command::Power(event) => self.on_power(event),
+                Command::Power(event) => {
+                    // A pattern sent again may find its board gone, which no round after this one would retry.
+                    let down = self.disconnected();
+                    self.on_power(event);
+                    self.retry_new_disconnects(&down);
+                }
                 Command::OpenInstall { provider, reply } => {
                     let heard = self.bus.deliver(Event::OpenInstall { provider });
                     let _ = reply.send(heard > 0);

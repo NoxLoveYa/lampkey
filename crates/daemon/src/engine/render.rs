@@ -13,7 +13,7 @@ use platform::raw_input::KeyNeeds;
 
 use super::{
     Engine, Sleep,
-    devices::send_frame,
+    devices::{send_frame, show_again},
     scene::{REACTIVE_FPS, Scene, interval},
     sleep,
 };
@@ -693,8 +693,22 @@ impl Engine {
                 provider.forget_sent();
             }
         }
-        for live in self.devices.iter_mut().filter_map(|d| d.live.as_mut()) {
+        for dev in &mut self.devices {
+            let connected = dev.connected();
+            let Some(live) = dev.live.as_mut() else {
+                continue;
+            };
             live.unsent |= live.frame.is_some();
+            // A check's key and a calibration's pattern are no frames of a scene: nothing else sends them again.
+            if !connected || live.check.is_none() && live.calibration.is_none() {
+                continue;
+            }
+            let Some(provider) = self.slots[live.slot].provider() else {
+                continue;
+            };
+            if let Err(e) = show_again(provider, dev) {
+                log::warn!("{}: cannot show the pattern again: {e}", dev.id);
+            }
         }
     }
 
