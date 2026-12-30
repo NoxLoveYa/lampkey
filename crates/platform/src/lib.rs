@@ -21,6 +21,8 @@ pub mod vendor_keys;
 pub use nuk_desktop::window;
 
 #[cfg(windows)]
+mod hid;
+#[cfg(windows)]
 mod user_sid;
 
 #[cfg(not(windows))]

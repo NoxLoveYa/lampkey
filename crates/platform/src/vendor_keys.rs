@@ -182,7 +182,7 @@ mod tests {
 pub(crate) mod imp {
     use std::{
         io, mem,
-        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        os::windows::io::{AsRawHandle, OwnedHandle},
         ptr,
         sync::{
             Arc, OnceLock,
@@ -194,30 +194,25 @@ pub(crate) mod imp {
     use led_core::{Cells, KeyInterface, Usages};
     use widestring::U16CString;
     use windows_sys::Win32::{
-        Devices::HumanInterfaceDevice::{
-            GUID_DEVINTERFACE_HID, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FlushQueue,
-            HidD_FreePreparsedData, HidD_GetPreparsedData, HidP_GetCaps,
-        },
+        Devices::HumanInterfaceDevice::HidD_FlushQueue,
         Foundation::{
-            ERROR_DEVICE_NOT_CONNECTED, ERROR_IO_PENDING, GENERIC_READ, INVALID_HANDLE_VALUE,
-            WAIT_OBJECT_0, WAIT_TIMEOUT,
+            ERROR_DEVICE_NOT_CONNECTED, ERROR_IO_PENDING, GENERIC_READ, WAIT_OBJECT_0, WAIT_TIMEOUT,
         },
-        Storage::FileSystem::{
-            CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-            ReadFile,
-        },
+        Storage::FileSystem::{FILE_FLAG_OVERLAPPED, ReadFile},
         System::{
             IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
-            Threading::{
-                CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
-            },
+            Threading::{INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject},
         },
     };
 
     use super::Interfaces;
     use crate::{
+        hid::{
+            interface::{capabilities, create_file},
+            transfer::event,
+        },
         key_locks::KeyLocks,
-        system_events::{self, UsbId, parse_hid_path},
+        system_events::{UsbId, parse_hid_path},
     };
 
     /// The wait before a change nobody took is told again.
@@ -225,11 +220,6 @@ pub(crate) mod imp {
 
     /// How often a path is opened or read without success before it is left alone until it is plugged in again.
     pub const MAX_TRIES: u32 = 5;
-
-    /// The paths of the HID interfaces present right now.
-    pub fn present_hid() -> io::Result<Vec<String>> {
-        system_events::present_interfaces(&GUID_DEVINTERFACE_HID)
-    }
 
     /// [`open_device`], or a test's stand-in.
     pub type Opener = fn(&str, u16) -> io::Result<Option<(OwnedHandle, usize)>>;
@@ -590,26 +580,6 @@ pub(crate) mod imp {
         }
     }
 
-    pub fn create_file(path: &U16CString, access: u32, flags: u32) -> io::Result<OwnedHandle> {
-        // SAFETY: `path` is NUL-terminated; null security attributes and template are allowed.
-        let handle = unsafe {
-            CreateFileW(
-                path.as_ptr(),
-                access,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                ptr::null(),
-                OPEN_EXISTING,
-                flags,
-                ptr::null_mut(),
-            )
-        };
-        if handle == INVALID_HANDLE_VALUE {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: a new handle that nothing else owns.
-        Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
-    }
-
     /// Opens `path` to read, with the length of its input reports, when its usage page is `usage_page`. An error
     /// is one of that collection; what cannot even be asked about is taken for another one.
     pub fn open_device(path: &str, usage_page: u16) -> io::Result<Option<(OwnedHandle, usize)>> {
@@ -637,39 +607,6 @@ pub(crate) mod imp {
         let caps = capabilities(path)?;
         let found = caps.UsagePage == usage_page && caps.InputReportByteLength != 0;
         Ok(found.then(|| usize::from(caps.InputReportByteLength)))
-    }
-
-    /// What the HID collection at `path` is.
-    pub fn capabilities(path: &U16CString) -> io::Result<HIDP_CAPS> {
-        // No access rights: enough to ask what the collection is, also for a keyboard one.
-        let query = create_file(path, 0, 0)?;
-        let mut data = 0;
-        // SAFETY: an open HID handle and a valid out pointer.
-        if unsafe { HidD_GetPreparsedData(query.as_raw_handle(), &mut data) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: HIDP_CAPS is plain numbers; zero is a valid value.
-        let mut caps: HIDP_CAPS = unsafe { mem::zeroed() };
-        // SAFETY: `data` came from HidD_GetPreparsedData and is freed once, after its last use.
-        let status = unsafe {
-            let status = HidP_GetCaps(data, &mut caps);
-            HidD_FreePreparsedData(data);
-            status
-        };
-        if status != HIDP_STATUS_SUCCESS {
-            return Err(io::Error::other("cannot read the HID capabilities"));
-        }
-        Ok(caps)
-    }
-
-    pub fn event() -> io::Result<OwnedHandle> {
-        // SAFETY: a manual-reset, unsignalled, unnamed event with default security.
-        let handle = unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) };
-        if handle.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: a new handle that nothing else owns.
-        Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
     }
 
     /// The thread that reads one interface. Dropping it ends the thread at once and closes the device.
@@ -1000,6 +937,7 @@ pub(crate) mod imp {
         use std::{
             fs::File,
             io::Write,
+            os::windows::io::FromRawHandle,
             sync::{
                 atomic::{AtomicBool, AtomicU32, Ordering},
                 mpsc,
@@ -1008,6 +946,7 @@ pub(crate) mod imp {
         };
 
         use windows_sys::Win32::{
+            Foundation::INVALID_HANDLE_VALUE,
             Storage::FileSystem::PIPE_ACCESS_OUTBOUND,
             System::Pipes::{CreateNamedPipeW, PIPE_TYPE_BYTE, PIPE_WAIT},
         };
