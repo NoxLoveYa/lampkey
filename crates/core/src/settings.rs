@@ -85,7 +85,7 @@ pub struct Settings {
     /// Minutes without a key until the light goes out: one of [`IDLE_CHOICES`].
     pub off_after: u8,
     pub sleep_effect: SleepEffect,
-    /// The mouse brings the light back too, and keeps it. A key always does.
+    /// The mouse brings the light back too, and keeps it, as a key does.
     pub wake_mouse: bool,
     /// The display brings it back when it turns on.
     pub wake_screen: bool,

@@ -2,17 +2,20 @@
 //! builds one scene per keyboard, renders when a scene is due, applies brightness and the board's switch correction,
 //! sends, feeds the preview, and
 //! decides what is needed of the keys. The only timer the engine owns besides the USB retry is the earliest due
-//! time of an animated scene; a static profile has none.
+//! time of a scene that moves, by its effect or by the sleep mode's fade; a static profile has none.
 
 use std::time::{Duration, Instant};
 
-use led_core::{BoardEvent, DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event};
+use led_core::{
+    BoardEvent, DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event, settings::SleepEffect,
+};
 use platform::raw_input::KeyNeeds;
 
 use super::{
     Engine, Sleep,
     devices::send_frame,
     scene::{REACTIVE_FPS, Scene, interval},
+    sleep,
 };
 
 impl Engine {
@@ -30,14 +33,19 @@ impl Engine {
 
     pub(super) fn paused(&self) -> bool {
         // Dark: nothing moves, but for a window that shows the picture.
-        (self.sleep.dark() && self.preview.clients.is_empty())
-            || self.profiles.settings().pause_when_locked
-                && (self.pause.locked || self.pause.display_off)
+        (self.sleep.dark() && self.preview.clients.is_empty()) || self.resting()
+    }
+
+    /// "Rest while you are away" holds: the session is locked or the display off.
+    fn resting(&self) -> bool {
+        self.profiles.settings().pause_when_locked && (self.pause.locked || self.pause.display_off)
     }
 
     pub(super) fn update_sleep(&mut self) {
-        let held = !self.input.down.is_empty();
         let now = Instant::now();
+        // A key that is down says that someone is there, but not for ever: one can be stuck as down.
+        let vouched = |at| self.sleep.holds(at, now);
+        let held = self.holding() && self.input.vouched.is_some_and(vouched);
         if self.next_mouse_ask().is_some_and(|at| at <= now) {
             self.sleep.answered(self.host.idle(), now);
         }
@@ -76,6 +84,11 @@ impl Engine {
     /// Brings scenes, brightness, pausing and Raw Input in line with the profile, settings and devices as they are now.
     /// Called after every command that may have changed any of them.
     pub(super) fn reconcile(&mut self) {
+        // Before anything is rendered: a keyboard that comes back after none was there gets the full light.
+        self.sleep.attend(self.board_there(), Instant::now());
+        if self.resting() {
+            self.sleep.settle();
+        }
         // Asked before anything is written, so no frame goes out with an old Caps Lock light.
         let relit = self.read_signs();
         let layers = self.profile().layers.clone();
@@ -90,19 +103,48 @@ impl Engine {
             self.render_all();
         }
         self.was_paused = paused;
-        let shown = (self.factor(), self.sleep.steps());
-        if shown != self.factor_sent {
-            self.factor_sent = shown;
+        let factor = self.factor();
+        if factor != self.factor_sent {
+            self.factor_sent = factor;
             self.rescale_all();
         }
         let devices = &self.devices;
         // A board that lost its power has all its keys on again.
         self.signs
             .keep_locks(|id| devices.iter().any(|d| &d.id == id && d.connected()));
+        self.relight_unscheduled();
         self.resend_unsent();
         self.update_input();
         if relit {
             self.show_signs();
+        }
+    }
+
+    /// The frames no timer sees to get the sleep mode's light as it is now: those kept for boards that are away, and,
+    /// while resting, all of them, as frames that stay.
+    fn relight_unscheduled(&mut self) {
+        let (revision, resting) = (self.sleep.revision(), self.resting());
+        let ids: Vec<DeviceId> = self
+            .scenes
+            .iter()
+            .filter(|(_, s)| s.lit != revision && (resting || !s.connected))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ids {
+            self.put_scene(&id, resting);
+        }
+    }
+
+    /// For a daemon that leaves the boards as they are: nothing would wake one left dim or dark, so the look goes
+    /// out once at full light.
+    pub(super) fn leave_lit(&mut self) {
+        self.sleep.full_at_once();
+        // Also a board still waiting for room to take the end of a fade.
+        let revision = self.sleep.revision();
+        let behind = self.scenes.iter().filter(|(_, s)| s.lit != revision);
+        let ids: Vec<DeviceId> = behind.map(|(id, _)| id.clone()).collect();
+        for id in ids {
+            self.put_scene(&id, true);
         }
     }
 
@@ -126,6 +168,10 @@ impl Engine {
             };
             if let Err(e) = send_frame(provider, dev, true) {
                 log::debug!("{}: frame still not written: {e}", dev.id);
+            }
+            // Also a write on a key's way here ([`Self::heard`]): it was connected before.
+            if !dev.connected() {
+                self.lost.push(dev.id.clone());
             }
         }
     }
@@ -190,10 +236,21 @@ impl Engine {
     /// one after frames that moved is written even when equal in 8 bit, since the provider may have left a key a
     /// level off for the motion. The scene's own frame (`raw`, the preview) stays as authored.
     pub(super) fn send_scene(&mut self, id: &DeviceId) {
+        self.put_scene(id, false);
+    }
+
+    /// [`Self::send_scene`]; `stays`: written at once, as a frame that no other follows.
+    fn put_scene(&mut self, id: &DeviceId, stays: bool) {
+        let now = self.now();
+        let fast = self
+            .intervals_of(id)
+            .map_or(Duration::ZERO, |(_, fast)| fast);
+        self.sleep.advance(Instant::now());
         let factor = self.factor();
         let fading = self.sleep.fading();
+        let revision = self.sleep.revision();
         let effect = self.profiles.settings().sleep_effect;
-        let woke = self.sleep.woke();
+        let woke = self.sleep.woke().filter(|_| effect == SleepEffect::Key);
         let Some(scene) = self.scenes.get_mut(id) else {
             return;
         };
@@ -203,26 +260,39 @@ impl Engine {
         let Some(live) = dev.live.as_mut() else {
             return;
         };
+        // While the sleep mode's light is on its way, a frame too soon after the last one waits for the next step,
+        // which carries what it had.
+        let moving = fading || scene.lit != revision;
+        if moving && !stays && scene.connected && scene.wrote_at.is_some_and(|at| now < at + fast) {
+            return;
+        }
+        (scene.lit, scene.lit_at) = (revision, Some(now));
         let mut frame = self.signs.over(id, &scene.raw, &scene.keys);
-        // The middle one of the lights of a space bar.
-        let woke = woke.and_then(|key| {
-            let lights = scene.keys.iter().enumerate();
-            let its: Vec<usize> = lights
-                .filter(|(_, k)| **k == key || k.base() == key)
-                .map(|(i, _)| i)
-                .collect();
-            its.get(its.len() / 2).copied()
-        });
-        let levels = scene.levels.at(&self.sleep, effect, woke);
-        live.correction
-            .apply_each(frame.as_mut_slice(), factor, levels);
+        match self.sleep.even() {
+            Some(level) => live.correction.apply(frame.as_mut_slice(), factor * level),
+            None => {
+                // The middle one of the lights of a space bar.
+                let woke = woke.and_then(|key| {
+                    let lights = scene.keys.iter().enumerate();
+                    let its: Vec<usize> = lights
+                        .filter(|(_, k)| **k == key || k.base() == key)
+                        .map(|(i, _)| i)
+                        .collect();
+                    its.get(its.len() / 2).copied()
+                });
+                let levels = scene.levels.at(&self.sleep, effect, woke);
+                live.correction
+                    .apply_each(frame.as_mut_slice(), factor, levels);
+            }
+        }
         // A fade moves too, so the provider may smooth its steps.
-        let still = scene.still() && !fading;
+        let still = (scene.still() || stays) && !fading;
         if live.frame.as_ref() == Some(&frame) && !live.unsent && !(still && scene.sent_moving) {
             log::debug!("{id}: frame unchanged, not written");
             return;
         }
         live.frame = Some(frame);
+        scene.wrote_at = Some(now);
         let slot = live.slot;
         let Some(provider) = self.slots[slot].provider() else {
             return;
@@ -255,48 +325,64 @@ impl Engine {
         }
     }
 
-    /// When the engine must wake for a frame without a command: a USB retry, the earliest animated scene, or the
+    /// When a connected scene is next to be rendered, unless nothing moves, and when the sleep mode's light is next
+    /// to be put on the frame it has.
+    fn dues(&self, id: &DeviceId, scene: &Scene) -> (Option<Duration>, Option<Duration>) {
+        let Some((normal, fast)) = self.intervals_of(id) else {
+            return (None, None);
+        };
+        let effect = (!self.paused()).then(|| scene.due(normal, fast)).flatten();
+        (effect, self.light_due(scene, fast))
+    }
+
+    /// Every step while the light moves, and once after. No sooner than the board takes another frame.
+    fn light_due(&self, scene: &Scene, fast: Duration) -> Option<Duration> {
+        if self.resting() || !self.sleep.fading() && scene.lit == self.sleep.revision() {
+            return None;
+        }
+        let step = scene.lit_at.map(|at| at + sleep::STEP);
+        let room = scene.wrote_at.map(|at| at + fast);
+        Some(step.max(room).unwrap_or_default())
+    }
+
+    /// When the engine must wake for a frame without a command: a USB retry, the earliest scene that moves, or the
     /// next frame of a calibration fade. `None`: block (but for a calibration's idle deadline, `next_timer`).
     pub(super) fn next_wake(&self) -> Option<Instant> {
         let retry = self.pending.iter().map(|p| p.due).min();
-        let scenes = if self.paused() {
-            None
-        } else {
-            self.scenes
-                .iter()
-                .filter(|(_, s)| s.connected)
-                .filter_map(|(id, s)| {
-                    let (normal, fast) = self.intervals_of(id)?;
-                    s.due(normal, fast)
-                })
-                .min()
-                .map(|t| self.epoch + t)
-        };
+        let scenes = self
+            .scenes
+            .iter()
+            .filter(|(_, s)| s.connected)
+            .flat_map(|(id, s)| <[_; 2]>::from(self.dues(id, s)))
+            .flatten()
+            .min()
+            .map(|t| self.epoch + t);
         [retry, scenes, self.next_calibration_frame()]
             .into_iter()
             .flatten()
             .min()
     }
 
-    /// Renders every scene whose time has come.
+    /// Renders every scene whose time has come, and puts the light of the sleep mode on those that wait for it
+    /// alone: one write for both when both are due.
     pub(super) fn render_due(&mut self) {
-        if self.paused() {
-            return;
-        }
         let now = self.now();
-        let due: Vec<DeviceId> = self
+        let due: Vec<(DeviceId, bool)> = self
             .scenes
             .iter()
             .filter(|(_, s)| s.connected)
-            .filter(|(id, s)| {
-                self.intervals_of(id)
-                    .and_then(|(normal, fast)| s.due(normal, fast))
-                    .is_some_and(|t| t <= now)
+            .filter_map(|(id, s)| {
+                let (effect, light) = self.dues(id, s);
+                let render = effect.is_some_and(|t| t <= now);
+                (render || light.is_some_and(|t| t <= now)).then(|| (id.clone(), render))
             })
-            .map(|(id, _)| id.clone())
             .collect();
-        for id in due {
-            self.render_scene(&id);
+        for (id, render) in due {
+            if render {
+                self.render_scene(&id);
+            } else {
+                self.send_scene(&id);
+            }
         }
     }
 
@@ -306,9 +392,6 @@ impl Engine {
         if !self.input.needs.any() {
             return; // an event that was already on its way when the registration ended
         }
-        if self.sleep.seen(Instant::now(), Some(key)) {
-            self.reconcile();
-        }
         // For the Caps Lock light alone the window names no other key; one may still be on its way from before.
         if !self.input.needs.every_key && key != KeyId::CapsLock {
             if state == KeyState::Down {
@@ -316,26 +399,42 @@ impl Engine {
             }
             return;
         }
+        self.someone_there(Some(key));
         if key == KeyId::CapsLock {
             if self.caps_shown() {
                 self.signs.caps_moved();
             }
             self.update_signs();
         } else if state == KeyState::Down {
-            self.on_press();
+            self.recheck_caps();
         }
         if state == KeyState::Down && self.signs.works(key) {
             self.show_signs();
         }
         match state {
             KeyState::Down => {
-                if self.input.down.is_empty() {
-                    self.input.check_at = Some(Instant::now() + self.held_check);
-                }
+                self.arm_held_check();
                 self.input.down.insert(key)
             }
             KeyState::Up => self.input.down.remove(&key),
         };
+        self.show_key(key, state);
+    }
+
+    /// The window gives up a key it had named: it is up for the effects and the preview. Nobody did anything, so it
+    /// says nothing of someone being there.
+    pub(super) fn on_let_go(&mut self, key: KeyId) {
+        if !self.input.down.contains(&key) {
+            return;
+        }
+        // It may well be down still: the sleep mode goes on counting it, with no name.
+        self.input.unnamed |= self.input.needs.activity;
+        self.input.down.remove(&key);
+        self.show_key(key, KeyState::Up);
+    }
+
+    /// A key that went down or up, for the scenes and the preview.
+    fn show_key(&mut self, key: KeyId, state: KeyState) {
         // A release always reaches the scenes, so a key held when the pause began does not stay lit.
         if !self.paused() || state == KeyState::Up {
             let event = KeyEvent {
@@ -352,18 +451,59 @@ impl Engine {
         self.push_previews();
     }
 
-    /// Some key was pressed. Caps Lock pressed while an elevated window had the focus was never heard, so Windows
-    /// is asked again: a wrong light mends itself with the next key.
+    /// Some key that is not named was pressed.
     pub(super) fn on_press(&mut self) {
+        if !self.input.needs.any() {
+            return;
+        }
+        if self.input.needs.activity {
+            self.arm_held_check();
+            self.input.unnamed = true;
+        }
+        self.someone_there(None);
+        self.recheck_caps();
+    }
+
+    /// Windows says that a key is held, named or not.
+    pub(super) fn on_still_held(&mut self) {
+        if self.input.needs.activity {
+            self.someone_there(None);
+        }
+    }
+
+    /// A key, or word of one: the sleep mode brings the light back, from `key` where it has a name.
+    fn someone_there(&mut self, key: Option<KeyId>) {
+        let now = Instant::now();
+        self.input.vouched = Some(now);
+        if self.sleep.seen(now, key) {
+            self.reconcile();
+        }
+    }
+
+    /// Caps Lock pressed while an elevated window had the focus was never heard, so Windows is asked again with any
+    /// press: a wrong light mends itself with the next key.
+    fn recheck_caps(&mut self) {
         if self.caps_shown() {
             self.signs.pressed(Instant::now());
             self.update_signs();
         }
     }
 
+    /// Whether a key is down, as far as the engine has heard.
+    fn holding(&self) -> bool {
+        !self.input.down.is_empty() || self.input.unnamed
+    }
+
+    /// Before a key counts as down: the first one starts the checks.
+    fn arm_held_check(&mut self) {
+        if !self.holding() {
+            self.input.check_at = Some(Instant::now() + self.held_check);
+        }
+    }
+
     /// When the keys down are next asked about. `None` while no key is down: nothing is armed for it.
     pub(super) fn next_held_check(&self) -> Option<Instant> {
-        self.input.check_at.filter(|_| !self.input.down.is_empty())
+        self.input.check_at.filter(|_| self.holding())
     }
 
     pub(super) fn check_held_keys(&mut self) {
@@ -377,6 +517,7 @@ impl Engine {
     /// Ends every key the engine thinks is down, in every scene: after a lock the releases went to another
     /// desktop and never arrive, and after key reading ends none is heard.
     fn release_keys(&mut self) {
+        self.input.unnamed = false;
         let down = std::mem::take(&mut self.input.down);
         if down.is_empty() {
             return;
@@ -447,9 +588,10 @@ impl Engine {
         self.scenes.keys().cloned().collect()
     }
 
-    /// Every key is needed while an effect on a connected keyboard reads keys, the light for locked keys or the sleep mode
-    /// is on or someone watches the preview, and Caps Lock while a board can show its light. Raw Input is registered only
-    /// while either holds.
+    /// Every key is needed while an effect on a connected keyboard reads keys, someone watches the preview, the sleep
+    /// mode brings the light back from the key or the light for locked keys is on; Caps Lock while a board can show its
+    /// light; and that some key was pressed while the sleep mode is on. Raw Input is registered only while any of these
+    /// holds.
     /// A board in a layout check or a calibration shows no effect, so it needs none.
     pub(super) fn update_input(&mut self) {
         let caps_needs = self.caps_shown();
@@ -469,15 +611,15 @@ impl Engine {
                 let live = d.live.as_ref().filter(|_| d.connected());
                 live.is_some_and(|l| self.has_key_interface(l.slot))
             });
-        // Which key it is matters to one of its effects, and one that is held keeps the light up.
-        let sleep_needs = Sleep::wanted(self.profiles.settings())
-            && self
-                .devices
-                .iter()
-                .any(|d| d.connected() && d.live.is_some());
+        let settings = self.profiles.settings();
+        let sleep_needs = Sleep::wanted(settings) && self.board_there();
         let needs = KeyNeeds {
-            every_key: effect_needs || lock_needs || sleep_needs || self.preview.has_clients(),
+            every_key: effect_needs
+                || lock_needs
+                || self.preview.has_clients()
+                || sleep_needs && settings.sleep_effect == SleepEffect::Key,
             caps_lock: caps_needs,
+            activity: sleep_needs,
         };
         if needs == self.input.needs {
             return;
@@ -485,10 +627,21 @@ impl Engine {
         let before = std::mem::replace(&mut self.input.needs, needs);
         if !needs.every_key && (before.every_key || !needs.any()) {
             // No release will be heard any more: a key held now must not stay lit when its board comes back.
+            let holding = self.holding();
             self.release_keys();
             self.push_previews();
+            // It may well be down still: the sleep mode goes on counting it, with no name.
+            self.input.unnamed = holding && needs.activity;
+        }
+        if !needs.activity {
+            self.input.unnamed = false;
         }
         self.host.input_needs(needs);
+    }
+
+    /// Whether a keyboard is there that the engine can light.
+    fn board_there(&self) -> bool {
+        self.devices.iter().any(|d| d.connected())
     }
 
     /// Whether a connected board can show the Caps Lock light now. One in a layout check or a calibration cannot.
@@ -546,9 +699,7 @@ impl Engine {
             let key = live.layout.keys.iter().find(|k| k.matrix == (row, col));
             keys.extend(key.map(|k| (dev.id.clone(), k.id)));
         }
-        if self.sleep.seen(Instant::now(), keys.first().map(|k| k.1)) {
-            self.reconcile();
-        }
+        self.someone_there(keys.first().map(|k| k.1));
         for (board, key) in &keys {
             self.signs.lock_turned(board, *key);
         }
@@ -567,20 +718,35 @@ impl Engine {
         }
     }
 
-    /// The session locked, the display went off, and their opposites.
+    /// A board may have lost its frame in a system sleep with USB saying nothing: every frame goes out once more.
+    fn send_again(&mut self) {
+        for slot in &mut self.slots {
+            if let Some(provider) = slot.provider() {
+                provider.forget_sent();
+            }
+        }
+        for live in self.devices.iter_mut().filter_map(|d| d.live.as_mut()) {
+            live.unsent |= live.frame.is_some();
+        }
+    }
+
+    /// The session locked, the display went off, their opposites, and the PC woke from sleep.
     pub(super) fn on_power(&mut self, event: platform::system_events::PowerEvent) {
         use platform::system_events::PowerEvent::*;
+        // Windows says "on" also as it dims the screen.
+        let was_off = self.pause.display_off;
         match event {
             SessionLocked => self.pause.locked = true,
             SessionUnlocked => self.pause.locked = false,
             DisplayOff => self.pause.display_off = true,
             DisplayOn => self.pause.display_off = false,
+            Resumed => self.send_again(),
         }
         let settings = self.profiles.settings();
         let wakes = match event {
             SessionUnlocked => settings.wake_unlock,
-            DisplayOn => settings.wake_screen,
-            SessionLocked | DisplayOff => false,
+            DisplayOn => settings.wake_screen && was_off,
+            SessionLocked | DisplayOff | Resumed => false,
         };
         if wakes {
             self.sleep.seen(Instant::now(), None);

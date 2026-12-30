@@ -13,7 +13,7 @@ use crate::{
     preset::used_keys,
     profile::{PROFILE_JSON_LIMIT, Profile, ProfileError, ProfileId},
     scene::Scene,
-    settings::{Settings, SettingsError},
+    settings::{IDLE_CHOICES, Settings, SettingsError},
 };
 
 /// The newest profile schema this build reads. 5: a layer has `settings`, or a scene added after 1.0.0
@@ -213,6 +213,32 @@ impl SettingsFile {
         let file: Self = parse_checked(json, SETTINGS_SCHEMA)?;
         file.settings.validate()?;
         Ok(file)
+    }
+
+    /// [`Self::from_json`] for the file on disk, which may have been edited by hand: an idle time that is not one of
+    /// [`IDLE_CHOICES`] takes its default instead of costing the whole file. Also the names of those put back.
+    pub fn from_disk(json: &str) -> Result<(Self, Vec<&'static str>), StoreError> {
+        let mut file: serde_json::Value = serde_json::from_str(json)?;
+        let mut put_back = Vec::new();
+        let settings = file.get_mut("settings").and_then(|s| s.as_object_mut());
+        if let Some(settings) = settings {
+            for field in ["dim_after", "off_after"] {
+                let chosen = |v: &serde_json::Value| {
+                    let minutes = v.as_u64().and_then(|v| u8::try_from(v).ok());
+                    minutes.is_some_and(|v| IDLE_CHOICES.contains(&v))
+                };
+                if settings.get(field).is_some_and(|v| !chosen(v)) {
+                    settings.remove(field);
+                    put_back.push(field);
+                }
+            }
+        }
+        let read = if put_back.is_empty() {
+            Self::from_json(json)?
+        } else {
+            Self::from_json(&file.to_string())?
+        };
+        Ok((read, put_back))
     }
 
     pub fn to_json(&self) -> Result<String, StoreError> {
@@ -596,6 +622,27 @@ mod tests {
             SettingsFile::from_json(r#"{"schema":1}"#).unwrap(),
             SettingsFile::default()
         );
+    }
+
+    #[test]
+    fn a_wrong_idle_time_from_disk_takes_its_default_and_no_other_value_does() {
+        for bad in ["7", "300", "-1", "\"10\"", "null"] {
+            let json = format!(
+                r#"{{"schema":1,"settings":{{"dim_after":{bad},"off_after":30,"fps_cap":60}}}}"#
+            );
+            let (file, put_back) = SettingsFile::from_disk(&json).unwrap();
+            assert_eq!(put_back, ["dim_after"], "{bad}");
+            let s = file.settings;
+            assert_eq!((s.dim_after, s.off_after, s.fps_cap), (5, 30, 60), "{bad}");
+        }
+        assert!(matches!(
+            SettingsFile::from_disk(r#"{"schema":1,"settings":{"dim_after":7,"fps_cap":17}}"#),
+            Err(StoreError::InvalidSettings(SettingsError::FpsCap(17)))
+        ));
+        assert!(matches!(
+            SettingsFile::from_disk(r#"{"schema":7,"settings":{"dim_after":7}}"#),
+            Err(StoreError::UnknownSchema { found: 7, .. })
+        ));
     }
 
     #[test]

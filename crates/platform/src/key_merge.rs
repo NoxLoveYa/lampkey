@@ -14,7 +14,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use led_core::{KeyId, KeyState};
 
-use crate::{physical_device::PhysicalDevice, raw_input::KeyTracker};
+use crate::{
+    physical_device::PhysicalDevice,
+    raw_input::{KeyTracker, side_vkey},
+};
 
 #[derive(Debug)]
 struct Board {
@@ -24,8 +27,9 @@ struct Board {
     /// Pressed on the board, its Raw Input copy not seen yet. It may never come (an elevated window).
     owed: BTreeSet<KeyId>,
     /// Presses whose Raw Input copy was dropped, by the Raw Input device that sent it, until its release: its
-    /// repeats are dropped too.
-    swallowed: BTreeSet<(usize, KeyId)>,
+    /// repeats are dropped too. With each the virtual key Windows knows it by, for the held check: that release may
+    /// never come.
+    swallowed: BTreeMap<(usize, KeyId), u16>,
 }
 
 impl Board {
@@ -58,7 +62,7 @@ impl KeyMerge {
             device,
             down: BTreeSet::new(),
             owed: BTreeSet::new(),
-            swallowed: BTreeSet::new(),
+            swallowed: BTreeMap::new(),
         });
     }
 
@@ -79,7 +83,7 @@ impl KeyMerge {
     /// Returns the keys that are up now because of it.
     pub fn remove(&mut self, source: usize) -> Vec<KeyId> {
         for board in &mut self.boards {
-            board.swallowed.retain(|&(s, _)| s != source);
+            board.swallowed.retain(|&(s, _), _| s != source);
         }
         let Some(keyboard) = self.raw.remove(&source) else {
             return Vec::new();
@@ -105,7 +109,7 @@ impl KeyMerge {
             self.raw.get_mut(&source)?.keys.update(key, vkey, true)?;
         } else {
             // A repeat changes nothing; the first copy of a dropped press settles what was owed.
-            let dropped = |b: &&mut Board| b.swallowed.contains(&(source, key));
+            let dropped = |b: &&mut Board| b.swallowed.contains_key(&(source, key));
             if let Some(board) = self.boards.iter_mut().find(dropped) {
                 board.owed.remove(&key);
                 return None;
@@ -117,7 +121,7 @@ impl KeyMerge {
             let copy = |b: &&mut Board| device.is_some() && b.device == device && b.expects(key);
             if let Some(board) = self.boards.iter_mut().find(copy) {
                 board.owed.remove(&key);
-                board.swallowed.insert((source, key));
+                board.swallowed.insert((source, key), side_vkey(key, vkey));
                 return None;
             }
             let keyboard = self.raw.entry(source).or_default();
@@ -138,7 +142,7 @@ impl KeyMerge {
                 .raw
                 .values()
                 .any(|k| k.keys.holds(key) && (k.device.is_none() || k.device == board.device));
-            if !came && !board.swallowed.iter().any(|&(_, k)| k == key) {
+            if !came && !board.swallowed.keys().any(|&(_, k)| k == key) {
                 board.owed.insert(key);
             }
             board.down.insert(key);
@@ -148,20 +152,46 @@ impl KeyMerge {
         self.change(key, was)
     }
 
-    /// The keys Raw Input holds down: the ones [`Self::release_missing`] asks about.
+    /// The keys Raw Input holds down, those of dropped copies included: the ones [`Self::release_missing`] asks
+    /// about.
     pub fn raw_keys(&self) -> impl Iterator<Item = KeyId> {
-        self.raw.values().flat_map(|k| k.keys.keys())
+        let kept = self.raw.values().flat_map(|k| k.keys.keys());
+        let dropped = self.boards.iter().flat_map(|b| b.swallowed.keys());
+        kept.chain(dropped.map(|&(_, key)| key))
     }
 
-    /// [`KeyTracker::release_missing`], but a key a board still reports stays down.
+    /// [`KeyTracker::release_missing`], but a key a board still reports stays down. A dropped copy is forgotten by
+    /// the same rule, or the next press Raw Input alone hears would be taken for its repeat.
     pub fn release_missing(&mut self, held: impl Fn(u16) -> bool) -> Vec<KeyId> {
         let mut up: BTreeSet<KeyId> = self
             .raw
             .values_mut()
             .flat_map(|k| k.keys.release_missing(&held))
             .collect();
+        for Board {
+            down, swallowed, ..
+        } in &mut self.boards
+        {
+            swallowed.retain(|&(_, key), &mut vkey| down.contains(&key) || held(vkey));
+        }
         up.retain(|&k| !self.is_down(k));
         up.into_iter().collect()
+    }
+
+    pub fn any_down(&self) -> bool {
+        self.raw.values().any(|k| k.keys.keys().next().is_some())
+            || self.boards.iter().any(|b| !b.down.is_empty())
+    }
+
+    /// Whether Windows says that a key which is down is held. It can speak only for those Raw Input brought, also
+    /// as the dropped copy of a board's press.
+    pub fn confirmed(&self, held: impl Fn(u16) -> bool) -> bool {
+        let raw = self.raw.values().flat_map(|k| k.keys.vkeys());
+        let copies = self.boards.iter().flat_map(|b| {
+            let still = b.swallowed.iter().filter(|((_, k), _)| b.down.contains(k));
+            still.map(|(_, &vkey)| vkey)
+        });
+        raw.chain(copies).any(held)
     }
 
     /// Forgets every key and board. Returns the keys that were down.
@@ -369,6 +399,23 @@ mod tests {
     }
 
     #[test]
+    fn windows_is_asked_about_every_held_key_it_has_heard_of() {
+        let mut m = open();
+        assert!(!m.any_down() && !m.confirmed(|_| true));
+        // The board first: Raw Input's copy is dropped, and still names the key to Windows.
+        m.board(1, W, true);
+        assert!(m.any_down() && !m.confirmed(|_| true), "no copy yet");
+        assert_eq!(make(&mut m, WOOTING), None);
+        assert!(m.confirmed(|vkey| vkey == 0x57));
+        assert!(!m.confirmed(|_| false));
+        // The board let go: the copy left over says nothing.
+        m.board(1, W, false);
+        assert!(!m.any_down() && !m.confirmed(|_| true));
+        make(&mut m, OTHER);
+        assert!(m.any_down() && m.confirmed(|vkey| vkey == 0x57));
+    }
+
+    #[test]
     fn a_lock_releases_everything() {
         let mut m = open();
         make(&mut m, OTHER);
@@ -376,6 +423,23 @@ mod tests {
         m.board(1, KeyId::Space, true);
         assert_eq!(m.clear(), [W, KeyId::Space]);
         assert_eq!(m.board(1, W, false), None);
+        assert_eq!(make(&mut m, WOOTING), Some(Down));
+    }
+
+    /// The board reported first, so Raw Input's copy was dropped, and an elevated window took its release.
+    #[test]
+    fn a_dropped_copy_whose_release_was_lost_is_retired_by_the_held_check() {
+        let mut m = open();
+        m.board(1, W, true);
+        assert_eq!(make(&mut m, WOOTING), None, "the copy");
+        assert_eq!(m.release_missing(|_| false), [], "the board holds it");
+        assert_eq!(m.board(1, W, false), Some(Up));
+        // Windows still holds it: Raw Input's release is only late, and repeats are still dropped.
+        assert_eq!(m.release_missing(|vkey| vkey == 0x57), []);
+        assert_eq!(make(&mut m, WOOTING), None, "a repeat");
+        assert!(m.raw_keys().eq([W]), "still to be asked about");
+        assert_eq!(m.release_missing(|_| false), [], "it was up already");
+        assert_eq!(m.raw_keys().count(), 0);
         assert_eq!(make(&mut m, WOOTING), Some(Down));
     }
 
