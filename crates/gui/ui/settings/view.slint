@@ -272,6 +272,18 @@ export component SettingsScreen inherits PageScreen {
                         }
                     }
 
+                    Setting {
+                        title: "Show profile changes";
+                        help: "The key of the new profile blinks.";
+
+                        Switch {
+                            cross-axis-self-alignment: center;
+                            name: "Show profile changes";
+                            checked: SettingsUi.profile-light;
+                            toggled(on) => { SettingsUi.profile-light-toggled(on); }
+                        }
+                    }
+
                     // Said once for all of them.
                     HorizontalLayout {
                         padding-top: 10px;

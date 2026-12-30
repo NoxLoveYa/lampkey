@@ -13,7 +13,7 @@
 //! input report: report id, `D1 DA`, the command, a status, the length of the body (2 bytes), the body. Numbers are
 //! little endian. Only the commands of [`Command`] exist here, and each of them only reads.
 
-use std::{collections::BTreeMap, io};
+use std::{collections::BTreeMap, error, fmt, io};
 
 use led_core::{
     BoardProfile, FnInterface, FnLayer, FnLight, FnUse, HidPort, KeyMap, KeySetup, KeyUse,
@@ -24,6 +24,7 @@ pub const FN_INTERFACE: FnInterface = FnInterface {
     hid: crate::vendor_hid::HID,
     read,
     read_keys,
+    read_maps,
     read_profile,
 };
 
@@ -55,6 +56,8 @@ enum Command {
     ProfileSettings = 39,
     /// What the keys of a profile do on a gamepad.
     GamepadKeys = 40,
+    /// The light of a profile: its brightness and its effects. The notes name it `GetRgbProfileCore`.
+    ProfileLight = 50,
     /// The keys of a profile that do more than one thing, from the one with the number in the third byte on.
     AdvancedKeys = 52,
     /// The name, the colour and the icon of a profile.
@@ -84,7 +87,23 @@ fn active_profile(port: &mut dyn HidPort) -> io::Result<(u32, u32)> {
     Ok((byte(0) | byte(1) << 8, byte(0) | byte(1) << 24))
 }
 
-/// Runs `read` for the active profile, and drops what it read when the board is on another one by then.
+/// The board is on another profile than the one that was being read.
+#[derive(Debug)]
+struct Changed;
+
+impl fmt::Display for Changed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the profile changed while it was read")
+    }
+}
+
+impl error::Error for Changed {}
+
+fn is_changed(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|e| e.is::<Changed>())
+}
+
+/// Runs `read` for the active profile, and drops what it read when the board is on another one by then ([`Changed`]).
 fn of_the_active_profile<T>(
     port: &mut dyn HidPort,
     read: impl FnOnce(&mut dyn HidPort, (u32, u32)) -> io::Result<T>,
@@ -92,27 +111,36 @@ fn of_the_active_profile<T>(
     let profile = active_profile(port)?;
     let out = read(port, profile)?;
     if active_profile(port)? != profile {
-        return Err(io::Error::other("the profile changed while it was read"));
+        return Err(io::Error::other(Changed));
     }
     Ok(out)
 }
 
 /// Reads what the keys of the active profile do, without `Fn` and with it, and then the profile's own settings. Each
-/// part is read on its own: what fails of one leaves the other.
+/// part is read on its own: what fails of one leaves the other. A board that changes its profile meanwhile is read once
+/// more, all of it, as the maps are then of one it has left.
 fn read_keys(port: &mut dyn HidPort) -> io::Result<KeySetup> {
-    let (mut profile, mut keys, mut missed) = (0, None, false);
+    match read_setup(port) {
+        Err(e) if is_changed(&e) => read_setup(port),
+        read => read,
+    }
+}
+
+fn read_setup(port: &mut dyn HidPort) -> io::Result<KeySetup> {
+    let mut setup = read_maps(port)?;
+    setup.details = read_details(port, setup.profile, &mut setup.missed)?;
+    Ok(setup)
+}
+
+/// The first part of [`read_keys`] alone.
+fn read_maps(port: &mut dyn HidPort) -> io::Result<KeySetup> {
+    let mut setup = KeySetup::default();
     of_the_active_profile(port, |port, (own, number)| {
-        profile = number;
-        keys = noted(maps(port, own), &mut missed)?;
+        setup.profile = number;
+        setup.keys = noted(maps(port, own), &mut setup.missed)?;
         Ok(())
     })?;
-    let details = read_details(port, profile, &mut missed)?;
-    Ok(KeySetup {
-        profile,
-        keys,
-        details,
-        missed,
-    })
+    Ok(setup)
 }
 
 /// The keys of a profile, without `Fn` and with it. `None`: the firmware gives neither form of its map.
@@ -138,6 +166,7 @@ fn maps(port: &mut dyn HidPort, profile: u32) -> io::Result<Option<(KeyMap, KeyM
 /// out. The name and the settings come first, and count only while the board is on that profile before and after them.
 /// The facts that take more questions follow in what time is left of the exchange, each lost alone: they are asked of
 /// the profile by its index, whichever is active by then. `None`: the board did not say that it stayed on the profile.
+/// An error: it said that it did not ([`Changed`]), or the reading is called off.
 fn read_details(
     port: &mut dyn HidPort,
     id: u32,
@@ -145,13 +174,17 @@ fn read_details(
 ) -> io::Result<Option<BoardProfile>> {
     let first = of_the_active_profile(port, |port, (profile, number)| {
         if number != id {
-            return Err(io::Error::other("the profile changed while it was read"));
+            return Err(io::Error::other(Changed));
         }
         let looks = noted(ask(port, Command::ProfileLooks, profile), missed)?;
         let settings = noted(ask(port, Command::ProfileSettings, profile), missed)?;
         Ok((profile, looks, settings))
     });
-    let Some((profile, looks, settings)) = noted(first.map(Some), missed)? else {
+    let first = match first {
+        Err(e) if is_changed(&e) => return Err(e),
+        first => noted(first.map(Some), missed)?,
+    };
+    let Some((profile, looks, settings)) = first else {
         return Ok(None);
     };
     // Field 1 of the answer. A number that is not in it is 0.
@@ -168,8 +201,11 @@ fn read_details(
         RapidTrigger::Off
     };
     let gamepad = noted(ask(port, Command::GamepadKeys, profile), missed)?;
-    // The one that can take the most questions goes last.
+    // SOCD can take the most questions, but its list ends at the board's own count, long before the time does with a
+    // board that answers. The light is asked after every fact that was there before it: one that is slow to be told, or
+    // not told at all, takes nothing from them.
     let socd = noted(has_socd(port, profile).map(Some), missed)? == Some(true);
+    let light = noted(ask(port, Command::ProfileLight, profile), missed)?;
     Ok(Some(BoardProfile {
         id,
         name: profile_name(looks.as_deref(), profile),
@@ -177,7 +213,14 @@ fn read_details(
         socd,
         gamepad: gamepad.is_some_and(|body| is_mapped(&body)),
         tachyon: on(5),
+        brightness: light.as_deref().and_then(brightness),
     }))
+}
+
+/// How bright the profile is, of 255: field 1 of field 1 of its light. `None`: not told, or no such amount. The
+/// firmware writes a 0 out too, so a number that is not there is not 0.
+fn brightness(light: &[u8]) -> Option<u8> {
+    u8::try_from(number(message(light, 1)?, 1)?).ok()
 }
 
 /// The name in the looks of a profile (field 1), if it may be shown. A profile without one that the board keeps itself
@@ -482,7 +525,7 @@ fn fits(command: Command, body: &[u8]) -> bool {
         LayerColours => body.is_empty() || colour_rows(body).is_some(),
         ProfileBytes | GlobalBytes => body.is_empty() || whole(bytes(body)),
         ProfileBindings | GlobalBindings => body.is_empty() || whole(bindings(body)),
-        ProfileSettings | GamepadKeys | ProfileLooks => fields(body).is_some(),
+        ProfileSettings | GamepadKeys | ProfileLooks | ProfileLight => fields(body).is_some(),
         AdvancedKeys | OwnRapidTrigger => {
             rows(body).is_some_and(|items| items.iter().all(|item| fields(item).is_some()))
         }
@@ -572,10 +615,9 @@ fn key_use(binding: Binding) -> Option<KeyUse> {
         BOARD => match low {
             1 => "Bri+",
             2 => "Bri-",
-            3 => "P2",
-            4 => "P3",
-            5 => "P4",
-            6 => "P1",
+            // `P2`, `P3`, `P4`, `P1`.
+            3..=5 => return Some(KeyUse::Profile(low - 2)),
+            6 => return Some(KeyUse::Profile(0)),
             8 => "Mode",
             9 => "Fn",
             10 => "Lock",
@@ -748,6 +790,8 @@ mod tests {
         /// The time of the exchange runs out on this command: neither it nor any later question is answered.
         stops_at: Option<u8>,
         stopped: bool,
+        /// How long each answer takes to come over a [`Cable`].
+        takes: Duration,
     }
 
     impl Board {
@@ -934,7 +978,7 @@ mod tests {
         assert_eq!(read_profile(&mut board).unwrap(), setup.profile);
         assert_eq!(
             with_fn,
-            [((0, 0), KeyUse::Key(0x3A)), ((0, 1), named("P1"))]
+            [((0, 0), KeyUse::Key(0x3A)), ((0, 1), KeyUse::Profile(0))]
         );
         let mut board = Board::default()
             .with(ActiveProfile, 0, &[0, 0])
@@ -964,6 +1008,11 @@ mod tests {
         0x0A, 0x07, 0x12, 0x05, 0x0A, 0x03, 0xA0, 0xF0, 0x01, 0x10, 0x01,
     ];
 
+    /// The light of a profile as a 60HE V2 answered it, turned down to 179 of 255.
+    const SEVENTY_PERCENT: [u8; 13] = [
+        0x0A, 0x0B, 0x08, 0xB3, 0x01, 0x10, 0xFF, 0xFF, 0x03, 0x18, 0xFF, 0xFF, 0x03,
+    ];
+
     /// A board on profile 1 with a key map and everything a profile can have.
     fn full_board() -> Board {
         use Command::*;
@@ -974,6 +1023,7 @@ mod tests {
             .with(ProfileSettings, 1, &RT_AND_TACHYON)
             .with(GamepadKeys, 1, &MAPPED)
             .with(AdvancedKeys, 1, &SOCD_AND_SNAPPY)
+            .with(ProfileLight, 1, &SEVENTY_PERCENT)
     }
 
     fn details(mut board: Board) -> BoardProfile {
@@ -990,10 +1040,24 @@ mod tests {
             socd: true,
             gamepad: true,
             tachyon: true,
+            brightness: Some(179),
         };
         assert_eq!(read_keys(&mut board).unwrap().details, Some(expected));
         let commands: std::collections::BTreeSet<u8> = board.asked.iter().map(|a| a.0).collect();
-        assert_eq!(commands, [11, 39, 40, 52, 55, 90].into(), "no command 82");
+        assert_eq!(
+            commands,
+            [11, 39, 40, 50, 52, 55, 90].into(),
+            "no command 82"
+        );
+    }
+
+    #[test]
+    fn the_maps_alone_are_read_with_no_question_about_the_rest() {
+        let mut board = full_board();
+        let setup = read_maps(&mut board).unwrap();
+        assert!(setup.keys.is_some() && setup.details.is_none());
+        let commands: std::collections::BTreeSet<u8> = board.asked.iter().map(|a| a.0).collect();
+        assert_eq!(commands, [11, 90].into());
     }
 
     #[test]
@@ -1004,7 +1068,13 @@ mod tests {
             fails: Some((command as u8, late)),
             ..full_board()
         };
-        for command in [ProfileLooks, ProfileSettings, GamepadKeys, AdvancedKeys] {
+        for command in [
+            ProfileLooks,
+            ProfileSettings,
+            GamepadKeys,
+            ProfileLight,
+            AdvancedKeys,
+        ] {
             let setup = read_keys(&mut failing(command)).unwrap();
             assert!(setup.keys.is_some(), "{command:?}");
             assert!(setup.details.is_some(), "{command:?}");
@@ -1021,6 +1091,7 @@ mod tests {
         assert!(!without.tachyon && without.socd && without.gamepad);
         assert!(!details(failing(GamepadKeys)).gamepad);
         assert!(!details(failing(AdvancedKeys)).socd);
+        assert_eq!(details(failing(ProfileLight)).brightness, None);
         // A key map that is not read leaves the details.
         let setup = read_keys(&mut failing(ProfileBindings)).unwrap();
         assert_eq!(setup.keys, None);
@@ -1045,21 +1116,54 @@ mod tests {
         let late = stopped(GamepadKeys);
         assert_eq!((late.name.as_str(), late.tachyon), ("Setas", true));
         assert_eq!(late.rapid_trigger, RapidTrigger::On);
-        assert!(!late.gamepad && !late.socd);
+        assert!(!late.gamepad && !late.socd && late.brightness.is_none());
         let later = stopped(AdvancedKeys);
-        assert!(later.gamepad && !later.socd);
+        assert!(later.gamepad && !later.socd && later.brightness.is_none());
+        let last = stopped(ProfileLight);
+        assert!(last.gamepad && last.socd && last.brightness.is_none());
     }
 
     #[test]
-    fn details_read_while_the_profile_changes_are_dropped() {
-        // The keys are of profile 1; it is another one as soon as they are read.
-        let mut board = full_board().with(Command::ActiveProfile, 0, &[1, 0]).with(
-            Command::ActiveProfile,
-            0,
-            &[2, 0],
-        );
+    fn a_slow_board_loses_the_light_before_a_fact_that_was_there_before_it() {
+        const V2: (u16, u16) = (0x31E3, 0x1340);
+        // Each answer takes its share of the exchange's one deadline, which leaves too little for the last question.
+        let usb = Usb {
+            board: Board {
+                takes: Duration::from_millis(190),
+                ..full_board()
+            },
+            ..plugged(&[V2])
+        };
+        let (mut unsettled, called_off) = (Unsettled::default(), AtomicBool::new(false));
+        let hid = &FN_INTERFACE.hid;
+        let usb = Plugged(Rc::new(usb));
+        let setup = exchange(&usb, &mut unsettled, hid, V2, &called_off, read_keys).unwrap();
+        let told = setup.details.unwrap();
+        assert!(told.gamepad && told.socd, "{told:?}");
+        assert!(told.brightness.is_none() && setup.missed, "{told:?}");
+    }
+
+    #[test]
+    fn a_read_during_which_the_profile_changes_is_made_once_more() {
+        use Command::*;
+        // On profile 1 while its maps are read, on 2 from then on.
+        let mut board = full_board()
+            .with(ActiveProfile, 0, &[1, 0])
+            .with(ActiveProfile, 0, &[2, 0])
+            .with(ProfileBindings, 2, &new_form(&[&[0x0501]]))
+            .with(ProfileLooks, 2, b"\x0a\x04Wasd");
         let setup = read_keys(&mut board).unwrap();
-        assert!(setup.keys.is_some() && setup.details.is_none());
+        assert_eq!(setup.profile, 2);
+        assert_eq!(setup.keys.unwrap().0, [((0, 0), KeyUse::Key(5))]);
+        assert_eq!(setup.details.map(|d| d.name), Some("Wasd".into()));
+        assert!(!setup.missed);
+        // One that changes again has nothing to tell this time.
+        let mut board = full_board()
+            .with(ActiveProfile, 0, &[1, 0])
+            .with(ActiveProfile, 0, &[2, 0])
+            .with(ActiveProfile, 0, &[2, 0])
+            .with(ActiveProfile, 0, &[3, 0]);
+        assert!(read_keys(&mut board).is_err());
     }
 
     #[test]
@@ -1112,6 +1216,32 @@ mod tests {
                 !details(on().with(AdvancedKeys, 0, one_end)).socd,
                 "{one_end:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_light_that_is_not_told_in_full_is_not_known() {
+        let light = |body: &[u8]| {
+            details(
+                Board::default()
+                    .with(Command::ActiveProfile, 0, &[0, 0])
+                    .with(Command::ProfileSettings, 0, &PLAIN)
+                    .with(Command::ProfileLight, 0, body),
+            )
+            .brightness
+        };
+        assert_eq!(light(&[0x0A, 2, 0x08, 0]), Some(0));
+        assert_eq!(light(&[0x0A, 3, 0x08, 0xFF, 0x01]), Some(255));
+        for unknown in [
+            // Empty, without its message or its number, past 255, cut short, and a message that is a number.
+            &[][..],
+            &[0x10, 1],
+            &[0x0A, 2, 0x10, 1],
+            &[0x0A, 3, 0x08, 0x80, 0x02],
+            &[0x0A, 4, 0x08, 0xB3],
+            &[0x08, 0xB3, 0x01],
+        ] {
+            assert_eq!(light(unknown), None, "{unknown:?}");
         }
     }
 
@@ -1173,6 +1303,14 @@ mod tests {
         assert_eq!(key_use(0x2E_0203), named("Media"));
         // Bound to nothing of its own: the layer below holds.
         assert_eq!(key_use(0), None);
+    }
+
+    #[test]
+    fn each_profile_key_says_which_profile() {
+        // `P2`, `P3`, `P4` and `P1`, counted from 0 as the board's own number is.
+        let number = |code: u64| key_use(code << 8 | u64::from(BOARD));
+        let expected = [1, 2, 3, 0].map(|n| Some(KeyUse::Profile(n)));
+        assert_eq!([3, 4, 5, 6].map(number), expected);
     }
 
     /// What a 60HE V2 with firmware 2.15 answered.
@@ -1491,10 +1629,9 @@ mod tests {
         }
 
         fn receive(&mut self, limit: Duration) -> io::Result<Option<Vec<u8>>> {
-            let report = self.queued.take();
-            if report.is_none() {
-                self.now += limit;
-            }
+            let takes = self.board.takes;
+            let report = self.queued.take_if(|_| takes <= limit);
+            self.now += if report.is_some() { takes } else { limit };
             Ok(report)
         }
     }

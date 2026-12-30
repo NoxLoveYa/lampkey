@@ -103,6 +103,8 @@ pub struct KeyNeeds {
     /// A window shows this board, by the USB vendor and product ids Windows names it by: that a key which switches its
     /// profile was let go. Which key is not said, and of no other board.
     pub profile_of: Option<(u16, u16)>,
+    /// The light for profiles: the same of every board.
+    pub every_profile: bool,
 }
 
 impl KeyNeeds {
@@ -114,6 +116,7 @@ impl KeyNeeds {
         lock_round: 0,
         fn_held: true,
         profile_of: None,
+        every_profile: false,
     };
 
     pub fn any(self) -> bool {
@@ -123,6 +126,7 @@ impl KeyNeeds {
             || self.locks
             || self.fn_held
             || self.profile_of.is_some()
+            || self.every_profile
     }
 
     /// What is passed on of a change of `press`. Which key it was, and where, goes no further unless something needs
@@ -547,6 +551,7 @@ mod imp {
     /// Every key stopped being wanted since the window last looked, if only for a moment.
     const LAPSED: u64 = 16;
     const FN_HELD: u64 = 32;
+    const EVERY_PROFILE: u64 = 64;
     /// Where the lock round starts.
     const LOCK_ROUND: u32 = 32;
     const USAGE_PAGE_GENERIC: u16 = 0x01;
@@ -886,12 +891,12 @@ mod imp {
         }
 
         /// A key that switches the profile was let go on a board. Only that of the board a window shows leaves the
-        /// window, and without its key or place.
+        /// window, or of any board for the light for profiles, and without its key or place.
         fn board_profile(&mut self, id: u32) {
             let shown = self
                 .boards
                 .usb_of(id)
-                .filter(|&board| self.needs.profile_of == Some(board));
+                .filter(|&board| self.needs.every_profile || self.needs.profile_of == Some(board));
             if let Some(board) = shown
                 && self.board_allowed(id)
             {
@@ -907,9 +912,10 @@ mod imp {
             let wanted = &self.boards.wanted;
             wanted.locks.set(needs.locks.then_some(needs.lock_round));
             wanted.fn_held.store(needs.fn_held, Ordering::SeqCst);
-            wanted
-                .profile
-                .store(needs.profile_of.is_some(), Ordering::SeqCst);
+            wanted.profile.store(
+                needs.profile_of.is_some() || needs.every_profile,
+                Ordering::SeqCst,
+            );
             if !needs.fn_held {
                 self.boards.release_fn();
             }
@@ -1139,6 +1145,9 @@ mod imp {
             if needs.fn_held {
                 bits |= FN_HELD;
             }
+            if needs.every_profile {
+                bits |= EVERY_PROFILE;
+            }
             bits |= u64::from(needs.lock_round) << LOCK_ROUND;
             let profile_of = needs.profile_of.map_or(0, |(vid, pid)| {
                 1 << 32 | u64::from(vid) << 16 | u64::from(pid)
@@ -1176,6 +1185,7 @@ mod imp {
                 fn_held: bits & FN_HELD != 0,
                 profile_of: (profile_of != 0)
                     .then_some(((profile_of >> 16) as u16, profile_of as u16)),
+                every_profile: bits & EVERY_PROFILE != 0,
             };
             (needs, bits & LAPSED != 0)
         }
@@ -1867,6 +1877,7 @@ mod imp {
             lock_round: 0,
             fn_held: false,
             profile_of: None,
+            every_profile: false,
         };
         /// F24's virtual key: no keyboard here holds it, so Windows answers that it is up.
         const NOT_HELD: u16 = 0x87;
@@ -2429,7 +2440,7 @@ mod imp {
         }
 
         #[test]
-        fn a_profile_key_leaves_the_window_only_for_the_board_a_window_shows() {
+        fn a_profile_key_leaves_the_window_only_for_a_board_that_is_followed() {
             let _one = registration();
             let (window, _, taken) = lock_window();
             let control = Control::new().unwrap();
@@ -2451,6 +2462,14 @@ mod imp {
             want(None);
             let_go();
             assert_eq!(taken(), []);
+            // The light for profiles hears of every board's.
+            control.set_needs(KeyNeeds {
+                every_profile: true,
+                ..CAPS_ONLY
+            });
+            take(window.hwnd, &control);
+            let_go();
+            assert_eq!(taken(), [BoardEvent::Profile { board: USB }]);
         }
 
         /// What is told of a held `Fn`: by board, only while wanted, and not past the reader that heard it, whose

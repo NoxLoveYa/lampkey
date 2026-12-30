@@ -54,6 +54,16 @@ pub trait Host: Send + Sync {
         None
     }
 
+    /// The same for what its keys do and no more of its profile.
+    fn read_maps(
+        &self,
+        _usb: (u16, u16),
+        _interface: FnInterface,
+        _answered: Answered,
+    ) -> Option<Pending<KeySetup>> {
+        None
+    }
+
     /// The same for which profile it is on.
     fn read_profile(
         &self,

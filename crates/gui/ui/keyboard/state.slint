@@ -9,6 +9,10 @@ export enum KeyboardPage { setup, check, keys, calibrate }
 // The control of the setup that opened a task: it takes the focus back.
 export enum KeyboardSpot { check, layout, switches, calibrate }
 
+// The note of the bar's bulb: shown for the pointer or the keyboard's focus, held by a press, or closed until one of the
+// two comes anew.
+export enum BulbNote { free, held, closed }
+
 // One column of the setup: what the keyboard has and how sure that is.
 export struct KeyboardFact {
     name: string,
@@ -38,6 +42,11 @@ export global KeyboardUi {
     // line.
     in property <bool> tachyon;
     in property <string> button-tip;
+    // How much of the light that profile leaves and where to raise it, for the bulb in the bar. Empty: all of it, or
+    // not known.
+    in property <string> dimmed;
+    // The bulb writes it; `src/app/devices.rs` closes it for a press in the window and for another board or profile.
+    in-out property <BulbNote> bulb-note;
     // The message about that profile (`profile-toast.slint`).
     in property <bool> profile-open;
     in property <string> profile-name;

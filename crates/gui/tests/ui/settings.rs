@@ -96,7 +96,8 @@ fn every_setting_goes_to_the_daemon() {
     assert!(ui.get_caps_light());
     ui.invoke_caps_colour_edited(slint::Color::from_rgb_u8(0, 200, 255));
     ui.invoke_lock_light_toggled(true);
-    assert!(ui.get_lock_light());
+    ui.invoke_profile_light_toggled(true);
+    assert!(ui.get_lock_light() && ui.get_profile_light());
     ui.invoke_lock_colour_edited(slint::Color::from_rgb_u8(255, 90, 0));
     ui.invoke_log_picked(3);
     assert_eq!(
@@ -122,7 +123,7 @@ fn every_setting_goes_to_the_daemon() {
     assert!(s.wake_mouse && s.wake_screen && !s.wake_unlock);
     assert!(s.fn_layer && s.caps_light);
     assert_eq!(s.caps_color, led_core::Rgb::new(0, 200, 255));
-    assert!(s.lock_light);
+    assert!(s.lock_light && s.profile_light);
     assert_eq!(s.lock_color, led_core::Rgb::new(255, 90, 0));
     assert_eq!(
         (

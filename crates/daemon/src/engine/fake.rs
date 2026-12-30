@@ -532,8 +532,14 @@ pub struct RecordingHost {
     pub part_missed: AtomicBool,
     /// What the boards were asked for the labels: `true` for the keys, `false` for the profile.
     pub labels_asked: Mutex<Vec<bool>>,
+    /// Those of the keys that asked for the rest of the profile too.
+    pub full_reads: AtomicUsize,
     /// Those of them that wait for [`Self::finish_labels`].
     pub labels_waiting: Mutex<Vec<LabelQuestion>>,
+    /// For each of them, in the order they were asked: whether it was called off.
+    pub labels_off: Mutex<Vec<Arc<AtomicBool>>>,
+    /// No question for the labels can be sent.
+    pub labels_unsent: AtomicBool,
     /// The boards do not answer by themselves: each question is kept in `fn_waiting`.
     pub fn_slow: AtomicBool,
     pub fn_waiting: Mutex<Vec<Question>>,
@@ -552,8 +558,22 @@ impl RecordingHost {
         waiting.into_iter().for_each(|finish| finish(answers));
     }
 
+    /// What the board tells of its keys as it is asked, without the rest of its profile.
+    fn key_setup(&self) -> KeySetup {
+        self.labels_asked.lock().unwrap().push(true);
+        let keys = self.key_map.lock().unwrap().clone();
+        let with_fn = self.fn_map.lock().unwrap().clone();
+        KeySetup {
+            profile: self.profile.load(Ordering::SeqCst),
+            keys: (!self.no_key_map.load(Ordering::SeqCst)).then_some((keys, with_fn)),
+            details: None,
+            missed: self.part_missed.load(Ordering::SeqCst),
+        }
+    }
+
     fn keep_question<T: Send + 'static>(&self, value: T, answered: Answered) -> Pending<T> {
-        let (answer, _, pending) = Pending::channel();
+        let (answer, called_off, pending) = Pending::channel();
+        self.labels_off.lock().unwrap().push(called_off);
         let finish = move |answers: bool| {
             if answers {
                 // Nobody waits for one that was called off.
@@ -631,20 +651,29 @@ impl Host for RecordingHost {
         _: FnInterface,
         answered: Answered,
     ) -> Option<Pending<KeySetup>> {
-        self.labels_asked.lock().unwrap().push(true);
-        let profile = self.profile.load(Ordering::SeqCst);
-        let keys = self.key_map.lock().unwrap().clone();
-        let with_fn = self.fn_map.lock().unwrap().clone();
-        let setup = KeySetup {
-            profile,
-            keys: (!self.no_key_map.load(Ordering::SeqCst)).then_some((keys, with_fn)),
-            details: Some(BoardProfile {
-                id: profile,
-                name: self.profile_name.lock().unwrap().clone(),
-                ..BoardProfile::default()
-            }),
-            missed: self.part_missed.load(Ordering::SeqCst),
-        };
+        if self.labels_unsent.load(Ordering::SeqCst) {
+            return None;
+        }
+        self.full_reads.fetch_add(1, Ordering::SeqCst);
+        let mut setup = self.key_setup();
+        setup.details = Some(BoardProfile {
+            id: setup.profile,
+            name: self.profile_name.lock().unwrap().clone(),
+            ..BoardProfile::default()
+        });
+        Some(self.keep_question(setup, answered))
+    }
+
+    fn read_maps(
+        &self,
+        _: (u16, u16),
+        _: FnInterface,
+        answered: Answered,
+    ) -> Option<Pending<KeySetup>> {
+        if self.labels_unsent.load(Ordering::SeqCst) {
+            return None;
+        }
+        let setup = self.key_setup();
         Some(self.keep_question(setup, answered))
     }
 
@@ -654,6 +683,9 @@ impl Host for RecordingHost {
         _: FnInterface,
         answered: Answered,
     ) -> Option<Pending<u32>> {
+        if self.labels_unsent.load(Ordering::SeqCst) {
+            return None;
+        }
         self.labels_asked.lock().unwrap().push(false);
         let profile = self.profile.load(Ordering::SeqCst);
         Some(self.keep_question(profile, answered))
@@ -766,6 +798,7 @@ impl ProviderFactory for FakeFactory {
             },
             read: |_| Ok(FnLayer::new()),
             read_keys: |_| Ok(KeySetup::default()),
+            read_maps: |_| Ok(KeySetup::default()),
             read_profile: |_| Ok(0),
         })
     }

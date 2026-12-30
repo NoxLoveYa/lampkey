@@ -36,6 +36,7 @@ export global SettingsUi {
     in property <color> caps-colour;
     in property <bool> lock-light;
     in property <color> lock-colour;
+    in property <bool> profile-light;
     // What the lights of the keys ask of the keyboard.
     in property <string> keys-need;
     in property <bool> updates;
@@ -60,6 +61,7 @@ export global SettingsUi {
     callback caps-colour-edited(color);
     callback lock-light-toggled(bool);
     callback lock-colour-edited(color);
+    callback profile-light-toggled(bool);
     callback updates-toggled(bool);
     callback log-picked(int);
     callback open-data-folder();
