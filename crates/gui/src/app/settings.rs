@@ -56,7 +56,7 @@ impl Area for SettingsArea {
         on!(app, ui, on_log_picked, |a, i| a.log_picked(i as usize));
         on!(app, ui, on_open_data_folder, |a| a.open_data_folder());
         on!(app, ui, on_reset, |a| a.reset_settings());
-        ui.on_licence_text(|| licences::NOTICES.into());
+        ui.on_licence_text(|| licences::notices().into());
     }
 
     fn parent(&self, _: &App, screen: Screen) -> Option<Screen> {
