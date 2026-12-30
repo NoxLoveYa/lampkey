@@ -92,7 +92,8 @@ impl ProviderFactory for WootingFactory {
         models::by_pid(pid).map_or((vid, pid), |m| (vendor_id(m.pid), m.pid))
     }
 
-    fn load(&self, lib: &LibraryRef) -> Result<Box<dyn Provider>, ProviderError> {
+    fn load(&self, lib: Option<&LibraryRef>) -> Result<Box<dyn Provider>, ProviderError> {
+        let lib = lib.ok_or(ProviderError::NotInstalled)?;
         Ok(Box::new(WootingProvider::load(&lib.path, &lib.sha256)?))
     }
 }
@@ -441,11 +442,16 @@ mod tests {
     #[test]
     fn missing_dll_is_not_installed() {
         let dir = tempfile::tempdir().unwrap();
-        let err = factory().load(&LibraryRef {
+        let err = factory().load(Some(&LibraryRef {
             path: dir.path().join("wooting-rgb-sdk64.dll"),
             sha256: "0".repeat(64),
-        });
+        }));
         assert!(matches!(err, Err(ProviderError::NotInstalled)));
+        // Nothing in `installed.json` at all: the same answer, which is what has the app offer the install.
+        assert!(matches!(
+            factory().load(None),
+            Err(ProviderError::NotInstalled)
+        ));
     }
 
     #[test]
@@ -454,10 +460,10 @@ mod tests {
         let file = dir.path().join("wooting-rgb-sdk64.dll");
         std::fs::write(&file, b"not the sdk").unwrap();
         // The install entry says the file has another hash: one flipped byte is enough to refuse it.
-        let Err(err) = factory().load(&LibraryRef {
+        let Err(err) = factory().load(Some(&LibraryRef {
             path: file,
             sha256: "d01e9bbd4d05a826e9e0054561a5f61787fa18efcd122142f7dbf79fa254bec9".into(),
-        }) else {
+        })) else {
             panic!("a file with the wrong hash must not load");
         };
         assert!(

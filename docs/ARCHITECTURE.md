@@ -10,7 +10,7 @@ Status: built (the v3 window and daemon). Facts checked 2026-12-19: Wooting RGB 
 |---|---|
 | Process model | Two processes from one exe: a tiny **daemon** (tray, lighting engine, devices) that always runs, and a **GUI** process (Slint) started on demand that exits when its window closes. |
 | Slint renderer | `renderer-software` on `backend-winit`. No GPU context, smallest binary, partial redraw. |
-| Providers | Built-in Rust crates, compiled into the exe, that load the vendor SDK library at runtime with `libloading`. Only the vendor library is downloaded, never our own code. |
+| Providers | Built-in Rust crates, compiled into the exe, that load the vendor SDK library at runtime with `libloading`, where the brand has one. Only the vendor library is downloaded, never our own code. |
 | Provider catalog | Signed JSON (minisign, Ed25519), HTTPS only, pinned SHA-256 per artifact, copy embedded in the exe for offline detection. |
 | Reactive input | Windows Raw Input (`RIDEV_INPUTSINK`), registered only while a reactive effect, the Caps Lock light or the window's preview needs keys; on Wooting boards also the keys down as the board reports them on its own HID interface, read only, under the same rule. Not a low-level hook, not the Wooting Analog SDK. |
 | Frame pacing | Event-driven. Static lighting means no timer at all. Animated lighting runs at the profile FPS (default 30), capped by the device. |
@@ -240,7 +240,9 @@ pub struct DeviceInfo {
 
 pub trait ProviderFactory: Sync {
     fn id(&self) -> &'static str;                      // "wooting-rgb"
-    fn load(&self, lib: &Path) -> Result<Box<dyn Provider>, ProviderError>;
+    fn usb_matches(&self) -> &'static [UsbMatch];      // a plugged-in board of these starts it
+    // `None`: nothing installed. A brand with a vendor library answers that with `NotInstalled`.
+    fn load(&self, lib: Option<&LibraryRef>) -> Result<Box<dyn Provider>, ProviderError>;
 }
 
 pub trait Provider: Send {
@@ -255,9 +257,11 @@ pub trait Provider: Send {
 
 The app holds a static list of factories, one per built-in provider crate. The catalog maps USB ids to a factory id.
 
+A vendor library is optional. The daemon starts a factory when one of its boards is plugged in, with the library it has for it or with none, and only the factory knows whether that will do. A brand with a library answers none with `NotInstalled`: its boards are `SdkMissing` and the install flow below runs. A brand without one (a keyboard written to directly) ignores the argument. It has no catalog entry and no `installed.json` entry, so nothing offers to install, update or remove anything, and keyboard setup says its driver is built in.
+
 ### Packaging choice
 
-- **v1: built-in provider crate + vendor library loaded with `libloading`.** Typed, one exe. A new vendor is one PR: provider crate, layouts, catalog entry.
+- **v1: built-in provider crate + vendor library loaded with `libloading`.** Typed, one exe. A new vendor is one PR: provider crate, layouts and, if it has a library, a catalog entry.
 - Rejected: Rust dylib plugins (no stable ABI). C-ABI or WASM plugins we download (we would ship and sign third-party code, a larger trust surface).
 - Later, if a vendor library proves crash-prone: an out-of-process provider host over the same IPC, so a crash cannot kill the daemon.
 
@@ -320,6 +324,8 @@ One signed file `catalog.json` plus `catalog.json.minisig`, hosted in this GitHu
 - A copy of the catalog is embedded at build time (`include_str!`, trusted without a signature), so detection works offline and on first start. A cached or fetched catalog must verify against the compiled-in key and have a `serial` at least that of both the embedded and the cached copy. The `catalog` crate implements this; `catalog/README.md` has the signing workflow and the key ceremony.
 
 ### Install flow
+
+For brands with a vendor library.
 
 1. Detect: the daemon matches `nusb` VID/PID (at start and on hotplug) against the catalog (cached if valid, else embedded).
 2. No SDK installed: device state `SdkMissing`, one tray notification per device: "Wooting keyboard found. Install support?" A click opens the install dialog.

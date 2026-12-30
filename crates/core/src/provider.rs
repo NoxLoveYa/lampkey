@@ -115,9 +115,7 @@ pub trait ProviderFactory: Sync {
     fn id(&self) -> &'static str;
     /// USB ids of the boards this provider drives. The daemon starts the provider when one is plugged in.
     /// Later the catalog supplies these; until then every factory lists its own.
-    fn usb_matches(&self) -> &'static [UsbMatch] {
-        &[]
-    }
+    fn usb_matches(&self) -> &'static [UsbMatch];
     /// The interface of these boards ([`Self::usb_matches`]) that reports the keys down, if they have one.
     fn key_interface(&self) -> Option<KeyInterface> {
         None
@@ -137,8 +135,12 @@ pub trait ProviderFactory: Sync {
     fn base_usb(&self, vid: u16, pid: u16) -> (u16, u16) {
         (vid, pid)
     }
-    /// Loads the vendor library at an absolute path, after checking the file against `lib.sha256`.
-    fn load(&self, lib: &LibraryRef) -> Result<Box<dyn Provider>, ProviderError>;
+    /// Starts the provider: the daemon asks when a board of [`Self::usb_matches`] is plugged in, and after the app
+    /// installed or removed a library. `lib` is [`Self::library_override`], else what `installed.json` lists, else
+    /// `None`. A brand with a vendor library checks the file against `lib.sha256` before it loads it, and answers
+    /// `None` with [`ProviderError::NotInstalled`], which has the app offer the install. A brand without one ignores
+    /// `lib`, and has no catalog entry.
+    fn load(&self, lib: Option<&LibraryRef>) -> Result<Box<dyn Provider>, ProviderError>;
 }
 
 /// An installed vendor library and the SHA-256 it must have. The daemon takes both from `installed.json`, so the

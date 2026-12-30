@@ -714,6 +714,9 @@ pub struct FakeFactory {
     /// Loads like the real factory: no `library_override`, the file `installed.json` names is hashed and kept open
     /// while the provider lives. Set before the first USB event.
     pub from_install: AtomicBool,
+    /// A brand with no vendor library, like one driven straight over HID: it loads with none. Set before the first
+    /// USB event.
+    pub no_library: AtomicBool,
     /// The boards can be asked for their `Fn` layer.
     pub tells_fn: AtomicBool,
 }
@@ -725,6 +728,7 @@ impl FakeFactory {
             fake,
             installed: AtomicBool::new(installed),
             from_install: AtomicBool::new(false),
+            no_library: AtomicBool::new(false),
             tells_fn: AtomicBool::new(false),
         }))
     }
@@ -771,7 +775,7 @@ impl ProviderFactory for FakeFactory {
     }
 
     fn library_override(&self) -> Option<LibraryRef> {
-        if self.from_install.load(Ordering::SeqCst) {
+        if self.from_install.load(Ordering::SeqCst) || self.no_library.load(Ordering::SeqCst) {
             return None;
         }
         Some(LibraryRef {
@@ -808,14 +812,19 @@ impl ProviderFactory for FakeFactory {
         (vid, pid & 0xFFF0)
     }
 
-    fn load(&self, lib: &LibraryRef) -> Result<Box<dyn Provider>, ProviderError> {
+    fn load(&self, lib: Option<&LibraryRef>) -> Result<Box<dyn Provider>, ProviderError> {
         if !self.installed.load(Ordering::SeqCst) {
             return Err(ProviderError::NotInstalled);
         }
-        let library = if self.from_install.load(Ordering::SeqCst) {
-            Some(open_checked(lib)?)
-        } else {
+        let library = if self.no_library.load(Ordering::SeqCst) {
             None
+        } else {
+            let lib = lib.ok_or(ProviderError::NotInstalled)?;
+            if self.from_install.load(Ordering::SeqCst) {
+                Some(open_checked(lib)?)
+            } else {
+                None
+            }
         };
         Ok(Box::new(FakeProvider {
             fake: self.fake.clone(),

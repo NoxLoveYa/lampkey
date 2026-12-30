@@ -1027,8 +1027,7 @@ fn offer_for(status: &DeviceStatus, offer: &Option<SdkOffer>) -> Option<SdkOffer
         .flatten()
 }
 
-/// The factory's own library if it names one, else what `installed.json` lists. The factory checks the file's hash
-/// against the entry's (or the override's) as it loads.
+/// The state of a slot after [`load_provider`].
 fn load(factory: &dyn ProviderFactory, installs: Option<&catalog::Installs>) -> SlotState {
     match load_provider(factory, installs) {
         Ok(provider) => SlotState::Loaded(provider),
@@ -1037,7 +1036,9 @@ fn load(factory: &dyn ProviderFactory, installs: Option<&catalog::Installs>) -> 
     }
 }
 
-/// [`load`] with the reason a library did not load.
+/// Starts a provider with the factory's own library if it names one, else what `installed.json` lists, else none:
+/// only the factory knows whether its brand needs one. It checks the file's hash against the entry's (or the
+/// override's) as it loads.
 fn load_provider(
     factory: &dyn ProviderFactory,
     installs: Option<&catalog::Installs>,
@@ -1045,15 +1046,16 @@ fn load_provider(
     let library = factory
         .library_override()
         .or_else(|| installs.and_then(|i| i.resolve(factory.id())));
-    let Some(library) = library else {
-        log::info!("{}: no vendor library installed", factory.id());
-        return Err(ProviderError::NotInstalled);
-    };
-    let provider = factory.load(&library).inspect_err(|e| {
-        if !matches!(e, ProviderError::NotInstalled) {
-            log::error!("{}: {e}", factory.id());
+    let provider = factory.load(library.as_ref()).inspect_err(|e| match e {
+        ProviderError::NotInstalled if library.is_none() => {
+            log::info!("{}: no vendor library installed", factory.id());
         }
+        ProviderError::NotInstalled => {}
+        e => log::error!("{}: {e}", factory.id()),
     })?;
-    log::info!("{}: loaded {}", factory.id(), library.path.display());
+    match library {
+        Some(library) => log::info!("{}: loaded {}", factory.id(), library.path.display()),
+        None => log::info!("{}: loaded", factory.id()),
+    }
     Ok(provider)
 }
