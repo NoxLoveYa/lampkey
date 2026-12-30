@@ -57,11 +57,10 @@ pub struct Scene {
     pub keys: Vec<KeyId>,
     /// What the sleep mode leaves of each light.
     pub levels: Levels,
-    /// The sleep light ([`super::sleep::Sleep::revision`]) of the last frame made, and when that was.
+    /// The sleep light ([`super::sleep::Sleep::revision`]) of the last frame made, and when that was. Another one
+    /// than the current: the board is owed a frame.
     pub lit: u32,
     pub lit_at: Option<Duration>,
-    /// When a frame last went to the board, on the engine clock.
-    pub wrote_at: Option<Duration>,
     renderer: Box<dyn Renderer>,
     /// Whether an effect of this scene reads keys.
     pub listens: bool,
@@ -99,7 +98,6 @@ impl Scene {
             ),
             lit: 0,
             lit_at: None,
-            wrote_at: None,
             listens: renderer.needs_input(),
             renderer,
             last_t: None,

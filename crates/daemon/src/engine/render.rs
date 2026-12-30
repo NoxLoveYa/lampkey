@@ -178,6 +178,7 @@ impl Engine {
         self.scenes
             .retain(|id, _| devices.iter().any(|d| &d.id == id && d.live.is_some()));
         let layers = self.built.as_deref().unwrap_or(&[]);
+        let revision = self.sleep.revision();
         let mut to_render = Vec::new();
         for dev in &self.devices {
             let Some(live) = &dev.live else { continue };
@@ -185,7 +186,9 @@ impl Engine {
             let scene = match self.scenes.get_mut(&dev.id) {
                 Some(scene) if scene.layout_id == live.layout.id => scene,
                 _ => {
-                    let scene = Scene::new(&live.layout, (self.renderer)(layers));
+                    let mut scene = Scene::new(&live.layout, (self.renderer)(layers));
+                    // It owes the board nothing for the sleep mode's light: its first frame has that as it is.
+                    scene.lit = revision;
                     self.scenes
                         .entry(dev.id.clone())
                         .insert_entry(scene)
@@ -257,9 +260,14 @@ impl Engine {
             return;
         };
         // While the sleep mode's light is on its way, a frame too soon after the last one waits for the next step,
-        // which carries what it had.
+        // which carries what it had; so does one that comes right after the last step.
         let moving = fading || scene.lit != revision;
-        if moving && !stays && scene.connected && scene.wrote_at.is_some_and(|at| now < at + fast) {
+        let soon = dev
+            .wrote
+            .is_some_and(|(at, step)| (moving || step) && at.elapsed() < fast);
+        if soon && !stays && scene.connected {
+            // The board is owed this one: `light_due` sends what there is by then.
+            scene.lit = revision.wrapping_sub(1);
             return;
         }
         (scene.lit, scene.lit_at) = (revision, Some(now));
@@ -288,12 +296,14 @@ impl Engine {
             return;
         }
         live.frame = Some(frame);
-        scene.wrote_at = Some(now);
         let slot = live.slot;
         let Some(provider) = self.slots[slot].provider() else {
             return;
         };
         let was_up = dev.connected();
+        if was_up {
+            dev.wrote = Some((Instant::now(), moving));
+        }
         let sent = send_frame(provider, dev, still);
         if was_up && !dev.connected() {
             self.lost.push(id.clone());
@@ -328,16 +338,18 @@ impl Engine {
             return (None, None);
         };
         let effect = (!self.paused()).then(|| scene.due(normal, fast)).flatten();
-        (effect, self.light_due(scene, fast))
+        let dev = self.devices.iter().find(|d| &d.id == id);
+        let wrote = dev.and_then(|d| d.wrote);
+        let room = wrote.map(|(at, _)| at.saturating_duration_since(self.epoch) + fast);
+        (effect, self.light_due(scene, room))
     }
 
-    /// Every step while the light moves, and once after. No sooner than the board takes another frame.
-    fn light_due(&self, scene: &Scene, fast: Duration) -> Option<Duration> {
+    /// Every step while the light moves, and once after. No sooner than `room`, when the board takes another frame.
+    fn light_due(&self, scene: &Scene, room: Option<Duration>) -> Option<Duration> {
         if self.resting() || !self.sleep.fading() && scene.lit == self.sleep.revision() {
             return None;
         }
         let step = scene.lit_at.map(|at| at + sleep::STEP);
-        let room = scene.wrote_at.map(|at| at + fast);
         Some(step.max(room).unwrap_or_default())
     }
 

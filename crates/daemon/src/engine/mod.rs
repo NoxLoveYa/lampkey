@@ -907,6 +907,7 @@ impl Engine {
                     placeholder: true,
                     published: None,
                     offer: offer_for(&status, &offer),
+                    wrote: None,
                 }),
             }
         }

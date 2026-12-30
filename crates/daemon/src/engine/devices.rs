@@ -27,6 +27,9 @@ pub struct Device {
     pub published: Option<DeviceEntry>,
     /// The SDK a placeholder waits for, from the catalog.
     pub offer: Option<SdkOffer>,
+    /// When a scene's frame last went to the board, and whether the sleep mode's light was on its way with it.
+    /// Kept here, as a changed look makes its scene anew.
+    pub wrote: Option<(Instant, bool)>,
 }
 
 pub struct Live {
@@ -304,6 +307,7 @@ fn upsert(
                 placeholder: false,
                 published: existing.and_then(|i| devices[i].published.take()),
                 offer: None,
+                wrote: None,
             };
             match existing {
                 Some(i) => devices[i] = dev,
@@ -365,6 +369,7 @@ fn upsert(
             placeholder: false,
             published: None,
             offer: None,
+            wrote: None,
         }),
     }
 }

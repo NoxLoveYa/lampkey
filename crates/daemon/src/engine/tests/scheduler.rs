@@ -935,6 +935,41 @@ fn a_fade_writes_no_more_often_than_the_board_takes_frames() {
     }
 }
 
+/// A colour that is dragged makes the scene anew at every step; the board's frame rate holds all the same.
+#[test]
+fn a_look_changed_during_a_fade_keeps_the_boards_frame_rate_and_the_last_one_arrives() {
+    let mut slow = board("A", "ansi", LayoutStatus::Exact);
+    slow.max_fps = 10;
+    let r = Rig::new(vec![slow]);
+    r.plug("A");
+    sleeping(&r, 1, 0);
+    let paint = |color| {
+        let layer = Layer::new(EffectSpec::Static {
+            colors: vec![color],
+            settings: Default::default(),
+        });
+        show(&r, vec![layer], None);
+    };
+    paint(RED);
+    let from = writes(&r);
+    r.engine.pass(UNIT);
+    for color in [GREEN, BLUE, RED, GREEN, BLUE] {
+        paint(color);
+    }
+    // The fade comes to its end, and one more change follows right behind its last frame.
+    r.engine.pass(UNIT / 30);
+    settle(&r);
+    assert_eq!(r.colors("A"), vec![BLUE; 4], "held back, then sent");
+    paint(RED);
+    settle(&r);
+    assert_eq!(r.colors("A"), vec![RED; 4], "the last one");
+    let all = r.fake.writes_to("A");
+    for pair in all[from..].windows(2) {
+        let gap = pair[1].at - pair[0].at;
+        assert!(gap >= Duration::from_millis(90), "two writes {gap:?} apart");
+    }
+}
+
 #[test]
 fn a_resting_keyboard_gets_the_sleep_light_in_one_still_write() {
     let r = one_board();
