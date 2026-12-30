@@ -51,7 +51,7 @@ export component SettingsDialogs inherits Rectangle {
         open: SettingsUi.dialog == SettingsDialog.sleep;
         wide: true;
         title: "Sleep mode";
-        text: "In minutes without use. A key always brings the light back.";
+        text: "In minutes without use. A key brings the light back, a gamepad does not. In an administrator window, only the plain keys of a Wooting with recent firmware do.";
         main: "Done";
         cancel: "";
         accepted => { SettingsUi.dialog = SettingsDialog.none; }
