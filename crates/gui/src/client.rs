@@ -18,6 +18,7 @@ use std::{
         mpsc,
     },
     thread,
+    time::Duration,
 };
 
 use led_core::{
@@ -35,7 +36,14 @@ pub enum Incoming<T> {
 }
 
 pub struct Client<T> {
-    requests: mpsc::Sender<(Request, T)>,
+    requests: mpsc::Sender<Queued<T>>,
+}
+
+/// What waits for the writer, in order.
+enum Queued<T> {
+    Request(Request, T),
+    /// Answered once all that was queued before is written.
+    Written(mpsc::Sender<()>),
 }
 
 impl<T: Send + 'static> Client<T> {
@@ -51,7 +59,7 @@ impl<T: Send + 'static> Client<T> {
     {
         let sink = Arc::new(sink);
         let waiting = Arc::new(Mutex::new(VecDeque::<T>::new()));
-        let (requests, queue) = mpsc::channel::<(Request, T)>();
+        let (requests, queue) = mpsc::channel::<Queued<T>>();
 
         // Both threads can notice that the pipe broke: said once.
         let closed = Arc::new(AtomicBool::new(false));
@@ -87,7 +95,14 @@ impl<T: Send + 'static> Client<T> {
             .name("lampkey-gui-write".into())
             .spawn(move || {
                 // Ends when the `Client` is dropped (the channel closes) or the pipe breaks.
-                while let Ok((request, tag)) = queue.recv() {
+                while let Ok(queued) = queue.recv() {
+                    let (request, tag) = match queued {
+                        Queued::Request(request, tag) => (request, tag),
+                        Queued::Written(done) => {
+                            let _ = done.send(());
+                            continue;
+                        }
+                    };
                     // Queue the tag first: the reply can't beat it to the reader.
                     waiting
                         .lock()
@@ -117,9 +132,16 @@ impl<T: Send + 'static> Client<T> {
 
     /// Queues `request`; never blocks. A request after the connection closed is dropped.
     pub fn send(&self, request: Request, tag: T) {
-        if self.requests.send((request, tag)).is_err() {
+        if self.requests.send(Queued::Request(request, tag)).is_err() {
             log::debug!("request dropped, the connection is closed");
         }
+    }
+
+    /// Waits until every request sent so far is in the pipe, `most` at the longest: a process that ends takes the
+    /// writer with it. `false`: it is not, or the connection is closed.
+    pub fn flush(&self, most: Duration) -> bool {
+        let (done, written) = mpsc::channel();
+        self.requests.send(Queued::Written(done)).is_ok() && written.recv_timeout(most).is_ok()
     }
 }
 
@@ -330,6 +352,48 @@ mod tests {
             out.recv_timeout(WAIT).unwrap(),
             Incoming::Reply("list", Response::Devices(_))
         ));
+    }
+
+    /// A pipe nobody reads until the test says so.
+    struct Stuck(Receiver<()>, PipeWrite);
+
+    impl Write for Stuck {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            // An error once the gate's sender is gone: it is open for good.
+            let _ = self.0.recv();
+            self.1.write(buf)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_flush_waits_for_the_last_request_to_be_written_and_never_for_ever() {
+        let (to_daemon, mut daemon_in) = pipe();
+        let (_daemon_out, from_daemon) = pipe();
+        let (open, gate) = channel::<()>();
+        let client = Client::start(from_daemon, Stuck(gate, to_daemon), |_| {}).unwrap();
+        client.send(Request::ListDevices, "last");
+        assert!(!client.flush(Duration::from_millis(50)), "not written yet");
+
+        drop(open);
+        assert!(client.flush(WAIT));
+        // Without waiting: it is in the pipe already.
+        let mut written = Vec::new();
+        while let Ok(chunk) = daemon_in.0.try_recv() {
+            written.extend(chunk);
+        }
+        assert_eq!(
+            read_frame::<_, Request>(&mut written.as_slice()).unwrap(),
+            Request::ListDevices
+        );
+
+        // A broken pipe is no reason to wait.
+        drop(daemon_in);
+        client.send(Request::ListDevices, "late");
+        let _ = client.flush(WAIT);
+        assert!(!client.flush(WAIT));
     }
 
     #[test]
