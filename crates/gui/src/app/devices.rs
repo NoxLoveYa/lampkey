@@ -38,12 +38,19 @@ pub(crate) struct KeyboardState {
     profile_timer: Timer,
 }
 
+fn dimmed_text(left: u8) -> String {
+    format!(
+        "The keyboard's profile leaves {left}% of the light. Raise its brightness in Wootility."
+    )
+}
+
 impl Area for Keyboard {
     fn wire(&self, app: &App, window: &MainWindow) {
         let ui = window.global::<KeyboardUi<'_>>();
         on!(app, ui, on_button_picked, |a, i| a
             .keyboard_picked(i as usize));
         on!(app, ui, on_leave, |a| a.leave_task());
+        on!(app, ui, on_dimmed_clicked, |a| a.tell_dimmed());
         app.wire_setup(&ui);
         app.wire_check(&ui);
         app.wire_switch_keys(&ui);
@@ -151,6 +158,15 @@ impl App {
         }
     }
 
+    /// What the bulb in the bar says, where it stays longer than a tip.
+    fn tell_dimmed(&self) {
+        let entry = self.selected_entry();
+        if let Some(left) = entry.and_then(|d| d.profile?.dimmed_to()) {
+            // Not a failure, but with its mark: nothing was done.
+            self.show_error(&dimmed_text(left));
+        }
+    }
+
     fn show_profile(&self, profile: &BoardProfile) {
         let Some(window) = self.window.upgrade() else {
             return;
@@ -163,11 +179,12 @@ impl App {
                 ProfileTrait::Socd => icons.get_socd(),
                 ProfileTrait::Analog => icons.get_gamepad(),
                 ProfileTrait::Tachyon => icons.get_tachyon(),
+                ProfileTrait::Light => icons.get_bulb(),
             };
             KeyboardTrait {
                 icon,
                 text: text.into(),
-                marked: which == ProfileTrait::Tachyon,
+                marked: matches!(which, ProfileTrait::Tachyon | ProfileTrait::Light),
             }
         });
         let name = match profile.name.as_str() {
@@ -314,6 +331,8 @@ impl App {
             }
         });
         ui.set_button_text(text.into());
+        let dimmed = shown.and_then(|d| d.profile.as_ref()?.dimmed_to());
+        ui.set_dimmed(dimmed.map(dimmed_text).unwrap_or_default().into());
         ui.set_trouble(shown.is_none_or(|d| !devices::is_usable(d)));
         ui.set_button_rows(ModelRc::new(VecModel::from(rows)));
     }

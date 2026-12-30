@@ -296,8 +296,12 @@ impl Engine {
         let changed = profile.is_some() && before != profile.as_ref();
         if let Some(profile) = profile {
             if changed {
-                let tachyon = if profile.tachyon { "on" } else { "off" };
-                log::info!("{board}: profile {}, Tachyon {tachyon}", profile.id + 1);
+                log::info!(
+                    "{board}: profile {}, Tachyon {}, brightness {:?}",
+                    profile.id + 1,
+                    if profile.tachyon { "on" } else { "off" },
+                    profile.brightness
+                );
             }
             self.legends.known.insert(board.clone(), profile);
         }

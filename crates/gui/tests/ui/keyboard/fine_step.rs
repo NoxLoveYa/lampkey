@@ -85,6 +85,29 @@ fn another_profile_of_the_keyboard_is_told() {
         "Wooting 60HE+ \u{b7} Setas \u{b7} Tachyon",
         "it says why the light is low"
     );
+    // A bulb while the profile takes some of the light, which goes with the profile.
+    assert_eq!(rig.ui().get_dimmed(), "");
+    let lit = |id, brightness| {
+        let mut entry = rig::device(D1, "Wooting 60HE+", DeviceStatus::Ready, None);
+        entry.profile = Some(led_core::BoardProfile {
+            id,
+            name: "Setas".into(),
+            tachyon: true,
+            brightness,
+            ..Default::default()
+        });
+        rig.set_device(entry);
+    };
+    lit(3, Some(179));
+    let said = "The keyboard's profile leaves 70% of the light. Raise its brightness in Wootility.";
+    assert_eq!(rig.ui().get_dimmed(), said);
+    settle();
+    shot_both("keyboard-dimmed", &rig.window);
+    rig.ui().invoke_dimmed_clicked();
+    assert_eq!(crate::support::shell(&rig.window).get_toast_text(), said);
+    crate::support::shot("keyboard-dimmed-said");
+    lit(3, Some(255));
+    assert_eq!(rig.ui().get_dimmed(), "", "the full light");
     on(3, "Arrows");
     assert_eq!(told().1, "Setas", "a new name is no change");
     // The longest one fits, also in the smallest window.
@@ -105,14 +128,18 @@ fn another_profile_of_the_keyboard_is_told() {
         socd: true,
         analog: true,
         tachyon: true,
+        brightness: Some(179),
     });
     rig.set_device(entry);
     let traits = rig.ui().get_profile_traits();
     let texts: Vec<_> = traits.iter().map(|t| t.text.to_string()).collect();
     let rapid = "RT \u{2193}0.15 \u{2191}0.55 mm";
-    assert_eq!(texts, ["1.25 mm", rapid, "SOCD", "Analog", "Tachyon"]);
+    assert_eq!(
+        texts,
+        ["1.25 mm", rapid, "SOCD", "Analog", "Tachyon", "Light 70%"]
+    );
     let marked = traits.iter().filter(|t| t.marked).map(|t| t.text);
-    assert_eq!(marked.collect::<Vec<_>>(), ["Tachyon"]);
+    assert_eq!(marked.collect::<Vec<_>>(), ["Tachyon", "Light 70%"]);
     shot_both("keyboard-profile-all", &rig.window);
     on(5, "Work");
     crate::support::shot("keyboard-profile-plain");

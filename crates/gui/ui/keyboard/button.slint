@@ -1,5 +1,5 @@
 import { Tokens } from "../tokens.slint";
-import { Icons, MenuButton } from "@nuk/nuk.slint";
+import { Control, Curve, Icon, Icons, MenuButton } from "@nuk/nuk.slint";
 import { KeyboardUi } from "state.slint";
 import { LedIcons } from "../parts/icons.slint";
 
@@ -11,4 +11,27 @@ export component KeyboardButton inherits MenuButton {
     strong: true;
     rows: KeyboardUi.button-rows;
     picked(i) => { KeyboardUi.button-picked(i); }
+}
+
+// A bulb: the profile that the keyboard is on takes some of the light, whatever Lampkey sends. A click says it below,
+// for those who do not wait for the tip.
+export component DimmedButton inherits Control {
+    accessible-role: button;
+    name: KeyboardUi.dimmed;
+    tip: KeyboardUi.dimmed;
+    width: 40px;
+    height: 40px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: Tokens.radius-card;
+    background: root.hover ? Tokens.tone : transparent;
+    clicked => { KeyboardUi.dimmed-clicked(); }
+    animate background { duration: Tokens.dur-fast; easing: Curve.ease-out; }
+
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        glyph: LedIcons.bulb;
+        tint: Tokens.dark ? #f5b83d : #a86400;
+    }
 }

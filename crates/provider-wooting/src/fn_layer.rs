@@ -37,6 +37,8 @@ enum Command {
     ProfileKeys = 39,
     /// What the keys of a profile do on a gamepad: empty when it has none.
     GamepadKeys = 40,
+    /// The light of a profile: its brightness and its effect.
+    ProfileLight = 50,
     /// The keys of a profile that do more than one thing, from the one with the number in the third byte on.
     AdvancedKeys = 52,
     /// The keys of a profile whose rapid trigger is not that of the profile: empty when there are none.
@@ -117,7 +119,15 @@ fn read_profile(port: &mut dyn HidPort, id: u32) -> io::Result<BoardProfile> {
         socd: has_socd(port, id)?,
         analog: is_analog(port, id)?,
         tachyon: number(base, 5).is_some_and(|on| on != 0),
+        brightness: brightness(port, id)?,
     })
+}
+
+/// How bright the profile is: field 1 of its base, field 1. Wootility turns it down with Tachyon mode.
+fn brightness(port: &mut dyn HidPort, id: u32) -> io::Result<Option<u8>> {
+    let light = ask(port, Command::ProfileLight, id)?.unwrap_or_default();
+    let value = message(&light, 1).and_then(|base| number(base, 1));
+    Ok(value.and_then(|value| u8::try_from(value).ok()))
 }
 
 /// Whether keys of the profile are set to move or press something on a gamepad (field 1).
@@ -668,14 +678,16 @@ mod tests {
             .with(ProfileLooks, 3, b"\x0a\x05Setas\x12\x02\x08\x01")
             .with(ProfileKeys, 3, &TENTH_WITH_RT)
             .with(Switches, 0, &[0x12, 2, 8, 1])
-            .with(AdvancedKeys, 3, &SOCD_AND_SNAPPY);
+            .with(AdvancedKeys, 3, &SOCD_AND_SNAPPY)
+            .with(ProfileLight, 3, &SEVENTY_PERCENT);
         let named = |name: &str| KeyUse::Named(name.into());
         let setup = read_keys(&mut board).unwrap();
         assert_eq!(setup.profile.id, 3);
         assert_eq!(
             setup.profile.summary(),
-            "Setas \u{b7} 0.1 mm \u{b7} RT 0.1 mm \u{b7} SOCD \u{b7} Tachyon"
+            "Setas \u{b7} 0.1 mm \u{b7} RT 0.1 mm \u{b7} SOCD \u{b7} Tachyon \u{b7} Light 70%"
         );
+        assert_eq!(setup.profile.brightness, Some(179));
         assert_eq!(
             setup.keys,
             [
@@ -702,6 +714,11 @@ mod tests {
         let heart = u64::from_le_bytes([7, 0xE2, 0x9D, 0xA4, 0xEF, 0xB8, 0x8F, 0]);
         assert_eq!(key_use(heart), Some(named("\u{2764}\u{fe0f}")));
     }
+
+    /// What a 60HE V2 answered for a profile that Wootility turned down for Tachyon mode.
+    const SEVENTY_PERCENT: [u8; 13] = [
+        0x0A, 0x0B, 0x08, 0xB3, 0x01, 0x10, 0xFF, 0xFF, 0x03, 0x18, 0xFF, 0xFF, 0x03,
+    ];
 
     /// What a 60HE V2 answered for a profile that actuates at 0.1 mm and has rapid trigger and Tachyon mode.
     const TENTH_WITH_RT: [u8; 22] = [

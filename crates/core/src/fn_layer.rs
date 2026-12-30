@@ -82,6 +82,9 @@ pub struct BoardProfile {
     /// The board reads its keys faster, and has less light for it.
     #[serde(default)]
     pub tachyon: bool,
+    /// What the profile leaves of the light, of 255.
+    #[serde(default)]
+    pub brightness: Option<u8>,
 }
 
 /// Which keys of a profile have rapid trigger.
@@ -101,6 +104,8 @@ pub enum ProfileTrait {
     Socd,
     Analog,
     Tachyon,
+    /// It leaves less than the full light.
+    Light,
 }
 
 /// Hundredths of a millimetre as a number: `0.1`, `1.05`.
@@ -123,6 +128,14 @@ impl BoardProfile {
             .filter(|p| !p.is_empty())
             .collect::<Vec<_>>()
             .join(" \u{b7} ")
+    }
+
+    /// How much of the light the profile leaves, in percent; `None` for all of it, or when the board does not tell.
+    /// The board takes the rest from whatever a program sends, so no program can bring it back.
+    pub fn dimmed_to(&self) -> Option<u8> {
+        let left = self.brightness.filter(|&b| b < u8::MAX)?;
+        // Never "100%" for less than that.
+        Some(((u32::from(left) * 100 + 127) / 255).min(99) as u8)
     }
 
     /// What it has, in a few words each; what is off is not there.
@@ -153,6 +166,9 @@ impl BoardProfile {
             if on {
                 traits.push((which, text.into()));
             }
+        }
+        if let Some(percent) = self.dimmed_to() {
+            traits.push((ProfileTrait::Light, format!("Light {percent}%")));
         }
         traits
     }
@@ -229,6 +245,18 @@ mod tests {
         assert!(profile.summary().ends_with(" \u{b7} SOCD \u{b7} Tachyon"));
         assert_eq!(profile.title(), "Arrows \u{b7} Tachyon");
         assert_eq!(racing.title(), "Racing");
+        for (brightness, left) in [
+            (None, None),
+            (Some(255), None),
+            (Some(254), Some(99)),
+            (Some(179), Some(70)),
+            (Some(128), Some(50)),
+            (Some(0), Some(0)),
+        ] {
+            profile.brightness = brightness;
+            assert_eq!(profile.dimmed_to(), left, "{brightness:?}");
+        }
+        assert!(profile.summary().ends_with("Tachyon \u{b7} Light 0%"));
         assert_eq!(BoardProfile::default().title(), "");
         assert_eq!(BoardProfile::default().summary(), "");
     }

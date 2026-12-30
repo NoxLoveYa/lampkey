@@ -1,5 +1,6 @@
 import { Bar as KitBar, Button, ButtonKind, Icons } from "@nuk/nuk.slint";
-import { KeyboardButton } from "../keyboard/button.slint";
+import { DimmedButton, KeyboardButton } from "../keyboard/button.slint";
+import { KeyboardUi } from "../keyboard/state.slint";
 import { Nav, Screen } from "state.slint";
 
 // The top of the window: the three places, the keyboard and settings.
@@ -15,6 +16,8 @@ export component Bar inherits KitBar {
         : Nav.screen == Screen.looks ? 2
         : -1;
     picked(i) => { Nav.go(i == 0 ? Screen.lighting : i == 1 ? Screen.presets : Screen.looks); }
+
+    if !root.bare && KeyboardUi.dimmed != "": DimmedButton { cross-axis-self-alignment: center; }
 
     if !root.bare: KeyboardButton { cross-axis-self-alignment: center; }
 
