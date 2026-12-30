@@ -242,8 +242,9 @@ pub struct DeviceInfo {
 pub trait ProviderFactory: Sync {
     fn id(&self) -> &'static str;                      // "wooting-rgb"
     fn name(&self) -> &'static str;                    // "Wooting": its model names begin with it
-    // `(rows, columns)` of a model's light matrix, for `cargo xtask layouts`. Default `None`.
+    // `(rows, columns)` of a model's light matrix, for the contract test and `cargo xtask layouts`. Default `None`.
     fn matrix_size(&self, model: &str) -> Option<(u8, u8)>;
+    fn known_oddities(&self) -> &'static [KnownOddity]; // what that check finds and is right as it is. Default none
     fn usb_matches(&self) -> &'static [UsbMatch];      // a plugged-in board of these starts it
     // `None`: nothing installed. A brand with a vendor library answers that with `NotInstalled`; one without reaches
     // its boards through `hid`.
@@ -266,7 +267,9 @@ pub trait Provider: Send {
 
 `crates/brands` is the one list of keyboard brands: a line per brand in `brands! { "wooting" => provider_wooting, }` (the folder of its layout files and its crate) and the crate's dependency line. `core` defines `Brand { id, factory, layouts }`. The app passes `brands::BRANDS` to the daemon; the daemon, the window, `xtask` and the site ask it, so none of them names a brand crate. The catalog maps USB ids to a factory id.
 
-The build script of `crates/brands` finds `crates/provider-*/layouts/<brand>/*.json` and deflates the files of each brand as one, so adding a layout is adding a file. The files of a brand are unpacked and parsed when one of its layouts is first asked for. A file that cannot be parsed, is not valid or has another id than its path is left out; the tests of `brands` find it, and the provider's tests check its cells against the model's matrix.
+The build script of `crates/brands` finds `crates/provider-*/layouts/<brand>/*.json` and deflates the files of each brand as one, so adding a layout is adding a file. The files of a brand are unpacked and parsed when one of its layouts is first asked for. A file that cannot be parsed, is not valid or has another id than its path is left out; the contract test finds it.
+
+`crates/brands/tests/contract.rs` holds every brand of the list to the same rules and names none: each `crates/provider-*` folder is registered; ids are valid and unique; no USB id starts two brands; each layout file sits in its brand's folder, parses, has its path as id, begins its model with the brand's name and fits the matrix `matrix_size` gives; a brand in the catalog has the same USB ids there; one that is not loads without a library and, over the HID bus, opens exactly the ids of its `usb_matches`. What a HID brand does with a keyboard is for its own tests (`hid_rules`, below).
 
 A board's layout is the one its provider detected, and `Brand` answers the rest: `layout(id)` is a file of the brand or the grid a `generic-RxC` id names, and `layout_choices(detected)` is every file of the detected layout's model, in the order ANSI, ISO, JIS, ANSI split, ISO split, named `<model> <variant>`. A grid is offered alone.
 
@@ -358,7 +361,7 @@ One signed file `catalog.json` plus `catalog.json.minisig`, hosted in this GitHu
 
 - `kind: "system"` covers vendors whose library comes with their own software (Razer Synapse, iCUE, G HUB). Such an entry lists known install paths and the expected signer instead of a URL. `requires` names a vendor service that must be running, shown in the UI.
 - `serial` only increases. A catalog with a lower serial than the cached one is rejected (rollback protection).
-- The minisign public key is compiled into the exe. Catalog signing runs in GitHub Actions: the secret key lives in a repository secret scoped to a `catalog-signing` environment that needs the owner's manual approval. The workflow runs on a change to `catalog/catalog.json` on `main` (or manual dispatch), checks every artifact URL and hash by downloading it, bumps `serial`, signs, and commits `catalog.json.minisig`. The owner keeps an offline backup of the key in a password manager. Key rotation: ship the next public key in an app release before switching.
+- The minisign public key is compiled into the exe. Catalog signing runs in GitHub Actions: the secret key lives in a repository secret scoped to a `catalog-signing` environment that needs the owner's manual approval. The workflow runs on a change to `catalog/catalog.json` on `main` (or manual dispatch), checks every artifact URL and hash by downloading it, bumps `serial`, signs, and commits `catalog.json.minisig`. So a changed catalog is unsigned on `main` for a while: tests do not ask for the signature, `ci` warns, apps refuse what they fetch and keep their list, and `release` fails (`cargo xtask catalog-verify`). The owner keeps an offline backup of the key in a password manager. Key rotation: ship the next public key in an app release before switching.
 - A copy of the catalog is embedded at build time (`include_str!`, trusted without a signature), so detection works offline and on first start. A cached or fetched catalog must verify against the compiled-in key and have a `serial` at least that of both the embedded and the cached copy. The `catalog` crate implements this; `catalog/README.md` has the signing workflow and the key ceremony.
 
 ### Install flow
@@ -477,10 +480,10 @@ scripts/measure-idle.ps1
 - Size: no hard target (owner decision 2026-12-20); keep it reasonable. CI fails above 25 MB only to catch egregious growth. Runtime RAM/CPU targets still apply.
 - CI (GitHub Actions):
   - `windows-latest`: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace`, release build of the app, size check, upload artifact.
-  - `ubuntu-latest`: `cargo test -p core -p effects -p catalog` plus `cargo check --workspace` without the installer's window (Windows only), which keeps the code cross-ready.
+  - `ubuntu-latest`: `cargo test -p core -p effects -p catalog -p brands -p 'provider-*'`, the preset, layout and switch checks, plus `cargo check --workspace` without the installer's window (Windows only), which keeps the code cross-ready. It warns when the catalog is not signed.
   - Both jobs start together.
   - The windows job also builds the installer (`scripts/installer.ps1`), so a broken script fails CI.
-- Release (`.github/workflows/release.yml`): tag `v*` (the tag must equal the workspace version) builds on `windows-latest` and creates a draft GitHub Release with `lampkey-<ver>-windows-x64.zip` (portable), `lampkey-<ver>-windows-x64-setup.exe` and `SHA256SUMS`. "Run workflow" is a dry run that keeps the files as a workflow artifact only. It runs no tests, CI does: publish the draft only when `ci` is green for the tagged code. Not code signed yet (SignPath later), so SmartScreen warns.
+- Release (`.github/workflows/release.yml`): tag `v*` (the tag must equal the workspace version) builds on `windows-latest` and creates a draft GitHub Release with `lampkey-<ver>-windows-x64.zip` (portable), `lampkey-<ver>-windows-x64-setup.exe` and `SHA256SUMS`. "Run workflow" is a dry run that keeps the files as a workflow artifact only. It fails for an unsigned catalog before it builds. It runs no tests, CI does: publish the draft only when `ci` is green for the tagged code. Not code signed yet (SignPath later), so SmartScreen warns.
 - Installer (`installer/`, the installer of `native-ui-kit` in a copy of its own): a small window in place of a wizard, with a package of Inno Setup 6 in it that does the work silently. Per user, no admin, into `%LOCALAPPDATA%\Programs\Lampkey`. `scripts/installer.ps1` builds it. `app.iss` holds what it knows about Lampkey and `setup.iss` what is installed and what happens to a running Lampkey; the other files stay close to the kit's, with a `Lampkey:` comment where they differ.
   - The window's icon is loaded with `LoadIconWithScaleDown`: a size the `.ico` has no frame of is scaled down from a larger one. It is in the common controls of version 6, which `setup.manifest` asks for and Windows takes from its own `WinSxS`.
   - At the end of an installation and of a removal Windows is told to read icons again (`ChangesAssociations`, which sends `SHCNE_ASSOCCHANGED`): after an update with a new icon it may otherwise go on to show the old one at 64 px and more.

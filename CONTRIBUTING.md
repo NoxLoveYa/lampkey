@@ -45,7 +45,7 @@ Then touch:
 
 - [`Cargo.toml`](Cargo.toml) (`[workspace.dependencies]`) and [`app/Cargo.toml`](app/Cargo.toml).
 - [`app/src/main.rs`](app/src/main.rs): add your `factory()` to `FACTORIES`.
-- [`catalog/catalog.json`](catalog/catalog.json): the format is in [catalog/README.md](catalog/README.md). The file is signed with the owner's key, so the test `the_embedded_catalog_parses_and_is_signed_by_the_compiled_in_key` fails on your pull request. That is expected; say so in the pull request.
+- [`catalog/catalog.json`](catalog/catalog.json): the format is in [catalog/README.md](catalog/README.md). The file is signed with the owner's key after the merge; your pull request passes without a signature.
 - `THIRD-PARTY.md` if you add dependencies: run `scripts/third-party.ps1` (needs `cargo install cargo-about --locked --version 0.9.3 --features cli`).
 
 ## Layouts
@@ -54,7 +54,7 @@ One JSON file per model and variant (ANSI, ISO, JIS, split space bar), for examp
 
 [`src/models.rs`](crates/provider-wooting/src/models.rs) lists the files built into the crate, and its tests check them. [`layouts/generate.py`](crates/provider-wooting/layouts/generate.py) made the Wooting files; it only knows Wooting, so write yours by hand or with your own script.
 
-Run `cargo xtask layouts` to check your files and see them. It lists what is wrong (two keys on one cell, a key outside the board) and what looks odd (a gap, a model unlike its sibling), and draws every layout into `target/layouts.html`. Give it a file or a folder to look at that alone. CI runs it too. Add the matrix size of your models in [`brands.rs`](xtask/src/layouts_task/brands.rs), and there also the reason for an oddity that is right as it is.
+Run `cargo xtask layouts` to check your files and see them. It lists what is wrong (two keys on one cell, a key outside the board) and what looks odd (a gap, a model unlike its sibling), and draws every layout into `target/layouts.html`. Give it a file or a folder to look at that alone. CI runs it too. Your factory gives the matrix size of your models (`matrix_size`) and the reason for an oddity that is right as it is (`known_oddities`). The [contract test](crates/brands/tests/contract.rs) holds every brand to the rest: `cargo test -p brands`.
 
 ## Try it
 
