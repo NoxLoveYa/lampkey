@@ -1,0 +1,433 @@
+import { Tokens } from "../tokens.slint";
+import {
+    Band, Button, ButtonKind, Dock, Field, FieldScope, FocusRing, Ground, Head, Icon, Icons, Label, MenuButton,
+    ScrollArea, Soft, ToggleChips, Words
+} from "@nuk/nuk.slint";
+import { StageScreen } from "../shell/stage.slint";
+import { ShareUi } from "state.slint";
+
+// What is wrong with the field above, in the gap below it: nothing moves when it comes.
+component Wrong inherits HorizontalLayout {
+    in property <string> text;
+
+    alignment: start;
+    spacing: 5px;
+
+    if root.text != "": Icon {
+        cross-axis-self-alignment: center;
+        size: 14px;
+        glyph: Icons.alert;
+        tint: Tokens.ink;
+    }
+
+    if root.text != "": Label {
+        text: root.text;
+        color: Tokens.ink;
+        accessible-role: AccessibleRole.text;
+        accessible-live-region: AccessibleLiveness.polite;
+    }
+}
+
+// The description, as high as the dock. The kit's `TextBox` grows with its text; this one scrolls.
+component Description inherits Rectangle {
+    in-out property <string> text;
+    in property <string> count;
+    in property <bool> too-long;
+    callback edited();
+
+    forward-focus: input;
+    border-radius: Tokens.radius-card;
+    background: Tokens.tone;
+
+    if root.text == "" && input.preedit-text == "": Words {
+        x: 14px;
+        y: 10px;
+        width: parent.width - 28px;
+        height: parent.height - 48px;
+        text: "Optional. What does it look like?";
+        color: Tokens.soft;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+        accessible-role: none;
+    }
+
+    FieldScope {
+        top: root.absolute-position.y;
+        span: root.height;
+        focused: input.has-focus;
+        breaks: true;
+
+        area := ScrollArea {
+            y: 10px;
+            height: parent.height - 48px;
+
+            VerticalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+
+                input := TextInput {
+                    text <=> root.text;
+                    single-line: false;
+                    wrap: word-wrap;
+                    page-height: area.height;
+                    color: Tokens.ink;
+                    selection-background-color: Tokens.ink;
+                    selection-foreground-color: Tokens.on-ink;
+                    font-family: Tokens.font;
+                    font-size: Tokens.text-body;
+                    accessible-role: text-input;
+                    accessible-label: "Description, " + root.count + (root.too-long ? ". It is too long" : "");
+                    accessible-placeholder-text: "Optional. What does it look like?";
+                    edited => { root.edited(); }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        x: 14px;
+        y: parent.height - 30px;
+        width: parent.width - 28px;
+        height: 20px;
+        spacing: 5px;
+
+        Label {
+            horizontal-stretch: 1;
+            text: "Description";
+            accessible-role: none;
+        }
+
+        if root.too-long: Icon {
+            cross-axis-self-alignment: center;
+            size: 14px;
+            glyph: Icons.alert;
+            tint: Tokens.ink;
+        }
+
+        Label {
+            horizontal-stretch: 0;
+            text: root.count;
+            color: root.too-long ? Tokens.ink : Tokens.soft;
+            accessible-role: none;
+        }
+    }
+
+    FocusRing {
+        shown: input.has-focus;
+        radius: root.border-radius;
+        offset: 0px;
+    }
+}
+
+// What happens after the button, one line each.
+component Step inherits Rectangle {
+    in property <string> number;
+    in property <string> title;
+    in property <string> text;
+
+    height: 40px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.number + ". " + root.title + " " + root.text;
+
+    Words {
+        x: 0px;
+        y: 0px;
+        height: 21px;
+        text: root.number;
+        font-weight: Tokens.weight-title;
+        accessible-role: none;
+    }
+
+    Words {
+        x: 23px;
+        y: 0px;
+        width: parent.width - 23px;
+        height: 21px;
+        text: root.title;
+        font-weight: Tokens.weight-strong;
+        overflow: elide;
+        accessible-role: none;
+    }
+
+    Label {
+        x: 23px;
+        y: 21px;
+        width: parent.width - 23px;
+        height: 18px;
+        text: root.text;
+        overflow: elide;
+        accessible-role: none;
+    }
+}
+
+// Where the shared one is on its way. No number: it is behind you.
+component Stop inherits VerticalLayout {
+    in property <string> number;
+    in property <string> title;
+    in property <string> text;
+    // It is not its turn yet.
+    in property <bool> later;
+
+    alignment: start;
+    spacing: 5px;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.title + ". " + root.text;
+
+    HorizontalLayout {
+        height: 23px;
+        spacing: 8px;
+
+        if root.number == "": Icon {
+            cross-axis-self-alignment: center;
+            glyph: Icons.check;
+            tint: Tokens.ink;
+        }
+
+        Words {
+            horizontal-stretch: 1;
+            text: (root.number != "" ? root.number + "  " : "") + root.title;
+            color: root.later ? Tokens.soft : Tokens.ink;
+            font-size: 17px;
+            font-weight: Tokens.weight-title;
+            letter-spacing: -0.2px;
+            accessible-role: none;
+        }
+    }
+
+    Label {
+        text: root.text;
+        wrap: word-wrap;
+        vertical-alignment: top;
+        accessible-role: none;
+    }
+}
+
+// Share: what will be public over the words of it, then what is left to do on GitHub.
+export component ShareScreen inherits StageScreen {
+    function begin() {
+        if (ShareUi.sent) { done.focus(); } else { name.focus(); }
+    }
+    entered => { root.begin(); }
+
+    property <bool> sent: ShareUi.sent;
+    changed sent => { root.begin(); }
+
+    VerticalLayout {
+        alignment: start;
+
+        Head {
+            back: true;
+            title: ShareUi.sent ? "Finish on GitHub" : ShareUi.title;
+            sub: ShareUi.sent ? "The form is open in your browser. Your GitHub name shows there."
+                : Tokens.narrow ? ShareUi.sub-short : ShareUi.sub;
+            sub-icon: !ShareUi.sent && ShareUi.trouble ? Icons.alert : "";
+            sub-strong: !ShareUi.sent && ShareUi.trouble;
+
+            if ShareUi.sent: Button {
+                text: "Open it again";
+                clicked => { ShareUi.open-again(); }
+            }
+
+            done := Button {
+                visible: ShareUi.sent;
+                width: ShareUi.sent ? self.preferred-width : 0px;
+                enabled: ShareUi.sent;
+                kind: ButtonKind.main;
+                text: "Done";
+                clicked => { ShareUi.done(); }
+            }
+
+            if !ShareUi.sent: Button {
+                kind: ButtonKind.main;
+                icon: Icons.link-out;
+                text: "Continue on GitHub";
+                enabled: ShareUi.can-send;
+                tip: ShareUi.send-tip;
+                clicked => { ShareUi.send(); }
+            }
+        }
+    }
+
+    Dock {
+        sheet: true;
+
+        // The words. They stay while the form is open, for the way back.
+        form := Rectangle {
+            property <length> gap: Tokens.narrow ? 20px : 36px;
+            property <length> label: Tokens.narrow ? 78px : 88px;
+            property <length> first: Tokens.narrow ? 296px : 356px;
+            property <length> last: Tokens.narrow ? 288px : 324px;
+            property <length> middle: min(520px, self.width - self.first - self.last - 2 * self.gap);
+            // Between two fields: a line of what is wrong has room there, clear of the ring of a field.
+            property <length> air: (self.height - 112px) / 2;
+            // A small window has too little: some of the space around the dock's content goes to it.
+            property <length> more: Tokens.narrow ? 3px : 0px;
+
+            y: -self.more;
+            height: parent.height + 2 * self.more;
+
+            visible: !ShareUi.sent;
+
+            Words {
+                x: 0px;
+                y: 0px;
+                height: 40px;
+                text: "Name";
+                accessible-role: none;
+            }
+
+            name := Field {
+                x: form.label;
+                y: 0px;
+                width: form.first - form.label;
+                height: 40px;
+                enabled: !ShareUi.sent;
+                name: ShareUi.name-error != "" ? "Name. " + ShareUi.name-error : "Name";
+                text <=> ShareUi.name;
+                edited => { ShareUi.edited(); }
+            }
+
+            Wrong {
+                x: form.label;
+                y: 40px;
+                width: form.first - form.label;
+                height: form.air - 2px;
+                text: ShareUi.name-error;
+            }
+
+            Words {
+                x: 0px;
+                y: 40px + form.air;
+                height: 40px;
+                text: "Your name";
+                accessible-role: none;
+            }
+
+            Field {
+                x: form.label;
+                y: 40px + form.air;
+                width: form.first - form.label;
+                height: 40px;
+                enabled: !ShareUi.sent;
+                name: ShareUi.author-error != "" ? "Your name. " + ShareUi.author-error : "Your name";
+                hint: Tokens.narrow ? "Optional" : "Optional, shown in Presets";
+                text <=> ShareUi.author;
+                edited => { ShareUi.edited(); }
+            }
+
+            Wrong {
+                x: form.label;
+                y: 81px + form.air;
+                width: form.first - form.label;
+                height: form.air - 1px;
+                text: ShareUi.author-error;
+            }
+
+            Words {
+                x: 0px;
+                y: form.height - 32px;
+                height: 32px;
+                text: "Tags";
+                accessible-role: none;
+            }
+
+            if !ShareUi.sent: HorizontalLayout {
+                x: form.label;
+                y: form.height - 32px;
+                width: self.preferred-width;
+                height: 32px;
+                spacing: 4px;
+
+                ToggleChips {
+                    horizontal-stretch: 0;
+                    name: "Tags";
+                    on: Ground.sheet;
+                    choices: ShareUi.chips;
+                    on-now: ShareUi.chips-on;
+                    toggled(i) => { ShareUi.chip-toggled(i); }
+                }
+
+                MenuButton {
+                    kind: ButtonKind.quiet;
+                    small: true;
+                    on: Ground.sheet;
+                    text: Tokens.narrow ? "" : ShareUi.more;
+                    icon: Tokens.narrow ? Icons.dots : "";
+                    tip: "More tags";
+                    rows: ShareUi.tags;
+                    picked(i) => { ShareUi.tag-toggled(i); }
+                }
+            }
+
+            if !ShareUi.sent: Description {
+                x: form.first + form.gap;
+                y: 0px;
+                width: form.middle;
+                height: form.height;
+                text <=> ShareUi.description;
+                count: ShareUi.count;
+                too-long: ShareUi.too-long;
+                edited => { ShareUi.edited(); }
+            }
+
+            for step[i] in [
+                { title: "Your browser opens a filled-in form.", text: "You need a GitHub account to send it." },
+                { title: "A bot checks the preset.", text: "Then a person looks at it." },
+                { title: "Everyone finds it in Presets.", text: "GitHub mails you when it is there." },
+            ]: Step {
+                x: form.first + form.middle + 2 * form.gap;
+                y: i * (form.height - 40px) / 2;
+                width: form.width - self.x;
+                number: i + 1;
+                title: step.title;
+                text: step.text;
+            }
+        }
+
+        if ShareUi.sent: VerticalLayout {
+            alignment: ShareUi.copied ? LayoutAlignment.start : LayoutAlignment.center;
+            spacing: Tokens.low ? 12px : 16px;
+
+            if ShareUi.copied: Band {
+                icon: Icons.copy;
+                text: "This look has too many painted keys for a link, so Lampkey copied it. Paste it into the field \u{201c}Preset\u{201d} with Ctrl+V.";
+                action: "Copy again";
+                clicked => { ShareUi.copy-again(); }
+            }
+
+            HorizontalLayout {
+                spacing: 26px;
+
+                Stop {
+                    title: "Form opened";
+                    text: ShareUi.copied ? "It has the name. The preset is not in it yet." : "It has the name, the words and the preset.";
+                }
+
+                Stop {
+                    number: "2";
+                    title: "Send it";
+                    text: ShareUi.copied ? "Paste the preset, tick the licence and press the button under the form."
+                        : "Tick the licence and press the button under the form. Nothing is public until then.";
+                }
+
+                Stop {
+                    number: "3";
+                    title: "Checks";
+                    later: true;
+                    text: "A bot answers in a few minutes. A person looks at each one, so it can take a while.";
+                }
+
+                Stop {
+                    number: "4";
+                    title: "In Presets";
+                    later: true;
+                    text: "For everyone. GitHub mails you when it is there.";
+                }
+            }
+        }
+    }
+}

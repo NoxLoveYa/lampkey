@@ -113,6 +113,7 @@ pub(super) enum LookAction {
     About,
     Rename,
     Duplicate,
+    Share,
     SaveAsPreset,
     Export,
     Delete,
@@ -121,6 +122,7 @@ pub(super) enum LookAction {
 const OF_A_LOOK: &[LookAction] = &[
     LookAction::Rename,
     LookAction::Duplicate,
+    LookAction::Share,
     LookAction::SaveAsPreset,
     LookAction::Export,
     LookAction::Delete,
@@ -311,6 +313,7 @@ impl App {
                 LookAction::About => ("About this preset", icons.get_info()),
                 LookAction::Rename => ("Rename", icons.get_edit()),
                 LookAction::Duplicate => ("Duplicate", icons.get_copy()),
+                LookAction::Share => ("Share", icons.get_link_out()),
                 LookAction::SaveAsPreset => ("Save as a preset", icons.get_presets()),
                 LookAction::Export => ("Export", icons.get_upload()),
                 LookAction::Delete => ("Delete", icons.get_trash()),
@@ -319,7 +322,8 @@ impl App {
                 text: text.into(),
                 icon,
                 sub: match action {
-                    LookAction::SaveAsPreset => "To share it or start new looks from it",
+                    LookAction::Share => "Put it in Presets for everyone",
+                    LookAction::SaveAsPreset => "To start new looks from it",
                     _ => "",
                 }
                 .into(),
@@ -362,6 +366,7 @@ impl App {
             }
             LookAction::Rename => self.ask_rename_look(id),
             LookAction::Duplicate => self.duplicate_look(id),
+            LookAction::Share => self.share_look(id),
             LookAction::SaveAsPreset => self.ask_save_preset(id),
             LookAction::Export => self.export_look(id),
             LookAction::Delete => self.ask_delete_look(id),

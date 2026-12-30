@@ -393,6 +393,10 @@ fn detail(s: &mut State, key: &str) -> Option<Detail> {
     };
     let can_choose = paints && usable && layout.is_some();
     rows.push((Do::ChooseKeys, can_choose, why_not.to_owned()));
+    if own {
+        let for_all = "Put it in Presets for everyone".to_owned();
+        rows.push((Do::Share, true, for_all));
+    }
     rows.push((Do::Export, preset.is_some(), String::new()));
     if own {
         rows.push((Do::Rename, true, String::new()));

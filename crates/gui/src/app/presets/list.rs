@@ -600,11 +600,6 @@ impl App {
         }
     }
 
-    /// "Share a look": the one on the keyboard is not always one of yours, so My looks has them all.
-    fn share_any(&self) {
-        self.go(Screen::Looks);
-    }
-
     /// A tag on the page of a preset: every preset with that word.
     pub(super) fn browse_word(&self, word: &str) {
         self.show_all(Whose::All);

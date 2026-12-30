@@ -110,7 +110,7 @@ fn the_page_tells_what_a_preset_is() {
     );
     assert_eq!(ui.get_main(), "Use");
     assert!(ui.get_misfit() && ui.get_can_place());
-    let own = [on("Choose keys"), on("Export"), on("Rename"), on("Delete")];
+    let own = ["Choose keys", "Share", "Export", "Rename", "Delete"].map(on);
     assert_eq!(menu(&c), own);
     shot_both("preset-misfit", &c.window);
     resize(900, 600);

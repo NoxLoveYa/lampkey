@@ -27,7 +27,7 @@ pub use crate::preset_builtin::{BUILTIN_LIMIT, builtin, builtin_added};
 pub use crate::preset_map::{KeyMap, MapError, Resolution, ResolveOptions, apply_map, resolve};
 pub use crate::preset_motion::{Motion, motion};
 pub use crate::preset_share::{
-    LOGIN_LINK_LIMIT, SHARE_FORM_URL, ShareLink, is_reserved_author, share_link,
+    LOGIN_LINK_LIMIT, SHARE_FORM_URL, ShareLink, is_reserved_author, same_look, share_link,
 };
 
 /// Largest preset file the app downloads (the index entry's `size` may lower it).

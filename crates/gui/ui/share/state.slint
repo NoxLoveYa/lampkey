@@ -1,0 +1,46 @@
+// Share: a look or a preset of your own goes to GitHub, for everyone.
+
+import { Choice, MenuRow } from "@nuk/nuk.slint";
+
+// What the area shows and asks for; `src/app/share.rs` fills it. See `ui/README.md`.
+export global ShareUi {
+    // Which place of the bar it belongs to: 1 Presets, 2 My looks.
+    in property <int> place: 2;
+    // "Share Night drive".
+    in property <string> title;
+    // What will be public, or why this look can't be shared. The short one is for a narrow window.
+    in property <string> sub;
+    in property <string> sub-short;
+    in property <bool> trouble;
+
+    in-out property <string> name;
+    in property <string> name-error;
+    in-out property <string> author;
+    in property <string> author-error;
+    in-out property <string> description;
+    // "51 of 280".
+    in property <string> count;
+    in property <bool> too-long;
+    callback edited();
+
+    // The tags with a chip, and all of them in the menu.
+    in property <[Choice]> chips;
+    in property <[bool]> chips-on;
+    in property <[MenuRow]> tags;
+    // "More", or how many chosen ones have no chip.
+    in property <string> more;
+    callback chip-toggled(int);
+    callback tag-toggled(int);
+
+    in property <bool> can-send;
+    in property <string> send-tip;
+    callback send();
+
+    // The form is open in the browser.
+    in property <bool> sent;
+    // It was too long for a link: it is on the clipboard.
+    in property <bool> copied;
+    callback open-again();
+    callback copy-again();
+    callback done();
+}

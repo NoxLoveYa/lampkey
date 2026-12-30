@@ -3,9 +3,9 @@
 //! The published file is written anew from the parsed preset, so nothing this build does not know travels with it.
 
 use led_core::{
-    Layer,
     preset::{
         MAX_SLUG_CHARS, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId, is_reserved_author,
+        same_look,
     },
     text::slug,
 };
@@ -75,20 +75,6 @@ pub fn review(body: &str, mut existing: Vec<Checked>) -> Result<Accepted, String
     existing.push(checked);
     fits_index(&existing)?;
     Ok(Accepted { id, preset, file })
-}
-
-/// The same light on the keys: names, author and words do not make another preset of it.
-fn same_look(a: &Preset, b: &Preset) -> bool {
-    let unnamed = |layer: &Layer| Layer {
-        name: String::new(),
-        ..layer.clone()
-    };
-    a.brightness == b.brightness
-        && a.layers.len() == b.layers.len()
-        && a.layers
-            .iter()
-            .zip(&b.layers)
-            .all(|(a, b)| unnamed(a) == unnamed(b))
 }
 
 /// The slug of the name, or `preset`; a taken one gets `-2`, `-3` and so on. A number, not a refusal: names are

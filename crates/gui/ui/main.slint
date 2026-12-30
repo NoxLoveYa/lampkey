@@ -42,13 +42,16 @@ import { PresetDialogs } from "preset/dialogs.slint";
 import { MatchUi } from "match/state.slint";
 import { MatchScreen } from "match/view.slint";
 import { MatchDialogs } from "match/dialogs.slint";
+import { ShareUi } from "share/state.slint";
+import { ShareScreen } from "share/view.slint";
+import { ShareDialogs } from "share/dialogs.slint";
 import { KeyboardUi } from "keyboard/state.slint";
 import { KeyboardScreen } from "keyboard/view.slint";
 import { KeyboardDialogs } from "keyboard/dialogs.slint";
 import { ProfileToast } from "keyboard/profile-toast.slint";
 
 // The structs and enums an exported global uses are exported with it.
-export { LightingUi, LooksUi, SettingsUi, CustomiseUi, KeysUi, LayersUi, PickerUi, PresetsUi, PresetUi, MatchUi, KeyboardUi }
+export { LightingUi, LooksUi, SettingsUi, CustomiseUi, KeysUi, LayersUi, PickerUi, PresetsUi, PresetUi, MatchUi, ShareUi, KeyboardUi }
 export { Tokens, Icons, LedIcons, Shell, Nav, Screen, Stage, BoardKey, Covers, CardMenu, FocusMode, MenuRow }
 export { LayerRole, RoleArt, RoleWord }
 // What `nuk::glue!` and the lines above every screen need.
@@ -95,6 +98,7 @@ export component MainWindow inherits AppWindow {
     if Nav.screen == Screen.presets: PresetsScreen { }
     if Nav.screen == Screen.preset: PresetScreen { }
     if Nav.screen == Screen.match: MatchScreen { }
+    if Nav.screen == Screen.share: ShareScreen { }
     if Nav.screen == Screen.keyboard: KeyboardScreen { }
 
     // Where the messages are, and above one that is there.
@@ -115,4 +119,5 @@ export component MainWindow inherits AppWindow {
     PresetsDialogs { }
     PresetDialogs { }
     MatchDialogs { }
+    ShareDialogs { }
 }

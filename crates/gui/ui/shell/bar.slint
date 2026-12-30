@@ -1,6 +1,7 @@
 import { Bar as KitBar, Button, ButtonKind, Icons } from "@nuk/nuk.slint";
 import { KeyboardButton, TachyonPill } from "../keyboard/button.slint";
 import { KeyboardUi } from "../keyboard/state.slint";
+import { ShareUi } from "../share/state.slint";
 import { Nav, Screen } from "state.slint";
 
 // The top of the window: the three places, the keyboard and settings.
@@ -14,6 +15,7 @@ export component Bar inherits KitBar {
             || Nav.screen == Screen.keys || Nav.screen == Screen.picker ? 0
         : Nav.screen == Screen.presets || Nav.screen == Screen.preset || Nav.screen == Screen.match ? 1
         : Nav.screen == Screen.looks ? 2
+        : Nav.screen == Screen.share ? ShareUi.place
         : -1;
     picked(i) => { Nav.go(i == 0 ? Screen.lighting : i == 1 ? Screen.presets : Screen.looks); }
 

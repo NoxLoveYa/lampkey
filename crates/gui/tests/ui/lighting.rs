@@ -385,6 +385,7 @@ fn the_title_menu_does_what_the_cards_of_my_looks_do() {
         [
             "Rename",
             "Duplicate",
+            "Share",
             "Save as a preset",
             "Export",
             "Delete"
@@ -418,7 +419,7 @@ fn the_title_menu_does_what_the_cards_of_my_looks_do() {
     *c.host.save_to.borrow_mut() = Some(c.files().join("out.json"));
     nav(window).invoke_go(Screen::Customise);
     c.pump();
-    c.app.look_menu_picked(3);
+    c.app.look_menu_picked(4);
     assert!(c.files().join("out.json").exists());
     assert_eq!(c.host.suggested.borrow().len(), 1);
 }
@@ -788,6 +789,7 @@ fn the_title_menu_is_on_customise_and_layers_too() {
     let expected = [
         "Rename",
         "Duplicate",
+        "Share",
         "Save as a preset",
         "Export",
         "Delete",

@@ -62,6 +62,7 @@ mod preview;
 mod sdk;
 mod session;
 mod settings;
+mod share;
 mod shell;
 mod stage;
 mod switches;
@@ -232,6 +233,7 @@ pub(crate) struct State {
     pub paint: paint::PaintState,
     pub effects: effects::PickerState,
     pub looks: looks::LooksState,
+    pub share: share::ShareState,
     /// The areas `presets` and `preset`; `match` has `mapping`.
     pub presets: presets::PresetsState,
     /// With `check` and the controllers `switches` and `sdk` of `App`.
@@ -351,6 +353,7 @@ impl App {
                 paint: paint::PaintState::default(),
                 effects: effects::PickerState::default(),
                 looks: looks::LooksState::default(),
+                share: share::ShareState::default(),
                 presets: presets::PresetsState::default(),
                 keyboard: devices::KeyboardState::default(),
                 settings: Settings::default(),

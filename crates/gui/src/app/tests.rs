@@ -80,6 +80,9 @@ impl Host for Computer {
     fn open_url(&self, _: &str) -> io::Result<()> {
         Ok(())
     }
+    fn copy_text(&self, _: &str) -> io::Result<()> {
+        Ok(())
+    }
     fn autostart(&self) -> Option<bool> {
         None
     }

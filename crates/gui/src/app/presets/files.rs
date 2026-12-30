@@ -24,6 +24,7 @@ pub(in crate::app) enum Do {
     Keep,
     AddLayer,
     ChooseKeys,
+    Share,
     Export,
     Rename,
     Delete,
@@ -39,6 +40,7 @@ impl Do {
             Do::Keep => ("Save to My looks", icons.get_bookmark()),
             Do::AddLayer => ("Add as a layer", icons.get_layers()),
             Do::ChooseKeys => ("Choose keys", own.get_kbd()),
+            Do::Share => ("Share", icons.get_link_out()),
             Do::Export => ("Export", icons.get_upload()),
             Do::Rename => ("Rename", icons.get_edit()),
             Do::Delete => ("Delete", icons.get_trash()),
@@ -80,6 +82,7 @@ impl App {
             }
             (Do::AddLayer, Some(preset)) => self.add_as_layer(preset),
             (Do::ChooseKeys, _) => self.choose_keys(),
+            (Do::Share, Some(_)) => self.share_own(&entry.key),
             (Do::Export, Some(preset)) => {
                 self.write_preset_file(preset);
             }

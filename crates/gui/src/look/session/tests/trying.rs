@@ -94,7 +94,8 @@ fn it_is_taken_back_also_when_it_was_only_on_its_way() {
 
 #[test]
 fn every_other_choice_ends_it() {
-    let choices: [(&str, fn(&mut Rig)); 4] = [
+    type Choose = fn(&mut Rig);
+    let choices: [(&str, Choose); 4] = [
         ("a look", |rig| rig.use_look("B")),
         ("a preset", |rig| rig.use_preset(CANDY)),
         ("the tray", |rig| {

@@ -45,6 +45,7 @@ fn a_look_is_renamed_and_deleted_without_going_on_the_keyboard() {
         "Customise",
         "Rename",
         "Duplicate",
+        "Share",
         "Save as a preset",
         "Export",
         "Delete",

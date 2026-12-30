@@ -77,6 +77,20 @@ pub fn is_reserved_author(author: &str) -> bool {
     folded == "lampkey"
 }
 
+/// The same light on the keys: names, author and words do not make another preset of it. The bot refuses a second one.
+pub fn same_look(a: &Preset, b: &Preset) -> bool {
+    let unnamed = |layer: &Layer| Layer {
+        name: String::new(),
+        ..layer.clone()
+    };
+    a.brightness == b.brightness
+        && a.layers.len() == b.layers.len()
+        && a.layers
+            .iter()
+            .zip(&b.layers)
+            .all(|(a, b)| unnamed(a) == unnamed(b))
+}
+
 /// The plain letter `c` looks like, `None` for what reads as a gap.
 fn fold(c: char) -> Option<char> {
     // Full-width forms sit at a fixed distance from ASCII.
