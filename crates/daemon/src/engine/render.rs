@@ -1,13 +1,13 @@
 //! Keeps the keyboards showing the effective profile (the draft when one is live, else the saved active profile):
 //! builds one scene per keyboard, renders when a scene is due, applies brightness and the board's switch correction,
 //! sends, feeds the preview, and
-//! decides when Raw Input is wanted. The only timer the engine owns besides the USB retry is the earliest due
+//! decides what is needed of the keys. The only timer the engine owns besides the USB retry is the earliest due
 //! time of an animated scene; a static profile has none.
 
 use std::time::{Duration, Instant};
 
 use led_core::{DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event};
-use platform::raw_input::should_register;
+use platform::raw_input::KeyNeeds;
 
 use super::{
     Engine,
@@ -259,8 +259,15 @@ impl Engine {
     /// A key went down or up (already without key repeat). Reactive effects get it with the engine's time; the
     /// preview gets the keys that are down. Nothing is kept or logged.
     pub(super) fn on_key(&mut self, key: KeyId, state: KeyState) {
-        if !self.input.registered {
+        if !self.input.needs.any() {
             return; // an event that was already on its way when the registration ended
+        }
+        // For the Caps Lock light alone the window names no other key; one may still be on its way from before.
+        if !self.input.needs.every_key && key != KeyId::CapsLock {
+            if state == KeyState::Down {
+                self.on_press();
+            }
+            return;
         }
         if key == KeyId::CapsLock {
             if self.caps_shown() {
@@ -390,8 +397,8 @@ impl Engine {
         self.scenes.keys().cloned().collect()
     }
 
-    /// Raw Input is registered only while an effect on a connected keyboard reads keys, the Caps Lock light is on or
-    /// someone watches the preview.
+    /// Every key is needed while an effect on a connected keyboard reads keys or someone watches the preview, and
+    /// Caps Lock while a board can show its light. Raw Input is registered only while either holds.
     /// A board in a layout check or a calibration shows no effect, so it needs none.
     pub(super) fn update_input(&mut self) {
         let caps_needs = self.caps_shown();
@@ -405,17 +412,20 @@ impl Engine {
                     .is_some_and(|live| live.check.is_none() && live.calibration.is_none())
                 && self.scenes.get(&d.id).is_some_and(|scene| scene.listens)
         });
-        let want = should_register(effect_needs || caps_needs, self.preview.has_clients());
-        if want == self.input.registered {
+        let needs = KeyNeeds {
+            every_key: effect_needs || self.preview.has_clients(),
+            caps_lock: caps_needs,
+        };
+        if needs == self.input.needs {
             return;
         }
-        self.input.registered = want;
-        if !want {
+        let before = std::mem::replace(&mut self.input.needs, needs);
+        if !needs.every_key && (before.every_key || !needs.any()) {
             // No release will be heard any more: a key held now must not stay lit when its board comes back.
             self.release_keys();
             self.push_previews();
         }
-        self.host.input_registered(want);
+        self.host.input_needs(needs);
     }
 
     /// Whether a connected board can show the Caps Lock light now. One in a layout check or a calibration cannot.

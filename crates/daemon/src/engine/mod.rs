@@ -45,6 +45,7 @@ use led_core::{
     settings::OnExit,
 };
 use platform::{
+    raw_input::KeyNeeds,
     system_events::{PowerEvent, UsbEvent, UsbId},
     tray::TrayModel,
 };
@@ -111,6 +112,8 @@ enum Command {
     ClientGone(u64),
     /// A key went down or up (key repeat is already dropped).
     Key(KeyId, KeyState),
+    /// Some key went down: all that is told of a key that nothing needs to know.
+    Press,
     Power(PowerEvent),
     /// The tray's install item: tells the open GUIs to show provider's consent dialog. `reply`: someone was told.
     OpenInstall {
@@ -173,6 +176,10 @@ impl EngineHandle {
 
     pub fn key(&self, key: KeyId, state: KeyState) {
         let _ = self.tx.send(Command::Key(key, state));
+    }
+
+    pub fn pressed(&self) {
+        let _ = self.tx.send(Command::Press);
     }
 
     pub fn power(&self, event: PowerEvent) {
@@ -298,7 +305,7 @@ impl Bus {
 /// Raw Input as the engine last asked for it.
 #[derive(Default)]
 struct InputState {
-    registered: bool,
+    needs: KeyNeeds,
     /// Keys physically down, from the events since the registration.
     down: BTreeSet<KeyId>,
     /// When the keys down are asked about next; stale while none is.
@@ -475,6 +482,10 @@ impl Engine {
                 Command::ClientGone(id) => self.client_gone(id),
                 Command::Key(key, state) => {
                     self.on_key(key, state);
+                    continue;
+                }
+                Command::Press => {
+                    self.on_press();
                     continue;
                 }
                 Command::Power(event) => self.on_power(event),

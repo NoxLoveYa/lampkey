@@ -8,7 +8,7 @@ use std::cell::RefCell;
 
 use effects::{FrameCtx, Next};
 use led_core::{Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit};
-use platform::system_events::PowerEvent;
+use platform::{raw_input::KeyNeeds, system_events::PowerEvent};
 
 use super::*;
 use crate::engine::{
@@ -531,6 +531,56 @@ fn caps_lock_is_checked_only_while_a_board_can_show_the_light() {
         r.host.caps.store(false, std::sync::atomic::Ordering::SeqCst);
         r.wait_for("the checks after the pause", |r| r.colors("A") == look);
     }
+}
+
+fn needs(r: &Rig) -> (bool, bool) {
+    let KeyNeeds {
+        every_key,
+        caps_lock,
+    } = *r.host.needs.lock().unwrap();
+    (every_key, caps_lock)
+}
+
+#[test]
+fn only_an_effect_or_the_preview_asks_for_every_key() {
+    let (r, _) = caps_board();
+    set_settings(&r, |s| s.caps_light = true);
+    assert_eq!(needs(&r), (false, true));
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    assert_eq!(needs(&r), (true, true));
+    r.engine.key(KeyId::KeyA, KeyState::Down);
+    assert_eq!(r.req(Request::Unsubscribe(Topic::Preview)), Response::Ok);
+    assert_eq!(needs(&r), (false, true));
+
+    // The release of A is not heard now: it is not held for ever.
+    r.events();
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    assert_eq!(previews(&r).last().unwrap().1, []);
+    assert_eq!(registrations(&r), [true], "registered all along");
+}
+
+#[test]
+fn a_board_in_a_calibration_cannot_show_the_light() {
+    let (r, at) = caps_board();
+    set_settings(&r, |s| s.caps_light = true);
+    let mut lit = r.colors("A");
+    lit[at] = Settings::default().caps_color;
+    let id = Rig::id("A");
+    let show = Request::ShowCalibration {
+        device: id.clone(),
+        pattern: CalibrationPattern::Uniform { uv: [0.3, 0.3] },
+        plain: Vec::new(),
+    };
+    assert_eq!(r.req(show), Response::Ok);
+    assert_eq!(needs(&r), (false, false));
+    r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+    press(&r, KeyId::CapsLock);
+    assert_eq!(
+        r.req(Request::EndCalibration { device: id }),
+        Response::Ok
+    );
+    assert_eq!(needs(&r), (false, true));
+    assert_eq!(r.colors("A"), lit);
 }
 
 #[test]

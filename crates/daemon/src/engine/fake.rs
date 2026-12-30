@@ -17,7 +17,10 @@ use led_core::{
     ProviderError, Rgb, Settings,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
-use platform::tray::{Notice, TrayModel};
+use platform::{
+    raw_input::KeyNeeds,
+    tray::{Notice, TrayModel},
+};
 use sha2::{Digest, Sha256};
 
 pub const VID: u16 = 0xF00D;
@@ -455,7 +458,10 @@ impl Host for NoHost {}
 /// A host that records what the engine asked of it.
 #[derive(Default)]
 pub struct RecordingHost {
+    /// Each time Raw Input was registered (`true`) or removed.
     pub input: Mutex<Vec<bool>>,
+    /// What was asked for last.
+    pub needs: Mutex<KeyNeeds>,
     pub held_checks: Mutex<usize>,
     pub fine_timer: Mutex<Vec<bool>>,
     pub tray: Mutex<Vec<TrayModel>>,
@@ -467,8 +473,12 @@ pub struct RecordingHost {
 }
 
 impl Host for RecordingHost {
-    fn input_registered(&self, on: bool) {
-        self.input.lock().unwrap().push(on);
+    fn input_needs(&self, needs: KeyNeeds) {
+        *self.needs.lock().unwrap() = needs;
+        let mut input = self.input.lock().unwrap();
+        if input.last().copied().unwrap_or(false) != needs.any() {
+            input.push(needs.any());
+        }
     }
 
     fn check_held_keys(&self) {
