@@ -163,6 +163,18 @@ impl Correction {
         }
         scale_by(&mut frame[done..], base);
     }
+
+    /// [`Self::apply`] with a brightness of its own for each key, on top of `brightness`.
+    pub fn apply_each(&self, frame: &mut [Rgb], brightness: f32, levels: &[f32]) {
+        let mut own = self.per_key.iter().peekable();
+        for (i, (light, level)) in frame.iter_mut().zip(levels).enumerate() {
+            let gains = own.next_if(|(at, _)| *at == i).map_or(self.base, |k| k.1);
+            scale_by(
+                std::slice::from_mut(light),
+                factors(brightness * level, gains),
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -194,6 +206,19 @@ mod tests {
             c.apply(&mut f, 1.0);
             assert_eq!(f, frame);
         }
+    }
+
+    #[test]
+    fn with_equal_levels_apply_each_is_apply() {
+        let layout = layout(5);
+        let mut s = setting(from_uv([0.3, 0.3]));
+        s.keys.insert(layout.keys[2].id, ks(from_uv([0.2, 0.4])));
+        let c = Correction::new(Some(&s), &layout);
+        let frame: Vec<Rgb> = (0..5).map(|i| Rgb::new(i * 60, 255 - i * 10, 90)).collect();
+        let (mut all, mut each) = (frame.clone(), frame);
+        c.apply(&mut all, 0.4);
+        c.apply_each(&mut each, 0.8, &[0.5; 5]);
+        assert_eq!(all, each);
     }
 
     #[test]

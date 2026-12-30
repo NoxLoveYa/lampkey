@@ -10,7 +10,7 @@ use led_core::{
     Settings,
     device::Topic,
     ipc::Request,
-    settings::{LogLevel, OnExit, Theme},
+    settings::{LogLevel, OnExit, SleepEffect, Theme},
 };
 use slint::{ComponentHandle, Model as _, platform::Key};
 
@@ -53,6 +53,22 @@ fn every_setting_goes_to_the_daemon() {
     assert_eq!(ui.get_fps(), 2, "the control shows the pick at once");
     ui.invoke_rest_toggled(false);
     ui.invoke_exit_picked(1);
+    ui.invoke_sleep_toggled(true);
+    ui.invoke_dim_picked(2);
+    ui.invoke_off_picked(5);
+    ui.invoke_effect_picked(3);
+    assert_eq!(ui.get_effect(), 3);
+    assert!(!ui.get_wake_mouse() && !ui.get_wake_screen() && ui.get_wake_unlock());
+    ui.invoke_wake_mouse_toggled(true);
+    ui.invoke_wake_screen_toggled(true);
+    ui.invoke_wake_unlock_toggled(false);
+    assert!(ui.get_wake_mouse() && ui.get_wake_screen() && !ui.get_wake_unlock());
+    assert_eq!((ui.get_sleep(), ui.get_dim(), ui.get_off()), (true, 2, 5));
+    ui.set_dialog(SettingsDialog::Sleep);
+    settle();
+    shot("settings-sleep");
+    press_key(window, Key::Escape);
+    assert_eq!(ui.get_dialog(), SettingsDialog::None);
     ui.invoke_caps_light_toggled(true);
     assert!(ui.get_caps_light());
     ui.invoke_caps_colour_edited(slint::Color::from_rgb_u8(0, 200, 255));
@@ -75,6 +91,9 @@ fn every_setting_goes_to_the_daemon() {
     });
     assert_eq!(first_fps, Some(60), "the pick goes out at once, not later");
     let s = c.fake.borrow().settings.clone();
+    assert_eq!((s.sleep, s.dim_after, s.off_after), (true, 2, 15));
+    assert_eq!(s.sleep_effect, SleepEffect::Key);
+    assert!(s.wake_mouse && s.wake_screen && !s.wake_unlock);
     assert!(s.caps_light);
     assert_eq!(s.caps_color, led_core::Rgb::new(0, 200, 255));
     assert_eq!(

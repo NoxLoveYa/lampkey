@@ -13,7 +13,7 @@
 //! reader's thread, and again when it is handled. The window hears of locks, session switches and the display itself.
 //! When a refused report or such a notice leaves them shut, it asks a few times more, as no other may follow.
 
-use std::{collections::BTreeMap, io};
+use std::{collections::BTreeMap, io, time::Duration};
 
 use led_core::{KeyId, KeyState};
 
@@ -31,8 +31,32 @@ pub fn caps_lock_on() -> bool {
     false
 }
 
-/// Raw Input is registered only while a reactive layer is active, the Caps Lock light is on or a GUI shows the live
-/// preview.
+/// How long ago this session last had any input, from a keyboard or a mouse. It says neither what it was nor where.
+pub fn idle() -> Option<Duration> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::{
+            System::SystemInformation::GetTickCount,
+            UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+        };
+        let mut last = LASTINPUTINFO {
+            cbSize: size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        // SAFETY: `last` lives through the call and says its size.
+        if unsafe { GetLastInputInfo(&mut last) } == 0 {
+            return None;
+        }
+        // SAFETY: takes nothing. Both count milliseconds in 32 bits, which start over after 49 days.
+        let now = unsafe { GetTickCount() };
+        Some(Duration::from_millis(now.wrapping_sub(last.dwTime).into()))
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// Raw Input is registered only while a reactive layer is active, the Caps Lock light or the sleep mode is on, or a
+/// GUI shows the live preview.
 pub fn should_register(needs_input: bool, preview_subscribed: bool) -> bool {
     needs_input || preview_subscribed
 }

@@ -74,6 +74,7 @@ impl Rig {
             config.settings_file = Some(cfg.join("settings.json"));
             config.host = host.clone();
             config.held_check = Duration::from_millis(5);
+            config.sleep_unit = Duration::from_millis(150);
             if let Some(renderer) = renderer {
                 config.renderer = renderer;
             }

@@ -10,7 +10,7 @@ use led_core::{DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event};
 use platform::raw_input::should_register;
 
 use super::{
-    Engine,
+    Engine, Sleep,
     devices::send_frame,
     scene::{REACTIVE_FPS, Scene, interval},
 };
@@ -29,7 +29,27 @@ impl Engine {
     }
 
     pub(super) fn paused(&self) -> bool {
-        self.profiles.settings().pause_when_locked && (self.pause.locked || self.pause.display_off)
+        // Dark: nothing moves, but for a window that shows the picture.
+        (self.sleep.dark() && self.preview.clients.is_empty())
+            || self.profiles.settings().pause_when_locked
+                && (self.pause.locked || self.pause.display_off)
+    }
+
+    pub(super) fn update_sleep(&mut self) {
+        let held = !self.input.down.is_empty();
+        let now = Instant::now();
+        if self.next_mouse_ask().is_some_and(|at| at <= now) {
+            self.sleep.answered(self.host.idle(), now);
+        }
+        self.sleep.update(self.profiles.settings(), held, now);
+    }
+
+    /// When the host is asked whether the mouse moved. Not while the session is locked or the display is off.
+    pub(super) fn next_mouse_ask(&self) -> Option<Instant> {
+        if self.pause.locked || self.pause.display_off {
+            return None;
+        }
+        self.sleep.next_ask(self.profiles.settings())
     }
 
     /// Profile brightness times the global one.
@@ -68,9 +88,9 @@ impl Engine {
             self.render_all();
         }
         self.was_paused = paused;
-        let factor = self.factor();
-        if factor != self.factor_sent {
-            self.factor_sent = factor;
+        let shown = (self.factor(), self.sleep.steps());
+        if shown != self.factor_sent {
+            self.factor_sent = shown;
             self.rescale_all();
         }
         self.resend_unsent();
@@ -163,6 +183,9 @@ impl Engine {
     /// level off for the motion. The scene's own frame (`raw`, the preview) stays as authored.
     pub(super) fn send_scene(&mut self, id: &DeviceId) {
         let factor = self.factor();
+        let fading = self.sleep.fading();
+        let effect = self.profiles.settings().sleep_effect;
+        let woke = self.sleep.woke();
         let Some(scene) = self.scenes.get_mut(id) else {
             return;
         };
@@ -173,8 +196,20 @@ impl Engine {
             return;
         };
         let mut frame = self.caps.over(&scene.raw, scene.caps_lock);
-        live.correction.apply(frame.as_mut_slice(), factor);
-        let still = scene.still();
+        // The middle one of the lights of a space bar.
+        let woke = woke.and_then(|key| {
+            let lights = scene.keys.iter().enumerate();
+            let its: Vec<usize> = lights
+                .filter(|(_, k)| **k == key || k.base() == key)
+                .map(|(i, _)| i)
+                .collect();
+            its.get(its.len() / 2).copied()
+        });
+        let levels = scene.levels.at(&self.sleep, effect, woke);
+        live.correction
+            .apply_each(frame.as_mut_slice(), factor, levels);
+        // A fade moves too, so the provider may smooth its steps.
+        let still = scene.still() && !fading;
         if live.frame.as_ref() == Some(&frame) && !live.unsent && !(still && scene.sent_moving) {
             log::debug!("{id}: frame unchanged, not written");
             return;
@@ -257,6 +292,9 @@ impl Engine {
     pub(super) fn on_key(&mut self, key: KeyId, state: KeyState) {
         if !self.input.registered {
             return; // an event that was already on its way when the registration ended
+        }
+        if self.sleep.seen(Instant::now(), Some(key)) {
+            self.reconcile();
         }
         if key == KeyId::CapsLock {
             self.caps.moved();
@@ -373,8 +411,8 @@ impl Engine {
         self.scenes.keys().cloned().collect()
     }
 
-    /// Raw Input is registered only while an effect on a connected keyboard reads keys, the Caps Lock light is on or
-    /// someone watches the preview.
+    /// Raw Input is registered only while an effect on a connected keyboard reads keys, the Caps Lock light or the
+    /// sleep mode is on, or someone watches the preview.
     /// A board in a layout check or a calibration shows no effect, so it needs none.
     pub(super) fn update_input(&mut self) {
         let effect_needs = self.devices.iter().any(|d| {
@@ -392,7 +430,15 @@ impl Engine {
                         .get(&d.id)
                         .is_some_and(|s| s.caps_lock.is_some())
             });
-        let want = should_register(effect_needs || caps_needs, self.preview.has_clients());
+        let sleep_needs = Sleep::wanted(self.profiles.settings())
+            && self
+                .devices
+                .iter()
+                .any(|d| d.connected() && d.live.is_some());
+        let want = should_register(
+            effect_needs || caps_needs || sleep_needs,
+            self.preview.has_clients(),
+        );
         if want == self.input.registered {
             return;
         }
@@ -432,6 +478,15 @@ impl Engine {
             SessionUnlocked => self.pause.locked = false,
             DisplayOff => self.pause.display_off = true,
             DisplayOn => self.pause.display_off = false,
+        }
+        let settings = self.profiles.settings();
+        let wakes = match event {
+            SessionUnlocked => settings.wake_unlock,
+            DisplayOn => settings.wake_screen,
+            SessionLocked | DisplayOff => false,
+        };
+        if wakes {
+            self.sleep.seen(Instant::now(), None);
         }
         // Win+L, Ctrl+Alt+Del and the like: key releases are not delivered while the other desktop has the keyboard.
         if matches!(event, SessionLocked | SessionUnlocked) {

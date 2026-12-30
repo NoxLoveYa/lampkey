@@ -440,6 +440,7 @@ pub fn spawn_engine_with(
         },
         calibration_idle: super::CALIBRATION_IDLE,
         held_check: super::HELD_CHECK,
+        sleep_unit: super::SLEEP_UNIT,
         renderer: super::test_renderer::renderer,
         host: Arc::new(NoHost),
     };
@@ -461,6 +462,9 @@ pub struct RecordingHost {
     pub tray: Mutex<Vec<TrayModel>>,
     pub settings: Mutex<Vec<Settings>>,
     pub caps: AtomicBool,
+    /// How long ago the mouse moved, whenever it is asked.
+    pub idle: Mutex<Option<Duration>>,
+    pub idle_asked: Mutex<usize>,
     pub notices: Mutex<Vec<Notice>>,
 }
 
@@ -475,6 +479,11 @@ impl Host for RecordingHost {
 
     fn caps_lock(&self) -> bool {
         self.caps.load(Ordering::SeqCst)
+    }
+
+    fn idle(&self) -> Option<Duration> {
+        *self.idle_asked.lock().unwrap() += 1;
+        *self.idle.lock().unwrap()
     }
 
     fn fine_timer(&self, on: bool) {

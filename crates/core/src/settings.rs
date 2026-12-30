@@ -7,6 +7,24 @@ use crate::color::Rgb;
 /// Frame rates a profile or the cap may use.
 pub const FPS_CHOICES: [u8; 3] = [15, 30, 60];
 
+/// Minutes without a key after which the keyboards dim or go dark. 0: never.
+pub const IDLE_CHOICES: [u8; 8] = [0, 1, 2, 5, 10, 15, 30, 60];
+
+/// How the light goes and comes when the keyboards sleep and wake. It comes back the way it went, but for `Key`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SleepEffect {
+    /// Every key at once.
+    #[default]
+    Fade,
+    /// Goes from the edges to the center.
+    Center,
+    /// Goes from the top row to the bottom one.
+    TopDown,
+    /// Goes everywhere at once, and comes back from the key that was pressed.
+    Key,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OnExit {
@@ -56,6 +74,19 @@ pub struct Settings {
     pub caps_light: bool,
     /// What it is lit in.
     pub caps_color: Rgb,
+    /// The keyboards sleep when no key was pressed for a while: they go dim, then dark.
+    pub sleep: bool,
+    /// Minutes without a key until the light goes dim: one of [`IDLE_CHOICES`].
+    pub dim_after: u8,
+    /// Minutes without a key until the light goes out: one of [`IDLE_CHOICES`].
+    pub off_after: u8,
+    pub sleep_effect: SleepEffect,
+    /// The mouse brings the light back too, and keeps it. A key always does.
+    pub wake_mouse: bool,
+    /// The display brings it back when it turns on.
+    pub wake_screen: bool,
+    /// Unlocking the session does.
+    pub wake_unlock: bool,
 }
 
 impl Default for Settings {
@@ -71,6 +102,13 @@ impl Default for Settings {
             theme: Theme::Dark,
             caps_light: false,
             caps_color: Rgb::new(0xff, 0x2a, 0x2a),
+            sleep: false,
+            dim_after: 5,
+            off_after: 10,
+            sleep_effect: SleepEffect::Fade,
+            wake_mouse: false,
+            wake_screen: false,
+            wake_unlock: true,
         }
     }
 }
@@ -81,6 +119,8 @@ pub enum SettingsError {
     FpsCap(u8),
     #[error("brightness {0} must be between 0 and 1")]
     Brightness(f32),
+    #[error("{0} minutes is not one of the idle times")]
+    Idle(u8),
 }
 
 impl Settings {
@@ -101,7 +141,14 @@ impl Settings {
             log_level,
             theme,
             caps_light,
-            caps_color
+            caps_color,
+            sleep,
+            dim_after,
+            off_after,
+            sleep_effect,
+            wake_mouse,
+            wake_screen,
+            wake_unlock
         )
     }
 
@@ -111,6 +158,11 @@ impl Settings {
         }
         if !(0.0..=1.0).contains(&self.brightness) {
             return Err(SettingsError::Brightness(self.brightness));
+        }
+        for minutes in [self.dim_after, self.off_after] {
+            if !IDLE_CHOICES.contains(&minutes) {
+                return Err(SettingsError::Idle(minutes));
+            }
         }
         Ok(())
     }
@@ -138,6 +190,10 @@ mod tests {
         assert_eq!(s.brightness, 1.0);
         assert!(s.pause_when_locked);
         assert!(!s.dont_ask_sdk_install, "a file from before M3 asks again");
+        assert_eq!(
+            (s.wake_mouse, s.wake_screen, s.wake_unlock),
+            (false, false, true)
+        );
         assert!(serde_json::from_str::<Settings>(r#"{"theme":"neon"}"#).is_err());
     }
 
@@ -163,5 +219,7 @@ mod tests {
             Err(SettingsError::Brightness(_))
         ));
         assert_eq!(bad(&|s| s.brightness = 0.0), Ok(()));
+        assert_eq!(bad(&|s| s.off_after = 7), Err(SettingsError::Idle(7)));
+        assert_eq!(bad(&|s| s.dim_after = 5), Ok(()));
     }
 }

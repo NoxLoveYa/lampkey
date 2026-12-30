@@ -1,6 +1,6 @@
 //! The engine's `Host` in the real process: Raw Input on the main thread, the tray, and the logger.
 
-use std::sync::Mutex;
+use std::{sync::Mutex, time::Duration};
 
 use led_core::{Settings, settings::LogLevel};
 use log::LevelFilter;
@@ -69,6 +69,10 @@ impl Host for SystemHost {
 
     fn caps_lock(&self) -> bool {
         platform::raw_input::caps_lock_on()
+    }
+
+    fn idle(&self) -> Option<Duration> {
+        platform::raw_input::idle()
     }
 
     fn fine_timer(&self, on: bool) {

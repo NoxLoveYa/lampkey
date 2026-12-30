@@ -1,6 +1,8 @@
 //! What the engine asks of the rest of the process: Raw Input on or off, the tray's text and menu, the logger.
 //! The engine thread calls these, so they must return quickly and never wait on the engine.
 
+use std::time::Duration;
+
 use led_core::Settings;
 use platform::tray::{Notice, TrayModel};
 
@@ -15,6 +17,11 @@ pub trait Host: Send + Sync {
     /// Whether Caps Lock is on.
     fn caps_lock(&self) -> bool {
         false
+    }
+
+    /// How long ago the user last used a keyboard or the mouse. `None`: nothing here can tell.
+    fn idle(&self) -> Option<Duration> {
+        None
     }
 
     /// A timer is armed (`true`) or not: the finer clock tick is wanted only while one is. Called only when the

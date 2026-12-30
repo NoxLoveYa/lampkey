@@ -1,5 +1,37 @@
-import { Dialog } from "@nuk/nuk.slint";
+import { Choice, Dialog, Ground, Segments, Switch, Words } from "@nuk/nuk.slint";
+import { Tokens } from "../tokens.slint";
 import { SettingsDialog, SettingsUi } from "state.slint";
+
+// A choice of the sleep mode. By itself how long until something happens: the places are those of `IDLE_CHOICES`.
+component SleepChoice inherits VerticalLayout {
+    in property <string> title;
+    in property <[Choice]> choices: [
+        { text: "Never" }, { text: "1" }, { text: "2" }, { text: "5" }, { text: "10" }, { text: "15" },
+        { text: "30" }, { text: "60" },
+    ];
+    in property <int> current;
+    callback picked(int);
+
+    padding-top: 16px;
+    spacing: 8px;
+
+    Words {
+        text: root.title;
+        font-weight: Tokens.weight-strong;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+
+        Segments {
+            name: root.title;
+            on: Ground.pop;
+            choices: root.choices;
+            current: root.current;
+            picked(i) => { root.picked(i); }
+        }
+    }
+}
 
 // The dialogs of the area, over every screen.
 export component SettingsDialogs inherits Rectangle {
@@ -13,5 +45,68 @@ export component SettingsDialogs inherits Rectangle {
             SettingsUi.reset();
         }
         cancelled => { SettingsUi.dialog = SettingsDialog.none; }
+    }
+
+    Dialog {
+        open: SettingsUi.dialog == SettingsDialog.sleep;
+        wide: true;
+        title: "Sleep mode";
+        text: "In minutes without use. A key always brings the light back.";
+        main: "Done";
+        cancel: "";
+        accepted => { SettingsUi.dialog = SettingsDialog.none; }
+        cancelled => { SettingsUi.dialog = SettingsDialog.none; }
+
+        SleepChoice {
+            title: "Dim the light after";
+            current: SettingsUi.dim;
+            picked(i) => { SettingsUi.dim-picked(i); }
+        }
+
+        SleepChoice {
+            title: "Turn it off after";
+            current: SettingsUi.off;
+            picked(i) => { SettingsUi.off-picked(i); }
+        }
+
+        SleepChoice {
+            title: "Effect";
+            choices: [{ text: "Fade" }, { text: "Center" }, { text: "Top down" }, { text: "From the key" }];
+            current: SettingsUi.effect;
+            picked(i) => { SettingsUi.effect-picked(i); }
+        }
+
+        VerticalLayout {
+            padding-top: 16px;
+            spacing: 8px;
+
+            Words {
+                text: "Wake with";
+                font-weight: Tokens.weight-strong;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 24px;
+
+                Switch {
+                    text: "Mouse";
+                    checked: SettingsUi.wake-mouse;
+                    toggled(on) => { SettingsUi.wake-mouse-toggled(on); }
+                }
+
+                Switch {
+                    text: "Screen on";
+                    checked: SettingsUi.wake-screen;
+                    toggled(on) => { SettingsUi.wake-screen-toggled(on); }
+                }
+
+                Switch {
+                    text: "PC unlock";
+                    checked: SettingsUi.wake-unlock;
+                    toggled(on) => { SettingsUi.wake-unlock-toggled(on); }
+                }
+            }
+        }
     }
 }

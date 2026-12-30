@@ -606,6 +606,86 @@ fn the_preview_follows_the_frame_rate_cap_and_stops_on_unsubscribe() {
     assert!(previews(&r).is_empty());
 }
 
+#[test]
+fn without_a_key_the_light_dims_then_goes_out_and_a_key_brings_it_back() {
+    let r = one_board();
+    let look = r.colors("A");
+    set_settings(&r, |s| {
+        s.sleep = true;
+        s.dim_after = 1;
+        s.off_after = 5;
+    });
+    assert_eq!(registrations(&r), [true], "it listens for the key");
+    let dark = |r: &Rig| r.colors("A").iter().all(|&c| c == Rgb::BLACK);
+    r.wait_for("the light to dim", |r| r.colors("A") != look);
+    assert!(!dark(&r), "dim comes first");
+    r.wait_for("the light to go out", dark);
+    r.engine.key(KeyId::KeyA, KeyState::Down);
+    r.engine.key(KeyId::KeyA, KeyState::Up);
+    r.wait_for("the light to come back", |r| r.colors("A") == look);
+}
+
+#[test]
+fn a_dark_keyboard_moves_nothing_until_a_key() {
+    let r = one_board();
+    show(&r, vec![wave()], None);
+    set_settings(&r, |s| {
+        s.sleep = true;
+        s.dim_after = 0;
+        s.off_after = 1;
+    });
+    r.wait_for("the wave to stop", |r| !r.engine.armed());
+    let from = writes(&r);
+    r.engine.key(KeyId::KeyA, KeyState::Down);
+    assert!(r.engine.armed(), "it goes on");
+    wait_for_writes(&r, from, 2);
+}
+
+/// The wave, on a keyboard that is dark by now.
+fn asleep(change: impl FnOnce(&mut led_core::Settings)) -> Rig {
+    let r = one_board();
+    show(&r, vec![wave()], None);
+    set_settings(&r, |s| {
+        s.sleep = true;
+        s.dim_after = 0;
+        s.off_after = 1;
+        change(s);
+    });
+    r.wait_for("the wave to stop", |r| !r.engine.armed());
+    r
+}
+
+#[test]
+fn the_display_and_an_unlock_wake_only_where_the_settings_say_so() {
+    let turns = [
+        (PowerEvent::DisplayOff, PowerEvent::DisplayOn),
+        (PowerEvent::SessionLocked, PowerEvent::SessionUnlocked),
+    ];
+    for (screen, unlock) in [(true, false), (false, true)] {
+        for ((away, back), wakes) in turns.into_iter().zip([screen, unlock]) {
+            let r = asleep(|s| {
+                s.wake_screen = screen;
+                s.wake_unlock = unlock;
+            });
+            r.engine.power(away);
+            r.engine.power(back);
+            assert_eq!(r.engine.armed(), wakes, "{back:?}, {screen}, {unlock}");
+            r.engine.key(KeyId::KeyA, KeyState::Down);
+            assert!(r.engine.armed(), "a key always does");
+        }
+    }
+}
+
+#[test]
+fn the_mouse_wakes_only_when_asked_to() {
+    let r = asleep(|_| {});
+    assert_eq!(*r.host.idle_asked.lock().unwrap(), 0, "nothing is asked");
+    let r = asleep(|s| s.wake_mouse = true);
+    let from = writes(&r);
+    *r.host.idle.lock().unwrap() = Some(Duration::ZERO);
+    wait_for_writes(&r, from, 2);
+}
+
 // --- pausing --------------------------------------------------------------------------------------------------------------
 
 #[test]

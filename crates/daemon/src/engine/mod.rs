@@ -15,6 +15,7 @@ mod providers;
 mod render;
 mod requests;
 mod scene;
+mod sleep;
 mod store;
 
 #[cfg(test)]
@@ -60,6 +61,8 @@ use profile_store::ProfileStore;
 use profiles::Draft;
 pub use scene::compositor;
 use scene::{RendererFactory, Scene};
+use sleep::Sleep;
+pub use sleep::UNIT as SLEEP_UNIT;
 use store::DevicesStore;
 
 /// After a USB event the SDK may not list the board yet (or still lists an unplugged one). The engine asks again
@@ -97,6 +100,8 @@ pub struct EngineConfig {
     pub calibration_idle: Duration,
     /// How often the keys down are asked about ([`Host::check_held_keys`]): [`HELD_CHECK`] outside tests.
     pub held_check: Duration,
+    /// What the idle times of the settings count in: a minute ([`SLEEP_UNIT`]) outside tests.
+    pub sleep_unit: Duration,
     /// Builds the renderer of a profile's layers: `scene::compositor` outside tests.
     pub renderer: RendererFactory,
     pub host: Arc<dyn Host>,
@@ -359,10 +364,11 @@ struct Engine {
     published: Published,
     input: InputState,
     caps: CapsLight,
+    sleep: Sleep,
     pause: PauseState,
     was_paused: bool,
-    /// The brightness the boards were last sent at.
-    factor_sent: f32,
+    /// The brightness and the step of the sleep mode the boards were last sent at.
+    factor_sent: (f32, u32),
     /// The latest frame write error of the request being handled.
     write_error: Option<String>,
     /// The host was told a timer is armed.
@@ -372,6 +378,7 @@ struct Engine {
 impl Engine {
     fn new(config: EngineConfig) -> Self {
         Self {
+            sleep: Sleep::new(config.sleep_unit),
             profiles: ProfileStore::load(config.profiles_dir, config.settings_file),
             draft: None,
             scenes: HashMap::new(),
@@ -387,7 +394,7 @@ impl Engine {
             caps: CapsLight::default(),
             pause: PauseState::default(),
             was_paused: false,
-            factor_sent: f32::NAN,
+            factor_sent: (f32::NAN, 0),
             write_error: None,
             fine_timer: false,
             slots: config
@@ -456,6 +463,20 @@ impl Engine {
                         request,
                         Request::SetSwitch { .. } | Request::SetLayoutOverride { .. }
                     );
+                    // Someone changes the light in the window: they want to see it. Questions are asked by themselves.
+                    if !matches!(
+                        request,
+                        Request::ListDevices
+                            | Request::Subscribe(_)
+                            | Request::Unsubscribe(_)
+                            | Request::GetLayout { .. }
+                            | Request::GetFrame { .. }
+                            | Request::ListProfiles
+                            | Request::GetProfile { .. }
+                            | Request::GetSettings
+                    ) {
+                        self.sleep.seen(Instant::now(), None);
+                    }
                     let mut response = self.handle(&client, request);
                     self.reconcile();
                     // The change holds and goes out again when the board answers; the caller still hears why not now.
@@ -512,6 +533,7 @@ impl Engine {
     fn run_due(&mut self) {
         let down = self.disconnected();
         self.retry_due();
+        self.update_sleep();
         self.reconcile();
         self.render_due();
         self.check_caps();
@@ -530,6 +552,8 @@ impl Engine {
             self.next_calibration_deadline(),
             self.next_held_check(),
             self.caps.next_check(),
+            self.sleep.next(self.profiles.settings()),
+            self.next_mouse_ask(),
         ]
         .into_iter()
         .flatten()

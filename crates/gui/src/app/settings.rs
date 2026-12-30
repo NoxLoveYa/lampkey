@@ -3,7 +3,7 @@
 use led_core::{
     Rgb, Settings,
     ipc::Request,
-    settings::{FPS_CHOICES, LogLevel, OnExit, Theme},
+    settings::{FPS_CHOICES, IDLE_CHOICES, LogLevel, OnExit, SleepEffect, Theme},
 };
 use slint::{ComponentHandle, Model as _, ModelRc, TimerMode, VecModel};
 
@@ -28,6 +28,18 @@ impl Area for SettingsArea {
         on!(app, ui, on_brightness_edited, |a, v| a.brightness_edited(v));
         on!(app, ui, on_fps_picked, |a, i| a.fps_picked(i as usize));
         on!(app, ui, on_rest_toggled, |a, on| a.rest_toggled(on));
+        on!(app, ui, on_sleep_toggled, |a, on| a
+            .change_setting(|s| s.sleep = on));
+        on!(app, ui, on_dim_picked, |a, i| a.dim_picked(i as usize));
+        on!(app, ui, on_off_picked, |a, i| a.off_picked(i as usize));
+        on!(app, ui, on_effect_picked, |a, i| a
+            .effect_picked(i as usize));
+        on!(app, ui, on_wake_mouse_toggled, |a, on| a
+            .change_setting(|s| s.wake_mouse = on));
+        on!(app, ui, on_wake_screen_toggled, |a, on| a
+            .change_setting(|s| s.wake_screen = on));
+        on!(app, ui, on_wake_unlock_toggled, |a, on| a
+            .change_setting(|s| s.wake_unlock = on));
         on!(app, ui, on_caps_light_toggled, |a, on| a
             .caps_light_toggled(on));
         on!(app, ui, on_caps_colour_edited, |a, c| a
@@ -59,6 +71,12 @@ impl Area for SettingsArea {
 }
 
 const THEMES: [Theme; 2] = [Theme::Dark, Theme::Light];
+const SLEEP_EFFECTS: [SleepEffect; 4] = [
+    SleepEffect::Fade,
+    SleepEffect::Center,
+    SleepEffect::TopDown,
+    SleepEffect::Key,
+];
 const EXITS: [OnExit; 2] = [OnExit::Restore, OnExit::Keep];
 const LOG_LEVELS: [LogLevel; 4] = [
     LogLevel::Error,
@@ -77,13 +95,28 @@ fn pick<T: Copy>(options: &[T], i: usize) -> Option<T> {
     options.get(i).copied()
 }
 
-fn log_rows(chosen: usize) -> Vec<MenuRow> {
+/// What the sleep mode does, in a line under its name.
+fn sleep_text(settings: &Settings) -> String {
+    let without = if settings.wake_mouse {
+        "key or mouse"
+    } else {
+        "a key"
+    };
+    match (settings.dim_after, settings.off_after) {
+        (0, 0) => "No time is set: the light stays.".into(),
+        (dim, 0) => format!("Dim after {dim} min without {without}."),
+        (dim, off) if dim == 0 || dim >= off => format!("Off after {off} min without {without}."),
+        (dim, off) => format!("Dim after {dim} min without {without}, off after {off}."),
+    }
+}
+
+fn rows(names: &[&str], chosen: usize) -> ModelRc<MenuRow> {
     let row = |(i, name): (usize, &&str)| MenuRow {
         text: (*name).into(),
         checked: i == chosen,
         ..MenuRow::default()
     };
-    LOG_NAMES.iter().enumerate().map(row).collect()
+    ModelRc::new(names.iter().enumerate().map(row).collect::<VecModel<_>>())
 }
 
 impl App {
@@ -106,11 +139,19 @@ impl App {
             ui.set_brightness_text(layer_view::percent(settings.brightness).into());
             ui.set_fps(index_of(&FPS_CHOICES, &settings.fps_cap));
             ui.set_rest(settings.pause_when_locked);
+            ui.set_sleep(settings.sleep);
+            ui.set_sleep_text(sleep_text(&settings).into());
+            ui.set_dim(index_of(&IDLE_CHOICES, &settings.dim_after));
+            ui.set_off(index_of(&IDLE_CHOICES, &settings.off_after));
+            ui.set_effect(index_of(&SLEEP_EFFECTS, &settings.sleep_effect));
+            ui.set_wake_mouse(settings.wake_mouse);
+            ui.set_wake_screen(settings.wake_screen);
+            ui.set_wake_unlock(settings.wake_unlock);
             ui.set_caps_light(settings.caps_light);
             ui.set_caps_colour(to_color(settings.caps_color));
             ui.set_updates(settings.check_sdk_updates);
             ui.set_log(LOG_NAMES[log as usize].into());
-            ui.set_logs(ModelRc::new(VecModel::from(log_rows(log as usize))));
+            ui.set_logs(rows(&LOG_NAMES, log as usize));
             ui.set_data_folder(folder.as_str().into());
         });
         if let Some(window) = self.window.upgrade() {
@@ -229,6 +270,24 @@ impl App {
         self.change_setting(|s| s.check_sdk_updates = on);
     }
 
+    fn dim_picked(&self, i: usize) {
+        if let Some(v) = pick(&IDLE_CHOICES, i) {
+            self.change_setting(|s| s.dim_after = v);
+        }
+    }
+
+    fn off_picked(&self, i: usize) {
+        if let Some(v) = pick(&IDLE_CHOICES, i) {
+            self.change_setting(|s| s.off_after = v);
+        }
+    }
+
+    fn effect_picked(&self, i: usize) {
+        if let Some(v) = pick(&SLEEP_EFFECTS, i) {
+            self.change_setting(|s| s.sleep_effect = v);
+        }
+    }
+
     fn log_picked(&self, i: usize) {
         if let Some(v) = pick(&LOG_LEVELS, i) {
             self.change_setting(|s| s.log_level = v);
@@ -274,6 +333,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_sleep_mode_says_what_it_does() {
+        let text = |dim_after, off_after| {
+            sleep_text(&Settings {
+                dim_after,
+                off_after,
+                ..Settings::default()
+            })
+        };
+        assert_eq!(text(5, 10), "Dim after 5 min without a key, off after 10.");
+        assert_eq!(text(5, 0), "Dim after 5 min without a key.");
+        assert_eq!(text(0, 10), "Off after 10 min without a key.");
+        assert_eq!(text(10, 5), "Off after 5 min without a key.");
+        assert_eq!(text(0, 0), "No time is set: the light stays.");
+        let mouse = Settings {
+            wake_mouse: true,
+            ..Settings::default()
+        };
+        assert_eq!(
+            sleep_text(&mouse),
+            "Dim after 5 min without key or mouse, off after 10."
+        );
+    }
+
+    #[test]
     fn options_and_values_map_both_ways() {
         for (i, fps) in FPS_CHOICES.iter().enumerate() {
             assert_eq!(index_of(&FPS_CHOICES, fps), i as i32);
@@ -282,7 +365,7 @@ mod tests {
         assert_eq!(index_of(&LOG_LEVELS, &LogLevel::Debug), 3);
         assert_eq!(index_of(&EXITS, &OnExit::Keep), 1);
         assert_eq!(pick(&EXITS, 2), None);
-        let checked: Vec<bool> = log_rows(3).iter().map(|r| r.checked).collect();
+        let checked: Vec<bool> = rows(&LOG_NAMES, 3).iter().map(|r| r.checked).collect();
         assert_eq!(checked, [false, false, false, true]);
         // The defaults must land on the entries the screen starts with.
         let d = Settings::default();
