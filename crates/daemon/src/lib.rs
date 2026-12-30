@@ -78,6 +78,11 @@ impl Daemon {
             })
         });
 
+        // At log off the window's last edits must reach this process, so Windows is to end that one first.
+        if let Err(e) = system_events::end_after_other_programs() {
+            log::warn!("the window's last edits may be lost at log off: {e}");
+        }
+
         // Bind before the tray appears, so a second launch right after finds the pipe.
         let listener = ipc::bind()?;
         let paths = Paths::discover();
@@ -111,6 +116,7 @@ impl Daemon {
             let engine = engine.clone();
             move |heard| match heard {
                 Heard::Key(key, state) => engine.key(key, state),
+                Heard::LetGo(key) => engine.let_go(key),
                 Heard::Press => engine.pressed(),
                 Heard::Held => engine.still_held(),
                 Heard::AllUp => engine.all_up(),

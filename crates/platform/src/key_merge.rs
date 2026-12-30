@@ -27,7 +27,8 @@ struct Board {
     /// Pressed on the board, its Raw Input copy not seen yet. It may never come (an elevated window).
     owed: BTreeSet<KeyId>,
     /// Presses whose Raw Input copy was dropped, by the Raw Input device that sent it, until its release: its
-    /// repeats are dropped too. With each the virtual key Windows knows it by.
+    /// repeats are dropped too. With each the virtual key Windows knows it by, for the held check: that release may
+    /// never come.
     swallowed: BTreeMap<(usize, KeyId), u16>,
 }
 
@@ -151,13 +152,28 @@ impl KeyMerge {
         self.change(key, was)
     }
 
-    /// [`KeyTracker::release_missing`], but a key a board still reports stays down.
+    /// The keys Raw Input holds down, those of dropped copies included: the ones [`Self::release_missing`] asks
+    /// about.
+    pub fn raw_keys(&self) -> impl Iterator<Item = KeyId> {
+        let kept = self.raw.values().flat_map(|k| k.keys.keys());
+        let dropped = self.boards.iter().flat_map(|b| b.swallowed.keys());
+        kept.chain(dropped.map(|&(_, key)| key))
+    }
+
+    /// [`KeyTracker::release_missing`], but a key a board still reports stays down. A dropped copy is forgotten by
+    /// the same rule, or the next press Raw Input alone hears would be taken for its repeat.
     pub fn release_missing(&mut self, held: impl Fn(u16) -> bool) -> Vec<KeyId> {
         let mut up: BTreeSet<KeyId> = self
             .raw
             .values_mut()
             .flat_map(|k| k.keys.release_missing(&held))
             .collect();
+        for Board {
+            down, swallowed, ..
+        } in &mut self.boards
+        {
+            swallowed.retain(|&(_, key), &mut vkey| down.contains(&key) || held(vkey));
+        }
         up.retain(|&k| !self.is_down(k));
         up.into_iter().collect()
     }
@@ -407,6 +423,23 @@ mod tests {
         m.board(1, KeyId::Space, true);
         assert_eq!(m.clear(), [W, KeyId::Space]);
         assert_eq!(m.board(1, W, false), None);
+        assert_eq!(make(&mut m, WOOTING), Some(Down));
+    }
+
+    /// The board reported first, so Raw Input's copy was dropped, and an elevated window took its release.
+    #[test]
+    fn a_dropped_copy_whose_release_was_lost_is_retired_by_the_held_check() {
+        let mut m = open();
+        m.board(1, W, true);
+        assert_eq!(make(&mut m, WOOTING), None, "the copy");
+        assert_eq!(m.release_missing(|_| false), [], "the board holds it");
+        assert_eq!(m.board(1, W, false), Some(Up));
+        // Windows still holds it: Raw Input's release is only late, and repeats are still dropped.
+        assert_eq!(m.release_missing(|vkey| vkey == 0x57), []);
+        assert_eq!(make(&mut m, WOOTING), None, "a repeat");
+        assert!(m.raw_keys().eq([W]), "still to be asked about");
+        assert_eq!(m.release_missing(|_| false), [], "it was up already");
+        assert_eq!(m.raw_keys().count(), 0);
         assert_eq!(make(&mut m, WOOTING), Some(Down));
     }
 

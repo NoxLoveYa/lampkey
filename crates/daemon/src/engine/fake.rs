@@ -518,7 +518,7 @@ impl Host for RecordingHost {
     fn caps_lock(&self) -> bool {
         let late = self
             .caps_late
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok();
         self.caps.load(Ordering::SeqCst) != late
     }

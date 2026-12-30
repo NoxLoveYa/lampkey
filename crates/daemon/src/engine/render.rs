@@ -165,6 +165,10 @@ impl Engine {
             if let Err(e) = send_frame(provider, dev, true) {
                 log::debug!("{}: frame still not written: {e}", dev.id);
             }
+            // Also a write on a key's way here ([`Self::heard`]): it was connected before.
+            if !dev.connected() {
+                self.lost.push(dev.id.clone());
+            }
         }
     }
 
@@ -289,7 +293,12 @@ impl Engine {
         let Some(provider) = self.slots[slot].provider() else {
             return;
         };
-        match send_frame(provider, dev, still) {
+        let was_up = dev.connected();
+        let sent = send_frame(provider, dev, still);
+        if was_up && !dev.connected() {
+            self.lost.push(id.clone());
+        }
+        match sent {
             Ok(()) => {
                 scene.write_failed = false;
                 scene.sent_moving = !still;
@@ -402,6 +411,23 @@ impl Engine {
             }
             KeyState::Up => self.input.down.remove(&key),
         };
+        self.show_key(key, state);
+    }
+
+    /// The window gives up a key it had named: it is up for the effects and the preview. Nobody did anything, so it
+    /// says nothing of someone being there.
+    pub(super) fn on_let_go(&mut self, key: KeyId) {
+        if !self.input.down.contains(&key) {
+            return;
+        }
+        // It may well be down still: the sleep mode goes on counting it, with no name.
+        self.input.unnamed |= self.input.needs.activity;
+        self.input.down.remove(&key);
+        self.show_key(key, KeyState::Up);
+    }
+
+    /// A key that went down or up, for the scenes and the preview.
+    fn show_key(&mut self, key: KeyId, state: KeyState) {
         // A release always reaches the scenes, so a key held when the pause began does not stay lit.
         if !self.paused() || state == KeyState::Up {
             let event = KeyEvent {
@@ -451,7 +477,7 @@ impl Engine {
     /// press: a wrong light mends itself with the next key.
     fn recheck_caps(&mut self) {
         if self.caps_shown() {
-            self.caps.pressed();
+            self.caps.pressed(Instant::now());
             self.update_caps();
         }
     }

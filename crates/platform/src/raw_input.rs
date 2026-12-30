@@ -120,6 +120,9 @@ impl KeyNeeds {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Heard {
     Key(KeyId, KeyState),
+    /// The window gives up a key it had named as down, as not every key was wanted for a moment: it is up for whoever
+    /// took the press, but nobody did anything.
+    LetGo(KeyId),
     /// Some key was pressed; which one is not said.
     Press,
     /// Asked by [`RawInputHandle::check_held`], Windows says that a key is down.
@@ -417,7 +420,7 @@ impl RawInputHandle {
 mod imp {
     use std::{
         cell::RefCell,
-        collections::BTreeMap,
+        collections::{BTreeMap, BTreeSet},
         io, mem,
         os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
         ptr,
@@ -489,6 +492,15 @@ mod imp {
     /// The waits before the key interfaces are tried again after a refused report left them shut: under 8 s in all.
     const RECHECK_MS: [u32; 5] = [250, 500, 1000, 2000, 4000];
     const RECHECK_TIMER: usize = 1;
+    /// Asks about the keys down that the engine was not told of.
+    const HELD_TIMER: usize = 2;
+    const HELD_MS: u32 = 1000;
+    // The bits of `Control::needs`.
+    const EVERY_KEY: u8 = 1;
+    const CAPS_LOCK: u8 = 2;
+    const ACTIVITY: u8 = 4;
+    /// Every key stopped being wanted since the window last looked, if only for a moment.
+    const LAPSED: u8 = 8;
     const USAGE_PAGE_GENERIC: u16 = 0x01;
     const USAGE_KEYBOARD: u16 = 0x06;
     const RI_KEY_BREAK: u16 = 1;
@@ -523,6 +535,10 @@ mod imp {
         registered: bool,
         /// What may leave the window.
         needs: KeyNeeds,
+        /// The keys passed on as down and not yet as up.
+        said: BTreeSet<KeyId>,
+        /// Whether `HELD_TIMER` runs.
+        held_timer: bool,
         /// As the session notices say; until one comes, as Windows answered. Unknown is locked.
         locked: bool,
         /// Whether the display is on, as Windows told the window. Until it has, the key interfaces stay closed.
@@ -543,9 +559,15 @@ mod imp {
     }
 
     impl State {
-        /// The one way out of the window for a key.
-        fn pass(&self, key: KeyId, state: KeyState) {
+        /// The way out of the window for a key.
+        fn pass(&mut self, key: KeyId, state: KeyState) {
             if let Some(heard) = self.needs.heard(key, state) {
+                if let Heard::Key(..) = heard {
+                    match state {
+                        KeyState::Down => self.said.insert(key),
+                        KeyState::Up => self.said.remove(&key),
+                    };
+                }
                 (self.on_key)(heard);
             }
             if state == KeyState::Up && self.needs.activity && !self.merge.any_down() {
@@ -567,7 +589,37 @@ mod imp {
             }
         }
 
-        fn release(&self, keys: Vec<KeyId>) {
+        /// Gives up every key passed on as down, whatever is wanted by now. The engine forgot its keys when it
+        /// stopped wanting them all, but may since want them again and have taken a press that was still on its way.
+        fn let_go(&mut self) {
+            for key in mem::take(&mut self.said) {
+                (self.on_key)(Heard::LetGo(key));
+            }
+        }
+
+        /// One of two asks Windows about the keys down, never both. The engine does while it counts one
+        /// ([`super::RawInputHandle::check_held`]): a key it was told by name, or, for the sleep mode, any that is
+        /// down. Else the window does, for a key that waits for Raw Input's release, such as one pressed for the Caps
+        /// Lock light alone, or one let go on the board whose copy was dropped: on a timer that runs only while there
+        /// is one.
+        fn watch_held(&mut self) {
+            let engine_asks = !self.said.is_empty() || self.needs.activity && self.merge.any_down();
+            let wanted = !engine_asks && self.merge.raw_keys().next().is_some();
+            if wanted == self.held_timer {
+                return;
+            }
+            // SAFETY: a timer of a window of this thread, which gets the WM_TIMER.
+            unsafe {
+                if wanted {
+                    self.held_timer = SetTimer(self.hwnd, HELD_TIMER, HELD_MS, None) != 0;
+                } else {
+                    KillTimer(self.hwnd, HELD_TIMER);
+                    self.held_timer = false;
+                }
+            }
+        }
+
+        fn release(&mut self, keys: Vec<KeyId>) {
             for key in keys {
                 self.pass(key, KeyState::Up);
             }
@@ -759,6 +811,7 @@ mod imp {
         STATE.with(|s| {
             if let Some(state) = s.borrow_mut().as_mut() {
                 f(state);
+                state.watch_held();
             }
         });
     }
@@ -833,7 +886,7 @@ mod imp {
     /// lost the way a posted message is when a queue is full.
     #[derive(Debug)]
     pub struct Control {
-        /// [`KeyNeeds`] as last asked for.
+        /// [`KeyNeeds`] as last asked for, and `LAPSED`.
         needs: AtomicU8,
         stop: AtomicBool,
         /// Set after either changed; the thread resets it before it looks at them.
@@ -856,20 +909,39 @@ mod imp {
         }
 
         pub fn set_needs(&self, needs: KeyNeeds) {
-            let bits = u8::from(needs.every_key)
-                | u8::from(needs.caps_lock) << 1
-                | u8::from(needs.activity) << 2;
-            self.needs.store(bits, Ordering::SeqCst);
+            let mut bits = 0;
+            if needs.every_key {
+                bits |= EVERY_KEY;
+            }
+            if needs.caps_lock {
+                bits |= CAPS_LOCK;
+            }
+            if needs.activity {
+                bits |= ACTIVITY;
+            }
+            // A lapse stays noted until the window takes it, whatever is asked for after it.
+            let _ = self
+                .needs
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |old| {
+                    let lapsed = if needs.every_key {
+                        old & LAPSED
+                    } else {
+                        LAPSED
+                    };
+                    Some(bits | lapsed)
+                });
             self.wake();
         }
 
-        fn needs(&self) -> KeyNeeds {
-            let bits = self.needs.load(Ordering::SeqCst);
-            KeyNeeds {
-                every_key: bits & 1 != 0,
-                caps_lock: bits & 2 != 0,
-                activity: bits & 4 != 0,
-            }
+        /// The needs as they are now, and whether every key stopped being wanted since the last call.
+        fn take_needs(&self) -> (KeyNeeds, bool) {
+            let bits = self.needs.fetch_and(!LAPSED, Ordering::SeqCst);
+            let needs = KeyNeeds {
+                every_key: bits & EVERY_KEY != 0,
+                caps_lock: bits & CAPS_LOCK != 0,
+                activity: bits & ACTIVITY != 0,
+            };
+            (needs, bits & LAPSED != 0)
         }
 
         fn stop(&self) {
@@ -960,7 +1032,7 @@ mod imp {
                 if control.stop.load(Ordering::SeqCst) {
                     break;
                 }
-                want(hwnd, control.needs());
+                take(hwnd, control);
             }
             // SAFETY: a valid out pointer; the messages of every window of this thread. Sent ones and hooks are
             // handled inside the call, which then may have no message to give.
@@ -1080,6 +1152,8 @@ mod imp {
                     boards: Boards::new(interfaces),
                     registered: false,
                     needs: KeyNeeds::default(),
+                    said: BTreeSet::new(),
+                    held_timer: false,
                     locked,
                     lit: None,
                     shut: true,
@@ -1156,6 +1230,15 @@ mod imp {
             let held = |vkey: u16| unsafe { GetAsyncKeyState(vkey.into()) } < 0;
             state.check_held(held);
         });
+    }
+
+    /// Takes what `control` asks for, on `hwnd`'s thread.
+    fn take(hwnd: HWND, control: &Control) {
+        let (needs, lapsed) = control.take_needs();
+        if lapsed {
+            with_state(State::let_go);
+        }
+        want(hwnd, needs);
     }
 
     /// Takes `needs` on `hwnd`'s thread: first what may leave the window, then the registration.
@@ -1249,6 +1332,10 @@ mod imp {
             }
             WM_TIMER if wparam == RECHECK_TIMER => {
                 with_state(State::recheck);
+                0
+            }
+            WM_TIMER if wparam == HELD_TIMER => {
+                check_held();
                 0
             }
             // The arrivals, one for each keyboard at the registration, say nothing that is needed.
@@ -1489,6 +1576,131 @@ mod imp {
             );
         }
 
+        const CAPS_ONLY: KeyNeeds = KeyNeeds {
+            every_key: false,
+            caps_lock: true,
+            activity: false,
+        };
+        /// F24's virtual key: no keyboard here holds it, so Windows answers that it is up.
+        const NOT_HELD: u16 = 0x87;
+
+        /// A registered window that records all it passes on, and what tells it the needs.
+        fn filter_window() -> (Window, Control, Rc<RefCell<Vec<Heard>>>) {
+            let seen = Rc::new(RefCell::new(Vec::new()));
+            let sink = Rc::clone(&seen);
+            let on_key: OnKey = Box::new(move |heard| sink.borrow_mut().push(heard));
+            let window = Window::new(Vec::new(), on_key).unwrap();
+            let control = Control::new().unwrap();
+            control.set_needs(KeyNeeds::ALL);
+            take(window.hwnd, &control);
+            (window, control, seen)
+        }
+
+        fn raw(key: KeyId, is_break: bool) {
+            with_state(|s| s.raw_key(key, NOT_HELD, is_break, ptr::null_mut()));
+        }
+
+        /// The engine releases its keys as it stops wanting them all, and may want them again before a press sent
+        /// earlier reaches it: that press must be followed by its release.
+        #[test]
+        fn every_press_passed_on_is_let_go_when_the_engine_stops_wanting_every_key() {
+            use KeyState::Down;
+            let _one = registration();
+            let a = |state| Heard::Key(KeyId::KeyA, state);
+            for between in [CAPS_ONLY, KeyNeeds::default()] {
+                // The window wakes between the two changes, or only after both.
+                for wakes in [true, false] {
+                    let (window, control, seen) = filter_window();
+                    raw(KeyId::KeyA, false);
+                    control.set_needs(between);
+                    if wakes {
+                        take(window.hwnd, &control);
+                    }
+                    control.set_needs(KeyNeeds::ALL);
+                    take(window.hwnd, &control);
+                    let gone = Heard::LetGo(KeyId::KeyA);
+                    assert_eq!(*seen.borrow(), [a(Down), gone], "{between:?} {wakes}");
+                }
+                // Held all along and let go while not every key is wanted: nothing more is owed.
+                let (window, control, seen) = filter_window();
+                raw(KeyId::KeyA, false);
+                control.set_needs(between);
+                take(window.hwnd, &control);
+                raw(KeyId::KeyA, true);
+                let gone = Heard::LetGo(KeyId::KeyA);
+                assert_eq!(*seen.borrow(), [a(Down), gone], "{between:?}");
+            }
+        }
+
+        /// Whether the window has no timer of its own for held keys. Ends one that it has.
+        fn no_held_timer(window: &Window) -> bool {
+            // SAFETY: a window of this thread; ending a timer that is not there fails.
+            unsafe { KillTimer(window.hwnd, HELD_TIMER) == 0 }
+        }
+
+        /// The engine asks only about keys it was told of. A release that went to an elevated window would otherwise
+        /// leave the key down here, and its next press dropped as a repeat.
+        #[test]
+        fn a_lost_release_of_a_key_the_engine_does_not_know_of_is_found_by_the_window() {
+            use KeyState::Down;
+            let _one = registration();
+            let (window, control, seen) = filter_window();
+            assert!(no_held_timer(&window), "no key is down");
+            raw(KeyId::KeyA, false);
+            assert!(no_held_timer(&window), "the engine asks about this one");
+            control.set_needs(CAPS_ONLY);
+            take(window.hwnd, &control);
+            raw(KeyId::KeyB, false);
+            // Neither release is ever heard.
+            handle_next(&window, WM_TIMER, WM_TIMER);
+            assert!(no_held_timer(&window), "no key is down any more");
+            raw(KeyId::KeyB, false);
+            control.set_needs(KeyNeeds::ALL);
+            take(window.hwnd, &control);
+            raw(KeyId::KeyA, false);
+            let key = Heard::Key;
+            assert_eq!(
+                *seen.borrow(),
+                [
+                    key(KeyId::KeyA, Down),
+                    Heard::LetGo(KeyId::KeyA),
+                    Heard::Press,
+                    Heard::Press,
+                    key(KeyId::KeyA, Down),
+                ]
+            );
+        }
+
+        /// The board reports first, so Raw Input's copy is dropped; an elevated window then takes Raw Input's release.
+        #[test]
+        fn a_lost_release_of_a_dropped_copy_is_found_by_the_window() {
+            use KeyState::{Down, Up};
+            let _one = registration();
+            let (window, _control, seen) = filter_window();
+            with_state(|s| {
+                (s.locked, s.lit) = (false, Some(true));
+                s.asks = Asks {
+                    session_locked: || Some(false),
+                    on_console: || true,
+                    on_default: || true,
+                };
+                s.device_path = |_| Some(PATH.to_owned());
+                s.physical = |_| Some(1);
+                s.merge.open(7, Some(1));
+            });
+            send(&window, WM_BOARD_KEY, 7, 0x04 | BOARD_DOWN);
+            raw(KeyId::KeyA, false);
+            send(&window, WM_BOARD_KEY, 7, 0x04);
+            // Raw Input's release never comes.
+            handle_next(&window, WM_TIMER, WM_TIMER);
+            assert!(no_held_timer(&window), "no key is down any more");
+            raw(KeyId::KeyA, false);
+            let a = |state| Heard::Key(KeyId::KeyA, state);
+            // All are up as the board lets go, and again as the dropped copy is forgotten.
+            let up = Heard::AllUp;
+            assert_eq!(*seen.borrow(), [a(Down), a(Up), up, up, a(Down)]);
+        }
+
         #[test]
         fn the_sleep_mode_hears_that_a_key_is_held_and_that_all_are_up_but_not_which() {
             let _one = registration();
@@ -1514,6 +1726,7 @@ mod imp {
                 s.check_held(|vkey| vkey == 0x5A);
             });
             assert_eq!(take(), [Heard::Press, Heard::Held]);
+            assert!(no_held_timer(&window), "the engine asks about this one");
             with_state(|s| s.raw_key(KeyId::KeyZ, 0x5A, true, ptr::null_mut()));
             assert_eq!(take(), [Heard::AllUp]);
             // A release that Windows alone knows of.

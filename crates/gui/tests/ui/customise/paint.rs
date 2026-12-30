@@ -223,6 +223,31 @@ fn pick_takes_the_colour_of_a_key_once() {
     assert_eq!(ui.get_tool(), CustomiseTool::Select);
 }
 
+/// The stage shows the daemon's Caps Lock light; a pick takes the look's colour from under it.
+#[test]
+fn pick_does_not_take_the_caps_lock_light() {
+    let c = paint_on(&[(KeyId::Digit1, RED)]);
+    let (window, ui) = (&c.window, ui(&c));
+    let light = Rgb::new(10, 200, 30);
+    c.fake.borrow_mut().lit = Some((KeyId::CapsLock, light));
+    c.pushed_preview();
+    assert_eq!(c.app.frame_colors()[&KeyId::CapsLock], light);
+    tool(&c, PICK);
+    click(window, key_at(&c, KeyId::CapsLock));
+    c.pump();
+    assert_eq!(ui.get_code(), "#0000FF");
+    assert_eq!(ui.get_tool(), CustomiseTool::Brush);
+    assert_eq!(c.app.frame_colors()[&KeyId::CapsLock], light, "still lit");
+    // Selected keys take it into the draft.
+    tool(&c, SELECT);
+    click(window, key_at(&c, KeyId::KeyJ));
+    ui.invoke_tool_picked(CustomiseTool::Pick);
+    click(window, key_at(&c, KeyId::CapsLock));
+    c.pump();
+    assert_eq!(held(&c).get(&KeyId::KeyJ), Some(&BLUE));
+    assert_eq!(ui.get_tool(), CustomiseTool::Select);
+}
+
 #[test]
 fn fill_and_clear_can_be_undone() {
     let c = paint_on(&[(KeyId::Digit1, RED)]);

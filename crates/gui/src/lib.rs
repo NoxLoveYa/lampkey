@@ -57,8 +57,8 @@ pub use switches::online::{Fetched, Fetcher, SwitchSetup};
 const REPO_URL: &str = "https://github.com/NoxLoveYa/lampkey";
 const LICENSE: &str = "MIT OR Apache-2.0";
 const RESTART: &str = "Restart Lampkey: the running tray app is a different version";
-/// How long the end of the GUI waits for the last edits to be written to the pipe.
-const LAST_WRITE: Duration = Duration::from_secs(1);
+/// How long the end of the GUI waits for the daemon to answer the last edits.
+const LAST_ANSWER: Duration = Duration::from_secs(1);
 
 thread_local! {
     /// The controller, reachable from the closures `invoke_from_event_loop` runs on the UI thread.
@@ -206,10 +206,11 @@ pub fn run(launch: Launch, answered: impl FnOnce()) -> Result<(), Box<dyn Error>
     Ok(())
 }
 
-/// The last edits, out of the app and into the pipe.
+/// The last edits, out of the app and to the daemon. At log off Windows ends this process before the daemon's
+/// (`platform::system_events::end_after_other_programs`), so the daemon is there to answer.
 fn keep_edits(app: &App, client: &Client<Tag>) {
     app.keep_edits();
-    if !client.flush(LAST_WRITE) {
+    if !client.flush(LAST_ANSWER) {
         log::warn!("the tray app may not have got the last edits");
     }
 }

@@ -117,6 +117,8 @@ enum Command {
     ClientGone(u64),
     /// A key went down or up (key repeat is already dropped).
     Key(KeyId, KeyState),
+    /// The input window gives up a key it had named as down.
+    LetGo(KeyId),
     /// Some key went down: all that is told of a key that nothing needs to know.
     Press,
     /// Windows says that a key is down.
@@ -192,6 +194,10 @@ impl EngineHandle {
 
     pub fn pressed(&self) {
         let _ = self.tx.send(Command::Press);
+    }
+
+    pub fn let_go(&self, key: KeyId) {
+        let _ = self.tx.send(Command::LetGo(key));
     }
 
     pub fn still_held(&self) {
@@ -407,6 +413,8 @@ struct Engine {
     factor_sent: f32,
     /// The latest frame write error of the request being handled.
     write_error: Option<String>,
+    /// The boards a frame write found gone since the last key: nothing is pushed while all is well.
+    lost: Vec<DeviceId>,
     /// The host was told a timer is armed.
     fine_timer: bool,
 }
@@ -432,6 +440,7 @@ impl Engine {
             was_paused: false,
             factor_sent: f32::NAN,
             write_error: None,
+            lost: Vec::new(),
             fine_timer: false,
             slots: config
                 .factories
@@ -533,6 +542,10 @@ impl Engine {
                     self.heard(|engine| engine.on_key(key, state));
                     continue;
                 }
+                Command::LetGo(key) => {
+                    self.heard(|engine| engine.on_let_go(key));
+                    continue;
+                }
                 Command::Press => {
                     self.heard(Self::on_press);
                     continue;
@@ -591,9 +604,11 @@ impl Engine {
     /// A key is handled without the round that follows a command, which is too much for every press. A write it
     /// made that finds a board gone brings the round on, so that board is retried and told.
     fn heard(&mut self, handle: impl FnOnce(&mut Self)) {
-        let down = self.disconnected();
+        self.lost.clear();
         handle(self);
-        if self.disconnected() != down {
+        if !self.lost.is_empty() {
+            let mut down = self.disconnected();
+            down.retain(|id| !self.lost.contains(id));
             self.reconcile();
             self.retry_new_disconnects(&down);
             self.publish_changes();
