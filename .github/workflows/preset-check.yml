@@ -1,0 +1,121 @@
+name: preset-check
+
+# Checks a preset shared through the form "Share a preset" and answers on the issue (docs/PRESETS.md §9). The text of
+# an issue is a stranger's: no step puts it into a script or an expression. `check` runs repo code on it with a
+# read-only token; `reset` and `reply` can write to issues and run no code of the repository.
+on:
+  issues:
+    types: [opened, edited, reopened]
+
+permissions: {}
+
+# A newer text of an issue replaces the run for the one before. An edit of the title alone runs nothing and must not.
+concurrency:
+  group: preset-check-${{ github.event.issue.number }}-${{ github.event.action == 'edited' && !github.event.changes.body && github.run_id || 'text' }}
+  cancel-in-progress: true
+
+jobs:
+  reset:
+    # Only issues of the form (its label; its first heading until the label exists), and none already published.
+    if: >-
+      (contains(github.event.issue.labels.*.name, 'preset') || startsWith(github.event.issue.body, '### Preset'))
+      && !contains(github.event.issue.labels.*.name, 'published')
+      && (github.event.action != 'edited' || github.event.changes.body)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    outputs:
+      waiting: ${{ steps.limit.outputs.waiting }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.issue.number }}
+    steps:
+      # A changed text is neither approved nor checked.
+      - name: Take the labels of the last check off
+        run: |
+          for label in approved checked needs-fix; do
+            gh api -X DELETE "repos/$GH_REPO/issues/$NUMBER/labels/$label" > /dev/null 2>&1 || true
+          done
+      - name: Count the presets of this person that wait
+        id: limit
+        env:
+          AUTHOR: ${{ github.event.issue.user.login }}
+        run: |
+          waiting=$(gh api -X GET "repos/$GH_REPO/issues" -f labels=preset -f state=open -f "creator=$AUTHOR" -F per_page=100 \
+            --jq '[.[] | select(.number < (env.NUMBER | tonumber))] | length')
+          echo "waiting=$waiting" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: reset
+    # The cheap limit: nothing is built for a fourth preset that waits.
+    if: needs.reset.outputs.waiting < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      files: ${{ steps.files.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo run --locked -p xtask -- share check --event "$GITHUB_EVENT_PATH" --out "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: files
+        with:
+          name: preset
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+
+  reply:
+    needs: [reset, check]
+    if: ${{ !cancelled() && needs.reset.result == 'success' && needs.check.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - name: Make the labels
+        run: |
+          gh label create preset --color 1d76db --description "A shared preset" --force
+          gh label create checked --color 0e8a16 --description "Passed the check, waits for the owner" --force
+          gh label create needs-fix --color d93f0b --description "Did not pass the check" --force
+          gh label create approved --color 5319e7 --description "Publish this preset" --force
+          gh label create published --color 0052cc --description "In Lampkey" --force
+          gh issue edit "$NUMBER" --add-label preset
+      - name: Too many wait
+        if: needs.check.result == 'skipped'
+        run: |
+          gh issue comment "$NUMBER" --body "You have 3 presets waiting already. This one is checked when you edit it after one of them is published or closed."
+          gh issue edit "$NUMBER" --add-label needs-fix
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: needs.check.result == 'success'
+        with:
+          name: preset
+          path: ${{ runner.temp }}/in
+      - name: Answer
+        if: needs.check.result == 'success'
+        env:
+          FILES: ${{ needs.check.outputs.files }}
+        run: |
+          # The files come from a job that ran repo code on the issue's text: regular files of a sane size only.
+          in="$RUNNER_TEMP/in"
+          file() { test -f "$in/$1" -a ! -L "$in/$1" && test "$(stat -c %s "$in/$1")" -le "$2"; }
+          file report.json 4096
+          file comment.md 60000
+          case "$(jq -er .status "$in/report.json")" in
+            passed)
+              printf '\n[Picture and files of this check](%s)\n' "$FILES" >> "$in/comment.md"
+              label=checked ;;
+            refused) label=needs-fix ;;
+            *) exit 1 ;;
+          esac
+          gh issue comment "$NUMBER" --body-file "$in/comment.md"
+          gh issue edit "$NUMBER" --add-label "$label"

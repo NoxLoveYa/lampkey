@@ -1,7 +1,7 @@
 # Lampkey presets
 
 Ready-made lighting for [Lampkey](../README.md). The app lists the files in this folder under
-**Presets → Online**; anyone can add one with a pull request.
+**Presets → Online**; anyone can share one, with the form or with a pull request.
 
 ![The Presets view](../mockup/shots/presets-library.png)
 
@@ -16,9 +16,9 @@ A preset is data only: no code, no links, no file paths. Effects work on every k
 **Paint** keys and layer masks name keys, so a preset that uses them also names the keyboard layout
 it was made on, and the app helps the user fit it to theirs.
 
-Every preset here stands on a **base layer**: the lowest layer covers the whole board and colours the
-keys that the layers above leave dark.
-A preset is that base alone, or the base with one or two layers on it that move, react to typing or are painted.
+The presets that come with the app (author `Lampkey`) stand on a **base layer**: the lowest layer
+covers the whole board and colours the keys that the layers above leave dark. A shared preset need not
+have one, but a base usually looks better.
 
 ## 2. Make one
 
@@ -32,6 +32,19 @@ The file name is the preset's id. Rename it to a *slug*: 1 to 48 characters of `
 `-` (`tactical-wasd.json`). Change nothing else in the JSON by hand unless you know the limits below.
 
 ## 3. Share it
+
+### With the form
+
+1. Open [Share a preset](https://github.com/NoxLoveYa/lampkey/issues/new?template=share-preset.yml).
+   You need a GitHub account; your GitHub name is public.
+2. Paste the text of the `.json` file into **Preset**, tick the licence box and submit.
+3. A bot checks it in a few minutes and says what to fix. Edit the issue and it is checked again.
+4. A person looks at it, which can take days. Once approved, the issue is closed and the app shows
+   the preset within an hour. The file is named after the preset.
+
+You can have 3 presets waiting at a time.
+
+### With a pull request
 
 1. Fork the repository.
 2. Put the file in `presets/profile/` (a profile preset) or `presets/effect/` (an effect preset).
@@ -48,9 +61,12 @@ cargo xtask presets check
 ## 4. Rules
 
 - **Licence.** Everything in this folder is released under
-  [CC0 1.0](LICENSE), public domain. By opening a pull request you agree that your preset is
-  released under CC0 and that you have the right to do so. Do not submit work of others. `author`
-  is shown in the app; leave it out to stay anonymous.
+  [CC0 1.0](LICENSE), public domain: everyone may use and change it. By sending the form or opening
+  a pull request you agree that your preset is released under CC0 and that you have the right to do
+  so. Do not submit work of others. `author` is shown in the app; leave it out to show none.
+- **Author.** `Lampkey`, however it is written, is for the presets that come with the app.
+- **No copies.** The same lighting under another name is refused by the form.
+- **Flashing.** No key may flash more than 3 times a second (it can trigger seizures).
 - **Size.** A file is at most 64 KiB (a typical preset is 0.5 to 3 KiB).
 - **Names.** `name` is 1 to 64 characters, unique in this folder (ignoring case).
 - **Meta.** `author` up to 64 characters. `description` up to 280 characters of plain text. At most
@@ -58,9 +74,9 @@ cargo xtask presets check
   Lampkey version that wrote the file.
 - **Layers.** At most 16 layers; 1 to 16 colours per effect; speed 0.1 to 4.0; at most 256 painted
   keys per layer. An effect preset has exactly one layer.
-- **Base layer.** The last layer in the file is the lowest. It must be one that lights the whole board: Still,
-  Wave, Breathing, Colour cycle or a scene such as Nebula. It must be visible, with no mask. A still or slow
-  base at a low brightness lets the layers above stand out.
+- **Base layer** (required for Lampkey's own presets). The last layer in the file is the lowest. A base lights
+  the whole board: Still, Wave, Breathing, Colour cycle or a scene such as Nebula, visible and with no mask. A
+  still or slow base at a low brightness lets the layers above stand out.
 - **Mixing.** The first layer lies on top. By default what is below shows wherever a layer's keys are
   dark or dim. `"blend": "cover"` on a layer hides it completely. The other values are `add`,
   `brightest`, `tint`, `reveal`, `cut_out` and `contrast`.
@@ -74,7 +90,8 @@ cargo xtask presets check
 
 ## 5. Fix a failing check
 
-CI prints one line per problem: `presets/<folder>/<file>: <what is wrong>`.
+With the form, the bot writes the reason in the issue. For a pull request, CI prints one line per problem:
+`presets/<folder>/<file>: <what is wrong>`.
 
 | Message | Fix |
 |---|---|
@@ -84,7 +101,10 @@ CI prints one line per problem: `presets/<folder>/<file>: <what is wrong>`.
 | `` `kind` is missing `` / `` `schema` must be N `` | Export again from a current Lampkey. |
 | `the file is N bytes, over the 65536 byte limit` | Remove layers, or paint fewer keys. |
 | `not a valid preset file: …` | The JSON is broken or a value is wrong: a colour is not `#rrggbb`, a key name is unknown, a number is missing. The message gives the line and column. |
-| `the lowest layer (…) …: a preset stands on a base layer that lights the whole board` | Add a base as the last layer, such as Still in dim colours. An effect preset that needs one becomes a profile preset. |
+| `the lowest layer (…) …: a preset stands on a base layer that lights the whole board` | Lampkey's own presets only: add a base as the last layer, such as Still in dim colours. An effect preset that needs one becomes a profile preset. |
+| `the author "Lampkey" is kept for the presets that come with the app` | Put your own name in `meta.author`, or remove it. |
+| `It flashes a key more than 3 times a second` | Lower the speed, or use colours closer to each other in brightness. |
+| `The same lighting is already in Presets` | Change the look itself, not only its name. |
 | `an effect preset has exactly one layer, got N` | Make it a profile preset (`profile/`, `"kind": "profile"`), or keep one layer. |
 | `this preset paints or masks keys, so it must name the layout it was made on` | Add `"layout": { "id": "wooting/60he-ansi" }` with the layout you made it on. |
 | `this preset paints and masks no keys, so it must not name a layout` | Remove `layout`. |

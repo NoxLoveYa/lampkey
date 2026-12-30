@@ -9,10 +9,10 @@
 //! checks first, then rewrites `index.json` only when its presets changed; `--check` writes
 //! nothing and exits 1 when the file is out of date.
 
-mod check;
-mod frame;
+pub(crate) mod check;
+pub(crate) mod frame;
 mod index;
-mod layouts;
+pub(crate) mod layouts;
 
 use std::{io::ErrorKind, path::Path};
 
@@ -34,13 +34,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "check" => {
             let files = checked_files(&dir)?;
             check_index_file(&dir)?;
-            // The index CI would write for these files must be one the app reads.
-            let entries = index::build(&files)?;
-            checked_json(&Index::new(
-                PLACEHOLDER_TIME.into(),
-                PLACEHOLDER_COMMIT.into(),
-                entries,
-            ))?;
+            fits_index(&files)?;
             println!("presets: {} files ok", files.len());
             Ok(())
         }
@@ -49,8 +43,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 }
 
+/// The index CI would write for these files must be one the app reads.
+pub(crate) fn fits_index(files: &[Checked]) -> Result<(), String> {
+    let stamp = || Ok((PLACEHOLDER_TIME.into(), PLACEHOLDER_COMMIT.into()));
+    // With no old index there is always one to write, dates and all.
+    let new = index::merge(index::build(files)?, None, stamp)?.ok_or("no index")?;
+    checked_json(&new).map(|_| ())
+}
+
 /// Loads and checks the folder; every problem is printed, and any is an error.
-fn checked_files(dir: &Path) -> Result<Vec<Checked>, String> {
+pub(crate) fn checked_files(dir: &Path) -> Result<Vec<Checked>, String> {
     let files = folder::load(dir, "presets")?;
     let builtin = led_core::preset::builtin();
     let (good, problems) = check::check(&files, &builtin);
@@ -211,8 +213,9 @@ mod tests {
         let tmp = copy_of_repo_dir();
         fs::write(tmp.path().join("effect/broken.json"), "{ not json").unwrap();
         fs::write(tmp.path().join("notes.json"), "{}").unwrap();
-        // A preset without a base layer.
+        // A file that is not built in and passes for one that is.
         let comet = r##"{ "schema": 4, "kind": "effect", "name": "Bare", "brightness": 1.0,
+            "meta": { "author": "Lampkey" },
             "layers": [ { "effect": { "type": "scene", "scene": "comet", "colors": ["#ffffff"] } } ] }"##;
         fs::write(tmp.path().join("effect/bare.json"), comet).unwrap();
         let err = checked_files(tmp.path()).unwrap_err();
@@ -367,7 +370,9 @@ mod tests {
         let sunset = fs::read_to_string(dir.join("effect/sunset.json")).unwrap();
         fs::write(
             dir.join("effect/test-dawn.json"),
-            sunset.replace("Sunset gradient", "Test dawn"),
+            sunset
+                .replace("Sunset gradient", "Test dawn")
+                .replace("Lampkey", "me"),
         )
         .unwrap();
         write_index(dir, &fixed(&"c".repeat(40)), &checked_files(dir).unwrap()).unwrap();

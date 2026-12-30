@@ -20,14 +20,22 @@ on:
       - "crates/core/src/text.rs"
       - "xtask/src/**"
   workflow_dispatch:
+  # preset-publish.yml: its own push of a preset starts no workflow.
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit or branch to build the index from
+        type: string
+        required: true
 
 permissions:
   contents: read
 
-# One run at a time: two runs would both push to main.
+# One run at a time: two runs would both push to main. `queue: max` keeps every waiting one, so the run a publish
+# waits for is not replaced by a newer push.
 concurrency:
   group: index-bot
-  cancel-in-progress: false
+  queue: max
 
 env:
   CARGO_TERM_COLOR: always
@@ -42,7 +50,7 @@ jobs:
       # The pushed commit: `commit` in each index names what the files are.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo run --locked -p xtask -- presets check
@@ -69,7 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: indexes
@@ -96,5 +104,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add presets/index.json switches/index.json
           git commit -m "chore: update presets and switches index.json"
-          # main may have moved since the build: rebase the one commit and try again.
-          for i in 1 2 3; do git push origin HEAD:main && exit 0; git pull --rebase origin main; done; exit 1
+          # main may have moved since the build: rebase the one commit and try again. When main got an index in the
+          # meantime, the new one wins (`theirs` is the commit being replayed): only one run at a time writes them.
+          for i in 1 2 3; do git push origin HEAD:main && exit 0; git pull --rebase -X theirs origin main; done; exit 1

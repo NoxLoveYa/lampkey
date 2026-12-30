@@ -11,11 +11,13 @@ Ready-made lighting that users browse, apply, save and share. Mockup: `mockup/pr
 | Topic | Rule |
 |---|---|
 | Kinds | **Profile preset**: a whole layer stack. **Effect preset**: one layer. |
-| Base layer | Every file of `presets/` stands on a base: its lowest layer has the role Base (`EffectKind::role()`), is visible and has no mask. It gives the keys their colour where the layers above are dark. On it lie none, one or two layers that move, react or are painted. `cargo xtask presets check` enforces the base. What users save is free: `Preset::validate` does not ask for one. |
+| Base layer | Every built-in preset (Lampkey's own) stands on a base: its lowest layer has the role Base (`EffectKind::role()`), is visible and has no mask. It gives the keys their colour where the layers above are dark. On it lie none, one or two layers that move, react or are painted. `cargo xtask presets check` enforces the base. Shared and saved presets are free: neither the check nor `Preset::validate` asks them for one. |
 | Format | A preset is a profile file (schema 5 when a layer has `settings`, else 4 with a scene or a `blend` other than the default, 3 when a painted or masked key is a `Space.n`, else 2) plus `kind`, `meta`, `layout`. One parser for both. |
-| Built-ins | The 217 files the project ships (48 effect presets, 169 profile presets) are embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), ≤ 128 KiB in total (`BUILTIN_LIMIT`). A contributed file does not have to be one of them. |
+| Built-ins | The 217 files the project ships (48 effect presets, 169 profile presets) are embedded with `include_str!` in `core` (`crates/core/src/preset_builtin.rs`), each with the day it was added, ≤ 128 KiB in total (`BUILTIN_LIMIT`). Shared files are not embedded. |
 | Online | Files in the repo's `presets/` folder. The app reads an index from raw GitHub, then only the files the user opens. |
-| Sharing | Export a file, then open a pull request. No upload, no login. |
+| Sharing | The app opens a filled GitHub issue form, a bot checks it, the owner approves it (§9). A pull request works too. No server, no login in the app. The sharer needs a GitHub account and their GitHub name is public. |
+| Licence | Everything shared is CC0. |
+| Author | `Lampkey`, in any case, spacing or lookalike letters (`is_reserved_author`), is for built-ins only. |
 | Trust | Data only: no code, no URLs, no paths. Value validation plus size limits. No signatures. |
 | Network | GUI only, through the `catalog` crate transport. The daemon stays socket-free. |
 | IPC | No new message. The GUI uses `ImportProfile`, `GetProfile`, `PreviewProfile`, `SaveProfile`, `GetLayout`. |
@@ -117,8 +119,8 @@ presets/
 ```
 
 `slug` is `[a-z0-9-]{1,48}` and equals the file name. The preset `id` is `<kind>/<slug>`.
-Every file of the repo is a built-in today (§1.1); the gui embeds them and knows their ids, so the
-online list hides a built-in id.
+The folder holds the built-ins (§1.1) and what users shared. The gui embeds the built-ins and knows
+their ids, so the online list hides an entry with a built-in id.
 
 `index.json`:
 
@@ -131,7 +133,8 @@ online list hides a built-in id.
     { "id": "profile/tactical-wasd", "kind": "profile", "name": "Tactical WASD", "author": "rr",
       "description": "…", "tags": ["gaming"], "layers": 2, "layout": "wooting/60he-ansi",
       "keys": ["Digit1", "Escape", "KeyA"], "schema": 2, "app": "0.4.0", "size": 1288,
-      "sha256": "…64 hex", "colors": ["#ff3b3b", "#ffd23f", "#0b1430"], "frame": "0b1430ff3b3b…" }
+      "sha256": "…64 hex", "colors": ["#ff3b3b", "#ffd23f", "#0b1430"], "frame": "0b1430ff3b3b…",
+      "added": "2026-12-20", "motion": "still" }
   ]
 }
 ```
@@ -140,7 +143,16 @@ online list hides a built-in id.
   Paint and mask keys and is absent when there are none: the list can show "N keys to map"
   without downloading the file. `app` is the file's `meta.app` (absent when it has none), for
   "Needs Lampkey X" without a download.
+- `added` is the day the preset was added (UTC), for "New first". The index run takes it from the
+  list of built-ins, else from the old index, else it is the day of the run. So it needs no git
+  history (CI checks out one commit), and a preset keeps its date as long as the old index does.
+- `motion` is `still` (plain colours and paint), `moves`, or `reacts` (some visible layer answers
+  typing, whatever else moves). In the app: `Preset::motion()`, and `builtin_added(id)` for the date
+  of a built-in.
+- Both are optional fields. Lampkey 1.2.0 ignores them (`crates/core/tests/index_1_2_0.rs`).
 - **Size:** the file is compact JSON (one line), ≤ 1 MiB (`INDEX_LIMIT`), at most 2048 entries.
+  Today it is about 1.1 KiB per preset, so the 1 MiB is reached near 950 presets; the check then
+  refuses new ones.
   One entry is ≤ 16 KiB of compact JSON (`MAX_ENTRY_JSON`). `xtask presets check` and `index`
   build the index in memory and fail on any of these, so CI never publishes an index the app refuses.
 - **Reading:** a bad header, more than 2048 entries or a repeated id refuse the whole index. An
@@ -166,7 +178,8 @@ online list hides a built-in id.
 ### CI
 
 - **PR check** (`cargo xtask presets check`, a step in `ci.yml`): size; schema; `kind` matches
-  the folder; slug matches the file name; `validate`; the base layer (§1); meta limits; layout id is known
+  the folder; slug matches the file name; `validate`; for a built-in the base layer (§1), for any
+  other file not the author `Lampkey`; meta limits; layout id is known
   (`provider_wooting::load_layout` or a generic id); every key exists in that layout; names
   are unique; built-ins ≤ 128 KiB. Errors name the file and the field.
   `check` also builds the index in memory and fails when it breaks a limit of §3 (the 1 MiB
@@ -174,7 +187,7 @@ online list hides a built-in id.
   the bot writes it. The symlinks of `presets/` are refused.
 - **Index** (`index-bot.yml`, shared with `switches/`, on push to `main` when `presets/**`,
   `switches/**`, the effects crate, the layout JSONs, the index code of `core` or `xtask`
-  changed, or by hand): two jobs.
+  changed, by hand, or called by `preset-publish.yml`): two jobs.
   `build` has the read-only token, runs `cargo xtask presets|switches check` and `index`
   (`--locked`) and uploads both `index.json` files. `commit` has `contents: write` and runs no cargo and no repo script: it
   downloads the file, commits it only if it changed and pushes, retrying up to 3 times after a
@@ -184,8 +197,8 @@ online list hides a built-in id.
 
 1. What a preset is (profile vs effect), with one screenshot.
 2. Make one: build it in Lampkey, Save as preset, Export file.
-3. Share it: fork, add the file to `profile/` or `effect/`, open a PR. CI checks it; a
-   maintainer merges; the app shows it within an hour.
+3. Share it: from the app (§9), or fork, add the file to `profile/` or `effect/`, open a PR.
+   The app shows it within an hour of the approval or merge.
 4. Rules: limits, slug, tags, one preset per PR, licence of contributions.
 5. Fix a failing check: the common errors and what they mean.
 
@@ -275,3 +288,81 @@ check). Network in the gui with `catalog::{Transport, fetch_bytes, Http}` (featu
 3. An online preset downloads once it stays selected for 300 ms.
 4. "Fill new keys" is on by default (copy the colour of the key in the same spot).
 5. An effect preset may be a single Paint layer (it then carries a layout).
+
+## 9. Sharing from the app
+
+```
+app: share_link(preset) → issue form, filled → the person presses Submit
+preset-check.yml: check → comment, label `checked` or `needs-fix`
+owner: label `approved`
+preset-publish.yml: check again → commit presets/<kind>/<slug>.json → index → site → close
+```
+
+### 9.1 The link
+
+`led_core::preset::share_link(&Preset)` returns:
+
+- `ShareLink::Filled { url }`: open it. The form holds the title and the preset.
+- `ShareLink::Paste { url, text }`: the preset is too long for a link. Put `text` on the clipboard,
+  open `url` (the form with the title only) and ask the person to paste into the field "Preset".
+- `Err`: the bot would refuse it (no layout for painted keys, the author `Lampkey`, over 64 KiB).
+
+The text is compact JSON with every default left out. A link is `Filled` when the sign-in link
+GitHub builds from it (the whole link encoded again) is at most 6,800 bytes (`LOGIN_LINK_LIMIT`).
+
+- Measured on 2026-12-30, signed out: that sign-in page answered at 6,997 bytes and failed at
+  7,079; longer still, GitHub dropped the whole prefilled form.
+- Assumed: it stays so; a signed-in visitor, reported to get 8,191 bytes of the link itself, is
+  never worse off; Windows and the browser open a link of that length.
+
+### 9.2 The bot
+
+- The form is `.github/ISSUE_TEMPLATE/share-preset.yml`; its label `preset` starts the workflows.
+  Name, author, description and tags come from the preset JSON only.
+- The check (`cargo xtask share`): the CC0 box; `Preset::parse` and `validate_for_sharing`; not the
+  author `Lampkey`; not the same lighting as a preset there is (names and words aside); a name
+  nobody has; known layout and keys; the index still within its limits; and the flash limit of the
+  shipped presets (`effects`, `no_preset_flashes`), since a stranger's preset must not trigger
+  seizures.
+- The published file is written anew from the parsed preset. The slug comes from the name; a taken
+  one gets `-2`, `-3` (names are unique already, so a number beats a refusal the person cannot
+  act on).
+- The answer shows the words and the file as quoted text, and links a run artifact with
+  `preview.svg` (a picture of the keys) and `preset.json` (import it in Lampkey to try it).
+- **Approval** is the label `approved`, by someone with write access. It counts when the file made
+  from the issue as it is now has the SHA-256 the bot last reported, and, if the preset was changed
+  after an earlier check, that version has been up 2 minutes. An edit takes the label off and checks
+  again.
+- **Limits:** a person has at most 3 presets waiting. Nothing runs for other issues.
+- **Security:** issue text is read from the event file, never put into a script. Jobs that run code
+  of the repository on it have a read-only token; jobs that write run none, and take from the others
+  only regular files of a limited size, with a path built from a checked kind and slug.
+
+### 9.3 Owner: once, after the merge to `main`
+
+1. Nothing to set up if `index-bot` already pushes to `main`. If `main` gets branch protection, the
+   workflows' bot must be allowed to push.
+2. The first check creates the labels. To make them before:
+   `gh label create preset -R NoxLoveYa/lampkey` (and `checked`, `needs-fix`, `approved`,
+   `published`).
+3. Watch the repository's issues (Watch, Custom, Issues) to hear of new presets.
+
+### 9.4 Owner: try the whole flow
+
+1. Open `https://github.com/NoxLoveYa/lampkey/issues/new?template=share-preset.yml&title=Preset%3A%20Trial`,
+   paste the text below into "Preset", tick the box, submit.
+
+   ```json
+   {"schema":2,"kind":"effect","name":"Zz trial","brightness":1.0,"layers":[{"effect":{"type":"static","colors":["#10203f","#3f1020"]}}]}
+   ```
+
+2. Within a few minutes the bot answers and labels it `checked`. Open the artifact, look at
+   `preview.svg`.
+3. Edit the issue, change a colour: `checked` comes back with a new answer. Change the text to
+   `{`: the label becomes `needs-fix`. Undo.
+4. Add `approved`. The preset appears as `presets/effect/zz-trial.json`, `index-bot` and `pages` run,
+   and the issue closes with "It is live".
+5. Remove it: delete the file on `main` (web or `git rm`). `index-bot` rebuilds the index; run
+   `pages` by hand if the site should drop it at once.
+
+If a publish run fails after the commit (the index or site step), use "Re-run failed jobs".

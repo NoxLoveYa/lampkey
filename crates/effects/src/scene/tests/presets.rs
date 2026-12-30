@@ -1,71 +1,52 @@
 //! The check of the shipped scene presets, and the bench:
 //! `cargo test --release -p effects -- --ignored bench_scenes --nocapture`.
 
-use std::{fs, path::Path, time::Duration};
+use std::time::Duration;
 
 use led_core::{
     Dials, EffectKind, EffectSpec, KeyState, Layout, Scene,
-    preset::{Kind, ONLINE_PRESET_LIMIT, Preset, PresetId},
+    preset::{ONLINE_PRESET_LIMIT, Preset, builtin},
     profile_file::schema_for,
 };
 
 use super::{FRAME, Run, dials};
 use crate::{build, testing::board_60};
 
-/// A preset with a scene is valid by the rules of `presets/README.md`; `cargo xtask presets check` looks for the base
-/// layer. A name is taken once over all of them, and it is not the label of another scene. Every scene has a preset of
-/// its own, which draws no other.
+/// A built-in preset with a scene is valid by the rules of `presets/README.md`; `cargo xtask presets check` looks for
+/// the base layer. A name is taken once over all of them, and it is not the label of another scene. Every scene has a
+/// preset of its own, which draws no other. Presets that users shared are not held to these.
 #[test]
 fn shipped_scene_presets_are_valid() {
-    let presets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets");
     let mut names = std::collections::BTreeSet::new();
     let mut seen = Vec::new();
-    for (folder, kind) in [("effect", Kind::Effect), ("profile", Kind::Profile)] {
-        let mut files: Vec<_> = fs::read_dir(presets.join(folder))
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
+    for (id, text) in builtin() {
+        let preset =
+            Preset::parse(text, ONLINE_PRESET_LIMIT).unwrap_or_else(|e| panic!("{id}: {e}"));
+        assert!(
+            names.insert(preset.name.to_lowercase()),
+            "{id}: the name is taken"
+        );
+        let scenes: Vec<Scene> = preset
+            .layers
+            .iter()
+            .filter_map(|l| match l.effect {
+                EffectSpec::Scene { scene, .. } => Some(scene),
+                _ => None,
+            })
             .collect();
-        files.sort();
-        for path in files {
-            let file = format!("{folder}/{}", path.file_name().unwrap().to_string_lossy());
-            let text = fs::read_to_string(&path).unwrap();
-            let preset =
-                Preset::parse(&text, ONLINE_PRESET_LIMIT).unwrap_or_else(|e| panic!("{file}: {e}"));
-            assert!(
-                names.insert(preset.name.to_lowercase()),
-                "{file}: the name is taken"
-            );
-            let scenes: Vec<Scene> = preset
-                .layers
-                .iter()
-                .filter_map(|l| match l.effect {
-                    EffectSpec::Scene { scene, .. } => Some(scene),
-                    _ => None,
-                })
-                .collect();
-            let Some(&first) = scenes.first() else {
-                continue;
-            };
-            let value: serde_json::Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(preset.kind, kind, "{file}: kind");
-            let slug = file
-                .strip_suffix(".json")
-                .and_then(|f| f.split_once('/'))
-                .expect("only .json in presets/")
-                .1;
-            assert!(
-                PresetId::new(kind, slug).is_ok(),
-                "{file}: a-z, 0-9 and '-' only"
-            );
-            preset.validate_for_sharing().unwrap();
-            assert_eq!(value["schema"], schema_for(&preset.layers), "{file}");
-            let other = Scene::ALL
-                .iter()
-                .find(|s| !scenes.contains(s) && s.label().eq_ignore_ascii_case(&preset.name));
-            assert_eq!(other, None, "{file}: named like another scene");
-            if scenes.iter().all(|&s| s == first) {
-                seen.push(first);
-            }
+        let Some(&first) = scenes.first() else {
+            continue;
+        };
+        let value: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(preset.kind, id.kind(), "{id}: kind");
+        preset.validate_for_sharing().unwrap();
+        assert_eq!(value["schema"], schema_for(&preset.layers), "{id}");
+        let other = Scene::ALL
+            .iter()
+            .find(|s| !scenes.contains(s) && s.label().eq_ignore_ascii_case(&preset.name));
+        assert_eq!(other, None, "{id}: named like another scene");
+        if scenes.iter().all(|&s| s == first) {
+            seen.push(first);
         }
     }
     for s in Scene::ALL {

@@ -14,11 +14,11 @@ use sha2::{Digest, Sha256};
 use crate::{
     color::Rgb,
     effect::{MAX_COLORS, MAX_LAYERS, MAX_NAME_CHARS},
-    index_file::{is_lower_hex, schema_of, valid_timestamp},
+    index_file::{is_lower_hex, schema_of, valid_date, valid_timestamp},
     key::KeyId,
     preset::{
-        Kind, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId, is_known_effect_type,
-        placeholder_id, valid_layout_id,
+        Kind, Meta, Motion, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId,
+        is_known_effect_type, placeholder_id, valid_layout_id,
     },
     profile_file::{PROFILE_SCHEMA, schema_for},
     text::valid_text,
@@ -90,6 +90,12 @@ pub struct IndexEntry {
     /// `rrggbb` per key of the source layout (`wooting/two-he-iso` without a layout), in layout key
     /// order, at most [`MAX_FRAME_KEYS`] keys: see [`IndexEntry::frame_colors`].
     pub frame: String,
+    /// The day the preset was added, `2026-12-20`, for "New first". Absent in an index written before it was listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<String>,
+    /// Still, moves or reacts to typing. Absent like `added`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<Motion>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -145,6 +151,8 @@ pub enum EntryError {
     Colors,
     #[error("`frame` must be 1 to {MAX_FRAME_KEYS} keys of 6 lower-case hex digits")]
     Frame,
+    #[error("`added` must look like 2026-12-20")]
+    Added,
     #[error("the entry is over {MAX_ENTRY_JSON} bytes of JSON")]
     TooBig,
 }
@@ -278,7 +286,7 @@ impl IndexEntry {
     /// The entry for a preset file, as CI writes it. `file` is the file's bytes (size and hash come
     /// from them, so they match what a download will see); `frame` holds one colour per key of the
     /// preset's layout (of `wooting/two-he-iso` without one), in layout key order. The result passes
-    /// [`IndexEntry::check`], or the first problem is returned.
+    /// [`IndexEntry::check`], or the first problem is returned. `added` is left empty: the files do not say.
     ///
     /// `schema` is written as [`schema_for`] the preset's layers (2, 3 when a key is `Space.n`, 4 with a scene or a mix mode, 5 with settings):
     /// CI refuses files of any other schema.
@@ -312,6 +320,8 @@ impl IndexEntry {
             sha256: sha256_hex(file),
             colors: strip,
             frame: frame_hex(frame),
+            added: None,
+            motion: Some(preset.motion()),
             id,
         };
         entry.check()?;
@@ -374,6 +384,9 @@ impl IndexEntry {
             || !is_lower_hex(&self.frame, digits)
         {
             return Err(EntryError::Frame);
+        }
+        if self.added.as_deref().is_some_and(|d| !valid_date(d)) {
+            return Err(EntryError::Added);
         }
         // The fields above bound it near 20 KiB; the cap keeps 2048 entries under `INDEX_LIMIT`
         // in practice and stops one preset from filling the index.
@@ -678,6 +691,12 @@ mod tests {
             assert!(
                 matches!(bad(&|e| e.frame = f.into(), &good), E::Frame),
                 "{f:?}"
+            );
+        }
+        for day in ["", "2026-12", "2026-13-01", "2026-12-20T10:12:00Z"] {
+            assert!(
+                matches!(bad(&|e| e.added = Some(day.into()), &good), E::Added),
+                "{day:?}"
             );
         }
         // The limits themselves pass.

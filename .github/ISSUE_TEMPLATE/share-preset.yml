@@ -1,0 +1,26 @@
+name: Share a preset
+description: Send a lighting look from Lampkey for everyone to use.
+title: "Preset: "
+# The bot's workflows run for issues with this label.
+labels: ["preset"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public: the preset, its name, its description, the author name written in it and your GitHub name. A bot checks the preset, then a person looks at it before it appears in Lampkey.
+  # The bot finds the two fields by their labels, and Lampkey fills the first by its id.
+  - type: textarea
+    id: preset
+    attributes:
+      label: Preset
+      description: Lampkey fills this in. If it is empty, paste the text Lampkey copied (Ctrl+V).
+      render: json
+    validations:
+      required: true
+  - type: checkboxes
+    id: licence
+    attributes:
+      label: Licence
+      options:
+        - label: I made this preset or may share it, and I release it under CC0, so everyone may use and change it.
+          required: true

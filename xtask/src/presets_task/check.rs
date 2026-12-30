@@ -7,7 +7,9 @@ use led_core::{
     Layer,
     effect::Role,
     key::KeyId,
-    preset::{BUILTIN_LIMIT, ONLINE_PRESET_LIMIT, Preset, PresetId},
+    preset::{
+        BUILTIN_LIMIT, ONLINE_PRESET_LIMIT, Preset, PresetError, PresetId, is_reserved_author,
+    },
     profile_file::schema_for,
 };
 
@@ -36,7 +38,7 @@ pub fn check(files: &[SourceFile], builtin: &[(PresetId, &str)]) -> (Vec<Checked
     let mut good = Vec::new();
     let mut problems = Vec::new();
     for file in files {
-        match check_file(file) {
+        match check_file(file).and_then(|c| check_origin(c, builtin)) {
             Ok(checked) => good.push(checked),
             Err(reason) => problems.push(Problem {
                 path: file.path.clone(),
@@ -60,6 +62,19 @@ pub fn check(files: &[SourceFile], builtin: &[(PresetId, &str)]) -> (Vec<Checked
 
     problems.extend(check_builtin(files, builtin));
     (good, problems)
+}
+
+/// Lampkey's own presets (the built-ins) stand on a base layer. Every other file was shared: it need not, and it may
+/// not pass for one of Lampkey's.
+fn check_origin(checked: Checked, builtin: &[(PresetId, &str)]) -> Result<Checked, String> {
+    if builtin.iter().any(|(id, _)| *id == checked.id) {
+        stands_on_a_base(&checked.preset.layers)?;
+    } else if let Some(author) = &checked.preset.meta.author
+        && is_reserved_author(author)
+    {
+        return Err(PresetError::ReservedAuthor.to_string());
+    }
+    Ok(checked)
 }
 
 /// Built-ins are files of the folder, unchanged since the app was built, within the size budget.
@@ -99,7 +114,7 @@ fn lf(text: &str) -> String {
 }
 
 /// One file: where it is, what it holds, and whether its layout has its keys.
-fn check_file(file: &SourceFile) -> Result<Checked, String> {
+pub fn check_file(file: &SourceFile) -> Result<Checked, String> {
     let kind_folders = "a preset goes in `profile/<slug>.json` or `effect/<slug>.json`";
     let (folder, name) = file
         .path
@@ -141,7 +156,6 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
         ));
     }
     preset.validate_for_sharing().map_err(|e| e.to_string())?;
-    stands_on_a_base(&preset.layers)?;
 
     if let Some(layout_ref) = &preset.layout {
         let layout = layouts::load(&layout_ref.id).ok_or_else(|| {
@@ -181,8 +195,8 @@ fn check_file(file: &SourceFile) -> Result<Checked, String> {
     })
 }
 
-/// The lowest layer (the last of the file) lights the whole board. A rule for the files of this folder, not for
-/// what users save, so it is not in `Preset::validate`.
+/// The lowest layer (the last of the file) lights the whole board. A rule for Lampkey's own presets, not for
+/// shared or saved ones, so it is not in `Preset::validate`.
 fn stands_on_a_base(layers: &[Layer]) -> Result<(), String> {
     let base = layers.last().ok_or("a preset needs a base layer")?;
     let label = base.effect.kind().label();
@@ -228,6 +242,14 @@ mod tests {
         let problem = problems.remove(0);
         assert_eq!(problem.path, path);
         problem.reason
+    }
+
+    /// [`reason`] for a file that is one of Lampkey's own.
+    fn own_reason(path: &str, json: &str) -> String {
+        let id: PresetId = path.strip_suffix(".json").unwrap().parse().unwrap();
+        let (good, mut problems) = check(&[file(path, json)], &[(id, json)]);
+        assert!(good.is_empty(), "{path} should fail");
+        problems.remove(0).reason
     }
 
     #[test]
@@ -401,7 +423,7 @@ mod tests {
             (vec![comet, &masked], "(Wave) only covers some keys"),
         ] {
             let text = preset(&layers);
-            let said = reason("profile/stack.json", &text);
+            let said = own_reason("profile/stack.json", &text);
             assert!(said.contains(why), "{layers:?}: {said}");
         }
         // A base may lie higher too, and a base alone is a preset.
@@ -412,7 +434,8 @@ mod tests {
             vec![nebula, base],
         ] {
             let text = preset(&layers);
-            let (_, problems) = check(&[file("profile/stack.json", &text)], &[]);
+            let id: PresetId = "profile/stack".parse().unwrap();
+            let (_, problems) = check(&[file("profile/stack.json", &text)], &[(id, text.as_str())]);
             assert!(problems.is_empty(), "{layers:?}: {problems:?}");
         }
         // One painted layer passes everything else, and still needs its base.
@@ -421,7 +444,16 @@ mod tests {
                     { "effect": { "type": "static", "colors": ["#102030"] } }"##,
             "",
         );
-        assert!(reason("profile/paint.json", &paint).contains("only lights the painted keys"));
+        assert!(own_reason("profile/paint.json", &paint).contains("only lights the painted keys"));
+    }
+
+    #[test]
+    fn a_shared_preset_needs_no_base_and_may_not_pass_for_lampkeys() {
+        let bare = GOOD.replace("\"static\"", "\"ripple\"");
+        let (good, problems) = check(&[file("effect/calm.json", &bare)], &[]);
+        assert!(problems.is_empty() && good.len() == 1, "{problems:?}");
+        let claimed = GOOD.replace("\"me\"", "\"lamp key\"");
+        assert!(reason("effect/calm.json", &claimed).contains("kept for the presets"));
     }
 
     #[test]
