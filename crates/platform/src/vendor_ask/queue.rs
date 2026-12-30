@@ -167,10 +167,22 @@ mod tests {
         }],
     };
 
-    /// Says that it was asked for the devices, and waits to be let go. It has none.
+    /// Longer than anything here takes: only a test that fails waits it out.
+    const WAIT: Duration = Duration::from_secs(30);
+
+    /// Names who asks, by the last of the ids it may ask at, and waits to be let go. The board has no interface.
     struct Gate {
-        entered: Sender<()>,
+        entered: Sender<u16>,
         release: Receiver<()>,
+    }
+
+    /// [`HID`] for the asker `name`, which [`Gate`] then tells apart from the others.
+    fn asker(name: u16) -> VendorHid {
+        let of_board = |usb| AppId { usb, model: BOARD };
+        VendorHid {
+            boards: Box::leak(Box::new([of_board(BOARD), of_board((BOARD.0, name))])),
+            ..HID
+        }
     }
 
     struct Nothing;
@@ -197,12 +209,12 @@ mod tests {
         type Wire = Nothing;
 
         fn devices(&self) -> io::Result<Vec<(u16, u16)>> {
-            self.entered.send(()).unwrap();
-            self.release.recv().unwrap();
-            Ok(Vec::new())
+            Ok(vec![BOARD])
         }
 
-        fn collections(&self, _: &[(u16, u16)]) -> io::Result<Vec<Collection>> {
+        fn collections(&self, ids: &[(u16, u16)]) -> io::Result<Vec<Collection>> {
+            let _ = self.entered.send(ids[ids.len() - 1].1);
+            let _ = self.release.recv_timeout(WAIT);
             Ok(Vec::new())
         }
 
@@ -221,36 +233,38 @@ mod tests {
         })
         .unwrap();
         let (woken, wakes) = mpsc::channel();
-        let ask = |name: u32| {
+        let ask = |name: u16| {
             let woken = woken.clone();
             let answered = Box::new(move || woken.send(name).unwrap());
-            queue.ask::<()>(BOARD, HID, |_| Ok(()), answered)
+            queue.ask::<()>(BOARD, asker(name), |_| Ok(()), answered)
         };
+        let entered = || asked.recv_timeout(WAIT);
+        let wake = || wakes.recv_timeout(WAIT);
 
         let first = ask(1).unwrap();
-        asked.recv().unwrap();
+        assert_eq!(entered(), Ok(1));
         assert!(ask(2).is_none(), "it is being asked");
         drop(first);
         let second = ask(3).expect("the first one was called off");
         assert_eq!(second.try_recv(), Err(TryRecvError::Empty));
         release.send(()).unwrap();
-        assert_eq!(wakes.recv(), Ok(1));
-        asked.recv().unwrap();
+        assert_eq!(wake(), Ok(1));
+        assert_eq!(entered(), Ok(3));
         release.send(()).unwrap();
-        assert_eq!(wakes.recv(), Ok(3));
+        assert_eq!(wake(), Ok(3));
         assert_eq!(second.try_recv(), Err(TryRecvError::Disconnected));
         // A called off one that waits for its turn does not look at the devices at all.
         let third = ask(4).unwrap();
-        asked.recv().unwrap();
-        let fourth = queue.ask::<u8>(BOARD, HID, |_| Ok(0), Box::new(|| {}));
-        drop(fourth.expect("another question"));
+        assert_eq!(entered(), Ok(4));
+        let other = queue.ask::<u8>(BOARD, asker(40), |_| Ok(0), Box::new(|| {}));
+        drop(other.expect("another question"));
         release.send(()).unwrap();
-        assert_eq!(wakes.recv(), Ok(4));
+        assert_eq!(wake(), Ok(4));
         drop(third);
         let fifth = ask(5).unwrap();
-        asked.recv().unwrap();
+        assert_eq!(entered(), Ok(5), "not the one called off");
         release.send(()).unwrap();
-        assert_eq!(wakes.recv(), Ok(5));
+        assert_eq!(wake(), Ok(5));
         assert_eq!(asked.try_recv(), Err(TryRecvError::Empty));
         drop(fifth);
     }
