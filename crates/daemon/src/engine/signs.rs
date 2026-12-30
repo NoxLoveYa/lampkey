@@ -1,5 +1,6 @@
 //! What lies over every look: the keys of the `Fn` layer while `Fn` is held, the Caps Lock key while Caps Lock is on,
-//! and the keys that the keyboard's key lock turned off. All are off until the settings turn them on.
+//! the keys that the keyboard's key lock turned off, and the blinking key of a profile just taken. All are off until the
+//! settings turn them on.
 //!
 //! No keyboard can be asked which keys are locked. Each turn of the lock is heard, and a locked key that types after
 //! all was not locked: that puts right what was missed.
@@ -31,6 +32,25 @@ const CHECKS: [Duration; 3] = [
 const LOOK: Duration = Duration::from_millis(8);
 /// A layer this fresh is not asked for again.
 const FRESH: Duration = Duration::from_secs(2);
+
+/// A profile's key blinks as a 60HE V2 (firmware of December 2026) has it: dark first, then white, and so on, each
+/// for `BLINK`; after `BLINKS` the look is back.
+const BLINK: Duration = Duration::from_millis(125);
+const BLINKS: Duration = Duration::from_millis(900);
+
+/// The keys that blink.
+struct Blink {
+    keys: Vec<(DeviceId, KeyId)>,
+    start: Instant,
+    /// How many times the light has changed since.
+    step: u32,
+}
+
+impl Blink {
+    fn next(&self) -> Instant {
+        self.start + (BLINK * (self.step + 1)).min(BLINKS)
+    }
+}
 
 type Keys = BTreeMap<KeyId, Rgb>;
 
@@ -85,6 +105,7 @@ pub struct Signs {
     /// What the locked keys are lit in, while they are shown.
     lock: Option<Rgb>,
     locked: HashMap<DeviceId, BTreeSet<KeyId>>,
+    blink: Option<Blink>,
     /// When Caps Lock is asked about, the soonest last.
     checks: Vec<Instant>,
     /// When the boards that were asked are looked at next.
@@ -111,6 +132,7 @@ impl Signs {
             caps: None,
             lock: None,
             locked: HashMap::new(),
+            blink: None,
             checks: Vec::new(),
             look_at: None,
         }
@@ -150,6 +172,28 @@ impl Signs {
         self.locked.retain(|board, _| keep(board));
     }
 
+    /// The key of the profile that was taken starts to blink, on each board.
+    pub fn blink(&mut self, keys: Vec<(DeviceId, KeyId)>, now: Instant) {
+        self.blink = Some(Blink {
+            keys,
+            start: now,
+            step: 0,
+        });
+    }
+
+    /// Whether the blinking key changed.
+    pub fn take_blink(&mut self, now: Instant) -> bool {
+        let Some(blink) = self.blink.as_mut().filter(|b| b.next() <= now) else {
+            return false;
+        };
+        let since = now - blink.start;
+        blink.step = (since.as_millis() / BLINK.as_millis()) as u32;
+        if since >= BLINKS {
+            self.blink = None;
+        }
+        true
+    }
+
     /// `frame` of `board` with the signs over it; `keys` names its lights.
     pub fn over(&self, board: &DeviceId, frame: &Frame, keys: &[KeyId]) -> Frame {
         let mut out = frame.clone();
@@ -174,6 +218,15 @@ impl Signs {
                 && locked.contains(key)
             {
                 *light = lock;
+            }
+            if let Some(blink) = &self.blink
+                && blink.keys.iter().any(|(b, k)| b == board && k == key)
+            {
+                *light = if blink.step % 2 == 0 {
+                    Rgb::BLACK
+                } else {
+                    Rgb::WHITE
+                };
             }
         }
         out
@@ -280,9 +333,10 @@ impl Signs {
         self.checks.clear();
     }
 
-    /// When [`Self::take_check`] or [`Self::take_layers`] has something to do.
+    /// When [`Self::take_check`], [`Self::take_layers`] or [`Self::take_blink`] has something to do.
     pub fn next_check(&self) -> Option<Instant> {
-        let times = [self.next_caps(), self.look_at];
+        let blink = self.blink.as_ref().map(Blink::next);
+        let times = [self.next_caps(), self.look_at, blink];
         times.into_iter().flatten().min()
     }
 
@@ -395,6 +449,34 @@ mod tests {
         signs.lock_turned(&board(), KeyId::KeyZ);
         signs.keep_locks(|_| false);
         assert_eq!(over(&signs), [Rgb::WHITE; 3], "unplugged");
+    }
+
+    #[test]
+    fn a_profile_key_blinks_and_stops() {
+        let mut signs = Signs::load(None);
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let look = Frame::filled(3, GREEN);
+        let key = |s: &Signs| s.over(&board(), &look, &KEYS)[1];
+        signs.blink(vec![(board(), KeyId::KeyZ)], start);
+        assert_eq!(key(&signs), Rgb::BLACK);
+        assert_eq!(signs.over(&board(), &look, &KEYS)[0], GREEN);
+        assert!(!signs.take_blink(at(124)));
+        for (ms, colour) in [
+            (125, Rgb::WHITE),
+            (250, Rgb::BLACK),
+            (375, Rgb::WHITE),
+            (500, Rgb::BLACK),
+            (625, Rgb::WHITE),
+            (750, Rgb::BLACK),
+            (875, Rgb::WHITE),
+            (900, GREEN),
+        ] {
+            assert_eq!(signs.next_check(), Some(at(ms)));
+            assert!(signs.take_blink(at(ms)));
+            assert_eq!(key(&signs), colour, "after {ms} ms");
+        }
+        assert_eq!(signs.next_check(), None);
     }
 
     #[test]

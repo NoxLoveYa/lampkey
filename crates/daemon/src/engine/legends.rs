@@ -9,7 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use led_core::{DeviceId, KeyId, KeyMap, KeySetup, KeyUse, Layout, settings::SleepEffect};
+use led_core::{
+    BoardProfile, DeviceId, KeyId, KeyMap, KeySetup, KeyUse, Layout, settings::SleepEffect,
+};
 use platform::vendor_keys::key_from_usage;
 
 use super::Engine;
@@ -21,6 +23,10 @@ const EVERY: Duration = Duration::from_secs(2);
 const SELDOM: Duration = Duration::from_secs(30);
 /// After no answer: a board that cannot tell will not soon.
 const AFTER_NONE: Duration = Duration::from_secs(30);
+/// A board may tell the profile it is about to leave: after the key of a profile it is asked again this often, and
+/// this many times, unless it tells another one.
+const AGAIN: Duration = Duration::from_millis(150);
+const TRIES: u8 = 4;
 /// How often a board that was asked is looked at for the answer.
 const LOOK: Duration = Duration::from_millis(8);
 
@@ -29,6 +35,11 @@ const LOOK: Duration = Duration::from_millis(8);
 pub struct Legends {
     /// The questions. A board that is not here was not asked yet.
     asked: HashMap<DeviceId, Asked>,
+    /// The profile each board told last, whether someone looks or not.
+    known: HashMap<DeviceId, BoardProfile>,
+    /// A key for a profile was pressed: it blinks when the board tells another profile than before.
+    /// The number: how many more times it is asked.
+    taken: HashMap<DeviceId, (KeyId, u8)>,
     /// See [`typing`]: without `Fn`, and with it.
     typing: HashMap<DeviceId, [HashMap<KeyId, KeyId>; 2]>,
     /// The key of each board that was pressed when Windows last heard a key go down. Its release is of that one, also
@@ -62,6 +73,10 @@ impl Legends {
     pub fn pressed_at(&self, board: &DeviceId, key: KeyId) -> KeyId {
         let there = self.pressed.get(board).and_then(|p| p.get(&key));
         there.copied().unwrap_or(key)
+    }
+
+    pub fn profile_key(&mut self, board: DeviceId, key: KeyId) {
+        self.taken.insert(board, (key, TRIES));
     }
 }
 
@@ -147,13 +162,14 @@ fn name(id: KeyId) -> String {
 }
 
 impl Engine {
-    /// Whether someone looks, or something goes by the key that was pressed.
+    /// Whether someone looks, or a setting goes by the profile of a board.
     fn asks_boards(&self) -> bool {
         let settings = self.profiles.settings();
         let wakes_by_key = settings.sleep && settings.sleep_effect == SleepEffect::Key;
         // An effect that reads keys lights the one that was pressed, not the one it types.
         let reads_keys = self.scenes.values().any(|scene| scene.listens);
-        !self.preview.is_empty() || (wakes_by_key || reads_keys) && !self.paused()
+        let goes_by_it = settings.profile_light || wakes_by_key || reads_keys;
+        !self.preview.is_empty() || goes_by_it && !self.paused()
     }
 
     /// When a board is to be asked or looked at. `None` while nothing needs to know.
@@ -171,12 +187,14 @@ impl Engine {
             .min()
     }
 
-    /// Someone starts to look, or the last one stopped. The profile may change with nobody to see it, which is no news
-    /// later, and the one told before may be wrong by then.
+    /// Someone starts to look, or the last one stopped. Unless a setting keeps asking, the profile may change with
+    /// nobody to see it, which is no news later, and the one told before may be wrong by then.
     pub(super) fn legends_watched(&mut self) {
         if self.preview.is_empty() {
             self.legends.outdate();
-            self.devices.iter_mut().for_each(|d| d.profile = None);
+            if !self.asks_boards() {
+                self.devices.iter_mut().for_each(|d| d.profile = None);
+            }
         }
     }
 
@@ -190,6 +208,8 @@ impl Engine {
         for i in 0..self.devices.len() {
             let dev = &self.devices[i];
             let Some(live) = dev.live.as_ref().filter(|_| dev.connected()) else {
+                self.legends.known.remove(&dev.id);
+                self.legends.taken.remove(&dev.id);
                 self.devices[i].profile = None;
                 continue;
             };
@@ -219,11 +239,19 @@ impl Engine {
                             let dev = &mut self.devices[i];
                             dev.legends = plain;
                             dev.fn_legends = with_fn;
-                            dev.profile = Some(profile);
                         }
+                        // The bar of the window names it on every screen.
+                        self.devices[i].profile = Some(profile.clone());
                         let board = self.devices[i].id.clone();
-                        self.legends.typing.insert(board, typing);
-                        (None, if watched { EVERY } else { SELDOM })
+                        self.legends.typing.insert(board.clone(), typing);
+                        let wait = if self.board_told(board, Some(profile), now) {
+                            AGAIN
+                        } else if watched {
+                            EVERY
+                        } else {
+                            SELDOM
+                        };
+                        (None, wait)
                     }
                     Err(TryRecvError::Empty) => {
                         if let Some(asked) = self.legends.asked.get_mut(&dev.id) {
@@ -231,7 +259,10 @@ impl Engine {
                         }
                         continue;
                     }
-                    Err(TryRecvError::Disconnected) => (None, AFTER_NONE),
+                    Err(TryRecvError::Disconnected) => {
+                        self.board_told(self.devices[i].id.clone(), None, now);
+                        (None, AFTER_NONE)
+                    }
                 },
                 None => {
                     // `dev.usb` is the id of the model, see `read_fn_layers`.
@@ -248,6 +279,35 @@ impl Engine {
             let id = self.devices[i].id.clone();
             self.legends.asked.insert(id, Asked { coming, next });
         }
+    }
+
+    /// `board` told its profile, or could not (`None`). The key that took it blinks if it is another one, and also
+    /// when that is not known. Whether it is to be asked again soon: the key was pressed and it is the same one still.
+    fn board_told(&mut self, board: DeviceId, profile: Option<BoardProfile>, now: Instant) -> bool {
+        let taken = self.legends.taken.remove(&board);
+        let before = self.legends.known.get(&board);
+        let same = matches!((before, &profile), (Some(b), Some(p)) if b.id == p.id);
+        let again = taken.filter(|&(_, left)| same && left > 0);
+        if let Some((key, left)) = again {
+            self.legends.taken.insert(board.clone(), (key, left - 1));
+        }
+        let blinks = taken.map(|(key, _)| key).filter(|_| !same);
+        // What it told before holds until it tells something else.
+        let changed = profile.is_some() && before != profile.as_ref();
+        if let Some(profile) = profile {
+            if changed {
+                let tachyon = if profile.tachyon { "on" } else { "off" };
+                log::info!("{board}: profile {}, Tachyon {tachyon}", profile.id + 1);
+            }
+            self.legends.known.insert(board.clone(), profile);
+        }
+        if let Some(key) = blinks {
+            self.signs.blink(vec![(board, key)], now);
+        }
+        if changed || blinks.is_some() {
+            self.show_signs();
+        }
+        again.is_some()
     }
 }
 

@@ -32,7 +32,7 @@ pub struct Device {
     /// The same while `Fn` is held.
     pub fn_legends: Labels,
     pub fn_held: bool,
-    /// The profile of the vendor's app it is on, while someone looks.
+    /// The profile of the vendor's app it is on, while someone looks or a setting goes by it.
     pub profile: Option<BoardProfile>,
 }
 

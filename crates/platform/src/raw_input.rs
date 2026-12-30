@@ -85,8 +85,8 @@ fn since_input(
 /// What the window is asked for: the sum of what needs keys. Raw Input is registered while anything is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct KeyNeeds {
-    /// Every press and release with its key: reactive effects, the lights for the `Fn` layer and locked keys and the
-    /// GUI's live preview.
+    /// Every press and release with its key: reactive effects, the lights for the `Fn` layer, locked keys and
+    /// profiles and the GUI's live preview.
     pub every_key: bool,
     /// The Caps Lock light: that key's presses and releases, and of any other only that one was pressed.
     pub caps_lock: bool,

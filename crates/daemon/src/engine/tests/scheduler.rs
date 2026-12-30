@@ -809,6 +809,62 @@ fn a_key_set_to_another_lights_where_it_was_pressed() {
 }
 
 #[test]
+fn a_new_profile_blinks_its_key() {
+    let r = one_board();
+    let look = r.colors("A");
+    r.engine.board_event(BoardEvent::Profile(0, 0));
+    r.req(Request::GetSettings);
+    assert_eq!(r.colors("A"), look, "not turned on");
+    set_settings(&r, |s| s.profile_light = true);
+    r.engine.board_event(BoardEvent::Profile(0, 0));
+    r.wait_for("the key to be dark", |r| r.colors("A")[0] == Rgb::BLACK);
+    r.wait_for("the look to be back", |r| r.colors("A") == look);
+}
+
+#[test]
+fn the_key_of_the_profile_it_is_on_does_not_blink() {
+    let r = one_board();
+    r.factory
+        .tells_fn
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let look = r.colors("A");
+    *r.host.board_profile.lock().unwrap() = board_profile(1, "Work");
+    set_settings(&r, |s| s.profile_light = true);
+    let press = || {
+        r.engine.board_event(BoardEvent::Profile(0, 0));
+        // Long enough for the answer, and well within a blink.
+        std::thread::sleep(Duration::from_millis(60));
+        r.req(Request::GetSettings);
+        r.colors("A")[0] == Rgb::BLACK
+    };
+    // The first question goes out with the setting.
+    std::thread::sleep(Duration::from_millis(60));
+    assert!(!press(), "it was on that one");
+    *r.host.board_profile.lock().unwrap() = board_profile(3, "Setas");
+    r.engine.board_event(BoardEvent::Profile(0, 0));
+    r.wait_for("the key to be dark", |r| r.colors("A")[0] == Rgb::BLACK);
+    r.wait_for("the look to be back", |r| r.colors("A") == look);
+    assert!(!press(), "it is on that one now");
+}
+
+#[test]
+fn a_board_that_tells_its_old_profile_first_is_asked_again() {
+    let r = one_board();
+    r.factory
+        .tells_fn
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    *r.host.board_profile.lock().unwrap() = board_profile(1, "Work");
+    set_settings(&r, |s| s.profile_light = true);
+    // The first question goes out with the setting.
+    std::thread::sleep(Duration::from_millis(60));
+    r.engine.board_event(BoardEvent::Profile(0, 0));
+    // Long enough for the answer.
+    std::thread::sleep(Duration::from_millis(60));
+    *r.host.board_profile.lock().unwrap() = board_profile(3, "Setas");
+    r.wait_for("the key to be dark", |r| r.colors("A")[0] == Rgb::BLACK);
+}
+
+#[test]
 fn raw_input_is_registered_only_while_something_needs_keys() {
     let r = one_board();
     assert!(registrations(&r).is_empty());

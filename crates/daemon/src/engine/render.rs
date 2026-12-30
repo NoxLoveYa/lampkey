@@ -609,8 +609,8 @@ impl Engine {
     }
 
     /// Every key is needed while an effect on a connected keyboard reads keys, someone watches the preview, the sleep
-    /// mode brings the light back from the key or a light for the `Fn` layer or locked keys is on; Caps Lock while a
-    /// board can show its light; and that some key was pressed while the sleep mode is on. Raw Input is registered only
+    /// mode brings the light back from the key or a light for the `Fn` layer, locked keys or profiles is on; Caps Lock
+    /// while a board can show its light; and that some key was pressed while the sleep mode is on. Raw Input is registered only
     /// while any of these holds.
     /// A board in a layout check or a calibration shows no effect, so it needs none.
     pub(super) fn update_input(&mut self) {
@@ -627,7 +627,7 @@ impl Engine {
         });
         // A locked key that types after all was not locked.
         let settings = self.profiles.settings();
-        let own_needs = (settings.fn_layer || settings.lock_light)
+        let own_needs = (settings.fn_layer || settings.lock_light || settings.profile_light)
             && self.devices.iter().any(|d| {
                 let live = d.live.as_ref().filter(|_| d.connected());
                 live.is_some_and(|l| self.has_key_interface(l.slot))
@@ -702,7 +702,7 @@ impl Engine {
     }
 
     /// Brings what lies over the look to the boards and to those who watch.
-    fn show_signs(&mut self) {
+    pub(super) fn show_signs(&mut self) {
         self.rescale_all();
         self.push_previews();
     }
@@ -715,6 +715,8 @@ impl Engine {
         }
         let (BoardEvent::Lock(row, col) | BoardEvent::Profile(row, col)) = event;
         let mut keys = Vec::new();
+        // Of these it is asked whether the profile is another one.
+        let mut can_tell = Vec::new();
         for dev in self.devices.iter().filter(|d| d.connected()) {
             let live = dev.live.as_ref();
             let Some(live) = live.filter(|l| self.has_key_interface(l.slot)) else {
@@ -722,6 +724,9 @@ impl Engine {
             };
             let key = live.layout.keys.iter().find(|k| k.matrix == (row, col));
             keys.extend(key.map(|k| (dev.id.clone(), k.id)));
+            if self.slots[live.slot].factory.fn_interface().is_some() {
+                can_tell.push(dev.id.clone());
+            }
         }
         self.someone_there(keys.first().map(|k| k.1));
         match event {
@@ -735,8 +740,23 @@ impl Engine {
                 // Another profile has another layer, and `Fn` may well still be held.
                 self.signs.outdate_layers();
                 self.legends.outdate();
-                if self.signs.fn_held && self.profiles.settings().fn_layer {
+                let settings = self.profiles.settings();
+                let (blinks, layers) = (settings.profile_light, settings.fn_layer);
+                if layers && self.signs.fn_held {
                     self.read_fn_layers();
+                }
+                if !blinks {
+                    return;
+                }
+                let (ask, rest): (Vec<_>, Vec<_>) = keys
+                    .into_iter()
+                    .partition(|(board, _)| can_tell.contains(board));
+                for (board, key) in ask {
+                    self.legends.profile_key(board, key);
+                }
+                if !rest.is_empty() {
+                    self.signs.blink(rest, Instant::now());
+                    self.show_signs();
                 }
             }
         }
@@ -773,11 +793,15 @@ impl Engine {
         }
     }
 
-    /// Asks Windows for Caps Lock again when that is due, and takes the `Fn` layers that boards have answered with.
+    /// Asks Windows for Caps Lock again when that is due, has the key of a profile blink, and takes the `Fn` layers that
+    /// boards have answered with.
     pub(super) fn check_signs(&mut self) {
         let now = Instant::now();
         if self.signs.take_check(now) {
             self.update_signs();
+        }
+        if self.signs.take_blink(now) {
+            self.show_signs();
         }
         if self.signs.take_layers(now) {
             self.show_signs();

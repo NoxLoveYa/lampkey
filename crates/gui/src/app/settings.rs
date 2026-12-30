@@ -50,6 +50,8 @@ impl Area for SettingsArea {
             .change_setting(|s| s.lock_light = on));
         on!(app, ui, on_lock_colour_edited, |a, c| a
             .lock_colour_edited(c));
+        on!(app, ui, on_profile_light_toggled, |a, on| a
+            .change_setting(|s| s.profile_light = on));
         on!(app, ui, on_updates_toggled, |a, on| a.updates_toggled(on));
         on!(app, ui, on_log_picked, |a, i| a.log_picked(i as usize));
         on!(app, ui, on_open_data_folder, |a| a.open_data_folder());
@@ -157,6 +159,7 @@ impl App {
             ui.set_caps_light(settings.caps_light);
             ui.set_caps_colour(to_color(settings.caps_color));
             ui.set_lock_light(settings.lock_light);
+            ui.set_profile_light(settings.profile_light);
             ui.set_lock_colour(to_color(settings.lock_color));
             ui.set_updates(settings.check_sdk_updates);
             ui.set_log(LOG_NAMES[log as usize].into());
