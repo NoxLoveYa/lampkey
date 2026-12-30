@@ -60,7 +60,7 @@ B costs one small IPC layer and saves ~20-30 MB at idle, which is where the app 
   - This is no wall against a program already running as the user: that one can read a keyboard itself, or act inside Lampkey's processes. It only keeps the pipe from handing keys out.
   - The hardware smoke tools (`crates/daemon/examples`) are programs of their own: the cargo feature `smoke-clients`, off by default and never in a release, admits every program, and such a daemon logs a warning at start.
 - Framing: `u32` LE length + JSON serde enum, frames over 1 MB rejected. First message `Hello { protocol, app_version }`, answered with the daemon's own. After a `Hello` of another `protocol` the daemon answers everything but `Hello` and `OpenGui` (what a second launch sends) with `Error`, and a window that finds another protocol sends nothing: it shows "Restart Lampkey" and its window buttons alone. Another app version with the same protocol works as usual, under the same notice.
-- Messages are `ipc::Request` / `ipc::Response` in `core` (protocol 11; the doc comment on `Request` defines profiles, drafts and how M1 painting maps onto them). Profiles: `ListProfiles`, `GetProfile`, `RenameProfile`, `DeleteProfile`, `SetActiveProfile`, `ImportProfile` (JSON payload, also how a new look is made), `PreviewProfile(draft)` (live, unsaved), `SaveProfile`, `RevertProfile`, `GetSettings`/`SetSettings`. Pushes after `Subscribe(Topic::{Devices, Preview, Profiles})`: `DeviceChanged`, `DeviceRemoved`, `Preview { device, frame, keys_down }`, `ProfilesChanged`, `ActiveProfile`. SDK install (protocol 4): a `DeviceEntry` in status `SdkMissing` carries `sdk_offer` (provider, vendor, version, license and its URL, download host, size, hash, from the catalog); `ReloadProvider{id}` / `UnloadProvider{id}` (the daemon half answers "not supported yet" until the install flow lands); push `ProviderChanged{provider}`. Switch colour correction (protocol 7, `docs/SWITCHES.md`): `DeviceEntry.switch`, `SetSwitch{device, switch}`, `ShowCalibration{device, pattern, plain}`, `EndCalibration{device}`. `Applied(reason)` (protocol 11) answers a `SetSwitch` that holds but was not saved or did not reach the board; `Error` means refused. Planned, not in the protocol yet: `Quit`.
+- Messages are `ipc::Request` / `ipc::Response` in `core` (protocol 11; the doc comment on `Request` defines profiles, drafts and how M1 painting maps onto them). Profiles: `ListProfiles`, `GetProfile`, `RenameProfile`, `DeleteProfile`, `SetActiveProfile`, `ImportProfile` (JSON payload, also how a new look is made), `PreviewProfile(draft)` (live, unsaved), `SaveProfile`, `RevertProfile`, `GetSettings`/`SetSettings`. Pushes after `Subscribe(Topic::{Devices, Preview, Profiles})`: `DeviceChanged`, `DeviceRemoved`, `Preview { device, frame, keys_down }`, `ProfilesChanged`, `ActiveProfile`. SDK install (protocol 4): a `DeviceEntry` in status `SdkMissing` carries `sdk_offer` (provider, vendor, version, license and its URL, download host, size, hash, from the catalog); `ReloadProvider{id}` / `UnloadProvider{id}` (the daemon half answers "not supported yet" until the install flow lands); push `ProviderChanged{provider}`. Switch colour correction (protocol 7, `docs/SWITCHES.md`): `DeviceEntry.switch`, `SetSwitch{device, switch}`, `ShowCalibration{device, pattern, plain}`, `EndCalibration{device}`. `Applied(reason)` (protocol 11) answers a `SetSwitch` that holds but was not saved or did not reach the board; `Error` means refused. `DeviceStatus::Refused` (protocol 21). Planned, not in the protocol yet: `Quit`.
 - The daemon is the only writer of profiles and settings. The GUI writes only SDK files during install, then sends `ReloadProvider{id}`.
 
 ### Resource targets (acceptance numbers)
@@ -245,12 +245,15 @@ pub trait ProviderFactory: Sync {
     // `(rows, columns)` of a model's light matrix, for `cargo xtask layouts`. Default `None`.
     fn matrix_size(&self, model: &str) -> Option<(u8, u8)>;
     fn usb_matches(&self) -> &'static [UsbMatch];      // a plugged-in board of these starts it
-    // `None`: nothing installed. A brand with a vendor library answers that with `NotInstalled`.
-    fn load(&self, lib: Option<&LibraryRef>) -> Result<Box<dyn Provider>, ProviderError>;
+    // `None`: nothing installed. A brand with a vendor library answers that with `NotInstalled`; one without reaches
+    // its boards through `hid`.
+    fn load(&self, lib: Option<&LibraryRef>, hid: &'static dyn HidBus) -> Result<Box<dyn Provider>, ProviderError>;
 }
 
 pub trait Provider: Send {
     fn devices(&mut self) -> Result<Vec<DeviceInfo>, ProviderError>;
+    fn refused(&self) -> Vec<RefusedBoard>;             // there, never written, with why. Default none
+    fn matrix(&self, dev: &DeviceId) -> Option<(u8, u8)>; // the plain grid when no file has its layout. Default none
     fn write_frame(&mut self, dev: DeviceId, layout: &Layout, frame: &[Rgb])
         -> Result<(), ProviderError>;                   // Err(Disconnected) on unplug
     fn rescan(&mut self) -> Result<(), ProviderError>;  // after hotplug
@@ -271,9 +274,24 @@ A vendor library is optional. The daemon starts a factory when one of its boards
 
 ### Light over HID (no vendor library)
 
-For keyboards with no vendor DLL. No provider uses it yet, and `load` does not pass the bus yet; Wooting keeps its SDK.
+For keyboards with no vendor DLL. `load` gets the bus (`platform::hid::bus()`, which the app hands the daemon). No brand uses it yet; Wooting keeps its SDK.
 
-- A brand describes its interface as data (`core::LightHid`: a `VendorHid` and whether reports go as feature or output reports) and gets a `HidBus` (`platform::hid::bus()`): `boards` lists what is there, `open` gives a board that can only be asked (`HidAsking`) until the caller says it is known (`known()`, giving a `HidLight`). Each turn lends it as a `HidPort` or, once known, a `HidLink` (`send` and `ask`). A question is a report too: that a brand's questions only read is for review.
+A brand writes only its ids, its packets and its layouts (`core::HidBrand`): `hid` (the ids and the interface), `greet` (ask what the board is: `Known(Model)` or `Refused(why)`), `show` (one frame) and `restore` (the board's own light, as `greet` read it). `core::HidProvider` is the `Provider` over it, and keeps these for every brand:
+
+- A board is only asked until `greet` knows it. A refused one is listed as `DeviceStatus::Refused` with why, is never sent light, and is asked again only after a replug.
+- A frame goes to the brand only with one colour for each key of the layout. A board whose layout id no file has gets the plain grid of its `Model::matrix` and shows as `UnknownModel` (the engine does that).
+- Ids are `<brand>:<slug>:<n>`. A board keeps its `n` while it is plugged in, and after a replug as far as `BoardId` allows; a new one takes the lowest free. One that `boards` leaves out while its interface is still there (`still_there`: another of its USB id is arriving) is not unplugged.
+- A failed turn closes the board: `Disconnected`, and it is opened and greeted anew. One that missed a deadline is not opened before a replug, so nothing is put back on it.
+- Its own light goes back on restore, quit and drop, only to a board that was sent light. What `greet` read is kept for one plug-in (`HidBoard::arrived`), also over a failed turn, so a later greeting does not take our colours for its own. After a crash, or a quit that left the light on, the next start cannot know: `greet` should read what the board has saved, where that is not what it shows.
+- A question that a board may leave unanswered is `HidPort::try_ask`: 200 ms, `None`, and the link goes on. Any other unanswered question ends it.
+
+Nothing runs on its own: the provider looks at the boards when the engine lists them (USB events and the bounded retries after them), so a brand that needs a report now and then to keep its light (keep-alive) does not fit yet: it would need a time of its own in the engine.
+
+`led_core::testing` (feature `testing`, for a brand's dev-dependencies only) has a stand-in bus and `hid_rules`: the brand gives a function that takes a report as its board does, and the rules above are checked on it. `cargo run -p brands --example hw -- <provider id>` tries a brand on a real board: it asks before it lights anything, goes through colours and single keys, and restores.
+
+The bus underneath:
+
+- A brand describes its interface as data (`core::LightHid`: a `VendorHid` and whether reports go as feature or output reports). On the `HidBus`, `boards` lists what is there, `open` gives a board that can only be asked (`HidAsking`) until the caller says it is known (`known()`, giving a `HidLight`). Each turn lends it as a `HidPort` or, once known, a `HidLink` (`send` and `ask`). A question is a report too: that a brand's questions only read is for review.
 - `platform` keeps four rules, whatever a brand does. Only the listed USB ids, each exactly. Only an interface with the whole shape (usage page, usage, report lengths), and for each id only with as many such interfaces as boards, one to a board. 200 ms a report, 500 ms a turn, 500 ms to cancel; after a miss the link sends and reads nothing more, and the board is not opened again before it has been plugged in again (told by its USB device leaving, or by a later time of arrival). One writer in this process: an interface open for light is not opened twice, nor asked by `vendor_ask`. Other programs cannot be kept out.
 - A turn runs on the caller's thread and blocks it, about 1 s at worst, once. A brand's frame has to fit in 500 ms. There is no thread, handle or timer while no listed board is open.
 - `BoardId` tells two boards of one model apart and stays while a board is plugged in. It comes from the interface path, which Windows makes from the serial number, else from the port: after a replug it is expected to stay with a serial number or in the same port, and to change, or swap between two equal boards, otherwise. It is never shown or stored.
@@ -403,7 +421,7 @@ The screens say *look*. Files, protocol and code still say *profile* for the sam
 ### Errors and hotplug
 
 - Libraries: `thiserror` enums (`ProviderError::{NotInstalled, LoadFailed, Disconnected, Io}`). Binary: `Box<dyn Error>` at the top level.
-- Device states: `SdkMissing`, `Ready`, `Disconnected`, `Error(msg)`. Shown in the tray tooltip and in keyboard setup.
+- Device states: `SdkMissing`, `Ready`, `Disconnected`, `Error(msg)`, `Refused(why)` (a board without a vendor library that is not known: the window says `why`, then that it is left alone). Shown in the tray tooltip and in keyboard setup.
 - SDK missing: the device stays `SdkMissing`. The engine runs without output.
 - Unplug: a `write_frame` error or a hotplug removal → `Disconnected`, writes stop. Replug: `rescan()`, then the current frame is sent again. Target ≤ 2 s, no restart.
 - Load failure (bad hash, missing export): provider `Error`, others keep working, the user can re-install.
@@ -427,7 +445,7 @@ Traits with a `windows` module now. `linux` and `macos` modules return `Unsuppor
 ```
 Cargo.toml                 workspace, shared release profile
 app/                       bin "lampkey": arg dispatch, wires daemon (with the brands) or gui
-crates/core/               key model, layouts, profile types, Provider and Brand, IPC messages   deps: serde, serde_json, thiserror
+crates/core/               key model, layouts, profile types, Provider and Brand, IPC messages   deps: serde, serde_json, thiserror, log
 crates/effects/            Effect trait, built-in effects, compositor                         deps: core
 crates/provider-wooting/   Wooting FFI + Provider impl, layout JSON                           deps: core, libloading
 crates/brands/             the list of brands, their layout files packed                        deps: core, provider-*, flate2

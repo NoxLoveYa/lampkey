@@ -32,7 +32,9 @@ mod tests;
 
 /// What a brand without a vendor library writes: its ids, its packets and its layouts.
 pub trait HidBrand: Send + 'static {
-    /// What [`Self::greet`] read of a board and the other two need: above all the board's own light.
+    /// What [`Self::greet`] read of a board and the other two need: above all the board's own light. Nothing about the
+    /// link belongs here, such as whether a mode was switched on over it: after a failed turn of a board that was sent
+    /// light, what was read before is kept for the next link.
     type Board: Send + 'static;
 
     /// The boards this brand drives, each under its exact USB id, and the interface that takes their light.
