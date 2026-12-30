@@ -3,7 +3,7 @@
 use std::{collections::HashMap, rc::Rc};
 
 use led_core::{
-    EffectKind, EffectSpec, Layer, Layout, Rgb,
+    EffectSpec, Layer, Layout, Rgb,
     preset::{LayoutRef, Meta, Preset},
     preset_index::IndexEntry,
 };
@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     Icons, LedIcons, PresetCard,
-    draw::{Crop, Framing},
+    draw::Framing,
     effect_list, layer_view,
     look::OnKeyboard,
     online::{Failure, entries},
@@ -192,7 +192,7 @@ impl Shelf {
                 Placed {
                     cover: CoverSpec {
                         layout: None,
-                        framing: framing(&layers),
+                        framing: Framing::Full,
                         art: Art::Layers(on_card(&layers)),
                     },
                     layers: Rc::new(layers),
@@ -258,21 +258,6 @@ fn on_card(layers: &[Layer]) -> Vec<Layer> {
         }
     }
     shown
-}
-
-/// How close a card comes. Where every key does the same, a few large keys say more than a small keyboard; where the
-/// keys differ, the picture is the whole of them.
-fn framing(layers: &[Layer]) -> Framing {
-    match layers {
-        [layer] if layer.mask.is_none() => match layer.effect.kind() {
-            EffectKind::Static => Framing::CloseUp(Crop::TopLeft),
-            EffectKind::Breathing => Framing::CloseUp(Crop::Letters),
-            EffectKind::Spectrum => Framing::CloseUp(Crop::BottomRight),
-            EffectKind::Fade => Framing::CloseUp(Crop::Letters),
-            _ => Framing::Full,
-        },
-        _ => Framing::Full,
-    }
 }
 
 /// The icon of a line, from `Icons` and `LedIcons`.
@@ -392,7 +377,7 @@ pub(super) fn listed(
 mod tests {
     use std::time::Duration;
 
-    use led_core::KeyId;
+    use led_core::{EffectKind, KeyId};
 
     use super::*;
     use crate::{
@@ -539,18 +524,6 @@ mod tests {
         // One with a base is a look of its own, whatever the look in use has in it.
         let white = entry(&looks.shown[1], None);
         assert!(!looks.wears(&white, &looks.shown[1..]));
-    }
-
-    #[test]
-    fn only_where_every_key_does_the_same_a_card_comes_close() {
-        let of = |kind| framing(&[Layer::new(EffectSpec::default_for(kind))]);
-        assert_ne!(of(EffectKind::Static), Framing::Full);
-        assert_ne!(of(EffectKind::Fade), Framing::Full);
-        assert_eq!(of(EffectKind::Wave), Framing::Full);
-        assert_eq!(of(EffectKind::Paint), Framing::Full);
-        let mut masked = Layer::new(EffectSpec::solid(Rgb::WHITE));
-        masked.mask = Some([KeyId::KeyW].into());
-        assert_eq!(framing(&[masked]), Framing::Full);
     }
 
     #[test]

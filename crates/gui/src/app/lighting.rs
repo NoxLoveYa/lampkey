@@ -243,10 +243,7 @@ impl App {
             })
             .collect();
         sync_model(&self.state.borrow().lighting.looks, cards);
-        self.set_covers(
-            CoverGroup::StripLooks,
-            look_covers(&looks, |_, _| Framing::Full),
-        );
+        self.set_covers(CoverGroup::StripLooks, look_covers(&looks));
         place_of(looks.iter().position(|l| l.on_keyboard))
     }
 

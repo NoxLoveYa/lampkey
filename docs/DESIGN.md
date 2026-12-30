@@ -115,8 +115,8 @@ place counts too: only the lowest layer can be the base. A base effect that lies
 when it stands still. Words, marks and places come from `src/roles.rs` and `parts/role.slint`. A mark is `soft` and never
 coloured; where it stands alone, the tooltip or the accessible name has the word.
 
-**Pictures.** A card of the strip always shows the whole board. Large cards come close for Still, Breathing, Colour cycle and
-Key fade, cards of the picker for effects of single keys (`effect_list::card`). A layer that lies on a base has a dim ground
+**Pictures.** The card of a look or a preset always shows the whole board. Only cards of the picker come close, for effects of
+single keys (`effect_list::card`). A layer that lies on a base has a dim ground
 under it in its picture. One that answers to typing shows keys being pressed, slowed down so that an answer is always in
 sight; the real keyboard is not read. A still picture of a pulsing effect uses the brightest of a few sampled moments, so no
 card is black. A picture is made when it scrolls into view; until then the card is `sheet`.
