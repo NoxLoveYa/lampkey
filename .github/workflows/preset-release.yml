@@ -1,0 +1,104 @@
+name: preset-release
+
+# Called by preset-publish.yml for one approval: check and commit (three tries, should main move), rebuild the app's
+# list and the site, then say what is live. Every step finds what an earlier run already did, so a run that died is
+# run again with "Re-run failed jobs".
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  first:
+    uses: ./.github/workflows/preset-attempt.yml
+    permissions:
+      contents: write
+      issues: write
+    with:
+      try: 1
+
+  second:
+    needs: first
+    if: needs.first.outputs.result == 'moved'
+    uses: ./.github/workflows/preset-attempt.yml
+    permissions:
+      contents: write
+      issues: write
+    with:
+      try: 2
+
+  third:
+    needs: second
+    if: needs.second.outputs.result == 'moved'
+    uses: ./.github/workflows/preset-attempt.yml
+    permissions:
+      contents: write
+      issues: write
+    with:
+      try: 3
+
+  gave-up:
+    needs: third
+    if: needs.third.outputs.result == 'moved'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - run: |
+          if [[ $(gh api "repos/$GH_REPO/issues/$NUMBER" --jq '.state + " " + (.locked | tostring)') == "open false" ]]; then
+            gh issue comment "$NUMBER" --body "Not published: main kept moving while the preset was checked. Post the approval line again."
+          fi
+          exit 1
+
+  # A push of the workflow token starts no workflow, so the index and the site are rebuilt from here.
+  index:
+    needs: [first, second, third]
+    if: >-
+      !cancelled()
+      && (needs.first.outputs.id != '' || needs.second.outputs.id != '' || needs.third.outputs.id != '')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/index-bot.yml
+    with:
+      ref: main
+
+  site:
+    needs: index
+    if: ${{ !cancelled() && needs.index.result == 'success' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      ref: main
+
+  live:
+    needs: [first, second, third, index, site]
+    if: ${{ !cancelled() && needs.index.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.issue.number }}
+      ISSUE_ID: ${{ github.event.issue.id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Say what is live and close the issue
+        env:
+          ID: ${{ needs.third.outputs.id || needs.second.outputs.id || needs.first.outputs.id }}
+          SITE: ${{ needs.site.result }}
+        run: bash .github/scripts/preset/live.sh

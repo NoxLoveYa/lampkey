@@ -1,178 +1,54 @@
 name: preset-publish
 
-# The label `approved` on a checked preset publishes it (docs/PRESETS.md §9): the preset is checked again, committed
-# to main, the index and the site are rebuilt, and the issue is closed. `check` runs repo code on the issue's text
-# with a read-only token; the jobs that can write run no code of the repository on it. `index` is index-bot.yml,
-# which builds from main once the preset is there.
+# A new comment `/approve <code>` by someone who may write publishes the version of a preset that the code names
+# (docs/PRESETS.md 9). Labels only show the state. This workflow asks who wrote the comment, before anything waits in
+# the queue; preset-release.yml does the rest. An edited comment starts nothing.
 on:
-  issues:
-    types: [labeled]
+  issue_comment:
+    types: [created]
 
 permissions: {}
-
-# One approval at a time, in turn: each is checked against what the one before published. `queue: max` keeps them
-# all waiting (GitHub keeps only the newest by default). Other labels wait for nothing.
-concurrency:
-  group: preset-publish-${{ github.event.label.name == 'approved' && 'approval' || github.run_id }}
-  queue: max
 
 jobs:
   approver:
     if: >-
-      github.event.label.name == 'approved' && github.event.issue.state == 'open'
-      && contains(github.event.issue.labels.*.name, 'preset')
+      !github.event.issue.pull_request && github.event.issue.state == 'open'
+      && startsWith(github.event.comment.body, '/approve')
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      NUMBER: ${{ github.event.issue.number }}
-    steps:
-      - name: Only someone with write access approves
-        env:
-          SENDER: ${{ github.event.sender.login }}
-        run: |
-          case "$(gh api "repos/$GH_REPO/collaborators/$SENDER/permission" --jq .permission)" in
-            admin | write) ;;
-            *)
-              gh api -X DELETE "repos/$GH_REPO/issues/$NUMBER/labels/approved"
-              gh issue comment "$NUMBER" --body "Only someone with write access can approve a preset."
-              exit 1 ;;
-          esac
-
-  check:
-    needs: approver
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
     permissions:
       contents: read
-      issues: read
-    steps:
-      # main as it is now, with every preset published before this one.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: main
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Read the comments of the issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.issue.number }}
-        run: |
-          gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" \
-            --jq '.[] | {user: .user.login, body, created_at}' > "$RUNNER_TEMP/comments.ndjson"
-      - run: cargo run --locked -p xtask -- share approve --event "$GITHUB_EVENT_PATH" --comments "$RUNNER_TEMP/comments.ndjson" --out "$RUNNER_TEMP/out"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: preset
-          path: ${{ runner.temp }}/out
-          if-no-files-found: error
-
-  publish:
-    needs: check
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
       issues: write
     outputs:
-      id: ${{ steps.commit.outputs.id }}
+      ok: ${{ steps.who.outputs.ok }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       NUMBER: ${{ github.event.issue.number }}
+      COMMENT: ${{ github.event.comment.id }}
+      ISSUE_ID: ${{ github.event.issue.id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: main
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: preset
-          path: ${{ runner.temp }}/in
-      - name: Commit the preset, or say why not
-        id: commit
-        run: |
-          # The files come from a job that ran repo code on the issue's text: regular files of a sane size only,
-          # and a path built here from a checked kind and slug.
-          in="$RUNNER_TEMP/in"
-          file() { test -f "$in/$1" -a ! -L "$in/$1" && test "$(stat -c %s "$in/$1")" -le "$2"; }
-          file report.json 4096
-          file comment.md 60000
-          status=$(jq -er .status "$in/report.json")
-          if [ "$status" != passed ]; then
-            case "$status" in
-              refused)
-                gh api -X DELETE "repos/$GH_REPO/issues/$NUMBER/labels/checked" > /dev/null 2>&1 || true
-                gh issue edit "$NUMBER" --add-label needs-fix ;;
-              recheck) gh issue edit "$NUMBER" --add-label checked ;;
-              *) exit 1 ;;
-            esac
-            gh api -X DELETE "repos/$GH_REPO/issues/$NUMBER/labels/approved" > /dev/null
-            gh issue comment "$NUMBER" --body-file "$in/comment.md"
-            exit 0
-          fi
-          kind=$(jq -er .kind "$in/report.json")
-          slug=$(jq -er .slug "$in/report.json")
-          sha256=$(jq -er .sha256 "$in/report.json")
-          [[ $kind == profile || $kind == effect ]]
-          [[ $slug =~ ^[a-z0-9-]{1,48}$ ]]
-          file preset.json 65536
-          echo "$sha256  $in/preset.json" | sha256sum --check --status
-          jq -e --arg kind "$kind" '.kind == $kind and (.layers | type == "array")' "$in/preset.json" > /dev/null
-          # The approval still stands, for the text it was given to.
-          gh api "repos/$GH_REPO/issues/$NUMBER" > "$RUNNER_TEMP/now.json"
-          jq -e '.state == "open" and any(.labels[]; .name == "approved")' "$RUNNER_TEMP/now.json" > /dev/null
-          test "$(jq -j '.body // ""' "$RUNNER_TEMP/now.json" | sha256sum)" = "$(jq -j '.issue.body // ""' "$GITHUB_EVENT_PATH" | sha256sum)"
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Only a line of someone who may write goes on
+        id: who
+        env:
+          SENDER: ${{ github.event.comment.user.login }}
+        run: bash .github/scripts/preset/approver.sh
 
-          path="presets/$kind/$slug.json"
-          test ! -e "$path" -a ! -L "$path" -a ! -L "presets/$kind"
-          cp "$in/preset.json" "$path"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- "$path"
-          git commit -m "feat: the shared preset $slug (#$NUMBER)"
-          # main may have moved: rebase the one new file and try again.
-          for i in 1 2 3; do
-            if git push origin HEAD:main; then
-              echo "id=$kind/$slug" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            git pull --rebase origin main
-          done
-          exit 1
-
-  # A push of the workflow token starts no workflow, so the index is rebuilt from here.
-  index:
-    needs: publish
-    if: needs.publish.outputs.id != ''
+  # One publication at a time, in turn: each is checked against what the one before published. `queue: max` keeps
+  # them all waiting (GitHub keeps only the newest by default).
+  release:
+    needs: approver
+    if: needs.approver.outputs.ok == 'true'
+    concurrency:
+      group: preset-publish
+      queue: max
     permissions:
       contents: write
-    uses: ./.github/workflows/index-bot.yml
-    with:
-      ref: main
-
-  live:
-    needs: [publish, index]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
       issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      NUMBER: ${{ github.event.issue.number }}
-      ID: ${{ needs.publish.outputs.id }}
-    steps:
-      # The site lists the presets too, and no push started its workflow.
-      - run: gh workflow run pages.yml --ref main
-      - name: Say that it is live and close the issue
-        run: |
-          gh issue comment "$NUMBER" --body "It is live as \`$ID\`: Lampkey shows it under Presets within an hour. Thank you for sharing."
-          for label in approved checked; do
-            gh api -X DELETE "repos/$GH_REPO/issues/$NUMBER/labels/$label" > /dev/null 2>&1 || true
-          done
-          gh issue edit "$NUMBER" --add-label published
-          gh issue close "$NUMBER" --reason completed
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/preset-release.yml

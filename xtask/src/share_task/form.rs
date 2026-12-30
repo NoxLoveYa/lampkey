@@ -1,4 +1,4 @@
-//! The event file of a run and the issue body the form `share-preset.yml` makes. Both are written by a stranger:
+//! The issue of a run and the body the form `share-preset.yml` makes. Both are written by a stranger:
 //! the size is checked before anything is parsed, and nothing here reaches a shell, a path or a command.
 
 use std::{fs::File, io::Read, path::Path};
@@ -8,12 +8,27 @@ use serde_json::Value;
 /// Far above an issue of GitHub's longest body, twice (an edit event carries the old one too).
 pub const EVENT_LIMIT: u64 = 2 * 1024 * 1024;
 
-/// What the bot reads of the issue.
+/// The sentence beside the box of the form, the whole of it: what a person agrees to.
+pub const CC0_SENTENCE: &str = "I made this preset or may share it, and I release it under CC0, so everyone may use and change it.";
+
+/// What the bot reads of an issue: from the event of a run, or as the API gives it.
 #[derive(Debug)]
 pub struct Issue {
     pub body: Option<String>,
-    /// For an approval, the time the label was added.
-    pub updated_at: String,
+    /// Who opened it.
+    pub login: String,
+    pub id: u64,
+    pub state: String,
+    pub locked: bool,
+    pub labels: Vec<String>,
+    pub repository_url: String,
+    pub pull_request: bool,
+}
+
+impl Issue {
+    pub fn text(&self) -> &str {
+        self.body.as_deref().unwrap_or_default()
+    }
 }
 
 /// A file of at most `limit` bytes as text.
@@ -31,14 +46,35 @@ pub fn read_capped(path: &Path, limit: u64) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| format!("{} is not UTF-8 text", path.display()))
 }
 
-/// The issue of an `issues` event.
-pub fn read_event(path: &Path) -> Result<Issue, String> {
-    let event: Value = serde_json::from_str(&read_capped(path, EVENT_LIMIT)?)
-        .map_err(|e| format!("the event file: {e}"))?;
-    let text = |name: &str| event["issue"][name].as_str().map(str::to_owned);
+/// A JSON file of at most [`EVENT_LIMIT`] bytes.
+pub fn read_json(path: &Path) -> Result<Value, String> {
+    serde_json::from_str(&read_capped(path, EVENT_LIMIT)?)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The issue of an `issues` event, or the issue itself.
+pub fn read_issue(path: &Path) -> Result<Issue, String> {
+    let file = read_json(path)?;
+    let issue = if file["issue"].is_object() {
+        &file["issue"]
+    } else {
+        &file
+    };
+    let text = |value: &Value| value.as_str().map(str::to_owned);
     Ok(Issue {
-        body: text("body"),
-        updated_at: text("updated_at").ok_or("the event file has no issue")?,
+        body: text(&issue["body"]),
+        login: text(&issue["user"]["login"]).unwrap_or_default(),
+        id: issue["id"].as_u64().ok_or("the file holds no issue")?,
+        state: text(&issue["state"]).unwrap_or_default(),
+        locked: issue["locked"].as_bool().unwrap_or_default(),
+        labels: issue["labels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|l| text(&l["name"]))
+            .collect(),
+        repository_url: text(&issue["repository_url"]).unwrap_or_default(),
+        pull_request: !issue["pull_request"].is_null(),
     })
 }
 
@@ -47,7 +83,7 @@ pub fn read_event(path: &Path) -> Result<Issue, String> {
 pub struct Form {
     /// The text of "Preset", without the code fence GitHub puts around it.
     pub preset: String,
-    /// The CC0 box of "Licence" is ticked.
+    /// The box of "Licence" beside [`CC0_SENTENCE`] is ticked.
     pub cc0: bool,
 }
 
@@ -58,7 +94,9 @@ pub fn read_form(body: &str) -> Form {
     let cc0 = section(&body, "Licence").is_some_and(|lines| {
         lines.iter().any(|line| {
             let line = line.trim();
-            (line.starts_with("- [x]") || line.starts_with("- [X]")) && line.contains("CC0")
+            ["- [x] ", "- [X] "]
+                .iter()
+                .any(|tick| line.strip_prefix(tick) == Some(CC0_SENTENCE))
         })
     });
     Form { preset, cc0 }
@@ -112,23 +150,53 @@ fn unfence(lines: Vec<&str>) -> String {
 mod tests {
     use super::*;
 
-    const BODY: &str = "### Preset\r\n\r\n```json\r\n{\"name\":\"a\"}\r\n```\r\n\r\n### Licence\r\n\r\n- [X] I made this and release it under CC0.";
+    fn body() -> String {
+        format!(
+            "### Preset\r\n\r\n```json\r\n{{\"name\":\"a\"}}\r\n```\r\n\r\n### Licence\r\n\r\n- [X] {CC0_SENTENCE}"
+        )
+    }
 
     #[test]
     fn a_form_body_gives_the_preset_text_and_the_licence_box() {
-        let form = read_form(BODY);
+        let form = read_form(&body());
         assert_eq!(form.preset, "{\"name\":\"a\"}");
         assert!(form.cc0);
     }
 
     #[test]
+    fn only_the_whole_sentence_ticked_is_the_licence() {
+        for bad in [
+            body().replace("[X]", "[ ]"),
+            body().replace(CC0_SENTENCE, "This is not CC0."),
+            body().replace(
+                "so everyone may use and change it.",
+                "but I keep the rights.",
+            ),
+            body().replace("- [X] ", "- [X] Not true: "),
+            body().replace("### Licence", "### Other"),
+        ] {
+            assert!(!read_form(&bad).cc0, "{bad}");
+        }
+    }
+
+    /// The form that people fill in asks for the same sentence.
+    #[test]
+    fn the_form_holds_the_sentence() {
+        let form = include_str!("../../../.github/ISSUE_TEMPLATE/share-preset.yml");
+        let labels: Vec<_> = form
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("- label: "))
+            .collect();
+        assert_eq!(labels, [CC0_SENTENCE]);
+    }
+
+    #[test]
     fn a_body_that_was_edited_by_hand() {
-        assert!(!read_form(&BODY.replace("[X]", "[ ]")).cc0);
         // A ticked box inside the preset field is not the licence box.
-        let inside = "### Preset\n\n```\n### Licence\n- [x] CC0\n```\n";
-        let form = read_form(inside);
+        let inside = format!("### Preset\n\n```\n### Licence\n- [x] {CC0_SENTENCE}\n```\n");
+        let form = read_form(&inside);
         assert!(!form.cc0);
-        assert_eq!(form.preset, "### Licence\n- [x] CC0");
+        assert_eq!(form.preset, format!("### Licence\n- [x] {CC0_SENTENCE}"));
         // Fences pasted into the field, which GitHub fences again with more backticks.
         let twice = "### Preset\n\n````json\n```json\n{}\n```\n````\n";
         assert_eq!(read_form(twice).preset, "{}");
@@ -145,13 +213,20 @@ mod tests {
     }
 
     #[test]
-    fn the_event_is_refused_over_its_size_before_it_is_parsed() {
+    fn an_issue_is_read_from_an_event_or_alone_and_refused_over_its_size() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("event.json");
-        let event = r#"{"issue":{"body":null,"updated_at":"2026-12-30T10:00:00Z","title":"x"}}"#;
-        std::fs::write(&path, event).unwrap();
-        assert_eq!(read_event(&path).unwrap().body, None);
+        let issue = r#"{"id":7,"body":null,"state":"open","locked":false,"user":{"login":"mika"},"labels":[{"name":"preset"}]}"#;
+        for file in [issue.to_owned(), format!("{{\"issue\":{issue}}}")] {
+            std::fs::write(&path, file).unwrap();
+            let read = read_issue(&path).unwrap();
+            assert_eq!(
+                (read.id, read.login.as_str(), read.pull_request),
+                (7, "mika", false)
+            );
+            assert_eq!(read.labels, ["preset"]);
+        }
         std::fs::write(&path, " ".repeat(EVENT_LIMIT as usize + 1)).unwrap();
-        assert!(read_event(&path).unwrap_err().contains("is over"));
+        assert!(read_issue(&path).unwrap_err().contains("is over"));
     }
 }

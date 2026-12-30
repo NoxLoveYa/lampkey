@@ -27,7 +27,8 @@ pub use crate::preset_builtin::{BUILTIN_LIMIT, builtin, builtin_added};
 pub use crate::preset_map::{KeyMap, MapError, Resolution, ResolveOptions, apply_map, resolve};
 pub use crate::preset_motion::{Motion, motion};
 pub use crate::preset_share::{
-    LOGIN_LINK_LIMIT, SHARE_FORM_URL, ShareLink, is_reserved_author, same_look, share_link,
+    LOGIN_LINK_LIMIT, SHARE_FORM_URL, ShareLink, for_sharing, hidden_text, is_reserved_author,
+    same_look, share_link,
 };
 
 /// Largest preset file the app downloads (the index entry's `size` may lower it).
@@ -245,6 +246,12 @@ pub enum PresetError {
     /// Only for sharing: see [`is_reserved_author`].
     #[error("the author \"Lampkey\" is kept for the presets that come with the app")]
     ReservedAuthor,
+    /// Only for sharing: see [`for_sharing`].
+    #[error("every layer is switched off or has no strength, so there is nothing to share")]
+    NothingShown,
+    /// Only for sharing: see [`hidden_text`].
+    #[error("the {0} holds a character that cannot be seen (U+{1:04X}): take it out")]
+    HiddenText(&'static str, u32),
     #[error("a preset has at most {MAX_TAGS} tags, got {0}")]
     TooManyTags(usize),
     #[error("the tag {0:?} must be 1 to {MAX_TAG_CHARS} characters of a-z, 0-9 and '-'")]

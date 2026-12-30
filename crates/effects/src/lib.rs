@@ -8,6 +8,7 @@ mod builtin;
 mod compositor;
 mod effect;
 mod factory;
+pub mod flash;
 mod limiter;
 mod scene;
 #[cfg(test)]

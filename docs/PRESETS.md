@@ -198,11 +198,11 @@ their ids, so the online list hides an entry with a built-in id.
   the bot writes it. The symlinks of `presets/` are refused.
 - **Index** (`index-bot.yml`, shared with `switches/`, on push to `main` when `presets/**`,
   `switches/**`, the effects crate, the layout JSONs, the index code of `core` or `xtask`
-  changed, by hand, or called by `preset-publish.yml`): two jobs.
+  changed, by hand, or called by `preset-release.yml`): one try is `index-once.yml`, two jobs.
   `build` has the read-only token, runs `cargo xtask presets|switches check` and `index`
-  (`--locked`) and uploads both `index.json` files. `commit` has `contents: write` and runs no cargo and no repo script: it
-  downloads the file, commits it only if it changed and pushes, retrying up to 3 times after a
-  rebase on a racing push. Every other job keeps the read-only token.
+  (`--locked`) on one commit and uploads both `index.json` files. `commit` has `contents: write` and runs no cargo and
+  no repo script: it checks out that commit and pushes the files that changed onto it. When `main` moved, the next try
+  builds again from the new `main` (three tries, then the run fails). Every other job keeps the read-only token.
 
 ### `presets/README.md` outline
 
@@ -304,14 +304,16 @@ check). Network in the gui with `catalog::{Transport, fetch_bytes, Http}` (featu
 
 ## 9. Sharing from the app
 
-The screen is Share in [DESIGN.md](DESIGN.md) 5.12 (`crates/gui/src/app/share.rs`). It checks with `share_link` and `same_look`, the
-rule of the bot, and with the names of the built-ins and of the cached index. Only the bot checks the flash limit.
+The screen is Share in [DESIGN.md](DESIGN.md) 5.12 (`crates/gui/src/app/share.rs`). It checks with `share_link` and
+`same_look`, rules of the bot, and with the names of the built-ins and of the cached index. Only the bot checks for
+flashing and for names that only look like another.
 
 ```
 app: share_link(preset) → issue form, filled → the person presses Submit
-preset-check.yml: check → comment, label `checked` or `needs-fix`
-owner: label `approved`
-preset-publish.yml: check again → commit presets/<kind>/<slug>.json → index → site → close
+preset-check.yml:   limits → check → comment with the approval line, label `checked` or `needs-fix`
+owner:              comment `/approve <code>`
+preset-publish.yml: may this account approve? → preset-release.yml:
+                    check again → commit presets/<kind>/<slug>.json → index → site → close
 ```
 
 ### 9.1 The link
@@ -321,9 +323,11 @@ preset-publish.yml: check again → commit presets/<kind>/<slug>.json → index 
 - `ShareLink::Filled { url }`: open it. The form holds the title and the preset.
 - `ShareLink::Paste { url, text }`: the preset is too long for a link. Put `text` on the clipboard,
   open `url` (the form with the title only) and ask the person to paste into the field "Preset".
-- `Err`: the bot would refuse it (no layout for painted keys, the author `Lampkey`, over 64 KiB).
+- `Err`: the bot would refuse it (no layout for painted keys, no layer that shows, a character that cannot be seen,
+  the author `Lampkey`, over 64 KiB).
 
-The text is compact JSON with every default left out. A link is `Filled` when the sign-in link
+Layers that are switched off or have no strength are left out (`for_sharing`). The text is compact JSON with every
+default left out. A link is `Filled` when the sign-in link
 GitHub builds from it (the whole link encoded again) is at most 6,800 bytes (`LOGIN_LINK_LIMIT`).
 
 - Measured on 2026-12-30, signed out: that sign-in page answered at 6,997 bytes and failed at
@@ -333,35 +337,82 @@ GitHub builds from it (the whole link encoded again) is at most 6,800 bytes (`LO
 
 ### 9.2 The bot
 
-- The form is `.github/ISSUE_TEMPLATE/share-preset.yml`; its label `preset` starts the workflows.
-  Name, author, description and tags come from the preset JSON only.
-- The check (`cargo xtask share`): the CC0 box; `Preset::parse` and `validate_for_sharing`; not the
-  author `Lampkey`; not the same lighting as a preset there is (names and words aside); a name
-  nobody has; known layout and keys; the index still within its limits; and the flash limit of the
-  shipped presets (`effects`, `no_preset_flashes`), since a stranger's preset must not trigger
-  seizures.
-- The published file is written anew from the parsed preset. The slug comes from the name; a taken
-  one gets `-2`, `-3` (names are unique already, so a number beats a refusal the person cannot
-  act on).
-- The answer shows the words and the file as quoted text, and links a run artifact with
-  `preview.svg` (a picture of the keys) and `preset.json` (import it in Lampkey to try it).
-- **Approval** is the label `approved`, by someone with write access. It counts when the file made
-  from the issue as it is now has the SHA-256 the bot last reported, and, if the preset was changed
-  after an earlier check, that version has been up 2 minutes. An edit takes the label off and checks
-  again.
-- **Limits:** a person has at most 3 presets waiting. Nothing runs for other issues.
-- **Security:** issue text is read from the event file, never put into a script. Jobs that run code
-  of the repository on it have a read-only token; jobs that write run none, and take from the others
-  only regular files of a limited size, with a path built from a checked kind and slug.
+The form is `.github/ISSUE_TEMPLATE/share-preset.yml`; its label `preset` starts the workflows. Name, author,
+description and tags come from the preset JSON only.
 
-### 9.3 Owner: once, after the merge to `main`
+**The check** (`cargo xtask share`) refuses:
 
-1. Nothing to set up if `index-bot` already pushes to `main`. If `main` gets branch protection, the
-   workflows' bot must be allowed to push.
-2. The first check creates the labels. To make them before:
-   `gh label create preset -R NoxLoveYa/lampkey` (and `checked`, `needs-fix`, `approved`,
-   `published`).
-3. Watch the repository's issues (Watch, Custom, Issues) to hear of new presets.
+- a CC0 box that is not ticked beside the whole sentence of the form;
+- a preset `Preset::parse` or `validate_for_sharing` refuses, an unknown layout or key, an index over its limits;
+- a layer that is switched off or has no strength, and a character that cannot be seen (`text::is_unseen`);
+- the author `Lampkey` or what reads like it; the lighting of a preset there is (names and words aside); a name that
+  is, or reads like, one there is (Unicode's confusables, spaces and case aside);
+- flashing (`effects::flash`). The preset is played at 60 frames a second on every layout the app ships and on its
+  own, painted keys and masks placed as the app places them: 12 minutes with nobody typing, a lap of the slowest
+  cycle a preset can set; if it answers typing, 12 minutes of typing (10 presses a second, at most 3 on one key, a
+  held key, a palm); and a minute each at an hour, a day and a week on the clock. No key may make more than 3 of these
+  within a second: a rise of the brightest channel by 0.4 of full, a general flash or a red flash of WCAG 2.3.1. The
+  area of WCAG's exception is taken as the whole keyboard. Nor may the board jump from dark to bright within 100 ms.
+  A check that is not over after 5 minutes refuses too.
+
+This is stricter than what the built-ins are held to (`no_preset_flashes`: the first measure alone), and many of them,
+mostly ones that react to typing, would not pass it.
+
+The published file is written anew from the parsed preset. The slug comes from the name; a taken one gets `-2`, `-3`.
+
+**The answer** lists every text of that file, escaped, in one block; names the GitHub account that submitted it apart
+from the author name written in the preset; points out names that mix writing systems; shows the file; links the run's
+`preview.svg` (a picture of the keys) and `preset.json` (import it in Lampkey to try it); and gives the approval line.
+
+**Approval** is a new comment that is `/approve <code>` and nothing else, by someone with write access. The code is
+the SHA-256 of the reviewed file, so it names one version. It publishes only if, right before the push, the comment is
+unedited and still there, its author may write, the issue is this one of this repository, open, unlocked, not
+published and not closed, locked or moved since the comment, and its text is unchanged and still gives that file. To
+take an approval back before the push, delete the comment, or close or lock the issue. Labels only show the state.
+
+**One commit.** The preset is checked and committed against one commit of `main`; if `main` moved, it is checked again
+on the new one (three tries, then the run fails). The index files are built the same way and never rebased. A run that
+died after its push goes on from its commit: use "Re-run failed jobs".
+
+**Limits,** before anything is built: a GitHub account starts at most 10 checks a day, all of them together 60 (one
+account counts for 10 at most in that), and nobody has more than 3 presets waiting. A check is a run of
+`preset-check.yml` in the last 24 hours (an edit of the text is one). The bot says so once on the issue. Nothing runs
+for other issues.
+
+**Security:** issue and comment texts are never put into a command. Jobs that run code of the repository on them have
+a read-only token and save no cache; jobs that write run none of it, and take from the others only the expected files,
+by artifact id, with a path built from a checked kind and slug. The shell steps are in `.github/scripts/preset`, tested
+in `xtask` against a fake `gh`.
+
+### 9.3 Owner: once, before the merge to `main`
+
+The bot is open to everyone with a GitHub account from the merge on.
+
+1. Make the labels (the form puts `preset` on an issue only if the label is there, and the bot makes none):
+
+   ```sh
+   gh label create preset    -R NoxLoveYa/lampkey --force --color 1d76db --description "A shared preset"
+   gh label create checked   -R NoxLoveYa/lampkey --force --color 0e8a16 --description "Passed the check, waits for the owner"
+   gh label create needs-fix -R NoxLoveYa/lampkey --force --color d93f0b --description "Did not pass the check"
+   gh label create approved  -R NoxLoveYa/lampkey --force --color 5319e7 --description "Approved, being published"
+   gh label create published -R NoxLoveYa/lampkey --force --color 0052cc --description "In Lampkey"
+   ```
+
+2. Settings, Actions, General, Workflow permissions: "Read repository contents and packages permissions", and leave
+   "Allow GitHub Actions to create and approve pull requests" off. The workflows ask for what they need.
+
+   ```sh
+   gh api -X PUT repos/NoxLoveYa/lampkey/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
+   ```
+
+3. Everyone with write access can approve a preset. Look at who that is:
+
+   ```sh
+   gh api repos/NoxLoveYa/lampkey/collaborators --jq '.[] | select(.permissions.push) | .login'
+   ```
+
+4. If `main` gets branch protection, the workflows' bot must be allowed to push.
+5. Watch the repository's issues (Watch, Custom, Issues) to hear of new presets.
 
 ### 9.4 Owner: try the whole flow
 
@@ -372,13 +423,15 @@ GitHub builds from it (the whole link encoded again) is at most 6,800 bytes (`LO
    {"schema":2,"kind":"effect","name":"Zz trial","brightness":1.0,"layers":[{"effect":{"type":"static","colors":["#10203f","#3f1020"]}}]}
    ```
 
-2. Within a few minutes the bot answers and labels it `checked`. Open the artifact, look at
-   `preview.svg`.
-3. Edit the issue, change a colour: `checked` comes back with a new answer. Change the text to
-   `{`: the label becomes `needs-fix`. Undo.
-4. Add `approved`. The preset appears as `presets/effect/zz-trial.json`, `index-bot` and `pages` run,
-   and the issue closes with "It is live".
-5. Remove it: delete the file on `main` (web or `git rm`). `index-bot` rebuilds the index; run
-   `pages` by hand if the site should drop it at once.
-
-If a publish run fails after the commit (the index or site step), use "Re-run failed jobs".
+2. The bot answers within minutes (longer the first time, with no cache) and labels it `checked`. Open the files of
+   the run, look at `preview.svg`.
+3. Wrong code: comment `/approve 0000000000000000000000000000000000000000000000000000000000000000`. The bot says it
+   is not the code of this preset and gives the line again. Nothing is committed.
+4. Edit after the review: copy the line, then change a colour in the issue and wait for the new answer. Post the old
+   line: not published.
+5. Post the line of the latest answer. The preset appears as `presets/effect/zz-trial.json`, the index and the site
+   are built, and the issue closes with "It is live".
+6. Rerun: in that run of `preset-publish`, "Re-run all jobs". It finds its commit, commits nothing and says nothing
+   twice.
+7. Remove it: delete the file on `main` (web or `git rm`). `index-bot` rebuilds the index; run `pages` by hand if the
+   site should drop it at once.
