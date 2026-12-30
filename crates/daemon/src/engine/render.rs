@@ -223,7 +223,7 @@ impl Engine {
         let fading = self.sleep.fading();
         let revision = self.sleep.revision();
         let effect = self.profiles.settings().sleep_effect;
-        let woke = self.sleep.woke();
+        let woke = self.sleep.woke().filter(|_| effect == SleepEffect::Key);
         let Some(scene) = self.scenes.get_mut(id) else {
             return;
         };
@@ -241,18 +241,23 @@ impl Engine {
         }
         (scene.lit, scene.lit_at) = (revision, Some(now));
         let mut frame = self.caps.over(&scene.raw, scene.caps_lock);
-        // The middle one of the lights of a space bar.
-        let woke = woke.and_then(|key| {
-            let lights = scene.keys.iter().enumerate();
-            let its: Vec<usize> = lights
-                .filter(|(_, k)| **k == key || k.base() == key)
-                .map(|(i, _)| i)
-                .collect();
-            its.get(its.len() / 2).copied()
-        });
-        let levels = scene.levels.at(&self.sleep, effect, woke);
-        live.correction
-            .apply_each(frame.as_mut_slice(), factor, levels);
+        match self.sleep.even() {
+            Some(level) => live.correction.apply(frame.as_mut_slice(), factor * level),
+            None => {
+                // The middle one of the lights of a space bar.
+                let woke = woke.and_then(|key| {
+                    let lights = scene.keys.iter().enumerate();
+                    let its: Vec<usize> = lights
+                        .filter(|(_, k)| **k == key || k.base() == key)
+                        .map(|(i, _)| i)
+                        .collect();
+                    its.get(its.len() / 2).copied()
+                });
+                let levels = scene.levels.at(&self.sleep, effect, woke);
+                live.correction
+                    .apply_each(frame.as_mut_slice(), factor, levels);
+            }
+        }
         // A fade moves too, so the provider may smooth its steps.
         let still = (scene.still() || stays) && !fading;
         if live.frame.as_ref() == Some(&frame) && !live.unsent && !(still && scene.sent_moving) {

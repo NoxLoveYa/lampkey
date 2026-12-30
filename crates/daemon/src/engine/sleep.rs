@@ -31,6 +31,8 @@ struct Fade {
     takes: Duration,
     /// 0 to 1.
     done: f32,
+    /// It began in the middle of the one before.
+    turns: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,7 +52,7 @@ pub struct Sleep {
     fades: u32,
     /// Changes when a fade ends or the light jumps: a frame made before holds another light.
     revision: u32,
-    /// The key that last brought the light back. `None`: something else did.
+    /// The key that is bringing the light back. `None`: something else does, or nothing.
     woke: Option<KeyId>,
     /// When it was last asked whether the mouse moved.
     asked: Option<Instant>,
@@ -123,6 +125,11 @@ impl Sleep {
         self.woke
     }
 
+    /// What is left of every key's light, while all have the same: no fade is under way.
+    pub fn even(&self) -> Option<f32> {
+        self.fade.is_none().then(|| self.goal())
+    }
+
     fn goal(&self) -> f32 {
         match self.light {
             Light::Full => 1.0,
@@ -141,6 +148,9 @@ impl Sleep {
             self.light
         );
         self.light = light;
+        if light != Light::Full {
+            self.woke = None;
+        }
         self.fades += 1;
         let down = self.unit / FADE_PART;
         self.fade = Some(Fade {
@@ -149,6 +159,7 @@ impl Sleep {
             start: now,
             takes: if light == Light::Full { down / 4 } else { down },
             done: 0.0,
+            turns: self.fade.is_some(),
         });
     }
 
@@ -167,6 +178,7 @@ impl Sleep {
         let t = gone / fade.takes.as_secs_f32();
         if t >= 1.0 {
             self.fade = None;
+            self.woke = None;
             self.revision = self.revision.wrapping_add(1);
             return;
         }
@@ -328,10 +340,14 @@ impl Levels {
             self.now.resize(self.places.len(), goal);
             return &self.now;
         };
-        // A board that came in the middle of it.
-        self.now.resize(self.places.len(), fade.from);
         if self.fade != fade.number {
+            // Turned round in the middle: each key goes on from where it is. Else all start alike, also on a board
+            // that was not asked since an earlier fade.
+            if !(fade.turns && self.fade.wrapping_add(1) == fade.number) {
+                self.now.clear();
+            }
             self.fade = fade.number;
+            self.now.resize(self.places.len(), fade.from);
             self.from.clone_from(&self.now);
         }
         let back = sleep.light == Light::Full;
@@ -412,6 +428,7 @@ mod tests {
         assert_eq!(sleep.woke(), Some(KeyId::KeyA), "the first one did it");
         sleep.update(&settings, false, now + UNIT / FADE_PART);
         assert!(!sleep.fading());
+        assert_eq!(sleep.woke(), None, "done with once the light is back");
         assert_eq!(sleep.next(&settings), Some(now + UNIT * 5));
         sleep.update(&settings, true, now + UNIT * 6);
         assert_eq!(sleep.light, Light::Full, "a key is held");
@@ -490,6 +507,20 @@ mod tests {
             sleep.update(&settings, false, key + Duration::from_millis(500));
             assert_eq!(board.at(&sleep, effect, None), [1.0; 9]);
         }
+    }
+
+    #[test]
+    fn a_fade_that_follows_an_ended_one_starts_from_its_even_light() {
+        let settings = times(5, 10);
+        let (mut sleep, mut board) = (Sleep::new(UNIT), board());
+        let dim = sleep.seen + UNIT * 5;
+        sleep.update(&settings, false, dim);
+        sleep.update(&settings, false, dim + Duration::from_millis(500));
+        assert!(board.at(&sleep, SleepEffect::Fade, None)[0] > DIM);
+        // It ends with no frame asked for, and the next one begins.
+        sleep.update(&settings, false, dim + UNIT / FADE_PART);
+        sleep.update(&settings, false, dim + UNIT * 5);
+        assert_eq!(board.at(&sleep, SleepEffect::Fade, None), [DIM; 9]);
     }
 
     #[test]
