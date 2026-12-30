@@ -14,6 +14,11 @@
 //! When a refused report or such a notice leaves them shut, it asks a few times more, as no other may follow.
 
 use std::{collections::BTreeMap, io, time::Duration};
+#[cfg(any(windows, test))]
+use std::{
+    sync::{Mutex, PoisonError},
+    time::Instant,
+};
 
 use led_core::{KeyId, KeyState};
 
@@ -50,12 +55,31 @@ pub fn idle() -> Option<Duration> {
         if unsafe { GetLastInputInfo(&mut last) } == 0 {
             return None;
         }
-        // SAFETY: takes nothing. Both count milliseconds in 32 bits, which start over after 49 days.
+        // SAFETY: takes nothing.
         let now = unsafe { GetTickCount() };
-        Some(Duration::from_millis(now.wrapping_sub(last.dwTime).into()))
+        static KNOWN: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
+        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        Some(since_input(&mut known, last.dwTime, now, Instant::now()))
     }
     #[cfg(not(windows))]
     None
+}
+
+/// The time since the input at `tick`. Both counts are milliseconds in 32 bits, which start over after 49.7 days, so
+/// that an old input looks recent again: one that was `known` before is as old as it was then, and older since.
+#[cfg(any(windows, test))]
+fn since_input(
+    known: &mut Option<(u32, Instant)>,
+    tick: u32,
+    now_tick: u32,
+    now: Instant,
+) -> Duration {
+    if let Some((_, at)) = known.filter(|&(last, _)| last == tick) {
+        return now.saturating_duration_since(at);
+    }
+    let idle = Duration::from_millis(now_tick.wrapping_sub(tick).into());
+    *known = now.checked_sub(idle).map(|at| (tick, at));
+    idle
 }
 
 /// What the window is asked for: the sum of what needs keys. Raw Input is registered while anything is.
@@ -2312,6 +2336,24 @@ mod tests {
             "the release is forgotten"
         );
         assert_eq!(tracker.update(KeyId::KeyA, 0, false), Some(KeyState::Down));
+    }
+
+    #[test]
+    fn an_old_input_stays_old_when_the_tick_count_has_started_over() {
+        let mut known = None;
+        let start = Instant::now() + Duration::from_secs(3600);
+        let minute = Duration::from_secs(60);
+        assert_eq!(since_input(&mut known, 1000, 61_000, start), minute);
+        // 49.7 days on, the count is half a second past that same input.
+        let wrap = Duration::from_millis(1 << 32);
+        let later = start + wrap - minute + Duration::from_millis(500);
+        assert_eq!(
+            since_input(&mut known, 1000, 1500, later),
+            wrap + Duration::from_millis(500)
+        );
+        // A new input counts from itself.
+        let idle = since_input(&mut known, 2000, 2500, later + Duration::from_secs(1));
+        assert_eq!(idle, Duration::from_millis(500));
     }
 
     #[test]
