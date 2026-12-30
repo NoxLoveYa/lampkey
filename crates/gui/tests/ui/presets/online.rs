@@ -51,7 +51,7 @@ pub struct Online {
 
 impl Online {
     /// The Presets page in the first run of the app.
-    fn start() -> Self {
+    pub fn start() -> Self {
         let net = Arc::new(FakeNet::default());
         let mut published = fixture::publish(&[SUNRISE, NUMPAD_GLOW, TIDE, TWILIGHT, DAWN]);
         for entry in &mut published.index.presets {
@@ -117,6 +117,31 @@ impl Online {
         on.run();
         on.ui().invoke_whose_picked(SHARED);
         on
+    }
+
+    /// A yes to a list of 1000: of what is built in, with other names and in other colours of the same length.
+    pub fn list_a_thousand(&self) {
+        let builtin = led_core::preset_builtin::builtin();
+        let made: Vec<(String, String)> = (0..1000)
+            .map(|i| {
+                let (_, json) = &builtin[i * 7 % builtin.len()];
+                let mut preset = Preset::parse(json, 64 * 1024).unwrap();
+                preset.name = format!("Shared {i:04}");
+                preset.meta.author = Some(format!("person {}", i % 90));
+                let id = format!("{}/shared-{i:04}", preset.kind.as_str());
+                (id, preset.to_json().unwrap())
+            })
+            .collect();
+        let made: Vec<_> = made.iter().map(|(i, j)| (i.as_str(), j.as_str())).collect();
+        let mut published = fixture::publish(&made);
+        for entry in &mut published.index.presets {
+            // The keys of a 60 % keyboard: 1000 whole pictures would not fit the limit of the list.
+            entry.frame = picture(&published.files[&entry.id.to_string()]);
+            entry.frame.truncate(6 * 61);
+        }
+        self.net.put(&published);
+        self.ui().invoke_answered(true);
+        self.run();
     }
 
     /// In the folder of the computer, so that the next run finds it.
@@ -290,6 +315,10 @@ fn a_yes_holds_and_the_list_is_fetched_when_the_page_opens_and_it_is_old() {
     shot_both("presets-shared", &on.c.window);
     ui.invoke_whose_picked(0);
     assert_eq!(ui.get_total(), BUILTIN_COUNT as i32 + 5, "one wall");
+    crate::support::resize(1920, 1080);
+    shot_both("presets-1920x1080", &on.c.window);
+    crate::support::resize(crate::support::WIDTH, crate::support::HEIGHT);
+    settle();
 
     // While it is fresh it is not fetched again; an hour later it is, once, and the page says nothing of it. Other
     // screens and the page of one preset never ask.

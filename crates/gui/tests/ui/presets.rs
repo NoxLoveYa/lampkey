@@ -1,6 +1,6 @@
 //! Presets: the page of cards, what narrows it, and what is done with a preset from there.
 
-mod online;
+pub mod online;
 pub mod samples;
 mod scrolled;
 

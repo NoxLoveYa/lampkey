@@ -7,14 +7,18 @@
 
 use std::time::{Duration, Instant};
 
-use gui::{PickerUi, Screen, client::Incoming};
+use gui::{CoverGroup, PickerUi, PresetsUi, Screen, client::Incoming};
 use led_core::{
     DeviceId, Frame, Layer, Layout,
     device::{Event, Topic},
     ipc::Request,
 };
-use slint::{ComponentHandle as _, platform::software_renderer::PremultipliedRgbaColor};
+use slint::{
+    ComponentHandle as _, LogicalPosition, Model as _,
+    platform::{WindowEvent, software_renderer::PremultipliedRgbaColor},
+};
 
+use crate::presets::online::Online;
 use crate::support::{
     HEIGHT, WIDTH, advance,
     daemon::{Ctx, devices},
@@ -144,4 +148,97 @@ fn report(
         at(1.0),
         if live { "  (live frames)" } else { "" }
     );
+}
+
+/// The wall with 1000 shared presets over the built-in ones: what a frame costs while the wheel turns from the top to
+/// the bottom, a notch every frame, and the memory of the process.
+#[test]
+#[ignore = "timing: run it in release, see the head of the file"]
+fn wall_of_a_thousand() {
+    for (size, scale) in [((WIDTH, HEIGHT), 1.0), ((1920, 1080), 1.5)] {
+        let on = Online::start();
+        let ui = on.c.window.global::<PresetsUi>();
+        resize(size.0, size.1);
+        set_scale(scale);
+        settle();
+        let before = private_mb();
+        on.list_a_thousand();
+        settle();
+        let listed = private_mb();
+        assert!(ui.get_total() > 1200);
+
+        let first = render();
+        let black = PremultipliedRgbaColor {
+            red: 0,
+            green: 0,
+            blue: 0,
+            alpha: 255,
+        };
+        let mut buffer = vec![black; (first.width() * first.height()) as usize];
+        redraw_into(&mut buffer);
+        let window = on.c.window.window();
+        let mut frame = |scrolled: f32| {
+            advance(16);
+            let begun = Instant::now();
+            on.c.host.tick_began.set(Some(begun));
+            if scrolled != 0.0 {
+                window.dispatch_event(WindowEvent::PointerScrolled {
+                    position: LogicalPosition::new(500.0, 500.0),
+                    delta_x: 0.0,
+                    delta_y: scrolled,
+                });
+            }
+            slint::platform::update_timers_and_animations();
+            redraw_into(&mut buffer);
+            begun.elapsed().as_secs_f64() * 1000.0
+        };
+        let name = format!("{}x{} x{scale}", size.0, size.1);
+        let say = |what: &str, mut ms: Vec<f64>| {
+            ms.sort_by(f64::total_cmp);
+            let at = |q: f64| ms[((ms.len() - 1) as f64 * q) as usize];
+            eprintln!(
+                "BENCH {name} {what:<22} median {:6.2} ms  p95 {:6.2} ms  p99 {:6.2} ms  max {:6.2} ms  ({} frames)",
+                at(0.5),
+                at(0.95),
+                at(0.99),
+                at(1.0),
+                ms.len()
+            );
+        };
+        let mut down = Vec::new();
+        let mut place = 1.0;
+        while ui.get_place() != place {
+            place = ui.get_place();
+            down.push(frame(-60.0));
+        }
+        say("scrolled down", down);
+        // The scroll bar: far away at every frame.
+        let jumps = (0..200).map(|i| {
+            ui.set_place(place * ((i * 37 % 100) as f32 / 100.0));
+            frame(0.0)
+        });
+        say("jumped by the bar", jumps.collect());
+        ui.set_place(0.0);
+        say("at rest", (0..300).map(|_| frame(0.0)).collect());
+        let (_, pictures) = on.c.app.covers_held(CoverGroup::Presets);
+        eprintln!(
+            "BENCH {name} memory {before:.1} MB, with the list {listed:.1} MB, after scrolling {:.1} MB; {pictures} pictures, {} cards",
+            private_mb(),
+            ui.get_cards().row_count(),
+        );
+    }
+}
+
+/// The private bytes of this process, as Windows tells them.
+fn private_mb() -> f64 {
+    let ask = format!(
+        "(Get-Process -Id {}).PrivateMemorySize64",
+        std::process::id()
+    );
+    let told = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", &ask])
+        .output()
+        .expect("powershell");
+    let told = String::from_utf8_lossy(&told.stdout);
+    told.trim().parse::<f64>().expect("a number") / 1e6
 }
