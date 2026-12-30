@@ -478,6 +478,19 @@ fn a_board_that_comes_back_shows_caps_lock_as_it_is_now() {
 }
 
 #[test]
+fn a_key_whose_write_finds_the_board_gone_has_it_retried() {
+    let (r, at) = caps_board();
+    let mut lit = r.colors("A");
+    lit[at] = Settings::default().caps_color;
+    set_settings(&r, |s| s.caps_light = true);
+    r.fake.state().drop_writes = 1;
+    r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+    r.engine.key(KeyId::CapsLock, KeyState::Down);
+    // No command follows: only the engine's own retry can write it again.
+    r.wait_for("the light", |r| r.colors("A") == lit);
+}
+
+#[test]
 fn a_board_without_a_caps_lock_key_reads_no_keys_for_its_light() {
     let r = one_board();
     let look = r.colors("A");

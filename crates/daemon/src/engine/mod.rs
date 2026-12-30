@@ -481,11 +481,11 @@ impl Engine {
                 }
                 Command::ClientGone(id) => self.client_gone(id),
                 Command::Key(key, state) => {
-                    self.on_key(key, state);
+                    self.heard(|engine| engine.on_key(key, state));
                     continue;
                 }
                 Command::Press => {
-                    self.on_press();
+                    self.heard(Self::on_press);
                     continue;
                 }
                 Command::Power(event) => self.on_power(event),
@@ -519,6 +519,18 @@ impl Engine {
             self.publish_changes();
         }
         self.finish();
+    }
+
+    /// A key is handled without the round that follows a command, which is too much for every press. A write it
+    /// made that finds a board gone brings the round on, so that board is retried and told.
+    fn heard(&mut self, handle: impl FnOnce(&mut Self)) {
+        let down = self.disconnected();
+        handle(self);
+        if self.disconnected() != down {
+            self.reconcile();
+            self.retry_new_disconnects(&down);
+            self.publish_changes();
+        }
     }
 
     /// What a wake-up does: the USB retries and the frames that are due.
