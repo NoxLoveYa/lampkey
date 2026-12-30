@@ -306,7 +306,7 @@ impl Engine {
     /// is asked again: a wrong light mends itself with the next key.
     pub(super) fn on_press(&mut self) {
         if self.caps_shown() {
-            self.caps.pressed();
+            self.caps.pressed(Instant::now());
             self.update_caps();
         }
     }
