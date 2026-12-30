@@ -44,7 +44,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "nothing to commit"
           else
-            # A push with the workflow token does not start this workflow again.
-            git commit -m "chore(catalog): sign serial bump [skip ci]"
+            # A push with the workflow token starts no workflow, so no "[skip ci]": that would also keep release.yml from starting for a tag on this commit.
+            git commit -m "chore(catalog): sign serial bump"
             git push
           fi

@@ -26,9 +26,6 @@ From the merge until the owner has approved the signing, `main` holds a catalog 
   it: set `LAMPKEY_SDK_DIR` to an empty folder to try the new one.
 - `ci` passes and warns. `release` fails before it builds: no release until the catalog is signed.
 
-The commit that signs carries `[skip ci]`, and GitHub starts nothing for a tag on such a commit. To release right after
-it, push the tag, then start `release` by hand on the tag (Actions, "Run workflow"), or tag a later commit.
-
 ## The signing key
 
 The public half is `PUBLIC_KEY` in `crates/catalog/src/signature.rs`: the owner's production key since v1.0.0. The secret half is
