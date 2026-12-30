@@ -10,6 +10,17 @@ pub trait HidPort {
     /// `is_answer` takes. Other programs' answers arrive too: `is_answer` must tell them apart. It goes as a feature
     /// report, or, on a board opened for light, the way light does ([`SendBy`]).
     fn ask(&mut self, question: &[u8], is_answer: &dyn Fn(&[u8]) -> bool) -> io::Result<Vec<u8>>;
+
+    /// [`Self::ask`] for a question that a board may leave unanswered. On a board opened for light, `None` when no
+    /// answer came within 200 ms, and the link goes on; that wait is part of the turn's time each time. Elsewhere an
+    /// unanswered one is an error as in `ask`.
+    fn try_ask(
+        &mut self,
+        question: &[u8],
+        is_answer: &dyn Fn(&[u8]) -> bool,
+    ) -> io::Result<Option<Vec<u8>>> {
+        self.ask(question, is_answer).map(Some)
+    }
 }
 
 /// Where a vendor's boards take questions, and the only boards that are ever sent one.
@@ -65,6 +76,8 @@ pub struct LightHid {
 pub struct HidBoard {
     pub app: AppId,
     pub id: BoardId,
+    /// When it was plugged in: a later value after each replug. 0 where the system does not say.
+    pub arrived: u64,
 }
 
 /// Which of the boards of a [`HidBus`] this is: two boards of one model have two, and a board keeps its own while it
@@ -102,6 +115,10 @@ pub trait HidBus: Sync {
     /// The boards of `hid` that are there and can be opened, in the order of their ids. Sends nothing. A board whose
     /// interface cannot be told apart is left out, with every other of its USB id.
     fn boards(&self, hid: &LightHid) -> io::Result<Vec<HidBoard>>;
+
+    /// Whether the interface of `board` is still there, as plugged in then: also one that [`Self::boards`] leaves out
+    /// because another board of its USB id cannot be told apart yet. Sends nothing.
+    fn still_there(&self, hid: &LightHid, board: &HidBoard) -> io::Result<bool>;
 
     /// Opens `board` for light, to be asked first. An error while it is open already, here or for questions, and after
     /// it missed a deadline until it has been plugged in again.

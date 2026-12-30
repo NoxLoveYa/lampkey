@@ -187,6 +187,7 @@ fn board(collection: &Collection) -> HidBoard {
             model: BOARD,
         },
         id: BoardId::new(&collection.path),
+        arrived: collection.arrived,
     }
 }
 
@@ -292,6 +293,15 @@ fn an_id_has_as_many_interfaces_as_boards_one_to_each_or_none_is_opened() {
     fake.state().devices.remove(0);
     assert_eq!(gate.boards(&HID).unwrap(), [board(&other)]);
     assert_eq!(fake.state().opened, 0);
+
+    // A board that is left out has not left. One that did, or came back since, is not there as it was.
+    let there = |was: &Collection| gate.still_there(&HID, &board(was)).unwrap();
+    assert!(there(&a));
+    fake.state().collections[0].arrived += 1;
+    let later = fake.state().collections[0].path.clone();
+    assert_eq!(there(&a), later != a.path);
+    fake.state().collections.retain(|c| c.path != a.path);
+    assert!(!there(&a));
 }
 
 #[test]
@@ -400,6 +410,33 @@ fn a_question_without_an_answer_is_a_miss_also_amid_other_reports() {
     let answer = asking.ask(|port| port.ask(&[1], &|r| r == [7]));
     assert_eq!(answer.unwrap(), [7]);
     assert_eq!(frame(&mut asking.known(), 1), None);
+}
+
+#[test]
+fn a_question_that_may_go_unanswered_leaves_the_link_and_keeps_to_the_turn() {
+    let (fake, gate, interface) = one();
+    let mut light = lit(&gate, &interface);
+    let unanswered = light.frame(|link| link.try_ask(&[1], &|_| true));
+    assert_eq!((unanswered.unwrap(), fake.state().now), (None, ms(200)));
+    assert_eq!(frame(&mut light, 1), None);
+
+    // Amid other reports as well, each at once.
+    fake.state().reports = Some(ms(1));
+    let start = fake.state().now;
+    let other = light.frame(|link| link.try_ask(&[1], &|_| false));
+    assert_eq!((other.unwrap(), fake.state().now - start), (None, ms(200)));
+    fake.state().reports = None;
+
+    // Three of them are more than a turn has: the board is late.
+    let third = light.frame(|link| {
+        link.try_ask(&[1], &|_| true)?;
+        link.try_ask(&[1], &|_| true)?;
+        link.try_ask(&[1], &|_| true)?;
+        link.send(&[1])
+    });
+    assert_eq!(kind(third), Some(io::ErrorKind::TimedOut));
+    drop(light);
+    assert!(open(&gate, &interface).is_err());
 }
 
 #[test]

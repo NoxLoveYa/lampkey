@@ -14,6 +14,8 @@ use super::{claim::Claim, gate::Collection};
 const REPORT: Duration = Duration::from_millis(200);
 /// How long all of one turn may take: a frame, or a run of questions.
 const TURN: Duration = Duration::from_millis(500);
+/// How long the answer is awaited to a question that may go without one.
+const OPTIONAL: Duration = Duration::from_millis(200);
 
 /// One open interface, and the time as it tells it. An error of the kind `TimedOut` says that a limit was not kept.
 pub(crate) trait Wire: Send + 'static {
@@ -133,6 +135,13 @@ impl<W: Wire> Link<W> {
         done
     }
 
+    /// Sends a question, after what was queued before it: none of that is an answer to it.
+    fn put(&mut self, question: &[u8]) -> io::Result<()> {
+        let report = self.filled(question)?;
+        self.run(REPORT, W::drain)?;
+        self.run(REPORT, |wire, limit| wire.send(&report, limit))
+    }
+
     /// `report` at the length of the interface.
     fn filled(&self, report: &[u8]) -> io::Result<Vec<u8>> {
         if report.is_empty() || report.len() > self.length {
@@ -169,16 +178,34 @@ impl<W: Wire> HidTurns for Link<W> {
 
 impl<W: Wire> HidPort for Link<W> {
     fn ask(&mut self, question: &[u8], is_answer: &dyn Fn(&[u8]) -> bool) -> io::Result<Vec<u8>> {
-        let report = self.filled(question)?;
-        // What came before the question is no answer to it.
-        self.run(REPORT, W::drain)?;
-        self.run(REPORT, |wire, limit| wire.send(&report, limit))?;
+        self.put(question)?;
         loop {
             // Asked every time: other reports can keep coming, each at once.
             match self.run(TURN, W::receive)? {
                 Some(answer) if is_answer(&answer) => return Ok(answer),
                 Some(_) => {}
                 None => return Err(self.miss()),
+            }
+        }
+    }
+
+    fn try_ask(
+        &mut self,
+        question: &[u8],
+        is_answer: &dyn Fn(&[u8]) -> bool,
+    ) -> io::Result<Option<Vec<u8>>> {
+        self.put(question)?;
+        let until = self.wire.now() + OPTIONAL;
+        loop {
+            let left = until.saturating_sub(self.wire.now());
+            if left.is_zero() {
+                return Ok(None);
+            }
+            // The turn's limit holds here too: what is left of it may be less, and the next report is then a miss.
+            match self.run(left, W::receive)? {
+                Some(answer) if is_answer(&answer) => return Ok(Some(answer)),
+                Some(_) => {}
+                None => return Ok(None),
             }
         }
     }

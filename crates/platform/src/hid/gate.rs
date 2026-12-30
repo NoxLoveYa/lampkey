@@ -114,12 +114,24 @@ impl<B: Bus> HidBus for Gate<B> {
             .map(|(app, c)| HidBoard {
                 app,
                 id: BoardId::new(&c.path),
+                arrived: c.arrived,
             })
             .collect();
         boards.sort_by(|a, b| a.id.cmp(&b.id));
         // An id listed twice is still one board.
         boards.dedup_by(|a, b| a.id == b.id);
         Ok(boards)
+    }
+
+    fn still_there(&self, hid: &LightHid, board: &HidBoard) -> io::Result<bool> {
+        // Whether it may be opened is not asked: only whether it has left.
+        let collections = self.bus.collections(&[board.app.usb])?;
+        Ok(collections.iter().any(|c| {
+            c.usb == board.app.usb
+                && fits(hid, c)
+                && BoardId::new(&c.path) == board.id
+                && c.arrived == board.arrived
+        }))
     }
 
     fn open(&self, hid: &LightHid, board: &HidBoard) -> io::Result<HidAsking> {

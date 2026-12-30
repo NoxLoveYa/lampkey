@@ -53,6 +53,14 @@ pub fn bus() -> &'static dyn HidBus {
             crate::unsupported()
         }
 
+        fn still_there(
+            &self,
+            _: &led_core::LightHid,
+            _: &led_core::HidBoard,
+        ) -> std::io::Result<bool> {
+            crate::unsupported()
+        }
+
         fn open(
             &self,
             _: &led_core::LightHid,

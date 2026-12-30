@@ -87,7 +87,64 @@ impl Wire for Light {
         // No report at all is told as that; one that came as the wait was given up is too late.
         match report {
             Some(report) => self.in_time(Some(report)),
-            None => Ok(None),
+            // The wait was cancelled and the port is as before: a question may go unanswered.
+            None => {
+                self.port.late = false;
+                Ok(None)
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        fs::File,
+        os::windows::io::{FromRawHandle, OwnedHandle},
+        ptr,
+    };
+
+    use widestring::U16CString;
+    use windows_sys::Win32::{
+        Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE},
+        Storage::FileSystem::{FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX},
+        System::Pipes::{CreateNamedPipeW, PIPE_TYPE_BYTE, PIPE_WAIT},
+    };
+
+    use super::{super::interface::create_file, *};
+
+    /// A pipe stands in for the device: its other end, and ours.
+    fn pipe() -> (File, OwnedHandle) {
+        let path = format!(r"\\.\pipe\lampkey-test-read-{}", std::process::id());
+        let path = U16CString::from_str(path).unwrap();
+        // SAFETY: `path` is NUL-terminated; default security.
+        let server = unsafe {
+            CreateNamedPipeW(
+                path.as_ptr(),
+                PIPE_ACCESS_DUPLEX,
+                PIPE_TYPE_BYTE | PIPE_WAIT,
+                1,
+                64,
+                64,
+                0,
+                ptr::null(),
+            )
+        };
+        assert_ne!(server, INVALID_HANDLE_VALUE);
+        let access = GENERIC_READ | GENERIC_WRITE;
+        let client = create_file(&path, access, FILE_FLAG_OVERLAPPED).unwrap();
+        // SAFETY: a new handle that nothing else owns.
+        (unsafe { File::from_raw_handle(server) }, client)
+    }
+
+    #[test]
+    fn a_report_goes_out_after_a_wait_that_no_report_ended() {
+        let (_device, client) = pipe();
+        let mut light = Light {
+            port: Port::new("pipe".into(), client, 8, Stuck::default()),
+            send: SendBy::Output { report: 8 },
+        };
+        assert_eq!(light.receive(Duration::from_millis(20)).unwrap(), None);
+        light.send(&[1; 8], Duration::from_secs(30)).unwrap();
     }
 }
