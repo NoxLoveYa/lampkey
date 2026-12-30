@@ -525,9 +525,18 @@ fn caps_lock_is_checked_only_while_a_board_can_show_the_light() {
     press(&r, KeyId::CapsLock);
     assert!(!r.engine.armed(), "the light is off");
 
+    // Windows is late with the press and the release, so that only a check can light the key. No check is asserted to
+    // be armed still: by the time this thread looks, all may have run.
+    let late = |answers| {
+        r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+        r.host
+            .caps_late
+            .store(answers, std::sync::atomic::Ordering::SeqCst);
+    };
     set_settings(&r, |s| s.caps_light = true);
+    late(2);
     press(&r, KeyId::CapsLock);
-    assert!(r.engine.armed());
+    r.wait_for("the light", |r| r.colors("A") == lit);
     set_settings(&r, |s| s.caps_light = false);
     assert!(!r.engine.armed(), "turned off: the checks go");
 
@@ -535,7 +544,11 @@ fn caps_lock_is_checked_only_while_a_board_can_show_the_light() {
         (PowerEvent::SessionLocked, PowerEvent::SessionUnlocked),
         (PowerEvent::DisplayOff, PowerEvent::DisplayOn),
     ] {
+        r.host
+            .caps
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         set_settings(&r, |s| s.caps_light = true);
+        assert_eq!(r.colors("A"), look);
         press(&r, KeyId::CapsLock);
         r.engine.power(pause);
         assert!(!r.engine.armed(), "{pause:?}: paused");
@@ -544,12 +557,10 @@ fn caps_lock_is_checked_only_while_a_board_can_show_the_light() {
         press(&r, KeyId::CapsLock);
         assert!(!r.engine.armed(), "{pause:?}: a key arms nothing");
         assert_eq!(writes(&r), paused, "{pause:?}: nothing written");
+        // The one question asked as the pause ends is answered late: only a check armed by its end sees the light.
+        late(1);
         r.engine.power(resume);
-        r.wait_for("the light after the pause", |r| r.colors("A") == lit);
-        r.host
-            .caps
-            .store(false, std::sync::atomic::Ordering::SeqCst);
-        r.wait_for("the checks after the pause", |r| r.colors("A") == look);
+        r.wait_for("the checks after the pause", |r| r.colors("A") == lit);
     }
 }
 
