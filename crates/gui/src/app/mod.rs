@@ -287,11 +287,9 @@ pub(crate) fn sync_model<T: Clone + PartialEq + 'static>(model: &VecModel<T>, ne
     }
 }
 
-impl Screen {
-    /// And these are Presets.
-    pub(crate) fn shows_presets(self) -> bool {
-        matches!(self, Screen::Presets | Screen::Preset | Screen::Match)
-    }
+/// The screens of Presets.
+pub(crate) fn shows_presets(screen: Screen) -> bool {
+    matches!(screen, Screen::Presets | Screen::Preset | Screen::Match)
 }
 
 impl App {

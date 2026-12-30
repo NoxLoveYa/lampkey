@@ -20,16 +20,8 @@ nuk.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-slint = { version = "1.19", default-features = false, features = [
-    "std",
-    "compat-1-2",
-    "backend-winit",
-    "renderer-software",
-    "accessibility",
-    "unstable-winit-030",
-    # The fonts of the system for legends the embedded font lacks (src/draw/glyphs.rs).
-    "unstable-fontique-012",
-] }
+window.workspace = true
+slint.workspace = true
 # Outlines of the key legends; the renderer of slint has it in the tree already.
 swash = { version = "0.2", default-features = false, features = ["std", "scale", "render"] }
 
@@ -56,4 +48,3 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
 nuk-build.workspace = true
-slint-build = "1.19"

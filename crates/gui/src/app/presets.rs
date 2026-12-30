@@ -249,14 +249,14 @@ impl App {
 
     /// The folder is read again when the presets open.
     pub(super) fn presets_opened(&self, from: Screen) {
-        if !from.shows_presets() {
+        if !super::shows_presets(from) {
             self.reload_yours();
             self.online_opened();
         }
     }
 
     pub(super) fn presets_closed(&self, to: Screen) {
-        if !to.shows_presets() {
+        if !super::shows_presets(to) {
             self.online_left();
         }
     }
@@ -268,7 +268,7 @@ impl App {
             // The wall is the same: only its cards say it.
             self.sync_wall_cards();
             self.check_card_menu();
-        } else if screen.shows_presets() {
+        } else if super::shows_presets(screen) {
             self.sync_presets_ui();
         }
     }

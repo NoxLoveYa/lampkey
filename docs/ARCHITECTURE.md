@@ -414,7 +414,8 @@ crates/provider-wooting/   Wooting FFI + Provider impl, layout JSON             
 crates/catalog/            catalog types, minisign verify, download, unzip, install state    deps: core, minisign-verify, sha2, ureq, zip
 crates/platform/           traits + per-OS impls                                              deps: core, windows-sys, nuk-desktop, dirs, interprocess, nusb
 crates/daemon/             engine thread, provider manager, profile store, IPC server         deps: core, effects, platform, provider-*, log
-crates/gui/                .slint files, IPC client, install dialog                           deps: core, effects, catalog, platform, slint, nuk
+crates/gui/                .slint files, IPC client, install dialog                           deps: core, effects, catalog, platform, window, slint, nuk
+crates/window/             the code generated from the .slint files of crates/gui, only that  deps: slint, nuk
 installer/                 bin "lampkey-setup": the installer's window and its Inno Setup scripts     deps: nuk, nuk-desktop, slint
 xtask/                     sign-catalog, size check, release packaging
 scripts/measure-idle.ps1
@@ -434,7 +435,7 @@ scripts/measure-idle.ps1
 
 ## 10. Build and release
 
-- Release profile: `opt-level = "s"`, `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "abort"`.
+- Release profile: `opt-level = "s"`, `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "abort"`. `gui` and `i-slint-core` are at 3, for the drawing of every frame. The generated code of the window is in `crates/window`, so that it stays at `"s"` (2026-12-30: exe 23.2 MB instead of 27.3 MB, the same time per frame).
 - `#![windows_subsystem = "windows"]`. The app manifest declares PerMonitorV2 DPI awareness and common controls v6 (needed by `muda` menus). Icon and manifest are embedded with `winresource`.
 - Size: no hard target (owner decision 2026-12-20); keep it reasonable. CI fails above 25 MB only to catch egregious growth. Runtime RAM/CPU targets still apply.
 - CI (GitHub Actions):

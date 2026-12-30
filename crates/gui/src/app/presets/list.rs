@@ -387,7 +387,11 @@ impl App {
         self.sync_page();
         let opened = {
             let s = self.state.borrow();
-            let opened = s.presets.selected.as_ref().filter(|_| from.shows_presets());
+            let opened = s
+                .presets
+                .selected
+                .as_ref()
+                .filter(|_| super::super::shows_presets(from));
             let keys = &s.presets.page.keys;
             opened.and_then(|k| keys.iter().position(|o| o == k))
         };

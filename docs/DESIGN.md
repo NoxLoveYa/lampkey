@@ -429,7 +429,7 @@ on groups. A dialog over the stage pauses it. Exe limit 26,214,400 bytes.
 
 The cards' painting stops at 2 ms a tick, half of the budget, because Slint's copy to the window costs about as much again. The
 cards left over wait, never more than 200 ms. `gui` and `i-slint-core` are built at `opt-level = 3`: at `"s"` the large window is
-over budget.
+over budget. The code generated from the `.slint` files is not (`crates/window`): it gains nothing from it.
 
 Measured 2026-12-23, median / p95 ms a tick, the lowest of 6 runs each on 16 logical cores shared with other work
 (`cargo test -p gui --release --test ui bench -- --ignored --nocapture`). On a loaded machine the p95 goes over the budget.

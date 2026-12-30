@@ -40,16 +40,9 @@ mod switches;
 mod thumbs;
 mod worker;
 
-slint::include_modules!();
 pub use app::CoverGroup;
-
-/// The window as the kit sees it (`nuk::Glue`).
-mod glue {
-    // The theme and reduced motion the kit reads go to a global nothing reads: `ui/tokens.slint`.
-    use crate::{Frame, KitTokens as Tokens, MainWindow, ResizeEdge, Shell};
-
-    nuk::glue!(MainWindow);
-}
+/// What `ui/` makes: the window, its globals and its structs.
+pub use window::*;
 
 use app::{App, Tag};
 use client::{Client, Incoming};
