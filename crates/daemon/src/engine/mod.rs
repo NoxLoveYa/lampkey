@@ -46,6 +46,7 @@ use led_core::{
     settings::OnExit,
 };
 use platform::{
+    raw_input::KeyNeeds,
     system_events::{PowerEvent, UsbEvent, UsbId},
     tray::TrayModel,
 };
@@ -116,6 +117,8 @@ enum Command {
     ClientGone(u64),
     /// A key went down or up (key repeat is already dropped).
     Key(KeyId, KeyState),
+    /// Some key went down: all that is told of a key that nothing needs to know.
+    Press,
     Power(PowerEvent),
     /// The tray's install item: tells the open GUIs to show provider's consent dialog. `reply`: someone was told.
     OpenInstall {
@@ -180,6 +183,10 @@ impl EngineHandle {
         let _ = self.tx.send(Command::Key(key, state));
     }
 
+    pub fn pressed(&self) {
+        let _ = self.tx.send(Command::Press);
+    }
+
     pub fn power(&self, event: PowerEvent) {
         let _ = self.tx.send(Command::Power(event));
     }
@@ -194,7 +201,8 @@ impl EngineHandle {
         self.tx.send(command).is_ok() && wait.recv().unwrap_or(false)
     }
 
-    /// True while the engine has a timer: an animated scene or a USB retry. Answered after every command sent before.
+    /// True while the engine has a timer: an animated scene, a USB retry or a check of Caps Lock. Answered after
+    /// every command sent before.
     #[cfg(test)]
     pub fn armed(&self) -> bool {
         let (reply, wait) = mpsc::channel();
@@ -302,7 +310,7 @@ impl Bus {
 /// Raw Input as the engine last asked for it.
 #[derive(Default)]
 struct InputState {
-    registered: bool,
+    needs: KeyNeeds,
     /// Keys physically down, from the events since the registration.
     down: BTreeSet<KeyId>,
     /// When the keys down are asked about next; stale while none is.
@@ -371,6 +379,8 @@ struct Engine {
     factor_sent: (f32, u32),
     /// The latest frame write error of the request being handled.
     write_error: Option<String>,
+    /// The boards a frame write found gone since the last key: nothing is pushed while all is well.
+    lost: Vec<DeviceId>,
     /// The host was told a timer is armed.
     fine_timer: bool,
 }
@@ -396,6 +406,7 @@ impl Engine {
             was_paused: false,
             factor_sent: (f32::NAN, 0),
             write_error: None,
+            lost: Vec::new(),
             fine_timer: false,
             slots: config
                 .factories
@@ -494,7 +505,11 @@ impl Engine {
                 }
                 Command::ClientGone(id) => self.client_gone(id),
                 Command::Key(key, state) => {
-                    self.on_key(key, state);
+                    self.heard(|engine| engine.on_key(key, state));
+                    continue;
+                }
+                Command::Press => {
+                    self.heard(Self::on_press);
                     continue;
                 }
                 Command::Power(event) => self.on_power(event),
@@ -505,7 +520,8 @@ impl Engine {
                 }
                 #[cfg(test)]
                 Command::Armed(reply) => {
-                    let _ = reply.send(self.next_wake().is_some());
+                    let armed = self.next_wake().is_some() || self.caps.next_check().is_some();
+                    let _ = reply.send(armed);
                     continue;
                 }
                 Command::UsbSnapshot(present) => {
@@ -527,6 +543,20 @@ impl Engine {
             self.publish_changes();
         }
         self.finish();
+    }
+
+    /// A key is handled without the round that follows a command, which is too much for every press. A write it
+    /// made that finds a board gone brings the round on, so that board is retried and told.
+    fn heard(&mut self, handle: impl FnOnce(&mut Self)) {
+        self.lost.clear();
+        handle(self);
+        if !self.lost.is_empty() {
+            let mut down = self.disconnected();
+            down.retain(|id| !self.lost.contains(id));
+            self.reconcile();
+            self.retry_new_disconnects(&down);
+            self.publish_changes();
+        }
     }
 
     /// What a wake-up does: the USB retries and the frames that are due.

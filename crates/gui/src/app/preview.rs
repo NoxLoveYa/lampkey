@@ -33,11 +33,12 @@ impl App {
         }
         self.state.borrow_mut().preview_on = want;
         if want {
-            self.send(Request::Subscribe(Topic::Preview), Tag::Subscribe);
-            // The daemon sends a frame when something changes; this is the one to start from.
+            // The authored frame to start from, then the daemon's picture of the keyboard, which it sends on every
+            // Subscribe: in this order, or the first would replace the second.
             if let Some(device) = device {
-                self.request_frame(&device);
+                self.send_get_frame(&device);
             }
+            self.send(Request::Subscribe(Topic::Preview), Tag::Subscribe);
         } else {
             self.send(Request::Unsubscribe(Topic::Preview), Tag::Unsubscribe);
             self.state.borrow_mut().down.clear();

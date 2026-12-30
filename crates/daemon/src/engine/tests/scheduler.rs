@@ -7,8 +7,11 @@
 use std::cell::RefCell;
 
 use effects::{FrameCtx, Next};
-use led_core::{Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit};
-use platform::system_events::PowerEvent;
+use led_core::{
+    Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit,
+    switches::CalibrationPattern,
+};
+use platform::{raw_input::KeyNeeds, system_events::PowerEvent};
 
 use super::*;
 use crate::engine::{
@@ -402,10 +405,14 @@ fn caps_board() -> (Rig, usize) {
 }
 
 fn turn_caps_lock(r: &Rig, on: bool) {
-    // Windows changes it a moment after the key.
+    // Windows changes it a moment after the key: the press and the release are still told the old state, so only
+    // a later check can see the new one.
+    r.host.caps.store(on, std::sync::atomic::Ordering::SeqCst);
+    r.host
+        .caps_late
+        .store(2, std::sync::atomic::Ordering::SeqCst);
     r.engine.key(KeyId::CapsLock, KeyState::Down);
     r.engine.key(KeyId::CapsLock, KeyState::Up);
-    r.host.caps.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
 #[test]
@@ -439,6 +446,55 @@ fn the_caps_lock_key_is_lit_while_caps_lock_is_on() {
     assert_eq!(registrations(&r), [true, false]);
 }
 
+/// Caps Lock pressed under an elevated window is never heard.
+#[test]
+fn any_key_press_mends_a_light_that_missed_caps_lock() {
+    let (r, at) = caps_board();
+    let look = r.colors("A");
+    let mut lit = look.clone();
+    lit[at] = Settings::default().caps_color;
+    set_settings(&r, |s| s.caps_light = true);
+    r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+    press(&r, KeyId::KeyA);
+    r.wait_for("the light", |r| r.colors("A") == lit);
+    r.wait_for("the check to end", |r| !r.engine.armed());
+    // Windows is late with this one, as when it ends Caps Lock on Shift.
+    r.host
+        .caps
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    r.host
+        .caps_late
+        .store(1, std::sync::atomic::Ordering::SeqCst);
+    press(&r, KeyId::ShiftLeft);
+    r.wait_for("the look to be back", |r| r.colors("A") == look);
+}
+
+#[test]
+fn a_board_that_comes_back_shows_caps_lock_as_it_is_now() {
+    let (r, at) = caps_board();
+    let look = r.colors("A");
+    let mut lit = look.clone();
+    lit[at] = Settings::default().caps_color;
+    set_settings(&r, |s| s.caps_light = true);
+    r.unplug("A");
+    r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+    r.plug("A");
+    r.wait_for("the light", |r| r.colors("A") == lit);
+}
+
+#[test]
+fn a_key_whose_write_finds_the_board_gone_has_it_retried() {
+    let (r, at) = caps_board();
+    let mut lit = r.colors("A");
+    lit[at] = Settings::default().caps_color;
+    set_settings(&r, |s| s.caps_light = true);
+    r.fake.state().drop_writes = 1;
+    r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+    r.engine.key(KeyId::CapsLock, KeyState::Down);
+    // No command follows: only the engine's own retry can write it again.
+    r.wait_for("the light", |r| r.colors("A") == lit);
+}
+
 #[test]
 fn a_board_without_a_caps_lock_key_reads_no_keys_for_its_light() {
     let r = one_board();
@@ -447,6 +503,112 @@ fn a_board_without_a_caps_lock_key_reads_no_keys_for_its_light() {
     set_settings(&r, |s| s.caps_light = true);
     assert!(registrations(&r).is_empty());
     assert_eq!(r.colors("A"), look);
+
+    // Keys heard for the preview arm nothing either.
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    press(&r, KeyId::CapsLock);
+    assert!(!r.engine.armed());
+}
+
+fn press(r: &Rig, key: KeyId) {
+    r.engine.key(key, KeyState::Down);
+    r.engine.key(key, KeyState::Up);
+}
+
+#[test]
+fn caps_lock_is_checked_only_while_a_board_can_show_the_light() {
+    let (r, at) = caps_board();
+    let look = r.colors("A");
+    let mut lit = look.clone();
+    lit[at] = Settings::default().caps_color;
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    press(&r, KeyId::CapsLock);
+    assert!(!r.engine.armed(), "the light is off");
+
+    // Windows is late with the press and the release, so that only a check can light the key. No check is asserted to
+    // be armed still: by the time this thread looks, all may have run.
+    let late = |answers| {
+        r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+        r.host
+            .caps_late
+            .store(answers, std::sync::atomic::Ordering::SeqCst);
+    };
+    set_settings(&r, |s| s.caps_light = true);
+    late(2);
+    press(&r, KeyId::CapsLock);
+    r.wait_for("the light", |r| r.colors("A") == lit);
+    set_settings(&r, |s| s.caps_light = false);
+    assert!(!r.engine.armed(), "turned off: the checks go");
+
+    for (pause, resume) in [
+        (PowerEvent::SessionLocked, PowerEvent::SessionUnlocked),
+        (PowerEvent::DisplayOff, PowerEvent::DisplayOn),
+    ] {
+        r.host
+            .caps
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        set_settings(&r, |s| s.caps_light = true);
+        assert_eq!(r.colors("A"), look);
+        press(&r, KeyId::CapsLock);
+        r.engine.power(pause);
+        assert!(!r.engine.armed(), "{pause:?}: paused");
+        let paused = writes(&r);
+        r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+        press(&r, KeyId::CapsLock);
+        assert!(!r.engine.armed(), "{pause:?}: a key arms nothing");
+        assert_eq!(writes(&r), paused, "{pause:?}: nothing written");
+        // The one question asked as the pause ends is answered late: only a check armed by its end sees the light.
+        late(1);
+        r.engine.power(resume);
+        r.wait_for("the checks after the pause", |r| r.colors("A") == lit);
+    }
+}
+
+fn needs(r: &Rig) -> (bool, bool) {
+    let KeyNeeds {
+        every_key,
+        caps_lock,
+    } = *r.host.needs.lock().unwrap();
+    (every_key, caps_lock)
+}
+
+#[test]
+fn only_an_effect_or_the_preview_asks_for_every_key() {
+    let (r, _) = caps_board();
+    set_settings(&r, |s| s.caps_light = true);
+    assert_eq!(needs(&r), (false, true));
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    assert_eq!(needs(&r), (true, true));
+    r.engine.key(KeyId::KeyA, KeyState::Down);
+    assert_eq!(r.req(Request::Unsubscribe(Topic::Preview)), Response::Ok);
+    assert_eq!(needs(&r), (false, true));
+
+    // The release of A is not heard now: it is not held for ever.
+    r.events();
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    assert_eq!(previews(&r).last().unwrap().1, []);
+    assert_eq!(registrations(&r), [true], "registered all along");
+}
+
+#[test]
+fn a_board_in_a_calibration_cannot_show_the_light() {
+    let (r, at) = caps_board();
+    set_settings(&r, |s| s.caps_light = true);
+    let mut lit = r.colors("A");
+    lit[at] = Settings::default().caps_color;
+    let id = Rig::id("A");
+    let show = Request::ShowCalibration {
+        device: id.clone(),
+        pattern: CalibrationPattern::Uniform { uv: [0.3, 0.3] },
+        plain: Vec::new(),
+    };
+    assert_eq!(r.req(show), Response::Ok);
+    assert_eq!(needs(&r), (false, false));
+    r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+    press(&r, KeyId::CapsLock);
+    assert_eq!(r.req(Request::EndCalibration { device: id }), Response::Ok);
+    assert_eq!(needs(&r), (false, true));
+    assert_eq!(r.colors("A"), lit);
 }
 
 #[test]
