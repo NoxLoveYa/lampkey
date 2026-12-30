@@ -8,13 +8,14 @@ use std::cell::RefCell;
 
 use effects::{FrameCtx, Next};
 use led_core::{
-    Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit,
+    BoardEvent, Direction, EffectSpec, KeyState, Layer, Profile, Settings, settings::OnExit,
     switches::CalibrationPattern,
 };
 use platform::{raw_input::KeyNeeds, system_events::PowerEvent};
 
 use super::*;
 use crate::engine::{
+    fake::OTHER_PID,
     scene::Renderer,
     test_renderer::{is_fading, wave_time},
 };
@@ -612,6 +613,117 @@ fn a_board_in_a_calibration_cannot_show_the_light() {
     assert_eq!(r.colors("A"), lit);
 }
 
+/// `look` with its first light, the key at the place `(0, 0)`, dark.
+fn first_dark(look: &[Rgb]) -> Vec<Rgb> {
+    let mut dark = look.to_vec();
+    dark[0] = Rgb::BLACK;
+    dark
+}
+
+#[test]
+fn a_locked_key_goes_dark_until_its_board_says_otherwise() {
+    let r = one_board();
+    set_settings(&r, |s| s.lock_light = true);
+    assert_eq!(registrations(&r), [true]);
+    let needs = *r.host.needs.lock().unwrap();
+    assert!(needs.locks && !needs.every_key, "no key is named for it");
+    let look = r.colors("A");
+    let place: &[(u8, u8)] = &[(0, 0)];
+    r.locks(&[(PID, place)]);
+    assert_eq!(r.colors("A"), first_dark(&look));
+    r.locks(&[(PID, &[])]);
+    assert_eq!(r.colors("A"), look);
+
+    // Typing that reaches Raw Input may be another keyboard's: it mends nothing.
+    r.locks(&[(PID, place)]);
+    press(&r, KeyId::KeyA);
+    r.devices();
+    assert_eq!(r.colors("A"), first_dark(&look));
+
+    // Off and on again starts over, also past what was on its way from before.
+    set_settings(&r, |_| {});
+    assert_eq!(registrations(&r).last(), Some(&false));
+    r.locks(&[(PID, place)]);
+    assert_eq!(r.colors("A"), look);
+    set_settings(&r, |s| s.lock_light = true);
+    assert_eq!(r.colors("A"), look);
+    r.locks_of(needs.lock_round, &[(PID, place)]);
+    assert_eq!(r.colors("A"), look, "of the round before");
+
+    // With the only board unplugged none is wanted, and what was known is gone.
+    r.locks(&[(PID, place)]);
+    r.unplug("A");
+    r.plug("A");
+    r.wait_for("the look to be back", |r| r.colors("A") == look);
+}
+
+#[test]
+fn a_lock_whose_frame_finds_the_board_gone_is_shown_when_it_is_back() {
+    let r = one_board();
+    set_settings(&r, |s| s.lock_light = true);
+    let look = r.colors("A");
+    r.fake.state().drop_writes = 1;
+    let round = r.host.needs.lock().unwrap().lock_round;
+    r.engine.board_event(lock_event(round, &[(PID, &[(0, 0)])]));
+    // Nothing else is asked of the engine: its own retry has to bring the frame.
+    r.wait_for("the frame to be written again", |r| {
+        r.colors("A") == first_dark(&look)
+    });
+}
+
+#[test]
+fn a_lock_shows_on_its_own_board_and_on_neither_of_two_of_one_model() {
+    let mut other = board("B", "ansi", LayoutStatus::Exact);
+    other.pid = OTHER_PID;
+    let r = Rig::new(vec![
+        board("A", "ansi", LayoutStatus::Exact),
+        other,
+        board("C", "ansi", LayoutStatus::Exact),
+    ]);
+    r.plug("A");
+    r.plug("B");
+    set_settings(&r, |s| s.lock_light = true);
+    let look = r.colors("A");
+    let dark = first_dark(&look);
+    let place: &[(u8, u8)] = &[(0, 0)];
+    r.locks(&[(PID, &[]), (OTHER_PID, place)]);
+    assert_eq!((r.colors("A"), r.colors("B")), (look.clone(), dark.clone()));
+    r.locks(&[(PID, place), (OTHER_PID, place)]);
+    assert_eq!(r.colors("A"), dark);
+
+    // C is a second board of A's model: which of them is which cannot be told.
+    r.plug("C");
+    assert_eq!((r.colors("A"), r.colors("C")), (look.clone(), look.clone()));
+    r.locks(&[(PID, place), (OTHER_PID, place), (PID, &[(0, 1)])]);
+    assert_eq!((r.colors("A"), r.colors("C")), (look.clone(), look.clone()));
+    assert_eq!(r.colors("B"), dark, "the other model is told apart");
+
+    // C goes: A's lock is the window's to keep, and the engine forgets nothing by itself.
+    r.locks(&[(PID, place), (OTHER_PID, place)]);
+    r.unplug("C");
+    assert_eq!(r.colors("A"), dark);
+}
+
+#[test]
+fn without_its_light_a_key_lock_neither_wakes_a_dark_board_nor_is_kept() {
+    let r = one_board();
+    let look = r.colors("A");
+    sleeping(&r, 0, 1);
+    idle_for(&r, 1);
+    settle(&r);
+    assert!(dark(&r.colors("A")));
+    let from = writes(&r);
+    let mut event = lock_event(0, &[(PID, &[(0, 0)])]);
+    let BoardEvent::Locks { pressed, .. } = &mut event;
+    *pressed = Some(((VID, PID), (0, 0)));
+    r.engine.board_event(event);
+    r.devices();
+    assert!(!r.host.needs.lock().unwrap().locks);
+    assert!(!r.engine.armed(), "nothing fades back");
+    assert_eq!(writes(&r), from);
+    set_settings(&r, |s| s.lock_light = true);
+    r.wait_for("the light, with no lock", |r| r.colors("A") == look);
+}
 #[test]
 fn raw_input_is_registered_only_while_something_needs_keys() {
     let r = one_board();

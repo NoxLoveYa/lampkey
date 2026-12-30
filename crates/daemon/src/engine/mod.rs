@@ -5,7 +5,6 @@
 //! retry after a USB event, for a board the SDK does not list yet.
 
 mod calibration;
-mod caps;
 mod devices;
 mod host;
 mod layout_check;
@@ -15,6 +14,7 @@ mod providers;
 mod render;
 mod requests;
 mod scene;
+mod signs;
 mod sleep;
 mod store;
 
@@ -38,7 +38,7 @@ use std::{
 };
 
 use led_core::{
-    DeviceId, KeyId, KeyState, Layer, Provider, ProviderError,
+    BoardEvent, DeviceId, KeyId, KeyState, Layer, Provider, ProviderError,
     device::{DeviceStatus, Event, SdkOffer},
     ipc::{Request, Response},
     profile::ActiveProfile,
@@ -55,13 +55,13 @@ use crate::client::Client;
 pub use calibration::IDLE as CALIBRATION_IDLE;
 /// How often the keys down are asked about: a release lost to an elevated window ends their light within this.
 pub const HELD_CHECK: Duration = Duration::from_secs(1);
-use caps::CapsLight;
 use devices::Device;
 pub use host::Host;
 use profile_store::ProfileStore;
 use profiles::Draft;
 pub use scene::compositor;
 use scene::{RendererFactory, Scene};
+use signs::Signs;
 use sleep::Sleep;
 pub use sleep::UNIT as SLEEP_UNIT;
 use store::DevicesStore;
@@ -117,6 +117,8 @@ enum Command {
     ClientGone(u64),
     /// A key went down or up (key repeat is already dropped).
     Key(KeyId, KeyState),
+    /// Something is told of a keyboard itself.
+    Board(BoardEvent),
     /// The input window gives up a key it had named as down.
     LetGo(KeyId),
     /// Some key went down: all that is told of a key that nothing needs to know.
@@ -190,6 +192,11 @@ impl EngineHandle {
 
     pub fn key(&self, key: KeyId, state: KeyState) {
         let _ = self.tx.send(Command::Key(key, state));
+    }
+
+    /// Something is told of a keyboard itself.
+    pub fn board_event(&self, event: BoardEvent) {
+        let _ = self.tx.send(Command::Board(event));
     }
 
     pub fn pressed(&self) {
@@ -406,7 +413,7 @@ struct Engine {
     profiles_dirty: bool,
     published: Published,
     input: InputState,
-    caps: CapsLight,
+    signs: Signs,
     sleep: Sleep,
     pause: PauseState,
     was_paused: bool,
@@ -436,7 +443,7 @@ impl Engine {
             profiles_dirty: false,
             published: Published::default(),
             input: InputState::default(),
-            caps: CapsLight::default(),
+            signs: Signs::default(),
             pause: PauseState::default(),
             was_paused: false,
             factor_sent: f32::NAN,
@@ -551,6 +558,10 @@ impl Engine {
                     self.heard(Self::on_press);
                     continue;
                 }
+                Command::Board(event) => {
+                    self.heard(|engine| engine.on_board_event(event));
+                    continue;
+                }
                 Command::StillHeld => {
                     self.heard(Self::on_still_held);
                     continue;
@@ -572,7 +583,7 @@ impl Engine {
                 }
                 #[cfg(test)]
                 Command::Armed(reply) => {
-                    let armed = self.next_wake().is_some() || self.caps.next_check().is_some();
+                    let armed = self.next_wake().is_some() || self.signs.next_check().is_some();
                     let _ = reply.send(armed);
                     continue;
                 }
@@ -628,7 +639,7 @@ impl Engine {
         self.update_sleep();
         self.reconcile();
         self.render_due();
-        self.check_caps();
+        self.check_signs();
         self.run_calibrations();
         // A calibration that just ended hands its board back to the effect, which may read keys.
         self.update_input();
@@ -643,7 +654,7 @@ impl Engine {
             self.next_wake(),
             self.next_calibration_deadline(),
             self.next_held_check(),
-            self.caps.next_check(),
+            self.signs.next_check(),
             self.sleep.next(self.profiles.settings()),
             self.next_mouse_ask(),
         ]
@@ -748,8 +759,13 @@ impl Engine {
             Some(present) => self.usb = present,
             None => log::warn!("cannot list the USB devices: the board count may be stale"),
         }
-        for slot in self.matching_slots(id) {
+        let locking = self.signs.locking();
+        let slots = self.matching_slots(id);
+        for &slot in &slots {
             self.refresh_slot(slot, 0);
+        }
+        if locking && !slots.is_empty() {
+            self.show_locks_anew();
         }
     }
 

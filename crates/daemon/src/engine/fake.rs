@@ -13,8 +13,8 @@ use std::{
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
 use led_core::{
-    DeviceId, DeviceInfo, KeyDef, KeyId, Layout, LayoutStatus, LayoutVariant, Provider,
-    ProviderError, Rgb, Settings,
+    DeviceId, DeviceInfo, KeyDef, KeyId, KeyInterface, Layout, LayoutStatus, LayoutVariant,
+    Provider, ProviderError, Rgb, Settings,
     provider::{Capabilities, LayoutChoice, LibraryRef, Lighting, ProviderFactory, UsbMatch},
 };
 use platform::{
@@ -26,11 +26,21 @@ use sha2::{Digest, Sha256};
 pub const VID: u16 = 0xF00D;
 pub const PID: u16 = 0x0100;
 
-static MATCHES: [UsbMatch; 1] = [UsbMatch {
-    vid: VID,
-    pid: 0x0100,
-    pid_mask: 0xFFF0,
-}];
+/// A second model, for tests with two kinds of board.
+pub const OTHER_PID: u16 = 0x0200;
+
+static MATCHES: [UsbMatch; 2] = [
+    UsbMatch {
+        vid: VID,
+        pid: PID,
+        pid_mask: 0xFFF0,
+    },
+    UsbMatch {
+        vid: VID,
+        pid: OTHER_PID,
+        pid_mask: 0xFFF0,
+    },
+];
 
 pub fn layout(id: &str, variant: LayoutVariant, keys: &[KeyId]) -> Layout {
     Layout {
@@ -617,6 +627,13 @@ impl ProviderFactory for FakeFactory {
         Some(LibraryRef {
             path: PathBuf::from("fake.dll"),
             sha256: String::new(),
+        })
+    }
+
+    fn key_interface(&self) -> Option<KeyInterface> {
+        Some(KeyInterface {
+            usage_page: 0xFF00,
+            keys_down: |_, _| None,
         })
     }
 
