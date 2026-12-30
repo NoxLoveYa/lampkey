@@ -707,25 +707,39 @@ impl Engine {
         self.push_previews();
     }
 
-    /// A key was turned off or on. Which board said so is not told, so it counts for all of those that can.
+    /// A key was turned off or on, or another profile taken. Which board said so is not told, so it counts for all of
+    /// those that can.
     pub(super) fn on_board_event(&mut self, event: BoardEvent) {
         if !self.input.needs.any() {
             return;
         }
-        let BoardEvent::Lock(row, col) = event;
+        let (BoardEvent::Lock(row, col) | BoardEvent::Profile(row, col)) = event;
         let mut keys = Vec::new();
         for dev in self.devices.iter().filter(|d| d.connected()) {
-            let Some(live) = dev.live.as_ref().filter(|l| self.has_key_interface(l.slot)) else {
+            let live = dev.live.as_ref();
+            let Some(live) = live.filter(|l| self.has_key_interface(l.slot)) else {
                 continue;
             };
             let key = live.layout.keys.iter().find(|k| k.matrix == (row, col));
             keys.extend(key.map(|k| (dev.id.clone(), k.id)));
         }
         self.someone_there(keys.first().map(|k| k.1));
-        for (board, key) in &keys {
-            self.signs.lock_turned(board, *key);
+        match event {
+            BoardEvent::Lock(..) => {
+                for (board, key) in &keys {
+                    self.signs.lock_turned(board, *key);
+                }
+                self.show_signs();
+            }
+            BoardEvent::Profile(..) => {
+                // Another profile has another layer, and `Fn` may well still be held.
+                self.signs.outdate_layers();
+                self.legends.outdate();
+                if self.signs.fn_held && self.profiles.settings().fn_layer {
+                    self.read_fn_layers();
+                }
+            }
         }
-        self.show_signs();
     }
 
     /// Whether the boards of the provider have a key interface, which tells more than Raw Input.

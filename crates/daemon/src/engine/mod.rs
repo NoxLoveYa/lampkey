@@ -931,6 +931,7 @@ impl Engine {
                     legends: legends::Labels::new(),
                     fn_legends: legends::Labels::new(),
                     fn_held: false,
+                    profile: None,
                 }),
             }
         }

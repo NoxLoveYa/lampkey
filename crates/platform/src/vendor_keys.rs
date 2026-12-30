@@ -636,7 +636,7 @@ pub(crate) mod imp {
                 told.remove(usage);
             }
         }
-        // The lock turns when its key goes down.
+        // The lock turns when its key goes down, a profile is taken when its key comes up.
         if told.lock != now.lock {
             if let Some((row, col)) = now.lock
                 && !report(Report::Board(BoardEvent::Lock(row, col)))
@@ -644,6 +644,14 @@ pub(crate) mod imp {
                 return false;
             }
             told.lock = now.lock;
+        }
+        if told.profile != now.profile {
+            if let Some((row, col)) = told.profile
+                && !report(Report::Board(BoardEvent::Profile(row, col)))
+            {
+                return false;
+            }
+            told.profile = now.profile;
         }
         true
     }

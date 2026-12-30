@@ -25,6 +25,14 @@ export struct KeyboardGroup {
     switch: string,
 }
 
+// One thing that a profile of the keyboard does.
+export struct KeyboardTrait {
+    icon: string,
+    text: string,
+    // It changes the light.
+    marked: bool,
+}
+
 // What the area shows and asks for; `src/app/devices.rs` fills it. See `ui/README.md`.
 export global KeyboardUi {
     // The button in the bar: the keyboard in use, or the trouble with it.
@@ -32,6 +40,13 @@ export global KeyboardUi {
     in property <bool> trouble;
     in property <[MenuRow]> button-rows;
     callback button-picked(int);
+
+    // The keyboard went to another of its profiles: said for a while, over every screen.
+    in property <bool> profile-open;
+    in property <string> profile-name;
+    in property <[KeyboardTrait]> profile-traits;
+    // The same on one line, to be read aloud.
+    in property <string> profile-said;
 
     in property <KeyboardPage> page;
     in property <KeyboardSpot> spot;

@@ -38,7 +38,7 @@ pub trait Host: Send + Sync {
         None
     }
 
-    /// The same for what its keys do.
+    /// The same for its profile and what the keys do there.
     fn read_keys(&self, _usb: (u16, u16), _interface: FnInterface) -> Option<Receiver<KeySetup>> {
         None
     }

@@ -706,6 +706,14 @@ fn a_locked_key_goes_dark_and_comes_back() {
     assert_eq!(registrations(&r).last(), Some(&false));
 }
 
+fn board_profile(id: u32, name: &str) -> led_core::BoardProfile {
+    led_core::BoardProfile {
+        id,
+        name: name.into(),
+        ..Default::default()
+    }
+}
+
 #[test]
 fn the_labels_follow_the_key_map_while_someone_looks() {
     use led_core::{KeyUse, device::Topic};
@@ -717,27 +725,36 @@ fn the_labels_follow_the_key_map_while_someone_looks() {
         *r.host.key_map.lock().unwrap() = vec![((0, 0), KeyUse::Named(to.into()))];
     };
     let label = |r: &Rig| r.device("A").legends.values().next().cloned();
-    // The next one to look has the board asked afresh.
-    let look_again = |r: &Rig| {
-        r.req(Request::Unsubscribe(Topic::Preview));
-        r.req(Request::Subscribe(Topic::Preview));
-    };
     set("Fn");
     r.req(Request::GetSettings);
     assert_eq!(label(&r), None, "nobody looks");
     r.req(Request::Subscribe(Topic::Preview));
     r.wait_for("the label", |r| label(r).as_deref() == Some("Fn"));
     set("P1");
-    look_again(&r);
+    r.engine.board_event(BoardEvent::Profile(0, 0));
     r.wait_for("the new label", |r| label(r).as_deref() == Some("P1"));
 
     // With `Fn` held, those of its layer.
     *r.host.fn_map.lock().unwrap() = vec![((0, 0), KeyUse::Named("Mute".into()))];
-    look_again(&r);
+    r.engine.board_event(BoardEvent::Profile(0, 0));
     r.engine.key(KeyId::Fn, KeyState::Down);
     r.wait_for("the label with Fn", |r| label(r).as_deref() == Some("Mute"));
     r.engine.key(KeyId::Fn, KeyState::Up);
     r.wait_for("the label without", |r| label(r).as_deref() == Some("P1"));
+
+    // The next one to look gets the profile afresh: one it did not see change is no news.
+    let profile = |r: &Rig| r.device("A").profile.map(|p| p.name);
+    *r.host.board_profile.lock().unwrap() = board_profile(3, "Setas");
+    r.engine.board_event(BoardEvent::Profile(0, 0));
+    r.wait_for("the profile", |r| profile(r).as_deref() == Some("Setas"));
+    r.req(Request::Unsubscribe(Topic::Preview));
+    *r.host.board_profile.lock().unwrap() = board_profile(0, "Work");
+    r.req(Request::Subscribe(Topic::Preview));
+    r.wait_for("the other profile", |r| {
+        let now = profile(r);
+        assert_ne!(now.as_deref(), Some("Setas"));
+        now.as_deref() == Some("Work")
+    });
 }
 
 #[test]

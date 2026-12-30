@@ -9,7 +9,7 @@ use led_core::{
     ipc::{Request, Response},
     switches::{CalibrationPattern, KeySwitch, NEUTRAL, SwitchSetting, from_uv},
 };
-use slint::{PhysicalSize, platform::Key};
+use slint::{ComponentHandle, Model as _, PhysicalSize, platform::Key};
 
 use super::{
     desk::{chosen_on_stage, he60_plus, key_at},
@@ -50,6 +50,74 @@ fn board(switch: SwitchSetting) -> DeviceEntry {
     let mut entry = rig::device(D1, "Wooting 60HE+", DeviceStatus::Ready, Some(switch));
     entry.layout.as_mut().unwrap().id = he60_plus().id;
     entry
+}
+
+#[test]
+fn another_profile_of_the_keyboard_is_told() {
+    let rig = Rig::new(None);
+    let told = || {
+        (
+            rig.ui().get_profile_open(),
+            rig.ui().get_profile_name().to_string(),
+        )
+    };
+    let on_with = |id, name: &str, tachyon| {
+        let mut entry = rig::device(D1, "Wooting 60HE+", DeviceStatus::Ready, None);
+        let name = name.into();
+        entry.profile = Some(led_core::BoardProfile {
+            id,
+            name,
+            tachyon,
+            ..Default::default()
+        });
+        rig.set_device(entry);
+    };
+    let on = |id, name: &str| on_with(id, name, false);
+    on(0, "Work");
+    assert!(!told().0, "the first one is no change");
+    on(3, "Setas");
+    assert_eq!(told(), (true, "Setas".into()));
+    assert_eq!(rig.ui().get_profile_said(), "Profile changed: Setas");
+    assert_eq!(rig.ui().get_button_text(), "Wooting 60HE+ \u{b7} Setas");
+    on_with(3, "Setas", true);
+    assert_eq!(
+        rig.ui().get_button_text(),
+        "Wooting 60HE+ \u{b7} Setas \u{b7} Tachyon",
+        "it says why the light is low"
+    );
+    on(3, "Arrows");
+    assert_eq!(told().1, "Setas", "a new name is no change");
+    // The longest one fits, also in the smallest window.
+    on_with(0, "Rapid Profile", true);
+    for (w, h) in [(1100, 700), (900, 600)] {
+        rig.window.window().set_size(PhysicalSize::new(w, h));
+        crate::support::shot(&format!("keyboard-profile-{w}"));
+    }
+    // All a profile can have, with a name that does not fit.
+    let mut entry = rig::device(D1, "Wooting 60HE+", DeviceStatus::Ready, None);
+    entry.profile = Some(led_core::BoardProfile {
+        id: 4,
+        name: "Forza Horizon 6 Ultimate Drift Competitivo Madrugada Edition".into(),
+        actuation: Some(125),
+        rapid_trigger: Some(led_core::RapidTrigger::On),
+        rapid_press: Some(15),
+        rapid_release: Some(55),
+        socd: true,
+        analog: true,
+        tachyon: true,
+    });
+    rig.set_device(entry);
+    let traits = rig.ui().get_profile_traits();
+    let texts: Vec<_> = traits.iter().map(|t| t.text.to_string()).collect();
+    let rapid = "RT \u{2193}0.15 \u{2191}0.55 mm";
+    assert_eq!(texts, ["1.25 mm", rapid, "SOCD", "Analog", "Tachyon"]);
+    let marked = traits.iter().filter(|t| t.marked).map(|t| t.text);
+    assert_eq!(marked.collect::<Vec<_>>(), ["Tachyon"]);
+    shot_both("keyboard-profile-all", &rig.window);
+    on(5, "Work");
+    crate::support::shot("keyboard-profile-plain");
+    on(256, "");
+    assert_eq!(told(), (true, "Another profile".into()));
 }
 
 fn ready(switch: SwitchSetting) -> Rig {

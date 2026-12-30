@@ -12,6 +12,8 @@ pub struct Usages {
     /// A held key that turns another one off or on again: the matrix cell `(row, col)` of both, as in
     /// [`crate::KeyDef::matrix`].
     pub lock: Option<(u8, u8)>,
+    /// The matrix cell of a held key that switches the keyboard to another profile when it is let go.
+    pub profile: Option<(u8, u8)>,
 }
 
 /// What a keyboard did by itself on a press of the key at this matrix cell.
@@ -19,6 +21,8 @@ pub struct Usages {
 pub enum BoardEvent {
     /// It turned the key there off, or on again.
     Lock(u8, u8),
+    /// It took the profile that the key stands for.
+    Profile(u8, u8),
 }
 
 impl Usages {
@@ -37,7 +41,7 @@ impl Usages {
         self.bits[usize::from(usage / 64)] & (1 << (usage % 64)) != 0
     }
 
-    /// What differs in `now`: `(usage, down)` for each key that went down or up. The lock is not among them.
+    /// What differs in `now`: `(usage, down)` for each key that went down or up. The cells are not among them.
     pub fn changes(self, now: Self) -> impl Iterator<Item = (u8, bool)> {
         (0..=u8::MAX)
             .filter(move |&u| self.contains(u) != now.contains(u))

@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Instant};
 
 use led_core::{
-    DeviceId, DeviceInfo, Frame, Layout, LayoutStatus, Provider, ProviderError, Rgb,
+    BoardProfile, DeviceId, DeviceInfo, Frame, Layout, LayoutStatus, Provider, ProviderError, Rgb,
     device::{DeviceEntry, DeviceLayout, DeviceStatus, SdkOffer},
     devices_file::{DeviceKey, DevicesFile},
     provider::LayoutChoice,
@@ -32,6 +32,8 @@ pub struct Device {
     /// The same while `Fn` is held.
     pub fn_legends: Labels,
     pub fn_held: bool,
+    /// The profile of the vendor's app it is on, while someone looks.
+    pub profile: Option<BoardProfile>,
 }
 
 pub struct Live {
@@ -101,6 +103,7 @@ impl Device {
             } else {
                 self.legends.clone()
             },
+            profile: self.profile.clone(),
         }
     }
 
@@ -317,6 +320,7 @@ fn upsert(
                 legends: Labels::new(),
                 fn_legends: Labels::new(),
                 fn_held: false,
+                profile: None,
             };
             match existing {
                 Some(i) => devices[i] = dev,
@@ -381,6 +385,7 @@ fn upsert(
             legends: Labels::new(),
             fn_legends: Labels::new(),
             fn_held: false,
+            profile: None,
         }),
     }
 }

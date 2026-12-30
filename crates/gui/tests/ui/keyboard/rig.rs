@@ -107,6 +107,7 @@ pub fn device(
         sdk_offer: None,
         switch: switch.map(Arc::new),
         legends: Default::default(),
+        profile: None,
     }
 }
 

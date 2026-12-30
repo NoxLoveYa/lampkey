@@ -492,8 +492,9 @@ mod imp {
     const WM_BOARD_LOST: u32 = WM_APP + 3;
     /// From a reader that ends because a change may not be used: `wParam` is its id.
     const WM_BOARD_REFUSED: u32 = WM_APP + 4;
-    /// From a reader: `wParam` is its id, `lParam` the cell of a [`BoardEvent`]: the column, the row above it.
+    /// From a reader: `wParam` is its id, `lParam` a [`BoardEvent`]: the column, the row above it, plus `BOARD_PROFILE`.
     const WM_BOARD_EVENT: u32 = WM_APP + 5;
+    const BOARD_PROFILE: LPARAM = 0x1_0000;
     const BOARD_DOWN: LPARAM = 0x100;
     /// The waits before the key interfaces are tried again after a refused report left them shut: under 8 s in all.
     const RECHECK_MS: [u32; 5] = [250, 500, 1000, 2000, 4000];
@@ -848,8 +849,12 @@ mod imp {
                 (WM_BOARD_KEY, LPARAM::from(usage) | down)
             }
             Report::Board(event) => {
-                let BoardEvent::Lock(row, col) = event;
-                (WM_BOARD_EVENT, LPARAM::from(row) << 8 | LPARAM::from(col))
+                let (row, col, what) = match event {
+                    BoardEvent::Lock(row, col) => (row, col, 0),
+                    BoardEvent::Profile(row, col) => (row, col, BOARD_PROFILE),
+                };
+                let cell = LPARAM::from(row) << 8 | LPARAM::from(col);
+                (WM_BOARD_EVENT, cell | what)
             }
             Report::Lost(error) => (WM_BOARD_LOST, error as LPARAM),
             Report::Refused => (WM_BOARD_REFUSED, 0),
@@ -1349,7 +1354,11 @@ mod imp {
             }
             WM_BOARD_EVENT => {
                 let [col, row, ..] = lparam.to_le_bytes();
-                let event = BoardEvent::Lock(row, col);
+                let event = if lparam & BOARD_PROFILE != 0 {
+                    BoardEvent::Profile(row, col)
+                } else {
+                    BoardEvent::Lock(row, col)
+                };
                 with_state(|state| state.board_event(wparam as u32, event));
                 0
             }

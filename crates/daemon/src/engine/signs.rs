@@ -199,6 +199,13 @@ impl Signs {
         !self.own && !self.told.get(board).is_some_and(fresh)
     }
 
+    /// What the boards told is to be asked again, however fresh.
+    pub fn outdate_layers(&mut self) {
+        for told in self.told.values_mut() {
+            told.asked = told.asked.checked_sub(FRESH).unwrap_or(told.asked);
+        }
+    }
+
     /// `board` was asked, and will tell on `answer`.
     pub fn asked(
         &mut self,
@@ -436,6 +443,8 @@ mod tests {
 
         // The same again is no change, and neither is a board that does not answer this time.
         assert!(!signs.wants_layer(&board(), start + FRESH / 2));
+        signs.outdate_layers();
+        assert!(signs.wants_layer(&board(), start), "another profile");
         let later = start + FRESH;
         for answer in [Some(layer), None] {
             assert!(signs.wants_layer(&board(), later));

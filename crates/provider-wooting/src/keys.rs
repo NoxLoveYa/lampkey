@@ -17,10 +17,12 @@ const FN_SPACE: u8 = 4;
 const FN_CODE: u8 = 0x09;
 /// The code in it of `Key Lock`: it turns the key at its own place on the main layer off, and on again.
 const LOCK_CODE: u8 = 0x0A;
+/// The codes in it of the four profiles, and of the key that goes through them.
+const PROFILE_CODES: [u8; 5] = [0x03, 0x04, 0x05, 0x06, 0x0E];
 
 /// A key is down when its entry has the actuated bit. Only the plain namespace (0) holds HID usages; advanced keys,
 /// gamepad bindings are other ones and stay with Raw Input. A held `Fn` is reported as [`Usages::FN`], a held key lock
-/// by its place.
+/// or profile key by its place.
 fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
     // `ReadFile` puts the report id first; this interface numbers none, so it is 0.
     let [0, entries @ ..] = report else {
@@ -45,11 +47,16 @@ fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
             keys.insert(Usages::FN);
         }
     }
-    let is_lock = |e: &&[u8; 4]| (e[2] >> 2) & 0x0F == FN_SPACE && e[1] == LOCK_CODE;
-    if let Some(e) = entries.iter().find(is_lock) {
-        // The first byte is the matrix position: 3 bits row, 5 bits column.
-        keys.lock = (e[2] & 0x01 != 0).then_some((e[0] >> 5, e[0] & 0x1F));
-    }
+    let cell = |codes: &[u8], before| {
+        let is = |e: &&[u8; 4]| (e[2] >> 2) & 0x0F == FN_SPACE && codes.contains(&e[1]);
+        match entries.iter().find(is) {
+            // The first byte is the matrix position: 3 bits row, 5 bits column.
+            Some(e) => (e[2] & 0x01 != 0).then_some((e[0] >> 5, e[0] & 0x1F)),
+            None => before,
+        }
+    };
+    keys.lock = cell(&[LOCK_CODE], keys.lock);
+    keys.profile = cell(&PROFILE_CODES, keys.profile);
     Some(keys)
 }
 
@@ -130,6 +137,19 @@ mod tests {
         // With no room in the report it stays held.
         let full: Vec<(u8, u8, u8)> = (4..20).map(|u| (u, ACTUATED, 200)).collect();
         assert_eq!(after(&report(&full), held).lock, Some((5, 1)));
+    }
+
+    #[test]
+    fn a_profile_key_tells_its_place() {
+        // As a 60HE V2 reported Fn + the key of the second profile: row 2, column 10.
+        let entry = |flags: u8| {
+            let mut out = [0; 65];
+            out[1..5].copy_from_slice(&[0x4A, 0x03, flags | 4 << 2, 200]);
+            out
+        };
+        let held = after(&entry(ACTUATED), Usages::default());
+        assert_eq!((held.profile, held.lock), (Some((2, 10)), None));
+        assert_eq!(after(&entry(0), held).profile, None);
     }
 
     #[test]

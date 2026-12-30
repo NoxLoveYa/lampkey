@@ -135,6 +135,7 @@ impl Rig {
             sdk_offer: offer.map(Box::new),
             switch: None,
             legends: Default::default(),
+            profile: None,
         };
         self.app
             .handle(Incoming::Event(Event::DeviceChanged(entry)));

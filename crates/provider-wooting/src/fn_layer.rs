@@ -8,7 +8,10 @@
 
 use std::io;
 
-use led_core::{FnInterface, FnLayer, FnLight, FnUse, HidPort, KeySetup, KeyUse, Rgb};
+use led_core::{
+    BoardProfile, FnInterface, FnLayer, FnLight, FnUse, HidPort, KeySetup, KeyUse, RapidTrigger,
+    Rgb,
+};
 
 pub const FN_INTERFACE: FnInterface = FnInterface {
     usage_page: 0xFF55,
@@ -30,6 +33,18 @@ const ALL_PROFILES: u32 = 0xFFFF;
 #[repr(u8)]
 enum Command {
     ActiveProfile = 11,
+    /// The actuation point and rapid trigger of a profile.
+    ProfileKeys = 39,
+    /// What the keys of a profile do on a gamepad: empty when it has none.
+    GamepadKeys = 40,
+    /// The keys of a profile that do more than one thing, from the one with the number in the third byte on.
+    AdvancedKeys = 52,
+    /// The keys of a profile whose rapid trigger is not that of the profile: empty when there are none.
+    OwnRapidTrigger = 61,
+    /// The switches in the board.
+    Switches = 82,
+    /// The name, the colour and the icon of a profile of the board.
+    ProfileLooks = 55,
     /// Half the colours of a layer of a profile: empty when it has none.
     LayerColours = 57,
     /// A layer of a profile, before firmware 2.15: one byte a key.
@@ -53,7 +68,7 @@ fn active_profile(port: &mut dyn HidPort) -> io::Result<(u32, u32)> {
     Ok((byte(0) | byte(1) << 8, byte(0) | byte(1) << 24))
 }
 
-/// Reads what the keys of the active profile do, without `Fn` and with it.
+/// Reads the active profile and what its keys do without `Fn`.
 fn read_keys(port: &mut dyn HidPort) -> io::Result<KeySetup> {
     let (id, _) = active_profile(port)?;
     for form in FORMS {
@@ -61,12 +76,126 @@ fn read_keys(port: &mut dyn HidPort) -> io::Result<KeySetup> {
             let with_fn = layer(port, form, id, FN_LAYER)?.unwrap_or_default();
             let uses = |rows: &[Vec<Binding>]| cells(rows, |_, _, &binding| key_use(binding));
             return Ok(KeySetup {
+                profile: read_profile(port, id)?,
                 keys: uses(&rows),
                 with_fn: uses(&with_fn),
             });
         }
     }
     Err(io::ErrorKind::Unsupported.into())
+}
+
+fn read_profile(port: &mut dyn HidPort, id: u32) -> io::Result<BoardProfile> {
+    let name = profile_name(port, id)?;
+    let keys = ask(port, Command::ProfileKeys, id)?.unwrap_or_default();
+    let base = message(&keys, 1).unwrap_or_default();
+    let (depth, rapid) = (number(base, 1), number(base, 3));
+    let travel = travel(port)?;
+    let way = |field| hundredths(number(base, field)?, travel?);
+    let actuation = way(1);
+    // The second one is there, and not 0, when a key goes up another way than down.
+    let (press, release) = (way(4), way(8).filter(|&up| up > 0));
+    let rapid_trigger = match (depth, rapid) {
+        (None, _) => None,
+        (_, Some(1..)) => Some(RapidTrigger::On),
+        _ => {
+            let own = ask(port, Command::OwnRapidTrigger, id)?;
+            Some(if own.is_none_or(|keys| keys.is_empty()) {
+                RapidTrigger::Off
+            } else {
+                RapidTrigger::SomeKeys
+            })
+        }
+    };
+    Ok(BoardProfile {
+        id,
+        name,
+        actuation,
+        rapid_trigger,
+        rapid_press: press,
+        rapid_release: release,
+        socd: has_socd(port, id)?,
+        analog: is_analog(port, id)?,
+        tachyon: number(base, 5).is_some_and(|on| on != 0),
+    })
+}
+
+/// Whether keys of the profile are set to move or press something on a gamepad (field 1).
+fn is_analog(port: &mut dyn HidPort, id: u32) -> io::Result<bool> {
+    let body = ask(port, Command::GamepadKeys, id)?.unwrap_or_default();
+    Ok(message(&body, 1).is_some_and(|keys| !keys.is_empty()))
+}
+
+/// Whether a pair of keys has SOCD: an item (field 1) with that kind of setup (field 5).
+fn has_socd(port: &mut dyn HidPort, id: u32) -> io::Result<bool> {
+    let mut seen = 0;
+    // The board tells them a few at a time, and how many there are.
+    loop {
+        let body = ask(port, Command::AdvancedKeys, id | seen << 16)?.unwrap_or_default();
+        let items = rows(&body).ok_or_else(nonsense)?;
+        if items.iter().any(|item| message(item, 5).is_some()) {
+            return Ok(true);
+        }
+        let total = number(&body, 3).unwrap_or(0);
+        seen += items.len() as u32;
+        if items.is_empty() || u64::from(seen) >= total || seen > 0xFF {
+            return Ok(false);
+        }
+    }
+}
+
+/// How far the switches of the board go, in hundredths of a millimetre. `None`: firmware that does not tell its
+/// switches, or a switch that came later than this list.
+fn travel(port: &mut dyn HidPort) -> io::Result<Option<u32>> {
+    /// By the number the firmware has for the switch, in twentieths of a millimetre.
+    const TRAVEL: [u8; 51] = [
+        80, 80, 66, 68, 68, 68, 70, 68, 68, 66, 68, 64, 68, 66, 70, 70, 64, 68, 66, 68, 68, 70, 69,
+        64, 70, 68, 68, 70, 68, 68, 66, 64, 66, 70, 80, 76, 68, 70, 64, 70, 64, 80, 68, 68, 68, 70,
+        70, 68, 68, 40, 66,
+    ];
+    let switches = ask(port, Command::Switches, 0)?.unwrap_or_default();
+    let base = message(&switches, 2);
+    let kind = base.map(|base| number(base, 1).unwrap_or(0));
+    let travel = kind.and_then(|kind| TRAVEL.get(usize::try_from(kind).ok()?));
+    Ok(travel.map(|&t| u32::from(t) * 5))
+}
+
+/// A depth as the board has it, a part of the whole way: of 255 in older firmware, or of 14 bits, with bit 14 set.
+fn hundredths(depth: u64, travel: u32) -> Option<u16> {
+    let (part, whole) = match depth {
+        0..=0xFF => (depth, 0xFF),
+        0x4000..=0x7FFF => (depth & 0x3FFF, 0x3FFF),
+        _ => return None,
+    };
+    u16::try_from((part * u64::from(travel) + whole / 2) / whole).ok()
+}
+
+/// The message in this field.
+fn message(body: &[u8], field: u64) -> Option<&[u8]> {
+    fields(body)?.into_iter().find_map(|f| match f {
+        (n, Value::Bytes(inner)) if n == field => Some(inner),
+        _ => None,
+    })
+}
+
+/// The number in this field.
+fn number(body: &[u8], field: u64) -> Option<u64> {
+    fields(body)?.into_iter().find_map(|f| match f {
+        (n, Value::Number(value)) if n == field => Some(value),
+        _ => None,
+    })
+}
+
+/// The name of a profile: field 1 of its looks. One of the board without a name is called after its key, `P1` to
+/// `P4`; one that is linked to a program has no key.
+fn profile_name(port: &mut dyn HidPort, id: u32) -> io::Result<String> {
+    let looks = ask(port, Command::ProfileLooks, id)?.unwrap_or_default();
+    let name = message(&looks, 1).and_then(|name| std::str::from_utf8(name).ok());
+    Ok(match name.map(str::trim) {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        _ if id <= 0xFF => format!("P{}", id + 1),
+        _ => String::new(),
+    })
 }
 
 /// Reads the colours of the layer. Firmware without them is asked for the key map, in the newer form or else in the
@@ -535,9 +664,18 @@ mod tests {
                 ProfileBindings,
                 3 | 1 << 16,
                 &new_form(&[&[0x3A01, 0x0604]]),
-            );
+            )
+            .with(ProfileLooks, 3, b"\x0a\x05Setas\x12\x02\x08\x01")
+            .with(ProfileKeys, 3, &TENTH_WITH_RT)
+            .with(Switches, 0, &[0x12, 2, 8, 1])
+            .with(AdvancedKeys, 3, &SOCD_AND_SNAPPY);
         let named = |name: &str| KeyUse::Named(name.into());
         let setup = read_keys(&mut board).unwrap();
+        assert_eq!(setup.profile.id, 3);
+        assert_eq!(
+            setup.profile.summary(),
+            "Setas \u{b7} 0.1 mm \u{b7} RT 0.1 mm \u{b7} SOCD \u{b7} Tachyon"
+        );
         assert_eq!(
             setup.keys,
             [
@@ -556,12 +694,88 @@ mod tests {
             .with(ProfileBindings, PROFILE_FN, &[])
             .with(GlobalBindings, GLOBAL, &new_form(&[&[0x0401]]));
         let setup = read_keys(&mut board).unwrap();
+        assert_eq!(setup.profile.name, "P1", "firmware without names");
         assert_eq!(setup.keys, [((0, 0), KeyUse::Key(4))]);
         assert!(read_keys(&mut Board::default()).is_err());
         assert_eq!(key_use(0xE903), Some(named("Vol+")));
         assert_eq!(key_use(0), None);
         let heart = u64::from_le_bytes([7, 0xE2, 0x9D, 0xA4, 0xEF, 0xB8, 0x8F, 0]);
         assert_eq!(key_use(heart), Some(named("\u{2764}\u{fe0f}")));
+    }
+
+    /// What a 60HE V2 answered for a profile that actuates at 0.1 mm and has rapid trigger and Tachyon mode.
+    const TENTH_WITH_RT: [u8; 22] = [
+        0x0A, 0x14, 0x08, 0x9A, 0x83, 0x01, 0x10, 0x01, 0x18, 0x01, 0x20, 0x9A, 0x83, 0x01, 0x28,
+        0x01, 0x30, 0x02, 0x38, 0x00, 0x48, 0x01,
+    ];
+
+    /// From the same profile: SOCD on A and D, Rappy Snappy on Tab and Alt.
+    const SOCD_AND_SNAPPY: [u8; 29] = [
+        0x0A, 0x0C, 0x2A, 0x06, 0x08, 0x63, 0x10, 0x04, 0x18, 0x00, 0x40, 0x61, 0x48, 0x00, 0x0A,
+        0x0B, 0x22, 0x05, 0x08, 0xA2, 0x01, 0x10, 0x00, 0x40, 0x40, 0x48, 0x00, 0x10, 0x00,
+    ];
+
+    #[test]
+    fn a_profile_with_keys_on_a_gamepad_is_analog() {
+        // The start of what a 60HE V2 answered for a profile with a gamepad, and one with the switch but no keys.
+        let mapped = [0x0A, 0x05, 0x12, 0x03, 0x0A, 0x01, 0x20, 0x10, 0x01];
+        let mut board = Board::default()
+            .with(Command::GamepadKeys, 2, &mapped)
+            .with(Command::GamepadKeys, 1, &[0x10, 1])
+            .with(Command::GamepadKeys, 0, &[]);
+        assert!(is_analog(&mut board, 2).unwrap());
+        assert!(!is_analog(&mut board, 1).unwrap());
+        assert!(!is_analog(&mut board, 0).unwrap());
+    }
+
+    #[test]
+    fn socd_is_found_on_the_second_page_too() {
+        use Command::*;
+        let snappy = [
+            0x0A, 0x0B, 0x22, 5, 8, 0xA2, 1, 0x10, 0, 0x40, 0x40, 0x48, 0,
+        ];
+        let first = [&snappy[..], &[0x18, 3]].concat();
+        let mut board = Board::default().with(AdvancedKeys, 0, &first);
+        assert!(!has_socd(&mut board, 0).unwrap());
+        let mut board = Board::default().with(AdvancedKeys, 0, &first).with(
+            AdvancedKeys,
+            1 << 16,
+            &SOCD_AND_SNAPPY,
+        );
+        assert!(has_socd(&mut board, 0).unwrap());
+    }
+
+    #[test]
+    fn a_profile_tells_its_actuation_point_and_rapid_trigger() {
+        use Command::*;
+        // 1.0 mm without rapid trigger, from the same board.
+        let one = [0x0A, 8, 0x08, 0x80, 0xA0, 0x01, 0x10, 0x01, 0x18, 0x00];
+        let board = || {
+            Board::default()
+                .with(ProfileLooks, 1, b"\x0a\x04Work")
+                .with(ProfileKeys, 1, &one)
+        };
+        let told = |mut board: Board| read_profile(&mut board, 1).unwrap().summary();
+        let tikken = [0x12, 2, 8, 1];
+        assert_eq!(
+            told(board().with(Switches, 0, &tikken)),
+            "Work \u{b7} 1.0 mm"
+        );
+        // Rapid trigger with another way up than down: 0.1 mm and 0.4 mm.
+        let two = [
+            0x0A, 14, 0x08, 0x80, 0xA0, 0x01, 0x18, 0x01, 0x20, 0x9A, 0x83, 0x01, 0x40, 0xE6, 0x8C,
+            0x01,
+        ];
+        let two = board().with(ProfileKeys, 1, &two);
+        assert_eq!(
+            told(two.with(Switches, 0, &tikken)),
+            "Work \u{b7} 1.0 mm \u{b7} RT \u{2193}0.1 \u{2191}0.4 mm"
+        );
+        let some = board().with(OwnRapidTrigger, 1, &[0x0A, 2, 0x18, 1]);
+        assert_eq!(told(some), "Work \u{b7} RT some keys", "unknown switches");
+        assert_eq!(told(Board::default()), "P2");
+        assert_eq!(hundredths(128, 400), Some(201), "older firmware");
+        assert_eq!(hundredths(0x99B3, 400), None);
     }
 
     /// What a 60HE V2 with firmware 2.15 answered.

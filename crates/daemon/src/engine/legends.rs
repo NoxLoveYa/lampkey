@@ -1,7 +1,7 @@
-//! What stands on the keys where the user has set them to something else than their caps say, and which key was pressed
-//! when Windows hears one. A board that can be asked is asked every now and then, because its profile may change and the
-//! vendor's app may change its keys: while someone looks at the keyboard in the window, and seldom while an effect or
-//! the sleep mode goes by the key that was pressed.
+//! The profile a board is on, what stands on the keys where the user has set them to something else than their caps say,
+//! and which key was pressed when Windows hears one. A board that can be asked is asked when its profile changes, and
+//! every now and then, because the vendor's app may change its keys and a program may change its profile: while someone
+//! looks at the keyboard in the window, and seldom while an effect or the sleep mode goes by the key that was pressed.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -44,7 +44,7 @@ struct Asked {
 }
 
 impl Legends {
-    /// What the boards told, or are about to, is old.
+    /// The profile of the boards changed: what they told, or are about to, is old.
     pub fn outdate(&mut self) {
         self.asked.clear();
     }
@@ -171,10 +171,12 @@ impl Engine {
             .min()
     }
 
-    /// Someone starts to look, or the last one stopped: what was told before may be wrong by then.
+    /// Someone starts to look, or the last one stopped. The profile may change with nobody to see it, which is no news
+    /// later, and the one told before may be wrong by then.
     pub(super) fn legends_watched(&mut self) {
         if self.preview.is_empty() {
             self.legends.outdate();
+            self.devices.iter_mut().for_each(|d| d.profile = None);
         }
     }
 
@@ -188,6 +190,7 @@ impl Engine {
         for i in 0..self.devices.len() {
             let dev = &self.devices[i];
             let Some(live) = dev.live.as_ref().filter(|_| dev.connected()) else {
+                self.devices[i].profile = None;
                 continue;
             };
             let factory = self.slots[live.slot].factory;
@@ -200,7 +203,12 @@ impl Engine {
             }
             let (coming, wait) = match asked.and_then(|a| a.coming.as_ref()) {
                 Some(answer) => match answer.try_recv() {
-                    Ok(KeySetup { keys, with_fn }) => {
+                    Ok(setup) => {
+                        let KeySetup {
+                            profile,
+                            keys,
+                            with_fn,
+                        } = setup;
                         let plain = typing(&live.layout, &keys);
                         // Later cells win over earlier ones.
                         let with_fn = [keys.clone(), with_fn].concat();
@@ -211,6 +219,7 @@ impl Engine {
                             let dev = &mut self.devices[i];
                             dev.legends = plain;
                             dev.fn_legends = with_fn;
+                            dev.profile = Some(profile);
                         }
                         let board = self.devices[i].id.clone();
                         self.legends.typing.insert(board, typing);

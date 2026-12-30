@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     color::Frame,
+    fn_layer::BoardProfile,
     key::KeyId,
     layout::LayoutVariant,
     profile::ActiveProfile,
@@ -74,6 +75,9 @@ pub struct DeviceEntry {
     /// The labels of the keys that the user has set to something else than their caps say, while that is known.
     #[serde(default)]
     pub legends: BTreeMap<KeyId, String>,
+    /// The profile of the vendor's app the board is on, while that is known.
+    #[serde(default)]
+    pub profile: Option<BoardProfile>,
 }
 
 /// The vendor SDK a board needs, from the catalog the daemon holds (the signed cache, else the embedded copy).
