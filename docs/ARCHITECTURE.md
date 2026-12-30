@@ -128,7 +128,7 @@ pub struct Layout {
 
 Built in M1 (`crates/core`): `key.rs` (`KeyId`, W3C `code` names plus `Grid<n>` for generic grids), `color.rs` (`Rgb`, `Frame`), `layout.rs` (`Layout::validate`, `generic_grid`), `provider.rs` (traits, `DeviceInfo`, `LayoutStatus`), `device.rs` (IPC device payloads, `DeviceStatus`), `devices_file.rs` (`devices.json`), `ipc.rs` (messages, protocol 2).
 
-- Layouts are JSON data files embedded with `include_str!`, one per model and physical layout (`layouts/wooting/80he-iso.json`). A provider returns the layout id for a device.
+- Layouts are JSON data files, one per model and physical layout, in the folder of their brand's provider crate (`layouts/wooting/80he-iso.json`). A provider returns the layout id for a device. They are packed into the program (section 6, "Brands and layout files").
 - A frame is `Vec<Rgb>` in layout key order. The provider maps it to LEDs.
 - Space bar LEDs: on 60 / 80 % boards (non-split) each light under the space bar is a layout key `Space.n` (`KeyId::SpaceLed`, left to right, `KeyId::base()` is `Space`), so effects and paint work per light; a 60HE and an 80HE ANSI / ISO have four (no `Space.3`), the 60HE V2 and 80HE JIS five, and `Layout::space_lights` lists a board's; `Space` stays the physical key (Raw Input, layout check, switch overrides). Full-size, TKL, Wooting One / Two and split-bar layouts keep one `Space`. Reading a per-key map goes through `key::lookup` / `color::lookup_color`: the exact key, else `KeyId::fallback()` (`Space.n` reads `Space`; `Space` on a one-LED board shows the average of the painted `Space.n`); a mask covers the bar when any segment is in it (`key::in_set`). `Layout::slots(key)` is every slot of a physical key and `Layout::covers(key)` says whether a board shows it. A reactive effect lights every slot of the pressed physical key (a Space press starts one ripple ring per light). `KeyDef.extra_leds` is gone: one key, one cell. Reference: `docs/SPACE-LEDS.md`.
 - Profiles store colors by `KeyId`, so one profile works on any keyboard. Keys a keyboard lacks are ignored.
@@ -240,6 +240,9 @@ pub struct DeviceInfo {
 
 pub trait ProviderFactory: Sync {
     fn id(&self) -> &'static str;                      // "wooting-rgb"
+    fn name(&self) -> &'static str;                    // "Wooting": its model names begin with it
+    // `(rows, columns)` of a model's light matrix, for `cargo xtask layouts`. Default `None`.
+    fn matrix_size(&self, model: &str) -> Option<(u8, u8)>;
     fn usb_matches(&self) -> &'static [UsbMatch];      // a plugged-in board of these starts it
     // `None`: nothing installed. A brand with a vendor library answers that with `NotInstalled`.
     fn load(&self, lib: Option<&LibraryRef>) -> Result<Box<dyn Provider>, ProviderError>;
@@ -255,7 +258,13 @@ pub trait Provider: Send {
 }
 ```
 
-The app holds a static list of factories, one per built-in provider crate. The catalog maps USB ids to a factory id.
+#### Brands and layout files
+
+`crates/brands` is the one list of keyboard brands: a line per brand in `brands! { "wooting" => provider_wooting, }` (the folder of its layout files and its crate) and the crate's dependency line. `core` defines `Brand { id, factory, layouts }`. The app passes `brands::BRANDS` to the daemon; the daemon, the window, `xtask` and the site ask it, so none of them names a brand crate. The catalog maps USB ids to a factory id.
+
+The build script of `crates/brands` finds `crates/provider-*/layouts/<brand>/*.json` and deflates the files of each brand as one, so adding a layout is adding a file. The files of a brand are unpacked and parsed when one of its layouts is first asked for. A file that cannot be parsed, is not valid or has another id than its path is left out; the tests of `brands` find it, and the provider's tests check its cells against the model's matrix.
+
+A board's layout is the one its provider detected, and `Brand` answers the rest: `layout(id)` is a file of the brand or the grid a `generic-RxC` id names, and `layout_choices(detected)` is every file of the detected layout's model, in the order ANSI, ISO, JIS, ANSI split, ISO split, named `<model> <variant>`. A grid is offered alone.
 
 A vendor library is optional. The daemon starts a factory when one of its boards is plugged in, with the library it has for it or with none, and only the factory knows whether that will do. A brand with a library answers none with `NotInstalled`: its boards are `SdkMissing` and the install flow below runs. A brand without one (a keyboard written to directly) ignores the argument. It has no catalog entry and no `installed.json` entry, so nothing offers to install, update or remove anything, and keyboard setup says its driver is built in.
 
@@ -406,14 +415,15 @@ Traits with a `windows` module now. `linux` and `macos` modules return `Unsuppor
 
 ```
 Cargo.toml                 workspace, shared release profile
-app/                       bin "lampkey": arg dispatch, wires daemon or gui
-crates/core/               key model, layouts, profile types, Provider trait, IPC messages   deps: serde, serde_json, thiserror
+app/                       bin "lampkey": arg dispatch, wires daemon (with the brands) or gui
+crates/core/               key model, layouts, profile types, Provider and Brand, IPC messages   deps: serde, serde_json, thiserror
 crates/effects/            Effect trait, built-in effects, compositor                         deps: core
 crates/provider-wooting/   Wooting FFI + Provider impl, layout JSON                           deps: core, libloading
+crates/brands/             the list of brands, their layout files packed                        deps: core, provider-*, flate2
 crates/catalog/            catalog types, minisign verify, download, unzip, install state    deps: core, minisign-verify, sha2, ureq, zip
 crates/platform/           traits + per-OS impls                                              deps: core, windows-sys, nuk-desktop, dirs, interprocess, nusb
-crates/daemon/             engine thread, provider manager, profile store, IPC server         deps: core, effects, platform, provider-*, log
-crates/gui/                .slint files, IPC client, install dialog                           deps: core, effects, catalog, platform, slint, nuk
+crates/daemon/             engine thread, provider manager, profile store, IPC server         deps: core, effects, platform, catalog, log
+crates/gui/                .slint files, IPC client, install dialog                           deps: core, brands, effects, catalog, platform, slint, nuk
 installer/                 bin "lampkey-setup": the installer's window and its Inno Setup scripts     deps: nuk, nuk-desktop, slint
 xtask/                     sign-catalog, size check, release packaging
 scripts/measure-idle.ps1
@@ -520,7 +530,7 @@ Catalog, catalog-signing workflow, embedded catalog, detection prompt, consent d
 
 ### M4: second vendor
 Provider #2 (vendor to be chosen, decided later, see owner decisions) with its layouts and catalog entry.
-- Added without changing `core`, `effects` or `daemon` beyond registering the factory.
+- Added without changing `core`, `effects` or `daemon` beyond its line in `crates/brands`.
 - Both keyboards connected at once show the same profile, and the wave stays aligned across their different layouts.
 
 ## 13. Risks
