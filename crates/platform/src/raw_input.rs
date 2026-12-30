@@ -1771,7 +1771,10 @@ mod imp {
                 s.check_held(|vkey| vkey == 0x5A);
             });
             assert_eq!(take(), [Heard::Press, Heard::Held]);
-            assert!(!no_held_timer(&window), "nobody else asks about an unnamed key");
+            assert!(
+                !no_held_timer(&window),
+                "nobody else asks about an unnamed key"
+            );
             with_state(|s| s.raw_key(KeyId::KeyZ, 0x5A, true, ptr::null_mut()));
             assert_eq!(take(), [Heard::AllUp]);
             // A release that Windows alone knows of.
