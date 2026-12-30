@@ -900,6 +900,30 @@ fn without_a_keyboard_nothing_is_timed_and_the_first_one_back_is_lit() {
     assert!(r.engine.pass(Duration::ZERO), "the time runs again");
 }
 
+#[test]
+fn a_fade_writes_no_more_often_than_the_board_takes_frames() {
+    let mut slow = board("A", "ansi", LayoutStatus::Exact);
+    slow.max_fps = 10;
+    let r = Rig::new(vec![slow]);
+    r.plug("A");
+    show(&r, vec![wave()], None);
+    sleeping(&r, 0, 1);
+    let from = writes(&r);
+    wait_for_writes(&r, from, 1);
+    r.engine.pass(UNIT);
+    r.wait_for("the board to be dark and quiet", |r| {
+        // Waking for something else does not bring a step forward.
+        r.engine.pass(Duration::ZERO);
+        !r.engine.armed()
+    });
+    let all = r.fake.writes_to("A");
+    assert!(dark(&all.last().unwrap().colors));
+    for pair in all[from..].windows(2) {
+        let gap = pair[1].at - pair[0].at;
+        assert!(gap >= Duration::from_millis(90), "two writes {gap:?} apart");
+    }
+}
+
 // --- pausing --------------------------------------------------------------------------------------------------------------
 
 #[test]

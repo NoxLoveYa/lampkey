@@ -12,8 +12,8 @@ pub const UNIT: Duration = Duration::from_secs(60);
 const DIM: f32 = 0.15;
 /// A fade down takes this part of a unit, 2 s of a minute; the light comes back in a quarter of that.
 const FADE_PART: u32 = 30;
-/// Between two steps of a fade.
-const STEP: Duration = Duration::from_millis(16);
+/// Between two steps of a fade, on a board that takes frames that often.
+pub const STEP: Duration = Duration::from_millis(16);
 /// How often it is asked whether the mouse moved, while the light is down.
 const ASK: Duration = Duration::from_millis(200);
 /// Input this close after the last known one is that one: the clock of Windows moves in steps of up to 16 ms.
@@ -29,7 +29,6 @@ struct Fade {
     from: f32,
     start: Instant,
     takes: Duration,
-    next: Instant,
     /// 0 to 1.
     done: f32,
 }
@@ -49,8 +48,8 @@ pub struct Sleep {
     light: Light,
     fade: Option<Fade>,
     fades: u32,
-    /// Counts what changed the light: another number, another frame to send.
-    steps: u32,
+    /// Changes when a fade ends or the light jumps: a frame made before holds another light.
+    revision: u32,
     /// The key that last brought the light back. `None`: something else did.
     woke: Option<KeyId>,
     /// When it was last asked whether the mouse moved.
@@ -67,7 +66,7 @@ impl Sleep {
             light: Light::Full,
             fade: None,
             fades: 0,
-            steps: 0,
+            revision: 0,
             woke: None,
             asked: None,
             attended: true,
@@ -85,7 +84,7 @@ impl Sleep {
             self.light = Light::Full;
             self.fade = None;
             self.woke = None;
-            self.steps = self.steps.wrapping_add(1);
+            self.revision = self.revision.wrapping_add(1);
         }
         self.seen = now;
         self.asked = None;
@@ -97,7 +96,6 @@ impl Sleep {
         self.seen -= by;
         if let Some(fade) = &mut self.fade {
             fade.start -= by;
-            fade.next -= by;
         }
         if let Some(asked) = &mut self.asked {
             *asked -= by;
@@ -117,8 +115,8 @@ impl Sleep {
         self.fade.is_some()
     }
 
-    pub fn steps(&self) -> u32 {
-        self.steps
+    pub fn revision(&self) -> u32 {
+        self.revision
     }
 
     pub fn woke(&self) -> Option<KeyId> {
@@ -150,22 +148,21 @@ impl Sleep {
             from,
             start: now,
             takes: if light == Light::Full { down / 4 } else { down },
-            next: now + STEP,
             done: 0.0,
         });
     }
 
-    fn step(&mut self, now: Instant) {
+    /// Puts the fade where it stands at `now`: steps that nobody made a frame for are left out.
+    pub fn advance(&mut self, now: Instant) {
         let Some(fade) = &mut self.fade else { return };
         let gone = now.saturating_duration_since(fade.start).as_secs_f32();
         let t = gone / fade.takes.as_secs_f32();
-        self.steps = self.steps.wrapping_add(1);
         if t >= 1.0 {
             self.fade = None;
+            self.revision = self.revision.wrapping_add(1);
             return;
         }
         fade.done = t;
-        fade.next = now + STEP;
     }
 
     /// Someone is there, who pressed `key`. Whether the light must come back.
@@ -229,10 +226,11 @@ impl Sleep {
             Light::Full
         };
         self.go(light, now);
-        self.step(now);
+        self.advance(now);
     }
 
-    /// When the light changes next by itself. `None`: only a key changes it, and nothing is armed.
+    /// When the light changes next by itself, or a fade ends; the frames in between are the boards' own business.
+    /// `None`: only a key changes it, and nothing is armed.
     pub fn next(&self, settings: &Settings) -> Option<Instant> {
         if !self.attended {
             return None;
@@ -242,7 +240,7 @@ impl Sleep {
             Light::Dim => self.at(settings, settings.off_after),
             Light::Full => self.first_change(settings),
         };
-        [changes, self.fade.map(|f| f.next)]
+        [changes, self.fade.map(|f| f.start + f.takes)]
             .into_iter()
             .flatten()
             .min()
@@ -402,7 +400,7 @@ mod tests {
             !sleep.seen(now, Some(KeyId::KeyB)),
             "it is on its way already"
         );
-        assert_eq!(sleep.next(&settings), Some(now + STEP));
+        assert_eq!(sleep.next(&settings), Some(now + UNIT / FADE_PART / 4));
         assert_eq!(sleep.woke(), Some(KeyId::KeyA), "the first one did it");
         sleep.update(&settings, false, now + UNIT / FADE_PART);
         assert!(!sleep.fading());

@@ -2,7 +2,7 @@
 //! builds one scene per keyboard, renders when a scene is due, applies brightness and the board's switch correction,
 //! sends, feeds the preview, and
 //! decides what is needed of the keys. The only timer the engine owns besides the USB retry is the earliest due
-//! time of an animated scene; a static profile has none.
+//! time of a scene that moves, by its effect or by the sleep mode's fade; a static profile has none.
 
 use std::time::{Duration, Instant};
 
@@ -13,6 +13,7 @@ use super::{
     Engine, Sleep,
     devices::send_frame,
     scene::{REACTIVE_FPS, Scene, interval},
+    sleep,
 };
 
 impl Engine {
@@ -92,15 +93,30 @@ impl Engine {
             self.render_all();
         }
         self.was_paused = paused;
-        let shown = (self.factor(), self.sleep.steps());
-        if shown != self.factor_sent {
-            self.factor_sent = shown;
+        let factor = self.factor();
+        if factor != self.factor_sent {
+            self.factor_sent = factor;
             self.rescale_all();
         }
+        self.relight_away();
         self.resend_unsent();
         self.update_input();
         if relit {
             self.show_caps();
+        }
+    }
+
+    /// A board that is away has no timer: the frame kept for it gets the sleep mode's light as it is now.
+    fn relight_away(&mut self) {
+        let revision = self.sleep.revision();
+        let ids: Vec<DeviceId> = self
+            .scenes
+            .iter()
+            .filter(|(_, s)| !s.connected && s.lit != revision)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ids {
+            self.send_scene(&id);
         }
     }
 
@@ -188,8 +204,12 @@ impl Engine {
     /// one after frames that moved is written even when equal in 8 bit, since the provider may have left a key a
     /// level off for the motion. The scene's own frame (`raw`, the preview) stays as authored.
     pub(super) fn send_scene(&mut self, id: &DeviceId) {
+        let now = self.now();
+        let fast = self.intervals_of(id).map_or(Duration::ZERO, |(_, fast)| fast);
+        self.sleep.advance(Instant::now());
         let factor = self.factor();
         let fading = self.sleep.fading();
+        let revision = self.sleep.revision();
         let effect = self.profiles.settings().sleep_effect;
         let woke = self.sleep.woke();
         let Some(scene) = self.scenes.get_mut(id) else {
@@ -201,6 +221,13 @@ impl Engine {
         let Some(live) = dev.live.as_mut() else {
             return;
         };
+        // While the sleep mode's light is on its way, a frame too soon after the last one waits for the next step,
+        // which carries what it had.
+        let moving = fading || scene.lit != revision;
+        if moving && scene.connected && scene.wrote_at.is_some_and(|at| now < at + fast) {
+            return;
+        }
+        (scene.lit, scene.lit_at) = (revision, Some(now));
         let mut frame = self.caps.over(&scene.raw, scene.caps_lock);
         // The middle one of the lights of a space bar.
         let woke = woke.and_then(|key| {
@@ -221,6 +248,7 @@ impl Engine {
             return;
         }
         live.frame = Some(frame);
+        scene.wrote_at = Some(now);
         let slot = live.slot;
         let Some(provider) = self.slots[slot].provider() else {
             return;
@@ -248,48 +276,66 @@ impl Engine {
         }
     }
 
-    /// When the engine must wake for a frame without a command: a USB retry, the earliest animated scene, or the
+    /// When a connected scene is next to be rendered, unless nothing moves, and when the sleep mode's light is next
+    /// to be put on the frame it has.
+    fn dues(&self, id: &DeviceId, scene: &Scene) -> (Option<Duration>, Option<Duration>) {
+        let Some((normal, fast)) = self.intervals_of(id) else {
+            return (None, None);
+        };
+        let effect = (!self.paused())
+            .then(|| scene.due(normal, fast))
+            .flatten();
+        (effect, self.light_due(scene, fast))
+    }
+
+    /// Every step while the light moves, and once after. No sooner than the board takes another frame.
+    fn light_due(&self, scene: &Scene, fast: Duration) -> Option<Duration> {
+        if !self.sleep.fading() && scene.lit == self.sleep.revision() {
+            return None;
+        }
+        let step = scene.lit_at.map(|at| at + sleep::STEP);
+        let room = scene.wrote_at.map(|at| at + fast);
+        Some(step.max(room).unwrap_or_default())
+    }
+
+    /// When the engine must wake for a frame without a command: a USB retry, the earliest scene that moves, or the
     /// next frame of a calibration fade. `None`: block (but for a calibration's idle deadline, `next_timer`).
     pub(super) fn next_wake(&self) -> Option<Instant> {
         let retry = self.pending.iter().map(|p| p.due).min();
-        let scenes = if self.paused() {
-            None
-        } else {
-            self.scenes
-                .iter()
-                .filter(|(_, s)| s.connected)
-                .filter_map(|(id, s)| {
-                    let (normal, fast) = self.intervals_of(id)?;
-                    s.due(normal, fast)
-                })
-                .min()
-                .map(|t| self.epoch + t)
-        };
+        let scenes = self
+            .scenes
+            .iter()
+            .filter(|(_, s)| s.connected)
+            .flat_map(|(id, s)| <[_; 2]>::from(self.dues(id, s)))
+            .flatten()
+            .min()
+            .map(|t| self.epoch + t);
         [retry, scenes, self.next_calibration_frame()]
             .into_iter()
             .flatten()
             .min()
     }
 
-    /// Renders every scene whose time has come.
+    /// Renders every scene whose time has come, and puts the light of the sleep mode on those that wait for it
+    /// alone: one write for both when both are due.
     pub(super) fn render_due(&mut self) {
-        if self.paused() {
-            return;
-        }
         let now = self.now();
-        let due: Vec<DeviceId> = self
+        let due: Vec<(DeviceId, bool)> = self
             .scenes
             .iter()
             .filter(|(_, s)| s.connected)
-            .filter(|(id, s)| {
-                self.intervals_of(id)
-                    .and_then(|(normal, fast)| s.due(normal, fast))
-                    .is_some_and(|t| t <= now)
+            .filter_map(|(id, s)| {
+                let (effect, light) = self.dues(id, s);
+                let render = effect.is_some_and(|t| t <= now);
+                (render || light.is_some_and(|t| t <= now)).then(|| (id.clone(), render))
             })
-            .map(|(id, _)| id.clone())
             .collect();
-        for id in due {
-            self.render_scene(&id);
+        for (id, render) in due {
+            if render {
+                self.render_scene(&id);
+            } else {
+                self.send_scene(&id);
+            }
         }
     }
 

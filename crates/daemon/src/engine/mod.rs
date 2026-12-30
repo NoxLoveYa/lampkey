@@ -387,8 +387,8 @@ struct Engine {
     sleep: Sleep,
     pause: PauseState,
     was_paused: bool,
-    /// The brightness and the step of the sleep mode the boards were last sent at.
-    factor_sent: (f32, u32),
+    /// The brightness the boards were last sent at.
+    factor_sent: f32,
     /// The latest frame write error of the request being handled.
     write_error: Option<String>,
     /// The host was told a timer is armed.
@@ -414,7 +414,7 @@ impl Engine {
             caps: CapsLight::default(),
             pause: PauseState::default(),
             was_paused: false,
-            factor_sent: (f32::NAN, 0),
+            factor_sent: f32::NAN,
             write_error: None,
             fine_timer: false,
             slots: config
