@@ -192,6 +192,15 @@ impl Daemon {
                             }
                         }
                     }
+                    TrayCommand::SetLight(on) => {
+                        match engine.request(&tray_client, Request::SetLight(on)) {
+                            Response::Ok => true,
+                            other => {
+                                log::warn!("the light, {on}: {other:?}");
+                                false
+                            }
+                        }
+                    }
                     TrayCommand::Open => {
                         if let Err(e) = launcher.open() {
                             log::error!("cannot open the GUI: {e}");

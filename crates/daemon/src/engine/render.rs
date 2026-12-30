@@ -46,7 +46,8 @@ impl Engine {
 
     pub(super) fn paused(&self) -> bool {
         // Dark: nothing moves, but for a window that shows the picture.
-        (self.sleep.dark() && self.preview.clients.is_empty()) || self.resting()
+        let dark = !self.light || self.sleep.dark();
+        (dark && self.preview.clients.is_empty()) || self.resting()
     }
 
     /// "Rest while you are away" holds: the session is locked or the display off.
@@ -73,8 +74,11 @@ impl Engine {
         self.sleep.next_ask(self.profiles.settings())
     }
 
-    /// Profile brightness times the global one.
+    /// Profile brightness times the global one; none while the light is switched off, which leaves both as they are set.
     fn factor(&self) -> f32 {
+        if !self.light {
+            return 0.0;
+        }
         self.profile().brightness * self.profiles.settings().brightness
     }
 
@@ -97,8 +101,10 @@ impl Engine {
     /// Brings scenes, brightness, pausing and Raw Input in line with the profile, settings and devices as they are now.
     /// Called after every command that may have changed any of them.
     pub(super) fn reconcile(&mut self) {
-        // Before anything is rendered: a keyboard that comes back after none was there gets the full light.
-        self.sleep.attend(self.board_there(), Instant::now());
+        // Before anything is rendered: a keyboard that comes back after none was there gets the full light, and so does
+        // one whose light is switched on again. Until then there is nothing to put to sleep.
+        self.sleep
+            .attend(self.board_there() && self.light, Instant::now());
         if self.resting() {
             self.sleep.settle();
         }
@@ -149,7 +155,12 @@ impl Engine {
 
     /// For a daemon that leaves the boards as they are: nothing would wake one left dim or dark, so the look goes
     /// out at full light, and again after a short wait to a board that did not take it. No `Fn` picture stays either.
+    /// The same for a light that is switched off: the switch is gone with the daemon.
     pub(super) fn leave_lit(&mut self) {
+        let switched_on = !mem::replace(&mut self.light, true);
+        if switched_on {
+            self.read_signs();
+        }
         self.sleep.full_at_once();
         // Then every frame is made again, and those that differ go out.
         let pictured = self.signs.release_fn();
@@ -160,7 +171,7 @@ impl Engine {
             let lost_fade = dev.is_some_and(|d| {
                 d.wrote.is_some_and(|(_, step)| step) && d.live.as_ref().is_some_and(|l| l.unsent)
             });
-            pictured || scene.lit != revision || lost_fade
+            switched_on || pictured || scene.lit != revision || lost_fade
         };
         let behind = self.scenes.iter().filter(|(id, s)| behind(id, s));
         let ids: Vec<DeviceId> = behind.map(|(id, _)| id.clone()).collect();
@@ -357,8 +368,8 @@ impl Engine {
                     .apply_each(frame.as_mut_slice(), factor, levels);
             }
         }
-        // A fade moves too, so the provider may smooth its steps.
-        let still = (scene.still() || stays) && !fading;
+        // A fade moves too, so the provider may smooth its steps. Without light nothing does.
+        let still = (scene.still() || stays || !self.light) && !fading;
         if live.frame.as_ref() == Some(&frame) && !live.unsent && !(still && scene.sent_moving) {
             log::debug!("{id}: frame unchanged, not written");
             return;
@@ -716,23 +727,25 @@ impl Engine {
     /// mode brings the light back from the key; Caps Lock while a board can show its light; that some key was pressed
     /// while the sleep mode is on; and the key locks, or where `Fn` is held, while their light is on and a board is
     /// there that tells of them. Raw Input is registered only while any of these holds.
-    /// A board in a layout check or a calibration shows no effect, so it needs none.
+    /// A board in a layout check or a calibration shows no effect, so it needs none; nor does any while the light is
+    /// switched off. What the locks have off is still followed then: it is told once, not again when the light is on.
     pub(super) fn update_input(&mut self) {
         let caps_needs = self.caps_shown();
         if !caps_needs {
             self.signs.cancel_checks();
         }
-        let effect_needs = self.devices.iter().any(|d| {
-            d.connected()
-                && d.live
-                    .as_ref()
-                    .is_some_and(|live| live.check.is_none() && live.calibration.is_none())
-                && self.scenes.get(&d.id).is_some_and(|scene| scene.listens)
-        });
+        let effect_needs = self.light
+            && self.devices.iter().any(|d| {
+                d.connected()
+                    && d.live
+                        .as_ref()
+                        .is_some_and(|live| live.check.is_none() && live.calibration.is_none())
+                    && self.scenes.get(&d.id).is_some_and(|scene| scene.listens)
+            });
         let settings = self.profiles.settings();
-        let sleep_needs = Sleep::wanted(settings) && self.board_there();
+        let sleep_needs = Sleep::wanted(settings) && self.board_there() && self.light;
         // The window's labels are those of the `Fn` layer while `Fn` is held.
-        let fn_wanted = settings.fn_layer || self.legends.watching();
+        let fn_wanted = settings.fn_layer && self.light || self.legends.watching();
         // Looked for only while something asks: this runs with every animated frame.
         let tells = (settings.lock_light || fn_wanted) && self.key_board_there();
         let locks = settings.lock_light && tells;
@@ -798,7 +811,8 @@ impl Engine {
 
     /// Whether a connected board can show the Caps Lock light now. One in a layout check or a calibration cannot.
     fn caps_shown(&self) -> bool {
-        self.profiles.settings().caps_light
+        self.light
+            && self.profiles.settings().caps_light
             && !self.paused()
             && self.devices.iter().any(|d| {
                 d.connected()
@@ -813,8 +827,12 @@ impl Engine {
     }
 
     /// Notes what the signs show with the settings, the keys and Windows as they are now; whether that is a change. While
-    /// paused it stays as it is: nothing is written for it until the pause ends.
+    /// paused it stays as it is: nothing is written for it until the pause ends. Switched off, the light shows none, in
+    /// the window's picture either.
     pub(super) fn read_signs(&mut self) -> bool {
+        if !self.light {
+            return self.signs.show(None, None);
+        }
         if self.paused() {
             return false;
         }
@@ -870,7 +888,7 @@ impl Engine {
         let pressed = self.signs.hold_fn(boards.collect(), until);
         if !pressed.is_empty() {
             // Asked before anything is drawn: a board that never told shows no map until it has.
-            if self.profiles.settings().fn_layer {
+            if self.light && self.profiles.settings().fn_layer {
                 self.read_fn_layers(&pressed);
             }
             self.someone_there(Some(KeyId::Fn.into()));
@@ -928,7 +946,7 @@ impl Engine {
     /// or calibration, and it is not about to tell its layer for the first time.
     fn shows_fn(&self, id: &DeviceId) -> bool {
         // Nothing is looked up while no `Fn` is held. It may be heard for the window's labels alone.
-        if !self.signs.fn_down() || !self.profiles.settings().fn_layer {
+        if !self.light || !self.signs.fn_down() || !self.profiles.settings().fn_layer {
             return false;
         }
         let live = self.devices.iter().find(|d| &d.id == id);

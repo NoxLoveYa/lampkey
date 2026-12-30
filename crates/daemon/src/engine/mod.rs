@@ -457,6 +457,9 @@ struct Engine {
     /// The boards that were in a layout check or a calibration at the last look.
     held_back: Vec<DeviceId>,
     sleep: Sleep,
+    /// The switch of the tray and the window. Not kept: a daemon always starts with the light on, so a keyboard that
+    /// is dark for no reason one can remember is lit after a restart.
+    light: bool,
     pause: PauseState,
     was_paused: bool,
     /// The brightness the boards were last sent at.
@@ -476,6 +479,7 @@ impl Engine {
             legends: Legends::default(),
             held_back: Vec::new(),
             sleep: Sleep::new(config.sleep_unit),
+            light: true,
             signs: Signs::new(config.settings_file.as_deref()),
             profiles: ProfileStore::load(config.profiles_dir, config.settings_file),
             draft: None,
@@ -559,7 +563,9 @@ impl Engine {
                     // The GUI offers "Undo" for a switch change and shows the layout, so it must hear that these hold.
                     let holds = matches!(
                         request,
-                        Request::SetSwitch { .. } | Request::SetLayoutOverride { .. }
+                        Request::SetSwitch { .. }
+                            | Request::SetLayoutOverride { .. }
+                            | Request::SetLight(_)
                     );
                     // Someone changes the light in the window: they want to see it. Questions are asked by themselves.
                     if !matches!(

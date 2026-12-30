@@ -2,10 +2,10 @@
 //! `GetMessageW` (no polling).
 //!
 //! The menu is: a disabled status line, one "Install <vendor> support…" item per keyboard SDK that is missing (and
-//! "Don't ask again" beside them), `Looks` (a submenu with one check item per profile, the active one checked),
-//! `Open`, `Start with Windows`, `Quit`. The status line, the install items and the profile list come from a
-//! [`TrayModel`] that any thread may replace through a [`TrayHandle`]. [`TrayHandle::notify`] shows a one-off
-//! notification the same way.
+//! "Don't ask again" beside them), `Light on` (a check item), `Looks` (a submenu with one check item per profile, the
+//! active one checked), `Open`, `Start with Windows`, `Quit`. The status line, the install items, the light and the
+//! profile list come from a [`TrayModel`] that any thread may replace through a [`TrayHandle`].
+//! [`TrayHandle::notify`] shows a one-off notification the same way.
 
 use std::{
     io,
@@ -23,6 +23,7 @@ const PROFILE_PREFIX: &str = "profile:";
 const INSTALL_PREFIX: &str = "install:";
 const STATUS_ID: &str = "status";
 const DONT_ASK_ID: &str = "dont-ask-install";
+const LIGHT_ID: &str = "light";
 const OPEN_ID: &str = "open";
 const AUTOSTART_ID: &str = "autostart";
 const QUIT_ID: &str = "quit";
@@ -33,6 +34,8 @@ pub enum TrayCommand {
     Open,
     /// The "Start with Windows" check item was toggled to this state.
     SetAutostart(bool),
+    /// The "Light on" check item was toggled to this state.
+    SetLight(bool),
     /// A profile of the `Profiles` submenu was chosen (its id from [`TrayProfile::id`]).
     SelectProfile(String),
     /// An "Install <vendor> support…" item, or a click on its notification (the provider id from
@@ -79,6 +82,8 @@ pub struct TrayModel {
     pub installs: Vec<TrayInstall>,
     /// Show the "Don't ask again" item next to the install items.
     pub dont_ask: bool,
+    /// The light of the keyboards is switched off: "Light on" has no check mark.
+    pub light_off: bool,
 }
 
 /// A notification balloon. A click on it is [`TrayCommand::Install`] for `provider`.
@@ -169,6 +174,12 @@ fn menu(model: &TrayModel, fallback: &str, autostart: Option<bool>) -> Shown {
     });
     lines.extend([
         Entry::Separator,
+        Entry::Check {
+            id: LIGHT_ID.into(),
+            text: "Light on".into(),
+            checked: !model.light_off,
+            enabled: true,
+        },
         Entry::Submenu {
             text: "Looks".into(),
             entries: profiles.collect(),
@@ -189,8 +200,8 @@ fn menu(model: &TrayModel, fallback: &str, autostart: Option<bool>) -> Shown {
     }
 }
 
-/// What the user asked for; `autostart` is what the check item shows.
-fn command(event: TrayEvent, autostart: Option<bool>) -> Option<TrayCommand> {
+/// What the user asked for; `autostart` and `light_off` are what the check items show.
+fn command(event: TrayEvent, autostart: Option<bool>, light_off: bool) -> Option<TrayCommand> {
     let id = match event {
         TrayEvent::Click => return Some(TrayCommand::Open),
         TrayEvent::NoticeClicked(provider) => return Some(TrayCommand::Install(provider)),
@@ -202,6 +213,7 @@ fn command(event: TrayEvent, autostart: Option<bool>) -> Option<TrayCommand> {
         AUTOSTART_ID => TrayCommand::SetAutostart(!autostart.unwrap_or(false)),
         QUIT_ID => TrayCommand::Quit,
         DONT_ASK_ID => TrayCommand::DontAskInstall,
+        LIGHT_ID => TrayCommand::SetLight(light_off),
         id => match id.strip_prefix(PROFILE_PREFIX) {
             Some(profile) => TrayCommand::SelectProfile(profile.into()),
             None => TrayCommand::Install(id.strip_prefix(INSTALL_PREFIX)?.into()),
@@ -210,8 +222,11 @@ fn command(event: TrayEvent, autostart: Option<bool>) -> Option<TrayCommand> {
 }
 
 fn handle_event(handle: &TrayHandle, on_command: &dyn Fn(TrayCommand) -> bool, event: TrayEvent) {
-    let autostart = handle.view().autostart;
-    let Some(command) = command(event, autostart) else {
+    let (autostart, light_off) = {
+        let view = handle.view();
+        (view.autostart, view.model.light_off)
+    };
+    let Some(command) = command(event, autostart, light_off) else {
         return;
     };
     let done = on_command(command.clone());
@@ -226,7 +241,8 @@ fn handle_event(handle: &TrayHandle, on_command: &dyn Fn(TrayCommand) -> bool, e
 /// Show the tray icon and run the message loop until "Quit" is chosen.
 ///
 /// `on_command` runs on the calling thread. For `SetAutostart` it returns whether the change worked; on `false`
-/// the check mark stays. Errors: the tray icon can not be created, or the message loop fails.
+/// the check mark stays; that of the light follows the model. Errors: the tray icon can not be created, or the message
+/// loop fails.
 pub fn run(
     config: TrayConfig,
     handle: &TrayHandle,
@@ -279,6 +295,7 @@ mod tests {
                 label: "Install Wooting support\u{2026}".into(),
             }],
             dont_ask: true,
+            light_off: false,
         }
     }
 
@@ -321,6 +338,7 @@ mod tests {
             [
                 "item status Lampkey off",
                 "-",
+                "check light Light on on",
                 // The kit greys a submenu without entries.
                 "sub Looks",
                 "item open Open",
@@ -342,6 +360,7 @@ mod tests {
                 "item install:wooting-rgb Install Wooting support\u{2026}",
                 "item dont-ask-install Don't ask again",
                 "-",
+                "check light Light on on",
                 "sub Looks",
                 "> check profile:a Default",
                 "> check profile:b Gaming on",
@@ -354,9 +373,10 @@ mod tests {
     }
 
     #[test]
-    fn installs_without_dont_ask_and_no_autostart() {
+    fn installs_without_dont_ask_the_light_off_and_no_autostart() {
         let model = TrayModel {
             installs: full_model().installs,
+            light_off: true,
             ..TrayModel::default()
         };
         assert_eq!(
@@ -365,6 +385,7 @@ mod tests {
                 "item status Lampkey off",
                 "item install:wooting-rgb Install Wooting support\u{2026}",
                 "-",
+                "check light Light on",
                 "sub Looks",
                 "item open Open",
                 "check autostart Start with Windows off",
@@ -376,14 +397,22 @@ mod tests {
 
     #[test]
     fn every_click_means_what_its_line_says() {
-        let chosen = |id: &str| command(TrayEvent::Chosen(id.into()), Some(true));
-        assert_eq!(command(TrayEvent::Click, None), Some(TrayCommand::Open));
+        let chosen = |id: &str| command(TrayEvent::Chosen(id.into()), Some(true), false);
+        assert_eq!(
+            command(TrayEvent::Click, None, false),
+            Some(TrayCommand::Open)
+        );
         assert_eq!(chosen("open"), Some(TrayCommand::Open));
         assert_eq!(chosen("quit"), Some(TrayCommand::Quit));
         assert_eq!(chosen("autostart"), Some(TrayCommand::SetAutostart(false)));
         assert_eq!(
-            command(TrayEvent::Chosen("autostart".into()), Some(false)),
+            command(TrayEvent::Chosen("autostart".into()), Some(false), false),
             Some(TrayCommand::SetAutostart(true))
+        );
+        assert_eq!(chosen("light"), Some(TrayCommand::SetLight(false)));
+        assert_eq!(
+            command(TrayEvent::Chosen("light".into()), None, true),
+            Some(TrayCommand::SetLight(true))
         );
         assert_eq!(
             chosen("dont-ask-install"),
@@ -396,7 +425,7 @@ mod tests {
         let install = Some(TrayCommand::Install("wooting-rgb".into()));
         assert_eq!(chosen("install:wooting-rgb"), install);
         assert_eq!(
-            command(TrayEvent::NoticeClicked("wooting-rgb".into()), None),
+            command(TrayEvent::NoticeClicked("wooting-rgb".into()), None, false),
             install
         );
         assert_eq!(chosen("status"), None);

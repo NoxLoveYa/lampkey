@@ -132,6 +132,9 @@ pub enum Event {
     /// `Topic::Devices`. The user chose "Install <vendor> support…" in the tray while this GUI is open: show the
     /// consent dialog for provider `provider` (the same one `lampkey --gui --install <provider>` opens).
     OpenInstall { provider: String },
+    /// `Topic::Devices`. The light of the keyboards was switched off or on (`Request::SetLight`, the tray). Also right
+    /// after `Subscribe` while it is off: a window that hears nothing takes it as on.
+    Light(bool),
 
     /// `Topic::Preview`. What the profile renders on `device` now, before brightness (the colors the
     /// profile designs), and the keys physically down. Sent only while subscribed, when the frame or
