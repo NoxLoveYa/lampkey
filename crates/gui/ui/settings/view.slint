@@ -1,7 +1,7 @@
 import { AboutSlint, Palette } from "std-widgets.slint";
 import { Tokens } from "../tokens.slint";
 import {
-    Button, ButtonKind, Icons, MenuButton, ScrollArea, Segments, Slider, Switch, GroupTitle, Label, Soft, Words, Head,
+    Button, ButtonKind, ColourField, Icons, MenuButton, ScrollArea, Segments, Slider, Switch, GroupTitle, Label, Soft, Words, Head,
     PageBody, PageScreen, Columns
 } from "@nuk/nuk.slint";
 import { Screen, Nav } from "../shell/state.slint";
@@ -186,6 +186,34 @@ export component SettingsScreen inherits PageScreen {
                             name: "Rest while you are away";
                             checked: SettingsUi.rest;
                             toggled(on) => { SettingsUi.rest-toggled(on); }
+                        }
+                    }
+                }
+
+                Group {
+                    title: "Keys";
+
+                    Setting {
+                        title: "Show Caps Lock";
+                        help: "Its key stays lit while Caps Lock is on.";
+
+                        ColourField {
+                            cross-axis-self-alignment: center;
+                            // Below 48 px a swatch is as high as the other controls.
+                            width: 47px;
+                            name: "Colour of Caps Lock";
+                            most: 1;
+                            enabled: SettingsUi.caps-light;
+                            colours: [SettingsUi.caps-colour];
+                            swatch-name(i) => { "Colour of Caps Lock" }
+                            edited(i, colour) => { SettingsUi.caps-colour-edited(colour); }
+                        }
+
+                        Switch {
+                            cross-axis-self-alignment: center;
+                            name: "Show Caps Lock";
+                            checked: SettingsUi.caps-light;
+                            toggled(on) => { SettingsUi.caps-light-toggled(on); }
                         }
                     }
                 }

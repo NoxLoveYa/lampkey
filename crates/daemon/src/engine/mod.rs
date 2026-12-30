@@ -5,6 +5,7 @@
 //! retry after a USB event, for a board the SDK does not list yet.
 
 mod calibration;
+mod caps;
 mod devices;
 mod host;
 mod layout_check;
@@ -52,6 +53,7 @@ use crate::client::Client;
 pub use calibration::IDLE as CALIBRATION_IDLE;
 /// How often the keys down are asked about: a release lost to an elevated window ends their light within this.
 pub const HELD_CHECK: Duration = Duration::from_secs(1);
+use caps::CapsLight;
 use devices::Device;
 pub use host::Host;
 use profile_store::ProfileStore;
@@ -356,6 +358,7 @@ struct Engine {
     profiles_dirty: bool,
     published: Published,
     input: InputState,
+    caps: CapsLight,
     pause: PauseState,
     was_paused: bool,
     /// The brightness the boards were last sent at.
@@ -381,6 +384,7 @@ impl Engine {
             profiles_dirty: false,
             published: Published::default(),
             input: InputState::default(),
+            caps: CapsLight::default(),
             pause: PauseState::default(),
             was_paused: false,
             factor_sent: f32::NAN,
@@ -510,6 +514,7 @@ impl Engine {
         self.retry_due();
         self.reconcile();
         self.render_due();
+        self.check_caps();
         self.run_calibrations();
         // A calibration that just ended hands its board back to the effect, which may read keys.
         self.update_input();
@@ -524,6 +529,7 @@ impl Engine {
             self.next_wake(),
             self.next_calibration_deadline(),
             self.next_held_check(),
+            self.caps.next_check(),
         ]
         .into_iter()
         .flatten()

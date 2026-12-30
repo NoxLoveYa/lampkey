@@ -460,6 +460,7 @@ pub struct RecordingHost {
     pub fine_timer: Mutex<Vec<bool>>,
     pub tray: Mutex<Vec<TrayModel>>,
     pub settings: Mutex<Vec<Settings>>,
+    pub caps: AtomicBool,
     pub notices: Mutex<Vec<Notice>>,
 }
 
@@ -470,6 +471,10 @@ impl Host for RecordingHost {
 
     fn check_held_keys(&self) {
         *self.held_checks.lock().unwrap() += 1;
+    }
+
+    fn caps_lock(&self) -> bool {
+        self.caps.load(Ordering::SeqCst)
     }
 
     fn fine_timer(&self, on: bool) {

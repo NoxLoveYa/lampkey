@@ -75,6 +75,7 @@ impl Engine {
         }
         self.resend_unsent();
         self.update_input();
+        self.update_caps();
     }
 
     /// Sends again the frame of every connected board whose last write failed or never happened, so a board
@@ -171,7 +172,7 @@ impl Engine {
         let Some(live) = dev.live.as_mut() else {
             return;
         };
-        let mut frame = scene.raw.clone();
+        let mut frame = self.caps.over(&scene.raw, scene.caps_lock);
         live.correction.apply(frame.as_mut_slice(), factor);
         let still = scene.still();
         if live.frame.as_ref() == Some(&frame) && !live.unsent && !(still && scene.sent_moving) {
@@ -257,6 +258,10 @@ impl Engine {
         if !self.input.registered {
             return; // an event that was already on its way when the registration ended
         }
+        if key == KeyId::CapsLock {
+            self.caps.moved();
+            self.update_caps();
+        }
         match state {
             KeyState::Down => {
                 if self.input.down.is_empty() {
@@ -339,15 +344,15 @@ impl Engine {
             return;
         }
         let keys_down: Vec<KeyId> = self.input.down.iter().copied().collect();
+        let frame = self.caps.over(&scene.raw, scene.caps_lock);
         if scene
             .last_preview
             .as_ref()
-            .is_some_and(|(frame, down)| *frame == scene.raw && *down == keys_down)
+            .is_some_and(|(shown, down)| *shown == frame && *down == keys_down)
         {
             return;
         }
-        scene.last_preview = Some((scene.raw.clone(), keys_down.clone()));
-        let frame = scene.raw.clone();
+        scene.last_preview = Some((frame.clone(), keys_down.clone()));
         self.preview.push(Event::Preview {
             device: id.clone(),
             frame,
@@ -359,7 +364,7 @@ impl Engine {
         let scene = self.scenes.get(id).filter(|s| !s.raw.is_empty())?;
         Some(Event::Preview {
             device: id.clone(),
-            frame: scene.raw.clone(),
+            frame: self.caps.over(&scene.raw, scene.caps_lock),
             keys_down: self.input.down.iter().copied().collect(),
         })
     }
@@ -368,7 +373,8 @@ impl Engine {
         self.scenes.keys().cloned().collect()
     }
 
-    /// Raw Input is registered only while an effect on a connected keyboard reads keys or someone watches the preview.
+    /// Raw Input is registered only while an effect on a connected keyboard reads keys, the Caps Lock light is on or
+    /// someone watches the preview.
     /// A board in a layout check or a calibration shows no effect, so it needs none.
     pub(super) fn update_input(&mut self) {
         let effect_needs = self.devices.iter().any(|d| {
@@ -378,7 +384,15 @@ impl Engine {
                     .is_some_and(|live| live.check.is_none() && live.calibration.is_none())
                 && self.scenes.get(&d.id).is_some_and(|scene| scene.listens)
         });
-        let want = should_register(effect_needs, self.preview.has_clients());
+        let caps_needs = self.profiles.settings().caps_light
+            && self.devices.iter().any(|d| {
+                d.connected()
+                    && self
+                        .scenes
+                        .get(&d.id)
+                        .is_some_and(|s| s.caps_lock.is_some())
+            });
+        let want = should_register(effect_needs || caps_needs, self.preview.has_clients());
         if want == self.input.registered {
             return;
         }
@@ -389,6 +403,25 @@ impl Engine {
             self.push_previews();
         }
         self.host.input_registered(want);
+    }
+
+    /// Shows the Caps Lock light as the settings and Windows have it now: over the frame each board has, so no effect
+    /// starts afresh.
+    fn update_caps(&mut self) {
+        let settings = self.profiles.settings();
+        let colour = settings.caps_color;
+        let lit = settings.caps_light && self.host.caps_lock();
+        if self.caps.show(lit.then_some(colour)) {
+            self.rescale_all();
+            self.push_previews();
+        }
+    }
+
+    /// Asks Windows for Caps Lock again when that is due.
+    pub(super) fn check_caps(&mut self) {
+        if self.caps.take_check(Instant::now()) {
+            self.update_caps();
+        }
     }
 
     /// The session locked, the display went off, and their opposites.
@@ -403,6 +436,8 @@ impl Engine {
         // Win+L, Ctrl+Alt+Del and the like: key releases are not delivered while the other desktop has the keyboard.
         if matches!(event, SessionLocked | SessionUnlocked) {
             self.release_keys();
+            // It may have changed there.
+            self.caps.moved();
         }
     }
 }

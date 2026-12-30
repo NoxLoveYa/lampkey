@@ -41,7 +41,7 @@ The app goes online for these requests only:
 - **SDK download:** from the vendor's download host, only after you press Install.
 All of them go to GitHub, except the SDK download when the vendor hosts it elsewhere.
 
-Reactive effects read key presses while they run. Nothing you type is stored or sent.
+Reactive effects and the Caps Lock light read key presses while they are on. Nothing you type is stored or sent.
 
 ## Build from source
 

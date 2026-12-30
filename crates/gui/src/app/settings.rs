@@ -1,7 +1,7 @@
 //! Settings: the daemon's `Settings` plus start-on-login (the OS's) and the theme, which applies at once.
 
 use led_core::{
-    Settings,
+    Rgb, Settings,
     ipc::Request,
     settings::{FPS_CHOICES, LogLevel, OnExit, Theme},
 };
@@ -10,6 +10,7 @@ use slint::{ComponentHandle, Model as _, ModelRc, TimerMode, VecModel};
 use super::{
     App, SETTINGS_TICK, Tag,
     area::{Area, on},
+    stage::to_color,
 };
 use crate::{LicenceLine, MainWindow, MenuRow, Screen, SettingsUi, Tokens, layer_view};
 
@@ -27,6 +28,10 @@ impl Area for SettingsArea {
         on!(app, ui, on_brightness_edited, |a, v| a.brightness_edited(v));
         on!(app, ui, on_fps_picked, |a, i| a.fps_picked(i as usize));
         on!(app, ui, on_rest_toggled, |a, on| a.rest_toggled(on));
+        on!(app, ui, on_caps_light_toggled, |a, on| a
+            .caps_light_toggled(on));
+        on!(app, ui, on_caps_colour_edited, |a, c| a
+            .caps_colour_edited(c));
         on!(app, ui, on_updates_toggled, |a, on| a.updates_toggled(on));
         on!(app, ui, on_log_picked, |a, i| a.log_picked(i as usize));
         on!(app, ui, on_open_data_folder, |a| a.open_data_folder());
@@ -101,6 +106,8 @@ impl App {
             ui.set_brightness_text(layer_view::percent(settings.brightness).into());
             ui.set_fps(index_of(&FPS_CHOICES, &settings.fps_cap));
             ui.set_rest(settings.pause_when_locked);
+            ui.set_caps_light(settings.caps_light);
+            ui.set_caps_colour(to_color(settings.caps_color));
             ui.set_updates(settings.check_sdk_updates);
             ui.set_log(LOG_NAMES[log as usize].into());
             ui.set_logs(ModelRc::new(VecModel::from(log_rows(log as usize))));
@@ -184,6 +191,17 @@ impl App {
         let v = v.clamp(0.0, 1.0);
         self.state.borrow_mut().settings.brightness = v;
         self.with_settings(|ui| ui.set_brightness_text(layer_view::percent(v).into()));
+        self.send_settings_soon();
+    }
+
+    /// Like the slider: a colour is dragged.
+    fn caps_colour_edited(&self, c: slint::Color) {
+        self.state.borrow_mut().settings.caps_color = Rgb::new(c.red(), c.green(), c.blue());
+        self.with_settings(|ui| ui.set_caps_colour(c));
+        self.send_settings_soon();
+    }
+
+    fn send_settings_soon(&self) {
         let weak = self.me.clone();
         self.settings_timer
             .start(TimerMode::SingleShot, SETTINGS_TICK, move || {
@@ -201,6 +219,10 @@ impl App {
 
     fn rest_toggled(&self, on: bool) {
         self.change_setting(|s| s.pause_when_locked = on);
+    }
+
+    fn caps_light_toggled(&self, on: bool) {
+        self.change_setting(|s| s.caps_light = on);
     }
 
     fn updates_toggled(&self, on: bool) {

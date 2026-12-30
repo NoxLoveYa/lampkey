@@ -390,6 +390,65 @@ fn registrations(r: &Rig) -> Vec<bool> {
     r.host.input.lock().unwrap().clone()
 }
 
+/// A board with a Caps Lock key, and where its light is.
+fn caps_board() -> (Rig, usize) {
+    let layout = crate::engine::fake::qwerty_layout();
+    let at = layout.index_of(KeyId::CapsLock).unwrap();
+    let fake = Fake::new(vec![board("A", "qwerty", LayoutStatus::Exact)]);
+    fake.state().layouts = vec![layout];
+    let r = Rig::start(fake, tempfile::tempdir().unwrap(), true);
+    r.plug("A");
+    (r, at)
+}
+
+fn turn_caps_lock(r: &Rig, on: bool) {
+    // Windows changes it a moment after the key.
+    r.engine.key(KeyId::CapsLock, KeyState::Down);
+    r.engine.key(KeyId::CapsLock, KeyState::Up);
+    r.host.caps.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[test]
+fn the_caps_lock_key_is_lit_while_caps_lock_is_on() {
+    let (r, at) = caps_board();
+    let look = r.colors("A");
+    let mut lit = look.clone();
+    lit[at] = Settings::default().caps_color;
+    r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+    r.req(Request::GetSettings);
+    assert_eq!(r.colors("A"), look, "not turned on");
+    assert!(registrations(&r).is_empty(), "no key is read for it");
+
+    set_settings(&r, |s| s.caps_light = true);
+    assert_eq!(r.colors("A"), lit, "it was on before");
+    assert_eq!(registrations(&r), [true]);
+    turn_caps_lock(&r, false);
+    r.wait_for("the look to be back", |r| r.colors("A") == look);
+    turn_caps_lock(&r, true);
+    r.wait_for("the light", |r| r.colors("A") == lit);
+    r.wait_for("the checks to end", |r| !r.engine.armed());
+
+    lit[at] = BLUE;
+    set_settings(&r, |s| {
+        s.caps_light = true;
+        s.caps_color = BLUE;
+    });
+    assert_eq!(r.colors("A"), lit, "the colour of the settings");
+    set_settings(&r, |s| s.caps_light = false);
+    assert_eq!(r.colors("A"), look);
+    assert_eq!(registrations(&r), [true, false]);
+}
+
+#[test]
+fn a_board_without_a_caps_lock_key_reads_no_keys_for_its_light() {
+    let r = one_board();
+    let look = r.colors("A");
+    r.host.caps.store(true, std::sync::atomic::Ordering::SeqCst);
+    set_settings(&r, |s| s.caps_light = true);
+    assert!(registrations(&r).is_empty());
+    assert_eq!(r.colors("A"), look);
+}
+
 #[test]
 fn raw_input_is_registered_only_while_something_needs_keys() {
     let r = one_board();

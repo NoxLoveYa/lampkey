@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::color::Rgb;
+
 /// Frame rates a profile or the cap may use.
 pub const FPS_CHOICES: [u8; 3] = [15, 30, 60];
 
@@ -50,6 +52,10 @@ pub struct Settings {
     pub dont_ask_sdk_install: bool,
     pub log_level: LogLevel,
     pub theme: Theme,
+    /// The Caps Lock key is lit while Caps Lock is on.
+    pub caps_light: bool,
+    /// What it is lit in.
+    pub caps_color: Rgb,
 }
 
 impl Default for Settings {
@@ -63,6 +69,8 @@ impl Default for Settings {
             dont_ask_sdk_install: false,
             log_level: LogLevel::Info,
             theme: Theme::Dark,
+            caps_light: false,
+            caps_color: Rgb::new(0xff, 0x2a, 0x2a),
         }
     }
 }
@@ -91,7 +99,9 @@ impl Settings {
             check_sdk_updates,
             dont_ask_sdk_install,
             log_level,
-            theme
+            theme,
+            caps_light,
+            caps_color
         )
     }
 

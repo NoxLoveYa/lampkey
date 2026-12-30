@@ -19,7 +19,20 @@ use led_core::{KeyId, KeyState};
 
 use crate::vendor_keys::Interfaces;
 
-/// Raw Input is registered only while a reactive layer is active or a GUI shows the live preview.
+/// Whether Caps Lock is on, as Windows has it now.
+pub fn caps_lock_on() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL};
+        // SAFETY: takes no pointer.
+        (unsafe { GetKeyState(i32::from(VK_CAPITAL)) }) & 1 != 0
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+/// Raw Input is registered only while a reactive layer is active, the Caps Lock light is on or a GUI shows the live
+/// preview.
 pub fn should_register(needs_input: bool, preview_subscribed: bool) -> bool {
     needs_input || preview_subscribed
 }

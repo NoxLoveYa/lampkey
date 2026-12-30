@@ -12,6 +12,11 @@ pub trait Host: Send + Sync {
     /// no longer holds. A release that goes to an elevated window never arrives.
     fn check_held_keys(&self) {}
 
+    /// Whether Caps Lock is on.
+    fn caps_lock(&self) -> bool {
+        false
+    }
+
     /// A timer is armed (`true`) or not: the finer clock tick is wanted only while one is. Called only when the
     /// answer changes.
     fn fine_timer(&self, _on: bool) {}

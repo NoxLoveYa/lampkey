@@ -28,7 +28,8 @@ use crate::{
 /// 9: `EffectSpec::Scene`, `Layer::blend`; `ShowCalibration::plain`, the keys left out of the correction (left out when empty).
 /// 10: `settings` in `EffectSpec`.
 /// 11: `Response::Applied`.
-pub const PROTOCOL: u32 = 11;
+/// 12: `Settings::{caps_light, caps_color}`.
+pub const PROTOCOL: u32 = 12;
 /// Frames above this size are rejected before any allocation.
 pub const MAX_FRAME: u32 = 1024 * 1024;
 
@@ -695,9 +696,9 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_11() {
+    fn protocol_is_12() {
         // A GUI built for protocol 3, or 7 (before the space bar slots), must be told to restart.
-        assert_eq!(PROTOCOL, 11);
+        assert_eq!(PROTOCOL, 12);
         let seven = DaemonInfo {
             protocol: 7,
             app_version: "0.1.0".into(),

@@ -67,6 +67,10 @@ impl Host for SystemHost {
         }
     }
 
+    fn caps_lock(&self) -> bool {
+        platform::raw_input::caps_lock_on()
+    }
+
     fn fine_timer(&self, on: bool) {
         *self.fine.lock().unwrap_or_else(|e| e.into_inner()) = on.then(FineTimer::begin);
     }

@@ -53,6 +53,9 @@ fn every_setting_goes_to_the_daemon() {
     assert_eq!(ui.get_fps(), 2, "the control shows the pick at once");
     ui.invoke_rest_toggled(false);
     ui.invoke_exit_picked(1);
+    ui.invoke_caps_light_toggled(true);
+    assert!(ui.get_caps_light());
+    ui.invoke_caps_colour_edited(slint::Color::from_rgb_u8(0, 200, 255));
     ui.invoke_log_picked(3);
     assert_eq!(
         (ui.get_exit(), ui.get_log().as_str()),
@@ -72,6 +75,8 @@ fn every_setting_goes_to_the_daemon() {
     });
     assert_eq!(first_fps, Some(60), "the pick goes out at once, not later");
     let s = c.fake.borrow().settings.clone();
+    assert!(s.caps_light);
+    assert_eq!(s.caps_color, led_core::Rgb::new(0, 200, 255));
     assert_eq!(
         (
             s.fps_cap,

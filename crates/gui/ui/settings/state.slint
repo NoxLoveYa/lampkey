@@ -23,6 +23,8 @@ export global SettingsUi {
     in property <string> brightness-text;
     in property <int> fps;
     in property <bool> rest;
+    in property <bool> caps-light;
+    in property <color> caps-colour;
     in property <bool> updates;
     in property <string> log;
     in property <[MenuRow]> logs;
@@ -33,6 +35,8 @@ export global SettingsUi {
     callback brightness-edited(float);
     callback fps-picked(int);
     callback rest-toggled(bool);
+    callback caps-light-toggled(bool);
+    callback caps-colour-edited(color);
     callback updates-toggled(bool);
     callback log-picked(int);
     callback open-data-folder();
