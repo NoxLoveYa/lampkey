@@ -11,7 +11,8 @@ use std::{
 };
 
 use led_core::{
-    AppId, BoardId, HidAsking, HidBoard, HidBus, HidLight, HidLink, LightHid, SendBy, VendorHid,
+    AnswerBy, AppId, BoardId, HidAsking, HidBoard, HidBus, HidLight, HidLink, LightHid, SendBy,
+    VendorHid,
 };
 
 use super::{
@@ -42,6 +43,11 @@ const HID: LightHid = LightHid {
         ],
     },
     send: SendBy::Feature,
+    answer: AnswerBy::Input,
+};
+const FEATURE: LightHid = LightHid {
+    answer: AnswerBy::Feature { after: ms(50) },
+    ..HID
 };
 const OUTPUT: LightHid = LightHid {
     send: SendBy::Output { report: 9 },
@@ -88,6 +94,14 @@ struct State {
     sent: Vec<(String, SendBy, Vec<u8>)>,
     /// What each report was given.
     limits: Vec<Duration>,
+    /// The feature report holds the new answer this long after a question, the one before until then: never at
+    /// `None`.
+    ready: Option<Duration>,
+    /// When the last question went, and how long after it each read of the feature report was.
+    asked: Duration,
+    reads: Vec<Duration>,
+    /// A read of the feature report takes longer than it is given.
+    held: bool,
 }
 
 #[derive(Clone, Default)]
@@ -144,6 +158,7 @@ impl Wire for FakeWire {
         }
         let sent = (self.path.clone(), self.send, report.to_vec());
         state.sent.push(sent);
+        state.asked = state.now;
         Ok(())
     }
 
@@ -152,6 +167,22 @@ impl Wire for FakeWire {
         let report = state.reports.filter(|&after| after <= limit);
         state.now += report.unwrap_or(limit);
         Ok(report.map(|_| vec![7]))
+    }
+
+    fn feature(&mut self, id: u8, limit: Duration) -> io::Result<Vec<u8>> {
+        let mut state = self.fake.state();
+        if state.held {
+            state.now += limit;
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let since = state.now - state.asked;
+        state.reads.push(since);
+        let new = state.ready.is_some_and(|after| after <= since);
+        Ok(vec![id, u8::from(new)])
+    }
+
+    fn sleep(&mut self, time: Duration) {
+        self.fake.state().now += time;
     }
 }
 
@@ -410,6 +441,43 @@ fn a_question_without_an_answer_is_a_miss_also_amid_other_reports() {
     let answer = asking.ask(|port| port.ask(&[1], &|r| r == [7]));
     assert_eq!(answer.unwrap(), [7]);
     assert_eq!(frame(&mut asking.known(), 1), None);
+}
+
+#[test]
+fn a_feature_answer_is_read_after_its_time_and_again_while_it_is_the_one_before() {
+    let is_new = |report: &[u8]| report[1] == 1;
+    let asked = |fake: &Fake, gate: &Gate<Fake>, interface: &Collection, ready| {
+        fake.state().ready = ready;
+        let mut asking = gate.open(&FEATURE, &board(interface)).unwrap();
+        let answer = asking.ask(|port| port.ask(&[5, 9], &is_new));
+        (answer, asking)
+    };
+    let (fake, gate, interface) = one();
+    let (answer, _asking) = asked(&fake, &gate, &interface, Some(ms(75)));
+    assert_eq!(answer.unwrap(), [5, 1], "the report of the question's id");
+    assert_eq!(fake.state().reads, [ms(50), ms(60), ms(70), ms(80)]);
+
+    // Never the new one: a miss as the turn ends.
+    let (fake, gate, interface) = one();
+    let (answer, asking) = asked(&fake, &gate, &interface, None);
+    assert_eq!(kind(answer), Some(io::ErrorKind::TimedOut));
+    assert_eq!(fake.state().now, ms(500));
+    drop(asking);
+    assert!(open(&gate, &interface).is_err());
+
+    // A question that may go unanswered gives up after its own time, and the link goes on.
+    let (fake, gate, interface) = one();
+    let mut light = gate.open(&FEATURE, &board(&interface)).unwrap().known();
+    let unanswered = light.frame(|link| link.try_ask(&[5, 9], &is_new));
+    assert_eq!((unanswered.unwrap(), fake.state().now), (None, ms(200)));
+    assert_eq!(frame(&mut light, 1), None);
+
+    // A read that does not end in its time is a miss, whatever the question.
+    fake.state().held = true;
+    let late = light.frame(|link| link.try_ask(&[5, 9], &is_new));
+    assert_eq!(kind(late), Some(io::ErrorKind::TimedOut));
+    drop(light);
+    assert!(open(&gate, &interface).is_err());
 }
 
 #[test]

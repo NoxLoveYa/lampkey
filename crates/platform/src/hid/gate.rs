@@ -157,7 +157,8 @@ impl<B: Bus> HidBus for Gate<B> {
             SendBy::Feature => hid.hid.feature_report,
             SendBy::Output { report } => report,
         };
-        let link = Link::new(wire, claim, length.into(), self.missed.clone(), name);
+        let missed = self.missed.clone();
+        let link = Link::new(wire, claim, length.into(), hid.answer, missed, name);
         Ok(HidAsking::new(Box::new(link)))
     }
 }

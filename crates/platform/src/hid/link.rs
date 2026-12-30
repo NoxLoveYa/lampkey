@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use led_core::{HidLink, HidPort, HidTurns};
+use led_core::{AnswerBy, HidLink, HidPort, HidTurns};
 
 use super::{claim::Claim, gate::Collection};
 
@@ -16,6 +16,8 @@ const REPORT: Duration = Duration::from_millis(200);
 const TURN: Duration = Duration::from_millis(500);
 /// How long the answer is awaited to a question that may go without one.
 const OPTIONAL: Duration = Duration::from_millis(200);
+/// Between two reads of a feature report that does not hold the answer yet.
+const AGAIN: Duration = Duration::from_millis(10);
 
 /// One open interface, and the time as it tells it. An error of the kind `TimedOut` says that a limit was not kept.
 pub(crate) trait Wire: Send + 'static {
@@ -27,6 +29,10 @@ pub(crate) trait Wire: Send + 'static {
     fn send(&mut self, report: &[u8], limit: Duration) -> io::Result<()>;
     /// The next input report, waited for `limit` at most. `None`: none came.
     fn receive(&mut self, limit: Duration) -> io::Result<Option<Vec<u8>>>;
+    /// The feature report `id` as the board has it now.
+    fn feature(&mut self, id: u8, limit: Duration) -> io::Result<Vec<u8>>;
+    /// Lets `time` go by, on this thread.
+    fn sleep(&mut self, time: Duration);
 }
 
 /// A board as one plug-in: what is remembered of one that missed a deadline.
@@ -79,6 +85,7 @@ pub(crate) struct Link<W> {
     _claim: Claim,
     /// The length of a report that goes out.
     length: usize,
+    answer: AnswerBy,
     /// When the turn under way has to be over.
     until: Duration,
     /// A transfer failed or was late: nothing more is sent or read.
@@ -88,11 +95,19 @@ pub(crate) struct Link<W> {
 }
 
 impl<W: Wire> Link<W> {
-    pub fn new(wire: W, claim: Claim, length: usize, missed: Missed, name: Missing) -> Self {
+    pub fn new(
+        wire: W,
+        claim: Claim,
+        length: usize,
+        answer: AnswerBy,
+        missed: Missed,
+        name: Missing,
+    ) -> Self {
         Self {
             wire,
             _claim: claim,
             length,
+            answer,
             until: Duration::ZERO,
             dead: false,
             missed,
@@ -135,11 +150,60 @@ impl<W: Wire> Link<W> {
         done
     }
 
-    /// Sends a question, after what was queued before it: none of that is an answer to it.
+    /// Sends a question, after what was queued before it: none of that is an answer to it. A feature report is not
+    /// queued.
     fn put(&mut self, question: &[u8]) -> io::Result<()> {
         let report = self.filled(question)?;
-        self.run(REPORT, W::drain)?;
+        if self.answer == AnswerBy::Input {
+            self.run(REPORT, W::drain)?;
+        }
         self.run(REPORT, |wire, limit| wire.send(&report, limit))
+    }
+
+    /// Waits within the turn: what is left of it at most, and the next transfer is then a miss.
+    fn pause(&mut self, time: Duration) -> io::Result<()> {
+        self.run(time, |wire, time| {
+            wire.sleep(time);
+            Ok(())
+        })
+    }
+
+    /// The answer to the question just sent, whose report id is `id`: the first report that `is_answer` takes.
+    /// `None`: none came within `most`.
+    fn answered(
+        &mut self,
+        id: u8,
+        is_answer: &dyn Fn(&[u8]) -> bool,
+        most: Duration,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let until = self.wire.now() + most;
+        if let AnswerBy::Feature { after } = self.answer {
+            self.pause(after)?;
+        }
+        loop {
+            // Asked every time: other reports can keep coming, each at once.
+            let left = until.saturating_sub(self.wire.now());
+            let report = match self.answer {
+                AnswerBy::Input if left.is_zero() => return Ok(None),
+                // The turn's limit holds here too: what is left of it may be less, and the next report is then a miss.
+                AnswerBy::Input => self.run(left, W::receive)?,
+                // Read once at least, however long the board needs before.
+                AnswerBy::Feature { .. } => {
+                    Some(self.run(REPORT, |wire, limit| wire.feature(id, limit))?)
+                }
+            };
+            match report {
+                Some(answer) if is_answer(&answer) => return Ok(Some(answer)),
+                Some(_) => {}
+                None => return Ok(None),
+            }
+            if self.answer != AnswerBy::Input {
+                if self.wire.now() >= until {
+                    return Ok(None);
+                }
+                self.pause(AGAIN)?;
+            }
+        }
     }
 
     /// `report` at the length of the interface.
@@ -179,13 +243,9 @@ impl<W: Wire> HidTurns for Link<W> {
 impl<W: Wire> HidPort for Link<W> {
     fn ask(&mut self, question: &[u8], is_answer: &dyn Fn(&[u8]) -> bool) -> io::Result<Vec<u8>> {
         self.put(question)?;
-        loop {
-            // Asked every time: other reports can keep coming, each at once.
-            match self.run(TURN, W::receive)? {
-                Some(answer) if is_answer(&answer) => return Ok(answer),
-                Some(_) => {}
-                None => return Err(self.miss()),
-            }
+        match self.answered(question[0], is_answer, TURN)? {
+            Some(answer) => Ok(answer),
+            None => Err(self.miss()),
         }
     }
 
@@ -195,19 +255,7 @@ impl<W: Wire> HidPort for Link<W> {
         is_answer: &dyn Fn(&[u8]) -> bool,
     ) -> io::Result<Option<Vec<u8>>> {
         self.put(question)?;
-        let until = self.wire.now() + OPTIONAL;
-        loop {
-            let left = until.saturating_sub(self.wire.now());
-            if left.is_zero() {
-                return Ok(None);
-            }
-            // The turn's limit holds here too: what is left of it may be less, and the next report is then a miss.
-            match self.run(left, W::receive)? {
-                Some(answer) if is_answer(&answer) => return Ok(Some(answer)),
-                Some(_) => {}
-                None => return Ok(None),
-            }
-        }
+        self.answered(question[0], is_answer, OPTIONAL)
     }
 }
 

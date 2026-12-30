@@ -1,12 +1,14 @@
 //! A small sample brand, held to the rules and breaking them, and what the provider does beyond one keyboard.
 
-use std::io;
+use std::{collections::BTreeMap, io};
 
 use super::*;
 use crate::{
-    hid::{AppId, SendBy, VendorHid},
+    hid::{AnswerBy, AppId, SendBy, VendorHid},
     testing::{StandBus, StandIn, hid_rules},
 };
+
+mod paged;
 
 const A75: (u16, u16) = (0x1234, 0x0075);
 const BOARDS: &[AppId] = &[AppId {
@@ -43,6 +45,7 @@ impl HidBrand for Sample {
                 boards: BOARDS,
             },
             send: SendBy::Feature,
+            answer: AnswerBy::Input,
         }
     }
 
@@ -95,14 +98,14 @@ impl HidBrand for Sample {
 struct Board {
     firmware: u8,
     effect: u8,
-    keys: Vec<[u8; 5]>,
+    keys: BTreeMap<[u8; 2], [u8; 3]>,
 }
 
 fn with_effect(effect: u8) -> Board {
     Board {
         firmware: FIRMWARE,
         effect,
-        keys: Vec::new(),
+        keys: BTreeMap::new(),
     }
 }
 
@@ -113,7 +116,8 @@ fn take(board: &mut Board, report: &[u8]) -> Option<Vec<u8>> {
         INFO => board.firmware,
         READ_EFFECT => board.effect,
         KEY => {
-            board.keys.push(report[2..7].try_into().ok()?);
+            let at = report[2..4].try_into().ok()?;
+            board.keys.insert(at, report[4..7].try_into().ok()?);
             0
         }
         EFFECT => {
@@ -135,6 +139,7 @@ fn stand_in() -> StandIn<Board> {
             ..with_effect(5)
         },
         take,
+        sets_mode: |_| false,
     }
 }
 

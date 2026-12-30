@@ -10,14 +10,18 @@ use std::{
 
 use crate::{
     color::Rgb,
-    hid::{BoardId, HidAsking, HidBoard, HidBus, HidLink, HidPort, HidTurns, LightHid, SendBy},
+    hid::{
+        AnswerBy, BoardId, HidAsking, HidBoard, HidBus, HidLink, HidPort, HidTurns, LightHid,
+        SendBy,
+    },
     hid_provider::{HidBrand, HidProvider},
     layout::Layout,
     provider::{DeviceId, DeviceInfo, Provider, ProviderError},
 };
 
-/// Takes one report as the board does: changes `board` where the report changes the keyboard, and gives the input
-/// report it answers with, if it does. The report is filled up to the length of its interface.
+/// Takes one report as the board does: changes `board` where the report changes the keyboard, and gives the report
+/// it answers with, if it does: its next input report, or, where it answers by feature report ([`AnswerBy`]), what
+/// that report holds from now on. The report taken is filled up to the length of its interface.
 pub type Take<S> = fn(&mut S, &[u8]) -> Option<Vec<u8>>;
 
 /// What goes wrong with the reports to a board, from now on.
@@ -42,9 +46,13 @@ struct Plugged<S> {
     hidden: bool,
     open: bool,
     missed: bool,
-    /// The reports that reached it: all of them, and those that were no question.
-    asked: usize,
+    /// The reports that reached it, and how many of them were no question.
+    log: Vec<Vec<u8>>,
     sent: usize,
+    /// Its feature report: the last answer it made.
+    feature: Vec<u8>,
+    /// How often it was lent.
+    turns: usize,
 }
 
 struct State<S> {
@@ -56,7 +64,7 @@ struct State<S> {
 
 /// A [`HidBus`] of stand-in keyboards, each in a port with a name. It keeps what `platform` keeps: only listed ids, one
 /// link to a board, reports of the interface's length, nothing more on a link that failed, and a board that was late
-/// stays shut until it is plugged in again.
+/// stays shut until it is plugged in again. It has no clock: no answer takes time, and a turn has no limit.
 pub struct StandBus<S> {
     state: Arc<Mutex<State<S>>>,
     take: Take<S>,
@@ -100,8 +108,10 @@ impl<S: Clone + Send + 'static> StandBus<S> {
             hidden: false,
             open: false,
             missed: false,
-            asked: 0,
+            log: Vec::new(),
             sent: 0,
+            feature: Vec::new(),
+            turns: 0,
         });
     }
 
@@ -139,7 +149,17 @@ impl<S: Clone + Send + 'static> StandBus<S> {
 
     /// How many reports reached the board since it was plugged in: questions and others.
     pub fn reports(&self, port: &str) -> usize {
-        self.at(port, |p| p.asked + p.sent)
+        self.at(port, |p| p.log.len())
+    }
+
+    /// Those reports, in their order, each filled up to its length.
+    pub fn log(&self, port: &str) -> Vec<Vec<u8>> {
+        self.at(port, |p| p.log.clone())
+    }
+
+    /// How often it was lent since it was plugged in: each turn has one limit of time on a real board.
+    pub fn turns(&self, port: &str) -> usize {
+        self.at(port, |p| p.turns)
     }
 
     /// How many of them were sent as no question ([`HidLink::send`]).
@@ -197,6 +217,8 @@ impl<S: Clone + Send + 'static> HidBus for StandBus<S> {
             state: self.state.clone(),
             plug: plugged.plug,
             length: length.into(),
+            answer: hid.answer,
+            feature: hid.hid.feature_report.into(),
             take: self.take,
             dead: false,
         })))
@@ -207,6 +229,9 @@ struct Link<S> {
     state: Arc<Mutex<State<S>>>,
     plug: u64,
     length: usize,
+    answer: AnswerBy,
+    /// The length of a feature report.
+    feature: usize,
     take: Take<S>,
     dead: bool,
 }
@@ -238,12 +263,18 @@ impl<S> Link<S> {
                 return Err(io::ErrorKind::TimedOut.into());
             }
         }
-        if sent {
-            plugged.sent += 1;
-        } else {
-            plugged.asked += 1;
+        plugged.sent += usize::from(sent);
+        let answer = (self.take)(&mut plugged.board, &filled);
+        plugged.log.push(filled);
+        if self.answer == AnswerBy::Input {
+            return Ok(answer);
         }
-        Ok((self.take)(&mut plugged.board, &filled))
+        // The answer stays there until the board makes another, also over links.
+        if let Some(answer) = answer {
+            plugged.feature = answer;
+        }
+        plugged.feature.resize(self.feature, 0);
+        Ok(Some(plugged.feature.clone()))
     }
 }
 
@@ -261,6 +292,11 @@ impl<S: Send> HidTurns for Link<S> {
         if self.dead {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
+        let mut state = lock(&self.state);
+        if let Some(plugged) = state.plugged.iter_mut().find(|p| p.plug == self.plug) {
+            plugged.turns += 1;
+        }
+        drop(state);
         match talk(self) {
             Ok(()) if self.dead => Err(io::ErrorKind::BrokenPipe.into()),
             done => done,
@@ -317,20 +353,28 @@ pub struct StandIn<S> {
     /// The same with a firmware the brand never saw.
     pub unknown: S,
     /// All of the keyboard that the reports change is in `S`: what the brand writes must show there, or nothing is
-    /// proved.
+    /// proved. `S` is what the keyboard holds, not a history of reports: the same frame twice leaves it the same, and
+    /// where setting a mode of light clears what was shown, it does so here too.
     pub take: Take<S>,
+    /// Whether a report, the report id in front, sets the mode of light, which a board may save: the brand is held to
+    /// setting it once, not with every frame. `|_| false` for a board whose light needs no mode.
+    pub sets_mode: fn(&[u8]) -> bool,
 }
 
-/// The frame the rules light a board with: one colour that no board has as its own.
+/// The frames the rules light a board with: one colour that no board has as its own, and another.
 const LIT: Rgb = Rgb::new(0x12, 0x34, 0x56);
+const OTHER: Rgb = Rgb::new(0x65, 0x43, 0x21);
+/// How many frames go by in which the mode must not be set again: more than a brand is likely to count before it
+/// does something anew.
+const FRAMES: usize = 64;
 
 struct Rig<H: HidBrand, S: 'static> {
     provider: HidProvider<H>,
     bus: &'static StandBus<S>,
     known: S,
-    /// The plain grid of the matrix of the last keyboard it listed, and a frame for it.
+    sets_mode: fn(&[u8]) -> bool,
+    /// The plain grid of the matrix of the last keyboard it listed.
     layout: Layout,
-    frame: Vec<Rgb>,
 }
 
 const PORT: &str = "port";
@@ -343,8 +387,8 @@ impl<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static> Rig<H, S> {
             provider: HidProvider::new("test", "Test", brand, bus),
             bus,
             known: stand.known.clone(),
+            sets_mode: stand.sets_mode,
             layout: Layout::generic_grid(1, 1),
-            frame: vec![LIT],
         }
     }
 
@@ -359,21 +403,26 @@ impl<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static> Rig<H, S> {
         let keyboard = list.remove(0);
         let (rows, cols) = self.provider.matrix(&keyboard.id).expect("a matrix");
         self.layout = Layout::generic_grid(rows, cols);
-        self.frame = vec![LIT; self.layout.keys.len()];
         keyboard
     }
 
-    fn light(&mut self, id: &DeviceId) -> Result<(), ProviderError> {
-        self.provider.write_frame(id, &self.layout, &self.frame)
+    fn light(&mut self, id: &DeviceId, color: Rgb) -> Result<(), ProviderError> {
+        let frame = vec![color; self.layout.keys.len()];
+        self.provider.write_frame(id, &self.layout, &frame)
     }
 
     fn lit(&mut self, id: &DeviceId) {
-        self.light(id).expect("the frame goes to the keyboard");
+        self.light(id, LIT).expect("the frame goes to the keyboard");
         assert_ne!(
             self.bus.board(PORT),
             self.known,
             "a frame changed nothing on the stand-in: it must take what the brand sends"
         );
+    }
+
+    fn mode_sets(&self) -> usize {
+        let log = self.bus.log(PORT);
+        log.iter().filter(|r| (self.sets_mode)(r)).count()
     }
 
     fn own_light(&self, when: &str) {
@@ -395,18 +444,38 @@ pub fn hid_rules<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static>(
     let mut rig = Rig::new(brand(), stand, &stand.known);
     let id = rig.keyboard().id;
     rig.own_light("after it was greeted: the brand wrote to it before it knew it");
-    let short = &rig.frame[1..];
-    let short = rig.provider.write_frame(&id, &rig.layout, short);
+    let short = vec![LIT; rig.layout.keys.len() - 1];
+    let short = rig.provider.write_frame(&id, &rig.layout, &short);
     assert!(
         matches!(short, Err(ProviderError::FrameSize { .. })),
         "a frame of the wrong size was taken: {short:?}"
     );
     rig.provider.restore(&id).expect("nothing to put back");
     assert_eq!(rig.bus.sent(PORT), 0, "it was written before any frame");
+    rig.provider.start(&id).expect("it is readied for a frame");
+    rig.provider.restore(&id).expect("its own light goes back");
+    rig.own_light("after a start that no frame followed");
     rig.lit(&id);
+    let shown = rig.bus.board(PORT);
+    let sets = rig.mode_sets();
+    for n in 0..FRAMES {
+        let color = if n % 2 == 0 { OTHER } else { LIT };
+        rig.light(&id, color)
+            .expect("the frame goes to the keyboard");
+    }
+    assert_eq!(
+        rig.mode_sets(),
+        sets,
+        "the mode of light was set again with a later frame: set it in start"
+    );
     rig.provider.restore(&id).expect("its own light goes back");
     rig.own_light("after restore");
     rig.lit(&id);
+    assert_eq!(
+        rig.bus.board(PORT),
+        shown,
+        "the same frame shows something else after restore: what start readies or forgets is missing"
+    );
     let Rig {
         provider,
         bus,
@@ -426,7 +495,7 @@ pub fn hid_rules<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static>(
     rig.lit(&id);
     rig.bus.unplug(PORT);
     assert!(rig.provider.devices().expect("the list").is_empty());
-    assert!(rig.light(&id).is_err(), "an unplugged one is lit");
+    assert!(rig.light(&id, LIT).is_err(), "an unplugged one is lit");
     rig.bus.plug(PORT, stand.usb, stand.known.clone());
     assert_eq!(rig.keyboard().id, id, "another id after a replug");
     rig.own_light("after a replug: the look wrote to it");
@@ -438,17 +507,26 @@ pub fn hid_rules<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static>(
     let mut rig = Rig::new(brand(), stand, &stand.known);
     let id = rig.keyboard().id;
     rig.lit(&id);
+    let shown = rig.bus.board(PORT);
     rig.bus.fault(PORT, Fault::Error);
-    assert!(matches!(rig.light(&id), Err(ProviderError::Disconnected)));
+    let failed = rig.light(&id, OTHER);
+    assert!(matches!(failed, Err(ProviderError::Disconnected)));
     rig.bus.fault(PORT, Fault::None);
     let reports = rig.bus.reports(PORT);
-    assert!(matches!(rig.light(&id), Err(ProviderError::Disconnected)));
+    let shut = rig.light(&id, LIT);
+    assert!(matches!(shut, Err(ProviderError::Disconnected)));
     assert!(matches!(
         rig.provider.restore(&id),
         Err(ProviderError::Disconnected)
     ));
     assert_eq!(rig.bus.reports(PORT), reports, "written after an error");
     assert_eq!(rig.keyboard().id, id);
+    rig.lit(&id);
+    assert_eq!(
+        rig.bus.board(PORT),
+        shown,
+        "the same frame shows something else on a new link: what start readies or forgets is missing"
+    );
     rig.provider.restore(&id).expect("its own light goes back");
     rig.own_light("after a failed report: what was read of it then was taken for its own");
 
@@ -457,7 +535,8 @@ pub fn hid_rules<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static>(
     let id = rig.keyboard().id;
     rig.lit(&id);
     rig.bus.fault(PORT, Fault::Late);
-    assert!(matches!(rig.light(&id), Err(ProviderError::Disconnected)));
+    let late = rig.light(&id, OTHER);
+    assert!(matches!(late, Err(ProviderError::Disconnected)));
     rig.bus.fault(PORT, Fault::None);
     let reports = rig.bus.reports(PORT);
     assert!(rig.provider.devices().expect("the list").is_empty());

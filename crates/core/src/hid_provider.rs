@@ -9,9 +9,11 @@
 //!    arrives, is not unplugged.
 //! 4. After any failed turn the board is closed: `Disconnected`, until it is opened and greeted anew. The bus opens one
 //!    that missed a deadline only after a replug.
-//! 5. A board that was sent light gets its own back on restore, on quit and when the provider is dropped, and no other
-//!    board is written then. What `greet` read is kept for as long as the board stays plugged in, also over a failure,
-//!    so that our own colours are never taken for its light.
+//! 5. [`HidBrand::start`] runs before the first frame on a link, and before the first one after a restore, in a turn of
+//!    its own: never before there is a frame to show.
+//! 6. A board that was started or sent light gets its own back on restore, on quit and when the provider is dropped,
+//!    and no other board is written then. What `greet` read is kept for as long as the board stays plugged in, also
+//!    over a failure, so that our own colours are never taken for its light.
 //!
 //! `led_core::testing::hid_rules` checks a brand's code against them.
 
@@ -32,9 +34,10 @@ mod tests;
 
 /// What a brand without a vendor library writes: its ids, its packets and its layouts.
 pub trait HidBrand: Send + 'static {
-    /// What [`Self::greet`] read of a board and the other two need: above all the board's own light. Nothing about the
-    /// link belongs here, such as whether a mode was switched on over it: after a failed turn of a board that was sent
-    /// light, what was read before is kept for the next link.
+    /// What [`Self::greet`] read of a board and the other methods need: above all the board's own light. It outlives a
+    /// link: after a failed turn of a board that was written, what was read before is kept for the next one. What
+    /// holds for one link only, such as what was last sent, is to be forgotten in [`Self::start`], and no flag here
+    /// says whether a mode is on: `start` is that moment.
     type Board: Send + 'static;
 
     /// The boards this brand drives, each under its exact USB id, and the interface that takes their light.
@@ -43,10 +46,27 @@ pub trait HidBrand: Send + 'static {
     /// Asks a board what it is. Every question must leave the board as it is: a question is a report too, and the
     /// board is not known yet. What `restore` needs must be what the board has saved, where it can tell that apart
     /// from what it shows: after a crash, or a quit that left the light on, it still shows ours.
+    ///
+    /// A board that saves what `start` sets cannot tell: after a crash, a kill, a power cut or an unplug while it was
+    /// lit, it says that our mode is its own. A `greet` that reads exactly what `start` sets has found that, and
+    /// should keep the board's default for `restore` instead.
     fn greet(&self, board: &HidBoard, port: &mut dyn HidPort) -> io::Result<Greeting<Self::Board>>;
+
+    /// Readies a board for frames, where they need that: a mode of light that is set once, not with every frame, as a
+    /// board may save it. Called before the first frame on a link and before the first one after `restore`, in a turn
+    /// of its own, so a slow change takes none of the frame's time; never before there is a frame to show. A board on
+    /// which it ran, or failed part way, gets `restore` also when no frame followed.
+    fn start(&self, _board: &mut Self::Board, _link: &mut dyn HidLink) -> io::Result<()> {
+        Ok(())
+    }
 
     /// Shows one frame: one colour for each key of `layout`, in its order. All of it is one turn, with one limit of
     /// time.
+    ///
+    /// The app calls this when what the keys show has changed, and now and then with the same frame again (after a
+    /// failed write, a USB event of the brand, a system sleep, a look coming to rest). A look that stands still brings
+    /// no call at all, so nothing that must happen again after a while can be hung on it. While someone changes the
+    /// look in the window, calls can come faster than [`Model::max_fps`].
     fn show(
         &self,
         board: &mut Self::Board,
@@ -55,7 +75,7 @@ pub trait HidBrand: Send + 'static {
         frame: &[Rgb],
     ) -> io::Result<()>;
 
-    /// Puts the board's own light back, as `greet` read it.
+    /// Puts the board's own light back, as `greet` read it, whatever `start` and `show` got to do.
     fn restore(&self, board: &mut Self::Board, link: &mut dyn HidLink) -> io::Result<()>;
 }
 
@@ -92,10 +112,12 @@ struct Seat<B> {
     there: bool,
     /// Set while it is open and known.
     light: Option<HidLight>,
+    /// [`HidBrand::start`] ran on this link, and the board has not got its own light back since.
+    started: bool,
     /// What the greeting said.
     model: Option<Model<B>>,
     refused: Option<String>,
-    /// It was sent light and has not got its own back.
+    /// It was started or sent light and has not got its own back.
     changed: bool,
 }
 
@@ -106,6 +128,7 @@ impl<B> Seat<B> {
             number: 0,
             there: true,
             light: None,
+            started: false,
             model: None,
             refused: None,
             changed: false,
@@ -258,6 +281,7 @@ impl<H: HidBrand> HidProvider<H> {
                     seat.model = Some(model);
                 }
                 seat.light = Some(asking.known());
+                seat.started = false;
             }
             Greeting::Refused(why) => {
                 log::info!("{}: a keyboard is left alone: {why}", self.id);
@@ -285,6 +309,18 @@ impl<H: HidBrand> HidProvider<H> {
             let free = (0..).find(|&n| !taken(n)).unwrap_or_default();
             self.seats[i].number = free;
         }
+    }
+}
+
+impl<H: HidBrand> HidProvider<H> {
+    /// What goes before a frame: [`HidBrand::start`], on a link where it has not run.
+    pub(crate) fn start(&mut self, dev: &DeviceId) -> Result<(), ProviderError> {
+        let seat = find(&mut self.seats, self.id, dev)?;
+        if !seat.started {
+            seat.write(|board, link| self.brand.start(board, link))?;
+            seat.started = true;
+        }
+        Ok(())
     }
 }
 
@@ -346,6 +382,7 @@ impl<H: HidBrand> Provider for HidProvider<H> {
                 got: frame.len(),
             });
         }
+        self.start(dev)?;
         let seat = find(&mut self.seats, self.id, dev)?;
         seat.write(|board, link| self.brand.show(board, link, layout, frame))
     }
@@ -360,6 +397,7 @@ impl<H: HidBrand> Provider for HidProvider<H> {
         if seat.changed {
             seat.write(|board, link| self.brand.restore(board, link))?;
             seat.changed = false;
+            seat.started = false;
         }
         Ok(())
     }
