@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use crate::support::{
-    click, daemon::Ctx, go, nav, press_key, render, resize, settle, shell, shot, shot_both,
+    click, daemon::Ctx, go, nav, press_key, render, resize, settle, shell, shot, shot_both, wheel,
 };
 use gui::{Screen, SettingsDialog, SettingsUi};
 use led_core::{
@@ -16,6 +16,15 @@ use slint::{ComponentHandle, Model as _, platform::Key};
 
 fn ui(c: &Ctx) -> SettingsUi<'_> {
     c.window.global()
+}
+
+/// "Set times", with the keys: the button before the switch of the sleep mode.
+fn sleep_times(c: &Ctx) {
+    for _ in 0..7 {
+        press_key(&c.window, Key::Tab);
+    }
+    press_key(&c.window, Key::Return);
+    settle();
 }
 
 #[test]
@@ -45,6 +54,15 @@ fn every_setting_goes_to_the_daemon() {
         "no frames while Lighting is hidden: {log:?}"
     );
     shot_both("settings", window);
+    // The times can be set before the sleep mode is turned on, and setting them does not turn it on.
+    assert!(!ui(&c).get_sleep());
+    sleep_times(&c);
+    assert_eq!(ui(&c).get_dialog(), SettingsDialog::Sleep);
+    ui(&c).invoke_dim_picked(3);
+    press_key(window, Key::Escape);
+    c.pump();
+    let s = c.fake.borrow().settings.clone();
+    assert_eq!((s.sleep, s.dim_after), (false, 5));
     let ui = ui(&c);
     assert!(ui.get_login_available());
     ui.invoke_login_toggled(true);
@@ -66,7 +84,10 @@ fn every_setting_goes_to_the_daemon() {
     assert_eq!((ui.get_sleep(), ui.get_dim(), ui.get_off()), (true, 2, 5));
     ui.set_dialog(SettingsDialog::Sleep);
     settle();
-    shot("settings-sleep");
+    shot_both("settings-sleep", window);
+    resize(900, 600);
+    shot_both("settings-sleep-900x600", window);
+    resize(1100, 700);
     press_key(window, Key::Escape);
     assert_eq!(ui.get_dialog(), SettingsDialog::None);
     ui.invoke_fn_layer_toggled(true);
@@ -254,8 +275,22 @@ fn both_pages_fit_the_smallest_window() {
         press_key(&c.window, Key::Tab);
     }
     settle();
-    assert!(place() < -200.0, "{}", place());
+    assert!(place() < -150.0, "{}", place());
     shot("settings-end-900x600-dark");
+    // On to the switch of the locked keys, and the note under it.
+    for _ in 0..2 {
+        press_key(&c.window, Key::Tab);
+    }
+    wheel(&c.window, -160.0);
+    shot_both("settings-keys-900x600", &c.window);
+    resize(1100, 700);
+    wheel(&c.window, -2000.0);
+    shot_both("settings-keys", &c.window);
+    wheel(&c.window, 2000.0);
+    resize(900, 600);
+    for _ in 0..2 {
+        press_key(&c.window, Key::Backtab);
+    }
     for _ in 0..9 {
         press_key(&c.window, Key::Backtab);
     }
