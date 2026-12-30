@@ -9,6 +9,7 @@ mod keys;
 pub mod models;
 mod provider;
 mod resolve;
+mod vendor_hid;
 
 pub use dll::{DLL_ENV, env_override};
 pub use provider::{WootingProvider, factory};

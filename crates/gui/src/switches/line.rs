@@ -130,8 +130,6 @@ mod tests {
             }),
             sdk_offer: None,
             switch: switch.map(std::sync::Arc::new),
-            legends: Default::default(),
-            profile: None,
         }
     }
 

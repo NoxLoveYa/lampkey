@@ -11,7 +11,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     rc::Rc,
     time::Duration,
 };
@@ -77,6 +77,8 @@ const SETTINGS_TICK: Duration = Duration::from_millis(150);
 pub enum Tag {
     Subscribe,
     Unsubscribe,
+    /// `ShowLabels`.
+    Labels,
     ListDevices,
     /// The layout in use of the device.
     Layout(DeviceId),
@@ -120,6 +122,7 @@ impl Tag {
     fn describe(&self) -> &'static str {
         match self {
             Tag::Subscribe | Tag::Unsubscribe => "watch for changes",
+            Tag::Labels => "read the labels of the keys",
             Tag::ListDevices => "list the keyboards",
             Tag::Layout(_) | Tag::CheckLayout(..) | Tag::SwitchLayout(_) | Tag::CalLayout(_) => {
                 "load the keyboard layout"
@@ -171,8 +174,6 @@ pub(crate) struct State {
     /// Layout and colors of the selected device. The frame is what the stage shows: the daemon's preview frames
     /// while Lighting is open, corrected at once by the brush.
     pub layout: Option<Layout>,
-    /// The labels of its keys as their caps have them: `layout` has those of the user's own key map.
-    pub caps: Vec<String>,
     pub frame: Option<Frame>,
     /// The window draws from a layout; false once it was told there is no keyboard.
     pub has_keyboard: bool,
@@ -203,6 +204,11 @@ pub(crate) struct State {
     pub screen: Screen,
     pub window_visible: bool,
     pub preview_on: bool,
+    /// The keyboard the daemon was last asked to label: the one whose picture the stage shows live.
+    pub labels_of: Option<DeviceId>,
+    /// What stands on its keys where the user has set them to something else than their caps say (`Event::Labels`).
+    /// Drawn over the live picture, never written into `layout`: the other pictures show the caps' own labels.
+    pub labels: BTreeMap<KeyId, String>,
     /// The stage is frozen: the daemon's preview frames are ignored (the keyboard keeps its lighting).
     pub preview_paused: bool,
     pub shell: shell::ShellState,
@@ -301,7 +307,6 @@ impl App {
                 devices: Vec::new(),
                 selected: None,
                 layout: None,
-                caps: Vec::new(),
                 frame: None,
                 has_keyboard: false,
                 paint_gen: 0,
@@ -321,6 +326,8 @@ impl App {
                 screen: Screen::Lighting,
                 window_visible: true,
                 preview_on: false,
+                labels_of: None,
+                labels: BTreeMap::new(),
                 preview_paused: false,
                 shell: shell::ShellState::default(),
                 card_menu: card_menu::CardMenuState::default(),
@@ -381,6 +388,9 @@ impl App {
                 frame,
                 keys_down,
             }) => self.preview_arrived(&device, frame, keys_down),
+            Incoming::Event(Event::Labels { device, labels }) => {
+                self.labels_arrived(&device, labels)
+            }
             Incoming::Event(event @ (Event::ProfilesChanged | Event::ActiveProfile(_))) => {
                 self.with_session(|s| s.event(&event))
             }
@@ -417,6 +427,9 @@ impl App {
                 }
                 self.with_session(|s| s.reply(tag, response));
             }
+            // The picture does without them: nothing to tell the user.
+            (Tag::Labels, Response::Error(message)) => log::warn!("no key labels: {message}"),
+            (Tag::Labels, Response::Ok) => {}
             // Every answer is counted, a refusal too.
             (Tag::SetSwitch(device), response) => self.switch_replied(&device, response),
             (tag, Response::Error(message)) => self.on_error(tag, &message),

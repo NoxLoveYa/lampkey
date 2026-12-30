@@ -3,14 +3,14 @@
 use std::{sync::Arc, time::Instant};
 
 use led_core::{
-    BoardProfile, DeviceId, DeviceInfo, Frame, Layout, LayoutStatus, Provider, ProviderError, Rgb,
+    DeviceId, DeviceInfo, Frame, Layout, LayoutStatus, Provider, ProviderError, Rgb,
     device::{DeviceEntry, DeviceLayout, DeviceStatus, SdkOffer},
     devices_file::{DeviceKey, DevicesFile},
     provider::LayoutChoice,
     switches::{Correction, SwitchSetting},
 };
 
-use super::{Slot, calibration::Calibration, layout_check::Check, legends::Labels};
+use super::{Slot, calibration::Calibration, layout_check::Check};
 
 pub struct Device {
     pub id: DeviceId,
@@ -27,13 +27,9 @@ pub struct Device {
     pub published: Option<DeviceEntry>,
     /// The SDK a placeholder waits for, from the catalog.
     pub offer: Option<SdkOffer>,
-    /// What its keys are labelled with in the window, where that is not what their caps say.
-    pub legends: Labels,
-    /// The same while `Fn` is held.
-    pub fn_legends: Labels,
-    pub fn_held: bool,
-    /// The profile of the vendor's app it is on, while someone looks.
-    pub profile: Option<BoardProfile>,
+    /// When a scene's frame last went to the board, and whether the sleep mode's light was on its way with it.
+    /// Kept here, as a changed look makes its scene anew.
+    pub wrote: Option<(Instant, bool)>,
 }
 
 pub struct Live {
@@ -98,12 +94,6 @@ impl Device {
             caps: self.live.as_ref().map(|l| l.info.caps),
             sdk_offer: self.offer.clone().map(Box::new),
             switch: self.live.as_ref().and_then(|l| l.switch.clone()),
-            legends: if self.fn_held {
-                self.fn_legends.clone()
-            } else {
-                self.legends.clone()
-            },
-            profile: self.profile.clone(),
         }
     }
 
@@ -175,7 +165,11 @@ pub fn send_frame(
     still: bool,
 ) -> Result<(), String> {
     let Device {
-        id, status, live, ..
+        id,
+        status,
+        live,
+        wrote,
+        ..
     } = dev;
     let Some(live) = live else { return Ok(()) };
     let Some(frame) = &live.frame else {
@@ -185,6 +179,9 @@ pub fn send_frame(
         live.unsent = true;
         return Ok(());
     }
+    // A frame sent again counts too: the next step of a fade waits from here. The light in it is the same.
+    let step = wrote.is_some_and(|(_, step)| step);
+    *wrote = Some((Instant::now(), step));
     let written = write(provider, id, status, &live.layout, frame, still);
     live.unsent = !matches!(written, Ok(false));
     written.map(|_| ())
@@ -263,6 +260,19 @@ fn relight_calibration(provider: &mut dyn Provider, dev: &mut Device) -> Result<
     Ok(())
 }
 
+/// Sends the board what it is to show, whatever it was sent before: the key a layout check asks about, a
+/// calibration's pattern, or else its frame.
+pub fn show_again(provider: &mut dyn Provider, dev: &mut Device) -> Result<(), String> {
+    let Some(live) = &dev.live else { return Ok(()) };
+    if live.check.is_some() {
+        relight_check(provider, dev)
+    } else if live.calibration.is_some() {
+        relight_calibration(provider, dev)
+    } else {
+        send_frame(provider, dev, true)
+    }
+}
+
 /// The layout in use for `info`: the remembered choice when the provider still has it, else the detected one.
 fn resolve_layout(
     provider: &dyn Provider,
@@ -317,10 +327,7 @@ fn upsert(
                 placeholder: false,
                 published: existing.and_then(|i| devices[i].published.take()),
                 offer: None,
-                legends: Labels::new(),
-                fn_legends: Labels::new(),
-                fn_held: false,
-                profile: None,
+                wrote: None,
             };
             match existing {
                 Some(i) => devices[i] = dev,
@@ -382,10 +389,7 @@ fn upsert(
             placeholder: false,
             published: None,
             offer: None,
-            legends: Labels::new(),
-            fn_legends: Labels::new(),
-            fn_held: false,
-            profile: None,
+            wrote: None,
         }),
     }
 }
@@ -420,17 +424,10 @@ pub fn sync_provider(
     }
     let mut result = Ok(());
     for dev in devices.iter_mut().filter(|d| d.connected()) {
-        let Some(live) = dev.live.as_ref().filter(|l| l.slot == slot) else {
+        if dev.live.as_ref().is_none_or(|l| l.slot != slot) {
             continue;
-        };
-        let sent = if live.check.is_some() {
-            relight_check(provider, dev)
-        } else if live.calibration.is_some() {
-            relight_calibration(provider, dev)
-        } else {
-            send_frame(provider, dev, true)
-        };
-        if let Err(e) = sent {
+        }
+        if let Err(e) = show_again(provider, dev) {
             result = Err(e);
         }
     }

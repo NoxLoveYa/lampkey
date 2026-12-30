@@ -81,11 +81,12 @@ impl Typesetter {
     }
 
     /// `text` at `size` pixels with its middle at `middle`: sideways by its width, up and down by its capitals. No
-    /// wider than `room`. Characters that no font has are left out.
+    /// wider than `room`: it shrinks, but not below `floor` pixels, where what does not fit is cut and ends in "…".
+    /// Characters that no font has are left out.
     pub fn mask(
         &mut self,
         text: &str,
-        size: f32,
+        (size, floor): (f32, f32),
         weight: f32,
         room: f32,
         middle: (f32, f32),
@@ -95,7 +96,7 @@ impl Typesetter {
             .chars()
             .map(|c| (own.charmap().map(c) == 0).then(|| system_font(c)))
             .collect();
-        let glyphs: Vec<(FontRef, u16)> = text
+        let mut glyphs: Vec<(FontRef, u16)> = text
             .chars()
             .zip(&system)
             .filter_map(|(c, system)| {
@@ -117,8 +118,20 @@ impl Typesetter {
             let coords: Vec<_> = font.variations().normalized_coords([setting]).collect();
             font.glyph_metrics(&coords).scale(1.0).advance_width(*glyph)
         };
-        let width: f32 = glyphs.iter().map(advance).sum();
-        let size = size.min(room / width.max(0.01));
+        let mut width: f32 = glyphs.iter().map(advance).sum();
+        let mut size = size.min(room / width.max(0.01)).max(floor.min(size));
+        // Wider than the room only at the floor. The margin is for the sum of the advances.
+        if width * size > room + 0.01 {
+            let dots = (own, own.charmap().map('\u{2026}'));
+            width += advance(&dots);
+            while width * size > room
+                && let Some(last) = glyphs.pop()
+            {
+                width -= advance(&last);
+            }
+            glyphs.push(dots);
+            size = size.min(room / width.max(0.01));
+        }
 
         let capitals = own.metrics(&[]).scale(size).cap_height;
         let mut pen = middle.0 - width * size / 2.0;
@@ -164,8 +177,8 @@ mod tests {
     fn a_legend_is_centred_and_a_heavier_weight_is_heavier() {
         let mut t = Typesetter::new();
         let ink = |m: &Mask| m.iter().map(|p| f32::from(p.2)).sum::<f32>();
-        let regular = t.mask("H", 40.0, 400.0, 99.0, (100.0, 50.0));
-        let bold = t.mask("H", 40.0, 700.0, 99.0, (100.0, 50.0));
+        let regular = t.mask("H", (40.0, 0.0), 400.0, 99.0, (100.0, 50.0));
+        let bold = t.mask("H", (40.0, 0.0), 700.0, 99.0, (100.0, 50.0));
         assert!(ink(&bold) > ink(&regular) * 1.25, "the weight axis works");
         let [x0, y0, x1, y1] = bounds(&bold);
         assert!((x0 + x1 + 1 - 200).abs() <= 2, "{x0}..{x1}");
@@ -175,18 +188,22 @@ mod tests {
     #[test]
     fn a_long_legend_shrinks_into_its_cap() {
         let mut t = Typesetter::new();
-        let [x0, _, x1, _] = bounds(&t.mask("Scroll Lock", 20.0, 500.0, 40.0, (0.0, 0.0)));
+        let [x0, _, x1, _] = bounds(&t.mask("Scroll Lock", (20.0, 0.0), 500.0, 40.0, (0.0, 0.0)));
         assert!(x1 - x0 <= 40 && x1 - x0 > 30, "{x0}..{x1}");
-        assert!(t.mask("", 20.0, 500.0, 40.0, (0.0, 0.0)).is_empty());
+        // With a floor under its size it is cut there instead: still in the room, and still to be read.
+        let [x0, y0, x1, y1] =
+            bounds(&t.mask("Scroll Lock", (20.0, 16.0), 500.0, 40.0, (0.0, 0.0)));
+        assert!(x1 - x0 <= 40 && y1 - y0 >= 10, "{x0}..{x1} {y0}..{y1}");
+        assert!(t.mask("", (20.0, 0.0), 500.0, 40.0, (0.0, 0.0)).is_empty());
     }
 
     #[test]
     fn a_character_the_font_lacks_comes_from_the_system_or_not_at_all() {
         let mut t = Typesetter::new();
-        let own = t.mask("Up", 20.0, 500.0, 60.0, (0.0, 0.0));
+        let own = t.mask("Up", (20.0, 0.0), 500.0, 60.0, (0.0, 0.0));
         // A machine without fonts draws none: no box, no panic. Windows has both.
         for text in ["↑", "半", "Ж"] {
-            let mask = t.mask(text, 20.0, 500.0, 60.0, (0.0, 0.0));
+            let mask = t.mask(text, (20.0, 0.0), 500.0, 60.0, (0.0, 0.0));
             assert!(!cfg!(windows) || mask.len() > 20, "{text}");
         }
         assert!(own.len() > 20);

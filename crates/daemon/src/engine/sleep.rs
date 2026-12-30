@@ -4,7 +4,9 @@
 
 use std::time::{Duration, Instant};
 
-use led_core::{KeyId, Settings, settings::SleepEffect};
+use led_core::{Settings, settings::SleepEffect};
+
+use super::Struck;
 
 /// What the idle times of the settings count in, outside tests.
 pub const UNIT: Duration = Duration::from_secs(60);
@@ -55,7 +57,7 @@ pub struct Sleep {
     /// Changes when a fade ends or the light jumps: a frame made before holds another light.
     revision: u32,
     /// The key that is bringing the light back. `None`: something else does, or nothing.
-    woke: Option<KeyId>,
+    woke: Option<Struck>,
     /// When it was last asked whether the mouse moved.
     asked: Option<Instant>,
     /// Whether there is a keyboard to put to sleep. Without one nothing is timed or asked.
@@ -130,8 +132,8 @@ impl Sleep {
         self.revision
     }
 
-    pub fn woke(&self) -> Option<KeyId> {
-        self.woke
+    pub fn woke(&self) -> Option<&Struck> {
+        self.woke.as_ref()
     }
 
     /// What is left of every key's light, while all have the same: no fade is under way.
@@ -196,11 +198,16 @@ impl Sleep {
 
     /// Whether a key that is down still counts, when the last word of it came at `vouched`.
     pub fn holds(&self, vouched: Instant, now: Instant) -> bool {
-        now.saturating_duration_since(vouched) < self.unit * HOLD
+        now < self.held_until(vouched)
+    }
+
+    /// Until when a key that is down counts with no word of it after `vouched`.
+    pub fn held_until(&self, vouched: Instant) -> Instant {
+        vouched + self.unit * HOLD
     }
 
     /// Someone is there, who pressed `key`. Whether the light must come back.
-    pub fn seen(&mut self, now: Instant, key: Option<KeyId>) -> bool {
+    pub fn seen(&mut self, now: Instant, key: Option<Struck>) -> bool {
         self.seen = now;
         let back = self.light != Light::Full;
         if back {
@@ -383,6 +390,8 @@ impl Levels {
 
 #[cfg(test)]
 mod tests {
+    use led_core::KeyId;
+
     use super::*;
 
     fn times(dim_after: u8, off_after: u8) -> Settings {
@@ -432,14 +441,15 @@ mod tests {
         assert_eq!((sleep.light, sleep.next(&settings)), (Light::Off, None));
         assert!(sleep.dark());
         let now = start + UNIT * 13;
-        assert!(sleep.seen(now, Some(KeyId::KeyA)));
-        assert_eq!(sleep.woke(), Some(KeyId::KeyA));
+        let a = Struck::from(KeyId::KeyA);
+        assert!(sleep.seen(now, Some(a.clone())));
+        assert_eq!(sleep.woke(), Some(&a));
         assert!(
-            !sleep.seen(now, Some(KeyId::KeyB)),
+            !sleep.seen(now, Some(KeyId::KeyB.into())),
             "it is on its way already"
         );
         assert_eq!(sleep.next(&settings), Some(now + UNIT / FADE_PART / 4));
-        assert_eq!(sleep.woke(), Some(KeyId::KeyA), "the first one did it");
+        assert_eq!(sleep.woke(), Some(&a), "the first one did it");
         sleep.update(&settings, false, now + UNIT / FADE_PART);
         assert!(!sleep.fading());
         assert_eq!(sleep.woke(), None, "done with once the light is back");
@@ -590,7 +600,7 @@ mod tests {
         sleep.update(&settings, false, off);
         sleep.update(&settings, false, off + UNIT / FADE_PART);
         board.at(&sleep, SleepEffect::Key, None);
-        sleep.seen(off + UNIT, Some(KeyId::KeyA));
+        sleep.seen(off + UNIT, Some(KeyId::KeyA.into()));
         sleep.update(&settings, false, off + UNIT + Duration::from_millis(200));
         // The first key of the board: the top left one.
         let comes = board.at(&sleep, SleepEffect::Key, Some(0));

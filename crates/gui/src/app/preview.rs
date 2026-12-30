@@ -1,7 +1,10 @@
 //! The live preview: the draft goes to the daemon while Apply live is on, and the daemon's frames and held keys
 //! come back to the stage while it shows the keyboard live.
 
-use std::{collections::BTreeSet, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Instant,
+};
 
 use led_core::{DeviceId, Frame, KeyId, device::Topic, ipc::Request};
 
@@ -21,8 +24,14 @@ impl App {
         }
     }
 
-    /// Subscribes to `Topic::Preview` while the stage shows the keyboard live, and only then.
+    /// Subscribes to `Topic::Preview` while the stage shows the keyboard live, and only then, and asks for the labels
+    /// of that keyboard.
     pub(crate) fn update_preview_subscription(&self) {
+        self.follow_preview();
+        self.follow_labels();
+    }
+
+    fn follow_preview(&self) {
         let live = self.stage.borrow().shows_live();
         let (want, have, device) = {
             let s = self.state.borrow();
@@ -44,6 +53,44 @@ impl App {
             self.state.borrow_mut().down.clear();
             self.frame_changed();
         }
+    }
+
+    /// Names the keyboard on the stage to the daemon when it is another one than before. The labels of the one before
+    /// are not its labels.
+    fn follow_labels(&self) {
+        let device = {
+            let mut s = self.state.borrow_mut();
+            let device = s.selected.clone().filter(|_| s.preview_on);
+            if s.labels_of == device {
+                return;
+            }
+            s.labels.clear();
+            s.labels_of.clone_from(&device);
+            device
+        };
+        if let Some(device) = device {
+            self.send(Request::ShowLabels { device }, Tag::Labels);
+        }
+    }
+
+    /// The window is the active one again: the user may come from the vendor's app, with other keys.
+    pub(crate) fn window_focused(&self) {
+        let device = self.state.borrow().labels_of.clone();
+        if let Some(device) = device {
+            self.send(Request::ShowLabels { device }, Tag::Labels);
+        }
+    }
+
+    /// `Event::Labels`: all there are for `device`.
+    pub(crate) fn labels_arrived(&self, device: &DeviceId, labels: BTreeMap<KeyId, String>) {
+        {
+            let mut s = self.state.borrow_mut();
+            if s.labels_of.as_ref() != Some(device) || s.labels == labels {
+                return;
+            }
+            s.labels = labels;
+        }
+        self.frame_changed();
     }
 
     /// Apply live: on sends the draft as it is now, off takes it back from the keyboard.

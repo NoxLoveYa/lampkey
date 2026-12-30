@@ -6,17 +6,15 @@
 //! input report: report id, `D1 DA`, the command, a status, the length of the body (2 bytes), the body. Numbers are
 //! little endian. Only the commands of [`Command`] exist here, and each of them only reads.
 
-use std::io;
+use std::{collections::BTreeMap, io};
 
-use led_core::{
-    BoardProfile, FnInterface, FnLayer, FnLight, FnUse, HidPort, KeySetup, KeyUse, RapidTrigger,
-    Rgb,
-};
+use led_core::{FnInterface, FnLayer, FnLight, FnUse, HidPort, KeySetup, KeyUse, Rgb};
 
 pub const FN_INTERFACE: FnInterface = FnInterface {
-    usage_page: 0xFF55,
+    hid: crate::vendor_hid::HID,
     read,
     read_keys,
+    read_profile,
 };
 
 const MAGIC: [u8; 2] = [0xD1, 0xDA];
@@ -29,22 +27,18 @@ const FN_LAYER: u32 = 1;
 /// Stands for "no profile": the maps for all of them.
 const ALL_PROFILES: u32 = 0xFFFF;
 
+/// The rows and columns of a layer as the firmware sends it, for every board.
+const ROWS: usize = 6;
+const COLUMNS: usize = 21;
+/// The colours of a layer come in two halves.
+const HALF: usize = ROWS / 2;
+/// No board has as many profiles of one kind.
+const PROFILES: u8 = 16;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 enum Command {
     ActiveProfile = 11,
-    /// The actuation point and rapid trigger of a profile.
-    ProfileKeys = 39,
-    /// What the keys of a profile do on a gamepad: empty when it has none.
-    GamepadKeys = 40,
-    /// The keys of a profile that do more than one thing, from the one with the number in the third byte on.
-    AdvancedKeys = 52,
-    /// The keys of a profile whose rapid trigger is not that of the profile: empty when there are none.
-    OwnRapidTrigger = 61,
-    /// The switches in the board.
-    Switches = 82,
-    /// The name, the colour and the icon of a profile of the board.
-    ProfileLooks = 55,
     /// Half the colours of a layer of a profile: empty when it has none.
     LayerColours = 57,
     /// A layer of a profile, before firmware 2.15: one byte a key.
@@ -63,155 +57,102 @@ type Binding = u64;
 /// The active profile, as the commands for bindings take it, and as the one for colours does. The second byte of the
 /// answer tells a profile linked to a program from one of the board.
 fn active_profile(port: &mut dyn HidPort) -> io::Result<(u32, u32)> {
-    let active = ask(port, Command::ActiveProfile, 0)?.unwrap_or_default();
+    let active = ask(port, Command::ActiveProfile, 0)?.ok_or(io::ErrorKind::Unsupported)?;
     let byte = |at: usize| u32::from(active.get(at).copied().unwrap_or(0));
     Ok((byte(0) | byte(1) << 8, byte(0) | byte(1) << 24))
 }
 
-/// Reads the active profile and what its keys do without `Fn`.
+/// Runs `read` for the active profile, and drops what it read when the board is on another one by then.
+fn of_the_active_profile<T>(
+    port: &mut dyn HidPort,
+    read: impl FnOnce(&mut dyn HidPort, (u32, u32)) -> io::Result<T>,
+) -> io::Result<T> {
+    let profile = active_profile(port)?;
+    let out = read(port, profile)?;
+    if active_profile(port)? != profile {
+        return Err(io::Error::other("the profile changed while it was read"));
+    }
+    Ok(out)
+}
+
+/// Reads what the keys of the active profile do, without `Fn` and with it.
 fn read_keys(port: &mut dyn HidPort) -> io::Result<KeySetup> {
-    let (id, _) = active_profile(port)?;
-    for form in FORMS {
-        if let Some(rows) = layer(port, form, id, 0)? {
-            let with_fn = layer(port, form, id, FN_LAYER)?.unwrap_or_default();
+    of_the_active_profile(port, |port, (profile, number)| {
+        for form in FORMS {
+            let Some(rows) = layer(port, form, profile, 0)? else {
+                continue;
+            };
+            let mut with_fn = layer(port, form, profile, FN_LAYER)?.unwrap_or_default();
+            // The two layers of a board are never the same, so the second answer is in doubt: see `both`.
+            if with_fn == rows
+                && let Some(again) = layer(port, form, profile, FN_LAYER)?
+            {
+                with_fn = again;
+            }
             let uses = |rows: &[Vec<Binding>]| cells(rows, |_, _, &binding| key_use(binding));
             return Ok(KeySetup {
-                profile: read_profile(port, id)?,
+                profile: number,
                 keys: uses(&rows),
                 with_fn: uses(&with_fn),
             });
         }
-    }
-    Err(io::ErrorKind::Unsupported.into())
-}
-
-fn read_profile(port: &mut dyn HidPort, id: u32) -> io::Result<BoardProfile> {
-    let name = profile_name(port, id)?;
-    let keys = ask(port, Command::ProfileKeys, id)?.unwrap_or_default();
-    let base = message(&keys, 1).unwrap_or_default();
-    let (depth, rapid) = (number(base, 1), number(base, 3));
-    let travel = travel(port)?;
-    let way = |field| hundredths(number(base, field)?, travel?);
-    let actuation = way(1);
-    // The second one is there, and not 0, when a key goes up another way than down.
-    let (press, release) = (way(4), way(8).filter(|&up| up > 0));
-    let rapid_trigger = match (depth, rapid) {
-        (None, _) => None,
-        (_, Some(1..)) => Some(RapidTrigger::On),
-        _ => {
-            let own = ask(port, Command::OwnRapidTrigger, id)?;
-            Some(if own.is_none_or(|keys| keys.is_empty()) {
-                RapidTrigger::Off
-            } else {
-                RapidTrigger::SomeKeys
-            })
-        }
-    };
-    Ok(BoardProfile {
-        id,
-        name,
-        actuation,
-        rapid_trigger,
-        rapid_press: press,
-        rapid_release: release,
-        socd: has_socd(port, id)?,
-        analog: is_analog(port, id)?,
-        tachyon: number(base, 5).is_some_and(|on| on != 0),
+        Err(io::ErrorKind::Unsupported.into())
     })
 }
 
-/// Whether keys of the profile are set to move or press something on a gamepad (field 1).
-fn is_analog(port: &mut dyn HidPort, id: u32) -> io::Result<bool> {
-    let body = ask(port, Command::GamepadKeys, id)?.unwrap_or_default();
-    Ok(message(&body, 1).is_some_and(|keys| !keys.is_empty()))
+/// Which profile the board is on, with the mark of one linked to a program.
+fn read_profile(port: &mut dyn HidPort) -> io::Result<u32> {
+    active_profile(port).map(|(_, number)| number)
 }
 
-/// Whether a pair of keys has SOCD: an item (field 1) with that kind of setup (field 5).
-fn has_socd(port: &mut dyn HidPort, id: u32) -> io::Result<bool> {
-    let mut seen = 0;
-    // The board tells them a few at a time, and how many there are.
-    loop {
-        let body = ask(port, Command::AdvancedKeys, id | seen << 16)?.unwrap_or_default();
-        let items = rows(&body).ok_or_else(nonsense)?;
-        if items.iter().any(|item| message(item, 5).is_some()) {
-            return Ok(true);
+/// A part of the layer that could not be read counts as one the board does not give: what the other part tells is
+/// still shown. An error: the reading is called off, which ends it.
+fn part<T>(read: io::Result<Option<T>>) -> io::Result<Option<T>> {
+    match read {
+        Err(e) if e.kind() != io::ErrorKind::Interrupted => {
+            log::debug!("a part of the Fn layer is not read: {e}");
+            Ok(None)
         }
-        let total = number(&body, 3).unwrap_or(0);
-        seen += items.len() as u32;
-        if items.is_empty() || u64::from(seen) >= total || seen > 0xFF {
-            return Ok(false);
-        }
+        read => read,
     }
 }
 
-/// How far the switches of the board go, in hundredths of a millimetre. `None`: firmware that does not tell its
-/// switches, or a switch that came later than this list.
-fn travel(port: &mut dyn HidPort) -> io::Result<Option<u32>> {
-    /// By the number the firmware has for the switch, in twentieths of a millimetre.
-    const TRAVEL: [u8; 51] = [
-        80, 80, 66, 68, 68, 68, 70, 68, 68, 66, 68, 64, 68, 66, 70, 70, 64, 68, 66, 68, 68, 70, 69,
-        64, 70, 68, 68, 70, 68, 68, 66, 64, 66, 70, 80, 76, 68, 70, 64, 70, 64, 80, 68, 68, 68, 70,
-        70, 68, 68, 40, 66,
-    ];
-    let switches = ask(port, Command::Switches, 0)?.unwrap_or_default();
-    let base = message(&switches, 2);
-    let kind = base.map(|base| number(base, 1).unwrap_or(0));
-    let travel = kind.and_then(|kind| TRAVEL.get(usize::try_from(kind).ok()?));
-    Ok(travel.map(|&t| u32::from(t) * 5))
-}
-
-/// A depth as the board has it, a part of the whole way: of 255 in older firmware, or of 14 bits, with bit 14 set.
-fn hundredths(depth: u64, travel: u32) -> Option<u16> {
-    let (part, whole) = match depth {
-        0..=0xFF => (depth, 0xFF),
-        0x4000..=0x7FFF => (depth & 0x3FFF, 0x3FFF),
-        _ => return None,
-    };
-    u16::try_from((part * u64::from(travel) + whole / 2) / whole).ok()
-}
-
-/// The message in this field.
-fn message(body: &[u8], field: u64) -> Option<&[u8]> {
-    fields(body)?.into_iter().find_map(|f| match f {
-        (n, Value::Bytes(inner)) if n == field => Some(inner),
-        _ => None,
-    })
-}
-
-/// The number in this field.
-fn number(body: &[u8], field: u64) -> Option<u64> {
-    fields(body)?.into_iter().find_map(|f| match f {
-        (n, Value::Number(value)) if n == field => Some(value),
-        _ => None,
-    })
-}
-
-/// The name of a profile: field 1 of its looks. One of the board without a name is called after its key, `P1` to
-/// `P4`; one that is linked to a program has no key.
-fn profile_name(port: &mut dyn HidPort, id: u32) -> io::Result<String> {
-    let looks = ask(port, Command::ProfileLooks, id)?.unwrap_or_default();
-    let name = message(&looks, 1).and_then(|name| std::str::from_utf8(name).ok());
-    Ok(match name.map(str::trim) {
-        Some(name) if !name.is_empty() => name.to_owned(),
-        _ if id <= 0xFF => format!("P{}", id + 1),
-        _ => String::new(),
-    })
-}
-
-/// Reads the colours of the layer. Firmware without them is asked for the key map, in the newer form or else in the
-/// older one.
+/// Reads the colours of the layer and what its keys do. A key with a colour gets it, another one that does something
+/// else with `Fn` is told by what it does.
 fn read(port: &mut dyn HidPort) -> io::Result<FnLayer> {
-    let (profile, for_colours) = active_profile(port)?;
-    if let Some(colours) = colours(port, for_colours)? {
-        return Ok(colours);
-    }
-    for form in FORMS {
-        if let Some(with_fn) = layer(port, form, profile, FN_LAYER)? {
-            let without = layer(port, form, profile, 0)?.unwrap_or_default();
-            return Ok(uses(&with_fn, &without));
+    of_the_active_profile(port, |port, (profile, for_colours)| {
+        let colours = part(colours(port, for_colours))?;
+        let bound = part(bound(port, profile))?;
+        // Without the map, a board with no colour at all has told nothing about its keys.
+        if bound.is_none() && colours.as_ref().is_none_or(Vec::is_empty) {
+            return Err(io::ErrorKind::Unsupported.into());
         }
+        let mut layer: BTreeMap<_, _> = bound.unwrap_or_default().into_iter().collect();
+        layer.extend(colours.unwrap_or_default());
+        Ok(layer.into_iter().collect())
+    })
+}
+
+/// The keys that do something else with `Fn`, from the key map in its newer or else its older form. `None`: the
+/// firmware gives neither.
+fn bound(port: &mut dyn HidPort, profile: u32) -> io::Result<Option<FnLayer>> {
+    for form in FORMS {
+        let Some(with_fn) = layer(port, form, profile, FN_LAYER)? else {
+            continue;
+        };
+        let Some(mut without) = layer(port, form, profile, 0)? else {
+            continue;
+        };
+        // The two layers of a board are never the same: see `both`.
+        if with_fn == without {
+            let Some(again) = layer(port, form, profile, 0)? else {
+                continue;
+            };
+            without = again;
+        }
+        return Ok(Some(uses(&with_fn, &without)));
     }
-    Err(io::ErrorKind::Unsupported.into())
+    Ok(None)
 }
 
 type Decode = fn(&[u8]) -> Option<Vec<Vec<Binding>>>;
@@ -223,7 +164,7 @@ const FORMS: [(Command, Command, Decode); 2] = [
     (Command::ProfileBytes, Command::GlobalBytes, bytes),
 ];
 
-/// The bindings of a layer of a profile. `None`: the firmware does not know this form.
+/// The bindings of a layer of a profile. `None`: the firmware has no map in this form.
 fn layer(
     port: &mut dyn HidPort,
     (of_profile, global, decode): (Command, Command, Decode),
@@ -235,7 +176,10 @@ fn layer(
     };
     // A profile without a map of its own uses the one for all.
     let body = if own.is_empty() {
-        ask(port, global, ALL_PROFILES | layer << 16)?.unwrap_or_default()
+        match ask(port, global, ALL_PROFILES | layer << 16)? {
+            Some(body) if !body.is_empty() => body,
+            _ => return Ok(None),
+        }
     } else {
         own
     };
@@ -246,18 +190,42 @@ fn nonsense() -> io::Error {
     io::Error::other("the Fn layer of the keyboard makes no sense")
 }
 
-/// The keys with a colour; black is how the board says none. `None`: the firmware keeps no colours for its layers.
-fn colours(port: &mut dyn HidPort, profile: u32) -> io::Result<Option<FnLayer>> {
-    let mut rows = Vec::new();
-    for half in 0..2 {
-        let param = profile | FN_LAYER << 8 | half << 16;
-        let Some(body) = ask(port, Command::LayerColours, param)? else {
+/// The answers to one command with two parameters. An answer does not say its parameter, so one to the first question
+/// (another program's, or a second copy) would pass for the second: two that are the same are not taken at once.
+fn both(
+    port: &mut dyn HidPort,
+    command: Command,
+    first: u32,
+    second: u32,
+) -> io::Result<Option<[Vec<u8>; 2]>> {
+    let Some(a) = ask(port, command, first)? else {
+        return Ok(None);
+    };
+    let Some(mut b) = ask(port, command, second)? else {
+        return Ok(None);
+    };
+    if a == b && !a.is_empty() {
+        let Some(again) = ask(port, command, second)? else {
             return Ok(None);
         };
+        b = again;
+    }
+    Ok(Some([a, b]))
+}
+
+/// The keys with a colour; black is how the board says none. `None`: the firmware keeps no colours for its layers.
+fn colours(port: &mut dyn HidPort, profile: u32) -> io::Result<Option<FnLayer>> {
+    let param = |half: u32| profile | FN_LAYER << 8 | half << 16;
+    let Some(halves) = both(port, Command::LayerColours, param(0), param(1))? else {
+        return Ok(None);
+    };
+    let mut rows = Vec::new();
+    for body in halves {
         if body.is_empty() {
-            return Ok(Some(FnLayer::new()));
+            rows.resize(rows.len() + HALF, Vec::new());
+        } else {
+            rows.extend(colour_rows(&body).ok_or_else(nonsense)?);
         }
-        rows.extend(bindings(&body).ok_or_else(nonsense)?);
     }
     Ok(Some(cells(&rows, |_, _, &colour| {
         (colour != 0).then(|| FnLight::Colour(rgb_of_565(colour)))
@@ -293,27 +261,53 @@ fn cells<T>(
 
 /// The body of the answer. `None`: the firmware does not know the command.
 fn ask(port: &mut dyn HidPort, command: Command, param: u32) -> io::Result<Option<Vec<u8>>> {
+    let mut question = vec![1, MAGIC[0], MAGIC[1], command as u8];
+    question.extend(param.to_le_bytes());
+    let answer = port.ask(&question, &|report| reply(command, report).is_some())?;
+    let body = reply(command, &answer).ok_or_else(nonsense)?;
+    Ok(body.map(<[u8]>::to_vec))
+}
+
+/// `report` as an answer to `command`: its body, or `Some(None)` when the firmware does not know the command. `None`:
+/// no answer to it that can be used.
+fn reply(command: Command, report: &[u8]) -> Option<Option<&[u8]>> {
     const OK: u8 = 0x88;
     const UNKNOWN: u8 = 0x66;
     const UNSUPPORTED: u8 = 0xAA;
-    let mut question = vec![1, MAGIC[0], MAGIC[1], command as u8];
-    question.extend(param.to_le_bytes());
-    let answer = port.ask(&question, &|report| {
-        report.len() >= HEADER && report[1..3] == MAGIC && report[3] == command as u8
-    })?;
-    match answer[4] {
-        OK => {}
-        UNKNOWN | UNSUPPORTED => return Ok(None),
-        status => {
-            return Err(io::Error::other(format!(
-                "{command:?}: the keyboard answered {status:#04x}"
-            )));
-        }
+    if report.len() < HEADER || report[1..3] != MAGIC || report[3] != command as u8 {
+        return None;
     }
-    let len = usize::from(u16::from_le_bytes([answer[5], answer[6]]));
-    let body = answer.get(HEADER..HEADER + len);
-    body.map(|b| Some(b.to_vec()))
-        .ok_or_else(|| io::Error::other(format!("{command:?}: the answer is cut short")))
+    match report[4] {
+        UNKNOWN | UNSUPPORTED => Some(None),
+        OK => {
+            let len = usize::from(u16::from_le_bytes([report[5], report[6]]));
+            let body = report.get(HEADER..HEADER + len)?;
+            fits(command, body).then_some(Some(body))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `body` has the shape of an answer to `command`. An empty one says that there is nothing of the kind.
+fn fits(command: Command, body: &[u8]) -> bool {
+    use Command::*;
+    let whole = |rows: Option<Vec<Vec<Binding>>>| rows.is_some_and(|rows| sized(&rows, ROWS));
+    match command {
+        ActiveProfile => matches!(*body, [slot] | [slot, 0 | 1] if slot < PROFILES),
+        LayerColours => body.is_empty() || colour_rows(body).is_some(),
+        ProfileBytes | GlobalBytes => body.is_empty() || whole(bytes(body)),
+        ProfileBindings | GlobalBindings => body.is_empty() || whole(bindings(body)),
+    }
+}
+
+fn sized(rows: &[Vec<Binding>], count: usize) -> bool {
+    rows.len() == count && rows.iter().all(|row| row.len() == COLUMNS)
+}
+
+/// The rows of half the colours of a layer, each colour 16 bits wide.
+fn colour_rows(body: &[u8]) -> Option<Vec<Vec<Binding>>> {
+    let narrow = |rows: &[Vec<Binding>]| rows.iter().flatten().all(|&c| c <= 0xFFFF);
+    bindings(body).filter(|rows| sized(rows, HALF) && narrow(rows))
 }
 
 /// The keys that do something else with `Fn` than without it, and the `Fn` keys.
@@ -365,12 +359,17 @@ fn use_of(binding: Binding) -> FnUse {
     }
 }
 
-/// What goes on the cap of a key with this binding.
+/// What goes on the cap of a key with this binding. `None`: nothing of its own.
 fn key_use(binding: Binding) -> Option<KeyUse> {
-    let [kind, low, high, text @ ..] = binding.to_le_bytes();
+    if binding == 0 {
+        return None;
+    }
+    let [kind, low, high, ..] = binding.to_le_bytes();
     let name = match kind {
-        // With modifiers it is a shortcut, for which a cap has no room.
-        KEY if low != 0 && high == 0 => return Some(KeyUse::Key(low)),
+        // With modifiers it is a shortcut: the cap has no room for it, and the key's own name would be wrong.
+        KEY if high != 0 => "Combo",
+        KEY if low == 0 => "Off",
+        KEY => return Some(KeyUse::Key(low)),
         CONSUMER => match u16::from_le_bytes([low, high]) {
             0xB5 => "Next",
             0xB6 => "Prev",
@@ -379,7 +378,7 @@ fn key_use(binding: Binding) -> Option<KeyUse> {
             0xE2 => "Mute",
             0xE9 => "Vol+",
             0xEA => "Vol-",
-            _ => return None,
+            _ => "Media",
         },
         BOARD => match low {
             1 => "Bri+",
@@ -394,18 +393,14 @@ fn key_use(binding: Binding) -> Option<KeyUse> {
             12 => "Fn2",
             13 => "Fn3",
             14 => "Cycle",
-            _ => return None,
+            _ => "?",
         },
-        TEXT => {
-            let mut bytes = vec![low, high];
-            bytes.extend(text);
-            let text = String::from_utf8(bytes).ok()?;
-            let text = text.trim_end_matches('\0');
-            return (!text.is_empty()).then(|| KeyUse::Named(text.to_owned()));
-        }
-        _ => return None,
+        MOUSE => "Mouse",
+        // The rest of the binding is the user's text: it is not read.
+        TEXT => "Text",
+        _ => "?",
     };
-    Some(KeyUse::Named(name.to_owned()))
+    Some(KeyUse::Named(name))
 }
 
 /// The newer form: a protobuf message of rows (field 1), each with its bindings (field 1).
@@ -474,6 +469,10 @@ fn fields(mut message: &[u8]) -> Option<Vec<(u64, Value<'_>)>> {
             }
             _ => return None,
         };
+        // There is no field 0.
+        if tag >> 3 == 0 {
+            return None;
+        }
         out.push((tag >> 3, value));
     }
     Some(out)
@@ -484,6 +483,10 @@ fn varint(bytes: &mut &[u8]) -> Option<u64> {
     for shift in (0..64).step_by(7) {
         let (&byte, rest) = bytes.split_first()?;
         *bytes = rest;
+        // The tenth byte has room for one bit of the 64.
+        if shift == 63 && byte > 1 {
+            return None;
+        }
         value |= u64::from(byte & 0x7F) << shift;
         if byte & 0x80 == 0 {
             return Some(value);
@@ -530,23 +533,54 @@ fn binding_of_byte(byte: u8) -> Binding {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::{
+        cell::RefCell, collections::HashMap, rc::Rc, sync::atomic::AtomicBool, time::Duration,
+    };
+
+    use platform::vendor_ask::{Bus, Collection, Unsettled, Wire, exchange};
 
     use super::*;
 
-    /// A board that answers from a table; what it does not have it does not support.
-    #[derive(Default)]
+    /// A board that answers from a table; what it does not have it does not support. Several answers to one question
+    /// are given one after the other, the last one from then on.
+    #[derive(Default, Clone)]
     struct Board {
-        answers: HashMap<(u8, u32), Vec<u8>>,
+        answers: HashMap<(u8, u32), Vec<Vec<u8>>>,
         asked: Vec<(u8, u32)>,
         status: Option<u8>,
         cut: usize,
+        /// A command whose question fails in this way.
+        fails: Option<(u8, io::ErrorKind)>,
     }
 
     impl Board {
         fn with(mut self, command: Command, param: u32, body: &[u8]) -> Self {
-            self.answers.insert((command as u8, param), body.to_vec());
+            let answers = self.answers.entry((command as u8, param)).or_default();
+            answers.push(body.to_vec());
             self
+        }
+
+        /// The input report that answers `question`.
+        fn report(&mut self, question: &[u8]) -> Vec<u8> {
+            let [1, 0xD1, 0xDA, command, a, b, c, d] = *question else {
+                panic!("not a question: {question:?}");
+            };
+            let param = u32::from_le_bytes([a, b, c, d]);
+            self.asked.push((command, param));
+            let body = match self.answers.get_mut(&(command, param)) {
+                Some(answers) if answers.len() > 1 => Some(answers.remove(0)),
+                Some(answers) => answers.first().cloned(),
+                None => None,
+            };
+            let status = self
+                .status
+                .unwrap_or(if body.is_some() { 0x88 } else { 0xAA });
+            let body = body.unwrap_or_default();
+            let len = (body.len() as u16).to_le_bytes();
+            let mut report = vec![3, 0xD1, 0xDA, command, status, len[0], len[1]];
+            report.extend(body);
+            report.truncate(report.len() - self.cut);
+            report
         }
     }
 
@@ -556,25 +590,18 @@ mod tests {
             question: &[u8],
             is_answer: &dyn Fn(&[u8]) -> bool,
         ) -> io::Result<Vec<u8>> {
-            let [1, 0xD1, 0xDA, command, a, b, c, d] = *question else {
-                panic!("not a question: {question:?}");
-            };
-            let param = u32::from_le_bytes([a, b, c, d]);
-            self.asked.push((command, param));
-            let body = self.answers.get(&(command, param));
-            let status = self
-                .status
-                .unwrap_or(if body.is_some() { 0x88 } else { 0xAA });
-            let body = body.cloned().unwrap_or_default();
-            let len = (body.len() as u16).to_le_bytes();
-            let mut report = vec![3, 0xD1, 0xDA, command, status, len[0], len[1]];
-            report.extend(body);
-            report.truncate(report.len() - self.cut);
+            if let Some((_, kind)) = self.fails.filter(|f| f.0 == question[3]) {
+                return Err(kind.into());
+            }
+            let report = self.report(question);
             let mut other = report.clone();
             other[3] ^= 1;
             assert!(!is_answer(&other), "the answer to another program");
-            assert!(is_answer(&report));
-            Ok(report)
+            if is_answer(&report) {
+                Ok(report)
+            } else {
+                Err(io::ErrorKind::TimedOut.into())
+            }
         }
     }
 
@@ -610,18 +637,43 @@ mod tests {
         out
     }
 
-    fn new_form(rows: &[&[Binding]]) -> Vec<u8> {
-        let packed = |row: &&[Binding]| {
+    /// `count` rows of `columns` bindings, as the firmware sends them: what is not given is nothing.
+    fn sized_form(rows: &[&[Binding]], count: usize, columns: usize) -> Vec<u8> {
+        let packed = |row: usize| {
+            let given = rows.get(row).copied().unwrap_or_default();
             let mut out = Vec::new();
-            row.iter().for_each(|&n| put_varint(&mut out, n));
+            for col in 0..columns {
+                put_varint(&mut out, given.get(col).copied().unwrap_or(0));
+            }
             out
         };
-        message(&rows.iter().map(packed).collect::<Vec<_>>())
+        message(&(0..count).map(packed).collect::<Vec<_>>())
+    }
+
+    fn new_form(rows: &[&[Binding]]) -> Vec<u8> {
+        sized_form(rows, ROWS, COLUMNS)
+    }
+
+    fn colour_form(rows: &[&[Binding]]) -> Vec<u8> {
+        sized_form(rows, HALF, COLUMNS)
+    }
+
+    /// The older form: one byte a key, 255 for nothing.
+    fn old_form(rows: &[&[u8]]) -> Vec<u8> {
+        let row = |at: usize| {
+            let mut keys = rows.get(at).map_or_else(Vec::new, |r| r.to_vec());
+            keys.resize(COLUMNS, 255);
+            keys
+        };
+        message(&(0..ROWS).map(row).collect::<Vec<_>>())
     }
 
     const PROFILE_FN: u32 = 1 << 16;
     const GLOBAL: u32 = 0xFFFF;
     const GLOBAL_FN: u32 = 0x1_FFFF;
+    /// The two halves of the colours of the `Fn` layer of profile 0.
+    const UPPER: u32 = 0x100;
+    const LOWER: u32 = 0x1_0100;
 
     #[test]
     fn a_layer_for_all_profiles_is_read_when_the_profile_has_none() {
@@ -664,26 +716,20 @@ mod tests {
                 ProfileBindings,
                 3 | 1 << 16,
                 &new_form(&[&[0x3A01, 0x0604]]),
-            )
-            .with(ProfileLooks, 3, b"\x0a\x05Setas\x12\x02\x08\x01")
-            .with(ProfileKeys, 3, &TENTH_WITH_RT)
-            .with(Switches, 0, &[0x12, 2, 8, 1])
-            .with(AdvancedKeys, 3, &SOCD_AND_SNAPPY);
-        let named = |name: &str| KeyUse::Named(name.into());
+            );
+        let named = KeyUse::Named;
         let setup = read_keys(&mut board).unwrap();
-        assert_eq!(setup.profile.id, 3);
-        assert_eq!(
-            setup.profile.summary(),
-            "Setas \u{b7} 0.1 mm \u{b7} RT 0.1 mm \u{b7} SOCD \u{b7} Tachyon"
-        );
         assert_eq!(
             setup.keys,
             [
                 ((0, 0), KeyUse::Key(0x52)),
                 ((1, 0), KeyUse::Key(0x65)),
                 ((1, 1), named("Fn")),
+                ((1, 2), named("Combo")),
             ]
         );
+        // The number that tells a changed profile is the same however it is asked for.
+        assert_eq!(read_profile(&mut board).unwrap(), setup.profile);
         assert_eq!(
             setup.with_fn,
             [((0, 0), KeyUse::Key(0x3A)), ((0, 1), named("P1"))]
@@ -694,88 +740,23 @@ mod tests {
             .with(ProfileBindings, PROFILE_FN, &[])
             .with(GlobalBindings, GLOBAL, &new_form(&[&[0x0401]]));
         let setup = read_keys(&mut board).unwrap();
-        assert_eq!(setup.profile.name, "P1", "firmware without names");
         assert_eq!(setup.keys, [((0, 0), KeyUse::Key(4))]);
         assert!(read_keys(&mut Board::default()).is_err());
-        assert_eq!(key_use(0xE903), Some(named("Vol+")));
+    }
+
+    #[test]
+    fn a_cap_never_says_what_text_a_key_types_nor_the_key_under_a_shortcut() {
+        let named = |name| Some(KeyUse::Named(name));
+        // A key that types "hunter2".
+        let text = u64::from_le_bytes(*b"\x07hunter2");
+        assert_eq!(key_use(text), named("Text"));
+        // Shift + Insert, a key bound to no key, and one of a kind that is not known.
+        assert_eq!(key_use(0x02_4901), named("Combo"));
+        assert_eq!(key_use(0x0001), named("Off"));
+        assert_eq!(key_use(0x1234_5608), named("?"));
+        assert_eq!(key_use(0x2E_0203), named("Media"));
+        // Bound to nothing of its own: the layer below holds.
         assert_eq!(key_use(0), None);
-        let heart = u64::from_le_bytes([7, 0xE2, 0x9D, 0xA4, 0xEF, 0xB8, 0x8F, 0]);
-        assert_eq!(key_use(heart), Some(named("\u{2764}\u{fe0f}")));
-    }
-
-    /// What a 60HE V2 answered for a profile that actuates at 0.1 mm and has rapid trigger and Tachyon mode.
-    const TENTH_WITH_RT: [u8; 22] = [
-        0x0A, 0x14, 0x08, 0x9A, 0x83, 0x01, 0x10, 0x01, 0x18, 0x01, 0x20, 0x9A, 0x83, 0x01, 0x28,
-        0x01, 0x30, 0x02, 0x38, 0x00, 0x48, 0x01,
-    ];
-
-    /// From the same profile: SOCD on A and D, Rappy Snappy on Tab and Alt.
-    const SOCD_AND_SNAPPY: [u8; 29] = [
-        0x0A, 0x0C, 0x2A, 0x06, 0x08, 0x63, 0x10, 0x04, 0x18, 0x00, 0x40, 0x61, 0x48, 0x00, 0x0A,
-        0x0B, 0x22, 0x05, 0x08, 0xA2, 0x01, 0x10, 0x00, 0x40, 0x40, 0x48, 0x00, 0x10, 0x00,
-    ];
-
-    #[test]
-    fn a_profile_with_keys_on_a_gamepad_is_analog() {
-        // The start of what a 60HE V2 answered for a profile with a gamepad, and one with the switch but no keys.
-        let mapped = [0x0A, 0x05, 0x12, 0x03, 0x0A, 0x01, 0x20, 0x10, 0x01];
-        let mut board = Board::default()
-            .with(Command::GamepadKeys, 2, &mapped)
-            .with(Command::GamepadKeys, 1, &[0x10, 1])
-            .with(Command::GamepadKeys, 0, &[]);
-        assert!(is_analog(&mut board, 2).unwrap());
-        assert!(!is_analog(&mut board, 1).unwrap());
-        assert!(!is_analog(&mut board, 0).unwrap());
-    }
-
-    #[test]
-    fn socd_is_found_on_the_second_page_too() {
-        use Command::*;
-        let snappy = [
-            0x0A, 0x0B, 0x22, 5, 8, 0xA2, 1, 0x10, 0, 0x40, 0x40, 0x48, 0,
-        ];
-        let first = [&snappy[..], &[0x18, 3]].concat();
-        let mut board = Board::default().with(AdvancedKeys, 0, &first);
-        assert!(!has_socd(&mut board, 0).unwrap());
-        let mut board = Board::default().with(AdvancedKeys, 0, &first).with(
-            AdvancedKeys,
-            1 << 16,
-            &SOCD_AND_SNAPPY,
-        );
-        assert!(has_socd(&mut board, 0).unwrap());
-    }
-
-    #[test]
-    fn a_profile_tells_its_actuation_point_and_rapid_trigger() {
-        use Command::*;
-        // 1.0 mm without rapid trigger, from the same board.
-        let one = [0x0A, 8, 0x08, 0x80, 0xA0, 0x01, 0x10, 0x01, 0x18, 0x00];
-        let board = || {
-            Board::default()
-                .with(ProfileLooks, 1, b"\x0a\x04Work")
-                .with(ProfileKeys, 1, &one)
-        };
-        let told = |mut board: Board| read_profile(&mut board, 1).unwrap().summary();
-        let tikken = [0x12, 2, 8, 1];
-        assert_eq!(
-            told(board().with(Switches, 0, &tikken)),
-            "Work \u{b7} 1.0 mm"
-        );
-        // Rapid trigger with another way up than down: 0.1 mm and 0.4 mm.
-        let two = [
-            0x0A, 14, 0x08, 0x80, 0xA0, 0x01, 0x18, 0x01, 0x20, 0x9A, 0x83, 0x01, 0x40, 0xE6, 0x8C,
-            0x01,
-        ];
-        let two = board().with(ProfileKeys, 1, &two);
-        assert_eq!(
-            told(two.with(Switches, 0, &tikken)),
-            "Work \u{b7} 1.0 mm \u{b7} RT \u{2193}0.1 \u{2191}0.4 mm"
-        );
-        let some = board().with(OwnRapidTrigger, 1, &[0x0A, 2, 0x18, 1]);
-        assert_eq!(told(some), "Work \u{b7} RT some keys", "unknown switches");
-        assert_eq!(told(Board::default()), "P2");
-        assert_eq!(hundredths(128, 400), Some(201), "older firmware");
-        assert_eq!(hundredths(0x99B3, 400), None);
     }
 
     /// What a 60HE V2 with firmware 2.15 answered.
@@ -811,35 +792,55 @@ mod tests {
         bytes.map(|[a, b]| (a << 4 | b) as u8).collect()
     }
 
-    #[test]
-    fn the_colours_of_the_user_go_before_what_the_keys_do() {
+    /// A board with the captured colours and map, on profile 0.
+    fn real_board() -> Board {
         use Command::*;
-        let mut board = Board::default()
+        Board::default()
             .with(ActiveProfile, 0, &[0, 0])
-            .with(LayerColours, 0x100, &body(REAL_COLOURS[0]))
-            .with(LayerColours, 0x1_0100, &body(REAL_COLOURS[1]))
-            .with(GlobalBindings, GLOBAL_FN, &body(REAL[1]));
-        let layer = read(&mut board).unwrap();
-        assert_eq!(board.asked.len(), 3, "the key map is not needed");
+            .with(LayerColours, UPPER, &body(REAL_COLOURS[0]))
+            .with(LayerColours, LOWER, &body(REAL_COLOURS[1]))
+            .with(ProfileBindings, 0, &[])
+            .with(ProfileBindings, PROFILE_FN, &[])
+            .with(GlobalBindings, GLOBAL, &body(REAL[0]))
+            .with(GlobalBindings, GLOBAL_FN, &body(REAL[1]))
+    }
+
+    #[test]
+    fn a_key_with_a_colour_gets_it_and_another_bound_one_that_of_what_it_does() {
+        let layer = read(&mut real_board()).unwrap();
         let at = |cell| layer.iter().find(|l| l.0 == cell).map(|l| l.1);
         let colour = |r, g, b| Some(FnLight::Colour(Rgb::new(r, g, b)));
         assert_eq!(at((2, 9)), colour(255, 255, 0), "profile 1");
         assert_eq!(at((3, 7)), colour(0, 0, 255), "previous track");
         assert_eq!(at((4, 8)), colour(0, 255, 0), "mute");
         assert_eq!(at((5, 1)), colour(255, 0, 0), "the key lock");
-        assert_eq!(at((3, 6)), None, "a heart, without a colour");
-        assert_eq!(at((2, 13)), None, "Shift + Insert, without one");
+        assert_eq!(at((3, 6)), Some(FnLight::Use(FnUse::Text)), "a heart");
+        assert_eq!(
+            at((2, 13)),
+            Some(FnLight::Use(FnUse::Other)),
+            "Shift + Insert"
+        );
     }
 
     #[test]
-    fn a_profile_without_colours_lights_nothing() {
+    fn both_halves_of_the_colours_are_read_and_a_profile_without_any_keeps_its_keys() {
         use Command::*;
-        let profile = 2 | 1 << 24;
-        let mut board = Board::default()
-            .with(ActiveProfile, 0, &[2, 1])
-            .with(LayerColours, profile | 0x100, &[])
-            .with(GlobalBindings, GLOBAL_FN, &body(REAL[1]));
-        assert_eq!(read(&mut board).unwrap(), []);
+        // Profile 2, one linked to a program; its maps are those for all.
+        let (colours, map) = (2 | 1 << 24, 2 | 1 << 8);
+        let board = |upper: &[u8], lower: &[u8]| {
+            Board::default()
+                .with(ActiveProfile, 0, &[2, 1])
+                .with(LayerColours, colours | UPPER, upper)
+                .with(LayerColours, colours | LOWER, lower)
+                .with(ProfileBindings, map, &[])
+                .with(ProfileBindings, map | PROFILE_FN, &[])
+                .with(GlobalBindings, GLOBAL, &body(REAL[0]))
+                .with(GlobalBindings, GLOBAL_FN, &body(REAL[1]))
+        };
+        assert_eq!(read_uses(&mut board(&[], &[])).unwrap().len(), 44);
+        let green = colour_form(&[&[0x07E0]]);
+        let layer = read(&mut board(&[], &green)).unwrap();
+        assert!(layer.contains(&((3, 0), FnLight::Colour(Rgb::new(0, 255, 0)))));
     }
 
     #[test]
@@ -907,8 +908,8 @@ mod tests {
         use Command::*;
         let mut board = Board::default()
             .with(ActiveProfile, 0, &[0])
-            .with(ProfileBytes, 0, &message(&[vec![27, 1, 255]]))
-            .with(ProfileBytes, PROFILE_FN, &message(&[vec![55, 196, 255]]));
+            .with(ProfileBytes, 0, &old_form(&[&[27, 1, 255]]))
+            .with(ProfileBytes, PROFILE_FN, &old_form(&[&[55, 196, 255]]));
         assert_eq!(
             read_uses(&mut board).unwrap(),
             [((0, 0), FnUse::Function), ((0, 1), FnUse::Volume)]
@@ -916,13 +917,80 @@ mod tests {
     }
 
     #[test]
-    fn a_board_that_knows_neither_form_or_answers_nonsense_is_an_error() {
+    fn a_map_that_is_not_there_is_not_an_empty_one() {
         use Command::*;
-        let kind = |e: io::Error| e.kind();
+        let fn_map = new_form(&[&[0x3A01]]);
+        let on_profile = || Board::default().with(ActiveProfile, 0, &[0, 0]);
+        for mut board in [
+            on_profile(),
+            // The profile has none of its own, and the one for all is not supported, or empty.
+            on_profile().with(ProfileBindings, PROFILE_FN, &[]),
+            on_profile().with(ProfileBindings, PROFILE_FN, &[]).with(
+                GlobalBindings,
+                GLOBAL_FN,
+                &[],
+            ),
+            // Nor is there one of the layer without `Fn`.
+            on_profile().with(ProfileBindings, PROFILE_FN, &fn_map),
+        ] {
+            let error = read(&mut board).map_err(|e| e.kind());
+            assert_eq!(error, Err(io::ErrorKind::Unsupported));
+        }
+    }
+
+    #[test]
+    fn two_answers_that_are_the_same_are_not_taken_at_once() {
+        use Command::*;
+        let (with_fn, without) = (new_form(&[&[0x3A01]]), new_form(&[&[0x0401]]));
+        let red = colour_form(&[&[0xF800]]);
+        let blue = colour_form(&[&[0x001F]]);
+        let mut board = Board::default()
+            .with(ActiveProfile, 0, &[0, 0])
+            .with(LayerColours, UPPER, &red)
+            // The upper half once more, then the lower one.
+            .with(LayerColours, LOWER, &red)
+            .with(LayerColours, LOWER, &blue)
+            .with(ProfileBindings, PROFILE_FN, &with_fn)
+            .with(ProfileBindings, 0, &with_fn)
+            .with(ProfileBindings, 0, &without);
+        let colour = |r, b| FnLight::Colour(Rgb::new(r, 0, b));
         assert_eq!(
-            read(&mut Board::default()).map_err(kind),
-            Err(io::ErrorKind::Unsupported)
+            read(&mut board).unwrap(),
+            [((0, 0), colour(255, 0)), ((3, 0), colour(0, 255))]
         );
+    }
+
+    #[test]
+    fn a_part_that_is_not_answered_leaves_the_other() {
+        use Command::*;
+        let failing = |command: Command, kind| Board {
+            fails: Some((command as u8, kind)),
+            ..real_board()
+        };
+        let late = io::ErrorKind::TimedOut;
+        let layer = read(&mut failing(LayerColours, late)).unwrap();
+        assert!(layer.iter().all(|l| matches!(l.1, FnLight::Use(_))));
+        assert_eq!(layer.len(), 44, "the bindings");
+        let layer = read(&mut failing(ProfileBindings, late)).unwrap();
+        assert!(layer.iter().all(|l| matches!(l.1, FnLight::Colour(_))));
+        assert!(!layer.is_empty(), "the colours");
+        // Called off is no such failure.
+        for command in [LayerColours, ProfileBindings] {
+            let off = read(&mut failing(command, io::ErrorKind::Interrupted));
+            assert_eq!(off.map_err(|e| e.kind()), Err(io::ErrorKind::Interrupted));
+        }
+    }
+
+    #[test]
+    fn a_layer_read_while_the_profile_changes_is_dropped() {
+        use Command::*;
+        let mut board = real_board().with(ActiveProfile, 0, &[1, 0]);
+        assert!(read(&mut board).is_err());
+    }
+
+    #[test]
+    fn a_board_that_answers_nonsense_is_an_error() {
+        use Command::*;
         let board = |body: &[u8]| {
             Board::default()
                 .with(ActiveProfile, 0, &[0, 0])
@@ -931,28 +999,182 @@ mod tests {
         assert!(read(&mut board(&[0x0A, 200, 1])).is_err());
         let busy = Board {
             status: Some(0x77),
-            ..board(&[])
+            ..real_board()
         };
         assert!(read(&mut { busy }).is_err());
         let cut = Board {
             cut: 1,
-            ..board(&new_form(&[&[0x3A01]]))
+            ..real_board()
         };
         assert!(read(&mut { cut }).is_err());
+        // No profile to ask for: nothing else is asked.
+        for active in [&[][..], &[PROFILES, 0], &[0, 2], &[0, 0, 0]] {
+            let mut board = Board::default().with(ActiveProfile, 0, active);
+            assert!(read(&mut board).is_err(), "{active:?}");
+            assert_eq!(board.asked.len(), 1);
+        }
+        let none = read(&mut Board::default()).map_err(|e| e.kind());
+        assert_eq!(none, Err(io::ErrorKind::Unsupported));
     }
 
     #[test]
-    fn only_questions_are_ever_sent() {
+    fn only_the_sizes_of_the_firmware_are_taken() {
         use Command::*;
-        let all = [
-            ActiveProfile,
-            LayerColours,
-            ProfileBytes,
-            GlobalBytes,
-            ProfileBindings,
-            GlobalBindings,
-        ];
-        assert_eq!(all.map(|c| c as u8), [11, 57, 48, 89, 90, 91]);
+        assert!(fits(ProfileBindings, &new_form(&[])));
+        assert!(fits(LayerColours, &colour_form(&[&[0xFFFF]])));
+        for (command, body) in [
+            (ProfileBindings, sized_form(&[], ROWS - 1, COLUMNS)),
+            (GlobalBindings, sized_form(&[], ROWS, COLUMNS - 1)),
+            (ProfileBytes, message(&vec![vec![255; COLUMNS + 1]; ROWS])),
+            (LayerColours, new_form(&[])),
+            (LayerColours, colour_form(&[&[0x1_0000]])),
+            // A field 0.
+            (ProfileBindings, [&new_form(&[])[..], &[0, 0]].concat()),
+        ] {
+            assert!(!fits(command, &body), "{command:?} {body:?}");
+        }
+        let largest = [&[0xFF; 9][..], &[1]].concat();
+        assert_eq!(varint(&mut &largest[..]), Some(u64::MAX));
+        let too_large = [&[0xFF; 9][..], &[2]].concat();
+        assert_eq!(varint(&mut &too_large[..]), None);
+    }
+
+    /// USB devices and their HID collections, a board that answers on all of them, and what was sent.
+    #[derive(Default)]
+    struct Usb {
+        devices: Vec<(u16, u16)>,
+        collections: Vec<Collection>,
+        board: Board,
+        sent: RefCell<Vec<Vec<u8>>>,
+    }
+
+    /// The system with these devices plugged in.
+    struct Plugged(Rc<Usb>);
+
+    struct Cable {
+        usb: Rc<Usb>,
+        board: Board,
+        queued: Option<Vec<u8>>,
+        now: Duration,
+    }
+
+    impl Wire for Cable {
+        fn now(&self) -> Duration {
+            self.now
+        }
+
+        fn drain(&mut self) -> io::Result<()> {
+            self.queued = None;
+            Ok(())
+        }
+
+        fn send(&mut self, report: &[u8], _: Duration) -> io::Result<()> {
+            self.usb.sent.borrow_mut().push(report.to_vec());
+            self.queued = Some(self.board.report(report));
+            Ok(())
+        }
+
+        fn receive(&mut self, limit: Duration) -> io::Result<Option<Vec<u8>>> {
+            let report = self.queued.take();
+            if report.is_none() {
+                self.now += limit;
+            }
+            Ok(report)
+        }
+    }
+
+    impl Bus for Plugged {
+        type Wire = Cable;
+
+        fn devices(&self) -> io::Result<Vec<(u16, u16)>> {
+            Ok(self.0.devices.clone())
+        }
+
+        fn collections(&self, ids: &[(u16, u16)]) -> io::Result<Vec<Collection>> {
+            let of = self.0.collections.iter().filter(|c| ids.contains(&c.usb));
+            Ok(of.cloned().collect())
+        }
+
+        fn open(&self, _: &Collection) -> io::Result<Cable> {
+            Ok(Cable {
+                usb: Rc::clone(&self.0),
+                board: self.0.board.clone(),
+                queued: None,
+                now: Duration::ZERO,
+            })
+        }
+    }
+
+    /// Devices with these ids, each with a collection of the shape a Wooting takes questions on.
+    fn plugged(ids: &[(u16, u16)]) -> Usb {
+        let hid = FN_INTERFACE.hid;
+        let collection = |&usb: &(u16, u16)| Collection {
+            path: format!("{usb:04x?}"),
+            usb,
+            usage_page: hid.usage_page,
+            usage: hid.usage,
+            input_report: hid.input_report,
+            feature_report: hid.feature_report,
+        };
+        Usb {
+            devices: ids.to_vec(),
+            collections: ids.iter().map(collection).collect(),
+            board: real_board(),
+            ..Usb::default()
+        }
+    }
+
+    /// Reads the layer of the board `asked` names. Whether it worked, and what was sent.
+    fn attempt(usb: Usb, asked: (u16, u16), called_off: bool) -> (bool, Vec<Vec<u8>>) {
+        let usb = Plugged(Rc::new(usb));
+        let called_off = AtomicBool::new(called_off);
+        let mut unsettled = Unsettled::default();
+        let hid = &FN_INTERFACE.hid;
+        let out = exchange(&usb, &mut unsettled, hid, asked, &called_off, read);
+        let sent = usb.0.sent.borrow().clone();
+        (out.is_ok(), sent)
+    }
+
+    #[test]
+    fn only_reads_are_sent_and_only_to_the_one_board_asked_for() {
+        const V2: (u16, u16) = (0x31E3, 0x1340);
+        // The board in a gamepad mode, asked for by the id of its model.
+        let (read, sent) = attempt(plugged(&[(0x31E3, 0x1341)]), V2, false);
+        assert!(read && !sent.is_empty());
+        for report in sent {
+            assert_eq!((report.len(), &report[..3]), (8, &[1, 0xD1, 0xDA][..]));
+            assert!([11, 48, 57, 89, 90, 91].contains(&report[3]), "{report:?}");
+        }
+
+        let none = (false, Vec::<Vec<u8>>::new());
+        let other_vendor = (0x1234, 0x1340);
+        let unknown = (0x31E3, 0x1600);
+        for (ids, asked) in [
+            (vec![other_vendor], other_vendor),
+            (vec![other_vendor], V2),
+            (vec![unknown], unknown),
+            // In firmware update mode.
+            (vec![(0x31E3, 0x134F)], (0x31E3, 0x134F)),
+            (vec![(0x31E3, 0x134F)], V2),
+            (vec![(0x31E3, 0x121F)], (0x31E3, 0x1210)),
+            (vec![(0x03EB, 0x2402)], (0x31E3, 0x1100)),
+            // Two boards of one model.
+            (vec![V2, V2], V2),
+            (vec![V2, (0x31E3, 0x1341)], V2),
+        ] {
+            assert_eq!(attempt(plugged(&ids), asked, false), none, "{ids:04x?}");
+        }
+        for change in [
+            (|c| c.usage_page = 0x1337) as fn(&mut Collection),
+            |c| c.usage = 2,
+            |c| c.input_report = 65,
+            |c| c.feature_report = 9,
+        ] {
+            let mut usb = plugged(&[V2]);
+            change(&mut usb.collections[0]);
+            assert_eq!(attempt(usb, V2, false), none);
+        }
+        assert_eq!(attempt(plugged(&[V2]), V2, true), none, "called off");
     }
 
     #[test]

@@ -10,7 +10,7 @@ use std::{
 };
 
 use led_core::{
-    DeviceId, Frame, KeyId, LayoutStatus, Rgb,
+    BoardEvent, Cells, DeviceId, Frame, KeyId, LayoutStatus, Rgb,
     device::{DeviceEntry, DeviceStatus, Event, LayoutCheckState, Topic},
     devices_file::{DeviceKey, DevicesFile, LayoutSource},
     ipc::{Request, Response},
@@ -18,7 +18,7 @@ use led_core::{
 use platform::system_events::{UsbEvent, UsbId};
 
 use super::{
-    EngineHandle,
+    EngineConfig, EngineHandle,
     devices::DIM,
     fake::{Fake, FakeBoard, FakeFactory, PID, RecordingHost, VID, layout, spawn_engine_with},
     scene::RendererFactory,
@@ -55,18 +55,28 @@ impl Rig {
     /// Like `new`, with a renderer of the test's own instead of `test_renderer`.
     fn with_renderer(boards: Vec<FakeBoard>, renderer: RendererFactory) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        Self::start_with(Fake::new(boards), dir, true, Some(renderer))
+        Self::start_with(Fake::new(boards), dir, true, |config| {
+            config.renderer = renderer;
+        })
+    }
+
+    /// Like `new`, with a sleep mode that counts in `unit`: its fades take a thirtieth of it.
+    fn with_sleep_unit(boards: Vec<FakeBoard>, unit: Duration) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        Self::start_with(Fake::new(boards), dir, true, |config| {
+            config.sleep_unit = unit;
+        })
     }
 
     fn start(fake: Fake, dir: tempfile::TempDir, installed: bool) -> Self {
-        Self::start_with(fake, dir, installed, None)
+        Self::start_with(fake, dir, installed, |_| {})
     }
 
     fn start_with(
         fake: Fake,
         dir: tempfile::TempDir,
         installed: bool,
-        renderer: Option<RendererFactory>,
+        tweak: impl FnOnce(&mut EngineConfig),
     ) -> Self {
         let cfg = dir.path().join("cfg");
         let host = Arc::new(RecordingHost::default());
@@ -77,9 +87,7 @@ impl Rig {
             config.host = host.clone();
             config.held_check = Duration::from_millis(5);
             config.sleep_unit = UNIT;
-            if let Some(renderer) = renderer {
-                config.renderer = renderer;
-            }
+            tweak(config);
         });
         Self {
             engine,
@@ -113,6 +121,33 @@ impl Rig {
         event(UsbId { vid: VID, pid: PID })
     }
 
+    /// The event of the board `key`, with its own product id.
+    fn usb_of(&self, key: &str, event: fn(UsbId) -> UsbEvent) -> UsbEvent {
+        let state = self.fake.state();
+        let pid = state.boards.iter().find(|b| b.key == key).unwrap().pid;
+        event(UsbId { vid: VID, pid })
+    }
+
+    /// What the input window says of the key locks: all of it, for the boards with these product ids, in the round
+    /// the engine asked for last.
+    fn locks(&self, boards: &[(u16, &[(u8, u8)])]) {
+        let round = self.host.needs.lock().unwrap().lock_round;
+        self.locks_of(round, boards);
+    }
+
+    /// [`Self::locks`] as told in `round`.
+    fn locks_of(&self, round: u32, boards: &[(u16, &[(u8, u8)])]) {
+        self.engine.board_event(lock_event(round, boards));
+        self.devices();
+    }
+
+    /// The input window says on which boards `Fn` is held, by their product ids.
+    fn fn_held(&self, pids: &[u16]) {
+        let boards = pids.iter().map(|&pid| (VID, pid)).collect();
+        self.engine.board_event(BoardEvent::Fn { boards });
+        self.devices();
+    }
+
     /// What `present_usb` would list: every plugged fake board.
     fn present(&self) -> Option<Vec<UsbId>> {
         let state = self.fake.state();
@@ -137,13 +172,13 @@ impl Rig {
     /// Returns once the engine has handled the event: the SDK state must not change under a pending event.
     fn plug(&self, key: &str) {
         self.fake.set_plugged(key, true);
-        self.usb_event(Self::usb(UsbEvent::Arrived));
+        self.usb_event(self.usb_of(key, UsbEvent::Arrived));
         self.devices();
     }
 
     fn unplug(&self, key: &str) {
         self.fake.set_plugged(key, false);
-        self.usb_event(Self::usb(UsbEvent::Removed));
+        self.usb_event(self.usb_of(key, UsbEvent::Removed));
         self.devices();
     }
 
@@ -186,6 +221,19 @@ impl Rig {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             std::thread::yield_now();
         }
+    }
+}
+
+fn lock_event(round: u32, boards: &[(u16, &[(u8, u8)])]) -> BoardEvent {
+    let board = |&(pid, places): &(u16, &[(u8, u8)])| {
+        let mut cells = Cells::default();
+        places.iter().for_each(|&at| cells.insert(at));
+        ((VID, pid), cells)
+    };
+    BoardEvent::Locks {
+        round,
+        boards: boards.iter().map(board).collect(),
+        pressed: None,
     }
 }
 

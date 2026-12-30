@@ -1,29 +1,21 @@
 //! The keyboards: the list the daemon keeps, the one in use, the button in the bar, and the pages of the keyboard
 //! screen. What the setup says is in `devices/setup.rs`, its tasks are in `check.rs`, `switches.rs` and `calibrate.rs`.
 
-use std::time::Duration;
-
 use led_core::{
-    BoardProfile, DeviceId, ProfileTrait,
+    DeviceId,
     device::{DeviceEntry, DeviceStatus},
     ipc::Request,
 };
-use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{
     App, Tag,
     area::{Area, on},
     stage::{StageInput, StageView},
 };
-use crate::{
-    Icons, KeyboardPage, KeyboardSpot, KeyboardTrait, KeyboardUi, LedIcons, MainWindow, MenuRow,
-    Screen, devices,
-};
+use crate::{Icons, KeyboardPage, KeyboardSpot, KeyboardUi, MainWindow, MenuRow, Screen, devices};
 
 mod setup;
-
-/// How long another profile is told, like a message without a button.
-const PROFILE_TOLD: Duration = Duration::from_secs(5);
 
 /// The area `keyboard`: `ui/keyboard`, with the button in the bar.
 pub(crate) struct Keyboard;
@@ -34,8 +26,6 @@ pub(crate) struct KeyboardState {
     pub page: KeyboardPage,
     /// The keyboard of the setup, when it is not the one in use: one that cannot be lit.
     pub shown: Option<DeviceId>,
-    /// Ends what is told of another profile.
-    profile_timer: Timer,
 }
 
 impl Area for Keyboard {
@@ -129,7 +119,6 @@ impl App {
             ),
             _ => {}
         }
-        self.tell_profile(&entry);
         {
             let mut s = self.state.borrow_mut();
             match s.devices.iter_mut().find(|d| d.id == entry.id) {
@@ -138,56 +127,6 @@ impl App {
             }
         }
         self.devices_changed();
-    }
-
-    /// Says so when the keyboard in use went to another of its own profiles.
-    fn tell_profile(&self, entry: &DeviceEntry) {
-        let before = self.selected_entry().filter(|d| d.id == entry.id);
-        let before = before.and_then(|d| d.profile);
-        if let (Some(before), Some(now)) = (before, &entry.profile)
-            && before.id != now.id
-        {
-            self.show_profile(now);
-        }
-    }
-
-    fn show_profile(&self, profile: &BoardProfile) {
-        let Some(window) = self.window.upgrade() else {
-            return;
-        };
-        let icons = window.global::<LedIcons<'_>>();
-        let traits = profile.traits().into_iter().map(|(which, text)| {
-            let icon = match which {
-                ProfileTrait::Depth => icons.get_depth(),
-                ProfileTrait::RapidTrigger => icons.get_rapid(),
-                ProfileTrait::Socd => icons.get_socd(),
-                ProfileTrait::Analog => icons.get_gamepad(),
-                ProfileTrait::Tachyon => icons.get_tachyon(),
-            };
-            KeyboardTrait {
-                icon,
-                text: text.into(),
-                marked: which == ProfileTrait::Tachyon,
-            }
-        });
-        let name = match profile.name.as_str() {
-            "" => "Another profile",
-            name => name,
-        };
-        let ui = window.global::<KeyboardUi<'_>>();
-        ui.set_profile_name(name.into());
-        ui.set_profile_traits(ModelRc::new(traits.collect::<VecModel<_>>()));
-        ui.set_profile_said(format!("Profile changed: {}", profile.summary()).into());
-        ui.set_profile_open(true);
-        let weak = self.window.clone();
-        let end = move || {
-            if let Some(window) = weak.upgrade() {
-                window.global::<KeyboardUi<'_>>().set_profile_open(false);
-            }
-        };
-        let state = self.state.borrow();
-        let timer = &state.keyboard.profile_timer;
-        timer.start(TimerMode::SingleShot, PROFILE_TOLD, end);
     }
 
     pub(crate) fn device_removed(&self, id: &DeviceId) {
@@ -213,7 +152,6 @@ impl App {
         }
         self.sync_device_rows();
         self.load_selected_layout();
-        self.legends_changed();
     }
 
     /// Lighting moves to `id`: what belonged to the old keyboard goes.
@@ -305,15 +243,7 @@ impl App {
         let in_use = |d: &&DeviceEntry| selected.as_ref() == Some(&d.id);
         let shown = s.devices.iter().find(in_use).or(s.devices.first());
         let ui = window.global::<KeyboardUi<'_>>();
-        let text = shown.map_or("No keyboard".into(), |d| {
-            // The profile of the board, while it tells it.
-            let profile = d.profile.as_ref().map(led_core::BoardProfile::title);
-            match profile.filter(|name| !name.is_empty()) {
-                Some(profile) => format!("{} \u{b7} {profile}", d.name),
-                None => d.name.clone(),
-            }
-        });
-        ui.set_button_text(text.into());
+        ui.set_button_text(shown.map_or("No keyboard", |d| d.name.as_str()).into());
         ui.set_trouble(shown.is_none_or(|d| !devices::is_usable(d)));
         ui.set_button_rows(ModelRc::new(VecModel::from(rows)));
     }
