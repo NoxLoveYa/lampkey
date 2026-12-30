@@ -226,7 +226,7 @@ fn extended(code: u8) -> Option<KeyId> {
 }
 
 /// Raw Input names Shift, Ctrl and Alt without their side; asked as such, the other side would count as this one.
-fn side_vkey(key: KeyId, vkey: u16) -> u16 {
+pub(crate) fn side_vkey(key: KeyId, vkey: u16) -> u16 {
     match key {
         KeyId::ShiftLeft => 0xA0,
         KeyId::ShiftRight => 0xA1,
@@ -515,8 +515,9 @@ mod imp {
         }
 
         /// The engine asks about the keys it was told are down ([`super::RawInputHandle::check_held`]). For any other
-        /// key down, such as one pressed for the Caps Lock light alone, the window asks by itself, on a timer that
-        /// runs only while there is one.
+        /// key that waits for Raw Input's release, such as one pressed for the Caps Lock light alone, or one let go
+        /// on the board whose copy was dropped, the window asks by itself, on a timer that runs only while there is
+        /// one.
         fn watch_held(&mut self) {
             let wanted = self.merge.raw_keys().any(|key| !self.said.contains(&key));
             if wanted == self.held_timer {
@@ -1576,6 +1577,34 @@ mod imp {
                     key(KeyId::KeyA, Down),
                 ]
             );
+        }
+
+        /// The board reports first, so Raw Input's copy is dropped; an elevated window then takes Raw Input's release.
+        #[test]
+        fn a_lost_release_of_a_dropped_copy_is_found_by_the_window() {
+            use KeyState::{Down, Up};
+            let _one = registration();
+            let (window, _control, seen) = filter_window();
+            with_state(|s| {
+                (s.locked, s.lit) = (false, Some(true));
+                s.asks = Asks {
+                    session_locked: || Some(false),
+                    on_console: || true,
+                    on_default: || true,
+                };
+                s.device_path = |_| Some(PATH.to_owned());
+                s.physical = |_| Some(1);
+                s.merge.open(7, Some(1));
+            });
+            send(&window, WM_BOARD_KEY, 7, 0x04 | BOARD_DOWN);
+            raw(KeyId::KeyA, false);
+            send(&window, WM_BOARD_KEY, 7, 0x04);
+            // Raw Input's release never comes.
+            handle_next(&window, WM_TIMER, WM_TIMER);
+            assert!(no_held_timer(&window), "no key is down any more");
+            raw(KeyId::KeyA, false);
+            let a = |state| Heard::Key(KeyId::KeyA, state);
+            assert_eq!(*seen.borrow(), [a(Down), a(Up), a(Down)]);
         }
 
         #[test]
