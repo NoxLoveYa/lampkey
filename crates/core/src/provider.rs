@@ -224,8 +224,9 @@ pub trait Provider: Send {
         self.write_frame(dev, layout, frame)
     }
 
-    /// Forgets what the boards were last sent, so the next write goes out although it is the same: after a system
-    /// sleep a board may have lost its light without saying so. A provider that skips nothing has nothing to do.
+    /// Called when the PC woke from a system sleep, and only then: a board may have lost its light without saying so.
+    /// Forgets what the boards were last sent, so the next write goes out although it is the same. A provider that
+    /// skips nothing has nothing to do.
     fn forget_sent(&mut self) {}
 
     /// Call after a hotplug event; `devices()` then reflects the new state.

@@ -9,8 +9,8 @@
 //!    arrives, is not unplugged.
 //! 4. After any failed turn the board is closed: `Disconnected`, until it is opened and greeted anew. The bus opens one
 //!    that missed a deadline only after a replug.
-//! 5. [`HidBrand::start`] runs before the first frame on a link, and before the first one after a restore, in a turn of
-//!    its own: never before there is a frame to show.
+//! 5. [`HidBrand::start`] runs before the first frame on a link, and before the first one after a restore or a system
+//!    sleep, in a turn of its own: never before there is a frame to show.
 //! 6. A board that was started or sent light gets its own back on restore, on quit and when the provider is dropped,
 //!    and no other board is written then. What `greet` read is kept for as long as the board stays plugged in, also
 //!    over a failure, so that our own colours are never taken for its light.
@@ -36,8 +36,8 @@ mod tests;
 pub trait HidBrand: Send + 'static {
     /// What [`Self::greet`] read of a board and the other methods need: above all the board's own light. It outlives a
     /// link: after a failed turn of a board that was written, what was read before is kept for the next one. What
-    /// holds for one link only, such as what was last sent, is to be forgotten in [`Self::start`], and no flag here
-    /// says whether a mode is on: `start` is that moment.
+    /// holds for one link only, such as what was last sent, is to be forgotten in [`Self::start`], which a system
+    /// sleep also brings on, and no flag here says whether a mode is on: `start` is that moment.
     type Board: Send + 'static;
 
     /// The boards this brand drives, each under its exact USB id, and the interface that takes their light.
@@ -53,9 +53,9 @@ pub trait HidBrand: Send + 'static {
     fn greet(&self, board: &HidBoard, port: &mut dyn HidPort) -> io::Result<Greeting<Self::Board>>;
 
     /// Readies a board for frames, where they need that: a mode of light that is set once, not with every frame, as a
-    /// board may save it. Called before the first frame on a link and before the first one after `restore`, in a turn
-    /// of its own, so a slow change takes none of the frame's time; never before there is a frame to show. A board on
-    /// which it ran, or failed part way, gets `restore` also when no frame followed.
+    /// board may save it. Called before the first frame on a link and before the first one after `restore` or a system
+    /// sleep, in a turn of its own, so a slow change takes none of the frame's time; never before there is a frame to
+    /// show. A board on which it ran, or failed part way, gets `restore` also when no frame followed.
     fn start(&self, _board: &mut Self::Board, _link: &mut dyn HidLink) -> io::Result<()> {
         Ok(())
     }
@@ -385,6 +385,14 @@ impl<H: HidBrand> Provider for HidProvider<H> {
         self.start(dev)?;
         let seat = find(&mut self.seats, self.id, dev)?;
         seat.write(|board, link| self.brand.show(board, link, layout, frame))
+    }
+
+    /// The PC slept, and a board may have lost all it was sent: for the brand that is a new link, so
+    /// [`HidBrand::start`] runs again before the next frame. What was changed stays to be put back.
+    fn forget_sent(&mut self) {
+        for seat in &mut self.seats {
+            seat.started = false;
+        }
     }
 
     /// [`Self::devices`] looks anew each time.

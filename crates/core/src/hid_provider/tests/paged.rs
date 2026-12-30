@@ -309,6 +309,10 @@ fn the_start_has_a_turn_of_its_own_before_the_first_frame_and_after_a_restore() 
     p.restore(&id).unwrap();
     p.write_frame(&id, &layout, &frame).unwrap();
     assert_eq!(taken(), 3);
+    p.forget_sent();
+    assert_eq!(taken(), 0, "a system sleep writes nothing by itself");
+    p.write_frame(&id, &layout, &frame).unwrap();
+    assert_eq!(taken(), 2);
 }
 
 #[test]

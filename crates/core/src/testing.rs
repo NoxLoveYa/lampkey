@@ -551,6 +551,30 @@ pub fn hid_rules<H: HidBrand, S: Clone + Debug + PartialEq + Send + 'static>(
         "written after a missed deadline"
     );
 
+    // The PC slept: the keyboard may have lost all it was sent, and nothing says so.
+    let mut rig = Rig::new(brand(), stand, &stand.known);
+    let id = rig.keyboard().id;
+    rig.lit(&id);
+    let shown = rig.bus.board(PORT);
+    let sets = rig.mode_sets();
+    rig.bus.change(PORT, |board| *board = stand.known.clone());
+    rig.provider.forget_sent();
+    rig.light(&id, LIT).expect("the frame goes to the keyboard");
+    assert_eq!(
+        rig.bus.board(PORT),
+        shown,
+        "the same frame shows something else after a system sleep: what start readies or forgets is missing"
+    );
+    for _ in 0..FRAMES {
+        rig.light(&id, LIT).expect("the frame goes to the keyboard");
+    }
+    assert!(
+        rig.mode_sets() <= 2 * sets,
+        "a system sleep set the mode of light more often than a new link does: set it in start"
+    );
+    rig.provider.restore(&id).expect("its own light goes back");
+    rig.own_light("after a system sleep");
+
     // A firmware the brand never saw.
     let mut rig = Rig::new(brand(), stand, &stand.unknown);
     let listed = rig.provider.devices().expect("the list");

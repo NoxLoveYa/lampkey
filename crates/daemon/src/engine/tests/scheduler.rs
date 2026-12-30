@@ -1816,6 +1816,25 @@ fn after_the_pc_slept_the_frame_goes_out_again() {
     assert_eq!(r.fake.state().forgotten, 1, "also past what was last sent");
 }
 
+/// A brand may set its board's mode of light anew after it, which a board may save.
+#[test]
+fn nothing_but_a_system_sleep_forgets_what_was_sent() {
+    let r = one_board();
+    for event in [
+        PowerEvent::SessionLocked,
+        PowerEvent::SessionUnlocked,
+        PowerEvent::DisplayOff,
+        PowerEvent::DisplayOn,
+    ] {
+        r.engine.power(event);
+    }
+    sleeping(&r, 0, 1);
+    r.engine.pass(UNIT);
+    assert_eq!(r.req(Request::SetLight(false)), Response::Ok);
+    assert_eq!(r.req(Request::SetLight(true)), Response::Ok);
+    assert_eq!(r.fake.state().forgotten, 0);
+}
+
 #[test]
 fn after_the_pc_slept_a_test_pattern_goes_out_again() {
     let check = Rig::new(vec![board("A", "ansi", LayoutStatus::Guessed)]);
