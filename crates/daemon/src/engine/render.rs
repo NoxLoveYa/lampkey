@@ -595,20 +595,35 @@ impl Engine {
         }
     }
 
-    /// The session locked, the display went off, and their opposites.
+    /// A board may have lost its frame in a system sleep with USB saying nothing: every frame goes out once more.
+    fn send_again(&mut self) {
+        for slot in &mut self.slots {
+            if let Some(provider) = slot.provider() {
+                provider.forget_sent();
+            }
+        }
+        for live in self.devices.iter_mut().filter_map(|d| d.live.as_mut()) {
+            live.unsent |= live.frame.is_some();
+        }
+    }
+
+    /// The session locked, the display went off, their opposites, and the PC woke from sleep.
     pub(super) fn on_power(&mut self, event: platform::system_events::PowerEvent) {
         use platform::system_events::PowerEvent::*;
+        // Windows says "on" also as it dims the screen.
+        let was_off = self.pause.display_off;
         match event {
             SessionLocked => self.pause.locked = true,
             SessionUnlocked => self.pause.locked = false,
             DisplayOff => self.pause.display_off = true,
             DisplayOn => self.pause.display_off = false,
+            Resumed => self.send_again(),
         }
         let settings = self.profiles.settings();
         let wakes = match event {
             SessionUnlocked => settings.wake_unlock,
-            DisplayOn => settings.wake_screen,
-            SessionLocked | DisplayOff => false,
+            DisplayOn => settings.wake_screen && was_off,
+            SessionLocked | DisplayOff | Resumed => false,
         };
         if wakes {
             self.sleep.seen(Instant::now(), None);

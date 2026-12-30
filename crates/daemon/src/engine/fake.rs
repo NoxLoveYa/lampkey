@@ -222,6 +222,8 @@ pub struct FakeState {
     pub drop_writes: u32,
     /// Providers dropped: the library would be unmapped each time.
     pub dropped: u32,
+    /// Times the provider was told to forget what it had sent.
+    pub forgotten: u32,
 }
 
 /// The test's view of the provider the engine drives.
@@ -347,6 +349,10 @@ impl Provider for FakeProvider {
         frame: &[Rgb],
     ) -> Result<(), ProviderError> {
         self.record(dev, layout, frame, true)
+    }
+
+    fn forget_sent(&mut self) {
+        self.fake.state().forgotten += 1;
     }
 
     fn rescan(&mut self) -> Result<(), ProviderError> {

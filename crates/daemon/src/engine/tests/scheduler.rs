@@ -952,6 +952,24 @@ fn a_resting_keyboard_gets_the_sleep_light_in_one_still_write() {
     assert!(r.fake.writes_to("A").iter().skip(from).all(|w| !w.still));
 }
 
+#[test]
+fn a_screen_that_only_dimmed_does_not_wake_the_keyboard() {
+    let r = asleep(|s| s.wake_screen = true);
+    // Windows says "on" as it dims the screen: it was never off.
+    r.engine.power(PowerEvent::DisplayOn);
+    assert!(!r.engine.armed());
+}
+
+#[test]
+fn after_the_pc_slept_the_frame_goes_out_again() {
+    let r = one_board();
+    let (look, from) = (r.colors("A"), writes(&r));
+    r.engine.power(PowerEvent::Resumed);
+    r.engine.armed();
+    assert_eq!(frames(&r, from), [look]);
+    assert_eq!(r.fake.state().forgotten, 1, "also past what was last sent");
+}
+
 // --- pausing --------------------------------------------------------------------------------------------------------------
 
 #[test]
