@@ -506,12 +506,13 @@ mod imp {
 
     use super::{Heard, KeyNeeds, key_from_scan};
     use crate::{
+        hid::interface::present_hid,
         key_merge::KeyMerge,
         physical_device::{self, PhysicalDevice},
         system_events::{self, PowerEvent, parse_hid_path},
         vendor_keys::{
             Interfaces,
-            imp::{Boards, Locked, Opener, Report, Stroke, log_lost, open_device, present_hid},
+            imp::{Boards, Locked, Opener, Report, Stroke, log_lost, open_device},
             key_from_usage,
         },
     };

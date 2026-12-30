@@ -11,7 +11,7 @@ fn is_usb_device(instance_id: &str) -> bool {
 }
 
 #[cfg(windows)]
-pub(crate) use imp::of_interface;
+pub(crate) use imp::{arrived, of_interface};
 
 #[cfg(windows)]
 mod imp {
@@ -20,13 +20,33 @@ mod imp {
     use widestring::{U16CStr, U16CString};
     use windows_sys::Win32::Devices::{
         DeviceAndDriverInstallation::{
-            CM_Get_Device_IDW, CM_Get_Device_Interface_PropertyW, CM_Get_Parent,
-            CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CR_SUCCESS, MAX_DEVICE_ID_LEN,
+            CM_Get_DevNode_PropertyW, CM_Get_Device_IDW, CM_Get_Device_Interface_PropertyW,
+            CM_Get_Parent, CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CR_SUCCESS,
+            MAX_DEVICE_ID_LEN,
         },
-        Properties::DEVPKEY_Device_InstanceId,
+        Properties::{DEVPKEY_Device_InstanceId, DEVPKEY_Device_LastArrivalDate},
     };
 
     use super::{PhysicalDevice, is_usb_device};
+
+    /// When the device last arrived, as a `FILETIME`: later after each replug.
+    pub(crate) fn arrived(device: PhysicalDevice) -> Option<u64> {
+        let mut time = [0u8; 8];
+        let mut size = time.len() as u32;
+        let mut kind = 0;
+        // SAFETY: `time` has `size` bytes; the other pointers are valid for the call.
+        let got = unsafe {
+            CM_Get_DevNode_PropertyW(
+                device,
+                &DEVPKEY_Device_LastArrivalDate,
+                &mut kind,
+                time.as_mut_ptr(),
+                &mut size,
+                0,
+            )
+        };
+        (got == CR_SUCCESS).then(|| u64::from_le_bytes(time))
+    }
 
     /// A device instance id with its NUL.
     type Id = [u16; MAX_DEVICE_ID_LEN as usize + 1];

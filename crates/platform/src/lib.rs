@@ -3,6 +3,7 @@
 pub mod autostart;
 pub mod carry_over;
 pub mod dialog;
+pub mod hid;
 pub mod instance;
 pub mod ipc;
 pub mod key_locks;
