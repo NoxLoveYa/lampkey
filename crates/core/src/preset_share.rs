@@ -10,6 +10,7 @@ use crate::{
     key::KeyId,
     preset::{Kind, LayoutRef, Meta, ONLINE_PRESET_LIMIT, Preset, PresetError},
     profile_file::schema_for,
+    text::is_unseen,
 };
 
 /// The empty form; `title` and `preset` are added to it.
@@ -36,10 +37,54 @@ pub enum ShareLink {
     Paste { url: String, text: String },
 }
 
-/// The link that shares `preset`, or why the bot would refuse it: it must pass [`Preset::validate_for_sharing`],
-/// must not name Lampkey as its author and its file must fit [`ONLINE_PRESET_LIMIT`].
+/// `preset` as it is shared: the layers that show, and no layout when the ones left out were the only ones that
+/// named keys. A layer that is switched off or has no strength would travel unseen, and unchecked for flashes.
+pub fn for_sharing(preset: &Preset) -> Preset {
+    let mut shared = preset.clone();
+    shared.layers.retain(Layer::is_active);
+    if shared.used_keys().is_empty() {
+        shared.layout = None;
+    }
+    shared
+}
+
+/// The first text of `preset` that holds a character nobody can see ([`is_unseen`]): which one, and the character.
+pub fn hidden_text(preset: &Preset) -> Option<(&'static str, char)> {
+    let meta = &preset.meta;
+    let layout = preset.layout.as_ref().and_then(|l| l.name.as_deref());
+    let mut texts = vec![
+        ("name", preset.name.as_str()),
+        ("author", meta.author.as_deref().unwrap_or_default()),
+        (
+            "description",
+            meta.description.as_deref().unwrap_or_default(),
+        ),
+        ("keyboard name", layout.unwrap_or_default()),
+    ];
+    texts.extend(
+        preset
+            .layers
+            .iter()
+            .map(|l| ("layer name", l.name.as_str())),
+    );
+    texts.into_iter().find_map(|(what, text)| {
+        let hidden = text.chars().find(|&c| c != '\n' && is_unseen(c))?;
+        Some((what, hidden))
+    })
+}
+
+/// The link that shares [`for_sharing`] of `preset`, or why the bot would refuse it: something of it must show, it
+/// must pass [`Preset::validate_for_sharing`], hold no [`hidden_text`], not name Lampkey as its author and its
+/// file must fit [`ONLINE_PRESET_LIMIT`].
 pub fn share_link(preset: &Preset) -> Result<ShareLink, PresetError> {
+    let preset = &for_sharing(preset);
+    if preset.layers.is_empty() {
+        return Err(PresetError::NothingShown);
+    }
     preset.validate_for_sharing()?;
+    if let Some((what, c)) = hidden_text(preset) {
+        return Err(PresetError::HiddenText(what, u32::from(c)));
+    }
     if preset
         .meta
         .author
@@ -255,7 +300,6 @@ mod tests {
                     opacity: 0.25,
                     blend: BlendMode::Add,
                     brightness: 0.75,
-                    enabled: false,
                     mask: Some([KeyId::KeyW].into()),
                     ..Layer::new(EffectSpec::Paint {
                         keys: [(KeyId::KeyW, Rgb::WHITE)].into(),
@@ -331,6 +375,53 @@ mod tests {
             login_link_len("https://a/%22"),
             LOGIN_URL.len() + "https%3A%2F%2Fa%2F%2522".len()
         );
+    }
+
+    fn shared(preset: &Preset) -> Preset {
+        let ShareLink::Filled { url } = share_link(preset).unwrap() else {
+            panic!("fits");
+        };
+        Preset::parse(&parameters(&url)[1].1, ONLINE_PRESET_LIMIT).unwrap()
+    }
+
+    #[test]
+    fn what_does_not_show_is_not_shared() {
+        let mut preset = full();
+        // The painted layer goes, and with it the only keys: the layout goes too.
+        preset.layers[0].enabled = false;
+        let back = shared(&preset);
+        assert_eq!(back.layers, preset.layers[1..]);
+        assert_eq!(back.layout, None);
+        preset.layers[0].enabled = true;
+        preset.layers[0].opacity = 0.0;
+        assert_eq!(shared(&preset).layers.len(), 1);
+        preset.layers[1].enabled = false;
+        assert!(matches!(
+            share_link(&preset),
+            Err(PresetError::NothingShown)
+        ));
+    }
+
+    #[test]
+    fn a_character_nobody_sees_gets_no_link_in_any_text() {
+        type Edit = fn(&mut Preset, String);
+        let edits: [(&str, Edit); 5] = [
+            ("name", |p, t| p.name = t),
+            ("author", |p, t| p.meta.author = Some(t)),
+            ("description", |p, t| p.meta.description = Some(t)),
+            ("keyboard name", |p, t| {
+                p.layout.as_mut().unwrap().name = Some(t)
+            }),
+            ("layer name", |p, t| p.layers[0].name = t),
+        ];
+        for (what, edit) in edits {
+            let mut preset = full();
+            edit(&mut preset, "a\u{034F}b".into());
+            assert!(
+                matches!(share_link(&preset), Err(PresetError::HiddenText(w, 0x34F)) if w == what),
+                "{what}"
+            );
+        }
     }
 
     #[test]
