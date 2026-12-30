@@ -18,7 +18,7 @@ use led_core::{
 use platform::system_events::{UsbEvent, UsbId};
 
 use super::{
-    EngineHandle,
+    EngineConfig, EngineHandle,
     devices::DIM,
     fake::{Fake, FakeBoard, FakeFactory, PID, RecordingHost, VID, layout, spawn_engine_with},
     scene::RendererFactory,
@@ -55,18 +55,28 @@ impl Rig {
     /// Like `new`, with a renderer of the test's own instead of `test_renderer`.
     fn with_renderer(boards: Vec<FakeBoard>, renderer: RendererFactory) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        Self::start_with(Fake::new(boards), dir, true, Some(renderer))
+        Self::start_with(Fake::new(boards), dir, true, |config| {
+            config.renderer = renderer;
+        })
+    }
+
+    /// Like `new`, with a sleep mode that counts in `unit`: its fades take a thirtieth of it.
+    fn with_sleep_unit(boards: Vec<FakeBoard>, unit: Duration) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        Self::start_with(Fake::new(boards), dir, true, |config| {
+            config.sleep_unit = unit;
+        })
     }
 
     fn start(fake: Fake, dir: tempfile::TempDir, installed: bool) -> Self {
-        Self::start_with(fake, dir, installed, None)
+        Self::start_with(fake, dir, installed, |_| {})
     }
 
     fn start_with(
         fake: Fake,
         dir: tempfile::TempDir,
         installed: bool,
-        renderer: Option<RendererFactory>,
+        tweak: impl FnOnce(&mut EngineConfig),
     ) -> Self {
         let cfg = dir.path().join("cfg");
         let host = Arc::new(RecordingHost::default());
@@ -77,9 +87,7 @@ impl Rig {
             config.host = host.clone();
             config.held_check = Duration::from_millis(5);
             config.sleep_unit = UNIT;
-            if let Some(renderer) = renderer {
-                config.renderer = renderer;
-            }
+            tweak(config);
         });
         Self {
             engine,

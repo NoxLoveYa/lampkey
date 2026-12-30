@@ -4,7 +4,10 @@
 //! decides what is needed of the keys. The only timer the engine owns besides the USB retry is the earliest due
 //! time of a scene that moves, by its effect or by the sleep mode's fade; a static profile has none.
 
-use std::time::{Duration, Instant};
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 
 use led_core::{
     BoardEvent, DeviceId, KeyEvent, KeyId, KeyState, Profile, device::Event, settings::SleepEffect,
@@ -13,10 +16,17 @@ use platform::raw_input::KeyNeeds;
 
 use super::{
     Engine, Sleep,
-    devices::send_frame,
+    devices::{Live, send_frame, show_again},
     scene::{REACTIVE_FPS, Scene, interval},
     sleep,
 };
+
+/// Between the tries to leave a board lit: few and short, as this also runs at log off.
+const LEAVE_WAITS: [Duration; 3] = [
+    Duration::from_millis(20),
+    Duration::from_millis(50),
+    Duration::from_millis(100),
+];
 
 impl Engine {
     /// The engine clock: time since the engine started. `FrameCtx::t` and `KeyEvent::t` use it.
@@ -136,15 +146,59 @@ impl Engine {
     }
 
     /// For a daemon that leaves the boards as they are: nothing would wake one left dim or dark, so the look goes
-    /// out once at full light.
+    /// out at full light, and again after a short wait to a board that did not take it.
     pub(super) fn leave_lit(&mut self) {
         self.sleep.full_at_once();
-        // Also a board still waiting for room to take the end of a fade.
+        // Also a board still waiting for room to take the end of a fade, and one that did not take that end.
         let revision = self.sleep.revision();
-        let behind = self.scenes.iter().filter(|(_, s)| s.lit != revision);
+        let behind = |id: &DeviceId, scene: &Scene| {
+            let dev = self.devices.iter().find(|d| &d.id == id);
+            let lost_fade = dev.is_some_and(|d| {
+                d.wrote.is_some_and(|(_, step)| step) && d.live.as_ref().is_some_and(|l| l.unsent)
+            });
+            scene.lit != revision || lost_fade
+        };
+        let behind = self.scenes.iter().filter(|(id, s)| behind(id, s));
         let ids: Vec<DeviceId> = behind.map(|(id, _)| id.clone()).collect();
-        for id in ids {
-            self.put_scene(&id, true);
+        // Those that can be expected to take it: connected, or lost a moment ago and due to be asked for again.
+        let there = |id: &&DeviceId| {
+            self.devices.iter().any(|d| {
+                let retried = |l: &Live| self.pending.iter().any(|p| p.slot == l.slot);
+                &d.id == *id && (d.connected() || d.live.as_ref().is_some_and(retried))
+            })
+        };
+        let mut owed: Vec<DeviceId> = ids.iter().filter(there).cloned().collect();
+        for id in &ids {
+            self.put_scene(id, true);
+        }
+        let mut waits = LEAVE_WAITS.into_iter();
+        loop {
+            let mut slots = Vec::new();
+            owed.retain(|id| {
+                let dev = self.devices.iter().find(|d| &d.id == id);
+                let Some((dev, live)) = dev.and_then(|d| Some((d, d.live.as_ref()?))) else {
+                    return false;
+                };
+                let failed = live.unsent || !dev.connected();
+                if failed && !slots.contains(&live.slot) {
+                    slots.push(live.slot);
+                }
+                failed
+            });
+            if owed.is_empty() {
+                return;
+            }
+            let Some(wait) = waits.next() else { break };
+            thread::sleep(wait);
+            // As a USB retry does: the provider is asked again for a board that is gone, and the frames go out.
+            for slot in slots {
+                self.refresh_slot(slot, 0);
+            }
+        }
+        for id in owed {
+            log::warn!(
+                "{id}: did not take the look at full light; the keyboard may stay dim or dark"
+            );
         }
     }
 
@@ -182,6 +236,7 @@ impl Engine {
         self.scenes
             .retain(|id, _| devices.iter().any(|d| &d.id == id && d.live.is_some()));
         let layers = self.built.as_deref().unwrap_or(&[]);
+        let revision = self.sleep.revision();
         let mut to_render = Vec::new();
         for dev in &self.devices {
             let Some(live) = &dev.live else { continue };
@@ -189,7 +244,9 @@ impl Engine {
             let scene = match self.scenes.get_mut(&dev.id) {
                 Some(scene) if scene.layout_id == live.layout.id => scene,
                 _ => {
-                    let scene = Scene::new(&live.layout, (self.renderer)(layers));
+                    let mut scene = Scene::new(&live.layout, (self.renderer)(layers));
+                    // It owes the board nothing for the sleep mode's light: its first frame has that as it is.
+                    scene.lit = revision;
                     self.scenes
                         .entry(dev.id.clone())
                         .insert_entry(scene)
@@ -261,9 +318,14 @@ impl Engine {
             return;
         };
         // While the sleep mode's light is on its way, a frame too soon after the last one waits for the next step,
-        // which carries what it had.
+        // which carries what it had; so does one that comes right after the last step.
         let moving = fading || scene.lit != revision;
-        if moving && !stays && scene.connected && scene.wrote_at.is_some_and(|at| now < at + fast) {
+        let soon = dev
+            .wrote
+            .is_some_and(|(at, step)| (moving || step) && at.elapsed() < fast);
+        if soon && !stays && scene.connected {
+            // The board is owed this one: `light_due` sends what there is by then.
+            scene.lit = revision.wrapping_sub(1);
             return;
         }
         (scene.lit, scene.lit_at) = (revision, Some(now));
@@ -292,12 +354,14 @@ impl Engine {
             return;
         }
         live.frame = Some(frame);
-        scene.wrote_at = Some(now);
         let slot = live.slot;
         let Some(provider) = self.slots[slot].provider() else {
             return;
         };
         let was_up = dev.connected();
+        if was_up {
+            dev.wrote = Some((Instant::now(), moving));
+        }
         let sent = send_frame(provider, dev, still);
         if was_up && !dev.connected() {
             self.lost.push(id.clone());
@@ -332,16 +396,18 @@ impl Engine {
             return (None, None);
         };
         let effect = (!self.paused()).then(|| scene.due(normal, fast)).flatten();
-        (effect, self.light_due(scene, fast))
+        let dev = self.devices.iter().find(|d| &d.id == id);
+        let wrote = dev.and_then(|d| d.wrote);
+        let room = wrote.map(|(at, _)| at.saturating_duration_since(self.epoch) + fast);
+        (effect, self.light_due(scene, room))
     }
 
-    /// Every step while the light moves, and once after. No sooner than the board takes another frame.
-    fn light_due(&self, scene: &Scene, fast: Duration) -> Option<Duration> {
+    /// Every step while the light moves, and once after. No sooner than `room`, when the board takes another frame.
+    fn light_due(&self, scene: &Scene, room: Option<Duration>) -> Option<Duration> {
         if self.resting() || !self.sleep.fading() && scene.lit == self.sleep.revision() {
             return None;
         }
         let step = scene.lit_at.map(|at| at + sleep::STEP);
-        let room = scene.wrote_at.map(|at| at + fast);
         Some(step.max(room).unwrap_or_default())
     }
 
@@ -456,10 +522,8 @@ impl Engine {
         if !self.input.needs.any() {
             return;
         }
-        if self.input.needs.activity {
-            self.arm_held_check();
-            self.input.unnamed = true;
-        }
+        // The input window asks about a key it does not name.
+        self.input.unnamed |= self.input.needs.activity;
         self.someone_there(None);
         self.recheck_caps();
     }
@@ -494,16 +558,16 @@ impl Engine {
         !self.input.down.is_empty() || self.input.unnamed
     }
 
-    /// Before a key counts as down: the first one starts the checks.
+    /// Before a key counts as down by name: the first one starts the checks.
     fn arm_held_check(&mut self) {
-        if !self.holding() {
+        if self.input.down.is_empty() {
             self.input.check_at = Some(Instant::now() + self.held_check);
         }
     }
 
-    /// When the keys down are next asked about. `None` while no key is down: nothing is armed for it.
+    /// When the keys down by name are next asked about. `None` while there is none: nothing is armed for it.
     pub(super) fn next_held_check(&self) -> Option<Instant> {
-        self.input.check_at.filter(|_| self.holding())
+        self.input.check_at.filter(|_| !self.input.down.is_empty())
     }
 
     pub(super) fn check_held_keys(&mut self) {
@@ -725,8 +789,22 @@ impl Engine {
                 provider.forget_sent();
             }
         }
-        for live in self.devices.iter_mut().filter_map(|d| d.live.as_mut()) {
+        for dev in &mut self.devices {
+            let connected = dev.connected();
+            let Some(live) = dev.live.as_mut() else {
+                continue;
+            };
             live.unsent |= live.frame.is_some();
+            // A check's key and a calibration's pattern are no frames of a scene: nothing else sends them again.
+            if !connected || live.check.is_none() && live.calibration.is_none() {
+                continue;
+            }
+            let Some(provider) = self.slots[live.slot].provider() else {
+                continue;
+            };
+            if let Err(e) = show_again(provider, dev) {
+                log::warn!("{}: cannot show the pattern again: {e}", dev.id);
+            }
         }
     }
 

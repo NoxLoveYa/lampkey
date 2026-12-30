@@ -9,9 +9,10 @@ use super::{
     super::{
         App, State,
         area::on,
+        layers::ground,
         stage::{Source as Shows, StageView, to_color},
     },
-    card::{Looks, Mark, board_name, facts, getting_text, layers_in_use, needs_text, places_text},
+    card::{Looks, Mark, board_name, facts, getting_text, needs_text, places_text},
     files::Do,
 };
 use crate::{
@@ -21,7 +22,6 @@ use crate::{
     presets::{Entry, Fetch, Source},
     roles,
     sample::with_layout,
-    stack,
 };
 
 /// This many colours have a dot, and this many effects a name; the rest is a number.
@@ -489,9 +489,9 @@ impl App {
             Some(entry) => s.presets.shelf.of(entry, layout).layers.to_vec(),
             None => Vec::new(),
         };
-        // What "Use" would make of it.
+        // The preset alone, not the look on the keyboard: without a base it lies on the dim one of its card.
         if roles::lies_over(&layers) {
-            layers = stack::lay_over(layers_in_use(s), &layers).0;
+            layers.push(ground());
         }
         StageView {
             source: Shows::Layers {

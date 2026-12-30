@@ -227,6 +227,8 @@ pub struct FakeState {
     pub write_error: Option<String>,
     /// The next writes fail with `Disconnected` although the board is plugged in (a USB glitch).
     pub drop_writes: u32,
+    /// The next write of a frame with no light fails in the same way.
+    pub drop_dark: bool,
     /// Providers dropped: the library would be unmapped each time.
     pub dropped: u32,
     /// Times the provider was told to forget what it had sent.
@@ -415,6 +417,10 @@ impl FakeProvider {
         }
         if state.drop_writes > 0 {
             state.drop_writes -= 1;
+            return Err(ProviderError::Disconnected);
+        }
+        if state.drop_dark && frame.iter().all(|&c| c == Rgb::default()) {
+            state.drop_dark = false;
             return Err(ProviderError::Disconnected);
         }
         if let Some(message) = &state.write_error {
