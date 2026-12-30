@@ -7,6 +7,24 @@ use led_core::{
     device::{DeviceEntry, DeviceStatus, SdkOffer},
 };
 
+/// The sentences of the window that name the brand of keyboards Lampkey can light, and the way to ask for another.
+pub mod brand {
+    /// On Lighting, with none there.
+    pub const NONE_FOUND: &str =
+        "No Wooting keyboard found. Lampkey can't light other keyboards yet.";
+    /// In the keyboard setup, with none there.
+    pub const NONE_TO_SET_UP: &str = "No Wooting keyboard found. Plug one in to set it up.";
+    /// The button that opens [`FORM`].
+    pub const TELL_US: &str = "Tell us which one you have";
+    /// The same beside the long line in a narrow window.
+    pub const TELL_US_SHORT: &str = "Tell us which one";
+    /// The form for the owners of other keyboards: `.github/ISSUE_TEMPLATE/test-my-keyboard.yml`.
+    pub const FORM: &str =
+        "https://github.com/NoxLoveYa/lampkey/issues/new?template=test-my-keyboard.yml";
+    /// Under the switches of Settings, Keys: what two of them ask of the keyboard.
+    pub const KEYS_NEED: &str = "The Fn layer and locked keys need a Wooting with recent firmware, and only one of its model connected.";
+}
+
 /// How a keyboard is, in one sentence, and the one thing to do about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {

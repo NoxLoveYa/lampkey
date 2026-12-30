@@ -101,6 +101,8 @@ pub enum Tag {
     AddPreset,
     GetSettings,
     SetSettings,
+    /// `SetLight`: the light of the keyboards, off or on.
+    SetLight,
     /// A request of the vendor SDK flow (`sdk.rs`): its job and which step it was.
     Sdk(crate::sdk::machine::JobId, crate::sdk::machine::Step),
     /// `SetSwitch` (`switches.rs`).
@@ -138,6 +140,7 @@ impl Tag {
             Tag::AddPreset => "add the preset",
             Tag::GetSettings => "read the settings",
             Tag::SetSettings => "save the settings",
+            Tag::SetLight => "switch the light",
             Tag::Sdk(..) => "change the lighting driver",
             Tag::Ask(..) => "do that",
         }
@@ -159,6 +162,7 @@ impl Tag {
                 | Tag::Import
                 | Tag::AddPreset
                 | Tag::SetSettings
+                | Tag::SetLight
                 | Tag::SetOverride(_)
                 | Tag::SetSwitch(_)
         )
@@ -171,6 +175,8 @@ pub type SendFn = Rc<dyn Fn(Request, Tag)>;
 pub(crate) struct State {
     pub devices: Vec<DeviceEntry>,
     pub selected: Option<DeviceId>,
+    /// The light of the keyboards is switched off (`Event::Light`).
+    pub light_off: bool,
     /// Layout and colors of the selected device. The frame is what the stage shows: the daemon's preview frames
     /// while Lighting is open, corrected at once by the brush.
     pub layout: Option<Layout>,
@@ -310,6 +316,7 @@ impl App {
             state: RefCell::new(State {
                 devices: Vec::new(),
                 selected: None,
+                light_off: false,
                 layout: None,
                 frame: None,
                 has_keyboard: false,
@@ -408,6 +415,7 @@ impl App {
             }
             // The tray's "install support" prompt, clicked while this window is open.
             Incoming::Event(Event::OpenInstall { provider }) => self.open_install(&provider),
+            Incoming::Event(Event::Light(on)) => self.light_switched(on),
             Incoming::Closed(why) => {
                 log::info!("daemon closed the pipe ({why}), closing the window");
                 self.flush_drafts();
@@ -475,7 +483,11 @@ impl App {
                 self.sdk_check_due();
             }
             (Tag::Sdk(job, step), Response::Ok) => self.sdk_daemon_replied(job, step, Ok(())),
-            (Tag::SetSettings, Response::Ok) => {}
+            (Tag::SetSettings | Tag::SetLight, Response::Ok) => {}
+            (Tag::SetLight, Response::Applied(message)) => {
+                log::warn!("the light is switched, but {message}");
+                self.show_error(&format!("The light is switched, but {message}"));
+            }
             (tag, other) => log::warn!("unexpected reply to {tag:?}: {other:?}"),
         }
     }

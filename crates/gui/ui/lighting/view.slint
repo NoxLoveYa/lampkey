@@ -1,7 +1,9 @@
 import { Button, ButtonKind, Icons, Dock, Head } from "@nuk/nuk.slint";
+import { Tokens } from "../tokens.slint";
 import { StageScreen } from "../shell/stage.slint";
 import { LightingState, LightingUi } from "state.slint";
 import { Strip } from "strip.slint";
+import { LedIcons } from "../parts/icons.slint";
 
 // Lighting: the look on the keyboard and the strip.
 export component LightingScreen inherits StageScreen {
@@ -15,9 +17,9 @@ export component LightingScreen inherits StageScreen {
             rows: LightingUi.rows;
             picked(i) => { LightingUi.menu-picked(i); }
             sub: LightingUi.sub;
-            sub-icon: LightingUi.trouble ? Icons.alert : "";
+            sub-icon: LightingUi.light-off ? LedIcons.light-off : LightingUi.trouble ? Icons.alert : "";
             sub-strong: LightingUi.trouble;
-            sub-action: LightingUi.sub-action;
+            sub-action: Tokens.narrow ? LightingUi.sub-action-short : LightingUi.sub-action;
             sub-action-clicked => { LightingUi.sub-action-clicked(); }
 
             // An unlit keyboard has nothing to pause.

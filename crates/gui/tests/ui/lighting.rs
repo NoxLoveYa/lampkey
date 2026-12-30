@@ -345,7 +345,10 @@ fn a_preset_of_the_strip_goes_on_the_keyboard_and_can_be_kept() {
     assert_eq!(ui(&c).get_chosen_look(), -1);
     assert_eq!(ui(&c).get_chosen_preset(), 0);
     assert_eq!(ui(&c).get_state(), LightingState::Preset);
-    assert_eq!(ui(&c).get_sub(), "Preset. Not in My looks yet.");
+    assert_eq!(
+        ui(&c).get_sub(),
+        "It stays on your keyboard. Save it to keep it in My looks."
+    );
     c.pump();
     assert_eq!(ui(&c).get_title().as_str(), presets[0]);
     assert_eq!(names(ui(&c).get_presets()), presets, "the strip stays put");
@@ -447,19 +450,38 @@ fn the_first_run_asks_for_a_look() {
 
 #[test]
 fn trouble_is_told_with_one_way_out() {
-    // No keyboard: the page where one is set up.
+    // No keyboard it can light: the form for the owners of others.
     let c = Ctx::new();
     c.pump();
     assert!(ui(&c).get_trouble());
     assert_eq!(
         ui(&c).get_sub(),
-        "No keyboard connected. Plug one in and this look lights it."
+        "No Wooting keyboard found. Lampkey can't light other keyboards yet."
     );
+    assert_eq!(ui(&c).get_sub_action(), "Tell us which one you have");
+    resize(900, 600);
+    shot_both("lighting-no-keyboard-900x600", &c.window);
+    resize(1100, 700);
     // The strip works on.
     click(&c.window, card(2, 3));
     c.pump();
     assert_eq!(ui(&c).get_title(), "Work");
     assert!(ui(&c).get_trouble());
+    ui(&c).invoke_sub_action_clicked();
+    let form = c.host.links.borrow().last().cloned().unwrap();
+    let file = form.split("template=").nth(1).expect("a form");
+    let forms = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let forms = forms.join("../../.github/ISSUE_TEMPLATE");
+    assert!(forms.join(file).is_file(), "{form}");
+    assert_eq!(nav(&c.window).get_screen(), Screen::Lighting);
+
+    // One it lights is unplugged: the page where it is set up.
+    let c = with_keyboard(DeviceStatus::Disconnected);
+    assert_eq!(
+        ui(&c).get_sub(),
+        "Your keyboard is unplugged. Plug it in and this look lights it."
+    );
+    assert_eq!(ui(&c).get_sub_action(), "Keyboard setup");
     ui(&c).invoke_sub_action_clicked();
     assert_eq!(nav(&c.window).get_screen(), Screen::Keyboard);
 
@@ -482,6 +504,70 @@ fn trouble_is_told_with_one_way_out() {
     );
     assert_eq!(ui(&c).get_sub_action(), "");
     shot_both("lighting-driver", &c.window);
+}
+
+/// The tray switched the light off: every screen says so, and Lighting and the bar switch it on again.
+#[test]
+fn a_light_that_is_off_is_told_and_can_be_switched_on() {
+    let c = with_looks(vec![plain("one", "One", Rgb::new(255, 120, 60))]);
+    let window = &c.window;
+    let keyboard = window.global::<KeyboardUi>();
+    let texts = || -> Vec<String> {
+        let rows = keyboard.get_button_rows();
+        rows.iter().map(|r| r.text.to_string()).collect()
+    };
+    let light = |on| {
+        c.app
+            .handle(Incoming::Event(led_core::device::Event::Light(on)))
+    };
+    settle();
+    let lit = c.picture();
+    let rows = texts();
+
+    light(false);
+    settle();
+    assert_eq!(ui(&c).get_sub(), "The light is off.");
+    assert_eq!(ui(&c).get_sub_action(), "Turn the light on");
+    assert!(ui(&c).get_light_off());
+    assert_eq!(keyboard.get_button_text(), "Wooting 60HE \u{b7} light off");
+    assert_ne!(c.picture(), lit, "the stage is unlit");
+    shot_both("lighting-light-off", window);
+    resize(900, 600);
+    shot_both("lighting-light-off-900x600", window);
+    resize(1100, 700);
+    settle();
+    click(window, (820.0, 26.0));
+    shot("lighting-light-off-menu-dark");
+    press_key(window, Key::Escape);
+    settle();
+    ui(&c).invoke_sub_action_clicked();
+    assert!(c.pump().contains(&Request::SetLight(true)));
+    assert_eq!(ui(&c).get_sub_action(), "");
+    assert_eq!(
+        (keyboard.get_button_text().as_str(), texts()),
+        ("Wooting 60HE", rows)
+    );
+
+    // From any other screen, in the menu of the keyboard. The rows around it still do what they say.
+    light(false);
+    go(window, Screen::Presets);
+    let at = texts()
+        .iter()
+        .position(|t| t == "Turn the light on")
+        .unwrap();
+    keyboard.invoke_button_picked(at as i32);
+    assert!(c.pump().contains(&Request::SetLight(true)));
+    assert_eq!(nav(window).get_screen(), Screen::Presets);
+    light(false);
+    keyboard.invoke_button_picked(at as i32 + 1);
+    assert_eq!(nav(window).get_screen(), Screen::Keyboard);
+    assert!(!c.pump().contains(&Request::SetLight(true)));
+
+    // Without a keyboard that is the news.
+    let c = with_keyboard(DeviceStatus::Disconnected);
+    c.app
+        .handle(Incoming::Event(led_core::device::Event::Light(false)));
+    assert_eq!(ui(&c).get_sub_action(), "Keyboard setup");
 }
 
 #[test]

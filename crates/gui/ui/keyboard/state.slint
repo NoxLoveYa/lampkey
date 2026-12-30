@@ -30,6 +30,8 @@ export global KeyboardUi {
     // The button in the bar: the keyboard in use, or the trouble with it.
     in property <string> button-text: "No keyboard";
     in property <bool> trouble;
+    // The light is switched off.
+    in property <bool> light-off;
     in property <[MenuRow]> button-rows;
     callback button-picked(int);
     // The keyboard's own profile as saved on it, while it tells it: whether it has Tachyon mode on, and all of it on one
