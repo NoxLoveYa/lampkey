@@ -53,7 +53,7 @@ In [`crates/brands/src/lib.rs`](../crates/brands/src/lib.rs), inside `brands!`, 
 - A board is only asked until your `greet` says it knows it. A refused one is never sent light.
 - A frame has one colour for each key of the layout.
 - A failed or late report closes the board. It is opened again and greeted again, but not after a missed time limit: then it must be plugged in again.
-- The board gets its own light back on restore and on quit, and only a board that was written to.
+- The board gets its own light back on restore, and on quit unless the user keeps the colours. A board that was never written to is left as it is.
 - No other part of Lampkey writes to an interface while it is open for light.
 
 ### What you write
@@ -438,9 +438,9 @@ Quit Lampkey first.
 cargo run -p brands --example hw -- acme-hid
 ```
 
-It lists the boards, asks before it lights anything, shows red, green and blue, lights one key at a time by name, and gives the board its own light back. Let it finish: Ctrl+C leaves the light as it is. A DLL brand needs the variable of `library_override` set. No keyboard found? The lines it prints say why. A HID interface of the wrong shape is one reason.
+It lists the boards, asks before it lights anything, shows red, green and blue, lights one key at a time by name, and gives the board its own light back. Let it finish: Ctrl+C leaves the light as it is. A DLL brand needs the variable of `library_override` set. "No keyboard to light"? If it found your id but could not open or greet the board, the lines above say why, such as a HID interface of another shape. If they say nothing, check the ids.
 
-Then `cargo run -p lampkey`, and check by hand: unplug and plug in while lit, sleep the PC and wake it, lock and unlock, quit. After quit the board must show its own light.
+Then `cargo run -p lampkey`, and check by hand: unplug and plug in while lit, sleep the PC and wake it, lock and unlock, quit. With the setting "When Lampkey closes" on "Keyboard's own light" (the default), the board must show its own light after quit.
 
 ## Known limits
 
