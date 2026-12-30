@@ -66,7 +66,8 @@ pub fn profile_name(profile: &BoardProfile) -> &str {
     }
 }
 
-/// What a profile has on, in a few words each on one line; empty when nothing is known to be on.
+/// What a profile has on, in a few words each on one line; empty when nothing is known to be on. It says that this is
+/// what is saved: the board's live state is not read.
 pub fn profile_facts(profile: &BoardProfile) -> String {
     let rapid = match profile.rapid_trigger {
         RapidTrigger::Off => None,
@@ -80,7 +81,10 @@ pub fn profile_facts(profile: &BoardProfile) -> String {
         profile.tachyon.then_some("Tachyon"),
     ];
     let on: Vec<_> = facts.into_iter().flatten().collect();
-    on.join(" \u{b7} ")
+    if on.is_empty() {
+        return String::new();
+    }
+    format!("Saved in Wootility: {}", on.join(" \u{b7} "))
 }
 
 /// Lighting can draw and paint this device: it has a layout and the board answers.

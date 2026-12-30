@@ -17,8 +17,9 @@ const FN_SPACE: u8 = 4;
 const FN_CODE: u8 = 0x09;
 /// The code in it of `Key Lock`: it turns the key at its own place on the main layer off, and on again.
 const LOCK_CODE: u8 = 0x0A;
-/// The codes in it of the four profiles, and of the key that goes through them.
-const PROFILE_CODES: [u8; 5] = [0x03, 0x04, 0x05, 0x06, 0x0E];
+/// The codes in it of the four profiles, of `Mode` (with `Fn` it switches the profile on a Two HE) and of the key that
+/// goes through them.
+const PROFILE_CODES: [u8; 6] = [0x03, 0x04, 0x05, 0x06, 0x08, 0x0E];
 
 /// A key is down when its entry has the actuated bit. Only the plain namespace (0) holds HID usages; advanced keys,
 /// gamepad bindings are other ones and stay with Raw Input. A held `Fn` is reported as [`Usages::FN`], a held key lock
@@ -169,6 +170,11 @@ mod tests {
         let next = after(&entries(&[(0x4A, 0x03, 0), (0x4B, 0x0E, ACTUATED)]), two);
         assert_eq!(held(next), [(2, 11)]);
         assert!(held(after(&report(&[]), two)).is_empty());
+        // The `Mode` key, which with `Fn` switches the profile on a Two HE, held and then let go.
+        let mode = after(&entries(&[(0x0E, 0x08, ACTUATED)]), Usages::default());
+        assert_eq!(held(mode), [(0, 14)]);
+        assert!(list(mode).is_empty(), "it is no key");
+        assert!(held(after(&entries(&[(0x0E, 0x08, 0)]), mode)).is_empty());
     }
 
     #[test]

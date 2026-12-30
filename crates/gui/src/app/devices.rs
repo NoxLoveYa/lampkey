@@ -1,14 +1,14 @@
 //! The keyboards: the list the daemon keeps, the one in use, the button in the bar, and the pages of the keyboard
 //! screen. What the setup says is in `devices/setup.rs`, its tasks are in `check.rs`, `switches.rs` and `calibrate.rs`.
 
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 use led_core::{
     BoardProfile, DeviceId,
     device::{DeviceEntry, DeviceStatus},
     ipc::Request,
 };
-use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model as _, ModelRc, Timer, TimerMode, VecModel};
 
 use super::{
     App, Tag,
@@ -34,12 +34,17 @@ pub(crate) struct KeyboardState {
     /// The keyboard of the setup, when it is not the one in use: one that cannot be lit.
     pub shown: Option<DeviceId>,
     /// Ends the message about a profile.
-    profile_timer: Timer,
+    pub(super) profile_timer: Timer,
+    /// The rows of the menu of the button in the bar. One model for good: a menu on show keeps the rows that stay,
+    /// and the keyboard's focus with them.
+    rows: Rc<VecModel<MenuRow>>,
 }
 
 impl Area for Keyboard {
     fn wire(&self, app: &App, window: &MainWindow) {
         let ui = window.global::<KeyboardUi<'_>>();
+        let rows = app.state.borrow().keyboard.rows.clone();
+        ui.set_button_rows(ModelRc::from(rows));
         on!(app, ui, on_button_picked, |a, i| a
             .keyboard_picked(i as usize));
         on!(app, ui, on_leave, |a| a.leave_task());
@@ -173,6 +178,7 @@ impl App {
     /// The keyboard on the stage told which profile it is on, or that it cannot. The first one since it was shown is
     /// no news.
     pub(super) fn profile_arrived(&self, profile: Option<BoardProfile>) {
+        let withdrawn = profile.is_none();
         let news = {
             let mut s = self.state.borrow_mut();
             if s.profile == profile {
@@ -189,6 +195,8 @@ impl App {
         self.sync_keyboard_button();
         if news {
             self.tell_profile();
+        } else if withdrawn {
+            self.end_profile_message();
         }
     }
 
@@ -224,6 +232,7 @@ impl App {
     }
 
     pub(super) fn end_profile_message(&self) {
+        self.state.borrow().keyboard.profile_timer.stop();
         self.with_keyboard_ui(|ui| ui.set_profile_open(false));
     }
 
@@ -358,7 +367,7 @@ impl App {
         });
         ui.set_button_tip(tip.unwrap_or_default().into());
         ui.set_trouble(shown.is_none_or(|d| !devices::is_usable(d)));
-        ui.set_button_rows(ModelRc::new(VecModel::from(rows)));
+        update_rows(&s.keyboard.rows, rows);
     }
 
     /// The menu of the button in the bar: the keyboards, then the setup. One that cannot be lit yet opens its setup.
@@ -477,5 +486,24 @@ impl App {
             },
             Tag::SetOverride(device),
         );
+    }
+}
+
+/// Makes `model` hold `rows`, touching only those that differ.
+fn update_rows(model: &VecModel<MenuRow>, rows: Vec<MenuRow>) {
+    let old: Vec<_> = model.iter().collect();
+    let front = old.iter().zip(&rows).take_while(|(a, b)| a == b).count();
+    let ends = old[front..].iter().rev().zip(rows[front..].iter().rev());
+    let back = ends.take_while(|(a, b)| a == b).count();
+    let (was, is) = (old.len() - front - back, rows.len() - front - back);
+    for (i, row) in rows.into_iter().skip(front).take(is).enumerate() {
+        if i < was {
+            model.set_row_data(front + i, row);
+        } else {
+            model.insert(front + i, row);
+        }
+    }
+    for _ in is..was {
+        model.remove(front + is);
     }
 }

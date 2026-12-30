@@ -63,8 +63,8 @@ pub enum KeyUse {
 /// on the layer below, is left out.
 pub type KeyMap = Vec<((u8, u8), KeyUse)>;
 
-/// A profile of the keyboard, as its user made it in the vendor's app. Only what the board told: a fact that is
-/// `false` or `Off` is off, or was not told.
+/// A profile of the keyboard, as its user saved it in the vendor's app: a change tried there and not saved is not in
+/// it. Only what the board told: a fact that is `false` or `Off` is off, or was not told.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoardProfile {
     /// The number that `FnInterface::read_profile` gives for it. Two profiles of a board may have one name.
@@ -101,6 +101,8 @@ pub struct KeySetup {
     pub keys: Option<(KeyMap, KeyMap)>,
     /// `None`: that could not be read.
     pub details: Option<BoardProfile>,
+    /// A part failed this time, as opposed to one the board does not have: another try may get it.
+    pub missed: bool,
 }
 
 /// A HID interface of a vendor that answers questions.

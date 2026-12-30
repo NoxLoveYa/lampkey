@@ -1,8 +1,8 @@
 //! What stands on the keys where the user has set them to something else than their caps say, and the profile the
 //! board is on, for the keyboard whose picture the window shows. Its board is asked for both when the window asks for
 //! the labels, then every [`EVERY`] only which profile it is on (also as a key that switches it is let go), and for
-//! both again when that is another one. Nothing is asked while no window shows the keyboard, and what a board told is
-//! kept in memory only, for that window.
+//! both again when that is another one, or once more when a part of them failed. Nothing is asked while no window shows
+//! the keyboard, and what a board told is kept in memory only, for that window.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -31,11 +31,20 @@ struct Watch {
     device: DeviceId,
     map: Option<Map>,
     profile: Option<BoardProfile>,
+    /// The number of the profile the board last said it is on.
+    number: u32,
     asked: Option<Asked>,
     /// The next question is for the keys, not for the profile.
     stale: bool,
+    /// The one more try for a part that failed is taken: no other one until the profile, the window or the board
+    /// changes.
+    retried: bool,
     /// The keys are asked for once more after the question under way, which may have read what is old by now.
     again: bool,
+    /// A key that switches the profile was let go since the question under way was sent: its answer may be old.
+    suspect: bool,
+    /// What was read while such a key was let go: told once the board has said that it is still on that profile.
+    held: Option<KeySetup>,
     next: Instant,
     /// Questions in a row without an answer. At two the map is dropped.
     failures: u8,
@@ -65,17 +74,59 @@ struct Asked {
 }
 
 impl Watch {
+    /// The keys are asked for with the next question, at once.
+    fn read_anew(&mut self, now: Instant) {
+        (self.stale, self.retried, self.held) = (true, false, None);
+        self.next = now;
+    }
+
     /// What the board told may be old: it is dropped, and the keys are asked for again.
     fn outdate(&mut self, now: Instant) {
         (self.map, self.profile, self.asked) = (None, None, None);
-        self.stale = true;
-        self.next = now;
+        self.read_anew(now);
     }
 
     fn failed(&mut self) {
         self.failures = self.failures.saturating_add(1);
         if self.failures >= 2 {
+            // What is dropped is read again.
+            if self.map.is_some() || self.profile.is_some() || self.held.is_some() {
+                (self.stale, self.retried, self.held) = (true, false, None);
+            }
             (self.map, self.profile) = (None, None);
+        }
+    }
+
+    /// Takes what was read of the board, whose layout is `layout`.
+    fn take(&mut self, setup: KeySetup, layout: &Layout) {
+        if setup.profile != self.number {
+            (self.number, self.retried) = (setup.profile, false);
+        }
+        self.stale = setup.missed && !self.retried;
+        self.retried |= setup.missed;
+        self.profile = setup.details;
+        if let Some((keys, with_fn)) = setup.keys {
+            // Later cells win: with `Fn`, what is bound there, else what is without it.
+            let with_fn = [keys.clone(), with_fn].concat();
+            self.map = Some(Map {
+                layout: layout.id.clone(),
+                profile: setup.profile,
+                plain: labels(layout, &keys),
+                with_fn: labels(layout, &with_fn),
+            });
+            self.failures = 0;
+        } else if setup.missed {
+            // They did not come: the map of another profile goes at once, one of the same profile after a second
+            // failure.
+            self.failures = self.failures.saturating_add(1);
+            let keep = self.failures < 2;
+            self.map = self
+                .map
+                .take()
+                .filter(|m| keep && m.profile == setup.profile);
+        } else {
+            // The board has none.
+            (self.map, self.failures) = (None, 0);
         }
     }
 }
@@ -139,6 +190,7 @@ impl Legends {
         let now = self.now();
         if let Some(watch) = &mut self.watch {
             watch.next = now;
+            watch.suspect = watch.asked.is_some();
         }
     }
 
@@ -274,7 +326,8 @@ impl Engine {
                 if matches!(&watch.asked, Some(a) if matches!(a.question, Question::Keys(_))) {
                     watch.again = true;
                 } else {
-                    (watch.asked, watch.stale, watch.next) = (None, true, now);
+                    watch.asked = None;
+                    watch.read_anew(now);
                 }
                 watch.sent = None;
             }
@@ -284,9 +337,13 @@ impl Engine {
                     device,
                     map: None,
                     profile: None,
+                    number: 0,
                     asked: None,
                     stale: true,
+                    retried: false,
                     again: false,
+                    suspect: false,
+                    held: None,
                     next: now,
                     failures: 0,
                     sent: None,
@@ -350,43 +407,36 @@ impl Engine {
         }
         if let Some(asked) = watch.asked.take() {
             let waits = now < asked.at + EXPIRY;
+            let live = self.devices.iter().find(|d| d.id == device);
+            let layout = live.and_then(|d| d.live.as_ref()).map(|live| &live.layout);
             match &asked.question {
                 Question::Profile(answer) => match answer.try_recv() {
                     Ok(profile) => {
                         watch.failures = 0;
-                        let other_map = watch.map.as_ref().is_some_and(|m| m.profile != profile);
-                        if other_map || watch.profile.as_ref().is_some_and(|p| p.id != profile) {
-                            // What is on show is of another profile: one failure drops it.
-                            (watch.stale, watch.failures, watch.next) = (true, 1, now);
+                        match watch.held.take() {
+                            // A key was let go since this was asked: the next answer counts.
+                            Some(setup) if watch.suspect => watch.held = Some(setup),
+                            Some(setup) if setup.profile == profile => {
+                                if let Some(layout) = layout {
+                                    watch.take(setup, layout);
+                                }
+                            }
+                            // What is on show, or was read, is of another profile: one failure drops it.
+                            held if held.is_some() || profile != watch.number => {
+                                watch.read_anew(now);
+                                (watch.number, watch.failures) = (profile, 1);
+                            }
+                            _ => {}
                         }
                     }
                     Err(TryRecvError::Empty) if waits => watch.asked = Some(asked),
                     Err(_) => watch.failed(),
                 },
                 Question::Keys(answer) => match answer.try_recv() {
+                    Ok(setup) if watch.suspect => watch.held = Some(setup),
                     Ok(setup) => {
-                        let live = self.devices.iter().find(|d| d.id == device);
-                        if let Some(live) = live.and_then(|d| d.live.as_ref()) {
-                            watch.profile = setup.details;
-                            if let Some((keys, with_fn)) = setup.keys {
-                                // Later cells win: with `Fn`, what is bound there, else what is without it.
-                                let with_fn = [keys.clone(), with_fn].concat();
-                                watch.map = Some(Map {
-                                    layout: asked.layout.clone(),
-                                    profile: setup.profile,
-                                    plain: labels(&live.layout, &keys),
-                                    with_fn: labels(&live.layout, &with_fn),
-                                });
-                                (watch.stale, watch.failures) = (false, 0);
-                            } else {
-                                // The details came, the keys did not: the map of another profile goes at once, one of
-                                // the same profile after a second failure.
-                                watch.failures = watch.failures.saturating_add(1);
-                                let profile = setup.profile;
-                                let keep = watch.failures < 2;
-                                watch.map =
-                                    watch.map.take().filter(|m| keep && m.profile == profile);
-                            }
+                        if let Some(layout) = layout {
+                            watch.take(setup, layout);
                         }
                     }
                     Err(TryRecvError::Empty) if waits => watch.asked = Some(asked),
@@ -395,11 +445,13 @@ impl Engine {
             }
         }
         if watch.asked.is_none() && mem::take(&mut watch.again) {
-            (watch.stale, watch.next) = (true, now);
+            watch.read_anew(now);
         }
         if watch.asked.is_none() && watch.next <= now {
             watch.next = now + EVERY;
-            let stale = watch.stale || watch.map.is_none();
+            watch.suspect = false;
+            // What is held is told or dropped before anything else is read.
+            let full = watch.stale && watch.held.is_none();
             let dev = self.devices.iter().find(|d| d.id == device);
             let found = dev.and_then(|d| {
                 let live = d.live.as_ref()?;
@@ -409,7 +461,7 @@ impl Engine {
             if let Some((usb, interface, layout)) = found {
                 // `usb` names the model: which id the board has on USB now is for the one who asks to find.
                 let answered = self.fn_queries.waker();
-                let question = if stale {
+                let question = if full {
                     let keys = self.host.read_keys(usb, interface, answered);
                     keys.map(Question::Keys)
                 } else {

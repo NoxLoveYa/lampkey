@@ -444,6 +444,7 @@ fn a_profile_message_lasts_five_seconds_and_belongs_to_the_keyboard_on_show() {
     let ui = window.global::<KeyboardUi<'_>>();
     let shell = window.global::<Shell<'_>>();
     let told = || ui.get_profile_open();
+    let timed = || app.state.borrow().keyboard.profile_timer.running();
     app.devices_listed(vec![keyboard("Mine"), keyboard("Other")]);
     app.go(Screen::Lighting);
 
@@ -469,7 +470,10 @@ fn a_profile_message_lasts_five_seconds_and_belongs_to_the_keyboard_on_show() {
     on("Mine", 1, "Setas");
     assert!(told() && ui.get_tachyon());
     assert_eq!(ui.get_profile_name(), "Setas");
-    assert_eq!(ui.get_profile_facts(), "SOCD \u{b7} Tachyon");
+    assert_eq!(
+        ui.get_profile_facts(),
+        "Saved in Wootility: SOCD \u{b7} Tachyon"
+    );
     assert_eq!(ui.get_button_text(), "Mine \u{b7} Setas");
     pass(4900);
     assert!(told());
@@ -484,7 +488,7 @@ fn a_profile_message_lasts_five_seconds_and_belongs_to_the_keyboard_on_show() {
 
     // A dialog ends it, and nothing is said over one, nor over a layout check.
     shell.invoke_veiled(true);
-    assert!(!told());
+    assert!(!told() && !timed());
     on("Mine", 2, "Racing");
     assert!(!told());
     shell.invoke_veiled(false);
@@ -492,6 +496,16 @@ fn a_profile_message_lasts_five_seconds_and_belongs_to_the_keyboard_on_show() {
     on("Mine", 1, "Setas");
     assert!(!told());
     app.set_page(KeyboardPage::Setup);
+
+    // The keyboard can no longer say which profile it is on: the message about it goes with it.
+    on("Mine", 0, "Work");
+    assert!(told());
+    app.handle(Incoming::Event(Event::Labels {
+        device: DeviceId("Mine".into()),
+        labels: Default::default(),
+        profile: None,
+    }));
+    assert!(!told() && !timed());
 
     // Another keyboard: the message and what was known of the one before are gone.
     on("Mine", 2, "Racing");

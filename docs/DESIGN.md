@@ -61,7 +61,7 @@ colours the drawn keyboard shares with them.
 | Part | 1100x700 | 900x600 | Content |
 |---|---|---|---|
 | Bar | 52 | 52 | word mark, nav (Lighting, Presets, My looks), right: keyboard name with menu, settings, window buttons 44 wide |
-| Keyboard name in the bar | | while the keyboard tells its profile: "name · profile", cut with dots; behind it a "Tachyon" pill (24 high, r 8, `tone`) while that mode is on. The tooltip and a row of the menu have the profile and what it has on; picking the row shows the message again |
+| Keyboard name in the bar | | while the keyboard tells its profile: "name · profile", cut with dots; behind it a "Tachyon" pill (24 high, r 8, `tone`) while the profile has that mode saved as on, with the tooltip "Tachyon is on in this profile, as saved in Wootility". The tooltip of the button and a row of the menu have the profile and what it has saved as on ("Saved in Wootility: …"); picking the row shows the message again |
 | Head | 80 (96 on pages) | 64 (80) | h1 + sub-line left, actions right |
 | Stage | what is left: 372 high | 312 high | keyboard, centred |
 | Dock | 196, padding 20 | 172, padding 14 | the only part that differs per screen |
@@ -97,7 +97,7 @@ opacity on single items, and the reason is in the tooltip.
 | Menu | 224 to 330 wide (464 with large pictures), rows 38, r 14, pad 6 | icon or picture, text, optional second line 13; check on the chosen row; 6 px gap instead of a line; keys that do the same at the right in `soft` |
 | Dialog | 400 or 500 wide, pad 24, r 18, on `veil` | h2, text, content, buttons right: Cancel then main. Enter = main, Esc = cancel, focus returns to the opener |
 | Toast | 42 high, r 14, `ink` fill, 10 above the dock (24 from the bottom on pages) | one at a time; 5 s, 8 s with a button. An error about lost or unwritten work stays, behind newer messages, until **Close**. Clicks pass through except on its button |
-| Profile message | a toast with a second line (13); above a toast that is there | "Profile: name" and what the profile has on; 5 s. It goes with another keyboard, a minimised window, a dialog, the layout check and the calibration |
+| Profile message | a toast with a second line (13); above a toast that is there | "Profile: name" and what the profile has saved as on; 5 s. It goes when the profile can no longer be told, and with another keyboard, a minimised window, a dialog, the layout check and the calibration |
 | Band | 48 high, r 12, `tone`, above page content | icon, sentence, one action. For offline, loading, a file that could not be read |
 | Empty state | centred h2, sentence, one or two buttons | |
 

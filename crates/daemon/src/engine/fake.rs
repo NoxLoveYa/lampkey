@@ -526,6 +526,10 @@ pub struct RecordingHost {
     pub profile: AtomicU32,
     /// What the profile is called.
     pub profile_name: Mutex<String>,
+    /// The boards give what their profile is, but no key map.
+    pub no_key_map: AtomicBool,
+    /// A part of what the boards are asked for fails each time.
+    pub part_missed: AtomicBool,
     /// What the boards were asked for the labels: `true` for the keys, `false` for the profile.
     pub labels_asked: Mutex<Vec<bool>>,
     /// Those of them that wait for [`Self::finish_labels`].
@@ -633,12 +637,13 @@ impl Host for RecordingHost {
         let with_fn = self.fn_map.lock().unwrap().clone();
         let setup = KeySetup {
             profile,
-            keys: Some((keys, with_fn)),
+            keys: (!self.no_key_map.load(Ordering::SeqCst)).then_some((keys, with_fn)),
             details: Some(BoardProfile {
                 id: profile,
                 name: self.profile_name.lock().unwrap().clone(),
                 ..BoardProfile::default()
             }),
+            missed: self.part_missed.load(Ordering::SeqCst),
         };
         Some(self.keep_question(setup, answered))
     }

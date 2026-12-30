@@ -1,5 +1,5 @@
 import { Tokens } from "../tokens.slint";
-import { Icons, MenuButton, Words } from "@nuk/nuk.slint";
+import { Icons, MenuButton, TipCard, Words } from "@nuk/nuk.slint";
 import { KeyboardUi } from "state.slint";
 import { LedIcons } from "../parts/icons.slint";
 
@@ -14,9 +14,12 @@ export component KeyboardButton inherits MenuButton {
     picked(i) => { KeyboardUi.button-picked(i); }
 }
 
-// Behind the button while the keyboard's Tachyon mode takes light from it. A pill of its own, so no long name can
-// push it out.
+// Behind the button while the keyboard's profile has Tachyon mode saved as on, which takes light from it. A pill of its
+// own, so no long name can push it out.
 export component TachyonPill inherits Rectangle {
+    // The whole of what the one word stands for.
+    property <string> says: "Tachyon is on in this profile, as saved in Wootility";
+
     width: row.preferred-width;
     height: 24px;
     horizontal-stretch: 0;
@@ -24,7 +27,7 @@ export component TachyonPill inherits Rectangle {
     border-radius: Tokens.radius-control;
     background: Tokens.tone;
     accessible-role: AccessibleRole.text;
-    accessible-label: "Tachyon mode";
+    accessible-label: root.says;
 
     row := HorizontalLayout {
         padding-left: 8px;
@@ -37,5 +40,9 @@ export component TachyonPill inherits Rectangle {
             font-weight: Tokens.weight-strong;
             accessible-role: none;
         }
+    }
+
+    Tooltip {
+        TipCard { text: root.says; }
     }
 }

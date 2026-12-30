@@ -1112,6 +1112,54 @@ fn labels_are_asked_for_only_while_a_board_is_shown_and_read_again_for_another_p
 }
 
 #[test]
+fn a_board_without_a_key_map_is_then_asked_only_for_its_profile() {
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact)]);
+    r.factory.tells_fn.store(true, Ordering::SeqCst);
+    r.host.no_key_map.store(true, Ordering::SeqCst);
+    r.plug("A");
+    let asked = || std::mem::take(&mut *r.host.labels_asked.lock().unwrap());
+    let answer = || {
+        r.engine.pass(Duration::ZERO);
+        r.host.finish_labels(true);
+        r.engine.pass(Duration::ZERO);
+    };
+    let later = || {
+        r.engine.pass(EVERY);
+        answer();
+    };
+    let show = || {
+        let device = Rig::id("A");
+        assert_eq!(r.req(Request::ShowLabels { device }), Response::Ok);
+        answer();
+    };
+
+    assert_eq!(r.req(Request::Subscribe(Topic::Preview)), Response::Ok);
+    show();
+    assert_eq!(asked(), [true]);
+    later();
+    later();
+    assert_eq!(asked(), [false, false]);
+    // Another profile is read in full, once.
+    r.host.profile.store(1, Ordering::SeqCst);
+    later();
+    answer();
+    later();
+    assert_eq!(asked(), [false, true, false]);
+    // And so is the same one when the window becomes the active one again.
+    show();
+    later();
+    assert_eq!(asked(), [true, false]);
+
+    // A part that failed is tried once more, and no more than that.
+    r.host.part_missed.store(true, Ordering::SeqCst);
+    show();
+    later();
+    later();
+    later();
+    assert_eq!(asked(), [true, true, false, false]);
+}
+
+#[test]
 fn a_profile_key_has_the_shown_board_asked_at_once() {
     let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact)]);
     r.factory.tells_fn.store(true, Ordering::SeqCst);
@@ -1167,11 +1215,25 @@ fn a_profile_key_has_the_shown_board_asked_at_once() {
     assert!(asked().is_empty());
     answer();
     assert_eq!(asked(), [true]);
-    // One during that read: the number once more after it.
+    // The profile changes again while its keys are read: what was read is not told, as the board says it is on
+    // another one by then.
+    on(2, "Racing");
     switch(PID);
-    assert_eq!(answer(), Some(Some("Setas".into())));
+    assert_eq!(answer(), None);
     assert_eq!(asked(), [false]);
-    answer();
+    assert_eq!(answer(), None);
+    assert_eq!(asked(), [true]);
+    assert_eq!(answer(), Some(Some("Racing".into())));
+    assert!(asked().is_empty());
+    // A switch during a read that changes nothing: told once the board has said it is still on that profile.
+    on(2, "Drift");
+    let device = Rig::id("A");
+    assert_eq!(r.req(Request::ShowLabels { device }), Response::Ok);
+    assert_eq!(told(), Some(Some("Racing".into())), "what the window had");
+    switch(PID);
+    assert_eq!(answer(), None);
+    assert_eq!(asked(), [true, false]);
+    assert_eq!(answer(), Some(Some("Drift".into())));
     assert!(asked().is_empty());
 
     // A board that goes takes its profile along.
@@ -1179,7 +1241,7 @@ fn a_profile_key_has_the_shown_board_asked_at_once() {
     assert_eq!(told(), Some(None));
     assert_eq!(watched(), None);
     r.plug("A");
-    assert_eq!(answer(), Some(Some("Setas".into())));
+    assert_eq!(answer(), Some(Some("Drift".into())));
     r.req(Request::Unsubscribe(Topic::Preview));
     assert_eq!(watched(), None, "the last viewer is gone");
 }
