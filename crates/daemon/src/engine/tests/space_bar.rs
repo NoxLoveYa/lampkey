@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use effects::{Compositor, KeyGrid};
 use led_core::{
-    EffectSpec, KeyState, Layer, LayoutVariant,
+    EffectSpec, KeyState, Layer, LayoutVariant, Settings,
     switches::{Correction, KeySwitch, NEUTRAL, SwitchSetting},
 };
 
@@ -157,4 +157,59 @@ fn the_check_lights_all_four_slots_for_space_and_tells_split_from_whole() {
         matches!(&done, Response::LayoutCheck(LayoutCheckState::Done { layout_id, .. }) if layout_id == "bar-split"),
         "{done:?}"
     );
+}
+
+/// `KeyA` and a space bar with these lights, each in its place of the matrix (`docs/SPACE-LEDS.md`).
+fn placed_bar(id: &str, variant: LayoutVariant, lights: &[u8]) -> led_core::Layout {
+    let mut keys = vec![KeyId::KeyA];
+    keys.extend(lights.iter().map(|&n| KeyId::SpaceLed(n)));
+    let mut layout = layout(id, variant, &keys);
+    layout.keys[0].matrix = (2, 1);
+    for (key, &n) in layout.keys[1..].iter_mut().zip(lights) {
+        key.matrix = (5, 3 + n);
+    }
+    layout
+}
+
+#[test]
+fn a_locked_space_bar_darkens_all_its_lights_whatever_the_layout_in_use() {
+    let r = Rig::new(vec![board("A", "four", LayoutStatus::Guessed)]);
+    let mut split = layout(
+        "split",
+        LayoutVariant::AnsiSplit,
+        &[KeyId::KeyA, KeyId::SpaceLeft, KeyId::SpaceRight],
+    );
+    for (key, cell) in split.keys.iter_mut().zip([(2, 1), (5, 5), (5, 7)]) {
+        key.matrix = cell;
+    }
+    r.fake.state().layouts = vec![
+        placed_bar("four", LayoutVariant::Ansi, &[1, 2, 4, 5]),
+        placed_bar("five", LayoutVariant::Iso, &[1, 2, 3, 4, 5]),
+        split,
+    ];
+    r.plug("A");
+    let on = Settings {
+        lock_light: true,
+        ..Settings::default()
+    };
+    assert_eq!(r.req(Request::SetSettings(on)), Response::Ok);
+    let lit = r.colors("A")[0];
+    let use_layout = |id: &str| {
+        let device = Rig::id("A");
+        let layout_id = Some(id.to_owned());
+        let request = Request::SetLayoutOverride { device, layout_id };
+        assert_eq!(r.req(request), Response::Ok);
+        r.colors("A")
+    };
+    // The bar's switch is at (5, 6), where a bar of four has no light.
+    r.locks(&[(PID, &[(5, 6)])]);
+    let black = Rgb::BLACK;
+    assert_eq!(r.colors("A"), [lit, black, black, black, black]);
+    assert_eq!(use_layout("five"), [lit, black, black, black, black, black]);
+    // A split bar has other switches beside that place: the lock does not move to them.
+    assert_eq!(use_layout("split"), [lit; 3]);
+    assert_eq!(use_layout("four"), [lit, black, black, black, black]);
+    // What a typed Space says on the board's interface.
+    r.locks(&[(PID, &[])]);
+    assert_eq!(r.colors("A"), [lit; 5]);
 }

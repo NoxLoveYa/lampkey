@@ -5,6 +5,7 @@ pub mod carry_over;
 pub mod dialog;
 pub mod instance;
 pub mod ipc;
+pub mod key_locks;
 pub mod key_merge;
 pub mod paths;
 pub mod physical_device;

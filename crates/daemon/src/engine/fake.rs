@@ -27,11 +27,21 @@ use sha2::{Digest, Sha256};
 pub const VID: u16 = 0xF00D;
 pub const PID: u16 = 0x0100;
 
-static MATCHES: [UsbMatch; 1] = [UsbMatch {
-    vid: VID,
-    pid: 0x0100,
-    pid_mask: 0xFFF0,
-}];
+/// A second model, for tests with two kinds of board.
+pub const OTHER_PID: u16 = 0x0200;
+
+static MATCHES: [UsbMatch; 2] = [
+    UsbMatch {
+        vid: VID,
+        pid: PID,
+        pid_mask: 0xFFF0,
+    },
+    UsbMatch {
+        vid: VID,
+        pid: OTHER_PID,
+        pid_mask: 0xFFF0,
+    },
+];
 
 pub fn layout(id: &str, variant: LayoutVariant, keys: &[KeyId]) -> Layout {
     Layout {
@@ -228,6 +238,8 @@ pub struct FakeState {
     pub write_error: Option<String>,
     /// The next writes fail with `Disconnected` although the board is plugged in (a USB glitch).
     pub drop_writes: u32,
+    /// The next write of a frame with no light fails in the same way.
+    pub drop_dark: bool,
     /// Providers dropped: the library would be unmapped each time.
     pub dropped: u32,
     /// Times the provider was told to forget what it had sent.
@@ -416,6 +428,10 @@ impl FakeProvider {
         }
         if state.drop_writes > 0 {
             state.drop_writes -= 1;
+            return Err(ProviderError::Disconnected);
+        }
+        if state.drop_dark && frame.iter().all(|&c| c == Rgb::default()) {
+            state.drop_dark = false;
             return Err(ProviderError::Disconnected);
         }
         if let Some(message) = &state.write_error {

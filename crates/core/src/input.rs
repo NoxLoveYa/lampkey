@@ -5,20 +5,82 @@ use std::time::Duration;
 
 use crate::key::KeyId;
 
+/// Places in a keyboard's matrix, `(row, col)` as in [`crate::KeyDef::matrix`]: a set over the 8 rows and 32 columns
+/// that a board's report can name. A place outside them is in no set.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cells([u32; 8]);
+
+impl Cells {
+    fn bit(col: u8) -> u32 {
+        1u32.checked_shl(col.into()).unwrap_or(0)
+    }
+
+    pub fn insert(&mut self, (row, col): (u8, u8)) {
+        if let Some(bits) = self.0.get_mut(usize::from(row)) {
+            *bits |= Self::bit(col);
+        }
+    }
+
+    pub fn remove(&mut self, (row, col): (u8, u8)) {
+        if let Some(bits) = self.0.get_mut(usize::from(row)) {
+            *bits &= !Self::bit(col);
+        }
+    }
+
+    pub fn contains(&self, (row, col): (u8, u8)) -> bool {
+        let row = self.0.get(usize::from(row));
+        row.is_some_and(|bits| bits & Self::bit(col) != 0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Those in either set.
+    pub fn union(self, other: Self) -> Self {
+        Self(std::array::from_fn(|i| self.0[i] | other.0[i]))
+    }
+
+    /// Those not in `other`.
+    pub fn minus(self, other: Self) -> Self {
+        Self(std::array::from_fn(|i| self.0[i] & !other.0[i]))
+    }
+
+    /// Those in one set only.
+    pub fn xor(self, other: Self) -> Self {
+        Self(std::array::from_fn(|i| self.0[i] ^ other.0[i]))
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = (u8, u8)> {
+        (0..8u8)
+            .flat_map(|row| (0..32u8).map(move |col| (row, col)))
+            .filter(move |&at| self.contains(at))
+    }
+}
+
 /// Keys as USB HID usages of the keyboard page, one bit each.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Usages {
     bits: [u64; 4],
-    /// A held key that turns another one off or on again: the matrix cell `(row, col)` of both, as in
-    /// [`crate::KeyDef::matrix`].
-    pub lock: Option<(u8, u8)>,
+    /// Where the keys that are down sit.
+    pub cells: Cells,
+    /// The places of the held keys that turn the key there off, or on again (a keyboard's own key lock).
+    pub locks: Cells,
 }
 
-/// What a keyboard did by itself on a press of the key at this matrix cell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What is told of the keyboards themselves.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BoardEvent {
-    /// It turned the key there off, or on again.
-    Lock(u8, u8),
+    /// What the boards' key locks have off, all of it: it replaces what was told before.
+    Locks {
+        /// Which time round the locks were wanted when this was told. What is of an earlier one is old news.
+        round: u32,
+        /// Each board that is there, by the USB vendor and product ids Windows names it by, with the matrix places of
+        /// its keys that are off. Two boards of one model are two entries with the same ids.
+        boards: Vec<((u16, u16), Cells)>,
+        /// The board's ids and the place of the press that changed this, if a press did.
+        pressed: Option<((u16, u16), (u8, u8))>,
+    },
 }
 
 impl Usages {
@@ -37,7 +99,7 @@ impl Usages {
         self.bits[usize::from(usage / 64)] & (1 << (usage % 64)) != 0
     }
 
-    /// What differs in `now`: `(usage, down)` for each key that went down or up. The lock is not among them.
+    /// What differs in `now`: `(usage, down)` for each key that went down or up. Places and locks are not among them.
     pub fn changes(self, now: Self) -> impl Iterator<Item = (u8, bool)> {
         (0..=u8::MAX)
             .filter(move |&u| self.contains(u) != now.contains(u))

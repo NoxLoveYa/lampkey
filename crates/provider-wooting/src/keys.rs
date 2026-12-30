@@ -26,29 +26,34 @@ fn keys_down(report: &[u8], before: Usages) -> Option<Usages> {
     let [0, entries @ ..] = report else {
         return None;
     };
-    let entries = entries.as_chunks::<4>().0;
-    let plain = entries.iter().filter(|e| (e[2] >> 2) & 0x0F == 0);
+    // All its slots or nothing: what a report cut short lacks would read as released. Nothing after them is read.
+    let entries = entries.as_chunks::<4>().0.get(..SLOTS)?;
     // With every slot used there may be more keys moving than the report holds: a missing one is then not up.
-    let full = entries.get(SLOTS - 1).is_some_and(|e| *e != [0; 4]);
+    let full = entries[SLOTS - 1] != [0; 4];
     let mut keys = if full { before } else { Usages::default() };
-    plain.clone().for_each(|e| keys.remove(e[1]));
-    plain
-        .filter(|e| e[2] & 0x01 != 0)
-        .for_each(|e| keys.insert(e[1]));
-    let mut fns = entries
-        .iter()
-        .filter(|e| (e[2] >> 2) & 0x0F == FN_SPACE && e[1] == FN_CODE)
-        .peekable();
-    if fns.peek().is_some() {
-        keys.remove(Usages::FN);
-        if fns.any(|e| e[2] & 0x01 != 0) {
-            keys.insert(Usages::FN);
+    let listed = entries.iter().filter(|&&e| e != [0; 4]);
+    // The first byte is the matrix position: 3 bits row, 5 bits column.
+    let at = |e: &[u8; 4]| (e[0] >> 5, e[0] & 0x1F);
+    let space = |e: &[u8; 4]| (e[2] >> 2) & 0x0F;
+    for e in listed.clone() {
+        match space(e) {
+            0 => keys.remove(e[1]),
+            FN_SPACE if e[1] == FN_CODE => keys.remove(Usages::FN),
+            _ => {}
         }
+        keys.cells.remove(at(e));
+        keys.locks.remove(at(e));
     }
-    let is_lock = |e: &&[u8; 4]| (e[2] >> 2) & 0x0F == FN_SPACE && e[1] == LOCK_CODE;
-    if let Some(e) = entries.iter().find(is_lock) {
-        // The first byte is the matrix position: 3 bits row, 5 bits column.
-        keys.lock = (e[2] & 0x01 != 0).then_some((e[0] >> 5, e[0] & 0x1F));
+    for e in listed.filter(|e| e[2] & 0x01 != 0) {
+        match space(e) {
+            0 => {
+                keys.insert(e[1]);
+                keys.cells.insert(at(e));
+            }
+            FN_SPACE if e[1] == FN_CODE => keys.insert(Usages::FN),
+            FN_SPACE if e[1] == LOCK_CODE => keys.locks.insert(at(e)),
+            _ => {}
+        }
     }
     Some(keys)
 }
@@ -115,21 +120,38 @@ mod tests {
     }
 
     #[test]
-    fn a_key_lock_tells_its_place() {
-        // As a 60HE V2 reported Fn + left Win: row 5, column 1.
-        let entry = |flags: u8| {
+    fn a_key_lock_tells_its_place_and_two_held_are_both_told() {
+        // As a 60HE V2 reported Fn + left Win: row 5, column 1. A second one, row 2, column 3.
+        let entries = |locks: &[(u8, u8)]| {
             let mut out = [0; 65];
-            out[1..5].copy_from_slice(&[0xA1, 0x0A, flags | 4 << 2, 200]);
+            for (slot, &(at, flags)) in locks.iter().enumerate() {
+                out[1 + slot * 4..5 + slot * 4].copy_from_slice(&[at, 0x0A, flags | 4 << 2, 200]);
+            }
             out
         };
-        let held = after(&entry(ACTUATED), Usages::default());
-        assert_eq!(held.lock, Some((5, 1)));
-        assert!(list(held).is_empty(), "it is no key");
-        assert_eq!(after(&entry(0), held).lock, None, "on its way up");
-        assert_eq!(after(&report(&[]), held).lock, None);
+        let held = |keys: Usages| keys.locks.iter().collect::<Vec<_>>();
+        let one = after(&entries(&[(0xA1, ACTUATED)]), Usages::default());
+        assert_eq!(held(one), [(5, 1)]);
+        assert!(list(one).is_empty() && one.cells.is_empty(), "it is no key");
+        // In either order in the report.
+        let two = after(&entries(&[(0x43, ACTUATED), (0xA1, ACTUATED)]), one);
+        assert_eq!(held(two), [(2, 3), (5, 1)]);
+        assert_eq!(
+            held(after(&entries(&[(0xA1, 0), (0x43, ACTUATED)]), two)),
+            [(2, 3)]
+        );
+        assert!(held(after(&report(&[]), two)).is_empty());
         // With no room in the report it stays held.
         let full: Vec<(u8, u8, u8)> = (4..20).map(|u| (u, ACTUATED, 200)).collect();
-        assert_eq!(after(&report(&full), held).lock, Some((5, 1)));
+        assert_eq!(held(after(&report(&full), one)), [(5, 1)]);
+    }
+
+    #[test]
+    fn a_plain_key_tells_its_place() {
+        // `report` puts every entry at row 2, column 2.
+        let keys = after(&report(&[(W, ACTUATED, 200)]), Usages::default());
+        assert_eq!(keys.cells.iter().collect::<Vec<_>>(), [(2, 2)]);
+        assert!(after(&report(&[(W, 0, 10)]), keys).cells.is_empty());
     }
 
     #[test]
@@ -163,17 +185,20 @@ mod tests {
     }
 
     #[test]
-    fn garbage_and_short_reports() {
+    fn a_short_report_says_nothing_and_no_entry_past_the_slots_is_read() {
         let none = Usages::default();
         assert_eq!(keys_down(&[], none), None);
-        assert_eq!(
-            keys_down(&[1, 0, W, ACTUATED, 200], none),
-            None,
-            "a report id"
-        );
-        assert!(down(&[0]).is_empty());
-        // An entry cut off is not read.
-        assert!(down(&[0, 0, W, ACTUATED]).is_empty());
-        assert_eq!(down(&[0, 0, W, ACTUATED, 9, 0, SPACE]), [W]);
+        let mut numbered = report(&[(W, ACTUATED, 200)]);
+        numbered[0] = 1;
+        assert_eq!(keys_down(&numbered, none), None, "a report id");
+        // Cut short it would read as every key it lacks being released.
+        let whole = report(&[(W, ACTUATED, 200)]);
+        for len in [1, 5, 64] {
+            assert_eq!(keys_down(&whole[..len], none), None, "{len} bytes");
+        }
+        let mut long = [0; 73];
+        long[..65].copy_from_slice(&whole);
+        long[65..69].copy_from_slice(&[0x42, SPACE, ACTUATED, 200]);
+        assert_eq!(down(&long), [W]);
     }
 }

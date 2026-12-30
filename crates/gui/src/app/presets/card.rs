@@ -96,7 +96,7 @@ impl Looks {
 }
 
 /// The layers of the look on the keyboard, with its unsaved changes.
-pub(super) fn layers_in_use(s: &State) -> &[Layer] {
+fn layers_in_use(s: &State) -> &[Layer] {
     let draft = s.draft.as_ref().map(crate::draft::Draft::profile);
     draft
         .or_else(|| s.session.shown())

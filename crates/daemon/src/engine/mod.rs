@@ -119,7 +119,7 @@ enum Command {
     ClientGone(u64),
     /// A key went down or up (key repeat is already dropped).
     Key(KeyId, KeyState),
-    /// A keyboard did something by itself.
+    /// Something is told of a keyboard itself.
     Board(BoardEvent),
     /// A board that was asked has answered, or will not.
     Answered,
@@ -200,7 +200,7 @@ impl EngineHandle {
         let _ = self.tx.send(Command::Key(key, state));
     }
 
-    /// A keyboard did something by itself.
+    /// Something is told of a keyboard itself.
     pub fn board_event(&self, event: BoardEvent) {
         let _ = self.tx.send(Command::Board(event));
     }
@@ -356,11 +356,12 @@ struct InputState {
     needs: KeyNeeds,
     /// Keys physically down, from the events since the registration.
     down: BTreeSet<KeyId>,
-    /// Some key was pressed that is not named, and nothing has said yet that all are up (the sleep mode).
+    /// Some key was pressed that is not named, and nothing has said yet that all are up (the sleep mode). The input
+    /// window asks about these, not the engine.
     unnamed: bool,
     /// When a key was last pressed or released, or Windows last said that one is held.
     vouched: Option<Instant>,
-    /// When the keys down are asked about next; stale while none is.
+    /// When the keys down by name are asked about next; stale while none is.
     check_at: Option<Instant>,
 }
 
@@ -566,7 +567,7 @@ impl Engine {
                     continue;
                 }
                 Command::Board(event) => {
-                    self.on_board_event(event);
+                    self.heard(|engine| engine.on_board_event(event));
                     continue;
                 }
                 Command::Answered => {
@@ -581,7 +582,12 @@ impl Engine {
                     self.input.unnamed = false;
                     continue;
                 }
-                Command::Power(event) => self.on_power(event),
+                Command::Power(event) => {
+                    // A pattern sent again may find its board gone, which no round after this one would retry.
+                    let down = self.disconnected();
+                    self.on_power(event);
+                    self.retry_new_disconnects(&down);
+                }
                 Command::OpenInstall { provider, reply } => {
                     let heard = self.bus.deliver(Event::OpenInstall { provider });
                     let _ = reply.send(heard > 0);
@@ -767,8 +773,13 @@ impl Engine {
             Some(present) => self.usb = present,
             None => log::warn!("cannot list the USB devices: the board count may be stale"),
         }
-        for slot in self.matching_slots(id) {
+        let locking = self.signs.locking();
+        let slots = self.matching_slots(id);
+        for &slot in &slots {
             self.refresh_slot(slot, 0);
+        }
+        if locking && !slots.is_empty() {
+            self.show_locks_anew();
         }
     }
 
@@ -821,6 +832,12 @@ impl Engine {
     /// Loads the slot's provider when a board of its vendor is plugged in, then makes the device table match what
     /// the provider lists. `attempt` counts the retries so far.
     fn refresh_slot(&mut self, slot: usize, attempt: u32) {
+        // A write may have found a board gone with no round since, and this can bring it back before one. A round
+        // now: with no board left, the sleep mode has the light full, and so is the frame kept for the board.
+        let gone = |d: &Device| d.live.as_ref().is_some_and(|l| l.slot == slot) && !d.connected();
+        if self.devices.iter().any(gone) {
+            self.reconcile();
+        }
         self.pending.retain(|p| p.slot != slot);
         let loaded = matches!(self.slots[slot].state, SlotState::Loaded(_));
         if !loaded && self.present(slot) == 0 {
@@ -931,6 +948,7 @@ impl Engine {
                     placeholder: true,
                     published: None,
                     offer: offer_for(&status, &offer),
+                    wrote: None,
                 }),
             }
         }

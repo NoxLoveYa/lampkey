@@ -1,21 +1,21 @@
 //! What lies over every look: the keys of the `Fn` layer while `Fn` is held, the Caps Lock key while Caps Lock is on,
 //! and the keys that the keyboard's key lock turned off. All are off until the settings turn them on.
 //!
-//! No keyboard can be asked which keys are locked. Each turn of the lock is heard, and a locked key that types after
-//! all was not locked: that puts right what was missed.
+//! What is locked is what the input window says, by matrix place and by the board's USB ids: no keyboard can be asked.
 //!
 //! What the `Fn` layer holds comes from `fn-layer.json` beside `settings.json` when there is one. Otherwise the keyboard
 //! is asked each time `Fn` goes down: the keys get the colours their user gave them there, or that of what they do when
 //! the keyboard keeps no colours. For a board that does not tell, the map built in is used.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    borrow::Cow,
+    collections::{BTreeMap, HashMap},
     path::Path,
     sync::mpsc::{Receiver, TryRecvError},
     time::{Duration, Instant},
 };
 
-use led_core::{DeviceId, FnLayer, FnLight, FnUse, Frame, KeyId, Layout, Rgb};
+use led_core::{Cells, DeviceId, FnLayer, FnLight, FnUse, Frame, KeyId, Layout, Rgb};
 use serde::Deserialize;
 
 const BUILT_IN: &str = include_str!("fn-layer.json");
@@ -55,14 +55,14 @@ fn colour_of(light: FnLight) -> Rgb {
 }
 
 /// Which key lies at each place of a board.
-type Cells = HashMap<(u8, u8), KeyId>;
+type Places = HashMap<(u8, u8), KeyId>;
 
 /// The layer of one board, as it was last told.
 struct Told {
     /// `None` until it answers, and for good when it does not.
     keys: Option<Keys>,
     /// The answer that is on its way, and the key of each matrix cell.
-    coming: Option<(Receiver<FnLayer>, Cells)>,
+    coming: Option<(Receiver<FnLayer>, Places)>,
     asked: Instant,
 }
 
@@ -84,8 +84,9 @@ pub struct Signs {
     caps: Option<Rgb>,
     /// What the locked keys are lit in, while they are shown.
     lock: Option<Rgb>,
-    locked: HashMap<DeviceId, BTreeSet<KeyId>>,
-    /// When Caps Lock is asked about, the soonest last.
+    /// The places whose keys are locked, by the USB ids of their board as its provider reports them. No empty set.
+    locked: HashMap<(u16, u16), Cells>,
+    /// When Windows is asked about Caps Lock, the soonest last.
     checks: Vec<Instant>,
     /// When the boards that were asked are looked at next.
     look_at: Option<Instant>,
@@ -128,36 +129,45 @@ impl Signs {
         std::mem::take(&mut self.show_fn)
     }
 
-    /// The key lock of `board` was turned for `key`.
-    pub fn lock_turned(&mut self, board: &DeviceId, key: KeyId) {
-        let locked = self.locked.entry(board.clone()).or_default();
-        if !locked.remove(&key) {
-            locked.insert(key);
+    /// Replaces what is locked, by the USB ids of each board. Whether that is a change.
+    pub fn set_locks(&mut self, mut locked: HashMap<(u16, u16), Cells>) -> bool {
+        locked.retain(|_, cells| !cells.is_empty());
+        let changed = locked != self.locked;
+        self.locked = locked;
+        changed
+    }
+
+    pub fn forget_locks(&mut self) {
+        self.locked.clear();
+    }
+
+    /// Whether some board has a locked key to show.
+    pub fn locking(&self) -> bool {
+        self.lock.is_some() && !self.locked.is_empty()
+    }
+
+    /// `frame` with the signs over it, and as it is while there are none. `keys` names its lights and `switches` gives
+    /// the matrix place of each one's switch; `board` is whose locks it shows, `None` for none.
+    pub fn over<'a>(
+        &self,
+        board: Option<(u16, u16)>,
+        device: &DeviceId,
+        frame: &'a Frame,
+        keys: &[KeyId],
+        switches: &[(u8, u8)],
+    ) -> Cow<'a, Frame> {
+        let locked = self
+            .lock
+            .zip(board.and_then(|board| self.locked.get(&board)));
+        if !self.show_fn && self.caps.is_none() && locked.is_none() {
+            return Cow::Borrowed(frame);
         }
-    }
-
-    /// `key` typed, so it is not locked. Whether it was thought to be.
-    pub fn works(&mut self, key: KeyId) -> bool {
-        let mut was = false;
-        for locked in self.locked.values_mut() {
-            was |= locked.remove(&key);
-        }
-        was
-    }
-
-    /// Forgets the locks of the boards that are not to be kept.
-    pub fn keep_locks(&mut self, keep: impl Fn(&DeviceId) -> bool) {
-        self.locked.retain(|board, _| keep(board));
-    }
-
-    /// `frame` of `board` with the signs over it; `keys` names its lights.
-    pub fn over(&self, board: &DeviceId, frame: &Frame, keys: &[KeyId]) -> Frame {
         let mut out = frame.clone();
-        let locked = self.locked.get(board).filter(|l| !l.is_empty());
-        let layer = self.layer_of(board).filter(|_| self.show_fn);
+        let layer = self.layer_of(device).filter(|_| self.show_fn);
         let others = self.map.others.clamp(0.0, 1.0);
         let dim = |c: u8| (f32::from(c) * others) as u8;
-        for (light, key) in out.as_mut_slice().iter_mut().zip(keys) {
+        let lights = out.as_mut_slice().iter_mut().zip(keys).zip(switches);
+        for ((light, key), at) in lights {
             if let Some(layer) = layer {
                 *light = layer.get(key).copied().unwrap_or(Rgb::new(
                     dim(light.r),
@@ -170,13 +180,13 @@ impl Signs {
             {
                 *light = caps;
             }
-            if let (Some(lock), Some(locked), None) = (self.lock, locked, layer)
-                && locked.contains(key)
+            if let (Some((lock, cells)), None) = (locked, layer)
+                && cells.contains(*at)
             {
                 *light = lock;
             }
         }
-        out
+        Cow::Owned(out)
     }
 
     /// The keys of the layer. `None` leaves the look as it is: the user gave none a colour, or a board that never
@@ -298,16 +308,14 @@ mod tests {
     use super::*;
 
     const KEYS: [KeyId; 3] = [KeyId::Digit1, KeyId::KeyZ, KeyId::CapsLock];
-
+    const PLACES: [(u8, u8); 3] = [(1, 1), (4, 2), (3, 0)];
     const GREEN: Rgb = Rgb::new(0, 255, 0);
-
-    fn board() -> DeviceId {
-        DeviceId("fake:A".into())
-    }
+    const BOARD: (u16, u16) = (0x31E3, 0x1320);
 
     fn over(signs: &Signs) -> Vec<Rgb> {
         let look = Frame::filled(3, Rgb::WHITE);
-        signs.over(&board(), &look, &KEYS).into_vec()
+        let shown = signs.over(Some(BOARD), &board(), &look, &KEYS, &PLACES);
+        shown.into_owned().into_vec()
     }
 
     fn shown(show_fn: bool, caps: Option<Rgb>) -> Vec<Rgb> {
@@ -368,26 +376,29 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_key_shows_until_it_is_turned_on_or_types() {
+    fn locked_places_show_over_their_own_board_and_only_while_the_light_is_on() {
         let mut signs = Signs::load(None);
-        signs.lock_turned(&board(), KeyId::KeyZ);
-        assert_eq!(over(&signs), [Rgb::WHITE; 3], "not turned on");
+        let look = Frame::filled(3, Rgb::WHITE);
+        let mut cells = Cells::default();
+        cells.insert(PLACES[1]);
+        assert!(signs.set_locks(HashMap::from([(BOARD, cells)])));
+        assert!(
+            !signs.set_locks(HashMap::from([(BOARD, cells)])),
+            "no change"
+        );
+        let off = signs.over(Some(BOARD), &board(), &look, &KEYS, &PLACES);
+        assert!(matches!(off, Cow::Borrowed(_)), "not even a copy");
         signs.show(false, None, Some(Rgb::BLACK));
-        let locked = [Rgb::WHITE, Rgb::BLACK, Rgb::WHITE];
-        assert_eq!(over(&signs), locked);
+        assert_eq!(over(&signs), [Rgb::WHITE, Rgb::BLACK, Rgb::WHITE]);
         signs.show(false, None, Some(GREEN));
         assert_eq!(over(&signs), [Rgb::WHITE, GREEN, Rgb::WHITE]);
-
-        signs.lock_turned(&board(), KeyId::KeyZ);
-        assert_eq!(over(&signs), [Rgb::WHITE; 3], "on again");
-        signs.lock_turned(&board(), KeyId::KeyZ);
-        assert!(!signs.works(KeyId::Digit1));
-        assert!(signs.works(KeyId::KeyZ), "a turn was missed");
+        for other in [None, Some((0x31E3, 0x1400))] {
+            let shown = signs.over(other, &board(), &look, &KEYS, &PLACES);
+            assert_eq!(*shown, look, "{other:?}");
+        }
+        assert!(signs.set_locks(HashMap::from([(BOARD, Cells::default())])));
+        assert!(!signs.locking());
         assert_eq!(over(&signs), [Rgb::WHITE; 3]);
-
-        signs.lock_turned(&board(), KeyId::KeyZ);
-        signs.keep_locks(|_| false);
-        assert_eq!(over(&signs), [Rgb::WHITE; 3], "unplugged");
     }
 
     #[test]
@@ -400,6 +411,10 @@ mod tests {
         assert!(signs.next_check().is_some());
         assert!(signs.take_check(Instant::now() + CHECKS[2]));
         assert_eq!(signs.next_check(), None);
+    }
+
+    fn board() -> DeviceId {
+        DeviceId("test:a".into())
     }
 
     /// The three keys, at the cells (0, 0) to (0, 2).

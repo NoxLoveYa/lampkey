@@ -14,8 +14,8 @@ pub trait Host: Send + Sync {
     /// changes.
     fn input_needs(&self, _needs: KeyNeeds) {}
 
-    /// Asked once a second while a key is down: the input source reports `Up` for each key it saw go down that the OS
-    /// no longer holds. A release that goes to an elevated window never arrives.
+    /// Asked once a second while a key is down by name: the input source reports `Up` for each key it saw go down
+    /// that the OS no longer holds. A release that goes to an elevated window never arrives.
     fn check_held_keys(&self) {}
 
     /// Whether Caps Lock is on.
