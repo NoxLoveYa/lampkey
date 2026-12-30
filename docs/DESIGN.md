@@ -127,7 +127,8 @@ card is black. A picture is made when it scrolls into view; until then the card 
 
 ### 5.1 Lighting (`app-lighting*`)
 Head: name of the look with a menu (Rename, Duplicate, Save as a preset, Export, Delete). Right: pause, and **Customise** as the
-main button. Sub-line, first match wins: trouble with its one action; "Preset. Not in My looks yet."; "Changed, not saved yet";
+main button. Sub-line, first match wins: trouble with its one action; for a preset "It stays on your keyboard.
+Save it to keep it in My looks."; "Changed, not saved yet";
 the description; else the names of the first three layers.
 
 | State | Head actions |
@@ -140,10 +141,25 @@ Dock: the strip. "My looks", then "Presets" (the preset in use if it is not list
 It scrolls sideways: wheel, two arrow buttons at the right, arrow keys. My looks are in the order of the daemon (by name). The
 scroll position is kept; the chosen card is brought into view. A look with edits says "Not saved" beside its name. Right click on a
 look: Use (not on the one in use), Customise, then the rows of the head's menu. On a preset: as in 5.7. "All N presets" has no menu.
+The cards have no marks: the page of a preset names its roles.
 
 First run: the same screen with h1 "Pick a look", "Click a picture below. Your keyboard changes right away.", and only presets in
-the strip. No wizard. With no keyboard, a device error or no driver, the stage is unlit, the sub-line says it and offers the one
-action. Everything else keeps working; edits apply when a keyboard is back.
+the strip. No wizard. With no keyboard, a device error, no driver or the light switched off, the stage is unlit, the sub-line says it
+and offers the one action. Everything else keeps working; edits apply when a keyboard is back.
+
+| Trouble | Line | Action |
+|---|---|---|
+| none Lampkey can light | "No Wooting keyboard found. Lampkey can't light other keyboards yet." | Tell us which one you have (a narrow window: Tell us which one): the form on GitHub |
+| a known one is unplugged | "Your keyboard is unplugged. Plug it in and this look lights it." | Keyboard setup |
+| no driver | "This keyboard needs a driver before Lampkey can light it." | Install driver |
+| an error | what the driver says | Try again |
+| the light is switched off | "The light is off." | Turn the light on |
+
+The sentences with a brand in them are in `gui::devices::brand`, nowhere else.
+
+**The light is off** (switched off in the tray): every screen says it in the bar, "Wooting 60HE · light off" with the crossed bulb, and
+the first row of that menu is "Turn the light on". Using or changing a look leaves it off; the message is then "Candy is your look
+now. The light is off."
 
 ### 5.2 What a click does to work (binding)
 - **Look**: the keyboard, the head and the stage change at once. Edits of the look you leave stay with it as its draft. Coming
@@ -183,7 +199,7 @@ Dock, sheet, three columns 164 / rest / 316, gap 36 (narrow 136 / rest / 268, ga
   after one use. Clear all can be undone from its toast.
 
 ### 5.4 Layers (`app-layers*`)
-Dock, sheet. Row: "Layers", "The first one lies on top", then for the chosen layer Strength, Mix, its keys, "..." (its menu),
+Head: pause, "...", Edit layer, **Done** (to Lighting, as in Customise). Dock, sheet. Row: "Layers", "The first one lies on top", then for the chosen layer Strength, Mix, its keys, "..." (its menu),
 and Add. The hint goes when long texts leave no room for all of it. Below: one card per
 layer, top first, 6 columns, 110 high (100): picture, name, role, eye. 7 and 8 stand in one row of 8; from 9 on two rows of
 8, 52 high (46), with the mark of the role alone in a corner of the picture: all 16 fit without scrolling. Chosen = `ink`
@@ -233,11 +249,13 @@ name of the preset, or loses the name an effect gave it; a name the user typed s
 
 ### 5.7 Presets (`app-presets*`)
 Page. Head: segments Built in / Yours / Online, search, filter menu (Mood: Any, Calm, Warm, Cool, Colourful; Only what fits
-my keyboard), import. Filter row: chips All, Still, Moves, Reacts to typing, and the count. Large cards: on the picture a
-pill with the roles, "Base + Reactive" (marks alone from four on; the cards of the strip have marks only), then name, one
+my keyboard), Import (its icon alone). Filter row: chips All, Still, Moves, Reacts to typing, and the count. Large cards: on the picture a
+pill with the roles, "Base + Reactive" (marks alone from four on), then name, one
 line, **Use**. The line says, first match: "Needs Lampkey 0.4 or newer" (Use disabled), "On your keyboard" (button becomes
-Customise), "7 keys need a place", "No base. It lies on your look", description or author. Badge "In My looks" when saved. Right click: Use or Customise, See it (its page), Save to My looks; Add as a
+Customise), "7 keys don't fit your 60HE", "No base. It lies on your look", description or author. Badge "In My looks" when saved. Right click: Use or Customise, See it (its page), Save to My looks; Add as a
 layer (presets of one layer), Export, Rename (own ones); Delete (own ones). A file that can't be read has Delete only.
+After Use the message "Candy is on your keyboard" has **Undo**: it brings back what was there before, a look with its unsaved
+changes or a preset. It is left out when that is gone.
 Online: nothing is loaded before "Show online presets" is pressed. Then loading cards with Stop, or the last list with a band
 "Can't reach GitHub. ..." and Try again. Consent, cache and download rules stay as in `PRESETS.md`.
 
@@ -249,7 +267,8 @@ the names of the layers, colours, your keyboard, made by), then tags that lead t
 **A preset without a base** (only animated or reactive layers) says so. The stage shows the preset alone, over a dim
 ground, and Use lays its layers on the look in use, with Undo in the toast.
 
-A preset with painted keys the keyboard lacks has **Choose keys** as its main button: the stage shows the result on your board;
+A preset with painted keys the keyboard lacks says "13 keys don't fit" in the fact of your keyboard, with a small "Place them" under
+it. Use stays the main button. "Place them" opens Choose keys: the stage shows the result on your board;
 the dock a small picture "As it was made", the missing keys as chips with their colour and where they went. Choose opens with
 the suggested places already filled in. Choose a chip, click a key. "Place them for me", "Leave out F6", "Leave out the rest",
 "Start over". "Leave out the rest" drops every key still without a place in one step. Use is always possible; keys without a
@@ -257,8 +276,9 @@ place stay in the preset and do not light on this keyboard. Rules and limits of 
 
 ### 5.9 My looks (`app-looks*`)
 Page of large cards. Line: "On your keyboard", "Changes not saved", or the number of layers. Button Use or Customise, "..." as in
-Lighting; a right click has both. Head: Import, **New look** (asks a name, starts as one warm colour, opens Customise). A file that can't be read shows a
-band with its name and what may be wrong.
+Lighting; a right click has both. Head: Import (icon and word), **New look** (asks a name, starts as one warm colour, opens Customise). A file that can't be read shows a
+band with its name and what may be wrong. Everywhere, Import is the arrow into the tray (`Icons.download`), Export the one out of it
+(`Icons.upload`).
 
 ### 5.10 Keyboard setup (`app-keyboard*`, `app-check*`, `app-switch-keys*`, `app-calibrate*`)
 Opened from the keyboard name in the bar, whose menu also switches between keyboards. Dock, sheet, three columns:
@@ -286,7 +306,9 @@ Opened from the keyboard name in the bar, whose menu also switches between keybo
 
 ### 5.11 Settings and About (`app-settings*`, `app-about*`)
 Two columns, one under the other in a narrow window; rows 60 high with a line of help each. Licences: names in H3, text in small, lines of 21; Page Up/Down moves by whole lines. App: Theme, Start with Windows, When Lampkey closes
-(Keyboard's own light / Last colours). Light: Brightness of everything, Smoothness (15 / 30 / 60), Rest while you are away.
+(Keyboard's own light / Last colours). Light: Brightness of everything, Smoothness (15 / 30 / 60), Rest while you are away, Sleep mode
+("Set times" works before it is turned on). Keys: Show the Fn layer, Show Caps Lock, Show locked keys, one short line each; what
+Lampkey reads for them and what they need is said once, in a note under the rows.
 Driver: Look for driver updates. Help: Log detail, Data folder, Reset settings. Changes apply at once. About: version, licence,
 typeface, source code, licences of others.
 
