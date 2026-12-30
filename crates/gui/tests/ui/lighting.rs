@@ -454,9 +454,10 @@ fn trouble_is_told_with_one_way_out() {
     let c = Ctx::new();
     c.pump();
     assert!(ui(&c).get_trouble());
+    let brands = brands::any_of(brands::BRANDS);
     assert_eq!(
         ui(&c).get_sub(),
-        "No Wooting keyboard found. Lampkey can't light other keyboards yet."
+        format!("No {brands} keyboard found. Lampkey can't light other keyboards yet.")
     );
     assert_eq!(ui(&c).get_sub_action(), "Tell us which one you have");
     resize(900, 600);

@@ -48,9 +48,10 @@ fn every_state_of_a_keyboard_says_what_to_do() {
 
     // Nothing plugged in: nothing to press but the driver that is installed.
     assert_eq!(ui.get_name(), "No keyboard");
+    let brands = brands::any_of(brands::BRANDS);
     assert_eq!(
         ui.get_state(),
-        "No Wooting keyboard found. Plug one in to set it up."
+        format!("No {brands} keyboard found. Plug one in to set it up.")
     );
     assert!(ui.get_trouble() && ui.get_state_trouble());
     assert!(!ui.get_can_check() && !ui.get_can_switch() && !ui.get_can_calibrate());

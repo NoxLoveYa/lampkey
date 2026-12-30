@@ -351,7 +351,9 @@ mod tests {
             name: "Akko",
             keys: true,
         };
-        let both = [brands::BRANDS[0].factory, &ACME].map(|factory| Brand {
+        // Wooting and the made-up ones only, however many brands are registered.
+        let wooting = brands::BRANDS.iter().find(|b| b.id == "wooting").unwrap();
+        let both = [wooting.factory, &ACME].map(|factory| Brand {
             factory,
             ..ACME.brand("acme")
         });
@@ -366,7 +368,8 @@ mod tests {
         );
         // Only those that can tell of their keys are named for what needs it.
         assert!(brand::keys_need(&three).contains(" need an Akko with recent firmware"));
-        assert!(brand::keys_need(brands::BRANDS).contains(" need a Wooting with recent firmware"));
+        let alone = [Brand { ..*wooting }];
+        assert!(brand::keys_need(&alone).contains(" need a Wooting with recent firmware"));
         // A brand without a program of its own: its profile is on the keyboard.
         let profile = BoardProfile {
             socd: true,
