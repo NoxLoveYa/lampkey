@@ -452,7 +452,7 @@ struct Engine {
     input: InputState,
     signs: Signs,
     fn_queries: FnQueries,
-    /// The window that shows the labels of a board's keys, and what that board told.
+    /// The boards a window shows or the light for profiles follows, and what they told.
     legends: Legends,
     /// The boards that were in a layout check or a calibration at the last look.
     held_back: Vec<DeviceId>,
@@ -717,6 +717,7 @@ impl Engine {
             self.next_held_check(),
             self.signs.next_check(),
             self.signs.next_fn_release(),
+            self.signs.next_blink().map(|at| self.legends.wake_for(at)),
             self.fn_queries.next_expiry(),
             self.next_legends(),
             self.sleep.next(self.profiles.settings()),

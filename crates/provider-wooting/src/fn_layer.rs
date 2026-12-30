@@ -572,10 +572,9 @@ fn key_use(binding: Binding) -> Option<KeyUse> {
         BOARD => match low {
             1 => "Bri+",
             2 => "Bri-",
-            3 => "P2",
-            4 => "P3",
-            5 => "P4",
-            6 => "P1",
+            // `P2`, `P3`, `P4`, `P1`.
+            3..=5 => return Some(KeyUse::Profile(low - 2)),
+            6 => return Some(KeyUse::Profile(0)),
             8 => "Mode",
             9 => "Fn",
             10 => "Lock",
@@ -934,7 +933,7 @@ mod tests {
         assert_eq!(read_profile(&mut board).unwrap(), setup.profile);
         assert_eq!(
             with_fn,
-            [((0, 0), KeyUse::Key(0x3A)), ((0, 1), named("P1"))]
+            [((0, 0), KeyUse::Key(0x3A)), ((0, 1), KeyUse::Profile(0))]
         );
         let mut board = Board::default()
             .with(ActiveProfile, 0, &[0, 0])
@@ -1173,6 +1172,14 @@ mod tests {
         assert_eq!(key_use(0x2E_0203), named("Media"));
         // Bound to nothing of its own: the layer below holds.
         assert_eq!(key_use(0), None);
+    }
+
+    #[test]
+    fn each_profile_key_says_which_profile() {
+        // `P2`, `P3`, `P4` and `P1`, counted from 0 as the board's own number is.
+        let number = |code: u64| key_use(code << 8 | u64::from(BOARD));
+        let expected = [1, 2, 3, 0].map(|n| Some(KeyUse::Profile(n)));
+        assert_eq!([3, 4, 5, 6].map(number), expected);
     }
 
     /// What a 60HE V2 with firmware 2.15 answered.

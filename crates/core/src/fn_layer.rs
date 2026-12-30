@@ -55,6 +55,8 @@ pub type FnLayer = Vec<((u8, u8), FnLight)>;
 pub enum KeyUse {
     /// The key of the HID keyboard page with this usage.
     Key(u8),
+    /// The switch to this profile of the keyboard, counted from 0 as [`KeySetup::profile`] counts them.
+    Profile(u8),
     /// Something else, with a short, fixed name for it: nothing of what a key is bound to is kept as text.
     Named(&'static str),
 }

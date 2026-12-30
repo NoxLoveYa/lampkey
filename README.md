@@ -45,6 +45,8 @@ Reactive effects, the lights for Caps Lock and locked keys, the sleep mode and t
 
 The light for the Fn layer reads that Fn is held, and asks the keyboard what its Fn layer holds. Nothing of it is saved or sent anywhere. It needs a Wooting whose firmware reports keys.
 
+The light for profile changes reads that a key which switches the keyboard's profile was let go, not which key it was, and then asks the keyboard about its active profile. It also asks when the keyboard is plugged in or the PC comes back, and it does all this with no window open too. Nothing of it is saved or sent anywhere. It needs a Wooting whose firmware reports keys. A profile switched in Wootility does not blink.
+
 While Lampkey's window shows the picture of a Wooting, it reads from the keyboard what its keys are set to in the active profile, to label them. The labels are shown in that window only and are not saved or sent anywhere. The text of a key that types text is never shown.
 
 The active profile's name and settings are read while the window shows the keyboard. They are shown in that window only and are not saved or sent anywhere.

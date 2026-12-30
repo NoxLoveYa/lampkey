@@ -1,6 +1,6 @@
 //! What lies over every look, each over the ones before it: the keys of the `Fn` layer on the board where `Fn` is held,
-//! the keys that a board's own key lock turned off, and the Caps Lock key while Caps Lock is on. All are off until the
-//! settings turn them on.
+//! the keys that a board's own key lock turned off, the Caps Lock key while Caps Lock is on, and for a moment the
+//! blinking key of the profile a board was just switched to. All are off until the settings turn them on.
 //!
 //! What is locked, and on which board `Fn` is held, is what the input window says, by the board's USB ids: no keyboard
 //! can be asked.
@@ -34,6 +34,28 @@ const CHECKS: [Duration; 3] = [
 
 /// A layer this fresh is not asked for again.
 const FRESH: Duration = Duration::from_secs(2);
+
+/// The key of a new profile blinks as a 60HE V2 (firmware of December 2026) has it: black, then white, and so on, each
+/// for `PHASE`, and after `BLINK` the look is back. That is 4 flashes a second, over the limit of 3 that presets are
+/// held to (`docs/PRESETS.md`). It stands: it is one small key, for under a second, after a press of its user, and it
+/// is what the keyboard does by itself.
+const PHASE: Duration = Duration::from_millis(125);
+const BLINK: Duration = Duration::from_millis(900);
+
+/// A key that blinks.
+struct Blink {
+    /// The matrix place of its switch: every light of the switch blinks.
+    at: (u8, u8),
+    start: Instant,
+    /// How many phases have passed.
+    phase: u32,
+}
+
+impl Blink {
+    fn next(&self) -> Instant {
+        self.start + (PHASE * (self.phase + 1)).min(BLINK)
+    }
+}
 
 type Keys = BTreeMap<KeyId, Rgb>;
 
@@ -117,6 +139,8 @@ pub struct Signs {
     lock: Option<Rgb>,
     /// The places whose keys are locked, by the USB ids of their board as its provider reports them. No empty set.
     locked: HashMap<(u16, u16), Cells>,
+    /// One for a board at most.
+    blinks: HashMap<DeviceId, Blink>,
     /// When Windows is asked about Caps Lock, the soonest last.
     checks: Vec<Instant>,
 }
@@ -219,11 +243,54 @@ impl Signs {
         self.lock.is_some() && !self.locked.is_empty()
     }
 
-    /// `frame` with the signs over it, and as it is while there are none. `keys` names its lights and `switches` gives
-    /// the matrix place of each one's switch. `board` is whose locks it shows and `layer` whose `Fn` layer, `None` for
-    /// none.
+    /// The key whose switch is at `at` on `id` starts to blink; one that blinked there stops.
+    pub fn blink(&mut self, id: &DeviceId, at: (u8, u8), now: Instant) {
+        let blink = Blink {
+            at,
+            start: now,
+            phase: 0,
+        };
+        self.blinks.insert(id.clone(), blink);
+    }
+
+    /// Whether a key of `id` blinked.
+    pub fn stop_blink(&mut self, id: &DeviceId) -> bool {
+        self.blinks.remove(id).is_some()
+    }
+
+    /// Whether a key blinked.
+    pub fn stop_blinks(&mut self) -> bool {
+        let any = !self.blinks.is_empty();
+        self.blinks.clear();
+        any
+    }
+
+    /// When [`Self::take_blink`] has something to do.
+    pub fn next_blink(&self) -> Option<Instant> {
+        self.blinks.values().map(Blink::next).min()
+    }
+
+    /// Moves the blinking keys on to `now` and drops those that are done; whether one changed.
+    pub fn take_blink(&mut self, now: Instant) -> bool {
+        let mut changed = false;
+        self.blinks.retain(|_, blink| {
+            if now < blink.next() {
+                return true;
+            }
+            changed = true;
+            let since = now.saturating_duration_since(blink.start);
+            blink.phase = (since.as_millis() / PHASE.as_millis()) as u32;
+            since < BLINK
+        });
+        changed
+    }
+
+    /// `frame` of `id` with the signs over it, and as it is while there are none. `keys` names its lights and `switches`
+    /// gives the matrix place of each one's switch. `board` is whose locks it shows and `layer` whose `Fn` layer, `None`
+    /// for none.
     pub fn over<'a>(
         &self,
+        id: &DeviceId,
         board: Option<(u16, u16)>,
         layer: Option<&DeviceId>,
         frame: &'a Frame,
@@ -234,7 +301,8 @@ impl Signs {
             .lock
             .zip(board.and_then(|board| self.locked.get(&board)));
         let layer = layer.and_then(|board| self.layer_of(board));
-        if self.caps.is_none() && locked.is_none() && layer.is_none() {
+        let blink = self.blinks.get(id);
+        if self.caps.is_none() && locked.is_none() && layer.is_none() && blink.is_none() {
             return Cow::Borrowed(frame);
         }
         let mut out = frame.clone();
@@ -255,6 +323,13 @@ impl Signs {
                 && *key == KeyId::CapsLock
             {
                 *light = caps;
+            }
+            if let Some(blink) = blink.filter(|b| b.at == *at) {
+                *light = if blink.phase % 2 == 0 {
+                    Rgb::BLACK
+                } else {
+                    Rgb::WHITE
+                };
             }
         }
         Cow::Owned(out)
@@ -396,14 +471,14 @@ mod tests {
 
     fn over(signs: &Signs) -> Vec<Rgb> {
         let look = Frame::filled(3, Rgb::WHITE);
-        let shown = signs.over(Some(BOARD), None, &look, &KEYS, &PLACES);
+        let shown = signs.over(&board(), Some(BOARD), None, &look, &KEYS, &PLACES);
         shown.into_owned().into_vec()
     }
 
     /// [`over`] while the board shows its `Fn` layer.
     fn over_fn(signs: &Signs) -> Vec<Rgb> {
         let look = Frame::filled(3, Rgb::WHITE);
-        let shown = signs.over(Some(BOARD), Some(&board()), &look, &KEYS, &PLACES);
+        let shown = signs.over(&board(), Some(BOARD), Some(&board()), &look, &KEYS, &PLACES);
         shown.into_owned().into_vec()
     }
 
@@ -476,19 +551,61 @@ mod tests {
         let look = Frame::filled(3, Rgb::WHITE);
         assert!(signs.set_locks(locks(&PLACES[1..2])));
         assert!(!signs.set_locks(locks(&PLACES[1..2])), "no change");
-        let off = signs.over(Some(BOARD), None, &look, &KEYS, &PLACES);
+        let off = signs.over(&board(), Some(BOARD), None, &look, &KEYS, &PLACES);
         assert!(matches!(off, Cow::Borrowed(_)), "not even a copy");
         signs.show(None, Some(Rgb::BLACK));
         assert_eq!(over(&signs), [Rgb::WHITE, Rgb::BLACK, Rgb::WHITE]);
         signs.show(None, Some(GREEN));
         assert_eq!(over(&signs), [Rgb::WHITE, GREEN, Rgb::WHITE]);
         for other in [None, Some((0x31E3, 0x1400))] {
-            let shown = signs.over(other, None, &look, &KEYS, &PLACES);
+            let shown = signs.over(&board(), other, None, &look, &KEYS, &PLACES);
             assert_eq!(*shown, look, "{other:?}");
         }
         assert!(signs.set_locks(locks(&[])));
         assert!(!signs.locking());
         assert_eq!(over(&signs), [Rgb::WHITE; 3]);
+    }
+
+    #[test]
+    fn a_blinking_key_goes_over_the_other_signs_and_stops() {
+        let mut signs = with_fn_layer();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        signs.show(Some(GREEN), Some(Rgb::BLACK));
+        signs.set_locks(locks(&PLACES));
+        // The Caps Lock key, which is locked, lit and on a board that shows its `Fn` layer.
+        signs.blink(&board(), PLACES[2], start);
+        let key = |signs: &Signs| over_fn(signs)[2];
+        assert_eq!(key(&signs), Rgb::BLACK);
+        assert_eq!(
+            over_fn(&signs)[..2],
+            [Rgb::BLACK; 2],
+            "the others do not blink"
+        );
+        assert!(!signs.take_blink(at(124)));
+        for (ms, colour) in [
+            (125, Rgb::WHITE),
+            (250, Rgb::BLACK),
+            (375, Rgb::WHITE),
+            (500, Rgb::BLACK),
+            (625, Rgb::WHITE),
+            (750, Rgb::BLACK),
+            (875, Rgb::WHITE),
+            (900, GREEN),
+        ] {
+            assert_eq!(signs.next_blink(), Some(at(ms)));
+            assert!(signs.take_blink(at(ms)));
+            assert_eq!(key(&signs), colour, "after {ms} ms");
+        }
+        assert_eq!(signs.next_blink(), None, "no timer stays");
+
+        // Another one on the same board takes its place, and a wake that comes late skips to where it is by then.
+        signs.blink(&board(), PLACES[0], at(1000));
+        signs.blink(&board(), PLACES[1], at(1010));
+        assert!(signs.take_blink(at(1500)));
+        assert_eq!(over(&signs), [Rgb::BLACK, Rgb::WHITE, GREEN]);
+        assert!(signs.take_blink(at(5000)));
+        assert_eq!(signs.next_blink(), None);
     }
 
     #[test]
@@ -553,7 +670,7 @@ mod tests {
         let look = Frame::filled(bar.keys.len(), Rgb::WHITE);
         let keys: Vec<KeyId> = bar.keys.iter().map(|k| k.id).collect();
         let places: Vec<_> = bar.switches().collect();
-        let shown = signs.over(Some(BOARD), Some(&board()), &look, &keys, &places);
+        let shown = signs.over(&board(), Some(BOARD), Some(&board()), &look, &keys, &places);
         shown.into_owned().into_vec()
     }
 

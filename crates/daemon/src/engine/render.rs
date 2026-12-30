@@ -103,6 +103,7 @@ impl Engine {
             self.sleep.settle();
         }
         self.signs.use_fn_layer(self.profiles.settings().fn_layer);
+        let unblinked = !self.profiles.settings().profile_light && self.signs.stop_blinks();
         self.drop_old_fn_layers();
         // Asked before anything is written, so no frame goes out with an old Caps Lock light.
         let relit = self.read_signs();
@@ -127,7 +128,7 @@ impl Engine {
         self.resend_unsent();
         self.update_input();
         self.compose_returned();
-        if relit {
+        if relit || unblinked {
             self.show_signs();
         }
     }
@@ -152,7 +153,7 @@ impl Engine {
     pub(super) fn leave_lit(&mut self) {
         self.sleep.full_at_once();
         // Then every frame is made again, and those that differ go out.
-        let pictured = self.signs.release_fn();
+        let pictured = self.signs.release_fn() | self.signs.stop_blinks();
         // Also a board still waiting for room to take the end of a fade, and one that did not take that end.
         let revision = self.sleep.revision();
         let behind = |id: &DeviceId, scene: &Scene| {
@@ -338,7 +339,7 @@ impl Engine {
         (scene.lit, scene.lit_at) = (revision, Some(now));
         let signed = self
             .signs
-            .over(board, layer, &scene.raw, &scene.keys, &scene.switches);
+            .over(id, board, layer, &scene.raw, &scene.keys, &scene.switches);
         let mut frame = signed.into_owned();
         match self.sleep.even() {
             Some(level) => live.correction.apply(frame.as_mut_slice(), factor * level),
@@ -671,7 +672,7 @@ impl Engine {
         }
         let frame = self
             .signs
-            .over(board, layer, &scene.raw, &scene.keys, &scene.switches);
+            .over(id, board, layer, &scene.raw, &scene.keys, &scene.switches);
         if scene
             .last_preview
             .as_ref()
@@ -694,7 +695,7 @@ impl Engine {
         let layer = self.shows_fn(id).then_some(id);
         let frame = self
             .signs
-            .over(board, layer, &scene.raw, &scene.keys, &scene.switches);
+            .over(id, board, layer, &scene.raw, &scene.keys, &scene.switches);
         Some(Event::Preview {
             device: id.clone(),
             frame: frame.into_owned(),
@@ -714,8 +715,8 @@ impl Engine {
 
     /// Every key is needed while an effect on a connected keyboard reads keys, someone watches the preview or the sleep
     /// mode brings the light back from the key; Caps Lock while a board can show its light; that some key was pressed
-    /// while the sleep mode is on; and the key locks, or where `Fn` is held, while their light is on and a board is
-    /// there that tells of them. Raw Input is registered only while any of these holds.
+    /// while the sleep mode is on; and the key locks, where `Fn` is held, or that a profile was switched, while their
+    /// light is on and a board is there that tells of them. Raw Input is registered only while any of these holds.
     /// A board in a layout check or a calibration shows no effect, so it needs none.
     pub(super) fn update_input(&mut self) {
         let caps_needs = self.caps_shown();
@@ -734,8 +735,10 @@ impl Engine {
         // The window's labels are those of the `Fn` layer while `Fn` is held.
         let fn_wanted = settings.fn_layer || self.legends.watching();
         // Looked for only while something asks: this runs with every animated frame.
-        let tells = (settings.lock_light || fn_wanted) && self.key_board_there();
+        let asked_for = settings.lock_light || fn_wanted || settings.profile_light;
+        let tells = asked_for && self.key_board_there();
         let locks = settings.lock_light && tells;
+        let every_profile = settings.profile_light && tells;
         // Each time they are wanted again is a new round.
         let again = locks && !self.input.needs.locks;
         let needs = KeyNeeds {
@@ -748,6 +751,7 @@ impl Engine {
             lock_round: self.input.needs.lock_round.wrapping_add(u32::from(again)),
             fn_held: fn_wanted && tells,
             profile_of: self.profile_keys_of(),
+            every_profile,
         };
         if needs == self.input.needs {
             return;
@@ -852,10 +856,17 @@ impl Engine {
 
     /// A key that switches the profile was let go on `board`.
     fn on_profile_key(&mut self, board: (u16, u16)) {
+        let light = self.input.needs.every_profile;
         // One that was on its way when another board came to be shown says nothing of this one.
-        if self.input.needs.profile_of == Some(board) {
-            self.legends.switched();
-            self.update_legends();
+        if !light && self.input.needs.profile_of != Some(board) {
+            return;
+        }
+        // Someone is there, and a blink on a board gone dark would not be seen.
+        if light {
+            self.someone_there(None);
+        }
+        if let Some(board) = self.key_identity(board) {
+            self.profile_switched(board);
         }
     }
 
@@ -997,9 +1008,13 @@ impl Engine {
         }
     }
 
-    /// Asks Windows for Caps Lock again when that is due, and gives up on a `Fn` whose release is overdue.
+    /// Asks Windows for Caps Lock again when that is due, gives up on a `Fn` whose release is overdue, and moves a
+    /// blinking key on.
     pub(super) fn check_signs(&mut self) {
         let now = Instant::now();
+        if self.signs.take_blink(self.legends.now()) {
+            self.show_signs();
+        }
         if self.signs.expire_fn(now) {
             self.show_signs();
         }
@@ -1071,7 +1086,7 @@ impl Engine {
         // Its release may not be heard. The input window is then asked to say anew where it is held: that comes after
         // all it said before, so a press it had told meanwhile is not lost with the old ones.
         if matches!(event, SessionLocked | DisplayOff | Resumed) {
-            if self.signs.release_fn() {
+            if self.signs.release_fn() | self.signs.stop_blinks() {
                 self.show_signs();
             }
             if self.input.needs.fn_held {

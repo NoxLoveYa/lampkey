@@ -16,7 +16,7 @@ use platform::{raw_input::KeyNeeds, system_events::PowerEvent};
 use super::*;
 use crate::engine::{
     fake::OTHER_PID,
-    legends::EVERY,
+    legends::{AGAIN, EVERY, TRIES},
     scene::Renderer,
     test_renderer::{is_fading, wave_time},
 };
@@ -2171,4 +2171,248 @@ fn the_wait_for_a_due_time_is_a_whole_number_of_milliseconds_and_never_short() {
         Duration::ZERO,
         "a time that has come waits no longer"
     );
+}
+
+// --- the light for profiles ---------------------------------------------------------------------------------------
+
+/// Board A, which can be asked, with the keys of the first three profiles on its first three keys while `Fn` is held.
+fn profile_rig() -> Rig {
+    let r = Rig::new(vec![board("A", "ansi", LayoutStatus::Exact)]);
+    r.factory.tells_fn.store(true, Ordering::SeqCst);
+    let key = |col, number| ((0, col), KeyUse::Profile(number));
+    *r.host.fn_map.lock().unwrap() = vec![key(0, 0), key(1, 1), key(2, 2)];
+    r.plug("A");
+    r
+}
+
+/// The board answers what it was asked by now.
+fn answer(r: &Rig) {
+    r.engine.pass(Duration::ZERO);
+    r.host.finish_labels(true);
+    r.engine.pass(Duration::ZERO);
+}
+
+/// A key that switches the profile is let go on board A.
+fn switch_key(r: &Rig) {
+    r.engine
+        .board_event(BoardEvent::Profile { board: (VID, PID) });
+    r.engine.pass(Duration::ZERO);
+}
+
+/// The board goes to the profile `number` by one of its keys, and says so at once.
+fn take_profile(r: &Rig, number: u32) {
+    r.host.profile.store(number, Ordering::SeqCst);
+    switch_key(r);
+    answer(r);
+    // The number first, then the keys of that profile.
+    answer(r);
+}
+
+fn asked(r: &Rig) -> Vec<bool> {
+    std::mem::take(&mut *r.host.labels_asked.lock().unwrap())
+}
+
+/// Which keys of A are dark or white, as a blinking one is.
+fn blinking(r: &Rig) -> Vec<(usize, Rgb)> {
+    let colors = r.colors("A").into_iter().enumerate();
+    colors
+        .filter(|(_, c)| [Rgb::BLACK, Rgb::WHITE].contains(c))
+        .collect()
+}
+
+/// The light for profiles on, and the first question answered.
+fn watch_profiles(r: &Rig) {
+    set_settings(r, |s| s.profile_light = true);
+    answer(r);
+    asked(r);
+}
+
+#[test]
+fn a_new_profile_blinks_its_key_as_that_profile_has_it_and_then_all_is_quiet() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    r.engine.pass(EVERY);
+    assert!(asked(&r).is_empty(), "off: nothing is asked");
+    assert!(!r.host.needs.lock().unwrap().every_profile);
+
+    set_settings(&r, |s| s.profile_light = true);
+    answer(&r);
+    assert_eq!(asked(&r), [true]);
+    assert_eq!(r.colors("A"), look, "the first answer is no news");
+    let needs = *r.host.needs.lock().unwrap();
+    assert!(needs.every_profile && !needs.every_key, "{needs:?}");
+
+    // The profile it goes to has its key elsewhere than the one before.
+    r.host.fn_map.lock().unwrap()[2] = ((0, 3), KeyUse::Profile(2));
+    take_profile(&r, 2);
+    assert_eq!(asked(&r), [false, true]);
+    assert_eq!(blinking(&r), [(3, Rgb::BLACK)]);
+    r.engine.pass(Duration::from_millis(125));
+    assert_eq!(blinking(&r), [(3, Rgb::WHITE)]);
+    r.engine.pass(Duration::from_millis(775));
+    assert_eq!(r.colors("A"), look);
+
+    let written = writes(&r);
+    assert!(!r.engine.armed());
+    r.engine.pass(EVERY * 4);
+    assert!(asked(&r).is_empty(), "no poll with no window");
+    assert_eq!(writes(&r), written);
+}
+
+#[test]
+fn a_profile_that_no_key_of_the_board_stands_for_blinks_nothing() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    watch_profiles(&r);
+    take_profile(&r, 1);
+    assert_eq!(blinking(&r), [(1, Rgb::BLACK)]);
+    // One without a key, and one linked to a program, whose number is that of no key. The blink of the one the board
+    // has left stops.
+    for number in [3, 1 << 24] {
+        take_profile(&r, number);
+        assert_eq!(r.colors("A"), look, "{number}");
+    }
+    // A key that needs no `Fn` is one as well, and goes before the one that does.
+    *r.host.key_map.lock().unwrap() = vec![((0, 3), KeyUse::Profile(1))];
+    take_profile(&r, 1);
+    assert_eq!(blinking(&r), [(3, Rgb::BLACK)]);
+}
+
+#[test]
+fn only_a_key_that_takes_the_board_elsewhere_blinks() {
+    let r = Rig::new(vec![
+        board("A", "ansi", LayoutStatus::Exact),
+        board("C", "ansi", LayoutStatus::Exact),
+    ]);
+    r.factory.tells_fn.store(true, Ordering::SeqCst);
+    *r.host.fn_map.lock().unwrap() = vec![((0, 1), KeyUse::Profile(1))];
+    r.plug("A");
+    let look = r.colors("A");
+    let quiet = |what: &str| {
+        answer(&r);
+        answer(&r);
+        assert_eq!(r.colors("A"), look, "{what}");
+    };
+
+    // Turned on as the key is let go: what the board says first may be either.
+    set_settings(&r, |s| s.profile_light = true);
+    r.host.profile.store(1, Ordering::SeqCst);
+    switch_key(&r);
+    quiet("before the board was heard");
+    for _ in 0..TRIES {
+        r.engine.pass(AGAIN);
+        quiet("it was on that one");
+    }
+    asked(&r);
+
+    // The key of the profile it is on: asked a few times, as it may be about to leave it, and no longer.
+    switch_key(&r);
+    for _ in 0..=TRIES {
+        quiet("the same profile");
+        r.engine.pass(AGAIN);
+    }
+    r.engine.pass(AGAIN);
+    assert_eq!(asked(&r), vec![false; usize::from(TRIES) + 1]);
+
+    // With no key heard, as Wootility switches it, then plugged in again, woken and unlocked on another one.
+    r.host.profile.store(0, Ordering::SeqCst);
+    r.engine.pass(EVERY);
+    assert!(asked(&r).is_empty());
+    r.unplug("A");
+    r.host.profile.store(1, Ordering::SeqCst);
+    r.plug("A");
+    quiet("plugged in");
+    for (away, back) in [
+        (PowerEvent::Resumed, None),
+        (PowerEvent::SessionLocked, Some(PowerEvent::SessionUnlocked)),
+    ] {
+        r.host.profile.fetch_xor(1, Ordering::SeqCst);
+        r.engine.power(away);
+        back.into_iter().for_each(|back| r.engine.power(back));
+        quiet("after being away");
+    }
+
+    // A second board of its model: whose key it was cannot be told.
+    r.plug("C");
+    asked(&r);
+    r.host.profile.store(0, Ordering::SeqCst);
+    switch_key(&r);
+    quiet("two of a model");
+    assert!(asked(&r).is_empty());
+}
+
+#[test]
+fn a_board_that_tells_the_profile_it_is_leaving_is_asked_again() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    watch_profiles(&r);
+    switch_key(&r);
+    answer(&r);
+    assert_eq!(r.colors("A"), look);
+    r.host.profile.store(1, Ordering::SeqCst);
+    r.engine.pass(AGAIN);
+    answer(&r);
+    answer(&r);
+    assert_eq!(blinking(&r), [(1, Rgb::BLACK)]);
+}
+
+#[test]
+fn of_profiles_taken_in_a_row_only_the_last_blinks() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    watch_profiles(&r);
+    // The second key while the keys of the first one's profile are read.
+    r.host.profile.store(1, Ordering::SeqCst);
+    switch_key(&r);
+    answer(&r);
+    r.host.profile.store(2, Ordering::SeqCst);
+    switch_key(&r);
+    for _ in 0..3 {
+        assert_eq!(r.colors("A"), look, "not the key of the one left");
+        answer(&r);
+    }
+    assert_eq!(blinking(&r), [(2, Rgb::BLACK)]);
+    // And one while a key still blinks takes its place.
+    take_profile(&r, 1);
+    assert_eq!(blinking(&r), [(1, Rgb::BLACK)]);
+}
+
+#[test]
+fn a_keyboard_gone_dark_wakes_to_show_its_new_profile() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    set_settings(&r, |s| {
+        s.profile_light = true;
+        s.sleep = true;
+        s.dim_after = 0;
+        s.off_after = 1;
+    });
+    answer(&r);
+    idle_for(&r, 1);
+    settle(&r);
+    assert!(dark(&r.colors("A")));
+    take_profile(&r, 1);
+    // The fade back ends, a third of a second into the blink, and one phase later the key is white. The frames of a
+    // fade go out as the engine's frame timer has room for them.
+    idle_for(&r, 0);
+    r.engine.pass(Duration::from_millis(125));
+    r.wait_for("the light back, with the key white", |r| {
+        let lit = r.colors("A");
+        (lit[0], lit[1]) == (look[0], Rgb::WHITE)
+    });
+}
+
+#[test]
+fn turning_the_light_for_profiles_off_ends_a_blink_and_the_questions() {
+    let r = profile_rig();
+    let look = r.colors("A");
+    watch_profiles(&r);
+    take_profile(&r, 1);
+    asked(&r);
+    set_settings(&r, |_| {});
+    assert_eq!(r.colors("A"), look);
+    assert!(!r.host.needs.lock().unwrap().every_profile);
+    switch_key(&r);
+    r.engine.pass(EVERY);
+    assert!(asked(&r).is_empty());
 }
