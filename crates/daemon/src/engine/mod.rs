@@ -559,7 +559,7 @@ impl Engine {
                     continue;
                 }
                 Command::Board(event) => {
-                    self.on_board_event(event);
+                    self.heard(|engine| engine.on_board_event(event));
                     continue;
                 }
                 Command::StillHeld => {
