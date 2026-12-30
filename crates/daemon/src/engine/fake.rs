@@ -507,6 +507,8 @@ pub struct RecordingHost {
     /// What was asked for last.
     pub needs: Mutex<KeyNeeds>,
     pub held_checks: Mutex<usize>,
+    /// How often the engine asked to be told anew where `Fn` is held.
+    pub fn_retold: AtomicUsize,
     pub fine_timer: Mutex<Vec<bool>>,
     pub tray: Mutex<Vec<TrayModel>>,
     pub settings: Mutex<Vec<Settings>>,
@@ -543,6 +545,10 @@ impl Host for RecordingHost {
 
     fn check_held_keys(&self) {
         *self.held_checks.lock().unwrap() += 1;
+    }
+
+    fn tell_fn_anew(&self) {
+        self.fn_retold.fetch_add(1, Ordering::SeqCst);
     }
 
     fn caps_lock(&self) -> bool {

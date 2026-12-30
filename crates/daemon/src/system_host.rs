@@ -71,6 +71,12 @@ impl Host for SystemHost {
         }
     }
 
+    fn tell_fn_anew(&self) {
+        if let Some(handle) = &self.input.lock().unwrap_or_else(|e| e.into_inner()).handle {
+            handle.tell_fn_anew();
+        }
+    }
+
     fn caps_lock(&self) -> bool {
         platform::raw_input::caps_lock_on()
     }

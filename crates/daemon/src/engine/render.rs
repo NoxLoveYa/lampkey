@@ -6,7 +6,7 @@
 
 use std::{
     collections::HashMap,
-    thread,
+    mem, thread,
     time::{Duration, Instant},
 };
 
@@ -126,6 +126,7 @@ impl Engine {
         self.relight_unscheduled();
         self.resend_unsent();
         self.update_input();
+        self.compose_returned();
         if relit {
             self.show_signs();
         }
@@ -686,7 +687,8 @@ impl Engine {
         });
         let settings = self.profiles.settings();
         let sleep_needs = Sleep::wanted(settings) && self.board_there();
-        let tells = self.key_board_there();
+        // Looked for only while a light asks: this runs with every animated frame.
+        let tells = (settings.lock_light || settings.fn_layer) && self.key_board_there();
         let locks = settings.lock_light && tells;
         // Each time they are wanted again is a new round.
         let again = locks && !self.input.needs.locks;
@@ -903,6 +905,30 @@ impl Engine {
         self.retry_new_disconnects(&down);
     }
 
+    /// Composes anew the frame of each board that is back from a layout check or a calibration: a `Fn` pressed
+    /// meanwhile and still held is not on the one it was handed back, which nothing else makes again on a still look. A
+    /// layer nothing is known of is asked for.
+    pub(super) fn compose_returned(&mut self) {
+        let held_back = |live: &Live| live.check.is_some() || live.calibration.is_some();
+        let now: Vec<DeviceId> = self
+            .devices
+            .iter()
+            .filter(|d| d.live.as_ref().is_some_and(held_back))
+            .map(|d| d.id.clone())
+            .collect();
+        for id in mem::replace(&mut self.held_back, now) {
+            if self.held_back.contains(&id) {
+                continue;
+            }
+            let held = self.alone(&id).filter(|&usb| self.signs.fn_down_on(usb));
+            if let Some(usb) = held.filter(|_| !self.signs.knows(&id)) {
+                self.read_fn_layers(&[usb]);
+            }
+            self.send_scene(&id);
+            self.push_preview(&id);
+        }
+    }
+
     /// Asks Windows for Caps Lock again when that is due, and gives up on a `Fn` whose release is overdue.
     pub(super) fn check_signs(&mut self) {
         let now = Instant::now();
@@ -969,9 +995,15 @@ impl Engine {
         if matches!(event, SessionLocked | SessionUnlocked) {
             self.release_keys();
         }
-        // Its release may not be heard. The input window says anew where it is held.
-        if matches!(event, SessionLocked | DisplayOff | Resumed) && self.signs.release_fn() {
-            self.show_signs();
+        // Its release may not be heard. The input window is then asked to say anew where it is held: that comes after
+        // all it said before, so a press it had told meanwhile is not lost with the old ones.
+        if matches!(event, SessionLocked | DisplayOff | Resumed) {
+            if self.signs.release_fn() {
+                self.show_signs();
+            }
+            if self.input.needs.fn_held {
+                self.host.tell_fn_anew();
+            }
         }
         // It may have changed while nothing was heard.
         if matches!(event, SessionUnlocked | DisplayOn) && self.caps_shown() {

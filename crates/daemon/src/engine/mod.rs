@@ -421,6 +421,8 @@ struct Engine {
     input: InputState,
     signs: Signs,
     fn_queries: FnQueries,
+    /// The boards that were in a layout check or a calibration at the last look.
+    held_back: Vec<DeviceId>,
     sleep: Sleep,
     pause: PauseState,
     was_paused: bool,
@@ -438,6 +440,7 @@ impl Engine {
     fn new(config: EngineConfig, own: Weak<Sender<Command>>) -> Self {
         Self {
             fn_queries: FnQueries::new(own),
+            held_back: Vec::new(),
             sleep: Sleep::new(config.sleep_unit),
             signs: Signs::new(config.settings_file.as_deref()),
             profiles: ProfileStore::load(config.profiles_dir, config.settings_file),
@@ -603,6 +606,9 @@ impl Engine {
                 Command::Pass(by, reply) => {
                     self.sleep.age(by);
                     self.signs.age(by);
+                    self.fn_queries.age(by);
+                    // A calibration counts on the engine clock: its time runs out sooner instead.
+                    self.calibration_idle = self.calibration_idle.saturating_sub(by);
                     self.input.vouched = self.input.vouched.map(|at| at - by);
                     self.run_due();
                     let timed = self.sleep.next(self.profiles.settings()).is_some()
@@ -656,6 +662,9 @@ impl Engine {
         self.run_calibrations();
         // A calibration that just ended hands its board back to the effect, which may read keys.
         self.update_input();
+        self.compose_returned();
+        // Gives up on the questions that are overdue.
+        self.take_fn_layers();
         self.check_held_keys();
         self.retry_new_disconnects(&down);
         self.publish_changes();
@@ -669,6 +678,7 @@ impl Engine {
             self.next_held_check(),
             self.signs.next_check(),
             self.signs.next_fn_release(),
+            self.fn_queries.next_expiry(),
             self.sleep.next(self.profiles.settings()),
             self.next_mouse_ask(),
         ]

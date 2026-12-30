@@ -1,5 +1,5 @@
 //! The questions about `Fn` layers that are on their way to the boards. An answer wakes the engine, which gives it to
-//! the signs; a question whose answer nobody wants any more is called off.
+//! the signs; a question whose answer nobody wants any more, or that is overdue, is called off.
 
 use std::{
     collections::HashMap,
@@ -7,7 +7,7 @@ use std::{
         Weak,
         mpsc::{Sender, TryRecvError},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use led_core::{Answered, DeviceId, FnLayer, Pending};
@@ -18,6 +18,10 @@ use super::{
     devices::{Device, Live},
     matches_usb,
 };
+
+/// How long an answer is waited for. An exchange takes a few seconds at most, and one board's may stand behind
+/// another's; a board that lets none end still has to show the map built in.
+pub const EXPIRY: Duration = Duration::from_secs(10);
 
 struct Query {
     answer: Pending<FnLayer>,
@@ -48,6 +52,19 @@ impl FnQueries {
     /// Calls off every question.
     pub fn clear(&mut self) {
         self.under_way.clear();
+    }
+
+    /// When the next question is overdue.
+    pub fn next_expiry(&self) -> Option<Instant> {
+        self.under_way.values().map(|q| q.asked + EXPIRY).min()
+    }
+
+    /// Tests move the time on by making all that happened older.
+    #[cfg(test)]
+    pub fn age(&mut self, by: Duration) {
+        for query in self.under_way.values_mut() {
+            query.asked -= by;
+        }
     }
 
     fn waker(&self) -> Answered {
@@ -104,24 +121,27 @@ impl Engine {
         }
     }
 
-    /// Gives the answers that have come to the signs, and shows what that changes.
+    /// Gives the answers that have come to the signs, and shows what that changes. An overdue question counts as one
+    /// without an answer, and is called off as it is dropped.
     pub(super) fn take_fn_layers(&mut self) {
+        let now = Instant::now();
         let mut done = Vec::new();
         self.fn_queries
             .under_way
             .retain(|id, query| match query.answer.try_recv() {
-                Err(TryRecvError::Empty) => true,
+                Err(TryRecvError::Empty) if now < query.asked + EXPIRY => true,
                 answer => {
                     done.push((id.clone(), query.layout.clone(), answer.ok(), query.asked));
                     false
                 }
             });
+        let any = !done.is_empty();
         for (id, layout, layer, asked) in done {
             if let Some(live) = there(&self.devices, &id, &layout) {
                 self.signs.told(&id, &live.layout, layer, asked);
             }
         }
-        if self.signs.fn_down() {
+        if any && self.signs.fn_down() {
             self.show_signs();
         }
     }

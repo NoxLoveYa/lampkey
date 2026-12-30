@@ -18,6 +18,10 @@ pub trait Host: Send + Sync {
     /// that the OS no longer holds. A release that goes to an elevated window never arrives.
     fn check_held_keys(&self) {}
 
+    /// The engine no longer counts any board's `Fn` as held, as a release may have been lost: the input source says
+    /// anew where it is held (`BoardEvent::Fn`), after all it has said before.
+    fn tell_fn_anew(&self) {}
+
     /// Whether Caps Lock is on.
     fn caps_lock(&self) -> bool {
         false

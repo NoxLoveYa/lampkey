@@ -420,6 +420,13 @@ impl RawInputHandle {
         let _ = needs;
     }
 
+    /// Makes the window say on which boards `Fn` is held, also when that is what it said last: for one that has
+    /// dropped what it was told. It takes effect like [`Self::set_needs`].
+    pub fn tell_fn_anew(&self) {
+        #[cfg(windows)]
+        self.control.tell_fn_anew();
+    }
+
     /// Makes the window ask Windows about each key it saw go down, and report `Up` for those no longer held (see
     /// [`KeyTracker::release_missing`]). For the sleep mode it also says whether one is held or none is down. Posted
     /// to the window.
@@ -556,6 +563,8 @@ mod imp {
         told: Option<(u32, Locked)>,
         /// The boards last told to hold `Fn`.
         told_fn: Vec<(u16, u16)>,
+        /// They are to be told again, as whoever was told has dropped them.
+        tell_fn_anew: bool,
         merge: KeyMerge,
         boards: Boards,
         registered: bool,
@@ -856,11 +865,15 @@ mod imp {
             });
         }
 
-        /// Says on which boards `Fn` is held, all of them, when that is not what was said last. The window alone keeps
-        /// it, so whatever ends a reader ends its board's `Fn` too.
+        /// Says on which boards `Fn` is held, all of them, when that is not what was said last, or is asked for anew.
+        /// The window alone keeps it, so whatever ends a reader ends its board's `Fn` too.
         fn tell_fn(&mut self) {
+            // It runs after every message: nothing is looked up for a light that is off.
+            if !self.needs.fn_held && self.told_fn.is_empty() {
+                return;
+            }
             let held = self.boards.fn_held();
-            if held != self.told_fn {
+            if mem::take(&mut self.tell_fn_anew) || held != self.told_fn {
                 self.told_fn.clone_from(&held);
                 (self.on_board)(BoardEvent::Fn { boards: held });
             }
@@ -1003,8 +1016,10 @@ mod imp {
     pub struct Control {
         /// [`KeyNeeds`] as last asked for, and `LAPSED`.
         needs: AtomicU64,
+        /// Where `Fn` is held is to be told anew.
+        tell_fn_anew: AtomicBool,
         stop: AtomicBool,
-        /// Set after either changed; the thread resets it before it looks at them.
+        /// Set after any of these changed; the thread resets it before it looks at them.
         wake: OwnedHandle,
     }
 
@@ -1017,6 +1032,7 @@ mod imp {
             }
             Ok(Self {
                 needs: AtomicU64::new(0),
+                tell_fn_anew: AtomicBool::new(false),
                 stop: AtomicBool::new(false),
                 // SAFETY: a new handle that nothing else owns.
                 wake: unsafe { OwnedHandle::from_raw_handle(wake) },
@@ -1052,6 +1068,11 @@ mod imp {
                     };
                     Some(bits | lapsed)
                 });
+            self.wake();
+        }
+
+        pub fn tell_fn_anew(&self) {
+            self.tell_fn_anew.store(true, Ordering::SeqCst);
             self.wake();
         }
 
@@ -1278,6 +1299,7 @@ mod imp {
                     on_board,
                     told: None,
                     told_fn: Vec::new(),
+                    tell_fn_anew: false,
                     merge: KeyMerge::default(),
                     boards: Boards::new(interfaces),
                     registered: false,
@@ -1364,12 +1386,17 @@ mod imp {
 
     /// Takes what `control` asks for, on `hwnd`'s thread.
     fn take(hwnd: HWND, control: &Control) {
+        // Taken before the needs: whoever asks for it has set them before.
+        let anew = control.tell_fn_anew.swap(false, Ordering::SeqCst);
         let (needs, lapsed) = control.take_needs();
         if lapsed {
             with_state(State::let_go);
         }
         want(hwnd, needs);
-        with_state(State::say_if_all_up);
+        with_state(|state| {
+            state.tell_fn_anew |= anew;
+            state.say_if_all_up();
+        });
     }
 
     /// Takes `needs` on `hwnd`'s thread: first what may leave the window, then the registration.
@@ -2301,6 +2328,18 @@ mod imp {
             session(&window, WTS_SESSION_UNLOCK);
             fn_key(open_ids()[0], true);
             assert_eq!(taken(), [told(1)]);
+            // Whoever was told has dropped it, as after a system sleep: held or not, it is said again.
+            let anew = || {
+                control.tell_fn_anew();
+                take(window.hwnd, &control);
+            };
+            anew();
+            assert_eq!(taken(), [told(1)]);
+            fn_key(open_ids()[0], false);
+            anew();
+            assert_eq!(taken(), [told(0), told(0)]);
+            fn_key(open_ids()[0], true);
+            taken();
             SECOND.set(false);
             PLUGGED.set(false);
             device(&window, DBT_DEVICEREMOVECOMPLETE, PATH);

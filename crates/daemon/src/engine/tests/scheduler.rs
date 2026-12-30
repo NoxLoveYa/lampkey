@@ -865,6 +865,87 @@ fn a_question_to_a_board_is_called_off_once_nobody_wants_its_answer() {
 }
 
 #[test]
+fn a_question_that_never_comes_back_is_given_up_and_the_map_built_in_shows() {
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    let r = one_board();
+    r.factory.tells_fn.store(true, ordering);
+    r.host.fn_slow.store(true, ordering);
+    set_settings(&r, |s| s.fn_layer = true);
+    let look = r.colors("A");
+    r.fn_held(&[PID]);
+    let question = r.host.fn_waiting.lock().unwrap().pop().expect("asked");
+    assert_eq!(r.colors("A"), look, "no map built in meanwhile");
+    r.engine.pass(crate::engine::fn_queries::EXPIRY);
+    assert_ne!(r.colors("A"), look);
+    assert!(question.called_off.load(ordering));
+}
+
+#[test]
+fn a_fn_dropped_at_a_lock_a_display_off_or_a_system_sleep_is_asked_about_anew() {
+    let r = one_board();
+    let asked = || r.host.fn_retold.load(std::sync::atomic::Ordering::SeqCst);
+    let power = |event| {
+        r.engine.power(event);
+        r.req(Request::GetSettings);
+    };
+    power(PowerEvent::Resumed);
+    assert_eq!(asked(), 0, "the light is off");
+    set_settings(&r, |s| s.fn_layer = true);
+    let events = [
+        PowerEvent::Resumed,
+        PowerEvent::SessionLocked,
+        PowerEvent::DisplayOff,
+    ];
+    for (nth, event) in events.into_iter().enumerate() {
+        r.fn_held(&[PID]);
+        power(event);
+        assert_eq!(asked(), nth + 1, "{event:?}");
+    }
+}
+
+#[test]
+fn a_fn_held_through_a_layout_check_shows_once_it_ends() {
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    let r = one_board();
+    r.factory.tells_fn.store(true, ordering);
+    *r.host.fn_layer.lock().unwrap() = layer(GREEN);
+    set_settings(&r, |s| s.fn_layer = true);
+    let device = Rig::id("A");
+    let check = r.req(Request::StartLayoutCheck {
+        device: device.clone(),
+    });
+    assert!(matches!(check, Response::LayoutCheck(_)), "{check:?}");
+    r.fn_held(&[PID]);
+    assert!(r.host.fn_asked.lock().unwrap().is_empty());
+    assert_eq!(r.req(Request::CancelLayoutCheck { device }), Response::Ok);
+    r.wait_for("the layer to show", |r| r.colors("A")[0] == GREEN);
+}
+
+#[test]
+fn a_fn_held_as_a_calibration_times_out_shows_then() {
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    let idle = Duration::from_secs(60);
+    let fake = Fake::new(vec![board("A", "qwerty", LayoutStatus::Exact)]);
+    fake.state().layouts = vec![crate::engine::fake::qwerty_layout()];
+    let dir = tempfile::tempdir().unwrap();
+    let r = Rig::start_with(fake, dir, true, |config| config.calibration_idle = idle);
+    r.plug("A");
+    r.factory.tells_fn.store(true, ordering);
+    // This board's first key, Tab, sits at (1, 0).
+    *r.host.fn_layer.lock().unwrap() = vec![((1, 0), led_core::FnLight::Colour(GREEN))];
+    set_settings(&r, |s| s.fn_layer = true);
+    let show = Request::ShowCalibration {
+        device: Rig::id("A"),
+        pattern: CalibrationPattern::Uniform { uv: [0.3, 0.3] },
+        plain: Vec::new(),
+    };
+    assert_eq!(r.req(show), Response::Ok);
+    r.fn_held(&[PID]);
+    r.engine.pass(idle);
+    r.wait_for("the layer to show", |r| r.colors("A")[0] == GREEN);
+}
+
+#[test]
 fn a_locked_key_goes_dark_until_its_board_says_otherwise() {
     let r = one_board();
     set_settings(&r, |s| s.lock_light = true);
