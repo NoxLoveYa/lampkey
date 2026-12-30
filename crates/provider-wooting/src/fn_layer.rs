@@ -73,12 +73,24 @@ fn of_the_active_profile<T>(
     Ok(out)
 }
 
+/// A part of the layer that could not be read counts as one the board does not give: what the other part tells is
+/// still shown. An error: the reading is called off, which ends it.
+fn part<T>(read: io::Result<Option<T>>) -> io::Result<Option<T>> {
+    match read {
+        Err(e) if e.kind() != io::ErrorKind::Interrupted => {
+            log::debug!("a part of the Fn layer is not read: {e}");
+            Ok(None)
+        }
+        read => read,
+    }
+}
+
 /// Reads the colours of the layer and what its keys do. A key with a colour gets it, another one that does something
 /// else with `Fn` is told by what it does.
 fn read(port: &mut dyn HidPort) -> io::Result<FnLayer> {
     of_the_active_profile(port, |port, (profile, for_colours)| {
-        let colours = colours(port, for_colours)?;
-        let bound = bound(port, profile)?;
+        let colours = part(colours(port, for_colours))?;
+        let bound = part(bound(port, profile))?;
         // Without the map, a board with no colour at all has told nothing about its keys.
         if bound.is_none() && colours.as_ref().is_none_or(Vec::is_empty) {
             return Err(io::ErrorKind::Unsupported.into());
@@ -461,6 +473,8 @@ mod tests {
         asked: Vec<(u8, u32)>,
         status: Option<u8>,
         cut: usize,
+        /// A command whose question fails in this way.
+        fails: Option<(u8, io::ErrorKind)>,
     }
 
     impl Board {
@@ -500,6 +514,9 @@ mod tests {
             question: &[u8],
             is_answer: &dyn Fn(&[u8]) -> bool,
         ) -> io::Result<Vec<u8>> {
+            if let Some((_, kind)) = self.fails.filter(|f| f.0 == question[3]) {
+                return Err(kind.into());
+            }
             let report = self.report(question);
             let mut other = report.clone();
             other[3] ^= 1;
@@ -810,6 +827,27 @@ mod tests {
             read(&mut board).unwrap(),
             [((0, 0), colour(255, 0)), ((3, 0), colour(0, 255))]
         );
+    }
+
+    #[test]
+    fn a_part_that_is_not_answered_leaves_the_other() {
+        use Command::*;
+        let failing = |command: Command, kind| Board {
+            fails: Some((command as u8, kind)),
+            ..real_board()
+        };
+        let late = io::ErrorKind::TimedOut;
+        let layer = read(&mut failing(LayerColours, late)).unwrap();
+        assert!(layer.iter().all(|l| matches!(l.1, FnLight::Use(_))));
+        assert_eq!(layer.len(), 44, "the bindings");
+        let layer = read(&mut failing(ProfileBindings, late)).unwrap();
+        assert!(layer.iter().all(|l| matches!(l.1, FnLight::Colour(_))));
+        assert!(!layer.is_empty(), "the colours");
+        // Called off is no such failure.
+        for command in [LayerColours, ProfileBindings] {
+            let off = read(&mut failing(command, io::ErrorKind::Interrupted));
+            assert_eq!(off.map_err(|e| e.kind()), Err(io::ErrorKind::Interrupted));
+        }
     }
 
     #[test]
