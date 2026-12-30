@@ -41,7 +41,7 @@ The app goes online for these requests only:
 - **SDK download:** from the vendor's download host, only after you press Install.
 All of them go to GitHub, except the SDK download when the vendor hosts it elsewhere.
 
-Reactive effects, the Caps Lock light and the live picture in Lampkey's window read key presses while they are on. Nothing you type is stored. Keys go only to Lampkey's own window, for that picture, and never leave this PC.
+Reactive effects, the Caps Lock light, the sleep mode and the live picture in Lampkey's window read key presses while they are on. Nothing you type is stored. Keys go only to Lampkey's own window, for that picture, and never leave this PC.
 
 ## Build from source
 

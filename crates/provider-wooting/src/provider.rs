@@ -321,6 +321,10 @@ impl Provider for WootingProvider {
         self.write(dev, layout, frame, true)
     }
 
+    fn forget_sent(&mut self) {
+        self.last_sent.clear();
+    }
+
     /// `wooting_rgb_close` drops every handle (and restores the boards' own lighting for a moment),
     /// then the next `wooting_rgb_kbd_connected` enumerates from scratch. Closing first is needed:
     /// while any handle is open the SDK never looks for new boards.

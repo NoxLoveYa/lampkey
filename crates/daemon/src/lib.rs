@@ -101,6 +101,7 @@ impl Daemon {
             retry: Retry::default(),
             calibration_idle: engine::CALIBRATION_IDLE,
             held_check: engine::HELD_CHECK,
+            sleep_unit: engine::SLEEP_UNIT,
             renderer: engine::compositor,
             host: host.clone(),
         })?;
@@ -115,7 +116,10 @@ impl Daemon {
             let engine = engine.clone();
             move |heard| match heard {
                 Heard::Key(key, state) => engine.key(key, state),
+                Heard::LetGo(key) => engine.let_go(key),
                 Heard::Press => engine.pressed(),
+                Heard::Held => engine.still_held(),
+                Heard::AllUp => engine.all_up(),
             }
         })
         .inspect(|raw| host.attach_input(raw.handle()))

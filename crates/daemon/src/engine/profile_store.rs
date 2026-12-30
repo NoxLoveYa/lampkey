@@ -438,8 +438,16 @@ fn read_profile(path: &Path, id: &ProfileId) -> Result<Profile, Unreadable> {
 fn read_settings(path: &Path) -> (SettingsFile, FileState) {
     let defaults = |state| (SettingsFile::default(), state);
     match fs::read_to_string(path) {
-        Ok(json) => match SettingsFile::from_json(&json) {
-            Ok(file) => (file, FileState::Writable),
+        Ok(json) => match SettingsFile::from_disk(&json) {
+            Ok((file, put_back)) => {
+                for field in put_back {
+                    log::warn!(
+                        "{}: {field} is not one of the idle times, so it is the default",
+                        path.display()
+                    );
+                }
+                (file, FileState::Writable)
+            }
             Err(StoreError::UnknownSchema { found, .. }) => {
                 log::warn!(
                     "{} has schema {found}: ignored and left alone",
@@ -577,6 +585,31 @@ mod tests {
         assert_eq!(names(&store), ["Alpha", "beta", "Default", "zeta"]);
         let summaries = store.summaries();
         assert_eq!(summaries[0].name, "Alpha");
+    }
+
+    #[test]
+    fn a_wrong_idle_time_edited_by_hand_costs_only_that_setting() {
+        let d = dirs();
+        let mut store = open(&d);
+        let made = create(&mut store, "Night").unwrap();
+        store.set_active(&made.id).unwrap();
+        store
+            .set_settings(Settings {
+                sleep: true,
+                off_after: 30,
+                ..Settings::default()
+            })
+            .unwrap();
+        let json = fs::read_to_string(&d.settings).unwrap();
+        let edited = json.replace("\"dim_after\": 5", "\"dim_after\": 7");
+        assert_ne!(edited, json);
+        fs::write(&d.settings, edited).unwrap();
+
+        let again = open(&d);
+        assert!(!sibling(&d.settings, ".bad").exists());
+        assert_eq!(again.active_id(), &made.id);
+        let s = again.settings();
+        assert_eq!((s.sleep, s.dim_after, s.off_after), (true, 5, 30));
     }
 
     #[test]

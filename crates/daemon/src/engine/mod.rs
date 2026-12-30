@@ -15,6 +15,7 @@ mod providers;
 mod render;
 mod requests;
 mod scene;
+mod sleep;
 mod store;
 
 #[cfg(test)]
@@ -61,6 +62,8 @@ use profile_store::ProfileStore;
 use profiles::Draft;
 pub use scene::compositor;
 use scene::{RendererFactory, Scene};
+use sleep::Sleep;
+pub use sleep::UNIT as SLEEP_UNIT;
 use store::DevicesStore;
 
 /// After a USB event the SDK may not list the board yet (or still lists an unplugged one). The engine asks again
@@ -98,6 +101,8 @@ pub struct EngineConfig {
     pub calibration_idle: Duration,
     /// How often the keys down are asked about ([`Host::check_held_keys`]): [`HELD_CHECK`] outside tests.
     pub held_check: Duration,
+    /// What the idle times of the settings count in: a minute ([`SLEEP_UNIT`]) outside tests.
+    pub sleep_unit: Duration,
     /// Builds the renderer of a profile's layers: `scene::compositor` outside tests.
     pub renderer: RendererFactory,
     pub host: Arc<dyn Host>,
@@ -112,8 +117,14 @@ enum Command {
     ClientGone(u64),
     /// A key went down or up (key repeat is already dropped).
     Key(KeyId, KeyState),
+    /// The input window gives up a key it had named as down.
+    LetGo(KeyId),
     /// Some key went down: all that is told of a key that nothing needs to know.
     Press,
+    /// Windows says that a key is down.
+    StillHeld,
+    /// No key is down any more.
+    AllUp,
     Power(PowerEvent),
     /// The tray's install item: tells the open GUIs to show provider's consent dialog. `reply`: someone was told.
     OpenInstall {
@@ -123,6 +134,9 @@ enum Command {
     /// Asks whether a timer is armed: lets a test see that a static profile has none.
     #[cfg(test)]
     Armed(Sender<bool>),
+    /// Moves the sleep mode's time on and does what is due then. Answers whether it still has a timer.
+    #[cfg(test)]
+    Pass(Duration, Sender<bool>),
     /// Every USB device present right now; replaces what the engine knew.
     UsbSnapshot(Vec<UsbId>),
     /// A USB device came or went. `present` is the list read right after, `None` when it could not be read.
@@ -182,6 +196,18 @@ impl EngineHandle {
         let _ = self.tx.send(Command::Press);
     }
 
+    pub fn let_go(&self, key: KeyId) {
+        let _ = self.tx.send(Command::LetGo(key));
+    }
+
+    pub fn still_held(&self) {
+        let _ = self.tx.send(Command::StillHeld);
+    }
+
+    pub fn all_up(&self) {
+        let _ = self.tx.send(Command::AllUp);
+    }
+
     pub fn power(&self, event: PowerEvent) {
         let _ = self.tx.send(Command::Power(event));
     }
@@ -203,6 +229,15 @@ impl EngineHandle {
         let (reply, wait) = mpsc::channel();
         self.tx
             .send(Command::Armed(reply))
+            .expect("the engine runs");
+        wait.recv().expect("the engine answers")
+    }
+
+    #[cfg(test)]
+    pub fn pass(&self, by: Duration) -> bool {
+        let (reply, wait) = mpsc::channel();
+        self.tx
+            .send(Command::Pass(by, reply))
             .expect("the engine runs");
         wait.recv().expect("the engine answers")
     }
@@ -308,7 +343,12 @@ struct InputState {
     needs: KeyNeeds,
     /// Keys physically down, from the events since the registration.
     down: BTreeSet<KeyId>,
-    /// When the keys down are asked about next; stale while none is.
+    /// Some key was pressed that is not named, and nothing has said yet that all are up (the sleep mode). The input
+    /// window asks about these, not the engine.
+    unnamed: bool,
+    /// When a key was last pressed or released, or Windows last said that one is held.
+    vouched: Option<Instant>,
+    /// When the keys down by name are asked about next; stale while none is.
     check_at: Option<Instant>,
 }
 
@@ -367,6 +407,7 @@ struct Engine {
     published: Published,
     input: InputState,
     caps: CapsLight,
+    sleep: Sleep,
     pause: PauseState,
     was_paused: bool,
     /// The brightness the boards were last sent at.
@@ -382,6 +423,7 @@ struct Engine {
 impl Engine {
     fn new(config: EngineConfig) -> Self {
         Self {
+            sleep: Sleep::new(config.sleep_unit),
             profiles: ProfileStore::load(config.profiles_dir, config.settings_file),
             draft: None,
             scenes: HashMap::new(),
@@ -467,6 +509,20 @@ impl Engine {
                         request,
                         Request::SetSwitch { .. } | Request::SetLayoutOverride { .. }
                     );
+                    // Someone changes the light in the window: they want to see it. Questions are asked by themselves.
+                    if !matches!(
+                        request,
+                        Request::ListDevices
+                            | Request::Subscribe(_)
+                            | Request::Unsubscribe(_)
+                            | Request::GetLayout { .. }
+                            | Request::GetFrame { .. }
+                            | Request::ListProfiles
+                            | Request::GetProfile { .. }
+                            | Request::GetSettings
+                    ) {
+                        self.sleep.seen(Instant::now(), None);
+                    }
                     let mut response = self.handle(&client, request);
                     self.reconcile();
                     // The change holds and goes out again when the board answers; the caller still hears why not now.
@@ -487,11 +543,28 @@ impl Engine {
                     self.heard(|engine| engine.on_key(key, state));
                     continue;
                 }
+                Command::LetGo(key) => {
+                    self.heard(|engine| engine.on_let_go(key));
+                    continue;
+                }
                 Command::Press => {
                     self.heard(Self::on_press);
                     continue;
                 }
-                Command::Power(event) => self.on_power(event),
+                Command::StillHeld => {
+                    self.heard(Self::on_still_held);
+                    continue;
+                }
+                Command::AllUp => {
+                    self.input.unnamed = false;
+                    continue;
+                }
+                Command::Power(event) => {
+                    // A pattern sent again may find its board gone, which no round after this one would retry.
+                    let down = self.disconnected();
+                    self.on_power(event);
+                    self.retry_new_disconnects(&down);
+                }
                 Command::OpenInstall { provider, reply } => {
                     let heard = self.bus.deliver(Event::OpenInstall { provider });
                     let _ = reply.send(heard > 0);
@@ -501,6 +574,16 @@ impl Engine {
                 Command::Armed(reply) => {
                     let armed = self.next_wake().is_some() || self.caps.next_check().is_some();
                     let _ = reply.send(armed);
+                    continue;
+                }
+                #[cfg(test)]
+                Command::Pass(by, reply) => {
+                    self.sleep.age(by);
+                    self.input.vouched = self.input.vouched.map(|at| at - by);
+                    self.run_due();
+                    let timed = self.sleep.next(self.profiles.settings()).is_some()
+                        || self.next_mouse_ask().is_some();
+                    let _ = reply.send(timed);
                     continue;
                 }
                 Command::UsbSnapshot(present) => {
@@ -542,6 +625,7 @@ impl Engine {
     fn run_due(&mut self) {
         let down = self.disconnected();
         self.retry_due();
+        self.update_sleep();
         self.reconcile();
         self.render_due();
         self.check_caps();
@@ -560,6 +644,8 @@ impl Engine {
             self.next_calibration_deadline(),
             self.next_held_check(),
             self.caps.next_check(),
+            self.sleep.next(self.profiles.settings()),
+            self.next_mouse_ask(),
         ]
         .into_iter()
         .flatten()
@@ -585,6 +671,7 @@ impl Engine {
             self.release_all();
             return;
         }
+        self.leave_lit();
         for slot in &mut self.slots {
             if let SlotState::Loaded(provider) = mem::replace(&mut slot.state, SlotState::Unloaded)
             {
@@ -715,6 +802,12 @@ impl Engine {
     /// Loads the slot's provider when a board of its vendor is plugged in, then makes the device table match what
     /// the provider lists. `attempt` counts the retries so far.
     fn refresh_slot(&mut self, slot: usize, attempt: u32) {
+        // A write may have found a board gone with no round since, and this can bring it back before one. A round
+        // now: with no board left, the sleep mode has the light full, and so is the frame kept for the board.
+        let gone = |d: &Device| d.live.as_ref().is_some_and(|l| l.slot == slot) && !d.connected();
+        if self.devices.iter().any(gone) {
+            self.reconcile();
+        }
         self.pending.retain(|p| p.slot != slot);
         let loaded = matches!(self.slots[slot].state, SlotState::Loaded(_));
         if !loaded && self.present(slot) == 0 {
@@ -825,6 +918,7 @@ impl Engine {
                     placeholder: true,
                     published: None,
                     offer: offer_for(&status, &offer),
+                    wrote: None,
                 }),
             }
         }

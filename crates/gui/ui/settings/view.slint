@@ -191,6 +191,26 @@ export component SettingsScreen inherits PageScreen {
                             toggled(on) => { SettingsUi.rest-toggled(on); }
                         }
                     }
+
+                    Setting {
+                        title: "Sleep mode";
+                        help: SettingsUi.sleep-text;
+
+                        Button {
+                            cross-axis-self-alignment: center;
+                            text: "Set times";
+                            small: true;
+                            enabled: SettingsUi.sleep;
+                            clicked => { SettingsUi.dialog = SettingsDialog.sleep; }
+                        }
+
+                        Switch {
+                            cross-axis-self-alignment: center;
+                            name: "Sleep mode";
+                            checked: SettingsUi.sleep;
+                            toggled(on) => { SettingsUi.sleep-toggled(on); }
+                        }
+                    }
                 }
 
                 Group {

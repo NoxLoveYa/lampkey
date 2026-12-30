@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use super::sleep::{Levels, Place};
 use effects::{Compositor, KeyGrid, Next};
 use led_core::{Frame, KeyEvent, KeyId, Layer, Layout};
 
@@ -52,6 +53,14 @@ pub struct Scene {
     grid: KeyGrid,
     /// The place of the Caps Lock key in a frame.
     pub caps_lock: Option<usize>,
+    /// The key of each light, in the order of a frame.
+    pub keys: Vec<KeyId>,
+    /// What the sleep mode leaves of each light.
+    pub levels: Levels,
+    /// The sleep light ([`super::sleep::Sleep::revision`]) of the last frame made, and when that was. Another one
+    /// than the current: the board is owed a frame.
+    pub lit: u32,
+    pub lit_at: Option<Duration>,
     renderer: Box<dyn Renderer>,
     /// Whether an effect of this scene reads keys.
     pub listens: bool,
@@ -79,6 +88,16 @@ impl Scene {
             layout_id: layout.id.clone(),
             grid: KeyGrid::from_layout(layout),
             caps_lock: layout.keys.iter().position(|k| k.id == KeyId::CapsLock),
+            keys: layout.keys.iter().map(|k| k.id).collect(),
+            levels: Levels::new(
+                layout
+                    .keys
+                    .iter()
+                    .map(|k| Place::new(k.rect, layout.size))
+                    .collect(),
+            ),
+            lit: 0,
+            lit_at: None,
             listens: renderer.needs_input(),
             renderer,
             last_t: None,

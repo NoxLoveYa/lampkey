@@ -8,7 +8,7 @@ use std::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use super::{EngineConfig, EngineHandle, Host, Retry};
@@ -161,6 +161,8 @@ pub struct FakeBoard {
     pub visible: bool,
     /// Rescans that still leave a newly plugged board unlisted.
     pub lag: u32,
+    /// Frames per second the board takes.
+    pub max_fps: u16,
 }
 
 impl FakeBoard {
@@ -175,6 +177,7 @@ impl FakeBoard {
             plugged: false,
             visible: false,
             lag: 0,
+            max_fps: 60,
         }
     }
 
@@ -183,13 +186,29 @@ impl FakeBoard {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Write {
     pub device: DeviceId,
     pub layout: String,
     pub colors: Vec<Rgb>,
     /// Came in through `write_still`.
     pub still: bool,
+    pub at: Instant,
+}
+
+/// The same write, whenever it was made.
+impl PartialEq for Write {
+    fn eq(&self, other: &Self) -> bool {
+        let parts = |w: &Self| {
+            (
+                w.device.clone(),
+                w.layout.clone(),
+                w.colors.clone(),
+                w.still,
+            )
+        };
+        parts(self) == parts(other)
+    }
 }
 
 #[derive(Default)]
@@ -208,8 +227,12 @@ pub struct FakeState {
     pub write_error: Option<String>,
     /// The next writes fail with `Disconnected` although the board is plugged in (a USB glitch).
     pub drop_writes: u32,
+    /// The next write of a frame with no light fails in the same way.
+    pub drop_dark: bool,
     /// Providers dropped: the library would be unmapped each time.
     pub dropped: u32,
+    /// Times the provider was told to forget what it had sent.
+    pub forgotten: u32,
 }
 
 /// The test's view of the provider the engine drives.
@@ -290,7 +313,7 @@ impl Provider for FakeProvider {
                 layout_status: b.layout_status,
                 caps: Capabilities {
                     lighting: Lighting::PerKey,
-                    max_fps: 60,
+                    max_fps: b.max_fps,
                 },
             })
             .collect())
@@ -335,6 +358,10 @@ impl Provider for FakeProvider {
         frame: &[Rgb],
     ) -> Result<(), ProviderError> {
         self.record(dev, layout, frame, true)
+    }
+
+    fn forget_sent(&mut self) {
+        self.fake.state().forgotten += 1;
     }
 
     fn rescan(&mut self) -> Result<(), ProviderError> {
@@ -392,6 +419,10 @@ impl FakeProvider {
             state.drop_writes -= 1;
             return Err(ProviderError::Disconnected);
         }
+        if state.drop_dark && frame.iter().all(|&c| c == Rgb::default()) {
+            state.drop_dark = false;
+            return Err(ProviderError::Disconnected);
+        }
         if let Some(message) = &state.write_error {
             return Err(ProviderError::Sdk(message.clone()));
         }
@@ -406,6 +437,7 @@ impl FakeProvider {
             layout: layout.id.clone(),
             colors: frame.to_vec(),
             still,
+            at: Instant::now(),
         });
         Ok(())
     }
@@ -443,6 +475,7 @@ pub fn spawn_engine_with(
         },
         calibration_idle: super::CALIBRATION_IDLE,
         held_check: super::HELD_CHECK,
+        sleep_unit: super::SLEEP_UNIT,
         renderer: super::test_renderer::renderer,
         host: Arc::new(NoHost),
     };
@@ -467,6 +500,9 @@ pub struct RecordingHost {
     pub tray: Mutex<Vec<TrayModel>>,
     pub settings: Mutex<Vec<Settings>>,
     pub caps: AtomicBool,
+    /// How long ago the mouse moved, whenever it is asked.
+    pub idle: Mutex<Option<Duration>>,
+    pub idle_asked: Mutex<usize>,
     /// How many questions about Caps Lock still get the answer from before `caps` changed: Windows is late.
     pub caps_late: AtomicUsize,
     pub notices: Mutex<Vec<Notice>>,
@@ -491,6 +527,11 @@ impl Host for RecordingHost {
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok();
         self.caps.load(Ordering::SeqCst) != late
+    }
+
+    fn idle(&self) -> Option<Duration> {
+        *self.idle_asked.lock().unwrap() += 1;
+        *self.idle.lock().unwrap()
     }
 
     fn fine_timer(&self, on: bool) {

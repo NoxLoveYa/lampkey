@@ -35,6 +35,7 @@ pub fn serve_headless(label: &str, dir: &Path) -> io::Result<()> {
         retry: Retry::default(),
         calibration_idle: engine::CALIBRATION_IDLE,
         held_check: engine::HELD_CHECK,
+        sleep_unit: engine::SLEEP_UNIT,
         renderer: engine::compositor,
         host: Arc::new(NoHost),
     })?;

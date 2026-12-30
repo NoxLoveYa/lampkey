@@ -3,7 +3,7 @@ import { MenuRow } from "@nuk/nuk.slint";
 // Settings, About and Licences.
 
 // The open dialog of the area.
-export enum SettingsDialog { none, reset }
+export enum SettingsDialog { none, reset, sleep }
 
 // A line of the licences: a name or its text.
 export struct LicenceLine {
@@ -23,6 +23,14 @@ export global SettingsUi {
     in property <string> brightness-text;
     in property <int> fps;
     in property <bool> rest;
+    in property <bool> sleep;
+    in property <string> sleep-text;
+    in property <int> dim;
+    in property <int> off;
+    in property <int> effect;
+    in property <bool> wake-mouse;
+    in property <bool> wake-screen;
+    in property <bool> wake-unlock;
     in property <bool> caps-light;
     in property <color> caps-colour;
     in property <bool> updates;
@@ -35,6 +43,13 @@ export global SettingsUi {
     callback brightness-edited(float);
     callback fps-picked(int);
     callback rest-toggled(bool);
+    callback sleep-toggled(bool);
+    callback dim-picked(int);
+    callback off-picked(int);
+    callback effect-picked(int);
+    callback wake-mouse-toggled(bool);
+    callback wake-screen-toggled(bool);
+    callback wake-unlock-toggled(bool);
     callback caps-light-toggled(bool);
     callback caps-colour-edited(color);
     callback updates-toggled(bool);

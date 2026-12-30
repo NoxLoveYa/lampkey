@@ -27,7 +27,8 @@ struct Board {
     /// Pressed on the board, its Raw Input copy not seen yet. It may never come (an elevated window).
     owed: BTreeSet<KeyId>,
     /// Presses whose Raw Input copy was dropped, by the Raw Input device that sent it, until its release: its
-    /// repeats are dropped too. Each with its virtual key, for the held check: that release may never come.
+    /// repeats are dropped too. With each the virtual key Windows knows it by, for the held check: that release may
+    /// never come.
     swallowed: BTreeMap<(usize, KeyId), u16>,
 }
 
@@ -175,6 +176,22 @@ impl KeyMerge {
         }
         up.retain(|&k| !self.is_down(k));
         up.into_iter().collect()
+    }
+
+    pub fn any_down(&self) -> bool {
+        self.raw.values().any(|k| k.keys.keys().next().is_some())
+            || self.boards.iter().any(|b| !b.down.is_empty())
+    }
+
+    /// Whether Windows says that a key which is down is held. It can speak only for those Raw Input brought, also
+    /// as the dropped copy of a board's press.
+    pub fn confirmed(&self, held: impl Fn(u16) -> bool) -> bool {
+        let raw = self.raw.values().flat_map(|k| k.keys.vkeys());
+        let copies = self.boards.iter().flat_map(|b| {
+            let still = b.swallowed.iter().filter(|((_, k), _)| b.down.contains(k));
+            still.map(|(_, &vkey)| vkey)
+        });
+        raw.chain(copies).any(held)
     }
 
     /// Forgets every key and board. Returns the keys that were down.
@@ -379,6 +396,23 @@ mod tests {
         m.board(1, W, false);
         assert_eq!(make(&mut m, TWIN), Some(Down));
         assert_eq!(brk(&mut m, TWIN), Some(Up));
+    }
+
+    #[test]
+    fn windows_is_asked_about_every_held_key_it_has_heard_of() {
+        let mut m = open();
+        assert!(!m.any_down() && !m.confirmed(|_| true));
+        // The board first: Raw Input's copy is dropped, and still names the key to Windows.
+        m.board(1, W, true);
+        assert!(m.any_down() && !m.confirmed(|_| true), "no copy yet");
+        assert_eq!(make(&mut m, WOOTING), None);
+        assert!(m.confirmed(|vkey| vkey == 0x57));
+        assert!(!m.confirmed(|_| false));
+        // The board let go: the copy left over says nothing.
+        m.board(1, W, false);
+        assert!(!m.any_down() && !m.confirmed(|_| true));
+        make(&mut m, OTHER);
+        assert!(m.any_down() && m.confirmed(|vkey| vkey == 0x57));
     }
 
     #[test]
